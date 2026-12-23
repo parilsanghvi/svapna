@@ -23,7 +23,7 @@ D4 stores no memory and changes none.
 - **RD3 The tail.** Messages after that, and a task that stays open, are read once the chat has had no user message for 5 active days. Unread messages older than 14 calendar days are read in any case, whether or not their task has closed, and only those. Days are counted as in D2 W2: whole days that have ended.
 - **RD4 Parts.** A chat is read in parts of at most 20,000 input tokens, instructions included. A single message that needs more is a part of its own. A part ends between two tasks where that is possible, else between two user messages. When a task is split, its facts line, and the question about its cause, belong to its last part.
 - **RD5 Watermark.** The run's commit moves the watermark to the end of the last part of that chat that was read, in order. A part that failed stops the chat there for tonight.
-- **RD6 A part that can't be read.** A part the provider blocks is tried once more the same night with only its typed spans and facts lines without their commands, and D2's questions, so a planted paste can't take the user's correction with it. Each night a part fails, the run writes the event `partFailed` (key `partFailed:<chat>:<from>:<day>`, the day the night began). With CA2's repeat, a part gets at most three calls a night. In the commit of the third failed night the part is skipped, with the event `partSkipped` (key `partSkipped:<chat>:<from>`, field `to`): the watermark moves past it, the note says so, and every task with a message in it is `noSignal` (D2 W5). Running out of budget, a provider that is down and a wrong key aren't failures of the part. **[Paril, D4-P1]**
+- **RD6 A part that can't be read.** A part the provider blocks is tried once more the same night with only its typed spans and facts lines without their commands, and D2's questions, so a planted paste can't take the user's correction with it. Each night a part fails, the run writes the event `partFailed` (key `partFailed:<chat>:<from>:<day>`, the day the night began). With CA2's repeat, a part gets at most three calls a night. In the commit of the third failed night the part is skipped, with the event `partSkipped` (key `partSkipped:<chat>:<from>`, field `to`): the watermark moves past it, the note says so, and every task with a message in it is `noSignal` (D2 W5). Running out of budget, a provider that is down and a wrong key aren't failures of the part.
 
 ## The text the model gets (IN)
 
@@ -70,8 +70,8 @@ Built by code from stored records. Nothing is summarised by a model.
 - **OUT1 Schema.**
 
   ```
-  observations: [{ kind, claim, applies_when, standing_rule, everywhere, path?,
-                   memory?: { id, relation }, citations: [{ message, quote }] }]
+  observations: [{ kind, claim, applies_when, standing_rule, everywhere,
+                   corrects_agent, path?, memory?: { id, relation }, citations: [{ message, quote }] }]
   bad_tasks:    [{ task, cause, user_said_wrong, memory?, citation }]
   answers:      [{ question, corrects, citation? }]
   ```
@@ -79,7 +79,7 @@ Built by code from stored records. Nothing is summarised by a model.
   - `kind`: `preference`, `behavior`, `convention`, `pointer`, `aiFailure`.
   - `relation`: `supports`, `contradicts`, or `missed` (it was offered, wasn't opened, and the user then corrected that very point).
   - `cause`: `model`, `harness`, `memory`, `human`, `unclear`.
-  - `standing_rule` and `everywhere` are true only when the user's typed words say so. They are hints for the debate, never proof.
+  - `standing_rule`, `everywhere` and `corrects_agent` are true only when the user's typed words say so. They are hints for the debate, never proof. An observation with no typed citation has all three false.
 - **OUT2 Limits.** At most 20 observations, 3 citations each, a claim of 300 characters, `applies_when` of 200, a quote of 3 to 40 words and at most 600 characters. It may be shorter when it is the whole span. What goes over is dropped, not cut: a quote or a fourth citation drops the citation, a claim or `applies_when` drops the observation, and the first 20 observations are taken before any check.
 - **OUT3 The quote is found** in the original text of the cited span, and inside the part of it that was sent. White space is compared as one space, everything else exactly. It must lie inside one span, start and end at the edge of a word, and may not include a line that starts with `>` or any of a facts line's command. A quote that isn't there drops its citation, and an observation with no citation left is dropped.
 - **OUT4 The origin** comes from the span the daemon stored when the message arrived (P1.2 R7). The model is never asked.
@@ -110,7 +110,7 @@ Built by code from stored records. Nothing is summarised by a model.
 
 ## What comes out (R)
 
-- **R1 Observations** go to Stage B with: an id, project, kind, claim, `applies_when`, the two hints, the memory relation, and for each citation the chat, task, message `seq`, origin, snippet and question.
+- **R1 Observations** go to Stage B with: an id, project, kind, claim, `applies_when`, the three hints, the memory relation, and for each citation the chat, task, message `seq`, origin, snippet and question.
 - **R2 Not grouped tonight.** When the budget ends before Stage B has looked at an observation, the run's commit stores it among the candidates with the state `ungrouped`, and Stage B takes it first the next night. The watermark has moved past its chat, so nothing else would bring it back.
 - **R3 Corrections.** An answer with `corrects: true` and a `typed` quote becomes a D2 `words` correction for the question's earlier task. So does a bad task with `user_said_wrong: true` and a citation from a typed or reply span of at least 3 words that isn't only assent or a bare no. It corrects the task that holds the message, if D2 CO4 allows it, else the last task of that chat that ended before it. A `contradicts` is about a memory and never corrects a task.
 - **R4 Causes** go to D7, one per task, for tasks with a bad label (D2: `passedAfterRetry`, `corrected`, `failed`). `memory` counts only with an id that was in the root slot, opened or declared in that task (S10), and with a citation of a facts line or of typed text. D7 keeps it in the ledger until the task's label is final (`cause`, D7 PT3).
@@ -141,6 +141,7 @@ Built by code from stored records. Nothing is summarised by a model.
 > - Put every command in backticks, copied from the user's own words.
 > - standing_rule: true only when the user's typed words state a lasting rule, not an answer to one question.
 > - everywhere: true only when the user's typed words say it holds in every project.
+> - corrects_agent: true only when the quoted words of the user say that something the agent did or wrote was wrong.
 > - memory: when the claim is about one of the memories listed, give its id and whether the chat supports it, contradicts it, or shows it was missed.
 > - bad_tasks: for each task whose facts line shows it went badly, or that the user said was wrong, give the cause with one citation. user_said_wrong: true only when the cited words of the user say so.
 > - answers: for each question listed, say whether the user's typed words show that the earlier task's work was wrong. Without such words, answer false.
@@ -190,6 +191,7 @@ Scripted answers only, no paid call.
   - (a) Try three nights, then skip the piece and say so in the morning note. Its tasks count for nothing.
   - (b) Hold the project's learnings until the user answers in the note.
   - **Recommended: (a),** by the planner and Fable. What is skipped could hold a contradiction, and the note says where to look.
+  - **Paril, 23 Dec 2026: (a).**
 
 ## Settled by the reviewer
 

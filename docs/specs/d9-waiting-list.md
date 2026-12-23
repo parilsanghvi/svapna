@@ -1,6 +1,6 @@
 # Spec D9: the waiting list, `/remember` and the preferences box
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. The words the agent reads (TX) are Paril's to review.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril approved the words the agent reads (TX) on 23 Dec 2026.
 
 **Package:** D9 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) section 7 (pending list), Q10 (b), Q18 (a), Q20 (a), Q24 (c), items S2, S19, S20 and S32; architecture 6. **Builds on:** [D1](d1-dream-state.md) (`pending\`, `change`), M3 (the memory slot RS, the start record PN6), P1.2 (messages, spans R7), P1.4 C (context slots), M2 (text rules TX, secrets SE), O7 and O9 (project setup).
 
@@ -32,7 +32,7 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 
 ## Where items come from (M)
 
-- **M1 `/remember`.** The app sends `pending.add { chatId, spans }`. The daemon stores a new event `remembered { itemId, spans }` in the chat, then adds the item. The record is flushed to disk before the list is written, so a power cut can't leave an item whose source is missing. If the item can't be written, the answer is `dreamStateBusy`, and the same text again, or a restart, finishes that same item. It isn't a user message: it opens no task and starts no run. Everything that builds a context (a run, a resume, a summary of old turns, the next task) skips it, and so does Stage A. The chat shows it as a line: "Noted for the next task." A crash between the two steps is repaired at start: a `remembered` record without its item is added again, unless the ledger has `pendingLeft` for it (E4).
+- **M1 `/remember`.** The app sends `pending.add { chatId, spans }`. The daemon stores a new event `remembered { itemId, spans }` in the chat, then adds the item. The record is flushed to disk before the list is written, so a power cut can't leave an item whose source is missing. If the item can't be written, the answer is `dreamStateBusy`, and the same text again, or a restart, finishes that same item. It isn't a user message: it opens no task and starts no run. Everything that builds a context (a run, a resume, a summary of old turns, the next task) skips it, and so does Stage A. The chat shows it as a line: "Noted for the next task." A crash between the two steps is repaired at start: a `remembered` record without its item is added again, unless the ledger has `pendingLeft` for it (E4) or a later `fresh` line (C1).
 - **M2 The preferences box.** `project.setPreferences { projectId, spans }` stores the box's text in `<svapna home>\projects\<projectId>.preferences.json` and makes one item of each typed line that isn't empty. The file is written first and keeps each line with its item's id, so a restart can tell a new line from one that was dropped or settled. A pasted line is kept in the box and makes no item; a line that is too long, has a bad character or holds a secret refuses the whole save. `project.preferences { projectId }` gives the box back, spans and origins included. Saving again adds new lines, leaves unchanged ones, and drops the items of lines that are gone. It is free text about how the user likes to work, not part of the onboarding run, and the run never sees it (S19).
 - **M3 `pending.list { projectId }`** gives the items with their state: `waiting`, `lookedAt` (a dream has read it and wants more proof), `beingChecked` (on the bench) or `needsYou` (SL8), and whether the agent sees it. When it doesn't, `hiddenWhy` says `noRoom`, `notLookedAt` (SL9) or `needsYou`. `learning` is the id of its candidate or memory, once there is one.
 - **M4 `pending.drop { itemId }`** takes the item off the list, with its pipeline record when nothing else supports it. It isn't a rejection: the user can say it again, and a dream can still learn it from other chats. Dropping an item that is on the bench removes the item only; the benched memory goes its own way.
@@ -50,9 +50,9 @@ An item on this list is not a memory (architecture, "nothing enters memory direc
 - **SL6 Onboarding chats** never show the slot.
 - **SL7 The Auto judge and the completion judge** never see it, as with memory. An item grants no permission: the permission rules decide every action.
 - **SL8 Action habits** (dreams.md section 17). From the commit in which the validator flags an item as an action habit, or rejects it, the agent no longer sees it. A flagged one comes back only as a memory, once the user has accepted it in the note. Otherwise the list would switch on what Paril decided should wait. An item that only code's word check caught (D5 AF7) stays visible: it may be a rule like "never push without asking", and hiding that would do harm.
-- **SL9 Not for ever without a look.** An item no dream has looked at is shown through day 7, counted in calendar days from `at`, and from day 8 no longer shown to the agent. It stays on the list on screen, marked "not shown to the agent until a dream has checked it". **[Paril, D9-P3]**
+- **SL9 Not for ever without a look.** An item no dream has looked at is shown through day 7, counted in calendar days from `at`, and from day 8 no longer shown to the agent. It stays on the list on screen, marked "not shown to the agent until a dream has checked it".
 
-## The words (TX), for Paril's review
+## The words (TX)
 
 ```
 ## Not yet confirmed
@@ -65,7 +65,7 @@ The user asked svapna to remember these for this project. Follow them where they
 
 ## Checked against the source (C)
 
-- **C1** At every daemon start each item is compared with its sources (S20): the `remembered` record or the preferences file must exist, name this item's id and hold the same typed text, compared as W5 does. The comparison only reads, so it doesn't wait for D1's `recover()`. No task opens before it is done. An item that doesn't match is hidden at once, and C2 is carried out after `recover()`. A source that can't be read just now keeps the item, and is checked at the next start.
+- **C1** At every daemon start each item is compared with its sources (S20): the `remembered` record or the preferences file must exist, name this item's id and hold the same typed text, compared as W5 does. The comparison only reads, so it doesn't wait for D1's `recover()`. No task opens before it is done. An item that doesn't match is hidden at once, and C2 is carried out after `recover()`. A source that can't be read just now keeps the item, and is checked at the next start. After a fresh start (D1 SF3) a `remembered` record from before it makes no item, and the box's lines make theirs anew.
 - **C2** When the source is there and the text differs, the item gets the source's text. When the chat is there without the record, or the preferences file is missing or lacks the line, that source is removed. The next note says how many items went this way, without their text. A damaged or newer preferences file keeps its items.
 - **C3** When the chat was deleted, the item stays, unless the user ticked it in the delete dialog (Q18, D10a). An item forged with the id of a chat that never existed looks the same and is kept; that is inside the risk accepted in Q21.
 - **C4** While the daemon runs, its own copy is the truth.
@@ -115,10 +115,12 @@ The user asked svapna to remember these for this project. Follow them where they
 ## For Paril
 
 - **D9-P1 The text in TX,** as planned (package table, D9).
+  - **Paril, 23 Dec 2026: yes, as written.**
 - **D9-P3 An item that no dream ever looks at.** With dreams off, `/remember` would slowly become a memory that nothing checks.
   - (a) Show it to the agent for ever. The user typed it and can drop it.
   - (b) Show it for 7 days without a dream's look, then keep it on screen only, with "turn dreams on" beside it.
   - **Recommended: (b),** by the planner and Fable (SL9).
+  - **Paril, 23 Dec 2026: (b).**
 
 For information: `/remember` works from the next task on, not in the running one, because the list is fixed at task start (dreams.md section 7). The chat says "Noted for the next task." For the same reason a task that stays open for days keeps showing an item that was dropped meanwhile.
 

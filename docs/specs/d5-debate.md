@@ -45,16 +45,18 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
   | Kind | Needs |
   |---|---|
   | a preference, convention or behaviour the validator confirms as a standing rule, on a `typed` source | 1 |
+  | a preference or convention, on a `typed` source that is a correction (SO8) | 1 |
   | preference | 2 tasks; at most one a reply (S35) |
   | AI failure | 2 tasks |
   | convention, pointer | 2 tasks |
   | behaviour | 4 tasks, with at least 5 active days from the first to the last, both counted |
 
 - **SO3 A reply** counts for a preference only, and only when a `typed` source states the same thing by itself (S39). The validator says so with `reply_supported`, and code counts the reply only when that is true.
-- **SO4 Worth a debate.** A candidate is debated when the count could be met tonight: it has enough sources, or one of its `typed` sources carries the `standing_rule` hint or is a waiting item, or US2 paired it. For a `rejectedBefore` candidate only SO6's numbers count.
+- **SO4 Worth a debate.** A candidate is debated when the count could be met tonight: it has enough sources, or one of its `typed` sources carries the `standing_rule` hint or is a waiting item, or it is a preference or convention with a correction (SO8), or US2 paired it. For a `rejectedBefore` candidate only SO6's numbers count.
 - **SO5 Not again without news.** After a debate, a candidate is debated again only once it has a new source.
 - **SO6 After the user's rejection** (Q10): a `rejectedBefore` candidate needs 3 sources sent after the rejection, or the kind's number if that is higher, and at least two of them `typed`. When the user says it again with `/remember`, one is enough. The skeptic is always told.
 - **SO7 Expiry.** A candidate with no new source for 20 active days, or 60 calendar days in a project nobody opens, is dropped, and the trace says so. An item of the waiting list leaves with it. What the user rejected never expires.
+- **SO8 A correction said once** (D5-P2). A `typed` source is a correction when its message is the one that corrected its task (D2 CO3 `words`), or when its observation carries D4's `corrects_agent` hint, which also covers words typed while the task is still open. A reply isn't one, and neither is a task corrected through git alone. Such a memory isn't `stated`, and it waits its three days on the bench like any other.
 
 ## Candidates (CA)
 
@@ -196,7 +198,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 ## The trial nights
 
 - **TN1** Before a trial night's verdicts are shown, the page lists that night's candidates without them, and Paril marks each keep now, keep if repeated, or never (section 17). Then code compares, with D0's rule on outcomes: stored, waiting, rejected.
-- **TN2 The pass rule** is fixed before the first night. **[Paril, D5-P1]**
+- **TN2 The pass rule** is fixed before the first night.
 - **TN3 The arithmetic.** The limit is inclusive and isn't rounded. "Keep now" that was rejected costs 1, one that only waits costs a half. Each candidate counts once, on the first night it is listed, and an undebated one counts as waiting. Ten nights with fewer than 15 end without a pass, and Paril decides.
 
 ## Acceptance checks
@@ -233,10 +235,12 @@ Scripted answers only, no paid call.
   - (a) Nothing you mark "never" is stored, and at most one in five outcomes differs from your marks. A miss on the strict side (it waits where you would keep) counts half, because waiting costs one more mention and a wrong memory costs weeks. A mark that goes against one of your own rules is scored by the rule. With fewer than 15 candidates after five nights, the trial goes on until there are 15, for at most ten nights.
   - (b) Only the first condition, and you judge the rest by reading.
   - **Recommended: (a),** by the planner and Fable.
+  - **Paril, 23 Dec 2026: (a).**
 - **D5-P2 A correction said once.** In the re-test, "no, test folders go there" was held back because it was said once and not as a rule. Q5 says such a preference needs two tasks.
   - (a) Keep two.
   - (b) One is enough, for a preference or a convention, when the typed words correct something the agent did, after the task or while it is still open. It still needs the validator's yes and three days on the bench. For words inside an open task, Stage A marks one more hint (`corrects_agent`).
   - **Recommended: (b),** by Fable and the planner. Being corrected twice for the same thing is what memory is there to prevent. It changes a number you decided. Fable proposed it for preferences after a finished task; the test author showed that this would miss the very example above, so the planner widened it.
+  - **Paril, 23 Dec 2026: (b).**
 
 ## Settled by the reviewer
 

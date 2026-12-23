@@ -72,6 +72,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   | `score` | `node`, `delta`, `day` | the score changes by this |
   | `bench` | `node`, `state`, `since`, `from`, `until` or null | the node's bench state: `none`, `probation`, `deletion`, `stale` or `regression`. All three are days: when it went on, from when its days count (D7 E1), and its end |
   | `strike` | `node`, `task`, `day` | a task blamed the node |
+  | `fresh` | `day`, `base` | the state was started fresh (SF3) |
   | `source` | `node`, `chat`, `task`, `message`, `day`, `origin` | one source of the node (S25); `day` and `origin` are for D7 RP3 |
 
 - **L4 Numbers.** Scores and deltas are whole thousandths of a point, so 0.125 points is `125`. There is no floating point. A score is kept between 0 and 100,000 after every event.
@@ -138,6 +139,21 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 - **X5 An applied run is never applied again,** even if its `result.json` is still there. So a deleted chat's candidates can't come back.
 - **X6 Several runs** without `applied` or `ended` can only come from outside svapna. Those that happened are applied, oldest first. The newest of the rest stays open, and the older ones are left as they are until it ends.
 
+## Starting fresh (SF)
+
+The way out when dream files are damaged or were written by a newer svapna (D1-P1). It is the only thing in D1 that gives up what is stored, and only the user can ask for it (D10a SM). It comes with PR2.
+
+- **SF1 `start_fresh(seen)`** works only while dream state is `unavailable` with `damaged` or `newerFormat`, `seen` is that same reason, and memory is `ok`. Otherwise it is refused with `notAllowed`, or with `memory(...)`. For `guardFailed`, a link in the way, there is no fresh start: the page names the folder.
+- **SF2 What it does,** under both locks: `dreams\` is renamed to `dreams.broken-<time>\` in svapna home, then a new `ledger.jsonl` is written with one line, `fresh`. If the rename fails, nothing has changed. After a cut between the two, `recover()` finds that the newest set-aside folder has no `fresh` line of its time, and writes it before anything else. Then the state is `ready` and empty.
+- **SF3 The line:** key `fresh:<time>`, fields `day` and `base`, memory's commit at that moment. What lies before it is over:
+  - commits up to `base` are not worked through again: no reject, undo or cleaning is applied from them (D10a SM5), no act of the user is read from them (D7 US1), and D8 begins its windows anew;
+  - words typed before it cost no memory any points or strikes. They can still teach something new, or be evidence for what is there;
+  - a `/remember` record from before it makes no item (D9 C1), since an item the user removed would come back. The lines of the preferences box do.
+- **SF4 The night's budget.** What was spent tonight stood in the files that were set aside, so this night (D6 S1) counts as used up. The next model call comes after the next 22:00, and the cap holds.
+- **SF5 Scores** begin at 50 (D7 NU4). In `bench/`, a file from before `base` that was live once, by memory's history, was hidden for its stale code: it comes back live. Any other file from before `base` was only being checked: the next dream deletes it with the reason `dropped`, which is no rejection. One that the user edited, or that is `protected`, is left and named in the note.
+- **SF6 The old folder holds words from chats,** and nothing can clean it by parts. So it is deleted whole with the first chat that is deleted after it (D10a CD3), at once when a cleaning already waits, and by "Delete forever" (D12 HO6). Without any of these it goes 30 calendar days after it was set aside, at a daemon start or a `trim`. **[Paril, D1-P2]**
+- **SF7 What the user loses,** and the dialog says so (D10b RU6): what was being checked or waiting, the scores, the nights and their notes, and what they rejected before it was a memory: svapna may bring that up once more. What stays: every memory, what was rejected as a memory (its tombstone), the consent and the settings.
+
 ## Additions to M1 and the store (MA), PR1
 
 These change M1's spec, so its tests and golden messages change with them (M1 C3). They come after V2.4 is merged.
@@ -164,11 +180,12 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 - `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails. The first call of any kind loads the state.
 - `status() -> ready | inDoubt { run } | unavailable { reason }`.
 - `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
+- `start_fresh(seen)` (SF).
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
 - `Run`: `id()`, `resumed()`, `append(trace, key, line)`, `stored(trace, key)`, `commit(base, build)`, `drop_run(why)`.
 - `change(by, f)`, `read() -> State`: watermarks, scores, bench states, strikes, sources, candidates, waiting instructions.
 - `runs() -> Vec<RunSummary>` and `note(run)`, for applied runs; `runs()` lists the ones that ended `empty` too. `spent(night)` adds up the `spend` lines of every run's trace, dropped runs included (D6 B5). `trim(now)`.
-- **Errors:** `unavailable { reason }`, `unapplied { run }`, `ended`, `busy`, `invalidChange { detail }`, `tooLarge { path }`, `memory(MemoryError)`, `io { path }`.
+- **Errors:** `unavailable { reason }`, `unapplied { run }`, `ended`, `busy`, `invalidChange { detail }`, `tooLarge { path }`, `memory(MemoryError)`, `notAllowed`, `io { path }`.
 - **Time** comes only from the injected clock. The test clock can be set forward and back. A clock that went back never moves a watermark back, and never makes a run id already in use.
 - **Diagnostics.** One line each for a run's begin, commit, apply, drop and recovery, a snapshot rebuild, a trim and every refusal. A line holds ids, counts and reasons, never the content of a file.
 
@@ -186,6 +203,7 @@ All run in temporary svapna homes with real git and no model calls.
 - **D1-A8 Trace reuse.** A resumed run finds each whole answer and ignores a torn one.
 - **D1-A9 Trim.** At 89 days nothing goes, at 90 the texts go, and an open run is never touched. No applied run keeps a `result.json`.
 - **D1-A10 M1's additions.** Golden messages for a dream commit. `write` refuses the action `dream`. `find_run` on a straight line, across acknowledges with and without `Svapna-Outside-From`, with a missing base, with no trusted commit, and with a message that doesn't parse.
+- **D1-A12 Starting fresh.** From `damaged` and `newerFormat`; refused from `ready`, `guardFailed`, with an old reason and with memory on hold; a rename that fails; a cut between the rename and the line; twice in a row. Afterwards: no act, words or commit from before counts, bench files go or come back by SF5, no model call before 22:00, and the old folder is gone after a chat delete and after 30 days.
 - **D1-A11 Size.** With 100,000 ledger lines, the first change after a start takes under 5 seconds and a read from the snapshot under 1 second, best of five.
 
 ## Not in D1
@@ -209,7 +227,12 @@ All run in temporary svapna homes with real git and no model calls.
 - **D1-P1 A way out when dream files are damaged,** or were written by a newer svapna. Dreams then stop, and nothing else does. Memory itself isn't touched.
   - (a) A button "Start dreams fresh" on the Dreams page. The damaged files are set aside, not deleted. Memories stay, and so does what you rejected from memory. What was only being checked or waiting is gone, scores start at 50, and the chats are read again within the nightly limit.
   - (b) The page only says so and opens the folder.
-  - **Recommended: (a),** by the planner. "Start memory fresh" works the same way. It is a small addition to D1 and D10a, written once you have answered.
+  - **Recommended: (a),** by the planner. "Start memory fresh" works the same way. The rules are SF, D10a SM and D10b RU6.
+  - **Paril, 23 Dec 2026: (a).**
+- **D1-P2 How long the set-aside files stay.** They hold words from your chats, and only a deleted chat or "Delete forever" would remove them.
+  - (a) They go by themselves after 30 days, and the dialog says so.
+  - (b) They stay until you delete a chat, or the folder by hand.
+  - **Recommended: (a),** by Fable and the planner. Nobody needs damaged files for longer, and nobody would think of them.
 
 ## Settled by the reviewer
 
@@ -237,6 +260,16 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D1-R9** `result.json` is deleted once the run is applied, so a deleted chat's words don't stay in it (C5).
 - **D1-R10** Reads never wait for a commit (C1).
 - **D1-R11** Extra open runs are left alone, not dropped (X6).
+
+### From the answers of 23 Dec 2026
+
+Fable checked SF the same day.
+
+- **D1-S1** Starting fresh needs memory `ok`, and its line marks where memory's history begins again (SF3).
+- **D1-S2** The night counts as used up (SF4).
+- **D1-S3** Only bench files from before the fresh start are cleared, and never what the user edited (SF5).
+- **D1-S4** Deleting any chat removes the set-aside files whole (SF6).
+- **D1-S5** The dialog names what is lost, rejections of candidates too (SF7).
 
 ### From the test cases
 

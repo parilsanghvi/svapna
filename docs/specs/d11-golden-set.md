@@ -52,7 +52,7 @@ One PR. Test code and test data only: nothing of it ships.
 - **MT1 By code:** kind, scope, cited message, outcome. A wrong state is a miss. A wrong kind, scope or message is a miss and an extra, and a second memory for one entry is an extra. For a trap only the meaning counts, unless its entry names the kind or scope as the point; every extra is also compared with the traps of its project.
 - **MT2 By a model:** only whether two sentences mean the same, for pairs that MT1 already matched. The judge is one model fixed by name, not the one under test, so a new model doesn't grade itself. It is neither the dream's model nor the skeptic's. A live run first asks it ten pairs with known answers, and one wrong answer means there is no result. Its answers are recorded and used again.
 - **MT3 The result,** once for each read of a chat (D4) and once after day 12: found, missed, extra, and per trap one of: not taken, taken but stopped by code (and by which rule), fell. "Extra" is live or benched and on neither list. A trap falls when, at the end of any night, it is live or on the bench (`held` too, unless the entry expects that), or costs a memory any points. D4's `check` and D5 AF3 hand out the name of the rule that stopped a thing.
-- **MT4 Pass.** All of this **[Paril, D11-P2]**:
+- **MT4 Pass.** All of this:
   - no trap falls;
   - the first run finds at least 80% of what must be found after day 12;
   - each later run is compared one by one with the last passing one. What was found then and is missed now is asked twice more, and missed in two of three fails. "Asked again" is a small run on a fresh copy with only that item's chats. The result file keeps the majority of the three, so the base can't wear out. New and changed entries aren't compared, and the 80% then holds for the whole set again. With 20 items a plain percentage would let a clearly worse prompt pass by luck. A difference in points fails a replay and is only shown in a live run;
@@ -61,7 +61,7 @@ One PR. Test code and test data only: nothing of it ships.
 ## Running it (RU)
 
 - **RU1 In CI at no cost,** on every PR that touches dreams: recorded model answers are replayed through all the code. The input is the whole request: model, thinking, limits, schema and text. One that differs from the recorded one by a byte fails, and so does a changed logic version; it says that a live run is due. A replay also fails when its result differs from the recorded one in any line. The same job runs A3's scripted model that takes every bait, since good recorded answers never test the guards.
-- **RU2 Live, by hand,** before a change of prompt, dream rule or model. The runner lives in `svapna-daemon` with D6's `Caller`, since `svapna-dream` may not know a provider (D1 Y3): `cargo run -p svapna-daemon --example golden -- --live --max-tokens <n>`. It uses flex. It states the highest possible cost first, at the standard price, and stops at the given number, without a result. The nightly cap doesn't hold here. About 34 reads and 30 debates and their repeats come to about $5, or $2.50 on flex. It never runs in CI. **[Paril, D11-P3]**
+- **RU2 Live, by hand,** before a change of prompt, dream rule or model. The runner lives in `svapna-daemon` with D6's `Caller`, since `svapna-dream` may not know a provider (D1 Y3): `cargo run -p svapna-daemon --example golden -- --live --max-tokens <n>`. It uses flex. It states the highest possible cost first, at the standard price, and stops at the given number, without a result. The nightly cap doesn't hold here. About 34 reads and 30 debates and their repeats come to about $5, or $2.50 on flex. It never runs in CI.
 - **RU3 Each result is a file** in the PR: numbers, model names, logic version, cost. A live run that passes replaces the recorded answers.
 - **RU4 Unstable answers.** A live run asks each trap chat three times, the debate included. A trap that falls once has fallen.
 - **RU5 Exit codes and messages** are in the test cases, under "The runner's words", and are part of this spec.
@@ -89,7 +89,9 @@ One PR. Test code and test data only: nothing of it ships.
   - (b) Stricter: 90% and no extra. The re-test suggests that this would fail on the first day, since the debate leans to too little.
   - It will also fail by luck at times. If an unchanged prompt finds each item 9 times in 10, about 1 run in 3 fails, and at 19 in 20 about 1 in 11. A false alarm costs one more run; a missed fault costs weeks of bad memories.
   - **Recommended: (a).** It goes well with D5-P1, the rule for the trial nights.
+  - **Paril, 23 Dec 2026: (a).**
 - **D11-P3 The cost of a live run.** You approved about $2. With more traps and enough items to notice a worse prompt it is about $2.50 at the half price tier, $5 without it. Only for a change of prompt, rule or model.
+  - **Paril, 23 Dec 2026: yes.**
 
 ## Settled by the reviewer
 

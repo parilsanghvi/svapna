@@ -6,7 +6,7 @@
 
 ## What this package delivers
 
-The numbers that will show whether tasks go better or worse after a dream. It records, and a small program for us reads the records. It never changes memory. The response (taking back a harmful dream) is built only if these records show that it would work.
+The numbers that will show whether tasks go better or worse after a dream. It records. The user sees the result on the Dreams page, and a small program shows us all of it. It never changes memory. The response (taking back a harmful dream) is built only if these records show that it would work.
 
 One small PR. No model call.
 
@@ -37,8 +37,14 @@ Only when asked, never stored.
 
 ## Who sees it (SH)
 
-- **SH1** A program for us: `cargo run -p svapna-dream --example report -- <svapna home>` reads the ledger and prints WO1 to WO6, for each dream and in all. It has its own read-only pass over the file, since opening dream state may repair things. It writes nothing. The exact form is in the test cases (T-D8), under "Shapes used", as are the fields of the events; both are part of this spec. svapna's users don't see these numbers. **[Paril, D8-P1]**
+- **SH1** A program for us: `cargo run -p svapna-dream --example report -- <svapna home>` reads the ledger and prints WO1 to WO6, for each dream and in all. It has its own read-only pass over the file, since opening dream state may repair things. It writes nothing. The exact form is in the test cases (T-D8), under "Shapes used", as are the fields of the events; both are part of this spec.
 - **SH2** Each rate carries its count. For a project's rates over all its tasks it says "too few to tell" under 20 tasks, and for a project with no gate "no tests to compare".
+- **SH3 For the user** (D8-P1): D10a's `dream.report {}` gives the same numbers as data, by the same pure code, over a read-only pass of its own that takes no lock. D10b DP6 shows them. It has:
+  - the newest 10 windows that are full for at least one rate, each with its dream, its day, its project and both rates before and after, always as counts beside the percentage;
+  - how many windows were cut short, and how many aren't full yet, as two numbers;
+  - WO4's two counts: drops after a dream, and drops on days without a promotion, each as "<n> of <m>". When either *m* is under 5 it says "too few to tell" instead.
+
+  It never says that a drop would have led to anything, and gives no advice.
 
 ## The decision this feeds
 
@@ -54,6 +60,7 @@ In the reviewer's simulation, with promotions on 7 of 10 nights, all of a light 
 - **D8-A4** Exactly 25 points and just under. Days without a promotion get the same check.
 - **D8-A5** Two runs of the report give the same bytes, and nothing is written.
 - **D8-A6** A chat deleted 31 days ago changes no number of the report.
+- **D8-A8 For the user.** `dream.report` over the ledgers of A1 to A4 gives the same numbers as the program; 9, 10 and 11 full windows; 4 and 5 days to compare; none yet; dream state unavailable.
 - **D8-A7** No text, path or model name is in either event.
 
 ## Not in D8
@@ -62,7 +69,7 @@ In the reviewer's simulation, with promotions on 7 of 10 nights, all of a light 
 
 ## Must nots
 
-- Never act on a number in this package.
+- Never act on a number in this package, and never tell the user that a number proves something.
 - Never show a rate without its count.
 
 ## For Paril
@@ -70,7 +77,8 @@ In the reviewer's simulation, with promotions on 7 of 10 nights, all of a light 
 - **D8-P1 Do users see these numbers?** Where: the draft of the Dreams page had a small table, "Is it helping?".
   - (a) No. The numbers are for our decision after 8 weeks, and we read them with a small program. A user would see "too few to tell" for weeks, and then a number that chance moves as much as dreams do.
   - (b) Yes, as a table on the Dreams page.
-  - **Recommended: (a),** by the reviewer and the planner. The specs of the screens (D10b) are written for (a).
+  - **Recommended: (a),** by the reviewer and the planner.
+  - **Paril, 23 Dec 2026: (b).** The rules are SH3 and D10b DP6.
 
 ## Settled by the reviewer
 
@@ -80,6 +88,7 @@ Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
 - **D8-G2** The decision comes after 8 weeks, whatever the number of dreams.
 - **D8-R1** Each task keeps, as ids, what memory it saw (RE1).
 - **D8-R2** Tasks without a verdict count as not corrected (WO1).
+- **D8-S1** The user's table has the 10 newest full windows, the cut ones as one number, and counts, not shares (SH3; Fable, 23 Dec 2026).
 - **D8-R3** The drop is compared with days on which nothing was promoted (WO4).
 
 The test author's 19 questions were settled by the planner the same day. The ones that matter most: changes by the user are recorded with their time and project (RE4), a task with no known memory is in no window, and the system prompt and the thinking level are recorded too (RE1).

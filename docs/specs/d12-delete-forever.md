@@ -13,9 +13,9 @@ One PR for the daemon. The button and dialog are D10b's pattern (M5 DR), in the 
 ## What goes (WH)
 
 - **WH1 For one memory id:** every version of its file in `nodes/`, `bench/` and `tombstones/`, in every commit of `live`. Kept and rejected refs that reach one of them are deleted whole, and the dialog says how many.
-- **WH2 In dream state:** its candidate and rejections, trace lines of its candidate and sources, found by their ids, its ledger events, notes' lines, and a waiting item it came from.
+- **WH2 In dream state:** its candidate and rejections, trace lines of its candidate and sources, found by their ids, its ledger events, notes' lines, and a waiting item it came from. Dream files that were set aside (D1 SF) can't be searched, so those folders go whole.
 - **WH3 Copies in links.** Other memories never hold its title, only its id. A link to it is removed in every version.
-- **WH4 What can't go,** and the dialog says so: the chat it came from (deleted on its own), chats in which the agent opened this memory or declared it, whose records hold its text or title (found from `taskFinished.memories` and the stored `memory.applied`), start records that showed its waiting item, which still hold its text, records of tasks that show its id, what the provider was sent, backups the user made, and what other memories say in their own words. Folders of a memory or of dream files that were set aside (M1 B, D1 SF) are named with their path. svapna doesn't change them here (M1 B7).
+- **WH4 What can't go,** and the dialog says so: the chat it came from (deleted on its own), chats in which the agent opened this memory or declared it, whose records hold its text or title (found from `taskFinished.memories` and the stored `memory.applied`), start records that showed its waiting item, which still hold its text, records of tasks that show its id, what the provider was sent, backups the user made, and what other memories say in their own words. Folders of a memory that was set aside (M1 B) are named with their path. svapna doesn't change them (M1 B7).
 
 ## How (HO)
 
@@ -24,7 +24,7 @@ One PR for the daemon. The button and dialog are D10b's pattern (M5 DR), in the 
 - **HO3 The map** from old to new commit ids goes in `memory.rewrites.jsonl`. Task records keep the old ids. A reader that meets one looks it up: M3's pin of a stopped task, M4's history. D7's keys that hold a commit id only need to stay unique, and D8 and D10a find a dream's commit by its trailer. The PR lists each. The file holds commit ids only.
 - **HO4 The switch.** The new line is written beside the old one, read back whole, and checked by M2 at its tip. Then `pending` and `live` move as in M1 W4, and M1 K7 settles a cut there: `live` at the new tip is finished, anything else falls back. Kept and rejected refs that go are deleted in a step of their own after it.
 - **HO5 Then the old objects go:** all git logs of refs are absent already (M1 G); `gc --prune=now`; then svapna looks for each removed blob id and says so if one is still there.
-- **HO6 Dream state** is cleaned as D10a CD3 does, by id, under D1's state lock. The ledger is written whole without the lines, then renamed. From a line that lists several memories (D7 `decay` and `look`, D8 `dreamed` and `taskMemory`) only this id is taken out, so a night or a task doesn't vanish with it. Its snapshot and the known keys are rebuilt.
+- **HO6 Dream state** is cleaned as D10a CD3 does, by id, under D1's state lock. The ledger is written whole without the lines, then renamed. From a line that lists several memories (D7 `decay` and `look`, D8 `dreamed` and `taskMemory`) only this id is taken out, so a night or a task doesn't vanish with it. Its snapshot and the known keys are rebuilt. Every `dreams.broken-<time>\` folder is deleted, without following a link.
 - **HO7 The journal.** `memory.forget.json` holds the id and the step reached: build, switch, refs, `gc`, dream state. Each step can be repeated. After a cut, the next start goes on from there before anything reads memory. Up to HO4's switch, giving up is possible and leaves everything as it was. After it, there is only forward.
 - **HO8 It leaves no name.** After the end, no file of memory or of dream state holds the memory's title or text, and the journal is deleted. svapna could learn the same thing again (Q19); the dialog says so.
 
@@ -64,6 +64,6 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D12-G1** svapna's own code rebuilds the commits (HO2).
 - **D12-G2** Old commit ids are looked up in a map; task records aren't rewritten (HO3).
 - **D12-G3** It is a second step after a normal delete (DG1).
-- **D12-R1** Set-aside folders are named, not changed (WH4).
+- **D12-R1** Folders of a set-aside memory are named, not changed (WH4).
 - **D12-R2** The dialog says which chats still hold the text or the title (WH4). Chats in which the agent declared the memory were added on 23 Dec 2026, after a ruling on V2.4.
 - **D12-R3** Every step can be repeated after a cut (HO7).

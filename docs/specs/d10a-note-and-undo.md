@@ -28,15 +28,17 @@ Everything the user can see of a dream and do about it, as daemon methods.
   - **cost:** tokens in and out, by model, and how many ran at the standard price.
 - **NO3 No note** when a night has nothing in "learned", "being checked", "needs you" or "gone", and nothing in "not done" that the last note didn't already say. "Needs you" and "being checked" count only for what is new since the last note, or in the last week of D5 BE7, so nobody gets the same note every morning. Tokens alone make no note. `build` then returns none, and D1 C4 decides whether the run is `empty`.
 - **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone comes with `gone: true` and no title, and reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
-- **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
+- **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note that NO7 lets it show, on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
 - **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`. The offer to merge is only in the night's note, since keeping both copies is fine.
+
+- **NO7 The next day only** (D6-P1). A day starts at 05:00 local time. A run's note may be shown from the first 05:00 after the run ended: after a run at 02:00 that same morning, after one at 11:00 the next. So svapna never puts its questions to the user on the day it worked while they did. This holds for the card and for the number in the sidebar, which counts what needs the user and stands in a note that may be shown. The Dreams page hides nothing: who opens it sees everything at once. `dream.notes` says `from`, the time a note may be shown, and `later: true` on what needs the user and stands only in later notes. At that 05:00, or on waking, the daemon sends `dream.changed`. A question stays on the page until it is done (NO6).
 
 ## Consent and settings (CO)
 
-- **CO1 The question** (Q13) is asked once, when both hold: `dreams.enabled` isn't set, and the user has 3 finished tasks (onboarding, discarded and abandoned ones don't count). `dream.consent { enabled, providers }` answers it. Closing the card (`dream.consentClosed`) isn't an answer; it comes back the next day, and is shown three times in all. Unanswered after that means off. **[Paril, D10a-P2]**
-- **CO2 What the card must say:** that svapna sends parts of your chats to your model provider at night, uses your key, what it costs on a usual day, the nightly limit, that svapna then starts with Windows and keeps a plugged-in PC awake for the run (D6 L1, P4), and that rules come only from words you typed. Its words are Paril's. **[Paril, D10a-P1]**
-- **CO3 Settings:** on or off, the nightly token limit, the dream model and the skeptic's model. Starting with Windows follows dreams (D6 L1). `dream.settings` reads them, `dream.setSettings` writes them to `config.toml` as P1.2 C does.
-- **CO4 Nothing is sent without the card's yes.** Only `dream.consent` sets `enabled` to true; `dream.setSettings` can switch dreams off, never on. No call with the role `dream` or `dreamSkeptic` is made unless `enabled` is true at that moment and CO5 holds. `enabled = true` typed into the file without a stored yes counts as not answered.
+- **CO1 The question** (Q13) belongs to setup (D10a-P2). It is asked from the first start on, as soon as the provider's key is saved, and stands in the empty new-chat view until it is answered. Someone who had svapna before gets it at the first start of the version that switches dreams on. `dream.consent { enabled, providers, keepAwake }` answers it, with yes or no, and then svapna doesn't ask again. Closing the app is no answer. Until dreams are switched on in the product (D6 T1's constant) nothing asks.
+- **CO2 What the card must say:** that svapna sends parts of your chats to your model provider, the ones you already have too when there are any; when: at night, or in quiet moments and while svapna is open by day (D6 S8); that it uses your key, what it costs on a usual day, and the nightly limit; that svapna then starts with Windows (D6 L1); and that rules come only from words you typed. Beside it stands one tick, off at first: svapna may keep a plugged-in PC awake for a dream (D6 P4). Its words are Paril's. **[Paril, D10a-P1]**
+- **CO3 Settings:** on or off, the nightly token limit, keeping the PC awake, the dream model and the skeptic's model. Starting with Windows follows dreams (D6 L1). `dream.settings` reads them, `dream.setSettings` writes them to `config.toml` as P1.2 C does.
+- **CO4 Nothing is sent without the card's yes.** Only `dream.consent` sets `enabled` to true; `dream.setSettings` can switch dreams off, never on. Keeping the PC awake sends nothing, so it can be switched both ways there. No call with the role `dream` or `dreamSkeptic` is made unless `enabled` is true at that moment and CO5 holds. `enabled = true` typed into the file without a stored yes counts as not answered.
 - **CO5 The yes names the providers** the card showed. It is stored with them, and they are checked at each request. A dream or skeptic model of another provider is refused until `dream.consent` is given again for it, since it sends chats to someone the user never agreed to.
 
 ## Methods (SM)
@@ -56,12 +58,14 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | `dream.accept { id, base }` | releases an action habit (AC) |
   | `dream.undoPreview`, `dream.undo { run, base }` | UD |
   | `chat.deletePreview { chatId }` | CD |
-  | `dream.consent`, `dream.consentClosed`, `dream.settings`, `dream.setSettings`, `dream.noteSeen` | above |
+  | `dream.report {}` | whether dreams help, as D8 SH3 says |
+  | `dream.startFresh { seen }` | D1 SF; `seen` is the reason the user read |
+  | `dream.consent`, `dream.settings`, `dream.setSettings`, `dream.noteSeen` | above |
 
 - **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left. `dream.changed {}` goes to every window after a run is applied and after each change by one of these methods, and after the cleaning of a deleted chat. `base` is the commit the user read the text at; `dream.run` and `dream.items` give it as `commit`. When the memory's text has changed since (the fields that D3 OPS4 compares; new evidence, a link or a move don't count), the answer is `staleBase`.
 - **SM3** Everything that changes memory goes through M4's writer as the user's commit, or through D3 in a dream's. D10a adds no third way.
 - **SM4 Busy.** While a run is in doubt (D1 X4), a change is refused with `dreamStateBusy`. While a dream runs, changes go through: the run takes them in at its commit (D3 WR6).
-- **SM5 One commit point.** For reject, undo and ticked memories of a deleted chat, the memory commit is the commit point. Everything else (the events, the candidate's state, the waiting item, scores) is worked out from that commit's trailers and tombstones. It is applied at once, and again at each start, before a task opens and before each run until it is done. What the commit removed is hidden from new tasks at once, so a rejected instruction is never shown again.
+- **SM5 One commit point.** For reject, undo and ticked memories of a deleted chat, the memory commit is the commit point. Everything else (the events, the candidate's state, the waiting item, scores) is worked out from that commit's trailers and tombstones. It is applied at once, and again at each start, before a task opens and before each run until it is done, but never from commits before a fresh start (D1 SF3). What the commit removed is hidden from new tasks at once, so a rejected instruction is never shown again.
 
 ## Accept (AC)
 
@@ -99,10 +103,10 @@ Everything the user can see of a dream and do about it, as daemon methods.
 
 ## Deleting a chat (CD)
 
-- **CD1 The dialog** (Q18) lists the memories, stale ones too, and waiting items that rest on this chat, by the ledger's sources, unticked. When dream state can't be read, the delete is still offered; the dialog says that the list is missing and that no memory will be deleted. What isn't a memory yet always goes. That includes a memory on probation that no longer passes D3 CK2 without this chat: it is deleted in the same user commit with the reason `dropped`, and doesn't count as rejected. One with enough other evidence loses only these items.
+- **CD1 The dialog** (Q18) lists the memories, stale ones too, and waiting items that rest on this chat, by the ledger's sources and by the hashes in the memories' own evidence (D3 FM3), so that a fresh start (D1 SF) loses none, unticked. When dream state can't be read, the delete is still offered; the dialog says that the list is missing and that no memory will be deleted. What isn't a memory yet always goes. That includes a memory on probation that no longer passes D3 CK2 without this chat: it is deleted in the same user commit with the reason `dropped`, and doesn't count as rejected. One with enough other evidence loses only these items.
 - **CD2 Order.** The chat's own delete (P1.2 S41) records the choice first. Then dream state is cleaned. Then ticked memories are deleted, as one user commit; their children stay (M4's `keepUnder`). What the choice takes away is hidden from new tasks at once. Each step can be repeated, and is finished at the next start after a cut.
-- **CD3 What goes from dream state:** the chat's sources and contradictions in every candidate and rejection, and evidence that waits under a memory's id; the verdict and text kept with a candidate that rested on it; a candidate left with no source; `.torn` files; its lines in the traces of every run, an open one included; ticked waiting items. Every trace line carries `chats`, the ids it rests on, and one that rests on more than one chat goes too. The trial's copy (D6 T2) isn't cleaned.
-- **CD4 If dream state is busy** (a run in doubt, or damaged), the chat is deleted at once, and the cleaning waits. The choice is kept in the chat's `deleted.json` (P1.2 S41) until all of it is done, and the 30-day job leaves that file until then. Ticked memories wait with it. It is tried again at each start, before each run, and right after any `recover()` that settles a run. It is never dropped. No run starts while a purge waits.
+- **CD3 What goes from dream state:** the chat's sources and contradictions in every candidate and rejection, and evidence that waits under a memory's id; the verdict and text kept with a candidate that rested on it; a candidate left with no source; `.torn` files; every `dreams.broken-<time>\` folder, whole, since damaged files can't be cleaned by parts (D1 SF6); its lines in the traces of every run, an open one included; ticked waiting items. Every trace line carries `chats`, the ids it rests on, and one that rests on more than one chat goes too. The trial's copy (D6 T2) isn't cleaned.
+- **CD4 If dream state is busy** (a run in doubt, or damaged), the chat is deleted at once, and the cleaning waits. The choice is kept in the chat's `deleted.json` (P1.2 S41) until all of it is done, and the 30-day job leaves that file until then. Ticked memories wait with it. It is tried again at each start, before each run, and right after any `recover()` that settles a run. It is never dropped, by a fresh start neither. No run starts while a purge waits.
 - **CD5 A run in progress** learns of it at its next step and leaves out everything from that chat (D4 R6). An answer to a request that held its text isn't stored. The cleaning and the run never write a trace at the same time.
 - **CD6 What stays,** and the dialog says so: memories and waiting items not ticked stay, with their snippets; ticked ones stay in memory's history until "Delete forever" (D12); a waiting item's words stay in the start records of tasks in other chats that were shown it; tasks that had a ticked memory in their root slot, and chats in which the agent opened it, still hold its text; a rejection keeps its one-line claim, and the tombstone of a deleted memory its title, and of a rejected or undone one its summary; a benched text stays in memory's history; the chat's task records, with the agent's summaries, stay for 30 days (P1.2 S41).
 - **CD7 Automatic retention** (S16) removes only the chat. Nothing in this section runs.
@@ -119,7 +123,9 @@ Everything the user can see of a dream and do about it, as daemon methods.
 ## Acceptance checks
 
 - **D10a-A1 Notes.** One for each part of NO2 alone; a night with nothing; five unseen nights; a memory deleted after the note.
-- **D10a-A2 Consent.** No answer, closed three times, yes, no, a broken setting, `enabled` through the settings method, a model of another provider, switched off during a call.
+- **D10a-A2 Consent.** No key yet, no answer, the app closed with the card open, yes, no, each with and without the tick, a broken setting, `enabled` through the settings method, a model of another provider, switched off during a call.
+- **D10a-A10 The next day only.** A run that ends at 04:59, 05:00, 11:00 and 23:00; five nights; a window that stays open; a PC asleep at 05:00; `/dream now`.
+- **D10a-A11 Fresh.** `dream.startFresh` with the right and an old reason; with a chat's cleaning waiting; then a chat delete whose memories are found by their hashes.
 - **D10a-A3 Accept.** Before the bench day, after it, never, twice; on something that isn't held.
 - **D10a-A4 Reject** a live memory with children, a benched one, a candidate, one with a waiting item; then the same claim with 2 and 3 new sources, and with `/remember`.
 - **D10a-A5 Undo** of a night with every row of UD2; with one memory edited since; twice; on day 7 and 8; after a night that only added evidence; a cut between the memory commit and the rest; the night after it learns nothing from the same words.
@@ -141,7 +147,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - **D10a-P2 When svapna asks** (CO1). Q13 decided when a dream runs, not when the user is asked.
   - (a) After 3 finished tasks, at most three times, then off until the user turns it on in the settings.
   - (b) At the first start, as part of setup.
-  - **Recommended: (a),** by the planner and Fable. After three tasks the user knows what svapna is and there is something to learn from.
+  - **Paril, 23 Dec 2026: (b).** The rule is CO1.
 
 ## Settled by the reviewer
 
@@ -155,5 +161,11 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D10a-R3** Undo doesn't move things back (UD2).
 - **D10a-R4** A benched memory that rests only on a deleted chat goes with it (CD1), and the dialog names all that stays (CD6).
 - **D10a-R5** No setting can switch dreams on without the card, and a new provider needs a new yes (CO4, CO5).
+
+Fable checked the rules from Paril's answers on 23 Dec 2026:
+
+- **D10a-S1** The card has one way to say no, and it is kept as a no. "Not now" and the three showings are gone, since setup asks until it is answered (CO1).
+- **D10a-S2** Notes and the sidebar's number wait for the next 05:00; the page doesn't (NO7).
+- **D10a-S3** Deleting any chat removes set-aside dream files whole (CD3).
 
 The test author's 35 questions were settled by the planner the same day, inside these rules. The ones that matter most: a rejected thing is hidden at once (SM5), undo doesn't bring back words of a deleted chat (UD4), and the yes covers only the providers the card showed (CO5).

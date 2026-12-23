@@ -448,3 +448,29 @@ Run on 22 Dec 2026 on `gemini-helium`: 12 learnings from the November spike that
 **Settled by Fable, open to veto:** a behaviour memory names the situation where it applies, or it is rejected as not useful. Any response it suggests is worded as something to consider.
 
 **Decided by Paril, 22 Dec 2026:** the debate design is accepted. Stage B is built after V2.4, because both need the one build slot, and the five trial nights are the next gate. Paril marks each night's candidates before seeing the outcome. Specs are written and reviewed meanwhile.
+
+## 18. Answers on the specs, 23 Dec 2026
+
+Paril answered the 21 questions that the twelve specs left open. Where they differ from the sections above, these count. The rules are in the specs.
+
+| What | Answer | Spec |
+|---|---|---|
+| A correction said once (Q5) | One mention is enough for a preference or convention, when typed words correct something the agent did. The debate and three days on the bench stay | D5 SO8 |
+| A part of a chat that can't be read (S8) | Skipped after three nights, and the note says so | D4 RD6 |
+| A `/remember` no dream has looked at | Shown to the agent for 7 days, then on screen only | D9 SL9 |
+| A fading memory used in a task with no verdict | That use saves it, except after the user contradicted it | D7 FA2 |
+| A memory hidden for stale code (S9) | Comes back by itself when a file is found again | D7 ST4 |
+| "Delete forever" (Q19) | Rewrites svapna's own line of history only | D12 WH1, HO2 |
+| Keeping the PC awake (Q13) | The user's choice, off unless ticked. Without it a dream runs at a quiet time or, from 05:00 on, while svapna is open | D6 S8, P4 |
+| The morning note (Q16) | Its questions come the next day only, never on the day of the run | D10a NO7 |
+| `/dream now` on battery | It runs | D6 N1 |
+| Starting with Windows | On and off together with dreams | D6 L1 |
+| When the user is asked (Q14) | At the first start, as part of setup | D10a CO1 |
+| The settings (Q14) | At the foot of the Dreams page | D10b CS3 |
+| Whether dreams help (Q11) | Shown to users too, on the Dreams page | D8 SH3, D10b DP6 |
+| Damaged dream files | A button "Start dreams fresh" | D1 SF, D10b RU6 |
+| The five trial nights (section 17) | They work on a separate copy, and pass by D5's rule | D6 T2, D5 TN2 |
+| The golden set | Passes by D11's rule, and a live run may cost about $2.50 | D11 MT4, RU2 |
+| The words the agent reads | Approved as written | D3 WK, D9 TX |
+
+Still with Paril: what "whenever next window opens" means (D6-P6), how long set-aside dream files stay (D1-P2), and the words of the screens, with screenshots.

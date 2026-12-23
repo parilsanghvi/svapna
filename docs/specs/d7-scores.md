@@ -39,7 +39,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 ## What the user did (US)
 
-- **US1 Read from the trees.** A commit's trailers name the parent that changed, not the memory that moved. So the dream compares the trees before and after each of the user's commits, and each accepted outside change, since the last dream's commit (found by its trailer, D1 MA3). When no dream has committed yet, all of the user's commits are read. A dream's own commits, a chat's cleaning and an `undo` are skipped: D10a writes what an undo means. Children that got a new parent because the user deleted theirs weren't placed.
+- **US1 Read from the trees.** A commit's trailers name the parent that changed, not the memory that moved. So the dream compares the trees before and after each of the user's commits, and each accepted outside change, since the last dream's commit (found by its trailer, D1 MA3). When no dream has committed yet, all of the user's commits are read. After a fresh start only what came later counts (D1 SF3). A dream's own commits, a chat's cleaning and an `undo` are skipped: D10a writes what an undo means. Children that got a new parent because the user deleted theirs weren't placed.
 - **US2 What follows,** each once per memory and commit, counted from the day of that commit:
 
   | The user | The ledger |
@@ -78,7 +78,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 - **FA1 Below the line.** A memory whose score is under 20 goes on the deletion bench: ledger state `deletion`. It stays in `nodes/` and can be found and opened (S9). If it is a root entry, D3 `demote` moves it under its index. The agent sees no mark.
 - **FA2 Rescue.** It leaves the bench, with a score of at least 35, when one of these comes after the day it fell:
-  - a task that declared it and whose final label isn't `discarded` or `abandoned`, unless that task blamed or contradicted it. `noSignal` counts too, but not when D2 W5 made it so (`unread`), and not after a contradiction since the memory's last typed source: then only `passedFirst`, `reviewedClean` or the user saves it. **[Paril, D7-P1]**
+  - a task that declared it and whose final label isn't `discarded` or `abandoned`, unless that task blamed or contradicted it. `noSignal` counts too, but not when D2 W5 made it so (`unread`), and not after a contradiction since the memory's last typed source: then only `passedFirst`, `reviewedClean` or the user saves it.
   - a new `typed` source (D5 GR8): the user said it again.
 
   Points that bring it back to 20 end the bench as well, and leave the score as it is. It doesn't go back to the root by itself (D3-G7).
@@ -91,7 +91,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 - **ST1 What is checked.** Each night, for each live or stale memory with code references in a project that had an active day since the last look: M2 `check_project`, outside any memory lock, within its own 20 seconds. No checkout, or no answer: no signal.
 - **ST2 Stale** means that every code reference of the memory is stale (M2 ST6), in the last two looks that gave an answer for it, on different active days. A look gives an answer for a memory when one reference is found, or when all are gone. Its day is the project's newest active day that has ended. A symbol counts only when M2 knows it without a search. Then D3 `benchStale` hides it, since a pointer to a file that is gone sends the agent the wrong way. One that is pinned, or that the user wrote, edited or placed, stays, and the note names it once (`codeGone`).
 - **ST3 Some references stale:** the memory stays. The Memory View marks the reference (M2 ST1).
-- **ST4 Back again.** When any of its references is found again, D3 `unbench` puts it back with the score it had. **[Paril, D7-P2]**
+- **ST4 Back again.** When any of its references is found again, D3 `unbench` puts it back with the score it had.
 - **ST5 Deletion** after 30 active days as stale, reason `stale`, and only if tonight's look still says so. While a memory is stale, FA1 and FA2 leave it alone: `stale` takes the place of `deletion`, with 30 days of its own. Points still move its score.
 - **ST6 Said again.** A new `typed` source on a stale memory starts the 30 days again from the day it was typed, but never from before the last ended day, and the note says that its code is gone (`codeGone`).
 
@@ -171,10 +171,12 @@ Ids, days, numbers and fixed words only (D1 F7). `<who>` is a task id, or a wait
   - (a) Yes. It earns no points, but it isn't deleted while the agent keeps using it. In the simulation it was almost never lost. One exception: a memory the user has contradicted is saved only by work that passed or was reviewed, or by the user.
   - (b) No. Only tasks with a verdict save it.
   - **Recommended: (a),** by the reviewer and the planner.
+  - **Paril, 23 Dec 2026: (a).**
 - **D7-P2 May a hidden memory come back by itself?** Where: when all the files a memory points to are gone, it is hidden, and deleted after 30 days. The architecture says that only you can bring back such a memory.
   - (a) It comes back by itself when a file is found again, for example after a branch was merged.
   - (b) Only you bring it back, from the Memory page.
   - **Recommended: (a),** by the reviewer and the planner. The reason to hide it is gone, and most people wouldn't look.
+  - **Paril, 23 Dec 2026: (a).**
 - **Two things that follow from the numbers you chose,** for you to know. A rule in the root that works silently, so that the agent never says it used it, leaves the root after 241 active days and is deleted 30 later. And a rule you contradicted, which the agent declares four times a day in work that passes, has its 25 points back in two days.
 
 ## Settled by the reviewer

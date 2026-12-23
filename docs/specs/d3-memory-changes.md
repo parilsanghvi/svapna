@@ -108,7 +108,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 - **WR8 On hold or unavailable:** the run stops, keeps its folder and goes on after the user has answered (S7).
 - **WR9 Secrets.** The list is M4 SL's. If it can't be built, nothing is written tonight.
 - **WR10 Events.** Every operation carries its ledger events: `scoreSet` 50 at promotion, `bench` with its day, `source` lines. They are in the same `result.json`, so memory and ledger never disagree for longer than a restart.
-- **WR11 The bench without its ledger line.** A file in `bench/` whose approval hash (D5) is in the ledger but whose bench state isn't starts its probation again that day. A bench file with no approval hash and no bench state came from outside. It is named in the note and never promoted.
+- **WR11 The bench without its ledger line.** A file in `bench/` whose approval hash (D5) is in the ledger but whose bench state isn't starts its probation again that day. A bench file with no approval hash and no bench state came from outside. It is named in the note and never promoted. After a fresh start (D1 SF5) those from before it are cleared instead.
 - **WR12 Nothing paid for is lost.** An operation that isn't applied tonight goes back to its candidate with its decision, inside the same `result.json`. The next night applies it with no model call. Three exceptions: a decision left out because a matched memory changed goes back without its verdict, so what the user rejected can't come back unasked; D7's operations aren't kept, since D7 finds them again; and evidence for a live memory is kept in the scope's candidates under the memory's id.
 - **WR13 Already there.** A candidate whose id is already a live memory counts as promoted: its events are applied and memory isn't changed. The same goes for any operation whose result is already there. Events about a memory that isn't there are ignored. D1's recovery rests on this.
 
@@ -163,6 +163,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 ## For Paril
 
 - **D3-P1 The words in WK,** as the agent will read them. Fable settled the line for behaviours only as a default.
+  - **Paril, 23 Dec 2026: yes, as written.**
 
 For information: an older svapna that opens a memory with a dream's files says memory is unavailable and offers "Start memory fresh". The release note must warn before a downgrade.
 

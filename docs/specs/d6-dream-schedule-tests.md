@@ -547,7 +547,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-38 What a dream request looks like, and how long it may take**
 - Verifies: C3, B3, C7, PV1, D6-P5
-- Expect, for each of SHORT's requests: it asks for the flex tier, in the field that the live check found (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
+- Expect, for each of SHORT's requests: its body has `"serviceTier":"flex"` at the top level (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
 - Rows, time to the first byte: flex, 14 min 59 s: a good answer. Flex, 15 min: `timeout`, counted in full. Standard tier, 4 min 59 s: good. Standard, 5 min: `timeout`. After the first byte, 120 seconds without a byte: `cut`.
 - The other callers don't change: a chat request and a judge request are byte-identical to today's golden bodies, with neither field. A chat request still retries a 503 up to 4 attempts, and still waits 300 seconds for its first byte.
 - Runs: [U].
