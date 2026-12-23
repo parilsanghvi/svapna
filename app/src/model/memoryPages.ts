@@ -552,6 +552,7 @@ export class MemoryPages {
     if (top === null || !this.host.connected()) {
       return;
     }
+    this.edits.moved();
     const other =
       top.data === null
         ? top.error !== null || top.page.kind === "form"
@@ -626,6 +627,7 @@ export class MemoryPages {
           throw new Error("not a status");
         }
         this.take(status, this.m.press === null);
+        this.edits.moved();
       }
       await this.read(run);
     } catch (e) {
@@ -1599,6 +1601,7 @@ export class MemoryPages {
       if (isStatus(status)) {
         this.take(status, true);
       }
+      this.edits.moved();
       const now = this.m.status;
       const top = visitOf(this.m);
       if (

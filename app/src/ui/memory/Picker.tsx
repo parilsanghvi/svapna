@@ -28,10 +28,11 @@ export function Picker({
       title={LINK_COPY.pick}
       initialFocus={box}
       onClose={() => {
-        if (filter === "") {
-          onClose();
-        } else {
+        // KB4: Escape clears the filter only from its own box.
+        if (filter !== "" && document.activeElement === box.current) {
           setFilter("");
+        } else {
+          onClose();
         }
       }}
     >

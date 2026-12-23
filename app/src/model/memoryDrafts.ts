@@ -932,11 +932,7 @@ export function picksFor(
   const parent = place === "under" || place === "parents";
   const taken = new Set<string | null>([
     id,
-    ...(place === "under"
-      ? []
-      : place === "parents"
-        ? d.now.parents
-        : [...d.now.open, ...d.now.conflicts]),
+    ...(place === "under" ? [] : d.now[place]),
   ]);
   const all = [...names]
     .filter(([x]) => !taken.has(x) && (!parent || isParent(d, x)))

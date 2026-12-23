@@ -546,6 +546,21 @@ export class MemoryEdits {
     }
   }
 
+  // LD4, DR6: memory moved under the open dialog; a preview still on its way is compared when it comes.
+  moved(): void {
+    const { dialog } = this;
+    const { press, status } = this.host.m();
+    if (
+      dialog !== null &&
+      press === null &&
+      dialog.phase !== "reading" &&
+      (dialog.preview?.commit ?? null) !== (status?.commit ?? null)
+    ) {
+      this.host.patch({ refused: null });
+      void this.readPreview(dialog.preview !== null);
+    }
+  }
+
   async readPreview(again: boolean): Promise<void> {
     const { dialog } = this;
     if (dialog === null || !this.host.connected()) {
@@ -559,10 +574,7 @@ export class MemoryEdits {
     try {
       patch = {
         phase: "ready",
-        preview: await this.host.ask<MemoryDeletePreviewResult>(
-          "memory.deletePreview",
-          { scope, id },
-        ),
+        preview: await this.preview(scope, id, n),
         choice: "keep",
         again,
         secrets: new Map(),
@@ -579,6 +591,25 @@ export class MemoryEdits {
     if (n === this.previews && this.dialog?.id === id) {
       this.patchDialog(patch);
     }
+  }
+
+  private async preview(
+    scope: MemoryScope,
+    id: string,
+    n: number,
+  ): Promise<MemoryDeletePreviewResult> {
+    const { status } = this.host.m();
+    const preview = await this.host.ask<MemoryDeletePreviewResult>(
+      "memory.deletePreview",
+      { scope, id },
+    );
+    const now = this.host.m().status;
+    return n === this.previews &&
+      this.dialog !== null &&
+      now !== status &&
+      (now?.commit ?? null) !== preview.commit
+      ? this.preview(scope, id, n)
+      : preview;
   }
 
   // HC8's way for a memory that went meanwhile: the page as it now is.
@@ -659,7 +690,7 @@ export class MemoryEdits {
       if (this.dialog === null) {
         this.refuse("delete", [REMOVE_COPY.again]);
         this.host.load();
-      } else {
+      } else if (this.dialog.phase !== "reading") {
         void this.readPreview(true);
       }
       return;

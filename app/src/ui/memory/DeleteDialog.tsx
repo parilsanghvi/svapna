@@ -181,7 +181,7 @@ export function DeleteDialog({
   const cancel = useRef<HTMLButtonElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const off = !connected || press !== null || !mayDelete(dialog);
-  const { problems, secrets } = dialog;
+  const { problems, secrets, preview } = dialog;
   const seen = useRef(problems);
   // KB5: after the user's own press, to the first thing in the way.
   useLayoutEffect(() => {
@@ -197,6 +197,12 @@ export function DeleteDialog({
       body.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     }
   }, [refused]);
+  // LD4: a new preview can take the choice away while it has the focus.
+  useLayoutEffect(() => {
+    if (document.activeElement === document.body) {
+      cancel.current?.focus();
+    }
+  }, [preview]);
   const close = () => {
     store.memory.closeDialog();
   };
@@ -210,7 +216,7 @@ export function DeleteDialog({
         )}
         <p>{REMOVE_COPY.text}</p>
         {dialog.again && <p className="memory-danger">{REMOVE_COPY.again}</p>}
-        {dialog.phase === "reading" && (
+        {dialog.phase === "reading" && preview === null && (
           <p className="memory-note">{LOAD_COPY.loading}</p>
         )}
         {dialog.phase === "failed" && (
@@ -227,7 +233,7 @@ export function DeleteDialog({
             </Button>
           </div>
         )}
-        {dialog.phase === "ready" && (
+        {dialog.phase !== "failed" && (
           <>
             <Orphans store={store} dialog={dialog} />
             <Links store={store} dialog={dialog} />
