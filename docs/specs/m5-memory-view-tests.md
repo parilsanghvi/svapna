@@ -1,20 +1,18 @@
 # M5 the Memory page in the app: test cases (written from the spec, before any code)
 
-Test agent, 19 Dec 2026. Source: `docs/specs/m5-memory-view.md`, first written at 5efa742, aligned at 2e7cf2a with Fable's rulings on this document's questions (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2, and M1's Q42, which lets a history entry have no time), at d268111 with Paril's answers of 19 Dec, and at 22f43ad with SQ28, on branch `claude/project-thread-axxeo8-m5spec`, worktree `E:\svapna-scratch\v2-m5`, read in full, with "Settled by the reviewer", "Decided by Paril (19 Dec)" and the appendix.
+Source: `docs/specs/m5-memory-view.md`, read in full, with "The picture and the job walk", "Settled by the reviewer", "Decided by Paril (19 Dec)" and the appendix. The picture itself was read too: every state it draws is in "The picture's states" at the end, with its cases.
 
 Also read:
 
-- **The contract:** `docs/specs/m4-memory-daemon.md`, same worktree, with Fable's rulings on its own test questions (section 1 of the same file), for every wire type and answer the fake relay serves.
+- **The contract:** `docs/specs/m4-memory-daemon.md`, for every wire type and answer the fake relay serves.
 - **The use case:** `docs/deep-dives/memory.md` (headline, sections 2 to 5, 8 to 12; Q22, Q23, Q25) and `docs/plans/v2.4-packages.md` (M5, the order, P2, P3, the Q9 add-on).
-- **Clauses M5 and M4 cite:** M1 (`m1-memory-repo.md`: F3 to F5, F8, S3, B1, C2, X, Errors); M2 (`m2-memory-checker.md`, branch `m2spec-pr`: LK, SZ, TX, SC, SE, CR, GR6, ST2 to ST8, Errors); M3 (`m3-memory-wake.md`, branch `m3spec`: PN, RC6, DV).
-- **From `origin/main`:** `o9-app.md` (L, E, S1, S2, S7, H5, G10, the must nots), `o9-app-tests.md` (the format and shared assertions) and `p2.6-app.md` (P2, P3, T4, W4, A14).
-- `docs/development-process.md`, "Testing".
+- **Clauses M5 and M4 cite:** M1 (`m1-memory-repo.md`: F3 to F5, F8, S3, B1, C2, X, Errors); M2 (`m2-memory-checker.md`: LK, SZ, TX, SC, SE, CR, GR6, ST2 to ST8, Errors); M3 (`m3-memory-wake.md`: PN, RC6, DV).
+- `o9-app.md` (L, E, S1, S2, S7, H5, G10, the must nots), `o9-app-tests.md` (the format and shared assertions) and `p2.6-app.md` (P2, P3, T4, W4, A14).
+- `docs/development-process.md`, "Testing" and "New screens", and `docs/ui-rules.md`.
 
 No M5 code exists. The only code file opened is the existing vitest harness, `app/src/tests/harness.tsx`, and only for names. No other file under `app/src` and none under `crates/` was read. Nothing was built or run.
 
-## Paril's answers (19 Dec)
-
-All four are decided as recommended, so nothing here waits on him.
+## Paril's answers
 
 | | Decided | Cases |
 | --- | --- | --- |
@@ -22,10 +20,12 @@ All four are decided as recommended, so nothing here waits on him.
 | **M4-P2 (a)** | Keep the hanging memories (chosen at first) or delete them too | 143, 144, 146 |
 | **M4-P3 (a)** | The user page lists projects with memories and no chats | 09, 10 |
 | **M5-P1 (a)** | The strings of the appendix | Every assertion that cites an appendix id; 159 checks them all |
+| **Issue #254** | Escape goes back, as the Back button does | 97, 168 |
+| **DR2** | The memory's title stands between the delete dialog's two texts | 140, 147, 176 |
 
-TR-17, and any string added after he was asked, gets its look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
+TR-17, HC-33, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a ruling in "Spec questions: rulings" at the end. None is open.
+**SQn** names a row in "Spec questions" at the end. SQ29 to SQ46 are open: the cases that touch one say so and leave that point out.
 
 ## Conventions used by every case
 
@@ -36,6 +36,7 @@ TR-17, and any string added after he was asked, gets its look with each PR's scr
 | **[A]** | vitest app test in jsdom: Testing Library, the real `App` and `AppStore` against **FR**, the fake relay of `app/src/tests/harness.tsx`, through `setup`, `openChat`, `push`, `ev`, `note`, `conn` and `settle`. A pure part (the tree builder, the filter, the history words, the draft comparison, the escaper) may be tested directly when the code has one. The rows stay the same |
 | **[P]** | property-style vitest test: a seeded generator with a fixed, printed seed, 500 cases in CI, no new dependency |
 | **[S]** | static check: a vitest test that reads repo files, as `rest.test.tsx` does |
+| **[B]** | the browser: `scripts/tests/ui-shots.mjs` on the preview page, which gains M5's states. The test agent runs it before the pull request opens, and a failure blocks it |
 | **[R]** | review item in the PR: wording, look, screenshots |
 
 A case's last line, **Runs:**, gives its tags and the PR that must pass it.
@@ -68,13 +69,15 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **OPEN-USER** clicks MEM. **OPEN-P1** clicks MEMP("alpha"). **OPEN(id)** goes on to that memory's page through its row.
 - **POLITE** and **ASSERT** = the text of the polite and the assertive live region.
 - **W2X** = a second `AppStore` on its own FR in its own container, getting the same pushes.
+- **SMALL** = a window of 720x480 with the root text size doubled. **SIZES** = 720x480, 1000x700 and 1440x900 at normal text size, and SMALL.
+- "In view" is stubbed in [A] by the rects P2.6's cases use. In [B] it is real.
 - **INERT(el)** = the button is disabled (or `aria-disabled`), a click and Enter on it send nothing, and its `aria-describedby` names a visible element holding the expected reason.
 
 ### Hostile values
 
 | Name | Value |
 | --- | --- |
-| **HS** | `a\u202Eb\u200Bc\u0007<b>x</b> [l](https://e.example) ![i](https://e.example/i.png)` |
+| **HS** | `a\u202Eb\u200Bc\u0007<b>x</b> [l](https://example.invalid) ![i](https://example.invalid/i.png)` |
 | **HL** | HS + `\n` + `second\tpart` + `\u{E0041}`, for one-line values |
 | **HB** | a body: `para\u202Eone\n\n- item\u200B\n\n` + a code block holding `\u2066x` |
 
@@ -176,7 +179,7 @@ Every [A] case also checks, at its end:
 - [A] MEM is one button after the list of chats, with text PG-1. It opens PAGE with the heading PG-3 and PG-5 under it.
 - [A] Each group head has MEMP(name) beside the settings button: `Memory for alpha`, `Memory for beta`. MEMP("alpha") opens the page headed PG-4 for `alpha`.
 - [A] No group button ever shows a badge: under HELD and UNAV(`ioFailed`) its text and accessible name don't change.
-- [R] MEMP is styled as the settings button is.
+- [R] MEMP is a book and the settings button beside it a gear, styled the same.
 - Runs: [A] + [R]. M5a.
 
 **T-M5-06 One view at a time**
@@ -188,8 +191,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-07 Back**
 - Verifies: PG3, KB2.
-- [A] List, A1, then UH through A1's link, then U2. Back three times shows UH, A1 and p1's list.
-- [A] A memory page with nothing before it in this window: Back shows its scope's list.
+- [A] List, A1, then UH through A1's link, then U2. Back three times shows UH, A1 and p1's list. Where Back goes from a list is T-M5-167.
 - [A] The list that Back shows is as it was left: opened branches, filter text and scroll (SQ17).
 - [A] Back from a memory opened through a row, a "Leads to" entry, a "Linked from" entry and a history line puts focus on that row or link. If it has gone, focus is on the heading.
 - Runs: [A]. M5a.
@@ -197,7 +199,8 @@ Every [A] case also checks, at its end:
 **T-M5-08 A project page shows its path and the hold's first line**
 - Verifies: PG5, SN3.
 - [A] OPEN-P1: `C:\work\alpha` shows under the heading, then PG-6.
-- [A] HELD: SN-3 is the first line of p1's page. CARD isn't there. UNAV(`ioFailed`): SN-4 is first, with no reason line and no UN button.
+- [A] HELD: SN-3 is the first line of p1's page, and the path comes after it. CARD isn't there. UNAV(`ioFailed`): SN-4 is first, then the path, with no reason line and no UN button.
+- [A] The path is in the part that scrolls, never in the fixed header.
 - Runs: [A]. M5a.
 
 **T-M5-09 Projects with no chats**
@@ -300,14 +303,14 @@ Every [A] case also checks, at its end:
 
 **T-M5-21 Held and unavailable, page by page**
 - Verifies: LD7, SN3, PG5, M5-A2, M5-A12.
-- [A] For each row, with no drafts, the page shows exactly this, and no other card, list or line (T-M5-162 has the drafts):
+- [A] For each row, with no drafts, the page shows exactly this, and no other card or list (T-M5-162 has the drafts):
 
   | Status | User list | p1's list | Memory, version, deleted list |
   | --- | --- | --- | --- |
-  | HELD | CARD, then the list at C1 | SN-3, then the list at C1 | SN-3, then the content at C1 |
-  | HELD0 | CARD alone | SN-3 alone | SN-3 alone |
-  | UNAV(`ioFailed`) | UN alone | SN-4 alone | SN-4 alone |
-  | UNAV(`gitMissing`) | UN alone | SN-4 alone | SN-4 alone |
+  | HELD | CARD, then the list at C1 | SN-3, the path, then the list at C1 | SN-3, then the content at C1 |
+  | HELD0 | CARD alone | SN-3 and the path | SN-3 alone |
+  | UNAV(`ioFailed`) | UN alone | SN-4 and the path | SN-4 alone |
+  | UNAV(`gitMissing`) | UN alone | SN-4 and the path | SN-4 alone |
 
 - [A] Each status arriving while the page is already open gives the same result as opening it.
 - [A] SN-3's and SN-4's button opens the user page.
@@ -327,19 +330,19 @@ Every [A] case also checks, at its end:
   | a write from this window is running | LD-10 |
 
 - [A] With a draft of A1, Edit on A1's page opens its form in each of these states, with the typed text readable and selectable and Save off. The same for a draft of each other form. Nothing is sent by opening it (SQ10).
-- [A] In the same states Back, the filter, opening branches and memories, Deleted memories, the body's switch, copy buttons and Details still work.
+- [A] In the same states Back, the filter, opening branches and memories, Deleted memories, the body's switch, copy buttons, every Show more of a list already read, Discard changes and Details still work.
 - [A] Accept, Undo, Start memory fresh and the UN page's Check again work while held or unavailable, and are off while disconnected and while any of accept, undo, fresh start, recheck or a write is in flight.
 - [A] Back to OK(C1): every one is on again.
 - Runs: [A]. M5a for its buttons, M5b for the rest.
 
 **T-M5-23 Every cut list says so**
 - Verifies: LD7, MX4, ND3, ND6, DL1.
-- [A] `scopes.more: 3` shows PG-10; `linkedFromMore: 12` ND-12 with 12; history `more: true` ND-19; deleted `more: true` DL-3. At 0 or false none of them shows.
+- [A] `scopes.more: 3` shows PG-10; `linkedFromMore: 12` ND-12 with 12, after the opened list; history `more: true` ND-19, the same; deleted `more: true` DL-3. At 0 or false none of them shows.
 - Runs: [A]. M5a.
 
 **T-M5-24 At most 6 requests**
 - Verifies: LD1.
-- [A] With every method held, open the user page under HELD, open 8 changed files on the card, then go to p1's list, A1 and back, quickly. Pending `memory.*` requests never pass 6, and everything is served in the end.
+- [A] With every method held, open the user page under HELD with 28 changed files, open the last 8 while the first 20 are still being read, then go to p1's list, A1 and back, quickly. Pending `memory.*` requests never pass 6, and everything is served in the end.
 - Runs: [A]. M5a.
 
 ## The badge and the notices (SN)
@@ -382,6 +385,7 @@ Every [A] case also checks, at its end:
 - [A] Notices for t1 `held` and t2 `unavailable`: SN-7 under the message that started t1, SN-8 under t2's, one each.
 - [A] They stay after STAT(OK(C2)), after a fresh `AppStore` with the history replayed, and after a reconnect, with no double.
 - [A] `more: 12` draws nothing (SQ16). A notice for a task with no row on screen draws nothing. A failed read draws nothing and shows no error. "Open Memory" opens the user page.
+- [A] An `unavailable` notice with `reasonKind: "readFailed"`, and one with an unknown one, show SN-8 and no raw name.
 - [A] The line is svapna's own row, outside the user's message.
 - Runs: [A]. M5c.
 
@@ -438,7 +442,8 @@ Every [A] case also checks, at its end:
 
 **T-M5-37 The buttons above the list**
 - Verifies: TR7, PG3.
-- [A] M5a: Deleted memories alone, and it opens the deleted list. M5b: TR-14's four. Arrange and Group are off with an empty top level. Each opens its form for the page's scope.
+- [A] M5a: Deleted memories alone, and it opens the deleted list. M5b: TR-14's four. Each opens its form for the page's scope.
+- [A] A graph with memories and an empty `root`: Arrange and Group are there and off. With no memories at all they are absent (T-M5-177).
 - Runs: [A]. M5a, M5b.
 
 **T-M5-38 Use counts on the list**
@@ -446,14 +451,14 @@ Every [A] case also checks, at its end:
 - [A] p1 answers `tasks: 37` and A1 `opened: 4, declared: 2`; the user scope answers `tasks: 50` and U1 `opened: 9, declared: 1`. The line above says TR-11#1 with 37. A1's row says opened 4, declared 2. H1, not in the answer, says 0 and 0. U1's row says 9 and 1, and names its own 50 tasks in all projects (TR-11#3).
 - [A] The `shown` and `listed` numbers aren't on a row. No word or class marks a memory as unused, good or bad.
 - [A] While held and after an error the numbers and TR-11 are absent, nothing else changes, and no error shows. One scope failing leaves the other's numbers.
-- [A] On the user page every row uses the user scope's answer.
+- [A] On the user page every row uses the user scope's answer. An id found in the other scope's answer is T-M5-166.
 - Runs: [A]. M5c.
 
 ## A memory's page (ND)
 
 **T-M5-39 Every field is on the page**
 - Verifies: ND1, ND9, M5-A5.
-- [A] A1's page shows, in ND1's order under ND-1's labels: title, marks, summary, when to open it, text, links, code references, evidence, history, details. Every `MemoryNode` field with a value is on the page once Details is open.
+- [A] A1's page shows, in ND1's order under ND-1's labels: title, marks, summary, when to open it, text, links, code references, evidence, history, details. The marks start with `alpha`, the project's name; U1's don't start with a project's name. Every `MemoryNode` field with a value is on the page once Details is open.
 - [A] Details is closed at first. Open, it shows ND-15's labels with the id, ND-60, the kind, ND-59 `You`, created and changed. `Model` and `Dream version` are absent for a user's memory and present for NFULL, with ND-59 `svapna`.
 - [A] `protected` true shows ND-16; false shows ND-56.
 - Runs: [A]. M5a.
@@ -471,7 +476,7 @@ Every [A] case also checks, at its end:
 - [A] U1, with a `linkedFrom` of the user root, p1's root and p2's root: ND-7 for each, muted and not a link, with the project's name for the two from projects.
 - [A] A link from another project's memory shows that project's name and opens the memory in that project's page. One whose `projectPath` is absent shows PG-9.
 - [A] Two `open` entries give TR-6; one `open` and one `conflicts` don't.
-- [A] 200 entries and `linkedFromMore: 12`: ND-12 with 12.
+- [A] Lists over 10 are T-M5-174.
 - Runs: [A]. M5a.
 
 **T-M5-42 A code reference's state, row by row**
@@ -532,7 +537,7 @@ Every [A] case also checks, at its end:
 **T-M5-45 Which versions open**
 - Verifies: ND6, MX4.
 - [A] Newest first, as answered. `present` lines are links. `removed` and `unreadable` ones aren't, and their words say why.
-- [A] 200 versions and `more: true`: ND-19 at the end.
+- [A] 200 versions and `more: true`: once the whole list is open (T-M5-174), ND-19 is at the end.
 - Runs: [A]. M5a.
 
 **T-M5-46 An older version**
@@ -551,7 +556,8 @@ Every [A] case also checks, at its end:
 
 **T-M5-48 Use on a memory's page**
 - Verifies: ND5, TR6, M5-A15.
-- [A] A1: ND-13 with 37, then shown, listed, opened and declared in that order. Not in the answer: four zeros. U1: ND-13 with 50 and ND-14. While loading or after a failure the section is absent, with no error.
+- [A] The section stands between code references and evidence. A1: ND-13 with 37, then shown, listed, opened and declared in that order. Not in the answer: four zeros. U1: ND-13 with 50 and ND-14. While loading or after a failure the section is absent, with no error.
+- [A] A1's numbers come from p1's answer and U1's from the user scope's, whichever list the page was opened from (T-M5-166).
 - Runs: [A]. M5c.
 
 ## Deleted memories (DL)
@@ -575,21 +581,22 @@ Every [A] case also checks, at its end:
 **T-M5-51 The card's first lines**
 - Verifies: HC1, HC10.
 - [A] HELD: HC-1, HC-2, HC-3, in that order, before any title or path from the change.
-- [A] HELD0: HC-5 in place of HC-3.
+- [A] HELD0: HC-5 in place of HC-3. HABS and HFOR: HC-1, no HC-2, and HC-13 or HC-14.
 - [A] No button on the card is the accented one. The keys `y`, `a`, `n` and Enter with nothing focused send nothing.
 - Runs: [A]. M5a.
 
 **T-M5-52 What changed**
 - Verifies: HC2, M5-A6.
-- [A] OCH-A: grouped under the user scope, then p1, each change with HC-6's word, HC-7's kind and its title. The `bench` file has HC-7b. A file with no `title` shows its path.
+- [A] OCH-A: grouped by scope, with every change of a scope under one label, and each with HC-6's word, HC-7's kind and its title. The `bench` file has HC-7b. A memory with no `title` shows its path. The order of the groups is SQ32, and how a `root` is named is SQ31.
 - [A] While the list is held: HC-10.
-- [A] `unexpected` files are under HC-8, apart from the list, path only, with no button to open them.
+- [A] `unexpected` files stand above the list under HC-8, path only, with no button to open one. All of the answer's 100 can be reached, and `unexpectedMore` is said (SQ43).
+- [R] HC-8 and HC-16 use the danger colour, and a thin line closes each of their blocks.
 - [A] An `unexpected` path with `cut: true`, and a problem with `pathCut`, show HC-32 beside the path. Without the flag it isn't there (SQ7).
 - Runs: [A]. M5a.
 
 **T-M5-53 Show more reaches the last file**
 - Verifies: HC3, HC8, MX4, M5-A6.
-- [A] 1,000 files with `more: 1500`: HC-9#1 with 1,500 and HC-9b#1. A press sends `outsideChange { after: <the last path shown> }`, and the rows are added after the first 1,000, with none twice. A third part ends it: the 2,500th file shows, and HC-9#1 and Show more are gone.
+- [A] 1,000 files with `more: 1500`: HC-9#1 with 1,500 and HC-9b#1. A press sends `outsideChange { after: <the last path of the answer> }`, and the rows are added, each under its scope, with none twice and none gone. Where they stand among the rows is SQ32. A third part ends it: the 2,500th file shows, and HC-9#1 and Show more are gone.
 - [A] `more: 1`: the singular.
 - [A] `unexpectedMore: 4`: HC-9#2 with 4.
 - [A] A part that fails leaves the rows and Show more, so it can be pressed again.
@@ -603,11 +610,11 @@ Every [A] case also checks, at its end:
 
 **T-M5-55 One file's change**
 - Verifies: HC4, KB6, M5-A6.
-- [A] No `outsideFile` is sent until a row is opened. Opening A1's sends `{ live: { at, CX }, last: C1, path }`.
+- [A] A1's change opens in place and sends `{ live: { at, CX }, last: C1, path }`. Which ones open by themselves is T-M5-169.
 - [A] Added and removed lines start with `+` and `-` in text. Nothing in a line is formatted.
 - [A] `binary`: HC-24 and no rows. `lineEndingsOnly`: HC-25.
 - [A] The `bench` and `deletedEntry` files open the same way.
-- [A] `staleChange` follows T-M5-63. `unknownPath`, `notReady`, `busy` and -32603 show LD-3 in that row, with the rest of the card as it was.
+- [A] `staleChange` follows T-M5-63. `unknownPath`, `notReady` and `busy` show LD-3 and LD-5 in that row, with the rest of the card as it was, and the next change is read. After -32603 and `outsideUnreadable` the next change is read too; the line in the row is SQ33.
 - Runs: [A]. M5a.
 
 **T-M5-56 Show more of a change**
@@ -617,21 +624,23 @@ Every [A] case also checks, at its end:
 
 **T-M5-57 Diffs take turns**
 - Verifies: HC4.
-- [A] Open five files at once with `outsideFile` held: one request. Each next one goes out when the last has answered, until all five show.
+- [A] With 25 changed files and the first 20 read, open the last five at once with `outsideFile` held: one request. Each next one goes out when the last has answered, until all five show.
+- [A] A row opened while the first 20 are being read waits its turn too: never two `outsideFile` requests at once, and every one is served.
 - Runs: [A]. M5a.
 
 **T-M5-58 The check of the change**
 - Verifies: HC5, HC6, PB1, PB5, M5-A6.
-- [A] `checkOutside` is sent once, after the list is on screen, with the card's `live` and `last`. Meanwhile: HC-18, Accept INERT, Undo on.
+- [A] `checkOutside` is sent once, after the list is on screen, with the card's `live` and `last`. Meanwhile: HC-18, Accept INERT, Undo on. In every row below the first changes have been read; whether the check waits for them is SQ34.
 
   | Answer | Card | Accept |
   | --- | --- | --- |
   | no problems | HC-15 | on |
-  | two problems, `more: 3` | HC-16, each starting with its title or path, PB-60 with 3, Check again | INERT, HC-16 |
-  | `notReady`, `busy`, `secretsUnavailable` | HC-17 with Check again | on |
+  | two problems, `more: 3` | above the changes: HC-16, each starting with its title in quotation marks or its path, PB-60 with 3, Check again | INERT, HC-16 with the first problem and PB-60 (SQ42) |
+  | `codeRefNotFound`, unchecked by `timedOut`, as a git that hangs gives | the same, as a problem in PB-24's words, and no HC-17 | INERT, HC-16 with that problem |
+  | `notReady`, `busy`, `secretsUnavailable` | HC-17 at the top of the card, in bold, and beside Accept, with Check again | on |
   | `outsideUnreadable { path }` | PB-86 with the path, no HC-17 | INERT, PB-86 |
   | `outsideUnreadable` with no `path` | PB-86b, with no `undefined` | INERT, PB-86b |
-  | -32603, an unknown reason | HC-17 with Check again | on (SQ11) |
+  | -32603, an unknown reason | HC-17 in both places, with Check again | on (SQ11) |
   | `outsideNewer { path }` | PB-87 with the path, no HC-17 | INERT, PB-87 |
   | `staleChange` | T-M5-63 | |
   | `notHeld` | the page as it now is | gone |
@@ -647,14 +656,15 @@ Every [A] case also checks, at its end:
 
 **T-M5-60 Accept is off, and the card says why**
 - Verifies: HC6, LD8, MX5, M5-A6.
-- [A] INERT with: HC-10 while the list loads; HC-18 while the check runs; HC-11 when the list couldn't be read; HC-12 when `capped`; HC-26 with one unexpected file; HC-16 with problems; HC-30 for `canAcknowledge: false` and nothing else.
-- [A] For every pair of these causes Accept is off, with at least one of the two lines.
+- [A] INERT, with its line beside it: HC-10 while the list loads, and while one of the first 20 changes is read; LD-3 with LD-5 while one of them has failed (T-M5-170); HC-18 while the check runs; HC-11 when the list couldn't be read; HC-12 when `capped`; HC-26 with one unexpected file; HC-16 with problems; HC-30 for `canAcknowledge: false` and nothing else.
+- [A] For every pair of these causes Accept is off, with at least one of the two lines beside it.
+- [A] Its description is that line, not the one at the top of the page.
 - [A] `more` above 0 doesn't turn it off, before or after Show more (SQ23).
 - Runs: [A]. M5a.
 
 **T-M5-61 Accept**
 - Verifies: HC6, HC8, LD8, FM8, KB5, PB5, M5-A6.
-- [A] The two buttons read HC-19. One press sends one `memory.acknowledge { live: { at, CX }, last: C1 }`, with no dialog. A double click, and a repeated Enter, send one.
+- [A] With the check passed and the changes read, the two buttons read HC-19. One press sends one `memory.acknowledge { live: { at, CX }, last: C1 }`, with no dialog. A double click, and a repeated Enter, send one.
 - [A] In flight: HC-31#1, and Undo is off.
 - [A] The answer OK(CX): the list shows, and HC-22#1 is announced once. A status OK(CX) that comes before the answer changes nothing until the answer is in, and HC-22#3 is never said.
 - [A] `checkFailed` shows its problems as the check does. `secretsUnavailable` shows PB-88b, -32603 PB-80, `busy` PB-81. After each, memory is still held, Undo is on, and nothing is sent again.
@@ -662,13 +672,13 @@ Every [A] case also checks, at its end:
 
 **T-M5-62 Undo asks once**
 - Verifies: HC7, KB3, LD8, M5-A6.
-- [A] HC-20 is above the button. A press opens DLG with HC-27, HC-28 and HC-29, focus on Cancel. Cancel, Escape and Enter on Cancel send nothing, and focus goes back to the button.
+- [A] Undo is in the bottom bar, with HC-20 above it. A press opens DLG with HC-27, HC-28 and HC-29, focus on Cancel. Cancel, Escape and Enter on Cancel send nothing, and focus goes back to the button.
 - [A] "Undo the change" sends one `memory.revert { live: { at, CX }, last: C1 }`. A double click sends one. In flight: HC-31#2. The answer OK(C1): the list, and HC-22#2 announced.
 - Runs: [A]. M5a.
 
 **T-M5-63 The change moved again**
 - Verifies: HC8, MX1, M5-A6.
-- [A] With two diffs open, push HELD with `live: { at, CY }`: HC-21 shows, the card reads itself again, every diff is closed and dropped, and a new check goes out with CY. A late answer for CX (list, diff or check) changes nothing.
+- [A] With the diffs open, push HELD with `live: { at, CY }`: HC-21 shows at the top of the card and beside Accept, the card reads itself again, every diff is closed and dropped, the first 20 of the new list open, and a new check goes out with CY. Accept is off until that check is in. A late answer for CX (list, diff or check) changes nothing.
 - [A] The same with the same `live` and another `commit`.
 - [A] Accept answered `staleChange { status: HELD at CY }`: HC-21, the card as it is now, and no second `acknowledge` without a press. The next press sends CY. The same for Undo. `notHeld` and `noLast` show the page by the status that came with them.
 - [A] The undo dialog is open when the change moves: no press in it can send `revert` with CX after the card shows CY, or with CY without HC-21 in view.
@@ -684,19 +694,20 @@ Every [A] case also checks, at its end:
 **T-M5-65 Undo works when every read fails**
 - Verifies: HC7, HC9, M5-A6.
 - [A] `outsideChange`, `graph` and `scopes` all fail: HC-11#2 with LD-5, and Undo is on. It sends `live` and `commit` as `memory.status` gave them.
+- [A] The list loads and every `outsideFile` and the check fail: Undo is on and sends the card's `live` and `last`.
 - [A] `canRevert: false`: HC-11#1, and no Undo.
 - [A] `outsideChange` answers `outsideUnreadable`, as for a damaged tree: PB-86, or PB-86b with no path, in the list's place, Accept off, Undo on.
 - Runs: [A]. M5a.
 
 **T-M5-66 Nothing to show: absent and foreign**
 - Verifies: HC9, M5-A6.
-- [A] HABS: HC-13 in the list's place; HFOR: HC-14. Undo is offered and sends `live: { kind: "absent" }` or `foreign`. Accept isn't offered.
-- [A] Either with no `last`: no Accept and no Undo, and Start memory fresh shows.
+- [A] HABS: HC-13 in the list's place; HFOR: HC-14. HC-2 isn't there, and HC-3 is. Undo is offered and sends `live: { kind: "absent" }` or `foreign`. Accept isn't offered.
+- [A] Either with no `last`: HC-5 in place of HC-3, no Accept and no Undo, and Start memory fresh shows, once (its place is SQ30). Whether HC-33 shows without Accept is SQ46.
 - Runs: [A]. M5a.
 
 **T-M5-67 Nothing accepted yet**
 - Verifies: HC10, UN4, M5-A6.
-- [A] HELD0 with a list of added files: no Undo. Accept follows T-M5-60 and sends `live` with no `last`. Start memory fresh opens the dialog of T-M5-73 and sends `seen: { state: "held" }`.
+- [A] HELD0 with a list of added files: no Undo and no HC-20. The changes open by themselves as T-M5-169 says. Accept follows T-M5-60 and sends `live` with no `last`. Start memory fresh opens the dialog of T-M5-73 and sends `seen: { state: "held" }`. Its place is SQ30.
 - Runs: [A]. M5a.
 
 **T-M5-68 The connection drops during Accept or Undo**
@@ -709,7 +720,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-69 Why**
 - Verifies: UN1, M5-A7.
-- [A] UN-1, one line, UN-2, and UN-13's buttons: Check again always, Start memory fresh by `canStartFresh`, the log by this table:
+- [A] UN-1 first, then one line and UN-2 (their order is SQ29). UN-13's buttons are in the bottom bar: Check again always, Start memory fresh by `canStartFresh`, the log by this table:
 
   | Kind | Line | Log button |
   | --- | --- | --- |
@@ -729,7 +740,8 @@ Every [A] case also checks, at its end:
 
 **T-M5-70 The start check's problems**
 - Verifies: UN1, PB1, M5-A7.
-- [A] Three problems with no titles, `more: 7`: each starts with its path, in PB's words, and PB-60 says 7. No link and no PB3 button.
+- [A] Three problems with no titles, `more: 7`: each starts with its path, in PB's words, and PB-60 says 7. UN-2 comes before them. Where the reason stands is SQ29. No link and no PB3 button.
+- [A] Eight problems: five, then HC-9b#1. A press shows all eight and sends nothing.
 - Runs: [A]. M5a.
 
 **T-M5-71 Check again**
@@ -773,7 +785,7 @@ Every [A] case also checks, at its end:
 
   | Value | Where |
   | --- | --- |
-  | title | tree row, filter row, page heading, links both ways, deleted list, older version, card, forms' headings, pickers, delete dialog, orphans, dropped links, problems, the divider |
+  | title | tree row, filter row, page heading, links both ways, deleted list, older version, card, the problem beside Accept, forms' headings, "Unsaved drafts", Group's LN-8, pickers, delete dialog (between DR-1 and DR-2 too), orphans, dropped links, problems, the divider |
   | the user's own filter text | TR-10 |
   | summary, openWhen | a memory's page, an older version, the saved value under a field |
   | body | formatted, as written, the saved value |
@@ -781,7 +793,7 @@ Every [A] case also checks, at its end:
   | tip branch | ND-21 to ND-23 |
   | `memory.head` branch | the form |
   | model, dreamLogic, evidence snippet | NFULL |
-  | project path and name | PG-2, PG-4, PG5's line, PG6, "Linked from", the delete dialog |
+  | project path and name | PG-2, PG-4, PG5's line, PG6, the marks of a memory's page, the line under a form's heading, "Linked from", the delete dialog |
   | outside path, `unexpected` path, outside title | the card |
   | diff line (`same`, `add`, `del`) | the card |
   | problem `title`, `path`, `name` | a form, the card, UN-10 |
@@ -792,7 +804,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-77 Names, tooltips and announcements are escaped too**
 - Verifies: ES1, MX2, M5-A4.
-- [A] For HL as a title: the row's accessible name, MEMP's name for a hostile folder, a cut value's tooltip, the dialogs' names, the filter's announcement and a problem's announcement each hold the marks as plain text and none of U+202E, U+200B, U+0007, U+E0041 or LF.
+- [A] For HL as a title: the row's accessible name, MEMP's name for a hostile folder, the name of the memory page's menu button, the name of a form's bottom bar, a cut value's tooltip, the dialogs' names, the filter's announcement and a problem's announcement each hold the marks as plain text and none of U+202E, U+200B, U+0007, U+E0041 or LF.
 - [A] Sweep: no attribute in the document holds any character of P2.6 P2's list.
 - Runs: [A]. Every PR.
 
@@ -811,13 +823,13 @@ Every [A] case also checks, at its end:
 
 **T-M5-80 Only the body is ever formatted**
 - Verifies: ES4, M5-A4.
-- [A] `**bold** # h [x](https://e.example) <b>y</b>` as a title, summary, hint, snippet, symbol, path, diff line, problem title and divider title: shown exactly as typed, with no element made from it.
+- [A] `**bold** # h [x](https://example.invalid) <b>y</b>` as a title, summary, hint, snippet, symbol, path, diff line, problem title and divider title: shown exactly as typed, with no element made from it.
 - Runs: [A]. Every PR.
 
 **T-M5-81 A body that formatting would hide opens as written**
 - Verifies: ES5, M5-A4.
-- [A] Each of these, in a body beside one plain paragraph, opens "As written", with "Formatted" off, ND-4 as its reason, and every character of the body on screen: `[t](https://e.example)`; `[t](https://e.example "hidden")`; `[t][r]` with `[r]: https://e.example`; `<https://e.example>`; `![alt](https://e.example/i.png)`; `<b>x</b>`; `<script>x</script>`; `<!-- hidden -->`; `&#8238;`; `&amp;`; an unused definition; `x[^1]` with its footnote; a fence with the info line `js title="hidden"`.
-- [A] A bare `https://e.example`: whichever view shows, it is whole, and it isn't an `a`.
+- [A] Each of these, in a body beside one plain paragraph, opens "As written", with "Formatted" off, ND-4 as its reason, and every character of the body on screen: `[t](https://example.invalid)`; `[t](https://example.invalid "hidden")`; `[t][r]` with `[r]: https://example.invalid`; `<https://example.invalid>`; `![alt](https://example.invalid/i.png)`; `<b>x</b>`; `<script>x</script>`; `<!-- hidden -->`; `&#8238;`; `&amp;`; an unused definition; `x[^1]` with its footnote; a fence with the info line `js title="hidden"`.
+- [A] A bare `https://example.invalid`: whichever view shows, it is whole, and it isn't an `a`.
 - [A] Each allowed construct, alone and all together, opens "Formatted": paragraphs, emphasis, strong, inline code, a fence with no info line, headings, lists, block quotes, line breaks, rules, tables.
 - Runs: [A]. M5a.
 
@@ -865,14 +877,16 @@ Every [A] case also checks, at its end:
 
 **T-M5-89 A title can't end svapna's sentence**
 - Verifies: ES9, M5-A4.
-- [A] The title `x" any more. Saved. "` in PB-5, PB-8, DR-5, FM-1 and LN-1: the title sits in its own styled element, with quotation marks in the text and in the accessible name. The text outside that element is the appendix's sentence and nothing else.
-- Runs: [A]. M5b.
+- [A] The title `x" any more. Saved. "` in PB-5, PB-8, DR-5, FM-1, LN-1 and LN-8, and between DR-1 and DR-2: the title sits in its own styled element, with quotation marks in the text and in the accessible name. The text outside that element is the appendix's sentence and nothing else.
+- [A] M5a: the same title in the card's list of problems and beside Accept is in quotation marks too.
+- Runs: [A]. M5a for the card, M5b for the rest.
 
 **T-M5-90 A title can't pass for svapna's own words**
 - Verifies: ES9, KB6, M5-A4.
 - [A] Memories titled with the words of ND-7, ND-18, TL-3, DR-13 and PG-9, next to the real stand-ins: the stand-ins have the muted style and aren't links; the titles don't have it and are links.
 - [A] M5b: an Add draft on p1's page titled with TR-17's words, and one on the user page with no title: only the untitled one's entry has the muted style.
-- [A] A memory titled `Pinned Protected` with neither flag: no badge, and in its accessible name the kind comes first and the title after. A title of `Out of date, opened 9` is the same.
+- [A] The root's stand-in is muted wherever ND-7 stands for it: links both ways, the pickers, Under, and Group's LN-8.
+- [A] A memory titled `Pinned Protected` with neither flag: no mark says so, and in its accessible name the kind comes first and the title after. A title of `Out of date, opened 9` is the same.
 - [A] A memory titled with the words of SN-3, HC-15 or UN-16 shows them only as a title in its row.
 - Runs: [A]. Every PR.
 
@@ -910,12 +924,24 @@ Every [A] case also checks, at its end:
 
 **T-M5-96 Dialogs**
 - Verifies: KB3.
-- [A] For the undo, start fresh and delete dialogs: focus starts on Cancel, the first button; Escape closes and returns focus; Enter presses only the focused button; Enter with focus on the dialog itself does nothing.
+- [A] For the undo, start fresh and delete dialogs (the picker is SQ40): focus starts on Cancel, the first button; Escape closes and returns focus; Enter presses only the focused button; Enter with focus on the dialog itself does nothing.
 - Runs: [A]. M5a, delete M5b.
 
-**T-M5-97 Escape**
-- Verifies: KB4, TR4, MX6.
-- [A] With c2 running: Escape on every Memory page and in every form field sends no `chat.cancel`, leaves no page, and keeps the typed text. In the filter it clears the box only.
+**T-M5-97 Escape goes back**
+- Verifies: KB4, KB2, PG3, TR4, FM6, MX6, M5-A2b.
+- [A] From a list, A1's page, an older version, the deleted list and every form, with focus on the heading and again on a button: Escape does what a press of Back does there. The same page shows, and focus lands where Back puts it.
+- [A] With one of these, Escape does only this, and the page stays:
+
+  | Where | What it does |
+  | --- | --- |
+  | the undo, start fresh and delete dialogs; the picker with an empty filter; the menu on A1's page | closes it |
+  | the filter with text | clears the text |
+  | the filter, empty | nothing |
+  | every text box of every form, empty or not | nothing; the text and the focus stay |
+
+- [A] After a dialog or the menu has closed, the next press goes back.
+- [A] A form left this way with something typed keeps its draft: TR-15 shows, and opening the form again shows every typed value.
+- [A] No Escape on a Memory page sends a write or a `chat.cancel`. Escape in the picker's filter with text is SQ39, and with focus on a radio button or a checkbox SQ44.
 - Runs: [A]. M5a, M5b.
 
 **T-M5-98 Announced politely**
@@ -941,9 +967,11 @@ Every [A] case also checks, at its end:
 - Runs: [A]. M5b.
 
 **T-M5-102 Narrow windows and large text**
-- Verifies: KB8.
-- [R] At the app's smallest window and at 200% text: every page scrolls down only, a 300-character path and an 80-letter word wrap, and a diff and an as-written block scroll in their own box.
-- Runs: [R]. Every PR.
+- Verifies: KB8, HC4.
+- [B] At 720x480 and at SMALL: every page scrolls down only. A 300-character path, an 80-letter word and a title of 80 characters wrap.
+- [B] An as-written block with a line of 400 characters scrolls in its own box. A diff on the card with the same line wraps and has no box that scrolls.
+- [B] The sidebar, closed at this width, opens with one press, and MEM and MEMP are in it.
+- Runs: [B]. Every PR.
 
 ## Adding and editing (FM)
 
@@ -952,7 +980,7 @@ Every [A] case also checks, at its end:
 - [A] From p1's list: FM-1#1, FM-2's fields, Where with "This project" chosen, Under at "Top level", Kind at Convention, Pinned off, with FM-3 and FM-4 as help, FM-5's two choices and FM-11's buttons. Filled in and saved, it sends exactly `memory.create { base: C1, scope: p1, parent: "root", draft: { title, kind: "projectConvention", summary, openWhen, links: [], codeRefs: [], pinned: false, body } }`.
 - [A] From the user page: "All projects", shown as fixed, Kind at Preference, no code references field. It sends the user scope and `userPreference`.
 - [A] All four kinds are offered in both, each with its FM-6 line, and each is sent by its wire name.
-- [A] The links aren't on the form, and the form says nothing about them.
+- [A] The links aren't on the form, and the form says nothing about them. The order of the fields is T-M5-179.
 - Runs: [A]. M5b.
 
 **T-M5-104 Changing Where**
@@ -973,6 +1001,7 @@ Every [A] case also checks, at its end:
 - Verifies: FM2, FM8, KB5.
 - [A] The answer `{ commit: C2, id }`: the new memory's page opens, read from the daemon at C2, FM-13 is announced, and the Add draft is gone.
 - [A] A title the daemon cleaned shows as stored, not as typed.
+- [A] Where Back goes from the new page is SQ41.
 - [A] The user left the page while it was saving: FM-13 is announced and the page in view doesn't change (SQ21).
 - Runs: [A]. M5b.
 
@@ -980,7 +1009,7 @@ Every [A] case also checks, at its end:
 - Verifies: FM1, FM3, ND10, M5-A9.
 - [A] Change A1's summary only: one `memory.edit { base: C1, scope, id, draft }`, with the new summary and every other value exactly as `memory.node` gave it: `kind`, both links in order, both code references, `pinned`, `body` to the byte.
 - [A] Kind and Where are text, with no control.
-- [A] A1's page has ND-53's buttons down to Delete. Group isn't there for a memory with no `open` links.
+- [A] The buttons of A1's page are T-M5-178.
 - [A] After the save A1's page is read again and shows the stored text.
 - Runs: [A]. M5b.
 
@@ -1020,7 +1049,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-111 64 KiB**
 - Verifies: FM5, PB5.
-- [A] The form's text fields at 65,536 bytes in all: Save is on. At 65,537: off, with FM-21. A text of three-byte letters is counted in bytes.
+- [A] An Add form, which has no links, with 65,536 bytes in its title, summary, hint, text and code references together: Save is on. At 65,537: off, with FM-21. A text of three-byte letters is counted in bytes. What a stored memory's links add is SQ35.
 - [A] The daemon's `tooLarge`: FM-21, with the text kept.
 - Runs: [A]. M5b.
 
@@ -1029,7 +1058,7 @@ Every [A] case also checks, at its end:
 - [A] Type in A1's form, then open c2, p2's page and back: the draft is whole, and A1's page and its row show TR-15.
 - [A] Drafts of A1's Edit, A1's links, A1's Move, A2's Edit, an Add in p1 and an Add in the user scope live side by side and never mix. U1 edited from p1's page and from the user page is one draft (SQ19).
 - [A] An Add draft opened on p1's page with Where at "All projects" is p1's: TR-15 shows beside Add a memory there and not on the user page, whose Add opens an empty form.
-- [A] "Discard changes" drops one at once, with no question. TR-15 goes, and the form shows the stored values.
+- [A] "Discard changes" drops one at once, with no question, and TR-15 goes. Where it lands is T-M5-180.
 - [A] Deleting A1 in this window drops its drafts and no other.
 - Runs: [A]. M5b.
 
@@ -1044,7 +1073,7 @@ Every [A] case also checks, at its end:
 **T-M5-114 This memory changed**
 - Verifies: FM7, M5-A11.
 - [A] The draft changed the summary; elsewhere the title and the summary were changed (C2). FM-15 shows, with FM-19 and the stored value under both fields, escaped, and Save is off. A hint that only the user changed has no FM-19 under it. A field both sides changed to the same value has one, since stored differs from the start (SQ12).
-- [A] "Reload": every field is the stored one, the draft is at C2, the lines go, and Save is off (nothing changed).
+- [A] "Reload": every field is the stored one, the draft is at C2, the lines go, and Save is off (nothing changed). The place of the two buttons, the line beside Save and the focus are T-M5-181.
 - [A] "Keep my text": every field as it was in the form, Save on. It sends `base: C2` and the form's title and summary.
 - [A] A change to the pin or to a code reference elsewhere counts as a change. STAT(OK(C3)) while FM-15 shows: the saved values follow C3, and neither button was pressed for the user.
 - [A] All of it from `staleBase` and from `memory.status`.
@@ -1138,8 +1167,9 @@ Every [A] case also checks, at its end:
 
 **T-M5-124 Where a problem shows**
 - Verifies: PB1, KB6, MX6, M5-A10.
-- [A] A refused Edit of A1 with `tooLong` on `title`, `badRefPath` on reference 1, `openOutputTooLarge` about H1, `rootTooLarge` about p1's root and one about U1: the first is at Title, the second at the second reference (`index` counts from 0), the rest above Save under PB-61. H1 and U1 are named by title with a link that opens them in their own scope. The root reads "The top level".
+- [A] A refused Edit of A1 with `tooLong` on `title`, `badRefPath` on reference 1, `openOutputTooLarge` about H1, `rootTooLarge` about p1's root and one about U1: the first is at Title, the second at the second reference (`index` counts from 0), the rest in one box at the top of the form, above every field, under PB-61. H1 and U1 are named by title with a link that opens them in their own scope. The root reads "The top level".
 - [A] A problem about another memory with no title shows its path.
+- [A] Where the page scrolls and focuses is T-M5-182.
 - [A] `more: 4`: PB-60 with 4. The draft is whole, Save is on, and the next press sends again.
 - [A] Opening H1 through the link and coming back shows the draft and its problems.
 - [A] A new attempt clears the old problems. One that the new answer doesn't repeat is gone.
@@ -1153,7 +1183,8 @@ Every [A] case also checks, at its end:
 
 **T-M5-126 A full top level, and a repeated title**
 - Verifies: PB3, LN4, FM7, M5-A10.
-- [A] Add in p1 refused with `rootTooLarge` for p1's root: "Group under a new heading" opens Group for that root. After it saves at C2, and after Back with nothing saved, the Add draft is back with every value, and its next Save sends the commit of then.
+- [A] Add in p1 refused with `rootTooLarge` for p1's root: "Group under a new heading", in the box at the top of the form, opens Group for that root. After it saves at C2, and after Back with nothing saved, the Add draft is back with every value, and its next Save sends the commit of then.
+- [A] Leaving Group by Escape does the same as Back.
 - [A] `openOutputTooLarge` about H1 opens Group for H1. One about the user root opens it in the user scope.
 - [A] `duplicateTitle` with A1's id and the new memory's own: the link opens A1. The id the window doesn't know makes no link.
 - [A] `tooLong` and `secret` offer none of these.
@@ -1236,21 +1267,21 @@ Every [A] case also checks, at its end:
 - Verifies: LN4, ND10, TR7, M5-A13.
 - [A] From p1's list: LN-5, and checkboxes for H1, A1 and U1, none ticked. Tick U1, then H1, fill in title, summary and hint: one `memory.group { base: C1, scope: p1, from: "root", title, summary, openWhen, entries }` with exactly those two ids.
 - [A] From H1's page: A2 and A3, `from: "0d4vh8tr"`. A memory with no `open` links has no such button. `conflicts` links aren't offered.
-- [A] 20 ticked is sent. What turns Save off is T-M5-163.
+- [A] 20 ticked is sent. What turns Save off is T-M5-163, and the line that says where the heading goes is T-M5-183.
 - Runs: [A]. M5b.
 
 **T-M5-136 The picker**
 - Verifies: LN6, TR4, KB3, M5-A13.
-- [A] For A1's "Add a link": LN-6, with p1's and the user's memories (both graphs), the user's marked TR-2, without A1 itself and without UH, which is there already. For "May conflict with", A2 is left out and UH is offered.
+- [A] For A1's "Add a link": LN-6, with p1's and the user's memories (both graphs), the user's marked TR-2 (T-M5-183), without A1 itself and without UH, which is there already. For "May conflict with", A2 is left out and UH is offered.
 - [A] For a user memory's links: user memories only.
 - [A] For Under, "List it somewhere else" and a restored memory's parent: "Top level" first, then that scope's memories only. In Move, parents that list it already aren't offered.
-- [A] It filters as T-M5-36 does, by keyboard too. Escape closes it and leaves the form as it was.
+- [A] It filters as T-M5-36 does, by keyboard too. Escape with an empty filter closes it and leaves the form as it was. Where focus starts is SQ40, and Escape with text in the filter SQ39.
 - [A] Two graphs with different commits are read again (LD3) before anything is offered.
 - Runs: [A]. M5b.
 
 **T-M5-137 Link drafts**
 - Verifies: LN5, FM6, FM8, FM9.
-- [A] Leaving and coming back keeps the order and the additions, and TR-15 shows. Discard drops them.
+- [A] Leaving H1's links form, or A3's Move form, and coming back keeps the order and the additions, and TR-15 shows on that memory's row and page. Discard drops them. Drafts of Arrange and Group are T-M5-180.
 - [A] Saving locks the form and reads FM-12. A lost answer shows FM-18 and sends nothing again.
 - Runs: [A]. M5b.
 
@@ -1270,14 +1301,16 @@ Every [A] case also checks, at its end:
 
 **T-M5-140 The delete dialog's words**
 - Verifies: DR2, KB3, M5-A9.
-- [A] Deleting A3: the heading is exactly "Delete this memory?". The first paragraph is exactly "svapna stops using it, but its text stays in the memory history on this PC, so you can restore it. If it holds a password or key, change that password or key too." Both are compared as literals, as decided in Q22.
-- [A] They are the same with hanging memories, and come before anything taken from memory.
+- [A] Deleting A3: the heading is exactly "Delete this memory?". The text is exactly "svapna stops using it, but its text stays in the memory history on this PC, so you can restore it. If it holds a password or key, change that password or key too." Both are compared as literals, as decided in Q22.
+- [A] Between the two stands exactly `"CI runs on Windows"`, the title in quotation marks, in an element of its own, and nothing else. A title of HL is shown escaped there. An 80-character title is whole.
+- [A] All three are the same, in the same order, with hanging memories and after "Delete them too" is chosen. Everything else in the dialog comes after them.
+- [A] The dialog's accessible name is its heading.
 - [A] Focus is on Cancel. Cancel and Escape send nothing.
 - Runs: [A]. M5b.
 
 **T-M5-141 What goes with it**
 - Verifies: DR2, ES9, M5-A9.
-- [A] A press on Delete sends `memory.deletePreview` first and nothing else. With U1's `linkedFrom` of three roots, the dialog lists under DR-3 the user's, p1's and p2's top level, the last two with their projects' names. The buttons are DR-7. `linkedFromMore: 8`: ND-12 with 8.
+- [A] A press on Delete sends `memory.deletePreview` first and nothing else. With U1's `linkedFrom` of three roots, the dialog lists under DR-3 the user's, p1's and p2's top level, the last two with their projects' names. The buttons are DR-7. `linkedFromMore: 8`: ND-12 with 8. A longer list is T-M5-175.
 - [A] With no hanging memories, DR-4 and the choice aren't there. Delete sends one `memory.delete { base: <the preview's commit>, scope, id }` with no `orphans`.
 - Runs: [A]. M5b.
 
@@ -1289,15 +1322,16 @@ Every [A] case also checks, at its end:
 
 **T-M5-143 Memories that hang from it**
 - Verifies: DR3, DR2, M5-A9.
-- [A] H1 at a graph where only H1 leads to A2 and A3, `keepUnder` p1's root: DR-4 lists both by title. "Keep them" is chosen, DR-5#2. DR-6 reads 2. Delete sends `orphans: { kind: "keep", under: "root" }`.
+- [A] H1 at a graph where only H1 leads to A2 and A3, `keepUnder` p1's root: DR-4 lists both by title, with the choice under them and the links that go (DR-3) after the choice. "Keep them" is chosen, DR-5#2. DR-6 reads 2. Delete sends `orphans: { kind: "keep", under: "root" }`.
 - [A] "Delete them too": DR-8 shows, Q22's lines stay, and Delete sends `{ kind: "delete", count: 2 }`.
 - [A] `keepUnder` is a memory: DR-5#1 with its title, and its id as `under`.
 - [A] Closing and opening the dialog again starts at "Keep them".
 - Runs: [A]. M5b.
 
 **T-M5-144 A cut list of hanging memories**
-- Verifies: DR3, MX4.
-- [A] 200 listed and `orphansMore: 35`: "And 35 more." shows, DR-6 reads 235, and "Delete them too" sends `count: 235`.
+- Verifies: DR3, LO5, MX4.
+- [A] 200 sent and `orphansMore: 35`: 3 show, with HC-9b#1 and ND-12 with 197 beside it. A press shows all 200, then ND-12 with 35 after them. DR-6 reads 235 before and after, and "Delete them too" sends `count: 235`.
+- [A] 3 sent and `orphansMore: 0`: no Show more and no ND-12.
 - Runs: [A]. M5b.
 
 **T-M5-145 Delete, double clicks and a lost connection**
@@ -1316,13 +1350,14 @@ Every [A] case also checks, at its end:
 
 **T-M5-147 A secret in the title**
 - Verifies: DR2, PB4, M5-A9.
-- [A] `checkFailed` with `secret`, `name: "GITHUB_TOKEN"` and the path of A1's deleted entry: DR-14 in the dialog with the name. "Edit the title" closes the dialog and opens A1's edit form.
-- [A] With "Delete them too" and the problem about A2's entry: A2 is named by its row in the dialog's list, and the button opens A2's form.
+- [A] `checkFailed` with `secret`, `name: "GITHUB_TOKEN"` and the path of A1's deleted entry: DR-14 in the dialog with the name, and the title no longer stands between DR-1 and DR-2. "Edit the title" closes the dialog and opens A1's edit form.
+- [A] With "Delete them too" and the problem about A2's entry: A2 is named by its row in the dialog's list, and the button opens A2's form. A1's own title still stands between DR-1 and DR-2.
+- [A] When Delete is off is T-M5-176.
 - Runs: [A]. M5b.
 
 **T-M5-148 Restore an older version**
 - Verifies: DR5, FM1, ND7, M5-A9.
-- [A] From A1's older version: one `memory.restorePreview` with its commit, then the form with the preview's draft, FM-1#3, DR-11 with the version's time, DR-11b, no Under, kind as text.
+- [A] From A1's older version: one `memory.restorePreview` with its commit, then the form with the preview's draft, FM-1#3, DR-11 with the version's time, DR-11b, no Under, and no way to send another kind (SQ36). Where Back goes afterwards is SQ41.
 - [A] The button reads Restore and is on at once. It sends `memory.restore { base: <the preview's commit>, scope, id, from, draft }` with the draft as given, links included, and no `parent`.
 - [A] A changed title goes with it. After it, A1's page shows the stored text.
 - [A] Opening the preview sends no write. Cancel sends nothing.
@@ -1333,7 +1368,7 @@ Every [A] case also checks, at its end:
 - [A] From its entry: `restorePreview` with no `commit`. Under offers `parents` first, then the picker, and the first of `parents` is chosen. It sends that `parent`. No DR-11b.
 - [A] `parents: []`: nothing is chosen, Restore is off, and it goes on once the user picks any place, "Top level" included.
 - [A] From an older version of it: `restorePreview` with that commit, and Under is still asked for.
-- [A] After it, the deleted list no longer has the entry.
+- [A] After it, the deleted list no longer has the entry. The page it opens is SQ41.
 - Runs: [A]. M5b.
 
 **T-M5-150 A restore meets a moved base**
@@ -1350,7 +1385,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-152 Fixing a restore before it is saved**
 - Verifies: DR5, PB1, PB3, M5-A9, M5-A10.
-- [A] `duplicateTitle`: PB-5 at Title; a new title goes through. `codeRefNotFound`: PB-29 takes the reference out, and the restore goes through. An unfixable one (`userScopeNeedsUser`) shows above the button, and the text stays.
+- [A] `duplicateTitle`: PB-5 at Title; a new title goes through. `codeRefNotFound`: PB-29 takes the reference out, and the restore goes through. An unfixable one (`userScopeNeedsUser`) shows in the box at the top of the form, and the text stays.
 - Runs: [A]. M5b.
 
 ## The divider line (TL)
@@ -1409,21 +1444,23 @@ Every [A] case also checks, at its end:
 - Runs: [A]. Every PR.
 
 **T-M5-161 Review**
-- Verifies: MX7, KB8.
-- [R] Each PR lists its new strings by appendix id, and carries before and after screenshots from `scripts/tests/ui-shots.ps1`. TR-17, and any string added after 19 Dec, is pointed out there for Paril's look.
+- Verifies: MX7.
+- [R] Each PR lists its new strings by appendix id, and carries before and after screenshots from `scripts/tests/ui-shots.ps1`. TR-17, HC-33, LN-8, and any other string added after 19 Dec, are pointed out there for Paril's look.
+- [R] Before each PR opens, an agent that didn't write the code compares the real screens with the picture, for each state of "The picture's states" that the PR has, at 1000x700 and at the worst case.
 - Runs: [R]. Every PR.
 
-## Added with the rulings
+## Drafts, Save and restores
 
 **T-M5-162 Unsaved drafts can always be reached**
 - Verifies: FM6, LD7, LD8, SN3, ES9, MX6, M5-A12.
 - [A] On p1's list, with an Add draft, an Edit draft of A1 that was deleted elsewhere, and a Restore draft of a deleted memory: TR-16 stands above the list with these three, and each opens its form with its text. An Edit draft of A2, which has a row, isn't in it. With none of the three, TR-16 isn't there.
 - [A] TR-15 shows beside Add a memory, and on the restored memory's entry in the deleted list.
+- [A] A Change links or Move draft of a memory that has a row marks that row and isn't in the list. Arrange and Group drafts are in it (T-M5-180).
 - [A] Discarding or saving one takes it out. The user page lists only its own scope's drafts.
 - [A] Under HELD and while disconnected, TR-16's entries open their forms, with Save off. Under HELD, TR-16 stands below the card or SN-3 and above the list, with the same three.
 - [A] Under UNAV(`ioFailed`) and HELD0, where there is no list, TR-16 lists every draft of the scope, the Edit draft of A2 included, and each opens its form with its text and Save off. It stands below SN-4 and SN-3 on p1's page, and below UN and CARD on the user page, which lists the user scope's drafts. With no draft in the scope, TR-16 isn't there (SQ26).
 - [A] An Add draft whose title is empty, and one whose title is white space only: the entry reads exactly "A new memory with no title yet" (TR-17), in the muted style, and opens the form with its other text. A title typed there replaces TR-17 with the title, unmuted. A typed title with U+202E is shown escaped.
-- [A] An Edit draft of A1, deleted elsewhere, on p1's list, an Edit draft of A2 under UNAV(`ioFailed`), and a Restore draft in both. Each with its title box emptied, then white space only, then changed to other text: the entry always shows the stored title the draft started from, drawn as a title and not muted. TR-17 and the box's text are never in it. Opening it shows the box as it was left. A stored title with U+202E is shown escaped (SQ28).
+- [A] An Edit draft of A1, deleted elsewhere, on p1's list, an Edit draft of A2 under UNAV(`ioFailed`), and a Restore draft in both. Each with its title box emptied, then white space only, then changed to other text: the entry always shows the stored title the draft started from, drawn as a title and not muted. Whether other words stand beside it is SQ38. TR-17 and the box's text are never in it. Opening it shows the box as it was left. A stored title with U+202E is shown escaped (SQ28).
 - Runs: [A]. M5b.
 
 **T-M5-163 Save on the link and Group forms**
@@ -1450,29 +1487,282 @@ Every [A] case also checks, at its end:
 - [A] An Add draft with Under at H1, then H1 is deleted here: FM-17.
 - Runs: [A]. M5b.
 
+## The picture and the job walk
+
+**T-M5-166 A user memory that a project's tasks opened**
+- Verifies: TR6, ND5, M5-A15.
+- [A] p1's list shows U1. The answer for p1 has `tasks: 37` with A1 `opened: 4, declared: 2` and U1 `opened: 3, declared: 2`. The answer for the user scope has `tasks: 50` with U1 `opened: 9, declared: 1`. U1's row says opened 9, declared 1, and TR-11#3 with 50. The 3 and the 37 aren't on it. A1's row says 4 and 2, and TR-11#1 says 37.
+- [A] The same whichever answer comes first. With the user scope's answer held or failed, U1's row has no numbers and no TR-11#3, though p1's answer named it; A1's row has its own. With p1's answer failed, U1's row has 9 and 1, and A1's has none.
+- [A] The user scope's answer leaves U1 out: U1's row says 0 and 0, with 50.
+- [A] The user scope's answer names A1 with `opened: 8`: A1's row still says 4 and 2.
+- [A] U1's page, opened from p1's list: ND-13 with the user scope's 50 and U1's four numbers from there, and ND-14. A1's page uses p1's answer only.
+- Runs: [A]. M5c.
+
+**T-M5-167 Back from a list opened in the sidebar**
+- Verifies: PG1, PG3, M5-A2b.
+- [A] With each of these open, press MEM, then Back; and again with MEMP("alpha"). The same thing is open again, and nothing was sent for it but what opening it sends today:
+
+  | Open before | After Back |
+  | --- | --- |
+  | c2 | c2 |
+  | p1's settings page | that page |
+  | the draft form of O9 | that form |
+  | the start screen | the start screen |
+
+- [A] c2 is deleted while Memory is open: Back shows the start screen. The same when the form or the settings page before Memory is gone.
+- [A] A sidebar button starts afresh. From c2, on p1's list, open H1, type in the filter, scroll and open A1. MEMP("alpha") shows p1's list with every branch closed, an empty filter and the top in view. Back from it shows c2, which was open before Memory, not A1. MEM from A1's page does the same with the user page.
+- [A] "Open Memory" in c1: Back shows c1. SN-3's button on A1's page: Back shows A1's page. p3's entry on the user page: Back shows the user page.
+- Runs: [A]. M5a.
+
+**T-M5-168 Going back never stops an answer**
+- Verifies: KB4, M5-A2b.
+- [A] c2 has a run going. MEMP("alpha"), then one Escape: c2 shows, no `chat.cancel` is sent, and the answer's next events are drawn. Escape pressed again, after the key was let go, does what it does in that chat today.
+- [A] A held key, sent as one key down and 20 repeats, from U2's page, opened through A1 and UH: one page back, to UH. From p1's list: c2 shows and no `chat.cancel` is sent. With the undo dialog open: the dialog closes and the page stays.
+- [A] The same with a permission card waiting in c2: no answer to it is sent.
+- Runs: [A]. M5a.
+
+**T-M5-169 The first 20 changes open by themselves**
+- Verifies: HC4, M5-A6.
+- [A] With 25 changed files: once the list is on screen, the card reads the first 20 as it lists them, with no press, one `outsideFile` at a time, each after the one before has answered, and each shows open. The last five stay closed, and one of them is read when the user opens it. With 3 files, all three open. Which 20 are first is SQ32.
+- [A] The fifth answers `busy`: its row shows LD-3 and LD-5, and the sixth is read. LD-5 there reads that one file again and no other.
+- [A] Rows that Show more adds stay closed.
+- [A] With the fifth held, each of these stops the reading, and no later file is asked for: leaving the page; `conn("disconnected")`; a new HELD at CY, until its list is in. Back on the page, or connected again, the card is read afresh, and its first 20 open.
+- [A] `binary` and `lineEndingsOnly` files among the 20 show their line and count as read.
+- Runs: [A]. M5a.
+
+**T-M5-170 Accept waits for the first 20**
+- Verifies: HC6, MX4, M5-A6.
+- [A] The check has passed. While any of the first 20 is being read: Accept INERT, HC-10 beside it. When the last is in: HC-15 above Accept, and Accept is on. With 3 files it waits for the three. When the check is sent, and what a cut change counts as, is SQ34.
+- [A] Two of the 20 fail, with `notReady` and then with `busy`: Accept INERT, with LD-3 and LD-5 beside it, and Undo on. LD-5 beside Accept reads the two again, one after the other, and none of the 18. One works and one fails again: still off. Both work: on.
+- [A] LD-5 in a row lifts it too, when that was the only one that failed. So does a new change (HC8), once its own first 20 are in.
+- [A] Files that fail after the first 20 don't turn Accept off.
+- [A] Nothing here is ever accepted without a new press.
+- Runs: [A]. M5a.
+
+**T-M5-171 Where things stand on the card**
+- Verifies: LO2, HC2, HC5, HC6, HC7, HC8, M5-A6.
+- [A] In the order of the document: HC-1, HC-21 when it shows, HC-2, HC-3, HC-17 when it shows, the problems or the `unexpected` files, the changes, then the check's result or the reason, then Accept. After Accept the card has nothing but the Try again or Check again that goes with that line.
+- [A] The bottom bar is a named group. On the card its name is HC-1, on UN's page UN-1, on a form the form's heading. It holds HC-20 and Undo; UN-13; or Save (Restore on a restore) and Discard changes, which stands apart at the far end.
+- [A] Eight problems: five, then HC-9b#1. A press shows all eight and sends nothing. The count beside it is SQ42.
+- [B] At 1000x700, with the card scrolled to its fourth change: problems arrive, and that change doesn't move on the screen.
+- Runs: [A] + [B]. M5a, the forms M5b.
+
+**T-M5-172 To the end of the change**
+- Verifies: HC7, M5-A6.
+- [A] Accept out of view: HC-33 stands beside Undo. Accept in view: it isn't there. It follows as the card scrolls.
+- [A] A click scrolls to the end of the changes, sends nothing and leaves focus where it was. Enter on it scrolls and puts focus on the end of the changes, not on Accept. Enter again sends no `memory.acknowledge`.
+- [A] Accept is off: HC-33 is there and works the same. With no Accept at all it is SQ46.
+- [B] With OCH-A and long changes at 1000x700 and SMALL, one press brings Accept into view. Undo is in view before and after.
+- Runs: [A] + [B]. M5a.
+
+**T-M5-173 A wrapped line can't pass for another line**
+- Verifies: HC4, KB6, MX4, M5-A6.
+- [A] The sign is in an element of its own, apart from the line's text. An added line whose text is `- old` shows `+`, then `- old`.
+- [B] At SIZES, an added line of 400 characters, with spaces and without, and made so that `- ` or `+ ` starts a wrapped part: each wrapped part starts further in than the first letter of any line, and none is in the sign's column.
+- [B] A change of 400 lines is drawn whole: no box of its own scrolls, down or sideways, and its last line can be scrolled to on the page.
+- Runs: [A] + [B]. M5a.
+
+**T-M5-174 Long lists on a memory's page**
+- Verifies: LO5, ND3, ND6, MX4.
+- [A] "Leads to" with 20: 10, then HC-9b#1. A press shows the other 10 in place, sends nothing, and the button goes. With 10 there is no button. With 11 a press shows one more.
+- [A] "Linked from" with 200 and `linkedFromMore: 12`: 10, then HC-9b#1. A press shows all 200, then ND-12 with 12 after them.
+- [A] History with 25: the 10 newest, then HC-9b#1. A press shows all 25. With 200 and `more: true`, ND-19 comes after the opened list.
+- [A] A count shown beside the button says only what the press shows: 190 of the 200 links, never 202 (SQ42).
+- Runs: [A]. M5a.
+
+**T-M5-175 The delete dialog's lists**
+- Verifies: LO5, DR2, DR3, MX4.
+- [A] Two hanging memories and 183 links: DR-1, the title, DR-2, DR-4 with its list, the choice, DR-3 with its list, DR-7, in that order. DR-3 shows 3 links, HC-9b#1 and ND-12 with 180 beside it. A press shows all 183 and sends nothing.
+- [A] 200 links and `linkedFromMore: 8`: ND-12 with 197, and after the press, ND-12 with 8 after the opened list.
+- [A] Opening either list leaves the choice and the focus as they were.
+- [B] With 3 hanging memories and the picture's titles, at 720x480: both choices, Cancel and Delete are in view when the dialog opens.
+- Runs: [A] + [B]. M5b.
+
+**T-M5-176 Delete is off while a title was refused**
+- Verifies: DR2, PB4, M5-A9.
+- [A] A1's own title was refused (T-M5-147): Delete INERT, with DR-14. H1's own: the same with either choice. The refused title isn't between DR-1 and DR-2.
+- [A] H1 with A2 and A3 under it, "Delete them too", and A2's title refused: Delete INERT. "Keep them": Delete is on, and a press sends `kind: "keep"`. "Delete them too" again: INERT.
+- [A] It is on again when the preview has been read again: after a `memory.status` with a new commit that changed A2's title, and after the dialog was closed and opened again. Then the title stands between DR-1 and DR-2 again.
+- [A] Nothing is sent by a press while it is off.
+- Runs: [A]. M5b.
+
+**T-M5-177 With no memories at all**
+- Verifies: TR7, LD7.
+- [A] p2's page and an empty user page: LD-7 or LD-8, Add a memory (M5b) and Deleted memories. Arrange, Group, the filter and the tree aren't in the document.
+- [A] A project with no memory of its own whose `root` links to U1 has memories on its page: Arrange, Group and the filter are there.
+- [A] The first memory is added: they appear. The last one is deleted: they go.
+- Runs: [A]. M5a, M5b.
+
+**T-M5-178 The buttons of a memory's page**
+- Verifies: ND10, KB4, LD8.
+- [A] A1's page: Edit, Pin and the menu's button at the top, in that order. The menu's name holds "More" and A1's title. Open, it has Add a memory under this, Group under a new heading, and Delete. A3, with no `open` links, has no Group there.
+- [A] Change links stands beside the Links label and Move beside "Linked from". Each of the seven is on the page once.
+- [A] U1's button reads Unpin.
+- [A] The menu opens by keyboard, and Escape closes it with focus back on its button.
+- [A] Under HELD all but the menu's own button are INERT.
+- [A] In M5a none of them is on the page.
+- Runs: [A]. M5b, the last M5a.
+
+**T-M5-179 The order of a form**
+- Verifies: LO6, FM1, FM2.
+- [A] Add on p1's page, in the order of the document: Title, Summary, When to open it, Text, Where, Under, Kind, Code references, Pinned. Edit has the same order, with kind and scope as text. Restore of a deleted memory has Under in its place. Its Kind and Where are SQ36.
+- [A] `alpha` stands under the heading of every form of p1. What stands there for the user scope is SQ45.
+- [B] At SMALL, a summary of 200 characters and a hint of 160: both boxes show their whole text with nothing to scroll inside them.
+- Runs: [A] + [B]. M5b.
+
+**T-M5-180 Where Discard lands, and drafts with no row**
+- Verifies: FM6, LN4, LN5, PG3, ES9.
+- [A] Discard changes goes to the page the form was opened from: Edit from A1's page to A1's page; Add from p1's list to that list as it was left; Restore from an entry to the deleted list; Change links and Move to the memory's page; Arrange to the list; Group from H1's page to H1's page. Focus follows T-M5-07.
+- [A] After it, Back doesn't open the form again, and the draft is gone from TR-16.
+- [A] A form opened from TR-16: Discard goes to the list.
+- [A] Drafts of p1's Arrange, of Group from the top level and of Group from H1: TR-16 lists all three, though H1 has a row. They read LN-1#2, and LN-1#4 twice, the first with LN-8#1 and the second with LN-8#2 for `Testing`, muted. Each opens its own form with its values.
+- Runs: [A]. M5b.
+
+**T-M5-181 A changed memory: the two buttons, the reason and the focus**
+- Verifies: FM7, KB5, MX6, M5-A11.
+- [A] FM-15 shows "Keep my text" first, then "Reload". Save INERT, with FM-15's first sentence, and no more of it, beside it. Discard changes is on.
+- [A] Found by a press of Save (`staleBase`, then a changed `node`): the page scrolls to FM-15 and focuses it.
+- [A] Found by itself (`memory.status`), with the user typing in Summary: FM-15 is announced once, focus and the cursor stay in Summary, nothing scrolls, and the next letters go into the box.
+- [A] The same change found by itself while the form isn't on screen: nothing moves, and FM-15 is there when the form opens.
+- [A] After either button the line beside Save goes.
+- Runs: [A]. M5b.
+
+**T-M5-182 A refusal is seen**
+- Verifies: PB1, KB5, M5-A10.
+- [A] Save refused with `rootTooLarge` and `tooLong` on the summary: the box under PB-61 is above the first field, the page scrolls to the box, and focus goes to its problem. ASSERT says the count.
+- [A] With a problem at Summary only: the page scrolls to Summary and focuses it.
+- [A] The answer comes after the user left the form: nothing scrolls and no focus moves on the page in view. The form shows the problems when it is opened again.
+- [B] At SMALL, with Save pressed at the end of a long form: the first problem is in view after the answer.
+- Runs: [A] + [B]. M5b.
+
+**T-M5-183 Where a new heading goes, and user memories in link lists**
+- Verifies: LN4, LN8, ES9, M5-A13.
+- [A] Group from p1's list says LN-8#1, with the muted stand-in and no quotation marks. From H1's page it says LN-8#2 with `Testing` in quotation marks. The line itself is muted.
+- [A] In p1's Arrange, in A1's Change links, in p1's Group and in A1's picker, every user memory has TR-2 in an element of its own, and no project memory has it. On the user page's forms no entry has it.
+- [A] A project memory titled `All projects` is told from the mark: its title isn't in the mark's element or style.
+- [B] At 1000x700 the mark is in a column at the right. At SMALL, with 80-character titles, it is under the title and covers nothing.
+- Runs: [A] + [B]. M5b.
+
+**T-M5-184 The number of presses**
+- Verifies: PG1, HC7, M5-A1, M5-A6, M5-A9.
+- [A] From c2, counting every press of a button, a row, a branch or a menu item, and not the typing or the clicks into a box: read U1, 2; read U2, under the closed `Writing`, 3; correct U1's summary, 4; add a user memory with a title, summary and hint, 3; delete U1, 5; undo an outside change, 3; accept one, 2, or 3 with HC-33.
+- Runs: [A]. M5a, M5b.
+
+**T-M5-185 One column, one primary button, and red**
+- Verifies: LO1, LO2.
+- [A] On every page and form, with no dialog open, at most one button has the `primary` style. Accept and Undo never have it on the page. The undo dialog's own button is SQ37.
+- [A] The `danger` style is on two buttons only: Delete in the delete dialog and Start fresh in its dialog. The buttons that open those dialogs don't have it.
+- [B] At SIZES, on a list, a memory's page, the card and a form: the left and right edges of the header's content, the content and the bottom bar's content are each within 1 px of each other.
+- [B] Scrolling moves the content only. Back and the bottom bar stay where they are.
+- Runs: [A] + [B]. Every PR.
+
+**T-M5-186 The worst case**
+- Verifies: LO1, LO2, KB8, MX4.
+- [B] Every state of "The picture's states", at SIZES, with the longest values: titles of 80 characters, one of them a single word; a summary of 200 and a hint of 160; a 300-character path; a tree eight levels deep; 200 links to one memory; 1,000 changed files, once with 200 problems and once with 100 `unexpected` ones; nothing accepted yet; `startCheckFailed` with 200 problems. In each:
+  - nothing scrolls sideways but an as-written block, in its own box;
+  - every button is whole, inside its row and the window, and covers no other;
+  - Back, and Save with Discard changes, or Undo, or Check again, whichever the page has, are in view before anything is scrolled, and after scrolling to the end;
+  - at least 180 px of the window's height is left for the content between the fixed parts.
+- [B] In light and in dark.
+- Runs: [B]. Each PR for its states.
+
+**T-M5-187 A low window**
+- Verifies: LO7, HC7, KB3.
+- [B] At 1000x599 and SMALL: on a memory's page, a list and a form, the heading and the marks scroll away with the content and Back stays. On an older version ND-17 stays too. At 1000x600 the heading stays.
+- [B] On the card HC-20 isn't in the bar below 600 px and is there at 600. HC-28 is in the undo dialog at both.
+- [B] In the delete, undo and start fresh dialogs the heading scrolls with the text, the buttons stay in view, and the dialog's accessible name is still its heading.
+- Runs: [B]. M5a, M5b.
+
+**T-M5-188 The width of a dialog**
+- Verifies: LO8.
+- [B] The delete, undo and start fresh dialogs at 1440x900 are 31.43 times the root text size wide, within 1 px, at normal and at double text size. At 720x480 and SMALL each lies inside the window with a margin on both sides.
+- Runs: [B]. M5a, M5b.
+
+**T-M5-189 A deep tree**
+- Verifies: LO4, TR1.
+- [B] A chain of 12 memories, all open, at SIZES: each row starts further in than the one above it. The steps after the sixth level are smaller than the ones before it. At SMALL the title of the last row can be read and nothing scrolls sideways.
+- [A] `aria-level` goes on counting to 12.
+- Runs: [A] + [B]. M5a.
+
+**T-M5-190 A title can't pass for a mark**
+- Verifies: LO3, ES9, TR3, KB1, M5-A4.
+- [A] Memories titled with each mark's own words (each of TR-1, TR-2 to TR-7 and TR-15) and with `opened 9, declared 1`, none of them having that mark. On a row, in the filter's list and on the memory's page the words are only in the title's element. Each mark a row does have is in an element of its own, outside the title's. In the row's name every mark comes before the title and the counts after it.
+- [B] Only TR-5 and TR-15 have an edge. The other marks and the counts are muted and at the right of the row; with an 80-character title they are under it. No title, at any of SIZES, reaches the place of a mark.
+- [B] The computed style of a title differs from that of every mark, in light and in dark.
+- Runs: [A] + [B]. M5a, TR-15 M5b, counts M5c.
+
+### The picture's states
+
+Each state the picture draws, normal and worst, with the cases that fix what is in it. T-M5-186 runs all of them at SIZES, and T-M5-161 compares them with the picture.
+
+| State | PR | Cases |
+| --- | --- | --- |
+| A project's list; the same with eight levels, drafts and a failed code check | M5a, b, c | 08, 31 to 34, 37, 38, 162, 189, 190 |
+| The page for all projects, with projects that have no chats | M5a | 05, 09 |
+| A list with a filter; one with no match | M5a | 36 |
+| A list with no memories | M5a, b | 18, 177 |
+| A project's list while memory is held | M5a | 08, 21, 22 |
+| A project's page while memory isn't working | M5a | 08, 21 |
+| A memory's page; with Details open; with long lists and an out-of-date reference | M5a, b, c | 39 to 42, 48, 174, 178 |
+| The menu of a memory's page | M5b | 97, 178 |
+| An older version | M5a, b | 46, 148, 187 |
+| The deleted list, with an entry open | M5a, b | 49, 50, 162 |
+| The card for an outside change: checked, with nothing found | M5a | 51, 52, 58, 169 to 173 |
+| The card: being checked | M5a | 58, 60 |
+| The card: with problems | M5a | 58, 60, 171 |
+| The card: the check couldn't run | M5a | 58, 171 |
+| The card: the change moved | M5a | 63, 171 |
+| The card: one change couldn't be read | M5a | 169, 170 |
+| The card: files that don't belong, and 1,000 changes | M5a | 52, 53, 60 |
+| The card: something svapna can't read, and nothing accepted yet | M5a | 66, 67 |
+| The undo dialog | M5a | 62, 96, 187, 188 |
+| Memory isn't working; the same with problems | M5a | 69, 70 |
+| The start fresh dialog | M5a | 73, 96, 187, 188 |
+| Add a memory | M5b | 103, 109, 179 |
+| Edit, when the memory changed somewhere else | M5b | 114, 181 |
+| Add, refused | M5b | 124, 126, 182 |
+| Restore a deleted memory, with links left out | M5b | 149, 151, 179 |
+| Arrange the top level; the same with 20 links | M5b | 131, 132, 183 |
+| Links of a memory | M5b | 130, 132, 183 |
+| Move, with one parent and with three | M5b | 133 |
+| The picker | M5b | 136, 183 |
+| Group under a new heading | M5b | 135, 163, 183 |
+| The delete dialog; with hanging memories; with long lists | M5b | 140, 141, 143, 175, 187, 188 |
+| The delete dialog: a secret in the title | M5b | 147, 176 |
+| A chat while memory is held | M5a | 27 |
+| A finished task with its memories | M5c | 153 |
+
 ---
 
 ## Coverage
 
-165 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
+190 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
 
 | Rule | Cases |
 | --- | --- |
-| PG1 | 05 |
+| PG1 | 05, 167, 184 |
 | PG2 | 06 |
-| PG3 | 06, 07, 37 |
+| PG3 | 06, 07, 37, 97, 167, 180 |
 | PG4 | 05, 09 |
 | PG5 | 08, 21 |
 | PG6 | 09 |
 | PG7 | 10 |
+| LO1 | 185, 186 |
+| LO2 | 171, 185, 186 |
+| LO3 | 190 |
+| LO4 | 189 |
+| LO5 | 144, 174, 175 |
+| LO6 | 179 |
+| LO7 | 187 |
+| LO8 | 188 |
 | LD1 | 11, 24 |
 | LD2 | 12 |
 | LD3 | 13 |
 | LD4 | 14, 15, 95 |
 | LD5 | 16 |
 | LD6 | 17, 158 |
-| LD7 | 15, 18, 19, 20, 21, 23, 50, 122, 142, 156, 158, 162 |
-| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145, 162, 163 |
+| LD7 | 15, 18, 19, 20, 21, 23, 50, 122, 142, 156, 158, 162, 177 |
+| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145, 162, 163, 178 |
 | SN1 | 25 |
 | SN2 | 26 |
 | SN3 | 08, 21, 22, 122, 162 |
@@ -1480,37 +1770,37 @@ Every [A] case also checks, at its end:
 | SN5 | 29, 30 |
 | SN6 | 28 |
 | SN7 | 27, 30 |
-| TR1 | 31 |
+| TR1 | 31, 189 |
 | TR2 | 32 |
-| TR3 | 33, 34 |
+| TR3 | 33, 34, 190 |
 | TR4 | 36, 97, 136 |
 | TR5 | 32 |
-| TR6 | 38, 48, 160 |
-| TR7 | 37, 135 |
+| TR6 | 38, 48, 160, 166 |
+| TR7 | 37, 135, 177 |
 | TR8 | 34, 35 |
 | ND1 | 39 |
 | ND2 | 40 |
-| ND3 | 23, 41 |
+| ND3 | 23, 41, 174 |
 | ND4 | 42, 43 |
-| ND5 | 48 |
-| ND6 | 23, 44, 45 |
+| ND5 | 48, 166 |
+| ND6 | 23, 44, 45, 174 |
 | ND7 | 46, 148 |
 | ND7a | 44 |
 | ND8 | 47 |
 | ND9 | 39 |
-| ND10 | 105, 107, 130, 133, 135, 139 |
+| ND10 | 105, 107, 130, 133, 135, 139, 178 |
 | DL1 | 23, 49 |
 | DL2 | 49, 149 |
 | DL3 | 50, 156 |
 | DL4 | 49 |
 | HC1 | 26, 51 |
-| HC2 | 52 |
+| HC2 | 52, 171 |
 | HC3 | 53, 54, 56, 160 |
-| HC4 | 55, 56, 57 |
-| HC5 | 58, 59 |
-| HC6 | 54, 58, 60, 61 |
-| HC7 | 62, 65 |
-| HC8 | 53, 61, 63, 64 |
+| HC4 | 55, 56, 57, 102, 169, 173 |
+| HC5 | 58, 59, 171 |
+| HC6 | 54, 58, 60, 61, 170, 171 |
+| HC7 | 62, 65, 171, 172, 184, 187 |
+| HC8 | 53, 61, 63, 64, 171 |
 | HC9 | 65, 66 |
 | HC10 | 51, 67 |
 | UN1 | 69, 70, 129 |
@@ -1526,39 +1816,40 @@ Every [A] case also checks, at its end:
 | ES6 | 40, 84, 86 |
 | ES7 | 87 |
 | ES8 | 88 |
-| ES9 | 41, 89, 90, 91, 94, 141, 151, 154, 162 |
-| KB1 | 93, 94 |
-| KB2 | 07, 50, 64, 95, 155 |
-| KB3 | 62, 73, 96, 136, 140 |
-| KB4 | 97 |
-| KB5 | 28, 36, 61, 64, 71, 72, 98, 99, 106, 118, 145 |
-| KB6 | 25, 33, 55, 90, 100, 109, 124 |
+| ES9 | 41, 89, 90, 91, 94, 141, 151, 154, 162, 180, 183, 190 |
+| KB1 | 93, 94, 190 |
+| KB2 | 07, 50, 64, 95, 97, 155 |
+| KB3 | 62, 73, 96, 136, 140, 187 |
+| KB4 | 97, 168, 178 |
+| KB5 | 28, 36, 61, 64, 71, 72, 98, 99, 106, 118, 145, 181, 182 |
+| KB6 | 25, 33, 55, 90, 100, 109, 124, 173 |
 | KB7 | 101 |
-| KB8 | 102, 161 |
-| FM1 | 103, 107, 115, 148 |
-| FM2 | 103, 104, 105, 106 |
+| KB8 | 102, 186 |
+| FM1 | 103, 107, 115, 148, 179 |
+| FM2 | 103, 104, 105, 106, 179 |
 | FM3 | 107, 121 |
 | FM4 | 108, 125 |
 | FM5 | 100, 109, 110, 111, 121, 149 |
-| FM6 | 03, 101, 105, 112, 137, 162 |
-| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150, 164, 165 |
+| FM6 | 03, 97, 101, 105, 112, 137, 162, 180 |
+| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150, 164, 165, 181 |
 | FM8 | 61, 106, 118, 119, 137, 165 |
 | FM9 | 68, 120, 137, 145 |
-| PB1 | 58, 70, 99, 123, 124, 132, 134, 152, 160 |
+| PB1 | 58, 70, 99, 123, 124, 132, 134, 152, 160, 182 |
 | PB2 | 123, 129 |
 | PB3 | 125, 126, 152 |
-| PB4 | 127, 147 |
+| PB4 | 127, 147, 176 |
 | PB5 | 19, 35, 43, 58, 61, 75, 111, 116, 117, 128, 129, 138, 146, 150 |
 | LN1 | 130, 131, 132 |
 | LN2 | 132, 133 |
 | LN3 | 134 |
-| LN4 | 126, 135 |
-| LN5 | 137, 138, 165 |
+| LN4 | 126, 135, 180, 183 |
+| LN5 | 137, 138, 165, 180 |
 | LN6 | 136 |
 | LN7 | 163 |
+| LN8 | 183 |
 | DR1 | 139 |
-| DR2 | 140, 141, 142, 143, 145, 146, 147 |
-| DR3 | 143, 144 |
+| DR2 | 140, 141, 142, 143, 145, 146, 147, 175, 176 |
+| DR3 | 143, 144, 175 |
 | DR4 | 145 |
 | DR5 | 148, 149, 150, 151, 152, 164 |
 | DR6 | 139, 146 |
@@ -1570,65 +1861,93 @@ Every [A] case also checks, at its end:
 | MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164 |
 | MX2 | 76, 77, 92, 127 |
 | MX3 | 76, 83, 85, 88, 92 |
-| MX4 | 14, 23, 45, 53, 56, 79, 82, 144 |
+| MX4 | 14, 23, 45, 53, 56, 79, 82, 144, 170, 173, 174, 175, 186 |
 | MX5 | 54, 60 |
-| MX6 | 17, 22, 97, 112, 116, 118, 120, 122, 124, 150, 162, 164 |
+| MX6 | 17, 22, 97, 112, 116, 118, 120, 122, 124, 150, 162, 164, 181 |
 | MX7 | 129, 159, 161 |
 | MX8 | 01 |
-| M5-A1 | 02, 05, 09, 10, 25 |
+| M5-A1 | 02, 05, 09, 10, 25, 184 |
 | M5-A2 | 11, 12, 13, 15, 16, 18, 19, 20, 21, 34 |
+| M5-A2b | 97, 167, 168 |
 | M5-A3 | 31, 32, 33, 36, 93, 94 |
-| M5-A4 | 76, 77, 78, 80, 81, 83, 84, 85, 86, 87, 89, 90 |
+| M5-A4 | 76, 77, 78, 80, 81, 83, 84, 85, 86, 87, 89, 90, 190 |
 | M5-A5 | 39, 41, 42, 44, 46, 47 |
-| M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67 |
+| M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67, 169, 170, 171, 172, 173, 184 |
 | M5-A7 | 25, 28, 69, 70, 71, 73, 74, 98 |
 | M5-A8 | 27 |
-| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164 |
-| M5-A10 | 123, 124, 125, 126, 128, 129, 152, 159 |
-| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150, 164, 165 |
+| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164, 176, 184 |
+| M5-A10 | 123, 124, 125, 126, 128, 129, 152, 159, 182 |
+| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150, 164, 165, 181 |
 | M5-A12 | 21, 22, 112, 122, 162 |
-| M5-A13 | 130, 131, 133, 134, 135, 136, 163 |
+| M5-A13 | 130, 131, 133, 134, 135, 136, 163, 183 |
 | M5-A14 | 153, 154, 155, 156, 157, 158 |
-| M5-A15 | 12, 38, 48 |
+| M5-A15 | 12, 38, 48, 166 |
 | M5-A16 | 29, 30 |
 
 **Restart and crash paths.** The app stores nothing (T-M5-03), so a restart is a fresh `AppStore`: drafts are gone by design, and notices and divider lines come back from the daemon (T-M5-30, 153). A dropped connection is T-M5-17, 68, 120, 122, 137, 145 and 158. A daemon that restarts looks like a reconnect followed by START (T-M5-18, 28).
 
-**Not covered here, by design.** What the daemon does behind each method (M4's, M2's and M1's tests), the relay's Rust allow-list itself, and the look of the page beyond the [R] items. KB8 can't be checked in jsdom, which has no layout, so it is a review item only.
+**Not covered here, by design.** What the daemon does behind each method (M4's, M2's and M1's tests), the relay's Rust allow-list itself, and the look of the page beyond the [B] and [R] items. jsdom has no layout, so what depends on it (KB8, LO3, LO4, LO7, LO8) is checked in the browser. Any rule not in the table is a heading or a reason in the spec, not a rule: "The job", "Where it lives" (T-M5-01 and 02 check its limits) and "Not in M5".
 
-## Spec questions: rulings
+## Spec questions
 
-Fable, 19 Dec 2026 (`E:\svapna-scratch\v2-plans\fable-m4m5-testq.md`, section 2), applied in the spec at 2e7cf2a, SQ26 and SQ27 at e1a4c1a, and SQ28 at 22f43ad. All are on Paril's veto list. "Changed" and "confirmed" are about the default this document tested first.
+### Ruled
+
+By the thread's reviewer, 19 Dec 2026, applied in the spec, and on Paril's veto list.
 
 | | Ruling | Cases |
 | --- | --- | --- |
-| SQ1 | **Changed.** After a lost answer, FM9 reads line ends as LF and ignores line breaks at the end of the text. Nothing else is allowed for | 120 |
-| SQ2 | **Confirmed.** A later part of the list with another `live` or `last` is HC8's moved change | 53 |
-| SQ3 | **Changed.** "Add a link" is off at 20 in "Leads to" and 10 in "May conflict with" (LN-7). Move's Save is off over 50 changed parents (PB-85) | 132 |
-| SQ4 | **Changed.** A Restore form follows the newest preview, never FM-16, with DR-15 or DR-16 | 150, 164 |
-| SQ5 | **Changed.** After the window's own write, every other draft goes through FM7. FM-14 is never shown for it | 119, 165 |
-| SQ6 | **Confirmed.** A table with uneven rows, a backslash escape, U+0000, a leading U+FEFF, a CR, strikethrough and task lists open "As written" | 82 |
-| SQ7 | **Changed.** New strings: ND-54, ND-55, HC-32, PB-86b | 47, 52, 58 |
-| SQ8 | **Changed.** ND4 gives each reference one line for where it is now, and ND-24 as a second whenever `commitGone` | 42 |
-| SQ9 | **Changed.** TR-13 also shows when any reference is `unchecked` for a cause other than `notCheckedYet` | 34 |
-| SQ10 | **Changed.** A form with a draft opens in every state, with Save off, and "Unsaved drafts" lists those with no row | 22, 116, 162 |
-| SQ11 | **Changed.** Accept is on whenever the check couldn't run, whatever the cause | 58 |
-| SQ12 | **Changed.** FM-15 marks the fields where stored differs from the draft's start; FM-18 those where it differs from the draft | 114, 120 |
-| SQ13 | **Changed.** A list announces the scope's own memories; any other page announces its heading | 98 |
-| SQ14 | **Confirmed.** Saying so is enough. MX4's reach is about a change that can be accepted | 23, 53, 56 |
-| SQ15 | **Changed.** SN4 also shows in the new-chat view, and never in an onboarding chat, nor does SN5 | 27 |
-| SQ16 | **Confirmed.** `chatNotices.more` shows nothing | 30 |
-| SQ17 | **Confirmed.** Back returns a list as it was left | 07 |
-| SQ18 | **Changed.** LN7 says when Save is off on the link and Group forms | 163 |
-| SQ19 | **Changed.** A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on | 112, 162 |
-| SQ20 | **Confirmed.** A kind the user hasn't picked follows Where | 104 |
-| SQ21 | **Confirmed.** Once the user has left the form, the new page doesn't open | 106 |
-| SQ22 | **Confirmed.** An outside version opens as written, and the user can switch when ES5 allows it | 46 |
-| SQ23 | **Confirmed.** `more` above 0 doesn't turn Accept off | 60 |
-| SQ24 | **Changed.** Divider links work while `starting` (LD-2) and while disconnected (LD6) | 158 |
-| SQ25 | **Confirmed.** Times are local, as the chat's dividers show them | 44 to 46, 49 |
-| SQ26 | **Confirmed.** "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. An Add draft with a blank title is named by TR-17 | 162 |
-| SQ27 | **Confirmed.** "Found" needs the file and, if the reference has one, the symbol. An unchecked symbol gives the line for its cause | 42 |
-| SQ28 | **Ruled.** TR-17 names only an Add draft with a blank title. An Edit or Restore draft is named by the stored title it started from, whatever its title box holds, drawn as a title | 162 |
+| SQ1 | After a lost answer, FM9 reads line ends as LF and ignores line breaks at the end of the text. Nothing else is allowed for | 120 |
+| SQ2 | A later part of the list with another `live` or `last` is HC8's moved change | 53 |
+| SQ3 | "Add a link" is off at 20 in "Leads to" and 10 in "May conflict with" (LN-7). Move's Save is off over 50 changed parents (PB-85) | 132 |
+| SQ4 | A Restore form follows the newest preview, never FM-16, with DR-15 or DR-16 | 150, 164 |
+| SQ5 | After the window's own write, every other draft goes through FM7. FM-14 is never shown for it | 119, 165 |
+| SQ6 | A table with uneven rows, a backslash escape, U+0000, a leading U+FEFF, a CR, strikethrough and task lists open "As written" | 82 |
+| SQ7 | New strings: ND-54, ND-55, HC-32, PB-86b | 47, 52, 58 |
+| SQ8 | ND4 gives each reference one line for where it is now, and ND-24 as a second whenever `commitGone` | 42 |
+| SQ9 | TR-13 also shows when any reference is `unchecked` for a cause other than `notCheckedYet` | 34 |
+| SQ10 | A form with a draft opens in every state, with Save off, and "Unsaved drafts" lists those with no row | 22, 116, 162 |
+| SQ11 | Accept is on whenever the check couldn't run, whatever the cause | 58 |
+| SQ12 | FM-15 marks the fields where stored differs from the draft's start; FM-18 those where it differs from the draft | 114, 120 |
+| SQ13 | A list announces the scope's own memories; any other page announces its heading | 98 |
+| SQ14 | Saying so is enough. MX4's reach is about a change that can be accepted | 23, 53, 56 |
+| SQ15 | SN4 also shows in the new-chat view, and never in an onboarding chat, nor does SN5 | 27 |
+| SQ16 | `chatNotices.more` shows nothing | 30 |
+| SQ17 | Back returns a list as it was left | 07 |
+| SQ18 | LN7 says when Save is off on the link and Group forms | 163 |
+| SQ19 | A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on | 112, 162 |
+| SQ20 | A kind the user hasn't picked follows Where | 104 |
+| SQ21 | Once the user has left the form, the new page doesn't open | 106 |
+| SQ22 | An outside version opens as written, and the user can switch when ES5 allows it | 46 |
+| SQ23 | `more` above 0 doesn't turn Accept off | 60 |
+| SQ24 | Divider links work while `starting` (LD-2) and while disconnected (LD6) | 158 |
+| SQ25 | Times are local, as the chat's dividers show them | 44 to 46, 49 |
+| SQ26 | "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. An Add draft with a blank title is named by TR-17 | 162 |
+| SQ27 | "Found" needs the file and, if the reference has one, the symbol. An unchecked symbol gives the line for its cause | 42 |
+| SQ28 | TR-17 names only an Add draft with a blank title. An Edit or Restore draft is named by the stored title it started from, whatever its title box holds, drawn as a title | 162 |
+
+### Open
+
+Two rules that pull apart, a rule and the picture that do, or something no rule says. The cases leave these points out until the spec settles them.
+
+| | What is open | Cases |
+| --- | --- | --- |
+| SQ29 | UN1 puts the reason's line before UN-2, and the appendix calls UN-2 the last line. The picture puts UN-2 before the reason | 69, 70 |
+| SQ30 | With nothing accepted yet, LO2 puts Start memory fresh in the bottom bar. HC9 says the card shows it, and the picture draws it there | 66, 67 |
+| SQ31 | HC2 names a change by its path when it has no title, and a `root` has none. The picture names it with ND-7 | 52 |
+| SQ32 | M4 OC1 sends changes by path, so projects come before the user scope. The picture shows the user scope first. HC4 doesn't say which 20 are "the first", or HC2 where the next part's rows go | 52, 53, 169 |
+| SQ33 | When one file's change can't be read, HC4 shows LD-3 and Try again for "any other failure". PB5 shows PB-86 for `outsideUnreadable`, which M4 OC3 can answer for a damaged file, and PB-80 for -32603 | 55 |
+| SQ34 | HC5 sends the check only when HC6 "could otherwise offer Accept", and HC6 is off while the first 20 are read or have failed. Whether the check waits for them, and whether a cut diff counts as read, isn't said | 58, 170 |
+| SQ35 | FM5 counts the form's text fields to 64 KiB "as M4 WT4 counts them", and WT4 also counts link ids, which aren't on the form | 111 |
+| SQ36 | M4 OP9 refuses a restore with another kind. The picture's Restore form has choices for Kind and Where, and DR5 doesn't say | 148, 179 |
+| SQ37 | LO1 says Undo is plain. The picture's undo dialog draws its button as the primary one | 185 |
+| SQ38 | "Unsaved drafts" lists every draft where there is no list, but FM6 names only Add, Edit, Restore, Arrange and Group drafts, not Change links and Move. The picture writes `Restore "<title>"`, and FM6 the title | 162 |
+| SQ39 | In the picker's filter with text, KB4 closes the dialog first, and TR4 clears the text | 97, 136 |
+| SQ40 | KB3 puts focus on a dialog's safe button, which comes first. The picture's picker starts with the filter and ends with Cancel | 96, 136 |
+| SQ41 | Where Back goes from a memory just added, and what page a finished restore opens | 106, 148, 149 |
+| SQ42 | LO5 puts ND-12's count beside Show more for the delete dialog; the picture does it on a memory's page and for problems too. HC6's "PB-60's count" beside Accept isn't defined: the problems after the first, or `more` | 58, 171, 174 |
+| SQ43 | The picture cuts the `unexpected` files and adds Show more. HC2 and HC3 have no such rule | 52 |
+| SQ44 | KB4 has Escape do nothing in "any other box". Whether a radio button or a checkbox is one isn't said | 97 |
+| SQ45 | LO6 puts the scope's name under a form's heading. No string is named for the user scope | 179 |
+| SQ46 | HC7 shows HC-33 "only while Accept is out of view". Whether it shows when Accept isn't offered at all (HC9) isn't said | 66, 172 |
 
 From M1's questions, **Q42:** a history entry whose commit is too large has no time, and shows ND-52 alone (T-M5-44).
