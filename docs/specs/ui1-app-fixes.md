@@ -85,7 +85,7 @@
 
 ## Settings page (SP): #227
 
-- **SP1 Back.** A Back button leads the header. It returns to what was open before the page: the chat, the draft form as it was left, or the start screen; if that chat, or the draft's chat, is gone, the start screen. Going from one project's settings to another's keeps the first return place. Focus goes to the view's heading; in a chat, focus goes where it goes when a chat opens.
+- **SP1 Back.** A Back button leads the header. It returns to what was open before the page: the chat, the draft form as it was left, or the start screen; if that chat, or the draft's chat, is gone, the start screen. A memory page counts as what was open before (M5 PG3). Going from one project's settings to another's keeps the first return place. Focus goes to the view's heading; in a chat, focus goes where it goes when a chat opens.
 - **SP2 Esc** does what Back does. A held key's repeats, and Esc with a modifier, do nothing. An Esc that closes an open list, menu, confirmation or dialog, or that ends a text composition, does only that. While focus is in a text field, of one line or many, or a number field, Esc does nothing, as on the Memory page (#254). The press that leaves the page never also stops a running answer.
 - **SP3 Nothing is lost.** Leaving keeps unsaved edits, as O9 S7 already says, so neither asks.
 - **SP4 Ctrl+S** does what Save does, its checks and its focus on the first problem included. When Save is disabled, a dialog is open or the key repeats, it does nothing. On the draft form Ctrl+S does nothing: it never accepts. The browser's own Ctrl+S never opens, anywhere in the window.

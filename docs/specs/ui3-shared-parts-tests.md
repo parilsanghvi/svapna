@@ -28,7 +28,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 3** (icons and motion): U3-35 to 37 and 39 in `ui3-icons.test.tsx`; U3-41's chevrons there, and its other ticks in `ui1-review.test.tsx` and `ui-fix.test.tsx`; U3-42, 43, 44, 46, 47, 49 and 50 there too, with a counted `animate`; U3-38, 40 and 42 to 49 as shots 112 to 122, which look at `document.getAnimations()` in every frame; U3-36's built page in `ui-compare.mjs --dist`. That script sets two things aside: the scroll box around many notices, which leaves the chat more room and so draws more of its rows, and the late drawing of a review's diff, which differs from run to run at the edge of the screen. The working dot and UI-1's late waiting line are older than UI-3, so they count as moves only under reduced motion. The sliding sidebar's rows of U3-42, 46 and 49 wait for step 4, which builds it.
 
-**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus and Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch, and U3-92's Memory row, which needs that page.
+**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus and Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch. The Memory rows of U3-57, 58, 59 and 92 are in `m5-narrow.test.tsx`.
 
 ### The move changes nothing
 
@@ -197,8 +197,8 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 ### Icons
 
-**U3-35 Eight icons, one file, no package** (IC1) [S]
-- Expect: one file holds exactly settings, plus, chevron right, chevron down, x, ellipsis, check and panel-left. Each is used by a screen. `package.json` has no icon package.
+**U3-35 Nine icons, one file, no package** (IC1, M5 PG1) [S]
+- Expect: one file holds exactly settings, plus, chevron right, chevron down, x, ellipsis, check, panel-left and book-open. Each is used by a screen. `package.json` has no icon package.
 
 **U3-36 The licence ships** (IC1, A3) [S] [D]
 - [S] Lucide's licence text, with its copyright line, is in a file the build takes in (Q13).
@@ -328,6 +328,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | New chat, or `+` on a group, once the new chat opens | yes | the new chat |
 | New chat, and the folder picker is cancelled | no; focus on New chat (Q5) | the same |
 | a project's settings button | yes | settings |
+| a group's Memory button; the foot's Memory button | yes | that Memory page |
 | fold or unfold a group; open a chat's menu; Up and Down in the list | no | the same |
 | Delete chat on a chat that isn't open: Cancel; then Delete | no | the same |
 
@@ -342,6 +343,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | c2 open, 60 chats above it | c2's row, scrolled into view ([B]) |
 | the start screen; a chat deleted elsewhere; no chats at all | New chat |
 | settings or the draft form, opened from c2 | New chat (Q3) |
+| a Memory page, opened from c2 | New chat (Q3) |
 | onboarding chat o1 | o1's row |
 
 **U3-59 Where focus goes when it closes** (NL2, P2.6 U3, A5) [V]
@@ -353,6 +355,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | a button on a permission card | | that button; nothing answered |
 | a button on a permission card | the card is answered in another window | the composer, or with another card waiting the fallback's next place, never a card's button (Q4) |
 | a field on settings | the project's page re-reads | the same field |
+| a row of the tree on a Memory page | the page re-reads | the same row |
 | nothing | | the composer; with no composer the view's level 1 heading (Q4) |
 
 - Choosing a chat: the composer has focus, or not the composer when a card waits there, as when a chat opens today.
@@ -466,6 +469,9 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | settings, with an unsaved edit and with each error | Save |
 | settings held; settings unreadable | Save; at the page's top also Acknowledge when held |
 | the draft form, first run and again | Accept |
+| a Memory page: a list; a memory | Back |
+| Memory with a change made outside svapna | Back, Undo |
+| Memory that isn't working | Back, Check again |
 
 - And in every row: FITS; the status line's button is SEEN; the focused control, Tabbed to, is SEEN and not under a fixed bar.
 
@@ -578,7 +584,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | c2, in a narrow window with the sidebar slid over it | no |
 | c2, with the window hidden or behind another | no |
 | c1 | yes |
-| settings; the draft form; the start screen; Memory, once it is there | yes |
+| settings; the draft form; the start screen; a Memory page | yes |
 | settings opened from c2; then Back to c2 | yes; then gone |
 
 **U3-93 Reconnects** (FD2, FD3, A6) [V]
@@ -671,7 +677,7 @@ The browser checks written for UI-1 meet the narrow layout. With step 4's code i
 **Not tested, or only in part:**
 - **WL**, because the spec has it checked in review. U3-19 only holds the old strings still.
 - **SP4's list of edges and gaps**, because it is before and after shots a person compares [R]. U3-01 and U3-02 check that nothing but the look changed.
-- **The Memory page's use of the parts** (SP1, SP3, SP6, FD1), because the page doesn't exist until M5. U3-92's Memory row waits for it.
+- **The Memory page's use of the parts** (SP1, SP3, SP6): the cases of `m5-memory-view-tests.md` check them.
 - **NL4's Windows scaling and Text size**, only by hand (U3-99, U3-100), because the preview page can't set them.
 - **"Nothing while the window is hidden"** (IC3), only with a stubbed page state (U3-50) and by hand (U3-102), because the browser run always has a visible page.
 
