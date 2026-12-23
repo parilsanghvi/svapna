@@ -395,23 +395,24 @@ describe("sidebar (S2, A13)", () => {
       ];
     });
     await openChat(s, "a");
-    const labels = (): string[] =>
-      Array.from(document.querySelectorAll(".chat-row .state")).map(
-        (e) => e.textContent,
+    // An idle row has none (UI-1 SB4).
+    const labels = (): (string | null)[] =>
+      Array.from(document.querySelectorAll(".chat-row")).map(
+        (row) => row.querySelector(".state")?.textContent ?? null,
       );
     const order = (): string[] =>
       Array.from(document.querySelectorAll(".chat-folder")).map(
         (e) => e.textContent,
       );
     expect(order()).toEqual(["b-folder", "c-folder", "a-folder"]);
-    expect(labels()).toEqual(["idle", "stopped", "idle"]);
+    expect(labels()).toEqual([null, "stopped", null]);
     await push(s, [
       stateChanged("b", "running", 7),
       stateChanged("c", "interrupted", 12),
     ]);
-    expect(labels()).toEqual(["working", "resuming", "idle"]);
+    expect(labels()).toEqual(["working", "resuming", null]);
     await push(s, [stateChanged("b", "idle", 20)]);
-    expect(labels()[0]).toBe("idle");
+    expect(labels()[0]).toBeNull();
     expect(s.fr.requests("chat.subscribe").map((p) => p.chatId)).toEqual(["a"]);
   });
 
