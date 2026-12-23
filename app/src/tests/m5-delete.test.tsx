@@ -167,6 +167,17 @@ describe("T-M5-139 Pin and Unpin", () => {
     expect(sent(s, "memory.pin")).toHaveLength(1);
   });
 
+  it("has its new name before the page is read again", async () => {
+    const s = await openB();
+    await toMemory(A1);
+    focus(btn(PIN));
+    const read = hold(s, "memory.node");
+    await tap(btn(PIN));
+    expect(document.activeElement).toBe(btn(UNPIN));
+    await read.release();
+    expect(document.activeElement).toBe(btn(UNPIN));
+  });
+
   it("reads again after staleBase and waits for a press", async () => {
     const s = await openB();
     await toMemory(A1);

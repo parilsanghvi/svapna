@@ -51,6 +51,8 @@ import {
   toggle,
   useM5Env,
   write,
+  forget,
+  POLITE,
 } from "./m5-fixtures";
 import {
   KEEP,
@@ -191,6 +193,21 @@ describe("T-M5-130 Change links", () => {
     expect(line(titleOf(A2)).contains(document.activeElement)).toBe(true);
   });
 
+  it("keeps the focus on the button that was pressed", async () => {
+    await openB();
+    await toArrange();
+    const [top, middle, last] = names();
+    expect([top, middle, last]).toEqual([H1, A1, U1].map(titleOf));
+    for (const [name, way] of [
+      [titleOf(H1), DOWN],
+      [titleOf(U1), UP],
+    ] as const) {
+      focus(act1(name, way));
+      await tap(act1(name, way));
+      expect(document.activeElement).toBe(act1(name, way));
+    }
+  });
+
   it("sends a memory that is in both parts twice", async () => {
     const s = await openB();
     store(s.w, A1, { links: [...open(A2), ...conflicts(A2)] });
@@ -326,6 +343,17 @@ describe("T-M5-133 Move", () => {
         id: A1,
         links: [...open(UH), ...conflicts(A2), ...open(A3)],
       },
+    ]);
+  });
+
+  it("leaves a conflict with the same memory alone", async () => {
+    const s = await openB();
+    store(s.w, A2, { links: [...open(H1, A3), ...conflicts(A3)] });
+    await toMove(A3);
+    await tap(act1(titleOf(A2), REMOVE));
+    await tap(save());
+    expect(changes(s)).toEqual([
+      { scope: P1, id: A2, links: [...open(H1), ...conflicts(A3)] },
     ]);
   });
 
@@ -530,8 +558,10 @@ describe("T-M5-136 The picker", () => {
     const box = must(picker().querySelector("textarea"));
     expect(document.activeElement).toBe(box);
     expect(text(picker().querySelector("label"))).toBe(T("TR-8"));
+    forget();
     await write(box, "TEST");
     expect(pickTitles()).toEqual([titleOf(A2), titleOf(H1)]);
+    expect(POLITE()).toEqual([c("TR-9", { n: 2 })]);
     await press("Enter", {}, box);
     expect(picks()).toHaveLength(2);
     await write(box, "windows");

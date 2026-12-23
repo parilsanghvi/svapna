@@ -55,6 +55,7 @@ import {
   titleOf,
   toggle,
   useM5Env,
+  P1,
 } from "./m5-fixtures";
 import {
   KEEP,
@@ -212,6 +213,31 @@ describe("T-M5-112 Drafts stay", () => {
     await fromMenu(T("ND-53", 7));
     await tap(btn(T("DR-7", 1), must(dlg())));
     expect(draftNames()).toEqual([c("FM-1", { title: titleOf(H1) }, 1)]);
+  });
+});
+
+describe("T-M5-112 Drafts of what a delete takes along", () => {
+  it.each([true, false])("go with it: %s", async (too) => {
+    const hung = [A2, A3].map((id) => ({
+      scope: P1,
+      id,
+      title: titleOf(id),
+    }));
+    const s = await openB({
+      changes: { preview: { orphans: hung, keepUnder: "root" } },
+    });
+    await toEdit(A2);
+    await type(title(), "Typed");
+    await toMemory(H1);
+    await fromMenu(T("ND-53", 7));
+    if (too) {
+      await tap(must(dlg()?.querySelectorAll('input[type="radio"]')[1]));
+    }
+    await tap(btn(T("DR-7", 1), must(dlg())));
+    expect(sent(s, "memory.delete")).toHaveLength(1);
+    expect(draftNames()).toEqual(
+      too ? [] : [c("FM-1", { title: titleOf(A2) }, 1)],
+    );
   });
 });
 
@@ -513,6 +539,19 @@ describe("T-M5-118 While saving", () => {
     expect(errorAt(LABEL.title)).toBe(T("PB-1"));
   });
 
+  it("says what a form that was left was refused for", async () => {
+    const s = await openB();
+    await toAdd();
+    await fill();
+    const write = hold(s, "memory.create");
+    await tap(save());
+    await openP("beta");
+    forget();
+    await write.fail(refuse("badParent"));
+    expect(ASSERT()).toEqual([T("PB-82")]);
+    expect(text(h1())).toBe(c("PG-4", { name: "beta" }));
+  });
+
   it("waits as long as it takes", async () => {
     const s = await edits();
     vi.useFakeTimers();
@@ -611,6 +650,38 @@ describe("T-M5-120 The answer to an edit is lost", () => {
     expect(sent(s, "memory.edit")).toHaveLength(2);
     expect(noForm()).toBe(true);
   });
+
+  it("wasn't saved: a refused next press doesn't bring the line back", async () => {
+    const s = await edits();
+    await lose(s);
+    s.fr.on("memory.edit", () => {
+      throw refuse("busy");
+    });
+    await tap(save());
+    expect(besideSave()).toBe(T("PB-81"));
+    hides(memory(), T("FM-18b"));
+  });
+
+  it.each([true, false])(
+    "is looked up when its form was left: saved %s",
+    async (saved) => {
+      const s = await edits();
+      hold(s, "memory.edit");
+      await tap(save());
+      await openP();
+      await drop(s);
+      if (saved) {
+        land(s)();
+      }
+      forget();
+      await reconnect(s);
+      expect(text(h1())).toBe(c("PG-4", { name: "alpha" }));
+      expect(drafts()).toHaveLength(saved ? 0 : 1);
+      expect(POLITE().includes(T("FM-13"))).toBe(saved);
+      expect(ASSERT()).toEqual(saved ? [] : [T("FM-18b")]);
+      expect(sent(s, "memory.edit")).toHaveLength(1);
+    },
+  );
 
   it("wasn't saved: Discard changes takes the line too", async () => {
     const s = await edits();

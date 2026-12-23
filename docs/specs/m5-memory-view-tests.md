@@ -1095,7 +1095,7 @@ Every [A] case also checks, at its end:
 - [A] Drafts of A1's Edit, A1's links, A1's Move, A2's Edit, an Add in p1 and an Add in the user scope live side by side and never mix. U1 edited from p1's page and from the user page is one draft (SQ19).
 - [A] An Add draft opened on p1's page with Where at "All projects" is p1's: TR-15 shows beside Add a memory there and not on the user page, whose Add opens an empty form.
 - [A] "Discard changes" drops one at once, with no question, and TR-15 goes. Where it lands is T-M5-180.
-- [A] Deleting A1 in this window drops its drafts and no other.
+- [A] Deleting A1 in this window drops its drafts and no other. Deleting H1 with "Delete them too" drops A2's draft as well; with "Keep them" that draft stays.
 - Runs: [A]. M5b.
 
 **T-M5-113 Another memory changed: the draft carries on**
@@ -1158,6 +1158,7 @@ Every [A] case also checks, at its end:
 - [A] What "equals" allows, and no more (SQ1). A typed text `abc` stored as `abc\n`, `abc\n\n\n` as `abc\n`, and `a\r\nb` as `a\nb\n`: saved. A tab stored as 4 spaces, a soft hyphen that is gone, a trailing space that is gone, or a line break that is gone inside the text: FM-18. A title never gets the allowance.
 - [A] The draft started from `abc\n` and the user only added line breaks at its end: whichever way it counts, no typed word is lost and nothing is sent.
 - [A] No second `memory.edit` goes out without a press in any of them.
+- [A] The same when the form was left before the connection dropped: after the reconnect a saved draft is gone and FM-13 is said, and one that wasn't saved stays, with FM-18b in ASSERT once. A press answered `busy` shows PB-81 and doesn't bring FM-18b back.
 - [A] Dropped during create, restore, relink, group, pin or delete: FM-18, the draft kept where there is one, a Restore sent with nothing changed included, and nothing sent again. For create, group and restore the whole of FM-18 is beside Save, which is on; it is still there after the form is scrolled, and after a press answered `staleBase`, beside FM-14. A second press sends one request and no more by itself. The same line stands beside Save for Change links, Move and Arrange.
 - [A] FM-18 beside Save goes when the draft is saved or discarded, and when the form is opened afresh.
 - Runs: [A]. M5b.
@@ -1293,6 +1294,7 @@ Every [A] case also checks, at its end:
 - Verifies: LN2, ND10, M5-A13.
 - [A] A3's form, LN-3, lists H1 and A2, each with Remove. Remove A2 and add A1: one `memory.relink` with two items, A2's links without A3, and A1's with A3 last as `open` and its other links unchanged, the conflict included. H1 isn't in it.
 - [A] A parent removed and added again at the same place is left out.
+- [A] A2 leads to A3 and also may conflict with it. Remove A2 from A3's parents: the conflict stays in what is sent.
 - [A] A1's only parent is the top level: Remove is off, with LN-4. Once another is added, it is on.
 - [A] U1 moved from p1's page: the form shows its parents in the user scope only.
 - Runs: [A]. M5b.
@@ -1336,7 +1338,7 @@ Every [A] case also checks, at its end:
 **T-M5-139 Pin and Unpin**
 - Verifies: DR1, DR6, ND10, LD8, KB5, PB5.
 - [A] On A1: one press, one `memory.pin { base: C1, scope, id, pinned: true }`, no dialog. The page then shows Pinned and the button reads Unpin, which sends `false`. A double click sends one.
-- [A] After each, POLITE has FM-13 once and focus is on the button, now named Unpin (or Pin). A refused press adds nothing to POLITE: its line shows beside the button and is in ASSERT once.
+- [A] After each, POLITE has FM-13 once and focus is on the button, now named Unpin (or Pin), also while the page is still being read again. A refused press adds nothing to POLITE: its line shows beside the button and is in ASSERT once.
 - [A] `staleBase`: the page is read again, FM-14#2 shows, and nothing is sent until the next press, which sends the new commit and the same choice.
 - Runs: [A]. M5b.
 
