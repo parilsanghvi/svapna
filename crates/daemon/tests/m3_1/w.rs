@@ -7,11 +7,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use svapna_agent::auto::AutoSeams;
 use svapna_agent::cancel::CancelToken;
 use svapna_agent::memory::{LentReader, MemoryRead, OpenedMemory, ReadHook, open_task};
 use svapna_daemon_lib::provider::{GeminiOptions, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{MemorySeams, ResumeGate};
+use svapna_daemon_lib::{AutoSetup, MemorySeams, ResumeGate};
 use svapna_memory::{
     Action, Actor, CommitId, MemoryReader, MemoryRepo, RepoState, Scope, Seams, StateName,
     WriteInputs,
@@ -22,6 +23,7 @@ use crate::build::Files;
 use crate::c::C;
 use crate::fix::{HEADING, between, record, trusted, unrecorded};
 use crate::h::{Change, Lab, put, real_git};
+use crate::h3::{Fj, FjSeam};
 use crate::h24::long;
 use crate::nodes::{PA, PB};
 use crate::support::{Client, D, NoJitter, Req, Root, Tt, canary_key};
@@ -139,6 +141,8 @@ pub struct Opts {
     pub gate: Option<ResumeGate>,
     /// Memory's own steps, as `repo ReaderStopped`.
     pub repo_steps: Steps,
+    /// Auto's judge.
+    pub auto: Option<Arc<Fj>>,
 }
 
 impl Default for Opts {
@@ -148,7 +152,19 @@ impl Default for Opts {
             git: Some(real_git()),
             gate: None,
             repo_steps: Steps::default(),
+            auto: None,
         }
+    }
+}
+
+fn auto_with(judge: &Arc<Fj>) -> AutoSetup {
+    AutoSetup {
+        elevated: Some(false),
+        elevation_reads: None,
+        notice_version: None,
+        availability: None,
+        judge: Some(Arc::new(FjSeam(Arc::clone(judge)))),
+        seams: AutoSeams::default(),
     }
 }
 
@@ -187,7 +203,7 @@ impl Drop for W {
 pub struct Stopped {
     pub lab: Lab,
     folders: Root,
-    tt: Tt,
+    pub tt: Tt,
     keys: MemoryKeyStore,
 }
 
@@ -237,6 +253,7 @@ impl Stopped {
             },
             TestOptions {
                 clones_root: Some(folders.path.join("svwt")),
+                auto: opts.auto.as_ref().map(auto_with),
                 ..TestOptions::default()
             },
             svapna_agent::gate::GateSeams::default(),
@@ -460,7 +477,7 @@ impl W {
     }
 }
 
-fn copy(from: &Path, to: &Path) {
+pub fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("mkdir");
     for entry in std::fs::read_dir(from).expect("list").flatten() {
         let (path, to) = (entry.path(), to.join(entry.file_name()));
@@ -523,8 +540,15 @@ pub fn unavailable(reason: &str) -> Value {
 pub fn shown(state: &str, commit: CommitId, user: &[&str], project: &[&str], cut: bool) -> Value {
     json!({
         "state": state, "commit": commit.to_string(),
-        "shown": { "user": user, "project": project }, "cut": cut, "offered": false,
+        "shown": { "user": user, "project": project }, "cut": cut, "offered": true,
     })
+}
+
+/// The same for a commit without any memory the task can see.
+pub fn nothing_stored(commit: CommitId) -> Value {
+    let mut start = shown("ok", commit, &[], &[], false);
+    start["offered"] = json!(false);
+    start
 }
 
 /// A reader of a lab's memory that takes every tree, asked as a task open asks it.

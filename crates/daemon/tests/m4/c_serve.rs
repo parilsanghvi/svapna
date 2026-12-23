@@ -141,7 +141,9 @@ async fn t21_no_such_tool() {
         assert!(text.contains("unknown tool"), "{name}: {text}");
         let list = text.split("the tools are ").nth(1).expect("the list");
         let list = list.split('"').next().expect("its end");
-        assert!(!list.contains("memory"), "{name}: {list}");
+        assert!(!list.contains("memory."), "{name}: {list}");
+        let tail = "run_shell, finish_task, memory_open and memory_applied";
+        assert!(list.ends_with(tail), "{name}: {list}");
     }
     for request in w.tt.model_requests() {
         let declared = request.body["tools"].to_string();
