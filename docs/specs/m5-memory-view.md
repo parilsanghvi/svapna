@@ -263,7 +263,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **FM6 Drafts** (as O9 S7). A draft lives in memory with the commit and the stored values it started from, until it is saved, discarded or the app closes. Leaving the page keeps it, and the memory's page and row show "Unsaved changes". "Discard changes" drops it at once and goes to the page the form was opened from. A draft's key is the form, the scope and the memory. An Add draft's scope is the page it was opened on, whatever Where says. Its mark shows beside "Add a memory" on that page; a restore's mark shows on its entry in the deleted list; both are in the "Unsaved drafts" list. Above the list, "Unsaved drafts" (TR-16) lists every draft whose memory has no row on the page (a new memory, a deleted one, a restore, the top level's order, a new heading), each opening its form. Arrange and Group drafts are named by their form's heading (LN-1); a Change links or Move draft marks the memory's row, as an Edit does. It is absent with none. Deleting a memory drops its drafts. Add a memory under this, with an Add draft already open, opens that draft and leaves its Under alone. "Unsaved drafts" shows on a scope's list page in every state, also where no list is drawn (unavailable, or held with nothing accepted), below UN, HC or SN3. There it lists every draft of the scope. An Add draft with a blank title is named by TR-17. An Edit or Restore draft is always named by the stored title it started from, whatever its title box holds now; that title is drawn as a title, not in the stand-in style.
 - **FM7 Memory moved while a draft is open** (R20, P-S20). On `staleBase`, or a `memory.status` with a new commit, the app reads the memory again and compares it with the values the draft started from:
   - **this memory didn't change:** the draft takes the new commit, quietly. After a `staleBase`, FM-14 says to press Save again;
-  - **it changed:** FM-15 shows the stored value under each field that was changed elsewhere: stored differs from what the draft started from. "Keep my text" comes first, keeps the draft and takes the new commit. "Reload" replaces the draft with the stored text. Save is off until one is pressed, with FM-15's first sentence beside it. In a low window (LO7), a change found by the user's own press of Save scrolls the page to FM-15 and focuses it, and the sentence beside Save is left out. A change found by itself never moves the page or the focus, and the sentence stays;
+  - **it changed:** FM-15 shows the stored value under each field that was changed elsewhere: stored differs from what the draft started from. "Keep my text" comes first, keeps the draft and takes the new commit. "Reload" replaces the draft with the stored text. Save is off until one is pressed, with FM-15's first sentence beside it. A change found by the user's own press of Save scrolls the page to FM-15 and focuses it. A change found by itself is announced, and never moves the page or the focus;
   - **it was deleted:** FM-16. The text stays to be copied, and Save is off;
   - **a new or restored memory whose parent is gone:** the parent goes back to "Top level", with FM-17.
 
@@ -326,7 +326,8 @@ These build M4's DI rules (P-S15, P-S18).
 ## Pin, delete and restore (DR), M5b
 
 - **DR1 Pin and Unpin** send `memory.pin` at once, with no form.
-- **DR2 Delete** first reads `memory.deletePreview`, then opens a dialog. Its words are Paril's, from Q22 (DR-1 and DR-2), exactly, with the memory's title between the two, in quotation marks, escaped and wrapped. Below them:
+- **DR2 Delete** first reads `memory.deletePreview`, then opens a dialog. Its words are Paril's, from Q22 (DR-1 and DR-2), exactly. Below them:
+  - the memory's title, in quotation marks, escaped and wrapped (whether it may stand between DR-1 and DR-2 is with Paril, 23 Dec);
   - the memories that only this one leads to, if any, and DR3;
   - the links that will go (M4 OP6's `linkedFrom`, project names included), with `linkedFromMore`.
 
@@ -406,7 +407,7 @@ With vitest and the fake relay of `app/src/tests/harness.tsx`. No network, no mo
 - **M5-A8 The notice in a chat with no task,** while held, while unavailable, and after each ended.
 
 **M5b**
-- **M5-A9 Forms.** Create in both scopes, edit, restore of a version and of a deleted memory with and without parents. Each sends exactly M4's shape, links untouched. Restore can be pressed with nothing typed. The delete dialog's DR-1 and DR-2 equal Q22's text, with only the title between them, and a title that holds a secret shows DR-14.
+- **M5-A9 Forms.** Create in both scopes, edit, restore of a version and of a deleted memory with and without parents. Each sends exactly M4's shape, links untouched. Restore can be pressed with nothing typed. The delete dialog's first two lines equal Q22's text, and a title that holds a secret shows DR-14.
 - **M5-A10 Problems.** Every code of M2 and M1 and every reason of M4 ER2 gives a plain line with no raw name, at the right field or item. Removing a refused reference lets the save through.
 - **M5-A11 A moved base.** Each case of FM7, from `staleBase` and from `memory.status`. Another window's link change survives "Keep my text". A status that arrives before the window's own answer says nothing. A lost answer ends in each of FM9's three cases. The typed text is there each time, and no second write is sent without a press.
 - **M5-A12 Held or unavailable** turns every write button off, with its reason, and keeps an open draft.
