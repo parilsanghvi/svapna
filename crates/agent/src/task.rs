@@ -10,6 +10,7 @@ use svapna_store::{ChatId, MeterRow, Store, StoreError, WorkspaceRecord};
 
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
+use crate::memory::{MEMORY_FIELD, StartMemory};
 use crate::workspace::{
     self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
     WorkspaceEnv, WorkspaceError,
@@ -57,6 +58,16 @@ pub fn request_seq_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64
         .filter(|r| task_of(r) == Some(task_id))
         .filter_map(|r| r.get("requestSeq").and_then(Value::as_u64))
         .min()
+}
+
+/// What memory was when the task opened (M3 PN6); `None` for a task that opened without the field, which runs with no memory (PN7).
+#[must_use]
+pub fn start_memory_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<StartMemory> {
+    let mut opened = tasks
+        .iter()
+        .filter(|r| task_of(r) == Some(task_id) && type_of(r).is_none());
+    let field = opened.next()?.get(MEMORY_FIELD)?;
+    serde_json::from_value(field.clone()).ok()
 }
 
 /// The task's latest recorded start commit (O2): `None` when none is recorded, `Some(None)` for an empty clone's.

@@ -34,6 +34,7 @@ use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
+use crate::memory::{self, RunMemory, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
@@ -345,6 +346,8 @@ pub struct TaskRun {
     pub workspace: RunWorkspace,
     /// Rules, engine, shell and the init offer (P2.4).
     pub services: Arc<RunServices>,
+    /// Where the task's memory is read from (M3 IF4).
+    pub memory: RunMemory,
 }
 
 /// How a run ended.
@@ -916,6 +919,9 @@ struct Loop {
     /// The seq of the task's opening user message; entries before it are earlier tasks' (CB1).
     task_start: Option<u64>,
     mode: RunMode,
+    memory: RunMemory,
+    /// The task's start record, `None` when it has no memory (M3 PN6, PN7).
+    start_memory: Option<Box<StartMemory>>,
 }
 
 impl Loop {
@@ -1570,11 +1576,30 @@ impl Loop {
             .await
             .flatten();
         Slots {
+            root_profile: self.memory_section().await,
             project_config: acknowledged.map_or_default(|c| {
                 project_config_summary(&c, self.settings.budgets.project_config)
             }),
             ..Slots::default()
         }
+    }
+
+    /// The Memory section, the same in every run of the task (M3 PN8).
+    async fn memory_section(&self) -> String {
+        if let Some(section) = &self.memory.opened {
+            return section.clone();
+        }
+        let Some(start) = &self.start_memory else {
+            return String::new();
+        };
+        let section = memory::section_again(
+            self.memory.source.as_ref(),
+            start,
+            self.workspace.project_id.clone(),
+            self.settings.budgets.root_profile,
+            &self.cancel,
+        );
+        Box::pin(section).await
     }
 
     /// A provider error's stop (L7), with `notRun` for the turn's calls.
@@ -1922,6 +1947,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         tool_hook,
         workspace,
         services,
+        memory,
     } = run;
     let set_state = |state: ChatState| {
         let store = Arc::clone(&store);
@@ -1937,18 +1963,19 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
             }
         }
     };
-    let task_start = {
+    let (task_start, start_memory) = {
         let store = Arc::clone(&store);
         let chat = chat_id.clone();
         let task = task_id.clone();
         blocking(move || {
-            store
-                .read_tasks(&chat)
-                .ok()
-                .and_then(|tasks| task::request_seq_of(&tasks, &task))
+            let tasks = store.read_tasks(&chat).unwrap_or_default();
+            (
+                task::request_seq_of(&tasks, &task),
+                task::start_memory_of(&tasks, &task).map(Box::new),
+            )
         })
         .await
-        .flatten()
+        .unwrap_or_default()
     };
     let rec = Recorder {
         store: Arc::clone(&store),
@@ -1980,6 +2007,8 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         services,
         task_start,
         mode,
+        memory,
+        start_memory,
     };
     let outcome = match mode {
         RunMode::Chat => agent.run().await,

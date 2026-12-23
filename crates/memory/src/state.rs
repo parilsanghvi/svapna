@@ -66,20 +66,32 @@ pub enum UnavailableReason {
     IoFailed,
 }
 
+impl UnavailableReason {
+    /// Its name, with nothing of what it holds.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::GitMissing => "gitMissing",
+            Self::GitTooOld => "gitTooOld",
+            Self::GuardFailed { .. } => "guardFailed",
+            Self::RepoMissing => "repoMissing",
+            Self::NewerFormat { .. } => "newerFormat",
+            Self::CorruptObject => "corruptObject",
+            Self::ReaderFailed => "readerFailed",
+            Self::StartCheckFailed { .. } => "startCheckFailed",
+            Self::IoFailed => "ioFailed",
+        }
+    }
+}
+
 impl fmt::Display for UnavailableReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())?;
         match self {
-            Self::GitMissing => f.write_str("gitMissing"),
-            Self::GitTooOld => f.write_str("gitTooOld"),
-            Self::GuardFailed { check } => write!(f, "guardFailed {check}"),
-            Self::RepoMissing => f.write_str("repoMissing"),
-            Self::NewerFormat { path } => write!(f, "newerFormat {path}"),
-            Self::CorruptObject => f.write_str("corruptObject"),
-            Self::ReaderFailed => f.write_str("readerFailed"),
-            Self::StartCheckFailed { problems } => {
-                write!(f, "startCheckFailed with {} problems", problems.len())
-            }
-            Self::IoFailed => f.write_str("ioFailed"),
+            Self::GuardFailed { check } => write!(f, " {check}"),
+            Self::NewerFormat { path } => write!(f, " {path}"),
+            Self::StartCheckFailed { problems } => write!(f, " with {} problems", problems.len()),
+            _ => Ok(()),
         }
     }
 }

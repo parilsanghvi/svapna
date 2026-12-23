@@ -34,6 +34,8 @@ sha2 = "0.11.3"
 svapna-policy = { path = "../policy" }
 # Auto mode's judge, its input and the class table (A3 F1, J, T2).
 svapna-judge = { path = "../judge" }
+# A task's memory, read only: the reader and the text of an entry (M3).
+svapna-memory = { path = "../memory" }
 svapna-protocol = { path = "../protocol" }
 svapna-provider = { path = "../provider" }
 svapna-store = { path = "../store" }

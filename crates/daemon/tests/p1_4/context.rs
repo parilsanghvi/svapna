@@ -202,7 +202,7 @@ async fn t122_system_instruction() {
     let text = sent.to_string();
     assert!(
         !text.contains("version:")
-            && !text.contains("Root profile")
+            && !text.contains("## Memory")
             && !text.contains("Pending list")
             && !text.contains("## Project settings")
     );
