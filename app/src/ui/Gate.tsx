@@ -15,6 +15,9 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
+import { Button } from "./parts/Button";
+import { Fold } from "./parts/Fold";
+import { Panel } from "./parts/Panel";
 
 const ANSWERS: GateCardAnswer[] = ["tryAgain", "markDone", "keepWorking"];
 
@@ -39,20 +42,20 @@ export function GateCard({
   const title = GATE_COPY.title(row.failedRuns);
   const choice = sent?.choice ?? null;
   return (
-    <div
-      className={choice === null ? "row gate-card" : "row gate-card pending"}
+    <Panel
+      kind="needs"
+      className={choice === null ? "row" : "row pending"}
       role="group"
       aria-label={title}
       data-card={row.id}
       tabIndex={-1}
     >
-      <h2 className="card-title">{title}</h2>
+      <h2 className="panel-title">{title}</h2>
       {row.plan === "unavailable" && <p>{GATE_COPY.noPlan}</p>}
       <div className="actions">
         {ANSWERS.map((answer) => (
-          <button
+          <Button
             key={answer}
-            type="button"
             disabled={!connected || choice !== null}
             onClick={() => {
               void store
@@ -69,11 +72,11 @@ export function GateCard({
             }}
           >
             {GATE_COPY[answer]}
-          </button>
+          </Button>
         ))}
       </div>
       {sent?.error != null && <div className="ask-error">{sent.error}</div>}
-    </div>
+    </Panel>
   );
 }
 
@@ -100,56 +103,54 @@ export function GateStrip({
   }
   const checks = gate.layers.flatMap((layer) => layer.checks);
   return (
-    <>
-      <button
-        type="button"
-        className="tool-line gate-strip"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
-        {gate.layers.map((layer, i) => (
-          <Fragment key={i}>
-            {i > 0 && " · "}
-            <Result tone={gateLayerTone(layer)} text={gateLayerCopy(layer)} />
-          </Fragment>
-        ))}
-        {gate.failedRuns > 0 &&
-          `${gate.layers.length > 0 ? " · " : ""}${GATE_COPY.after(gate.failedRuns)}`}
-      </button>
-      {open && (
-        <div className="gate-detail">
-          {checks.length > 0 && (
+    <Fold
+      open={open}
+      inline
+      onToggle={() => {
+        setOpen(!open);
+      }}
+      line={
+        <>
+          {gate.layers.map((layer, i) => (
+            <Fragment key={i}>
+              {i > 0 && " · "}
+              <Result tone={gateLayerTone(layer)} text={gateLayerCopy(layer)} />
+            </Fragment>
+          ))}
+          {gate.failedRuns > 0 &&
+            `${gate.layers.length > 0 ? " · " : ""}${GATE_COPY.after(gate.failedRuns)}`}
+        </>
+      }
+    >
+      <div className="gate-detail">
+        {checks.length > 0 && (
+          <ul>
+            {checks.map((check, i) => (
+              <li key={i}>
+                <Result
+                  tone={gateCheckTone(check)}
+                  text={`${check.name} · ${gateCheckCopy(check)}`}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        {gate.changedByChecks.length > 0 && (
+          <>
+            <div>{GATE_COPY.changed}</div>
             <ul>
-              {checks.map((check, i) => (
-                <li key={i}>
-                  <Result
-                    tone={gateCheckTone(check)}
-                    text={`${check.name} · ${gateCheckCopy(check)}`}
-                  />
+              {gate.changedByChecks.map(({ path }) => (
+                <li key={path}>
+                  <code>
+                    <Escaped text={path} oneLine />
+                  </code>
                 </li>
               ))}
             </ul>
-          )}
-          {gate.changedByChecks.length > 0 && (
-            <>
-              <div>{GATE_COPY.changed}</div>
-              <ul>
-                {gate.changedByChecks.map(({ path }) => (
-                  <li key={path}>
-                    <code>
-                      <Escaped text={path} oneLine />
-                    </code>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
-      )}
-    </>
+          </>
+        )}
+      </div>
+    </Fold>
   );
 }
 

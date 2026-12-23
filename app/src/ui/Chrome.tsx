@@ -17,7 +17,9 @@ import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
-import { Menu } from "./Menu";
+import { Button } from "./parts/Button";
+import { Menu } from "./parts/Menu";
+import { Notice } from "./parts/Notice";
 
 const STATE_LABEL: Record<string, string> = {
   running: "working",
@@ -237,8 +239,7 @@ export function Sidebar({
   const groups = groupsOf(sidebar);
   return (
     <nav className="sidebar" aria-label="Chats">
-      <button
-        type="button"
+      <Button
         className="new-chat"
         disabled={!connected}
         onClick={() => {
@@ -246,7 +247,7 @@ export function Sidebar({
         }}
       >
         New chat <span className="hint">Ctrl+N</span>
-      </button>
+      </Button>
       <ul onKeyDown={moveFocus}>
         {groups.map((group) => {
           const name = folderName(group.path);
@@ -259,9 +260,9 @@ export function Sidebar({
               data-project={group.projectId}
             >
               <div className="group-head">
-                <button
-                  type="button"
-                  className="group-toggle ghost"
+                <Button
+                  kind="ghost"
+                  className="group-toggle"
                   title={group.path}
                   aria-expanded={!shut}
                   onClick={() => {
@@ -280,10 +281,10 @@ export function Sidebar({
                   <span className="group-name">
                     <Escaped text={name} />
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className="group-settings ghost"
+                </Button>
+                <Button
+                  kind="ghost"
+                  className="group-settings"
                   aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
                   title={`${SETTINGS_COPY.title}${escapedText(name)}`}
                   aria-current={
@@ -294,10 +295,10 @@ export function Sidebar({
                   }}
                 >
                   ⚙
-                </button>
-                <button
-                  type="button"
-                  className="new-here ghost"
+                </Button>
+                <Button
+                  kind="ghost"
+                  className="new-here"
                   aria-label={`New chat in ${name}`}
                   title={`New chat in ${folderName(newestFolder)}`}
                   disabled={!connected}
@@ -306,7 +307,7 @@ export function Sidebar({
                   }}
                 >
                   +
-                </button>
+                </Button>
               </div>
               {!shut && (
                 <ul className="group-chats">
@@ -322,8 +323,7 @@ export function Sidebar({
                         className={isOpen ? "chat-item open" : "chat-item"}
                         data-chat={info.chatId}
                       >
-                        <button
-                          type="button"
+                        <Button
                           className={isOpen ? "chat-row open" : "chat-row"}
                           title={info.folder}
                           aria-current={isOpen ? "page" : undefined}
@@ -362,11 +362,11 @@ export function Sidebar({
                               )
                             )}
                           </span>
-                        </button>
+                        </Button>
                         <span className="row-actions">
-                          <button
-                            type="button"
-                            className="row-more ghost"
+                          <Button
+                            kind="ghost"
+                            className="row-more"
                             aria-label={SIDEBAR_COPY.more(title)}
                             aria-haspopup="menu"
                             aria-expanded={menu?.chatId === info.chatId}
@@ -379,7 +379,7 @@ export function Sidebar({
                             }}
                           >
                             ⋯
-                          </button>
+                          </Button>
                         </span>
                         {menu?.chatId === info.chatId && (
                           <RowMenu
@@ -441,18 +441,18 @@ export function RulesLine({
   const evidence = useAppState(store, (s) => s.autoAvailability !== "off");
   if (status.state === "unreadable") {
     return (
-      <div className="notice rules">
+      <Notice kind="problem" stacked className="rules">
         {RULES_COPY.unreadableBefore}
         <code>
           <Escaped text={status.file} />
         </code>
         {RULES_COPY.unreadableAfter}
-      </div>
+      </Notice>
     );
   }
   const stale = ack?.phase === "stale";
   return (
-    <div className="notice rules">
+    <Notice kind="needs" stacked className="rules">
       {RULES_COPY.changedBefore}
       <code>
         <Escaped text={project} />
@@ -486,17 +486,16 @@ export function RulesLine({
         ))}
       </ul>
       {stale && <div>{RULES_COPY.again}</div>}
-      <button
-        type="button"
+      <Button
         disabled={!connected || (ack !== undefined && ack.phase !== "idle")}
         onClick={() => {
           void store.acknowledge(status.projectId);
         }}
       >
         {RULES_COPY.acknowledge}
-      </button>
+      </Button>
       {ack?.error != null && <div className="rules-error">{ack.error}</div>}
-    </div>
+    </Notice>
   );
 }
 
@@ -536,25 +535,25 @@ export function StatusLine({
   return (
     <footer className="statusbar">
       <div className="status-line">
-        <button
-          type="button"
-          className="sidebar-toggle ghost"
+        <Button
+          kind="ghost"
+          className="sidebar-toggle"
           aria-label={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
           title={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
           onClick={onToggle}
         >
           ◧
-        </button>
+        </Button>
         {hidden && waiting > 0 && (
-          <button
-            type="button"
-            className="waiting-chats ghost"
+          <Button
+            kind="ghost"
+            className="waiting-chats"
             onClick={() => {
               store.openWaitingElsewhere();
             }}
           >
             {SIDEBAR_COPY.waiting(waiting)}
-          </button>
+          </Button>
         )}
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
@@ -592,50 +591,35 @@ export function StatusLine({
           />
         ))}
       {notice === "olderDaemonBusy" && (
-        <div className="notice">
+        <Notice
+          onDismiss={() => {
+            store.dismissNotice();
+          }}
+        >
           An older svapna daemon is busy, so the app uses it as is until its
           answers finish.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              store.dismissNotice();
-            }}
-          >
-            ×
-          </button>
-        </div>
+        </Notice>
       )}
       {notice === "daemonClosesWithApp" && (
-        <div className="notice">
+        <Notice
+          onDismiss={() => {
+            store.dismissNotice();
+          }}
+        >
           Windows kept svapna's daemon tied to this app, so it will close when
           the app closes.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              store.dismissNotice();
-            }}
-          >
-            ×
-          </button>
-        </div>
+        </Notice>
       )}
       {warning !== null && (
-        <div className="notice">
+        <Notice
+          onDismiss={() => {
+            store.dismissConfigWarning();
+          }}
+        >
           {warning.unreadable
             ? "config.toml couldn't be read, so every setting uses its default."
             : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              store.dismissConfigWarning();
-            }}
-          >
-            ×
-          </button>
-        </div>
+        </Notice>
       )}
     </footer>
   );

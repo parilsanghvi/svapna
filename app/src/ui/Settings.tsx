@@ -746,7 +746,7 @@ export function SettingsPage({
         <div className="settings-head-inner">
           <Button
             kind="ghost"
-            className="back"
+            className="back flush"
             onClick={() => {
               store.leaveSettings();
             }}

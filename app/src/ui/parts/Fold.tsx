@@ -5,23 +5,27 @@ import { Button } from "./Button";
 export function Fold({
   line,
   open,
+  inline = false,
   onToggle,
   children,
 }: {
   line: ReactNode;
   open: boolean;
+  inline?: boolean;
   onToggle: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <>
       <Button
-        kind="ghost"
-        className="fold"
+        className={inline ? "fold inline" : "fold"}
         aria-expanded={open}
         onClick={onToggle}
       >
-        <span aria-hidden="true">{open ? "▾" : "▸"}</span> {line}
+        <span className="caret" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>{" "}
+        {line}
       </Button>
       {open && children}
     </>

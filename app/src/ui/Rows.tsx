@@ -35,6 +35,8 @@ import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
 import { ProposalRow } from "./Onboarding";
+import { Button } from "./parts/Button";
+import { Fold } from "./parts/Fold";
 import { ReviewCard } from "./Review";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
@@ -103,22 +105,21 @@ function ToolLine({
   const finish = row.name === "finish_task";
   return (
     <div className={`row tool ${row.outcome ?? "pending"}`}>
-      <button
-        type="button"
-        className="tool-line"
-        onClick={toggle}
-        aria-expanded={open}
-      >
-        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
-        {finish ? <Escaped text={label} oneLine /> : label}
-        {verdict !== null && (
+      <Fold
+        open={open}
+        onToggle={toggle}
+        line={
           <>
-            {" · "}
-            <Escaped text={AUTO_COPY.autoAllowed(verdict.label)} />
+            {finish ? <Escaped text={label} oneLine /> : label}
+            {verdict !== null && (
+              <>
+                {" · "}
+                <Escaped text={AUTO_COPY.autoAllowed(verdict.label)} />
+              </>
+            )}
           </>
-        )}
-      </button>
-      {open && (
+        }
+      >
         <div className="tool-detail">
           {verdict !== null && (
             <p>
@@ -140,7 +141,7 @@ function ToolLine({
             </pre>
           )}
         </div>
-      )}
+      </Fold>
     </div>
   );
 }
@@ -160,18 +161,13 @@ function BlockedLine({
     row.name === "run_shell" ? row.args.command : (row.args.path ?? null);
   return (
     <div className="row tool error blocked">
-      <button
-        type="button"
-        className="tool-line"
-        onClick={() => {
+      <Fold
+        open={open}
+        onToggle={() => {
           setOpen(!open);
         }}
-        aria-expanded={open}
+        line={<Escaped text={AUTO_COPY.blockedLabel(label)} />}
       >
-        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
-        <Escaped text={AUTO_COPY.blockedLabel(label)} />
-      </button>
-      {open && (
         <div className="tool-detail">
           {typeof action === "string" && (
             <pre className="ask-block ask-command">
@@ -181,7 +177,7 @@ function BlockedLine({
           <p>{AUTO_COPY.blockedDetail}</p>
           {repeat && <p>{AUTO_COPY.blockedRepeat}</p>}
         </div>
-      )}
+      </Fold>
     </div>
   );
 }
@@ -588,8 +584,7 @@ export function ChatRows({
       </div>
       {hidden !== undefined && (
         <div className="waiting-slot">
-          <button
-            type="button"
+          <Button
             className="waiting-line"
             onMouseDown={(e) => {
               e.preventDefault();
@@ -600,7 +595,7 @@ export function ChatRows({
           >
             <span className="waiting-what">{lineFor(hidden)[0]}</span>{" "}
             <span className="waiting-show">{lineFor(hidden)[1]}</span>
-          </button>
+          </Button>
         </div>
       )}
     </div>

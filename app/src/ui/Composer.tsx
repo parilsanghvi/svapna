@@ -5,7 +5,8 @@ import { liveAsk } from "../model/chat";
 import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
-import { Menu } from "./Menu";
+import { Button } from "./parts/Button";
+import { Menu } from "./parts/Menu";
 
 interface Before {
   inputType: string;
@@ -58,24 +59,22 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
           <span className="queued-text">
             {entry.spans.map((s) => s.text).join("")}
           </span>
-          <button
-            type="button"
-            className="ghost"
+          <Button
+            kind="ghost"
             onClick={() => {
               void store.unqueue(chatId, entry.queueId, true);
             }}
           >
             Edit
-          </button>
-          <button
-            type="button"
-            className="ghost"
+          </Button>
+          <Button
+            kind="ghost"
             onClick={() => {
               void store.unqueue(chatId, entry.queueId, false);
             }}
           >
             Remove
-          </button>
+          </Button>
         </li>
       ))}
     </ul>
@@ -99,9 +98,8 @@ function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
   const degraded = causes.length > 0;
   return (
     <div className="mode-anchor">
-      <button
+      <Button
         ref={button}
-        type="button"
         className={pending ? "mode pending" : "mode"}
         title={degraded ? modeTitle(causes, offered) : "Shift+Tab"}
         aria-busy={pending}
@@ -113,7 +111,7 @@ function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
       >
         {degraded ? degradedCopy(causes).label : MODE_LABEL[mode]}
         {pending && "…"}
-      </button>
+      </Button>
       {open && (
         <Menu
           label={MODE_COPY.menu}
@@ -274,6 +272,7 @@ export function Composer({
       <div className="composer-box">
         <textarea
           ref={ref}
+          className="composer-text"
           rows={1}
           placeholder={placeholder}
           aria-label="Message"
@@ -359,19 +358,18 @@ export function Composer({
         <div className="composer-bar">
           <ModeIndicator store={store} chatId={chatId} />
           {running ? (
-            <button
-              type="button"
+            <Button
               className="stop"
               onClick={() => {
                 void store.cancel(chatId);
               }}
             >
               Stop
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
-              className="send primary"
+            <Button
+              kind="primary"
+              className="send"
               disabled={
                 !connected ||
                 (draft.isBlank() && placeholder !== "Press Enter to resume")
@@ -381,7 +379,7 @@ export function Composer({
               }}
             >
               Send
-            </button>
+            </Button>
           )}
         </div>
       </div>
