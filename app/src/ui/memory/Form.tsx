@@ -620,7 +620,8 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const id = useId();
   const state = saveState(d, !off);
   const restore = d.page.form === "restore";
-  const why = state.words !== null || state.lost !== null;
+  const beside = [state.lost, state.replaces].filter((t) => t !== null);
+  const why = state.words !== null || beside.length > 0;
   const unplaced = d.fresh.restore?.deleted === true && d.now.under === null;
   const reasons = refersTo(
     offline,
@@ -653,7 +654,11 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
                   <Sentence words={state.words} />
                 </p>
               )}
-              {state.lost !== null && <p className="help">{state.lost}</p>}
+              {beside.map((text) => (
+                <p key={text} className="help">
+                  {text}
+                </p>
+              ))}
             </div>
           )}
           <Button

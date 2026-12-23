@@ -215,7 +215,6 @@ export function DeleteDialog({
           </p>
         )}
         <p>{REMOVE_COPY.text}</p>
-        {dialog.again && <p className="memory-danger">{REMOVE_COPY.again}</p>}
         {dialog.phase === "reading" && preview === null && (
           <p className="memory-note">{LOAD_COPY.loading}</p>
         )}
@@ -251,22 +250,25 @@ export function DeleteDialog({
           </div>
         )}
       </div>
-      <div className="actions">
-        <Button ref={cancel} onClick={close}>
-          {REMOVE_COPY.cancel}
-        </Button>
-        <Button
-          kind="danger"
-          aria-disabled={off}
-          aria-describedby={offline}
-          onClick={() => {
-            if (!off) {
-              void store.memory.edits.remove();
-            }
-          }}
-        >
-          {REMOVE_COPY.delete}
-        </Button>
+      <div className="memory-dialog-foot">
+        {dialog.again && <p className="memory-danger">{REMOVE_COPY.again}</p>}
+        <div className="actions">
+          <Button ref={cancel} onClick={close}>
+            {REMOVE_COPY.cancel}
+          </Button>
+          <Button
+            kind="danger"
+            aria-disabled={off}
+            aria-describedby={offline}
+            onClick={() => {
+              if (!off) {
+                void store.memory.edits.remove();
+              }
+            }}
+          >
+            {REMOVE_COPY.delete}
+          </Button>
+        </div>
       </div>
     </Card>
   );

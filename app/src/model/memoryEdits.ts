@@ -107,10 +107,16 @@ export class MemoryEdits {
     this.host.patch({ drafts });
   }
 
-  // FM6: a form left with nothing changed leaves no draft.
+  // FM6, DR5: a form left with nothing changed leaves no draft, and DR-15 beside Restore goes with the user.
   kept(m: MemoryState): ReadonlyMap<string, Draft> {
-    const drafts = [...m.drafts].filter(([, d]) => isKept(d, m.saving));
-    return drafts.length === m.drafts.size ? m.drafts : new Map(drafts);
+    const left = this.onForm();
+    const drafts = new Map(
+      [...m.drafts].filter(([, d]) => isKept(d, m.saving)),
+    );
+    if (left?.replaces === true && drafts.has(left.key)) {
+      return drafts.set(left.key, { ...left, replaces: false });
+    }
+    return drafts.size === m.drafts.size ? m.drafts : drafts;
   }
 
   // PG3: a form that was saved or discarded is no longer on anyone's way back.
@@ -256,7 +262,7 @@ export class MemoryEdits {
     ) {
       return;
     }
-    this.put({ ...d, words: null, notSaved: false });
+    this.put({ ...d, words: null, notSaved: false, replaces: false });
     const { method, params } = saveRequest(d);
     const end = await this.host.write("save", method, params, d.key);
     if (end === null) {
