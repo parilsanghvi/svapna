@@ -31,6 +31,7 @@ import {
   card,
   describedBy,
   dlg,
+  drop,
   failing,
   files,
   focus,
@@ -50,6 +51,7 @@ import {
   openP,
   openUser,
   press,
+  reconnect,
   refuse,
   row,
   rowTitles,
@@ -124,6 +126,47 @@ describe("T-M5-95 focus on a page (KB2, LD4)", () => {
     s.setGraph(graph(P1, open(H1), [item(H1, "Testing")]));
     await stat(s, OK(C1));
     expect(at()).toBe(h1());
+  });
+
+  test.each<[string, MemoryStatus, () => HTMLElement, boolean]>([
+    ["Accept, in flight", HELD, accept, true],
+    ["Accept", HELD, accept, false],
+    ["Undo", HELD, undo, false],
+    [
+      "Check again, in flight",
+      UNAV("ioFailed"),
+      () => btn(c("UN-13"), bar()),
+      true,
+    ],
+  ])(
+    "the connection drops with focus on %s: the heading",
+    async (_, status, button, pressed) => {
+      const s = await open5({ status });
+      await openUser();
+      hold(s, "memory.acknowledge");
+      hold(s, "memory.recheck");
+      const b = button();
+      focus(b);
+      if (pressed) {
+        await tap(b);
+      }
+      expect(at()).toBe(b);
+      await drop(s);
+      expect(b).toHaveProperty("disabled", true);
+      expect(at()).toBe(h1());
+    },
+  );
+
+  test("the connection drops with focus on what stays on: it stays", async () => {
+    const s = await open5();
+    await openP();
+    const r = row(titleOf(A1));
+    focus(r);
+    await drop(s);
+    expect(at()).toBe(r);
+    focus(filterBox());
+    await reconnect(s);
+    expect(at()).toBe(filterBox());
   });
 
   test("a dialog whose opener is gone: the page's heading", async () => {

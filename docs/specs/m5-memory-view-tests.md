@@ -942,6 +942,7 @@ Every [A] case also checks, at its end:
 **T-M5-95 Focus on a page**
 - Verifies: KB2, LD4.
 - [A] Opening each page puts focus on its heading. A re-read moves it only when the focused element is gone, and then to the heading.
+- [A] The connection drops with focus on Accept, on Undo, or on Check again, pressed or not: the button is off, and focus is on the heading. Focus on a row or in the filter box stays, through the drop and the reconnect.
 - [A] Closing a dialog whose opener is gone, with no composer on the page, puts focus on the memory page's heading, never on `body`.
 - Runs: [A]. M5a.
 
