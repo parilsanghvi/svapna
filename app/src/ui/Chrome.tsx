@@ -26,7 +26,7 @@ const STATE_LABEL: Record<string, string> = {
   interrupted: "resuming",
 };
 
-function folderName(folder: string): string {
+export function folderName(folder: string): string {
   const parts = folder.split(/[\\/]/).filter((p) => p !== "");
   return parts[parts.length - 1] ?? folder;
 }
@@ -514,6 +514,7 @@ export function StatusLine({ store }: { store: AppStore }) {
   );
   const rules = useAppState(store, (s) => s.rules);
   const configs = useAppState(store, (s) => s.projectConfigs);
+  const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   return (
     <footer className="statusbar">
@@ -543,9 +544,16 @@ export function StatusLine({ store }: { store: AppStore }) {
       {Object.keys(rules).length > 0 && (
         <div className="rules-hardening">{RULES_COPY.hardening}</div>
       )}
-      {Object.keys(configs).map((projectId) => (
-        <HeldConfigLine key={projectId} store={store} projectId={projectId} />
-      ))}
+      {Object.keys(configs)
+        .filter((projectId) => projectId !== named)
+        .map((projectId) => (
+          <HeldConfigLine
+            key={projectId}
+            store={store}
+            projectId={projectId}
+            place="status"
+          />
+        ))}
       {notice === "olderDaemonBusy" && (
         <div className="notice">
           An older svapna daemon is busy, so the app uses it as is until its

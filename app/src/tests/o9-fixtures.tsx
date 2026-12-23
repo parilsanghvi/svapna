@@ -20,7 +20,7 @@ import type { RuleView } from "../generated/RuleView";
 import type { RulesListResult } from "../generated/RulesListResult";
 import type { TaskGate } from "../generated/TaskGate";
 import { ALLOWED_METHODS } from "../relay/types";
-import type { BatchItem } from "../relay/types";
+import type { AllowedMethod, BatchItem } from "../relay/types";
 import { V, must, neutral, overclaims } from "./a4-fixtures";
 import {
   type FakeRelay,
@@ -129,6 +129,19 @@ export const COPY = {
     (p: string) => `svapna can't read the settings for ${p}.`,
   ] as const,
   H10: "Open settings",
+  HC1: (p: string) =>
+    `The settings for ${p} were changed outside svapna. Until you acknowledge, its checks don't run and every task waits for your review.`,
+  HC3: (p: string) =>
+    `svapna can't read the settings for ${p}. Until it's fixed, its checks don't run and every task waits for your review.`,
+  HC4: "can loosen a guard",
+  HC5: "runs without asking",
+  SP1: "Back",
+  DF1: "Tick all",
+  DF2: "Untick all",
+  DF3: "Leave this draft? What you ticked and edited here will be lost.",
+  DF4: "Leave",
+  DF5: "Skip and drop it",
+  DF6: "Keep editing",
   R1: ["Rule", "Match", "Added"] as const,
   R3: "(evidence in Auto)",
   R4: (word: string) =>
@@ -634,7 +647,7 @@ export interface Opts {
   configure?: (fr: FakeRelay, srv: Server) => void;
 }
 
-export const WRITES = [
+export const WRITES: readonly AllowedMethod[] = [
   "projectConfig.set",
   "projectConfig.acknowledge",
   "rules.add",
@@ -702,7 +715,10 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
     const send = fr.daemonRequest.bind(fr);
     fr.daemonRequest = (method, params) => {
       const reveals = (params as { reveal?: unknown }).reveal === true;
-      if ((WRITES.includes(method) || reveals) && !userActs) {
+      if (
+        ((WRITES as readonly string[]).includes(method) || reveals) &&
+        !userActs
+      ) {
         unasked.push(method);
       }
       return send(method, params);
@@ -752,7 +768,10 @@ export async function fill(el: Element, value: string): Promise<void> {
   await settle();
 }
 
-export function sent(s: Setup, method: string): Record<string, unknown>[] {
+export function sent(
+  s: Setup,
+  method: AllowedMethod,
+): Record<string, unknown>[] {
   return s.fr.requests(method);
 }
 
@@ -985,7 +1004,19 @@ export function exact(root: Element, s: string): Element {
   return must(all[all.length - 1]);
 }
 
-// The held card in the page or above the composer, never the status line's one line.
+// UI-1 HC1: the one line above a composer, over B-2's line or at the draft form's top.
+export function paneLine(root: ParentNode = chatPane()): HTMLElement | null {
+  const all = root.querySelectorAll<HTMLElement>(".held-line");
+  expect(all.length).toBeLessThan(2);
+  return all[0] ?? null;
+}
+
+// What DF3 and DF4 ask, or null.
+export function asking(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[role="alertdialog"]');
+}
+
+// The held card on the settings page (UI-1 HC2), never the status line's one line.
 export function held(root: ParentNode = page()): HTMLElement | null {
   return root.querySelector<HTMLElement>(".held-config");
 }

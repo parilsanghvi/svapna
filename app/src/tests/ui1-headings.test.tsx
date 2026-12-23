@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// UI-1 LY4: one level 1 heading per view, cards and dividers at level 2, the model's below (ui1-app-fixes-tests.md U1-05, U1-06); the start screen's row comes with NC-1.
+// UI-1 LY4: one level 1 heading per view, cards and dividers at level 2, the model's below (ui1-app-fixes-tests.md U1-05, U1-06).
 import { within } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
@@ -94,6 +94,14 @@ describe("U1-05 one level 1 heading per view (LY4)", () => {
     });
     await click(button(chatPane(), COPY.B5));
     expect(headings(1)).toEqual(["Settings drafted for alpha"]);
+  });
+
+  test("the start screen, with chats and with none", async () => {
+    for (const chats of [[], [o9Info("c1")]]) {
+      await open9({ chats, open: null });
+      expect(headings(1)).toEqual(["Start with a folder"]);
+      next();
+    }
   });
 
   test("a chat deleted from another window", async () => {

@@ -589,6 +589,8 @@ export function AskView({
     <div
       className={chosen === null ? "row ask-card" : "row ask-card pending"}
       data-ask-live={row.askId}
+      data-card={row.id}
+      tabIndex={-1}
     >
       <Body
         store={store}
@@ -649,7 +651,10 @@ function choiceOfKey(e: KeyboardEvent): PermissionAnswer | null {
   return null;
 }
 
-function inView(el: Element | null, scroller: HTMLElement | null): boolean {
+export function inView(
+  el: Element | null,
+  scroller: HTMLElement | null,
+): boolean {
   if (el === null || scroller === null) {
     return false;
   }
