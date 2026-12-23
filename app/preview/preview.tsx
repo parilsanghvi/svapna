@@ -61,6 +61,13 @@ const LONG_TEXT = "unbroken".repeat(25);
 const longPath = ["long", "long-path"].includes(scenario);
 const longText = ["long", "long-text"].includes(scenario);
 
+// UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
+const scroll = scenario === "scroll";
+const LONG_COMMAND = Array.from(
+  { length: 40 },
+  (_, i) => `python tools/x.py --step ${String(i + 1)}`,
+).join("\n");
+
 const busy = [
   "chat",
   "shell",
@@ -72,6 +79,7 @@ const busy = [
   "gate-judge",
   "review-running",
   "check-ask",
+  "scroll",
 ].includes(scenario);
 const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
@@ -131,6 +139,14 @@ const chats: ChatInfo[] = onboarding
         info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
           workspaceState: "readOnly",
         }),
+        ...Array.from({ length: scroll ? 40 : 0 }, (_, i) =>
+          info(
+            `s${String(i)}`,
+            `D:\\work\\repo-${String(i)}`,
+            "idle",
+            "2026-11-30T08:00:00Z",
+          ),
+        ),
       ];
 
 const LONG_MARKDOWN = `I looked at the retry loop in \`crates/daemon/src/model.rs\`. Three things stand out:
@@ -151,6 +167,11 @@ fn backoff(attempt: u32, retry_after: Option<Duration>) -> Duration {
 \`\`\`
 
 I'll make the edit now. See [the RFC](https://www.rfc-editor.org/rfc/rfc9110#field.retry-after).`;
+
+// UI-1 LY6: one column per alignment a table can ask for.
+const ALIGNED_TABLE = `| none | left | centre | right |
+| --- | :--- | :---: | ---: |
+| a wide first cell | a wide second cell | a wide third cell | a wide last cell |`;
 
 const PROPOSAL: ProjectConfigProposal = {
   test: [
@@ -608,7 +629,12 @@ function events(): ChatEvent[] {
     },
     { type: "retrying", attempt: 1, waitSeconds: 4, reason: "rateLimited" },
     { type: "messageStarted", messageId: "m2", role: "model" },
-    { type: "textDelta", messageId: "m2", partIndex: 0, text: LONG_MARKDOWN },
+    {
+      type: "textDelta",
+      messageId: "m2",
+      partIndex: 0,
+      text: scenario === "table" ? ALIGNED_TABLE : LONG_MARKDOWN,
+    },
     { type: "partEnd", messageId: "m2", partIndex: 0 },
     {
       type: "toolCall",
@@ -691,16 +717,18 @@ function events(): ChatEvent[] {
               command: "git push --force origin HEAD:main && rm -rf target",
             },
           }
-        : {
-            name: "edit_file",
-            args: {
-              path: "crates/daemon/src/model.rs",
-              oldString:
-                "    let wait = backoff(attempt);\n    sleep(wait).await;",
-              newString:
-                '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
-            },
-          }),
+        : scroll
+          ? { name: "run_shell", args: { command: LONG_COMMAND } }
+          : {
+              name: "edit_file",
+              args: {
+                path: "crates/daemon/src/model.rs",
+                oldString:
+                  "    let wait = backoff(attempt);\n    sleep(wait).await;",
+                newString:
+                  '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
+              },
+            }),
     },
     { type: "messageEnded", messageId: "m3", finishReason: "STOP" },
   ];
@@ -742,6 +770,34 @@ function events(): ChatEvent[] {
       alwaysAllow: null,
       offers: ["allowOnce", "deny"],
       description: "Push the fix and clean the build folder.",
+    });
+  }
+  if (scroll) {
+    list.push({
+      type: "permissionAsked",
+      askId: "a4",
+      callId: "k4",
+      tool: "run_shell",
+      summary: LONG_COMMAND,
+      reasons: ["unpinnedRun"],
+      alwaysAllow: null,
+      offers: ["allowOnce", "deny"],
+      description: null,
+      stop: { kind: "structural", reasons: ["unpinnedRun"] },
+      scripts: [
+        {
+          path: "tools/x.py",
+          size: 2100,
+          hash: "9f1c",
+          lines: 3,
+          diffAgainst: "pin",
+          diff: [
+            { op: "same", text: "import sys" },
+            { op: "del", text: "print(1)" },
+            { op: "add", text: "print(2)" },
+          ],
+        },
+      ],
     });
   }
   if (scenario === "stopped") {
@@ -1066,7 +1122,9 @@ class MockRelay implements Relay {
           chatId,
           state,
           lastSeq: list.length,
-          pendingAsk: ["chat", "shell", "check-ask"].includes(scenario),
+          pendingAsk: ["chat", "shell", "check-ask", "scroll"].includes(
+            scenario,
+          ),
           pendingReviewId: reviews ? "r1" : null,
         }),
         ...(scenario === "running" || longPath || longText

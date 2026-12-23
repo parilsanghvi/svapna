@@ -5,6 +5,16 @@ import remarkGfm from "remark-gfm";
 
 const plugins = [remarkGfm];
 
+// UI-1 LY4: two levels lower, so the model's words never outrank svapna's.
+const HEADINGS: Components = {
+  h1: "h3",
+  h2: "h4",
+  h3: "h5",
+  h4: "h6",
+  h5: "h6",
+  h6: "h6",
+};
+
 export const MarkdownText = memo(function MarkdownText({
   text,
   onLink,
@@ -13,6 +23,7 @@ export const MarkdownText = memo(function MarkdownText({
   onLink: (url: string) => void;
 }) {
   const components: Components = {
+    ...HEADINGS,
     a: ({ href, children }) => (
       <a
         className="md-link"
