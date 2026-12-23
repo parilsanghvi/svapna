@@ -2159,9 +2159,13 @@ hr.task-start {
 .memory .card > .memory-picks {
   flex: 0 1 auto;
   min-height: 0;
-  margin-right: calc(-1 * var(--space-3));
-  padding-right: var(--space-3);
   overflow-y: auto;
+}
+
+.memory .card > .memory-dialog-body {
+  position: relative;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: 0 var(--space-3) var(--space-1);
 }
 
 .memory .card p {
@@ -2180,12 +2184,20 @@ hr.task-start {
   font-weight: 600;
 }
 
+.memory-secret {
+  scroll-margin: var(--space-2);
+}
+
 .memory-edit-title {
   margin-top: var(--space-2);
 }
 
 .memory .card > .memory-picks {
   border-block: 1px solid var(--border);
+}
+
+.memory .card > h2:has(+ .field) {
+  margin-bottom: var(--space-4);
 }
 
 .memory-picks > li + li {
@@ -2214,6 +2226,11 @@ hr.task-start {
 
 .memory-writing {
   text-align: right;
+}
+
+.memory .save-bar .actions > p {
+  flex: 1 1 8rem;
+  margin: 0;
 }
 
 .memory-add-mark {

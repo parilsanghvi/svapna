@@ -426,10 +426,10 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   }, [store]);
 
   const kept = useFocusKept(heading);
+  const unread = status !== null && !canRead(status);
   const unlisted =
     at.kind === "list" &&
-    visit.data === null &&
-    (visit.error !== null || (status !== null && !canRead(status)));
+    (unread || (visit.data === null && visit.error !== null));
   const userList = onUserList(visit);
   const sign =
     status !== null &&

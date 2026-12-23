@@ -672,7 +672,7 @@ export function saveState(d: Draft, can: boolean): SaveState {
       (lists || !isBlank(d.now)) &&
       (!(lists || form === "edit") || isChanged(d)) &&
       (form !== "group" || (length >= 1 && length <= GROUP_LIMIT)),
-    words: d.words,
+    words: d.words ?? (d.notice === "lost" ? [FORM_COPY.lostShort] : null),
   };
 }
 
