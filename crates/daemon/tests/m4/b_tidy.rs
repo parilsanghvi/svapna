@@ -8,8 +8,8 @@ use svapna_memory::Action;
 use crate::client::{C, refusal};
 use crate::fixtures::*;
 use crate::nodes::PA;
-use crate::support::{Reply, Step, gate, say};
-use crate::w::{Logged, Moved, Opts, Steps, W, alone, look_after, looks, until};
+use crate::support::{call, say, turn};
+use crate::w::{HeldTool, Logged, Moved, Opts, Steps, W, alone, look_after, looks, until};
 
 const MIN: Duration = Duration::from_mins(1);
 const SEC: Duration = Duration::from_secs(1);
@@ -32,7 +32,11 @@ impl T {
             clock: Some(clock.clone()),
             ..Opts::default()
         };
-        Self::on(W::on(trusted(label, &mv()), &opts).await, clock)
+        Self::with(label, &opts, clock).await
+    }
+
+    async fn with(label: &str, opts: &Opts, clock: Moved) -> Self {
+        Self::on(W::on(trusted(label, &mv()), opts).await, clock)
     }
 
     fn on(w: W, clock: Moved) -> Self {
@@ -63,10 +67,6 @@ impl T {
     fn collected(&self) -> usize {
         self.steps.count(GC)
     }
-}
-
-fn held_reply(gate: &std::sync::Arc<tokio::sync::Semaphore>) -> Reply {
-    say("done").with_step(0, Step::Gate(std::sync::Arc::clone(gate)))
 }
 
 /// T-M4-13: every condition alone stops a tidy, and with none broken it runs once.
@@ -121,23 +121,30 @@ async fn t13_each_condition_stops_it() {
 /// T-M4-13: a loop that runs, or ended 9 minutes ago, stops a tidy; the open task it leaves doesn't.
 #[tokio::test(flavor = "multi_thread")]
 async fn t13_loops_stop_it() {
-    let mut t = T::new("tidy-loop").await;
+    let (tool, clock) = (HeldTool::default(), Moved::default());
+    let opts = Opts {
+        clock: Some(clock.clone()),
+        tool_hook: Some(tool.hook()),
+        ..Opts::default()
+    };
+    let mut t = T::with("tidy-loop", &opts, clock).await;
     let folder = chat_folder(t.w.lab());
+    crate::h::put(&folder.join("a.txt"), "words\n");
     let mut c = t.w.chat_client().await;
     let chat = t.w.d().create(&mut c, &folder).await;
-    let open = gate();
-    t.w.tt.push(held_reply(&open));
+    let read = call("read_file", &json!({ "path": "a.txt" }));
+    t.w.tt.push_all([turn(&[read], "STOP"), say("done")]);
     t.write();
-    t.clock.on(&t.steps, 9 * MIN).await;
     let sent = t.w.d().send(&mut c, &chat, "hello").await;
     assert!(sent.get("result").is_some(), "{sent}");
-    until("the request", || !t.w.tt.model_requests().is_empty()).await;
-    // The model's first byte may take 5 minutes by this clock, so the reply is held for less.
-    assert_eq!(t.look(MIN).await, "Skipped", "a loop runs");
-    assert_eq!(t.w.daemon().running_tasks(), 1);
-    open.add_permits(1);
+    // A held model reply would run into the provider's own limits, which this clock moves past.
+    tool.runs().await;
+    assert_eq!(t.look(20 * MIN).await, "Skipped", "a loop runs");
+    t.clock.on(&t.steps, MIN).await;
+    tool.let_go();
     until("the loop's end", || t.w.daemon().running_tasks() == 0).await;
     t.w.d().wait_idle(&chat).await;
+    assert_eq!(t.w.tt.remaining(), 0, "the loop went on to its last reply");
     assert_eq!(t.look(9 * MIN).await, "Skipped", "ended 9 minutes ago");
     assert_eq!(t.collected(), 0);
     assert_eq!(t.look(LOOK).await, "Tidied");
