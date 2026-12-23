@@ -112,7 +112,7 @@ async fn u65_a_copy_being_made_stops() {
     std::fs::create_dir_all(&marks).expect("marks");
     let pid_file = marks.join("pid");
     let install = format!(
-        "cat /proc/$$/winpid > {}; sleep 300",
+        "cat /proc/$$/winpid > {}; sleep 300; true",
         crate::h24::posix(&pid_file)
     );
     let (keep, _) = copied(&l, &mut c).await;

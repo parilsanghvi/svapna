@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use svapna_agent::task::task_usage;
-use svapna_store::layout::meter_path;
+use svapna_store::layout::meter_dir;
 use svapna_store::{ChatId, Store};
 
 use crate::fixture::Root;
@@ -27,7 +27,7 @@ fn row(role: &str, owner: &str, [input, cached, output]: Counts) -> Value {
 /// The usage as `taskFinished` holds it, from a home with only these rows.
 fn usage(rows: &[Value]) -> Value {
     let home = Root::new("ui2-usage");
-    let file = meter_path(&home.path, "2026-12");
+    let file = meter_dir(&home.path).join("2026-12.jsonl");
     std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
     let text: String = rows.iter().map(|r| format!("{r}\n")).collect();
     std::fs::write(file, text).expect("the meter file");

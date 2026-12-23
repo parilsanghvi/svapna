@@ -40,7 +40,7 @@ async fn u86_no_model_sees_any_of_it() {
     let mut c = j.d.client().await;
     let chat = j.chat(&mut c).await;
     j.mode(&mut c, &chat, "auto").await;
-    let command = format!("echo {OUT}; [ -e {} ]", j.at("ok"));
+    let command = format!("printf 'OUT-CANARY-%s\\n' 51c9; [ -e {} ]", j.at("ok"));
     let config = planned(allowing(0, judged(cfg(vec![ck("lint", &command)], vec![]))));
     j.set(&mut c, &chat, &config).await;
     j.auto.fj.out(allow_l());

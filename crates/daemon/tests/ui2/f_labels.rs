@@ -22,9 +22,9 @@ fn inner(events: &[Value]) -> Vec<Value> {
 }
 
 /// Denies the command that says so, and allows the rest.
-fn deny_one(e: &Value) -> Option<&'static str> {
+fn deny_one(e: &Value) -> &'static str {
     let denied = e.to_string().contains("DENIED");
-    Some(if denied { "deny" } else { "allowOnce" })
+    if denied { "deny" } else { "allowOnce" }
 }
 
 /// U2-50: for every tool, and for a denied, a failed, a malformed and a never-run call, the label is the same live, stored, in `chat.get` and on a replay after a restart that finds the private copy gone.
@@ -48,7 +48,7 @@ async fn u50_live_equals_stored() {
         calls(&[ed("src/a.txt", "not there", "x"), finish("early")]),
         fin("done"),
     ]);
-    let ev = run_with(&g.d, &mut c, &chat.id, deny_one).await;
+    let ev = run_with(&g.d, &mut c, &chat.id, |e| Some(deny_one(e))).await;
     assert_eq!(g.d.tt.remaining(), 0, "unused replies: {ev:#?}");
     let live = labels(ev.iter().map(|(_, e)| e.clone()));
     let want = [

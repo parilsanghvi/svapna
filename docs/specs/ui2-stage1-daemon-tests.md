@@ -496,11 +496,15 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | an ignored file made by hand | as P2.2 X2 has it: true |
 | a copied ignored file edited by hand | true |
 | its folder is gone | true (Q5) |
-| the checkout is gone; its base commit is missing; the scan times out | false; open and not automated: the check reads the checkout only for a chat with task commits |
+| the checkout's folder is gone, or can't be opened | false, and nothing is touched, neither the chat nor its copy |
+| the folder is back, and the delete is sent again | true |
+| its base commit is missing from the checkout; the copy has no changes | true: no task commit is looked for |
+| the same, with a new or edited file in the copy | false |
 | a changed file held open by another program | false |
 | the workspace is damaged; its recorded path is the user's checkout, or a link | false, and nothing there is touched |
 
 - After each false, the chat still opens, lists and takes a message.
+- The same chat with its folder gone, deleted from the menu (no `ifUnused`), goes as today.
 
 **U2-70 The order of a delete** (UC4) [D]
 - Do: stop the daemon at each point below, look at `workspaces/pending-delete.json`, and start it again. For an `ifUnused` delete, and for a plain one of a chat with a message whose work was brought back.

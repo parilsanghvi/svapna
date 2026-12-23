@@ -9,7 +9,7 @@ use crate::j::{J, judged, only_criteria};
 use crate::w::*;
 
 /// What a check prints, and only ever in its own output.
-const PRINTED: &str = "OUT-CANARY-6b2e";
+const PRINTED: &str = "PRINTED-6b2e";
 
 /// A check that prints the mark `file` and fails.
 fn prints(g: &G, file: &str, text: &str) -> svapna_protocol::ProjectCheck {
@@ -253,7 +253,7 @@ fn holding(g: &G, chat: &Chat, file: &str, what: &str) -> Vec<Value> {
         .collect()
 }
 
-/// U2-22: the output is in `gateFinished` and `finish_task`'s result, and in the log's `gateCheck` as before; the task's records, the chat's meta and svapna's own log have none.
+/// U2-22: the output is in `gateFinished` and `finish_task`'s result, and in the log's `gateCheck` and whole result as before; the task's records, the chat's meta and svapna's own log have none.
 #[tokio::test]
 async fn u22_where_it_is_kept() {
     let g = G::new("u22");
@@ -273,8 +273,8 @@ async fn u22_where_it_is_kept() {
     assert!(!kept[0].to_string().contains(PRINTED), "{}", kept[0]);
     assert_eq!(kept[1]["name"], "finish_task");
     let logged = holding(&g, &chat, "log.jsonl", PRINTED);
-    assert_eq!(logged.len(), 1, "{logged:#?}");
-    assert_eq!(logged[0]["type"], "gateCheck");
+    let types: Vec<String> = logged.iter().map(|r| word(&r["type"])).collect();
+    assert_eq!(types, ["gateCheck", "toolCall"], "{logged:#?}");
     let said = &g.answers(&chat)[0].1;
     assert_eq!(
         said.trim_end_matches('\n'),

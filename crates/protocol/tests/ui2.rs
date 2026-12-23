@@ -34,7 +34,8 @@ fn optional<T: DeserializeOwned + Serialize>(older: &Value, added: &Value) {
 }
 
 fn binding(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("bindings/{name}.ts"));
+    let file = format!("../../app/src/generated/{name}.ts");
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
     std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
 }
 

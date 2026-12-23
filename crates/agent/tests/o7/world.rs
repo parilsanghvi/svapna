@@ -535,7 +535,7 @@ impl W {
             services: Arc::new(services),
             memory: svapna_agent::memory::RunMemory::default(),
         };
-        let end = tokio::time::timeout(Duration::from_secs(180), run_task(run))
+        let end = tokio::time::timeout(Duration::from_secs(180), Box::pin(run_task(run)))
             .await
             .expect("the run ends");
         assert!(!fj.0.load(Ordering::SeqCst), "FJ-0");

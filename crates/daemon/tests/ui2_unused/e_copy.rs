@@ -1,19 +1,20 @@
 //! A copy worth keeping keeps its chat (UC4, P2.2 X2): U2-69.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::json;
 use svapna_protocol::WorkspaceState;
 
-use crate::b_stays::lock;
+use crate::b_stays::{lock, stay_put};
+use crate::fixture::git;
 use crate::u::*;
 
 /// The delete answers false, touches neither the copy nor the list, and the chat still opens, lists and takes a message.
 async fn kept(l: &L, c: &mut Client, chat: &str, clone: &Path, at: &str) {
     let was = snap(clone);
     assert_eq!(leave(c, chat).await, stays(), "{at}");
-    same(&was, clone, at);
+    kept_whole(&was, clone, at);
     assert_eq!(pending(&l.d), [] as [String; 0], "{at}");
     assert!(heard(c, chat).await.iter().all(|m| m != "chat.deleted"));
     assert!(is_listed(c, chat).await, "{at}");
@@ -97,6 +98,91 @@ async fn u69_a_held_changed_file() {
     assert!(clone.join(".git").is_dir());
     assert_eq!(leave(&mut c, &chat).await["deleted"], true, "let go");
     assert!(!clone.exists());
+}
+
+/// Denies listing a folder to everyone until dropped.
+struct Unlisted(PathBuf);
+
+impl Unlisted {
+    fn new(dir: &Path) -> Self {
+        let it = Self(dir.to_owned());
+        it.icacls(&["/deny", "*S-1-1-0:(RD)"]);
+        assert!(std::fs::read_dir(dir).is_err(), "still listed");
+        it
+    }
+
+    fn icacls(&self, args: &[&str]) {
+        let mut run = std::process::Command::new(r"C:\Windows\System32\icacls.exe");
+        let out = run.arg(&self.0).args(args).output().expect("icacls");
+        assert!(out.status.success(), "{out:?}");
+    }
+}
+
+impl Drop for Unlisted {
+    fn drop(&mut self) {
+        self.icacls(&["/remove:d", "*S-1-1-0"]);
+    }
+}
+
+/// U2-69: while the project's folder is gone or can't be opened, the copy may be the last one: nothing is touched; once it is back the chat goes. Without `ifUnused` it goes at once.
+#[tokio::test]
+async fn u69_the_projects_folder_is_gone() {
+    let l = L::new("u69g");
+    let mut c = l.d.client().await;
+    let away = l.w.repo.with_file_name("away");
+
+    let (chat, clone) = copied(&l, &mut c).await;
+    std::fs::rename(&l.w.repo, &away).expect("away");
+    stay_put(&l, &mut c, &chat, "gone").await;
+    assert!(is_listed(&mut c, &chat).await, "gone");
+    std::fs::rename(&away, &l.w.repo).expect("back");
+    assert_eq!(leave(&mut c, &chat).await["deleted"], true, "back");
+    nothing_left(&l, &mut c, &chat, Some(&clone), "back").await;
+
+    let (chat, clone) = copied(&l, &mut c).await;
+    let shut = Unlisted::new(&l.w.repo);
+    stay_put(&l, &mut c, &chat, "can't be opened").await;
+    assert!(is_listed(&mut c, &chat).await, "can't be opened");
+    drop(shut);
+    assert_eq!(leave(&mut c, &chat).await["deleted"], true, "opens again");
+    nothing_left(&l, &mut c, &chat, Some(&clone), "opens again").await;
+
+    let (chat, clone) = copied(&l, &mut c).await;
+    std::fs::rename(&l.w.repo, &away).expect("away");
+    let r = delete(&mut c, &json!({ "chatId": chat })).await;
+    let want = json!({ "deleted": true, "cloneDeleted": true });
+    assert_eq!(r["result"], want, "without ifUnused: {r}");
+    nothing_left(&l, &mut c, &chat, Some(&clone), "without ifUnused").await;
+}
+
+/// U2-69: with the commit the copy started from no longer in the project, an unchanged copy goes, and one with a new or an edited file stays.
+#[tokio::test]
+async fn u69_the_base_commit_is_missing() {
+    let l = L::new("u69b");
+    l.d.tt.route(|_| Some(say("ok")));
+    let mut c = l.d.client().await;
+    let same = copied(&l, &mut c).await;
+    let new = copied(&l, &mut c).await;
+    let edited = copied(&l, &mut c).await;
+    put(&new.1, "new.txt", "new\n");
+    put(&edited.1, "src/a.js", "// edited\n");
+
+    let record = l.d.daemon.store().read_workspace(&chat_id(&same.0));
+    let base = record.expect("read").expect("a record").base_commit;
+    let base = base.expect("the base commit");
+    git(&l.w.repo, &["cat-file", "-e", &base]);
+    git(&l.w.repo, &["commit", "-q", "--amend", "-m", "rewritten"]);
+    git(&l.w.repo, &["reflog", "expire", "--expire=now", "--all"]);
+    git(&l.w.repo, &["gc", "-q", "--prune=now"]);
+    let mut look = std::process::Command::new("git");
+    let look = look.current_dir(&l.w.repo).args(["cat-file", "-e", &base]);
+    assert!(!look.output().expect("git").status.success(), "still there");
+
+    kept(&l, &mut c, &new.0, &new.1, "a new file").await;
+    kept(&l, &mut c, &edited.0, &edited.1, "an edited file").await;
+    let r = leave(&mut c, &same.0).await;
+    assert_eq!(r["deleted"], true, "no changes: {r}");
+    nothing_left(&l, &mut c, &same.0, Some(&same.1), "no changes").await;
 }
 
 /// U2-69: what isn't work goes with the chat: an install's committed changes, copied ignored files, edited by hand or not, an ignored file made by hand, and a copy that is already gone (Q5).

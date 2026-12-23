@@ -49,11 +49,12 @@ fn u53_every_record_but_a_delta() {
     for ((n, line), body) in (1..).zip(&lines).zip(&bodies) {
         let start = if body["type"] == "textDelta" {
             assert!(!line.contains("storedAt"), "{line}");
-            format!("{{\"v\":1,\"seq\":{n},\"type\":")
+            format!("{{\"v\":1,\"seq\":{n},")
         } else {
-            format!("{{\"v\":1,\"seq\":{n},\"storedAt\":\"{}\",\"type\":", at(n))
+            format!("{{\"v\":1,\"seq\":{n},\"storedAt\":\"{}\",", at(n))
         };
-        assert!(line.starts_with(&start), "{line}");
+        let body = serde_json::to_string(body).expect("json");
+        assert_eq!(*line, format!("{start}{}", &body[1..]));
     }
 }
 
@@ -63,7 +64,8 @@ fn u54_the_store_owns_it() {
     let mut home = Home::new("u54");
     let id = new_chat(&mut home);
     home.clock.set("2026-12-23T14:05:09Z");
-    let now = Some("2026-12-23T14:05:09Z");
+    let at = "2026-12-23T14:05:09Z";
+    let now = Some(at);
     for (n, own) in (1..).zip([json!("1999-01-01T00:00:00Z"), json!(9), Value::Null]) {
         let mut body = note(n);
         body.insert("storedAt".to_owned(), own.clone());
@@ -73,7 +75,7 @@ fn u54_the_store_owns_it() {
         let line = lines_of(&home, &id).pop().expect("a line");
         assert_eq!(line.matches("storedAt").count(), 2, "{line}");
         let line: Value = serde_json::from_str(&line).expect("json");
-        assert_eq!(line["storedAt"], now.expect("a time"), "{line}");
+        assert_eq!(line["storedAt"], at, "{line}");
         assert_eq!(line["args"], json!({ "storedAt": own }), "{line}");
     }
 
@@ -95,7 +97,7 @@ fn u54_the_store_owns_it() {
     home.store.record_user_message(&id, &spans).expect("append");
     let last = lines_of(&home, &id).pop().expect("a line");
     let last: Value = serde_json::from_str(&last).expect("json");
-    assert_eq!(last["storedAt"], now.expect("a time"));
+    assert_eq!(last["storedAt"], at);
 }
 
 /// U2-55 (TM1): the second is cut, not rounded; a clock that goes back gives an earlier time on a higher `seq`; a year ends right.
@@ -140,8 +142,9 @@ fn u57_an_old_chat_goes_on() {
             got.expect("append"),
             stored(4, Some("2026-12-23T14:05:09Z"))
         );
-        let new =
-            "{\"v\":1,\"seq\":4,\"storedAt\":\"2026-12-23T14:05:09Z\",\"type\":\"note\",\"n\":4}\n";
+        let body = serde_json::to_string(&note(4)).expect("json");
+        let start = "{\"v\":1,\"seq\":4,\"storedAt\":\"2026-12-23T14:05:09Z\",";
+        let new = format!("{start}{}\n", &body[1..]);
         assert_eq!(read_str(&file), format!("{old}{new}"), "{tail:?}");
         home.reopen();
         let loaded = home.store.load_chat(&id).expect("load").messages;
@@ -193,7 +196,10 @@ fn u70_the_copys_record_goes_last() {
         assert!(record.is_file(), "{held}");
         if held == "meta.json" {
             assert!(meta_path(home.root(), &id).is_file());
-            assert_eq!(home.store.list_chats().expect("list"), [id.clone()]);
+            assert_eq!(
+                home.store.list_chats().expect("list"),
+                std::slice::from_ref(&id)
+            );
         }
         h.join().expect("the lock");
         home.store.delete_chat(&id).expect("again");

@@ -102,6 +102,33 @@ fn read_records(
     (commits, reference)
 }
 
+/// Whether git opens the checkout; the error says why not (X2, G2).
+fn probe_checkout(op: &InClone<'_>, checkout: &Path) -> Result<(), String> {
+    let probe = op
+        .call(
+            At::Checkout(checkout),
+            Call::new(["rev-parse", "--git-dir"]),
+        )
+        .map_err(|e| format!("the checkout can't be read: {e}"))?;
+    if probe.ok {
+        Ok(())
+    } else {
+        Err("the checkout is gone or git refuses it".to_owned())
+    }
+}
+
+/// Whether the project folder the chat's clone was made from is there and git opens it (UI-2 UC4). Blocking.
+#[must_use]
+pub fn checkout_opens(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> bool {
+    let Ok(op) = InClone::open(env, store, chat) else {
+        return false;
+    };
+    op.record
+        .checkout
+        .as_deref()
+        .is_some_and(|checkout| probe_checkout(&op, Path::new(checkout)).is_ok())
+}
+
 /// The patch ids of every commit on the checkout's local and remote-tracking branches after `base`, read only (X2, G2, K7).
 fn checkout_patch_ids(
     op: &InClone<'_>,
@@ -109,12 +136,7 @@ fn checkout_patch_ids(
     base: Option<&str>,
 ) -> Result<HashSet<String>, String> {
     let at = At::Checkout(checkout);
-    let probe = op
-        .call(at, Call::new(["rev-parse", "--git-dir"]))
-        .map_err(|e| format!("the checkout can't be read: {e}"))?;
-    if !probe.ok {
-        return Err("the checkout is gone or git refuses it".to_owned());
-    }
+    probe_checkout(op, checkout)?;
     let mut range = vec!["--branches".to_owned(), "--remotes".to_owned()];
     if let Some(base) = base {
         let present = op

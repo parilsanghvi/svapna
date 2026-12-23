@@ -3960,7 +3960,7 @@ fn plan_unused(shared: &Shared, chat: &ChatId) -> Option<CopyPlan> {
             if let Some(kept) = &plan.result.kept_path {
                 copy_stays(&shared.store, chat, Path::new(kept));
             }
-            if plan.doomed.is_some() && !checkout_there(&shared.store, chat) {
+            if plan.doomed.is_some() && !checkout_there(shared, chat) {
                 tracing::info!(chat = %chat, "an unused chat stays: its project's folder is gone or can't be opened");
                 return None;
             }
@@ -3974,13 +3974,18 @@ fn plan_unused(shared: &Shared, chat: &ChatId) -> Option<CopyPlan> {
 }
 
 /// Whether the project folder a chat's copy was made from is still there; without it the copy may be the last one (UI-2 UC4). Blocking.
-fn checkout_there(store: &Store, chat: &ChatId) -> bool {
-    let Ok(Some(record)) = store.read_workspace(chat) else {
+fn checkout_there(shared: &Shared, chat: &ChatId) -> bool {
+    use svapna_agent::workspace::checkout_opens;
+    use svapna_protocol::WorkspaceState;
+    let Ok(Some(record)) = shared.store.read_workspace(chat) else {
         return false;
     };
-    record.checkout.is_some_and(|checkout| {
+    let listed = record.checkout.is_some_and(|checkout| {
         std::fs::read_dir(&checkout).is_ok() && Path::new(&checkout).join(".git").exists()
-    })
+    });
+    listed
+        && (record.state != WorkspaceState::Ready
+            || checkout_opens(&workspaces::env(shared), &shared.store, chat))
 }
 
 /// `chat.delete` with `ifUnused` (UI-2 UC3 to UC5): the chat goes only when nobody could miss it, else nothing is touched.

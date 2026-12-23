@@ -84,13 +84,13 @@ async fn u71_started_at_the_same_moment() {
         let (unused, _) = copied(&l, &mut c).await;
         went_well(&on_chat(&mut c, "chat.unsubscribe", &unused).await);
         let start = [("onboarding.start", json!({ "folder": folder(&l.w.repo) }))];
-        let delete = [("chat.delete", if_unused(&unused))];
+        let leaving = [("chat.delete", if_unused(&unused))];
         let first = round % 3 == 0;
         let (made, left) = tokio::join!(one.all(&start), async {
             if first {
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             }
-            two.all(&delete).await
+            two.all(&leaving).await
         });
         let (set_up, _) = ids(&made[0]);
         let gone = left[0]["result"]["deleted"] == true;

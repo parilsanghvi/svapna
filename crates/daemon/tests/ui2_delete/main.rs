@@ -1,12 +1,9 @@
 //! UI-2 daemon tests of the order of a delete (U2-67, 70, 96), written by the test agent from ui2-stage1-daemon-tests.md: the daemon stopped or held at each step of `chat.delete`, over the pipe with an in-process daemon; never the network, the real profile, home or keychain.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
-    clippy::assert_is_empty,
     clippy::format_collect,
     clippy::format_push_string,
-    clippy::many_single_char_names,
-    clippy::too_many_lines,
-    reason = "the shared harnesses favour plain formatting, short local names and one case per function"
+    reason = "the shared harnesses favour plain formatting"
 )]
 
 mod a_order;

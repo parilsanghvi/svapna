@@ -146,8 +146,10 @@ async fn u56_on_the_wire() {
     let chat = g.chat(&mut c).await;
     let mut other = g.d.client().await;
     let p = json!({ "chatId": chat.id, "afterSeq": 0 });
-    let r = other.call("chat.subscribe", p).await;
-    assert!(r.get("result").is_some(), "{r}");
+    for conn in [&mut c, &mut other] {
+        let r = conn.call("chat.subscribe", p.clone()).await;
+        assert!(r.get("result").is_some(), "{r}");
+    }
     g.mode(&mut c, &chat, "acceptEdits").await;
     let slow = say("two words").with_step(1, Step::Wait(Duration::from_millis(1_200)));
     let edit = calls(&[ed("src/a.txt", "a2", "A2")]);
@@ -197,13 +199,16 @@ async fn u57_an_old_chat_goes_on() {
     g.task(&mut c, &chat, []).await;
     g.settled(&chat).await;
     idle(&mut c, &chat.id).await;
-    let was = info(&mut c, &chat.id).await;
     drop(c);
     let file = |home: &std::path::Path| home.join("chats").join(&chat.id).join("messages.jsonl");
-    let mut old = Vec::new();
+    let (mut old, mut was) = (Vec::new(), Value::Null);
     let g = g
         .restart(|home| {
             aged(home, &chat.id);
+            let meta = file(home).with_file_name("meta.json");
+            let meta = std::fs::read(meta).expect("meta.json");
+            was = serde_json::from_slice(&meta).expect("json");
+            was["lastSeq"] = json!(jsonl(&file(home)).len());
             old = std::fs::read(file(home)).expect("the records");
             let next = jsonl(&file(home)).len() + 1;
             let torn = format!("{{\"v\":1,\"seq\":{next},\"storedAt\":\"2026-12-2");
@@ -275,6 +280,8 @@ async fn u95_a_queued_message() {
     let hold = gate();
     let read = calls(&[rd("src/a.txt")]).with_step(0, Step::Gate(hold.clone()));
     g.begin(&mut c, &chat, vec![read, say("ok")]).await;
+    let asked = |n: usize| g.d.tt.model_requests().len() == n;
+    eventually("the held request", || asked(1)).await;
     queue(&mut c, &chat, "one").await;
     queue(&mut c, &chat, "two").await;
     waiting(&g, &chat, 2);
@@ -292,8 +299,10 @@ async fn u95_a_queued_message() {
     assert_eq!(times(&replayed(&g, &chat).await), stored);
 
     let chat = g.chat(&mut c).await;
+    let before = g.d.tt.model_requests().len();
     let read = calls(&[rd("src/a.txt")]).with_step(0, Step::Gate(gate()));
     g.begin(&mut c, &chat, vec![read]).await;
+    eventually("the held request", || asked(before + 1)).await;
     queue(&mut c, &chat, "later").await;
     waiting(&g, &chat, 1);
     let image = crash_image(&g.d, "u95");

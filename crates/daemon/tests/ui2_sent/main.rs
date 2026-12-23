@@ -43,7 +43,6 @@ mod h25;
 mod h3;
 #[expect(
     dead_code,
-    unused_imports,
     reason = "the O5 harness serves its own target; this one uses part of it"
 )]
 #[path = "../o5/j.rs"]

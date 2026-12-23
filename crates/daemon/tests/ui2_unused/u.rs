@@ -81,14 +81,33 @@ pub fn snap(dir: &Path) -> Snap {
     all_files(dir).into_iter().collect()
 }
 
+/// What differs from the snapshot: each file that is gone, changed or new.
+pub fn moved(was: &Snap, dir: &Path) -> Vec<String> {
+    let now = snap(dir);
+    let new = now.keys().filter(|path| !was.contains_key(*path));
+    let mut out: Vec<String> = new.map(|p| format!("new: {}", p.display())).collect();
+    for (path, bytes) in was {
+        match now.get(path) {
+            None => out.push(format!("gone: {}", path.display())),
+            Some(b) if b != bytes => out.push(format!("changed: {}", path.display())),
+            Some(_) => {}
+        }
+    }
+    out
+}
+
+/// A copy that X2 looked at and kept: every file as it was, and nothing new but the objects git writes to compare them.
+#[track_caller]
+pub fn kept_whole(was: &Snap, clone: &Path, at: &str) {
+    let objects = format!("new: {}", clone.join(".git").join("objects").display());
+    let mut out = moved(was, clone);
+    out.retain(|line| !line.starts_with(&objects));
+    assert_eq!(out, [] as [String; 0], "{at}");
+}
+
 #[track_caller]
 pub fn same(was: &Snap, dir: &Path, at: &str) {
-    let now = snap(dir);
-    let names = |s: &Snap| s.keys().cloned().collect::<Vec<_>>();
-    assert_eq!(names(was), names(&now), "{at}: the files");
-    for (path, bytes) in was {
-        assert!(now[path] == *bytes, "{at}: {} changed", path.display());
-    }
+    assert_eq!(moved(was, dir), [] as [String; 0], "{at}");
 }
 
 pub async fn is_listed(c: &mut Client, chat: &str) -> bool {

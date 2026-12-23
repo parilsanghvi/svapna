@@ -49,7 +49,7 @@ async fn u72_the_plain_delete() {
         assert_eq!(result["uncommittedChanges"], true, "{r}");
         let kept = std::path::Path::new(result["keptPath"].as_str().expect("path"));
         assert_eq!(long(kept), clone, "{r}");
-        same(&was, &clone, "the kept copy");
+        kept_whole(&was, &clone, "the kept copy");
         assert!(!is_listed(&mut c, &chat).await);
         assert_eq!(pending(&l.d), [] as [String; 0]);
     }

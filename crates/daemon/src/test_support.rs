@@ -322,7 +322,7 @@ impl TestDaemon {
     }
 
     /// Calls `hook` on the blocking pool at each step of every chat's delete (UI-2 UC4); only the first hook set counts.
-    pub fn on_delete_step(&self, hook: Arc<dyn Fn(&ChatId, DeleteStep) + Send + Sync>) {
+    pub fn on_delete_step(&self, hook: crate::chats::DeleteHook) {
         self.shared.chats.set_delete_hook(hook);
     }
 

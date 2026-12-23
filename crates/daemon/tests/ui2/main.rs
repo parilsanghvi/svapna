@@ -3,6 +3,8 @@
 #![expect(
     clippy::format_collect,
     clippy::format_push_string,
+    clippy::many_single_char_names,
+    clippy::similar_names,
     clippy::too_many_lines,
     reason = "test cases favour short local names, plain formatting and one case per function"
 )]
@@ -50,7 +52,6 @@ mod h25;
 mod h3;
 #[expect(
     dead_code,
-    unused_imports,
     reason = "the O5 harness serves its own target; this one uses part of it"
 )]
 #[path = "../o5/j.rs"]
@@ -58,7 +59,6 @@ mod j;
 mod k_requests;
 #[expect(
     dead_code,
-    unused_imports,
     reason = "the O6 harness serves its own target; this one uses part of it"
 )]
 #[path = "../o6/l.rs"]

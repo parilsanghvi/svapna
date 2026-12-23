@@ -13,7 +13,7 @@ fn lint() -> ProjectConfig {
 }
 
 /// Sends a message whose run ends on a new card.
-async fn new_card(g: &G, c: &mut Client, chat: &Chat) {
+async fn new_card(c: &mut Client, chat: &Chat) {
     let p = json!({ "chatId": chat.id, "message": typed("make a CARD") });
     let r = sent(c, "chat.send", &p).await;
     assert!(r.get("result").is_some(), "{r}");
@@ -41,7 +41,7 @@ async fn act_at_random(g: &G, c: &mut Client, chat: &Chat, dice: &mut Dice) -> &
     let id = json!({ "chatId": chat.id });
     let card = by_records(&g.d.messages(&chat.id));
     if card.is_none() && dice.below(3) > 0 {
-        new_card(g, c, chat).await;
+        new_card(c, chat).await;
         return "a new card";
     }
     let answer = |answer: &str| {
@@ -180,7 +180,7 @@ async fn u07_two_at_once() {
             ("tryAgain", "a message"),
         ] {
             let at = format!("round {round}, {first} and {second}");
-            new_card(&g, &mut c, &chat).await;
+            new_card(&mut c, &chat).await;
             agreed(&g, &mut c, &mut all, &chat, &at).await;
             let card = by_records(&g.d.messages(&chat.id)).expect("a card");
             let answer =

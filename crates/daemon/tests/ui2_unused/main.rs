@@ -1,12 +1,10 @@
 //! UI-2 daemon tests of `chat.delete` with `ifUnused` (U2-NN), written by the test agent from ui2-stage1-daemon-tests.md: what may go, what stays, who has the chat open, and two calls at once, over the pipe with an in-process daemon; never the network, the real profile, home or keychain.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
-    clippy::assert_is_empty,
     clippy::format_collect,
     clippy::format_push_string,
     clippy::many_single_char_names,
-    clippy::too_many_lines,
-    reason = "the shared harnesses favour plain formatting, short local names and one case per function"
+    reason = "the shared harnesses favour plain formatting and short local names"
 )]
 
 mod a_goes;

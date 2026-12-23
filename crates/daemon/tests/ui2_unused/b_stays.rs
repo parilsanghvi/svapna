@@ -2,16 +2,19 @@
 
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
 use crate::u::*;
 
 /// The delete answers false and changes nothing: the chat's files, its copy and the list of pending deletes are as they were, and no connection hears of it.
-async fn stay_put(l: &L, c: &mut Client, chat: &str, at: &str) {
+pub async fn stay_put(l: &L, c: &mut Client, chat: &str, at: &str) {
     let (chats, copies) = (l.d.home().join("chats"), l.w.svwt.clone());
     let mut other = l.d.client().await;
-    let _ = heard(c, chat).await;
+    for conn in [&mut *c, &mut other] {
+        let _ = heard(conn, chat).await;
+    }
     let (was, copy, list) = (snap(&chats), snap(&copies), pending(&l.d));
     assert_eq!(leave(c, chat).await, stays(), "{at}");
     assert_eq!(heard(c, chat).await, [] as [String; 0], "{at}");
@@ -19,6 +22,15 @@ async fn stay_put(l: &L, c: &mut Client, chat: &str, at: &str) {
     same(&was, &chats, at);
     same(&copy, &copies, at);
     assert_eq!(pending(&l.d), list, "{at}");
+}
+
+/// Waits out the look that a run's start takes at a read-only chat's folder, which a Stop doesn't end.
+async fn looked_again(c: &mut Client, chat: &str) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while info(c, chat).await["workspaceState"] == "preparing" {
+        assert!(Instant::now() < end, "the folder is still being looked at");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// U2-66: a chat with a message in it stays, whether it was answered, stopped, queued, titleless, sent while the copy was made, or waits for a permission.
@@ -51,6 +63,7 @@ async fn u66_a_message_in_it() {
     went_well(&send(&mut c, &chat, "hello").await);
     went_well(&on_chat(&mut c, "chat.cancel", &chat).await);
     idle(&mut c, &chat).await;
+    looked_again(&mut c, &chat).await;
     stay_put(&l, &mut c, &chat, "stopped at once").await;
     open(&hold);
 
@@ -79,7 +92,8 @@ async fn u66_a_message_while_it_copies() {
         };
         went_well(&r);
         assert_eq!(leave(&mut c, &chat).await, stays(), "queued: {queued}");
-        assert_eq!(ws(&l.d, &chat).as_deref(), Some("preparing"));
+        let preparing = || ws(&l.d, &chat).as_deref() == Some("preparing");
+        until(10, "the copy is still being made", preparing).await;
         hold.release();
         assert_eq!(settled(&l.d, &chat).await, "ready", "queued: {queued}");
         until(60, "the answer", || {
