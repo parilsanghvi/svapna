@@ -30,6 +30,7 @@ export function Fold({
   return (
     <>
       <Button
+        kind="ghost"
         className={inline ? "fold inline" : "fold"}
         aria-expanded={open}
         onClick={onToggle}
