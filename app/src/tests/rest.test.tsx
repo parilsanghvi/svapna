@@ -887,7 +887,7 @@ describe("W: workspace header", () => {
     ]);
     expect(foldLines()).toEqual(["Edited 1 file · 1 failed"]);
     await openFolds();
-    expect(text(".row.tool .tool-line")).toContain(text(".ws-line"));
+    expect(text(".row.tool .fold")).toContain(text(".ws-line"));
   });
 
   test("T-P2.6-81 bring-back: copy buttons copy exactly; commands single-quote the path and branch (Q13)", async () => {
@@ -1023,7 +1023,7 @@ describe("X: Delete chat", () => {
       }
       if (notice?.startsWith("Kept") === true) {
         await click(
-          buttonNamed("Copy", must(document.querySelector(".banner"))),
+          buttonNamed("Copy", must(document.querySelector(".main > .notice"))),
         );
         expect(writes).toContain("C:\\u\\svwt\\c\u202e1");
       }

@@ -1128,7 +1128,7 @@ async function chatWith(
 
 function foldButtons(): HTMLButtonElement[] {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".tool-group-line"),
+    document.querySelectorAll<HTMLButtonElement>(".tool-group .fold"),
   );
 }
 
@@ -1148,7 +1148,7 @@ async function click(el: Element | null | undefined): Promise<void> {
 
 function toolButton(name: RegExp): HTMLButtonElement | undefined {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".row.tool .tool-line"),
+    document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
   ).find((b) => name.test(b.textContent));
 }
 
@@ -1507,13 +1507,13 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
     expect(texts[0]).toBe("USER-1");
     expect(foldLines()).toEqual([TASK1, TASK2]);
     expect(expanded()).toEqual(["false", "false"]);
-    expect(slots[1]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[1]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(texts[2]).toBe("Task 1 summary placeholder with bold.");
     expect(slots[2]?.querySelector("strong")?.textContent).toBe("bold");
     expect(texts[3]).toContain("9d87e7a");
     expect(texts[3]).toContain("14");
     expect(texts[4]).toBe("USER-2");
-    expect(slots[5]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[5]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(slots[6]?.querySelector(".row.stop")).not.toBeNull();
     expect(texts.filter((t) => t.includes("summary placeholder"))).toHaveLength(
       1,

@@ -335,7 +335,8 @@ describe("new chat in this folder (F3, A19)", () => {
       });
       trigger();
       await settle();
-      const banner = document.querySelector(".banner.error")?.textContent ?? "";
+      const banner =
+        document.querySelector(".main > .notice.problem")?.textContent ?? "";
       expect(banner, name).not.toBe("");
       expect(banner, name).not.toMatch(/-32602|folderNotFound/);
       expect(gone.store.getSnapshot().openChatId, name).toBe("c1");

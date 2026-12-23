@@ -80,6 +80,8 @@ const busy = [
   "review-running",
   "check-ask",
   "scroll",
+  "init",
+  "many-notices",
 ].includes(scenario);
 const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
@@ -116,7 +118,7 @@ const chats: ChatInfo[] = onboarding
           busy ? "running" : "idle",
           "2026-12-06T17:40:00Z",
           {
-            pendingAsk: scenario === "chat",
+            pendingAsk: ["chat", "init"].includes(scenario),
             openTask: !scenario.startsWith("review"),
             pendingReviewId: reviews ? "r1" : null,
           },
@@ -262,6 +264,28 @@ const FAILED_GATE: TaskGate = {
   changedByChecks: [],
   surface: null,
 };
+
+// UI-3 U3-26, U3-27: six failed checks of 80 characters, or one of 200.
+const longNames =
+  scenario === "gate-strip-long"
+    ? Array.from({ length: 6 }, (_, i) => `check-${String(i)}-`.padEnd(80, "n"))
+    : scenario === "gate-card-long"
+      ? ["check-".padEnd(200, "n")]
+      : [];
+if (longNames.length > 0) {
+  FAILED_GATE.layers = [
+    {
+      layer: "constraints",
+      state: "failed",
+      checks: longNames.map((name) => ({
+        name,
+        result: "failed",
+        exitCode: 101,
+        durationMs: 9000,
+      })),
+    },
+  ];
+}
 
 const PASSED_GATE: TaskGate = {
   runs: 2,
@@ -437,6 +461,46 @@ function gateEvents(): ChatEvent[] {
   return scenario.startsWith("review") ? [...both, ...reviewEvents()] : both;
 }
 
+// UI-3 U3-27: 100 reasons' paths, 20 tasks and a summary with everything that must show escaped.
+const HOSTILE = "a\u202Eb\u200Bc <b>d</b> [x](http://x)";
+function fullReviewCard(): ChatEvent {
+  return {
+    type: "reviewCard",
+    cardId: "r1",
+    taskIds: Array.from({ length: 20 }, (_, i) => `t${String(i)}`),
+    baseCommit: "e0b0976c1f",
+    headCommit: "9f3c2a1b7e",
+    mode: "ask",
+    level: "inspect",
+    reasons: [
+      {
+        row: "criticalPath",
+        level: "inspect",
+        paths: Array.from(
+          { length: 100 },
+          (_, i) => `crates/part-${String(i)}/src/${"deep/".repeat(12)}lib.rs`,
+        ),
+        omitted: 0,
+      },
+    ],
+    tasks: Array.from({ length: 20 }, (_, i) => ({
+      taskId: `t${String(i)}`,
+      level: "approve",
+      summary: HOSTILE,
+      agentReview: null,
+    })),
+    sections: [
+      {
+        id: "rest",
+        kind: "rest",
+        flagged: false,
+        paths: [{ path: "docs/a.md", status: "modified" }],
+        omitted: 0,
+      },
+    ],
+  };
+}
+
 function reviewCard(cardId: string, taskIds: string[]): ChatEvent {
   const inspect = scenario !== "review" && scenario !== "review-running";
   const flagged = inspect && scenario !== "review-whole";
@@ -535,6 +599,9 @@ function reviewCard(cardId: string, taskIds: string[]): ChatEvent {
 }
 
 function reviewEvents(): ChatEvent[] {
+  if (scenario === "review-full") {
+    return [fullReviewCard()];
+  }
   return scenario === "review-folded"
     ? [
         reviewCard("r0", ["t1"]),
@@ -633,7 +700,10 @@ function events(): ChatEvent[] {
       callId: "k2",
       name: "read_file",
       outcome: "ok",
-      display: "read crates/daemon/src/model.rs (412 lines)",
+      display:
+        scenario === "long-fold"
+          ? `read ${`crates/${"p".repeat(300)}`.slice(0, 300)} (412 lines)`
+          : "read crates/daemon/src/model.rs (412 lines)",
     },
     { type: "retrying", attempt: 1, waitSeconds: 4, reason: "rateLimited" },
     { type: "messageStarted", messageId: "m2", role: "model" },
@@ -751,6 +821,14 @@ function events(): ChatEvent[] {
       alwaysAllow: "edit crates/daemon/**",
       offers: ["allowOnce", "alwaysAllow", "deny"],
       description: null,
+    });
+  }
+  if (scenario === "init") {
+    list.push({
+      type: "initGitOffered",
+      askId: "a5",
+      callId: "k4",
+      folder: "D:\\work\\plain",
     });
   }
   if (scenario === "check-ask") {
@@ -1030,6 +1108,21 @@ function note(method: string, params: unknown): BatchItem {
   return { kind: "notification", method, params };
 }
 
+// UI-3 U3-31: a kept copy's path of 200 characters.
+const KEPT_PATH =
+  `E:\\svapna-home-dev\\clones\\${"kept-copy-".repeat(20)}`.slice(0, 200);
+
+function rulesStatus(changes: object[]): BatchItem {
+  return note("rules.status", {
+    projectId: PROJECT,
+    state: "changedOutside",
+    hash: "h",
+    file: "E:\\svapna\\.svapna\\rules.toml",
+    changes,
+    ignoredRuleIds: [],
+  });
+}
+
 class MockRelay implements Relay {
   private onBatch: ((batch: EventBatch) => void) | null = null;
   private batchId = 1;
@@ -1063,6 +1156,21 @@ class MockRelay implements Relay {
         return Promise.resolve({ hash: "h2" });
       case "rules.list":
         return Promise.resolve(RULES);
+      case "chat.create":
+        return scenario === "project-question"
+          ? Promise.reject(
+              Object.assign(new Error("projectAskPending"), {
+                code: -32602,
+                data: { reason: "projectAskPending", askId: "q1" },
+              }),
+            )
+          : Promise.resolve({});
+      case "chat.delete":
+        return Promise.resolve({
+          cloneDeleted: false,
+          keptPath: KEPT_PATH,
+          keptReason: "unbroughtWork",
+        });
       case "chat.subscribe":
         return Promise.resolve(
           this.subscribe((params as { chatId: string }).chatId),
@@ -1144,7 +1252,7 @@ class MockRelay implements Relay {
           chatId,
           state,
           lastSeq: list.length,
-          pendingAsk: ["chat", "shell", "check-ask", "scroll"].includes(
+          pendingAsk: ["chat", "shell", "check-ask", "scroll", "init"].includes(
             scenario,
           ),
           pendingReviewId: reviews ? "r1" : null,
@@ -1181,6 +1289,23 @@ class MockRelay implements Relay {
 
   daemonStatus(): Promise<DaemonStatus> {
     const died = scenario === "died";
+    if (scenario === "connect-error") {
+      return Promise.resolve({
+        connection: {
+          state: "error",
+          detail: {
+            error: "olderDaemonBusyIncompatible",
+            message: "",
+            daemon: null,
+          },
+        },
+        daemon: null,
+        dataFolder: { path: "E:\\svapna-home-dev", isDefault: false },
+        configWarning: null,
+        usage: null,
+        notices: [],
+      });
+    }
     return Promise.resolve({
       connection: died
         ? { state: "died", detail: null }
@@ -1193,7 +1318,15 @@ class MockRelay implements Relay {
       configWarning:
         scenario === "notices"
           ? { unreadable: false, keys: ["model.tpm", "ui.theme"] }
-          : null,
+          : scenario === "many-notices"
+            ? {
+                unreadable: false,
+                keys: Array.from(
+                  { length: 30 },
+                  (_, i) => `model.setting_${String(i)}`,
+                ),
+              }
+            : null,
       usage: {
         day: "2026-12-06",
         providers: [
@@ -1220,22 +1353,15 @@ class MockRelay implements Relay {
     if (scenario === "notices") {
       window.setTimeout(() => {
         this.push([
-          note("rules.status", {
-            projectId: "p-E:\\svapna",
-            state: "changedOutside",
-            hash: "h",
-            file: "E:\\svapna\\.svapna\\rules.toml",
-            changes: [
-              { change: "added", ruleId: "r9", rule: "run git push *" },
-              {
-                change: "changed",
-                ruleId: "r2",
-                rule: "edit src/**",
-                previous: "edit src/ui/**",
-              },
-            ],
-            ignoredRuleIds: [],
-          }),
+          rulesStatus([
+            { change: "added", ruleId: "r9", rule: "run git push *" },
+            {
+              change: "changed",
+              ruleId: "r2",
+              rule: "edit src/**",
+              previous: "edit src/ui/**",
+            },
+          ]),
         ]);
       }, 50);
     }
@@ -1288,7 +1414,7 @@ Object.assign(window, {
   },
 });
 createRoot(root).render(<App store={store} />);
-if (!["empty", "key", "died"].includes(scenario)) {
+if (!["empty", "key", "died", "connect-error"].includes(scenario)) {
   window.setTimeout(() => {
     const chat = /^(onboarding|draft|form)/.test(scenario) ? "ob" : "c1";
     store.openChat(query.get("chat") ?? chat);
@@ -1310,6 +1436,48 @@ if (
       scenario === "review-whole" ? "diff" : "criticalPaths",
     );
   }, 400);
+}
+if (scenario === "many-notices") {
+  window.setTimeout(() => {
+    relay.push([
+      rulesStatus(
+        Array.from({ length: 40 }, (_, i) => ({
+          change: "added",
+          ruleId: `n${String(i)}`,
+          rule: `run tool-${String(i)} *`,
+        })),
+      ),
+    ]);
+    store.askDelete("c2");
+    void store.confirmDelete().then(() => {
+      relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
+    });
+  }, 300);
+}
+if (scenario === "auto-notice") {
+  window.setTimeout(() => {
+    store.openProjectNotice(PROJECT, true);
+  }, 300);
+}
+if (scenario === "project-question") {
+  window.setTimeout(() => {
+    relay.push([
+      note("project.ask", {
+        askId: "q1",
+        folder: "D:\\work\\notes",
+        candidates: [
+          { projectId: "p7", lastKnownPath: "D:\\work\\notes" },
+          { projectId: "p8", lastKnownPath: "E:\\old\\notes" },
+        ],
+      }),
+    ]);
+    void store.newChatIn("D:\\work\\notes");
+  }, 300);
+}
+if (scenario === "deleted") {
+  window.setTimeout(() => {
+    relay.push([note("chat.deleted", { chatId: "c1" })]);
+  }, 300);
 }
 if (scenario === "delete") {
   window.setTimeout(() => {
