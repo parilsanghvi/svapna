@@ -16,6 +16,7 @@ mod support;
 
 mod contain;
 mod context;
+mod ignore_git;
 mod labs;
 mod layer1;
 mod list;
