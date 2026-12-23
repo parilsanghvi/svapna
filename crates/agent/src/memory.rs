@@ -22,9 +22,9 @@ use crate::context::{MEMORY_LABEL, estimate_text, slot_heading};
 
 pub use counts::{COUNT_WINDOW, UseCounts, use_counts};
 pub use used::{
-    AT_FIELD, Applied, AppliedField, Declared, FinishedMemory, Listed, MAX_REFUSED, MemoryBook,
-    MemoryUse, OpenField, Opened, Refusal, Refused, RefusedId, UsedScope, holds_memory,
-    result_fields,
+    AT_FIELD, Applied, AppliedField, Declared, FinishedMemory, Listed, MAX_EVENT_MEMORIES,
+    MAX_REFUSED, MemoryBook, MemoryUse, NewlyApplied, OpenField, Opened, Refusal, Refused,
+    RefusedId, UsedScope, holds_memory, result_fields,
 };
 pub(crate) use view::{Answer, Opening, RunView};
 

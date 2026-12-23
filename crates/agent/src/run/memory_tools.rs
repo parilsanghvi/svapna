@@ -1,6 +1,7 @@
 //! The memory tools' calls (M3 MO, MA, UH3): reads of the task's pinned commit, with no verdict, prompt or judge (TD6).
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -9,7 +10,8 @@ use svapna_memory::{NodeId, escape_line};
 use super::call::{Done, failure};
 use super::{Loop, TurnCall};
 use crate::memory::{
-    self, Answer, Applied, AppliedField, OpenField, Opening, Refusal, RefusedId, UsedScope,
+    self, Answer, Applied, AppliedField, NewlyApplied, OpenField, Opening, READ_LIMIT, Refusal,
+    RefusedId, UsedScope,
 };
 use crate::tools::memory_applied::{self, MemoryAppliedArgs};
 use crate::tools::memory_open::{self, MemoryOpenArgs};
@@ -95,8 +97,9 @@ impl Loop {
     /// `memory_applied` (MA): every id is judged before any is recorded (MA2).
     async fn apply_memories(&mut self, args: MemoryAppliedArgs) -> Option<Done> {
         let ids = memory_applied::distinct(&args.ids);
+        let deadline = Instant::now() + READ_LIMIT;
         let scopes = match &self.memory_view {
-            Some(view) => view.scopes(&ids, &self.cancel).await,
+            Some(view) => view.scopes(&ids, deadline, &self.cancel).await,
             None => Answer::Unavailable,
         };
         let model = self.settings.model.clone();
@@ -128,12 +131,14 @@ impl Loop {
             note: None,
             model,
         };
+        let mut applied = Vec::new();
         let mut answers = Vec::with_capacity(ids.len());
         for (id, scope) in ids.into_iter().zip(scopes) {
-            let reason = self.judge_applied(&id, scope, &mut field.applied).err();
+            let reason = self.judge_applied(&id, scope, &mut applied).err();
             field.refused.extend(reason.map(|r| refusal(&id, r)));
             answers.push((id, reason.is_none()));
         }
+        field.applied = self.with_titles(applied, deadline).await;
         let note = memory_applied::kept_note(args.note.as_deref());
         if !field.applied.is_empty() {
             field.note = note.clone().ok().flatten();
@@ -143,6 +148,23 @@ impl Loop {
             memory_applied::display(&answers),
         );
         Some(self.memory_done(run, &field))
+    }
+
+    /// Reads the title of each newly recorded memory; one that can't be read in the call's time is left out, and changes nothing else (MA2, DV2).
+    async fn with_titles(&self, applied: Vec<Applied>, deadline: Instant) -> Vec<NewlyApplied> {
+        let mut out = Vec::with_capacity(applied.len());
+        for applied in applied {
+            let in_time = !self.cancel.is_cancelled() && Instant::now() < deadline;
+            let title = match &self.memory_view {
+                Some(view) if in_time => {
+                    view.title(&applied.id, applied.scope, deadline, &self.cancel)
+                        .await
+                }
+                _ => None,
+            };
+            out.push(NewlyApplied { applied, title });
+        }
+        out
     }
 
     /// Adds one id when the task was shown or opened it and hadn't recorded it yet, or says why it can't be recorded (MA2, MA3).

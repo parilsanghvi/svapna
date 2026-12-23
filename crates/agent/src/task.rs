@@ -567,7 +567,7 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
     Some(usage)
 }
 
-/// C1 step 2's event, with the checks' results when any ran (O3 P1) and the review when it has a commit (O6 D1).
+/// C1 step 2's event, with the checks' results when any ran (O3 P1), the review when it has a commit (O6 D1) and the memories the task declared (M3 DV1).
 #[must_use]
 pub fn finished_event(
     task_id: &str,
@@ -576,7 +576,9 @@ pub fn finished_event(
     gate: Option<TaskGate>,
     usage: Option<TaskUsage>,
     review: Option<TaskReview>,
+    memory: Option<&FinishedMemory>,
 ) -> ChatEvent {
+    let (memories, more) = memory.map_or_default(FinishedMemory::named);
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
         by: kind.by,
@@ -592,6 +594,8 @@ pub fn finished_event(
         flags: done.flags.clone(),
         usage,
         review,
+        memories: (!memories.is_empty()).then_some(memories),
+        memories_more: (more > 0).then(|| count(more)),
     }
 }
 

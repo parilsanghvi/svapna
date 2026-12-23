@@ -3,7 +3,8 @@
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_memory::Scope;
+use svapna_memory::{Scope, TextKind, check_text};
+use svapna_protocol::{TaskMemory, TaskMemoryScope};
 
 use super::{MEMORY_FIELD, StartMemory};
 use crate::task;
@@ -14,6 +15,9 @@ pub const AT_FIELD: &str = "at";
 
 /// The most refusals a `finished` record keeps (RC2).
 pub const MAX_REFUSED: usize = 200;
+
+/// The most memories a `taskFinished` names (DV1).
+pub const MAX_EVENT_MEMORIES: usize = 50;
 
 /// Whose memory a recorded one is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +34,15 @@ impl From<&Scope> for UsedScope {
         match scope {
             Scope::User => Self::User,
             Scope::Project(_) => Self::Project,
+        }
+    }
+}
+
+impl From<UsedScope> for TaskMemoryScope {
+    fn from(scope: UsedScope) -> Self {
+        match scope {
+            UsedScope::User => Self::User,
+            UsedScope::Project => Self::Project,
         }
     }
 }
@@ -78,6 +91,17 @@ pub struct Applied {
     pub opened: bool,
 }
 
+/// One id a call newly recorded, as its result keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NewlyApplied {
+    /// The memory and how the task had it.
+    #[serde(flatten)]
+    pub applied: Applied,
+    /// Its title at the pinned commit, for the task's `taskFinished` alone (DV2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
 /// One id a call didn't record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefusedId {
@@ -92,7 +116,7 @@ pub struct RefusedId {
 pub struct AppliedField {
     /// The ids it newly recorded.
     #[serde(default)]
-    pub applied: Vec<Applied>,
+    pub applied: Vec<NewlyApplied>,
     /// The ids it didn't.
     #[serde(default)]
     pub refused: Vec<RefusedId>,
@@ -151,6 +175,9 @@ pub struct Declared {
     pub note: Option<String>,
     /// The model that said so.
     pub model: String,
+    /// Its title then; the `finished` record doesn't keep it (RC1).
+    #[serde(skip)]
+    pub title: Option<String>,
 }
 
 /// An id `memory_applied` refused.
@@ -237,13 +264,14 @@ impl MemoryUse {
     }
 
     fn add_applied(&mut self, field: AppliedField, at: &str) {
-        for applied in field.applied {
+        for NewlyApplied { applied, title } in field.applied {
             if !self.has_declared(&applied.id) {
                 self.declared.push(Declared {
                     applied,
                     at: at.to_owned(),
                     note: field.note.clone(),
                     model: field.model.clone(),
+                    title,
                 });
             }
         }
@@ -280,6 +308,22 @@ impl FinishedMemory {
             start: start?.clone(),
             used: book.used_in(task_id).cloned().unwrap_or_default(),
         })
+    }
+
+    /// The declared memories as `taskFinished` names them, and how many more there were (DV1, DV2).
+    #[must_use]
+    pub fn named(&self) -> (Vec<TaskMemory>, usize) {
+        let declared = &self.used.declared;
+        let named = declared.iter().take(MAX_EVENT_MEMORIES).map(|d| {
+            let title = d.title.clone();
+            TaskMemory {
+                id: d.applied.id.clone(),
+                scope: d.applied.scope.into(),
+                title: title.filter(|title| check_text(title, TextKind::Line).is_ok()),
+            }
+        });
+        let more = declared.len().saturating_sub(MAX_EVENT_MEMORIES);
+        (named.collect(), more)
     }
 
     /// The section a `tasks.jsonl` record holds; `None` for any but a `finished` one with it.
