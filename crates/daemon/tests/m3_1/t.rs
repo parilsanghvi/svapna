@@ -123,6 +123,18 @@ pub async fn staged(
     c: &mut Client,
     chat: &str,
     turns: &[&[Value]],
+    before: impl FnMut(usize),
+) -> Vec<Got> {
+    staged_to(w, c, chat, turns, "waiting", before).await
+}
+
+/// The same for a run that ends in this state, by its last turn when that is `finished`.
+pub async fn staged_to(
+    w: &W,
+    c: &mut Client,
+    chat: &str,
+    turns: &[&[Value]],
+    end: &str,
     mut before: impl FnMut(usize),
 ) -> Vec<Got> {
     let old = results(w, chat).len();
@@ -134,7 +146,9 @@ pub async fn staged(
         w.tt.push(turn(parts, "STOP").with_step(0, step));
         gates.push(open);
     }
-    w.tt.push(say("ok"));
+    if end == "waiting" {
+        w.tt.push(say("ok"));
+    }
     let sent = w.d().send(c, chat, "go").await;
     assert!(sent.get("result").is_some(), "{sent}");
     for (n, open) in gates.iter().enumerate() {
@@ -144,8 +158,9 @@ pub async fn staged(
         open.add_permits(1);
     }
     let events = w.d().collect(c, chat).await;
-    let last = &events.last().expect("events").1;
-    assert_eq!(last["state"], "waiting", "{last}");
+    let last = events.iter().rfind(|(_, e)| e["type"] == "taskState");
+    let last = &last.expect("a state").1;
+    assert_eq!(last["state"], end, "{last}");
     w.quiet().await;
     results(w, chat).split_off(old)
 }
@@ -167,6 +182,14 @@ pub fn finished(w: &W, chat: &str) -> Vec<Value> {
     let mut all = w.d().tasks(chat);
     all.retain(|r| r["type"] == "finished");
     all
+}
+
+/// The chat's newest `taskFinished`, as stored.
+#[track_caller]
+pub fn closed(w: &W, chat: &str) -> Value {
+    let records = w.d().messages(chat);
+    let close = records.iter().rfind(|r| r["type"] == "taskFinished");
+    close.expect("a close").clone()
 }
 
 /// FM of the chat's newest closed task.

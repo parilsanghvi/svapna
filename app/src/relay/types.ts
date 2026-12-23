@@ -63,6 +63,8 @@ export const ALLOWED_METHODS = [
   "memory.checkCodeRefs",
   "memory.cancelCheck",
   "memory.head",
+  "memory.counts",
+  "memory.chatNotices",
 ] as const;
 
 export type AllowedMethod = (typeof ALLOWED_METHODS)[number];

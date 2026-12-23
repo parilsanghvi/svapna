@@ -155,6 +155,29 @@ async fn u69_the_projects_folder_is_gone() {
     nothing_left(&l, &mut c, &chat, Some(&clone), "without ifUnused").await;
 }
 
+/// U2-69: a project folder that is there but whose `.git` git can't open counts as refused: nothing is touched, and once it is repaired the chat goes.
+#[tokio::test]
+async fn u69_the_projects_git_is_broken() {
+    let l = L::new("u69r");
+    let mut c = l.d.client().await;
+    let head = l.w.repo.join(".git").join("HEAD");
+    let whole = std::fs::read(&head).expect("HEAD");
+    for emptied in [true, false] {
+        let at = format!("HEAD emptied: {emptied}");
+        let (chat, clone) = copied(&l, &mut c).await;
+        if emptied {
+            std::fs::write(&head, "").expect("emptied");
+        } else {
+            std::fs::remove_file(&head).expect("removed");
+        }
+        stay_put(&l, &mut c, &chat, &at).await;
+        assert!(is_listed(&mut c, &chat).await, "{at}");
+        std::fs::write(&head, &whole).expect("repaired");
+        assert_eq!(leave(&mut c, &chat).await["deleted"], true, "{at}");
+        nothing_left(&l, &mut c, &chat, Some(&clone), &at).await;
+    }
+}
+
 /// U2-69: with the commit the copy started from no longer in the project, an unchanged copy goes, and one with a new or an edited file stays.
 #[tokio::test]
 async fn u69_the_base_commit_is_missing() {

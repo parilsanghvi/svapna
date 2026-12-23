@@ -79,5 +79,6 @@ mod m_orphans;
 mod n_saves;
 mod o_refs;
 mod p_outside_writes;
+mod q_counts;
 mod r_restores;
 mod s_static;

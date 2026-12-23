@@ -170,7 +170,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-22 Where it is kept** [D]
 - Setup: a check that prints a canary, fails, and later Mark done.
-- Expect: the canary is in `messages.jsonl` in `gateFinished` and `finish_task`'s result only, and in `log.jsonl`'s `gateCheck` as today. `tasks.jsonl` (the mirror's `runs` included), `taskFinished.gate`, `meta.json` and the diagnostics log have none. `finish_task`'s result is byte for byte what O3 F1 gives.
+- Expect: the canary is in `messages.jsonl` in `gateFinished` and `finish_task`'s result only, and in `log.jsonl`'s `gateCheck` and `finish_task`'s `toolCall.fullResult` as today. `tasks.jsonl` (the mirror's `runs` included), `taskFinished.gate`, `meta.json` and the diagnostics log have none. `finish_task`'s result is byte for byte what O3 F1 gives.
 
 **U2-23 Repair never reads it** (N5) [D]
 - Do: cut after a failed `gateFinished` that has `failedOutput`, before the result; restart; then a message.
@@ -497,7 +497,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | a copied ignored file edited by hand | true |
 | its folder is gone | true (Q5) |
 | the checkout's folder is gone, or can't be opened | false, and nothing is touched, neither the chat nor its copy |
-| the folder is back, and the delete is sent again | true |
+| the checkout's folder is there, but git can't open its `.git` (HEAD emptied or removed) | false, and nothing is touched |
+| the folder is back, or its `.git` repaired, and the delete is sent again | true |
 | its base commit is missing from the checkout; the copy has no changes | true: no task commit is looked for |
 | the same, with a new or edited file in the copy | false |
 | a changed file held open by another program | false |

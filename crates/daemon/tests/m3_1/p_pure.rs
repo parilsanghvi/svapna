@@ -401,6 +401,37 @@ fn t93_read_back() {
     assert!(FinishedMemory::in_record(&other).is_none());
 }
 
+/// T-M3-96, 95 (DV2, RC1): a stored title is checked again for the event, the first one stays, a record without one still names its memory, and the section keeps none.
+#[test]
+fn t96_a_stored_title() {
+    let titled = |id: &str, title: &str, at: &str| {
+        let mut record = applied(&[id], &[], Some("n"), at);
+        record["memory"]["applied"][0]["title"] = json!(title);
+        record
+    };
+    let results = [
+        titled(A3, "a < b & c", "1"),
+        titled(A1, "turned\u{202E}round", "2"),
+        titled(A2, "two\nlines", "3"),
+        applied(&[A4], &[(U1, "unknown")], None, "4"),
+        titled(A3, "Later", "5"),
+    ];
+    let records = [&[started("t")][..], &results[..]].concat();
+    let section = FinishedMemory::of(Some(&start(true)), &book(&records), "t");
+    let section = section.expect("a section");
+    let (names, more) = section.named();
+    let want = json!([
+        { "id": A3, "scope": "project", "title": "a < b & c" },
+        { "id": A1, "scope": "project" },
+        { "id": A2, "scope": "project" },
+        { "id": A4, "scope": "project" },
+    ]);
+    assert_eq!(serde_json::to_value(&names).expect("json"), want);
+    assert_eq!(more, 0);
+    let kept = serde_json::to_string(&section).expect("json");
+    assert!(!kept.contains("title"), "{kept}");
+}
+
 /// T-M3-85 (RC1, S): a memory result's own fields are among those no event has, and the wire's version is as it was.
 #[test]
 fn t85_stored_only() {

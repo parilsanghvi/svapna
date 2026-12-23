@@ -1,4 +1,4 @@
-//! Memory on the wire (M4 WT, ER): T-M4-31, 34 and 159, from m4-memory-daemon-tests.md.
+//! Memory on the wire (M4 WT, ER): T-M4-31, 34, 156 and 159, from m4-memory-daemon-tests.md.
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -217,6 +217,22 @@ fn t34_methods() {
         "cut": true, "binary": false, "lineEndingsOnly": false,
     });
     golden_less::<MemoryOutsideFileResult>(&lines, &[]);
+}
+
+/// T-M4-34 (CN1, CN4): what the use counts and a chat's notices ask and answer.
+#[test]
+fn t34_counts_and_notices() {
+    golden_less::<wire::MemoryCountsParams>(&json!({ "scope": pa() }), &[]);
+    let one = json!({ "id": "c5d6e7f8", "shown": 4, "listed": 3, "opened": 2, "declared": 1 });
+    golden_less::<wire::MemoryCount>(&one, &[]);
+    golden_less::<wire::MemoryCountsResult>(&json!({ "tasks": 50, "items": [one] }), &[]);
+    let chat = "0190a1b2-0000-7000-8000-000000000002";
+    golden_less::<wire::MemoryChatNoticesParams>(&json!({ "chatId": chat }), &[]);
+    let notice = json!({ "taskId": "t-1", "state": "unavailable", "reasonKind": "guardFailed" });
+    golden_less::<wire::MemoryChatNotice>(&notice, &["reasonKind"]);
+    golden::<wire::MemoryChatNotice>(&json!({ "taskId": "t-2", "state": "held" }));
+    let answer = json!({ "notices": [notice], "more": 1 });
+    golden_less::<wire::MemoryChatNoticesResult>(&answer, &[]);
 }
 
 /// T-M4-34 (WR, OP, OC5, OC6, CC): the changing and checking methods' params and answers.
@@ -457,6 +473,29 @@ fn t34_t159_closed_lists() {
     }
 }
 
+/// T-M4-34, 156 (CN4): a notice has two states, and its reason is one of memory's own or a failed read.
+#[test]
+fn t34_t156_notice_lists() {
+    assert_eq!(union("MemoryNoticeState"), ["held", "unavailable"]);
+    for name in union("MemoryNoticeState") {
+        golden::<wire::MemoryNoticeState>(&json!(name));
+    }
+    assert_eq!(union("MemoryReadFailed"), ["readFailed"]);
+    let text = generated("MemoryNoticeReason");
+    let of = text.split(" = ").nth(1).expect("a union");
+    let of: Vec<&str> = of.trim().trim_end_matches(';').split(" | ").collect();
+    assert_eq!(of, ["MemoryReasonKind", "MemoryReadFailed"]);
+    let mut names = union("MemoryReasonKind");
+    names.push("readFailed".to_owned());
+    for name in names {
+        golden::<wire::MemoryNoticeReason>(&json!(name));
+    }
+    for name in ["held", "notReady", "ReadFailed", ""] {
+        let read = serde_json::from_value::<wire::MemoryNoticeReason>(json!(name));
+        assert!(read.is_err(), "{name:?}");
+    }
+}
+
 /// T-M4-34: M2 GR6's results and causes, with ST's two.
 #[test]
 fn t34_code_reference_lists() {
@@ -584,6 +623,13 @@ fn t31_more_is_a_number() {
     flags.sort();
     assert_eq!(flags, ["MemoryDeletedResult", "MemoryHistoryResult"]);
     assert!(numbers >= 9, "{numbers}");
+    let has_more = |name: &str| {
+        generated(name)
+            .lines()
+            .any(|line| line.starts_with("more:"))
+    };
+    assert!(has_more("MemoryChatNoticesResult"));
+    assert!(!has_more("MemoryCountsResult"), "it leaves nothing out");
 }
 
 /// T-M4-22 (WT5): the methods' names.
@@ -616,6 +662,8 @@ fn t22_names() {
         method::MEMORY_CHECK_CODE_REFS,
         method::MEMORY_CANCEL_CHECK,
         method::MEMORY_HEAD,
+        method::MEMORY_COUNTS,
+        method::MEMORY_CHAT_NOTICES,
         method::MEMORY_STATUS,
     ];
     let want = [
@@ -645,6 +693,8 @@ fn t22_names() {
         "checkCodeRefs",
         "cancelCheck",
         "head",
+        "counts",
+        "chatNotices",
         "status",
     ];
     assert_eq!(

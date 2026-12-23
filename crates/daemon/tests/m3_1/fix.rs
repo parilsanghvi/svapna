@@ -182,6 +182,31 @@ pub fn mem() -> Files {
     t
 }
 
+/// The scope and title of one of MEM's memories.
+fn scope_and_title(id: &str) -> (&'static str, String) {
+    let tree = mem();
+    let at = |scope: &str| crate::build::full(&format!("{scope}/nodes/{id}"));
+    let (scope, word) = if tree.0.contains_key(&at("user")) {
+        ("user", "user")
+    } else {
+        ("PA", "project")
+    };
+    (word, tree.node(&format!("{scope}/nodes/{id}")).title)
+}
+
+pub fn title(id: &str) -> String {
+    scope_and_title(id).1
+}
+
+/// These of MEM's memories as `taskFinished` names them.
+pub fn named(ids: &[&str]) -> serde_json::Value {
+    let one = |id: &&str| {
+        let (scope, title) = scope_and_title(id);
+        json!({ "id": id, "scope": scope, "title": title })
+    };
+    ids.iter().map(one).collect()
+}
+
 /// MEM-C: MEM with a text of its own in every text field, body and evidence item.
 pub fn mem_c() -> Files {
     mem().with(|t| {

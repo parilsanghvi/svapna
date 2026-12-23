@@ -712,8 +712,10 @@ describe("Protocol and must-nots", () => {
       "gate.answer",
       "memory.acknowledge",
       "memory.cancelCheck",
+      "memory.chatNotices",
       "memory.checkCodeRefs",
       "memory.checkOutside",
+      "memory.counts",
       "memory.create",
       "memory.delete",
       "memory.deletePreview",
@@ -745,7 +747,7 @@ describe("Protocol and must-nots", () => {
       "review.diff",
       "rules.add",
       "rules.list",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 26
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),

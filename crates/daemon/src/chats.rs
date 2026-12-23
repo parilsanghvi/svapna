@@ -4353,6 +4353,7 @@ fn run_task_action(
             gate::task_gate(&book, task_id, None),
             task::task_usage(store, chat, task_id),
             review.map(|r| r.review),
+            memory.as_ref(),
         ),
         task::finished_mirror(
             task_id,
