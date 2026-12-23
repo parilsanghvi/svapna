@@ -630,6 +630,60 @@ describe("T-M5-120 The answer to an edit is lost", () => {
     expect(sent(s, "memory.edit")).toHaveLength(1);
   });
 
+  it.each(["status", "staleBase"])(
+    "was saved after the first reading: %s",
+    async (way) => {
+      const s = await edits();
+      await lose(s);
+      expect(besideSave()).toBe(T("FM-18b"));
+      forget();
+      if (way === "status") {
+        await elsewhere(s, land(s));
+      } else {
+        stale(s, "memory.edit", unseenBy(s, land(s)));
+        await tap(save());
+      }
+      expect(noForm()).toBe(true);
+      expect(POLITE().filter((t) => t === T("FM-13"))).toHaveLength(1);
+      expect(ASSERT()).toEqual([]);
+      shows(memory(), TYPED);
+      hides(memory(), T("FM-15"), T("TR-15"));
+      expect(sent(s, "memory.edit")).toHaveLength(way === "status" ? 1 : 2);
+    },
+  );
+
+  it.each(["status", "staleBase"])(
+    "a later reading is something else: %s",
+    async (way) => {
+      const s = await edits();
+      await lose(s);
+      const other = land(s, { summary: "Neither of the two." });
+      if (way === "status") {
+        await elsewhere(s, other);
+      } else {
+        stale(s, "memory.edit", unseenBy(s, other));
+        await tap(save());
+      }
+      const said = text(must(notice()));
+      expect([T("FM-15"), T("FM-18")].some((w) => said.includes(w))).toBe(true);
+      expect(savedAt(LABEL.summary)).toBe(savedNow("Neither of the two."));
+      expect(summary().value).toBe(TYPED);
+      expect(on(save())).toBe(false);
+      expect(POLITE()).not.toContain(T("FM-13"));
+    },
+  );
+
+  it("another memory's change leaves the line where it is", async () => {
+    const s = await edits();
+    await lose(s);
+    await elsewhere(s, (w) => {
+      store(w, A2, { body: "Other.\n" });
+    });
+    expect(besideSave()).toBe(T("FM-18b"));
+    expect(noForm()).toBe(false);
+    expect(on(save())).toBe(true);
+  });
+
   it("is something else: shows both, and Keep my text goes on", async () => {
     const s = await edits();
     await lose(s, land(s, { title: "Title there" }));

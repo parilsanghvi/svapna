@@ -1152,6 +1152,7 @@ Every [A] case also checks, at its end:
 - Verifies: FM9, MX1, MX6, M5-A11.
 - [A] Drop the connection with `memory.edit` in flight. After the reconnect `node` is read, and:
   - it has the values the draft started from: the draft stays, Save is on, FM-18b is beside it and in ASSERT once, no FM-18, and nothing is claimed as saved. The next press of Save removes FM-18b and sends one `memory.edit`. Discard changes removes it too;
+  - the save lands after that reading. While FM-18b is on the form, a later reading equals the draft: it counts as saved, FM-13 is said once, no FM-15 shows, and the draft is gone. The same when Save was pressed again and the answer is `staleBase`: the reading that follows it equals the draft, and that press sent the only second request. A later reading that equals neither shows what FM7 or FM9 says, with FM-19 under the field that differs, and Save is off. A change to another memory leaves FM-18b where it is;
   - it equals the draft: it counts as saved, and the draft is gone;
   - neither: FM-18, FM-19 under each field where stored differs from the draft and under no other, Reload and Keep my text. Each works as in T-M5-114. FM-18's first sentence is beside Save, which is off.
 - [A] What "equals" allows, and no more (SQ1). A typed text `abc` stored as `abc\n`, `abc\n\n\n` as `abc\n`, and `a\r\nb` as `a\nb\n`: saved. A tab stored as 4 spaces, a soft hyphen that is gone, a trailing space that is gone, or a line break that is gone inside the text: FM-18. A title never gets the allowance.
@@ -1387,7 +1388,9 @@ Every [A] case also checks, at its end:
 - [A] `staleBase`, and `wouldOrphan { count: 3 }`: the preview is read again, DR-10 shows, the new links and memories show, the choice is back at "Keep them", and nothing is deleted until a new press, which carries the new commit and count.
 - [A] `checkFailed` with `rootTooLarge` (moving them up would fill the top level), `tooManyChanges` and `busy` show inside the dialog, which stays open.
 - [A] The memory has been deleted elsewhere: the dialog can't delete, and LD-6 shows.
-- Runs: [A]. M5b.
+- [A] DR-10 stands once, after the part that scrolls and directly before the buttons.
+- [B] At SMALL with the longest lists, scrolled to the top and to the end: DR-10, Cancel and Delete are in view, and DR-10 is directly above the buttons.
+- Runs: [A] + [B]. M5b.
 
 **T-M5-147 A secret in the title**
 - Verifies: DR2, PB4, M5-A9.
@@ -1478,10 +1481,10 @@ Every [A] case also checks, at its end:
 
 **T-M5-159 Every string is the approved one**
 - Verifies: M5-A9, M5-A10, MX7.
-- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id.
+- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id. An id is excused only until the app sends the method its text needs.
 - [S] None of them holds `sandbox`, `guarantee` or `proved` (P2.6 A14).
-- [A] Every id is drawn at least once by the cases here: a run-wide set of shown ids equals the table's ids for the PR.
-- Runs: [S] + [A]. Every PR.
+- [S] Every id of the PR is looked for on the screen by at least one case. A case that only checks an id isn't there doesn't count.
+- Runs: [S]. Every PR.
 
 **T-M5-160 Singular at exactly 1**
 - Verifies: TR6, HC3, PB1.
@@ -1523,6 +1526,7 @@ Every [A] case also checks, at its end:
 - [A] Restoring an older version of A1; W2X deletes A1. The new preview has `deleted: true`: Under appears with nothing chosen, even when `parents` holds some, DR-16 shows, DR-11b goes, and Restore is off until a place is picked. It then sends that `parent`.
 - [A] A press while the new preview is being read sends the old `base` once; the answer is `staleBase`, nothing is restored, and the press isn't repeated. Once the new preview is in, DR-15 or DR-16 is on the page in the same render as the form that fits it, and only a new press sends, with the new commit. The same whichever comes first, the preview or the `staleBase`.
 - [A] Changing sides twice ends with the form that fits the newest preview, and only its line.
+- [A] DR-15 also stands beside Restore, whole, from the moment it shows, and it is still there after typing. Restore is on. A press takes it away from there, also when the answer is a refusal. It isn't there when the memory existed from the start.
 - Runs: [A]. M5b.
 
 **T-M5-165 Other drafts after this window's own write**

@@ -791,6 +791,26 @@ describe("T-M5-176 The dialog and a change elsewhere", () => {
     expect(only(s, "memory.delete", 2).base).toBe(C2);
   });
 
+  it("says so above the buttons, outside what scrolls", async () => {
+    const s = await openB({ changes: { preview: hanging } });
+    await toDelete(H1);
+    await stat(s, OK(C2));
+    const said = Array.from(box().querySelectorAll("p")).filter(
+      (p) => text(p) === T("DR-10"),
+    );
+    expect(said).toHaveLength(1);
+    const line = must(said[0]);
+    expect(line.closest(".memory-dialog-body")).toBeNull();
+    expect(
+      must(box().querySelector(".memory-dialog-body")).compareDocumentPosition(
+        line,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      line.compareDocumentPosition(cancel()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
   it("waits for the answer of its own delete", async () => {
     const s = await openB();
     await toDelete(A1);

@@ -106,6 +106,15 @@ const M5B = [
 ].map((m) => `memory.${m}`);
 const LATER = ["counts", "chatNotices"].map((m) => `memory.${m}`);
 
+const SENDS = new Set(
+  code
+    .filter(([name]) => !name.includes("relay/types"))
+    .flatMap(([, text]) =>
+      Array.from(text.matchAll(/"(memory\.[a-zA-Z]+)"/g), (m) => String(m[1])),
+    )
+    .filter((m) => m !== "memory.status"),
+);
+
 describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () => {
   test("both allow-lists hold memory's 28", () => {
     const allowed = ALLOWED_METHODS.filter((m) => m.startsWith("memory."));
@@ -127,17 +136,8 @@ describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () 
   });
 
   test("the window's code sends M5a's 16, M5b's 10 and no other", () => {
-    const named = new Set<string>();
-    for (const [name, text] of code) {
-      if (!name.includes("relay/types")) {
-        for (const m of text.matchAll(/"(memory\.[a-zA-Z]+)"/g)) {
-          named.add(String(m[1]));
-        }
-      }
-    }
-    named.delete("memory.status");
     expect(M5B).toHaveLength(10);
-    expect([...named].toSorted()).toEqual([...M5A, ...M5B].toSorted());
+    expect([...SENDS].toSorted()).toEqual([...M5A, ...M5B].toSorted());
   });
 });
 
@@ -180,8 +180,14 @@ function literals(name: string, text: string): string[] {
   return all;
 }
 
-// The ids M5c draws, in whole or in part.
-const NOT_YET = ["SN-7", "SN-8", "TR-11", "ND-13", "ND-14"];
+// The ids M5c draws; none is excused once the app sends the method it needs.
+const NEEDS = {
+  "memory.chatNotices": ["SN-7", "SN-8"],
+  "memory.counts": ["TR-11", "ND-13", "ND-14"],
+};
+const NOT_YET = Object.entries(NEEDS).flatMap(([method, ids]) =>
+  SENDS.has(method) ? [] : ids,
+);
 // Put together from parts by the app; the forms' cases read them on the screen.
 const IN_PARTS = ["FM-6", "FM-7", "FM-14", "DR-5", "DR-14"];
 
@@ -239,10 +245,10 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
     }
   });
 
-  test("every string so far is asked for by a case", () => {
+  test("every string so far is looked for on the screen by a case", () => {
     const cases = suites
       .filter(([name]) => /\.test\.tsx$|m5b-fixtures/.test(name))
-      .map(([, text]) => text)
+      .map(([, text]) => text.replace(/\bhides\((?:[^()]|\([^()]*\))*\)/g, ""))
       .join("\n");
     const unasked = Object.keys(M5).filter(
       (id) =>
