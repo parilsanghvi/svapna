@@ -52,6 +52,19 @@ async fn t32_scopes_and_project_ids() {
             assert_bad(&format!("{method} {scope}"), &got);
         }
     }
+    for id in [PA, PE, PC] {
+        let got = a.ok("counts", project(id)).await;
+        assert_eq!(got, json!({ "tasks": 0, "items": [] }), "counts {id}");
+    }
+    a.ok("counts", user()).await;
+    for id in [PZ, &PA.to_uppercase(), r"..\..\x", "../../x", ""] {
+        let got = a.call("memory.counts", project(id)).await;
+        assert_unknown_project(&format!("counts {id:?}"), &got);
+    }
+    for scope in [json!({ "kind": "project" }), json!({ "kind": "team" })] {
+        let got = a.call("memory.counts", json!({ "scope": scope })).await;
+        assert_bad(&format!("counts {scope}"), &got);
+    }
     let empty = a.ok("graph", project(PE)).await;
     let none = json!({ "commit": live, "scope": project(PE)["scope"], "root": [], "items": [], "linked": [] });
     assert_eq!(empty, none);
@@ -259,6 +272,14 @@ async fn t38_malformed_params() {
             "outsideFile",
             json!({ "live": at(&live), "path": "p", "skip": -1 }),
         ),
+        ("counts", json!({})),
+        ("counts", json!({ "scope": "user" })),
+        ("counts", json!([project(PA)["scope"]])),
+        ("chatNotices", json!({})),
+        ("chatNotices", json!({ "chatId": 7 })),
+        ("chatNotices", json!({ "chatId": "../x" })),
+        ("chatNotices", json!({ "chatId": "NODE-TEXT" })),
+        ("chatNotices", json!({ "chatId": PA.to_uppercase() })),
     ];
     let bad_ids = [
         "k3m9q2x",

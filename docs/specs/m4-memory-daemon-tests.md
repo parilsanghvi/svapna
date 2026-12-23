@@ -1123,9 +1123,9 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-154 Counts match a count by hand**
 - Verifies: CN1, CN2, Q16 (a), M3 RC6, IF3, M4-A18.
-- Setup: task files written record by record, with every `at` chosen. PA has 51 finished tasks with a `memory` section, spread over three chats so that no file is in time order; PB has 10, all newer; a chat with no project has 2. One PA task is abandoned, one opened a memory twice and listed it through two opens, one shows a user memory in PA's list. Between them stand a finished task with no section, a discarded task and one still open. The two oldest PA tasks have the same `at`.
+- Setup: task files written record by record, with every `at` chosen. PA has 51 finished tasks with a `memory` section, spread over three chats so that no file is in time order; PB has 10, all newer; a third project has 2, newer still. One PA task is abandoned, one opened a memory twice and listed it through two opens, one shows a user memory in PA's list, one names a memory no tree holds and one a deleted memory. Between them stand a finished task with no section, a discarded task and one still open. The two oldest PA tasks have the same `at`.
 - (a) Steps: `counts(PA)`, `counts(PB)`, `counts(user)`, and `counts` of a project with no chat.
-- Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects and chats with no project, so PB's push the oldest PA ones out. Each scope lists only its own ids. A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
+- Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects, so the others push the oldest PA ones out. The numbers are checked for the scope's own memories; whether an answer may hold another scope's ids too is an open question (CN1). A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
 - (b) Shape: `items` is ordered by id, holds no memory with four zeros, and each item is exactly `id`, `shown`, `listed`, `opened`, `declared`. The answer is exactly `tasks` and `items`: no flag and no judgement. A memory that was deleted since, or was never in the tree, is still counted, since only records are read (CN5).
 - (c) A deleted chat (CN2, RC6; Paril may change this rule, so it has a test of its own): a PA chat with 3 finished tasks is deleted, and `tasks.jsonl` stays (P1.2 S41). `counts(user)` is the same before and after. `counts(PA)` had the 3 and no longer has them, and the next 3 older ones take their places. Once the folder is gone, `counts(user)` has them no more.
 - Runs: [I], PR3.
@@ -1369,7 +1369,7 @@ Not covered here, by design: the format, storage, locks and repair (M1); the rul
 
 ## Automation
 
-PR1 and PR2 run in `crates/daemon/tests/m4`, one file per group, with the wire's own cases in `crates/protocol/tests/m4.rs`, the relay's in `app/src-tauri/tests/relay.rs` and the window's method lists in `app/src/tests`. Build M1's spy git first when running the daemon's target alone (`-p svapna-memory --test m1_read_spy`).
+PR1 to PR3 run in `crates/daemon/tests/m4`, one file per group, with the wire's own cases in `crates/protocol/tests/m4.rs`, the relay's in `app/src-tauri/tests/relay.rs` and the window's method lists in `app/src/tests`. Build M1's spy git first when running the daemon's target alone (`-p svapna-memory --test m1_read_spy`).
 
 | PR2 cases | File | How |
 | --- | --- | --- |
@@ -1383,11 +1383,20 @@ PR1 and PR2 run in `crates/daemon/tests/m4`, one file per group, with the wire's
 | 16 (c) to (e), 18, 20, 28, 30, 48 | `b_tidy.rs`, `c_serve.rs`, `f_reads.rs` | PR2's rows of PR1's cases |
 | 21, 167 | `s_static.rs` | the [S] parts |
 
+| PR3 cases | File | How |
+| --- | --- | --- |
+| 154 to 158 | `q_counts.rs` | chats and their records written straight to the home, asked over the pipe; 154 (c) deletes a chat with `chat.delete`; 156 has real tasks too; the log is read in a process of its own |
+| 20, 30, 31, 32, 38, 164 | `c_serve.rs`, `d_wire.rs`, `i_errors.rs` | PR3's rows of PR1's cases |
+| 21, 167 | `s_static.rs` | the [S] parts |
+| 31, 34, 156 [U] | `crates/protocol/tests/m4.rs` | golden JSON and the generated types |
+| 22 | `relay.rs`, `cards.test.tsx`, `a4-lines.test.tsx`, `bringback.test.tsx`, T-P1.6-173 | all 28 methods on both lists |
+
 Not automated, with the reason:
 
 - **10, a newer git on SEAM-PATH.** Git is looked for in the registry before the path, so a test can't put a newer one in its way. The cases check which git runs after each reason instead.
 - **140 and 153, an identity call that hangs.** The same: identity runs the installed git. `cantTell` is made with a repo format git refuses, and an identity that gets no time is 153's second project.
 - **151, `notGit`.** The labs lie inside a git repo of their own, so a plain folder is `mismatched` there. M2's tests cover the cause.
+- **28, the limit of `counts` and `chatNotices`.** Neither waits for memory, so nothing holds them for 10 s. The constant is read in review.
 - **123, memory repaired between M4's check and M1's lock.** There is no seam between the two. T-M1-161 covers M1's own judgement.
 
 ## Spec questions and rulings
