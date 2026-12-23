@@ -14,7 +14,11 @@ import {
   MAX_TIMEOUT_MINUTES,
   MIN_TIMEOUT_MINUTES,
 } from "../generated/ProjectConfigConstants";
-import { FIELD_ERROR_COPY } from "./copy";
+import {
+  CHECK_ATTRIBUTE_LABEL,
+  ESCALATION_LABEL,
+  FIELD_ERROR_COPY,
+} from "./copy";
 
 export type CheckList = "test" | "constraint";
 export type GlobList =
@@ -32,8 +36,8 @@ export interface FieldProblem {
   missing: boolean;
 }
 
-const CHECK_LISTS: CheckList[] = ["test", "constraint"];
-const GLOB_LISTS: GlobList[] = [
+export const CHECK_LISTS: CheckList[] = ["test", "constraint"];
+export const GLOB_LISTS: GlobList[] = [
   "testFiles",
   "checkConfig",
   "criticalPaths",
@@ -141,30 +145,111 @@ export function shownField(
   return Number(m[2] ?? m[4]) < config[list].length ? m[0] : list;
 }
 
-// An added or removed check comes as one entry per attribute (O1 H6), so the card shows them as one line.
-export interface ChangeLine {
+// A check's entries of one kind, or one other change, with the marks of them all (UI-1 HC5).
+export interface ChangeGroup {
   first: ConfigChange;
-  attributes: ConfigChange[];
+  entries: ConfigChange[];
+  loosens: boolean;
+  runs: boolean;
 }
 
-export function changeLines(changes: ConfigChange[]): ChangeLine[] {
-  const lines: ChangeLine[] = [];
-  for (const c of changes) {
-    const wholeCheck =
-      typeof c.check === "string" && c.change !== "changed" ? c : null;
-    const last = lines[lines.length - 1];
-    if (
-      wholeCheck !== null &&
-      last !== undefined &&
-      last.attributes.length > 0 &&
-      last.first.field === c.field &&
-      last.first.check === c.check &&
-      last.first.change === c.change
-    ) {
-      last.attributes.push(c);
-    } else {
-      lines.push({ first: c, attributes: wholeCheck === null ? [] : [c] });
-    }
+interface Marks {
+  loosens: boolean;
+  runs: boolean;
+}
+
+const UNMARKED: Marks = { loosens: false, runs: false };
+const LOOSENS: Marks = { loosens: true, runs: false };
+const RUNS: Marks = { loosens: false, runs: true };
+
+// From the loosest value to the strictest.
+const STRICTNESS: Partial<Record<string, string[]>> = {
+  reviewMinimum: ["auto", "approve", "inspect"],
+  defaultMode: ["auto", "acceptEdits", "ask"],
+};
+
+const ESCALATIONS = Object.keys(ESCALATION_LABEL);
+
+function checkMarks(c: ConfigChange): Marks {
+  if (c.attribute === "order") {
+    return UNMARKED;
   }
-  return lines;
+  const known = CHECK_ATTRIBUTE_LABEL[c.attribute ?? ""] !== undefined;
+  if (typeof c.check !== "string") {
+    return LOOSENS;
+  }
+  if (c.change === "added") {
+    return { loosens: !known, runs: true };
+  }
+  if (c.change === "changed" && known) {
+    return c.attribute === "command" || c.attribute === "folder"
+      ? { loosens: true, runs: true }
+      : UNMARKED;
+  }
+  return LOOSENS;
+}
+
+// HC5's table; anything this window doesn't know counts as able to loosen a guard.
+export function changeMarks(c: ConfigChange): Marks {
+  if (!["added", "removed", "changed"].includes(c.change)) {
+    return LOOSENS;
+  }
+  const before = c.before ?? "";
+  const after = c.after ?? "";
+  switch (c.field) {
+    case "test":
+    case "constraint":
+      return checkMarks(c);
+    case "install":
+      return after === "" ? UNMARKED : RUNS;
+    case "criteria":
+      return before.trim() === "" ? UNMARKED : LOOSENS;
+    case "testFiles":
+    case "checkConfig":
+    case "criticalPaths":
+      return c.change === "added" ? UNMARKED : LOOSENS;
+    case "copyIgnored":
+      return c.change === "removed" ? UNMARKED : LOOSENS;
+    case "reviewMinimum":
+    case "defaultMode": {
+      const order = STRICTNESS[c.field] ?? [];
+      const from = order.indexOf(before);
+      const to = order.indexOf(after);
+      return from < 0 || to < from ? LOOSENS : UNMARKED;
+    }
+    case "gateRetries":
+      return UNMARKED;
+    case "escalation":
+      return ESCALATIONS.includes(before) && ESCALATIONS.includes(after)
+        ? UNMARKED
+        : LOOSENS;
+    default:
+      return LOOSENS;
+  }
+}
+
+function groupKey(c: ConfigChange, i: number): string {
+  return typeof c.check === "string" && c.attribute !== "order"
+    ? JSON.stringify([c.field, c.check, c.change])
+    : String(i);
+}
+
+// HC5: a check's entries stay together, marked groups come first, and each part keeps the daemon's order.
+export function changeGroups(changes: ConfigChange[]): ChangeGroup[] {
+  const groups = new Map<string, ChangeGroup>();
+  changes.forEach((c, i) => {
+    const key = groupKey(c, i);
+    const { loosens, runs } = changeMarks(c);
+    const known = groups.get(key);
+    if (known === undefined) {
+      groups.set(key, { first: c, entries: [c], loosens, runs });
+    } else {
+      known.entries.push(c);
+      known.loosens ||= loosens;
+      known.runs ||= runs;
+    }
+  });
+  const all = [...groups.values()];
+  const marked = (g: ChangeGroup) => g.loosens || g.runs;
+  return [...all.filter(marked), ...all.filter((g) => !marked(g))];
 }

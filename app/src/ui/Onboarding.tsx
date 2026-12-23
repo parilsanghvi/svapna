@@ -1,10 +1,43 @@
 // The setup card above a fresh chat's composer, the onboarding chat's own bar and its draft's row (O9 C, B).
+import { useState } from "react";
 import type { Row } from "../model/chat";
-import { ONBOARDING_COPY, proposalCopy } from "../model/copy";
+import { FORM_COPY, ONBOARDING_COPY, proposalCopy } from "../model/copy";
+import type { OnboardingDraft } from "../model/onboarding";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
+import { Confirm } from "./Confirm";
 import { FieldError } from "./Fields";
+
+// UI-1 DF4: opening a draft asks first when that would drop another one's edits.
+function useReview(store: AppStore, chatId: string) {
+  const [asking, setAsking] = useState<OnboardingDraft | null>(null);
+  return {
+    asking: asking !== null,
+    review: (draft: OnboardingDraft) => {
+      if (store.dropsEdits(draft)) {
+        setAsking(draft);
+      } else {
+        store.openDraft(chatId, draft);
+      }
+    },
+    confirm: asking !== null && (
+      <Confirm
+        label={FORM_COPY.loseClose}
+        text={FORM_COPY.loseText}
+        confirm={FORM_COPY.loseClose}
+        cancel={FORM_COPY.keepEditing}
+        disabled={false}
+        onConfirm={() => {
+          store.openDraft(chatId, asking);
+        }}
+        onClose={() => {
+          setAsking(null);
+        }}
+      />
+    ),
+  };
+}
 
 export function SetupCard({
   store,
@@ -19,6 +52,7 @@ export function SetupCard({
   const call = useAppState(store, () =>
     store.onboardingCall(info?.projectId ?? ""),
   );
+  const { asking, review, confirm } = useReview(store, chatId);
   if (card === null || info === undefined) {
     return null;
   }
@@ -48,10 +82,11 @@ export function SetupCard({
           <button
             type="button"
             className="primary"
+            disabled={asking}
             onClick={() => {
               const draft = store.waitingDraft(projectId);
               if (draft !== null) {
-                store.openDraft(chatId, draft);
+                review(draft);
               }
             }}
           >
@@ -69,6 +104,7 @@ export function SetupCard({
           {ONBOARDING_COPY.skip}
         </button>
       </div>
+      {card === "draft" && confirm}
       <FieldError text={call.error} />
     </div>
   );
@@ -122,21 +158,20 @@ export function ProposalRow({
   chatId: string;
   row: Extract<Row, { kind: "proposal" }>;
 }) {
+  const { asking, review, confirm } = useReview(store, chatId);
   return (
     <div className="row proposal">
       <p>{proposalCopy(row.proposal)}</p>
       <button
         type="button"
+        disabled={asking}
         onClick={() => {
-          store.openDraft(chatId, {
-            chatId,
-            seq: row.seq,
-            proposal: row.proposal,
-          });
+          review({ chatId, seq: row.seq, proposal: row.proposal });
         }}
       >
         {ONBOARDING_COPY.review}
       </button>
+      {confirm}
     </div>
   );
 }

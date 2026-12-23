@@ -301,6 +301,7 @@ button:disabled {
 
 .chat-header .chat-path {
   min-width: 0;
+  max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1251,8 +1252,12 @@ hr.task-start {
 .held-changes {
   margin: var(--space-1) 0;
   padding-left: var(--space-4);
-  max-height: calc(var(--pre-max-height) / 2);
+  max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
+}
+
+.held-changes li + li {
+  margin-top: var(--space-0-5);
 }
 
 .held-changes ul {
@@ -1292,6 +1297,14 @@ hr.task-start {
 .settings-head {
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  flex: none;
+}
+
+.settings-head-inner {
+  max-width: var(--content-width);
+  margin: 0 auto;
 }
 
 .settings-head h1 {
@@ -1299,8 +1312,75 @@ hr.task-start {
   margin: 0;
 }
 
-.settings-head h1:focus {
+.settings-head h1:focus,
+.settings h2:focus,
+.start h1:focus {
   outline: none;
+}
+
+.settings-head .back {
+  margin-bottom: var(--space-1);
+}
+
+.settings-head .back,
+.task-usage > button,
+.draft-more-toggle {
+  margin-left: calc(-1 * var(--space-3) - 1px);
+}
+
+.section-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+}
+
+.link:hover {
+  color: var(--text);
+}
+
+.field-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.held-count {
+  margin-top: var(--space-1);
+}
+
+.mark {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
+
+.below-rows > .held-line {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: var(--content-width);
+  margin: var(--space-2) auto 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.held-line span {
+  text-wrap: pretty;
+}
+
+.held-line button {
+  flex: none;
 }
 
 .settings-head .mono {
@@ -1476,6 +1556,10 @@ hr.task-start {
   border-bottom: 1px solid var(--border);
 }
 
+.rules-table td:last-child {
+  padding-right: var(--space-3);
+}
+
 .rules-table code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1497,7 +1581,7 @@ hr.task-start {
   width: calc(100% - 2 * var(--space-4));
   max-width: var(--content-width);
   margin: var(--space-2) auto 0;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-3);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   font-size: var(--text-sm);
@@ -1613,6 +1697,10 @@ hr.task-start {
 .save-bar .actions {
   align-items: center;
   margin-top: 0;
+}
+
+.save-bar .task-confirm {
+  margin: 0 0 var(--space-2);
 }
 
 .save-bar .actions .help {

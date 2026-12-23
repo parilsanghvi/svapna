@@ -1,5 +1,5 @@
 // A project's settings page: its checks, review, new chats and rules, edited as a draft and saved whole (O9 S).
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { ChatMode } from "../generated/ChatMode";
 import type { Escalation } from "../generated/Escalation";
@@ -24,6 +24,7 @@ import {
   MODE_LABEL,
   ONBOARDING_COPY,
   REVIEW_LABEL,
+  RULES_LIST_COPY,
   SETTINGS_COPY,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
@@ -447,7 +448,9 @@ function ConfigFields({
   return (
     <>
       <section>
-        <h2>{SETTINGS_COPY.checks}</h2>
+        <h2 data-section="checks" tabIndex={-1}>
+          {SETTINGS_COPY.checks}
+        </h2>
         <Checks
           list="test"
           title={SETTINGS_COPY.tests}
@@ -509,7 +512,9 @@ function ConfigFields({
         )}
       </section>
       <section>
-        <h2>{SETTINGS_COPY.review}</h2>
+        <h2 data-section="review" tabIndex={-1}>
+          {SETTINGS_COPY.review}
+        </h2>
         <Globs
           list="criticalPaths"
           title={SETTINGS_COPY.criticalPaths}
@@ -527,7 +532,9 @@ function ConfigFields({
         />
       </section>
       <section>
-        <h2>{SETTINGS_COPY.newChats}</h2>
+        <h2 data-section="newChats" tabIndex={-1}>
+          {SETTINGS_COPY.newChats}
+        </h2>
         <DefaultMode
           store={store}
           projectId={projectId}
@@ -576,6 +583,38 @@ function SaveBar({
     !form.saving &&
     ok &&
     (form.moved || status.hash !== draft.baseHash);
+  const canSave = connected && draft !== undefined && ok && !form.saving;
+  const save = () => {
+    void store.saveConfig(projectId).then((passed) => {
+      if (!passed) {
+        onBlocked();
+      }
+    });
+  };
+  const latest = useRef({ canSave, save });
+  latest.current = { canSave, save };
+  // UI-1 SP4: Ctrl+S does what Save does.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.key.toLowerCase() === "s" &&
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        latest.current.canSave &&
+        document.querySelector("dialog[open]") === null
+      ) {
+        latest.current.save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
   return (
     <footer className="save-bar">
       <div className="save-bar-inner">
@@ -598,14 +637,8 @@ function SaveBar({
           <button
             type="button"
             className="primary"
-            disabled={!connected || draft === undefined || !ok || form.saving}
-            onClick={() => {
-              void store.saveConfig(projectId).then((passed) => {
-                if (!passed) {
-                  onBlocked();
-                }
-              });
-            }}
+            disabled={!canSave}
+            onClick={save}
           >
             {SETTINGS_COPY.save}
           </button>
@@ -632,6 +665,42 @@ function SaveBar({
   );
 }
 
+// A field that takes typed text keeps Esc to itself (UI-1 SP2).
+const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
+
+// UI-1 SP5: a press brings a section's heading into view and focuses it.
+function SectionLinks({
+  sections,
+  labelledBy,
+  page,
+}: {
+  sections: { id: string; label: string }[];
+  labelledBy: string;
+  page: React.RefObject<HTMLElement | null>;
+}) {
+  return (
+    <nav className="section-links" aria-labelledby={labelledBy}>
+      {sections.map(({ id, label }) => (
+        <button
+          key={id}
+          type="button"
+          role="link"
+          className="link"
+          onClick={() => {
+            const heading = page.current?.querySelector<HTMLElement>(
+              `[data-section="${id}"]`,
+            );
+            heading?.focus({ preventScroll: true });
+            heading?.scrollIntoView({ block: "start" });
+          }}
+        >
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 export function SettingsPage({
   store,
   projectId,
@@ -649,6 +718,28 @@ export function SettingsPage({
   useEffect(() => {
     heading.current?.focus();
   }, []);
+  const titleId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.repeat &&
+        !e.isComposing &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        document.querySelector("dialog[open]") === null &&
+        document.activeElement?.matches(TYPING) !== true
+      ) {
+        store.leaveSettings();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store]);
   const status = entry?.status;
   const readable = status?.state !== "unreadable";
   const config = readable ? (draft?.config ?? entry?.config ?? null) : null;
@@ -659,15 +750,40 @@ export function SettingsPage({
   return (
     <section className="settings" ref={page}>
       <header className="settings-head">
-        <h1 ref={heading} tabIndex={-1}>
-          {SETTINGS_COPY.title}
-          <Escaped text={name} />
-        </h1>
-        {path !== null && (
-          <div className="mono">
-            <Escaped text={path} />
-          </div>
-        )}
+        <div className="settings-head-inner">
+          <button
+            type="button"
+            className="ghost back"
+            onClick={() => {
+              store.leaveSettings();
+            }}
+          >
+            {SETTINGS_COPY.back}
+          </button>
+          <h1 id={titleId} ref={heading} tabIndex={-1}>
+            {SETTINGS_COPY.title}
+            <Escaped text={name} />
+          </h1>
+          {path !== null && (
+            <div className="mono">
+              <Escaped text={path} />
+            </div>
+          )}
+          <SectionLinks
+            labelledBy={titleId}
+            page={page}
+            sections={[
+              ...(config === null
+                ? []
+                : [
+                    { id: "checks", label: SETTINGS_COPY.checks },
+                    { id: "review", label: SETTINGS_COPY.review },
+                    { id: "newChats", label: SETTINGS_COPY.newChats },
+                  ]),
+              { id: "rules", label: RULES_LIST_COPY.title },
+            ]}
+          />
+        </div>
       </header>
       <div className="settings-body">
         <div className="settings-inner">
