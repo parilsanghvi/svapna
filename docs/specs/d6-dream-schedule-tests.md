@@ -9,7 +9,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d6-dream-schedule.md` as updated on
 3. A dream never gets in the way: not of a task, not of the user, not of a battery.
 4. It really runs on a normal laptop: at night when the user lets svapna keep the PC awake, else by day while svapna is open.
 
-The 35 questions and their rulings are listed under [Answered](#answered). `spend:end` in the cases stands for the line `spend:end:<night>`. **[D6-P6]** marks a case or a row that rests on S8 and is written for the recommended answer (a) to D6-P6, the one point that is still open with Paril.
+The 35 questions and their rulings are listed under [Answered](#answered). `spend:end` in the cases stands for the line `spend:end:<night>`.
 
 ## Conventions used by every case
 
@@ -193,14 +193,14 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | n | dreams are switched on at 23:00:00, the last input was 22:59:50 | 23:09:50 |
   | o | Tue 04:20, N21 done, and a note waits for 05:00 (D10a NO7) | 05:00 |
   | p | o, with no note that waits | 05:20 |
-  | q | [D6-P6] Wed 04:55, N22 not done, a window is connected, the last input was 04:54:50 | 05:00 (S8), not 05:04:50 |
+  | q | Wed 04:55, N22 not done, a window is connected, the last input was 04:54:50 | 05:00 (S8), not 05:04:50 |
   | r | q, with `keep_awake` on | 05:04:50 |
-  | s | [D6-P6] Wed 09:00, N22 not done, the user types, on mains: a window connects | at once |
-  | t | [D6-P6] s, but on battery; mains comes at 09:20 | 10:00, then at once at 09:20 |
-  | u | [D6-P6] s, but a task runs; it ends at 09:20 | 10:00, then at once at 09:20 |
+  | s | Wed 09:00, N22 not done, the user types, on mains: a window connects | at once |
+  | t | s, but on battery; mains comes at 09:20 | 10:00, then at once at 09:20 |
+  | u | s, but a task runs; it ends at 09:20 | 10:00, then at once at 09:20 |
   | v | Wed 04:30, a note waits for 05:00; dreams are switched off, or memory becomes `held` | 05:00, then none |
-  | w | [D6-P6] Wed 09:00, N22 not done, the user types, a window is connected; `keep_awake` is switched off | at once |
-  | x | [D6-P6] q, and `keep_awake` is switched on at 04:55 | 05:04:50 |
+  | w | Wed 09:00, N22 not done, the user types, a window is connected; `keep_awake` is switched off | at once |
+  | x | q, and `keep_awake` is switched on at 04:55 | 05:04:50 |
 
 - Expect: as in the table, with one timer at any time.
 - Runs: [U].
@@ -230,7 +230,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   - e. the daemon restarts at 22:20: the count starts again, so the next try is at 22:30.
 - Runs: [U].
 
-**T-D6-61 By day, while svapna is open** [D6-P6]
+**T-D6-61 By day, while svapna is open**
 - Verifies: S8, S1, S2, S3, S6, O2, D6-P6, D6-S2, D6-A1
 - Setup: `keep_awake` off. A run is due since Tue 22:00. The user has typed without a break since Tue 21:00, so S3 never holds. Mains, no task. The yes is a week old. The days are Wed 23 and Thu 24 Dec.
 
@@ -288,7 +288,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Setup: SLEEPER, plugged in, `keep_awake` on. The last input is on Tue at 21:40. A window of svapna is open whenever the PC is awake. SHORT.
 - Expect: it sleeps at 21:45. Nothing wakes it at 22:00 or later: PW is empty and no wake timer is set. The user opens it on Wed at 08:00 and types until 12:30:00. From 08:00 PW holds a request, since the run is due and only the idle time is missing. The open window starts nothing, since S8 doesn't apply. The run starts at 12:40 and ends at 12:50, for N22. On Wed at 22:00 N23 is due as usual.
 - Row: the user works on battery until 23:00 and plugs in at 23:02:00. PW is empty until 23:02:00. The run starts at 23:12:00.
-- Row, `keep_awake` off: PW is empty all day. With the window the run starts at 08:00:00 and ends at 08:10, while the user types [D6-P6]. Without a window it never starts on Wed: the laptop sleeps at 12:35, before the 10 minutes are over.
+- Row, `keep_awake` off: PW is empty all day. With the window the run starts at 08:00:00 and ends at 08:10, while the user types. Without a window it never starts on Wed: the laptop sleeps at 12:35, before the 10 minutes are over.
 - Runs: [U].
 
 **T-D6-15 A PC that was off for a week**
@@ -296,7 +296,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Setup: `keep_awake` on. The last run ended on Mon 14 Dec at 22:15. The PC is off from Tue 15 Dec 21:00 to Tue 22 Dec 09:00. The user types from 09:00 until 12:30:00, and again from 13:00 to 21:50.
 - Expect: exactly one run makes up for all missed nights, at 12:40, for N21. The next starts on Tue at 22:00:00, for N22. SPENT is 58,000 for each, and 0 for N15 to N20. No other run starts that day.
 - Row: a run was left open that began on Tue 15 Dec at 08:00. At 12:40 it is 7 days and 4 hours old. It is dropped, and the run at 12:40 is a new one.
-- Row, `keep_awake` off [D6-P6]: a window connects on Tue at 09:05:00. The one run starts then and ends at 09:15, for N21, while the user types. The next starts at 22:00:00, for N22, as above.
+- Row, `keep_awake` off: a window connects on Tue at 09:05:00. The one run starts then and ends at 09:15, for N21, while the user types. The next starts at 22:00:00, for N22, as above.
 - Runs: [U].
 
 **T-D6-16 Begun on Monday, finished on Tuesday**
@@ -320,7 +320,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   - 4 requests, 86,000 tokens. The laptop didn't sleep between 23:30 and 23:40, because the power request was held while only the idle time was missing. It is asleep at 23:49.
 - Runs: [U].
 
-**T-D6-63 A laptop that sleeps after 5 minutes, and svapna may not keep it awake** [D6-P6]
+**T-D6-63 A laptop that sleeps after 5 minutes, and svapna may not keep it awake**
 - Verifies: S8, S1, S2, P1, P2, P4, MN3, D6-P1, D6-P6, D6-S1
 - Setup: SLEEPER, plugged in, `keep_awake` off. N21 is done. The user stops typing on Tue at 22:30:00. SHORT.
 - Expect: the laptop is asleep at 22:35, and nothing wakes it. The user opens it on Wed at 08:00:00 and types until 12:30. A window of svapna connects at 08:05:00. The run starts at 08:05:00 and ends `applied` at 08:15, for N22, with 5 requests and 58,000 tokens, while the user types. It isn't paused once. No other run starts before Wed 22:00. PW is empty from start to end.
@@ -358,8 +358,8 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | f | the last input is on Wed at 22:30 | Wed 22:40, with N23's budget |
   | g | dreams go off at 23:00, and on again on Mon 28 Dec at 12:00 | Mon 12:10, the same run |
   | h | as g, but on again on Wed 30 Dec at 12:00 | Wed 12:10, a new run; the old one is dropped |
-  | i | [D6-P6] as e, with a window connected | 07:00, on waking (S8) |
-  | j | [D6-P6] a window is connected, and the user types from 22:59 until Wed 09:00 | 05:00 (S8) |
+  | i | as e, with a window connected | 07:00, on waking (S8) |
+  | j | a window is connected, and the user types from 22:59 until Wed 09:00 | 05:00 (S8) |
   | k | as j, with `keep_awake` on | 09:10 (S3) |
 
 - Expect: as in the table. In a to g and i to k r1 isn't sent again, and the next request is r2.
@@ -422,7 +422,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect: in a and b the thread ends first, then the pipe goes, then the process. In c and d the pipe is held for 5 seconds in all, then the process ends. No second daemon opens the pipe, memory or `dreams\` before the first one's thread or process has ended: the log times never overlap. After the next start the state is the one before the run or the one after it, as in D1's WHOLE.
 - Runs: [I] **heavy**, needs git.
 
-**T-D6-62 A run by day steps aside for a task, not for the user** [D6-P6]
+**T-D6-62 A run by day steps aside for a task, not for the user**
 - Verifies: S8, S3, P1, P2, P4, O5, S7, B1, D6-P6, D6-S2, D6-A3
 - Setup: `keep_awake` off, plugged in, N22 due. A window connects on Wed at 09:00:00, and the user types all day until a row says otherwise. The calls r1, r2, r3 and g1. So r2 is sent at 09:02 and answered at 09:04.
 
@@ -493,7 +493,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   1. Started with the key absent. On Tue at 21:00:00 the user says yes, which is also the last input. The config, with `dreams.agreed` and the time in `dreams.agreed_at`, and the Run value are written in the same call. N21 is due: SHORT runs from 21:10 to 21:20. At 22:00 N22 is due, and it runs at once.
   2. The user says no in the middle of the second run at 22:03, and yes at 23:00:00. The same run goes on at 23:10.
   3. A yes whose config write fails (a locked file): the answer is an error, dreams stay off, there is no Run value and no request.
-  4. [D6-P6] From a fresh home, with a window connected and `keep_awake` off: the yes comes on Tue at 23:00:00, and the user types on until Thu 06:00. Nothing is sent before Thu 05:00:00, where the run starts by S8.
+  4. From a fresh home, with a window connected and `keep_awake` off: the yes comes on Tue at 23:00:00, and the user types on until Thu 06:00. Nothing is sent before Thu 05:00:00, where the run starts by S8.
 - Runs: [I].
 
 ## Budget (B)
@@ -786,7 +786,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Verifies: N5, S4, S8, PV4, I
 - Steps: windows A and B are open on Tue from 21:50. They go through: N21 done; due at 22:00, with input at 21:58; on battery; a task runs; the run starts and goes through its steps; a pause; the end; a failed run; memory `held`; dreams off.
 - Expect: `idle`; `waiting { input }`, `{ battery }`, `{ task }`; `running { step }` once for each step; `paused { why }`; `idle`; `waiting { retry }`; `waiting { memory }`; `idle`. Each answer has the tokens of tonight, equal to SPENT, and the cap. At 22:00 the tokens go back to 0. Each change reaches A and B once.
-- By day [D6-P6], with `keep_awake` off, N22 not done and the user typing from Wed 04:00 on. A and B count as windows. At 04:50 `waiting { input }`. At 05:00 `running { step }`, and no `paused { input }` while the typing goes on. A task: `paused { task }`, then `running` when it ends. Battery: `paused { battery }`, then `running` on mains. A leaves: still `running`, for B.
+- By day, with `keep_awake` off, N22 not done and the user typing from Wed 04:00 on. A and B count as windows. At 04:50 `waiting { input }`. At 05:00 `running { step }`, and no `paused { input }` while the typing goes on. A task: `paused { task }`, then `running` when it ends. Battery: `paused { battery }`, then `running` on mains. A leaves: still `running`, for B.
 - The relay's allow-list gains exactly `dream.now` and `dream.status`. Both are refused for a caller inside the agent's job, before anything is read. An unknown field gives -32602.
 - Runs: [I].
 
@@ -1020,7 +1020,7 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 
 ## Answered
 
-Paril, 23 Dec 2026: D6-P1 the user's choice, off unless ticked (O1, P4); D6-P2 to D6-P4 (a); D6-P5 yes, and the check is made (C3, C6). D6-P6 is open, and the cases marked with it are written for (a).
+Paril, 23 Dec 2026: D6-P1 the user's choice, off unless ticked (O1, P4); D6-P2 to D6-P4 (a); D6-P5 yes, and the check is made (C3, C6). D6-P6 (a), svapna's own window (S8).
 
 The rest was settled by the planner, 22 Dec 2026. All are rules in the spec now.
 

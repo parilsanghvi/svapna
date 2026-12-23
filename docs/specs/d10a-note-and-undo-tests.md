@@ -9,7 +9,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10a-note-and-undo.md` as it stands
 3. When a chat is deleted, its words go from everything a dream stored. What stays is what the dialog named.
 4. The note says what happened, in svapna's own fixed words, once, and from the next day on.
 
-(Q1) to (Q45) mark a place that a question settled, listed under [Answered](#answered). **[P1]**, **[D6-P6]** and **[D1-P2]** mark what rests on Paril's open answers D10a-P1 (the words), D6-P6 (working by day while svapna is open) and D1-P2 (30 days), written for the recommended answer.
+(Q1) to (Q45) mark a place that a question settled, listed under [Answered](#answered). **[P1]** marks what rests on Paril's open answer D10a-P1 (the words), written for the recommended answer.
 
 ## Conventions used by every case
 
@@ -205,7 +205,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | b | 26 Dec 02:00 | 26 Dec 05:00 |
   | c | 26 Dec 04:59:00 | 26 Dec 05:00 |
   | d | 26 Dec 05:00:00 | 27 Dec 05:00: a day has begun |
-  | e | 26 Dec 11:00, while svapna was open **[D6-P6]** | 27 Dec 05:00 |
+  | e | 26 Dec 11:00, while svapna was open | 27 Dec 05:00 |
   | f | 26 Dec 23:00 | 27 Dec 05:00 |
   | g | 26 Dec 09:20, by `/dream now` | 27 Dec 05:00 |
   | h | 26 Dec 01:00, by `/dream now` | 26 Dec 05:00 |
@@ -277,7 +277,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 **T-D10a-10 No path sends anything without the card's yes**
 - Verifies: CO4, CO5, D10a-R5, D10a-A2
 - Rows, how dreams stand: (a) not answered; (b) no; (c) the app closed with the card open, on five days; (d) `enabled = "yes"`, `1`, a damaged file; (e) `dream.setSettings { enabled: true }` after a, b and c; (f) the same with other, valid settings in one call; (f2) a yes, then off, then on again, both through `setSettings`; (g) `enabled = true` typed into the file by hand, with no stored yes (Q7); (h) a file from a machine where the yes named another provider.
-- Steps, for each row: an idle night from 22:00; a day with a window of svapna open, on mains **[D6-P6]**; `/dream now`; a restart with an open run whose answers are half there; a chat with an unread correction; three waiting items; an update of svapna.
+- Steps, for each row: an idle night from 22:00; a day with a window of svapna open, on mains; `/dream now`; a restart with an open run whose answers are half there; a chat with an unread correction; three waiting items; an update of svapna.
 - Expect: SC has no request and the meter no row with the role `dream` or `dreamSkeptic`. (e) `needsConsent` and `config.toml` is byte-identical; (f) the whole call is refused. (f2) off works, on gives `needsConsent`. (d), (g), (h) count as not answered. After a real yes the same home dreams that night, which shows that the setup could have sent something.
 - Runs: [I], PR1.
 
@@ -318,7 +318,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - [R] The card's words, against CO2's points:
   1. parts of the chats go to the model provider;
   2. the ones that are already there too, said only when there are any;
-  3. when: at night, or in quiet moments and while svapna is open by day **[D6-P6]**;
+  3. when: at night, or in quiet moments and while svapna is open by day;
   4. it uses the user's own key;
   5. what a usual day costs;
   6. the nightly limit;
@@ -978,7 +978,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | e | a file in it is locked for longer than the retry time, then b | the chat goes, the cleaning waits, no run starts; it is finished once the lock is gone |
   | f | b, with a cut at `P.old-half` and at `P.old` | gone after the restart; the end is the same as without a cut |
   | g | retention removes CH1 | stays (CD7) |
-  | h | nothing is deleted for 30 days **[D1-P2]** | gone by itself, by D1 SF6 |
+  | h | nothing is deleted for 30 days | gone by itself, by D1 SF6 |
 
 - Runs: [I], PR2.
 

@@ -10,7 +10,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10b-dream-screens.md` as it stands
 4. No screen gets in the way: not of typing, not of a chat, not of a permission question.
 5. When nothing happens, the screen says why and gives a way out.
 
-(Q1) to (Q39) mark a place that a question settled, listed under [Answered](#answered). **[P1]**, **[D6-P6]** and **[D1-P2]** mark what rests on Paril's open answers D10b-P1 (the words, judged with screenshots), D6-P6 (working by day while svapna is open) and D1-P2 (30 days), written for the recommended answer.
+(Q1) to (Q39) mark a place that a question settled, listed under [Answered](#answered). **[P1]** marks what rests on Paril's open answer D10b-P1 (the words, judged with screenshots), written for the recommended answer.
 
 ## Conventions used by every case
 
@@ -348,7 +348,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - Verifies: CS2, CS1, D10b-R1, RU5
 - [A] With SET-ASK these keys are all on the card, in view without a press or a link: `CS2.sends` with the provider's name, `CS2.when`, `CS2.key`, `CS2.cost`, `CS2.limit` with 150,000, `CS2.windows`, `CS2.typedOnly`. Then come the tick with `CS1.keepAwake`, and the buttons.
 - [A] `CS2.oldChats` is there when the user has a chat already, and not on a fresh install without one (Q33).
-- [R] `CS2.when` says both times: at night, or in quiet moments and while svapna is open by day **[D6-P6]**. No sentence says that svapna keeps the PC awake, but the tick's own.
+- [R] `CS2.when` says both times: at night, or in quiet moments and while svapna is open by day. No sentence says that svapna keeps the PC awake, but the tick's own.
 - [A] Another limit in `dream.settings`: the card shows that one.
 - [A] SET-OTHER: `CS2.otherProvider` leads, naming `other` as new and `gemini` as agreed, and `CS1.on` sends both names. The models change while the card is open (DCH, `providers: ["third"]`): the card is drawn anew and says `CS2.changed`. A press before that sends the names that were on screen, and the card is back at once for the new one.
 - [A] A provider's name is hostile: shown escaped on the card, and sent as it came.
@@ -565,7 +565,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - [A] A night ends, the note comes, a run fails: no Windows notification, no sound, no flash of the taskbar. FR sees no such command.
 - Runs: [A]. PR3; the last row PR2 too.
 
-**T-D10b-56 A dream that worked by day asks the next day [D6-P6]**
+**T-D10b-56 A dream that worked by day asks the next day**
 - Verifies: NT1, NT7, DP1, D10b-A3
 - [A] One window and W2X on one stateful FR. SET-ON, no unseen note:
   1. 26 Dec, 10:50. A dream works while the user types in c2. It ends at 11:00 (DCH), with a `needsYou` entry `accept` for HOLD and `from` 27 Dec 05:00.
@@ -663,7 +663,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
   | Answer | Words | Way out, and what its press does |
   |---|---|---|
-  | `input` | `RU3.input`; with `keepAwake: false` also `RU3.input.byDay` **[D6-P6]** | "Dream now": `dream.now` |
+  | `input` | `RU3.input`; with `keepAwake: false` also `RU3.input.byDay` | "Dream now": `dream.now` |
   | `task` | `RU3.task` | opens the chat whose task runs; with several, the newest |
   | `battery` | `RU3.battery` | "Dream now" |
   | `memoryHeld`, and `memory` while M5's status is `held` | `RU3.memoryHeld` | the Memory page with M5's card |
@@ -676,7 +676,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | `alreadyRunning` | `RU3.alreadyRunning` | the run on top |
   | `dreamStateUnavailable`, `damaged` or `newerFormat` | `RU3.dreamStateUnavailable` | "Start dreams fresh", which opens FRESH (T-D10b-55), and the log button |
   | `dreamStateUnavailable`, `guardFailed` | `RU3.dreamStateUnavailable` with the folder's path | the log button only |
-  | `idle` with SET-ON | `RU3.idle` (Q4, Q31): before 22:00, after the night's run, and after Stop; with `keepAwake: false` also `RU3.idle.byDay` **[D6-P6]** | "Dream now" |
+  | `idle` with SET-ON | `RU3.idle` (Q4, Q31): before 22:00, after the night's run, and after Stop; with `keepAwake: false` also `RU3.idle.byDay` | "Dream now" |
   | an unknown one | `RU3.other` | "Dream now" |
 
 - Expect: the words and the way out are there together, in text, and one at a time. "Dream now" that answers another row puts that row's words in place. When the cause ends (DST), the words go by themselves.
@@ -719,7 +719,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 **T-D10b-55 "Start dreams fresh"**
 - Verifies: RU6, RU3, RU2, D10b-A12
 - [A] With DSU(`damaged`) and DSU(`newerFormat`), DP has the button. With `guardFailed` it doesn't, and there is no other way to FRESH. While dream state can be read, it is nowhere.
-- [A] FRESH is built as M5's "Start memory fresh" (T-M5-73). It has `RU6.goes`: what was being checked or noted, the scores, the nights, and what the user rejected before it was a memory, which may come up once more. `RU6.stays`: every memory and the settings. `RU6.files`: the old files are set aside, hold words from the user's chats, and go with the next chat they delete or after 30 days **[D1-P2]**. `RU6.tonight`: tonight's limit then counts as used up.
+- [A] FRESH is built as M5's "Start memory fresh" (T-M5-73). It has `RU6.goes`: what was being checked or noted, the scores, the nights, and what the user rejected before it was a memory, which may come up once more. `RU6.stays`: every memory and the settings. `RU6.files`: the old files are set aside, hold words from the user's chats, and go with the next chat they delete or after 30 days. `RU6.tonight`: tonight's limit then counts as used up.
 - [A] The safe button is first and has the focus. It, Esc and Enter on it send nothing, and the focus is back on the button that opened FRESH.
 - [A] The other button: one `dream.startFresh { seen: "damaged" }`, the reason that DP showed (Q35). A double click sends one. While it runs, both buttons are off.
 - [A] Results:

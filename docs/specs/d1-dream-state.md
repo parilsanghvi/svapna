@@ -151,7 +151,7 @@ The way out when dream files are damaged or were written by a newer svapna (D1-P
   - a `/remember` record from before it makes no item (D9 C1), since an item the user removed would come back. It adds no source to another item either. The lines of the preferences box do make items, at once, with a new id and the time of the fresh start, also a line whose item the user had dropped.
 - **SF4 The night's budget.** What was spent tonight stood in the files that were set aside, so this night (D6 S1) counts as used up: `spent` says the night is full when a `fresh` line lies in it. The next model call comes after the next 22:00, and the cap holds.
 - **SF5 Scores** begin at 50 (D7 NU4). In `bench/`, a file from before `base` that was live once, by memory's history, was hidden for its stale code: the next dream brings it back (D3 `unbench`) with 50, also when the user edited it. Any other file from before `base` was only being checked: the next dream deletes it with the reason `dropped`, which is no rejection. One that the user edited, or that is `protected`, is left and named in the note.
-- **SF6 The old folder holds words from chats,** and nothing can clean it by parts. So it is deleted whole with the first chat the user deletes after it (D10a CD3), at once when a cleaning already waits, and by "Delete forever" (D12 HO6). Without any of these it goes 30 calendar days after it was set aside, at a daemon start or a `trim`. **[Paril, D1-P2]**
+- **SF6 The old folder holds words from chats,** and nothing can clean it by parts. So it is deleted whole with the first chat the user deletes after it (D10a CD3), at once when a cleaning already waits, and by "Delete forever" (D12 HO6). Without any of these it goes 30 calendar days after it was set aside, at a daemon start or a `trim`.
 - **SF7 What the user loses,** and the dialog says so (D10b RU6): what was being checked or waiting, the scores, the nights and their notes, and what they rejected before it was a memory: svapna may bring that up once more. What stays: every memory, what was rejected as a memory (its tombstone), the consent and the settings.
 
 ## Additions to M1 and the store (MA), PR1
@@ -233,6 +233,7 @@ All run in temporary svapna homes with real git and no model calls.
   - (a) They go by themselves after 30 days, and the dialog says so.
   - (b) They stay until you delete a chat, or the folder by hand.
   - **Recommended: (a),** by Fable and the planner. Nobody needs damaged files for longer, and nobody would think of them.
+  - **Paril, 23 Dec 2026: (a).**
 
 ## Settled by the reviewer
 

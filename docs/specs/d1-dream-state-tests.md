@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d1-dream-state.md` as updated on 22
 
 **What must hold for the user.** A dream runs at night with nobody watching. So it happens completely or not at all, it never undoes what the user did meanwhile, and it never loses a model answer the user paid for. Every case below serves one of these three.
 
-The questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 "Starting fresh" (SF) was added, after Paril chose D1-P1 (a). D1-P2, how long the set-aside files stay, is open with him: T-D1-84 rests on it.
+The questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 "Starting fresh" (SF) was added, after Paril chose D1-P1 (a). So is D1-P2 (a), 30 days for the set-aside files.
 
 ## Conventions used by every case
 
@@ -721,7 +721,7 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 - Expect: in (a) to (f) no `dreams.broken-*` folder is left, whole or in part; in (b) this comes right after FRESH, without another delete. In (e) only the links' own names go: SNAP(V) keeps its files and bytes, link counts aside. The new `dreams\` keeps its `fresh` line and `status()` stays `ready`. In (a) a `memory.broken-<time>\` folder beside it is untouched. In (g) ASIDE is byte-identical the next day.
 - Runs: [I], the symlink needs DM.
 
-**T-D1-84 The old folder goes after 30 days [D1-P2, open with Paril]**
+**T-D1-84 The old folder goes after 30 days**
 - Verifies: SF6, F5 (deleting), D1-P2, D1-A12.
 - Written for the recommended answer (a). Zone +05:30. FRESH at T0, which is 23 Dec local. The user deletes no chat. ASIDE holds a junction to a folder in V.
 - Rows: (a) `trim` at `2027-01-21T18:29:59Z` (day 29); (b) a restart at that time; (c) `trim` at `2027-01-21T18:30:00Z` (day 30); (d) a restart at that time, with dreams off; (e) as c, with a second set-aside folder from 24 Dec; (f) `trim` with FC set back to before T0.

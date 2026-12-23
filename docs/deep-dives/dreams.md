@@ -468,9 +468,9 @@ Paril answered the 21 questions that the twelve specs left open. Where they diff
 | When the user is asked (Q14) | At the first start, as part of setup | D10a CO1 |
 | The settings (Q14) | At the foot of the Dreams page | D10b CS3 |
 | Whether dreams help (Q11) | Shown to users too, on the Dreams page | D8 SH3, D10b DP6 |
-| Damaged dream files | A button "Start dreams fresh" | D1 SF, D10b RU6 |
+| Damaged dream files | A button "Start dreams fresh". The old files are set aside and deleted after 30 days | D1 SF, D10b RU6 |
 | The five trial nights (section 17) | They work on a separate copy, and pass by D5's rule | D6 T2, D5 TN2 |
 | The golden set | Passes by D11's rule, and a live run may cost about $2.50 | D11 MT4, RU2 |
 | The words the agent reads | Approved as written | D3 WK, D9 TX |
 
-Still with Paril: what "whenever next window opens" means (D6-P6), how long set-aside dream files stay (D1-P2), whether "Delete forever" names other memories that rest on the same sentence (D12-P3), the golden set's answers (D11-P1), and the words of the screens, with screenshots.
+Still with Paril: whether "Delete forever" names other memories that rest on the same sentence (D12-P3), the golden set's answers (D11-P1), and the words of the screens, with screenshots.
