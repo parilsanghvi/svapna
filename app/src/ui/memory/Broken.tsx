@@ -75,6 +75,20 @@ export function FreshButton({ store }: { store: AppStore }) {
   );
 }
 
+// LD8, UN4: a fresh start refused after its dialog was closed.
+export function FreshRefused({ store }: { store: AppStore }) {
+  const refused = useAppState(store, (s) =>
+    s.memory.refused?.press === "fresh" && s.memory.dialog === null
+      ? s.memory.refused.words
+      : null,
+  );
+  return refused === null ? null : (
+    <p className="memory-danger">
+      <Sentence words={refused} />
+    </p>
+  );
+}
+
 export function BrokenBar({
   store,
   status,
@@ -87,10 +101,12 @@ export function BrokenBar({
   return (
     <div className="save-bar" role="group" aria-label={BROKEN_COPY.title}>
       <div className="save-bar-inner">
+        <FreshRefused store={store} />
         <div className="actions">
           <Button
             kind="primary"
-            disabled={!connected || press !== null}
+            disabled={!connected || (press !== null && press !== "recheck")}
+            aria-disabled={press === "recheck"}
             onClick={() => {
               store.memory.recheck();
             }}

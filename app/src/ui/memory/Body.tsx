@@ -264,10 +264,10 @@ export function BodySection({
           </div>
         )}
       </div>
-      {!empty && (outside || !can) && (
+      {(outside || (!empty && !can)) && (
         <div id={why} className="memory-note">
           {outside && <div>{NODE_COPY.outside}</div>}
-          {!can && <div>{NODE_COPY.hides}</div>}
+          {!empty && !can && <div>{NODE_COPY.hides}</div>}
         </div>
       )}
       {empty ? (

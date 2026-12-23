@@ -185,6 +185,16 @@ export const REF_COPY = {
   ] as Words,
 };
 
+// ND-22, ND-23: how the lines that say a reference is out of date start.
+export const OUT_OF_DATE: ReadonlySet<unknown> = new Set(
+  [
+    REF_COPY.fileGoneOn(""),
+    REF_COPY.fileGone,
+    REF_COPY.nameGoneOn("", ""),
+    REF_COPY.nameGone(""),
+  ].map(([start]) => start),
+);
+
 const NO_CHECKOUT =
   "Not checked: svapna doesn't know where this project's folder is now.";
 const NO_GIT = "Not checked: git is missing or too old.";

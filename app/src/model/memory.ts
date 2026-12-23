@@ -26,6 +26,7 @@ import {
   LOAD_COPY,
   NOT_CHECKED,
   OUTSIDE_COPY,
+  OUT_OF_DATE,
   REFUSED_COPY,
   REF_COPY,
   UNCHECKED,
@@ -493,6 +494,9 @@ export function refLines(
         ? REF_COPY.nameGoneOn(name, branch)
         : REF_COPY.nameGone(name);
     }
+    if (s.atTip === "none" && s.atCommit === "commitMissing") {
+      return null;
+    }
     if (
       s.atTip === "unchecked" ||
       s.symbol === "unchecked" ||
@@ -531,16 +535,15 @@ export function notSettled(lines: readonly Words[]): boolean {
 // KB5, TR-13b: what the end of a pressed code check says, once for the page.
 export function checkEnd({ page, data, refs }: MemoryVisit): string {
   const list = page.kind === "list";
-  const unchecked = list
-    ? checkLine(refs) === "failed"
-    : (data?.node?.node.codeRefs ?? []).some((ref, i) =>
-        refLines(ref, refs, i).some((line) => UNCHECKED.has(line[0])),
-      );
+  const shown = (data?.node?.node.codeRefs ?? []).map((ref, i) =>
+    refLines(ref, refs, i),
+  );
+  const saying = (starts: ReadonlySet<unknown>) =>
+    shown.filter((lines) => lines.some(([start]) => starts.has(start))).length;
+  const unchecked = list ? checkLine(refs) === "failed" : saying(UNCHECKED) > 0;
   return unchecked
     ? LIST_COPY.notChecked
-    : LIST_COPY.checked(
-        list ? staleIds(refs).size : refs.refs.filter((r) => r.stale).length,
-      );
+    : LIST_COPY.checked(list ? staleIds(refs).size : saying(OUT_OF_DATE));
 }
 
 // ND7a: what a version did, in words that never credit the user with another memory's change.

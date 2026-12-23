@@ -40,7 +40,7 @@ import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Panel } from "../parts/Panel";
 import { CutList, Path, ScopeName, Sentence, StandIn, Title } from "./Bits";
-import { FreshButton } from "./Broken";
+import { FreshButton, FreshRefused } from "./Broken";
 
 // PB1: what a problem is about, its field, then PB's words.
 export function Problems({
@@ -537,6 +537,7 @@ export function OutsideBar({
             <Sentence words={refused} />
           </p>
         )}
+        <FreshRefused store={store} />
         <div className="actions">
           {canRevert ? (
             <Button

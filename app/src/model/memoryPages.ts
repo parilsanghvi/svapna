@@ -139,16 +139,40 @@ function sameChange(card: OutsideCard, status: MemoryStatus): boolean {
   );
 }
 
+// UN1, PB-60b: how many problems the reason lists, or null for none.
+function reasonCount(status: MemoryStatus | null): string | null {
+  const n =
+    (status?.reason?.problems?.length ?? 0) + (status?.reason?.more ?? 0);
+  return n === 0 ? null : REFUSED_COPY.problemCount(n);
+}
+
+function sameProblems(a: MemoryStatus, b: MemoryStatus): boolean {
+  const list = ({ reason }: MemoryStatus) =>
+    JSON.stringify([reason?.problems ?? [], reason?.more ?? 0]);
+  return list(a) === list(b);
+}
+
+// UN1, UN2: the count goes in the same announcement as the words before it.
+function withCount(said: string, status: MemoryStatus): string {
+  const count = reasonCount(status);
+  return count === null
+    ? said
+    : `${said}${said.endsWith(".") ? "" : "."} ${count}`;
+}
+
 // KB5: what a change of memory's state says, when it says anything.
 function turned(was: MemoryStatus | null, now: MemoryStatus): string | null {
-  if (was?.state === now.state) {
+  if (
+    was?.state === now.state &&
+    (reasonCount(now) === null || sameProblems(was, now))
+  ) {
     return null;
   }
   switch (now.state) {
     case "held":
       return OUTSIDE_COPY.title;
     case "unavailable":
-      return gitIsWhy(now) ? null : BROKEN_COPY.title;
+      return gitIsWhy(now) ? null : withCount(BROKEN_COPY.title, now);
     case "ok":
       return was?.state === "held"
         ? OUTSIDE_COPY.ended
@@ -1419,7 +1443,9 @@ export class MemoryPages {
     if (status.state !== "ok") {
       const still = press === "recheck" && status.state === "unavailable";
       this.patch({ still });
-      const text = still ? BROKEN_COPY.still : turned(was, status);
+      const text = still
+        ? withCount(BROKEN_COPY.still, status)
+        : turned(was, status);
       if (text !== null) {
         this.say(text);
       }
