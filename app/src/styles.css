@@ -1544,7 +1544,7 @@ hr.task-start {
 
 .held-changes {
   margin: var(--space-1) 0;
-  padding-left: var(--space-4);
+  padding-left: var(--space-5);
   max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
 }
