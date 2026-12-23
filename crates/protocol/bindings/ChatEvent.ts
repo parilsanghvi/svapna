@@ -32,6 +32,7 @@ import type { TaskClosedAs } from "./TaskClosedAs";
 import type { TaskClosedBy } from "./TaskClosedBy";
 import type { TaskFlag } from "./TaskFlag";
 import type { TaskGate } from "./TaskGate";
+import type { TaskMemory } from "./TaskMemory";
 import type { TaskReview } from "./TaskReview";
 import type { TaskRunState } from "./TaskRunState";
 import type { TaskUsage } from "./TaskUsage";
@@ -426,7 +427,15 @@ usage?: TaskUsage | null,
 /**
  * The task's review level and why; present exactly when it has a commit (O6 D1, P1).
  */
-review?: TaskReview | null, } | { "type": "taskDiscarded", 
+review?: TaskReview | null, 
+/**
+ * The memories the agent said shaped its work, in the order it did; absent for none (M3 DV1).
+ */
+memories?: Array<TaskMemory> | null, 
+/**
+ * How many more there were; absent for none (M3 DV1).
+ */
+memoriesMore?: number | null, } | { "type": "taskDiscarded", 
 /**
  * The task.
  */

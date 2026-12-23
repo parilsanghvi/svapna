@@ -221,6 +221,9 @@ async fn t88_every_close() {
                 want
             };
             assert_eq!(fm(&w, &chat), want, "{what}");
+            let names = used.then(|| named(&[A1, U1]));
+            let event = closed(&w, &chat);
+            assert_eq!(event.get("memories"), names.as_ref(), "{what}");
             let closed = finished(&w, &chat).pop().expect("a close");
             assert_eq!(closed["closedAs"], closed_as, "{what}");
             w.stop().await;
@@ -269,6 +272,8 @@ async fn t89_after_a_crash() {
         let want = expected(&w.sm(&chat), &got, &w.starts(&chat)[0]["model"]);
         assert_eq!(whole.len(), 1);
         assert_eq!(whole[0]["memory"], want);
+        let names = named(&[A1, U1]);
+        assert_eq!(closed(&w, &chat)["memories"], names);
         let close = seq_of(&w.d().messages(&chat), "taskFinished");
         let stopped = w.stop().await;
         let home = stopped.lab.home.clone();
@@ -301,6 +306,7 @@ async fn t89_after_a_crash() {
                 "{cut}"
             );
         }
+        assert_eq!(closed(&w, &chat)["memories"], names, "{cut}: T-M3-95");
         let once = (w.d().messages(&chat), w.d().tasks(&chat));
         w = w.restart(&opts).await;
         assert_eq!(

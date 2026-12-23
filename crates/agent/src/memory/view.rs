@@ -7,7 +7,7 @@ use std::time::Instant;
 use svapna_memory::limits::OPEN_OUTPUT_BYTES;
 use svapna_memory::{
     CommitId, FileEntry, MemoryError, MemoryPath, MemoryView, NodeId, PathKind, Record, Scope,
-    Tree, TreeView, render_open,
+    TextKind, Tree, TreeView, check_text, render_open,
 };
 use svapna_store::ProjectId;
 
@@ -78,14 +78,14 @@ impl RunView {
         }))
     }
 
-    /// Runs one call's reads together, within [`READ_LIMIT`].
+    /// Runs reads for one call together, until `deadline`.
     async fn read<T: Send + 'static>(
         &self,
         commit: CommitId,
+        deadline: Instant,
         cancel: &CancelToken,
         read: impl FnOnce(&Pinned<'_>) -> Result<T, MemoryError> + Send + 'static,
     ) -> Answer<T> {
-        let deadline = Instant::now() + READ_LIMIT;
         let Some(lent) = self.source.as_ref().and_then(|lend| lend()) else {
             tracing::warn!("memory is closed; a memory call goes without it");
             return Answer::Unavailable;
@@ -122,7 +122,8 @@ impl RunView {
         };
         let kept = self.nodes.clone();
         let project = self.project.clone();
-        let read = self.read(commit, cancel, move |pinned| {
+        let deadline = Instant::now() + READ_LIMIT;
+        let read = self.read(commit, deadline, cancel, move |pinned| {
             open(pinned, &id, kept, &project)
         });
         match read.await {
@@ -140,6 +141,7 @@ impl RunView {
     pub(crate) async fn scopes(
         &self,
         ids: &[String],
+        deadline: Instant,
         cancel: &CancelToken,
     ) -> Answer<Vec<Option<UsedScope>>> {
         let commit = match self.pin {
@@ -148,12 +150,36 @@ impl RunView {
             Pin::Unreadable => return Answer::Unavailable,
         };
         let ids: Vec<_> = ids.iter().map(|id| NodeId::parse(id)).collect();
-        self.read(commit, cancel, move |pinned| {
+        self.read(commit, deadline, cancel, move |pinned| {
             let tree = pinned.tree()?;
             let scope_of = |id: Option<NodeId>| pinned.scope_of(&tree, &id?).map(UsedScope::from);
             Ok(ids.into_iter().map(scope_of).collect())
         })
         .await
+    }
+
+    /// The title of a memory the task can see, `None` when it can't be read before `deadline` or a Stop, or the app couldn't show it as a line (MA2, DV2).
+    pub(crate) async fn title(
+        &self,
+        id: &str,
+        scope: UsedScope,
+        deadline: Instant,
+        cancel: &CancelToken,
+    ) -> Option<String> {
+        let (Pin::At(commit), Some(id)) = (self.pin, NodeId::parse(id)) else {
+            return None;
+        };
+        let read = self.read(commit, deadline, cancel, move |pinned| {
+            let scope = match scope {
+                UsedScope::User => &Scope::User,
+                UsedScope::Project => &pinned.project,
+            };
+            Ok(pinned.node(scope, &id)?.map(|node| node.title))
+        });
+        let Answer::Given(title) = read.await else {
+            return None;
+        };
+        title.filter(|title| check_text(title, TextKind::Line).is_ok())
     }
 }
 

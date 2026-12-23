@@ -1560,6 +1560,7 @@ impl Loop {
                     task_gate,
                     usage,
                     review.map(|r| r.review),
+                    memory.as_ref(),
                 ),
                 stored,
             )

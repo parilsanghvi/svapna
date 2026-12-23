@@ -31,7 +31,7 @@ pub use chat::{
     QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
     StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
     TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
-    TaskClosedBy, TaskRunState, ToolResultOutcome,
+    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
