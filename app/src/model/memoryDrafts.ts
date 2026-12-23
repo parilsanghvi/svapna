@@ -100,6 +100,7 @@ export interface Draft {
   pending: Fresh | null;
   notice: DraftNotice | null;
   lost: boolean;
+  unsure: boolean;
   underGone: boolean;
   words: Words | null;
   errors: Partial<Record<ErrorPlace, Words>>;
@@ -301,6 +302,7 @@ export function newDraft(
     pending: null,
     notice: null,
     lost: false,
+    unsure: false,
     underGone: false,
     words: null,
     errors: {},
@@ -352,7 +354,7 @@ export function isChanged(d: Draft): boolean {
 
 // FM6, FM9: a form that was only looked at leaves no draft behind; one whose save was lost does.
 export function isKept(d: Draft, saving: string | null): boolean {
-  return isChanged(d) || d.lost || d.notice === "lost" || d.key === saving;
+  return isChanged(d) || d.lost || d.unsure || d.key === saving;
 }
 
 // FM7, FM9: the fields that show what is stored now.
@@ -428,7 +430,8 @@ export function settle(
     return { ...d, notice: "deleted", pending: null, lost: false, words: null };
   }
   const { form } = d.page;
-  const next: Draft = { ...d, fresh };
+  const unsure = d.lost || d.unsure;
+  const next: Draft = { ...d, fresh, unsure };
   const taken: Draft = {
     ...next,
     base: fresh.commit,
@@ -456,7 +459,13 @@ export function settle(
   }
   const own = FIELDS[form];
   if (own.every((f) => sameField(f, d.start, fresh.values))) {
-    return { ...taken, start: fresh.values, notice: null };
+    const still = unsure && form !== "edit";
+    return {
+      ...taken,
+      start: fresh.values,
+      notice: still ? "lost" : null,
+      unsure: still,
+    };
   }
   if (d.lost && own.every((f) => sameField(f, d.now, fresh.values, true))) {
     return "saved";
@@ -466,21 +475,25 @@ export function settle(
     pending: fresh,
     lost: false,
     words: null,
-    notice: d.lost || d.notice === "lost" ? "lost" : "changed",
+    notice: unsure ? "lost" : "changed",
   };
 }
 
-const CALM = {
-  pending: null,
-  notice: null,
-  lost: false,
-  words: null,
-} as const;
-
-// FM7: the text stays, and what the form doesn't show comes from the stored memory.
+// FM7, FM9: the text stays, and only an edit's answer is settled by it.
 export function keepText(d: Draft): Draft {
   const fresh = d.pending ?? d.fresh;
-  return { ...d, ...CALM, base: fresh.commit, start: fresh.values, fresh };
+  const unsure = d.unsure && d.page.form !== "edit";
+  return {
+    ...d,
+    pending: null,
+    notice: unsure ? "lost" : null,
+    lost: false,
+    unsure,
+    words: null,
+    base: fresh.commit,
+    start: fresh.values,
+    fresh,
+  };
 }
 
 export function reloadText(d: Draft): Draft {
@@ -638,11 +651,23 @@ const isBlank = ({ title, summary, openWhen }: Values): boolean =>
 export interface SaveState {
   on: boolean;
   words: Words | null;
+  lost: string | null;
+}
+
+// FM9: a save that may have worked is said beside Save, whole while a second press could save it twice.
+export function saveState(d: Draft, can: boolean): SaveState {
+  const { on, words } = saveReason(d, can);
+  const told = d.pending !== null || d.notice === "deleted";
+  return {
+    on,
+    words,
+    lost: !d.unsure || told ? null : on ? FORM_COPY.lost : FORM_COPY.lostShort,
+  };
 }
 
 // FM5, FM7, LN7, DR5: whether Save is on, and the reason beside it when the form has one.
-export function saveState(d: Draft, can: boolean): SaveState {
-  const off = (words: string | null = null): SaveState => ({
+function saveReason(d: Draft, can: boolean): Omit<SaveState, "lost"> {
+  const off = (words: string | null = null) => ({
     on: false,
     words: words === null ? null : [words],
   });
@@ -672,7 +697,7 @@ export function saveState(d: Draft, can: boolean): SaveState {
       (lists || !isBlank(d.now)) &&
       (!(lists || form === "edit") || isChanged(d)) &&
       (form !== "group" || (length >= 1 && length <= GROUP_LIMIT)),
-    words: d.words ?? (d.notice === "lost" ? [FORM_COPY.lostShort] : null),
+    words: d.words,
   };
 }
 
@@ -984,10 +1009,11 @@ export function noticeWords(d: Draft): string | null {
 // KB5: what a form says that is announced: its notice, else its first line about a refusal.
 export function draftLine(d: Draft): Words | null {
   const notice = noticeWords(d);
+  const refused = Object.values(d.errors)[0] ?? d.words;
   return (
+    (d.notice === "lost" ? refused : null) ??
     (notice === null ? null : [notice]) ??
     (d.underGone ? [FORM_COPY.parentGone] : null) ??
-    Object.values(d.errors)[0] ??
-    d.words
+    refused
   );
 }

@@ -174,7 +174,8 @@ export class MemoryEdits {
       return;
     }
     const told =
-      next.notice !== null ||
+      (next.notice !== null &&
+        (next.notice !== d.notice || next.pending !== d.pending)) ||
       (next.underGone && !d.underGone) ||
       next.errors !== d.errors;
     this.put(asked && told ? { ...next, toProblem: next.toProblem + 1 } : next);
@@ -255,11 +256,7 @@ export class MemoryEdits {
     ) {
       return;
     }
-    this.put({
-      ...d,
-      words: null,
-      notice: d.notice === "lost" ? null : d.notice,
-    });
+    this.put({ ...d, words: null });
     const { method, params } = saveRequest(d);
     const end = await this.host.write("save", method, params, d.key);
     if (end === null) {

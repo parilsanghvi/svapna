@@ -2228,9 +2228,23 @@ hr.task-start {
   text-align: right;
 }
 
-.memory .save-bar .actions > p {
+.memory .save-bar-inner {
+  container-type: inline-size;
+}
+
+.memory-why {
   flex: 1 1 8rem;
+}
+
+.memory .memory-why > p {
   margin: 0;
+}
+
+@container (width < 30rem) {
+  .memory-why {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 
 .memory-add-mark {

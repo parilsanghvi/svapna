@@ -27,6 +27,7 @@ import { type Go, Marks, MemoryLinkButton, Sentence, StandIn } from "./Bits";
 
 // LD8: the lines at the top of the page that a disabled button refers to.
 export const SIGN_ID = "memory-sign";
+export const UNDER_ID = "memory-under";
 export const HELD_ID = "memory-held";
 export const WRITING_ID = "memory-writing";
 
@@ -96,10 +97,9 @@ export function FormButton({
   const { off, about } = useWriteOff(store);
   const draft = useDraft(store, visit, page);
   const waits = off && draft === null;
-  const ok = useAppState(store, (s) => s.memory.status?.state === "ok");
   return (
     <Button
-      kind={kind === "primary" && !ok ? "secondary" : kind}
+      kind={kind}
       {...(className === undefined ? {} : { className })}
       data-from={`form:${page.form}`}
       disabled={disabled || waits}

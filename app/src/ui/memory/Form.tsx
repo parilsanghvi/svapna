@@ -57,7 +57,7 @@ import { Notice } from "../parts/Notice";
 import { type Go, Sentence, StandIn, Title } from "./Bits";
 import { Picker } from "./Picker";
 import { ProblemBox, placeError } from "./Problem";
-import { headingText, useWriteOff } from "./Writes";
+import { UNDER_ID, headingText, useWriteOff } from "./Writes";
 
 export interface FormProps {
   store: AppStore;
@@ -213,10 +213,10 @@ function Under({ store, d, locked }: FormProps) {
         {FORM_COPY.under}
       </span>
       <Button
-        id={id}
+        id={UNDER_ID}
         className="memory-under-pick"
         aria-haspopup="dialog"
-        aria-labelledby={`${id}-label ${id}`}
+        aria-labelledby={`${id}-label ${UNDER_ID}`}
         aria-describedby={error === null ? undefined : `${id}-error`}
         data-problem={error === null ? undefined : ""}
         disabled={locked}
@@ -599,6 +599,13 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const id = useId();
   const state = saveState(d, !off);
   const restore = d.page.form === "restore";
+  const why = state.words !== null || state.lost !== null;
+  const unplaced = d.fresh.restore?.deleted === true && d.now.under === null;
+  const reasons = [
+    why ? id : "",
+    unplaced ? UNDER_ID : "",
+    off && !why ? (about ?? "") : "",
+  ].filter((part) => part !== "");
   return (
     <div className="save-bar" role="group" aria-label={headingText(d)}>
       <div className="save-bar-inner">
@@ -607,13 +614,7 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
             kind="primary"
             aria-disabled={saving || !state.on}
             aria-describedby={
-              saving
-                ? undefined
-                : state.words !== null
-                  ? id
-                  : off
-                    ? about
-                    : undefined
+              saving || reasons.length === 0 ? undefined : reasons.join(" ")
             }
             onClick={() => {
               void store.memory.edits.save();
@@ -625,10 +626,15 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
                 ? WRITE_COPY.restore
                 : FORM_COPY.save}
           </Button>
-          {state.words !== null && !saving && (
-            <p id={id} className={d.words === null ? "help" : "memory-danger"}>
-              <Sentence words={state.words} />
-            </p>
+          {why && !saving && (
+            <div id={id} className="memory-why">
+              {state.words !== null && (
+                <p className={d.words === null ? "help" : "memory-danger"}>
+                  <Sentence words={state.words} />
+                </p>
+              )}
+              {state.lost !== null && <p className="help">{state.lost}</p>}
+            </div>
           )}
           <Button
             kind="ghost"
