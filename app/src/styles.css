@@ -482,6 +482,8 @@ input[type="checkbox"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-1);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
 }
 
 .menu:focus {
@@ -709,7 +711,7 @@ input[type="checkbox"] {
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-right: var(--hit-min);
-  line-height: var(--hit-min);
+  line-height: max(var(--hit-min), 1.4em);
 }
 
 .chat-meta {
@@ -1641,9 +1643,22 @@ hr.task-start {
   color: var(--muted);
 }
 
+.chat-item {
+  anchor-name: --row;
+  anchor-scope: --row;
+}
+
 .row-menu {
-  right: var(--space-2);
-  top: 100%;
+  position: fixed;
+  position-anchor: --row;
+  top: calc(anchor(top) + var(--hit-min) + var(--space-1));
+  right: anchor(right);
+  position-try-fallbacks: --above-row;
+}
+
+@position-try --above-row {
+  top: auto;
+  bottom: max(var(--space-1), anchor(bottom));
 }
 
 .rules-changes {
