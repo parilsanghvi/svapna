@@ -1446,7 +1446,7 @@ Every [A] case also checks, at its end:
 **T-M5-153 The line**
 - Verifies: TL1, M5-A14, ES9.
 - [A] FIN-M with A1, U1: after the divider's check lines, one line: the agent's label, TL-1, then both titles in order, each a link. With one memory, one title.
-- [A] The line is the divider's last: the check lines and the Usage line, when shown, all come before it, with the strip open and folded.
+- [A] The line stands after every line of svapna's own; only a completion judge's reasons may follow it. The check lines and the Usage line, when shown, all come before it, with the strip open and folded.
 - [A] Each title is in quotation marks, in the text and in the link's accessible name. A memory titled `and 12 more` is told apart from TL-2 by its marks. TL-3 has none.
 - [A] No `memories` field, or an older event: no line and no label.
 - [A] 50 memories and `memoriesMore: 7`: 50 links and TL-2 with 7.
