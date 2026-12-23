@@ -1,7 +1,7 @@
-// The card for project settings changed outside svapna or that svapna can't read, on every surface that waits on them (O9 H).
+// Project settings changed outside svapna or that svapna can't read: the settings page's card, and one line on every other surface that waits on them (O9 H, UI-1 HC).
 import type { ConfigChange } from "../generated/ConfigChange";
 import type { ConfigProblem } from "../generated/ConfigProblem";
-import { type ChangeLine, changeLines } from "../model/config";
+import { type ChangeGroup, changeGroups } from "../model/config";
 import {
   CHECK_ATTRIBUTE_LABEL,
   CONFIG_FIELD_LABEL,
@@ -39,68 +39,104 @@ function Attribute({ name }: { name: string | null | undefined }) {
   return <>{CHECK_ATTRIBUTE_LABEL[name ?? ""] ?? ""}</>;
 }
 
-function Whole({ change, value }: { change: ConfigChange; value: string }) {
+function Field({ change }: { change: ConfigChange }) {
+  const label = CONFIG_FIELD_LABEL[change.field];
+  return label === undefined ? null : (
+    <>
+      {label}
+      {": "}
+    </>
+  );
+}
+
+function FromTo({ change: c }: { change: ConfigChange }) {
   return (
     <>
-      {change.change === "added"
-        ? HELD_CONFIG_COPY.added
-        : HELD_CONFIG_COPY.removed}
-      {CONFIG_FIELD_LABEL[change.field] ?? <Escaped text={change.field} />}
-      {": "}
-      <code>
-        <Escaped text={value} />
-      </code>
+      <Value field={c.field} text={c.before} />
+      {" → "}
+      <Value field={c.field} text={c.after} />
     </>
   );
 }
 
 // H3: a knob, a glob, a check by attribute, or the checks' order, by its label and never its raw name.
-function Change({ line: { first: c, attributes } }: { line: ChangeLine }) {
+function What({ first: c, entries }: ChangeGroup) {
   if (c.attribute === "order") {
-    return <li>{HELD_CONFIG_COPY.reordered}</li>;
+    return <>{HELD_CONFIG_COPY.reordered}</>;
   }
-  if (attributes.length > 0) {
+  const check = typeof c.check === "string" ? c.check : null;
+  if (c.change !== "added" && c.change !== "removed") {
+    if (check === null) {
+      return (
+        <>
+          <Field change={c} />
+          <FromTo change={c} />
+        </>
+      );
+    }
     return (
-      <li>
-        <Whole change={c} value={c.check ?? ""} />
+      <>
+        <code>
+          <Escaped text={check} />
+        </code>
+        {": "}
+        {entries.length === 1 && (
+          <>
+            <Attribute name={c.attribute} /> <FromTo change={c} />
+          </>
+        )}
+      </>
+    );
+  }
+  const whole = check ?? c.after ?? c.before ?? "";
+  return (
+    <>
+      {c.change === "added" ? HELD_CONFIG_COPY.added : HELD_CONFIG_COPY.removed}
+      <Field change={c} />
+      <code>
+        <Escaped text={whole} />
+      </code>
+    </>
+  );
+}
+
+function Change({ group }: { group: ChangeGroup }) {
+  const { first, entries, loosens, runs } = group;
+  const changed = first.change !== "added" && first.change !== "removed";
+  const listed =
+    typeof first.check === "string" &&
+    first.attribute !== "order" &&
+    (!changed || entries.length > 1);
+  return (
+    <li>
+      <What {...group} />
+      {loosens && (
+        <>
+          {" "}
+          <span className="mark">{HELD_CONFIG_COPY.loosens}</span>
+        </>
+      )}
+      {runs && (
+        <>
+          {" "}
+          <span className="mark">{HELD_CONFIG_COPY.runs}</span>
+        </>
+      )}
+      {listed && (
         <ul>
-          {attributes.map((a) => (
-            <li key={a.attribute}>
-              <Attribute name={a.attribute} />
-              {": "}
-              <Value field={c.field} text={a.after ?? a.before} />
+          {entries.map((c, i) => (
+            <li key={i}>
+              <Attribute name={c.attribute} />
+              {changed ? " " : ": "}
+              {changed ? (
+                <FromTo change={c} />
+              ) : (
+                <Value field={c.field} text={c.after ?? c.before} />
+              )}
             </li>
           ))}
         </ul>
-      </li>
-    );
-  }
-  if (c.change !== "changed") {
-    return (
-      <li>
-        <Whole change={c} value={c.after ?? c.before ?? ""} />
-      </li>
-    );
-  }
-  return (
-    <li>
-      {typeof c.check === "string" ? (
-        <>
-          <code>
-            <Escaped text={c.check} />
-          </code>
-          {": "}
-          <Attribute name={c.attribute} />{" "}
-        </>
-      ) : (
-        <>
-          {CONFIG_FIELD_LABEL[c.field] ?? <Escaped text={c.field} />}
-          {": "}
-        </>
       )}
-      <Value field={c.field} text={c.before} />
-      {" → "}
-      <Value field={c.field} text={c.after} />
     </li>
   );
 }
@@ -123,13 +159,34 @@ function Problem({ problem }: { problem: ConfigProblem | null | undefined }) {
   );
 }
 
-// H2: under the status line, one line and the way to the card, never the changes or Acknowledge.
-export function HeldConfigLine({
+function OpenSettings({
   store,
   projectId,
 }: {
   store: AppStore;
   projectId: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        store.openSettings(projectId);
+      }}
+    >
+      {HELD_CONFIG_COPY.open}
+    </button>
+  );
+}
+
+// H2 under the status line, or HC1 above a composer and at the draft form's top: the way to the card, never the changes or Acknowledge.
+export function HeldConfigLine({
+  store,
+  projectId,
+  place,
+}: {
+  store: AppStore;
+  projectId: string;
+  place: "status" | "pane";
 }) {
   const state = useAppState(
     store,
@@ -140,23 +197,26 @@ export function HeldConfigLine({
     return null;
   }
   const unreadable = state === "unreadable";
+  const pane = place === "pane";
+  const after = unreadable
+    ? pane
+      ? HELD_CONFIG_COPY.chatUnreadable
+      : "."
+    : pane
+      ? HELD_CONFIG_COPY.chatChanged
+      : HELD_CONFIG_COPY.waits;
   return (
-    <div className="notice held-config">
-      {unreadable
-        ? HELD_CONFIG_COPY.unreadableBefore
-        : HELD_CONFIG_COPY.changedBefore}
-      <code>
-        <Escaped text={project} />
-      </code>
-      {unreadable ? "." : HELD_CONFIG_COPY.waits}{" "}
-      <button
-        type="button"
-        onClick={() => {
-          store.openSettings(projectId);
-        }}
-      >
-        {HELD_CONFIG_COPY.open}
-      </button>
+    <div className={pane ? "notice held-line" : "notice held-config"}>
+      <span>
+        {unreadable
+          ? HELD_CONFIG_COPY.unreadableBefore
+          : HELD_CONFIG_COPY.changedBefore}
+        <code>
+          <Escaped text={project} />
+        </code>
+        {after}
+      </span>{" "}
+      <OpenSettings store={store} projectId={projectId} />
     </div>
   );
 }
@@ -196,19 +256,25 @@ export function HeldConfig({
       </div>
     );
   }
-  const lines = changeLines(status.changes ?? []);
+  const groups = changeGroups(status.changes ?? []);
+  const marked = groups.filter((g) => g.loosens || g.runs).length;
   const stale = ack?.stale?.hash === status.hash;
   return (
     <div className="notice held-config">
       {HELD_CONFIG_COPY.changedBefore}
       {name}
       {HELD_CONFIG_COPY.changedAfter}
-      {lines.length === 0 ? (
+      {groups.length > 1 && (
+        <div className="held-count">
+          {HELD_CONFIG_COPY.count(groups.length, marked)}
+        </div>
+      )}
+      {groups.length === 0 ? (
         <div>{HELD_CONFIG_COPY.nothing}</div>
       ) : (
         <ul className="held-changes">
-          {lines.map((line, i) => (
-            <Change key={i} line={line} />
+          {groups.map((group, i) => (
+            <Change key={i} group={group} />
           ))}
         </ul>
       )}

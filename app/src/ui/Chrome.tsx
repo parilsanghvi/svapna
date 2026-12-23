@@ -1,5 +1,5 @@
 // The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import {
   AUTO_COPY,
@@ -17,6 +17,7 @@ import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
+import { Menu } from "./Menu";
 
 const STATE_LABEL: Record<string, string> = {
   idle: "idle",
@@ -25,76 +26,65 @@ const STATE_LABEL: Record<string, string> = {
   interrupted: "resuming",
 };
 
-function folderName(folder: string): string {
+export function folderName(folder: string): string {
   const parts = folder.split(/[\\/]/).filter((p) => p !== "");
   return parts[parts.length - 1] ?? folder;
 }
 
-// X1, U5: a chat row's menu from right-click or its ⋯ button; it takes focus, and Esc or a click elsewhere closes it.
+export function chatTitle(info: SidebarEntry["info"] | undefined): string {
+  return info?.kind === "onboarding"
+    ? ONBOARDING_COPY.chat
+    : (info?.title ?? folderName(info?.folder ?? ""));
+}
+
+type MenuFrom = "row" | "button";
+
+// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its ⋯ button.
 function RowMenu({
   store,
   chatId,
   folder,
+  title,
+  from,
   onClose,
 }: {
   store: AppStore;
   chatId: string;
   folder: string;
+  title: string;
+  from: MenuFrom;
   onClose: () => void;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
-  const first = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    first.current?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (
-        !(e.target instanceof Element) ||
-        e.target.closest(".row-menu, .row-more") === null
-      ) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, { capture: true });
-    window.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, { capture: true });
-      window.removeEventListener("mousedown", onDown);
-    };
-  }, [onClose]);
   return (
-    <div className="row-menu" role="menu">
-      <button
-        ref={first}
-        type="button"
-        role="menuitem"
-        disabled={!connected}
-        onClick={() => {
-          onClose();
-          void store.newChatIn(folder);
-        }}
-      >
-        {SIDEBAR_COPY.newHere}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        disabled={!connected}
-        onClick={() => {
-          onClose();
-          store.askDelete(chatId);
-        }}
-      >
-        {DELETE_COPY.menu}
-      </button>
-    </div>
+    <Menu
+      className="row-menu"
+      label={SIDEBAR_COPY.more(title)}
+      opener={() =>
+        document.querySelector<HTMLElement>(
+          `.chat-item[data-chat="${CSS.escape(chatId)}"] ${from === "row" ? ".chat-row" : ".row-more"}`,
+        )
+      }
+      onClose={onClose}
+      items={[
+        {
+          id: "newHere",
+          label: SIDEBAR_COPY.newHere,
+          disabled: !connected,
+          onChoose: () => {
+            void store.newChatIn(folder);
+          },
+        },
+        {
+          id: "delete",
+          label: DELETE_COPY.menu,
+          disabled: !connected,
+          onChoose: () => {
+            store.askDelete(chatId);
+          },
+        },
+      ]}
+    />
   );
 }
 
@@ -213,7 +203,9 @@ export function Sidebar({ store }: { store: AppStore }) {
   );
   const settings = useAppState(store, () => store.settingsProject());
   const connected = useAppState(store, (s) => s.connection === "connected");
-  const [menu, setMenu] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ chatId: string; from: MenuFrom } | null>(
+    null,
+  );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
@@ -237,14 +229,6 @@ export function Sidebar({ store }: { store: AppStore }) {
     };
   }, []);
   const groups = groupsOf(sidebar);
-  const closeMenu = (chatId: string) => {
-    setMenu(null);
-    document
-      .querySelector<HTMLButtonElement>(
-        `.chat-item[data-chat="${CSS.escape(chatId)}"] .row-more`,
-      )
-      ?.focus();
-  };
   return (
     <nav className="sidebar" aria-label="Chats">
       <button
@@ -323,10 +307,7 @@ export function Sidebar({ store }: { store: AppStore }) {
                   {group.entries.map(({ info }) => {
                     const isOpen = info.chatId === open;
                     const folder = folderName(info.folder);
-                    const title =
-                      info.kind === "onboarding"
-                        ? ONBOARDING_COPY.chat
-                        : (info.title ?? folder);
+                    const title = chatTitle(info);
                     const elsewhere = !sameFolder(info.folder, group.path);
                     return (
                       <li
@@ -345,7 +326,7 @@ export function Sidebar({ store }: { store: AppStore }) {
                           }}
                           onContextMenu={(e) => {
                             e.preventDefault();
-                            setMenu(info.chatId);
+                            setMenu({ chatId: info.chatId, from: "row" });
                           }}
                         >
                           <span className="chat-folder chat-title">
@@ -378,25 +359,29 @@ export function Sidebar({ store }: { store: AppStore }) {
                           <button
                             type="button"
                             className="row-more ghost"
-                            aria-label={`More for ${title}`}
+                            aria-label={SIDEBAR_COPY.more(title)}
                             aria-haspopup="menu"
-                            aria-expanded={menu === info.chatId}
+                            aria-expanded={menu?.chatId === info.chatId}
                             onClick={() => {
                               setMenu(
-                                menu === info.chatId ? null : info.chatId,
+                                menu?.chatId === info.chatId
+                                  ? null
+                                  : { chatId: info.chatId, from: "button" },
                               );
                             }}
                           >
                             ⋯
                           </button>
                         </span>
-                        {menu === info.chatId && (
+                        {menu?.chatId === info.chatId && (
                           <RowMenu
                             store={store}
                             chatId={info.chatId}
                             folder={info.folder}
+                            title={title}
+                            from={menu.from}
                             onClose={() => {
-                              closeMenu(info.chatId);
+                              setMenu(null);
                             }}
                           />
                         )}
@@ -529,18 +514,19 @@ export function StatusLine({ store }: { store: AppStore }) {
   );
   const rules = useAppState(store, (s) => s.rules);
   const configs = useAppState(store, (s) => s.projectConfigs);
+  const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
-  const version =
-    daemon === null
-      ? null
-      : `daemon ${daemon.daemonVersion.semver} (${daemon.daemonVersion.buildId.slice(0, 7)})`;
   return (
     <footer className="statusbar">
       <div className="status-line">
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
         </span>
-        {version !== null && <span>{version}</span>}
+        {daemon !== null && (
+          <span title={daemon.daemonVersion.buildId}>
+            {`daemon ${daemon.daemonVersion.semver}`}
+          </span>
+        )}
         {gemini !== undefined && (
           <span>
             {`${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`}
@@ -558,9 +544,16 @@ export function StatusLine({ store }: { store: AppStore }) {
       {Object.keys(rules).length > 0 && (
         <div className="rules-hardening">{RULES_COPY.hardening}</div>
       )}
-      {Object.keys(configs).map((projectId) => (
-        <HeldConfigLine key={projectId} store={store} projectId={projectId} />
-      ))}
+      {Object.keys(configs)
+        .filter((projectId) => projectId !== named)
+        .map((projectId) => (
+          <HeldConfigLine
+            key={projectId}
+            store={store}
+            projectId={projectId}
+            place="status"
+          />
+        ))}
       {notice === "olderDaemonBusy" && (
         <div className="notice">
           An older svapna daemon is busy, so the app uses it as is until its

@@ -1,9 +1,11 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
-import { useEffect, useReducer, useRef } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
+import type { ChatMode } from "../generated/ChatMode";
 import { liveAsk } from "../model/chat";
-import { MODE_LABEL, degradedCopy } from "../model/copy";
+import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
+import { Menu } from "./Menu";
 
 interface Before {
   inputType: string;
@@ -80,30 +82,66 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
-// M1, A4 I1 to I3: the chat's mode, always visible; a click moves it on, and it changes only when modeChanged arrives (Q1); degraded Auto names its cause.
+const MODES: ChatMode[] = ["ask", "acceptEdits", "auto"];
+
+// M1, A4 I1 to I3, UI-1 MO4: the chat's mode, always visible; a click opens its menu, and it changes only when modeChanged arrives (Q1); degraded Auto names its cause.
 function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
   const mode = useAppState(store, () => store.modeOf(chatId));
   const pending = useAppState(store, (s) => s.modePending[chatId] === true);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const causes = useAppState(store, () => store.degradedOf(chatId));
+  const offered = useAppState(store, () => store.autoOffered());
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   if (mode === null) {
     return null;
   }
-  const degraded = causes.length > 0 ? degradedCopy(causes) : null;
+  const degraded = causes.length > 0;
   return (
-    <button
-      type="button"
-      className={pending ? "mode pending" : "mode"}
-      title={degraded?.title ?? "Shift+Tab"}
-      aria-busy={pending}
-      disabled={!connected || pending}
-      onClick={() => {
-        void store.indicatorClick(chatId);
-      }}
-    >
-      {degraded?.label ?? MODE_LABEL[mode]}
-      {pending && "…"}
-    </button>
+    <div className="mode-anchor">
+      <button
+        ref={button}
+        type="button"
+        className={pending ? "mode pending" : "mode"}
+        title={degraded ? modeTitle(causes, offered) : "Shift+Tab"}
+        aria-busy={pending}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        {degraded ? degradedCopy(causes).label : MODE_LABEL[mode]}
+        {pending && "…"}
+      </button>
+      {open && (
+        <Menu
+          label={MODE_COPY.menu}
+          className="mode-menu"
+          opener={() => button.current}
+          onClose={() => {
+            setOpen(false);
+          }}
+          items={MODES.filter((m) => m !== "auto" || offered).map((m) => ({
+            id: m,
+            label: (
+              <>
+                <strong>{MODE_LABEL[m]}:</strong> {MODE_COPY[m]}
+              </>
+            ),
+            hint:
+              m === "auto" && causes.includes("noticeChanged")
+                ? MODE_COPY.noticeChanged
+                : undefined,
+            checked: m === mode,
+            disabled: !connected || pending,
+            onChoose: () => {
+              void store.chooseMode(chatId, m);
+            },
+          }))}
+        />
+      )}
+    </div>
   );
 }
 
@@ -233,11 +271,10 @@ export function Composer({
     <div className="composer">
       <QueuedList store={store} chatId={chatId} />
       {error !== null && <div className="composer-error">{error}</div>}
-      <ModeIndicator store={store} chatId={chatId} />
       <div className="composer-box">
         <textarea
           ref={ref}
-          rows={3}
+          rows={1}
           placeholder={placeholder}
           aria-label="Message"
           spellCheck
@@ -319,31 +356,34 @@ export function Composer({
             }
           }}
         />
-        {running ? (
-          <button
-            type="button"
-            className="stop"
-            onClick={() => {
-              void store.cancel(chatId);
-            }}
-          >
-            Stop
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="send primary"
-            disabled={
-              !connected ||
-              (draft.isBlank() && placeholder !== "Press Enter to resume")
-            }
-            onClick={() => {
-              void store.submit(chatId);
-            }}
-          >
-            Send
-          </button>
-        )}
+        <div className="composer-bar">
+          <ModeIndicator store={store} chatId={chatId} />
+          {running ? (
+            <button
+              type="button"
+              className="stop"
+              onClick={() => {
+                void store.cancel(chatId);
+              }}
+            >
+              Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="send primary"
+              disabled={
+                !connected ||
+                (draft.isBlank() && placeholder !== "Press Enter to resume")
+              }
+              onClick={() => {
+                void store.submit(chatId);
+              }}
+            >
+              Send
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

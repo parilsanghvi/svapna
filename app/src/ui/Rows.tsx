@@ -10,25 +10,35 @@ import {
   useRef,
   useState,
 } from "react";
-import { type Row, isWorking, liveAsk, pendingReview } from "../model/chat";
+import {
+  type Row,
+  isWorking,
+  liveAsk,
+  pendingReview,
+  runStart,
+  waitingGate,
+} from "../model/chat";
 import { displayRows } from "../model/fold";
 import {
   AUTO_COPY,
   CARD_COPY,
   LIVE_COPY,
+  START_COPY,
+  WAITING_LINE,
   gateWorkingCopy,
   pendingToolLabel,
   retryCopy,
   retryDoneCopy,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
-import { AskView, Escaped, useAskKeys } from "./AskCard";
+import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
+import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
 import { ProposalRow } from "./Onboarding";
 import { ReviewCard } from "./Review";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
-import { readOnlyLine } from "./Workspace";
+import { CopyButton, readOnlyLine } from "./Workspace";
 
 const WRITE_TOOLS = ["edit_file", "write_file", "run_shell"];
 import { MarkdownText } from "./Markdown";
@@ -179,11 +189,13 @@ function BlockedLine({
 const RowView = memo(function RowView({
   row,
   live,
+  copy,
   chatId,
   store,
 }: {
   row: Row;
   live: boolean;
+  copy: boolean;
   chatId: string;
   store: AppStore;
 }) {
@@ -201,8 +213,11 @@ const RowView = memo(function RowView({
       );
     case "text":
       return (
-        <div className="row model">
-          <MarkdownText text={row.text} onLink={store.openUrl} />
+        <div className="answer">
+          <div className="row model">
+            <MarkdownText text={row.text} onLink={store.openUrl} />
+          </div>
+          {copy && <CopyButton text={row.text} />}
         </div>
       );
     case "tool":
@@ -235,14 +250,19 @@ const RowView = memo(function RowView({
 // TC1: the finish summary as the model's closing message, in the text row's style.
 const Closing = memo(function Closing({
   text,
+  copy,
   store,
 }: {
   text: string;
+  copy: boolean;
   store: AppStore;
 }) {
   return (
-    <div className="row model">
-      <MarkdownText text={text} onLink={store.openUrl} />
+    <div className="answer">
+      <div className="row model">
+        <MarkdownText text={text} onLink={store.openUrl} />
+      </div>
+      {copy && <CopyButton text={text} />}
     </div>
   );
 });
@@ -300,6 +320,42 @@ function WorkingLine({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
+// UI-1 NC2: what a new chat shows until its first message; the copy's line only while there is or will be a copy.
+function NewChatText({ store, chatId }: { store: AppStore; chatId: string }) {
+  const folder = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.folder ?? "",
+  );
+  const copied = useAppState(store, () => store.hasCopy(chatId));
+  return (
+    <div className="start new-chat-text">
+      <h2>{START_COPY.chatTitle}</h2>
+      {copied && (
+        <p>
+          {START_COPY.chatBefore}
+          <code>
+            <Escaped text={folderName(folder)} oneLine />
+          </code>
+          {START_COPY.chatAfter}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function lineFor(row: Row): readonly [string, string] {
+  switch (row.kind) {
+    case "gateCard":
+      return WAITING_LINE.gate;
+    case "reviewCard":
+      return WAITING_LINE.review;
+    default:
+      return row.kind === "ask" && row.offer === "init"
+        ? WAITING_LINE.init
+        : WAITING_LINE.permission;
+  }
+}
+
 export function ChatRows({
   store,
   chatId,
@@ -314,6 +370,7 @@ export function ChatRows({
   );
   const parent = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const height = useRef(0);
   const rows = view?.rows;
   const openGroups =
     useAppState(store, (s) => s.toolGroups[chatId]) ?? NO_OPEN_GROUPS;
@@ -350,12 +407,81 @@ export function ChatRows({
         ? review
         : null;
   useAskKeys(store, chatId, parent);
+  const running = state === "running" || state === "interrupted";
+  const isNew = useAppState(store, () => store.isNewChat(chatId));
+  const inRun = useMemo(
+    () =>
+      new Set(
+        running && rows !== undefined
+          ? rows.slice(runStart(rows)).map((r) => r.id)
+          : [],
+      ),
+    [rows, running],
+  );
+  const cards: Row[] = [
+    liveAsk(view),
+    waitingGate(view),
+    running ? null : review,
+  ].filter((r) => r !== null);
+  const [hiddenId, setHiddenId] = useState<string | null>(null);
+  const focusCard = useRef<string | null>(null);
+  const cardEl = (id: string) =>
+    [
+      ...(parent.current?.querySelectorAll<HTMLElement>("[data-card]") ?? []),
+    ].find((el) => el.dataset.card === id) ?? null;
+  // UI-1 PL1, PL4: the first waiting card that P2.6 P3's test calls out of view.
+  const look = () => {
+    const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
+    setHiddenId(out?.id ?? null);
+    if (focusCard.current !== null) {
+      const el = cardEl(focusCard.current);
+      if (el !== null) {
+        focusCard.current = null;
+        el.focus({ preventScroll: true });
+      }
+    }
+  };
+  const latestLook = useRef(look);
+  latestLook.current = look;
+  const hidden = cards.find((c) => c.id === hiddenId);
+  const show = (row: Row, byKey: boolean) => {
+    const at = items.findIndex((d) => d.kind === "row" && d.row === row);
+    if (at < 0) {
+      return;
+    }
+    focusCard.current = byKey ? row.id : null;
+    virtualizer.scrollToIndex(at, {
+      align: row.kind === "reviewCard" ? "start" : "center",
+    });
+    look();
+  };
   useLayoutEffect(() => {
     const el = parent.current;
     if (el !== null && atBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [items, total, working, waiting]);
+  }, [items, total, working, waiting, view?.pending]);
+  useLayoutEffect(() => {
+    latestLook.current();
+  });
+  // UI-1 MO2: the composer growing or shrinking keeps a chat at its end there; any other keeps its place.
+  useEffect(() => {
+    const el = parent.current;
+    if (el === null || typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const watch = new ResizeObserver(() => {
+      height.current = el.clientHeight;
+      if (atBottom.current) {
+        el.scrollTop = el.scrollHeight;
+      }
+      latestLook.current();
+    });
+    watch.observe(el);
+    return () => {
+      watch.disconnect();
+    };
+  }, []);
   // P2.6 P7, TR2, O9 V8: Ctrl+J, a notification or Bring back now brings the waiting card into view once it is shown, at its display row.
   useEffect(() => {
     if (!reveal || waitingCard === null) {
@@ -373,73 +499,110 @@ export function ChatRows({
   }, [reveal, waitingCard, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
-    <div
-      ref={parent}
-      className="rows"
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        atBottom.current =
-          el.scrollHeight - el.scrollTop - el.clientHeight < 32;
-      }}
-      onClickCapture={(e) => {
-        if (
-          e.target instanceof Element &&
-          e.target.closest("[aria-expanded]") !== null
-        ) {
-          atBottom.current = false;
-        }
-      }}
-    >
-      <div className="rows-inner" style={{ height: total }}>
-        {virtualizer.getVirtualItems().map((item) => {
-          const shown = items[item.index];
-          if (shown === undefined) {
-            return null;
+    <div className="rows-pane">
+      <div
+        ref={parent}
+        className="rows"
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
+          if (el.clientHeight === height.current || height.current === 0) {
+            atBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 32;
           }
-          let content: ReactElement;
-          if (shown.kind === "toolGroup") {
-            content = (
-              <ToolGroupLine
-                group={shown.group}
-                open={shown.open}
-                onToggle={toggleGroup}
-              />
-            );
-          } else if (shown.kind === "closing") {
-            content = <Closing text={shown.text} store={store} />;
-          } else {
-            const row = shown.row;
-            const live =
-              row.kind === "retry" &&
-              row.seq === lastSeq &&
-              state === "running";
-            content = (
-              <RowView row={row} live={live} chatId={chatId} store={store} />
-            );
+          look();
+        }}
+        onClickCapture={(e) => {
+          if (
+            e.target instanceof Element &&
+            e.target.closest("[aria-expanded]") !== null
+          ) {
+            atBottom.current = false;
           }
-          return (
-            <div
-              key={item.key}
-              data-index={item.index}
-              ref={virtualizer.measureElement}
-              className={
-                shown.kind === "row" && shown.inGroup
-                  ? "row-slot in-group"
-                  : "row-slot"
-              }
-              style={{ transform: `translateY(${String(item.start)}px)` }}
-            >
-              {content}
-            </div>
-          );
-        })}
+        }}
+      >
+        {isNew && <NewChatText store={store} chatId={chatId} />}
+        <div className="rows-inner" style={{ height: total }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const shown = items[item.index];
+            if (shown === undefined) {
+              return null;
+            }
+            let content: ReactElement;
+            if (shown.kind === "toolGroup") {
+              content = (
+                <ToolGroupLine
+                  group={shown.group}
+                  open={shown.open}
+                  onToggle={toggleGroup}
+                />
+              );
+            } else if (shown.kind === "closing") {
+              content = (
+                <Closing
+                  text={shown.text}
+                  copy={!inRun.has(shown.rowId)}
+                  store={store}
+                />
+              );
+            } else {
+              const row = shown.row;
+              const live =
+                row.kind === "retry" &&
+                row.seq === lastSeq &&
+                state === "running";
+              content = (
+                <RowView
+                  row={row}
+                  live={live}
+                  copy={!inRun.has(row.id)}
+                  chatId={chatId}
+                  store={store}
+                />
+              );
+            }
+            return (
+              <div
+                key={item.key}
+                data-index={item.index}
+                ref={virtualizer.measureElement}
+                className={
+                  shown.kind === "row" && shown.inGroup
+                    ? "row-slot in-group"
+                    : "row-slot"
+                }
+                style={{ transform: `translateY(${String(item.start)}px)` }}
+              >
+                {content}
+              </div>
+            );
+          })}
+        </div>
+        {waiting ? (
+          <div className="row quiet working">{CARD_COPY.waiting}</div>
+        ) : (
+          working && <WorkingLine store={store} chatId={chatId} />
+        )}
+        <TaskActions store={store} chatId={chatId} />
+        <div className="rows-spare" />
       </div>
-      {waiting ? (
-        <div className="row quiet working">{CARD_COPY.waiting}</div>
-      ) : (
-        working && <WorkingLine store={store} chatId={chatId} />
+      {hidden !== undefined && (
+        <div className="waiting-slot">
+          <button
+            type="button"
+            className="waiting-line"
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onClick={(e) => {
+              show(hidden, e.detail === 0);
+            }}
+          >
+            <span className="waiting-what">{lineFor(hidden)[0]}</span>{" "}
+            <span className="waiting-show">{lineFor(hidden)[1]}</span>
+          </button>
+        </div>
       )}
-      <TaskActions store={store} chatId={chatId} />
     </div>
   );
 }
