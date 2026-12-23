@@ -448,8 +448,8 @@ describe("U3-59 where focus goes when it closes (NL2, P2.6 U3)", () => {
     await tell(
       s,
       { type: "permissionAnswered", askId: "a1", answer: "allowOnce" },
-      { ...CALL, callId: "k2" } as ChatEvent,
-      { ...ASK, askId: "a2", callId: "k2" } as ChatEvent,
+      { ...CALL, callId: "k2" },
+      { ...ASK, askId: "a2", callId: "k2" },
     );
     await key("Escape");
     const at = must(document.activeElement);
@@ -1041,7 +1041,7 @@ describe("U3-91 what sets the dot (FD1, FD2)", () => {
       true,
     ],
     ["running, idle, running", [["running"], ["idle"], ["running"]], false],
-    ["running, stopped", [["running"], ["stopped" as ChatState]], false],
+    ["running, stopped", [["running"], ["stopped"]], false],
     [
       "running, idle with a review waiting",
       [["running"], ["idle", REVIEW]],
@@ -1052,11 +1052,7 @@ describe("U3-91 what sets the dot (FD1, FD2)", () => {
       [["running"], ["idle", REVIEW], ["idle"]],
       false,
     ],
-    [
-      "stopped, then plain idle",
-      [["running"], ["stopped" as ChatState], ["idle"]],
-      false,
-    ],
+    ["stopped, then plain idle", [["running"], ["stopped"], ["idle"]], false],
     ["resuming, idle", [["interrupted"], ["idle"]], false],
     ["resuming, running, idle", [["interrupted"], ["running"], ["idle"]], true],
     [
@@ -1234,7 +1230,7 @@ describe("U3-93 reconnects (FD2, FD3)", () => {
   test("stopped meanwhile: the pill, and none once it is idle again; deleted: no row", async () => {
     const s = await open9();
     await withDot(s);
-    await again(s, "stopped" as ChatState);
+    await again(s, "stopped");
     expect(dot()).toBe(false);
     await push(s, [moves("c3", "idle", 31)]);
     expect(dot()).toBe(false);
@@ -1334,7 +1330,7 @@ describe("U3-95 the row's name (FD1)", () => {
     [HS_NAME, true, `finished ${HS_NAME_SHOWN}`],
   ])("%s, dot %s", async (title, ends, name) => {
     const s = await open9({
-      chats: [o9Info("c1"), o9Info("c3", { title } as Partial<ChatInfo>)],
+      chats: [o9Info("c1"), o9Info("c3", { title })],
     });
     if (ends) {
       await push(s, [moves("c3", "running", 21), moves("c3", "idle", 22)]);

@@ -1104,7 +1104,7 @@ describe("queue rows and returned entries (Q7, Q9, C17)", () => {
     await openChat(s, "c1");
     await push(s, [queueChanged("c1", [], [], "queueUnreadable")]);
     const notices = (): Element[] =>
-      Array.from(document.querySelectorAll(".chat > .notice"));
+      Array.from(document.querySelectorAll(".before-composer > .notice"));
     expect(notices()).toHaveLength(1);
     await push(s, [queueChanged("c1", [], [])]);
     expect(notices()).toHaveLength(1);
