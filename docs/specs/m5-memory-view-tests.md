@@ -25,7 +25,7 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 
 TR-17, HC-33, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a row in "Spec questions" at the end. SQ47 to SQ51 are open. The cases that touch SQ49 to SQ51 say so and leave that point out. SQ47 and SQ48 wait for Paril, and their cases follow the spec as it is.
+**SQn** names a row in "Spec questions" at the end. SQ47 and SQ48 are open. They wait for Paril, and their cases follow the spec as it is.
 
 ## Conventions used by every case
 
@@ -637,7 +637,7 @@ Every [A] case also checks, at its end:
   | Answer | Card | Accept |
   | --- | --- | --- |
   | no problems | HC-15 | on |
-  | two problems, `more: 3` | above the changes: HC-16, each starting with its title in quotation marks or its path, PB-60 with 3, Check again | INERT, HC-16 with the first problem and PB-60 with 4 (SQ42) |
+  | two problems, `more: 3` | above the changes: HC-16, each starting with its title in quotation marks, ND-7 or its path, PB-60 with 3, Check again | INERT, HC-16 with the first problem and PB-60 with 4 (SQ42) |
   | `codeRefNotFound`, unchecked by `timedOut`, as a git that hangs gives | the same, as a problem in PB-24's words, and no HC-17 | INERT, HC-16 with that problem |
   | `notReady`, `busy`, `secretsUnavailable` | HC-17 at the top of the card, in bold, and beside Accept, with Check again | on |
   | `outsideUnreadable { path }` | PB-86 with the path, no HC-17 | INERT, PB-86 |
@@ -648,6 +648,7 @@ Every [A] case also checks, at its end:
   | `notHeld` | the page as it now is | gone |
 
 - [A] "Check this change again" sends a new check with a new `checkId`, the same `live` and `last`, and HC-18 shows again.
+- [A] A problem about p1's `root`, which has no title, starts with ND-7, muted and with no quotation marks, in the list and beside Accept. Its path isn't there. One about a memory with no title starts with its path.
 - [A] Problems have no link to open a memory and none of PB3's buttons.
 - Runs: [A]. M5a.
 
@@ -743,7 +744,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-70 The start check's problems**
 - Verifies: UN1, PB1, LO5, M5-A7.
-- [A] Three problems with no titles, `more: 7`: each starts with its path, in PB's words, and PB-60 says 7. The order is UN-1, UN-2, UN-10, the problems. No link and no PB3 button.
+- [A] Three problems with no titles, one of them about a `root`, `more: 7`: that one starts with ND-7, muted, and the others with their paths, in PB's words, and PB-60 says 7. The order is UN-1, UN-2, UN-10, the problems. No link and no PB3 button.
 - [A] Eight problems and `more: 7`: five, then HC-9b#1 with PB-60 beside it, saying 3. A press shows all eight and sends nothing, and PB-60 with 7 stands after them.
 - Runs: [A]. M5a.
 
@@ -888,7 +889,7 @@ Every [A] case also checks, at its end:
 - Verifies: ES9, KB6, M5-A4.
 - [A] Memories titled with the words of ND-7, ND-18, TL-3, DR-13 and PG-9, next to the real stand-ins: the stand-ins have the muted style and aren't links; the titles don't have it and are links.
 - [A] M5b: an Add draft on p1's page titled with TR-17's words, and one on the user page with no title: only the untitled one's entry has the muted style.
-- [A] The root's stand-in is muted wherever ND-7 stands for it: the card's list, links both ways, the pickers, Under, and Group's LN-8.
+- [A] The root's stand-in is muted wherever ND-7 stands for it: the card's list and its problems, the problems of UN's page, links both ways, the pickers, Under, and Group's LN-8.
 - [A] A memory titled `Pinned Protected` with neither flag: no mark says so, and in its accessible name the kind comes first and the title after. A title of `Out of date, opened 9` is the same.
 - [A] A memory titled with the words of SN-3, HC-15 or UN-16 shows them only as a title in its row.
 - Runs: [A]. Every PR.
@@ -1471,9 +1472,9 @@ Every [A] case also checks, at its end:
 - [A] Under HELD and while disconnected, TR-16's entries open their forms, with Save off. Under HELD, TR-16 stands below the card or SN-3 and above the list, with the same three.
 - [A] Under UNAV(`ioFailed`) and HELD0, where there is no list, TR-16 lists every draft of the scope, the Edit draft of A2 included, and each opens its form with its text and Save off. It stands below SN-4 and SN-3 on p1's page, and below UN and CARD on the user page, which lists the user scope's drafts. With no draft in the scope, TR-16 isn't there (SQ26).
 - [A] An Add draft whose title is empty, and one whose title is white space only: the entry reads exactly "A new memory with no title yet" (TR-17), in the muted style, and opens the form with its other text. A title typed there replaces TR-17 with the title, unmuted. A typed title with U+202E is shown escaped.
-- [A] On p1's list, an Edit draft of A1, deleted elsewhere, and a Restore draft. Each with its title box emptied, then white space only, then changed to other text: the entry always shows the stored title the draft started from, drawn as a title and not muted. Whether the form's heading stands with it is SQ49. TR-17 and the box's text are never in it. Opening it shows the box as it was left. A stored title with U+202E is shown escaped (SQ28).
+- [A] On p1's list, an Edit draft of A1, deleted elsewhere, and a Restore draft. Each with its title box emptied, then white space only, then changed to other text: the entry always reads `Edit "<title>"` or `Restore "<title>"`, with the stored title the draft started from, drawn as a title and not muted. TR-17 and the box's text are never in it. Opening it shows the box as it was left. A stored title with U+202E is shown escaped (SQ28).
 - [A] Under UNAV(`ioFailed`) and HELD0, A2 with an Edit, a Restore, a Change links and a Move draft: four entries, `Edit "<title>"`, `Restore "<title>"`, `Links of "<title>"` and `Move "<title>"`, each opening its own form. The title is the stored one, whatever the title box holds, in quotation marks and in the style of a title.
-- [A] A Change links and a Move draft of A3, deleted elsewhere: both are in the list on p1's list page, since A3 has no row.
+- [A] A Change links and a Move draft of A3, deleted elsewhere: both are in the list on p1's list page, since A3 has no row, as `Links of "<title>"` and `Move "<title>"`.
 - Runs: [A]. M5b.
 
 **T-M5-163 Save on the link and Group forms**
@@ -1717,7 +1718,7 @@ Every [A] case also checks, at its end:
 - [A] The check answers with no problems first: HC-15 shows, and Accept stays INERT with HC-10 until the 20 are in. The changes are in first: INERT with HC-18 until the check answers.
 - [A] Problems that arrive while the changes are being read show at once, and the reading goes on.
 - [A] A first answer with `cut: true` counts as read, with HC-23 in its row, as do `binary` and `lineEndingsOnly`. With all 20 cut, Accept is on.
-- [A] Show more of this change, held, and then failed with `busy`: Accept stays on. `outsideUnreadable` there is SQ51.
+- [A] Show more of this change, held, and then failed with `busy`: Accept stays on. When it answers `outsideUnreadable`: Accept INERT with PB-86 beside it, until the change moves.
 - Runs: [A]. M5a.
 
 **T-M5-193 Back after a save that opened a page**
@@ -1732,7 +1733,7 @@ Every [A] case also checks, at its end:
   | Restore a deleted memory | its entry | the deleted list, with focus on its heading, since the entry is gone |
   | Restore an older version of a deleted memory | the version, opened from the entry | the deleted list, not the version |
 
-- [A] Restoring an older version of A1, which still exists, opened from A1's page: A1's page opens, and going back shows neither the form nor the version. Whether the first Back stays on A1's page is SQ50.
+- [A] A1, which still exists, opened from p1's list, then an older version from its page, then Restore: A1's page opens. One Back shows p1's list, not the form, the version or A1's page again. With A1 opened through a link on H1's page, one Back shows H1's page.
 - [A] Escape does the same as Back in each row.
 - Runs: [A]. M5b.
 
@@ -1938,7 +1939,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 
 ### Ruled
 
-By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, on Paril's veto list, and SQ29 to SQ46 on 23 Dec 2026.
+By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, SQ29 to SQ46 and SQ49 to SQ51 on 23 Dec 2026. All are on Paril's veto list.
 
 | | Ruling | Cases |
 | --- | --- | --- |
@@ -1969,17 +1970,17 @@ By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, o
 | SQ25 | Times are local, as the chat's dividers show them | 44 to 46, 49 |
 | SQ26 | "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. An Add draft with a blank title is named by TR-17 | 162 |
 | SQ27 | "Found" needs the file and, if the reference has one, the symbol. An unchecked symbol gives the line for its cause | 42 |
-| SQ28 | TR-17 names only an Add draft with a blank title. An Edit or Restore draft is named by the stored title it started from, whatever its title box holds, drawn as a title | 162 |
+| SQ28 | TR-17 names only an Add draft with a blank title. An Edit or Restore draft shows the stored title it started from, whatever its title box holds, drawn as a title. Its whole name is SQ49 | 162 |
 | SQ29 | UN-1, UN-2, the reason's line, then its problems | 69, 70 |
 | SQ30 | With no `last`, Start memory fresh is in the bottom bar, in Undo's place, with no HC-20 | 66, 67 |
-| SQ31 | A `root` in the card's list is named by ND-7, never by its path | 52 |
+| SQ31 | A `root` in the card's list is named by ND-7, never by its path. So is a root in a problem on the card and on UN's page | 52, 58, 70 |
 | SQ32 | The daemon sends the user scope first. The app keeps the order it receives and adds a later part at the end. The first 20 are the first rows of the first answer | 52, 53, 169 |
 | SQ33 | `outsideUnreadable` for one change shows PB-86 in its row, with no Try again, and turns Accept off until the change moves. Any other failure shows LD-3 and Try again | 55, 60, 170, 191 |
 | SQ34 | The check goes out as soon as the list is on screen. A change counts as read with its first answer, cut or not | 58, 192 |
 | SQ35 | The 64 KiB covers all that would be sent: text, code references and link ids, but not references that are hidden | 111 |
 | SQ36 | A restore shows kind and scope as text. Under is there only for a deleted memory, over its own scope | 148, 149, 179 |
 | SQ37 | "Undo the change" is the primary button of its dialog. On the page Accept and Undo are plain | 185 |
-| SQ38 | Where no list is drawn, a draft is named by its form's heading with the stored title | 162 |
+| SQ38 | Where no list is drawn, an Edit, Restore, Change links or Move draft is named by its form's heading with the stored title | 162 |
 | SQ39 | Escape in a filter with text clears it first, in the picker too | 97, 136 |
 | SQ40 | The picker starts in its filter and ends with Cancel, and Enter in the filter picks nothing | 96, 136 |
 | SQ41 | A page opened by a save takes the form's place in Back. A restore opens the memory's page | 106, 148, 149, 193 |
@@ -1988,17 +1989,17 @@ By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, o
 | SQ44 | Only boxes that take typed text hold Escape back. On a radio button, a checkbox or a button it goes back | 97 |
 | SQ45 | TR-2 stands under the heading of a form of the user scope | 179 |
 | SQ46 | HC-33 shows only while an Accept button, on or off, is on the card and out of view | 66, 67, 172 |
+| SQ49 | In "Unsaved drafts" the name of SQ38 holds above a list too | 162 |
+| SQ50 | After restoring an older version of a memory that still exists, Back goes to where that memory's page was opened from | 193 |
+| SQ51 | A later part of one change turns Accept off only when it answers `outsideUnreadable` | 192 |
 
 ### Open
 
-SQ47 and SQ48 wait for Paril. SQ49 to SQ51 are points where two rules pull apart or no rule says.
+Both wait for Paril.
 
 | | What is open | Cases |
 | --- | --- | --- |
 | SQ47 | Whether Accept stays off until every changed file is listed. The spec and the cases have it on while `more` is above 0 (HC6, SQ23) | 60 |
 | SQ48 | Whether PB-24 gets words of its own on the card, where nothing is saved and nothing can be removed. The case uses PB-24 as it is | 58 |
-| SQ49 | FM6 names an Edit, Restore, Change links or Move draft only where no list is drawn. For one in "Unsaved drafts" above a list, SQ28 says the stored title, and FM6 no longer does | 162 |
-| SQ50 | An older version is opened from its memory's page. After restoring one, that same page opens, and PG3 sends Back to "the page the version was opened from", so Back shows the same page again | 193 |
-| SQ51 | HC6 says a later part of one change never turns Accept off, and that `outsideUnreadable` for any change does. Which holds when the later part answers `outsideUnreadable` isn't said | 192 |
 
 From M1's questions, **Q42:** a history entry whose commit is too large has no time, and shows ND-52 alone (T-M5-44).
