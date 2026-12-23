@@ -2,6 +2,7 @@
 import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CopyButton } from "./Workspace";
 
 const plugins = [remarkGfm];
 
@@ -14,6 +15,16 @@ const HEADINGS: Components = {
   h5: "h6",
   h6: "h6",
 };
+
+interface Hast {
+  type: string;
+  value?: string;
+  children?: Hast[];
+}
+
+function textOf(node: Hast): string {
+  return node.value ?? (node.children ?? []).map(textOf).join("");
+}
 
 export const MarkdownText = memo(function MarkdownText({
   text,
@@ -44,6 +55,14 @@ export const MarkdownText = memo(function MarkdownText({
       >
         {children}
       </a>
+    ),
+    pre: ({ node, children }) => (
+      <div className="md-code">
+        <pre>{children}</pre>
+        <CopyButton
+          text={node === undefined ? "" : textOf(node).replace(/\n$/, "")}
+        />
+      </div>
     ),
     img: ({ alt }) => <span className="md-img">{alt ?? ""}</span>,
     table: ({ children }) => (

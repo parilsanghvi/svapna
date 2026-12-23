@@ -26,7 +26,7 @@ const STATE_LABEL: Record<string, string> = {
   interrupted: "resuming",
 };
 
-function folderName(folder: string): string {
+export function folderName(folder: string): string {
   const parts = folder.split(/[\\/]/).filter((p) => p !== "");
   return parts[parts.length - 1] ?? folder;
 }

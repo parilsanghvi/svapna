@@ -805,6 +805,39 @@ export function liveAsk(view: ChatView | undefined): AskRow | null {
   return null;
 }
 
+export type GateCardRow = Extract<Row, { kind: "gateCard" }>;
+
+// O9 G: the newest gate card still waiting, once the chat's events are applied.
+export function waitingGate(view: ChatView | undefined): GateCardRow | null {
+  const row = isReplayed(view)
+    ? view.rows.findLast((r) => r.kind === "gateCard" && r.status === "waiting")
+    : undefined;
+  return row?.kind === "gateCard" ? row : null;
+}
+
+const MID_RUN: ReadonlySet<Row["kind"]> = new Set([
+  "tool",
+  "ask",
+  "gateCard",
+  "retry",
+  "note",
+]);
+
+// UI-1 CB2: where the current run starts: after the last stop, or at the last user message that didn't join a run at work.
+export function runStart(rows: Row[]): number {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const kind = rows[i]?.kind;
+    const before = rows[i - 1]?.kind;
+    if (kind === "stop") {
+      return i + 1;
+    }
+    if (kind === "user" && (before === undefined || !MID_RUN.has(before))) {
+      return i;
+    }
+  }
+  return 0;
+}
+
 // Whether the working indicator shows: the chat runs and no model text is streaming (S4, C22).
 export function isWorking(view: ChatView, running: boolean): boolean {
   if (!running) {

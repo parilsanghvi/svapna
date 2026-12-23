@@ -433,6 +433,8 @@ function Pending({
       }
       role="group"
       aria-label={escapedText(title)}
+      data-card={row.id}
+      tabIndex={-1}
     >
       <h2 className="card-title">
         <Escaped text={title} oneLine />

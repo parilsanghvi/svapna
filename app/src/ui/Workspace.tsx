@@ -18,6 +18,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { announce } from "./Live";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -64,6 +65,7 @@ export function CopyButton({ text }: { text: string }) {
           .writeText(text)
           .then(() => {
             setCopied(true);
+            announce(WORKSPACE_COPY.copied);
           })
           .catch(() => undefined);
       }}
