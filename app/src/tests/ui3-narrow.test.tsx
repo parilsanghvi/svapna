@@ -14,6 +14,7 @@ import {
   note,
   paste,
   push,
+  queueChanged,
   settle,
   stateChanged,
   type,
@@ -983,6 +984,79 @@ describe("U3-73 waiting chats and the narrow window (NL2, UI-1 SB5)", () => {
     await click(must(count()));
     expect(openId(s)).toBe("c3");
     expect(side()).toBe("hidden");
+  });
+});
+
+describe("U3-79 focus when a waiting message goes (NL5)", () => {
+  const waiting = (...names: string[]) =>
+    names.map((name) => ({
+      queueId: name,
+      spans: [{ text: `message ${name}`, origin: "typed" as const }],
+    }));
+  const rowOf = (name: string) =>
+    must(
+      Array.from(document.querySelectorAll(".queued li")).find((li) =>
+        text(li).includes(`message ${name}`),
+      ),
+    );
+  const open = async (...names: string[]): Promise<Setup9> => {
+    const s = await open9({
+      chats: [o9Info("c1", { state: "running" })],
+      open: "c1",
+    });
+    await push(s, [queueChanged("c1", waiting(...names), [])]);
+    return s;
+  };
+
+  test.each([
+    ["the first of three", "a", ["b", "c"], "b"],
+    ["the middle one", "b", ["a", "c"], "c"],
+    ["the last of three", "c", ["a", "b"], "b"],
+  ])(
+    "Enter on Remove of %s: Remove of the next one has it",
+    async (_, gone, left, to) => {
+      const s = await open("a", "b", "c");
+      const remove = button(rowOf(gone), "Remove");
+      remove.focus();
+      await click(remove);
+      expect(sent(s, "chat.unqueue")).toHaveLength(1);
+      await push(s, [queueChanged("c1", waiting(...left), [])]);
+      expect(document.activeElement).toBe(button(rowOf(to), "Remove"));
+    },
+  );
+
+  test("Enter on Remove of the only one: the message box has it", async () => {
+    const s = await open("a");
+    const remove = button(rowOf("a"), "Remove");
+    remove.focus();
+    await click(remove);
+    await push(s, [queueChanged("c1", [], [])]);
+    expect(document.activeElement).toBe(composer());
+  });
+
+  test.each(["Edit", "Remove"])(
+    "svapna takes the message while its %s has focus: the next one's has it, then the message box",
+    async (name) => {
+      const s = await open("a", "b");
+      button(rowOf("a"), name).focus();
+      await push(s, [queueChanged("c1", waiting("b"), [])]);
+      expect(document.activeElement).toBe(button(rowOf("b"), name));
+      await push(s, [queueChanged("c1", [], [])]);
+      expect(document.activeElement).toBe(composer());
+      expect(sent(s, "chat.unqueue")).toEqual([]);
+    },
+  );
+
+  test("focus elsewhere never moves when a message goes", async () => {
+    const s = await open("a", "b");
+    button(rowOf("a"), "Remove").focus();
+    composer().focus();
+    await push(s, [queueChanged("c1", waiting("b"), [])]);
+    expect(document.activeElement).toBe(composer());
+    const stop = button(chatPane(), "Stop");
+    stop.focus();
+    await push(s, [queueChanged("c1", [], [])]);
+    expect(document.activeElement).toBe(stop);
   });
 });
 

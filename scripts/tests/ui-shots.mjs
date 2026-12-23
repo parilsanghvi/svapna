@@ -4133,6 +4133,99 @@ async function cardsFit(page) {
   return wrong;
 }
 
+// NL5, NL4 (U3-83, Q16): in a low window the changed-settings card fits its space, Acknowledge is in view at the page's top and while the card is on screen, and every change can be read.
+async function heldLow(page) {
+  const wrong = [];
+  for (const px of [14, 28]) {
+    for (const n of [5, 60]) {
+      await goTo(page, `settings-held-${n}`, px);
+      const at = `${n} changes at ${px}`;
+      const now = () =>
+        page.evaluate((count) => {
+          const view = window.settingsView().getBoundingClientRect();
+          const card = document.querySelector(".held-config");
+          const r = card.getBoundingClientRect();
+          const list = card.querySelector(".held-changes");
+          const l = list.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(list);
+          const line = words.getClientRects()[0].height;
+          const press = window.byName("Acknowledge", card);
+          const p = press.getBoundingClientRect();
+          return {
+            on: Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top),
+            press: p.height,
+            wrong: [
+              ...(r.height > view.height
+                ? [`the card is ${r.height} tall in ${view.height}`]
+                : []),
+              ...(list.children.length === count
+                ? []
+                : [`${list.children.length} changes`]),
+              ...(l.height >= 2 * line - 1
+                ? []
+                : [`the list is ${l.height} tall, a line ${line}`]),
+              ...(p.bottom > r.bottom + 0.5 || p.top < r.top - 0.5
+                ? ["Acknowledge is outside the card"]
+                : []),
+            ],
+            seen: window.seen(press, "Acknowledge"),
+          };
+        }, n);
+      const top = await now();
+      wrong.push(...say(`${at}, at the top`, [...top.wrong, ...top.seen]));
+      const tall = await page.evaluate(() => {
+        const v = window.settingsView();
+        return v.scrollHeight - v.clientHeight;
+      });
+      for (let y = 40; y < Math.min(tall, 600); y += 40) {
+        await page.evaluate((to) => {
+          window.settingsView().scrollTop = to;
+        }, y);
+        await page.waitForTimeout(40);
+        const got = await now();
+        if (got.on >= 2 * got.press) {
+          wrong.push(...say(`${at}, scrolled ${y}`, got.seen));
+        }
+      }
+      await page.evaluate(() => {
+        window.settingsView().scrollTop = 0;
+      });
+      for (const which of ["first", "last"]) {
+        const change = page.locator(".held-changes > *")[which]();
+        await change.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(60);
+        wrong.push(
+          ...say(
+            `${at}, the ${which} change`,
+            await change.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              const on = document.elementFromPoint(
+                r.left + 20,
+                r.top + Math.min(r.height, 20) / 2,
+              );
+              return el.contains(on) ? [] : [`under ${on?.className}`];
+            }),
+          ),
+        );
+      }
+      const spot = await page.locator(".held-changes").boundingBox();
+      await page.mouse.move(spot.x + 40, spot.y + spot.height / 2);
+      for (let i = 0; i < 40; i++) {
+        await page.mouse.wheel(0, 100);
+      }
+      await page.waitForTimeout(200);
+      const read = await page
+        .locator(".held-changes")
+        .evaluate((el) => el.scrollTop + el.clientHeight - el.scrollHeight);
+      if (read < -1) {
+        wrong.push(`${at}: the wheel stops ${-read} before the last change`);
+      }
+    }
+  }
+  return wrong;
+}
+
 // NL4, NL5 (U3-84): at SMALL each menu is inside the window, and End brings its last item into view.
 async function smallMenus(page) {
   const wrong = [];
@@ -5636,6 +5729,7 @@ const SHOTS = [
     "136-status-line": ["status-long", statusLine],
     "137-dialogs-fit": ["delete", dialogsFit],
     "138-cards-fit": ["setup", cardsFit],
+    "138-held-low": ["settings-held-5", heldLow],
     "139-small-menus": ["table", smallMenus, { rootFont: "28px" }],
     "140-tall-opens-100": ["running", tallOpens(14)],
     "140-tall-opens-200": ["running", tallOpens(28)],
