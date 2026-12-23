@@ -301,14 +301,15 @@ function FormContent({
   );
 }
 
-// KB2: what a re-read took the focus with, unless the user had already left it.
+const isOut = (el: Element) => !el.isConnected || el.matches(":disabled");
+
+// KB2: what a re-read or a dropped connection took the focus from, unless the user had already left it.
 function useFocusKept(heading: React.RefObject<HTMLElement | null>) {
   const last = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (
-      last.current?.isConnected === false &&
-      document.activeElement === document.body
-    ) {
+    const el = last.current;
+    const at = document.activeElement;
+    if (el !== null && isOut(el) && (at === document.body || at === el)) {
       last.current = null;
       heading.current?.focus({ preventScroll: true });
     }
@@ -320,7 +321,7 @@ function useFocusKept(heading: React.RefObject<HTMLElement | null>) {
     onBlur: (e: React.FocusEvent) => {
       const el = e.target;
       queueMicrotask(() => {
-        if (last.current === el && el.isConnected) {
+        if (last.current === el && !isOut(el)) {
           last.current = null;
         }
       });

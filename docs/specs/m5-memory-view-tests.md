@@ -684,7 +684,7 @@ Every [A] case also checks, at its end:
 - [A] In flight: HC-31#1, and Undo is off. HC-15 (or HC-17) is still beside Accept, and Accept's place on the page is the same before, during and after a refused press.
 - [A] The answer OK(CX): the list shows, and HC-22#1 is announced once. A status OK(CX) that comes before the answer changes nothing until the answer is in, and HC-22#3 is never said.
 - [A] `checkFailed` shows its problems as the check does. `secretsUnavailable` shows PB-88b, -32603 PB-80, `busy` PB-81. After each, memory is still held, Undo is on, and nothing is sent again.
-- [A] In flight the button stays focusable and says it is unavailable, and a second press sends nothing. After Accept has worked, focus is on the page's heading; after a refusal it is still on the button. The same for Undo and Start memory fresh.
+- [A] In flight the button stays focusable and says it is unavailable, and a second press sends nothing. After Accept has worked, focus is on the page's heading; after a refusal it is still on the button. When the refusal turns Accept off, focus goes to the line beside it that says why, or with `checkFailed` to the first problem. The same for Undo and Start memory fresh.
 - [B] Accept's place on the screen is the same before, during and after a refused press.
 - Runs: [A] + [B]. M5a.
 
@@ -707,6 +707,7 @@ Every [A] case also checks, at its end:
 - Verifies: HC8, KB2, KB5.
 - [A] W2X accepts: OK(CX) arrives. The card goes, the list shows, HC-22#3 is announced. Focus that was in the card is on the heading.
 - [A] The status UNAV(`ioFailed`) instead: UN takes the card's place, and HC-22 isn't said.
+- [A] The undo dialog is open when either comes: it goes too, nothing is sent, and focus is on the heading.
 - Runs: [A]. M5a.
 
 **T-M5-65 Undo works when every read fails**
@@ -941,6 +942,7 @@ Every [A] case also checks, at its end:
 **T-M5-95 Focus on a page**
 - Verifies: KB2, LD4.
 - [A] Opening each page puts focus on its heading. A re-read moves it only when the focused element is gone, and then to the heading.
+- [A] The connection drops with focus on Accept, on Undo, or on Check again, pressed or not: the button is off, and focus is on the heading. Focus on a row or in the filter box stays, through the drop and the reconnect.
 - [A] Closing a dialog whose opener is gone, with no composer on the page, puts focus on the memory page's heading, never on `body`.
 - Runs: [A]. M5a.
 
@@ -996,7 +998,8 @@ Every [A] case also checks, at its end:
 **T-M5-102 Narrow windows and large text**
 - Verifies: KB8, HC4.
 - [B] At 720x480 and at SMALL: every page scrolls down only. A 300-character path, an 80-letter word and a title of 80 characters wrap.
-- [B] An as-written block with a line of 400 characters scrolls in its own box. A diff on the card with the same line wraps and has no box that scrolls.
+- [B] An as-written block with a line of 400 characters, with spaces and without, wraps: no box of its own scrolls sideways, every character is on screen by scrolling down only, and the block holds no element but the body's text. A diff on the card with the same line wraps and has no box that scrolls.
+- [B] Formatted, a code block with a line of 400 characters and a table of 12 columns: each scrolls sideways in its own box and the page doesn't; the box can be reached by Tab and scrolled by the arrow keys. Switched to As written, the same body wraps and nothing scrolls sideways.
 - [B] The sidebar, closed at this width, opens with one press, and MEM and MEMP are in it.
 - Runs: [B]. Every PR.
 
@@ -1694,7 +1697,7 @@ Every [A] case also checks, at its end:
 **T-M5-186 The worst case**
 - Verifies: LO1, LO2, KB8, MX4.
 - [B] Every state of "The picture's states", at SIZES, with the longest values: titles of 80 characters, one of them a single word; a summary of 200 and a hint of 160; a 300-character path; a tree eight levels deep; 200 links to one memory; 1,000 changed files, once with 200 problems and once with 100 `unexpected` ones; nothing accepted yet; `startCheckFailed` with 200 problems. In each:
-  - nothing scrolls sideways but an as-written block, in its own box;
+  - nothing scrolls sideways but a code block or a table inside formatted text, in its own box;
   - every button is whole, inside its row and the window, and covers no other;
   - Back, and Save with Discard changes, or Undo, or Start memory fresh, or Check again, whichever the page has, are in view before anything is scrolled, and after scrolling to the end;
   - at least 180 px of the window's height is left for the content between the fixed parts.
@@ -1722,7 +1725,7 @@ Every [A] case also checks, at its end:
 **T-M5-190 A title can't pass for a mark**
 - Verifies: LO3, ES9, TR3, KB1, M5-A4.
 - [A] Memories titled with each mark's own words (each of TR-1, TR-2 to TR-7 and TR-15) and with `opened 9, declared 1`, none of them having that mark. On a row, in the filter's list and on the memory's page the words are only in the title's element. Each mark a row does have is in an element of its own, outside the title's. In the row's name every mark comes before the title and the counts after it.
-- [B] Only TR-5 and TR-15 have an edge. The other marks and the counts are muted and at the right of the row; with an 80-character title they are under it. No title, at any of SIZES, reaches the place of a mark.
+- [B] Only TR-5 and TR-15 have an edge. The other marks and the counts are muted and at the right of the row; with an 80-character title they are under it, up to 1000x700. No title, at any of SIZES, reaches the place of a mark.
 - [B] The computed style of a title differs from that of every mark, in light and in dark.
 - Runs: [A] + [B]. M5a, TR-15 M5b, counts M5c.
 

@@ -2464,6 +2464,10 @@ hr.task-start {
   margin: 0 0 var(--space-3);
 }
 
+.settings-inner > .memory-bar + section {
+  margin-top: var(--space-5);
+}
+
 .memory .memory-path {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -2688,6 +2692,10 @@ hr.task-start {
 
 .memory-body li > p {
   margin: 0;
+}
+
+.memory-body :is(th, td) {
+  overflow-wrap: break-word;
 }
 
 .memory-body .body-heading {
