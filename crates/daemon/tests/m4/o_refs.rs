@@ -16,8 +16,9 @@ use crate::fake::{Fake, Form, Gate, Real, c, forms};
 use crate::fixtures::*;
 use crate::h::{put, real_git, snap};
 use crate::l_actions::{UNKNOWN, create_params, edited, tree_at};
-use crate::n_saves::{hold_all, on, there, with_fake, world};
+use crate::n_saves::{hold_all, on, set_key, there, with_fake, world};
 use crate::nodes::{PA, PB};
+use crate::support::canary_key;
 use crate::w::{Keys, Logged, Moved, Opts, W, alone, look_after, until};
 
 fn a4() -> String {
@@ -1009,6 +1010,42 @@ async fn t152_refused_references() {
                 "an old one was looked up"
             );
         }
+    }
+    w.stop().await;
+}
+
+/// T-M4-152: with no secret to look for, a problem names the memory without its title.
+#[tokio::test(flavor = "multi_thread")]
+async fn t152_no_title_with_no_secrets() {
+    if !alone("o_refs::t152_no_title_with_no_secrets", &[]) {
+        return;
+    }
+    let keys = Keys::default();
+    let opts = Opts {
+        keys: keys.clone(),
+        ..Opts::default()
+    };
+    let (w, _fake, _main) = with_fake("no-secrets", &mv(), &opts).await;
+    let mut a = w.client().await;
+    let params = edited(&mv(), &a4(), &|n| {
+        n.code_refs = vec![CodeRef {
+            path: "src/none.rs".to_owned(),
+            ..there()
+        }];
+    });
+    let key = canary_key();
+    for (label, key) in [("none", None), ("a key", Some(key.as_str()))] {
+        set_key(&w, &keys, key);
+        let got = a.no("edit", on(&w.live(), params.clone())).await;
+        let mut want = json!([{
+            "code": "codeRefNotFound", "path": path(&a4()), "scope": project(PA)["scope"],
+            "id": A4, "index": 0, "result": "pathMissing",
+        }]);
+        if key.is_some() {
+            want[0]["title"] = json!("CI refuses snapshots");
+        }
+        assert_eq!(got["reason"], "checkFailed", "{label}: {got}");
+        assert_eq!(got["problems"], want, "{label}");
     }
     w.stop().await;
 }

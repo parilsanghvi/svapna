@@ -52,7 +52,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 - **SEAM-MEMGATE** sits between the hub and M1's `MemoryRepo`. Per call (`open`, `check_live`, each read, `write`, `check_outside`, `acknowledge`, `revert`, `start_fresh`, `recheck`, `gc`) it can hold until released, honour the caller's deadline on FC, or return a chosen `MemoryError`. It logs each call with its arguments, deadline and time.
 - **SEAM-OUT** logs, across all connections and in one order, every answer and notification as it is queued. It can hold the status publisher just before it reads M1's status, and just before it queues.
 - **SEAM-ENV**, the daemon's environment as the redaction function reads it. A test changes it between calls.
-- **MKS**, the in-memory key store (`MemoryKeyStore`), with an `unreadable` switch and a read counter.
+- **MKS**, the in-memory key store (`MemoryKeyStore`), with an `unreadable` switch and a read counter. It holds a key of the test's own unless a case says otherwise, so the list of secrets is never empty by chance: with an empty one M2 leaves the title out of every problem.
 - **SEAM-IDENT** stands in for the identity function issue #187's fix ships. It answers `thisProject`, `otherProject` or `cantTell`, can hang, and logs each call. [I] cases marked "real identity" use the real one.
 - **SEAM-PATH**, the search path a newly started process would get, kept apart from the daemon's own.
 - **SEAM-SIZE** pads one method's answer to a chosen size.
@@ -1106,8 +1106,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-152 A save refused for a reference**
 - Verifies: CC7, M2-P1 (a), M2 CR5, ER4 (`index`, `result`, `cause`).
-- Rows: the path missing; the symbol missing; the commit missing; a symbol on a folder; the checkout gone; a partial clone; with the bad one third of four.
-- Expect: ERR(`checkFailed`) with `codeRefNotFound`, the memory's `id` and `title`, `index` 2 in the last row, `result`, and `cause` when unchecked. Sent again without that reference, the save works. An untouched stale reference beside it is no problem.
+- Rows: the path missing; the symbol missing; the commit missing; a symbol on a folder; the checkout gone; a partial clone; with the bad one third of four. The path missing once more with no key in MKS and no secret in SEAM-ENV, then with a key again.
+- Expect: ERR(`checkFailed`) with `codeRefNotFound`, the memory's `id` and `title`, `index` 2 in the last row, `result`, and `cause` when unchecked. Sent again without that reference, the save works. An untouched stale reference beside it is no problem. With no secret at all the problem is the same without its `title` (M2, Errors); with a key again it has it.
 - Runs: [I], PR2.
 
 **T-M4-153 One 30-second limit for a whole save**

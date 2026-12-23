@@ -9,7 +9,7 @@ use svapna_memory::{Action, Actor, CommitId, Kind, LiveRef, Timestamp, Tombstone
 
 use crate::build::{Files, conflicts, nth, opens};
 use crate::fixtures::*;
-use crate::h::{From, Lab, NewCommit, Spy, put_file};
+use crate::h::{From, Lab, NewCommit, Spy, put_file, remove_folder};
 use crate::nodes::{PA, PB, Rng, stamp};
 use crate::w::{Opts, W};
 
@@ -123,7 +123,7 @@ async fn t48_which_commit() {
 
     let lab = trusted("no-reads", &mv());
     let live = lab.mem.commit.to_string();
-    std::fs::remove_dir_all(lab.repo()).expect("remove");
+    remove_folder(&lab.repo());
     let gone = W::on(lab, &Opts::default()).await;
     let none = Opts {
         git: None,
