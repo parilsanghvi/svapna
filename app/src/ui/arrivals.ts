@@ -70,14 +70,16 @@ export function useFadeArrivedRows(
       }
     }
     for (const [id, at] of waiting.current) {
+      if (now - at > DRAWN_WITHIN_MS) {
+        waiting.current.delete(id);
+        continue;
+      }
       const index = items.findIndex((d) => d.kind === "row" && d.row.id === id);
       const slot = list.current?.querySelector(
         `[data-index="${String(index)}"]`,
       );
       if (slot != null) {
         fadeIn(slot);
-      }
-      if (slot != null || now - at > DRAWN_WITHIN_MS) {
         waiting.current.delete(id);
       }
     }
