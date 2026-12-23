@@ -126,7 +126,7 @@
 
 - **CB1 Code blocks.** A Copy button in the top right corner of each code block in a message, never on a card's command, script or diff, shown on hover and on focus. It copies the block's text exactly.
 - **CB2 Answers.** A Copy button under each model message whose run has ended, stopped and failed runs included, shown on hover of that message and on focus. It copies that message's Markdown as the model wrote it.
-- **CB3** Both reuse today's `CopyButton`, its words and its failure behaviour, and are reachable by Tab. Shown or hidden, they move no text. "Copied" is announced politely.
+- **CB3** Both reuse today's `CopyButton` and its words, and are reachable by Tab. A failed copy reads "Couldn't copy" for as long as "Copied" would, announced politely (A12; today it says nothing). Shown or hidden, they move no text. "Copied" is announced politely.
 
 ## Sidebar (SB): #233
 

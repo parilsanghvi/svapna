@@ -13,7 +13,7 @@ import type { PromptStop } from "../generated/PromptStop";
 import type { ScriptView } from "../generated/ScriptView";
 import type { TaskUsage } from "../generated/TaskUsage";
 import { ALLOWED_METHODS } from "../relay/types";
-import type { BatchItem } from "../relay/types";
+import type { AllowedMethod, BatchItem } from "../relay/types";
 import {
   type FakeRelay,
   HELLO,
@@ -503,6 +503,31 @@ export function indText(root: ParentNode = document): string {
   return ind(root).textContent.replace(/…$/u, "");
 }
 
+export function modeItems(): HTMLButtonElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      '.composer [role="menu"] [role="menuitemradio"]',
+    ),
+  );
+}
+
+// UI-1 MO4: a click on the indicator opens the menu, unless it is open, and a click on `label`'s item chooses it.
+export async function pickMode(
+  label: "Ask" | "Accept edits" | "Auto",
+): Promise<void> {
+  if (modeItems().length === 0) {
+    await click(ind());
+  }
+  await click(
+    must(modeItems().find((b) => b.textContent.startsWith(`${label}:`))),
+  );
+}
+
+export async function closeMenu(): Promise<void> {
+  await click(ind());
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+}
+
 export function notice(root: ParentNode = document): HTMLDialogElement | null {
   return (
     Array.from(root.querySelectorAll<HTMLDialogElement>("dialog[open]")).find(
@@ -526,7 +551,10 @@ export function noticeButton(
   );
 }
 
-export function sent(fr: FakeRelay, m: string): Record<string, unknown>[] {
+export function sent(
+  fr: FakeRelay,
+  m: AllowedMethod,
+): Record<string, unknown>[] {
   return fr.requests(m);
 }
 

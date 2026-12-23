@@ -317,6 +317,20 @@ async fn t53_conflicts() {
     assert_eq!(below(&there[0].text, "May conflict with:"), [B1]);
 }
 
+/// T-M3-51, 60 (MO2, MA2): an id both scopes have is the project's memory, for either tool.
+#[tokio::test(flavor = "multi_thread")]
+async fn t51_the_projects_own_first() {
+    let tree = mem().with(|t| {
+        let other = crate::build::fields("The user's own", "s", "w");
+        t.add("user/nodes/5b1n0wqe", other);
+    });
+    let u = Arc::new(U::of("both", &tree));
+    let r = R::on(&u, PA).await;
+    let got = r.calls(&[&[mo(A2)], &[ma(&[A2])]]).await;
+    assert_eq!(got[0].answer(), ("ok", OPEN_BARE));
+    assert_eq!(got[1].memory["applied"][0]["scope"], "project");
+}
+
 /// The files read since the last time, without the reads of the tree.
 fn files_read(u: &U) -> Vec<String> {
     let mut steps = u.steps.taken();
@@ -446,7 +460,8 @@ async fn t55_the_size_edge() {
     assert_eq!(of("user/t5v6w7y8"), 1, "one view for the run: {reads:?}");
     let lines = logged.lines(A2);
     assert_eq!(lines.len(), before + 1, "{lines:?}");
-    assert!(!lines[before].contains("Snapshot"), "{lines:?}");
+    let all = logged.text();
+    assert!(!all.contains("Snapshot"), "no line has a memory's text");
 
     let r = R::on(&u, PA).await;
     for _ in 0..3 {
@@ -601,7 +616,12 @@ async fn t76_replaced_under_an_open_task() {
             let pin = w.head();
             w.run(&mut c, &chat).await;
             if older {
-                let next = mem().with(|t| t.edit("PA/nodes/0d4vh8tr", |n| n.title = "New".into()));
+                // Both files change, so that the trusted commit shares neither with the pinned one.
+                let next = mem().with(|t| {
+                    for id in [A1, A2] {
+                        t.edit(&format!("PA/nodes/{id}"), |n| n.title = format!("New {id}"));
+                    }
+                });
                 w.edit(&mem(), &next);
             }
             let good = at.as_ref().map_or(pin.0, |at| w.lab().id_at(pin, at));

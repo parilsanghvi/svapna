@@ -19,14 +19,16 @@ import {
   baseKey,
   formConfig,
   formLists,
+  formTouched,
   ownItem,
   splitCriteria,
 } from "../model/onboarding";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
+import { Confirm } from "./Confirm";
 import { FieldError, NumberField, TextField, useRowFocus } from "./Fields";
-import { HeldConfig } from "./HeldConfig";
+import { HeldConfigLine } from "./HeldConfig";
 import {
   DefaultMode,
   type ErrorAt,
@@ -342,6 +344,34 @@ function DraftChecks({
   );
 }
 
+// UI-1 DF1: ticks a list's suggestions, or unticks them once all are ticked, and nothing else.
+function TickAll({ items, edit }: { items: TextItem[]; edit: EditForm }) {
+  const suggested = items.filter((item) => item.suggested);
+  if (suggested.length < 2) {
+    return null;
+  }
+  const all = suggested.every((item) => item.ticked);
+  const ids = new Set(suggested.map((item) => item.id));
+  return (
+    <button
+      type="button"
+      className="ghost"
+      onClick={() => {
+        edit((edits) => ({
+          ...edits,
+          items: edits.items.map((item) =>
+            ids.has(item.id) ? { ...item, ticked: !all } : item,
+          ),
+        }));
+      }}
+    >
+      {all ? FORM_COPY.untickAll : FORM_COPY.tickAll}
+    </button>
+  );
+}
+
+const TICK_ALL: TextList[] = ["testFiles", "checkConfig", "criticalPaths"];
+
 // The install command is one value, so the form adds the user's own only where none was drafted.
 function DraftTexts({
   list,
@@ -364,7 +394,10 @@ function DraftTexts({
         : [lists.install];
   return (
     <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
+      <div className="field-head">
+        <h3>{title}</h3>
+        {TICK_ALL.includes(list) && <TickAll items={items} edit={edit} />}
+      </div>
       {help !== undefined && <p className="help">{help}</p>}
       {base.map((text, i) => (
         <BaseRow
@@ -529,7 +562,7 @@ function DraftFields({
       <section>
         <button
           type="button"
-          className="ghost"
+          className="ghost draft-more-toggle"
           aria-expanded={moreOpen}
           onClick={() => {
             setMore(!moreOpen);
@@ -595,6 +628,7 @@ function AcceptBar({
   const stale =
     ok && !busy && base !== null && (moved || status.hash !== base.hash);
   const skip = ok && !status.exists;
+  const [leaving, setLeaving] = useState(false);
   return (
     <footer className="save-bar">
       <div className="save-bar-inner">
@@ -614,6 +648,22 @@ function AcceptBar({
         )}
         {error?.field === null && <FieldError text={error.text} />}
         <FieldError text={call.error} />
+        {leaving && (
+          <Confirm
+            label={skip ? FORM_COPY.skip : FORM_COPY.close}
+            text={FORM_COPY.loseText}
+            confirm={skip ? FORM_COPY.loseSkip : FORM_COPY.loseClose}
+            cancel={FORM_COPY.keepEditing}
+            disabled={skip && (!connected || busy || call.busy)}
+            onConfirm={() => {
+              setLeaving(false);
+              void store.leaveDraftForm(skip);
+            }}
+            onClose={() => {
+              setLeaving(false);
+            }}
+          />
+        )}
         <div className="actions">
           <button
             type="button"
@@ -632,9 +682,13 @@ function AcceptBar({
           <button
             type="button"
             className="ghost"
-            disabled={busy || (skip && (!connected || call.busy))}
+            disabled={leaving || busy || (skip && (!connected || call.busy))}
             onClick={() => {
-              void store.leaveDraftForm(skip);
+              if (formTouched(form)) {
+                setLeaving(true);
+              } else {
+                void store.leaveDraftForm(skip);
+              }
             }}
           >
             {skip ? FORM_COPY.skip : FORM_COPY.close}
@@ -666,14 +720,16 @@ export function DraftForm({
   return (
     <section className="settings" ref={page}>
       <header className="settings-head">
-        <h1 ref={heading} tabIndex={-1}>
-          {FORM_COPY.title}
-          <Escaped text={name} />
-        </h1>
+        <div className="settings-head-inner">
+          <h1 ref={heading} tabIndex={-1}>
+            {FORM_COPY.title}
+            <Escaped text={name} />
+          </h1>
+        </div>
       </header>
       <div className="settings-body">
         <div className="settings-inner">
-          <HeldConfig store={store} projectId={projectId} />
+          <HeldConfigLine store={store} projectId={projectId} place="pane" />
           <FieldError text={loadError} />
           {base !== null && (
             <DraftFields store={store} form={form} base={base} />

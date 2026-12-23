@@ -1,10 +1,12 @@
-//! The fixtures, and memory's start and stop (UP): T-M4-01, 03 to 06, 08, 11.
+//! The fixtures, and memory's start and stop (UP): T-M4-01, 03 to 06, 08, 11; T-P1.1-98.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use svapna_ipc::home::{pipe_name_for_home, token_path};
 use svapna_memory::{Action, Actor, Kind, MemoryError, StateName, WriteInputs};
+use tokio::net::windows::named_pipe::ClientOptions;
 
 use crate::build::{Files, opens};
 use crate::client::{C, refusal};
@@ -276,4 +278,45 @@ async fn t11_stopping() {
     stop.await.expect("the stop");
     let status = std::fs::read_to_string(w.lab().home.join("memory.state.json"));
     assert!(status.is_ok());
+}
+
+/// T-P1.1-98 (L3, K5, H2, S3): a stopping daemon's token is gone by the time its pipe name is, and it leaves alone the token of a daemon that starts while its memory still closes.
+#[tokio::test(flavor = "multi_thread")]
+async fn t98_the_token_goes_before_the_name() {
+    let mut w = W::mv("token-first").await;
+    let home = w.lab().home.clone();
+    let token = || std::fs::read_to_string(token_path(&home));
+    let first = token().expect("the first token");
+    let mut a = w.client().await;
+    w.steps.hold(GRAPH);
+    a.send("memory.graph", project(PA)).await;
+    w.steps.held(GRAPH, 1).await;
+    // An open client would keep the pipe name in use.
+    drop(a);
+
+    let stop = tokio::spawn(w.stopping());
+    let name = pipe_name_for_home(&home).expect("the pipe name");
+    until("the pipe name is gone", || {
+        let opened = ClientOptions::new().open(&name);
+        opened.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    })
+    .await;
+    let left = token();
+    assert!(
+        left.is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound),
+        "the name went before the token"
+    );
+
+    let next = W::starting(w.lab.take().expect("a lab"), &Opts::default());
+    let second = token().expect("the second token");
+    assert_ne!(second, first);
+    assert_eq!(w.steps.waiting(GRAPH), 1, "memory still closes");
+    assert!(!stop.is_finished());
+    drop(next.client().await);
+    w.steps.release_all();
+    stop.await.expect("the first daemon's end");
+    assert_eq!(token().expect("the token after its end"), second);
+    let mut b = next.client().await;
+    b.ok("getStatus", json!({})).await;
+    next.stop().await;
 }
