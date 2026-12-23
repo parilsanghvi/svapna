@@ -743,7 +743,7 @@ Every [I] case also checks:
 
 **T-M3-60 Scope and reason without an open**
 - Verifies: RC1 (`scope`), MA2 (the pinned tree's paths), MA4 (`notOpened`), TQ4.
-- [I] A run whose first memory call is ma([`t5v6w7y8`, `0d4vh8tr`, `5b1n0wqe`, `abcdefgh`]) on MEM-X: scopes `user` and `project`, reasons `notOpened` and `unknown`, although no memory was opened. SEAM-MEMGATE shows `read_tree` at the pin only, no view built and no node file read.
+- [I] A run whose first memory call is ma([`t5v6w7y8`, `0d4vh8tr`, `5b1n0wqe`, `abcdefgh`]) on MEM-X: scopes `user` and `project`, reasons `notOpened` and `unknown`, although no memory was opened. SEAM-MEMGATE shows `read_tree` at the pin, no view built, and no node file read but the two accepted ones', for their titles (PR3). The same call again reads no node file.
 - Runs: [I], PR2.
 - Automated: `l_applied.rs`, `t60_from_the_list_of_files`.
 
@@ -872,7 +872,7 @@ Every [I] case also checks:
 
 **T-M3-78 The bound inside a tool call**
 - Verifies: PN4 (third bullet), UH3, MN7.
-- [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's reads. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
+- [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's read of the list of files; a title's read is T-M3-96's. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
 - Runs: [I], PR2.
 - Automated: `k_open.rs`, `t54_a_view_that_failed`; `m_lost.rs`, `t74_a_call_is_judged_whole`, `t78_the_bound_inside_a_call` and `t78_a_stop_during_a_held_call`.
 
@@ -1026,22 +1026,35 @@ Every [I] case also checks:
 ## The divider field (DV), PR3
 
 **T-M3-95 The declared memories on `taskFinished`**
-- Verifies: DV1, DV3, M3-A19.
-- [I] T-M3-86's script: `memories` is `[{ id: "0d4vh8tr", scope: "project", title: "Snapshot tests need a flag" }, { id: "7k2m9qxa", scope: "user", title: "Prefers small commits" }]`, in that order. No opened-only or refused id, and no note. With nothing declared the key is absent, as is `memoriesMore`.
-- [I] 50 declared: 50 items, no `memoriesMore`. 51, over two calls: the first 50 and `memoriesMore: 1`.
-- [I] Mark done and Close task carry it too. A replay and `chat.get` give the same field, and repair after `afterTaskFinished` doesn't change it.
+- Verifies: DV1, DV3, RC2, M3-A19.
+- [I] T-M3-86's script: the event's `memories` is exactly `[{"id":"0d4vh8tr","scope":"project","title":"Snapshot tests need a flag"},{"id":"7k2m9qxa","scope":"user","title":"Prefers small commits"}]`, in that order, and there is no `memoriesMore`. No opened-only or refused id, and no note. `finished.memory` is T-M3-86's, with no `title`.
+- [I] Neither key is there for a task that declared nothing, one that only opened, one whose ids were all refused, and one that opened without memory.
+- [I] 50 declared: 50 items, no `memoriesMore`. 51, over two calls: the first 50 in order and `memoriesMore: 1`.
+- [I] `finish_task`, Mark done and Close task (abandoned) carry the same `memories`. A replay and `chat.get` give the same field.
+- [I-K] T-M3-89's cuts: a task closed after the restart has the same `memories` as the uninterrupted run, and repair after `taskFinished` leaves the event as it was.
 - Runs: [I] + [I-K], PR3.
+- Automated: `u_divider.rs`, `t95_golden`, `t95_nothing_declared`, `t95_the_most` and `t96_no_close_reads_memory`; `o_records.rs`, `t88_every_close` and `t89_after_a_crash`.
 
 **T-M3-96 The title**
-- Verifies: DV2, M3-6, MN7, M3-A19.
-- [I] The title is the pinned commit's, after an edit mid-task and after a later edit. `a < b & c` is sent unescaped. Under SH-ANY, a title with U+202E is left out, with `id` and `scope` kept.
-- [I] With memory `unavailable`, started fresh, or a read held at the close: `title` is absent, the close is CLOSED, and FC doesn't move. Mark done with no run alive follows PR3's settled source.
-- Runs: [I], PR3.
+- Verifies: DV2, MA2 (last sentences), MA3, RC1, MN7, M3-A19.
+- [I] The title is the pinned commit's, whether the memory was edited before the declaration, after it, or after the close. `a < b & c` is sent unescaped. Under SH-ANY, a title with U+202E is left out of the stored record and of the event, with `id` and `scope` kept, and another id of the same call keeps its title.
+- [I] With memory `unavailable`, started fresh, or reads held at the close: titles declared earlier are present, the close is CLOSED and doesn't wait, FC doesn't move, and SEAM-MEMGATE sees no read at the close. For `finish_task`, Mark done and Close task.
+- [I] With the title's read held past the bound, or failing, at the declaration: the id is accepted, the answer, outcome and display are those of a declaration with its title, `title` is absent from the record and the event, and the call ends within PN4's bound.
+- [I] A Stop while the ids are still being judged: the call gets the text of one that didn't run and records nothing (T-M3-78). A Stop while a title is being read: every id has been judged, so the call ends `ok` with its usual answer, the id is recorded without a title, and `taskFinished` names it without one. Either way the run stops at once, with no further model request.
+- [I] Declared twice: the first title, and the second call reads no title. When the first title couldn't be read, there is none.
+- [I] Only the titles of newly accepted ids are read: none for a refused id.
+- [U] A stored record whose title fails `check_text` gives an event without it. A stored record of PR2's form, with no `title`, gives `id` and `scope`.
+- [I] The title is in the call's stored record and in `taskFinished` alone: not in the answer, the display, another event, `finished.memory`, a model request or a diagnostics line.
+- Runs: [I] + [U], PR3.
+- Automated: `u_divider.rs`, `t96_no_close_reads_memory`, `t96_the_pinned_title`, `t96_a_title_that_cannot_be_read`, `t96_a_stop_while_a_title_is_held` and `t96_a_title_that_is_no_line`; `l_applied.rs`, `t60_from_the_list_of_files`; `p_pure.rs`, `t96_a_stored_title`; `o_records.rs`, `t94_of_the_tools`. The daemon's clock is the real one here, so that FC doesn't move follows from no step being taken.
 
 **T-M3-97 Protocol**
 - Verifies: DV4.
-- [S] `PROTOCOL_VERSION` goes up by one, once, in PR3; the TypeScript types are fresh, with `memories?` and `memoriesMore?` optional. [I] A seeded chat with older `taskFinished` events replays without the field.
-- Runs: [S] + [I], PR3.
+- [S] `PROTOCOL_VERSION` stays 11: PR3's fields join the changes of a version that isn't released. The TypeScript types are fresh, with `memories?` and `memoriesMore?` optional and `title?` optional in each item.
+- [U] Golden JSON of `taskFinished` with both fields, and without them the bytes of before.
+- [I] A seeded chat with older `taskFinished` events replays without the field.
+- Runs: [S] + [U] + [I], PR3.
+- Automated: `u_divider.rs`, `t97_older_events`; the protocol crate's `m3.rs`. That the types are fresh is CI's own check.
 
 ---
 
@@ -1200,7 +1213,6 @@ Every [I] case also checks:
 - Whether a real model follows the paragraph, the bullet or a hostile memory (DS7): no live call, and a fake model can't show it.
 - What Gemini's cache really serves across the caching table's events: only svapna's bytes are checked.
 - The checker, the renderer's own tests and code-ref staleness (M2); repo damage in general (M1); the counts' protocol, the held sign and the Memory View (M4, M5); folding of tool lines (M5).
-- DV2's title when no run is alive: the spec leaves its source to PR3. T-M3-96 gets its row then.
 - UH3's answer for a hang inside git itself is M1's timeout (G7); here reads are held at SEAM-MEMGATE.
 
 ## Spec questions: rulings

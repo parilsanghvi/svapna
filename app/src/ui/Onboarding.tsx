@@ -25,7 +25,7 @@ export function SetupCard({
   const { projectId, folder } = info;
   return (
     <div className="setup-card" role="group" aria-label={ONBOARDING_COPY.title}>
-      <strong>{ONBOARDING_COPY.title}</strong>
+      <h2 className="card-title">{ONBOARDING_COPY.title}</h2>
       {card !== "looking" && (
         <p>
           {card === "draft" ? ONBOARDING_COPY.drafted : ONBOARDING_COPY.line}

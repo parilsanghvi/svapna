@@ -545,7 +545,7 @@ describe("B: the onboarding chat", () => {
   test("T-O9-72 its name, in the sidebar and its header", async () => {
     await openO1();
     expect(text(chatRow("o1").querySelector(".chat-title"))).toBe(COPY.B1);
-    expect(text(chatPane().querySelector("header strong"))).toBe(COPY.B1);
+    expect(text(chatPane().querySelector("header h1"))).toBe(COPY.B1);
     expect(text(chatRow("c1").querySelector(".chat-title"))).toBe("alpha");
   });
 

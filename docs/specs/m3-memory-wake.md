@@ -255,7 +255,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
 - **DV1 Field.** The `taskFinished` event gains `memories?: [{ id, scope, title? }]`: the task's accepted declarations, in order, at most 50, with `memoriesMore?` for the rest. Absent when there are none.
 - **DV2 Title.** The title at the pinned commit, as stored and unescaped, since the app shows it as plain text. It is read once, when the memory is first accepted (MA3), and kept in that call's stored-only record (RC1). Every close and the repair take it from there, so no close reads memory, waits on it or fails over it. It is kept only if it passes M2's `check_text(title, Line)`, and is checked again when the event is built; otherwise it is absent. A later edit, or memory going away after the declaration, doesn't change it. It is in no model request and no event but `taskFinished`.
 - **DV3 Not in it.** No note, refusal, or memory that was opened but not declared.
-- **DV4 Protocol.** The version goes up once and the TypeScript types are regenerated. Older stored events have no field and show no line.
+- **DV4 Protocol.** The TypeScript types are regenerated. The version stays 11, which no release has yet (M4 WT5). Older stored events have no field and show no line.
 - **DV5 Drawing it** is M5c's: the links, the deleted case and the unavailable case (P-S23).
 
 ## Interfaces (IF)

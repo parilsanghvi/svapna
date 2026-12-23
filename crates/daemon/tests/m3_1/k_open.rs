@@ -331,7 +331,7 @@ async fn t54_the_view_is_built_once() {
     let r = R::on(&u, PA).await;
     r.calls(&[]).await;
     u.steps.taken();
-    r.calls(&[&[mo("n0n0n0n0")], &[ma(&[A1])]]).await;
+    r.calls(&[&[mo("n0n0n0n0")], &[ma(&[A4])]]).await;
     let section = files_read(&u);
     let all: Vec<String> = [
         "PA/0d4vh8tr",

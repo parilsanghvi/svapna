@@ -305,7 +305,15 @@ function Reason({
 }
 
 // V3: svapna's strip, then the judge's reasons, then the agent's words.
-function Task({ task, end }: { task: ReviewCardTask; end: TaskEndRow | null }) {
+function Task({
+  task,
+  end,
+  title,
+}: {
+  task: ReviewCardTask;
+  end: TaskEndRow | null;
+  title: string | null;
+}) {
   const [open, setOpen] = useState(false);
   const reasons =
     end?.gate?.layers.flatMap((layer) => layer.verdict?.reasons ?? []) ?? [];
@@ -314,11 +322,14 @@ function Task({ task, end }: { task: ReviewCardTask; end: TaskEndRow | null }) {
   );
   return (
     <div className="review-task">
+      {title !== null && <h3>{title}</h3>}
       {end !== null &&
         (end.checks === "ran" ? (
-          <GateStrip gate={end.gate} open={open} setOpen={setOpen} />
+          <div>
+            <GateStrip gate={end.gate} open={open} setOpen={setOpen} />
+          </div>
         ) : (
-          TASK_COPY.noChecks
+          <div>{TASK_COPY.noChecks}</div>
         ))}
       {reasons.length > 0 && (
         <Says label={GATE_COPY.judgeSays} texts={reasons} />
@@ -331,7 +342,7 @@ function Task({ task, end }: { task: ReviewCardTask; end: TaskEndRow | null }) {
 function Says({ label, texts }: { label: string; texts: string[] }) {
   return (
     <div>
-      <div>{label}</div>
+      <div className="says-label">{label}</div>
       {texts.map((text, i) => (
         <div key={i} className="gate-reasons">
           <Escaped text={text} />
@@ -423,9 +434,9 @@ function Pending({
       role="group"
       aria-label={escapedText(title)}
     >
-      <strong>
+      <h2 className="card-title">
         <Escaped text={title} oneLine />
-      </strong>
+      </h2>
       {row.reasons.length > 0 && (
         <ul className="review-reasons">
           {row.reasons.map((reason, i) => (
@@ -433,18 +444,31 @@ function Pending({
           ))}
         </ul>
       )}
-      {parts.map((part) => (
-        <Section
-          key={part.id}
-          store={store}
-          chatId={chatId}
-          cardId={row.cardId}
-          part={part}
-          toOpen={part.flagged && inspects(row)}
+      {parts.length > 0 && (
+        <div>
+          {parts.map((part) => (
+            <Section
+              key={part.id}
+              store={store}
+              chatId={chatId}
+              cardId={row.cardId}
+              part={part}
+              toOpen={part.flagged && inspects(row)}
+            />
+          ))}
+        </div>
+      )}
+      {row.tasks.map((task, i) => (
+        <Task
+          key={task.taskId}
+          task={task}
+          end={endOf(task.taskId)}
+          title={
+            row.tasks.length > 1
+              ? REVIEW_COPY.task(i + 1, row.tasks.length)
+              : null
+          }
         />
-      ))}
-      {row.tasks.map((task) => (
-        <Task key={task.taskId} task={task} end={endOf(task.taskId)} />
       ))}
       {left.length > 0 && (
         <p>

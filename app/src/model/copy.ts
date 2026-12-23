@@ -751,6 +751,35 @@ export function gateLayerCopy(l: GateLayer): string {
     : GATE_COPY.unknown;
 }
 
+// UI-1 RV1: how a result is drawn; `open` is one that neither passed nor failed, an unknown one included.
+export type ResultTone = "passed" | "failed" | "open";
+
+const VERDICT_TONE: Partial<Record<string, ResultTone>> = {
+  done: "passed",
+  notDone: "failed",
+};
+
+const CHECK_TONE: Partial<Record<string, ResultTone>> = {
+  passed: "passed",
+  failed: "failed",
+  timedOut: "failed",
+  couldNotStart: "failed",
+};
+
+export function gateLayerTone(l: GateLayer): ResultTone {
+  if (gateLayerCopy(l) === GATE_COPY.unknown) {
+    return "open";
+  }
+  if (l.layer === "completion") {
+    return VERDICT_TONE[l.verdict?.result ?? ""] ?? "open";
+  }
+  return l.state === "passed" || l.state === "failed" ? l.state : "open";
+}
+
+export function gateCheckTone(c: GateCheck): ResultTone {
+  return CHECK_TONE[c.result] ?? "open";
+}
+
 const CHECK_RESULT: Partial<Record<string, string>> = {
   passed: "passed",
   timedOut: "timed out",
@@ -812,6 +841,7 @@ export const REVIEW_COPY = {
   notWaiting: "This review isn't waiting any more.",
   covered: "Waiting for your review below",
   kept: "Kept in the private copy",
+  task: (at: number, of: number) => `Task ${String(at)} of ${String(of)}`,
 };
 
 const REVIEW_SECTION: Partial<Record<string, string>> = {
@@ -1195,6 +1225,7 @@ export function installCopy(r: InstallResult): string {
 
 export const SIDEBAR_COPY = {
   newHere: "New chat in this folder",
+  more: (title: string) => `More for ${title}`,
 };
 
 export const DELETE_COPY = {
