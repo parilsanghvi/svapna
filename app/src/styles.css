@@ -101,7 +101,8 @@ button[aria-pressed="true"] {
   margin-left: calc(-1 * var(--space-3) - 1px);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -544,7 +545,8 @@ input[type="checkbox"] {
     border-color: ButtonText;
   }
 
-  button:disabled {
+  button:disabled,
+  button[aria-disabled="true"] {
     color: GrayText;
     border-color: GrayText;
   }

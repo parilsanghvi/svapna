@@ -12,8 +12,10 @@ import type { MemoryProblem } from "../../generated/MemoryProblem";
 import type { MemoryStatus } from "../../generated/MemoryStatus";
 import { escapedText } from "../../model/escape";
 import {
+  type CheckButton,
   type FileDiff,
   type OutsideCard,
+  type OutsideCheck,
   PROBLEM_CUT,
   UNREAD,
   acceptLine,
@@ -235,20 +237,43 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
   );
 }
 
-// HC5, HC8: what stands at the top of the card, above every change.
-function CardTop({ store, card }: { store: AppStore; card: OutsideCard }) {
+// KB5: it takes the focus back from the one the check's own lines took away.
+function CheckAgain({
+  store,
+  check,
+  at,
+}: {
+  store: AppStore;
+  check: OutsideCheck;
+  at: CheckButton;
+}) {
   const connected = useAppState(store, (s) => s.connection === "connected");
-  const again = (
+  const button = useRef<HTMLButtonElement>(null);
+  const pressed = useRef(check.asked === at);
+  useLayoutEffect(() => {
+    if (pressed.current && document.activeElement === document.body) {
+      button.current?.focus({ preventScroll: true });
+    }
+  }, []);
+  return (
     <Button
+      ref={button}
       disabled={!connected}
+      aria-disabled={check.phase === "running"}
       onClick={() => {
-        store.memory.recheckChange();
+        store.memory.recheckChange(at);
       }}
     >
       {OUTSIDE_COPY.checkAgain}
     </Button>
   );
+}
+
+// HC5, HC8: what stands at the top of the card, above every change.
+function CardTop({ store, card }: { store: AppStore; card: OutsideCard }) {
   const { check } = card;
+  const again = <CheckAgain store={store} check={check} at="top" />;
+  const asked = check.asked === "top";
   return (
     <>
       {hasUnexpected(card) && (
@@ -271,7 +296,13 @@ function CardTop({ store, card }: { store: AppStore; card: OutsideCard }) {
         </section>
       )}
       {(check.phase === "due" || check.phase === "running") && (
-        <p className="memory-note">{OUTSIDE_COPY.checking}</p>
+        <div className="memory-bar">
+          <span className="memory-note">{OUTSIDE_COPY.checking}</span>
+          {asked && again}
+        </div>
+      )}
+      {check.phase === "passed" && asked && (
+        <div className="memory-bar">{again}</div>
       )}
       {check.phase === "failed" && (
         <div className="memory-bar">
@@ -322,6 +353,10 @@ function Accept({
   const why = useId();
   const line = acceptLine(card, status.canAcknowledge);
   const on = line.on && connected && press === null;
+  const { check } = card;
+  const kept =
+    check.asked === "end" &&
+    (check.phase === "running" || check.phase === "passed");
   return (
     <div className="memory-decide">
       <div ref={end} id={why} tabIndex={-1} className="memory-end">
@@ -362,14 +397,8 @@ function Accept({
             {LOAD_COPY.again}
           </Button>
         )}
-        {line.again === "check" && on && (
-          <Button
-            onClick={() => {
-              store.memory.recheckChange();
-            }}
-          >
-            {OUTSIDE_COPY.checkAgain}
-          </Button>
+        {((line.again === "check" && on) || kept) && (
+          <CheckAgain store={store} check={check} at="end" />
         )}
       </div>
     </div>
@@ -394,7 +423,7 @@ export function OutsidePanel({
     if (phase === "ready" && connected) {
       store.memory.cardShown();
     }
-  }, [store, phase, connected]);
+  }, [store, phase, connected, status.canAcknowledge]);
   return (
     <Panel kind="needs" className="memory-outside">
       <h2>{OUTSIDE_COPY.title}</h2>

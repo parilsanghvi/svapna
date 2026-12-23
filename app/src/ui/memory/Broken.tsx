@@ -19,6 +19,9 @@ export function BrokenPanel({
   status: MemoryStatus;
 }) {
   const still = useAppState(store, (s) => s.memory.still);
+  const refused = useAppState(store, (s) =>
+    s.memory.refused?.press === "recheck" ? s.memory.refused.words : null,
+  );
   const reason = status.reason ?? null;
   const problems = reason?.problems ?? [];
   return (
@@ -41,6 +44,11 @@ export function BrokenPanel({
           card
           className="memory-dots"
         />
+      )}
+      {refused !== null && (
+        <p className="memory-danger">
+          <Sentence words={refused} />
+        </p>
       )}
       {still && (
         <p>
@@ -76,17 +84,9 @@ export function BrokenBar({
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   const press = useAppState(store, (s) => s.memory.press);
-  const refused = useAppState(store, (s) =>
-    s.memory.dialog === null ? (s.memory.refused?.words ?? null) : null,
-  );
   return (
     <div className="save-bar" role="group" aria-label={BROKEN_COPY.title}>
       <div className="save-bar-inner">
-        {refused !== null && (
-          <p className="memory-danger">
-            <Sentence words={refused} />
-          </p>
-        )}
         <div className="actions">
           <Button
             kind="primary"

@@ -218,14 +218,20 @@ function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   if (line === null) {
     return null;
   }
-  return line === "running" ? (
+  const { asked } = visit.refs;
+  return line === "running" && !asked ? (
     <p className="memory-note">{LIST_COPY.checking}</p>
   ) : (
     <div className="memory-bar">
-      <span>{LIST_COPY.notChecked}</span>
+      {line === "running" ? (
+        <span className="memory-note">{LIST_COPY.checking}</span>
+      ) : (
+        <span>{LIST_COPY.notChecked}</span>
+      )}
       <Button
         kind="link"
         disabled={!connected}
+        aria-disabled={asked}
         onClick={() => {
           store.memory.recheckRefs();
         }}

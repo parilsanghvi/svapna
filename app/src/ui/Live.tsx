@@ -122,7 +122,7 @@ export function Announcer({ store }: { store: AppStore }) {
   const said = useAppState(store, (s) => s.memory.said);
   useEffect(() => {
     if (said !== null) {
-      say(polite.current, said.text);
+      say((said.atOnce ? assertive : polite).current, said.text);
     }
   }, [said]);
 

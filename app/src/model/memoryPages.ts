@@ -16,9 +16,11 @@ import { type AllowedMethod, isRelayError, reasonOf } from "../relay/types";
 import { relayTag, requestErrorCopy } from "./copy";
 import { escapedText } from "./escape";
 import {
+  type CheckButton,
   type DeletedEntry,
   FIRST_CHANGES,
   type FileDiff,
+  type MemoryLeft,
   type MemoryOrigin,
   type MemoryPage,
   type MemoryPress,
@@ -32,11 +34,13 @@ import {
   type OutsideCheck,
   type PageData,
   type PageError,
+  type RefCheck,
   UNREAD,
   acceptLine,
   canRead,
+  checkEnd,
   gitIsWhy,
-  hasUnexpected,
+  mayCheck,
   onUserList,
   problemCount,
   sameLive,
@@ -188,6 +192,7 @@ export class MemoryPages {
   private diffRun = 0;
   private diffBusy = false;
   private heldBack: MemoryStatus | null = null;
+  private scrolled: (() => number) | null = null;
 
   constructor(private readonly host: MemoryHost) {}
 
@@ -208,8 +213,8 @@ export class MemoryPages {
     }
   }
 
-  private say(text: string): void {
-    this.patch({ said: { n: (this.m.said?.n ?? 0) + 1, text } });
+  private say(text: string, atOnce = false): void {
+    this.patch({ said: { n: (this.m.said?.n ?? 0) + 1, text, atOnce } });
   }
 
   private key(): number {
@@ -310,6 +315,31 @@ export class MemoryPages {
     void this.load(true);
   }
 
+  // PG3: the page on screen says how far it is scrolled, for when Settings opens over it.
+  onScreen(scrolled: () => number): () => void {
+    this.scrolled = scrolled;
+    return () => {
+      if (this.scrolled === scrolled) {
+        this.scrolled = null;
+      }
+    };
+  }
+
+  // PG3: the open page with its whole way back, for Settings to go back to.
+  left(): MemoryLeft {
+    const scroll = this.scrolled?.() ?? 0;
+    this.stop();
+    this.patchVisit({ from: null, scroll });
+    const { trail, origin, card } = this.m;
+    return { trail, origin, card };
+  }
+
+  restore(left: MemoryLeft): void {
+    this.stop();
+    this.host.set({ ...this.rested(this.m), ...left });
+    void this.load(true);
+  }
+
   // PG2: the store calls this when anything else takes the page's place.
   closed(): MemoryState {
     this.stop();
@@ -331,7 +361,8 @@ export class MemoryPages {
     this.codeTries = 0;
     this.stopCodeCheck();
     this.pauseCard();
-    this.patchVisit({ busy: false });
+    const refs = visitOf(this.m)?.refs ?? NO_CHECK;
+    this.patchVisit({ busy: false, refs: { ...refs, asked: false } });
   }
 
   private cancel(checkId: string | null): void {
@@ -368,8 +399,8 @@ export class MemoryPages {
       part: card.part === "reading" ? "idle" : card.part,
       check:
         card.check.phase === "running"
-          ? { ...card.check, phase: "due" }
-          : card.check,
+          ? { ...card.check, phase: "due", asked: null }
+          : { ...card.check, asked: null },
       diffs: new Map(
         [...card.diffs].map(([at, d]) => [
           at,
@@ -629,7 +660,12 @@ export class MemoryPages {
         ? NO_CHECK
         : checked
           ? refs
-          : { ...NO_CHECK, phase: "due", commit: data.commit },
+          : {
+              ...NO_CHECK,
+              phase: "due",
+              asked: refs.asked,
+              commit: data.commit,
+            },
     });
     if (visit.data === null) {
       this.say(headingOf(visit.page, data));
@@ -727,7 +763,12 @@ export class MemoryPages {
 
   // TR-13, ND-30: Check again.
   recheckRefs(): void {
+    const refs = visitOf(this.m)?.refs;
+    if (refs === undefined || refs.asked || !this.host.connected()) {
+      return;
+    }
     this.codeTries = 0;
+    this.patchVisit({ refs: { ...refs, asked: true } });
     void this.checkRefs();
   }
 
@@ -742,9 +783,12 @@ export class MemoryPages {
       return;
     }
     const { commit } = visit.data;
+    const { asked } = visit.refs;
     const checkId = `refs-${String(this.key())}`;
     this.codeCheck = checkId;
-    this.patchVisit({ refs: { ...NO_CHECK, phase: "running", commit } });
+    this.patchVisit({
+      refs: { ...NO_CHECK, phase: "running", asked, commit },
+    });
     try {
       const r = await this.ask<MemoryCheckCodeRefsResult>(
         "memory.checkCodeRefs",
@@ -760,8 +804,12 @@ export class MemoryPages {
       }
       this.codeCheck = null;
       this.codeTries = 0;
-      this.patchVisit({
-        refs: { phase: "done", commit, refs: r.refs, tips: r.tips },
+      this.codeEnd(asked, {
+        ...NO_CHECK,
+        phase: "done",
+        commit,
+        refs: r.refs,
+        tips: r.tips,
       });
     } catch (e) {
       if (this.codeCheck !== checkId) {
@@ -770,13 +818,25 @@ export class MemoryPages {
       this.codeCheck = null;
       if (reasonOf(e) === "staleView" && this.codeTries < TRIES) {
         this.codeTries += 1;
-        this.patchVisit({ refs: { ...NO_CHECK, phase: "due" } });
+        this.patchVisit({ refs: { ...NO_CHECK, phase: "due", asked } });
         await this.load(true);
         return;
       }
-      this.patchVisit({
-        refs: { ...NO_CHECK, phase: dropped(e) ? "due" : "failed", commit },
+      const lost = dropped(e);
+      this.codeEnd(asked && !lost, {
+        ...NO_CHECK,
+        phase: lost ? "due" : "failed",
+        commit,
       });
+    }
+  }
+
+  // KB5: a check that ran by itself ends in silence.
+  private codeEnd(asked: boolean, refs: RefCheck): void {
+    this.patchVisit({ refs });
+    const visit = visitOf(this.m);
+    if (asked && visit !== null) {
+      this.say(checkEnd(visit));
     }
   }
 
@@ -959,8 +1019,7 @@ export class MemoryPages {
           ]),
         ),
       };
-      const checks =
-        status?.canAcknowledge === true && !next.capped && !hasUnexpected(next);
+      const checks = mayCheck(next, status?.canAcknowledge === true);
       this.diffs = [...next.diffs.keys()].map((at) => ({ at, part: false }));
       this.patch({
         card: {
@@ -1007,11 +1066,15 @@ export class MemoryPages {
 
   // HC5: called once the list is on screen.
   cardShown(): void {
-    const { card } = this.m;
+    const { card, status } = this.m;
     if (card?.phase !== "ready" || !this.reading()) {
       return;
     }
-    if (card.check.phase === "due") {
+    const { phase } = card.check;
+    if (
+      (phase === "due" || phase === "none") &&
+      mayCheck(card, status?.canAcknowledge === true)
+    ) {
       void this.checkChange();
     }
     void this.readDiffs();
@@ -1185,13 +1248,13 @@ export class MemoryPages {
   }
 
   // HC5: Check this change again.
-  recheckChange(): void {
+  recheckChange(asked: CheckButton): void {
     if (this.outsideCheck === null) {
-      void this.checkChange(true);
+      void this.checkChange(asked);
     }
   }
 
-  private async checkChange(pressed = false): Promise<void> {
+  private async checkChange(asked: CheckButton | null = null): Promise<void> {
     const { card } = this.m;
     if (card === null || this.outsideCheck !== null || !this.reading()) {
       return;
@@ -1200,9 +1263,11 @@ export class MemoryPages {
     this.outsideCheck = checkId;
     const done = (patch: Partial<OutsideCheck>) => {
       this.outsideCheck = null;
-      this.patchCard({ check: { ...NO_OUTSIDE_CHECK, ...patch } });
+      this.patchCard({ check: { ...NO_OUTSIDE_CHECK, asked, ...patch } });
     };
-    this.patchCard({ check: { ...NO_OUTSIDE_CHECK, phase: "running" } });
+    this.patchCard({
+      check: { ...NO_OUTSIDE_CHECK, asked, phase: "running" },
+    });
     try {
       const r = await this.ask<MemoryCheckOutsideResult>(
         "memory.checkOutside",
@@ -1216,7 +1281,7 @@ export class MemoryPages {
         this.say(OUTSIDE_COPY.passed);
       } else {
         done({ phase: "problems", problems: r.problems, more: r.more });
-        if (pressed) {
+        if (asked !== null) {
           this.toProblem();
         }
         this.sayProblems();
@@ -1245,7 +1310,7 @@ export class MemoryPages {
   private sayProblems(): void {
     const { card } = this.m;
     if (card !== null) {
-      this.say(REFUSED_COPY.problemCount(problemCount(card.check)));
+      this.say(REFUSED_COPY.problemCount(problemCount(card.check)), true);
     }
   }
 

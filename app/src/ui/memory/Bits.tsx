@@ -118,6 +118,7 @@ export function CutList<T>({
   cut,
   left = 0,
   count,
+  leftOut = count,
   row,
   beside,
   className = "",
@@ -127,6 +128,7 @@ export function CutList<T>({
   cut: number;
   left?: number;
   count: (n: number) => string;
+  leftOut?: (n: number) => string;
   row: (item: T, i: number) => ReactNode;
   beside?: ReactNode;
   className?: string;
@@ -173,7 +175,7 @@ export function CutList<T>({
           )}
           {(hidden > 0 || missing > 0) && (
             <span className="memory-note">
-              {count(hidden > 0 ? hidden : missing)}
+              {hidden > 0 ? count(hidden) : leftOut(missing)}
             </span>
           )}
           {beside}

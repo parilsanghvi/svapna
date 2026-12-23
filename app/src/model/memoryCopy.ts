@@ -99,6 +99,10 @@ export const LIST_COPY = {
   noMatch: (text: string): Words => ["No title has ", { title: text }, "."],
   checking: "Checking code references…",
   notChecked: "Some code references couldn't be checked.",
+  checked: (stale: number) =>
+    stale === 0
+      ? "Code references checked."
+      : `Code references checked. ${String(stale)} out of date.`,
   checkAgain: "Check again",
   deleted: "Deleted memories",
 };
@@ -202,6 +206,14 @@ export const NOT_CHECKED = "Not checked this time.";
 export function causeCopy(cause: MemoryUncheckedCause | null): string {
   return (cause === null ? undefined : CAUSE_COPY[cause]) ?? NOT_CHECKED;
 }
+
+// ND-25 to ND-30: the lines that say a reference wasn't checked.
+export const UNCHECKED: ReadonlySet<unknown> = new Set([
+  NOT_CHECKED,
+  ...Object.entries(CAUSE_COPY).flatMap(([cause, text]) =>
+    cause === "invalid" ? [] : [text],
+  ),
+]);
 
 export const HISTORY_COPY = {
   outside: "Changed outside svapna",

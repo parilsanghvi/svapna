@@ -177,6 +177,7 @@ function CodeRefs({
   const states = node.codeRefs.map((ref, i) =>
     visit === null ? [] : refLines(ref, visit.refs, i),
   );
+  const asked = visit?.refs.asked === true;
   return (
     <section>
       <h2>{NODE_COPY.codeRefs}</h2>
@@ -224,10 +225,11 @@ function CodeRefs({
           </li>
         ))}
       </ul>
-      {states.some(notSettled) && (
+      {(asked || states.some(notSettled)) && (
         <div className="memory-bar">
           <Button
             disabled={!connected}
+            aria-disabled={asked}
             onClick={() => {
               store.memory.recheckRefs();
             }}
@@ -347,11 +349,8 @@ export function HistoryList({
       items={history.versions}
       cut={LIST_CUT}
       left={history.more ? 1 : 0}
-      count={(n) =>
-        history.versions.length > LIST_CUT && n > 1
-          ? NODE_COPY.more(n)
-          : NODE_COPY.historyCut
-      }
+      count={NODE_COPY.more}
+      leftOut={() => NODE_COPY.historyCut}
       className="memory-history"
       row={row}
     />

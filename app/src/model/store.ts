@@ -89,6 +89,7 @@ import {
   type MemoryPage,
   type MemoryState,
   NO_MEMORY,
+  type SettingsReturn,
   visitOf,
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
@@ -306,7 +307,7 @@ export interface AppState {
   onboardingCalls: Record<string, OnboardingCall>;
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
-  settingsReturn: "chat" | "form" | "start";
+  settingsReturn: SettingsReturn;
   draftDeleted: boolean;
   memory: MemoryState;
 }
@@ -477,6 +478,13 @@ export class AppStore {
       this.state.mainView.kind === "memory"
     ) {
       patch = { ...patch, memory: this.memory.closed() };
+    }
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "settings" &&
+      typeof this.state.settingsReturn === "object"
+    ) {
+      patch = { ...patch, settingsReturn: "chat" };
     }
     this.state = { ...this.state, ...patch };
     const shown = this.shownChat();
@@ -2679,7 +2687,9 @@ export class AppStore {
       return;
     }
     const { settingsReturn, onboardingForm: form, openChatId } = this.state;
-    if (settingsReturn === "form" && form !== null) {
+    if (typeof settingsReturn === "object") {
+      this.memory.restore(settingsReturn);
+    } else if (settingsReturn === "form" && form !== null) {
       this.set({
         mainView: { kind: "onboardingForm", projectId: form.projectId },
       });
@@ -2716,14 +2726,23 @@ export class AppStore {
 
   // M5 PG1, PG3: the page opens in place of what was there, which Back returns to.
   openMemory(scope: MemoryScope): void {
-    const { mainView, openChatId, onboardingForm: form } = this.state;
+    const {
+      mainView,
+      openChatId,
+      onboardingForm: form,
+      settingsReturn,
+    } = this.state;
     this.hideReviewSecrets();
     this.memory.openList(
       scope,
       mainView.kind === "memory"
         ? this.state.memory.origin
         : mainView.kind === "settings"
-          ? { kind: "settings", projectId: mainView.projectId }
+          ? {
+              kind: "settings",
+              projectId: mainView.projectId,
+              back: settingsReturn,
+            }
           : mainView.kind === "onboardingForm" && form !== null
             ? { kind: "form" }
             : { kind: openChatId === null ? "start" : "chat" },
@@ -2734,7 +2753,10 @@ export class AppStore {
     const { onboardingForm: form, openChatId, views } = this.state;
     if (origin.kind === "settings") {
       const { projectId } = origin;
-      this.set({ mainView: { kind: "settings", projectId } });
+      this.set({
+        mainView: { kind: "settings", projectId },
+        settingsReturn: this.settingsBack(origin.back),
+      });
       void this.loadConfig(projectId);
       void this.loadRules(projectId);
     } else if (origin.kind === "form" && form !== null) {
@@ -2830,10 +2852,11 @@ export class AppStore {
     }
     this.clearCallError(projectId);
     this.hideReviewSecrets();
+    const settingsReturn = this.returnFromSettings();
     this.set({
       mainView: { kind: "settings", projectId },
       draftDeleted: false,
-      settingsReturn: this.returnFromSettings(),
+      settingsReturn,
       configForms: {
         ...this.state.configForms,
         [projectId]: {
@@ -2851,23 +2874,27 @@ export class AppStore {
     void this.loadRules(projectId);
   }
 
-  // From a memory page, Back in settings goes to what was open before Memory.
-  private returnFromSettings(): AppState["settingsReturn"] {
+  // M5 PG3: a memory page whose Back leads to settings adds no step.
+  private returnFromSettings(): SettingsReturn {
     const { mainView, memory, onboardingForm, settingsReturn } = this.state;
-    const from =
-      mainView.kind === "memory" ? memory.origin.kind : mainView.kind;
-    switch (from) {
+    switch (mainView.kind) {
       case "settings":
         return settingsReturn;
+      case "memory":
+        return memory.trail.length === 1 && memory.origin.kind === "settings"
+          ? this.settingsBack(memory.origin.back)
+          : this.memory.left();
       case "onboardingForm":
         return onboardingForm === null ? "chat" : "form";
-      case "form":
-        return onboardingForm === null ? "start" : "form";
-      case "start":
-        return "start";
       case "chat":
         return "chat";
     }
+  }
+
+  private settingsBack(back: SettingsReturn): SettingsReturn {
+    return back === "form" && this.state.onboardingForm === null
+      ? "start"
+      : back;
   }
 
   configForm(projectId: string): ConfigForm {

@@ -28,6 +28,7 @@ import {
   OUTSIDE_COPY,
   REFUSED_COPY,
   REF_COPY,
+  UNCHECKED,
   type Words,
   causeCopy,
   problemLine,
@@ -46,12 +47,17 @@ export type MemoryPage =
     }
   | { kind: "deleted"; id: string | null };
 
-// PG3: what was open before Memory.
+// PG3: what was open before Memory; a settings page keeps its own way back.
 export type MemoryOrigin =
   | { kind: "chat" }
-  | { kind: "settings"; projectId: string }
+  | { kind: "settings"; projectId: string; back: SettingsReturn }
   | { kind: "form" }
   | { kind: "start" };
+
+// PG3: a memory page as it was left, with its whole way back.
+export type MemoryLeft = Pick<MemoryState, "trail" | "origin" | "card">;
+
+export type SettingsReturn = "chat" | "form" | "start" | MemoryLeft;
 
 // `gone` is LD-6; `entry` adds LD-6b.
 export interface PageError {
@@ -93,9 +99,10 @@ export const NO_DATA: PageData = {
   deleted: null,
 };
 
-// LD2, TR8: `due` waits for the page's first paint.
+// LD2, TR8: `due` waits for the page's first paint; `asked` while the user's own press waits for its end.
 export interface RefCheck {
   phase: "none" | "due" | "running" | "done" | "failed";
+  asked: boolean;
   commit: string | null;
   refs: readonly MemoryRefState[];
   tips: readonly MemoryRefTip[];
@@ -103,6 +110,7 @@ export interface RefCheck {
 
 export const NO_CHECK: RefCheck = {
   phase: "none",
+  asked: false,
   commit: null,
   refs: [],
   tips: [],
@@ -149,12 +157,16 @@ export const UNREAD: FileDiff = {
   part: "idle",
 };
 
+// KB5: which Check this change again was pressed, so focus stays on it.
+export type CheckButton = "top" | "end";
+
 export interface OutsideCheck {
   phase:
     "none" | "due" | "running" | "passed" | "problems" | "failed" | "refused";
   problems: readonly MemoryProblem[];
   more: number;
   words: Words | null;
+  asked: CheckButton | null;
 }
 
 export const NO_OUTSIDE_CHECK: OutsideCheck = {
@@ -162,6 +174,7 @@ export const NO_OUTSIDE_CHECK: OutsideCheck = {
   problems: [],
   more: 0,
   words: null,
+  asked: null,
 };
 
 // HC: the card, always of one `live` and `last`; `diffs` go by a file's place, never its path (ES8).
@@ -196,7 +209,7 @@ export interface MemoryState {
   dialog: { kind: "undo" } | { kind: "fresh"; seen: MemorySeen } | null;
   lost: boolean;
   still: boolean;
-  said: { n: number; text: string } | null;
+  said: { n: number; text: string; atOnce: boolean } | null;
 }
 
 export const NO_MEMORY: MemoryState = {
@@ -515,6 +528,21 @@ export function notSettled(lines: readonly Words[]): boolean {
   return lines.some((line) => line[0] === NOT_CHECKED);
 }
 
+// KB5, TR-13b: what the end of a pressed code check says, once for the page.
+export function checkEnd({ page, data, refs }: MemoryVisit): string {
+  const list = page.kind === "list";
+  const unchecked = list
+    ? checkLine(refs) === "failed"
+    : (data?.node?.node.codeRefs ?? []).some((ref, i) =>
+        refLines(ref, refs, i).some((line) => UNCHECKED.has(line[0])),
+      );
+  return unchecked
+    ? LIST_COPY.notChecked
+    : LIST_COPY.checked(
+        list ? staleIds(refs).size : refs.refs.filter((r) => r.stale).length,
+      );
+}
+
 // ND7a: what a version did, in words that never credit the user with another memory's change.
 export function historyWords(v: MemoryVersion): string {
   if (v.state === "unreadable" || typeof v.at !== "string") {
@@ -566,6 +594,11 @@ function firstDiffs(card: OutsideCard): FileDiff[] {
 
 export function hasUnexpected(card: OutsideCard): boolean {
   return card.unexpected.length > 0 || card.unexpectedMore > 0;
+}
+
+// HC5: the check isn't sent for a change that can't be accepted anyway.
+export function mayCheck(card: OutsideCard, can: boolean): boolean {
+  return can && !card.capped && !hasUnexpected(card);
 }
 
 export function problemCount(check: OutsideCheck): number {
@@ -626,16 +659,14 @@ export function acceptLine(card: OutsideCard, can: boolean): AcceptLine {
   if (card.phase === "reading" || first.some((d) => d.state !== "done")) {
     return off([OUTSIDE_COPY.reading]);
   }
-  if (check.phase === "due" || check.phase === "running") {
-    return off([OUTSIDE_COPY.checking]);
+  switch (check.phase) {
+    case "passed":
+      return { on: true, words: [OUTSIDE_COPY.passed], again: null };
+    case "failed":
+      return { on: true, words: [OUTSIDE_COPY.checkFailed], again: "check" };
+    default:
+      return off([OUTSIDE_COPY.checking]);
   }
-  return check.phase === "failed"
-    ? { on: true, words: [OUTSIDE_COPY.checkFailed], again: "check" }
-    : {
-        on: true,
-        words: check.phase === "passed" ? [OUTSIDE_COPY.passed] : null,
-        again: null,
-      };
 }
 
 export interface ChangeGroup {
@@ -698,12 +729,6 @@ export function memoryErrors(m: MemoryState): Map<string, string> {
   for (const [id, entry] of visit.entries) {
     add(`entry:${id}`, entry.error);
   }
-  add(
-    "refs",
-    checkLine(visit.refs) === "failed" && visit.page.kind === "list"
-      ? [LIST_COPY.notChecked]
-      : null,
-  );
   const { card } = m;
   if (card !== null && onUserList(visit)) {
     add("card", card.phase === "failed" ? card.words : null);

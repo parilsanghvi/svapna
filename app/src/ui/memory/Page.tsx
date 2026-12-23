@@ -264,8 +264,16 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             ...(page.current?.querySelectorAll<HTMLElement>("[data-from]") ??
               []),
           ].find((el) => el.dataset.from === from);
-    (opener ?? heading.current)?.focus({ preventScroll: opener !== undefined });
+    (opener ?? heading.current)?.focus({
+      preventScroll: opener !== undefined || (from === null && scroll > 0),
+    });
   }, []);
+
+  const scrolled = useCallback(
+    () => Math.max(outer.current?.scrollTop ?? 0, body.current?.scrollTop ?? 0),
+    [],
+  );
+  useLayoutEffect(() => store.memory.onScreen(scrolled), [store, scrolled]);
 
   // LD2: the code check waits for the page to be on screen.
   useEffect(() => {
@@ -276,13 +284,9 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
 
   const go = useCallback<Go>(
     (to, next, from, title) => {
-      const scroll = Math.max(
-        outer.current?.scrollTop ?? 0,
-        body.current?.scrollTop ?? 0,
-      );
-      store.memory.open(to, next, { from, scroll, title });
+      store.memory.open(to, next, { from, scroll: scrolled(), title });
     },
-    [store],
+    [store, scrolled],
   );
 
   // KB4: Esc goes back, but first clears a filter and never leaves a box that takes text.
