@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
+use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -446,6 +447,58 @@ async fn t155_counted_when_asked() {
     w.stop().await;
 }
 
+/// T-M4-155 (CN3): a chat whose project can't be read is one skipped for a project alone, and a task file that can't be opened is one skipped for everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn t155_files_that_cant_be_read() {
+    if !alone("q_counts::t155_files_that_cant_be_read", &[]) {
+        return;
+    }
+    let log = Logged::start();
+    let w = W::mv("counts-files").await;
+    let home = w.lab().home.clone();
+    let tasks: Vec<Task> = (0..6)
+        .map(|n| {
+            let uses = Uses {
+                user: vec![U1],
+                project: vec![A1],
+                ..Uses::default()
+            };
+            task(format!("t-{n:03}"), n, uses)
+        })
+        .collect();
+    let (good, other) = (&tasks[..3], &tasks[3..]);
+    put_chat(&home, &chat_no(0), PA, &records(other));
+    put_chat(&home, &chat_no(1), PA, &records(good));
+    let mut a = w.client().await;
+
+    let meta = chat_dir(&home, &chat_no(0)).join("meta.json");
+    let whole = std::fs::read(&meta).expect("the meta");
+    put(&meta, "{\"v\":1,");
+    counted(&mut a, &project(PA), &[A1], &[good]).await;
+    let lines = skipped_lines(&log);
+    assert_eq!(lines.len(), 1, "{lines:#?}");
+    assert!(lines[0].contains("skipped=1"), "{}", lines[0]);
+    counted(&mut a, &user(), &[U1], &[&tasks]).await;
+    assert_eq!(skipped_lines(&log).len(), 1, "the user's skips nothing");
+    put(&meta, whole);
+
+    let locked = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(chat_dir(&home, &chat_no(0)).join("tasks.jsonl"))
+        .expect("lock");
+    for (n, (scope, own)) in [(project(PA), A1), (user(), U1)].into_iter().enumerate() {
+        counted(&mut a, &scope, &[own], &[good]).await;
+        let lines = skipped_lines(&log);
+        assert_eq!(lines.len(), n + 2, "{lines:#?}");
+        assert!(lines[n + 1].contains("skipped=1"), "{}", lines[n + 1]);
+    }
+    drop(locked);
+    counted(&mut a, &project(PA), &[A1], &[&tasks]).await;
+    assert_eq!(skipped_lines(&log).len(), 3);
+    w.stop().await;
+}
+
 /// The open record of a task that found memory so.
 pub fn opened_as(task: &str, state: &str, reason: Option<&str>) -> Value {
     let mut memory = json!({
@@ -695,7 +748,7 @@ fn with_records(lab: Lab) -> Lab {
 
 /// What [`with_records`] gives whatever memory's state.
 #[track_caller]
-fn assert_answers(label: &str, got: &[Value; 3]) {
+fn assert_answers(label: &str, got: &[Value; 4]) {
     for counts in &got[..2] {
         assert_eq!(counts["tasks"], json!(3), "{label}");
     }
@@ -706,10 +759,12 @@ fn assert_answers(label: &str, got: &[Value; 3]) {
         "notices": [without("t-2", "repoMissing"), held("t-1")], "more": 0,
     });
     assert_eq!(got[2], notices, "{label}");
+    let none = json!({ "tasks": 0, "items": [] });
+    assert_eq!(got[3], none, "{label}: a project nothing knows");
 }
 
-/// Asks all three at once and checks that they touched nothing of memory's and didn't wait for it.
-async fn answers(label: &str, w: &W, a: &mut C, spy: &Spy) -> [Value; 3] {
+/// Asks for both, and for the counts of a project nothing knows, and checks that they touched nothing of memory's and didn't wait for it.
+async fn answers(label: &str, w: &W, a: &mut C, spy: &Spy) -> [Value; 4] {
     let steps = || {
         let log = w.steps.log();
         log.iter().filter(|step| step.starts_with("repo ")).count()
@@ -721,6 +776,7 @@ async fn answers(label: &str, w: &W, a: &mut C, spy: &Spy) -> [Value; 3] {
         a.ok("counts", project(PA)).await,
         a.ok("counts", user()).await,
         a.ok("chatNotices", of_chat(&chat_no(0))).await,
+        a.ok("counts", project(PZ)).await,
     ];
     let took = begun.elapsed();
     assert!(took < Duration::from_secs(5), "{label}: {took:?}");

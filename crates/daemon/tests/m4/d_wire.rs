@@ -52,12 +52,12 @@ async fn t32_scopes_and_project_ids() {
             assert_bad(&format!("{method} {scope}"), &got);
         }
     }
-    for id in [PA, PE, PC] {
+    for id in [PA, PE, PC, PZ] {
         let got = a.ok("counts", project(id)).await;
         assert_eq!(got, json!({ "tasks": 0, "items": [] }), "counts {id}");
     }
     a.ok("counts", user()).await;
-    for id in [PZ, &PA.to_uppercase(), r"..\..\x", "../../x", ""] {
+    for id in [&PA.to_uppercase(), r"..\..\x", "../../x", ""] {
         let got = a.call("memory.counts", project(id)).await;
         assert_unknown_project(&format!("counts {id:?}"), &got);
     }

@@ -315,7 +315,7 @@ Every [I] case also checks:
 - Verifies: WT1, P1.2 D4, O1 P5.
 - Rows for `graph`: user; PA; PE (a record, no folder); PC (a folder, no record); PZ; `PA` in capitals; `..\..\x`; the empty string; `{ kind: "project" }` with no id; `{ kind: "team" }`.
 - Expect: user and PA answer. PE gives an empty graph with `commit`. PC works (T-M4-33). PZ, the capitals, `..\..\x` and the empty string are UNKP, and no file is touched for them. The last two rows are BAD.
-- The same for `node`, `history`, `deleted` and, in PR2, `create`, `head`, `checkCodeRefs`, and in PR3 `counts`: PC, which has a folder in the tree and no record, answers with `tasks` 0.
+- The same for `node`, `history`, `deleted` and, in PR2, `create`, `head`, `checkCodeRefs`, and in PR3 `counts`, with one difference: it reads no memory (CN5), so PE, PC and PZ all answer with `tasks` 0 and no items, and only the malformed ids are UNKP.
 - Runs: [I], PR1; later methods with their PR.
 
 **T-M4-33 A project with memory and no readable record**
@@ -328,7 +328,7 @@ Every [I] case also checks:
 **T-M4-34 Golden JSON, generated types and versions**
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
-- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is 11 in all of V2.4's PRs, since no release has 11 yet. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
 - PR3's new types: `memory.counts` and `memory.chatNotices`, params and answer, a count, and a notice with and without `reasonKind`; the closed lists are a notice's two states and `reasonKind`'s names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
@@ -1125,7 +1125,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Verifies: CN1, CN2, Q16 (a), M3 RC6, IF3, M4-A18.
 - Setup: task files written record by record, with every `at` chosen. PA has 51 finished tasks with a `memory` section, spread over three chats so that no file is in time order; PB has 10, all newer; a third project has 2, newer still. One PA task is abandoned, one opened a memory twice and listed it through two opens, one shows a user memory in PA's list, one names a memory no tree holds and one a deleted memory. Between them stand a finished task with no section, a discarded task and one still open. The two oldest PA tasks have the same `at`.
 - (a) Steps: `counts(PA)`, `counts(PB)`, `counts(user)`, and `counts` of a project with no chat.
-- Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects, so the others push the oldest PA ones out. The numbers are checked for the scope's own memories; whether an answer may hold another scope's ids too is an open question (CN1). A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
+- Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects, so the others push the oldest PA ones out. An answer can also hold ids of the other scope that these tasks used (CN1). Those aren't counts for that scope, so the numbers are checked for the asked scope's own memories only. A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
 - (b) Shape: `items` is ordered by id, holds no memory with four zeros, and each item is exactly `id`, `shown`, `listed`, `opened`, `declared`. The answer is exactly `tasks` and `items`: no flag and no judgement. A memory that was deleted since, or was never in the tree, is still counted, since only records are read (CN5).
 - (c) A deleted chat (CN2, RC6; Paril may change this rule, so it has a test of its own): a PA chat with 3 finished tasks is deleted, and `tasks.jsonl` stays (P1.2 S41). `counts(user)` is the same before and after. `counts(PA)` had the 3 and no longer has them, and the next 3 older ones take their places. Once the folder is gone, `counts(user)` has them no more.
 - Runs: [I], PR3.
@@ -1134,6 +1134,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Verifies: CN3, P-S17, LG1, LG2.
 - Steps: `counts(PA)`; append a finished task; `counts(PA)`; then put three records that can't be read (cut JSON, a newer `v`, a wrong type) between good ones in two of PA's files; `counts(PA)` and `counts(user)`.
 - Expect: the second answer has the new task. SNAP of svapna home is unchanged by the calls, the logs left out. The three are skipped and every good record counted, those after a bad one included. Each of the last two calls gives one diagnostics line with the number 3, and no content, path or id; a call that skipped nothing gives none.
+- Files: one of PA's two chats has a `meta.json` that can't be read, then a `tasks.jsonl` that can't be opened. The first counts as one skipped for `counts(PA)`, which leaves its tasks out; `counts(user)` needs no project, so it has them and skips nothing. The second counts as one skipped for both. The other chat's tasks are always counted.
 - Runs: [I], PR3.
 
 **T-M4-156 Notices for a chat**
@@ -1153,7 +1154,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-158 Both work whatever memory's state**
 - Verifies: CN5, M4-A19, XN7.
 - Rows: `starting` (held at a start step), held, HELD0, `unavailable` (`guardFailed`, `startCheckFailed`, `newerFormat`, `repoMissing`), git missing, and `ok` while a tidy holds the repo alone.
-- Expect: `counts(PA)`, `counts(user)` and `chatNotices` answer the same as with `ok`, with no call on M1's repo, no git process and no wait: `starting` and the tidy are still held when they answer.
+- Expect: `counts(PA)`, `counts(user)`, `chatNotices` and `counts(PZ)`, which is empty, answer the same as with `ok`, with no call on M1's repo, no git process and no wait: `starting` and the tidy are still held when they answer.
 - Runs: [I], PR3.
 
 ---
@@ -1199,7 +1200,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-164 One line per method, and no file of its own**
 - Verifies: LG1, LG2, P1.1 L5.
-- Steps: every method once with success and once refused; a tidy; a refused check with three codes. PR3: `counts` of an unknown project and `chatNotices` of an unknown chat are the refused ones.
+- Steps: every method once with success and once refused; a tidy; a refused check with three codes. PR3: `counts` of a malformed project id and `chatNotices` of an unknown chat are the refused ones.
 - Expect: one line each with the method, `ok` or the reason's name, and the time taken; for the refused check the codes and their counts. DL holds. SNAP of svapna home changes only in `memory.git`, the state file, `memory-tmp`, `memory.broken-*` and the logs. No chat or task file changes.
 - Runs: [I], PR1, PR2, PR3.
 
