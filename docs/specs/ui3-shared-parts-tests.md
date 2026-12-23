@@ -28,6 +28,8 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 3** (icons and motion): U3-35 to 37 and 39 in `ui3-icons.test.tsx`; U3-41's chevrons there, and its other ticks in `ui1-review.test.tsx` and `ui-fix.test.tsx`; U3-42, 43, 44, 46, 47, 49 and 50 there too, with a counted `animate`; U3-38, 40 and 42 to 49 as shots 112 to 122, which look at `document.getAnimations()` in every frame; U3-36's built page in `ui-compare.mjs --dist`. That script sets two things aside: the scroll box around many notices, which leaves the chat more room and so draws more of its rows, and the late drawing of a review's diff, which differs from run to run at the edge of the screen. The working dot and UI-1's late waiting line are older than UI-3, so they count as moves only under reduced motion. The sliding sidebar's rows of U3-42, 46 and 49 wait for step 4, which builds it.
 
+**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus and Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch, and U3-92's Memory row, which needs that page.
+
 ### The move changes nothing
 
 **U3-01 The same page to a screen reader** (SP4, N1, A1) [B]
@@ -359,6 +361,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: a waiting permission card, laid out so that Allow once, then Stop, then Send, lies under the layer.
 - Do: click the layer exactly over each.
 - Expect: the sidebar closes; the mock relay got no request; the button isn't focused or pressed. A second, separate click then presses it.
+- A double click on the layer over Allow once: the first click closes the sidebar, and the rest of the double click is swallowed (Q24). Nothing is sent, and no button is pressed or focused.
 
 **U3-61 A click over the sidebar's own button** (NL2, NL2a) [B]
 - Do: open it, then click the layer where the status line's button lies.
@@ -398,7 +401,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | Ctrl+B held | one change only |
 | Ctrl+Alt+B, Ctrl+Shift+B | no change |
 | Ctrl+J with a chat waiting; Ctrl+N | works as today, and the sidebar closes once the view changes (Q6) |
-| any of these with the Delete dialog open | no change |
+| Ctrl+S or Ctrl+B with the Delete dialog open | no change; Ctrl+J and Ctrl+N have never stood down for a dialog |
 
 **U3-67 Announcements still speak** (NL2a, P2.6 U6) [V] [B]
 - Do: with it open, c2's run ends; a permission card arrives; a send fails.
@@ -482,6 +485,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: `waiting-two` at 720x480 and SMALL, one waiting message 60 lines long.
 - Expect: waiting messages, the changed-settings line and the notice lie in one area that scrolls; none of them has a scroll of its own. Stop is outside it and SEEN at each scroll position. By mouse and by Tab, every Edit, Remove and Open settings comes into view and acts on its own message. Removing the last waiting message by key leaves focus on something in view. At 1440x900 with one short message the area has no scrollbar.
 - With a waiting card out of view as well, UI-1 PL1's line is SEEN and outside the area (Q18).
+- A message goes while its Edit or Remove has focus, by Enter on Remove or because svapna takes it: the same button of the next message has the focus, after the last row the row before it, and with none left the message box. Focus anywhere else doesn't move. [V]
 
 **U3-80 Settings and the form in a low window** (NL5, NL4) [B]
 - Setup: 720x480 and SMALL, scrolled to the end; then 1000x800.
@@ -498,6 +502,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 **U3-83 Cards in the space they have** (NL5, A4) [B]
 - Setup: the setup card; the held card with 60 changes; the gate card with a 200-line judge's reason; the review card with 100 paths and an open diff of 300 lines; the Discard confirmation; at 720x480 and SMALL.
 - Expect: none is wider than its column. The setup card and the held card are no taller than the space they stand in and scroll inside. The gate and review cards, which are rows of the chat, may be taller than the view; then the chat scrolls through all of them, and their diffs scroll in their own box (Q1). Every button can be brought into view and pressed.
+- The held card with 5 and with 60 changes, at both sizes: with the page at its top Acknowledge is SEEN, and it stays SEEN while the card is on screen. At least two lines of the list are left, and the first and the last change can be read.
 
 **U3-84 Menus at the smallest size** (NL4, NL5) [B]
 - Setup: SMALL: the mode menu with its three items; a chat's menu on the first and the last visible row of the slid-over sidebar.
@@ -513,6 +518,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: `ask-tall` at 720x480, tall enough to pin.
 - Do: scroll through the card from its top to its end.
 - Expect: at every position Allow once, Always allow and Deny are SEEN at the card's bottom edge, with the Always allow line beside them. They cover no text that can't be scrolled clear: the last line of the command can be read whole. The whole command can be reached, by wheel and by keys. `y` works at any of these positions.
+- In light, dark and forced colours, at the top, the middle and the end: from the pinned part's top to the bottom edge of the chat's list, nothing of the rest of the card shows, not between the buttons and not below them.
 
 **U3-87 The Always allow line** (NL5a) [B]
 
@@ -524,6 +530,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | Always allow not offered | no line; the buttons alone are pinned |
 
 - The text is exactly the rule from the wire, in P2.6 P2's form.
+- A long word in the agent's description wraps inside the card, with the buttons pinned and not.
 
 **U3-88 The four-line edge** (NL5a, A4) [B]
 - Setup: `ask-tall`; lower the window's height 1 px at a time.
@@ -691,4 +698,4 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q21 NL5a, opening and after.** (a) A chat opened with a tall card waiting also shows the card's top, and once the card is answered the chat follows its end again, since the app moved it and not the reader. (b) NL5a is for a live arrival only, and the chat stays where the scroll left it. Assumed: (a). An init offer, which has the same shape, is read the same way.
 - **Q22 NL5a, "fewer than four lines for the reason and the command".** (a) Four of the command's line heights, counted over everything between the card's top edge and the pinned part. (b) Each text by its own line height, without the title and the agent's description. Assumed: (a). A case at the edge allows one line height either way until this is answered.
 - **Q23 FD2, "from running, in this same connection".** (a) It's enough that this connection knows the chat was running, also from `chat.list`; only the change to idle must be live. (b) The change to running must have been seen live too. Assumed: (a). A chat that goes from resuming straight to idle was never running, so no dot.
-- **Q24 NL2, a double click on the dimmed layer.** Closing is instant, so the second click of a double click lands on the page, perhaps on Allow once. (a) It is an ordinary click on what is there. (b) It is swallowed. The spec doesn't say; N3 speaks of motion only. Assumed: (a), and no case covers it. I'd ask the planner for (b), since an unread command could be allowed that way.
+- **Q24 NL2, a double click on the dimmed layer.** Closing is instant, so the second click of a double click lands on the page, perhaps on Allow once. (a) It is an ordinary click on what is there. (b) It is swallowed. The spec doesn't say; N3 speaks of motion only. Assumed: (a). Settled: (b), since an unread command could be allowed that way; U3-60 covers it.

@@ -3419,6 +3419,7 @@ const passMark = (states) => async (page) => {
     const where = new Set();
     for (let i = 0; i < 60; i++) {
       await page.keyboard.press("Tab");
+      await page.waitForTimeout(30);
       const bad = await page.evaluate(() => {
         const el = document.activeElement;
         if (el === null || el === document.body) {
