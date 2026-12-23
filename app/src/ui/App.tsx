@@ -83,7 +83,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           className="mono chat-path"
           title={escapedText(info?.folder ?? "")}
         >
-          {info?.folder ?? ""}
+          <Escaped text={info?.folder ?? ""} oneLine />
         </span>
         {info !== undefined && (
           <button
