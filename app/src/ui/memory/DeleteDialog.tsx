@@ -191,8 +191,8 @@ export function DeleteDialog({
     }
   }, [problems]);
   useLayoutEffect(() => {
-    if (refused !== null && body.current !== null) {
-      body.current.scrollTop = body.current.scrollHeight;
+    if (refused !== null) {
+      body.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     }
   }, [refused]);
   const close = () => {

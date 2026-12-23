@@ -132,7 +132,7 @@ function HeadFacts({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
           <ScopeName store={store} scope={scope} />
         </span>
       )}
-      {node !== undefined && (
+      {node !== undefined && page.kind !== "form" && (
         <Marks
           marks={marksOf(node, {
             project: false,

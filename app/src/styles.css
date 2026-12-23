@@ -564,6 +564,22 @@ input[type="checkbox"] {
   font: inherit;
 }
 
+.memory .field textarea:not(.one-line) {
+  height: calc(6lh + 2 * var(--space-1) + 2px);
+}
+
+.memory .field .help.count {
+  margin-top: 0;
+}
+
+.memory .choice-options label {
+  gap: var(--space-2);
+}
+
+.memory-more > button[aria-expanded="true"] {
+  background: var(--selected);
+}
+
 .memory-dialog-body .choice {
   margin: var(--space-2) 0 0;
 }
@@ -584,6 +600,7 @@ input[type="checkbox"] {
 
 .memory .entry {
   margin-bottom: 0;
+  padding-block: 0;
 }
 
 .memory .entry-line {
@@ -2880,6 +2897,25 @@ hr.task-start {
 
   .memory-above-undo {
     display: none;
+  }
+
+  .memory .card[open]:has(> .memory-dialog-body) {
+    display: block;
+    padding-bottom: 0;
+    scroll-padding-bottom: calc(1lh + 3 * var(--space-4));
+  }
+
+  .memory .card > .memory-dialog-body {
+    overflow: visible;
+  }
+
+  .memory-dialog-body + .actions {
+    position: sticky;
+    bottom: 0;
+    margin: 0 calc(-1 * var(--space-5));
+    padding: var(--space-2) var(--space-5) var(--space-4);
+    border-top: 1px solid var(--border);
+    background: var(--surface-raised);
   }
 }
 
