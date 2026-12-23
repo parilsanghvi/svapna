@@ -198,7 +198,7 @@ async fn t14_secrets_stay_in_the_clone() {
             assert!(!body.contains(name), "{name} is in a request");
         }
     }
-    for (path, bytes) in all_files(d.home()) {
+    for (path, bytes) in all_files(d.still_home()) {
         let text = String::from_utf8_lossy(&bytes);
         let found = text.contains("SECRET-ENV") || text.contains("SECRET-PEM");
         assert!(!found, "a secret is in {}", path.display());

@@ -201,7 +201,7 @@ pub async fn restart(w: &World, d: D, opts: &Opts) -> D {
 /// A crash image: the home copied as it is on disk now, as a daemon killed at this point would leave it.
 pub fn crash_image(d: &D, label: &str) -> Root {
     let image = Root::new(&format!("p24-{label}-image"));
-    copy_dir(d.home(), &image.path);
+    copy_dir(d.still_home(), &image.path);
     let _ = std::fs::remove_dir_all(image.path.join("daemon"));
     image
 }

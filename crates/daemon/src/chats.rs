@@ -198,6 +198,8 @@ pub struct ChatHub {
     creating: Mutex<HashSet<ChatId>>,
     /// Test-only: run once a new chat's folder exists, before its first mode is decided.
     creating_hook: std::sync::OnceLock<WorkspaceHook>,
+    /// Run when a chat's loop ends (M4 HK2).
+    loop_hook: std::sync::OnceLock<LoopHook>,
 }
 
 /// Hides a chat from every connection until dropped (O8 F1).
@@ -238,6 +240,9 @@ impl Drop for Reviewing {
 
 /// What runs when a chat's workspace record is sent.
 pub type WorkspaceHook = Arc<dyn Fn(&ChatId) + Send + Sync>;
+
+/// What runs when a chat's loop ends.
+pub type LoopHook = Arc<dyn Fn() + Send + Sync>;
 
 impl std::fmt::Debug for ChatHub {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -431,6 +436,23 @@ impl ChatHub {
         u32::try_from(self.lock().running_tasks()).unwrap_or(u32::MAX)
     }
 
+    /// Whether Quit or an accepted `replace` has begun (T2, T3).
+    #[must_use]
+    pub fn is_shutting_down(&self) -> bool {
+        self.lock().shutting_down
+    }
+
+    /// Calls `hook` each time a chat's loop ends; only the first hook set counts (M4 HK2).
+    pub fn set_loop_hook(&self, hook: LoopHook) {
+        let _ = self.loop_hook.set(hook);
+    }
+
+    fn loop_ended(&self) {
+        if let Some(hook) = self.loop_hook.get() {
+            hook();
+        }
+    }
+
     /// `replace` (T2): accepted only with nothing running or queued, and then nothing more starts.
     pub fn try_begin_replace(&self) -> bool {
         let mut state = self.lock();
@@ -621,6 +643,7 @@ impl ChatHub {
                     task_id: None,
                 });
             } else {
+                self.loop_ended();
                 rt.run = None;
                 rt.queue.return_pending();
             }
@@ -1076,9 +1099,11 @@ impl ChatHub {
     fn release(&self, chat: &ChatId, claim: u64) {
         let mut state = self.lock();
         if let Some(rt) = state.chats.get_mut(chat)
-            && rt.run.as_ref().is_some_and(|r| r.claim == claim)
+            && let Some(run) = rt.run.take_if(|r| r.claim == claim)
         {
-            rt.run = None;
+            if !run.close {
+                self.loop_ended();
+            }
             rt.ask = None;
             rt.queue.return_pending();
         }

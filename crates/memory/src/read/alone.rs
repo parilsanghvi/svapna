@@ -11,7 +11,7 @@ use svapna_store::layout::memory_git_dir;
 use super::live::{Named, named};
 use super::object::{Commit, Job, Stance};
 use super::session::ObjectKind;
-use super::{MemoryReader, Tree, locked, walk};
+use super::{MemoryReader, Tree, Unsized, locked, walk};
 use crate::error::MemoryError;
 use crate::ids::{CommitId, Hash};
 use crate::layout::MemoryPath;
@@ -75,7 +75,7 @@ impl<'a> Subject<'a> {
 
     /// Everything at the commit, read again even when it is kept.
     pub(crate) fn tree(&self) -> Result<Tree, MemoryError> {
-        walk(&mut self.job.borrow_mut(), self.commit)
+        walk(&mut self.job.borrow_mut(), self.commit, Unsized::Refuse)
     }
 
     pub(crate) fn blob(&self, path: &MemoryPath, id: Hash) -> Result<Vec<u8>, MemoryError> {

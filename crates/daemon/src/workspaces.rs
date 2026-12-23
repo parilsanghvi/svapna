@@ -398,7 +398,7 @@ pub fn run_workspace(
 }
 
 /// The keys svapna holds, read from the keychain at each call (P2.3 E2).
-fn held_keys(shared: &Shared) -> HeldKeysSource {
+pub fn held_keys(shared: &Shared) -> HeldKeysSource {
     let provider = shared.services.provider.clone();
     Arc::new(move || {
         provider

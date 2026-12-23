@@ -52,6 +52,10 @@ pub struct GitLocatorInputs {
     pub path: Option<OsString>,
 }
 
+/// Where Windows keeps the machine's environment variables, and the user's.
+const MACHINE_ENVIRONMENT: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+const USER_ENVIRONMENT: &str = "Environment";
+
 impl GitLocatorInputs {
     /// Unreadable values count as absent.
     #[must_use]
@@ -65,6 +69,26 @@ impl GitLocatorInputs {
             machine_install_path: reg(RegistryHive::LocalMachine),
             user_install_path: reg(RegistryHive::CurrentUser),
             path: std::env::var_os("PATH"),
+        }
+    }
+
+    /// As [`GitLocatorInputs::from_system`], with the PATH a newly started process would get before this one's own (M4 UP5).
+    #[must_use]
+    pub fn afresh() -> Self {
+        let own = Self::from_system();
+        let kept = |hive, key| read_string(hive, key, "Path").ok().flatten();
+        let mut path = OsString::new();
+        let machine = kept(RegistryHive::LocalMachine, MACHINE_ENVIRONMENT);
+        let user = kept(RegistryHive::CurrentUser, USER_ENVIRONMENT);
+        for part in [machine, user, own.path.clone()].into_iter().flatten() {
+            if !path.is_empty() {
+                path.push(";");
+            }
+            path.push(part);
+        }
+        Self {
+            path: Some(path),
+            ..own
         }
     }
 }

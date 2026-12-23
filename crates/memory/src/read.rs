@@ -48,8 +48,8 @@ pub(crate) const MAX_REWRITES: usize = 3;
 pub struct FileEntry {
     /// Its blob's id.
     pub id: Hash,
-    /// Its size in bytes.
-    pub size: u64,
+    /// Its size in bytes; absent when that can't be had, which only [`MemoryReader::read_tree`] of a commit that isn't trusted allows (MR36).
+    pub size: Option<u64>,
 }
 
 /// What is wrong with an entry L2 doesn't allow.
@@ -239,7 +239,7 @@ impl MemoryReader {
         if let Some(tree) = self.kept_tree(commit) {
             return Ok(tree);
         }
-        let tree = Arc::new(walk(&mut job, commit)?);
+        let tree = Arc::new(walk(&mut job, commit, Unsized::List)?);
         job.keep_tree(commit, &tree);
         Ok(tree)
     }
@@ -379,8 +379,16 @@ impl MemoryReader {
     }
 }
 
+/// What a walk does about a file whose size can't be had; in the trusted commit it always refuses (E2).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Unsized {
+    List,
+    Refuse,
+}
+
 /// Lists a commit's tree from its root down, by object id (E2, E4).
-fn walk(job: &mut Job<'_>, commit: CommitId) -> Result<Tree, MemoryError> {
+fn walk(job: &mut Job<'_>, commit: CommitId, unsized_files: Unsized) -> Result<Tree, MemoryError> {
+    let lists_unsized = unsized_files == Unsized::List && job.stance() != Stance::Trusted;
     let mut tree = Tree::default();
     let mut entries = 0;
     let capped = |tree: Tree, path: String, what, entries| Tree {
@@ -424,10 +432,12 @@ fn walk(job: &mut Job<'_>, commit: CommitId) -> Result<Tree, MemoryError> {
             match file {
                 _ if a_folder && entry.is_folder() => folders.push((path, entry.id)),
                 Some(file) if entry.is_file() => {
-                    let size = job
-                        .size(entry.id, ObjectKind::Blob)
-                        .map_err(|fault| job.path_error(&path, fault))?;
                     let id = entry.id;
+                    let size = match job.size(id, ObjectKind::Blob) {
+                        Ok(size) => Some(size),
+                        Err(Fault::Broken(_)) if lists_unsized => None,
+                        Err(fault) => return Err(job.path_error(&path, fault)),
+                    };
                     tree.files.insert(file, FileEntry { id, size });
                 }
                 file => {
@@ -437,6 +447,10 @@ fn walk(job: &mut Job<'_>, commit: CommitId) -> Result<Tree, MemoryError> {
                 }
             }
         }
+    }
+    let unsized_files = tree.files.values().filter(|f| f.size.is_none()).count();
+    if unsized_files > 0 {
+        tracing::warn!(%commit, unsized_files, "files of a memory commit can't be read");
     }
     Ok(tree)
 }
