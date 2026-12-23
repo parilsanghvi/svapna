@@ -326,14 +326,13 @@ These build M4's DI rules (P-S15, P-S18).
 ## Pin, delete and restore (DR), M5b
 
 - **DR1 Pin and Unpin** send `memory.pin` at once, with no form.
-- **DR2 Delete** first reads `memory.deletePreview`, then opens a dialog. Its words are Paril's, from Q22 (DR-1 and DR-2), exactly. Below them:
-  - the memory's title, in quotation marks, escaped and wrapped (whether it may stand between DR-1 and DR-2 is with Paril, 23 Dec);
+- **DR2 Delete** first reads `memory.deletePreview`, then opens a dialog. Its words are Paril's, from Q22 (DR-1 and DR-2), exactly. The memory's title, quoted, escaped and wrapped, stands between them (Paril, 23 Dec). Below them:
   - the memories that only this one leads to, if any, and DR3;
   - the links that will go (M4 OP6's `linkedFrom`, project names included), with `linkedFromMore`.
 
   Cancel comes first and has focus. Delete sends the preview's commit as `base`. While the preview loads the dialog shows LD-1; a failed read shows LD-3 and Try again. A refusal of the delete shows inside the dialog. A root `keepUnder` reads "the top level".
 
-  **A secret in the title.** A `secret` problem whose path is a deleted entry shows DR-14 in the dialog, naming the variable, with a button that opens that memory's edit form. With "Delete them too", the memory is named by its row in the dialog's own list. Delete is off while the choice on screen includes a memory refused this way, until it is read again or its title changes.
+  **A secret in the title.** A `secret` problem whose path is a deleted entry shows DR-14 in the dialog, naming the variable, with a button that opens that memory's edit form. The refused title isn't shown between DR-1 and DR-2. With "Delete them too", the memory is named by its row in the dialog's own list. Delete is off while the choice on screen includes a memory refused this way, until it is read again or its title changes.
 - **DR3 Memories that hang from it** (Paril, 19 Dec, M4-P2 (a)). Two choices: "Keep them" (chosen at first), moved up under `keepUnder`, which is named; or "Delete them too", with their whole number, cut list or not, which is sent as `count`. They are listed by title, with how many more when the list was cut. With `delete`, Q22's two lines stay and DR-8 adds that each can be restored on its own.
 - **DR4 After a delete** the page goes back to the list, focus goes to its heading, and DR-9 is announced.
 - **DR5 Restore** (Q23 (a)), from an older version or a deleted entry, reads `memory.restorePreview` and opens FM1's form filled with its draft:
@@ -407,7 +406,7 @@ With vitest and the fake relay of `app/src/tests/harness.tsx`. No network, no mo
 - **M5-A8 The notice in a chat with no task,** while held, while unavailable, and after each ended.
 
 **M5b**
-- **M5-A9 Forms.** Create in both scopes, edit, restore of a version and of a deleted memory with and without parents. Each sends exactly M4's shape, links untouched. Restore can be pressed with nothing typed. The delete dialog's first two lines equal Q22's text, and a title that holds a secret shows DR-14.
+- **M5-A9 Forms.** Create in both scopes, edit, restore of a version and of a deleted memory with and without parents. Each sends exactly M4's shape, links untouched. Restore can be pressed with nothing typed. The delete dialog's heading and text equal Q22's words, with the memory's quoted title between the two and nothing else. A title that holds a secret shows DR-14.
 - **M5-A10 Problems.** Every code of M2 and M1 and every reason of M4 ER2 gives a plain line with no raw name, at the right field or item. Removing a refused reference lets the save through.
 - **M5-A11 A moved base.** Each case of FM7, from `staleBase` and from `memory.status`. Another window's link change survives "Keep my text". A status that arrives before the window's own answer says nothing. A lost answer ends in each of FM9's three cases. The typed text is there each time, and no second write is sent without a press.
 - **M5-A12 Held or unavailable** turns every write button off, with its reason, and keeps an open draft.
