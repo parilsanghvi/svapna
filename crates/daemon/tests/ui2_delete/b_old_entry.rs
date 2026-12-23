@@ -101,19 +101,57 @@ async fn u96_the_record_is_held() {
     }
 }
 
+/// U2-70, 96: when a program takes one of the chat's files after the check, the chat stays with its copy or both are gone by the next start; the copy is never left on its own.
+#[tokio::test]
+async fn u96_one_file_is_held() {
+    for unused in KINDS {
+        let at = format!("ifUnused: {unused}");
+        let l = L::new("u96o");
+        let mut c = l.d.client().await;
+        let (chat, clone) = copied(&l, &mut c).await;
+        let file = l.d.chat_dir(&chat).join("queue.json");
+        std::fs::write(&file, "{\"v\":1,\"pending\":[],\"returned\":[]}").expect("a queue");
+        let held: Arc<Mutex<Option<std::fs::File>>> = Arc::default();
+        let kept = Arc::clone(&held);
+        l.d.daemon.on_delete_step(Arc::new(move |_, step| {
+            if step == DeleteStep::Recorded {
+                *kept.lock().expect("held") = Some(hold_one(&file));
+            }
+        }));
+        let was = snap(&clone);
+        let r = c.call("chat.delete", asking(&chat, unused)).await;
+        assert!(
+            held.lock().expect("held").take().is_some(),
+            "{at}: the step"
+        );
+        assert_ne!(r["result"]["deleted"], true, "{at}: {r}");
+        drop(c);
+        let l = reopen(l, |_| {}).await;
+        let mut c = l.d.client().await;
+        if is_listed(&mut c, &chat).await {
+            same(&was, &clone, &at);
+        } else {
+            until(30, "a copy with no chat goes", || !clone.exists()).await;
+        }
+        until(10, "its entry goes", || pending(&l.d).is_empty()).await;
+    }
+}
+
 /// Opens every file of a chat so that others can read it and not remove it.
 fn hold_all(dir: &Path) -> Vec<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    const SHARE_READ: u32 = 1;
     let entries = std::fs::read_dir(dir).expect("the chat").flatten();
     entries
         .filter(|e| e.path().is_file())
-        .map(|e| {
-            std::fs::OpenOptions::new()
-                .read(true)
-                .share_mode(SHARE_READ)
-                .open(e.path())
-                .expect("hold")
-        })
+        .map(|e| hold_one(&e.path()))
         .collect()
+}
+
+fn hold_one(file: &Path) -> std::fs::File {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const SHARE_READ: u32 = 1;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(SHARE_READ)
+        .open(file)
+        .expect("hold")
 }

@@ -1,11 +1,11 @@
-//! `storedAt` on a chat's records (UI-2 TM1): U2-53 to U2-55, U2-57 and U2-58, the store's half.
+//! `storedAt` on a chat's records (UI-2 TM1): U2-53 to U2-55, U2-57 and U2-58, the store's half; and the end of a delete (UC4): U2-70.
 
 use serde_json::{Map, Value, json};
-use svapna_store::layout::{log_path, messages_path, tasks_path};
-use svapna_store::{Appended, ChatId};
+use svapna_store::layout::{log_path, messages_path, meta_path, tasks_path, workspace_path};
+use svapna_store::{Appended, ChatId, StoreError};
 
 use super::jsonl::{new_chat, records};
-use super::support::{Home, append_raw, json_lines, obj, read_str, write};
+use super::support::{Home, append_raw, hold, json_lines, obj, read_str, write};
 
 fn lines_of(home: &Home, id: &ChatId) -> Vec<String> {
     let text = read_str(&messages_path(home.root(), id));
@@ -169,4 +169,34 @@ fn u58_only_there() {
     );
     let meta = read_str(&svapna_store::layout::meta_path(root, &id));
     assert!(!meta.contains("storedAt"), "{meta}");
+}
+
+/// U2-70 (UC4): while one file of a chat can't be removed its `workspace.json` stays too and is named with it, and a repeat delete removes both.
+#[test]
+fn u70_the_copys_record_goes_last() {
+    for held in ["log.jsonl", "meta.json", "workspace.json"] {
+        let mut home = Home::new("u70");
+        let id = new_chat(&mut home);
+        home.store.append_message(&id, &note(1)).expect("append");
+        home.store.append_log(&id, &note(1)).expect("log");
+        let record = workspace_path(home.root(), &id);
+        write(&record, "{}");
+        let dir = home.root().join("chats").join(id.as_str());
+        let file = dir.join(held);
+        let h = hold(&file, 0, std::time::Duration::from_secs(5));
+        let e = home.store.delete_chat(&id).expect_err("held");
+        let StoreError::DeleteIncomplete { remaining, .. } = e else {
+            panic!("{held}: {e:?}");
+        };
+        assert!(remaining.contains(&file), "{held}: {remaining:?}");
+        assert!(remaining.contains(&record), "{held}: {remaining:?}");
+        assert!(record.is_file(), "{held}");
+        if held == "meta.json" {
+            assert!(meta_path(home.root(), &id).is_file());
+            assert_eq!(home.store.list_chats().expect("list"), [id.clone()]);
+        }
+        h.join().expect("the lock");
+        home.store.delete_chat(&id).expect("again");
+        assert!(!dir.exists(), "{held}");
+    }
 }

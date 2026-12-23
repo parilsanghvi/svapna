@@ -135,8 +135,7 @@ async fn u70_stopped_while_the_record_goes() {
             } else {
                 until(60, "the sweep", || !clone.exists()).await;
             }
-            let entries = pending(&l.d);
-            assert!(entries.is_empty(), "{at}: {entries:?}");
+            until(10, "its entry goes", || pending(&l.d).is_empty()).await;
             if all {
                 assert!(!clone.exists(), "{at}: the record had gone");
                 break;
@@ -145,7 +144,7 @@ async fn u70_stopped_while_the_record_goes() {
     }
 }
 
-/// Removes the first `n` files of a chat in the order a delete does, its meta last and its tasks kept; says whether that was all.
+/// Removes the first `n` files of a chat in the order a delete does, its meta and then its copy's record at the end and its tasks kept; says whether that was all.
 fn take(dir: &Path, n: usize) -> bool {
     let name = |p: &PathBuf| p.file_name().expect("name").to_string_lossy().into_owned();
     let entries = std::fs::read_dir(dir).expect("the chat").flatten();
@@ -153,7 +152,7 @@ fn take(dir: &Path, n: usize) -> bool {
         .map(|e| e.path())
         .filter(|p| p.is_file() && !name(p).starts_with("tasks.jsonl"))
         .collect();
-    files.sort_by_key(|p| (name(p) == "meta.json", name(p)));
+    files.sort_by_key(|p| (name(p) == "workspace.json", name(p) == "meta.json", name(p)));
     for file in files.iter().take(n) {
         std::fs::remove_file(file).expect("remove");
     }

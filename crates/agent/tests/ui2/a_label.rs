@@ -127,6 +127,8 @@ fn u47_paths() {
     for (raw, shown) in [
         ("src/a.ts", "src/a.ts"),
         (r"src\a.ts", "src/a.ts"),
+        ("./src/a.ts", "src/a.ts"),
+        (r".\src\a.ts", "src/a.ts"),
         (r"C:\w\src\a.ts", "src/a.ts"),
         ("C:/w/src/a.ts", "src/a.ts"),
         (r"c:\w\src\a.ts", "src/a.ts"),
@@ -138,16 +140,16 @@ fn u47_paths() {
     ] {
         assert_eq!(path(raw), format!("Reading {shown}…"), "{raw}");
     }
-    for raw in [".", r"C:\w", r"C:\w\"] {
+    for raw in [".", "./", r"C:\w", r"C:\w\"] {
         let got = of("list", &json!({ "path": raw }));
         assert_eq!(got, "Listing .…", "{raw}");
     }
 }
 
-/// U2-47 (TL2): an absolute path that climbs out of the workspace is outside it, so it shows as given.
+/// U2-47 (TL2): an absolute path with `..` in it shows as given.
 #[test]
 fn u47_an_absolute_path_that_climbs_out() {
-    for raw in [r"C:\w\..\x", "C:/w/src/../../x"] {
+    for raw in [r"C:\w\..\x", "C:/w/src/../../x", r"C:\w\src\..\a.ts"] {
         assert_eq!(path(raw), format!("Reading {raw}…"));
     }
 }

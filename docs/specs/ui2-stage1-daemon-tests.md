@@ -336,7 +336,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | 58 `a`, a line break, `bcd` | 58 `a`, a space, `b`: replaced first, then cut |
 
 **U2-47 Paths** [D]
-- Rows: relative; absolute inside the workspace, with either slash and another drive-letter case; absolute outside it; `..\x`; a folder whose name only starts like the workspace's (`C:\w2\a` beside `C:\w`).
+- Rows: relative, with or without a leading `./`; absolute inside the workspace, with either slash and another drive-letter case; absolute outside it; `..\x`; absolute with `..` in it; a folder whose name only starts like the workspace's (`C:\w2\a` beside `C:\w`).
 - Expect: the first two show the relative path, the others the path as given. Slashes are those `display` uses for the same call, and `list` of `.` names what `display` names (Q8). The `C:\w2` row catches a match on the bare prefix. In a read-only chat the picked folder is the workspace.
 
 **U2-48 Nothing to name** [D]
@@ -515,6 +515,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 - Expect: never a listed chat with half a copy, and never a folder under `svwt` with no chat and no entry. After the first two rows, the same delete sent again answers true; in another run the chat opens and takes a message.
 - A delete that is refused, or whose copy P2.2 X2 keeps, writes no entry.
+- A crash just before the last file of the record leaves a folder with only `workspace.json`, which no list shows; that is accepted.
+- One of the chat's files taken by a program after the check: at the next start the chat is listed with its copy whole, or both are gone.
 - An unchanged file held open for 30 s: true after about 2 s, and the folder goes at the next start (P2.2 X3).
 
 **U2-96 An old entry takes no work** (UC4, P2.2 X2, Y10) [D]
