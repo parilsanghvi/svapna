@@ -38,6 +38,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for H3, the repair after a failed `gc` (22 Dec), MR35** (M1-P5 (b), Paril). T-M1-194 to T-M1-205 are new. T-M1-187 (a) now damages older trusted history, since a rejected commit that can't be read whole no longer makes `gc` fail for good. T-M1-139 allows H3's drop, and T-M1-07 has a row for a call whose output is thrown away.
 
+**Update for MR37 (23 Dec).** K6 also removes `gc.pid.lock`: changed rows in 118, 119 and 187 (b).
+
 ## Conventions used by every case
 
 ### Where a case runs
@@ -1000,13 +1002,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-118 K5 and K6: stale locks**
 - Verifies: K5, K6, A7, P-S3, P-S19, M1-A9 (fifth bullet), M0-K K1.8, K1.9.
-- Steps: controls with HG first: with `refs/heads/live.lock`, `update-ref` fails "File exists"; with `packed-refs.lock`, `pack-refs` fails; with `gc.pid` naming the test's own live pid, `gc` refuses "already running". Then plant all of them plus `refs/svapna/kept/1.lock` and a half-written `packed-refs.new` (MR30), and start. Separately, plant the locks plus `objects/info/alternates`, and start.
-- Expect: after start all of them are gone, and a svapna write, an HG `pack-refs` and a svapna `gc` all succeed. With the alternates plant, K5 fails (`guardFailed { check: 3 }`) and the lock files are left in place.
+- Steps: controls with HG first: with `refs/heads/live.lock`, `update-ref` fails "File exists"; with `packed-refs.lock`, `pack-refs` fails; with `gc.pid` naming the test's own live pid, `gc` refuses "already running"; with `gc.pid.lock`, `gc` fails "File exists" and leaves the file there (MR37). Then plant all of them plus `refs/svapna/kept/1.lock` and a half-written `packed-refs.new` (MR30), and start. Separately, plant the locks plus `objects/info/alternates`, and start.
+- Expect: after start all of them are gone, and a svapna write, an HG `pack-refs`, an HG `gc` and a svapna `gc` all succeed. With the alternates plant, K5 fails (`guardFailed { check: 3 }`) and the lock files are left in place.
 - Runs: [U] needs git.
 
 **T-M1-119 K6 after a killed call**
 - Verifies: K6 ("after any Memory-mode call that was killed, once its job is gone"), V8, M1-A12 ("A killed `gc` and a killed `update-ref` leave no lock behind").
-- Steps: SG `lock-then-hang=update-ref:refs/heads/live.lock` killed at the scaled timeout; SG `lock-then-hang=gc:gc.pid` and `lock-then-hang=gc:packed-refs.lock` killed at the scaled timeout, with `packed-refs.new` beside it (MR30).
+- Steps: SG `lock-then-hang=update-ref:refs/heads/live.lock` killed at the scaled timeout; SG `lock-then-hang=gc:gc.pid.lock` (MR37) killed at the scaled timeout, with `gc.pid`, `packed-refs.lock`, `refs/heads/live.lock` and `packed-refs.new` (MR30) beside it.
 - Expect: SEAM-GUARDLOG shows the job gone, then the lock files deleted under the exclusive lock; the next write and the next `gc` succeed.
 - Runs: [U] needs git.
 
@@ -1249,7 +1251,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-187 A `gc` that fails or is ended**
 - Verifies: H1 step 5 (MR29), H3 step 1 (no rejected ref), K6 (MR30), M1-A12.
-- Steps: (a) an object only an older trusted commit holds is deleted, with no rejected ref; `gc()` twice, then a read and a write. (b) `gc()` in a process of its own, with SG `lock-then-hang=gc:refs/heads/live.lock` and `gc.pid`, `packed-refs.lock` and `packed-refs.new` beside it; the process is ended while git runs. (c) as (b) with real git and no plant, ended at 12 moments from 0 to 440 ms after the reader stopped. After (b) and (c): a restart, then `gc()`.
+- Steps: (a) an object only an older trusted commit holds is deleted, with no rejected ref; `gc()` twice, then a read and a write. (b) `gc()` in a process of its own, with SG `lock-then-hang=gc:refs/heads/live.lock` and `gc.pid`, `gc.pid.lock` (MR37), `packed-refs.lock` and `packed-refs.new` beside it; the process is ended while git runs. (c) as (b) with real git and no plant, ended at 12 moments from 0 to 440 ms after the reader stopped. After (b) and (c): a restart, then `gc()`.
 - Expect: (a) `git(exit { .. })` each time, memory `ok`, the listener not called, one diagnostics line with the exit code and git's words, no node text, no `pack-objects` call from svapna and no second `gc` in the same call; the read and the write succeed. (b) and (c): `ok` after the restart, no lock and no `packed-refs.new`, every kept and rejected ref resolves with its tree, `HG fsck --strict` clean, and the next `gc` succeeds.
 - Runs: [U] + [I] needs git.
 
@@ -1613,7 +1615,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
 | Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
 | Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185; MR33 206 |
-| Rulings MR23, MR25, MR26, MR28 to MR30, MR35, MR36 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187; MR35 194 to 201; MR36 62, 64, 66, 172 |
+| Rulings MR23, MR25, MR26, MR28 to MR30, MR35 to MR37 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187; MR35 194 to 201; MR36 62, 64, 66, 172; MR37 118, 119, 187 |
 
 Not covered here, by design: the checks themselves, the resolver and its staleness (M2); the root slot, the memory tools and task records (M3); the protocol, start-up wiring, `gc` scheduling, `protected` setting and the acknowledge card's diff (M4, M5); purge and whole-commit restore, which V2.4 doesn't have (Q22 (a), Q23 (a), Paril 19 Dec).
 
@@ -1846,3 +1848,4 @@ The PR1 coder's questions, ruled on 22 Dec:
 | Which deaths count | MR28: those on the trusted commit, on svapna's own read-backs and probes, or with no read in flight. | 65, 68 |
 | A failed `gc` | MR29: memory stays `ok`, one line, no retry. | 150, 187 |
 | `packed-refs.new` | MR30: K6 removes it too. | 118, 119, 187 |
+| `gc.pid.lock` | MR37: K6 removes it too. | 118, 119, 187 |

@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use svapna_agent::memory::{LentReader, ReadHook};
 #[cfg(feature = "test-support")]
 use svapna_memory::CheckoutGit;
 use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, Resolver};
@@ -106,6 +107,8 @@ pub struct MemoryHub {
     upkeep: Arc<tidy::Upkeep>,
     closing: Mutex<Option<JoinHandle<()>>>,
     seams: MemorySeams,
+    /// Set by tests alone.
+    before_read: Mutex<Option<ReadHook>>,
 }
 
 impl MemoryHub {
@@ -163,6 +166,7 @@ impl MemoryHub {
             upkeep,
             closing: Mutex::new(None),
             seams,
+            before_read: Mutex::new(None),
         }
     }
 
@@ -173,6 +177,16 @@ impl MemoryHub {
     /// The open memory; `None` once the daemon is stopping (UP6).
     fn memory(&self) -> Option<Memory> {
         self.slot().clone()
+    }
+
+    /// Memory's reader and nothing more, for a task open or a run (M3 IF4); `None` once the daemon is stopping.
+    pub fn lend(&self) -> Option<LentReader> {
+        let memory = self.memory()?;
+        Some(LentReader {
+            reader: Arc::clone(&memory.reader),
+            held: Box::new(memory),
+            before_read: locked(&self.before_read).clone(),
+        })
     }
 
     fn has_started(&self) -> bool {
@@ -225,6 +239,11 @@ impl MemoryHub {
         if let Some(memory) = self.slot().as_mut() {
             memory.resolver = Arc::new(Resolver::new(git));
         }
+    }
+
+    /// Calls `hook` before each read of a task open or a run, on the read's own thread (M3 PN4).
+    pub fn set_read_hook(&self, hook: ReadHook) {
+        *locked(&self.before_read) = Some(hook);
     }
 
     /// Counts a write made through [`MemoryHub::repo`] and tells every connection, as the daemon's own writes do.

@@ -265,6 +265,11 @@ impl TestDaemon {
         self.shared.memory.wrote();
     }
 
+    /// Calls `hook` before each read of memory a task open or a run makes, on the read's own thread, which waits until it returns (M3 PN4).
+    pub fn on_memory_read(&self, hook: svapna_agent::memory::ReadHook) {
+        self.shared.memory.set_read_hook(hook);
+    }
+
     /// Until dropped, counts as a running memory method that writes or checks (M4 HK2).
     #[must_use]
     pub fn memory_working(&self) -> impl Drop + Send + use<> {
