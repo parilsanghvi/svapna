@@ -964,9 +964,9 @@ describe("T-M5-18 loading, starting and empty (LD7)", () => {
     const s = await open5({ world: { deleted: [] } });
     s.setGraph(graph(USER, [], []));
     await openUser();
-    inOrder(memory(), [c("PG-5"), c("TR-14", {}, 3), c("LD-8")]);
+    inOrder(memory(), [c("PG-5"), c("LD-8"), c("TR-14", {}, 3)]);
     await openP("beta");
-    inOrder(memory(), [c("PG-6"), c("TR-14", {}, 3), c("LD-7")]);
+    inOrder(memory(), [c("PG-6"), c("LD-7"), c("TR-14", {}, 3)]);
     await openDeleted();
     shows(memory(), c("DL-2"));
   });

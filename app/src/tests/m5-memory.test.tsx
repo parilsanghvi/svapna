@@ -770,7 +770,12 @@ describe("T-M5-46 an older version (ND7)", () => {
     await openA1(s);
     await openVersion();
     const at = section(nd1(2));
-    shows(at, c("ND-3"));
+    if (can) {
+      shows(at, c("ND-3"));
+    } else {
+      inOrder(at, [c("ND-3", {}, 1), c("ND-4")]);
+    }
+    expect(text(memory()).split("shown as written")).toHaveLength(2);
     expect(must(block()).textContent).toBe(body);
     expect(off(formatted())).toBe(!can);
     expect(text(at).includes(c("ND-4"))).toBe(!can);

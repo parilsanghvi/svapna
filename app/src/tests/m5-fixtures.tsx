@@ -28,7 +28,6 @@ import {
   type Opts,
   type Setup9,
   UP,
-  click,
   o9Info,
   open9,
   text,
@@ -300,7 +299,7 @@ export const REASONS = [
 
 export const refuse = (reason: string, extra: object = {}): RelayFailure =>
   rpcError(-32011, reason, extra);
-export const inside = (): RelayFailure => rpcError(-32603, "");
+export const inside = (): RelayFailure => rpcError(-32603);
 
 export const pathOf = (scope: MemoryScope, name: string): string =>
   scope.kind === "user"
@@ -451,6 +450,7 @@ type Answer5 = (m: AllowedMethod, p: Record<string, unknown>) => unknown;
 export type S5 = Setup9 & {
   w: World;
   most: () => number;
+  asked: () => number;
   answer: Answer5;
   setGraph: (g: MemoryGraphResult) => void;
 };
@@ -565,6 +565,7 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
   w.status = status ?? w.status;
   let pending = 0;
   let most = 0;
+  let asked = 0;
   const answers = new Map<string, Answer>();
   const base = await open9({
     ...others,
@@ -643,6 +644,10 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
         if (!method.startsWith("memory.")) {
           return send(method, params);
         }
+        asked += 1;
+        if (asked > 600) {
+          return new Promise(() => undefined);
+        }
         pending += 1;
         most = Math.max(most, pending);
         try {
@@ -657,6 +662,7 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
     ...base,
     w,
     most: () => most,
+    asked: () => asked,
     answer: (m, p) => must(answers.get(m))(p),
     setGraph: (g) => {
       w.graphs.set(keyOf(g.scope), g);
@@ -722,7 +728,12 @@ export async function user(does: () => void | Promise<void>): Promise<void> {
   await rest();
 }
 
-export const tap = (el: Element): Promise<void> => user(() => click(el));
+export const tap = (el: Element): Promise<void> =>
+  user(() => {
+    act(() => {
+      (el as HTMLElement).click();
+    });
+  });
 
 export async function press(
   k: string,
@@ -763,30 +774,26 @@ export function focus(el: Element | null): void {
   });
 }
 
-export async function stat(s: S5, status: MemoryStatus): Promise<void> {
-  s.w.status = status;
-  await push(s, [note("memory.status", status)]);
-  listen();
-  await rest();
-}
-
-export async function drop(s: S5): Promise<void> {
-  await push(s, [{ kind: "connection", state: "reconnecting", detail: null }]);
-  listen();
-  await rest();
-}
-
-export async function reconnect(s: S5): Promise<void> {
-  await push(s, [UP]);
-  listen();
-  await rest();
-}
-
 export async function let5(does: () => void): Promise<void> {
   act(does);
   listen();
   await rest();
 }
+
+const arrives = (s: S5, item: Parameters<typeof push>[1][number]) =>
+  let5(() => {
+    s.fr.push([item]);
+  });
+
+export async function stat(s: S5, status: MemoryStatus): Promise<void> {
+  s.w.status = status;
+  await arrives(s, note("memory.status", status));
+}
+
+export const drop = (s: S5): Promise<void> =>
+  arrives(s, { kind: "connection", state: "reconnecting", detail: null });
+
+export const reconnect = (s: S5): Promise<void> => arrives(s, UP);
 
 // Holds the next call of a method; `release` gives it the world's answer, or the one it is told.
 export function hold(s: S5, method: AllowedMethod) {
@@ -1043,6 +1050,7 @@ export function useM5Env(commands: string[] = []): void {
     expect(unasked).toEqual([]);
     for (const s of worlds) {
       expect(s.most()).toBeLessThanOrEqual(6);
+      expect(s.asked(), "the window keeps on asking").toBeLessThan(600);
     }
     if (worlds.length > 0) {
       sweep();

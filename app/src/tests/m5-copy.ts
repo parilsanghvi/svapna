@@ -61,7 +61,8 @@ export const M5 = {
   "ND-1":
     "Summary · When to open it · Text · Links · Code references · Use · Evidence · History · Details",
   "ND-2": "Formatted · As written",
-  "ND-3": "Not written by svapna, so it's shown as written.",
+  "ND-3":
+    "Not written by svapna, so it's shown as written. / Not written by svapna.",
   "ND-4": "Formatting would hide part of this text, so it's shown as written.",
   "ND-5": "No text.",
   "ND-6": "Leads to · May conflict with · Linked from",

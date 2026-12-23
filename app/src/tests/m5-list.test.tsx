@@ -28,6 +28,7 @@ import {
   h1,
   hides,
   hold,
+  inOrder,
   inside,
   item,
   links,
@@ -464,7 +465,11 @@ describe("T-M5-36 the filter (TR4, KB5)", () => {
     await open5();
     await openP();
     await write(filterBox(), "no\u202Ene");
-    shows(memory(), c("TR-10", { text: "no<U+202E>ne" }));
+    inOrder(memory(), [
+      c("TR-14", {}, 3),
+      c("TR-8"),
+      c("TR-10", { text: "no<U+202E>ne" }),
+    ]);
     expect(POLITE().at(-1)).toBe(c("TR-9", { n: 0 }));
     expect(tree()).toBeNull();
     await write(filterBox(), "");
