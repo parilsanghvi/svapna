@@ -18,6 +18,7 @@ import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
 import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
 import { Menu } from "./parts/Menu";
 import { Notice } from "./parts/Notice";
 
@@ -40,7 +41,7 @@ export function chatTitle(info: SidebarEntry["info"] | undefined): string {
 
 type MenuFrom = "row" | "button";
 
-// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its ⋯ button.
+// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its More button.
 function RowMenu({
   store,
   chatId,
@@ -275,9 +276,7 @@ export function Sidebar({
                     setCollapsed(next);
                   }}
                 >
-                  <span className="group-caret" aria-hidden="true">
-                    {shut ? "▸" : "▾"}
-                  </span>
+                  <Icon name={shut ? "chevron-right" : "chevron-down"} />
                   <span className="group-name">
                     <Escaped text={name} />
                   </span>
@@ -294,7 +293,7 @@ export function Sidebar({
                     store.openSettings(group.projectId);
                   }}
                 >
-                  ⚙
+                  <Icon name="settings" />
                 </Button>
                 <Button
                   kind="ghost"
@@ -306,7 +305,7 @@ export function Sidebar({
                     void store.newChatIn(newestFolder);
                   }}
                 >
-                  +
+                  <Icon name="plus" />
                 </Button>
               </div>
               {!shut && (
@@ -378,7 +377,7 @@ export function Sidebar({
                               );
                             }}
                           >
-                            ⋯
+                            <Icon name="ellipsis" />
                           </Button>
                         </span>
                         {menu?.chatId === info.chatId && (
@@ -542,7 +541,7 @@ export function StatusLine({
           title={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
           onClick={onToggle}
         >
-          ◧
+          <Icon name="panel-left" />
         </Button>
         {hidden && waiting > 0 && (
           <Button

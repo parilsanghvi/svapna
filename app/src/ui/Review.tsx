@@ -243,16 +243,20 @@ const Section = memo(function Section({
           store.toggleReviewSection(chatId, cardId, part.id);
         }}
         line={items.join(" · ")}
-      />
-      {part.flagged && part.id !== WHOLE_CHANGE && !read && (
-        <div className="review-flagged">{REVIEW_COPY.flagged}</div>
-      )}
-      {part.omitted > 0 && toOpen && (
-        <div className="review-flagged">
-          {REVIEW_COPY.notListed(part.omitted)}
-        </div>
-      )}
-      {open && (
+        between={
+          <>
+            {" "}
+            {part.flagged && part.id !== WHOLE_CHANGE && !read && (
+              <div className="review-flagged">{REVIEW_COPY.flagged}</div>
+            )}
+            {part.omitted > 0 && toOpen && (
+              <div className="review-flagged">
+                {REVIEW_COPY.notListed(part.omitted)}
+              </div>
+            )}
+          </>
+        }
+      >
         <ul>
           {part.paths.map((change) => (
             <File
@@ -265,7 +269,7 @@ const Section = memo(function Section({
             />
           ))}
         </ul>
-      )}
+      </Fold>
     </div>
   );
 });
