@@ -183,7 +183,7 @@ const toForm = async () => {
 const edited = async () => {
   const box = must(
     group(COPY.S7[0]).querySelector<HTMLInputElement>(
-      ".draft-item input[type=checkbox]",
+      ".entry input[type=checkbox]",
     ),
   );
   if (!box.checked) {
@@ -389,7 +389,7 @@ describe("U1-73 nothing is lost by the other presses (N5, SP3)", () => {
     expect(
       must(
         group(COPY.S7[0]).querySelector<HTMLInputElement>(
-          ".draft-item input[type=checkbox]",
+          ".entry input[type=checkbox]",
         ),
       ).checked,
     ).toBe(true);

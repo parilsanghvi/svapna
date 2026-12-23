@@ -123,12 +123,12 @@ function p2Is(
 }
 
 function items(list: string): HTMLElement[] {
-  return Array.from(group(list).querySelectorAll<HTMLElement>(".draft-item"));
+  return Array.from(group(list).querySelectorAll<HTMLElement>(".entry"));
 }
 
 function values(list: string): (string | null)[] {
   return items(list).map(
-    (i) => must(i.querySelector(".draft-text > code")).textContent,
+    (i) => must(i.querySelector(".entry-text > code")).textContent,
   );
 }
 
@@ -181,7 +181,7 @@ function onlyField(root: ParentNode): HTMLTextAreaElement {
 }
 
 function ownRow(list: string): HTMLElement {
-  return must(group(list).querySelector<HTMLElement>(".draft-own"));
+  return must(group(list).querySelector<HTMLElement>(".entry-form"));
 }
 
 describe("F1 to F4: what the form shows and what Accept sends", () => {
@@ -207,7 +207,7 @@ describe("F1 to F4: what the form shows and what Accept sends", () => {
       PROP.copyIgnored,
     ]);
     expect(suggested(COPY.S27)).toEqual(["pnpm install"]);
-    const all = Array.from(page().querySelectorAll(".draft-item"));
+    const all = Array.from(page().querySelectorAll(".entry"));
     expect(all).toHaveLength(9);
     for (const i of all) {
       expect(text(i)).toContain(COPY.F2);
@@ -499,7 +499,7 @@ describe("F2: held settings at the form", () => {
       expect(text(card)).toBe(`${line} ${COPY.H10}`);
       expect(held()).toBeNull();
       expect(before(must(page().querySelector("h1")), card)).toBe(true);
-      expect(page().querySelectorAll(".draft-item")).toHaveLength(0);
+      expect(page().querySelectorAll(".entry")).toHaveLength(0);
       expect(accept().disabled).toBe(true);
       expect(buttons(page(), COPY.H5)).toEqual([]);
       p2Is(s, "ok", { hash: HC });
