@@ -506,6 +506,10 @@ input[type="checkbox"] {
   left: var(--space-1);
 }
 
+.settings-scroll :is(input, textarea, select, button) {
+  scroll-margin: var(--space-2);
+}
+
 @media (forced-colors: active) {
   button {
     border-color: ButtonText;
@@ -1772,10 +1776,6 @@ hr.task-start {
 
 .settings-head .mono {
   color: var(--muted);
-}
-
-.settings-scroll :is(input, textarea, select, button) {
-  scroll-margin: var(--space-2);
 }
 
 .settings-body {
