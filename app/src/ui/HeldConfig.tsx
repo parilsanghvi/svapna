@@ -264,9 +264,11 @@ export function HeldConfig({
   const stale = ack?.stale?.hash === status.hash;
   return (
     <Panel kind="needs" className="held-config">
-      {HELD_CONFIG_COPY.changedBefore}
-      {name}
-      {HELD_CONFIG_COPY.changedAfter}
+      <div className="held-text">
+        {HELD_CONFIG_COPY.changedBefore}
+        {name}
+        {HELD_CONFIG_COPY.changedAfter}
+      </div>
       {groups.length > 1 && (
         <div className="held-count">
           {HELD_CONFIG_COPY.count(groups.length, marked)}
