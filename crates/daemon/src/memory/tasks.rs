@@ -16,7 +16,6 @@ use svapna_protocol::{
 };
 use svapna_store::{ChatId, StoreError};
 
-use super::reads::{check_known, trusted_tree};
 use super::serve::{Call, Refusal, internal};
 use super::wire::{count, scope_in, word};
 
@@ -93,9 +92,6 @@ pub(super) fn counts(
         })?;
     }
     log_skipped(skipped);
-    if finished.is_empty() {
-        check_scope(call, &scope)?;
-    }
     let records = finished.iter().map(|(of, record)| (of.as_ref(), record));
     let items = use_counts(records, &scope)
         .into_iter()
@@ -110,17 +106,6 @@ pub(super) fn counts(
         tasks: count(finished.len().min(COUNT_WINDOW)),
         items: items.collect(),
     })
-}
-
-/// Refuses a project svapna doesn't know (WT1); one with no record passes while memory can't say whether it has a folder there (CN5).
-fn check_scope(call: &Call, scope: &Scope) -> Result<(), Refusal> {
-    if check_known(call, scope, None).is_ok() || !call.shared.memory.has_started() {
-        return Ok(());
-    }
-    match trusted_tree(call) {
-        Ok(trusted) => check_known(call, scope, trusted.as_ref().map(|(_, tree)| &**tree)),
-        Err(_) => Ok(()),
-    }
 }
 
 /// `memory.chatNotices` (CN4).

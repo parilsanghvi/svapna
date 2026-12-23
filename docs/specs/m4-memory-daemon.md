@@ -340,14 +340,14 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 
 ## Use counts and chat notices (CN), PR3
 
-- **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. No flag or judgement is sent.
+- **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. The answer can also hold ids of the other scope that these tasks used, because a task's record doesn't always say whose a memory is. They aren't counts for that other scope, so the app reads only ids of the scope it asked for. No flag or judgement is sent.
 - **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately. A deleted chat's tasks count for user memories only: nothing svapna keeps names its project.
 - **CN3 Read when asked.** The counts are worked out from `tasks.jsonl` on each call. There is no index or cache (P-S17). The app asks after first paint. A record that can't be read is skipped, with one diagnostics line per call, giving the number of records skipped.
 - **CN4 `memory.chatNotices { chatId }`** returns `{ notices: [{ taskId, state, reasonKind? }], more }`: the chat's tasks that opened while memory was `held` or `unavailable`, from their start records (M3 PN6), newest task first, at most 200. Records that can't be read are skipped as in CN3. `reasonKind` is one of M1's reason names or M3's `readFailed`, and the generated union holds both.
   - Tasks whose reason is `gitMissing` or `gitTooOld` are left out (P2's exception). So are `notReady` tasks: they ran without memory for one task, and nothing needs the user.
   - The app asks when it opens a chat and when a new task starts in it, and draws the one-line notice at that task (P2 (a)). For a chat with no task yet it uses ST2.
   - No chat event carries this (M3 PN6), so a notice survives a window reload.
-- **CN5 In every state.** CN1 and CN4 read task records, not memory, so they answer in every memory state. A chat with no tasks gives an empty list. An unknown chat is refused as `chat.get` refuses it.
+- **CN5 In every state.** CN1 and CN4 read task records, not memory, so they answer in every memory state. A chat with no tasks gives an empty list. An unknown chat is refused as `chat.get` refuses it. `memory.counts` doesn't refuse a well-formed project id svapna doesn't know, since telling would need memory (WT1): it has no tasks, so the answer is empty.
 
 ## How the app must show it (DI), for M5
 
