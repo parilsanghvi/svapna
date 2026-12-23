@@ -18,6 +18,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { announce } from "./Live";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -43,32 +44,38 @@ function quote(arg: string): string {
 
 // U4: says Copied for 1.5 s after the text reaches the clipboard.
 export function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
-    if (!copied) {
+    if (said === null) {
       return undefined;
     }
     const timer = window.setTimeout(() => {
-      setCopied(false);
+      setSaid(null);
     }, 1500);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [copied]);
+  }, [said]);
   return (
     <button
       type="button"
       className="copy"
       onClick={() => {
-        void navigator.clipboard
-          .writeText(text)
-          .then(() => {
-            setCopied(true);
-          })
-          .catch(() => undefined);
+        const say = (words: string) => {
+          setSaid(words);
+          announce(words);
+        };
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            say(WORKSPACE_COPY.copied);
+          },
+          () => {
+            say(WORKSPACE_COPY.notCopied);
+          },
+        );
       }}
     >
-      {copied ? WORKSPACE_COPY.copied : WORKSPACE_COPY.copy}
+      {said ?? WORKSPACE_COPY.copy}
     </button>
   );
 }

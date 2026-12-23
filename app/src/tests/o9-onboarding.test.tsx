@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ProjectConfigState } from "../generated/ProjectConfigState";
+import type { AllowedMethod } from "../relay/types";
 import { before, must } from "./a4-fixtures";
 import {
   type FakeRelay,
@@ -86,7 +87,7 @@ function gets(s: Setup9, projectId = "p1"): number {
 }
 
 function looks(s: Setup9, chatId: string): [number, number] {
-  const count = (m: string) =>
+  const count = (m: AllowedMethod) =>
     sent(s, m).filter((p) => p.chatId === chatId).length;
   return [count("chat.subscribe"), count("chat.unsubscribe")];
 }
@@ -224,14 +225,16 @@ describe("C1, C2: when the card shows", () => {
     expect(offered()).toEqual([SET_UP, SKIP]);
   });
 
-  test("T-O9-67, 41 its text, its two buttons, no accent, and no key answers it", async () => {
+  test("T-O9-67, 41 its text, its two buttons, Set up primary, no accent, and no key answers it", async () => {
     const s = await open9();
     const card = must(setupCard());
     expect(text(card)).toBe(`${COPY.C1}${COPY.C2}${SET_UP}${SKIP}`);
     expect(
       card.querySelectorAll("a, input, [tabindex], [onclick]"),
     ).toHaveLength(0);
-    expect(card.querySelector(".primary")).toBeNull();
+    expect(
+      Array.from(card.querySelectorAll("button")).map((b) => b.className),
+    ).toEqual(["primary", "ghost"]);
     expect(card.closest("[data-ask-live]")).toBeNull();
     for (const k of ["y", "a", "n", "t", "Enter"]) {
       await key(k, document.body);

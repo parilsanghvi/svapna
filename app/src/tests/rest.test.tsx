@@ -7,6 +7,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { TaskFlag } from "../generated/TaskFlag";
 import { ALLOWED_METHODS } from "../relay/types";
+import { closeMenu, modeItems, pickMode } from "./a4-fixtures";
 import {
   HELLO,
   type Setup,
@@ -247,13 +248,16 @@ describe("L3, L4", () => {
       document.querySelectorAll<HTMLButtonElement>("button"),
     );
     for (const b of all.filter((x) =>
-      ["Ask", "Mark done", "Close task", "Acknowledge"].includes(
-        x.textContent.trim(),
-      ),
+      ["Mark done", "Close task", "Acknowledge"].includes(x.textContent.trim()),
     )) {
       expect(b.disabled, b.textContent).toBe(true);
       await click(b);
     }
+    await pickMode("Accept edits");
+    expect(modeItems().map((b) => b.disabled)).toEqual(
+      modeItems().map(() => true),
+    );
+    await closeMenu();
     const confirm = buttonNamed(
       "Discard",
       must(document.querySelector('[role="alertdialog"]')),
@@ -335,7 +339,7 @@ describe("M: modes", () => {
     expect(document.body.textContent).not.toMatch(/\bPlan\b|\bAuto\b/);
   });
 
-  test("T-P2.6-68 Shift+Tab and a click send the other mode once; the indicator waits for modeChanged (Q1)", async () => {
+  test("T-P2.6-68 Shift+Tab and the menu send the other mode once; the indicator waits for modeChanged (Q1)", async () => {
     const s = await chat(TASK);
     const d = s.fr.hold("chat.setMode");
     const c = composer();
@@ -350,14 +354,14 @@ describe("M: modes", () => {
     expect(modeText()).toContain("Ask");
     await key("Tab", { shiftKey: true }, c);
     await key("Tab", { shiftKey: true, repeat: true }, c);
-    await click(must(document.querySelector<HTMLButtonElement>("button.mode")));
+    await pickMode("Accept edits");
     expect(s.fr.requests("chat.setMode")).toHaveLength(1);
     d.resolve({});
     await settle();
     expect(modeText()).toContain("Ask");
     await push(s, [ev("c1", 8, { type: "modeChanged", mode: "acceptEdits" })]);
     expect(modeText()).toBe("Accept edits");
-    await click(must(document.querySelector<HTMLButtonElement>("button.mode")));
+    await pickMode("Ask");
     expect(s.fr.requests("chat.setMode")[1]).toEqual({
       chatId: "c1",
       mode: "ask",
@@ -380,11 +384,13 @@ describe("M: modes", () => {
     s.fr.on("chat.setMode", () => {
       throw rpcError(-32602, "unknownChat");
     });
-    await click(must(document.querySelector<HTMLButtonElement>("button.mode")));
+    await pickMode("Accept edits");
+    expect(s.fr.requests("chat.setMode")).toHaveLength(1);
     expect(modeText()).toBe("Ask");
-    expect(
-      must(document.querySelector<HTMLButtonElement>("button.mode")).disabled,
-    ).toBe(false);
+    await click(must(document.querySelector<HTMLButtonElement>("button.mode")));
+    expect(modeItems().map((b) => b.disabled)).toEqual(
+      modeItems().map(() => false),
+    );
   });
 
   test("T-P2.6-69 switching the mode leaves a waiting card alone", async () => {

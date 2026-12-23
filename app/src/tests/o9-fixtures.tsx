@@ -20,7 +20,7 @@ import type { RuleView } from "../generated/RuleView";
 import type { RulesListResult } from "../generated/RulesListResult";
 import type { TaskGate } from "../generated/TaskGate";
 import { ALLOWED_METHODS } from "../relay/types";
-import type { BatchItem } from "../relay/types";
+import type { AllowedMethod, BatchItem } from "../relay/types";
 import { V, must, neutral, overclaims } from "./a4-fixtures";
 import {
   type FakeRelay,
@@ -634,7 +634,7 @@ export interface Opts {
   configure?: (fr: FakeRelay, srv: Server) => void;
 }
 
-export const WRITES = [
+export const WRITES: readonly AllowedMethod[] = [
   "projectConfig.set",
   "projectConfig.acknowledge",
   "rules.add",
@@ -702,7 +702,10 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
     const send = fr.daemonRequest.bind(fr);
     fr.daemonRequest = (method, params) => {
       const reveals = (params as { reveal?: unknown }).reveal === true;
-      if ((WRITES.includes(method) || reveals) && !userActs) {
+      if (
+        ((WRITES as readonly string[]).includes(method) || reveals) &&
+        !userActs
+      ) {
         unasked.push(method);
       }
       return send(method, params);
@@ -752,7 +755,10 @@ export async function fill(el: Element, value: string): Promise<void> {
   await settle();
 }
 
-export function sent(s: Setup, method: string): Record<string, unknown>[] {
+export function sent(
+  s: Setup,
+  method: AllowedMethod,
+): Record<string, unknown>[] {
   return s.fr.requests(method);
 }
 

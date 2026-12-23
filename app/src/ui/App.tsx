@@ -1,7 +1,7 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
 import { useEffect } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { DELETE_COPY, ONBOARDING_COPY } from "../model/copy";
+import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
@@ -249,8 +249,9 @@ export function App({ store }: { store: AppStore }) {
             form={form}
           />
         ) : open === null ? (
-          <div className="empty">
-            <p>Pick a folder to start a chat about it.</p>
+          <div className="empty start">
+            <h1>{START_COPY.title}</h1>
+            <p>{START_COPY.line}</p>
             <button
               type="button"
               className="primary"
@@ -259,7 +260,7 @@ export function App({ store }: { store: AppStore }) {
                 void store.newChat();
               }}
             >
-              New chat
+              New chat <span className="hint">Ctrl+N</span>
             </button>
           </div>
         ) : (

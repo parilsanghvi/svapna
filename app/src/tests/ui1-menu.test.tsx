@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
-// UI-1 LY5: the one menu's keys, how it closes, and card keys while it is open (ui1-app-fixes-tests.md U1-07 to U1-09); the mode menu's rows come with MO4.
+// UI-1 LY5: the one menu's keys, how it closes, and card keys while it is open (ui1-app-fixes-tests.md U1-07 to U1-09, U1-28).
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
+import type { ChatEvent } from "../generated/ChatEvent";
 import { Menu, type MenuItem } from "../ui/Menu";
 import {
+  CONNECTED,
   FULL,
   a4Info,
   askedA,
   card,
   click,
+  ind,
   key,
   modes,
   must,
@@ -28,6 +31,12 @@ import {
 } from "./harness";
 
 useA4Env();
+
+const ASKED: ChatEvent = {
+  type: "userMessage",
+  messageId: "u1",
+  spans: [{ text: "fix it", origin: "typed" }],
+};
 
 const [NEW_HERE, DELETE] = ["New chat in this folder", "Delete chat"];
 
@@ -57,15 +66,15 @@ function focused(): string | null {
   return document.activeElement?.textContent ?? null;
 }
 
-type Way = "button" | "row";
+type Way = "button" | "row" | "mode";
 
 // The menu of chat `id`, opened the way a mouse does, and what must get focus back.
 async function openMenu(id: string, way: Way = "button"): Promise<HTMLElement> {
-  const from = way === "button" ? more(id) : row(id);
+  const from = way === "button" ? more(id) : way === "row" ? row(id) : ind();
   act(() => {
     from.focus();
   });
-  if (way === "button") {
+  if (way !== "row") {
     await click(from);
   } else {
     fireEvent.contextMenu(from);
@@ -227,8 +236,79 @@ describe("U1-07 menu keys (LY5)", () => {
   });
 });
 
+describe("U1-28 the mode menu's keys (MO4, LY5)", () => {
+  const all = ["Ask", "Accept edits", "Auto"];
+  const at = () => all.findIndex((m) => focused()?.startsWith(`${m}:`));
+
+  test("it opens on the current mode; Up, Down, Home and End move and stay at the ends", async () => {
+    await twoChats();
+    await openMenu("c2", "mode");
+    expect(items()).toHaveLength(3);
+    expect(at()).toBe(1);
+    for (const [k, to] of [
+      ["ArrowDown", 2],
+      ["ArrowDown", 2],
+      ["ArrowUp", 1],
+      ["Home", 0],
+      ["ArrowUp", 0],
+      ["End", 2],
+    ] as const) {
+      await press(k);
+      expect(at(), k).toBe(to);
+    }
+  });
+
+  test.each(["Enter", " "])("%j on an item chooses it once", async (k) => {
+    const s = await twoChats();
+    await openMenu("c2", "mode");
+    await press("Home");
+    await press(k);
+    expect(menu()).toBeNull();
+    expect(modes(s.fr)).toEqual(["ask"]);
+  });
+
+  test("while disconnected focus is on the menu itself, and keys send nothing, then or after a reconnect", async () => {
+    const s = await twoChats();
+    await push(s, [conn("reconnecting")]);
+    await openMenu("c2", "mode");
+    expect(items().every((b) => b.disabled)).toBe(true);
+    expect(document.activeElement).toBe(menu());
+    for (const k of ["Enter", " ", "ArrowDown", "Home"]) {
+      await press(k);
+      expect(document.activeElement, k).toBe(menu());
+    }
+    await push(s, [CONNECTED]);
+    expect(modes(s.fr)).toEqual([]);
+  });
+});
+
 describe("U1-08 closing a menu (LY5)", () => {
-  test.each<Way>(["button", "row"])(
+  test.each<Way>(["button", "mode"])(
+    "opened from the %s with Discard's confirmation open: Esc closes the menu and goes no further",
+    async (way) => {
+      const s = await win({
+        chats: [a4Info("c1"), a4Info("c2", { openTask: true })],
+        open: "c2",
+        events: [ASKED, { type: "taskState", taskId: "t1", state: "running" }],
+      });
+      await push(s, [stateChanged("c2", "idle", 2)]);
+      await click(
+        must(
+          Array.from(document.querySelectorAll(".task-actions button")).find(
+            (b) => b.textContent === "Discard",
+          ),
+        ),
+      );
+      expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+      const from = await openMenu("c2", way);
+      await press("Escape");
+      expect(menu()).toBeNull();
+      expect(document.activeElement).toBe(from);
+      expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();
+    },
+  );
+
+  test.each<Way>(["button", "row", "mode"])(
     "opened from the %s: Esc closes it, gives focus back and stops nothing; the next Esc stops the answer",
     async (way) => {
       const s = await running();
@@ -247,6 +327,8 @@ describe("U1-08 closing a menu (LY5)", () => {
     ["button", true],
     ["row", false],
     ["row", true],
+    ["mode", false],
+    ["mode", true],
   ])(
     "opened from the %s: Tab (shift %s) closes it, gives focus back and changes no mode",
     async (way, shiftKey) => {
@@ -259,7 +341,7 @@ describe("U1-08 closing a menu (LY5)", () => {
     },
   );
 
-  test.each<Way>(["button", "row"])(
+  test.each<Way>(["button", "row", "mode"])(
     "opened from the %s: a click on the composer moves focus there, one on plain text gives it back",
     async (way) => {
       const s = await running();
@@ -277,27 +359,30 @@ describe("U1-08 closing a menu (LY5)", () => {
 });
 
 describe("U1-09 card keys stand down while a menu is open (LY5, N1)", () => {
-  test("Y, A, N and T answer nothing until it closes", async () => {
-    const s = await win({
-      chats: [
-        a4Info("c1"),
-        a4Info("c2", { state: "running", openTask: true, pendingAsk: true }),
-      ],
-      open: "c2",
-      events: [...paHead(), askedA({ offers: FULL })],
-    });
-    const shown = must(card()).textContent;
-    await openMenu("c1");
-    for (const k of ["y", "a", "n", "t"]) {
-      await key(k);
-      expect(sent(s.fr, "permission.answer"), k).toEqual([]);
-      expect(must(card()).textContent).toBe(shown);
-    }
-    await press("Escape");
-    neutral();
-    await key("y");
-    expect(sent(s.fr, "permission.answer")).toEqual([
-      { chatId: "c2", askId: "a1", answer: "allowOnce" },
-    ]);
-  });
+  test.each<Way>(["button", "mode"])(
+    "Y, A, N and T answer nothing until it closes (%s)",
+    async (way) => {
+      const s = await win({
+        chats: [
+          a4Info("c1"),
+          a4Info("c2", { state: "running", openTask: true, pendingAsk: true }),
+        ],
+        open: "c2",
+        events: [...paHead(), askedA({ offers: FULL })],
+      });
+      const shown = must(card()).textContent;
+      await openMenu(way === "mode" ? "c2" : "c1", way);
+      for (const k of ["y", "a", "n", "t"]) {
+        await key(k);
+        expect(sent(s.fr, "permission.answer"), k).toEqual([]);
+        expect(must(card()).textContent).toBe(shown);
+      }
+      await press("Escape");
+      neutral();
+      await key("y");
+      expect(sent(s.fr, "permission.answer")).toEqual([
+        { chatId: "c2", askId: "a1", answer: "allowOnce" },
+      ]);
+    },
+  );
 });

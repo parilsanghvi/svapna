@@ -35,6 +35,7 @@ export function SetupCard({
         {card === "setUp" && (
           <button
             type="button"
+            className="primary"
             disabled={!connected || call.busy}
             onClick={() => {
               void store.startOnboarding(projectId, folder);
@@ -46,6 +47,7 @@ export function SetupCard({
         {card === "draft" && (
           <button
             type="button"
+            className="primary"
             onClick={() => {
               const draft = store.waitingDraft(projectId);
               if (draft !== null) {

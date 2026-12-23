@@ -213,6 +213,7 @@ export interface AutoNoticeState {
   chatId: string | null;
   projectId: string;
   ackOnly: boolean;
+  skips: boolean;
   setsDefault: boolean;
   busy: boolean;
   error: string | null;
@@ -1120,6 +1121,11 @@ export class AppStore {
 
   // O9 C1: the open chat takes messages, holds none yet and can be written to, once its replay is in.
   private isFreshChat(chatId: string): boolean {
+    return this.isNewChat(chatId) && !this.isReadOnly(chatId);
+  }
+
+  // O9 C1's test without its read-only part (UI-1 NC2).
+  isNewChat(chatId: string): boolean {
     const view = this.state.views[chatId];
     return (
       this.state.sidebar[chatId]?.info.kind === "chat" &&
@@ -1128,8 +1134,7 @@ export class AppStore {
       !view.resubscribing &&
       view.replayTo !== null &&
       view.lastSeq >= view.replayTo &&
-      !view.rows.some((row) => row.kind === "user") &&
-      !this.isReadOnly(chatId)
+      !view.rows.some((row) => row.kind === "user")
     );
   }
 
@@ -2083,7 +2088,7 @@ export class AppStore {
     );
   }
 
-  // A4 M1 to M6, P2.6 M1, N1, L4: Shift+Tab or a click sends the next mode; one change in flight; the indicator waits for modeChanged (Q1).
+  // A4 M1 to M6, P2.6 M1, N1, L4: Shift+Tab sends the next mode; one change in flight; the indicator waits for modeChanged (Q1).
   async cycleMode(chatId: string): Promise<void> {
     const mode = this.modeOf(chatId);
     if (
@@ -2105,23 +2110,40 @@ export class AppStore {
     } else if (this.noticeAcknowledged(chatId)) {
       next = "auto";
     } else {
-      this.openNotice(chatId, false);
+      this.openNotice(chatId, false, true);
       return;
     }
     await this.setMode(chatId, next);
   }
 
-  // A4 I2, Z2: a click on the indicator opens the notice when noticeChanged is among Auto's causes, else cycles.
-  async indicatorClick(chatId: string): Promise<void> {
+  autoOffered(): boolean {
+    const offer = this.state.autoAvailability;
+    return offer === "on" || offer === "dev";
+  }
+
+  // UI-1 MO4, MO5: the mode menu's choice; Auto's notice comes first, and Shift+Tab's skip is neither read nor set.
+  async chooseMode(chatId: string, to: ChatMode): Promise<void> {
+    const mode = this.modeOf(chatId);
     if (
-      this.state.connection === "connected" &&
-      this.state.autoNotice === null &&
-      this.degradedOf(chatId).includes("noticeChanged")
+      this.state.connection !== "connected" ||
+      mode === null ||
+      this.state.modePending[chatId] === true ||
+      this.state.autoNotice !== null ||
+      (to === "auto" && !this.autoOffered())
     ) {
-      this.openNotice(chatId, true);
       return;
     }
-    await this.cycleMode(chatId);
+    if (to === mode) {
+      if (this.degradedOf(chatId).includes("noticeChanged")) {
+        this.openNotice(chatId, true, false);
+      }
+      return;
+    }
+    if (to === "auto" && !this.noticeAcknowledged(chatId)) {
+      this.openNotice(chatId, false, false);
+      return;
+    }
+    await this.setMode(chatId, to);
   }
 
   private async setMode(chatId: string, mode: ChatMode): Promise<boolean> {
@@ -2137,7 +2159,7 @@ export class AppStore {
     }
   }
 
-  private openNotice(chatId: string, ackOnly: boolean): void {
+  private openNotice(chatId: string, ackOnly: boolean, skips: boolean): void {
     const projectId = this.state.sidebar[chatId]?.info.projectId;
     if (projectId === undefined) {
       return;
@@ -2148,6 +2170,7 @@ export class AppStore {
         chatId,
         projectId,
         ackOnly,
+        skips,
         setsDefault: false,
         busy: false,
         error: null,
@@ -2170,6 +2193,7 @@ export class AppStore {
         chatId: null,
         projectId,
         ackOnly: true,
+        skips: false,
         setsDefault,
         busy: false,
         error: null,
@@ -2178,7 +2202,7 @@ export class AppStore {
     });
   }
 
-  // A4 M4, Z1: Not now or Esc changes nothing; from Accept edits the next press skips Auto once.
+  // A4 M4, Z1: Not now or Esc changes nothing; from Accept edits the next Shift+Tab skips Auto once.
   closeNotice(): void {
     const n = this.state.autoNotice;
     if (n === null) {
@@ -2187,7 +2211,7 @@ export class AppStore {
     this.set({
       autoNotice: null,
       autoSkip:
-        n.ackOnly || n.chatId === null
+        !n.skips || n.chatId === null
           ? this.state.autoSkip
           : { ...this.state.autoSkip, [n.chatId]: true },
     });
@@ -2275,6 +2299,12 @@ export class AppStore {
       this.state.sidebar[chatId]?.info.workspaceState ??
       null
     );
+  }
+
+  // UI-1 NC2: the chat's own copy is ready or being made.
+  hasCopy(chatId: string): boolean {
+    const state = this.workspaceState(chatId);
+    return state === "ready" || state === "preparing";
   }
 
   isReadOnly(chatId: string): boolean {
