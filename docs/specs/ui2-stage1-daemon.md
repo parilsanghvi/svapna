@@ -21,7 +21,7 @@
 | `crates/daemon/src/chats.rs`, `conn.rs` | the pending card, the unused-chat delete, sending TM1 | M4 (`conn.rs`), M3 PR1 and PR2 (`chats.rs`) |
 | `app/src` | drawing them | M5, which starts later |
 
-`PROTOCOL_VERSION` goes up once for the package, to the next number at merge; whichever of this and M4 merges second takes the number after. If M3 PR3 is in first, `taskFinished`'s fields here go beside its `memories`. No new crate, store, knob or model call. Every new field is optional, so records written before it still load.
+`PROTOCOL_VERSION` goes up once for the package, to the next number at merge; whichever of this and M4 merges second takes the number after. It has to go up even with no release in between: a daemon from before this ignores `ifUnused`, so it would delete a chat without the check (UC3), and the handshake compares only this number. If M3 PR3 is in first, `taskFinished`'s fields here go beside its `memories`. No new crate, store, knob or model call. Every new field is optional, so records written before it still load.
 
 ## Gate card (GC): #222
 
