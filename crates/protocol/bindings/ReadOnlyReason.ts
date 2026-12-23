@@ -3,4 +3,4 @@
 /**
  * Why a folder gets no clone (P2.2 N1, Y6, Y7).
  */
-export type ReadOnlyReason = "notGit" | "gitMissing" | "gitRefused" | "gitTooOld" | "midOperation" | "submodules" | "filters" | "shallowOrPartial" | "insideClones" | "safeDirectoryOnly" | "unsupportedRepo";
+export type ReadOnlyReason = "notGit" | "gitMissing" | "gitRefused" | "notLocal" | "gitTooOld" | "midOperation" | "submodules" | "filters" | "shallowOrPartial" | "insideClones" | "safeDirectoryOnly" | "unsupportedRepo";

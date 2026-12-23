@@ -18,6 +18,20 @@ pub const CHECKOUT_KEYS: [&str; 3] = [
     "extensions.refstorage",
 ];
 
+/// The path settings the harness's own checkout calls use, beside the work tree.
+const HARNESS_KEYS: [&str; 7] = [
+    "core.attributesfile",
+    "extensions.objectstorage",
+    "extensions.refstorage",
+    "core.excludesfile",
+    "mailmap.file",
+    "diff.orderfile",
+    "blame.ignorerevsfile",
+];
+
+/// The names git looks for at each level to find a repo: its git folder, or the parts of one.
+const MARKS: [&str; 4] = [".git", "HEAD", "commondir", "objects"];
+
 const WORK_TREE: &str = "core.worktree";
 /// git's own depths for included settings and for borrowed objects.
 const INCLUDE_DEPTH: usize = 10;
@@ -75,14 +89,112 @@ fn is_separator(c: char) -> bool {
 /// Whether everything `git_dir` leads to is in its own location or on this computer's own disks; `git_dir` is `<folder>\.git` or a bare repo, git runs in `run_in`, and `path_keys` are more path settings to check, in lower case.
 #[must_use]
 pub fn is_local(git_dir: &Path, run_in: &Path, path_keys: &[&str]) -> bool {
-    let look = Look {
-        path_keys,
-        given: HashSet::new(),
-        plain: HashSet::new(),
-        objects: HashSet::new(),
-        budget: BUDGET,
+    Look::new(path_keys, false).all(git_dir, &[run_in]).is_ok()
+}
+
+/// As [`is_local`], for a git folder and a work tree that the harness names itself (P2.2 G2).
+pub(super) fn is_named_local(git_dir: &Path, work_tree: &Path) -> bool {
+    is_local(git_dir, work_tree, &HARNESS_KEYS)
+}
+
+/// As [`is_local`], for the repo directly in `folder`, somewhere in the checkout `top` (P2.2 N1).
+pub(super) fn is_nested_local(folder: &Path, top: &Path) -> bool {
+    Look::new(&HARNESS_KEYS, false)
+        .all(&folder.join(MARKS[0]), &[folder, top])
+        .is_ok()
+}
+
+/// The checks behind the junctions of one checkout, for one walk (P2.2 N1).
+pub(super) struct Behind<'a> {
+    top: &'a Path,
+    look: Look<'a>,
+}
+
+impl<'a> Behind<'a> {
+    /// `None` when `top` can't be told as an absolute path.
+    pub(super) fn new(top: &'a Path) -> Option<Self> {
+        let mut look = Look::new(&HARNESS_KEYS, false);
+        look.give(&absolute(top).ok()?);
+        Some(Self { top, look })
+    }
+
+    /// Whether the link leads somewhere local, and so does a repo directly behind it; only a junction is judged.
+    pub(super) fn is_local(&mut self, link: &Path) -> bool {
+        self.check(link).is_ok()
+    }
+
+    fn check(&mut self, link: &Path) -> Result<(), Stop> {
+        let link = absolute(link)?;
+        match fsinfo::entry_info(&link) {
+            Ok(info) if info.reparse_tag == Some(JUNCTION) => {}
+            Ok(_) => return Ok(()),
+            Err(e) if is_missing(&e) => return Ok(()),
+            Err(_) => return Err(Stop),
+        }
+        self.look.budget = BUDGET;
+        if self.look.land(&link)?.is_none() || !exists(&link.join(MARKS[0]))? {
+            return Ok(());
+        }
+        Look::new(&HARNESS_KEYS, false).all(&link.join(MARKS[0]), &[&link, self.top])
+    }
+}
+
+/// Whether [`is_local`] holds for every git folder a call run in `folder` may find, from the folder up to its drive's root; `worktrees` adds where the repo says its linked worktrees are (P2.2 G2).
+pub(super) fn is_found_local(folder: &Path, worktrees: bool) -> bool {
+    all_found(folder, worktrees).is_ok()
+}
+
+/// Writes the log's line for a call that was not made.
+pub(super) fn log_stop() {
+    tracing::warn!(
+        "no git call was made: the checkout's git data leads somewhere svapna doesn't follow"
+    );
+}
+
+fn all_found(folder: &Path, worktrees: bool) -> Result<(), Stop> {
+    let named = absolute(folder)?;
+    let real = match fsinfo::final_path(&named) {
+        Ok(real) => real,
+        Err(e) if is_missing(&e) => return Ok(()),
+        Err(_) => return Err(Stop),
     };
-    look.all(git_dir, run_in).is_ok()
+    let mut seen = HashSet::new();
+    for start in [&named, &real] {
+        for level in start.ancestors() {
+            if !seen.insert(lower(level)) {
+                break;
+            }
+            let [dot_git, head, common, objects] = marks(level)?;
+            let own = (head && (common || objects)).then(|| level.to_owned());
+            let below = dot_git.then(|| level.join(MARKS[0]));
+            for git_dir in own.into_iter().chain(below) {
+                Look::new(&HARNESS_KEYS, worktrees).all(&git_dir, &[level, &named])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Which of [`MARKS`] a folder holds.
+fn marks(folder: &Path) -> Result<[bool; MARKS.len()], Stop> {
+    let mut found = [false; MARKS.len()];
+    for (mark, found) in MARKS.iter().zip(&mut found) {
+        *found = exists(&folder.join(mark))?;
+    }
+    Ok(found)
+}
+
+/// Whether an entry is there, a link not followed.
+fn exists(path: &Path) -> Result<bool, Stop> {
+    match fsinfo::entry_info(path) {
+        Ok(_) => Ok(true),
+        Err(e) if is_missing(&e) => Ok(false),
+        Err(_) => Err(Stop),
+    }
+}
+
+pub(super) fn is_missing(e: &io::Error) -> bool {
+    e.raw_os_error().is_some_and(|code| MISSING.contains(&code))
 }
 
 /// A checkout's git folder as git is given it: absolute, and with `/`, or git takes a relative pointer in it from its own folder.
@@ -93,6 +205,8 @@ pub(super) fn for_git(git_dir: &Path) -> Option<PathBuf> {
 
 struct Look<'a> {
     path_keys: &'a [&'a str],
+    /// Whether the linked worktrees' places are checked too.
+    worktrees: bool,
     /// The caller's folders and those above them, in lower case.
     given: HashSet<String>,
     /// Entries found not to be links.
@@ -102,12 +216,27 @@ struct Look<'a> {
     budget: u64,
 }
 
-impl Look<'_> {
-    fn all(mut self, git_dir: &Path, run_in: &Path) -> Result<(), Stop> {
+impl<'a> Look<'a> {
+    fn new(path_keys: &'a [&'a str], worktrees: bool) -> Self {
+        Self {
+            path_keys,
+            worktrees,
+            given: HashSet::new(),
+            plain: HashSet::new(),
+            objects: HashSet::new(),
+            budget: BUDGET,
+        }
+    }
+
+    fn all(mut self, git_dir: &Path, run_in: &[&Path]) -> Result<(), Stop> {
         let git_dir = absolute(git_dir)?;
-        let run_in = absolute(run_in)?;
         self.give(git_dir.parent().unwrap_or(&git_dir));
-        self.give(&run_in);
+        let mut bases = Vec::new();
+        for folder in run_in {
+            let folder = absolute(folder)?;
+            self.give(&folder);
+            add(&mut bases, folder);
+        }
         let Some(start) = self.places(vec![git_dir])?.pop() else {
             return Ok(());
         };
@@ -148,8 +277,31 @@ impl Look<'_> {
             if let Some(objects) = self.enter(dir, "objects")? {
                 self.objects(&objects, 0)?;
             }
+            if self.worktrees
+                && let Some(folder) = self.enter(dir, "worktrees")?
+            {
+                self.worktrees_in(&folder)?;
+            }
         }
-        self.settings(&dirs, run_in, &settings)
+        self.settings(&dirs, bases, &settings)
+    }
+
+    /// Checks where each linked worktree is said to be.
+    fn worktrees_in(&mut self, folder: &Place) -> Result<(), Stop> {
+        for entry in fs::read_dir(fsinfo::verbatim(&folder.real)?)? {
+            let Some(own) = self.enter(folder, entry?.file_name())? else {
+                continue;
+            };
+            if !fsinfo::entry_info(&own.real)?.is_directory() {
+                continue;
+            }
+            self.links_in(&own)?;
+            if let Some(file) = self.enter(&own, "gitdir")? {
+                let text = self.read(&file.real)?;
+                self.targets(&own.names, one_line(&text)?)?;
+            }
+        }
+        Ok(())
     }
 
     fn give(&mut self, folder: &Path) {
@@ -275,9 +427,7 @@ impl Look<'_> {
                 }
                 let info = match fsinfo::entry_info(&next) {
                     Ok(info) => info,
-                    Err(e) if e.raw_os_error().is_some_and(|c| MISSING.contains(&c)) => {
-                        return Ok(None);
-                    }
+                    Err(e) if is_missing(&e) => return Ok(None),
                     Err(_) => return Err(Stop),
                 };
                 if !info.is_name_surrogate() {
@@ -425,13 +575,13 @@ impl Look<'_> {
     fn settings(
         &mut self,
         dirs: &[Place],
-        run_in: PathBuf,
+        run_in: Vec<PathBuf>,
         settings: &[(Vec<u8>, String)],
     ) -> Result<(), Stop> {
         let dirs: Vec<PathBuf> = dirs.iter().flat_map(|d| d.names.clone()).collect();
         let is_work_tree = |key: &[u8]| key == WORK_TREE.as_bytes();
-        let mut bases = vec![run_in.clone()];
-        for place in self.places(vec![run_in])? {
+        let mut bases = run_in.clone();
+        for place in self.places(run_in)? {
             bases.extend(place.names);
         }
         for (_, value) in settings.iter().filter(|(key, _)| is_work_tree(key)) {

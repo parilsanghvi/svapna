@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use svapna_winsys::job::{KillOnCloseJob, Waited, spawn_in_job, wait_for_exit};
 
 use super::checkout_guard;
+use super::local_data;
 
 /// What stops a call early (P1.5 S1).
 pub trait Cancel: std::fmt::Debug {
@@ -240,6 +241,8 @@ pub enum GitFail {
     DriversUnstated,
     /// A checkout content read named more filter drivers than the guard blanks, so it was not started (I187 H6).
     TooManyDrivers,
+    /// The checkout's git data isn't all local, or that can't be told, so it was not started (P2.2 G2).
+    NotLocal,
 }
 
 impl std::fmt::Display for GitFail {
@@ -252,6 +255,9 @@ impl std::fmt::Display for GitFail {
             Self::Io(e) => write!(f, "{e}"),
             Self::DriversUnstated => f.write_str("a checkout read stated no filter drivers"),
             Self::TooManyDrivers => f.write_str("the checkout defines too many filter drivers"),
+            Self::NotLocal => {
+                f.write_str("this project's git data leads somewhere svapna doesn't follow")
+            }
         }
     }
 }
@@ -407,6 +413,14 @@ fn in_checkout(at: At<'_>) -> bool {
     )
 }
 
+fn only_local(is_local: bool) -> Result<(), GitFail> {
+    if is_local {
+        return Ok(());
+    }
+    local_data::log_stop();
+    Err(GitFail::NotLocal)
+}
+
 /// `x.y.z` from `git version x.y.z[.windows.n]` (G8).
 #[must_use]
 pub fn parse_version(text: &str) -> Option<(u32, u32, u32)> {
@@ -481,7 +495,10 @@ impl Git {
             }
             At::CheckoutRepo { git_dir, work_tree } => {
                 let mut dir = OsString::from("--git-dir=");
-                dir.push(git_dir);
+                match local_data::for_git(git_dir) {
+                    Some(given) => dir.push(given),
+                    None => dir.push(git_dir),
+                }
                 let mut tree = OsString::from("--work-tree=");
                 tree.push(work_tree);
                 cmd.arg("-C").arg(work_tree).arg(dir).arg(tree);
@@ -548,6 +565,15 @@ impl Git {
                 Some(_) => {}
             }
         }
+        only_local(match at {
+            At::Checkout(folder) | At::CheckoutNeutral(folder) => {
+                local_data::is_found_local(folder, call.first_arg_is(&["worktree"]))
+            }
+            At::CheckoutRepo { git_dir, work_tree } => {
+                local_data::is_named_local(git_dir, work_tree)
+            }
+            At::Clone { .. } | At::CloneRules { .. } | At::Nowhere => true,
+        })?;
         let mut cmd = self.command(at, &call);
         match call.stdin {
             Some(file) => cmd.stdin(Stdio::from(File::open(file).map_err(GitFail::Io)?)),
@@ -563,6 +589,13 @@ impl Git {
             caps: None,
         };
         Ok(run_to_end(&mut cmd, None, &limits)?)
+    }
+
+    /// The look a checkout call gets, for a call elsewhere that is given the checkout as an argument.
+    /// # Errors
+    /// [`GitFail::NotLocal`].
+    pub fn check_local(&self, checkout: &Path) -> Result<(), GitFail> {
+        only_local(local_data::is_found_local(checkout, false))
     }
 
     /// A read with the default limit.

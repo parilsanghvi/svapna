@@ -11,7 +11,7 @@ export type ProjectWarningParams = {
  */
 folder: string, 
 /**
- * `gitMissing` or `gitRefused`.
+ * `gitMissing`, `gitRefused` or `notLocal`.
  */
 state: FolderGitState, 
 /**

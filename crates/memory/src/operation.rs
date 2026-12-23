@@ -324,9 +324,14 @@ fn may_have_run(error: &GitError) -> bool {
 /// Deletes the locks a killed git left; no other git can hold one while the repo is held alone (K6).
 pub(crate) fn clear_locks(home: &Path) {
     let repo = memory_git_dir(home);
-    let mut locks: Vec<_> = ["packed-refs.lock", "packed-refs.new", "gc.pid"]
-        .map(|name| repo.join(name))
-        .into();
+    let mut locks: Vec<_> = [
+        "packed-refs.lock",
+        "packed-refs.new",
+        "gc.pid",
+        "gc.pid.lock",
+    ]
+    .map(|name| repo.join(name))
+    .into();
     if let Err(error) = ref_locks(&repo.join("refs"), &mut locks) {
         tracing::warn!(%error, "the memory repo's refs can't be listed");
     }

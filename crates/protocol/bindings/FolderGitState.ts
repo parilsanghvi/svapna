@@ -3,4 +3,4 @@
 /**
  * Why a folder is path-keyed although it may be in a repo (S28, S39).
  */
-export type FolderGitState = "gitMissing" | "gitRefused";
+export type FolderGitState = "gitMissing" | "gitRefused" | "notLocal";
