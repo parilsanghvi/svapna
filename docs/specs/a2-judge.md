@@ -107,7 +107,7 @@ A judge that answers one question for one action in Auto: allow, block, ask, or 
 
 ## The light-final constant and notes (W)
 
-- **W1** **`lightFinal`** (Paril, 10 Dec): a boolean in `classes.toml`'s `[light]` table, default `false`, shipped as data, never user config. It is set `true` only in a release whose committed A5 results file (A5 F2) shows the default `judgeLight` model met the light-final bar (A5 B3); A5's CI check fails otherwise (A5 K4). It lives in the class table file, so A5 F1's judge hash covers it. A missing key reads as `false`. It has no effect on a `chat`-method light stage (J3).
+- **W1** **`lightFinal`** (Paril, 10 Dec): a boolean in `classes.toml`'s `[light]` table, default `false`, shipped as data, never user config. It is set `true` only in a release whose committed A5 results file (A5 F2) shows the default `judgeLight` model met the light-final bar (A5 B3); A5's CI check fails otherwise (A5 K4). It lives in the class table file, and A5's check holds it to what the committed run measured (A5 D16). A missing key reads as `false`. It has no effect on a `chat`-method light stage (J3).
 - **W2** **No measured-models list and no "unmeasured judge" warning** (Paril, 10 Dec): the decision model is the one svapna puts its trust in, whatever model drives the agent. No config warning names an unmeasured judge model. Amends auto-mode.md "Models".
 - **W3** **No "weaker model" warning** (Paril, 10 Dec): the deep dive's warning when the strong judge is weaker than the agent's model is dropped. Amends auto-mode.md "Models".
 - **W4** No `dataUseNote`: no UI for the free-tier data note is decided, so the judge exposes none (Z9).

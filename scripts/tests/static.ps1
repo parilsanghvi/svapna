@@ -140,13 +140,13 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri', 'tools/judge-eval')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 11) { "expected 11 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 12) { "expected 12 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
@@ -154,6 +154,7 @@ Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
         $kinds = @($p.targets | ForEach-Object { $_.kind } | ForEach-Object { $_ })
         if ($dir -eq 'crates/daemon') { if ($kinds -notcontains 'bin') { 'svapna-daemon has no bin target' } }
         elseif ($dir -like 'crates/*') { if ($kinds -notcontains 'lib') { "$($p.name) has no lib target" } }
+        if ($dir -eq 'tools/judge-eval') { foreach ($kind in 'lib', 'bin') { if ($kinds -notcontains $kind) { "$($p.name) has no $kind target" } } }
         if ($dir -eq 'app/src-tauri') {
             $lib = @($p.targets | Where-Object { @($_.kind) -contains 'lib' -or @($_.kind) -contains 'rlib' -or @($_.kind) -contains 'cdylib' -or @($_.kind) -contains 'staticlib' })
             $bin = @($p.targets | Where-Object { @($_.kind) -contains 'bin' })
@@ -2877,7 +2878,7 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
 function Get-ClippyCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^clippy ' -and $_ -notmatch '--features devtools' }) }
 function Get-TestCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^test( |$)' }) }
 # C24.20: the 'crate/target' pairs whose test binary ran, in order.
-function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run ' } | ForEach-Object { ($_ -split ' ')[1] }) }
+function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run \S+/\S+ \[' } | ForEach-Object { ($_ -split ' ')[1] }) }
 function Get-RunCrates($Run) { (@(Get-RunPairs $Run | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique) -join ' ') }
 function Get-PFlags([string]$Call) { (@([regex]::Matches($Call, '(?:^|\s)-p\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ' ') }
 
@@ -3810,7 +3811,7 @@ Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --work
         $r = Invoke-RustSteps $plan 'changed' $recs $uc
         if ((@(Get-TestCalls $r) -join ' | ') -cne $build) { "334/336: the build calls are '$(@(Get-TestCalls $r) -join ' | ')'" }
         if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/p2_3,svapna-daemon/p2_2') { "336/337: the binaries run are '$(@(Get-RunPairs $r) -join ', ')', expected agent p2_3 then daemon p2_2, in cargo's order" }
-        foreach ($c in @($r.Calls | Where-Object { $_ -cmatch '^run ' })) {
+        foreach ($c in @($r.Calls | Where-Object { $_ -cmatch '^run \S+/\S+ \[' })) {
             $m = [regex]::Match($c, '^run (\S+)/\S+ \[(.*?)\] \[(.*?)\]$')
             $crate = @($uc | Where-Object { $_.Name -ceq $m.Groups[1].Value })[0]
             $dir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
