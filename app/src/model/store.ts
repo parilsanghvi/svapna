@@ -85,6 +85,7 @@ import {
 } from "./copy";
 import { Draft } from "./draft";
 import {
+  type ChatPlace,
   type MemoryOrigin,
   type MemoryPage,
   type MemoryState,
@@ -313,6 +314,7 @@ export interface AppState {
   leaving: Record<string, true>;
   composerFocus: number;
   memory: MemoryState;
+  chatPlace: ChatPlace | null;
 }
 
 const initial: AppState = {
@@ -386,6 +388,7 @@ const initial: AppState = {
   leaving: {},
   composerFocus: 0,
   memory: NO_MEMORY,
+  chatPlace: null,
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -1007,6 +1010,15 @@ export class AppStore {
     ) {
       this.forgetReview(view.review);
     }
+    // M5 SN5: a new task; the tasks a subscribe replays are asked for once, when it answers.
+    if (
+      this.state.views[p.chatId]?.taskIds !== view.taskIds &&
+      view.replayTo !== null &&
+      p.seq > view.replayTo &&
+      !view.resubscribing
+    ) {
+      this.readTaskNotices(p.chatId);
+    }
     this.loadReviewParts();
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
@@ -1117,6 +1129,7 @@ export class AppStore {
       }
       this.loadReviewParts();
       this.checkSetupCard();
+      this.readTaskNotices(chatId);
     } catch (e) {
       this.setView(chatId, (v) => ({ ...v, resubscribing: false }));
       if (reasonOf(e) === "seqAhead") {
@@ -1125,6 +1138,13 @@ export class AppStore {
         });
         void this.subscribeChat(chatId);
       }
+    }
+  }
+
+  // M5 SN5: an onboarding chat uses no memory.
+  private readTaskNotices(chatId: string): void {
+    if (this.state.sidebar[chatId]?.info.kind !== "onboarding") {
+      void this.memory.readNotices(chatId);
     }
   }
 
@@ -2371,6 +2391,10 @@ export class AppStore {
     this.set({ reveal: null, revealReview: null });
   }
 
+  placed(): void {
+    this.set({ chatPlace: null });
+  }
+
   // TF2: a tool group's open state, per chat by its first row's id, for as long as the app runs.
   toggleToolGroup(chatId: string, groupId: string): void {
     const groups = this.state.toolGroups[chatId] ?? {};
@@ -2907,7 +2931,13 @@ export class AppStore {
   }
 
   // M5 PG1, PG3: the page opens in place of what was there, which Back returns to.
-  openMemory(scope: MemoryScope): void {
+  // TL3: `page` and `place` when a chat's own link opens it.
+  openMemory(
+    scope: MemoryScope,
+    place: ChatPlace | null = null,
+    page: MemoryPage = { kind: "list" },
+    title: string | null = null,
+  ): void {
     const {
       mainView,
       openChatId,
@@ -2915,7 +2945,7 @@ export class AppStore {
       settingsReturn,
     } = this.state;
     this.hideReviewSecrets();
-    this.memory.openList(
+    this.memory.start(
       scope,
       mainView.kind === "memory"
         ? this.state.memory.origin
@@ -2927,7 +2957,11 @@ export class AppStore {
             }
           : mainView.kind === "onboardingForm" && form !== null
             ? { kind: "form" }
-            : { kind: openChatId === null ? "start" : "chat" },
+            : openChatId === null
+              ? { kind: "start" }
+              : { kind: "chat", place },
+      page,
+      title,
     );
   }
 
@@ -2950,7 +2984,7 @@ export class AppStore {
       openChatId !== null &&
       views[openChatId]?.deleted !== true
     ) {
-      this.set({ mainView: { kind: "chat" } });
+      this.set({ mainView: { kind: "chat" }, chatPlace: origin.place });
     } else {
       this.openStart();
     }

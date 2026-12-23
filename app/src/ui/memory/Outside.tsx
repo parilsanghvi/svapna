@@ -42,6 +42,7 @@ import { Fold } from "../parts/Fold";
 import { Panel } from "../parts/Panel";
 import { CutList, Path, ScopeName, Sentence, StandIn, Title } from "./Bits";
 import { FreshButton, FreshRefused } from "./Broken";
+import { HELD_ID, refersTo, useOffline } from "./Writes";
 
 // PB1: what a problem is about, its field, then PB's words.
 export function Problems({
@@ -101,16 +102,18 @@ function Diff({
   at,
   diff,
   connected,
+  offline,
 }: {
   store: AppStore;
   at: number;
   diff: FileDiff;
   connected: boolean;
+  offline: string | undefined;
 }) {
   const again = (words: string, press: () => void) => (
     <div className="memory-bar">
       {LOAD_COPY.notNow}
-      <Button disabled={!connected} onClick={press}>
+      <Button disabled={!connected} aria-describedby={offline} onClick={press}>
         {words}
       </Button>
     </div>
@@ -151,6 +154,7 @@ function Diff({
                     diff.part === "reading" ||
                     diff.part === "waiting"
                   }
+                  aria-describedby={offline}
                   onClick={() => {
                     store.memory.moreOfChange(at);
                   }}
@@ -199,6 +203,7 @@ function WholePath({ file }: { file: MemoryOutsideEntry }) {
 
 function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   return (
     <>
       {changeGroups(card.files).map((group, i) => (
@@ -230,6 +235,7 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
                     at={at}
                     diff={diff}
                     connected={connected}
+                    offline={offline}
                   />
                 </Fold>
               </div>
@@ -242,6 +248,7 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
           {card.part === "failed" && LOAD_COPY.notNow}
           <Button
             disabled={!connected || card.part === "reading"}
+            aria-describedby={offline}
             onClick={() => {
               void store.memory.moreChanges();
             }}
@@ -268,6 +275,7 @@ function CheckAgain({
   at: CheckButton;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(check.asked === at);
@@ -280,6 +288,7 @@ function CheckAgain({
     <Button
       ref={button}
       disabled={!connected || press !== null}
+      aria-describedby={offline}
       aria-disabled={check.phase === "running"}
       onClick={() => {
         store.memory.recheckChange(at);
@@ -367,6 +376,7 @@ function Accept({
   end: RefObject<HTMLDivElement | null>;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const refused = useAppState(store, (s) =>
     s.memory.refused?.press === "accept" ? s.memory.refused.words : null,
@@ -426,7 +436,7 @@ function Accept({
           data-accept
           disabled={!on}
           aria-disabled={pressed}
-          aria-describedby={why}
+          aria-describedby={refersTo(offline, why)}
           onClick={() => {
             setHeld(end.current?.offsetHeight ?? 0);
             store.memory.accept();
@@ -437,6 +447,7 @@ function Accept({
         {line.again === "files" && (
           <Button
             disabled={!connected}
+            aria-describedby={offline}
             onClick={() => {
               store.memory.retryFailed();
             }}
@@ -464,6 +475,7 @@ export function OutsidePanel({
   end: RefObject<HTMLDivElement | null>;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const { phase, live } = card;
   // HC5: the check and the first changes are asked for once the list is on screen.
   useEffect(() => {
@@ -486,7 +498,7 @@ export function OutsidePanel({
             ? OUTSIDE_COPY.absent
             : OUTSIDE_COPY.foreign}
       </p>
-      <p>
+      <p id={HELD_ID}>
         {card.last === null ? OUTSIDE_COPY.untilNoLast : OUTSIDE_COPY.until}
       </p>
       {phase === "reading" && (
@@ -497,6 +509,7 @@ export function OutsidePanel({
           <Sentence words={card.words ?? [LOAD_COPY.notNow]} />
           <Button
             disabled={!connected}
+            aria-describedby={offline}
             onClick={() => {
               store.memory.retryChange();
             }}
@@ -565,6 +578,7 @@ export function OutsideBar({
   scroller: RefObject<HTMLElement | null>;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const refused = useAppState(store, (s) =>
     s.memory.refused?.press === "undo" && s.memory.dialog === null
@@ -595,7 +609,7 @@ export function OutsideBar({
           {canRevert ? (
             <Button
               disabled={!connected || press !== null}
-              aria-describedby={about}
+              aria-describedby={refersTo(offline, about)}
               onClick={() => {
                 store.memory.askUndo();
               }}
@@ -629,6 +643,7 @@ export function OutsideBar({
 // HC7, LO1: Undo asks once, with the safe button first.
 export function UndoDialog({ store }: { store: AppStore }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const refused = useAppState(store, (s) =>
     s.memory.refused?.press === "undo" ? s.memory.refused.words : null,
@@ -647,6 +662,7 @@ export function UndoDialog({ store }: { store: AppStore }) {
         <Button
           kind="primary"
           disabled={!connected || (press !== null && press !== "undo")}
+          aria-describedby={offline}
           aria-disabled={press === "undo"}
           onClick={() => {
             store.memory.undo();

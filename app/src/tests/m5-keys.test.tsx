@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Keys, focus, announcements and counts across the Memory pages (m5-memory-view-tests.md T-M5-01, 95 to 100, 160, 184, 185).
+import { cleanup } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { MemoryStatus } from "../generated/MemoryStatus";
 import { M5, c } from "./m5-copy";
@@ -43,6 +44,7 @@ import {
   maybe,
   memory,
   must,
+  named,
   noCard,
   nothingSent,
   open,
@@ -534,8 +536,26 @@ describe("T-M5-185 one primary button, and red (LO2, KB3)", () => {
     await go(s);
     expect(primary().length).toBeLessThanOrEqual(1);
     expect(red()).toHaveLength(0);
-    if (status.state === "held") {
-      expect(primary()).toHaveLength(0);
+  });
+
+  test.each<[string, MemoryStatus | null]>([
+    ["ok", OK(C1)],
+    ["held", HELD],
+    ["not working", UNAV("ioFailed")],
+    ["disconnected", null],
+  ])("the page's own button keeps the style: %s", async (_, status) => {
+    for (const [at, name] of [
+      [1, c("TR-14")],
+      [2, c("ND-53")],
+      [3, c("ND-53", {}, 8)],
+    ] as const) {
+      const s = await open5();
+      await must(PAGES[at])[1](s);
+      await (status === null ? drop(s) : stat(s, status));
+      const own = named(memory(), name);
+      expect(Array.from(primary())).toEqual(own);
+      expect(own).toHaveLength(status?.state === "unavailable" ? 0 : 1);
+      cleanup();
     }
   });
 

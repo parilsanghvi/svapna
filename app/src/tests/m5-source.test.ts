@@ -7,7 +7,7 @@ import { M5 } from "./m5-copy";
 const read = (pattern: Record<string, unknown>) =>
   Object.entries(pattern) as [string, string][];
 const suites = read(
-  import.meta.glob("./m5-*.{ts,tsx}", {
+  import.meta.glob(["./m5-*.{ts,tsx}", "./m5b-*.tsx"], {
     query: "?raw",
     import: "default",
     eager: true,
@@ -52,7 +52,9 @@ describe("T-M5-01 the harness runs at $0 and the oracle is independent (MX8)", (
     for (const [name, text] of suites) {
       const from = Array.from(text.matchAll(/from\s+"([^"]+)"/g), (m) => m[1]);
       for (const path of from) {
-        expect(path, name).not.toMatch(/model\/(copy|memoryCopy)$|\/limits$/i);
+        expect(path, name).not.toMatch(
+          /model\/(copy|memoryCopy|memoryFormCopy)$|\/limits$/i,
+        );
         expect(path, name).not.toMatch(/^@tauri-apps/);
       }
       expect(text, name).not.toMatch(/process\.(env)\b/);
@@ -90,7 +92,7 @@ const M5A = [
   "checkCodeRefs",
   "cancelCheck",
 ].map((m) => `memory.${m}`);
-const LATER = [
+const M5B = [
   "head",
   "create",
   "edit",
@@ -101,14 +103,22 @@ const LATER = [
   "delete",
   "restorePreview",
   "restore",
-  "counts",
-  "chatNotices",
 ].map((m) => `memory.${m}`);
+const M5C = ["counts", "chatNotices"].map((m) => `memory.${m}`);
+
+const SENDS = new Set(
+  code
+    .filter(([name]) => !name.includes("relay/types"))
+    .flatMap(([, text]) =>
+      Array.from(text.matchAll(/"(memory\.[a-zA-Z]+)"/g), (m) => String(m[1])),
+    )
+    .filter((m) => m !== "memory.status"),
+);
 
 describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () => {
   test("both allow-lists hold memory's 28", () => {
     const allowed = ALLOWED_METHODS.filter((m) => m.startsWith("memory."));
-    expect(allowed.toSorted()).toEqual([...M5A, ...LATER].toSorted());
+    expect(allowed.toSorted()).toEqual([...M5A, ...M5B, ...M5C].toSorted());
     const [[, rust]] = read(
       import.meta.glob("../../src-tauri/src/relay.rs", {
         query: "?raw",
@@ -125,17 +135,9 @@ describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () 
     }
   });
 
-  test("the window's code sends M5a's 16 and no other", () => {
-    const named = new Set<string>();
-    for (const [name, text] of code) {
-      if (!name.includes("relay/types")) {
-        for (const m of text.matchAll(/"(memory\.[a-zA-Z]+)"/g)) {
-          named.add(String(m[1]));
-        }
-      }
-    }
-    named.delete("memory.status");
-    expect([...named].toSorted()).toEqual(M5A.toSorted());
+  test("the window's code sends M5a's 16, M5b's 10, M5c's 2 and no other", () => {
+    expect(M5B).toHaveLength(10);
+    expect([...SENDS].toSorted()).toEqual([...M5A, ...M5B, ...M5C].toSorted());
   });
 });
 
@@ -178,30 +180,13 @@ function literals(name: string, text: string): string[] {
   return all;
 }
 
-// The ids M5b and M5c draw, in whole or in part.
-const NOT_YET = [
-  "LD-10",
-  "SN-7",
-  "SN-8",
-  "TR-11",
-  "TR-14",
-  "TR-16",
-  "TR-17",
-  "ND-13",
-  "ND-14",
-  "ND-53",
-  "DL-5",
-  "PB-29",
-  "PB-61",
-  "PB-82",
-  "PB-83",
-  "PB-84",
-  "PB-85",
-  "PB-88",
-];
+// Put together from parts by the app; the cases read them on the screen.
+const IN_PARTS = ["TR-11", "ND-13", "FM-6", "FM-7", "FM-14", "DR-5", "DR-14"];
 
 describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
-  const copy = literals("memoryCopy.ts", source("model/memoryCopy.ts"));
+  const copy = ["memoryCopy.ts", "memoryFormCopy.ts"].flatMap((f) =>
+    literals(f, source(`model/${f}`)),
+  );
 
   test("the app has no string that isn't in the appendix", () => {
     const wire = ["svapna key", "UTC"];
@@ -215,7 +200,7 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
     expect(strange).toEqual([]);
   });
 
-  test("every string of M5a's is in the app, word for word", () => {
+  test("every string is in the app, word for word", () => {
     const app = [...copy, ...literals("copy.ts", source("model/copy.ts"))].map(
       (s) => s.trim(),
     );
@@ -224,14 +209,12 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
         .split(/<[a-z ]+>|"|(?<=[.:])\s+|\.$/)
         .map((x) => x.replace(/^[.,\d\s]+/, "").trim())
         .filter(wordy);
-    const missing = Object.keys(M5)
-      .filter((id) => !/^(FM|LN|DR|TL)-/.test(id))
-      .filter((id) =>
-        words(id)
-          .flatMap(pieces)
-          .some((x) => !app.some((s) => s.includes(x))),
-      );
-    expect(missing).toEqual(NOT_YET);
+    const missing = Object.keys(M5).filter((id) =>
+      words(id)
+        .flatMap(pieces)
+        .some((x) => !app.some((s) => s.includes(x))),
+    );
+    expect(missing).toEqual(IN_PARTS);
   });
 
   test("the screens hold no words of their own", () => {
@@ -252,17 +235,12 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
     }
   });
 
-  test("every string of M5a's is asked for by a case", () => {
+  test("every string is looked for on the screen by a case", () => {
     const cases = suites
-      .filter(([name]) => name.endsWith(".test.tsx"))
-      .map(([, text]) => text)
+      .filter(([name]) => /\.test\.tsx$|m5b-fixtures/.test(name))
+      .map(([, text]) => text.replace(/\bhides\((?:[^()]|\([^()]*\))*\)/g, ""))
       .join("\n");
-    const unasked = Object.keys(M5).filter(
-      (id) =>
-        !/^(FM|LN|DR|TL)-/.test(id) &&
-        !NOT_YET.includes(id) &&
-        !cases.includes(`"${id}"`),
-    );
+    const unasked = Object.keys(M5).filter((id) => !cases.includes(`"${id}"`));
     expect(unasked).toEqual([]);
   });
 });
@@ -277,6 +255,8 @@ test("T-M5-123 every problem code has its words in a case (PB2)", () => {
   ) as [[string, string]];
   const codes = Array.from(union.matchAll(/"([a-zA-Z]+)"/g), (m) => m[1]);
   expect(codes).toHaveLength(42);
-  const card = suites.find(([name]) => name.includes("outside"))?.[1] ?? "";
-  expect(codes.filter((x) => !card.includes(`"${String(x)}"`))).toEqual([]);
+  for (const where of ["m5-outside", "m5-problems"]) {
+    const cases = suites.find(([name]) => name.includes(where))?.[1] ?? "";
+    expect(codes.filter((x) => !cases.includes(`"${String(x)}"`))).toEqual([]);
+  }
 });

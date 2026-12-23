@@ -37,6 +37,7 @@ import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
+import { TaskNotice } from "./memory/Helped";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
@@ -213,6 +214,14 @@ const RowView = memo(function RowView({
               {row.spans.map((s) => s.text).join("")}
             </div>
           </div>
+          {row.taskId !== null && (
+            <TaskNotice
+              store={store}
+              chatId={chatId}
+              row={row.id}
+              taskId={row.taskId}
+            />
+          )}
         </>
       );
     case "text":
@@ -547,6 +556,45 @@ export function ChatRows({
       store.revealed();
     }
   }, [reveal, waitingCard, items, store, virtualizer]);
+  // M5 TL3: back from a memory, the link that opened it is in view with the focus, once the rows above it have their real heights.
+  const place = useAppState(store, (s) =>
+    s.chatPlace?.chatId === chatId ? s.chatPlace : null,
+  );
+  useEffect(() => {
+    if (place === null) {
+      return undefined;
+    }
+    const at = items.findIndex(
+      (d) => d.kind === "row" && d.row.id === place.row,
+    );
+    if (at < 0) {
+      store.placed();
+      return undefined;
+    }
+    atBottom.current = false;
+    virtualizer.scrollToIndex(at, { align: "center" });
+    let frame = 0;
+    let left = 60;
+    let last: number | null = null;
+    const settle = () => {
+      const link = [
+        ...(parent.current?.querySelectorAll<HTMLElement>("[data-from]") ?? []),
+      ].find((el) => el.dataset.from === place.key);
+      const top = link?.getBoundingClientRect().top ?? null;
+      left -= 1;
+      if ((top !== null && top === last) || left === 0) {
+        link?.focus();
+        store.placed();
+        return;
+      }
+      last = top;
+      frame = requestAnimationFrame(settle);
+    };
+    frame = requestAnimationFrame(settle);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [place, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div className="rows-pane">

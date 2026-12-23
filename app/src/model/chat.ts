@@ -29,6 +29,7 @@ import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
 import type { TaskGate } from "../generated/TaskGate";
+import type { TaskMemory } from "../generated/TaskMemory";
 import type { TaskUsage } from "../generated/TaskUsage";
 import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
@@ -39,7 +40,13 @@ import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
 export type Row = RowBody & { at?: string };
 
 type RowBody =
-  | { kind: "user"; id: string; spans: UserMessageSpan[]; startsTask: boolean }
+  | {
+      kind: "user";
+      id: string;
+      spans: UserMessageSpan[];
+      startsTask: boolean;
+      taskId: string | null;
+    }
   | {
       kind: "text";
       id: string;
@@ -102,6 +109,8 @@ type RowBody =
       usage: TaskUsage | null;
       checks: TaskChecks;
       gate: TaskGate | null;
+      memories: readonly TaskMemory[];
+      memoriesMore: number;
     }
   | {
       kind: "taskDiscarded";
@@ -347,6 +356,7 @@ function applyBody(
         id,
         spans: event.spans,
         startsTask: false,
+        taskId: null,
       });
     case "textDelta": {
       const key = `t:${event.messageId}:${String(event.partIndex)}`;
@@ -481,10 +491,10 @@ function applyBody(
       const running = { ...v, lastStop: null, taskOpen: true };
       return v.taskIds[event.taskId] === true
         ? running
-        : markTaskStart({
-            ...running,
-            taskIds: { ...v.taskIds, [event.taskId]: true },
-          });
+        : markTaskStart(
+            { ...running, taskIds: { ...v.taskIds, [event.taskId]: true } },
+            event.taskId,
+          );
     }
     case "taskFinished": {
       const commit = event.commit ?? null;
@@ -516,6 +526,8 @@ function applyBody(
           usage: event.usage ?? null,
           checks: event.checks,
           gate: event.gate ?? null,
+          memories: event.memories ?? [],
+          memoriesMore: event.memoriesMore ?? 0,
         },
       );
       return {
@@ -775,7 +787,7 @@ function answerReviewCard(
   return next;
 }
 
-function markTaskStart(view: ChatView): ChatView {
+function markTaskStart(view: ChatView, taskId: string): ChatView {
   for (let i = view.rows.length - 1; i >= 0; i -= 1) {
     const row = view.rows[i];
     if (row?.kind === "user") {
@@ -783,7 +795,7 @@ function markTaskStart(view: ChatView): ChatView {
         return view;
       }
       const rows = [...view.rows];
-      rows[i] = { ...row, startsTask: true };
+      rows[i] = { ...row, startsTask: true, taskId };
       return { ...view, rows };
     }
   }

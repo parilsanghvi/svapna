@@ -1,4 +1,5 @@
 // Every string of the Memory page's first part, by the ids of M5's appendix (M5 PG, LD, SN, TR, ND, DL, HC, UN, PB).
+import type { MemoryCount } from "../generated/MemoryCount";
 import type { MemoryFileChange } from "../generated/MemoryFileChange";
 import type { MemoryFileKind } from "../generated/MemoryFileKind";
 import type { MemoryKind } from "../generated/MemoryKind";
@@ -78,6 +79,17 @@ export const SIGN_COPY = {
     "Memory was changed outside svapna. Tasks don't use the change until you accept it.",
   chatUnavailable: "svapna's memory isn't working. Tasks run without it.",
   open: "Open Memory",
+  taskHeld:
+    "Memory had been changed outside svapna, so this task didn't use the change.",
+  taskUnavailable:
+    "svapna's memory wasn't working, so this task ran without it.",
+};
+
+export const HELPED_COPY = {
+  says: "The agent says these memories helped: ",
+  more: (n: number) => `and ${String(n)} more`,
+  noTitle: "a memory",
+  inert: "svapna's memory isn't working, so this can't be opened.",
 };
 
 export const KIND_LABEL: Record<MemoryKind, string> = {
@@ -105,6 +117,12 @@ export const LIST_COPY = {
       : `Code references checked. ${String(stale)} out of date.`,
   checkAgain: "Check again",
   deleted: "Deleted memories",
+  use: (tasks: number) =>
+    `Use in the last ${many(tasks, "finished task", "finished tasks")}.`,
+  used: (opened: number, declared: number) =>
+    `opened ${String(opened)}, declared ${String(declared)}`,
+  inAll: (tasks: number) =>
+    ` in the last ${many(tasks, "task", "tasks")} in all projects`,
 };
 
 export const NODE_COPY = {
@@ -113,6 +131,10 @@ export const NODE_COPY = {
   text: "Text",
   links: "Links",
   codeRefs: "Code references",
+  use: "Use",
+  used: (tasks: number, n: Omit<MemoryCount, "id">) =>
+    `In the last ${many(tasks, "finished task", "finished tasks")}: shown at the start in ${String(n.shown)}, listed in ${String(n.listed)}, opened in ${String(n.opened)}, declared in ${String(n.declared)}.`,
+  usedAll: "Counted in all projects.",
   evidence: "Evidence",
   history: "History",
   details: "Details",
@@ -465,11 +487,17 @@ export function problemAbout(
   return p.id === "root" ? { root: true } : { path: p.path };
 }
 
-function where(p: MemoryProblem): Word {
+// PB1: the subject of a problem's sentence; "This memory" is only the one the form or the card's line is about.
+function where(p: MemoryProblem, own: boolean): Word {
   if (p.id === "root") {
     return "The top level";
   }
-  return typeof p.id === "string" ? "This memory" : { value: p.path };
+  if (own && typeof p.id === "string") {
+    return "This memory";
+  }
+  return !own && typeof p.title === "string"
+    ? { title: p.title }
+    : { value: p.path };
 }
 
 const LINK_GONE = " links to a memory that isn't there.";
@@ -515,11 +543,14 @@ function secretCopy(name: string | null): Words {
 }
 
 const LINE: Partial<
-  Record<MemoryProblemCode, (p: MemoryProblem, card: boolean) => Words>
+  Record<
+    MemoryProblemCode,
+    (p: MemoryProblem, who: Word, card: boolean) => Words
+  >
 > = {
   empty: () => ["This can't be blank."],
   tooLong: (p) => [`Too long: ${sizes(p)}`],
-  tooMany: (p) => [where(p), ` has too many items: ${sizes(p)}`],
+  tooMany: (p, who) => [who, ` has too many items: ${sizes(p)}`],
   badCharacter: (p) => [
     "This has a hidden or control character memory doesn't store: ",
     { mark: escapeCode(p.codePoint ?? 0) },
@@ -536,8 +567,8 @@ const LINE: Partial<
   rootTooLarge: () => [
     "The top level is full. Group some memories under a heading, move them lower, or shorten their titles and hints.",
   ],
-  openOutputTooLarge: (p) => [
-    where(p),
+  openOutputTooLarge: (_, who) => [
+    who,
     " is too long to open, counting the titles and hints of what it leads to. Shorten it or link fewer memories.",
   ],
   orphan: (p) =>
@@ -550,18 +581,18 @@ const LINE: Partial<
       : ["Nothing would lead to this memory any more: ", { value: p.path }],
   rootMissing: () => [NO_ROOT],
   rootRemoved: () => [NO_ROOT],
-  linkTargetMissing: (p) => [where(p), LINK_GONE],
-  linkToTombstone: (p) => [where(p), LINK_GONE],
-  linkToBench: (p) => [where(p), LINK_GONE],
-  linkToOtherProject: (p) => [where(p), " links to another project's memory."],
+  linkTargetMissing: (_, who) => [who, LINK_GONE],
+  linkToTombstone: (_, who) => [who, LINK_GONE],
+  linkToBench: (_, who) => [who, LINK_GONE],
+  linkToOtherProject: (_, who) => [who, " links to another project's memory."],
   userLinksToProject: () => [
     "A memory for all projects can't link to one project's memory.",
   ],
-  linkToRoot: (p) => [where(p), BAD_LINK],
-  selfLink: (p) => [where(p), BAD_LINK],
-  duplicateLink: (p) => [where(p), BAD_LINK],
-  rootLinkKind: (p) => [where(p), BAD_LINK],
-  codeRefNotFound: (p, card) => [refCopy(p, card)],
+  linkToRoot: (_, who) => [who, BAD_LINK],
+  selfLink: (_, who) => [who, BAD_LINK],
+  duplicateLink: (_, who) => [who, BAD_LINK],
+  rootLinkKind: (_, who) => [who, BAD_LINK],
+  codeRefNotFound: (p, _who, card) => [refCopy(p, card)],
   badRefPath: () => [
     'Use a path inside the project, with "/" between folders.',
   ],
@@ -573,29 +604,34 @@ const LINE: Partial<
   duplicateRef: () => ["This reference is already here."],
   codeRefOnUserNode: () => ["A memory for all projects can't point to code."],
   secret: (p) => secretCopy(p.name ?? null),
-  duplicateId: (p) => [where(p), BY_HAND],
-  idVanished: (p) => [where(p), BY_HAND],
-  idMoved: (p) => [where(p), BY_HAND],
-  tombstoneMismatch: (p) => [where(p), BY_HAND],
-  tombstoneChanged: (p) => [where(p), BY_HAND],
-  wrongScope: (p) => [where(p), DETAILS],
-  foreignEvidence: (p) => [where(p), DETAILS],
-  evidenceMissing: (p) => [where(p), DETAILS],
-  userScopeNeedsUser: (p) => [where(p), DETAILS],
-  reservedField: (p) => [where(p), DETAILS],
-  notCanonical: (p) => [where(p), NOT_MEMORY],
-  invalidPath: (p) => [where(p), NOT_MEMORY],
-  tooLarge: (p) => [where(p), NOT_MEMORY],
-  unreadable: (p) => [where(p), NOT_MEMORY],
-  newerFormat: (p) => [where(p), NOT_MEMORY],
+  duplicateId: (_, who) => [who, BY_HAND],
+  idVanished: (_, who) => [who, BY_HAND],
+  idMoved: (_, who) => [who, BY_HAND],
+  tombstoneMismatch: (_, who) => [who, BY_HAND],
+  tombstoneChanged: (_, who) => [who, BY_HAND],
+  wrongScope: (_, who) => [who, DETAILS],
+  foreignEvidence: (_, who) => [who, DETAILS],
+  evidenceMissing: (_, who) => [who, DETAILS],
+  userScopeNeedsUser: (_, who) => [who, DETAILS],
+  reservedField: (_, who) => [who, DETAILS],
+  notCanonical: (_, who) => [who, NOT_MEMORY],
+  invalidPath: (_, who) => [who, NOT_MEMORY],
+  tooLarge: (_, who) => [who, NOT_MEMORY],
+  unreadable: (_, who) => [who, NOT_MEMORY],
+  newerFormat: (_, who) => [who, NOT_MEMORY],
 };
 
 // PB2: the words of a problem; a code the app doesn't know never shows its name.
-export function problemCopy(p: MemoryProblem, card: boolean): Words {
+export function problemCopy(
+  p: MemoryProblem,
+  card: boolean,
+  own = true,
+): Words {
+  const who = where(p, own);
   const line = Object.hasOwn(LINE, p.code) ? LINE[p.code] : undefined;
   return (
-    line?.(p, card) ?? [
-      where(p),
+    line?.(p, who, card) ?? [
+      who,
       " has a problem this version of svapna can't describe.",
     ]
   );

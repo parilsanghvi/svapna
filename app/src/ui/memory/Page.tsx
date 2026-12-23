@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { MemoryStatus } from "../../generated/MemoryStatus";
 import {
+  type MemoryState,
   type MemoryVisit,
   canRead,
   marksOf,
@@ -17,6 +18,12 @@ import {
   SIGN_COPY,
   timeCopy,
 } from "../../model/memoryCopy";
+import { type Draft, draftKey, hasDraft } from "../../model/memoryDrafts";
+import {
+  WRITE_COPY,
+  formHeading,
+  underWords,
+} from "../../model/memoryFormCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
 import { covered } from "../Cards";
@@ -34,14 +41,30 @@ import {
   useScopePath,
 } from "./Bits";
 import { BrokenBar, BrokenPanel, FreshDialog } from "./Broken";
+import { DeleteDialog } from "./DeleteDialog";
 import { DeletedList } from "./Deleted";
+import { FormBar, TextForm } from "./Form";
+import { GroupForm, LinksForm, MoveForm } from "./Links";
 import { FILTER_KEY, MemoryList } from "./List";
 import { OneMemory } from "./One";
 import { OutsideBar, OutsidePanel, UndoDialog } from "./Outside";
+import {
+  SIGN_ID,
+  UnsavedDrafts,
+  WRITING_ID,
+  draftHeading,
+  isWriting,
+  useOffline,
+} from "./Writes";
 
 const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
 
+// FM6: the draft of the form that is open.
+const draftOf = (m: MemoryState, { page, scope }: MemoryVisit): Draft | null =>
+  page.kind === "form" ? (m.drafts.get(draftKey(scope, page)) ?? null) : null;
+
 function Heading({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
+  const draft = useAppState(store, (s) => draftOf(s.memory, visit));
   const path = useScopePath(store, visit.scope);
   const { page, scope, data } = visit;
   switch (page.kind) {
@@ -69,6 +92,16 @@ function Heading({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
         <Escaped text={title} oneLine />
       );
     }
+    case "form":
+      return (
+        <Sentence
+          words={
+            draft === null
+              ? formHeading(page.form, page.id, visit.title)
+              : draftHeading(draft)
+          }
+        />
+      );
   }
 }
 
@@ -76,6 +109,12 @@ function Heading({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
 function HeadFacts({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const { page, scope, data } = visit;
   const path = useScopePath(store, scope);
+  const draft = useAppState(store, (s) => draftOf(s.memory, visit));
+  const unsaved = useAppState(
+    store,
+    ({ memory: { drafts, saving } }) =>
+      page.kind === "memory" && hasDraft(drafts, saving, scope, page.id),
+  );
   if (page.kind === "list") {
     return scope.kind === "project" && path === null ? (
       <div className="memory-marks">
@@ -87,20 +126,28 @@ function HeadFacts({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const parents = data?.node?.linkedFrom.filter((l) => l.rel === "open") ?? [];
   return (
     <div className="memory-marks">
-      {(scope.kind === "project" || page.kind === "deleted") && (
+      {(scope.kind === "project" ||
+        page.kind === "deleted" ||
+        page.kind === "form") && (
         <span className="memory-mark">
           <ScopeName store={store} scope={scope} />
         </span>
       )}
-      {node !== undefined && (
+      {node !== undefined && page.kind !== "form" && (
         <Marks
           marks={marksOf(node, {
             project: false,
             shared: parents.length > 1,
             stale: staleIds(visit.refs).size > 0,
+            unsaved,
             above: false,
           })}
         />
+      )}
+      {page.kind === "form" && page.form === "group" && draft !== null && (
+        <span className="memory-mark">
+          <Sentence words={underWords(draft.fresh.title)} />
+        </span>
       )}
     </div>
   );
@@ -124,13 +171,16 @@ function SignLine({
         </Button>
       }
     >
-      {held ? SIGN_COPY.pageHeld : SIGN_COPY.pageUnavailable}
+      <span id={SIGN_ID}>
+        {held ? SIGN_COPY.pageHeld : SIGN_COPY.pageUnavailable}
+      </span>
     </Notice>
   );
 }
 
 function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const { error } = visit;
   if (error === null) {
     return null;
@@ -141,6 +191,7 @@ function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       {error.again && (
         <Button
           disabled={!connected}
+          aria-describedby={offline}
           onClick={() => {
             store.memory.reload();
           }}
@@ -206,6 +257,51 @@ function Content({
   );
 }
 
+// FM8: a form is drawn from its draft alone, in every state of memory.
+function FormContent({
+  store,
+  draft,
+  go,
+}: {
+  store: AppStore;
+  draft: Draft;
+  go: Go;
+}) {
+  const locked = useAppState(store, (s) => s.memory.saving === draft.key);
+  const top = useRef<HTMLDivElement>(null);
+  const { toProblem } = draft;
+  const seen = useRef(toProblem);
+  // PB1, FM7: after the user's own press, to what is wrong.
+  useLayoutEffect(() => {
+    if (toProblem === seen.current) {
+      return;
+    }
+    seen.current = toProblem;
+    const el =
+      top.current?.querySelector<HTMLElement>(
+        '[data-problem], [aria-invalid="true"]',
+      ) ?? top.current?.querySelector<HTMLElement>("[data-notice]");
+    const tall = (el?.offsetHeight ?? 0) > window.innerHeight / 2;
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: tall ? "start" : "center" });
+  }, [toProblem]);
+  const props = { store, d: draft, locked, go };
+  const { form } = draft.page;
+  return (
+    <div ref={top} className="memory-form">
+      {form === "links" ? (
+        <LinksForm {...props} />
+      ) : form === "move" ? (
+        <MoveForm {...props} />
+      ) : form === "group" ? (
+        <GroupForm {...props} />
+      ) : (
+        <TextForm {...props} />
+      )}
+    </div>
+  );
+}
+
 const isOut = (el: Element) => !el.isConnected || el.matches(":disabled");
 
 // KB2: what a re-read or a dropped connection took the focus from, unless the user had already left it.
@@ -239,13 +335,15 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const card = useAppState(store, (s) => s.memory.card);
   const dialog = useAppState(store, (s) => s.memory.dialog);
   const lost = useAppState(store, (s) => s.memory.lost);
+  const draft = useAppState(store, (s) => draftOf(s.memory, visit));
+  const writing = useAppState(store, (s) => isWriting(s.memory));
   const connected = useAppState(store, (s) => s.connection === "connected");
   const page = useRef<HTMLElement>(null);
   const outer = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const { scope, reads, refs, page: at } = visit;
+  const { scope, reads, refs, counts, page: at } = visit;
   const path = useScopePath(store, scope);
   const when = useId();
 
@@ -276,18 +374,29 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   );
   useLayoutEffect(() => store.memory.onScreen(scrolled), [store, scrolled]);
 
-  // LD2: the code check waits for the page to be on screen.
+  // LD2: the code check and the use counts wait for the page to be on screen.
+  const due = refs.phase === "due" || counts.phase === "due";
   useEffect(() => {
-    if (connected && refs.phase === "due") {
+    if (connected && due) {
       store.memory.shown();
     }
-  }, [store, connected, reads, refs.phase]);
+  }, [store, connected, reads, due]);
 
+  const shownTitle =
+    (visit.data?.node ?? visit.data?.version)?.node.title ?? null;
   const go = useCallback<Go>(
     (to, next, from, title) => {
-      store.memory.open(to, next, { from, scroll: scrolled(), title });
+      const left = { from, scroll: scrolled(), title };
+      if (next.kind === "form") {
+        store.memory.edits.openForm(to, next, {
+          ...left,
+          title: title ?? shownTitle,
+        });
+      } else {
+        store.memory.open(to, next, left);
+      }
     },
-    [store, scrolled],
+    [store, scrolled, shownTitle],
   );
 
   // KB4: Esc goes back, but first clears a filter and never leaves a box that takes text.
@@ -335,15 +444,22 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       <div className="memory-top">
         <div className="memory-strip">
           <div className="settings-head-inner">
-            <Button
-              kind="ghost"
-              className="back flush"
-              onClick={() => {
-                store.memory.back();
-              }}
-            >
-              {PAGE_COPY.back}
-            </Button>
+            <div className="memory-back-row">
+              <Button
+                kind="ghost"
+                className="back flush"
+                onClick={() => {
+                  store.memory.back();
+                }}
+              >
+                {PAGE_COPY.back}
+              </Button>
+              {writing && (
+                <p id={WRITING_ID} className="memory-note memory-writing">
+                  {WRITE_COPY.running}
+                </p>
+              )}
+            </div>
           </div>
         </div>
         {at.kind === "version" && at.at !== null && (
@@ -405,7 +521,15 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             {status?.state === "unavailable" && userList && (
               <BrokenPanel store={store} status={status} />
             )}
-            {status?.state === "starting" ? (
+            {at.kind === "list" && (
+              <UnsavedDrafts store={store} visit={visit} go={go} />
+            )}
+            {draft !== null ? (
+              <>
+                <ErrorLine store={store} visit={visit} />
+                <FormContent store={store} draft={draft} go={go} />
+              </>
+            ) : status?.state === "starting" ? (
               <p className="memory-note">{LOAD_COPY.starting}</p>
             ) : (
               <>
@@ -423,6 +547,10 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       )}
       {status?.state === "unavailable" && userList && (
         <BrokenBar store={store} status={status} />
+      )}
+      {draft !== null && <FormBar store={store} d={draft} />}
+      {dialog?.kind === "delete" && (
+        <DeleteDialog store={store} dialog={dialog} scrolled={scrolled} />
       )}
       {dialog?.kind === "undo" && <UndoDialog store={store} />}
       {dialog?.kind === "fresh" && <FreshDialog store={store} />}

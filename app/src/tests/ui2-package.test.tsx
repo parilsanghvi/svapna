@@ -170,6 +170,7 @@ const READS = [
   "provider.hasKey",
   "projectConfig.get",
   "rules.list",
+  "memory.chatNotices",
 ];
 
 function onlyReads(s: Setup9): void {

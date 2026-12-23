@@ -1,6 +1,10 @@
 // The Memory page's state, and what a screen works out from memory's answers (M5 PG, LD, TR, ND, HC).
 import type { DiffEntry } from "../generated/DiffEntry";
 import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
+import type { MemoryChatNotice } from "../generated/MemoryChatNotice";
+import type { MemoryCount } from "../generated/MemoryCount";
+import type { MemoryCountsResult } from "../generated/MemoryCountsResult";
+import type { MemoryDeletePreviewResult } from "../generated/MemoryDeletePreviewResult";
 import type { MemoryDeletedItem } from "../generated/MemoryDeletedItem";
 import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
 import type { MemoryHistoryResult } from "../generated/MemoryHistoryResult";
@@ -8,10 +12,12 @@ import type { MemoryItem } from "../generated/MemoryItem";
 import type { MemoryLink } from "../generated/MemoryLink";
 import type { MemoryLive } from "../generated/MemoryLive";
 import type { MemoryNodeResult } from "../generated/MemoryNodeResult";
+import type { MemoryNoticeState } from "../generated/MemoryNoticeState";
 import type { MemoryOutsideEntry } from "../generated/MemoryOutsideEntry";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryRefState } from "../generated/MemoryRefState";
 import type { MemoryRefTip } from "../generated/MemoryRefTip";
+import type { MemoryRestorePreviewResult } from "../generated/MemoryRestorePreviewResult";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { MemoryScopesResult } from "../generated/MemoryScopesResult";
 import type { MemorySeen } from "../generated/MemorySeen";
@@ -23,6 +29,7 @@ import {
   HISTORY_COPY,
   KIND_LABEL,
   LIST_COPY,
+  NODE_COPY,
   LOAD_COPY,
   NOT_CHECKED,
   OUTSIDE_COPY,
@@ -35,6 +42,9 @@ import {
   problemLine,
   wordsText,
 } from "./memoryCopy";
+import { type Draft, draftKey, draftLine } from "./memoryDrafts";
+import { refusedTitles } from "./memoryEdits";
+import { REMOVE_COPY, WRITE_COPY } from "./memoryFormCopy";
 
 export type MemoryPage =
   | { kind: "list" }
@@ -46,11 +56,47 @@ export type MemoryPage =
       at: string | null;
       outside: boolean;
     }
-  | { kind: "deleted"; id: string | null };
+  | { kind: "deleted"; id: string | null }
+  | FormPage;
+
+export type FormKind = "add" | "edit" | "restore" | "links" | "move" | "group";
+
+// FM, LN, DR5: a form's page; `id` is the memory or `root`, and a restore names the version it brings back.
+export interface FormPage {
+  kind: "form";
+  form: FormKind;
+  id: string | null;
+  under: string | null;
+  commit: string | null;
+  at: string | null;
+}
+
+export function formPage(
+  form: FormKind,
+  id: string | null = null,
+  more: Partial<Pick<FormPage, "under" | "commit" | "at">> = {},
+): FormPage {
+  return {
+    kind: "form",
+    form,
+    id,
+    under: null,
+    commit: null,
+    at: null,
+    ...more,
+  };
+}
+
+// TL3: what was pressed in a chat, so Back can put focus on it again; `row` is its row's id.
+export interface ChatPlace {
+  chatId: string;
+  row: string;
+  key: string;
+}
 
 // PG3: what was open before Memory; a settings page keeps its own way back.
 export type MemoryOrigin =
-  | { kind: "chat" }
+  | { kind: "chat"; place: ChatPlace | null }
   | { kind: "settings"; projectId: string; back: SettingsReturn }
   | { kind: "form" }
   | { kind: "start" };
@@ -82,6 +128,7 @@ export interface PageData {
   node: MemoryNodeResult | null;
   history: MemoryHistoryResult | null;
   version: MemoryVersionResult | null;
+  preview: MemoryRestorePreviewResult | null;
   deleted: {
     items: MemoryDeletedItem[];
     more: boolean;
@@ -97,6 +144,7 @@ export const NO_DATA: PageData = {
   node: null,
   history: null,
   version: null,
+  preview: null,
   deleted: null,
 };
 
@@ -117,6 +165,15 @@ export const NO_CHECK: RefCheck = {
   tips: [],
 };
 
+// LD2, TR6: `own` is the page's scope, `user` what a project's list adds for the user's memories.
+export interface UseCounts {
+  phase: "none" | "due" | "running" | "done" | "failed";
+  own: MemoryCountsResult | null;
+  user: MemoryCountsResult | null;
+}
+
+export const NO_COUNTS: UseCounts = { phase: "none", own: null, user: null };
+
 // One page in Back's history, with what it needs to come back as it was left (PG3).
 export interface MemoryVisit {
   key: number;
@@ -133,6 +190,7 @@ export interface MemoryVisit {
   data: PageData | null;
   error: PageError | null;
   refs: RefCheck;
+  counts: UseCounts;
   entries: ReadonlyMap<string, DeletedEntry>;
 }
 
@@ -198,7 +256,24 @@ export interface OutsideCard {
   toProblem: number;
 }
 
-export type MemoryPress = "accept" | "undo" | "fresh" | "recheck";
+export type CardPress = "accept" | "undo" | "fresh" | "recheck";
+export type MemoryPress = CardPress | "save" | "pin" | "delete";
+
+// DR2: the dialog keeps the preview it was drawn from; `secrets` are the memories whose titles were refused.
+export interface DeleteDialog {
+  kind: "delete";
+  scope: MemoryScope;
+  id: string;
+  title: string;
+  phase: "reading" | "ready" | "failed";
+  words: Words | null;
+  preview: MemoryDeletePreviewResult | null;
+  choice: "keep" | "delete";
+  again: boolean;
+  secrets: ReadonlyMap<string, string | null>;
+  problems: readonly MemoryProblem[];
+  more: number;
+}
 
 export interface MemoryState {
   status: MemoryStatus | null;
@@ -207,10 +282,17 @@ export interface MemoryState {
   card: OutsideCard | null;
   press: MemoryPress | null;
   refused: { press: MemoryPress; words: Words } | null;
-  dialog: { kind: "undo" } | { kind: "fresh"; seen: MemorySeen } | null;
+  dialog:
+    | { kind: "undo" }
+    | { kind: "fresh"; seen: MemorySeen }
+    | DeleteDialog
+    | null;
+  drafts: ReadonlyMap<string, Draft>;
+  saving: string | null;
   lost: boolean;
   still: boolean;
   said: { n: number; text: string; atOnce: boolean } | null;
+  notices: ReadonlyMap<string, ReadonlyMap<string, MemoryNoticeState>>;
 }
 
 export const NO_MEMORY: MemoryState = {
@@ -221,9 +303,12 @@ export const NO_MEMORY: MemoryState = {
   press: null,
   refused: null,
   dialog: null,
+  drafts: new Map(),
+  saving: null,
   lost: false,
   still: false,
   said: null,
+  notices: new Map(),
 };
 
 // HC4: how many changes open by themselves.
@@ -266,6 +351,19 @@ export function gitIsWhy(status: MemoryStatus): boolean {
   return kind === "gitMissing" || kind === "gitTooOld";
 }
 
+// SN5, SN6: the tasks a chat says something under, by id.
+export function taskNotices(
+  notices: readonly MemoryChatNotice[],
+): Map<string, MemoryNoticeState> {
+  return new Map(
+    notices
+      .filter(
+        (n) => n.reasonKind !== "gitMissing" && n.reasonKind !== "gitTooOld",
+      )
+      .map((n) => [n.taskId, n.state]),
+  );
+}
+
 // SN4, SN6: the notice a chat with no task yet shows.
 export function chatNotice(
   status: MemoryStatus | null,
@@ -278,6 +376,7 @@ export function chatNotice(
     : null;
 }
 
+// LO3: only a mark the user may act on has an edge.
 export interface Mark {
   stale: boolean;
   text: string;
@@ -286,7 +385,13 @@ export interface Mark {
 // TR3: a memory's marks, in the order a row's name reads them.
 export function marksOf(
   item: Pick<MemoryItem, "scope" | "kind" | "pinned" | "protected">,
-  on: { project: boolean; shared: boolean; stale: boolean; above: boolean },
+  on: {
+    project: boolean;
+    shared: boolean;
+    stale: boolean;
+    unsaved: boolean;
+    above: boolean;
+  },
 ): Mark[] {
   const marks: [boolean, string][] = [
     [true, KIND_LABEL[item.kind]],
@@ -295,11 +400,15 @@ export function marksOf(
     [item.protected, LIST_COPY.protected],
     [on.shared, LIST_COPY.shared],
     [on.stale, LIST_COPY.stale],
+    [on.unsaved, WRITE_COPY.unsaved],
     [on.above, LIST_COPY.above],
   ];
   return marks
     .filter(([shown]) => shown)
-    .map(([, text]) => ({ stale: text === LIST_COPY.stale, text }));
+    .map(([, text]) => ({
+      stale: text === LIST_COPY.stale || text === WRITE_COPY.unsaved,
+      text,
+    }));
 }
 
 export interface TreeRow {
@@ -445,6 +554,89 @@ export function staleIds(check: RefCheck): ReadonlySet<string> {
   return new Set(check.refs.filter((r) => r.stale).map((r) => r.id));
 }
 
+export interface Use {
+  tasks: number;
+  count: Omit<MemoryCount, "id">;
+}
+
+// TR6: a memory's numbers come only from its own scope's answer.
+function answerFor(
+  { scope, counts }: MemoryVisit,
+  item: { scope: MemoryScope },
+): MemoryCountsResult | null {
+  return sameScope(item.scope, scope)
+    ? counts.own
+    : item.scope.kind === "user"
+      ? counts.user
+      : null;
+}
+
+// TR6, ND5: one with no use has zeros; a scope with no finished task has no numbers at all.
+export function useOf(
+  visit: MemoryVisit,
+  item: { id: string; scope: MemoryScope },
+): Use | null {
+  const answer = answerFor(visit, item);
+  return answer === null || answer.tasks === 0
+    ? null
+    : {
+        tasks: answer.tasks,
+        count: answer.items.find((c) => c.id === item.id) ?? {
+          shown: 0,
+          listed: 0,
+          opened: 0,
+          declared: 0,
+        },
+      };
+}
+
+// TR6, TR-11: a row's numbers; a user memory on a project's list names its own count of tasks.
+export function useLine(
+  visit: MemoryVisit,
+  item: { id: string; scope: MemoryScope },
+): string | null {
+  const use = useOf(visit, item);
+  return use === null ? null : useText(visit, item, use);
+}
+
+function useText(
+  visit: MemoryVisit,
+  item: { scope: MemoryScope },
+  { tasks, count: { opened, declared } }: Use,
+): string {
+  return `${LIST_COPY.used(opened, declared)}${
+    sameScope(item.scope, visit.scope) ? "" : LIST_COPY.inAll(tasks)
+  }`;
+}
+
+// TR6: about as long as the numbers, to keep their place.
+const ROOM: Use = {
+  tasks: 50,
+  count: { shown: 9, listed: 9, opened: 9, declared: 9 },
+};
+
+// TR6: a row's room follows its own scope, and stays after a failed read, so that no row moves.
+export function lineRoom(
+  visit: MemoryVisit,
+  item: { scope: MemoryScope },
+): string | null {
+  return answerFor(visit, item) === null ? useText(visit, item, ROOM) : null;
+}
+
+// ND-13, ND-14: a memory's own page, where one for all projects says that its numbers cover them all.
+export function usedText(
+  { scope }: MemoryVisit,
+  { tasks, count }: Use,
+): string {
+  const text = NODE_COPY.used(tasks, count);
+  return scope.kind === "user" ? `${text} ${NODE_COPY.usedAll}` : text;
+}
+
+export function useRoom(visit: MemoryVisit): string | null {
+  const { phase, own } = visit.counts;
+  return own === null && phase !== "failed" ? usedText(visit, ROOM) : null;
+}
+
 // TR8: what the list says of its code check.
 export function checkLine(check: RefCheck): "running" | "failed" | null {
   if (check.phase === "due" || check.phase === "running") {
@@ -587,7 +779,12 @@ export function versionOpens(v: MemoryVersion): boolean {
   return v.state === "present" && typeof v.at === "string";
 }
 
-// P1.2 D4, ES9: an id is a link only in its closed form.
+// M1 F3, ES9: an id is a link only in its closed form.
+export function isMemoryId(id: string): boolean {
+  return /^[0-9a-hjkmnp-tv-z]{8}$/.test(id);
+}
+
+// P1.2 D4, ES9: the same for a project's.
 export function isProjectId(id: string): boolean {
   return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
 }
@@ -732,6 +929,18 @@ export function memoryErrors(m: MemoryState): Map<string, string> {
     return all;
   }
   add("page", visit.error?.words ?? null);
+  if (visit.page.kind === "form") {
+    const draft = m.drafts.get(draftKey(visit.scope, visit.page));
+    add("draft", draft === undefined ? null : draftLine(draft));
+    add("head", draft?.head ?? null);
+  }
+  if (m.dialog?.kind === "delete") {
+    const { again, words } = m.dialog;
+    add("delete", again ? [REMOVE_COPY.again] : words);
+    for (const { id, name } of refusedTitles(m.dialog)) {
+      add(`secret:${id}`, REMOVE_COPY.secret(name));
+    }
+  }
   add("refused", m.refused?.words ?? null);
   add("lost", m.lost ? [LOAD_COPY.lost] : null);
   for (const [id, entry] of visit.entries) {

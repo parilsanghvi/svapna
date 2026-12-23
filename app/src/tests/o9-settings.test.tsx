@@ -237,6 +237,7 @@ describe("Hygiene", () => {
       expect([
         "chat.list",
         "chat.subscribe",
+        "memory.chatNotices",
         "projectConfig.get",
         "rules.list",
         "provider.hasKey",

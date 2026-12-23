@@ -159,7 +159,7 @@ A pure function: a tree snapshot (paths to bytes), the scope it covers, and a co
 | Secrets | Q21's scan over every field |
 | Code refs at write | `commit` a full hex id and `branch` a valid ref name (R4); `path` not a secret-file name by P2.1 R5 (R8; helper in `svapna-policy`, A17); for a ref added or changed in this write only, the path (and symbol, if given) exists at the recorded commit (Q10; A11) |
 
-**Warnings** (never block): a code ref stale at its branch tip, or at the default branch once its branch is merged or deleted (Q11 (a)); a project checkout the resolver can't reach (refs "unchecked"); a node no longer reachable after an outside change (section 15).
+**Warnings** (never block): a code ref stale at its branch tip, or at the default branch once its branch is merged or deleted (Q11 (a)); a project checkout the resolver can't reach (refs "unchecked"). A node that nothing leads to any more after an outside change isn't a warning: accepting runs the checker, which refuses it (M2's spec).
 
 **Caps** (settled by the reviewer, R19): title 80 characters; summary 200; `open_when` 160; body 3,000 bytes; at most 5 evidence items of 300-character snippets; at most 20 `open` links per node, within the open-output rule; at most 500 nodes per project and 200 user nodes; user root 600 and project root 1,200 estimated tokens rendered.
 
@@ -555,7 +555,7 @@ These come from Fable's and Antigravity's reviews of [v2.4-packages.md](../plans
 ## Contradictions and tensions with existing docs
 
 1. **§7's root profile example** ("the projects a user works on, each with a one-line summary") against project isolation. Decided by Q8 (a) (19 Dec); §7 is amended.
-2. **§6 "An edit lands right away as its own commit"** against a task pinned to its start commit. Decided by Q15 (a) (19 Dec): it lands in the repo at once and reaches the next task.
+2. **§6 "An edit lands right away as its own commit"** against a task pinned to its start commit. Decided by Q15 (a) (19 Dec): it lands in the repo at once and reaches the next task. §6 says so.
 3. **N6's "drop declarations for memories never opened"** would refuse every root entry. Settled (R16).
 4. **§6's "no orphan nodes"** against benched nodes and tombstones. Settled (R15).
 5. **§0 "editing or restoring"** may not cover creating a node. Decided by Q1.

@@ -27,6 +27,7 @@ import {
 import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
+import { Helped } from "./memory/Helped";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
@@ -181,6 +182,13 @@ export function TaskEnd({
         />
       )}
       <Usage usage={row.usage} />
+      <Helped
+        store={store}
+        chatId={chatId}
+        row={row.id}
+        memories={row.memories}
+        more={row.memoriesMore}
+      />
       {open && row.gate !== null && <GateReasons gate={row.gate} />}
     </div>
   );

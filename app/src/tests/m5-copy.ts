@@ -227,7 +227,8 @@ export const M5 = {
     "The memory you chose to put this under isn't there any more. It goes to the top level unless you pick another.",
   "FM-18":
     "The connection dropped while saving, so svapna can't tell if it worked. Look at the list before you do it again.",
-  "FM-19": "Saved now: <value>",
+  "FM-18b": "The connection dropped before this was saved. Press Save again.",
+  "FM-19": "Saved now: <value> / Pinned / Not pinned",
   "FM-20": "A memory can have at most 10 code references.",
   "FM-21": "This is far too long to save.",
   "FM-23":
@@ -318,7 +319,7 @@ export const M5 = {
     "These links are left out, because the memories aren't there any more:",
   "DR-13": "A memory svapna has no title for",
   "DR-14":
-    "This memory's title holds the value of <name>, and a deleted memory keeps its title. Edit the title first, then delete it. · Edit the title",
+    "This memory's title holds the value of <name>, and a deleted memory keeps its title. Edit the title first, then delete it. / This memory's title holds a private key, and a deleted memory keeps its title. Edit the title first, then delete it. / This memory's title holds a key saved in svapna, and a deleted memory keeps its title. Edit the title first, then delete it. · Edit the title",
   "DR-15":
     "This memory was restored somewhere else. Restoring now puts this version's text in its place.",
   "DR-16": "This memory was deleted somewhere else. Pick where to put it.",

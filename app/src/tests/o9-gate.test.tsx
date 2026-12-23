@@ -507,6 +507,7 @@ describe("G5 to G8: the gate card", () => {
       expect([
         "chat.list",
         "chat.subscribe",
+        "memory.chatNotices",
         "projectConfig.get",
         "provider.hasKey",
       ]).toContain(m);
