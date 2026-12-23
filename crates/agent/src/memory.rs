@@ -1,4 +1,8 @@
-//! A task's memory: the commit it is pinned to, its start record, and the Memory section of its instructions (M3 PN, RS).
+//! A task's memory: the commit it is pinned to, its start record, the Memory section of its instructions, what its memory tools read, and what it did with them (M3).
+
+mod counts;
+mod used;
+mod view;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,7 +20,15 @@ use tokio::sync::oneshot;
 use crate::cancel::CancelToken;
 use crate::context::{MEMORY_LABEL, estimate_text, slot_heading};
 
-/// The field of a task's open record that holds [`StartMemory`] (PN6).
+pub use counts::{COUNT_WINDOW, UseCounts, use_counts};
+pub use used::{
+    AT_FIELD, Applied, AppliedField, Declared, FinishedMemory, Listed, MAX_REFUSED, MemoryBook,
+    MemoryUse, OpenField, Opened, Refusal, Refused, RefusedId, UsedScope, holds_memory,
+    result_fields,
+};
+pub(crate) use view::{Answer, Opening, RunView};
+
+/// The field that holds [`StartMemory`] in a task's open record (PN6), [`FinishedMemory`] in its `finished` one (RC2), and what a memory call did in its stored result (RC1).
 pub const MEMORY_FIELD: &str = "memory";
 
 /// How long all of one task's or run's reads may take together (PN4).
@@ -25,14 +37,17 @@ pub const READ_LIMIT: Duration = Duration::from_secs(5);
 /// The line that ends a section cut to its budget (RS8).
 pub const CUT_LINE: &str = "[cut: more memories than fit]";
 
-const INTRO: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.";
+const INTRO: &str = "Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it.";
+/// Sent only to a task that has the tools it names (RS4).
+const INTRO_TOOLS: &str = " Open one with memory_open when it fits the task. If a memory shaped your work, call memory_applied with its id before finish_task.";
+const INTRO_ESCAPES: &str = r" In memory text, \u003c, \u003e and \u0026 stand for <, > and &.";
 
 /// A read of memory that is about to start (test-only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemoryRead<'a> {
     /// The check at a task open.
     Check,
-    /// One file: a scope's root or an entry.
+    /// One file: a scope's root, an entry or a memory.
     Node(&'a Scope, &'a NodeId),
 }
 
@@ -101,6 +116,17 @@ pub struct Shown {
     pub user: Vec<String>,
     /// Under the project; its root may link to a user memory.
     pub project: Vec<String>,
+}
+
+impl Shown {
+    /// Whether either list has this id.
+    #[must_use]
+    pub fn has(&self, id: &str) -> bool {
+        self.user
+            .iter()
+            .chain(&self.project)
+            .any(|shown| shown == id)
+    }
 }
 
 /// The `memory` field of a task's open record (PN6).
@@ -228,11 +254,12 @@ impl Entries {
     }
 
     /// RS4's text, empty when there is no entry (RS10).
-    fn text(&self, cut: bool) -> String {
+    fn text(&self, cut: bool, offered: bool) -> String {
         if self.user.is_empty() && self.project.is_empty() {
             return String::new();
         }
-        let mut out = format!("{INTRO}\n<memory-root>\n");
+        let tools = if offered { INTRO_TOOLS } else { "" };
+        let mut out = format!("{INTRO}{tools}{INTRO_ESCAPES}\n<memory-root>\n");
         let groups = [
             ("About the user:\n", &self.user),
             ("About this project:\n", &self.project),
@@ -251,10 +278,10 @@ impl Entries {
     }
 
     /// Drops entries until the section fits its budget with its heading; gives its text and whether any was ever dropped (RS8).
-    fn fit(&mut self, mut cut: bool, budget_tokens: u64) -> (String, bool) {
+    fn fit(&mut self, mut cut: bool, offered: bool, budget_tokens: u64) -> (String, bool) {
         let heading = slot_heading(MEMORY_LABEL);
         loop {
-            let text = self.text(cut);
+            let text = self.text(cut, offered);
             if text.is_empty() || estimate_text(&format!("{heading}{text}")) <= budget_tokens {
                 return (text, cut);
             }
@@ -354,15 +381,17 @@ fn open(
         project: Scope::Project(project),
         deadline,
     };
+    let offered = pinned.has_nodes(&*pinned.tree()?);
     let user = pinned.root(&Scope::User)?;
     let project = pinned.root(&pinned.project)?;
     let mut entries = pinned.entries(user, project)?;
-    let (section, cut) = entries.fit(false, budget_tokens);
+    let (section, cut) = entries.fit(false, offered, budget_tokens);
     Ok(OpenedMemory {
         start: StartMemory {
             commit: Some(commit.to_string()),
             shown: entries.shown(),
             cut,
+            offered,
             ..StartMemory::new(state)
         },
         section,
@@ -437,7 +466,7 @@ pub async fn section_again(
     let Some(lent) = source.and_then(|lend| lend()) else {
         return String::new();
     };
-    let (shown, cut) = (start.shown.clone(), start.cut);
+    let (shown, cut, offered) = (start.shown.clone(), start.cut, start.offered);
     let read = within(deadline, cancel, move || {
         let pinned = Pinned {
             lent: &lent,
@@ -449,7 +478,7 @@ pub async fn section_again(
         if entries.shown() != shown {
             return Ok(String::new());
         }
-        Ok::<_, MemoryError>(entries.fit(cut, budget_tokens).0)
+        Ok::<_, MemoryError>(entries.fit(cut, offered, budget_tokens).0)
     });
     match read.await {
         Some(Ok(section)) => section,

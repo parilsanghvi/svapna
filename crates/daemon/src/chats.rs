@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use svapna_agent::gate::ReviewServices;
-use svapna_agent::memory::{self, OpenedMemory, RunMemory, StartMemory};
+use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
 use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
@@ -2895,7 +2895,6 @@ fn store_send_held(
     }
     // P1.6 C14: the first message is the run start; C7: the chat is running from it.
     let request_seq = seqs.first().copied().unwrap_or(0);
-    let seq = seqs.last().copied().unwrap_or(0);
     hub.broadcast_state(
         chat,
         ChatState::Running,
@@ -2926,10 +2925,11 @@ fn store_send_held(
                 start.map_or(Value::Null, Value::String),
             );
         }
-        Some(append_opened(store, chat, &task_id, record, sending)?)
+        let section = append_opened(store, chat, &task_id, record, sending, &history, &tasks)?;
+        Some(section)
     };
     Ok(Stored {
-        seq,
+        seq: seqs.last().copied().unwrap_or(0),
         task_id,
         history,
         folder: PathBuf::from(&meta.folder),
@@ -2945,9 +2945,13 @@ fn append_opened(
     task_id: &str,
     mut record: Map<String, Value>,
     sending: &Sending,
+    history: &ChatHistory,
+    earlier: &[Map<String, Value>],
 ) -> Result<String, StoreError> {
     let opened = sending.memory.clone();
-    let opened = opened.unwrap_or_else(|| StartMemory::not_ready().into());
+    let mut opened = opened.unwrap_or_else(|| StartMemory::not_ready().into());
+    // M3 TD1: a chat whose earlier task was offered the memory tools and called one keeps them.
+    opened.start.offered |= history.memory().called_when_offered(earlier);
     opened.start.record_in(&mut record);
     store.append_task(chat, &record)?;
     opened.start.log(chat, task_id);
@@ -3855,6 +3859,43 @@ struct Close<'a> {
     cancel: &'a CancelToken,
 }
 
+/// Discards the open task (P2.5 X4). Blocking.
+fn discard_task(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    task_id: &str,
+) -> Result<TaskActionResult, ChatError> {
+    let done = match task::discard(env, store, chat, task_id) {
+        Ok(Some(done)) => done,
+        Ok(None) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
+        Err(CloseError::Store(e)) => return Err(e.into()),
+        Err(CloseError::Workspace(e)) => {
+            return Err(workspace_failure(
+                hub,
+                chat,
+                InvalidParamsReason::DiscardFailed,
+                &e,
+            ));
+        }
+    };
+    let at = rfc3339_utc(store.clock().now());
+    store_close(
+        store,
+        hub,
+        chat,
+        task_id,
+        &task::discarded_event(task_id, &done, task::task_usage(store, chat, task_id)),
+        task::discarded_mirror(task_id, &at, &done),
+        TaskRunState::Discarded,
+    )?;
+    Ok(TaskActionResult {
+        task_id: task_id.to_owned(),
+        commit: None,
+    })
+}
+
 /// The work of one `task.*` method on the open task, under the run lock. Blocking.
 fn run_task_action(
     services: &ReviewServices,
@@ -3871,33 +3912,7 @@ fn run_task_action(
     } = *close;
     let env = &services.env;
     if action == TaskAction::Discard {
-        let done = match task::discard(env, store, chat, task_id) {
-            Ok(Some(done)) => done,
-            Ok(None) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
-            Err(CloseError::Store(e)) => return Err(e.into()),
-            Err(CloseError::Workspace(e)) => {
-                return Err(workspace_failure(
-                    hub,
-                    chat,
-                    InvalidParamsReason::DiscardFailed,
-                    &e,
-                ));
-            }
-        };
-        let at = rfc3339_utc(store.clock().now());
-        store_close(
-            store,
-            hub,
-            chat,
-            task_id,
-            &task::discarded_event(task_id, &done, task::task_usage(store, chat, task_id)),
-            task::discarded_mirror(task_id, &at, &done),
-            TaskRunState::Discarded,
-        )?;
-        return Ok(TaskActionResult {
-            task_id: task_id.to_owned(),
-            commit: None,
-        });
+        return discard_task(env, store, hub, chat, task_id);
     }
     let kind = action.kind();
     let message = task::commit_message(kind, None);
@@ -3907,6 +3922,8 @@ fn run_task_action(
     let project = store.chat_meta(chat)?.project_id;
     let agent = gate::last_asked_review(store, chat, task_id)?;
     let facts = gate::CloseFacts::of(&book, history.auto(), task_id, None);
+    let start = task::start_memory_of(&store.read_tasks(chat)?, task_id);
+    let memory = FinishedMemory::of(start.as_ref(), history.memory(), task_id);
     let done = match task::commit_close(env, store, chat, task_id, &message, None, Some(cancel)) {
         Ok(done) => done,
         Err(CloseError::Store(e)) => return Err(e.into()),
@@ -3953,7 +3970,15 @@ fn run_task_action(
             task::task_usage(store, chat, task_id),
             review.map(|r| r.review),
         ),
-        task::finished_mirror(task_id, &at, kind, None, &done, &gate_mirror),
+        task::finished_mirror(
+            task_id,
+            &at,
+            kind,
+            None,
+            &done,
+            &gate_mirror,
+            memory.as_ref(),
+        ),
         TaskRunState::Finished,
     )?;
     // P2.8 B1, O6 S1: Mark done is reviewed, then brought back or held, right after its commit point; Close task waits for a click.
