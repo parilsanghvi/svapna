@@ -97,6 +97,11 @@ function refusedData(e: unknown): Partial<MemoryRefusedData> {
     : {};
 }
 
+const USER_COUNTS = "";
+
+const countsKey = (scope: MemoryScope): string =>
+  scope.kind === "user" ? USER_COUNTS : scope.projectId;
+
 function isCounts(v: unknown): v is MemoryCountsResult {
   const { tasks, items } = (v ?? {}) as Partial<MemoryCountsResult>;
   return typeof tasks === "number" && Array.isArray(items);
@@ -242,6 +247,7 @@ export class MemoryPages {
   private answerLost = false;
   private hushed: number | null = null;
   private readonly asking = new Map<string, boolean>();
+  private readonly unused = new Map<string, MemoryCountsResult>();
   readonly edits: MemoryEdits;
 
   constructor(private readonly host: MemoryHost) {
@@ -363,7 +369,11 @@ export class MemoryPages {
       data: null,
       error: null,
       refs: NO_CHECK,
-      counts: NO_COUNTS,
+      counts: {
+        phase: "none",
+        own: this.unused.get(countsKey(scope)) ?? null,
+        user: this.unused.get(USER_COUNTS) ?? null,
+      },
       entries: new Map(),
     };
   }
@@ -981,7 +991,7 @@ export class MemoryPages {
       );
     const read = (of: MemoryScope) =>
       this.ask<unknown>("memory.counts", { scope: of }).then(
-        (r) => (isCounts(r) ? r : null),
+        (r) => (isCounts(r) ? this.counted(of, r) : null),
         () => null,
       );
     this.patchVisit({ counts: { ...counts, phase: "running" } });
@@ -994,6 +1004,19 @@ export class MemoryPages {
         counts: { phase: own === null ? "failed" : "done", own, user },
       });
     }
+  }
+
+  // TR6: a scope with no finished task is remembered, so its next page keeps no room for numbers and nothing moves.
+  private counted(
+    scope: MemoryScope,
+    answer: MemoryCountsResult,
+  ): MemoryCountsResult {
+    if (answer.tasks === 0) {
+      this.unused.set(countsKey(scope), answer);
+    } else {
+      this.unused.delete(countsKey(scope));
+    }
+    return answer;
   }
 
   // SN5: the tasks of a chat that met a hold; one question at a time, asked again if a task started meanwhile.

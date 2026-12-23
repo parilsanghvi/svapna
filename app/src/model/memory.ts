@@ -559,17 +559,25 @@ export interface Use {
   count: Omit<MemoryCount, "id">;
 }
 
-// TR6: a memory's numbers come only from its own scope's answer; one with no use has zeros.
-export function useOf(
+// TR6: a memory's numbers come only from its own scope's answer.
+function answerFor(
   { scope, counts }: MemoryVisit,
-  item: { id: string; scope: MemoryScope },
-): Use | null {
-  const answer = sameScope(item.scope, scope)
+  item: { scope: MemoryScope },
+): MemoryCountsResult | null {
+  return sameScope(item.scope, scope)
     ? counts.own
     : item.scope.kind === "user"
       ? counts.user
       : null;
-  return answer === null
+}
+
+// TR6, ND5: one with no use has zeros; a scope with no finished task has no numbers at all.
+export function useOf(
+  visit: MemoryVisit,
+  item: { id: string; scope: MemoryScope },
+): Use | null {
+  const answer = answerFor(visit, item);
+  return answer === null || answer.tasks === 0
     ? null
     : {
         tasks: answer.tasks,
@@ -610,9 +618,7 @@ const ROOM: Use = {
 function isWaiting(visit: MemoryVisit, item: { scope: MemoryScope }): boolean {
   const { phase } = visit.counts;
   return (
-    phase !== "done" &&
-    phase !== "failed" &&
-    useOf(visit, { id: "", scope: item.scope }) === null
+    phase !== "done" && phase !== "failed" && answerFor(visit, item) === null
   );
 }
 
