@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d1-dream-state.md` as updated on 22
 
 **What must hold for the user.** A dream runs at night with nobody watching. So it happens completely or not at all, it never undoes what the user did meanwhile, and it never loses a model answer the user paid for. Every case below serves one of these three.
 
-The 17 questions and their rulings are listed under [Answered](#answered).
+The questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 "Starting fresh" (SF) was added, after Paril chose D1-P1 (a). D1-P2, how long the set-aside files stay, is open with him: T-D1-84 rests on it.
 
 ## Conventions used by every case
 
@@ -46,6 +46,7 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | commit | `C.note-t`, `C.note`; `C.res-t`, `C.res`; M1's `W4.8` to `W4.13` |
 | apply | `A.led-half` (the write stops inside its third line), `A.led`; `A.cand1..n`; `A.pend1..n`; `A.app-t`, `A.app`; `A.del` (`result.json` deleted); `A.snap-t`, `A.snap` |
 | put back | `X.res` (`result.json` removed), `X.note` |
+| fresh start | `F.ren` (`dreams\` renamed), `F.led-half` (half of the `fresh` line on disk), `F.led` |
 
 **Fixtures**
 
@@ -590,6 +591,143 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 - Expect also: `recover()` returns `nothing` in a, `applied { run 1 }` in b, `applied { run 2 }` in c, `reopened { run 2 }` in e. No run is dropped, no answer lost.
 - Runs: [U].
 
+## Starting fresh (SF)
+
+PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D12, as each case says. They stand here because D1-A12 names them, and each row runs from the PR that brings its other half.
+
+- **OLD** is SEED with one applied run, one open run with two stored answers, and line 2 of the ledger broken by the test. So dream state is `unavailable { damaged }`, and memory is `ok` at `B0`.
+- **FRESH** is `start_fresh(seen)` with the reason that `status()` gives at that moment. **ASIDE** is the folder `dreams.broken-<time>\` that it leaves in H.
+- **WHOLE** and **PAID** don't hold across a fresh start: giving up what is stored is its purpose. They hold again from then on.
+
+**T-D1-75 From damaged files and from a newer format**
+- Verifies: SF1, SF2, SF3 (the line), SF7, L3, D1-P1, D1-S1, D1-A12.
+- Rows: (a) OLD; (b) candidate PA isn't JSON; (c) candidate PA has `"v":2`; (d) the snapshot has `"v":2`; (e) `meta.json` of the open run is cut to half; (f) NIGHT-M is cut at `W4.13`, and pending `user` isn't JSON.
+- Steps: FRESH at T0; `status()`, `read()`, `runs()`, `begin`. Then a restart.
+- Expect:
+  - ASIDE holds the whole old `dreams\`: its SNAP equals SNAP(D) from before, byte for byte.
+  - The new `ledger.jsonl` has one line. ASIDE is `dreams.broken-20261222T220000Z`, the key is `fresh:20261222T220000Z`, the kind is `fresh`, `day` is `2026-12-23`, and `base` is memory's trusted commit. SEAM-FS shows the rename first, then the line.
+  - `status()` is `ready`. `read()` has no score, bench state, strike, source, watermark, candidate or waiting instruction, and gives the time, `day` and `base` of the fresh start. `runs()` is empty, and `begin` gives a new run that isn't `resumed`.
+  - Everything else in H is byte-identical: memory with its tombstones, the chats, the projects, the settings and the stored yes.
+  - After the restart `recover()` gives `nothing`, and the ledger still has one `fresh` line. In (f) the night in doubt is never applied: its commit stays in memory and none of its events is in the ledger.
+- Runs: [U]; (f) [I].
+
+**T-D1-76 When it is refused**
+- Verifies: SF1, D1-S1, D1-A12, I (errors).
+
+  | Row | Dream state | Memory | `seen` | Answer |
+  |---|---|---|---|---|
+  | a | `ready` | `ok` | `damaged` as it was before a repair by hand and `recover()` | `notAllowed` |
+  | b | `inDoubt` | `ok` | any | `notAllowed` |
+  | c | `guardFailed`: `candidates\` is a junction into V | `ok` | that reason | `notAllowed` |
+  | d | `damaged` | `ok` | `newerFormat` for the same file | `notAllowed` |
+  | e | `newerFormat` | `ok` | `damaged` for the same file | `notAllowed` |
+  | f | `damaged` | `held` | that reason | `memory(held ...)` |
+  | g | `damaged` | `unavailable` | that reason | `memory(unavailable ...)` |
+  | h | `damaged`, found while a `Run` is still held | `ok` | that reason | `busy` |
+  | i | `damaged`, then the test repairs the file by hand, with no other call | `ok` | that reason | `notAllowed`: the state is judged anew |
+
+- Expect: SNAP(H) and SNAP(V) are unchanged, no `dreams.broken-*` folder exists, and `status()` is what it was, except in i, where it is `ready` with everything that was stored. With the reason of the moment, d and e then work. h works once the `Run` is released. After an acknowledge or a revert, f works, and `base` is the commit that is trusted then.
+- Runs: [U].
+
+**T-D1-77 The rename fails**
+- Verifies: SF2, I (errors), D1-A12.
+- Rows: (a) SEAM-FS refuses the rename; (b) another process holds `ledger.jsonl` open without delete sharing, for longer than the retry time.
+- Expect: `io { path }`. SNAP(H) is unchanged: no ASIDE, no new ledger, and `status()` gives the same reason. When the cause is gone, FRESH works as in T-D1-75, with one ASIDE.
+- Runs: [U].
+
+**T-D1-78 A cut between the rename and the line**
+- Verifies: SF2, SF3 (the line), L7, D1-A12.
+- Rows: OLD, FRESH with a cut at (a) `F.ren`; (b) `F.led-half`; (c) `F.led`; (d) no cut, but SEAM-FS refuses the write of the line, and the fault is then taken away; (e) as a, and an outside commit has put memory on hold before the restart; (f) as a, and memory is `unavailable` at the restart. The restart comes one day later on FC.
+- Steps: `recover()`, twice; then a `change` with one event.
+- Expect, (a) to (d): after the first `recover()` there is one whole `fresh` line in every row. Its key and `day` are those of ASIDE's name, not of the restart, and its `base` is `B0`. SEAM-FS shows no other write in D before that line, the torn bytes of (b) aside. `status()` is `ready` and the state is empty. The second `recover()` writes nothing. The new event stands after the `fresh` line. ASIDE is byte-identical to the old `dreams\`.
+- Expect, (e) and (f): `recover()` gives `waiting`, again and again, and SNAP(H) is unchanged. Once memory is `ok` (an acknowledge or a revert in e, the cause gone in f), the next `recover()` writes the line as in a, with the commit that is trusted then as `base`.
+- Runs: [I]; (d) [U].
+
+**T-D1-79 Twice in a row**
+- Verifies: SF1, SF2, SF3 (the line), D1-A12.
+- Steps:
+  1. FRESH at T0.
+  2. At once, the same call with the same `seen`.
+  3. A user memory write, so memory is at `B1`. The test breaks the new ledger. FRESH at T0 plus one hour.
+  4. On a copy of the home before step 3's call: the same call, cut at `F.ren`, then a restart.
+  5. On another copy: the same call with FC still at T0, so the folder's name is taken.
+- Expect: 2 gives `notAllowed`, and there is still one ASIDE and one `fresh` line. 3 leaves two folders: the first is unchanged, and the second holds the ledger of step 1. The new ledger has one line, with the second time and `base` `B1`. 4 ends the same: the line is written for the newest folder, though the older one had its line. 5 ends as 3, and the second folder is `dreams.broken-20261222T220000Z-2`. One more restart after 3, 4 or 5 adds nothing.
+- Runs: [I].
+
+**T-D1-80 What came before no longer counts**
+- Verifies: SF3, D1-S1, D1-A12.
+- Needs D5, D7, D8, D9 and D10a. Setup: every act of the table is done once, then the ledger is broken as in OLD, then FRESH, then every act once more, on memories and chats of its own. Then a restart, and a dream each night until the labels are final.
+
+  | The act | From before | From after |
+  |---|---|---|
+  | the user moves or rewords a memory | no event | D7 US2's event |
+  | the user rejects a memory, or undoes a night | not worked through again: no event, no change of a candidate or an item | worked through (D10a SM5) |
+  | typed words contradict a live memory | no points | -25 |
+  | a task is blamed on a memory | no strike | a strike |
+  | typed words state a new preference | an observation: they can still teach | the same |
+  | typed words support a live memory | they can be its evidence | the same |
+  | `/remember` | no item | one item |
+  | `/remember` with the text of a line in the box | adds no source to the box's item | adds its source |
+  | a typed line in the preferences box | one item at once, with a new id and the time of FRESH | one item |
+  | the same, and the user drops its item | one item again, as in the row above | no item |
+
+- Expect: the commit `base` itself belongs to "before". What the user rejected from memory keeps its tombstone in both columns. One more restart and one more night add nothing for the first column. D8 has no window from before.
+- Runs: [I].
+
+**T-D1-81 The night counts as used up**
+- Verifies: SF4, D1-S2, D1-A12.
+- Needs D6. Zone +05:30. The model is D4's scripted caller SC, and the old files hold `spend` lines of the same night.
+
+  | Row | FRESH, local time | `/dream now`, local time | Model calls |
+  |---|---|---|---|
+  | a | 23 Dec, 03:30 | 23 Dec, 03:40 | none |
+  | b | 23 Dec, 03:30 | 23 Dec, 21:59:59 | none |
+  | c | 23 Dec, 03:30 | 23 Dec, 22:00:00 | allowed, up to the cap |
+  | d | 23 Dec, 21:59 | 23 Dec, 22:01 | allowed, up to the cap |
+  | e | 23 Dec, 22:01 | 24 Dec, 21:59:59 | none |
+  | f | 23 Dec, 22:01 | 24 Dec, 22:00:00 | allowed, up to the cap |
+
+- Expect: in a, b and e `spent(night)` says that the night is full. "None" includes the counting of tokens, since that sends the text too (D6 B2). The steps without a model still run there (D6 B7). A restart between the two times changes nothing. In c, d and f the night has its one normal cap, and nothing is carried over.
+- Runs: [I].
+
+**T-D1-82 Scores and the bench afterwards**
+- Verifies: SF5, SF7, D1-S3, D1-A12.
+- Needs D3 and D7. Setup: OLD, with these files in memory at `base`. Then FRESH and the next dream, without a model call.
+
+  | Row | The file | After the next dream |
+  |---|---|---|
+  | a | live, score 80 | live, 50 |
+  | b | live, on the deletion bench with score 12 | live, 50, on no bench |
+  | c | in `bench/`, was live once and was hidden for its stale code | live again, 50 |
+  | d | in `bench/`, on probation, never live | deleted, reason `dropped` |
+  | e | in `bench/`, `held` as an action habit, never live | deleted, reason `dropped` |
+  | f | in `bench/`, never live, edited by the user, so `protected` | byte-identical, named in the note |
+  | g | as c, and the user edited it while it was hidden | live again with the user's text, 50 |
+
+- Expect: whether a file was live once comes from memory's history, since the ledger is empty. d and e aren't rejections: their tombstones have `dropped`, and nothing is stored as rejected. Between FRESH and that dream, no file of memory changes. The dream after that changes none of these files. A memory that a later dream puts on the bench has its normal probation.
+- Runs: [I], git.
+
+**T-D1-83 The old folder goes with the first deleted chat**
+- Verifies: SF6, F5 (deleting), D1-S4, D1-A12.
+- Needs D10a; row d needs D12.
+- Rows:
+  - (a) FRESH, then the user deletes a chat that nothing in ASIDE came from;
+  - (b) the chat was deleted while dream state was damaged, so its cleaning waits, then FRESH;
+  - (c) as a, with two set-aside folders;
+  - (d) FRESH, then "Delete forever" of a memory;
+  - (e) as a, and in ASIDE there are a junction to a folder in V, a hard link to a file in V, and a file symlink (DM);
+  - (f) as a, with a cut in the middle of the deletion, then a restart;
+  - (g) FRESH, and automatic retention removes a chat (D10a CD7); the user deletes none.
+- Expect: in (a) to (f) no `dreams.broken-*` folder is left, whole or in part; in (b) this comes right after FRESH, without another delete. In (e) only the links' own names go: SNAP(V) keeps its files and bytes, link counts aside. The new `dreams\` keeps its `fresh` line and `status()` stays `ready`. In (a) a `memory.broken-<time>\` folder beside it is untouched. In (g) ASIDE is byte-identical the next day.
+- Runs: [I], the symlink needs DM.
+
+**T-D1-84 The old folder goes after 30 days [D1-P2, open with Paril]**
+- Verifies: SF6, F5 (deleting), D1-P2, D1-A12.
+- Written for the recommended answer (a). Zone +05:30. FRESH at T0, which is 23 Dec local. The user deletes no chat. ASIDE holds a junction to a folder in V.
+- Rows: (a) `trim` at `2027-01-21T18:29:59Z` (day 29); (b) a restart at that time; (c) `trim` at `2027-01-21T18:30:00Z` (day 30); (d) a restart at that time, with dreams off; (e) as c, with a second set-aside folder from 24 Dec; (f) `trim` with FC set back to before T0.
+- Expect: (a), (b) and (f) ASIDE is byte-identical. (c) and (d) it is gone, and SNAP(V) is unchanged. (e) only the older folder goes. In every row the new `dreams\` is unchanged, and the next `recover()` writes no second `fresh` line.
+- Runs: [I].
+
 ## Additions to M1 and the store (MA)
 
 **T-D1-61 The dream commit's message**
@@ -698,7 +836,7 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | F2 | 02, 03, 13, 71 |
 | F3 | 04 |
 | F4 | 05, 06, 72 |
-| F5 | 07, 08, 12, 18, 71 |
+| F5 | 07, 08, 12, 18, 71, 83, 84 |
 | F6 | 01, 13, 26, 29, 72 |
 | F7 | 09, 22, QUIET |
 | R1 | 10, 12, 60 |
@@ -708,11 +846,11 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | R5 | 17, 18 |
 | L1 | 02, 43 |
 | L2 | 21, 22, 28, 50 |
-| L3 | 20, 22 |
+| L3 | 20, 22, 75 |
 | L4 | 20, 22, 24 |
 | L5 | 19, 20, 22, 24, 25 |
 | L6 | 02, 25, 26, 27, 70, 72 |
-| L7 | 23, 24, 28, 49 |
+| L7 | 23, 24, 28, 49, 78 |
 | L8 | 27, 70 |
 | N1 | 02, 22, 29 |
 | N2 | 22, 30, 31 |
@@ -734,6 +872,13 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | X4 | 34, 38, 40, 45, 52, 53, 59, 74 |
 | X5 | 50, 54 |
 | X6 | 60 |
+| SF1 | 75, 76, 79 |
+| SF2 | 75, 77, 78, 79 |
+| SF3 | 75, 78, 79, 80 |
+| SF4 | 81 |
+| SF5 | 82 |
+| SF6 | 83, 84 |
+| SF7 | 75, 82; the dialog's words are D10b RU6's |
 | MA1 | 32, 38, 61, 62 |
 | MA2 | 33, 36, 63 |
 | MA3 | 55, 57, 64, 74 |
@@ -742,9 +887,10 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | Y1 | 67 |
 | Y2 | 07, 67 |
 | Y3 | 68 |
-| I (calls, errors, time, diagnostics) | 01, 09, 10, 14, 16, 19, 34, 52, 60, 69 |
-| D1-P1 | 31, 69 |
-| Must nots 1, 2, 3, 4, 5 (in the spec's order) | 1: 32, 68, ONEWAY; 2: 32, ONEWAY; 3: 32, ONEWAY; 4: 54; 5: 04, 06, 08, 13, 24, 31 |
+| I (calls, errors, time, diagnostics) | 01, 09, 10, 14, 16, 19, 34, 52, 60, 69, 76, 77 |
+| D1-P1 | 31, 69, 75 |
+| D1-P2 | 84 |
+| Must nots 1, 2, 3, 4, 5 (in the spec's order) | 1: 32, 68, ONEWAY; 2: 32, ONEWAY; 3: 32, ONEWAY; 4: 54; 5: 04, 06, 08, 13, 24, 31, its exception 83, 84 |
 | D1-A1 | 12, 44, 46, 47, 48, 51 |
 | D1-A2 | 49, 50, 51 |
 | D1-A3 | 35, 36, 43, 51 |
@@ -756,9 +902,11 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 | D1-A9 | 17, 18, 54 |
 | D1-A10 | 61, 64 |
 | D1-A11 | 70 |
+| D1-A12 | 75, 76, 77, 78, 79, 80, 81, 82, 83, 84 |
 | D1-G1 to G6 | G1: 20; G2: 29; G3: 15, 46; G4: 55; G5: 33, 47; G6: nothing to test here (D7) |
 | D1-R1 to R11 | R1: 38; R2: 52, 56; R3: 52, 64; R4: 58; R5: 57, 64; R6: 41; R7: 41, 59; R8: 42; R9: 32, 54; R10: 40; R11: 60 |
 | D1-T1 to T5 | T1: 47, 58; T2: 13; T3: 74; T4: 39; T5: 71 |
+| D1-S1 to S5 | S1: 75, 76, 80; S2: 81; S3: 82; S4: 83; S5: nothing to test here (D10b) |
 
 ## Answered
 
@@ -781,6 +929,17 @@ Fable, 22 Dec 2026. All are rules in the spec now.
 - **Q15** Changed: `unclear` reopens, except with no trusted commit (X3): 52, 74.
 - **Q16** Unknown names stay; D1's own temp files go (F2): 13, 71.
 - **Q17** Changed: `moved` is `no` when `live` read again is `base` (MA1): 37, 38, 62.
+
+On "Starting fresh", 23 Dec 2026. All accepted, and rules in the spec now.
+
+- **Q20** A set-aside folder is the one exception to "never delete a file D1 can't read" (last must not, SF6): 83, 84.
+- **Q21** The folder's time has M1 B3's form, with `-2` when the name is taken (SF2): 75, 79.
+- **Q22** `busy` while a run holds the run lock (SF1): 76.
+- **Q23** The state is judged anew under the locks (SF1): 76.
+- **Q24** After a cut with memory not `ok`, dream state stays `waiting`; the line has the folder's time and day (SF2): 78.
+- **Q25** `spent` says the night is full, and `read()` gives the time, `day` and `base` (SF3, SF4, D6 B5): 75, 81.
+- **Q26** A file that was live once comes back also when the user edited it, with 50 (SF5): 82.
+- **Q27** Only a chat the user deletes takes the folder with it, never automatic retention (SF6, D10a CD7): 83.
 
 ## Open
 

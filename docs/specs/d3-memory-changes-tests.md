@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on
 
 **What must hold for the user.** A dream may add, move, hide and delete memories, at night, alone. So it never changes a memory's text, never undoes or overwrites what the user did, never leaves memory and its ledger out of step, and never makes memory unreadable for the svapna before it. Every case serves one of these four.
 
-The 26 questions and their rulings are listed under [Answered](#answered).
+The 27 questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 Paril approved the words in WK as written (D3-P1), and WR11 got its rule for a fresh start (T-D3-65).
 
 ## Conventions used by every case
 
@@ -924,6 +924,23 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect: the tree is MEM-D's or T-D3-24's, and the ledger and candidates are of the same side. At the end there is one dream commit, each event once. The approval hash and the bench state of `pc000005` are there whenever its file is.
 - Runs: [I]; three points in CI, all of them **heavy**.
 
+**T-D3-65 The bench after a fresh start**
+- Verifies: WR11, OPS7, D1 SF5.
+- Setup: dream state was started fresh (D1 SF), so the ledger has a `fresh` line with `base`, and no approval hash or bench state from before it. The first dream after it.
+
+  | Row | The file in `bench/` | Expected |
+  |---|---|---|
+  | a | in the tree of `base`, by a dream, never live | deleted with `dropped`; no `probation` starts |
+  | b | in the tree of `base`, put there by an outside change the user accepted, neither `protected` nor written by the user, never live | the same, and not T-D3-45 (b) |
+  | c | in the tree of `base`, live once by memory's history, hidden for its stale code | `unbench`: live again, with its text unchanged and no bench state |
+  | d | as a, but `protected` by a user's edit | byte-identical, never promoted, named in the note |
+  | e | put there by an outside change after the fresh start | as T-D3-45 (b): named in the note, never promoted |
+  | f | put there by a dream after the fresh start; the approval hash is in the ledger, the bench state isn't | as T-D3-45 (a): its probation starts that day |
+  | g | as c, and the user edited it while it was hidden | `unbench`: live again, with the user's text and `protected` |
+
+- Expect also: MC accepts the commit. The tombstones of a and b have the reason `dropped`, and nothing is stored as rejected. A second dream changes none of a to e, nor g.
+- Runs: [U].
+
 ---
 
 ## What the user does (UE), PR2
@@ -1066,7 +1083,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-61 For Paril and the reviewer**
 - Verifies: D3-P1, D3-G7, WK1, WK2, WK3.
-- [R] Paril reads the two texts of WK2 and WK3 as the agent gets them, in T-D3-54 and 55. If a word changes, only the goldens and the byte counts of T-D3-57 change. After the first release that can write memory, neither text may get longer (M2 CK10).
+- [R] Paril approved the two texts of WK2 and WK3 on 23 Dec 2026, as written. The goldens of T-D3-54 and 55 hold exactly these words. After the first release that can write memory, neither text may get longer (M2 CK10).
 - [R] The note's lines that D3 asks for (PL8, OPS1, OPS3, OPS4, WR7, WR11) are in D10a's list.
 - Runs: [R].
 
@@ -1103,8 +1120,8 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | OPS3 | 24, 27, 28, 29, 51 |
 | OPS4 | 31 |
 | OPS5 | 22, 30, 36, 49, 51, 52 |
-| OPS6 | 24, 29 |
-| OPS7 | 25, 31, 64 |
+| OPS6 | 24, 29, 65 |
+| OPS7 | 25, 31, 64, 65 |
 | WR1 | 24, 48, 58 |
 | WR2 | 24, 32, 60 |
 | WR3 | 29, 35, 63 |
@@ -1115,7 +1132,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | WR8 | 42 |
 | WR9 | 43 |
 | WR10 | 24, 37, 44, 48 |
-| WR11 | 45 |
+| WR11 | 45, 65 |
 | WR12 | 23, 34, 35, 39, 40, 41, 46 |
 | WR13 | 37, 47, 52 |
 | UE1 | 15, 19, 25, 30, 36, 37, 49, 51 |
@@ -1191,3 +1208,4 @@ The planner, 22 Dec 2026. All are rules in the spec now.
 - **Q24** Accepted: the line without a body, and the hash for the preferences box (WK2, FM3): 04, 54.
 - **Q25** Accepted: CK5 has no exception for `protected` files (CK5): 11.
 - **Q26** Accepted: the bench file of a promotion refused on three nights is deleted with `dropped` (WR7, OPS7): 41.
+- **Q27** Accepted, 23 Dec 2026: after a fresh start `unbench` brings back what was live once, also when the user edited it, and `delete` clears the rest with `dropped` (OPS7, WR11, D1 SF5): 65.

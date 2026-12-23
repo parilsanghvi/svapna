@@ -473,4 +473,4 @@ Paril answered the 21 questions that the twelve specs left open. Where they diff
 | The golden set | Passes by D11's rule, and a live run may cost about $2.50 | D11 MT4, RU2 |
 | The words the agent reads | Approved as written | D3 WK, D9 TX |
 
-Still with Paril: what "whenever next window opens" means (D6-P6), how long set-aside dream files stay (D1-P2), and the words of the screens, with screenshots.
+Still with Paril: what "whenever next window opens" means (D6-P6), how long set-aside dream files stay (D1-P2), whether "Delete forever" names other memories that rest on the same sentence (D12-P3), the golden set's answers (D11-P1), and the words of the screens, with screenshots.

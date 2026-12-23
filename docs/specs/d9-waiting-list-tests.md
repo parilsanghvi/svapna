@@ -8,7 +8,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d9-waiting-list.md` as updated on 2
 2. An item never widens what the agent may do.
 3. A true item is never lost, and one that left never comes back by itself.
 
-The 26 questions and their rulings are under [Answered](#answered).
+The 27 questions and their rulings are under [Answered](#answered). On 23 Dec 2026 Paril approved the words in TX as written (D9-P1) and chose (b) for D9-P3: seven days without a dream's look. T-D9-49 came the same day, with C1's rule for a fresh start.
 
 ## Conventions used by every case
 
@@ -380,7 +380,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 **T-D9-26 Golden slot bytes**
 - Verifies: TX, SL1, SL2, SL4, D9-A3, D9-P1
 - Rows: G0, G1, G2, G10, G11, G1500 and G1501 of [Names, shapes and bytes](#names-shapes-and-bytes).
-- Expect: the slot equals the golden file, and START's `pending` holds exactly the items shown, in the same order. The words come from one constant. [R] Paril has approved them.
+- Expect: the slot equals the golden file, and START's `pending` holds exactly the items shown, in the same order. The words come from one constant, and are the ones Paril approved on 23 Dec 2026.
 - Runs: [U] + [I] (G2).
 
 **T-D9-27 Which items fit**
@@ -548,6 +548,24 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 - Expect: 1 and 2: the task waits for the check, and the forged item is in no request and no START. 3: the removal can't be written yet, but the item isn't shown meanwhile, and it is removed once the run is settled. 4: the task shows the daemon's own list, with none of the changes. REM writes the daemon's list back over the file. Nothing is removed because of the missing file until the next start.
 - Runs: [I].
 
+**T-D9-49 After a fresh start**
+- Verifies: C1, M1, M2, D1 SF3
+- Setup: one chat record or box from before the fresh start (D1 SF), unless the row says otherwise. Then the fresh start. The list is read right after it, and again after a restart. In d and f only the second counts.
+
+  | Row | Before the fresh start | After it |
+  |---|---|---|
+  | a | REM, and its item was still waiting | no item |
+  | b | REM, and its item was dropped by the user | no item |
+  | c | BOX with two typed lines and one pasted line | two items at once, one for each typed line, with new ids and the time of the fresh start as `at` |
+  | d | nothing; REM comes after the fresh start, and HG takes its item out of the pending file while svapna is stopped | the item is back, as in T-D9-37 (a) |
+  | e | as a, and the user sends the same text again after the fresh start | one item, from the new record |
+  | f | as a, and the fresh start is cut between D1's rename and its `fresh` line | no item, also while memory isn't `ok` and D1 stays `waiting` |
+  | g | BOX with one line, and its item was dropped by the user | one item, as in c |
+  | h | BOX(`Use pnpm.`), then REM(`use pnpm.`): one item with two sources | one item, as in c, with the box as its only source |
+
+- Expect: the chat records themselves are unchanged, and the chat still shows its line. Each new box item has its `pendingAdded` line, and the box file names its new id. The next task's SLOT holds the items of the right column and nothing else. Three more restarts change nothing. The next note counts no removed source (C2).
+- Runs: [I].
+
 ## The dream and leaving the list (E)
 
 **T-D9-39 What Stage B gets**
@@ -625,8 +643,8 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | W5 | 07, 08, 09, 12, 14, 17, 36, 43, 44 |
 | W6 | 09, 12 |
 | W7 | 05, 06, 16 |
-| M1 | 01, 02, 03, 11, 13, 14, 21, 30, 37 |
-| M2 | 11, 15, 16, 17, 18, 31, 46 |
+| M1 | 01, 02, 03, 11, 13, 14, 21, 30, 37, 49 |
+| M2 | 11, 15, 16, 17, 18, 31, 46, 49 |
 | M3 | 19, 33 |
 | M4 | 17, 20, 21, 43 |
 | M5 | 04, 05, 06, 09, 11, 14, 16, 45 |
@@ -641,7 +659,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | SL7 | 03, 32 |
 | SL8 | 19, 33 |
 | SL9 | 19, 34 |
-| C1 | 13, 18, 21, 35, 36, 38, 44, 47 |
+| C1 | 13, 18, 21, 35, 36, 38, 44, 47, 49 |
 | C2 | 35, 36, 47, 48 |
 | C3 | 28, 35, 36, 47 |
 | C4 | 12, 38, 43 |
@@ -709,3 +727,4 @@ Settled by the planner, 22 Dec 2026. All are rules in the spec now, or accepted 
 - **Q24** The list is chosen just before memory is pinned (SL3): 30.
 - **Q25** A source counts only when it names this item's id (C1): 35.
 - **Q26** A damaged or newer box file is neither loaded nor saved over (M5): 46.
+- **Q27** Accepted, 23 Dec 2026: after a fresh start the box's lines make items at once, with new ids and its time, dropped ones too, and an old `/remember` adds no source (C1, D1 SF3): 49.

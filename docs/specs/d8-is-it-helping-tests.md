@@ -1,10 +1,10 @@
 # D8 is dreaming helping (recording only): test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d8-is-it-helping.md` as it stands after the 15 answers (commit 90c818a), with [dreams.md](../deep-dives/dreams.md) Q11 and S22, [architecture.md](../architecture.md) section 6, [d1-dream-state.md](d1-dream-state.md) (F7, L, MA3), [d2-task-labels.md](d2-task-labels.md) (W, LA, E), [d3-memory-changes.md](d3-memory-changes.md) (OPS, WR), [d7-scores.md](d7-scores.md) (US, E), [d10a-note-and-undo.md](d10a-note-and-undo.md) (UD), [d12-delete-forever.md](d12-delete-forever.md) (WH2, HO), M3 (PN6, RC), the thinking level (TH12) and the usage meter (P1.2 U1 to U3 and S40, P1.4 L5). No Rust or TypeScript code was read, and nothing was built. Every rate, count and report line below comes from a small reference model of WO1 to WO6, run on the same task strings.
+Test agent, 22 Dec 2026. Source: `docs/specs/d8-is-it-helping.md` as it stands after this document's questions and, on 23 Dec, Paril's answer to D8-P1 (b), with [dreams.md](../deep-dives/dreams.md) Q11 and S22, [architecture.md](../architecture.md) section 6, [d1-dream-state.md](d1-dream-state.md) (F7, L, MA3), [d2-task-labels.md](d2-task-labels.md) (W, LA, E), [d3-memory-changes.md](d3-memory-changes.md) (OPS, WR), [d7-scores.md](d7-scores.md) (US, E), [d10a-note-and-undo.md](d10a-note-and-undo.md) (UD, SM), [d12-delete-forever.md](d12-delete-forever.md) (WH2, HO), M3 (PN6, RC), the thinking level (TH12) and the usage meter (P1.2 U1 to U3 and S40, P1.4 L5). No Rust or TypeScript code was read, and nothing was built. Every rate, count and report line below comes from a small reference model of WO1 to WO6, run on the same task strings.
 
-**What must hold for us.** After 8 weeks these records decide whether the response is built. So two things matter more than the rest: nothing the decision needs is missing from the ledger, and no number looks surer than it is.
+**What must hold for us.** After 8 weeks these records decide whether the response is built. So two things matter more than the rest: nothing the decision needs is missing from the ledger, and no number looks surer than it is. **For the user,** who sees a part of them on the Dreams page (SH3), the second holds even more: counts beside every percentage, and no word that a number proves something.
 
-(Q1) to (Q19) mark a place that a question settled, listed under [Answered](#answered). **[P1]** marks a case that rests on Paril's open answer D8-P1, written for the recommended answer (a).
+(Q1) to (Q21) mark a place that a question settled, listed under [Answered](#answered).
 
 ## Conventions used by every case
 
@@ -14,6 +14,7 @@ The tags [U], [P], [S], [I], [R], **heavy**, the rules for all cases ($0, clock 
 
 - **LED(...)** writes `ledger.jsonl` itself, in D1's line form, from a description of tasks, dreams and user changes. No chat, no memory repo and no model is needed. Every task gets `seen`, `label` and `taskMemory`, and every day with a task its `day`.
 - **REPORT** runs the report on a home and gives its output, its errors and its exit code.
+- **ASK** calls `dream.report {}` on a daemon with that home and gives its answer.
 - **MODEL** is the plain model in the test: exact fractions, no floating point, written from the spec and not from the code.
 
 **Task strings.** One letter is one task, in the order they started. `P×30` means thirty of them.
@@ -31,9 +32,9 @@ The tags [U], [P], [S], [I], [R], **heavy**, the rules for all cases ($0, clock 
 
 **Checked at the end of every case**
 
-- **QUIET**: every title, body, path, branch, chat text and model name in the fixtures holds a marker. No ledger line, report line or diagnostics line holds one.
+- **QUIET**: every title, body, path, branch, chat text and model name in the fixtures holds a marker. No ledger line, report line, answer of ASK or diagnostics line holds one.
 - **ONCE**: each key is on one ledger line.
-- **COUNTED**: every percentage in a report stands beside its two counts.
+- **COUNTED**: every percentage in a report or in an answer of ASK stands beside its two counts.
 
 **Shapes used**
 
@@ -66,6 +67,7 @@ These are the exact forms, and part of the spec (SH1).
   The seven lists, in this order: `promoted`, `benched`, `hidden`, `returned`, `moved`, `indexed`, `deleted`.
 - **`userChanged`** (Q2), key `userChanged:<commit>`: `{"kind":"userChanged","time":"<commit time, UTC>","scopes":["<PA>"]}`. A scope is a project id or `user`.
 - **`seen`** (D2 E, Q3): `{"kind":"seen","project":"<PA>","task":"<TK1>","started":"2026-12-14T08:40:00Z","ended":"2026-12-14"}`.
+- **The answer of `dream.report`** has the shape in [d10a-note-and-undo-tests.md](d10a-note-and-undo-tests.md), "Shapes used". It stands only there.
 - **The report** is UTF-8 text with LF ends, on standard output. Project ids, run ids and times only, no name and no clock time of the run. It has these blocks, with an empty line between them:
 
   | Block | Lines |
@@ -335,6 +337,7 @@ These are the exact forms, and part of the spec (SH1).
   | e | a; the 30th task before is `F`, started before the commit and ended after it | `before 29 of 30 (97%), after 20 of 20 (100%), drop -3.3` |
   | f | a; the first task after has a `started` one hour before the dream's `at`, as after a clock change | it still counts as after |
   | g | `P×30 \|D\| P×10 F×5 P×10`, the five F with `dream` `unknown` | `before 30 of 30 (100%), after 20 of 20 (100%), drop 0.0` (Q1) |
+  | h | a, and the promoted memory was deleted forever since: the event has no id in `promoted`, and `forgotten` names that list (D12 HO6) | as a, with the same rates, in REPORT and in ASK |
 
 - Control for g: with null in place of `unknown` the five fall into the window before, which then reads 25 of 30 and a drop of -16.7. That is why null isn't enough.
 
@@ -452,8 +455,8 @@ These are the exact forms, and part of the spec (SH1).
 
 ## Who sees it (SH)
 
-**T-D8-21 [P1] The whole report**
-- Verifies: SH1, SH2, WO1, WO2, WO4, WO5, WO6, D8-A5, D8-P1
+**T-D8-21 The whole report**
+- Verifies: SH1, SH2, WO1, WO2, WO4, WO5, WO6, D8-A5
 - Tag: [U], no git.
 - Setup: PA, five tasks a day. Days 1 to 10 `PPPPR` each; R1 promotes `pnpm0001` in PA; days 11 to 14 the 20 tasks of T-D8-19 a; R2 promotes a user memory; day 15 `PPPPP`. The n-th task of PA makes 10 + (n mod 4) calls, on days 11 to 14 it makes 13 + (n mod 4). PB, no tests: one task a day at 20:00 on days 1 to 12, `nnnnncnnnnnn`, 4 calls each.
 - Expect, exactly:
@@ -508,8 +511,8 @@ These are the exact forms, and part of the spec (SH1).
 
 - Expect also: an empty home, and one with no `dreams\`, give the first line with three zeros, no project, and the sums with zeros. In a project with no tests a dream's first rate says `no tests to compare`, and counts in none of the sums. A window of 20 to 29 tasks before never shows a rate (Q8).
 
-**T-D8-23 [P1] It only reads**
-- Verifies: SH1, D8-A5, D8-P1
+**T-D8-23 It only reads**
+- Verifies: SH1, D8-A5
 - Tag: [I].
 - Setup: the home of T-D8-21.
 
@@ -526,10 +529,10 @@ These are the exact forms, and part of the spec (SH1).
 
 - Expect: SNAP of the whole home is unchanged in every row, access times aside. SEAM-FS shows no open for writing. No process, no network.
 
-**T-D8-24 [P1] Nobody else sees it, and nothing acts on it**
-- Verifies: SH1, MN1, D8-P1, D8-G1
+**T-D8-24 The program is ours, and nothing acts on the numbers**
+- Verifies: SH1, SH3, MN1, D8-P1, D8-G1
 - Tag: [S] + [R].
-- Expect: the report is an example of `svapna-dream`: it is in no shipped file, and no other crate calls its code. This PR changes no protocol type and no `PROTOCOL_VERSION`, and no text of the app has "Is it helping" or either rate's name. `taskMemory` and `userChanged` are read by the report only, `dreamed` by the report and D10a. D3, D5, D6 and D7 read neither, and nothing they decide changes when all these lines are taken out of the ledger [U]. 30, 20 and 25 stand once, in one file. The code has no dependency on a provider, and no node is benched, moved or scored by it.
+- Expect: the report is an example of `svapna-dream`: the program is in no shipped file. The code that works out WO1 to WO6 stands once: the program and `dream.report` both call it, and nothing else does. `taskMemory` and `userChanged` are read by that code only, `dreamed` by it and D10a's undo. D3, D5, D6 and D7 read neither, and nothing they decide changes when all these lines are taken out of the ledger [U]. 30, 20 and 25 stand once, in one file. The code has no dependency on a provider, and no node is benched, moved or scored by it.
 
 **T-D8-25 Eight weeks, and then every chat is deleted**
 - Verifies: DEC, RE1, RE2, RE3, RE4, RE5, WO2, WO3, WO4, WO6, D8-A6, D8-G2, D8-R1
@@ -548,6 +551,59 @@ These are the exact forms, and part of the spec (SH1).
 - The five days that count are 6 Dec, 26 Dec, 5 Jan, 15 Jan and 19 Jan.
 - In the block of day 30 `its memories` reads `in 9 of 9 tasks that went wrong, in 2 of 11 others` for the first rate. The ledger alone answers every question of the section "The decision this feeds": nothing is read from chats, `tasks.jsonl`, the meter or memory. The report works the same after 1 dream and after 7.
 - Row: a chat deleted while a task's label isn't final changes that one task to `noSignal` with `unread`, so it leaves both rates and nothing else.
+
+**T-D8-26 What the user gets is what the program prints**
+- Verifies: SH3, SH2, WO1, WO2, WO3, WO4, MN1, MN2, D8-P1, D8-S1, D8-A8
+- Tag: [I]; the comparison as [U] too.
+- Steps: REPORT and ASK over the ledger of each row of T-D8-12 to T-D8-17, of T-D8-21 and of T-D8-25, and over `P×30 |D|` with the ten letters of T-D8-11 a twice after it.
+- Expect: every window in ASK's answer has the counts and percentages that REPORT prints for it. A window that REPORT prints as full for no rate isn't in the answer. By hand:
+
+  | Ledger | `windows` | `cut` | `filling` | `compared` |
+  |---|---|---|---|---|
+  | T-D8-11 a, twice | one: 30 of 30 (100%), then 14 of 20 (70%); 30 of 30 (100%), then 18 of 20 (90%) | 0 | 0 | 1 |
+  | T-D8-12 a | none | 0 | 1 | 0 |
+  | T-D8-12 k | one: the first rate is `tooFew`; not corrected 30 of 30 (100%), then 20 of 20 (100%) | 0 | 0 | 1 |
+  | `P×30 \|D\| (Pn)×10 \|D\| P×20`: the first rate is cut at 10 of 20, the second is full | two. The first dream's has `tooFew` for the first rate | 0: full for one rate is full (Q20) | 0 | 2 |
+  | T-D8-13 b | two for one dream, by project id: PA, PB. PB's first rate is `noTests` | 0 | 0 | 1 |
+  | T-D8-14 a | the second dream's | 1 | 0 | 1 |
+  | T-D8-16 a | one: 24 of 30 (80%), then 11 of 20 (55%) for the first rate | 0 | 0 | 1 |
+  | T-D8-21 | one, R1 in PA on 10 Dec 2026: 24 of 30 (80%), then 11 of 20 (55%); 30 of 30 (100%), then 18 of 20 (90%) | 0 | 2 | 1 |
+  | T-D8-25 | those of days 30, 20 and 14, in this order | 4 | 0 | 3 |
+
+- Expect also: `drops` is null in every row: no ledger here has five dreams with a full window, and T-D8-25 has 3, though 5 days. A window's day is the local day of the dream's commit: one at 00:30 local on 7 Dec gives 7 Dec. The answer has no field and no word like "would have fired", no advice, no model calls and nothing of WO6. ASK for a home where a drop of 25 points stands gives it as counts like any other.
+
+**T-D8-27 Ten windows, and when the drops are shown**
+- Verifies: SH3, WO4, MN2, D8-S1, D8-A8
+- Tag: [U], no git.
+- Setup: all dreams promote in PA. PA is `P×30`, then *n* times `|D| P×20`; in the first of these the 20 are `R×5 P×15`. PB has no dream: `P×30 R×5` and then P, 130 tasks for five days that count (6, 10, 14, 18 and 22 Dec) and 110 for four.
+
+  | Row | *n* | PB's tasks | `windows` | `compared` | `afterDream` | `quietDays` |
+  |---|---|---|---|---|---|---|
+  | a | 9 | 130 | 9 | 9 | 1 of 9 | 1 of 5 |
+  | b | 10 | 130 | 10 | 10 | 1 of 10 | 1 of 5 |
+  | c | 11 | 130 | the 10 newest; the first dream's isn't there | 11 | 1 of 11: the drops count every full window | 1 of 5 |
+  | d | 5 | 130 | 5 | 5 | 1 of 5 | 1 of 5 |
+  | e | 4 | 130 | 4 | 4 | `drops` is null | |
+  | f | 5 | 110 | 5 | 5 | null | |
+  | g | 0 | 130 | none | 0 | null | |
+  | h | an empty home, or one with no `dreams\` | | none | 0 | null | |
+
+- Expect: as in the table, with the windows newest first, and `cut` and `filling` 0 in every row.
+
+**T-D8-28 The user's question changes nothing and waits for nothing**
+- Verifies: SH3, SH1, D8-A8, D8-P1
+- Tag: [I].
+- Setup: the home of T-D8-21, a daemon with a window.
+
+  | Row | The home | Expect |
+  |---|---|---|
+  | a | as it is, twice | the same answer |
+  | b | a dream works and holds D1's run lock; the same while SEAM-GATE holds it inside its commit | the answer comes at once, from the ledger before that append |
+  | c | no snapshot; a torn last line in the ledger | as T-D8-23 b and c: the same numbers, nothing made or repaired |
+  | d | dream state is unavailable: a bad line in the middle, or a line of `"v":2` | `dreamStateUnavailable`, and no numbers |
+  | e | dreams are off, or were never answered | the same answer as a: it reads what is there |
+
+- Expect: SNAP of `dreams\` is unchanged in every row, SEAM-FS shows no open for writing, and no lock is taken. No model call.
 
 ---
 
@@ -578,17 +634,18 @@ Nothing is missing.
 | RE3 | 03, 13, 25 |
 | RE4 | 09, 10, 14, 25 |
 | RE5 | 10, 12, 15, 25 |
-| WO1 | 02, 11, 20, 21, 22 |
-| WO2 | 12, 13, 14, 15, 20, 21, 25 |
-| WO3 | 09, 14, 20, 25 |
-| WO4 | 15, 16, 17, 20, 21, 25 |
+| WO1 | 02, 11, 20, 21, 22, 26 |
+| WO2 | 12, 13, 14, 15, 20, 21, 25, 26 |
+| WO3 | 09, 14, 20, 25, 26 |
+| WO4 | 15, 16, 17, 20, 21, 25, 26, 27 |
 | WO5 | 05, 18, 20, 21 |
 | WO6 | 19, 20, 21, 25 |
-| SH1 | 21, 23, 24 |
-| SH2 | 20, 21, 22 |
+| SH1 | 21, 23, 24, 28 |
+| SH2 | 20, 21, 22, 26 |
+| SH3 | 24, 26, 27, 28 |
 | DEC | 19, 25 |
-| MN1 | 18, 24 |
-| MN2 | 11, 20, 22 |
+| MN1 | 18, 24, 26 |
+| MN2 | 11, 20, 22, 26, 27 |
 | D8-A1 | 02, 11 |
 | D8-A2 | 12, 13, 14, 15 |
 | D8-A3 | 03, 13 |
@@ -596,16 +653,18 @@ Nothing is missing.
 | D8-A5 | 21, 23 |
 | D8-A6 | 25 |
 | D8-A7 | 01, 04, 10 |
-| D8-P1 | 21, 23, 24 |
+| D8-A8 | 26, 27, 28 |
+| D8-P1 | 24, 26, 28 |
 | D8-G1 | 12, 16, 24 |
 | D8-G2 | 25 |
 | D8-R1 | 01, 04, 25 |
 | D8-R2 | 11 |
 | D8-R3 | 17 |
+| D8-S1 | 26, 27 |
 
 ## Answered
 
-The planner settled all 15 questions on 22 Dec 2026. The rules are in the spec; one line each here.
+The planner settled all 19 questions on 22 Dec 2026. The rules are in the spec; one line each here. Paril answered D8-P1 with (b) on 23 Dec 2026: users see the numbers of SH3 (24, 26 to 28).
 
 - **Q1** A task with no known memory has `dream` `unknown` and is in no window (RE1, WO2).
 - **Q2** The user's changes are events of their own, `userChanged` (RE4).
@@ -626,3 +685,5 @@ The planner settled all 15 questions on 22 Dec 2026. The rules are in the spec; 
 - **Q17** As used. The comparison days may be rare, and the report shows how many there were; the records are enough to choose another comparison later (WO4, the decision): 17.
 - **Q18** As used: a ticked memory deleted with its chat is a user's change, and only a cleaning of evidence or of a benched memory is left out (RE4).
 - **Q19** Accepted: `returned` is a word of `why` in D10a's preview.
+- **Q20** Accepted, 23 Dec: a window counts once: full for one rate is full, else cut, else not full yet (SH3): 26.
+- **Q21** Accepted, 23 Dec: newest first, then by project id; a day is the local day of the dream's commit; the shape is D10a's (SH3): 26, 27.

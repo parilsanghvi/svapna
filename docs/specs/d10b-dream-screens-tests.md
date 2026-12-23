@@ -1,6 +1,6 @@
 # D10b the dream screens: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d10b-dream-screens.md` as it stands after the 28 answers (commit 63de26e), with [d10a-note-and-undo.md](d10a-note-and-undo.md) and its ["Shapes used"](d10a-note-and-undo-tests.md), [d9-waiting-list.md](d9-waiting-list.md), [d6-dream-schedule.md](d6-dream-schedule.md) (O, N), [d7-scores.md](d7-scores.md) (RP), [d8-is-it-helping.md](d8-is-it-helping.md), and from `origin/main` M5 (`m5-memory-view.md`) with its test cases. The UI plan's issues #249 to #251, #253, #254, #259, #262 and #264 were read for what they change. No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d10b-dream-screens.md` as it stands after the 28 answers (commit 63de26e) and after Paril's answers of 23 Dec 2026 (commit 98ba02f), with [d10a-note-and-undo.md](d10a-note-and-undo.md) and its ["Shapes used"](d10a-note-and-undo-tests.md), [d9-waiting-list.md](d9-waiting-list.md), [d6-dream-schedule.md](d6-dream-schedule.md) (S8, O, N), [d7-scores.md](d7-scores.md) (RP), [d8-is-it-helping.md](d8-is-it-helping.md) (SH3), [d1-dream-state.md](d1-dream-state.md) (SF), and from `origin/main` M5 (`m5-memory-view.md`) with its test cases. The UI plan's issues #249 to #251, #253, #254, #259, #262 and #264 were read for what they change. No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** Every case serves one of these:
 
@@ -10,7 +10,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d10b-dream-screens.md` as it stands
 4. No screen gets in the way: not of typing, not of a chat, not of a permission question.
 5. When nothing happens, the screen says why and gives a way out.
 
-(Q1) to (Q32) mark a place that a question settled, listed under [Answered](#answered). **[P2]** marks a case that rests on Paril's open answer D10b-P2, written for the recommended answer (a).
+(Q1) to (Q39) mark a place that a question settled, listed under [Answered](#answered). **[P1]**, **[D6-P6]** and **[D1-P2]** mark what rests on Paril's open answers D10b-P1 (the words, judged with screenshots), D6-P6 (working by day while svapna is open) and D1-P2 (30 days), written for the recommended answer.
 
 ## Conventions used by every case
 
@@ -27,9 +27,10 @@ The conventions of `m5-memory-view-tests.md` hold: the tags **[A]**, **[P]**, **
 
 - **DST(answer)** pushes `dream.status`. **DCH** pushes `dream.changed` (Q3). **PCH(p)** pushes `pending.changed { projectId }`.
 - **FRONT** and **BACK** put the window in front or behind: the window's `focus` and `blur` events with `visibilityState`. **OPEN-APP** mounts a fresh `App` and `AppStore` on the same FR.
+- **DSU(why)** makes FR refuse each dream read with `dreamStateUnavailable` and that `why`: `damaged`, `newerFormat`, or `guardFailed` with a `path`.
 - **SEE(el)** tells the page's `IntersectionObserver`, a stand-in, that the end of `el` is on screen. jsdom has no layout, so nothing is on screen until a case says so.
-- **NOTE** = the note card. **CARD** = the consent card. **DP** = the Dreams page. **NIGHTP(run)** = a night's page. **LRN(id)** = the page of one learning. **WLIST** = the waiting list. **BOX** = the preferences box. **CDEL** = the chat's delete dialog. **DREAMS** = the sidebar's Dreams entry.
-- **DREAM-WRITES** = `dream.consent`, `dream.consentClosed`, `dream.setSettings`, `dream.now`, `dream.stop`, `dream.accept`, `dream.reject`, `dream.dropRejection`, `dream.undo`, `dream.noteSeen`, `pending.add`, `pending.drop`, `project.setPreferences`, `chat.delete`. M5's NW covers these too: none is sent without a press, and none twice for one press.
+- **NOTE** = the note card. **CARD** = the consent card. **DP** = the Dreams page. **NIGHTP(run)** = a night's page. **LRN(id)** = the page of one learning. **WLIST** = the waiting list. **BOX** = the preferences box. **CDEL** = the chat's delete dialog. **HELPS** = the part "Is it helping?" of DP. **FRESH** = the dialog "Start dreams fresh". **DREAMS** = the sidebar's Dreams entry.
+- **DREAM-WRITES** = `dream.consent`, `dream.setSettings`, `dream.startFresh`, `dream.now`, `dream.stop`, `dream.accept`, `dream.reject`, `dream.dropRejection`, `dream.undo`, `dream.noteSeen`, `pending.add`, `pending.drop`, `project.setPreferences`, `chat.delete`. M5's NW covers these too: none is sent without a press, and none twice for one press.
 
 **Fixtures**
 
@@ -37,11 +38,12 @@ Nights, runs and memories are D10a's, with PA as p1 and PB as p2: **NIGHT(n)**, 
 
 | Name | Value |
 |---|---|
-| **N3** | the note of NIGHT(3): learned NEW; checking WAIT (`left: 3`) and HOLD (`left: 5`); needs you `accept` HOLD; gone FADE `faded` and PTR `hidden`; cost `gemini-helium`, 41,000 in, 9,000 out, `standard: 0` |
-| **SET-ON** | `enabled: true`, `ask: false`, `nightlyTokens: 150000`, `usualTokens: 80000`, both models of `gemini`, `providers` and `agreed` `["gemini"]` |
+| **N3** | the note of NIGHT(3), with `from` 26 Dec 05:00: learned NEW; checking WAIT (`left: 3`) and HOLD (`left: 5`); needs you `accept` HOLD; gone FADE `faded` and PTR `hidden`; cost `gemini-helium`, 41,000 in, 9,000 out, `standard: 0` |
+| **SET-ON** | `enabled: true`, `ask: false`, `nightlyTokens: 150000`, `usualTokens: 80000`, `keepAwake: false`, both models of `gemini`, `providers` and `agreed` `["gemini"]` |
 | **SET-ASK** | SET-ON with `enabled: null`, `ask: true`, `agreed: []` |
 | **SET-OFF** | SET-ON with `enabled: false`, `ask: false` |
 | **SET-OTHER** | SET-ON with `providers: ["gemini","other"]`, `ask: true` |
+| **REP** | `dream.report` with 3 full windows: NIGHT(-20) in p1, passed first time 24 of 30 (80) then 11 of 20 (55), not corrected 27 of 30 (90) then 18 of 20 (90); NIGHT(-40) in p1 with `tooFew` for the first rate; NIGHT(-60) in p2 with `noTests` for it. `compared: 3`, `cut: 4`, `filling: 1`, `drops` 1 of 6 and 1 of 5 |
 | **HOLDL** | the longest action habit: a title of 80, a summary of 200, a hint of 160 characters, a body at M2 SZ1's limit, and 20 sources of the longest snippet |
 | **HX** | hostile: HS, then `<button>Accept</button>`, a line that reads like the label of the Accept key, a forged origin label, U+2066, and `x` up to 10,000 characters |
 
@@ -52,7 +54,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - **`dream.run`**: each entry of `learnings` is `{ id, now, outcome, reason, title, kind, scope, day, held, body?, sources: [{ origin, day, chat, text, question? }], for?, against? }`. `for` and `against` are the advocate's and the skeptic's arguments. `day` is the day it went on the bench.
 - **`dream.marks { projectId? }`** answers `{ stale: [{ id, scope, title }], fading: [id], notWorking: [id], left }`. A stale one's title is null when it can't be sent. One id can be in both of the other lists.
 - **`dream.accept { id, base }`** and **`dream.reject { id, base, orphans? }`**: `base` is the commit the text was read at. When that memory has changed since: `staleBase`.
-- **`dream.changed {}`** goes to every window after a run is applied and after each change by a method of D10a SM1.
+- **`dream.changed {}`** goes to every window after a run is applied, after each change by a method of D10a SM1, and at the 05:00 from which a note may be shown (D10a NO7).
 - **`pending.list`** items have `learning`, the id of the candidate or memory, once there is one, and with `shown: false` also `hiddenWhy`: `noRoom`, `notLookedAt` or `needsYou`.
 - **`dream.status`** has `next`, the time of the next try, with `retry`.
 - `dream.run` and `dream.items` give `commit` (Q29), and `dream.items` has the fields of `learnings` (Q30). The words of `outcome` and `now` are in "Shapes used" of D10a's test cases.
@@ -74,15 +76,16 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | PR | Methods |
   |---|---|
   | PR1 | `pending.add`, `pending.list`, `pending.drop`, `project.preferences`, `project.setPreferences`, `dream.settings` |
-  | PR2 | `dream.consent`, `dream.consentClosed`, `dream.notes`, `dream.noteSeen`, `dream.accept`, `dream.reject`, `dream.dropRejection`, `dream.undoPreview`, `dream.undo`, `dream.items`, `dream.run` |
-  | PR3 | `dream.setSettings`, `dream.status`, `dream.now`, `dream.stop`, `dream.runs`, `dream.memory`, `dream.marks`, `chat.deletePreview` |
+  | PR2 | `dream.consent`, `dream.notes`, `dream.noteSeen`, `dream.accept`, `dream.reject`, `dream.dropRejection`, `dream.undoPreview`, `dream.undo`, `dream.items`, `dream.run` |
+  | PR3 | `dream.setSettings`, `dream.status`, `dream.now`, `dream.stop`, `dream.runs`, `dream.memory`, `dream.marks`, `dream.report`, `dream.startFresh`, `chat.deletePreview` |
 
 - [S] A button, link or row of the command list that leads to a later PR's view isn't drawn before that PR.
 - [S] In the app's source `enabled: true` is sent in one place, and that place is used by the consent card alone. `dream.setSettings` is never built with `enabled: true`.
+- [S] `dream.consentClosed` is nowhere in the app or the relay.
 - [S] No new Tauri command, no notification plugin, no new local storage key.
 - Runs: [S]. Every PR.
 
-**T-D10b-02 The words**
+**T-D10b-02 The words [P1]**
 - Verifies: D10b-P1, RU5
 - [S] Every key used by a case is in WORDS, and every string the app gains has a key. The two are equal.
 - [S] No string of WORDS holds an emoji, an exclamation mark, "I learned", "I ", "we", "great", "well done", "successfully", or M5 MX7's words.
@@ -104,6 +107,8 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | DP | per part: one slow part doesn't hold back the others | T-D10b-44 | per part, with Try again for that part | `left: 30`: "show more" asks with `before` |
   | NIGHTP | `RU3.loading` | a night with no learnings: its note or `DP2.nothing` | `unknownRun`: `DP2.gone` | `left` |
   | LRN | `RU3.loading` | n/a | `DP3.gone` | more than 20 sources can't come |
+  | HELPS | inside it | `DP6.none` | inside it | 10 rows at most, by D8 SH3 |
+  | FRESH | n/a: it opens on what the page has read | n/a | T-D10b-55 | n/a |
   | Undo's preview | the lists' place reads `RU3.loading`, Undo off | `none` | the line inside the dialog, Undo off | `left` or 200 rows, scrolling in the list |
   | "Why this score" | inside it | `MP1.noHistory` | inside it | `left: 30` |
   | CDEL | T-D10b-48 | today's dialog | T-D10b-48 | T-D10b-47 |
@@ -114,7 +119,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 **T-D10b-04 Hostile text on every surface**
 - Verifies: RU1, D10b-A6, MN1
-- [A] HX, or its one-line form, is shown escaped in each of these: a waiting item's text; the line in the chat after `/remember`; a box line and the message beside it; titles in every line of NOTE; a night's rows; LRN's title, summary, hint, text, each source's words, a reply's question, both arguments; the undo lists; the "This is wrong" dialog; the score's history; CDEL's memories and items; a provider's and a model's name.
+- [A] HX, or its one-line form, is shown escaped in each of these: a waiting item's text; the line in the chat after `/remember`; a box line and the message beside it; titles in every line of NOTE; a night's rows; LRN's title, summary, hint, text, each source's words, a reply's question, both arguments; the undo lists; the "This is wrong" dialog; the score's history; CDEL's memories and items; a provider's and a model's name; a project's name in HELPS; the folder's path of `guardFailed`.
 - [A] In LRN with HX in a source, `getAllByRole("button", { name: <Accept's key> })` finds svapna's own button only. The forged origin label is inside the quoted text, and the real label stands outside it.
 - [A] A click on any part of HX sends nothing and opens nothing. In a name, a tooltip and an announcement the marks are plain text.
 - [A] HX's 10,000 characters: a list row and an announcement hold at most 200 characters of it (M5 ES3), LRN holds all of it, wrapped.
@@ -132,11 +137,13 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | BOX, caret in the middle of typed text | PCH(p1) after W2X saved another box |
   | DP, a night's row | DCH with a new night on top; DST through all steps |
   | DP, the limit's field, half typed | DCH with another limit from W2X |
+  | HELPS open, on its heading | DCH with a new full window on top |
   | NIGHTP, the fourth learning | STAT(OK(C2)) after another learning was rejected |
   | LRN of HOLD, scrolled half way down | DCH that adds a source; STAT(OK(C2)) |
   | NOTE, its third line | DCH after the first line was settled in W2X |
   | A memory's page, "Why this score" open | DCH after a dream |
   | the undo dialog and CDEL, on Cancel | DCH, STAT(OK(C2)) |
+  | FRESH, on its safe button | DCH, STAT(OK(C2)) |
 
 - Expect: the element with focus is the same, the caret and the scroll position too, and an opened part stays open. The old content stays until the new is there. Typed text is never replaced. An open dialog keeps the content it was opened with until its button is pressed.
 - [A] The focused thing itself is gone: focus goes to the next row, else to the one before, else to the view's heading. Never to `body`.
@@ -144,7 +151,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 **T-D10b-06 Keyboard only, through everything**
 - Verifies: RU2, D10b-A8
-- [A] With `userEvent.keyboard` and no pointer, in one run: accept HOLD from NOTE; reject NEW with a choice for its orphans; undo the night; take back a rejection; answer CARD with each of its three buttons; change the limit; switch dreams off; add and remove a waiting item; save BOX; stop a run; open "Why this score"; delete a chat with one memory ticked. Every step can be reached by Tab, Shift+Tab, arrows, Enter, Space and Esc, and the daemon gets the same requests as by mouse.
+- [A] With `userEvent.keyboard` and no pointer, in one run: accept HOLD from NOTE; reject NEW with a choice for its orphans; undo the night; take back a rejection; answer CARD with each of its two buttons, once with the tick set by Space; change the limit; switch keeping the PC awake on and off; switch dreams off; add and remove a waiting item; save BOX; stop a run; open "Why this score" and "Is it helping?"; start dreams fresh; delete a chat with one memory ticked. Every step can be reached by Tab, Shift+Tab, arrows, Enter, Space and Esc, and the daemon gets the same requests as by mouse.
 - [A] On opening a page the focus is on its heading. Back and Esc return it to the row or button that opened it.
 - [A] Esc on DP, NIGHTP and LRN goes one page back, as Paril decided for the Memory page too (issue #254, which replaces M5 KB4). In a field it does nothing and keeps the text. In a dialog it closes the dialog only. With an answer running in c2, Esc on these pages sends no `chat.cancel`.
 - [A] Every dialog follows M5 T-M5-96: focus on Cancel, Enter presses only the focused button.
@@ -164,7 +171,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 **T-D10b-08 Small windows, large text, themes**
 - Verifies: RU4, RU2, D10b-A1
 - [R] Each view at 720x480, 1280x800 and 2560x1440, at 100% and 200% text, and at 125%, 150% and 200% Windows scaling, in light, dark and high contrast.
-- Expect: the page scrolls down only. Long words, titles and paths wrap. At 720x480 with 200% text each view's main button is on screen, or one Tab from where the focus lands: `CS1.on`, NOTE's first button, `DP5.now`, Accept once it is on (T-D10b-32), Undo, CDEL's Delete, BOX's Save.
+- Expect: the page scrolls down only. Long words, titles and paths wrap. At 720x480 with 200% text each view's main button is on screen, or one Tab from where the focus lands: `CS1.on`, NOTE's first button, `DP5.now`, Accept once it is on (T-D10b-32), Undo, CDEL's Delete, BOX's Save, both buttons of FRESH.
 - Expect in NOTE's case at that size: the message box and Stop stay on screen, and NOTE scrolls inside itself.
 - Expect in high contrast: every border, focus ring, tick and mark still shows, and no text sits on a colour the theme didn't choose.
 - [R] Cards use issue #249's three weights: a needs-you edge only where something waits for the user, and the accent on none of these views.
@@ -305,8 +312,8 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 ## Consent and settings (CS)
 
-**T-D10b-20 The card and its three buttons**
-- Verifies: CS1, D10b-G3, D10b-R1, MN2, D10b-A10
+**T-D10b-20 The card, its two buttons and its tick**
+- Verifies: CS1, D10b-G3, D10b-R1, MN2, MN3, D10b-A10
 - [A] Where, with SET-ASK:
 
   | Place | CARD |
@@ -317,25 +324,31 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | an onboarding chat, project settings, Memory pages | not there |
   | DP | leads the page |
 
-- [A] `enabled: null` with `ask: false` (under 3 finished tasks, or closed three times): not in the new-chat view, and still first on DP.
-- [A] `ask` turns true while c2 is open: nothing appears there. It turns true in the new-chat view: CARD appears and takes no focus.
+- [A] It is a step of setup: `enabled: null` with `ask: false`, since no key is saved: not in the new-chat view, and still first on DP. Once the key is saved and `ask` is true, it stands in the new-chat view, without a chat or a task before it.
+- [A] Nobody has to answer first: with CARD there, a message is typed and sent, and c1 starts. CARD isn't over it. The next empty new-chat view has CARD again, and so it is after ten chats, after OPEN-APP and 60 days later.
+- [A] `ask` turns true (DCH, since the key was saved here or in W2X, Q38) while c2 is open: nothing appears there. It turns true in the new-chat view: CARD appears and takes no focus.
+- [A] CARD has `CS1.on`, `CS1.no` and one tick, `CS1.keepAwake`, which is off while `keepAwake` is false. No third button, no Close and no "Not now". A press on the tick or its words sets it and sends nothing.
 - [A] Each button, on the card in the new-chat view:
 
-  | Button | Request | Then |
-  |---|---|---|
-  | `CS1.on` | one `dream.consent { enabled: true, providers: ["gemini"] }`, the names the card showed | CARD goes, `CS1.isOn` in POLITE, focus in the message box |
-  | `CS1.later` | one `dream.consentClosed`, no `dream.consent` | CARD goes; it is back when `ask` is true again the next day |
-  | `CS1.no` | one `dream.consent` with `enabled: false` | CARD goes, and doesn't come back by itself |
+  | Button | Tick | Request | Then |
+  |---|---|---|---|
+  | `CS1.on` | off | one `dream.consent { enabled: true, providers: ["gemini"], keepAwake: false }`, the names the card showed | CARD goes, `CS1.isOn` in POLITE, focus in the message box |
+  | `CS1.on` | set | the same with `keepAwake: true` | the same |
+  | `CS1.no` | off | one `dream.consent` with `enabled: false` and `keepAwake: false` | CARD goes, and doesn't come back by itself |
+  | `CS1.no` | set | the same with `keepAwake: true` | the same |
 
 - [A] Esc on CARD answers nothing: it stays. Closing the app with the card open sends nothing.
-- [A] The config can't be written: CARD stays with `CS1.failed` in it. Nothing on screen says that dreams are on. The next press sends it again.
+- [A] The config can't be written: CARD stays with `CS1.failed` in it, the tick as the user set it. Nothing on screen says that dreams are on. The next press sends it again.
 - [A] A double click sends one request. The answer comes from W2X first: CARD goes here too.
-- [A] On DP: with SET-ASK the card has `CS1.on` and `CS1.no`; with SET-OFF and SET-OTHER it has `CS1.on` only. `CS1.later` is never on that page (Q10).
+- [A] On DP: with SET-ASK the card has `CS1.on` and `CS1.no`; with SET-OFF and SET-OTHER it has `CS1.on` only (Q10). The tick is there in all three.
+- [A] The card comes back later, with SET-OFF and SET-OTHER and a stored `keepAwake: true`: the tick is set, since the user set it before (Q36). `CS1.on` sends true as it stands, and false once the user has taken the tick away. With a stored false it is off.
 - Runs: [A]. PR2, DP's rows PR3.
 
-**T-D10b-21 What the card says, and for whom**
+**T-D10b-21 What the card says, and for whom [P1]**
 - Verifies: CS2, CS1, D10b-R1, RU5
-- [A] With SET-ASK these keys are all on the card, in view without a press or a link: `CS2.sends` with the provider's name, `CS2.oldChats`, `CS2.key`, `CS2.cost`, `CS2.limit` with 150,000, `CS2.windows`, `CS2.awake`, `CS2.typedOnly`. The buttons come after them.
+- [A] With SET-ASK these keys are all on the card, in view without a press or a link: `CS2.sends` with the provider's name, `CS2.when`, `CS2.key`, `CS2.cost`, `CS2.limit` with 150,000, `CS2.windows`, `CS2.typedOnly`. Then come the tick with `CS1.keepAwake`, and the buttons.
+- [A] `CS2.oldChats` is there when the user has a chat already, and not on a fresh install without one (Q33).
+- [R] `CS2.when` says both times: at night, or in quiet moments and while svapna is open by day **[D6-P6]**. No sentence says that svapna keeps the PC awake, but the tick's own.
 - [A] Another limit in `dream.settings`: the card shows that one.
 - [A] SET-OTHER: `CS2.otherProvider` leads, naming `other` as new and `gemini` as agreed, and `CS1.on` sends both names. The models change while the card is open (DCH, `providers: ["third"]`): the card is drawn anew and says `CS2.changed`. A press before that sends the names that were on screen, and the card is back at once for the new one.
 - [A] A provider's name is hostile: shown escaped on the card, and sent as it came.
@@ -344,18 +357,32 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
 **T-D10b-22 No way round the card**
 - Verifies: D10b-A10, CS1, D10b-R1, CS3
-- [A] With each of SET-ASK, SET-OFF and SET-OTHER, press everything that can be pressed, in every view, `CS1.on` aside: every button, link, switch and menu row, `/dream now`, `/remember` and its "See the list", "Dream now", BOX's Save, the limit's field with 0 and 5,000,000. A crawler walks the pages and presses each control once, so a control added later is covered.
+- [A] With each of SET-ASK, SET-OFF and SET-OTHER, press everything that can be pressed, in every view, `CS1.on` aside: every button, link, switch, tick and menu row, keeping the PC awake and FRESH included, `/dream now`, `/remember` and its "See the list", "Dream now", BOX's Save, the limit's field with 0 and 5,000,000. A crawler walks the pages and presses each control once, so a control added later is covered.
 - Expect: no `dream.consent` with `enabled: true`, and no `dream.setSettings` that holds `enabled` with any value but false. Every control whose words offer to turn dreams on puts CARD on screen with the focus on its heading.
 - Runs: [A]. PR2 and PR3.
 
-**T-D10b-23 The two settings [P2]**
+**T-D10b-23 The three settings**
 - Verifies: CS3, D10b-P2, RU3
-- [A] At the foot of DP and nowhere else: whether dreams are on with `CS3.off`, and the nightly limit. No other control is there. The models show as text with `CS3.modelsInFile`.
+- [A] At the foot of DP and nowhere else: whether dreams are on with `CS3.off`, the nightly limit, and keeping the PC awake. No other control is there, and the app has no settings page for them. The models show as text with `CS3.modelsInFile`.
 - [A] `CS3.off` sends one `dream.setSettings { enabled: false }`, without a dialog. Then CARD leads the page, the foot has `CS3.on`, and `CS3.on` only shows CARD. A run that works at that moment stops by itself (T-D10b-41 shows it), and nothing is sent but the setting.
 - [A] The limit: 150,000 shown with separators. Rows: 0 (saved, with `CS3.zero`: no model call), 5,000,000 (saved), 5,000,001, -1, 1.5, empty, letters (`CS3.badLimit` at the field, not sent). FR's `badSetting` shows the same line. It is saved with its own button and never while typing.
+- [A] `CS3.keepAwake` shows `keepAwake` of `dream.settings`, off in SET-ON. On sends one `dream.setSettings { keepAwake: true }`, off the same with false, without a dialog. It works with SET-OFF and SET-ASK too, and dreams stay as they were. After it, the words for `input` and `idle` follow (T-D10b-42).
 - [A] A higher limit is saved: `CS3.fromNextNight` says that it counts from the next night (Q5). It shows for a raised limit only.
 - [A] The cost: with the default model `CS3.cost` shows, a fixed sentence with its date. With any other model there is no amount of money, only `usualTokens` and `CS3.priceUnknown` (Q27). The same on CARD.
 - [A] The config can't be written: the old values are back, with the error beside them.
+- Runs: [A]. PR3.
+
+**T-D10b-54 A story: from the key to the first note**
+- Verifies: CS1, CS2, CS3, NT1, DP5, D10b-G3, D10b-A10
+- [A] One window, one stateful FR, no reload:
+  1. 25 Dec, 18:00. A new home without a key. No CARD.
+  2. The key is saved. The empty new-chat view has CARD, with the tick off and without `CS2.oldChats`.
+  3. The user types a message and sends it. The chat starts, and CARD is not in it.
+  4. 19:00. A new chat: CARD is there again, now with `CS2.oldChats` (Q33). The user sets the tick and presses `CS1.on`: one `dream.consent` with `enabled: true`, `["gemini"]` and `keepAwake: true`. CARD is gone from here and from DP.
+  5. DP has `DP5.what`, and at its foot dreams on, 150,000 and keeping awake on.
+  6. The first night's run ends at 22:40. DP lists it at once. No NOTE and no number.
+  7. 26 Dec, 05:00, DCH: NOTE is there. CARD never came back.
+- Expect: at each step no other write than the one it names. Focus moves only by the user's own press.
 - Runs: [A]. PR3.
 
 ## The morning note (NT)
@@ -368,18 +395,21 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   |---|---|---|
   | a | OPEN-APP, on the start screen and with c2 open | there |
   | b | the window was BACK all night; FRONT at 08:00 | there |
-  | c | the window was open and in front all night, the PC was locked; the run ends at 22:40 (DCH) | there in the morning, without a click (Q12) |
-  | d | the same window, with a half-typed message in the box | there; text, caret and focus untouched |
+  | c | the window was open and in front all night, the PC was locked; the run ends at 22:40 (DCH) | not there at 22:40 or at 04:59; there at 05:00 (DCH), without a click (Q12) |
+  | d | the same window, with a half-typed message in the box | there from 05:00; text, caret and focus untouched |
+  | d2 | the PC slept at 05:00, and DCH comes on waking at 07:30 | there at 07:30 |
+  | d4 | the run's commit was at 02:00, and a restart finished it at 08:00 (DCH); `from` is 05:00 | there at 08:00 |
+  | d3 | FRONT at 23:30 on 25 Dec, and at 04:59 on 26 Dec | not there: `from` is still to come |
   | e | FRONT with no unseen note, or none at all | not there |
   | f | N3 is closed in W2X, then FRONT here | not there |
-  | g | N3 is on screen and the next night's note comes | one card, the new night first |
+  | g | N3 is still on screen on 27 Dec at 05:00, when NIGHT(4)'s note may be shown | one card, the new night first; until 05:00 only N3 |
   | h | FRONT three times in a row | there once, and announced once |
   | i | `dream.notes` fails | not there, no error in the chat; the next FRONT asks again |
-  | j | dreams were switched off after that night | there |
+  | j | dreams were switched off after that night | there, at 05:00 too (DCH) |
   | k | a memory page or DP is open | not over it; there on return to the chat |
   | l | an onboarding chat is open, which has no message box (O9) | not there |
 
-- Expect: `dream.notes` is asked at OPEN-APP, at FRONT and at DCH, and by no timer. Dates on the card are the nights' own.
+- Expect: `dream.notes` is asked at OPEN-APP, at FRONT and at DCH, and by no timer. A note whose `from` is still to come is never drawn on NOTE nor announced. Dates on the card are the nights' own.
 - Runs: [A]. PR2.
 
 **T-D10b-25 It never gets in the way**
@@ -388,7 +418,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - [A] When it appears the focus stays. Typing goes on in the box, Enter sends the message, Esc stops a running answer and leaves NOTE there, and Shift+Tab still changes the mode.
 - [A] From the box, Tab alone reaches NOTE's first line, past the box's own controls. Tab goes on through its lines and foot and then to the rest of the page.
 - [A] POLITE says `NT1.announce` once, a short line with the counts and not the whole note.
-- [A] Close: one `dream.noteSeen { run }` with the newest night shown, NOTE goes, and the focus is in the message box. On a failure it stays closed in this window and is back at the next OPEN-APP. "See all" sends the same one request and opens DP (Q14). Back from there: NOTE is gone. If the request fails, DP opens all the same. No other button of NOTE marks it seen.
+- [A] Close: one `dream.noteSeen { run }` with the newest night shown, never with one whose `from` is still to come, NOTE goes, and the focus is in the message box. On a failure it stays closed in this window and is back at the next OPEN-APP. "See all" sends the same one request and opens DP (Q14). Back from there: NOTE is gone. If the request fails, DP opens all the same. No other button of NOTE marks it seen.
 - Runs: [A]. PR2, "See all" PR3.
 
 **T-D10b-26 One card at a time, in order**
@@ -399,14 +429,14 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   |---|---|---|
   | c2 | a permission card | the permission card only; `y` answers it; then NOTE |
   | c2 | a permission card comes while NOTE is there, focus in NOTE | the permission card; NOTE steps aside unseen, focus goes where P2.6 puts it, and NOTE is back after the answer |
-  | new chat | SET-OTHER | CARD only; after any of its buttons NOTE |
+  | new chat | SET-OTHER | CARD only; after either of its buttons NOTE |
   | c2 | SET-OTHER | NOTE; CARD is never in a chat |
   | c2 | M5's hold line SN-5 | both: SN-5 is one line, not a card |
 
 - Expect: nothing is sent by stepping aside. `y`, `a` and `n` never act on NOTE.
 - Runs: [A]. PR2.
 
-**T-D10b-27 The ten kinds: words, button, end**
+**T-D10b-27 The eleven kinds: words, button, end**
 - Verifies: NT2, D10b-R2, D10b-R3, D10b-A3
 - [A] One night for each row, with one `needsYou` entry in its note, and the same in the list but for `merge` (Q15, Q16):
 
@@ -422,8 +452,10 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | `conflict` | NEW, TESTS | `NT2.conflict` with both titles | both texts whole, one after the other, each with a link to its page | one is changed or deleted |
   | `merge` | the user memory, then the two copies | `NT2.merge` | LRN of the user memory, with the two copies listed below, each with Delete (M5 DR2) | it is never on the list: T-D10b-52 |
   | `secret` | L1; and WAIT, on the bench | `NT2.secret`, without a title | L1's page; LRN of WAIT | the text is gone |
+  | `unchecked` | a file on the bench that no dream may check | `NT2.unchecked` | that memory's page | restored; reworded; deleted (Q39) |
 
 - Expect in each row: one line, one button, the title in quotation marks in its own element (M5 ES9, Q24). The button sends no write. After the end DCH comes and the line is gone from NOTE, from DP and from DREAMS' number, with no new night. For `merge` the line goes when the note is seen.
+- [A] "Open memory" for `codeGone` with PTR, which is stale in `bench/`, and for `unchecked`: M5's page of that memory opens with its whole text and the ways to edit, restore and delete it, and not an error or the list (D10a SM6). Saving an edit, a restore or a delete there takes the line away after DCH. A memory that is still being checked never opens there, but as LRN.
 - [A] A title that is null: the line reads `NT2.<kind>` with `NT2.untitled` in its place, never an empty pair of marks. An unknown kind reads `NT2.other` and opens DP.
 - [A] After the button's page is left with Back, the focus is on the next line of NOTE, or on "See all" after the last.
 - Runs: [A]. PR2, DP and DREAMS PR3.
@@ -529,16 +561,27 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 **T-D10b-36 The sidebar's number, and no Windows notification**
 - Verifies: NT7, DP1, D10b-G1
 - [A] DREAMS is one button right under "Memory", with `NT7.entry`. With three in `needsYou` it shows `NT7.needsYou` with 3, in words and in its accessible name. With none it has no number. There is never a dot.
-- [A] The number follows DCH in A and W2X, stays after NOTE is closed, and doesn't count what was learned. It isn't on "Memory", whose badge is M5's.
+- [A] The number follows DCH in A and W2X, stays after NOTE is closed, and doesn't count what was learned. An entry with `later: true` isn't counted: with three in `needsYou`, one of them `later`, it shows 2, and 3 after the DCH of 05:00. With only `later` ones there is no number. It isn't on "Memory", whose badge is M5's.
 - [A] A night ends, the note comes, a run fails: no Windows notification, no sound, no flash of the taskbar. FR sees no such command.
 - Runs: [A]. PR3; the last row PR2 too.
+
+**T-D10b-56 A dream that worked by day asks the next day [D6-P6]**
+- Verifies: NT1, NT7, DP1, D10b-A3
+- [A] One window and W2X on one stateful FR. SET-ON, no unseen note:
+  1. 26 Dec, 10:50. A dream works while the user types in c2. It ends at 11:00 (DCH), with a `needsYou` entry `accept` for HOLD and `from` 27 Dec 05:00.
+  2. For the rest of the day, FRONT every hour, OPEN-APP at 15:00, a new chat at 16:00: no NOTE, nothing announced, no number on DREAMS, in both windows.
+  3. 17:00. The user opens DP: the new night is on top, and "What needs you" has HOLD with its button, whole and at once. Back: still no NOTE and no number. Nothing was marked as seen.
+  4. 27 Dec, 05:00 (DCH): NOTE is there, and DREAMS has 1.
+- [A] The same, but the user accepts HOLD from DP at 17:00. On 27 Dec NOTE has no line for it, and DREAMS has no number.
+- Expect: the app sends no write but the Accept.
+- Runs: [A]. PR3; steps 1, 2 and 4 without DREAMS PR2.
 
 ## The Dreams page (DP)
 
 **T-D10b-37 The page from top to bottom, and the nights**
 - Verifies: DP1, D10b-G1, CS1, D10b-R2
-- [A] From DREAMS, with SET-OTHER and a run paused. In order: CARD, what needs you, what is on now, the nights, the settings. With SET-ON and nothing waiting the first two are absent, and no empty heading is left.
-- [A] "What needs you" is whole: eight entries, one of each kind but `merge`, with T-D10b-27's words and buttons, and not cut at six. It has those of old, seen nights.
+- [A] From DREAMS, with SET-OTHER and a run paused. In order: CARD, what needs you, what is on now, the nights, "Is it helping?" (T-D10b-43), the settings. With SET-ON and nothing waiting the first two are absent, and no empty heading is left.
+- [A] "What needs you" is whole: ten entries, one of each kind but `merge`, with T-D10b-27's words and buttons, and not cut at six. It has those of old, seen nights, and those with `later: true`: the page hides nothing.
 - [A] The nights are those of `dream.runs`, newest first, each with its date and one line:
 
   | The run | Its line |
@@ -620,7 +663,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 
   | Answer | Words | Way out, and what its press does |
   |---|---|---|
-  | `input` | `RU3.input` | "Dream now": `dream.now` |
+  | `input` | `RU3.input`; with `keepAwake: false` also `RU3.input.byDay` **[D6-P6]** | "Dream now": `dream.now` |
   | `task` | `RU3.task` | opens the chat whose task runs; with several, the newest |
   | `battery` | `RU3.battery` | "Dream now" |
   | `memoryHeld`, and `memory` while M5's status is `held` | `RU3.memoryHeld` | the Memory page with M5's card |
@@ -631,19 +674,67 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
   | `purge`, `purgeWaiting` | `RU3.purge` | none, and the words say that it goes on by itself |
   | `capUsed` | `RU3.capUsed` | the limit's field, focused, with `CS3.fromNextNight` (Q5) |
   | `alreadyRunning` | `RU3.alreadyRunning` | the run on top |
-  | `dreamStateUnavailable` | `RU3.dreamStateUnavailable` | the log button, and D1-P1's answer once Paril gave it (Q28) |
-  | `idle` with SET-ON | `RU3.idle` (Q4, Q31): before 22:00, after the night's run, and after Stop | "Dream now" |
+  | `dreamStateUnavailable`, `damaged` or `newerFormat` | `RU3.dreamStateUnavailable` | "Start dreams fresh", which opens FRESH (T-D10b-55), and the log button |
+  | `dreamStateUnavailable`, `guardFailed` | `RU3.dreamStateUnavailable` with the folder's path | the log button only |
+  | `idle` with SET-ON | `RU3.idle` (Q4, Q31): before 22:00, after the night's run, and after Stop; with `keepAwake: false` also `RU3.idle.byDay` **[D6-P6]** | "Dream now" |
   | an unknown one | `RU3.other` | "Dream now" |
 
 - Expect: the words and the way out are there together, in text, and one at a time. "Dream now" that answers another row puts that row's words in place. When the cause ends (DST), the words go by themselves.
+- [A] `keepAwake` changes while the page is open (DCH): the words of `input` and `idle` gain or lose their second part. No other row changes with it.
 - [A] The page is left open from 21:00 to 09:00: it goes from `idle` through `waiting`, `running` and back to `idle`, and the new night is on top of the list. No timer asked for it.
 - Runs: [A]. PR3.
+
+**T-D10b-43 "Is it helping?"**
+- Verifies: DP6, DP1, RU2, RU5, D10b-A11
+- [A] HELPS stands after the nights and before the settings, closed. DP sends no `dream.report` until it is opened; then one `dream.report {}`. Closed and opened again it is asked again.
+- [A] REP: `DP6.sentence` says that 3 dreams could be compared and that such numbers also move by chance. Then a table with three rows, newest first, each with the day, the project's name and both rates before and after. NIGHT(-20) reads 80% (24 of 30), then 55% (11 of 20). Below it `DP6.cutAndFilling` with 4 and 1, and `DP6.drops` with 1 of 6 beside 1 of 5.
+- [A] Rows:
+
+  | Row | `dream.report` | HELPS |
+  |---|---|---|
+  | a | no dream yet: all empty, `drops` null | `DP6.none`, no table and no empty heading |
+  | b | dreams, but no window is full: `filling: 2` | the sentence with 0, no table, the line with 2, `DP6.tooFew` for the drops |
+  | c | 10 windows, `compared: 10` | 10 rows |
+  | d | 10 windows, `compared: 11` | 10 rows, and the sentence says 11 (Q34) |
+  | d2 | two windows of one dream, in p1 and p2 | two rows, in the order of the answer; the sentence counts one dream |
+  | e | a rate with `tooFew` | `DP6.tooFew` in place of that rate; the other one is there |
+  | f | a rate with `noTests` | `DP6.noTests` in its place |
+  | g | `drops` null | `DP6.tooFew` in the line of the drops |
+  | h | a drop of 25 points, and a rise | both are plain rows, told by their numbers only |
+  | i | DSU(`damaged`) | `RU3.dreamStateUnavailable` with its way out |
+  | j | -32603 | the error line and Try again, inside HELPS; the rest of DP works |
+
+- Expect in each row: no percentage without its counts. No advice, no button in the table, and no word that a drop led to anything or that a number proves something. Nothing is told by colour, arrow or icon alone.
+- [A] The table is a table for a screen reader: each column has a header, and each row is named by its day and project.
+- [R] At 720x480 with 200% text all of a row can be read, and the page doesn't scroll sideways.
+- Runs: [A] + [R]. PR3.
 
 **T-D10b-44 Before the first night**
 - Verifies: DP5, RU3, D10b-A1
 - [A] `dream.runs` is empty, SET-ON: `DP5.what` in three lines and "Dream now" (`DP5.now`). A press sends `dream.now`, and T-D10b-42 holds for the answer. No heading for nights or for what needs you.
 - [A] The same with SET-ASK and SET-OFF: CARD leads, the three lines are below it, and "Dream now" isn't there: the way to a first dream is the card.
 - [A] The first run starts: the empty text goes and the run is on top. It ends `empty`: there is one night in the list, and the empty text doesn't come back.
+- Runs: [A]. PR3.
+
+**T-D10b-55 "Start dreams fresh"**
+- Verifies: RU6, RU3, RU2, D10b-A12
+- [A] With DSU(`damaged`) and DSU(`newerFormat`), DP has the button. With `guardFailed` it doesn't, and there is no other way to FRESH. While dream state can be read, it is nowhere.
+- [A] FRESH is built as M5's "Start memory fresh" (T-M5-73). It has `RU6.goes`: what was being checked or noted, the scores, the nights, and what the user rejected before it was a memory, which may come up once more. `RU6.stays`: every memory and the settings. `RU6.files`: the old files are set aside, hold words from the user's chats, and go with the next chat they delete or after 30 days **[D1-P2]**. `RU6.tonight`: tonight's limit then counts as used up.
+- [A] The safe button is first and has the focus. It, Esc and Enter on it send nothing, and the focus is back on the button that opened FRESH.
+- [A] The other button: one `dream.startFresh { seen: "damaged" }`, the reason that DP showed (Q35). A double click sends one. While it runs, both buttons are off.
+- [A] Results:
+
+  | FR answers | Then |
+  |---|---|
+  | `{}`, DCH | FRESH closes, `RU6.done` in POLITE, the focus is on DP's heading |
+  | `notAllowed`, and dream state can be read again | FRESH closes, DP is read again and shows what is true; no second request |
+  | `notAllowed`, and it is `newerFormat` by now | the same; the button is there again, and its press sends `newerFormat` |
+  | `held`, `notReady`, `busy`, -32603 | the line in FRESH, which stays; a new press sends it again |
+
+- [A] The page after it: what needs you is absent, the nights are empty, `DP5.what` shows, HELPS opens with `DP6.none`, and the foot has the same three settings as before. CARD isn't there: the yes still holds. "Dream now" gives `capUsed`, and its words say that a new limit counts from the next night.
+- [A] W2X has FRESH open too when A starts fresh: its press gives `notAllowed`, as above.
+- [A] The connection drops after the press: nothing is sent again by itself, and after the reconnect DP shows what is true.
+- [A] M5's Memory page is as before, with every memory.
 - Runs: [A]. PR3.
 
 ## On the Memory pages (MP)
@@ -718,10 +809,10 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - Runs: [A]. PR3.
 
 **T-D10b-49 The story of one morning**
-- Verifies: NT1, NT2, NT3, NT4, NT5, DP1, DP3, DD1, MN2
+- Verifies: NT1, NT2, NT3, NT4, NT5, NT7, DP1, DP3, DD1, MN2
 - [A] One window, one stateful FR, no reload:
-  1. 25 Dec 21:30. c2 is open with half a sentence in the box. The window is left like that. The night runs, and N3's note is stored at 22:40.
-  2. 26 Dec 08:00. NOTE is above the box, the half sentence is there, and it is finished and sent without touching NOTE.
+  1. 25 Dec 21:30. c2 is open with half a sentence in the box. The window is left like that. The night runs, and N3's note is stored at 22:40 (DCH). Nothing shows, and DREAMS has no number.
+  2. 26 Dec 05:00 (DCH). NOTE is above the box, and DREAMS has 1. At 08:00 the user is back: the half sentence is there, and it is finished and sent without touching NOTE.
   3. HOLD: "See it", all parts on screen, Accept. NOTE has the next line focused.
   4. NEW: "This is wrong", the text, the dialog, the press. NOTE's line is gone.
   5. "Undo this night" is offered with 25 Dec. The preview lists WAIT and HOLD under goes and FADE under comes back; NEW, already rejected, is under stays as `gone`. Undo.
@@ -733,19 +824,22 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 ## Added with the answers
 
 **T-D10b-50 A change in one window reaches the other**
-- Verifies: NT1, NT7, CS1, RU3, D10b-A9
+- Verifies: NT1, NT7, CS1, CS3, RU3, RU6, D10b-A9
 - [A] A and W2X on one stateful FR, which pushes `dream.changed {}` to both after each change (Q3). Each row is done in A, with W2X showing the view named:
 
   | In A | W2X shows | W2X afterwards |
   |---|---|---|
-  | yes, no, "Not now" | CARD | CARD is gone |
-  | "Keep dreams off" in the settings, a new limit | DP's foot | the new values, CARD on top after off |
+  | the key is saved | the new-chat view, empty | CARD |
+  | yes, no | CARD | CARD is gone |
+  | dreams off in the settings, a new limit, keeping the PC awake | DP's foot | the new values, CARD on top after off |
   | Close or "See all" on NOTE | NOTE | NOTE is gone, focus untouched |
   | Accept of HOLD | LRN of HOLD; DREAMS | `NT3.accepted`; one less |
   | reject of WAIT; of a candidate | NOTE; LRN | the line is gone; "Take back" |
   | "Take back" | LRN | as before the rejection |
   | Undo | the open Undo dialog; NIGHTP | the dialog stays as drawn, its press gives `alreadyUndone`; the rows as they are now |
-  | a run is applied | DP; the start screen | a new night on top; NOTE |
+  | a run is applied | DP; the start screen | a new night on top; no NOTE yet |
+  | nothing: it is 05:00 | the start screen; DREAMS | NOTE; the number |
+  | "Start dreams fresh" | DP | T-D10b-55's page after it |
 
 - Expect: W2X reads again only what it shows, once for each push, and sends no write. Ten pushes in a row lead to no more than two reads of each kind. A push while disconnected isn't missed: the reconnect reads again.
 - [A] Without any push nothing is asked: an hour of fake time sends nothing.
@@ -755,7 +849,7 @@ These are part of the spec (D10a SM1, SM2; D9 M3; D6 N5). They stand here and no
 - Verifies: MP3, RU2, RU1
 - [A] `dream.marks { projectId: "p1" }` answers TESTS and FADE as `fading`, TESTS as `notWorking`, PTR and one with a null title as `stale` (Q22).
 - Expect: it is asked once, after the tree's first paint. TESTS' rows, under each parent and in the filter's list, have `MP3.fading` and `MP3.notWorking` beside M5's marks, FADE `MP3.fading`. In a row's accessible name they come before the title.
-- Expect: the stale ones stand under a heading of their own, `MP3.staleTitle`, after the tree and not in it, with their titles, or `NT2.untitled`. Each opens its LRN (Q30). They aren't in M5's count of memories or in its filter. With none, the heading isn't there.
+- Expect: the stale ones stand under a heading of their own, `MP3.staleTitle`, after the tree and not in it, with their titles, or `NT2.untitled`. Each opens its memory's page (D10a SM6). They aren't in M5's count of memories or in its filter. With none, the heading isn't there.
 - [A] The user page asks without `projectId` and shows only marks of the user scope. `left: 30`: `MP3.more`.
 - [A] It fails: the tree is as in M5, without marks, heading or error. DCH: it is asked again, and focus, opened branches and scroll stay.
 - [A] Under HELD the marks show; where M5 draws no tree, nothing of this does.
@@ -800,13 +894,13 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 7 | Preferences box in the project's settings, with a pasted line | L | 1 |
 | 8 | Preferences box in project setup, refused at line 3 | S | 1 |
 | 9 | Preferences box: can't be read | | 1 |
-| 10 | Consent card in the new-chat view | L H S | 2 |
+| 10 | Consent card in the new-chat view: two buttons, the tick off | L H S | 2 |
 | 11 | Consent card for another provider | | 2 |
 | 12 | Consent card: the yes couldn't be saved | | 2 |
-| 13 | The two settings, with the cost sentence | L S | 3 |
+| 13 | The three settings, with the cost sentence | L S | 3 |
 | 14 | Note above the message box: N3 | L H S | 2 |
 | 15 | Note on the start screen | | 2 |
-| 16 | Note: all ten kinds, two shots since six fit | | 2 |
+| 16 | Note: all eleven kinds, two shots since six fit | | 2 |
 | 17 | Note: five nights | | 2 |
 | 18 | A chat with a permission card while a note waits | | 2 |
 | 19 | Action habit: Accept still off | L H S | 2 |
@@ -819,7 +913,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 26 | Dreams page: what needs you, a run, nights | L H S | 3 |
 | 27 | Dreams page: dreams off, card on top | | 3 |
 | 28 | Dreams page: before the first night | S | 3 |
-| 29 | Dreams page: each row of RU3, one strip each | | 3 |
+| 29 | Dreams page: each row of RU3, one strip each; `input` and `idle` with keeping awake on and off, `dreamStateUnavailable` with and without "Start dreams fresh" | | 3 |
 | 30 | Dreams page: loading | | 3 |
 | 31 | Dreams page: one part failed | | 3 |
 | 32 | Dreams page: disconnected | | 3 |
@@ -829,6 +923,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 36 | One learning, rejected, with "Take back" | | 2 |
 | 37 | One learning with hostile text | S | 2 |
 | 38 | "Compare": two memories | | 2 |
+| 39 | "Is it helping?": REP, and too few | L H S | 3 |
 | 40 | A memory's page with its score and "Why this score" open | L H | 3 |
 | 41 | The memory list: two marks on rows, the stale ones under their own heading | | 3 |
 | 42 | Delete dialog: memories, items, what goes, what stays | L H S | 3 |
@@ -838,12 +933,15 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | 46 | One learning, never debated: no arguments | | 2 |
 | 47 | One learning: the text changed before Accept | | 2 |
 | 48 | Note: the merge offer, and its page with the two copies | | 2 |
+| 49 | "Start dreams fresh": the dialog | L H S | 3 |
+| 50 | Dreams page right after a fresh start | | 3 |
+| 51 | Consent card: the tick set, on an install without a chat | | 2 |
 
 **Not covered here, by design.** What the daemon does behind each method (D10a, D9, D6 and M4 test that), the words themselves (Paril), and real layout in an automatic test: jsdom has none, so "on screen" is a stand-in in [A] and checked by hand in [R].
 
 ## Coverage map (spec rule to cases)
 
-53 cases. The numbers are T-D10b cases. A script made this table from the "Verifies" lines.
+56 cases. The numbers are T-D10b cases. A script made this table from the "Verifies" lines.
 
 | Rule | Cases |
 | --- | --- |
@@ -856,45 +954,49 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | WL3 | 14 |
 | PB1 | 17, 19 |
 | PB2 | 18 |
-| CS1 | 01, 20, 21, 22, 26, 37, 50 |
-| CS2 | 21 |
-| CS3 | 22, 23 |
-| NT1 | 24, 25, 26, 28, 29, 49, 50 |
+| CS1 | 01, 20, 21, 22, 26, 37, 50, 54 |
+| CS2 | 21, 54 |
+| CS3 | 22, 23, 50, 54 |
+| NT1 | 24, 25, 26, 28, 29, 49, 50, 54, 56 |
 | NT2 | 27, 28, 29, 30, 49, 52 |
 | NT3 | 31, 32, 49, 53 |
 | NT4 | 34, 35, 49 |
 | NT5 | 33, 40, 46, 49, 53 |
 | NT6 | 28, 30 |
-| NT7 | 36, 50, 52 |
-| DP1 | 36, 37, 49, 52 |
+| NT7 | 36, 49, 50, 52, 56 |
+| DP1 | 36, 37, 43, 49, 52, 56 |
 | DP2 | 38, 52 |
 | DP3 | 39, 40, 49 |
 | DP4 | 41, 42 |
-| DP5 | 44 |
+| DP5 | 44, 54 |
+| DP6 | 43 |
 | MP1 | 45 |
 | MP2 | 46, 53 |
 | MP3 | 45, 51 |
 | DD1 | 47, 48, 49 |
 | RU1 | 04, 12, 18, 39, 51 |
-| RU2 | 05, 06, 07, 08, 10, 16, 17, 25, 31, 33, 34, 41, 45, 51 |
-| RU3 | 03, 13, 14, 19, 23, 41, 42, 44, 48, 50 |
+| RU2 | 05, 06, 07, 08, 10, 16, 17, 25, 31, 33, 34, 41, 43, 45, 51, 55 |
+| RU3 | 03, 13, 14, 19, 23, 41, 42, 44, 48, 50, 55 |
 | RU4 | 08 |
-| RU5 | 02, 21 |
+| RU5 | 02, 21, 43 |
+| RU6 | 50, 55 |
 | D10b-A1 | 03, 08, 42, 44 |
 | D10b-A2 | 09, 11, 12 |
-| D10b-A3 | 24, 26, 27, 28, 29 |
+| D10b-A3 | 24, 26, 27, 28, 29, 56 |
 | D10b-A4 | 32 |
 | D10b-A5 | 34, 35 |
 | D10b-A6 | 04, 39 |
 | D10b-A7 | 47 |
 | D10b-A8 | 06, 07 |
 | D10b-A9 | 05, 16, 19, 50 |
-| D10b-A10 | 01, 20, 22 |
+| D10b-A10 | 01, 20, 22, 54 |
+| D10b-A11 | 43 |
+| D10b-A12 | 55 |
 | D10b-P1 | 02 |
 | D10b-P2 | 23 |
 | D10b-G1 | 36, 37 |
 | D10b-G2 | 24, 25 |
-| D10b-G3 | 20 |
+| D10b-G3 | 20, 54 |
 | D10b-G4 | 14 |
 | D10b-G5 | 09 |
 | D10b-R1 | 20, 21, 22 |
@@ -903,7 +1005,7 @@ By `scripts/tests/ui-shots.ps1`, on stubbed data, each view and state once. All 
 | D10b-R4 | 13, 42 |
 | MN1 | 04, 30, 38, 39 |
 | MN2 | 20, 25, 49 |
-| MN3 | 47, 48 |
+| MN3 | 20, 47, 48 |
 | MN4 | 32, 33, 46, 53 |
 
 ## Answered
@@ -919,9 +1021,9 @@ The planner settled these on 22 Dec 2026. The cases follow the answers.
 - **Q7** Small letters at the very start; Enter or Tab fills in, Esc closes only the list (CP1).
 - **Q8** Without a chat `/remember` makes one first; the onboarding chat refuses it (CP1).
 - **Q9** The line about dreams being off follows the settings of the moment (CP2).
-- **Q10** No "Not now" on the Dreams page, and "Keep dreams off" only while unanswered (CS1).
+- **Q10** On the Dreams page "Keep dreams off" shows only while unanswered. Since Paril's answer to D10a-P2, 23 Dec, "Not now" is nowhere (CS1).
 - **Q11** The note waits while a permission card or the consent card is there (NT1).
-- **Q12** The note also appears when it arrives (NT1).
+- **Q12** The note also appears in a window left open. Since 23 Dec it does so at the 05:00 from which it may be shown, not when it arrives (NT1, D10a NO7).
 - **Q13** Unseen notes only, without what is no longer true; foot and tokens don't count toward the six (NT2).
 - **Q14** Changed: "See all" marks the note seen too (NT1): 25.
 - **Q15** As used: both texts whole for "Compare", the live memory for `titleTaken`, the scope's list for `rootFull`: 27.
@@ -937,10 +1039,17 @@ The planner settled these on 22 Dec 2026. The cases follow the answers.
 - **Q25** The waiting list shows also while memory is on hold or can't be read (WL3).
 - **Q26** The button carries the date of the night that can be undone (NT4).
 - **Q27** Another model gets the usual tokens and "price not known" (CS3).
-- **Q28** The log button, and D1-P1's answer, which is still Paril's (RU3).
+- **Q28** The log button, and since Paril's answer to D1-P1, 23 Dec, "Start dreams fresh" (RU3, RU6): 42, 55.
 - **Q29** As used: both answers carry `commit` (D10a SM2).
 - **Q30** As used: `dream.items` has the fields of `learnings` (D10a SM1).
 - **Q31** Accepted: "the next night" in both (RU3).
 - **Q32** Accepted: `gone: true` and no title (D10a NO4).
+- **Q33** As used, like Q34 to Q39 settled on 23 Dec 2026: whether there are old chats comes from the app's own list (CS2): 21, 54.
+- **Q34** The sentence of "Is it helping?" counts every dream with a full window, not only those in the table (D8 SH3, DP6): 43.
+- **Q35** `dreamStateUnavailable` has `why`, and for `guardFailed` the `path` (D10a SM1): 42, 55.
+- **Q36** The tick shows the stored setting, off at first, and either answer stores it (CS1): 20.
+- **Q37** What needs the user and stands in no note counts in the sidebar; only `later` ones don't (D10a NO7): 36.
+- **Q38** `dream.changed` tells every window that the question is there (D10a CO1): 20, 50.
+- **Q39** The eleventh kind is `unchecked` (NT2): 27.
 
-T-D10b-43 and screenshot 39 are gone: the table "Is it helping?" isn't shown to users (D8-P1, recommended answer (a)). Under (b) they come back from commit ddd0fc7.
+Paril chose (b) for D8-P1 on 23 Dec 2026, so T-D10b-43 and screenshot 39 are back, rewritten for DP6.

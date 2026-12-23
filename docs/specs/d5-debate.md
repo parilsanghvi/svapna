@@ -56,11 +56,11 @@ The part of a dream that decides. It takes what Stage A found, puts together wha
 - **SO5 Not again without news.** After a debate, a candidate is debated again only once it has a new source.
 - **SO6 After the user's rejection** (Q10): a `rejectedBefore` candidate needs 3 sources sent after the rejection, or the kind's number if that is higher, and at least two of them `typed`. When the user says it again with `/remember`, one is enough. The skeptic is always told.
 - **SO7 Expiry.** A candidate with no new source for 20 active days, or 60 calendar days in a project nobody opens, is dropped, and the trace says so. An item of the waiting list leaves with it. What the user rejected never expires.
-- **SO8 A correction said once** (D5-P2). A `typed` source is a correction when its message is the one that corrected its task (D2 CO3 `words`), or when its observation carries D4's `corrects_agent` hint, which also covers words typed while the task is still open. A reply isn't one, and neither is a task corrected through git alone. Such a memory isn't `stated`, and it waits its three days on the bench like any other.
+- **SO8 A correction said once** (D5-P2). A `typed` source is a correction when its message is recorded as a `words` correction (D2 CO3), whichever task that corrects, or when its observation carries D4's `corrects_agent` hint, which also covers words typed while the task is still open. A reply isn't one, and neither is a task corrected through git alone. Such a memory isn't `stated`, and it waits its three days on the bench like any other.
 
 ## Candidates (CA)
 
-- **CA1 A candidate** has: id, project, kind, state, claim, sources (each with chat, task, message, origin, snippet, question, day), the evidence hash of its last debate and that verdict, the accepted text, `rejectedBefore`, contradicting observations, and `item` when it came from the waiting list.
+- **CA1 A candidate** has: id, project, kind, state, claim, sources (each with chat, task, message, origin, snippet, question, day), the evidence hash of its last debate and that verdict, the accepted text, `rejectedBefore` with the id of what it was matched to, contradicting observations, and `item` when it came from the waiting list.
 - **CA2 States:** `ungrouped`, `open` (with the last verdict, if there was a debate), `benched` (its record stays while the memory is on the bench), `refused` (rejected by the debate) and `rejectedByUser` (D10a).
 - **CA3 At most 20 sources** are kept with their text. The ledger keeps the full list (S25).
 - **CA4 `refused`** is kept for 20 active days with its reason, so the same evidence can't start again. New evidence reopens it. It isn't a rejection by the user and is never told to the skeptic as one.

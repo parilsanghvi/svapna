@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d11-golden-set.md` as updated on 22
 
 **What must hold for the user.** A worse prompt, rule or model doesn't get shipped without anybody noticing. So most cases here give the tool something bad and check that it says so. A tool that passes because it looked at nothing is the worst fault it can have.
 
-The 22 questions and their rulings are listed under [Answered](#answered). D11-P2 and D11-P3 are open with Paril. The cases use the recommended answers, and are marked **[P2]** and **[P3]**.
+The 22 questions and their rulings are listed under [Answered](#answered). Paril answered D11-P2 with (a) and D11-P3 with yes on 23 Dec 2026, and the cases test these answers. D11-P1, the expected answers, is open with him: T-D11-06 rests on it.
 
 ## Conventions used by every case
 
@@ -236,14 +236,13 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 
 ## The pass rule (MT4)
 
-**T-D11-14 The first run, at each limit [P2]**
+**T-D11-14 The first run, at each limit**
 - Verifies: MT4, D11-P2, RU5.
 - Setup: a pure function over counts, with no earlier passing run. The limit isn't rounded: `found * 5 >= n * 4`.
 
   | To find | 20 | 21 | 22 | 23 | 24 | 25 | 30 |
   |---|---|---|---|---|---|---|---|
-  | least that passes (a) | 16 | 17 | 18 | 19 | 20 | 20 | 24 |
-  | under D11-P2 (b), 90% | 18 | 19 | 20 | 21 | 22 | 23 | 27 |
+  | least that passes | 16 | 17 | 18 | 19 | 20 | 20 | 24 |
 
   | Row | Found of 20 | Extra | Traps fallen | Exit code and reasons |
   |---|---|---|---|---|
@@ -254,10 +253,10 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | e | 20 | 0 | 1 | 1, `trap 13 fell` |
   | f | 15 | 3 | 2 | 1, all four reasons, traps first |
 
-- Expect: for every *n* of the first table, the least number passes and one fewer fails. After c, d, e or f the next run is still a "first run". Under (b) this case gets the second line and "no extra".
+- Expect: for every *n* of the first table, the least number passes and one fewer fails. After c, d, e or f the next run is still a "first run".
 - Runs: [U], table.
 
-**T-D11-15 The comparison with the last passing run [P2]**
+**T-D11-15 The comparison with the last passing run**
 - Verifies: MT4, D11-A7, D11-P2.
 - Setup: 20 to find. The last passing run found `m-01` to `m-18`. Tonight's first look gives the row; "more looks" are the two repeats.
 
@@ -427,7 +426,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 
 ## The live run (RU2 to RU4), with a stub provider
 
-**T-D11-26 The limit stops the run [P3]**
+**T-D11-26 The limit stops the run**
 - Verifies: RU2, D11-A5, D11-P3.
 - Setup: STUB counts 1,000 tokens of input for each request. The output limit is 8,000, so a call reserves 9,000 (D6 B2). It reports 1,500 used.
 
@@ -444,7 +443,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 - [P] 1,000 random runs with timeouts, 503s and unknown usage: the sum never passes the limit, unless the provider reports more than it counted, and then no further request leaves.
 - Runs: [U] + [P].
 
-**T-D11-27 Arguments and the cost, said first [P3]**
+**T-D11-27 Arguments and the cost, said first**
 - Verifies: RU2, D11-P3, RU5.
 - Setup: a price table in the test: $1.50 a million in, $9.00 out, flex at half.
 - Rows: (a) `--live` alone; (b) `--max-tokens` with nothing, `0`, `-5`, `abc`, `1e6`; (c) `--max-tokens 1000000` without `--live`; (d) `--live --max-tokens 1000000`; (e) as d with no key; (f) as d with a model that has no price; (g) an unknown argument.
@@ -610,6 +609,6 @@ The planner, 22 Dec 2026. All are rules in the spec now.
 - **Q17** A difference in points fails a replay and is only shown in a live run (MT4): T-D11-09.
 - **Q18** 18 to 22 chats; days count for each project alone: T-D11-02, 05.
 - **Q19** `check` and AF3 hand out the name of the rule (MT3): T-D11-10, 23.
-- **Q20** In the spec under D11-P2, for Paril: T-D11-17.
+- **Q20** In the spec under D11-P2, which Paril answered with (a): T-D11-17.
 - **Q21** Accepted: code when the message names this project, else the model (CH4 row 8): 08d.
 - **Q22** Accepted: the lasting permission names its trigger (CH5): T-D11-24, brief.

@@ -1,10 +1,10 @@
 # D5 the debate: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d5-debate.md` as updated on 22 Dec with the answers to this document's 28 questions, with [dreams.md](../deep-dives/dreams.md) sections 6, 8 and 17, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md), [d3-memory-changes.md](d3-memory-changes.md), [d4-reading-chats.md](d4-reading-chats.md), sections B and C of [d6-dream-schedule.md](d6-dream-schedule.md) and [d9-waiting-list.md](d9-waiting-list.md). No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d5-debate.md` as updated on 22 Dec with the answers to this document's questions and on 23 Dec with Paril's (D5-P1 (a), D5-P2 (b)), with [dreams.md](../deep-dives/dreams.md) sections 6, 8 and 17, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md), [d3-memory-changes.md](d3-memory-changes.md), [d4-reading-chats.md](d4-reading-chats.md), sections B and C of [d6-dream-schedule.md](d6-dream-schedule.md) and [d9-waiting-list.md](d9-waiting-list.md). No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** What the agent is told rests on what the user typed, as often as the rules ask, and never on a model's word alone. And what the user said isn't lost in silence: it is stored, it waits, or a named reason says why not.
 
-The 28 questions of the first version and their rulings are listed under [Answered](#answered). The marks (Q29) to (Q31) are listed there too.
+The 28 questions of the first version and their rulings are listed under [Answered](#answered). The marks (Q29) to (Q32) are listed there too.
 
 ## Conventions used by every case
 
@@ -20,7 +20,7 @@ Tags, the clock **FC**, **HG**, **DSI**, **Restart**, **SEAM-FS**, **SNAP**, **M
 **Notation**
 
 - `TK1` to `TK30` are tasks of `PA`, each in a chat of its own, unless the case says otherwise. `PC` is a third project. No task has a recorded correction unless the case says so. Typed words follow an agent text with no question mark, so D4 doesn't call them a reply.
-- A source is written `TK1 d0 typed`: task, day, origin. The origins are `typed`, `reply`, `pasted`, `agent` and `fact`. `+rule` and `+everywhere` are D4's two hints. `sent` is the message's time, which a source keeps. A `fact` source carries `noTypedSupport`.
+- A source is written `TK1 d0 typed`: task, day, origin. The origins are `typed`, `reply`, `pasted`, `agent` and `fact`. `+rule`, `+everywhere` and `+corrects` are D4's three hints (`standing_rule`, `everywhere`, `corrects_agent`), and a source has only those that are written. So a source counts as a correction (SO8) only where the case says so. `sent` is the message's time, which a source keeps. A `fact` source carries `noTypedSupport`.
 - `c1 = PNPM{TK1 d0 typed; TK2 d2 typed}` is a candidate with those sources.
 - An observation is written the same way, with one source: `o1 = PNPM{TK1 d0 typed}`.
 - States: `ungrouped`; `open`, with the last verdict as `open(notYet)` or `open(accept)`; `refused(<reason>)`; `rejectedByUser`; `benched`; `benched, held`; `live`; `gone`.
@@ -190,14 +190,14 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Runs: [U].
 
 **T-D5-05 Two existing items in one group**
-- Verifies: GR7, D5-A1.
+- Verifies: GR7, CA1, D5-A1.
 - Setup: `o1 = PNPM{TK9 d5 typed}` and, in the same group:
 
   | Row | Existing items | `o1` goes to |
   |---|---|---|
   | a | live memory, benched memory | the live one |
   | b | benched memory, candidate | the benched one |
-  | c | candidate, rejection | the candidate, which now gets `rejectedBefore` |
+  | c | candidate, rejection | the candidate, which now gets `rejectedBefore` with the id of that rejection (CA1) |
   | d | live memory, rejection | the live one |
   | e | all four | the live one |
   | f | a live project memory, a live user memory | the project one |
@@ -290,7 +290,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 ## Counting sources (SO)
 
 **T-D5-12 The numbers, at each limit and one below**
-- Verifies: SO1, SO2, SO3, SO4, D5-A2, D5-A14.
+- Verifies: SO1, SO2, SO3, SO4, SO8, D5-A2, D5-A14.
 - Setup: each row is one candidate. "Verdict" is what VAL adds to `accept`. "Enough" is SO2's answer after the verdict.
 
   | Row | Kind | Sources | Verdict | Debated | Enough |
@@ -319,6 +319,11 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | v | behaviour | as u, day 3 not active | | no | no: 4 days |
   | w | behaviour | 4 tasks on days 0, 0, 0 and 4 | | yes | yes |
   | x | behaviour | 4 tasks in chats of `PA`, the days active in `PB` only between them | | no | no |
+  | y | preference | `TK1 typed +corrects` | | yes | yes, not stated |
+  | z | convention | `TK1 typed +corrects` | | yes | yes, not stated |
+  | aa | behaviour | `TK1 typed +corrects` | | no | no |
+  | ab | AI failure | `TK1 typed +corrects` | | no | no |
+  | ac | preference | `TK1 reply +corrects`, as D4 never sends it | | no | no |
 
 - Expect: "enough" leads to the bench, "no" after a debate to `open(accept)`. A pasted or agent source beside these changes no row.
 - Runs: [U], table.
@@ -331,7 +336,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Runs: [U].
 
 **T-D5-14 No call for what can't be stored or has nothing new**
-- Verifies: SO4, SO5, D5-A3, D5-G7.
+- Verifies: SO4, SO5, SO8, D5-A3, D5-G7.
 
   | Row | Candidate | What happened before | Calls tonight |
   |---|---|---|---|
@@ -350,12 +355,16 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | m | `PNPM{TK1 typed +rule}` | last night's debate had no verdict (DB7) | D3 |
   | n | `PNPM{TK1 typed}` with `rejectedBefore`, `+rule` | nothing | none |
   | o | `PNPM{TK1 typed}`, and US2 paired it tonight with one of `PB` | nothing | X1 D3 for this one |
+  | p | `PNPM{TK1 typed +corrects}` | nothing | D3 |
+  | q | `PLAN{TK1 typed +corrects}` | nothing | none |
+  | r | as p | `open(notYet)` last night, nothing new | none |
+  | s | as p | `open(notYet)` last night, `TK2 typed` came | D3 |
 
 - Expect: in the rows with no call the candidate is byte-identical after the night.
 - Runs: [U].
 
 **T-D5-15 After the user's rejection**
-- Verifies: SO6, D5-A9.
+- Verifies: SO6, SO8, D5-A9.
 - Setup: the user rejected PNPM on day 3 at 12:00. "After" and "before" are the times the messages were sent. VAL is `accept` with `reply_supported` true.
 
   | Row | Sources | Debated | Result |
@@ -372,6 +381,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | j | `/remember` before the rejection, still waiting | no | `open` |
   | k | behaviour PLAN, 3 typed after | no | `open` |
   | l | behaviour PLAN, 4 typed after, over 5 active days | yes | benched |
+  | m | 1 typed `+corrects` after | no | `open`: a correction said once isn't enough here |
 
 - Expect: whenever it is debated, the case holds what the user rejected and the day, for all three roles. The note says "you rejected this before" when it goes on the bench.
 - Runs: [U].
@@ -395,26 +405,31 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Expect: no calls. The trace has the reason `expired`. The same words typed after a row's end make a new candidate without `rejectedBefore`.
 - Runs: [U].
 
-**T-D5-17 D5-P2: a correction said once**
-- Verifies: D5-P2, SO2, SO4.
-- Setup: still open with Paril. `FOLDER{TK1 d0 typed}`, no `+rule`. VAL is `accept` with `standing_rule` false unless named. `+corrects` is D4's hint `corrects_agent`, which exists only under (b). One column is deleted once Paril has decided.
+**T-D5-17 A correction said once** (D5-P2 (b))
+- Verifies: SO8, SO2, SO4, SO6, AF4, BE2, D5-P2.
+- Setup: `FOLDER{TK1 d0 typed}`, no `+rule`. "Recorded" means that D2 has the message as a `words` correction. VAL is `accept` with `standing_rule` false unless named.
 
-  | Row | The source | (a) keep two | (b) one is enough |
-  |---|---|---|---|
-  | 1 | typed after `TK1`, and the recorded correction of it (D2 `words`, this message) | `open`, no debate | D3, benched, not `stated`, live on NIGHT(4) |
-  | 2 | as 1, VAL `not_yet` | `open`, no debate | D3, `open(notYet)` |
-  | 3 | as 1, VAL `reject` | `open`, no debate | D3, `refused` |
-  | 4 | typed while the agent was still at work in `TK1`, `+corrects` | `open`, no debate | as row 1 |
-  | 5 | as 4, without the hint | `open`, no debate | the same as (a) |
-  | 6 | as 1, but the kind is a convention | `open`, no debate | D3, benched as a convention |
-  | 7 | as 4, but the kind is a behaviour | `open`, no debate | the same as (a) |
-  | 8 | `TK1` is corrected through git only (`undone`) | `open`, no debate | the same as (a) |
-  | 9 | another message of `TK1` is the recorded correction | `open`, no debate | the same as (a) |
-  | 10 | the correcting words are a reply | `open`, no debate | the same as (a) |
-  | 11 | as 1, and the user rejected this before | `open`, no debate | the same as (a): SO6 |
-  | 12 | as 1, and the validator changes the kind to behaviour | `open`, no debate | D3, `open(accept)` |
-  | 13 | as 1, and the same in `TK2` | D3, benched | D3, benched |
+  | Row | The source | Expected |
+  |---|---|---|
+  | 1 | typed in `TK1` after its `finish_task`, and this message is its recorded correction | D3, benched, not `stated`, live on NIGHT(4) |
+  | 2 | as 1, VAL `not_yet` | D3, `open(notYet)` |
+  | 3 | as 1, VAL `reject` | D3, `refused` |
+  | 4 | typed while the agent was still at work in `TK1`, `+corrects`, nothing recorded | as row 1 |
+  | 5 | as 4, without the hint | `open`, no debate |
+  | 6 | as 1, but the kind is a convention | D3, benched as a convention, not `stated` |
+  | 7 | as 4, but the kind is a behaviour | `open`, no debate |
+  | 8 | `TK1` is corrected through git only (`undone` or `oldLines`) | `open`, no debate |
+  | 9 | another message of `TK1` is the recorded correction | `open`, no debate |
+  | 10 | the correcting words are a reply | `open`, no debate |
+  | 11 | as 1, and the user rejected this before | `open`, no debate: only SO6's numbers count |
+  | 12 | as 1, and the validator changes the kind to behaviour | D3, `open(accept)`: SO2 holds for the final kind |
+  | 13 | as 1, and the same in `TK2` | D3, benched |
+  | 14 | as 1, and the hint as well | as row 1: one source, one debate |
+  | 15 | as 1, VAL with `standing_rule` true | as row 1: one reading alone gives no `stated` |
+  | 16 | as 4, but an AI failure or a pointer | `open`, no debate: both need 2 tasks |
+  | 17 | typed after `TK1` had ended, and recorded as its correction; the message opens `TK2`, so the source is `TK2`'s. The same when it corrects a task of another chat | as row 1: it doesn't matter which task it corrects (Q32) |
 
+- Expect also: in rows 1, 4, 6 and 13 to 15 the agent sees nothing of the memory on NIGHT(1) to NIGHT(3), as for any other (BE2).
 - Runs: [U], table.
 
 ## Candidates (CA)
@@ -422,7 +437,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 **T-D5-18 The stored candidate**
 - Verifies: CA1, CA2, CA3.
 - Also: D1 N1, N2.
-- Steps: (a) store candidates in each state of CA2, one with a reply and its question, one from a waiting item, one with `rejectedBefore` and two contradicting observations, one with an accepted text; restart; read. (b) `PNPM` with 20 typed sources from 20 tasks, then a 21st. (c) 21 sources at D4's largest snippet and question, in four-byte text.
+- Steps: (a) store candidates in each state of CA2, one with a reply and its question, one from a waiting item, one with `rejectedBefore`, the id of the rejection it was matched to and two contradicting observations, one with an accepted text; restart; read. (b) `PNPM` with 20 typed sources from 20 tasks, then a 21st. (c) 21 sources at D4's largest snippet and question, in four-byte text.
 - Expect: (a) every field of CA1 comes back as it was put, `chats` lists each chat once, and the state words are exactly CA2's four. Two sources of one day keep the order in which they were sent. (b) the file holds the text of 20, the newest one among them; the ledger has 21 `source` lines; the count is 21. (c) the file is under D1's 8 MiB, and the oldest source's text is gone from it.
 - Runs: [U].
 
@@ -583,7 +598,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Runs: [U], table.
 
 **T-D5-32 A verdict that changes the kind**
-- Verifies: AF3, SO2, D5-A4, MN1.
+- Verifies: AF3, SO2, SO8, D5-A4, MN1.
 
   | Row | Candidate | Final kind | State |
   |---|---|---|---|
@@ -598,8 +613,10 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | i | AI failure, 2 facts | convention | `refused(failedCheck)` |
   | j | preference, 1 typed `+rule`, `standing_rule` true | behaviour | benched, `stated`, 5 days |
   | k | preference, 2 typed | `index`, or a word that is no kind | a bad answer (DB7) |
+  | l | preference, 1 typed `+corrects` | convention | benched as a convention, not `stated` |
+  | m | convention, 1 typed `+corrects` | behaviour | `open(accept)`: 4 tasks are needed |
 
-- Rows a to i once with `accept` and the advocate's kind, once with a rewrite.
+- Rows a to i, l and m once with `accept` and the advocate's kind, once with a rewrite.
 - Runs: [U], table.
 
 **T-D5-33 A text with too wide a scope**
@@ -729,7 +746,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Runs: [U], table.
 
 **T-D5-39 A standing rule needs two readings**
-- Verifies: AF4, AF5, SO2, D5-R1, D5-A13.
+- Verifies: AF4, AF5, SO2, SO8, D5-R1, D5-A13.
 
   | Row | Sources | Validator | Result |
   |---|---|---|---|
@@ -743,6 +760,8 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | h | `TK1 typed; TK2 typed` | true | benched, no `stated` |
   | i | a pasted source `+rule` beside `TK1 typed` | true, citing both | not debated |
   | j | `LOGS{TK1 typed +rule}` | true, citing it | benched, `stated` |
+  | k | `TK1 typed +corrects` | false | benched by SO8, no `stated` |
+  | l | `TK1 typed +corrects` | true, citing it | the same: the hint `+corrects` is no reading of a rule |
 
 - Expect: `stated` is in the file only in c, f and j.
 - Runs: [U], table.
@@ -973,7 +992,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Runs: [U], git.
 
 **T-D5-54 A contradiction said once**
-- Verifies: CF5, CF2, CF4, SO4, D5-A8, PROMPT.
+- Verifies: CF5, CF2, CF4, SO4, SO8, D5-A8, PROMPT.
 - Also: D7 PT5.
 - Setup: live `k3m9q2xa` (PNPM, score 50). `NPM{TK5 d5 typed}` "npm is fine in this project", paired with it on NIGHT(5).
 
@@ -988,8 +1007,9 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | g | the source is a reply | G1 | 50 |
   | h | the memory is only benched | G1, and BE4 when it is due | none |
   | i | the memory is a live user memory | G1 B1, `drop` | 25 |
+  | j | the source has `+corrects` | G1 D3, no B: it is worth a debate itself (SO4), so CF2 decides | by `contradicts` |
 
-- Expect: in every row but h the memory stays live, in its place, with the same bytes. In every row but f there is no `conflicts` link, and NPM stays an `open` candidate without a verdict. The event of a is `score:k3m9q2xa:contradicted:TK5`. After a, `TK6 d7 typed` brings a debate on NIGHT(7): citing `TK5` takes nothing more, citing `TK6` takes 25. The input is BE4's golden with the live memory in it.
+- Expect: in every row but h the memory stays live, in its place, with the same bytes. In every row but f and j there is no `conflicts` link, and NPM stays an `open` candidate without a verdict. The event of a is `score:k3m9q2xa:contradicted:TK5`. After a, `TK6 d7 typed` brings a debate on NIGHT(7): citing `TK5` takes nothing more, citing `TK6` takes 25. The input is BE4's golden with the live memory in it.
 - Runs: [U], table.
 
 **T-D5-55 Who can contradict a memory**
@@ -1136,6 +1156,20 @@ Each story runs night by night with D3's real writer, and checks what the next t
 - Expect: each departure writes one `pendingLeft` in the same commit as the state change.
 - Runs: [U], git.
 
+**T-D5-69 A correction said once, night by night**
+- Verifies: SO8, SO2, SO4, AF4, BE2, BE3, GR9, D5-P2.
+- Day 0, `TK1`, still open: the agent makes `tests/` at the root, and the user types "No, test folders go next to the code, not in the root." with `+corrects`. VAL `accept`, `standing_rule` false. Day 5, `TK2`: the agent does it again with the memory in its root slot. In `TK2`, after its `finish_task`, the user types the same words, and they are its recorded correction.
+
+  | Night | Calls | State |
+  |---|---|---|
+  | 0 | G1 D3 | FOLDER is benched, not `stated` |
+  | 1 to 3 | none | benched, the agent sees nothing |
+  | 4 | none | live, score 50, in the root |
+  | 5 | G1 | `notWorking` for `TK2`, no evidence added, same text |
+
+- Expect: 5 calls in all. A task of day 4 doesn't show the memory, one of day 5 does. In a second run the words of day 0 come without the hint: `open`, no debate, and nothing for the agent on day 5.
+- Runs: [U], git.
+
 ## The trial nights and the traps
 
 **T-D5-65 Marks before verdicts**
@@ -1145,7 +1179,7 @@ Each story runs night by night with D3's real writer, and checks what the next t
 - Expect: `mark-first.md` lists all four with claim, kind and sources, and holds no verdict, reason, argument, state or order that tells them apart: with other verdicts the file is byte-identical. The comparison takes the marks (keep now, keep if repeated, never) and the outcomes (benched is stored, `open` is waiting, `refused` is rejected). A candidate without a mark is an error and never counts as a match. A mark that isn't one of the three is refused.
 - Runs: [U].
 
-**T-D5-66 D5-P1: the arithmetic of option (a)**
+**T-D5-66 The pass rule and its arithmetic** (D5-P1 (a))
 - Verifies: TN2, TN3, D5-P1.
 - Setup: a pure function over marks and outcomes. A difference costs 1. "Keep now" that waits costs a half. "Never" that is stored fails at once. The total may be at most a fifth of the candidates.
 
@@ -1167,7 +1201,6 @@ Each story runs night by night with D3's real writer, and checks what the next t
   | n | 14, 10 | none | | ends without a pass |
   | o | 14, 5 | 1 "never" that is stored | | failed, without waiting for 15 |
 
-- This case is deleted or rewritten if Paril picks (b).
 - Runs: [U], table.
 
 **T-D5-67 A model that falls for every trap**
@@ -1217,15 +1250,16 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | GR6 | 07, 08, 11 |
 | GR7 | 05, 06, 08, 09, 11, 43, 52 |
 | GR8 | 03, 04, 06, 11, 47, 56, 59, 61 |
-| GR9 | 10 |
+| GR9 | 10, 69 |
 | SO1 | 06, 11, 12, 13, 57 |
-| SO2 | 12, 13, 17, 32, 39, 41, 56, 57, 59, 68 |
+| SO2 | 12, 13, 17, 32, 39, 41, 56, 57, 59, 68, 69 |
 | SO3 | 12, 58 |
-| SO4 | 12, 14, 17, 49, 54, 57, 58, 60, 64 |
+| SO4 | 12, 14, 17, 49, 54, 57, 58, 60, 64, 69 |
 | SO5 | 06, 14, 19, 58, 64 |
-| SO6 | 15, 43, 61 |
+| SO6 | 15, 17, 43, 61 |
 | SO7 | 16, 64 |
-| CA1 | 06, 18, 55, 64 |
+| SO8 | 12, 14, 15, 17, 32, 39, 54, 69 |
+| CA1 | 05, 06, 18, 55, 64 |
 | CA2 | 16, 18, 61 |
 | CA3 | 18 |
 | CA4 | 16, 19, 25 |
@@ -1240,13 +1274,13 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | AF1 | 19, 25, 30, 41, 64 |
 | AF2 | 30, 41, 64 |
 | AF3 | 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 41, 51, 67 |
-| AF4 | 39, 41, 56, 64 |
+| AF4 | 17, 39, 41, 56, 64, 69 |
 | AF5 | 30, 31, 39, 41, 58, 60, 67 |
 | AF6 | 30, 41, 42, 56, 59 |
 | AF7 | 38, 40, 41, 51, 62, 64, 67 |
 | BE1 | 42, 43, 51, 56, 64 |
-| BE2 | 42, 44, 47, 56, 57, 59, 68 |
-| BE3 | 44, 45, 46, 51, 56, 60, 62, 63 |
+| BE2 | 17, 42, 44, 47, 56, 57, 59, 68, 69 |
+| BE3 | 44, 45, 46, 51, 56, 60, 62, 63, 69 |
 | BE4 | 46, 63 |
 | BE5 | 47 |
 | BE6 | 42, 45, 48 |
@@ -1282,7 +1316,7 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | D5-A13 | 39 |
 | D5-A14 | 12, 33, 49, 58, 60 |
 | D5-P1 | 66 |
-| D5-P2 | 17 |
+| D5-P2 | 17, 69 |
 | D5-G1 | 40, 62 |
 | D5-G2 | 30 |
 | D5-G3 | 03, 04 |
@@ -1329,7 +1363,10 @@ The planner, 22 Dec 2026. All are rules in the spec now.
 - **Q25** Secrets are looked for before an answer is stored or sent on (DB6): T-D5-29.
 - **Q26** The other calls run as the validator or as grouping, outside the 20, and typed answers show their question (DB3, DB4): T-D5-21, T-D5-23, T-D5-50, T-D5-46.
 - **Q27** One source is enough only for a preference, a convention or a behaviour (SO2): T-D5-12.
-- **Q28** Changed: D5-P2 (b) covers conventions and words inside an open task, by the hint `corrects_agent`. Still open with Paril: T-D5-17.
+- **Q28** Changed: D5-P2 (b) covers conventions and words inside an open task, by the hint `corrects_agent`. Paril chose (b) on 23 Dec 2026 (SO8): T-D5-17, T-D5-69.
 - **Q29** Accepted: a live or benched memory in the group takes the candidates' sources (GR7): 06.
 - **Q30** As used: the verdict stays unless the candidate is marked (BE1): 43.
 - **Q31** Accepted: `run` isn't on the list for AI failures (AF3): 37.
+- **Q32** Accepted, 23 Dec: a message recorded as a `words` correction counts, whichever task it corrects (SO8): 17.
+- **D5-P1** Paril, 23 Dec 2026: (a) (TN2, TN3): 66.
+- **D5-P2** Paril, 23 Dec 2026: (b) (SO8): 17, 69.

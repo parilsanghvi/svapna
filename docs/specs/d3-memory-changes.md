@@ -94,7 +94,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 - **OPS4 Layer 7** (S15). `promote` compares title, summary, hint, body, kind, scope, `stated` and code references with the hash D5 stored when it benched the memory. If the file is now `protected`, the user's text is promoted as it is. Any other difference drops it: the file is deleted with the reason `dropped`, with a line in the note. Links aren't in the hash, and `promote` writes no `open` link, so a planted one can't go live.
 - **OPS5 What the user placed stays.** A dream never moves a memory whose last link change was the user's: a relink doesn't set `protected`. D7 finds this by comparing the trees around each of the user's commits (D7 US1), since a trailer names the parent and not the memory, and records `placedByUser` in the ledger. OPS3 is the only exception.
 - **OPS6 The stale bench.** `benchStale` takes away the memory's `open` links and every link to it. `unbench` puts it under its kind's index, never in the root, keeps its `conflicts` links to live memories, and moves no child back.
-- **OPS7 Reasons.** A dream gives `faded`, `stale` or `dropped`. `dropped` is for a bench file that expired, was contradicted, fails OPS4, or was refused on three nights (WR7).
+- **OPS7 Reasons.** A dream gives `faded`, `stale` or `dropped`. `dropped` is for a bench file that expired, was contradicted, fails OPS4, was refused on three nights (WR7), or is cleared after a fresh start (D1 SF5).
 
 ## The writer (WR)
 

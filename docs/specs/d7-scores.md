@@ -1,6 +1,6 @@
 # Spec D7: scores, fading and stale memories
 
-**Status:** reviewed by Opus at maximum effort, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
 
 **Package:** D7 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 7 and 8, Q4, Q5, Q6 (c), Q7 (c), Q9 (a), Q10, items S9 to S11, S25, S27, S29, S31, S34, S38; memory.md Q11, Q17, Q18. **Builds on:** [D1](d1-dream-state.md) (ledger), [D2](d2-task-labels.md) (labels, active days), [D3](d3-memory-changes.md) (moves and deletions), [D4](d4-reading-chats.md) (causes), [D5](d5-debate.md) (contradictions, sources), M2 ST (stale code references), M3 PN6 and RC (what a task was shown and used).
 
@@ -35,11 +35,11 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
 - **NU2** A day is an active day of the memory's project (D2 `day` events). For a user memory it is an active day of any project.
 - **NU3 An `index` has no score,** and no event of this package but `placedByUser` ever names one, also when a task declared it. An index a dream made and that holds nothing any more is deleted (reason `faded`), unless it is pinned, `protected`, placed by the user, or used by tonight's operations.
-- **NU4 First sight.** Before anything else, each live memory without a score (the user wrote it, or the ledger was lost) gets 50. Its day is that of the user's commit that made it, when that came after the last dream, else the day of the run. An id without a score gets no other event, since one such event would refuse the whole night (D1 L5).
+- **NU4 First sight.** Before anything else, each live memory without a score (the user wrote it, or the ledger was lost) gets 50. Its day is that of the user's commit that made it, when that came after the last dream and after a fresh start (D1 SF3), else the day of the run. An id without a score gets no other event, since one such event would refuse the whole night (D1 L5).
 
 ## What the user did (US)
 
-- **US1 Read from the trees.** A commit's trailers name the parent that changed, not the memory that moved. So the dream compares the trees before and after each of the user's commits, and each accepted outside change, since the last dream's commit (found by its trailer, D1 MA3). When no dream has committed yet, all of the user's commits are read. After a fresh start only what came later counts (D1 SF3). A dream's own commits, a chat's cleaning and an `undo` are skipped: D10a writes what an undo means. Children that got a new parent because the user deleted theirs weren't placed.
+- **US1 Read from the trees.** A commit's trailers name the parent that changed, not the memory that moved. So the dream compares the trees before and after each of the user's commits, and each accepted outside change, since the last dream's commit (found by its trailer, D1 MA3). When no dream has committed yet, all of the user's commits are read. After a fresh start only what came later counts (D1 SF3). A dream's own commits, a chat's cleaning and an `undo` are skipped: D10a writes what an undo means. Children that got a new parent because the user deleted theirs weren't placed: a new parent in a commit with the action `delete` never counts, also after "Delete forever" (D12).
 - **US2 What follows,** each once per memory and commit, counted from the day of that commit:
 
   | The user | The ledger |
@@ -181,7 +181,7 @@ Ids, days, numbers and fixed words only (D1 F7). `<who>` is a task id, or a wait
 
 ## Settled by the reviewer
 
-Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
+An independent reviewer, 22 Dec 2026, open to Paril's veto.
 
 - **D7-G1** What the user wrote or edited fades in number only (FA5).
 - **D7-G2** Stale needs all references gone, on two different days (ST2).

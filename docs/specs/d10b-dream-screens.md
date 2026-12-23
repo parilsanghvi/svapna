@@ -1,6 +1,6 @@
 # Spec D10b: the dream screens
 
-**Status:** reviewed by Opus at maximum effort, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
 
 **Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q14, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D7](d7-scores.md), [D6](d6-dream-schedule.md) (status, `/dream now`), M5 (the Memory pages and its rules ES, KB, LD, DR), the UI plan (issues #249 to #270; where they and this spec differ, they win).
 
@@ -44,8 +44,8 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
 
 ## Consent and settings (CS)
 
-- **CS1 The card** (D10a CO1) is a step of setup: once the key is saved, it stands in the empty new-chat view, never over a chat, until it is answered. It has "Turn on dreams" and "Keep dreams off", and a tick, off at first, "Keep this PC awake for a dream when it is plugged in". The card also leads the Dreams page for as long as dreams are off, unanswered, or need a yes for another provider (D10a CO5); there "Keep dreams off" shows only while unanswered. Every "on" in the app opens it, and none switches dreams on by itself. Nobody has to answer before the first chat.
-- **CS2 What it says,** in plain words (D10a CO2): parts of your chats go to your model provider, the ones you already have too (said only when there are any); it happens at night, or in quiet moments and while svapna is open by day; it uses your key, about how much a usual day costs, and the nightly limit; svapna starts with Windows (D6 L1); "Rules come only from words you typed."
+- **CS1 The card** (D10a CO1) is a step of setup: once the key is saved, it stands in the empty new-chat view, never over a chat, until it is answered. It has "Turn on dreams" and "Keep dreams off", and a tick, off at first and later as it is stored, "Keep this PC awake for a dream when it is plugged in". The card also leads the Dreams page for as long as dreams are off, unanswered, or need a yes for another provider (D10a CO5); there "Keep dreams off" shows only while unanswered. Every "on" in the app opens it, and none switches dreams on by itself. Nobody has to answer before the first chat.
+- **CS2 What it says,** in plain words (D10a CO2): parts of your chats go to your model provider, the ones you already have too (said only when the app's list has any); it happens at night, or in quiet moments and while svapna is open by day; it uses your key, about how much a usual day costs, and the nightly limit; svapna starts with Windows (D6 L1); "Rules come only from words you typed."
 - **CS3 The settings** are three, at the foot of the Dreams page (D10b-P2): off, the nightly limit (Q14), and keeping the PC awake (D6 O1). There is no app settings page (issue #262). The models stay in `config.toml`. svapna holds no prices, so the cost is a fixed sentence with its date, for the default model only; for another it gives the usual tokens and "price not known". A raised limit counts from the next night, and the words say so.
 
 ## The morning note (NT)
@@ -65,6 +65,7 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
   | `conflict` | "<title>" and "<title>" don't agree. | Compare | one is changed or deleted |
   | `merge` | "<title>" now holds in all projects. Two copies are left. | See it | the night's note is seen |
   | `secret` | A memory holds something that is now a stored secret. | Open memory | the text is gone |
+  | `unchecked` | "<title>" is on hold, and no dream will check it. | Open memory | restored, reworded or deleted |
 
 - **NT3 See it, for an action habit,** opens the learning (DP3). "Accept" stands after the whole text and the words it rests on, so it can't be pressed before they were on screen: it stays off, and says why, until the end of every part was in view. Beside it stands why it waits, when it starts, when it expires (D5 BE7), and that an earlier "Always allow" lets the agent do it without asking.
 - **NT4 "Undo this night"** is on the card's foot with the night's date, since it may be days old (D10a UD1), and on that night's page. It opens the preview with its three lists, which says: "What svapna learned that night counts as wrong." When the card shows several nights, the button carries the date of the night that can be undone.
@@ -150,7 +151,7 @@ No new visual language: M5's page, `Card`, tree rows and buttons are used as the
 
 ## Settled by the reviewer
 
-Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
+An independent reviewer, 22 Dec 2026, open to Paril's veto.
 
 - **D10b-G1** Dreams get their own sidebar entry under Memory (DP1).
 - **D10b-G2** The note is a card, not a page (NT1).

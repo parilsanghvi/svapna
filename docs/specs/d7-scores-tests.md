@@ -8,7 +8,7 @@ Test agent, 23 Dec 2026. Source: `docs/specs/d7-scores.md` at 9397f7b, as update
 2. What does harm goes down, by the user's own words at once and by blame from the second task on.
 3. A night that runs twice or is cut changes nothing. Missed nights change nothing but what OD4 names.
 
-A mark (Q*n*) points to [Answered](#answered), as does (O*n*). **[P1]** and **[P2]** mark cases that rest on Paril's open answers D7-P1 and D7-P2, written for the recommended answer (a).
+A mark (Q*n*) points to [Answered](#answered), as does (O*n*). Paril chose (a) for D7-P1 and for D7-P2 on 23 Dec 2026, and the cases test these answers. T-D7-58 came the same day, with US1's rule for a fresh start.
 
 ## Conventions used by every case
 
@@ -402,7 +402,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 
 - Runs: [U], no git.
 
-**T-D7-22 A fall and a rescue inside the gap [P1]**
+**T-D7-22 A fall and a rescue inside the gap**
 - Verifies: OD1, FA1, FA2, OD3, D7-A3.
 - Setup: RCONV 20.5 at the end of DAY(0). TK1 d4 `noSignal` declares it. Home A has every night to NIGHT(10), home B only NIGHT(1) and NIGHT(10). In both, every task had it in the root slot until DAY(3), and none after.
 - Expect in both: 20.25, 20.0, 19.75 on DAY(1) to DAY(3); `deletion` since DAY(3); 19.75, 19.25, 18.75 on DAY(4) to DAY(6); on DAY(7) decay, then `scoreSet:rcn00001:rescue:<TK1>` 35.0 and `bench:rcn00001:none:<DAY(7)>`; 34.0 after DAY(9). B also hands D3 one `demote`, so the memory ends in the same place as in A.
@@ -535,6 +535,26 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - Expect: the trees before the hold and after the acknowledge are compared, as one change with the day DAY(5). (a) `placedByUser`; (b) `cleared` and `placedByUser`; `protected` stays false, but CONV is never moved, hidden or deleted from now on; (c) the clock stops; (d) 50.0; (e) `first`; (f) nothing. A trailer written into the outside commit's message changes nothing.
 - Runs: [U], git.
 
+**T-D7-58 After a fresh start**
+- Verifies: US1, NU4, PT4, D7-A8, D1 SF3, D1 SF5.
+- Setup: a dream committed in NIGHT(3). CONV had 80.0 and one strike. Dream state is started fresh on DAY(5) at 12:00 (D1 SF). Each row is one home. Then NIGHT(5).
+
+  | Row | What happened | Expected in NIGHT(5) |
+  |---|---|---|
+  | a | the user moves CONV on DAY(4), or on DAY(5) at 11:00 | no `placedByUser` |
+  | b | the user rewords CONV on DAY(5) at 11:00 | no `cleared`; the file is `protected`, and that still holds |
+  | c | the user restores CONV from a tombstone on DAY(5) at 11:00 | no `restore` event; it gets its `first` as any live memory |
+  | d | the user accepts an outside change that moves CONV, on DAY(5) at 11:00 | no event |
+  | e | the user moves CONV on DAY(5) at 13:00 | `placedByUser`, DAY(5) |
+  | f | an outside change of 12:30 moves CONV to the root, and the user accepts it at 13:00 | as T-D7-32 (a), DAY(5) |
+  | g | words typed on DAY(5) at 10:00 contradict CONV | no points: 50.0 |
+  | h | words typed on DAY(5) at 13:00 contradict CONV | -25, DAY(5): 25.0 |
+  | i | TK1 d4 `failed` blames CONV, its label is final in NIGHT(8) | no strike then either |
+  | j | the user made a new memory on DAY(4), after NIGHT(3) | its `first` has the day DAY(5), that of the run, not DAY(4) |
+
+- Expect: every live memory gets `first` with 50.0 and the day DAY(5), whatever it had before. The dream's commit of NIGHT(3) is still in memory, but the commits between it and the fresh start aren't read. The next night reads none of them either.
+- Runs: [U], git.
+
 ## Fading (FA)
 
 **T-D7-33 The line, and what changes below it**
@@ -552,7 +572,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - Expect: in the next task `memory_open` gives the fading memory byte for byte as before, with no word about its bench. It is listed under its index, and `memory_applied` accepts it. The root slot doesn't show RCONV any more.
 - Runs: [U], git; the wake [I].
 
-**T-D7-34 Who saves a fading memory [P1]**
+**T-D7-34 Who saves a fading memory**
 - Verifies: FA2, D7-A5, D7-P1.
 - Setup: CONV on the bench since DAY(10), score 17.0 before the points. One task of DAY(12) declares it; its label is final in NIGHT(16). Score at the end of DAY(15):
 
@@ -570,7 +590,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - Expect: `scoreSet:cnv00001:rescue:<task>` with 35000, then `bench:cnv00001:none:<DAY(15)>`, after that day's decay.
 - Runs: [U].
 
-**T-D7-35 Day 29, 30 and 31 [P1]**
+**T-D7-35 Day 29, 30 and 31**
 - Verifies: FA2, FA3, OD3, D7-A5.
 - Setup: CONV on the bench, `since` and `from` DAY(10). Without use it goes in NIGHT(41), when 30 active days have ended.
 
@@ -639,14 +659,13 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - With nights 40 to 70 missed: the same scores and `since`, `from` DAY(70), deleted in NIGHT(101).
 - Runs: [U].
 
-**T-D7-41 A convention used every fifth day [P1]**
+**T-D7-41 A convention used every fifth day**
 - Verifies: D7-P1, FA2, FA3, D7-A5.
 - Setup: a project without tests at `auto`. CONV 50.0 on DAY(0), declared by a `noSignal` task on DAY(5), DAY(10), and so on.
 - Expect: 2.0 points lost in five days. It falls on DAY(76), and the task of DAY(80) saves it on DAY(83). It then falls again every 45 days (DAY(122), DAY(167), and so on) and is saved each time: after 400 days it is live.
-- For the record, with answer (b) the same run deletes it in NIGHT(109).
 - Runs: [U], no git.
 
-**T-D7-42 Contradicted, then used [P1]**
+**T-D7-42 Contradicted, then used**
 - Verifies: FA2, PT4, RP3, D7-P1, MN3.
 - Setup: CONV 30.5 at the end of DAY(0). The user contradicts it in TK1 on DAY(2): 30.0 on DAY(1), then 4.5 after DAY(2)'s decay, `deletion` since DAY(2) in NIGHT(3). TK2 d4 declares it.
 
@@ -708,13 +727,12 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 - [R] M2 ST1 and ST7 name the dream as a second caller. The checkout is byte-identical afterwards.
 - Runs: [I], git.
 
-**T-D7-46 Found again [P2]**
+**T-D7-46 Found again**
 - Verifies: ST4, DY2, D7-P2, D7-A7.
 - Setup: gone from NIGHT(3) on, found in NIGHT(12).
 - Expect: 38.5 at the end of DAY(3), and the same until DAY(11): hidden days cost nothing. `unbench` and `bench:ptr00001:none:<DAY(11)>` in NIGHT(12), with no `scoreSet`. DAY(12): 38.0. PTR stands under its kind's index, not in the root. One found look is enough.
 - PTR2, hidden with both references gone, comes back when one of them is found.
 - A real repo: the file is deleted on `main` on DAY(2) and lives on `feature`; PTR was recorded on `main`; `feature` is merged on DAY(11). It is hidden in NIGHT(4) and back in NIGHT(12).
-- For the record, with answer (b) it stays hidden, and goes in NIGHT(34) only if its file is gone again by then.
 - Runs: [U]; the last [I], git.
 
 **T-D7-47 A branch is deleted, a file is moved**
@@ -878,14 +896,14 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | NU1 | 01, 05, 07, 14, 33 |
 | NU2 | 14, 17, 20 |
 | NU3 | 03, 04, 27 |
-| NU4 | 02, 03, 13, 27 |
-| US1 | 28, 29, 32 |
+| NU4 | 02, 03, 13, 27, 58 |
+| US1 | 28, 29, 32, 58 |
 | US2 | 28, 30, 31, 32, 40 |
 | US3 | 31 |
 | PT1 | 06, 13 |
 | PT2 | 03, 05, 13 |
 | PT3 | 03, 07, 08, 09, 10, 13, 31 |
-| PT4 | 10, 11, 12, 42 |
+| PT4 | 10, 11, 12, 42, 58 |
 | PT5 | 05, 12, 36 |
 | DY1 | 14, 15, 17 |
 | DY2 | 02, 15, 30, 40, 46 |
@@ -925,7 +943,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | D7-A5 | 33, 34, 35, 36, 37, 38, 41 |
 | D7-A6 | 20, 39, 40 |
 | D7-A7 | 43, 44, 45, 46, 47, 48, 49, 50 |
-| D7-A8 | 28, 29, 30, 31, 32, 38 |
+| D7-A8 | 28, 29, 30, 31, 32, 38, 58 |
 | D7-A9 | 52 |
 | D7-A10 | 03, 23, 25, 26, 27, 54, 55 |
 | D7-A11 | 12, 45, 51, 56 |
@@ -976,6 +994,7 @@ The planner settled all 28 questions on 22 Dec 2026. The rules are in the spec; 
 - **Q26** An accepted outside rewording also writes `placedByUser` (US2).
 - **Q27** After a restore at 50 or more the day costs decay as usual (US2).
 - **Q28** An empty index that tonight's operations use stays (NU3).
+- **Q29** Accepted, 23 Dec 2026: a memory the user made before a fresh start has the day of the run as its first day (NU4): T-D7-58.
 - **O1** What the user did and typed on one day is taken in the order of time (OD1).
 - **O2** Words typed before the memory was made count nothing (PT4).
 - **O3** Tasks from before the memory's first day write no strike (PT1).

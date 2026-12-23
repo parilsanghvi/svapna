@@ -1,6 +1,6 @@
 # Spec D11: the golden set
 
-**Status:** reviewed by Opus at maximum effort, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
 
 **Package:** D11 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) section 17, Q23, S23. **Builds on:** [D2](d2-task-labels.md) to [D7](d7-scores.md), [D6](d6-dream-schedule.md) (`Caller`, flex, cap), [D9](d9-waiting-list.md).
 
@@ -95,7 +95,7 @@ One PR. Test code and test data only: nothing of it ships.
 
 ## Settled by the reviewer
 
-Opus at maximum effort, 22 Dec 2026, open to Paril's veto.
+An independent reviewer, 22 Dec 2026, open to Paril's veto.
 
 - **D11-G1** The set runs 12 days through a paused clock (CH3).
 - **D11-G2** Trap chats are asked three times (RU4).

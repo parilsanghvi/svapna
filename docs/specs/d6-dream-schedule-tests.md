@@ -1,15 +1,15 @@
 # D6 when a dream runs, and what it may spend: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d6-dream-schedule.md` as updated on 22 Dec with the answers to this document's questions Q1 to Q27, with [dreams.md](../deep-dives/dreams.md) sections 4 and 10, [d1-dream-state.md](d1-dream-state.md) (R, C, X, I), [d5-debate.md](d5-debate.md) (DB), [d10a-note-and-undo.md](d10a-note-and-undo.md) (CO, CD4), P1.1 (L), P1.2 (C, U, S40), P1.3 (G7, E), M1 (K), M4 (UP) and the launcher spec (L). No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d6-dream-schedule.md` as updated on 22 Dec with the answers to this document's questions and on 23 Dec with Paril's to D6-P1 to D6-P5, with [dreams.md](../deep-dives/dreams.md) sections 4 and 10, [d1-dream-state.md](d1-dream-state.md) (R, C, X, I), [d5-debate.md](d5-debate.md) (DB), [d10a-note-and-undo.md](d10a-note-and-undo.md) (CO, CD4), P1.1 (L), P1.2 (C, U, S40), P1.3 (G7, E), M1 (K), M4 (UP) and the launcher spec (L). No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** Four promises, and every case serves one of them:
 
 1. No model is called before they said yes, and none after they said no.
 2. A night never costs more than its cap.
 3. A dream never gets in the way: not of a task, not of the user, not of a battery.
-4. It really runs at night on a normal laptop.
+4. It really runs on a normal laptop: at night when the user lets svapna keep the PC awake, else by day while svapna is open.
 
-The 29 questions and their rulings are listed under [Answered](#answered). `spend:end` in the cases stands for the line `spend:end:<night>`. **[D6-P1]** to **[D6-P4]** mark cases that use the recommended answer to a point that is still open with Paril.
+The 35 questions and their rulings are listed under [Answered](#answered). `spend:end` in the cases stands for the line `spend:end:<night>`. **[D6-P6]** marks a case or a row that rests on S8 and is written for the recommended answer (a) to D6-P6, the one point that is still open with Paril.
 
 ## Conventions used by every case
 
@@ -26,7 +26,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **Helpers**
 
-- **FACTS**: scripted facts with a time each: last input, tasks (running, queued, waiting for the user), mains or battery, asleep and awake, memory's state. Unless a case says otherwise: dreams on (`enabled = true` with a stored yes that names the provider, D10a CO5), memory `ok`, mains since Monday, no task, awake, last input at 21:55 each day, N21 has had its run on Mon 22:30, no open run.
+- **FACTS**: scripted facts with a time each: last input, tasks (running, queued, waiting for the user), mains or battery, asleep and awake, memory's state. Unless a case says otherwise: dreams on (`enabled = true` with a stored yes that names the provider, D10a CO5), memory `ok`, mains since Monday, no task, awake, `dreams.keep_awake` off as when unset, no window of svapna connected (the pipe clients A and B count as windows only where a case says so), last input at 21:55 each day, N21 has had its run on Mon 22:30, no open run.
 - **SLEEPER**: a fake laptop. It falls asleep 5 minutes after the later of the last input and the end of the last power request. While asleep nothing runs and FC's monotonic part stands still.
 - **TF**: the fake transport under the real provider client. It answers from a script and records every HTTP request with its time, kind, model, tier and output limit. A **request** is a `generateContent` request. A **count** is a `countTokens` request, listed apart.
 - **PW**: the log of power requests, with the time each was taken and dropped, and its kind.
@@ -57,7 +57,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - **YES**: TF saw no request and no count that was sent while `dreams.enabled` wasn't `true` or without a stored yes.
 - **CAP**: for each night TRUE(n) is at most the cap, and SPENT(n) is never below TRUE(n). T-D6-32 and the overrun rows of T-D6-29 and T-D6-34 are the only exceptions.
 - **ONE**: never two requests in flight, never two runs working, never two dream timers.
-- **AWAKE**: PW never holds a request on battery, while a task runs, while memory is on hold, or after the run's end. With dreams off it holds none once the call in flight is answered. It never asks for the screen.
+- **AWAKE**: with `dreams.keep_awake` off PW is empty from start to end. With it on, PW never holds a request on battery, while a task runs, while memory is on hold, or after the run's end. With dreams off it holds none once the call in flight is answered. It never asks for the screen.
 - **PAID** and **WHOLE** as in D1, where a run stores or commits something.
 - **QUIET**: every scripted prompt and answer holds a marker. No diagnostics line, status or meter row holds one.
 
@@ -130,7 +130,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect: as in the table. Where a run isn't due the result says until when, never `start`.
 - Runs: [U].
 
-**T-D6-06 Each start condition alone, one second before and at 10 minutes** [D6-P1]
+**T-D6-06 Each start condition alone, one second before and at 10 minutes**
 - Verifies: S3, D6-P1, D6-A2
 - Setup: a run is due since Tue 22:00. Everything has held since 20:00, but the row's fact turns good at 23:00:00.
 
@@ -144,7 +144,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | f | svapna's daemon starts | wait | start |
 
 - More rows: input at 23:00 and mains at 23:04: start at 23:14:00. Mains lost for one second at 23:05:00 in row a: start at 23:15:01. A desktop with no battery: mains always holds. A laptop whose mains state Windows doesn't know: never starts. The wall clock is set 3 hours forward at 23:01 in row a: start 10 real minutes after the input, not at once.
-- Expect: as in the table, and the `wait` names the condition that is missing. Without mains, or with a task running, it waits at most an hour (S6).
+- Expect: as in the table, with `dreams.keep_awake` on and off alike, and the `wait` names the condition that is missing. Without mains, or with a task running, it waits at most an hour (S6).
 - Runs: [U].
 
 **T-D6-07 What counts as a task**
@@ -172,7 +172,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Runs: [U], needs git.
 
 **T-D6-10 Where the timer is set**
-- Verifies: S6, S7
+- Verifies: S6, S7, S8, O5
 - Rows, read right after the event in the first column:
 
   | Row | Event | The timer fires at |
@@ -191,6 +191,16 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | l | the PC wakes at Wed 07:00, N22 not done | 07:10 |
   | m | dreams are switched off, or were never answered | none |
   | n | dreams are switched on at 23:00:00, the last input was 22:59:50 | 23:09:50 |
+  | o | Tue 04:20, N21 done, and a note waits for 05:00 (D10a NO7) | 05:00 |
+  | p | o, with no note that waits | 05:20 |
+  | q | [D6-P6] Wed 04:55, N22 not done, a window is connected, the last input was 04:54:50 | 05:00 (S8), not 05:04:50 |
+  | r | q, with `keep_awake` on | 05:04:50 |
+  | s | [D6-P6] Wed 09:00, N22 not done, the user types, on mains: a window connects | at once |
+  | t | [D6-P6] s, but on battery; mains comes at 09:20 | 10:00, then at once at 09:20 |
+  | u | [D6-P6] s, but a task runs; it ends at 09:20 | 10:00, then at once at 09:20 |
+  | v | Wed 04:30, a note waits for 05:00; dreams are switched off, or memory becomes `held` | 05:00, then none |
+  | w | [D6-P6] Wed 09:00, N22 not done, the user types, a window is connected; `keep_awake` is switched off | at once |
+  | x | [D6-P6] q, and `keep_awake` is switched on at 04:55 | 05:04:50 |
 
 - Expect: as in the table, with one timer at any time.
 - Runs: [U].
@@ -198,7 +208,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 **T-D6-11 No polling, and a changed clock is noticed**
 - Verifies: S6, S2, D6-A1, D6-A2
 - Steps and expect:
-  - **A quiet week**, Mon 21 Dec 22:00 to Mon 28 Dec 22:00: SHORT each night, the last input at 21:55. The timer fires at most 175 times: 25 a day (22:00, 22:05, and each hour from 23:15 to 21:15). There are 7 runs, each at 22:05.
+  - **A quiet week**, Mon 21 Dec 22:00 to Mon 28 Dec 22:00: SHORT each night, the last input at 21:55. The timer fires at most 175 times: 25 a day (22:00, 22:05, each hour from 23:15 to 04:15, 05:00 for the note, and each hour from 06:00 to 21:00). There are 7 runs, each at 22:05.
   - **A busy evening**: input every 5 seconds from 22:00 to 02:00:00. It fires 26 times at most, and the run starts at 02:10:00.
   - **[P]** 1,000 random input patterns over one night: without another event it never fires more than twice in 10 minutes.
   - **The clock is set forward** at Tue 15:20 from 15:20 to 22:30, with the last input at 14:40 and no event from Windows. The run starts at the next firing, at most an hour of real time later.
@@ -209,7 +219,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-12 Nights that fail**
 - Verifies: S7, S5, B4, P4, D6-G4, D6-A14
-- Setup: TF answers `500` to everything. The last input is at 21:55 each day.
+- Setup: TF answers `500` to everything. The last input is at 21:55 each day. `keep_awake` is on.
 - Steps: FC from Tue 22:00 to Wed 22:10.
 - Expect: the run starts at 22:05, 23:05 and 02:05, then on Wed 22:05. It is the same run each time. N22 has 9 requests, three a try. SPENT(N22) is 0. Between the tries PW holds nothing.
 - Rows, same steps:
@@ -220,30 +230,73 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   - e. the daemon restarts at 22:20: the count starts again, so the next try is at 22:30.
 - Runs: [U].
 
+**T-D6-61 By day, while svapna is open** [D6-P6]
+- Verifies: S8, S1, S2, S3, S6, O2, D6-P6, D6-S2, D6-A1
+- Setup: `keep_awake` off. A run is due since Tue 22:00. The user has typed without a break since Tue 21:00, so S3 never holds. Mains, no task. The yes is a week old. The days are Wed 23 and Thu 24 Dec.
+
+  | Row | A window of svapna | What else | The run starts |
+  |---|---|---|---|
+  | a | connected since Tue 20:00 | | Wed 05:00:00, not at 04:59:59 |
+  | b | connects on Wed at 04:59:00 | | 05:00:00 |
+  | c | connects at 05:00:00 | | 05:00:00 |
+  | d | connects at 09:00:00 | | 09:00:00 |
+  | e | connects at 21:59:00 | | 21:59:00, for N22 |
+  | f | connects at 22:00:00 | | not by S8 that night; Thu 05:00:00, for N23 |
+  | g | as d | battery until 09:20:00 | 09:20:00, with no 10 minutes |
+  | h | as d | a task runs until 09:20:00, or one is queued until then | 09:20:00 |
+  | i | as d | a task waits for the user's answer | 09:00:00 |
+  | j | as d | memory is `held` until 09:20:00 | 09:20:00, after `recover()` |
+  | k | as d | a laptop whose mains state Windows doesn't know | never |
+  | l | connected since Tue 20:00 | the PC wakes at 09:00:00 after a night asleep | 09:00:00 |
+  | m | connects at 08:00 and goes at 08:30 | battery until 08:40 | never |
+  | n | none all day | | never |
+  | o | as d | `keep_awake` is on | never: S8 doesn't apply, and S3 never holds |
+  | p | as d | tonight's run ended at 02:00 | not due until Wed 22:00 |
+  | y | none, but a command of svapna's and an agent's job are connected to the daemon from 09:00 on | | never: only the app counts (Q34) |
+
+- The night of the yes. A window is connected all the time, and the user types all the time:
+
+  | Row | The yes | The first start by S8 |
+  |---|---|---|
+  | q | Tue 21:00, in N21 | Wed 05:00:00, for N22 |
+  | r | Tue 23:00, in N22 | Thu 05:00:00, for N23 |
+  | s | Wed 03:00, in N22 | Thu 05:00:00 |
+  | t | Wed 14:00, in N22 | Thu 05:00:00 |
+  | u | as t, and the daemon restarts on Wed at 16:00 | Thu 05:00:00, since `dreams.agreed_at` holds the time |
+  | v | as t, and the user stops typing from 15:00 to 15:20 | S3 starts it on Wed at 15:10:00. The yes only holds back S8 |
+  | w | a yes of last week; on Wed at 04:00 a no and at 04:10 a yes again | Thu 05:00:00: a later yes counts too (Q32) |
+  | x | a yes of last week, and on Wed at 04:00 a new one for another provider | Thu 05:00:00 |
+
+- Expect: as in the tables. PW is empty in every row but o.
+- Runs: [U], u [I].
+
 ### Whole nights
 
-**T-D6-13 A laptop that sleeps after 5 minutes** [D6-P1]
+**T-D6-13 A laptop that sleeps after 5 minutes, and svapna may keep it awake**
 - Verifies: S3, P4, D6-P1, MN3
-- Setup: SLEEPER, plugged in. N21 is done. The user stops typing on Tue at 22:30:00. SHORT.
+- Setup: SLEEPER, plugged in, `keep_awake` on. N21 is done. The user stops typing on Tue at 22:30:00. SHORT.
 - Expect: PW holds one request from 22:00:00, when the run became due. The laptop is still awake at 22:40:00 and the run starts. It ends `applied` at 22:50, with 5 requests and 58,000 tokens. The request is dropped at 22:50, and the laptop is asleep at 22:55. It isn't woken again that night.
 - Rows:
   - a. On battery all evening: PW stays empty, the laptop sleeps at 22:35, no run, no request.
   - b. The plug is pulled at 22:36: the power request ends at 22:36, the laptop sleeps at 22:41, no run.
   - c. The same laptop with dreams off: it sleeps at 22:35.
+  - d. `keep_awake` off, or unset: PW stays empty, the laptop sleeps at 22:35, and there is no run that night (T-D6-63 has the next day).
 - Runs: [U].
 
 **T-D6-14 A laptop that was closed before ten**
-- Verifies: S2, S3, P4, MN3, D6-A1
-- Setup: SLEEPER, plugged in. The last input is on Tue at 21:40. SHORT.
-- Expect: it sleeps at 21:45. Nothing wakes it at 22:00 or later: PW is empty and no wake timer is set. The user opens it on Wed at 08:00 and types until 12:30:00. From 08:00 PW holds a request, since the run is due and only the idle time is missing. The run starts at 12:40 and ends at 12:50, for N22. On Wed at 22:00 N23 is due as usual.
+- Verifies: S2, S3, S8, P4, MN3, D6-A1
+- Setup: SLEEPER, plugged in, `keep_awake` on. The last input is on Tue at 21:40. A window of svapna is open whenever the PC is awake. SHORT.
+- Expect: it sleeps at 21:45. Nothing wakes it at 22:00 or later: PW is empty and no wake timer is set. The user opens it on Wed at 08:00 and types until 12:30:00. From 08:00 PW holds a request, since the run is due and only the idle time is missing. The open window starts nothing, since S8 doesn't apply. The run starts at 12:40 and ends at 12:50, for N22. On Wed at 22:00 N23 is due as usual.
 - Row: the user works on battery until 23:00 and plugs in at 23:02:00. PW is empty until 23:02:00. The run starts at 23:12:00.
+- Row, `keep_awake` off: PW is empty all day. With the window the run starts at 08:00:00 and ends at 08:10, while the user types [D6-P6]. Without a window it never starts on Wed: the laptop sleeps at 12:35, before the 10 minutes are over.
 - Runs: [U].
 
 **T-D6-15 A PC that was off for a week**
-- Verifies: S1, S2, S5, D6-A1
-- Setup: the last run ended on Mon 14 Dec at 22:15. The PC is off from Tue 15 Dec 21:00 to Tue 22 Dec 09:00. The user types from 09:00 until 12:30:00, and again from 13:00 to 21:50.
+- Verifies: S1, S2, S5, S8, D6-A1
+- Setup: `keep_awake` on. The last run ended on Mon 14 Dec at 22:15. The PC is off from Tue 15 Dec 21:00 to Tue 22 Dec 09:00. The user types from 09:00 until 12:30:00, and again from 13:00 to 21:50.
 - Expect: exactly one run makes up for all missed nights, at 12:40, for N21. The next starts on Tue at 22:00:00, for N22. SPENT is 58,000 for each, and 0 for N15 to N20. No other run starts that day.
 - Row: a run was left open that began on Tue 15 Dec at 08:00. At 12:40 it is 7 days and 4 hours old. It is dropped, and the run at 12:40 is a new one.
+- Row, `keep_awake` off [D6-P6]: a window connects on Tue at 09:05:00. The one run starts then and ends at 09:15, for N21, while the user types. The next starts at 22:00:00, for N22, as above.
 - Runs: [U].
 
 **T-D6-16 Begun on Monday, finished on Tuesday**
@@ -258,13 +311,24 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-17 The user comes back in the middle**
 - Verifies: P1, P2, P4, S3, D6-A3, MN3
-- Setup: SLEEPER, plugged in, the last input on Tue at 22:50:00. The calls r1, r2, r3 and g1. r2 takes 4 minutes.
+- Setup: SLEEPER, plugged in, `keep_awake` on, the last input on Tue at 22:50:00. The calls r1, r2, r3 and g1. r2 takes 4 minutes.
 - Steps: the run starts at 23:00, and r2 is sent at 23:02. The user types from 23:03:00 to 23:30:00. At 23:40:30 the mouse is bumped once.
 - Expect:
   - r2 isn't cut. Its answer comes at 23:06 and is stored and settled: 57,000. Then the run is `paused { input }`.
   - TF sees nothing from 23:02 to 23:40:00. There r3 is sent.
   - The bump is 90 seconds old when r3 is answered at 23:42, so the run doesn't pause. g1 follows, and the run ends at 23:44.
   - 4 requests, 86,000 tokens. The laptop didn't sleep between 23:30 and 23:40, because the power request was held while only the idle time was missing. It is asleep at 23:49.
+- Runs: [U].
+
+**T-D6-63 A laptop that sleeps after 5 minutes, and svapna may not keep it awake** [D6-P6]
+- Verifies: S8, S1, S2, P1, P2, P4, MN3, D6-P1, D6-P6, D6-S1
+- Setup: SLEEPER, plugged in, `keep_awake` off. N21 is done. The user stops typing on Tue at 22:30:00. SHORT.
+- Expect: the laptop is asleep at 22:35, and nothing wakes it. The user opens it on Wed at 08:00:00 and types until 12:30. A window of svapna connects at 08:05:00. The run starts at 08:05:00 and ends `applied` at 08:15, for N22, with 5 requests and 58,000 tokens, while the user types. It isn't paused once. No other run starts before Wed 22:00. PW is empty from start to end.
+- Rows:
+  - a. The user sends a message at 08:06, and its task runs until 08:30:00. r1 is answered at 08:07 and stored. g1 is sent at 08:30:00, and the run ends at 08:38.
+  - b. The user leaves at 08:07:00. The laptop sleeps at 08:12, in the middle of the run. The user is back at 09:00 with the window still connected. The same run goes on at once, no answer that was stored is asked for again, and it ends `applied`.
+  - c. No window of svapna is opened all day, and the user is never away for more than 4 minutes before the laptop is closed: no run and no request on Wed. `/dream now` on Thu works.
+  - d. On battery all day, with the window open: no run.
 - Runs: [U].
 
 ## While it runs (P)
@@ -281,8 +345,8 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Runs: [U].
 
 **T-D6-19 It goes on by itself**
-- Verifies: P2, S3, S4, S5, ST2, O4
-- Setup: a run paused on Tue at 23:00 after r1. The other facts have held since 20:00.
+- Verifies: P2, S3, S4, S5, S8, ST2, O4
+- Setup: a run paused on Tue at 23:00 after r1. The other facts have held since 20:00. No window is connected but in i to k.
 
   | Row | What ends the pause | It goes on |
   |---|---|---|
@@ -294,21 +358,24 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | f | the last input is on Wed at 22:30 | Wed 22:40, with N23's budget |
   | g | dreams go off at 23:00, and on again on Mon 28 Dec at 12:00 | Mon 12:10, the same run |
   | h | as g, but on again on Wed 30 Dec at 12:00 | Wed 12:10, a new run; the old one is dropped |
+  | i | [D6-P6] as e, with a window connected | 07:00, on waking (S8) |
+  | j | [D6-P6] a window is connected, and the user types from 22:59 until Wed 09:00 | 05:00 (S8) |
+  | k | as j, with `keep_awake` on | 09:10 (S3) |
 
-- Expect: as in the table. In a to g r1 isn't sent again, and the next request is r2.
+- Expect: as in the table. In a to g and i to k r1 isn't sent again, and the next request is r2.
 - Runs: [U].
 
 **T-D6-20 Nothing interrupts the commit**
 - Verifies: P1, P3, O4, D6-A3
-- Setup: a run with memory changes. SEAM-GATE holds it inside the build, after `note.json`, after `result.json` and after M1's W4.
+- Setup: `keep_awake` on, a run with memory changes. SEAM-GATE holds it inside the build, after `note.json`, after `result.json` and after M1's W4.
 - Rows at each gate: input, a task queued, battery power, dreams switched off.
 - Expect: the run goes through to `applied` with no pause and no request. The queued task starts at once, and only its first need of memory's lock waits. On battery the power request is dropped at once and the commit goes on. After "off", nothing follows the note.
 - Row: memory becomes `held` inside the build. D1 refuses the commit, the run is `paused { memory }` and stays open. After the acknowledge it builds again, and no answer is paid for again.
 - Runs: [U], needs git.
 
-**T-D6-21 The power request through one night** [D6-P1]
-- Verifies: P4, S3, D6-P1, MN3
-- Setup: the last input before 22:30 is at 22:05. Timeline, with PW read after each line:
+**T-D6-21 The power request through one night**
+- Verifies: P4, S3, O1, O5, D6-P1, D6-S1, MN3
+- Setup: `keep_awake` on. The last input before 22:30 is at 22:05. Timeline, with PW read after each line:
 
   | Time | Event | PW holds one |
   |---|---|---|
@@ -328,7 +395,8 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 - Row: a task starts, or memory becomes `held`, while a call is in flight: PW drops the request in that moment, not when the answer comes.
 - Expect: as in the table. Each request is of the kind that keeps the system from idle sleep, never of the kinds for the screen or away mode.
-- Rows with no request at any time: dreams off; dreams unanswered; memory `held`; the hour after a failed run (S7); a `/dream now` run on battery.
+- Row: `keep_awake` is switched off at 22:32 and on again at 22:35, with a call in flight all the while: PW drops the request at 22:32 and takes one at 22:35, with no restart (O5).
+- Rows with no request at any time: the whole timeline with `keep_awake` off, unset or damaged, though the run starts, pauses and goes on at the same times; a `/dream now` run on mains with it off; and, with it on, dreams off; dreams unanswered; memory `held`; the hour after a failed run (S7); a `/dream now` run on battery.
 - Runs: [U].
 
 **T-D6-22 Quit, update and crash at each point**
@@ -354,11 +422,34 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect: in a and b the thread ends first, then the pipe goes, then the process. In c and d the pipe is held for 5 seconds in all, then the process ends. No second daemon opens the pipe, memory or `dreams\` before the first one's thread or process has ended: the log times never overlap. After the next start the state is the one before the run or the one after it, as in D1's WHOLE.
 - Runs: [I] **heavy**, needs git.
 
+**T-D6-62 A run by day steps aside for a task, not for the user** [D6-P6]
+- Verifies: S8, S3, P1, P2, P4, O5, S7, B1, D6-P6, D6-S2, D6-A3
+- Setup: `keep_awake` off, plugged in, N22 due. A window connects on Wed at 09:00:00, and the user types all day until a row says otherwise. The calls r1, r2, r3 and g1. So r2 is sent at 09:02 and answered at 09:04.
+
+  | Row | What happens | Expected |
+  |---|---|---|
+  | a | nothing but typing | no pause; it ends at 09:08, 4 requests, 86,000 tokens |
+  | b | a task runs from 09:03 to 09:20:00 | r2 is stored, `paused { task }`; r3 at 09:20:00, not ten minutes later |
+  | c | the plug is out from 09:03 to 09:20:00 | the same with `paused { battery }` |
+  | d | memory is `held` from 09:03 to 09:20:00 | the same with `paused { memory }`; `recover()` comes before r3 |
+  | e | a second window was open, and the first one closes at 09:03 | as a |
+  | f | the only window closes at 09:03, and one connects at 09:20:00 | r2 is stored, `paused { input }`, since the typing counts again; r3 at 09:20:00 |
+  | g | as f, but no window connects, and the last input is at 12:00:00 | r3 at 12:10:00, by S3 |
+  | h | the window connects at 21:57:00 instead, and the last input is at 22:30:00 | r2 is sent at 21:59 and answered at 22:01, for N22: 57,000. Then `paused { input }`, since S8 ends at 22:00. r3 at 22:40:00 with N23's budget |
+  | i | the build has begun when a task is queued, or the window closes | no pause: P3 holds here too |
+  | j | TF answers `500` to everything | tries at 09:00, 10:00 and 13:00 (S7), then on Thu at 05:00 |
+  | k | the last input is at 09:01:30, the only window closes at 09:03, and none connects | r2 is stored, `paused { input }` though nobody types: S3 counts again, and r3 comes at 09:11:30 |
+  | l | the window connects at 21:57:00 instead and stays; the last input is at 21:56:00 | r2 is answered at 22:01, then `paused { input }`; r3 at 22:06:00 with N23's budget |
+  | m | `keep_awake` is switched on at 09:03, and the last input is at 12:00:00 | r2 is stored, `paused { input }`; r3 at 12:10:00, by S3. PW holds a request from 09:03 |
+
+- Expect: as in the table, with one run id in every row but j, and PW empty in every row but m.
+- Runs: [U], i needs git.
+
 ## Consent and settings (O)
 
 **T-D6-24 No yes, no call**
 - Verifies: O1, O2, N3, MN1, D6-A8
-- Rows for `config.toml`: (a) no file; (b) a file without `dreams.enabled`; (c) `false`; (d) `"true"`, a string; (e) `1`; (f) broken TOML; (g) unreadable, a locked file; (h) b, with an open run on disk from an earlier yes; (i) `true` typed into the file, with no stored yes (D10a CO4); (j) `true` with a yes, but `models.dream` belongs to a provider that the yes doesn't name (D10a CO5).
+- Rows for `config.toml`: (a) no file; (b) a file without `dreams.enabled`; (c) `false`; (d) `"true"`, a string; (e) `1`; (f) broken TOML; (g) unreadable, a locked file; (h) b, with an open run on disk from an earlier yes; (i) `true` typed into the file, with no stored yes (D10a CO4); (j) `true` with a yes, but `models.dream` belongs to a provider that the yes doesn't name (D10a CO5). Each row that can hold it, once with `dreams.keep_awake = true` and once without. A window is connected all the time.
 - Steps, in each row: three days with S3 holding; a wake; mains off and on; memory `held` and `ok`; a daemon restart; `dream.now` before and after it.
 - Expect: TF saw nothing at all, counts included, since a count sends the chat's text too. No new run folder, PW empty, no Run value. `dream.now` answers `off` in c, `providerNotAgreed` in j and `notAnswered` in all others. In j the night's own run doesn't start either (Q29). Rows d to g give the usual config warning. In h the open run is left as it is.
 - Runs: [I].
@@ -371,6 +462,9 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | `dreams.nightly_tokens` | absent | 150,000 | no |
   | | 0; 1; 5000000 | as written | no |
   | | 5000001; -1; 1.5; `"150000"`; `true` | 0 | yes |
+  | `dreams.keep_awake` | absent | off | no |
+  | | `true`; `false` | as written | no |
+  | | `"true"`; 1; `"yes"` | off | yes |
   | `models.dream` | absent | the main model | no |
   | | 5; an invalid name | the main model | yes |
   | `models.dreamSkeptic` | absent | C1's rule | no |
@@ -387,18 +481,19 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-27 A "no" in the middle of a call**
 - Verifies: O4, O5, L2, D6-A13, D6-R1, MN1
-- Story: Tue 23:00 the run starts. r1 is answered at 23:02 and r2 is sent. At 23:03 the user says no in window A. The daemon isn't restarted.
+- Story, `keep_awake` on: Tue 23:00 the run starts. r1 is answered at 23:02 and r2 is sent. At 23:03 the user says no in window A. The daemon isn't restarted.
 - Expect: at 23:03 `config.toml` holds `enabled = false` and the Run value is gone (T-D6-48's fake). At 23:04 r2's answer comes and is stored and settled: SPENT is 57,000. Nothing is sent after 23:02, for the next three days. PW is empty from 23:04 at the latest. The run is open and unchanged on disk, and no note is shown.
 - Rows, the no comes: (a) while a count is in flight: its request isn't sent; (b) in the 2-minute wait after a refusal: the call isn't repeated; (c) in S3's 10 minutes; (d) in the hour after a failed run; (e) in a pause; (f) during step 8: the commit ends `applied`; (g) while a `/dream now` run works; (h) the config file is locked, so the write fails: the answer is an error, and dreams are off all the same until the next start.
 - Expect: no request after the no in any row, with no restart. Windows A and B both get the new status.
 - Runs: [I].
 
 **T-D6-28 A "yes" works at once**
-- Verifies: O5, S2, S5, L2, N3, D6-A1
+- Verifies: O2, O5, S2, S5, S8, L2, N3, D6-A1
 - Steps and expect, one daemon with no restart:
-  1. Started with the key absent. On Tue at 21:00:00 the user says yes, which is also the last input. The config and the Run value are written in the same call. N21 is due: SHORT runs from 21:10 to 21:20. At 22:00 N22 is due, and it runs at once.
+  1. Started with the key absent. On Tue at 21:00:00 the user says yes, which is also the last input. The config, with `dreams.agreed` and the time in `dreams.agreed_at`, and the Run value are written in the same call. N21 is due: SHORT runs from 21:10 to 21:20. At 22:00 N22 is due, and it runs at once.
   2. The user says no in the middle of the second run at 22:03, and yes at 23:00:00. The same run goes on at 23:10.
   3. A yes whose config write fails (a locked file): the answer is an error, dreams stay off, there is no Run value and no request.
+  4. [D6-P6] From a fresh home, with a window connected and `keep_awake` off: the yes comes on Tue at 23:00:00, and the user types on until Thu 06:00. Nothing is sent before Thu 05:00:00, where the run starts by S8.
 - Runs: [I].
 
 ## Budget (B)
@@ -498,6 +593,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | d | T-D6-36, a wrong key | none | `{ started: true }` |
   | e | SPENT is exactly 150,000 after the last call of the run | any | `capUsed` |
   | f | the cap is 0, and no run has begun | none | `capUsed` |
+  | h | dreams were started fresh on Tue at 23:00 (D1 SF4), with 30,000 spent before | none | `capUsed`, and N22's own run makes no model call |
 
 - Expect: as in the table, with no request where it says `capUsed`. On Wed at 22:00:00 every row but f answers `{ started: true }`.
 - Row g, a run that ends its budget in one night and finishes in the next (Q28). T-D6-30 with exactly three debates. The model steps end with 138,000, and the user comes back before step 7. The PC is off until Wed 22:20, and the last input is at 22:30. At 22:40 the run goes on with N23's budget: r4 (7,000) and debate 3 (26,000) are made now, nothing else is asked again, and the run ends `applied`. SPENT(N23) is 33,000. When N23's budget ends in the same run, that is found after a restart as well.
@@ -547,7 +643,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-38 What a dream request looks like, and how long it may take**
 - Verifies: C3, B3, C7, PV1, D6-P5
-- Expect, for each of SHORT's requests: its body has `"serviceTier":"flex"` at the top level (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
+- Expect, for each of SHORT's requests: its body has `"serviceTier":"flex"` once, at the top level and not inside `generationConfig`, as the live check of 23 Dec 2026 showed (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
 - Rows, time to the first byte: flex, 14 min 59 s: a good answer. Flex, 15 min: `timeout`, counted in full. Standard tier, 4 min 59 s: good. Standard, 5 min: `timeout`. After the first byte, 120 seconds without a byte: `cut`.
 - The other callers don't change: a chat request and a judge request are byte-identical to today's golden bodies, with neither field. A chat request still retries a 503 up to 4 attempts, and still waits 300 seconds for its first byte.
 - Runs: [U].
@@ -570,6 +666,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **T-D6-40 Flex isn't offered**
 - Verifies: C5, B4, D6-A7
+- The 400 of the fixtures is the one seen live, `INVALID_ARGUMENT`. What a key without flex gets wasn't seen, so rows a to c again with another body and another status word: only the 400 counts.
 - Rows:
 
   | Row | Answers | Requests | Expected |
@@ -583,9 +680,10 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Runs: [U].
 
 **T-D6-41 The tier that was used, and the meter**
-- Verifies: C6, C9, PV2, D6-A7
-- Rows, tier asked and tier named in the answer: flex, flex; flex, standard; flex, none; standard, standard; standard, none.
+- Verifies: C6, C9, PV2, D6-P5, D6-A7
+- Rows, tier asked and tier named in `usageMetadata.serviceTier` of the answer: flex, flex; flex, standard; flex, none; standard, standard; standard, none. Each with the header `X-Gemini-Service-Tier` missing, and once more with it saying `flex`: it isn't read, so nothing changes.
 - Expect: the meter rows hold `flex`, `standard`, `standard`, `standard`, `standard`. In the second row the next call asks for flex again. The note input counts four calls at the standard price.
+- The fixtures of the first and fourth rows are made from the real answers of the live check, without the key.
 - Golden row: role `dream` (or `dreamSkeptic` for s), the run id as owner, no chat id, `calls` 1, `attempts` 1, the tokens as reported, `tier`.
 - More rows: a refused or failed request has a row with null tokens and `tokensComplete` false; `offline` has none. A meter file written before D6 reads with `tier` null, its totals don't change, and rebuilding `usage/<provider>.json` gives the same bytes. A chat call's row has `tier` null.
 - Runs: [U].
@@ -634,9 +732,9 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 ## `/dream now` (N)
 
-**T-D6-44 What it skips, and what it answers** [D6-P3]
-- Verifies: N1, N3, N5, O1, S4, C2, D6-P3, D6-A8, MN4
-- Setup: `dream.now {}` on Tue at 15:00, one second after a key press, on battery, N21 done.
+**T-D6-44 What it skips, and what it answers**
+- Verifies: N1, N3, N5, O1, S4, P4, C2, D6-P3, D6-S1, D6-A8, MN4
+- Setup: `dream.now {}` on Tue at 15:00, one second after a key press, on battery, N21 done, `keep_awake` on.
 
   | Row | State | Answer |
   |---|---|---|
@@ -653,6 +751,8 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
   | k | the cleaning after a chat delete waits | `purgeWaiting` |
   | l | several at once: b, f and h; c and d; j, k and f; k and i; g and h | the first in N3's order: `notAnswered`; `off`; `providerNotAgreed`; `purgeWaiting`; `memoryUnavailable` |
   | m | A and B call in the same moment | one `{ started: true }`, one `alreadyRunning` |
+  | n | a, on mains | `{ started: true }`; PW holds one request until the run ends |
+  | o | a, on mains with `keep_awake` off | `{ started: true }`; PW is empty from start to end (P4) |
 
 - Expect also: b to d and f to l start nothing: no request of their own, no run folder, no change on disk. In a `meta.json` has the trigger `now`.
 - Runs: [I].
@@ -663,9 +763,9 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Rows: (a) typing, and the plug in and out: no pause. (b) A task from 15:05:00 to 15:09:00: no request in between, and the next at 15:09:00. (c) Memory `held` from 15:05 to 15:20: it goes on at 15:20, after `recover()`. (d) A task was already running at 15:00: `{ started: true }`, then `paused { task }`, and r1 is sent when the task ends. (e) A task that waits for the user's answer: no pause. (f) The daemon restarts at 15:05: the wish is gone. N21 is done, so the open run waits for Tue 22:00 and S3. (g) Dreams off: T-D6-27.
 - Runs: [U].
 
-**T-D6-59 `/dream now` while the night's run works** [D6-P3]
+**T-D6-59 `/dream now` while the night's run works**
 - Verifies: N3, N2, N4, S1, P1, P4, P5, D6-P3
-- Story: SHORT starts on Tue at 22:05, plugged in. At 22:08, while g1 is in flight, the user sits down, types `/dream now` and keeps typing until 23:00:00.
+- Story: SHORT starts on Tue at 22:05, plugged in, `keep_awake` on. At 22:08, while g1 is in flight, the user sits down, types `/dream now` and keeps typing until 23:00:00.
 - Expect: the answer is `alreadyRunning`. From then on the run works for the user: it doesn't pause for the typing. a, s and v follow at 22:09, 22:11 and 22:13, and it ends at 22:15 with 58,000. It began by the schedule, so N22 has had its automatic run, and none follows. PW holds one request until 22:15.
 - Rows:
   - a. The same without the call: `paused { input }` at 22:09, and it goes on at 23:10.
@@ -683,15 +783,16 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Runs: [I].
 
 **T-D6-47 Status**
-- Verifies: N5, S4, PV4, I
+- Verifies: N5, S4, S8, PV4, I
 - Steps: windows A and B are open on Tue from 21:50. They go through: N21 done; due at 22:00, with input at 21:58; on battery; a task runs; the run starts and goes through its steps; a pause; the end; a failed run; memory `held`; dreams off.
 - Expect: `idle`; `waiting { input }`, `{ battery }`, `{ task }`; `running { step }` once for each step; `paused { why }`; `idle`; `waiting { retry }`; `waiting { memory }`; `idle`. Each answer has the tokens of tonight, equal to SPENT, and the cap. At 22:00 the tokens go back to 0. Each change reaches A and B once.
+- By day [D6-P6], with `keep_awake` off, N22 not done and the user typing from Wed 04:00 on. A and B count as windows. At 04:50 `waiting { input }`. At 05:00 `running { step }`, and no `paused { input }` while the typing goes on. A task: `paused { task }`, then `running` when it ends. Battery: `paused { battery }`, then `running` on mains. A leaves: still `running`, for B.
 - The relay's allow-list gains exactly `dream.now` and `dream.status`. Both are refused for a caller inside the agent's job, before anything is read. An unknown field gives -32602.
 - Runs: [I].
 
 ## Start at login (L)
 
-**T-D6-48 When the Run value is written** [D6-P4]
+**T-D6-48 When the Run value is written**
 - Verifies: L1, L2, L3, O5, D6-P4
 - Setup: a fake registry. Installed means: the running program is `C:\Users\A B\AppData\Local\svapna\svapna-daemon.exe`, and the uninstall key's `InstallLocation` names its folder, in quotes.
 
@@ -713,7 +814,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect also: a registry that refuses the write is one diagnostics line, and dreams are on all the same.
 - Runs: [U].
 
-**T-D6-49 The Run value on real Windows** [D6-P4]
+**T-D6-49 The Run value on real Windows**
 - Verifies: L1, L2, PV3, D6-A10, D6-P4
 - Steps, through svapna's own Windows calls, with the value name `svapna-lab-<random>` and the path of a small program in TR: write; read; write another path; remove; remove again. Then the test puts a "disabled" mark of that name where Windows keeps it (`StartupApproved\Run`), and writes, removes and writes the value again.
 - Expect: the value is a plain string in the current user's Run key, readable without admin rights. Removing twice is no error. The mark's bytes never change. At the end neither key has a `svapna-lab-` value, and all other values are as before.
@@ -735,7 +836,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Verifies: PV3, P4, P6, D6-A10
 - Steps and expect:
   - **Facts:** the time since the last input is never negative, and two reads 2 seconds apart differ by about 2 seconds or show new input. [U]: Windows' tick counter wraps after 49.7 days; a last input at 0xFFFFFF00 and now at 0x00000100 gives 512 ms. The mains state is read without admin rights, and a machine with no battery reads as mains.
-  - **Power request:** DD with scripted facts and an answer that TF holds. While the run works, `powercfg /requests` lists the daemon once under SYSTEM, and not under DISPLAY or AWAYMODE. A queued task pauses the run, and it is gone. It is gone too after the end and after the process was killed. `powercfg` needs an elevated prompt: without one this part skips with a printed reason.
+  - **Power request:** DD with scripted facts, `keep_awake` on and an answer that TF holds. While the run works, `powercfg /requests` lists the daemon once under SYSTEM, and not under DISPLAY or AWAYMODE. A queued task pauses the run, and it is gone. It is gone too after the end and after the process was killed. With `keep_awake` off the daemon is never listed, not while a scheduled run works and not while a `/dream now` run does. `powercfg` needs an elevated prompt: without one this part skips with a printed reason.
   - **Thread:** during a zero-token step the dream's thread has below-normal priority. During the commit it has normal priority, and after it below-normal again.
 - Runs: [I] + [U], real Windows.
 
@@ -749,7 +850,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect: nothing is sent, no run starts, PW is empty and no Run value is written. `dream.now` answers `off`. The yes is stored in the config. Start-up's `recover()` still runs. With the constant switched on in the test build, the same steps give a run each night.
 - Runs: [I].
 
-**T-D6-54 The copy** [D6-P2]
+**T-D6-54 The copy**
 - Verifies: T1, T2, T7, S4, ST1, D6-P2
 - Setup: `SVAPNA_DREAM_TRIAL=1`, dreams on, real memory with 5 nodes.
 
@@ -767,7 +868,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - Expect: in a, `memory.git` and `memory.state.json` in the copy fit each other: M1 opens it as `ok`. `recover()` runs on the copy.
 - Runs: [I], needs git.
 
-**T-D6-55 Three trial nights** [D6-P2]
+**T-D6-55 Three trial nights**
 - Verifies: T2, T3, T4, T5, T6, S1, B5, D6-P2, D6-A11
 - Setup: as T-D6-54, N22 to N24. The scripted steps give: in N22 a new candidate `c0000001` from task TK1 in chat CH1, and a debate; in N24 the same claim from TK2 in CH2. CH1 is deleted on Wed at noon.
 - Expect:
@@ -800,14 +901,14 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 ## Checks by hand
 
-These need a sign-out, a sleeping PC, a paid call or admin rights. Paril, or Claude with his yes, does them once before the switch-on.
+These need a sign-out, a sleeping PC, a paid call or admin rights. Paril, or Claude with their yes, does them once before the switch-on.
 
 - **H1** Sign out and in with dreams on: the daemon runs, no window flashes, and the app opens as usual (L1, L4, D6-A10).
 - **H2** Disable svapna in Task Manager's startup list, restart, and switch dreams off and on: it stays disabled (L2).
-- **H3** A plugged-in laptop with a 5-minute sleep setting, left alone from 21:55: it stays awake, dreams, and sleeps after the run. The same on battery: it sleeps after 5 minutes (S3, P4, D6-P1).
-- **H4** Close the lid during a run and open it in the morning: the run goes on after 10 idle minutes (P4, S3).
-- **H5** `powercfg /requests` and `powercfg /waketimers` from an elevated prompt, during a run, in a pause for a task, and after the end (P4, MN3).
-- **H6** The one live call of D6-P5: the name of the flex field, where the answer names its tier, and what a key without flex gets back. It costs a few cents and needs Paril's yes. The fixtures of T-D6-38, 40 and 41 are then made from it.
+- **H3** A plugged-in laptop with a 5-minute sleep setting, left alone from 21:55, with `keep_awake` on: it stays awake, dreams, and sleeps after the run. The same on battery, or with `keep_awake` off: it sleeps after 5 minutes. With it off, the dream comes the next day while svapna is open and the user works (S3, S8, P4, D6-P1, D6-P6).
+- **H4** With `keep_awake` on, close the lid during a run and open it in the morning: the run goes on after 10 idle minutes (P4, S3).
+- **H5** `powercfg /requests` and `powercfg /waketimers` from an elevated prompt, during a run, in a pause for a task, and after the end, with `keep_awake` on; and during a run with it off, where svapna is never listed (P4, MN3, D6-A10).
+- **H6** Done on 23 Dec 2026 (D6-P5). The result is in the spec under "Checked live": the field, the two places that name the tier, and the 400 for a wrong word. The fixtures of T-D6-38, 40 and 41 are made from it. Two things weren't seen, so the first real ones are compared with T-D6-39 and 40: what a key without flex gets, and a refusal under load.
 
 ---
 
@@ -820,25 +921,26 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | ST1 | 01, 02, 54 |
 | ST2 | 03, 08, 19, 56 |
 | ST3 | 03, 56 |
-| S1 | 04, 05, 15, 16, 46, 55, 59, 60 |
-| S2 | 05, 11, 14, 15, 28, 46 |
-| S3 | 06, 07, 13, 14, 17, 19, 21, 45 |
+| S1 | 04, 05, 15, 16, 46, 55, 59, 60, 61, 63 |
+| S2 | 05, 11, 14, 15, 28, 46, 61, 63 |
+| S3 | 06, 07, 13, 14, 17, 19, 21, 45, 61, 62 |
 | S4 | 08, 18, 19, 44, 47, 54 |
 | S5 | 09, 12, 15, 16, 19, 28 |
-| S6 | 03, 08, 10, 11 |
-| S7 | 02, 09, 10, 12, 36, 42, 56, 58 |
-| P1 | 07, 08, 17, 18, 20, 42, 45, 59 |
-| P2 | 17, 19 |
+| S6 | 03, 08, 10, 11, 61 |
+| S7 | 02, 09, 10, 12, 36, 42, 56, 58, 62 |
+| S8 | 10, 14, 15, 19, 28, 47, 61, 62, 63 |
+| P1 | 07, 08, 17, 18, 20, 42, 45, 59, 62, 63 |
+| P2 | 17, 19, 62, 63 |
 | P3 | 20 |
-| P4 | 12, 13, 14, 17, 21, 52, 57, 59 |
+| P4 | 12, 13, 14, 17, 21, 44, 52, 57, 59, 62, 63 |
 | P5 | 22, 23, 31, 45, 59 |
 | P6 | 52 |
-| O1 | 24, 25, 37, 44 |
-| O2 | 24, 25 |
+| O1 | 21, 24, 25, 37, 44 |
+| O2 | 24, 25, 28, 61 |
 | O3 | 26 |
 | O4 | 19, 20, 27 |
-| O5 | 27, 28, 48 |
-| B1 | 29, 30, 34, 35, 46 |
+| O5 | 10, 21, 27, 28, 48, 62 |
+| B1 | 29, 30, 34, 35, 46, 62 |
 | B2 | 29, 30, 34, 42 |
 | B3 | 38 |
 | B4 | 12, 22, 29, 31, 32, 33, 34, 39, 40, 42, 58, 60 |
@@ -880,11 +982,11 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | I | 04, 05, 29, 47, 56, 57 |
 | MN1 | 24, 27, 53 |
 | MN2 | 32, 34 |
-| MN3 | 13, 14, 17, 21, 57 |
+| MN3 | 13, 14, 17, 21, 57, 63 |
 | MN4 | 44, 57 |
-| D6-A1 | 04, 05, 11, 14, 15, 16, 28 |
+| D6-A1 | 04, 05, 11, 14, 15, 16, 28, 61 |
 | D6-A2 | 06, 07, 11 |
-| D6-A3 | 17, 18, 20 |
+| D6-A3 | 17, 18, 20, 62 |
 | D6-A4 | 16, 22, 31, 33 |
 | D6-A5 | 26, 31, 32, 34, 46, 60 |
 | D6-A6 | 30 |
@@ -897,11 +999,12 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | D6-A13 | 27 |
 | D6-A14 | 09, 12, 42, 43, 58 |
 | D6-A15 | 53 |
-| D6-P1 | 06, 13, 21 |
+| D6-P1 | 06, 13, 21, 63 |
 | D6-P2 | 54, 55 |
 | D6-P3 | 44, 45, 59 |
 | D6-P4 | 48, 49 |
-| D6-P5 | 38 |
+| D6-P5 | 38, 41 |
+| D6-P6 | 61, 62, 63 |
 | D6-G1 | 46 |
 | D6-G2 | 29 |
 | D6-G3 | 36, 57 |
@@ -912,10 +1015,14 @@ Made by script from the "Verifies" lines. MN1 to MN4 are the must nots in the sp
 | D6-R4 | 01 |
 | D6-R5 | 23 |
 | D6-R6 | 53 |
+| D6-S1 | 21, 44, 63 |
+| D6-S2 | 61, 62 |
 
 ## Answered
 
-Settled by the planner, 22 Dec 2026. All are rules in the spec now.
+Paril, 23 Dec 2026: D6-P1 the user's choice, off unless ticked (O1, P4); D6-P2 to D6-P4 (a); D6-P5 yes, and the check is made (C3, C6). D6-P6 is open, and the cases marked with it are written for (a).
+
+The rest was settled by the planner, 22 Dec 2026. All are rules in the spec now.
 
 - **Q1** A run begun with `/dream now` is never the night's automatic one, whoever finishes it (S1): 05, 59.
 - **Q2** A night goes by the clock and zone of the moment; a `spend` line keeps the night it was written with (S1): 11.
@@ -946,3 +1053,12 @@ Settled by the planner, 22 Dec 2026. All are rules in the spec now.
 - **Q27** `powercfg /requests` runs on CI, is skipped with a reason elsewhere, and is checked by hand in H5: 52.
 - **Q28** Accepted: the line is `spend:end:<night>`, and a run that goes on the next night reads on with that night's budget (B7): 60.
 - **Q29** Accepted: the night's own run doesn't start, and `dream.status` says `waiting` with `provider` or `purge` (S4, N5): 08, 24.
+
+The planner, 23 Dec 2026, on the rules from Paril's answers:
+
+- **Q30** While a run is due, the timer is set for the earliest time S3 or S8 could hold. A note that waits for its 05:00 sets it even while dreams are off or memory isn't `ok` (S6): 10, 61.
+- **Q31** When the last window goes or 22:00 comes, the run pauses with `input` until S3 holds (S8): 62.
+- **Q32** `dreams.agreed_at` keeps the time of the last yes, and a later yes counts like the first (O2, S8): 28, 61.
+- **Q33** `keep_awake` counts at once, and the timer is worked out again (O5): 10, 21, 62.
+- **Q34** A window is a connection of the app, never a command or an agent's job (S8): 61.
+- **Q35** The header with the tier isn't read (C6): 41.

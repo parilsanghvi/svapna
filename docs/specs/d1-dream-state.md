@@ -143,15 +143,15 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 The way out when dream files are damaged or were written by a newer svapna (D1-P1). It is the only thing in D1 that gives up what is stored, and only the user can ask for it (D10a SM). It comes with PR2.
 
-- **SF1 `start_fresh(seen)`** works only while dream state is `unavailable` with `damaged` or `newerFormat`, `seen` is that same reason, and memory is `ok`. Otherwise it is refused with `notAllowed`, or with `memory(...)`. For `guardFailed`, a link in the way, there is no fresh start: the page names the folder.
-- **SF2 What it does,** under both locks: `dreams\` is renamed to `dreams.broken-<time>\` in svapna home, then a new `ledger.jsonl` is written with one line, `fresh`. If the rename fails, nothing has changed. After a cut between the two, `recover()` finds that the newest set-aside folder has no `fresh` line of its time, and writes it before anything else. Then the state is `ready` and empty.
-- **SF3 The line:** key `fresh:<time>`, fields `day` and `base`, memory's commit at that moment. What lies before it is over:
+- **SF1 `start_fresh(seen)`** works only while dream state is `unavailable` with `damaged` or `newerFormat`, `seen` is that same reason, and memory is `ok`. Otherwise it is refused with `notAllowed`, or with `memory(...)`; while a run holds the run lock, with `busy`. The state is judged anew under the locks, so files repaired by hand in the meantime are kept. For `guardFailed`, a link in the way, there is no fresh start: the page names the folder.
+- **SF2 What it does,** under both locks: `dreams\` is renamed to `dreams.broken-<time>\` in svapna home, with M1 B3's form of the time and its `-2` when the name is taken, then a new `ledger.jsonl` is written with one line, `fresh`. If the rename fails, nothing has changed. After a cut between the two, `recover()` finds that the newest set-aside folder has no `fresh` line of its time, and writes it before anything else, with the folder's time and day. When memory isn't `ok` at that moment, `recover()` returns `waiting`, `status()` says `inDoubt`, and nothing is written until it is. Then the state is `ready` and empty.
+- **SF3 The line:** key `fresh:<time>`, fields `day` and `base`, memory's commit at that moment. `read()` gives all three to the packages that need them. What lies before it is over:
   - commits up to `base` are not worked through again: no reject, undo or cleaning is applied from them (D10a SM5), no act of the user is read from them (D7 US1), and D8 begins its windows anew;
   - words typed before it cost no memory any points or strikes. They can still teach something new, or be evidence for what is there;
-  - a `/remember` record from before it makes no item (D9 C1), since an item the user removed would come back. The lines of the preferences box do.
-- **SF4 The night's budget.** What was spent tonight stood in the files that were set aside, so this night (D6 S1) counts as used up. The next model call comes after the next 22:00, and the cap holds.
-- **SF5 Scores** begin at 50 (D7 NU4). In `bench/`, a file from before `base` that was live once, by memory's history, was hidden for its stale code: it comes back live. Any other file from before `base` was only being checked: the next dream deletes it with the reason `dropped`, which is no rejection. One that the user edited, or that is `protected`, is left and named in the note.
-- **SF6 The old folder holds words from chats,** and nothing can clean it by parts. So it is deleted whole with the first chat that is deleted after it (D10a CD3), at once when a cleaning already waits, and by "Delete forever" (D12 HO6). Without any of these it goes 30 calendar days after it was set aside, at a daemon start or a `trim`. **[Paril, D1-P2]**
+  - a `/remember` record from before it makes no item (D9 C1), since an item the user removed would come back. It adds no source to another item either. The lines of the preferences box do make items, at once, with a new id and the time of the fresh start, also a line whose item the user had dropped.
+- **SF4 The night's budget.** What was spent tonight stood in the files that were set aside, so this night (D6 S1) counts as used up: `spent` says the night is full when a `fresh` line lies in it. The next model call comes after the next 22:00, and the cap holds.
+- **SF5 Scores** begin at 50 (D7 NU4). In `bench/`, a file from before `base` that was live once, by memory's history, was hidden for its stale code: the next dream brings it back (D3 `unbench`) with 50, also when the user edited it. Any other file from before `base` was only being checked: the next dream deletes it with the reason `dropped`, which is no rejection. One that the user edited, or that is `protected`, is left and named in the note.
+- **SF6 The old folder holds words from chats,** and nothing can clean it by parts. So it is deleted whole with the first chat the user deletes after it (D10a CD3), at once when a cleaning already waits, and by "Delete forever" (D12 HO6). Without any of these it goes 30 calendar days after it was set aside, at a daemon start or a `trim`. **[Paril, D1-P2]**
 - **SF7 What the user loses,** and the dialog says so (D10b RU6): what was being checked or waiting, the scores, the nights and their notes, and what they rejected before it was a memory: svapna may bring that up once more. What stays: every memory, what was rejected as a memory (its tombstone), the consent and the settings.
 
 ## Additions to M1 and the store (MA), PR1
@@ -179,12 +179,12 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 
 - `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails. The first call of any kind loads the state.
 - `status() -> ready | inDoubt { run } | unavailable { reason }`.
-- `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
+- `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. After a cut fresh start (SF2) `run` is null, here and in `inDoubt`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
 - `start_fresh(seen)` (SF).
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
 - `Run`: `id()`, `resumed()`, `append(trace, key, line)`, `stored(trace, key)`, `commit(base, build)`, `drop_run(why)`.
 - `change(by, f)`, `read() -> State`: watermarks, scores, bench states, strikes, sources, candidates, waiting instructions.
-- `runs() -> Vec<RunSummary>` and `note(run)`, for applied runs; `runs()` lists the ones that ended `empty` too. `spent(night)` adds up the `spend` lines of every run's trace, dropped runs included (D6 B5). `trim(now)`.
+- `runs() -> Vec<RunSummary>` and `note(run)`, for applied runs; `runs()` lists the ones that ended `empty` too. `spent(night)` adds up the `spend` lines of every run's trace, dropped runs included (D6 B5), or says the night is full (SF4). `trim(now)`.
 - **Errors:** `unavailable { reason }`, `unapplied { run }`, `ended`, `busy`, `invalidChange { detail }`, `tooLarge { path }`, `memory(MemoryError)`, `notAllowed`, `io { path }`.
 - **Time** comes only from the injected clock. The test clock can be set forward and back. A clock that went back never moves a watermark back, and never makes a run id already in use.
 - **Diagnostics.** One line each for a run's begin, commit, apply, drop and recovery, a snapshot rebuild, a trim and every refusal. A line holds ids, counts and reasons, never the content of a file.
@@ -220,7 +220,7 @@ All run in temporary svapna homes with real git and no model calls.
 - Never write any other file before `result.json` when a run commits, `note.json` excepted.
 - Never write `applied` before every change is flushed.
 - Never apply an applied run.
-- Never delete a file D1 can't read. It is reported and left.
+- Never delete a file D1 can't read. It is reported and left. The one exception is a folder that a fresh start set aside (SF6).
 
 ## For Paril
 
