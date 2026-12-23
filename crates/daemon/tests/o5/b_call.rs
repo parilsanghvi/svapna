@@ -358,7 +358,7 @@ async fn t76_rows() {
     assert_eq!((calls(ROLE), calls("wake")), (5, 8), "T-O5-77: {totals:?}");
 }
 
-/// T-O5-77, 78 (U2, U3, U4, P3, A3 U2): the task's third bucket sums its completion calls, which are in neither other bucket.
+/// T-O5-77, 78 (U2, U3, U4, P3, A3 U2, UI-2 US2): the task's third bucket sums its completion calls, which are in neither other bucket; a call without counts is counted apart.
 #[tokio::test]
 async fn t78_the_third_bucket() {
     let w = J::new("t78");
@@ -385,7 +385,7 @@ async fn t78_the_third_bucket() {
     w.task(&mut c, &chat, []).await;
     assert_eq!(
         w.task_finished(&chat)["usage"]["completionJudge"],
-        json!({ "calls": 2, "inputTokens": null, "cachedInputTokens": null, "outputTokens": null })
+        json!({ "calls": 2, "inputTokens": 1000, "cachedInputTokens": 0, "outputTokens": 50, "unknownCalls": 1 })
     );
 
     let chat = w.chat_with(&mut c, &only_criteria()).await;

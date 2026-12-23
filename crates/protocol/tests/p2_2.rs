@@ -10,7 +10,10 @@ use svapna_protocol::{
 #[test]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 11, "O1 P7 raised it to 10, M4 WT5 to 11");
+    assert_eq!(
+        PROTOCOL_VERSION, 12,
+        "O1 P7 raised it to 10, M4 WT5 to 11, UI-2 to 12"
+    );
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");
@@ -69,6 +72,7 @@ fn t42_protocol_additions() {
         assert_eq!(serde_json::to_value(reason).expect("json"), json!(wire));
     }
     let kept = ChatDeleteResult {
+        deleted: true,
         clone_deleted: false,
         kept_path: Some("k".into()),
         unbrought_commits: Some(vec!["c2".into()]),
@@ -77,7 +81,7 @@ fn t42_protocol_additions() {
     };
     assert_eq!(
         serde_json::to_value(&kept).expect("json"),
-        json!({ "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true, "keptReason": "unbroughtWork" })
+        json!({ "deleted": true, "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true, "keptReason": "unbroughtWork" })
     );
     for (reason, wire) in [
         (KeptReason::UnbroughtWork, "unbroughtWork"),

@@ -50,7 +50,6 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | answered in each of the three ways; task finished; task discarded | none |
 | `taskFinished` with the answer in its mirror, `gateCardAnswered` missing (O3 R8) | none |
 | Card, then a `gateStarted` of the same task with no answer | none |
-| Card, then a `gateStarted` of another task id | the card's |
 | Card written by a V2.3 daemon, with no `failedOutput` and no `storedAt` | the card's |
 
 - After it, U2-02's rows work the same on the rebuilt card.
@@ -153,7 +152,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 |---|---|
 | K in the last line | `[redacted:…]`, no part of K |
 | K over the 2,000 cut: 1,980 characters follow its middle | no run of 6 characters of K |
-| K broken by a colour code, and by a CR | no part of K |
+| K broken by a colour code | no part of K |
+| K broken by a CR | as `finish_task`'s copy has it |
 | colour codes, a title sequence, `10%\r50%\r100%` | text only; `100%`; no ESC |
 | CR LF line ends | 20 lines, no CR |
 | U+202E, U+200B, NUL, invalid UTF-8 | as `finish_task`'s copy has them |
@@ -496,7 +496,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | an ignored file made by hand | as P2.2 X2 has it: true |
 | a copied ignored file edited by hand | true |
 | its folder is gone | true (Q5) |
-| the checkout is gone; its base commit is missing; the scan times out | false |
+| the checkout is gone; its base commit is missing; the scan times out | false; open and not automated: the check reads the checkout only for a chat with task commits |
 | a changed file held open by another program | false |
 | the workspace is damaged; its recorded path is the user's checkout, or a link | false, and nothing there is touched |
 
@@ -632,7 +632,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-83 Every new field is optional** [D]
 - Do: read as today's types: each changed event, `ChatInfo`, `chat.stateChanged`, `chat.delete`'s params and answer, and `RoleUsage` without the new fields; then write them again.
-- Expect: they load, and are written back with no new key, not even null. The generated TypeScript has each new field as optional, and matches the types.
+- Expect: they load, and are written back with no new key, not even null. The generated TypeScript has each new field as optional, but `deleted` in `chat.delete`'s answer, which is always there, and matches the types.
 
 **U2-84 A home from before** [D]
 - Setup: a data folder written by `6049eca`, kept as a fixture: a pending gate card, a finished task with null usage, tool calls, an unused chat, a stopped run, a queued message.

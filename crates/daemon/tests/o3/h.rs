@@ -954,7 +954,7 @@ fn fix(v: &mut Value) {
                         assert!(item.is_u64(), "durationMs: {item}");
                         *item = json!(0);
                     }
-                    "startedAt" | "at" => {
+                    "startedAt" | "at" | "storedAt" => {
                         let time = word(item);
                         assert!(time.ends_with('Z') && time.contains('T'), "{key}: {time}");
                         *item = json!("T");

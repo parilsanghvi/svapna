@@ -134,8 +134,8 @@ struct Sink {
 }
 
 impl EventSink for Sink {
-    fn publish(&self, _: &ChatId, seq: u64, event: &ChatEvent) {
-        lock(&self.events).push((seq, serde_json::to_value(event).expect("an event")));
+    fn publish(&self, _: &ChatId, stored: &svapna_store::Appended, event: &ChatEvent) {
+        lock(&self.events).push((stored.seq, serde_json::to_value(event).expect("an event")));
         if let Some(hook) = &self.hook {
             hook(event, &self.cancel, &self.writes);
         }
