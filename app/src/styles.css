@@ -507,6 +507,12 @@ button:disabled {
   font-style: italic;
 }
 
+.below-rows {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+}
+
 .composer {
   padding: var(--space-2) var(--space-4) var(--space-3);
   max-width: calc(var(--content-width) + 2 * var(--space-4));

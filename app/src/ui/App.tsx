@@ -127,20 +127,22 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
-      {info !== undefined && (
-        <HeldConfig store={store} projectId={info.projectId} />
-      )}
-      <SetupCard store={store} chatId={chatId} />
-      {info !== undefined && onboarding ? (
-        <OnboardingBar
-          store={store}
-          chatId={chatId}
-          projectId={info.projectId}
-          active={state === "running" || starting}
-        />
-      ) : (
-        <Composer key={chatId} store={store} chatId={chatId} />
-      )}
+      <div className="below-rows">
+        {info !== undefined && (
+          <HeldConfig store={store} projectId={info.projectId} />
+        )}
+        <SetupCard store={store} chatId={chatId} />
+        {info !== undefined && onboarding ? (
+          <OnboardingBar
+            store={store}
+            chatId={chatId}
+            projectId={info.projectId}
+            active={state === "running" || starting}
+          />
+        ) : (
+          <Composer key={chatId} store={store} chatId={chatId} />
+        )}
+      </div>
     </section>
   );
 }
