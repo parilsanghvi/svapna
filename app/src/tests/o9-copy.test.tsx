@@ -23,12 +23,14 @@ import {
   esc,
   gear,
   group,
+  chatRow,
   held,
   heldLines,
   o9Info,
   open9,
   openPage,
   page,
+  paneLine,
   plainText,
   randomStrings,
   ruleView,
@@ -122,6 +124,7 @@ describe("E1: escaped everywhere", () => {
           projectPath: folder,
           autoNoticeVersion: V - 1,
         }),
+        o9Info("c3"),
       ],
     });
     expect(gear(HS_NAME_SHOWN).title).toBe(COPY.S1(HS_NAME_SHOWN));
@@ -139,10 +142,14 @@ describe("E1: escaped everywhere", () => {
     };
     await push(s, [cfgStatus("p1", "changedOutside", { hash: HB })]);
     expect(text(held())).toContain(COPY.H1(HS_NAME_SHOWN));
+    plainText(must(held()));
+    await click(chatRow("c1"));
+    expect(text(paneLine())).toBe(`${COPY.HC1(HS_NAME_SHOWN)} ${COPY.H10}`);
+    plainText(must(paneLine()));
+    await click(chatRow("c3"));
     expect(text(must(heldLines()[0]))).toBe(
       `${COPY.H9[0](HS_NAME_SHOWN)} ${COPY.H10}`,
     );
-    plainText(must(held()));
     s.srv.configs.p1 = {
       status: status("p1", "unreadable", { problem: { kind: "io" } }),
       config: null,
@@ -152,6 +159,9 @@ describe("E1: escaped everywhere", () => {
       `${COPY.H9[1](HS_NAME_SHOWN)} ${COPY.H10}`,
     );
     plainText(must(heldLines()[0]));
+    await click(chatRow("c1"));
+    expect(text(paneLine())).toBe(`${COPY.HC3(HS_NAME_SHOWN)} ${COPY.H10}`);
+    plainText(must(paneLine()));
   });
 
   test("T-O9-124 [P] 500 random commands on the held card and globs on the page show exactly as the escaper writes them", async () => {

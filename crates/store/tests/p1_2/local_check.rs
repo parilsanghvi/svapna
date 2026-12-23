@@ -308,6 +308,7 @@ fn t136_local_again() {
     let r = resolver(&home.store);
     let a = repos.join("a");
     repo(&a, &["a1"]);
+    let a = PathBuf::from(toplevel(&a));
     let config = a.join(".git/config");
     let good = read_str(&config);
     not_local(&a.join(".git"));

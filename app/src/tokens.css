@@ -55,6 +55,7 @@
   --card-width: 440px;
   --pre-max-height: 320px;
   --hit-min: 28px;
+  --waiting-line: 32px;
 }
 
 @media (prefers-color-scheme: dark) {

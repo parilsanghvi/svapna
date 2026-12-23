@@ -1,10 +1,10 @@
 // The one menu, for a chat's row and the composer's mode: arrow keys, Esc and Tab, and focus back to what opened it (UI-1 LY5).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 
 export interface MenuItem {
   id: string;
-  label: string;
-  hint?: string;
+  label: ReactNode;
+  hint?: string | undefined;
   checked?: boolean;
   disabled?: boolean;
   onChoose: () => void;

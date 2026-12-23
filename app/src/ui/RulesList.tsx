@@ -182,7 +182,9 @@ export function RulesSection({
   const disabled = !connected || busy || held || list === undefined;
   return (
     <section>
-      <h2>{RULES_LIST_COPY.title}</h2>
+      <h2 data-section="rules" tabIndex={-1}>
+        {RULES_LIST_COPY.title}
+      </h2>
       {status !== undefined && <RulesLine store={store} status={status} />}
       {list !== undefined && list.rules.length > 0 && (
         <table className="rules-table">

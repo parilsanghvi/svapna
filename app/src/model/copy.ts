@@ -414,6 +414,34 @@ export const MODE_LABEL: Record<ChatMode, string> = {
   auto: "Auto",
 };
 
+// UI-1 MO-1 to MO-5: what each mode does, on its menu item, and the changed notice's two lines.
+export const MODE_COPY = {
+  menu: "Mode",
+  ask: "asks before it changes files or runs a command, unless a rule of yours allows it.",
+  acceptEdits:
+    "changes files in its own copy without asking. Still asks before commands.",
+  auto: "a second model checks each action and asks you when it needs your answer.",
+  noticeChanged: "The notice changed. Choose this to read it.",
+  chooseAuto: "Click here and choose Auto to read and accept the new notice.",
+};
+
+// UI-1 PL-1 to PL-4: the line above the composer while a waiting card is out of view.
+export const WAITING_LINE = {
+  permission: ["svapna is waiting for your permission.", "Show it"],
+  gate: ["The checks still fail and wait for your answer.", "Show them"],
+  review: ["A review is waiting for you.", "Show it"],
+  init: ["svapna is asking to initialise git here.", "Show it"],
+} as const;
+
+// UI-1 NC-1 to NC-4.
+export const START_COPY = {
+  title: "Start with a folder",
+  line: "Pick a folder and tell svapna what to change. It works in its own copy, and your files change only when a finished task is brought back.",
+  chatTitle: "What should svapna work on?",
+  chatBefore: "It works in its own copy of ",
+  chatAfter: ". Your files change only when a finished task is brought back.",
+};
+
 // A4 C2, C3, C3a, C5, L1, L2: the lines Auto adds; labels and classes come from the daemon (X5).
 export const AUTO_COPY = {
   noReasons: "svapna couldn't check this action, so it asks.",
@@ -476,6 +504,8 @@ export function judgeUnavailableCopy(cause: string): string {
     : `The judge couldn't run (${why}), so svapna asks, as it would in Ask mode.`;
 }
 
+const READ_NOTICE = "Click here to read and accept the new notice.";
+
 // A4 I2's table, in its order; an unknown cause takes the last row.
 const DEGRADED_ROWS: [AutoDegraded, string, string][] = [
   [
@@ -496,7 +526,7 @@ const DEGRADED_ROWS: [AutoDegraded, string, string][] = [
   [
     "noticeChanged",
     "Auto (asks: notice changed)",
-    "The Auto notice changed since you accepted it, so Auto works as Ask mode does. Click here to read and accept the new notice.",
+    `The Auto notice changed since you accepted it, so Auto works as Ask mode does. ${READ_NOTICE}`,
   ],
 ];
 
@@ -521,6 +551,13 @@ export function degradedCopy(causes: readonly string[]): {
     label: first === undefined ? DEGRADED_UNKNOWN.label : first[1],
     title: titles.join("\n"),
   };
+}
+
+// UI-1 MO6: the mode's tooltip points at the menu, or says nothing more while Auto isn't offered.
+export function modeTitle(causes: readonly string[], offered: boolean): string {
+  return degradedCopy(causes)
+    .title.replace(READ_NOTICE, offered ? MODE_COPY.chooseAuto : "")
+    .trimEnd();
 }
 
 // A4 C3: the first cause's title by I2's order.
@@ -1115,6 +1152,7 @@ export const WORKSPACE_COPY = {
   path: "Private copy",
   copy: "Copy",
   copied: "Copied",
+  notCopied: "Couldn't copy",
   skipped: "Not copied in:",
   bringBack: "To bring work back, run these in Git Bash in your checkout.",
   cherryPick: "Fetch the branch and cherry-pick the task commits:",
@@ -1299,6 +1337,7 @@ export const FIELD_ERROR_COPY = {
 // O9 S: the project settings page.
 export const SETTINGS_COPY = {
   title: "Settings for ",
+  back: "Back",
   checks: "Checks",
   review: "Review",
   newChats: "New chats",
@@ -1435,6 +1474,12 @@ export const FORM_COPY = {
   accept: "Accept",
   skip: "Skip",
   close: "Close",
+  tickAll: "Tick all",
+  untickAll: "Untick all",
+  loseText: "Leave this draft? What you ticked and edited here will be lost.",
+  loseClose: "Leave",
+  loseSkip: "Skip and drop it",
+  keepEditing: "Keep editing",
   moved:
     "This project's settings changed since the draft opened. Reload to start from them; your ticks stay.",
 };
@@ -1473,6 +1518,16 @@ export const HELD_CONFIG_COPY = {
   waits: " were changed outside svapna and wait for your acknowledgement.",
   open: "Open settings",
   unreadableBefore: "svapna can't read the settings for ",
+  chatChanged:
+    " were changed outside svapna. Until you acknowledge, its checks don't run and every task waits for your review.",
+  chatUnreadable:
+    ". Until it's fixed, its checks don't run and every task waits for your review.",
+  loosens: "can loosen a guard",
+  runs: "runs without asking",
+  count: (n: number, marked: number) =>
+    marked === 0
+      ? `${String(n)} changes`
+      : `${String(n)} changes, ${String(marked)} marked`,
   unreadableIn: " in ",
   unreadableAfter:
     ". Until it's fixed, svapna runs none of their checks or install, holds every task for your review, and starts new chats in Ask.",

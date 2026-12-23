@@ -80,7 +80,7 @@ describe("O8 F6: the first mode record", () => {
     await chat("auto", [changed("auto")]);
     expect(rowTexts()).toEqual([]);
     expect(indText()).toBe("Auto");
-    const masked = (t: string) => t.replace(/\+(Ask|Auto)Send/u, "+Send");
+    const masked = (t: string) => t.replace(/(Ask|Auto)Send/u, "Send");
     expect(masked(document.body.textContent)).toBe(masked(empty));
   });
 
