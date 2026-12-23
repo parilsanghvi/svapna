@@ -1257,7 +1257,13 @@ function installWorkspace(): Partial<ChatWorkspaceParams> {
     return { state: "preparing", stage: "installing" };
   }
   if (scenario === "read-only") {
-    return { state: "readOnly", kind: "readOnly", path: null, report: null };
+    return {
+      state: "readOnly",
+      reason: "notLocal",
+      kind: "readOnly",
+      path: null,
+      report: null,
+    };
   }
   if (scenario === "installed") {
     return {
