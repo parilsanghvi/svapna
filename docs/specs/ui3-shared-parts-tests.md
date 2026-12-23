@@ -24,11 +24,13 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 1's first pull request** (settings, the draft form and the rules list; cards, notices, the menu, the sidebar and the composer move in a second one): U3-04, 09, 10, 14, 16 and 17 in `ui3-parts.test.tsx`; U3-05 to 08 in `ui3-source.test.ts`; U3-11 to 15 as shots 100 to 104 of `ui-shots.mjs`, with 68 and 99 for U1-13 and U1-80; U3-01, 02, 18 and 19 in `ui-compare.mjs`, which runs base and tip side by side. Until the second one, the cases cover these three screens only.
 
+**Automated for the second one** (cards, notices, menus, the composer and the sidebar): U3-09's other buttons, 16's other places, 21, 25, 28 to 30 and 32 to 34 in `ui3-cards.test.tsx`; U3-22's source half in `ui3-source.test.ts`, where the lists of what isn't moved are now empty; U3-20, 22, 24, 26, 27 and 31 as shots 105 to 111, with 102 for U3-13's other kinds; U3-23 and the permission card's look in U3-20 in `ui-compare.mjs`, which now walks every state of the preview page. U3-33's UI-1 cases run as they were.
+
 ### The move changes nothing
 
 **U3-01 The same page to a screen reader** (SP4, N1, A1) [B]
 - Do: for every state of `ui-shots.mjs`, at 1440x900 and 720x480, take the accessibility tree at base and at tip. Do it in steps 1 to 3.
-- Expect: roles, names, descriptions, heading levels, states and order are equal. Allowed: a notice's role (Q8); in step 3 one of IC1's seven signs gone from a name that has other words; a help line that is no longer a paragraph of its own; and Discard changes, which now comes after the save bar's status text.
+- Expect: roles, names, descriptions, heading levels, states and order are equal. Allowed: one of IC1's seven signs gone from a name that has other words (the folds' chevron from step 2 on, the rest in step 3); a help line that is no longer a paragraph of its own; and Discard changes, which now comes after the save bar's status text.
 
 **U3-02 The same focus walk** (SP4, N1, A1) [B]
 - Do, at base and at tip: Tab from the top to the wrap in every state; then by key, noting the focused element after each: open and close a menu; Remove on a rule, a glob and a waiting message; Edit on a draft item; dismiss a notice; open and cancel each confirmation; answer a permission, a gate and a review card with its button; save settings with an empty check name.
@@ -146,11 +148,11 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Expect: position, size, edge, shadow and padding equal the base's within 1 px.
 
 **U3-24 Card headings** (SP3) [B]
-- Expect: the titles and group headings on the review, gate, setup and held cards use U3-15's section and group looks, and no fourth look appears. Headings in a model's answer aren't counted (Q11).
+- Expect: the titles and group headings on the review, gate and setup cards have the size and weight of U3-15's section or group, and no fourth look appears. The held cards have a sentence and no heading. Headings in a model's answer aren't counted (Q11).
 
 **U3-25 Fold** (SP1, N1) [V]
-- Setup: a tool line, a check strip, a review file, a divider's list.
-- Expect: each fold's line is one button with `aria-expanded`. Click, Enter and Space flip it once; a held key's repeats don't flip it back and forth (as at base). Focus stays on the line. Opened, scrolled out of the drawn rows and back, it is still open. An event that updates the tool line leaves it open.
+- Setup: a tool line, a check strip, a review file.
+- Expect: each fold's line is one button with `aria-expanded`. Click, Enter and Space flip it once; a held key's repeats don't flip it back and forth (as at base). Focus stays on the line. Opened, scrolled out of the drawn rows and back, it is closed, as at base. A line open in an open group stays open as more calls arrive.
 
 **U3-26 The longest fold line** (SP1, NL6) [B]
 - Setup: a tool line with a 300-character path; a strip with six failed checks of 80 characters each; at SMALL.
@@ -162,7 +164,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **U3-28 A notice's kind and role** (SP1, N1) [V]
 - Setup: one notice of each place that shows one today: rules changed outside, rules unreadable, config warning, kept private copy, a finish-later delete, an older daemon, the held line, the failed send line, and the reconnect banner.
-- Expect: each is a Notice of one kind: quiet, needs you or problem, with a polite role for the first two and an assertive one for problem (Q8). At most two buttons and one dismiss. The dismiss has a name. Only those that could be dismissed at base can be.
+- Expect: each is a Notice of one kind: quiet, needs you or problem, with no live role of its own, since the window's two live regions speak (Q8). At most two buttons and one dismiss. The dismiss has a name. Only those that could be dismissed at base can be.
 
 **U3-29 A notice is heard once** (SP1, N1, P2.6 U6) [V]
 - Do: make each notice of U3-28 appear, then change chats, then reconnect with it still there.
@@ -671,14 +673,14 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q5 NL2, "any press in it that changes the main view closes it".** (a) A press on the row of the chat already open changes nothing, so it stays open. (b) It closes, since choosing a chat is done with the sidebar. Assumed: (b). For New chat: (a) closes on the press, (b) closes when the new chat opens, so a cancelled picker leaves it open. Assumed: (b).
 - **Q6 NL2a, Ctrl+J and Ctrl+N with the sidebar slid open.** (a) They work, and the sidebar closes when the view changes. (b) They stand down like Ctrl+S. Assumed: (a), since the spec names only Ctrl+S and the four card keys.
 - **Q7 NL2, the focused row disappears while the sidebar is open.** (a) Focus goes where it would on opening now: the open chat's row, its group's head, or New chat. (b) To the nearest row left. Assumed: either passes; the cases only refuse the body and the inert page. I'd take (a).
-- **Q8 SP1, a notice's "matching screen-reader role".** (a) Each notice is itself a live region: `status` for quiet and needs you, `alert` for problem. (b) It has a role that isn't live, and P2.6 U6's two regions do the speaking. UI fix round case U6-10 allows exactly one polite and one assertive region, (a) could say everything twice, and a live region inside the page falls silent while NL2a makes the page inert. Assumed: (a) for the roles, with each notice heard once. If both can't hold, "heard once" and U6-10 win, and U3-28's role column is changed.
+- **Q8 SP1, a notice's "matching screen-reader role".** (a) Each notice is itself a live region: `status` for quiet and needs you, `alert` for problem. (b) It has a role that isn't live, and P2.6 U6's two regions do the speaking. UI fix round case U6-10 allows exactly one polite and one assertive region, (a) could say everything twice, and a live region inside the page falls silent while NL2a makes the page inert. Assumed: (a) for the roles, with each notice heard once. If both can't hold, "heard once" and U6-10 win, and U3-28's role column is changed. Settled: heard once wins; the two regions speak and a notice has no role of its own.
 - **Q9 SP5, "a `.tsx` file outside `parts/`".** (a) The app's own files under `app/src`, without the tests. (b) Also `app/src/tests` and `app/preview`. Assumed: (a); neither of the others ships. Settled: (a).
 - **Q10 SP1, "Replaces".** (a) The old class names go. (b) They may stay as the parts' own class names, inside the parts' block. Assumed: both pass; the case only refuses them outside the parts. Settled: (a), the old names are gone.
 - **Q11 SP3, which headings count.** (a) Every heading svapna writes on a page or card: not a model's answer, not a dialog's title ("dialogs keep theirs"), not a chat title that only a screen reader gets. (b) All of them. Assumed: (a), with NC-1 and NC-3 as page titles. Settled: (a).
-- **Q12 The slide-over's button and panel-left.** The Close button has no string in "Proposed copy", and "no shipped string changes". (a) It reuses a shipped "Close". (b) It reuses SB-1, "Hide sidebar (Ctrl+B)". Assumed: (a). IC1's set has panel-left, yet the icons "replace" seven signs "and nothing else", and panel-left matches none of them. (a) It is the face of UI-1 SB1's button. (b) It is an oversight. Assumed: (a), with the button's name and tooltip unchanged.
-- **Q13 IC1, the licence "in the built app, where a test finds it".** (a) A repo test checks the source file and that the build takes it in, and a check on demand reads `dist`. (b) The app shows it somewhere. Assumed: (a); a place to read it would be a new screen.
-- **Q14 IC2, the line at 200%.** (a) It grows with the icon, to 3 px. (b) It stays 1.5 px. Assumed: neither is tested; only the 1.5 px at normal size is.
-- **Q15 IC3, a card that arrives while the window is hidden.** (a) No fade, then or later. (b) It fades when the window is shown. Assumed: (a): the fade belongs to the moment the event arrives.
+- **Q12 The slide-over's button and panel-left.** The Close button has no string in "Proposed copy", and "no shipped string changes". (a) It reuses a shipped "Close". (b) It reuses SB-1, "Hide sidebar (Ctrl+B)". Assumed: (a). IC1's set has panel-left, yet the icons "replace" seven signs "and nothing else", and panel-left matches none of them. (a) It is the face of UI-1 SB1's button. (b) It is an oversight. Assumed: (a), with the button's name and tooltip unchanged. Settled: (a) for both.
+- **Q13 IC1, the licence "in the built app, where a test finds it".** (a) A repo test checks the source file and that the build takes it in, and a check on demand reads `dist`. (b) The app shows it somewhere. Assumed: (a); a place to read it would be a new screen. Settled: (a).
+- **Q14 IC2, the line at 200%.** (a) It grows with the icon, to 3 px. (b) It stays 1.5 px. Assumed: neither is tested; only the 1.5 px at normal size is. Settled: (a).
+- **Q15 IC3, a card that arrives while the window is hidden.** (a) No fade, then or later. (b) It fades when the window is shown. Assumed: (a): the fade belongs to the moment the event arrives. Settled: (a).
 - **Q16 NL4, "each page's main button".** (a) Save on settings also while held, with Acknowledge in view at the page's top as UI-1 HC4 has it. (b) While held, Acknowledge is the main button and must stay in view at any scroll. Assumed: (a). On the form it is Accept, on the start screen New chat. A card's own buttons in the chat aren't the page's main button: they must be reachable, not always in view.
 - **Q17 NL5, "in a low window".** The spec gives no height. (a) Things give way only when the room runs out. (b) Below one fixed height. Assumed: (a): 720x480 is low at both text sizes, 1000x800 at 100% isn't. Between them the cases check only the order. The spec also says "on settings and the draft form the section links scroll away", but UI-1 gives the form no section links: (a) only its save bar matters there, (b) the form gets links. Assumed: (a).
 - **Q18 NL5 and UI-1 PL1.** Is the line "svapna is waiting for your permission. Show it" one of the "notices above the composer" that share the scrolling area? (a) No, it stays over the chat's bottom edge. (b) Yes. Assumed: (a); inside the area it could be scrolled out of sight.

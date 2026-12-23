@@ -149,7 +149,7 @@ function actions(): string[] {
 }
 
 function cards(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(".row.gate-card"));
+  return Array.from(document.querySelectorAll<HTMLElement>(".row.panel"));
 }
 
 function card(): HTMLElement {

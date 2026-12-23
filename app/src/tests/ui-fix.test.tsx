@@ -1868,7 +1868,7 @@ describe("U6: tool verbs", () => {
   }
 
   function toolLine(): string {
-    const copy = must(document.querySelector(".row.tool .tool-line")).cloneNode(
+    const copy = must(document.querySelector(".row.tool .fold")).cloneNode(
       true,
     ) as Element;
     copy.querySelector(".caret")?.remove();
