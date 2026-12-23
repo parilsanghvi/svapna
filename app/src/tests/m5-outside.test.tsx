@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { MemoryOutsideFileResult } from "../generated/MemoryOutsideFileResult";
 import type { MemoryStatus } from "../generated/MemoryStatus";
 import { type RelayFailure, note } from "./harness";
-import { c } from "./m5-copy";
+import { type CopyId, c } from "./m5-copy";
 import {
   A1,
   C1,
@@ -696,6 +696,102 @@ describe("T-M5-58 the check of the change (HC5, HC6)", () => {
     hides(li, `"${c("ND-7")}"`, "root.md");
     expect(beside()).toContain(c("ND-7"));
     expect(beside()).not.toContain("root.md");
+  });
+});
+
+describe("T-M5-123 what each problem says on the card (PB2)", () => {
+  const n = { actual: 9, limit: 7 };
+  const self = { id: A1, title: "One" };
+  const where = "This memory";
+  const REFS: [string, string][] = [
+    ["commitMissing", c("PB-20")],
+    ["pathMissing", c("PB-21")],
+    ["symbolMissing", c("PB-22")],
+    ["symbolOnFolder", c("PB-23")],
+    ["unchecked", c("PB-24b")],
+  ];
+  const all = (codes: string[], id: CopyId): [string, object, string][] =>
+    codes.map((code) => [code, self, c(id, { where })]);
+  test.each<[string, object, string]>([
+    ["empty", self, c("PB-1")],
+    ["tooLong", { ...self, ...n }, c("PB-2", n)],
+    ["tooMany", { ...self, ...n }, c("PB-3", { ...n, where })],
+    [
+      "badCharacter",
+      { ...self, codePoint: 0x202e },
+      c("PB-4", { mark: "<U+202E>" }),
+    ],
+    ["duplicateTitle", self, c("PB-5", { title: "One" })],
+    ["duplicateTitle", { path: "p.md" }, c("PB-5", { path: "p.md" }, 1)],
+    ["rootTooLarge", { id: "root" }, c("PB-6")],
+    ["openOutputTooLarge", self, c("PB-7", { where })],
+    ["orphan", self, c("PB-8", { title: "One" })],
+    ["orphan", { path: "p.md" }, c("PB-8", { path: "p.md" }, 1)],
+    ["rootMissing", { id: "root" }, c("PB-9")],
+    ["rootRemoved", { id: "root" }, c("PB-9")],
+    ...all(["linkTargetMissing", "linkToTombstone", "linkToBench"], "PB-10"),
+    ["linkToOtherProject", self, c("PB-11", { where })],
+    [
+      "linkTargetMissing",
+      { id: "root" },
+      c("PB-10", { where: "The top level" }),
+    ],
+    ["userLinksToProject", self, c("PB-12")],
+    ...all(
+      ["linkToRoot", "selfLink", "duplicateLink", "rootLinkKind"],
+      "PB-13",
+    ),
+    ...REFS.map(
+      ([result, words]) =>
+        ["codeRefNotFound", { ...self, result }, words] as [
+          string,
+          object,
+          string,
+        ],
+    ),
+    ["badRefPath", self, c("PB-25")],
+    ["secretRefPath", self, c("PB-26")],
+    ["badRefCommit", self, c("PB-27")],
+    ["badRefBranch", self, c("PB-27", {}, 1)],
+    ["duplicateRef", self, c("PB-28")],
+    ["codeRefOnUserNode", self, c("PB-28", {}, 1)],
+    [
+      "secret",
+      { ...self, name: "EXAMPLE_KEY" },
+      c("PB-30", { name: "EXAMPLE_KEY" }),
+    ],
+    ["secret", { ...self, name: "private key" }, c("PB-30", {}, 1)],
+    ["secret", { ...self, name: "svapna key" }, c("PB-30", {}, 2)],
+    ...all(
+      [
+        "duplicateId",
+        "idVanished",
+        "idMoved",
+        "tombstoneMismatch",
+        "tombstoneChanged",
+      ],
+      "PB-40",
+    ),
+    ...all(
+      [
+        "wrongScope",
+        "foreignEvidence",
+        "evidenceMissing",
+        "userScopeNeedsUser",
+        "reservedField",
+      ],
+      "PB-41",
+    ),
+    ...all(
+      ["notCanonical", "invalidPath", "tooLarge", "unreadable", "newerFormat"],
+      "PB-42",
+    ),
+    ["notCanonical", { path: "p.md" }, c("PB-42", { where: "p.md" })],
+    ["somethingNew", self, c("PB-59", { where })],
+  ])("%s %o", async (code, patch, words) => {
+    await held({ world: { problems: [PROB(code, patch)] } });
+    shows(block().querySelector("li"), words);
+    expect(beside()).toContain(words);
   });
 });
 

@@ -1,5 +1,5 @@
 // M5 fixtures, builders and shared checks (m5-memory-view-tests.md "Conventions", "Harness additions", "Fixtures"); expected words come from m5-copy.ts.
-import { act, fireEvent } from "@testing-library/react";
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { DiffEntry } from "../generated/DiffEntry";
@@ -1028,7 +1028,7 @@ function sweep(): void {
   }
   for (const el of document.body.querySelectorAll("*")) {
     for (const a of Array.from(el.attributes)) {
-      expect(unseenIn(a.value), a.name).toEqual([]);
+      expect(unseenIn(a.value), `${el.tagName} ${a.name}`).toEqual([]);
     }
   }
 }
@@ -1052,8 +1052,12 @@ export function useM5Env(commands: string[] = []): void {
       expect(s.most()).toBeLessThanOrEqual(6);
       expect(s.asked(), "the window keeps on asking").toBeLessThan(600);
     }
-    if (worlds.length > 0) {
-      sweep();
+    try {
+      if (worlds.length > 0) {
+        sweep();
+      }
+    } finally {
+      cleanup();
     }
   });
 }
