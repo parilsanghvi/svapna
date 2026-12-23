@@ -1316,6 +1316,7 @@ input[type="checkbox"] {
 
 .row.ask-card {
   border: 1px solid var(--accent);
+  overflow-wrap: break-word;
   border-radius: var(--radius-lg);
   padding: var(--space-3);
   margin: var(--space-1) 0;
