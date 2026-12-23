@@ -256,7 +256,7 @@ export class MemoryEdits {
     ) {
       return;
     }
-    this.put({ ...d, words: null });
+    this.put({ ...d, words: null, notSaved: false });
     const { method, params } = saveRequest(d);
     const end = await this.host.write("save", method, params, d.key);
     if (end === null) {

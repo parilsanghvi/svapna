@@ -31,6 +31,7 @@ import {
   pickKind,
   pickWhere,
   problemsAt,
+  refHelpAt,
   removeRef,
   saveState,
   storedFields,
@@ -57,7 +58,13 @@ import { Notice } from "../parts/Notice";
 import { type Go, Sentence, StandIn, Title } from "./Bits";
 import { Picker } from "./Picker";
 import { ProblemBox, placeError } from "./Problem";
-import { UNDER_ID, headingText, useWriteOff } from "./Writes";
+import {
+  UNDER_ID,
+  headingText,
+  refersTo,
+  useOffline,
+  useWriteOff,
+} from "./Writes";
 
 export interface FormProps {
   store: AppStore;
@@ -329,8 +336,14 @@ function RefForm({
   go,
   at,
   value,
+  help,
   onRemove,
-}: FormProps & { at: number; value: RefValue; onRemove: () => void }) {
+}: FormProps & {
+  at: number;
+  value: RefValue;
+  help: boolean;
+  onRemove: () => void;
+}) {
   const place = `ref:${String(at)}`;
   const error = (field: string) => placeError(d, `${place}:${field}`, go);
   const text = (field: keyof typeof REF_FIELDS) => {
@@ -370,6 +383,7 @@ function RefForm({
           {text("commit")}
         </>
       )}
+      {help && <div className="help">{FORM_COPY.refHelp}</div>}
       <div className="memory-ref-end">
         {!value.typed && (
           <span className="memory-note">
@@ -410,11 +424,13 @@ function RefForm({
 function RefFields(props: FormProps) {
   const { store, d, locked, go } = props;
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const [asking, setAsking] = useState(false);
   const [list, focus] = useRowFocus();
   const id = useId();
   const { refs } = d.now;
   const full = refs.length >= REF_LIMIT;
+  const helpAt = refHelpAt(d);
   const error = placeError(d, "refs", go);
   const count = useRef(refs.length);
   const last = refs[refs.length - 1];
@@ -438,13 +454,16 @@ function RefFields(props: FormProps) {
       <span id={`${id}-label`} className="field-label">
         {FORM_COPY.codeRefs}
       </span>
-      <div className="help above">{FORM_COPY.refHelp}</div>
+      {helpAt === "top" && (
+        <div className="help above">{FORM_COPY.refHelp}</div>
+      )}
       {refs.map((value, at) => (
         <RefForm
           key={value.key}
           {...props}
           at={at}
           value={value}
+          help={helpAt === at}
           onRemove={() => {
             const next = refs[at + 1] ?? refs[at - 1];
             focus(
@@ -464,9 +483,10 @@ function RefFields(props: FormProps) {
         data-focus="ref-add"
         disabled={locked || !connected}
         aria-disabled={asking || full}
-        aria-describedby={
-          full ? `${id}-full` : d.head === null ? undefined : `${id}-head`
-        }
+        aria-describedby={refersTo(
+          offline,
+          full ? `${id}-full` : d.head !== null && `${id}-head`,
+        )}
         onClick={() => {
           if (!asking && !full) {
             setAsking(true);
@@ -596,16 +616,18 @@ export function TextForm(props: FormProps) {
 export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const saving = useAppState(store, (s) => s.memory.saving === d.key);
   const { off, about } = useWriteOff(store);
+  const offline = useOffline(store);
   const id = useId();
   const state = saveState(d, !off);
   const restore = d.page.form === "restore";
   const why = state.words !== null || state.lost !== null;
   const unplaced = d.fresh.restore?.deleted === true && d.now.under === null;
-  const reasons = [
-    why ? id : "",
-    unplaced ? UNDER_ID : "",
-    off && !why ? (about ?? "") : "",
-  ].filter((part) => part !== "");
+  const reasons = refersTo(
+    offline,
+    why && id,
+    unplaced && UNDER_ID,
+    offline === undefined && !why && about,
+  );
   return (
     <div className="save-bar" role="group" aria-label={headingText(d)}>
       <div className="save-bar-inner">
@@ -613,9 +635,7 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
           <Button
             kind="primary"
             aria-disabled={saving || !state.on}
-            aria-describedby={
-              saving || reasons.length === 0 ? undefined : reasons.join(" ")
-            }
+            aria-describedby={saving ? undefined : reasons}
             onClick={() => {
               void store.memory.edits.save();
             }}

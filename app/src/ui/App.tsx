@@ -21,6 +21,7 @@ import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { MemoryChatNotice } from "./memory/ChatNotice";
 import { MemoryPage } from "./memory/Page";
+import { OFFLINE_ID } from "./memory/Writes";
 import { useSidebarFrame } from "./slide";
 import { Announcer } from "./Live";
 
@@ -309,7 +310,11 @@ export function App({ store }: { store: AppStore }) {
         />
       )}
       <main className="main" inert={side.over}>
-        {connection === "reconnecting" && <Notice>Reconnecting…</Notice>}
+        {connection === "reconnecting" && (
+          <Notice>
+            <span id={OFFLINE_ID}>Reconnecting…</span>
+          </Notice>
+        )}
         {banner !== null && (
           <Notice
             kind="problem"

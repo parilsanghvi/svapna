@@ -10,7 +10,7 @@ import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { type Go, Sentence, Title } from "./Bits";
 import { HistoryList } from "./One";
-import { UnsavedMark, useDraft, useWriteOff } from "./Writes";
+import { UnsavedMark, useDraft, useOffline, useWriteOff } from "./Writes";
 
 function Entry({
   store,
@@ -24,6 +24,7 @@ function Entry({
   go: Go;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const entry = visit.entries.get(item.id);
   const page = formPage("restore", item.id);
   const draft = useDraft(store, visit, page);
@@ -69,6 +70,7 @@ function Entry({
             <Sentence words={entry.error} />
             <Button
               disabled={!connected}
+              aria-describedby={offline}
               onClick={() => {
                 void store.memory.readEntry(item.id);
               }}

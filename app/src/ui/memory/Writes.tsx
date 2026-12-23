@@ -1,6 +1,5 @@
 // What the buttons that change memory share: whether they are on, the line that says why not, and the drafts they lead to (M5 LD8, FM6).
 import { useId } from "react";
-import type { MemoryGraphResult } from "../../generated/MemoryGraphResult";
 import {
   type FormPage,
   type MemoryState,
@@ -13,7 +12,7 @@ import {
   type Draft,
   draftKey,
   isKept,
-  looseDrafts,
+  scopeDrafts,
 } from "../../model/memoryDrafts";
 import { canWrite } from "../../model/memoryEdits";
 import {
@@ -25,7 +24,8 @@ import { type AppStore, useAppState } from "../../model/store";
 import { Button, type ButtonKind } from "../parts/Button";
 import { type Go, Marks, MemoryLinkButton, Sentence, StandIn } from "./Bits";
 
-// LD8: the lines at the top of the page that a disabled button refers to.
+// LD8: the lines that a disabled button refers to: the app's Reconnecting banner, and those at the top of the page.
+export const OFFLINE_ID = "reconnecting";
 export const SIGN_ID = "memory-sign";
 export const UNDER_ID = "memory-under";
 export const HELD_ID = "memory-held";
@@ -48,6 +48,20 @@ function reasonId(m: MemoryState): string | undefined {
   }
 }
 
+// LD8: nothing else can change until the connection is back, so the banner comes before any other reason.
+export function useOffline(store: AppStore): string | undefined {
+  return useAppState(store, (s) =>
+    s.connection === "reconnecting" ? OFFLINE_ID : undefined,
+  );
+}
+
+export function refersTo(
+  ...ids: (string | false | undefined)[]
+): string | undefined {
+  const all = ids.filter((id) => typeof id === "string");
+  return all.length === 0 ? undefined : all.join(" ");
+}
+
 export interface WriteOff {
   off: boolean;
   about: string | undefined;
@@ -58,8 +72,9 @@ export function useWriteOff(store: AppStore): WriteOff {
     store,
     (s) => !canWrite(s.memory, s.connection === "connected"),
   );
+  const offline = useOffline(store);
   const about = useAppState(store, (s) => reasonId(s.memory));
-  return { off, about: off ? about : undefined };
+  return { off, about: off ? (offline ?? about) : undefined };
 }
 
 export function useDraft(
@@ -140,30 +155,28 @@ function DraftName({ d }: { d: Draft }) {
   );
 }
 
-// FM6, TR-16: every draft no row on the page can mark.
+// FM6, TR-16: every draft can be reached here, also one in a closed branch or behind the filter.
 export function UnsavedDrafts({
   store,
   visit,
-  graph,
   go,
 }: {
   store: AppStore;
   visit: MemoryVisit;
-  graph: MemoryGraphResult | null;
   go: Go;
 }) {
   const heading = useId();
   const drafts = useAppState(store, (s) => s.memory.drafts);
   const saving = useAppState(store, (s) => s.memory.saving);
-  const loose = looseDrafts(drafts, saving, visit.scope, graph);
-  if (loose.length === 0) {
+  const shown = scopeDrafts(drafts, saving, visit.scope);
+  if (shown.length === 0) {
     return null;
   }
   return (
     <section className="memory-drafts" aria-labelledby={heading}>
       <h2 id={heading}>{WRITE_COPY.drafts}</h2>
       <ul className="memory-plain">
-        {loose.map((d) => (
+        {shown.map((d) => (
           <li key={d.key}>
             <MemoryLinkButton
               from={`draft:${d.key}`}

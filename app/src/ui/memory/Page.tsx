@@ -54,6 +54,7 @@ import {
   WRITING_ID,
   draftHeading,
   isWriting,
+  useOffline,
 } from "./Writes";
 
 const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
@@ -179,6 +180,7 @@ function SignLine({
 
 function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const { error } = visit;
   if (error === null) {
     return null;
@@ -189,6 +191,7 @@ function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       {error.again && (
         <Button
           disabled={!connected}
+          aria-describedby={offline}
           onClick={() => {
             store.memory.reload();
           }}
@@ -519,9 +522,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             {status?.state === "unavailable" && userList && (
               <BrokenPanel store={store} status={status} />
             )}
-            {unlisted && (
-              <UnsavedDrafts store={store} visit={visit} graph={null} go={go} />
-            )}
+            {unlisted && <UnsavedDrafts store={store} visit={visit} go={go} />}
             {draft !== null ? (
               <>
                 <ErrorLine store={store} visit={visit} />
