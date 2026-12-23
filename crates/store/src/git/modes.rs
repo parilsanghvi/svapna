@@ -474,9 +474,7 @@ impl GuardedGit {
         let given = local_data::for_git(git_dir)
             .filter(|_| local_data::is_local(git_dir, &run_in, &local_data::CHECKOUT_KEYS));
         let Some(given) = given else {
-            tracing::warn!(
-                "no git call was made: the checkout's git data leads somewhere svapna doesn't follow"
-            );
+            local_data::log_stop();
             return Err(GitError::Guard {
                 check: GuardCheck::Local,
             });

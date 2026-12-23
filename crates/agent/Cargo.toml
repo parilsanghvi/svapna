@@ -15,13 +15,13 @@ test-support = ["svapna-winsys/test-support"]
 # One-pass redaction: every occurrence of every value, overlaps included (P2.3 O4).
 aho-corasick = "1.1.5"
 # Temporary file names for edits and writes (P2.4 L8).
-getrandom = "0.4.3"
+getrandom = "0.4.4"
 # Walking folders with git's ignore rules, and gitignore-style globs (P1.4
 # R1, R2, G7, G8).
 ignore = "0.4.35"
 # Layer 1: checking tool arguments against their JSON Schema (P1.4 V1).
 # Default features off: no remote or file schema resolution (N1).
-jsonschema = { version = "0.65.0", default-features = false }
+jsonschema = { version = "0.66.1", default-features = false }
 # `search` patterns (P1.4 R1).
 regex = "1.13.2"
 # The tools' JSON Schemas, also sent as `parametersJsonSchema` (P1.4 V1).

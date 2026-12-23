@@ -23,7 +23,7 @@ path = "src/main.rs"
 test-support = ["svapna-agent/test-support", "svapna-memory/test-support", "svapna-store/test-support"]
 
 [dependencies]
-getrandom = "0.4.3"
+getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 subtle = "2.6.1"

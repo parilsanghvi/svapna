@@ -3,15 +3,19 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use regex::Regex;
 use svapna_protocol::ReadOnlyReason;
 use svapna_store::GitIdentity;
+use svapna_store::git::nested::check_nested;
+use svapna_store::git::run::Cancel;
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceEnv;
-use super::fsops::{is_within, same_path};
+use super::fsops::{is_within, read_named, same_path};
 use super::git::{At, Git, GitFail, parse_version};
+use crate::cancel::CancelToken;
 
 pub use svapna_store::git::run::MIN_GIT_VERSION;
 
@@ -91,9 +95,18 @@ fn config_entries(
     })
 }
 
+/// A read whose failure counts as no answer, except a stop, which ends the operation (G2).
+pub(crate) fn unless_stopped<T>(read: Result<T, GitFail>) -> Result<Option<T>, GitFail> {
+    match read {
+        Ok(answer) => Ok(Some(answer)),
+        Err(GitFail::NotLocal) => Err(GitFail::NotLocal),
+        Err(_) => Ok(None),
+    }
+}
+
 /// The checkout's path keys, or `None` when the one read failed and each consumer reads its own key as before (perf Z2.3).
-fn path_config(git: &Git, top: &Path) -> Option<ConfigEntries> {
-    config_entries(git, top, true, PATH_CONFIG).ok().flatten()
+fn path_config(git: &Git, top: &Path) -> Result<Option<ConfigEntries>, GitFail> {
+    unless_stopped(config_entries(git, top, true, PATH_CONFIG)).map(Option::flatten)
 }
 
 /// A path key's value, from the shared read or, when that failed, its own `--path --get` (perf Z2.3).
@@ -102,16 +115,15 @@ pub(crate) fn path_value(
     top: &Path,
     paths: Option<&ConfigEntries>,
     key: &str,
-) -> Option<String> {
+) -> Result<Option<String>, GitFail> {
     let value = if let Some(paths) = paths {
-        paths.last(&key.to_lowercase())?
+        paths.last(&key.to_lowercase())
     } else {
-        git.read(At::Checkout(top), &["config", "--path", "--get", key])
-            .ok()
-            .filter(|o| o.ok)?
-            .text()
+        unless_stopped(git.read(At::Checkout(top), &["config", "--path", "--get", key]))?
+            .filter(|o| o.ok)
+            .map(|o| o.text())
     };
-    (!value.is_empty()).then_some(value)
+    Ok(value.filter(|v| !v.is_empty()))
 }
 
 /// Files in a checkout's git folder that mean an operation is in progress (N1).
@@ -136,6 +148,9 @@ pub fn read_only_message(reason: ReadOnlyReason) -> &'static str {
         }
         ReadOnlyReason::GitRefused => {
             "git refused this repo, so svapna can read this folder but not change it."
+        }
+        ReadOnlyReason::NotLocal => {
+            "This project's git data leads somewhere svapna doesn't follow, so this chat can only read."
         }
         ReadOnlyReason::GitTooOld => {
             "svapna needs git 2.45.2 or later to copy this repo; update git, then start a new chat."
@@ -228,9 +243,13 @@ fn filters_named(text: &str) -> Vec<String> {
 }
 
 /// The user's global attributes file, as git finds it.
-fn global_attributes(git: &Git, top: &Path, paths: Option<&ConfigEntries>) -> Option<PathBuf> {
-    if let Some(file) = path_value(git, top, paths, "core.attributesFile") {
-        return Some(PathBuf::from(file));
+fn global_attributes(
+    git: &Git,
+    top: &Path,
+    paths: Option<&ConfigEntries>,
+) -> Result<Option<PathBuf>, GitFail> {
+    if let Some(file) = path_value(git, top, paths, "core.attributesFile")? {
+        return Ok(Some(PathBuf::from(file)));
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -238,8 +257,8 @@ fn global_attributes(git: &Git, top: &Path, paths: Option<&ConfigEntries>) -> Op
             std::env::var_os("HOME")
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(|h| PathBuf::from(h).join(".config"))
-        })?;
-    Some(base.join("git").join("attributes"))
+        });
+    Ok(base.map(|b| b.join("git").join("attributes")))
 }
 
 /// The checkout's configured filter drivers, lower-cased.
@@ -290,48 +309,46 @@ fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     })
 }
 
-/// The `filters` check over the base commit's and the working tree's attributes files (N1).
-fn uses_filters(git: &Git, info: &CheckoutInfo, attribute_paths: &[String]) -> Result<bool, ()> {
+/// The `filters` check over the base commit's and the working tree's attributes files (N1), the nested repos checked before the first call that lists the working tree.
+fn uses_filters(
+    git: &Git,
+    info: &CheckoutInfo,
+    attribute_paths: &[String],
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
+) -> Result<bool, GitFail> {
     let top = &info.top_path;
     let drivers = filter_drivers(&info.config);
     if let Some(base) = &info.base {
         for path in attribute_paths {
-            let out = git
-                .read(
-                    At::Checkout(top),
-                    &["cat-file", "-p", &format!("{base}:{path}")],
-                )
-                .map_err(|_| ())?;
+            let out = git.read(
+                At::Checkout(top),
+                &["cat-file", "-p", &format!("{base}:{path}")],
+            )?;
             if out.ok && names_filter(&String::from_utf8_lossy(&out.stdout), &drivers) {
                 return Ok(true);
             }
         }
     }
-    let untracked = git
-        .read(
-            At::Checkout(top),
-            &["ls-files", "-z", "--others", "--exclude-standard"],
-        )
-        .map_err(|_| ())?;
-    let mut on_disk: Vec<PathBuf> = attribute_paths
+    check_nested(top, cancel.map(|c| c as &(dyn Cancel + Sync)), deadline)?;
+    let untracked = git.read(
+        At::Checkout(top),
+        &["ls-files", "-z", "--others", "--exclude-standard"],
+    )?;
+    let global = global_attributes(git, top, info.paths.as_ref())?;
+    let untracked = untracked.nul_list();
+    let texts = attribute_paths
         .iter()
-        .map(|p| super::fsops::under(top, p))
-        .collect();
-    on_disk.extend(
-        untracked
-            .nul_list()
-            .iter()
-            .filter(|p| is_attributes_file(p))
-            .map(|p| super::fsops::under(top, p)),
-    );
-    on_disk.push(info.common_dir.join("info").join("attributes"));
-    if let Some(global) = global_attributes(git, top, info.paths.as_ref()) {
-        on_disk.push(global);
-    }
-    for file in on_disk {
-        if let Ok(bytes) = fs::read(&file)
-            && names_filter(&String::from_utf8_lossy(&bytes), &drivers)
-        {
+        .chain(untracked.iter().filter(|p| is_attributes_file(p)))
+        .filter_map(|p| read_named(top, p))
+        .chain(
+            [info.common_dir.join("info").join("attributes")]
+                .into_iter()
+                .chain(global)
+                .filter_map(|file| fs::read(file).ok()),
+        );
+    for text in texts {
+        if names_filter(&String::from_utf8_lossy(&text), &drivers) {
             return Ok(true);
         }
     }
@@ -420,11 +437,12 @@ fn start_folder(picked: &Path, top: &Path) -> String {
 fn refused(e: &GitFail, version: &str) -> ReadOnly {
     match e {
         GitFail::Missing => read_only(ReadOnlyReason::GitMissing, Some(version)),
+        GitFail::NotLocal => read_only(ReadOnlyReason::NotLocal, Some(version)),
         _ => read_only(ReadOnlyReason::GitRefused, Some(version)),
     }
 }
 
-/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1).
+/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk.
 #[expect(
     clippy::too_many_lines,
     reason = "N1's checks in their order, each one short"
@@ -434,6 +452,8 @@ pub(crate) fn check_folder(
     git: Option<&Git>,
     folder: &Path,
     version: Option<&str>,
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
 ) -> Result<CheckoutInfo, ReadOnly> {
     if let (Ok(picked), Ok(root)) = (
         fsinfo::final_path(folder),
@@ -579,7 +599,7 @@ pub(crate) fn check_folder(
     }
     let identity = identity(&config);
     let (autocrlf, eol) = line_endings(&config);
-    let paths = path_config(git, &top_path);
+    let paths = path_config(git, &top_path).map_err(|e| refused(&e, v))?;
     let info = CheckoutInfo {
         start_folder: start_folder(folder, &top_path),
         top,
@@ -595,24 +615,29 @@ pub(crate) fn check_folder(
         config,
         paths,
     };
-    match uses_filters(git, &info, &attribute_paths) {
+    match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
         Ok(false) => Ok(info),
         Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
-        Err(()) => Err(read_only(ReadOnlyReason::GitRefused, Some(&version))),
+        Err(e) => Err(refused(&e, &version)),
     }
 }
 
 /// The checkout's global excludes then its `info/exclude`, so the checkout's own file wins (W4, Y1).
-pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -> String {
-    let global = env.global_excludes.clone().or_else(|| {
-        path_value(
+pub(crate) fn exclude_text(
+    env: &WorkspaceEnv,
+    git: &Git,
+    info: &CheckoutInfo,
+) -> Result<String, GitFail> {
+    let global = match &env.global_excludes {
+        Some(file) => Some(file.clone()),
+        None => path_value(
             git,
             &info.top_path,
             info.paths.as_ref(),
             "core.excludesFile",
-        )
-        .map(PathBuf::from)
-    });
+        )?
+        .map(PathBuf::from),
+    };
     let mut text = String::new();
     for file in global
         .into_iter()
@@ -625,5 +650,5 @@ pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -
             }
         }
     }
-    text
+    Ok(text)
 }
