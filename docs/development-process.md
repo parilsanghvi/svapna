@@ -37,6 +37,8 @@ Nothing here waits for Paril. Agents filter and review; he gets what happened an
 
 **What Paril gets,** once step 1 passes and again after step 2: the picture, what the review changed, and what was settled and why. The first comes before the code, while a veto is cheap.
 
+**Where.** One Claude Doc per new screen holds the picture, the real screenshots beside it and both reports, and the pull request links to it. A small fix links to its before and after pictures instead. One screenshot may show several changes: each gets a border of the same colour and a number that matches the list of changes.
+
 ## Fable reviewer gate
 
 - Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.
