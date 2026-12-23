@@ -658,7 +658,21 @@ input[type="checkbox"] {
   color: inherit;
 }
 
+.chat-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.finished-dot {
+  flex: none;
+  position: relative;
+  border: 0.286rem solid var(--muted);
+  border-radius: 50%;
+}
+
 .chat-folder {
+  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;

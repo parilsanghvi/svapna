@@ -208,6 +208,7 @@ export function Sidebar({
   setCollapsed: (collapsed: ReadonlySet<string>) => void;
 }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
+  const finished = useAppState(store, (s) => s.finished);
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
@@ -334,8 +335,19 @@ export function Sidebar({
                             setMenu({ chatId: info.chatId, from: "row" });
                           }}
                         >
-                          <span className="chat-folder chat-title">
-                            <Escaped text={title} />
+                          <span className="chat-name">
+                            {finished[info.chatId] === true && (
+                              <>
+                                <span className="finished-dot">
+                                  <span className="sr-only">
+                                    {SIDEBAR_COPY.finished}
+                                  </span>
+                                </span>{" "}
+                              </>
+                            )}
+                            <span className="chat-folder chat-title">
+                              <Escaped text={title} />
+                            </span>
                           </span>
                           <span className="chat-meta">
                             <span className="chat-created">
