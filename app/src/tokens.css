@@ -32,6 +32,9 @@
   --text-sm: 0.929rem;
   --text-base: 1rem;
   --text-lg: 1.143rem;
+  --title-page: var(--text-lg);
+  --title-section: var(--text-base);
+  --title-group: var(--text-sm);
   --leading: 1.5;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
@@ -52,7 +55,7 @@
 
   --content-width: 820px;
   --sidebar-width: 260px;
-  --card-width: 440px;
+  --card-width: 31.43rem;
   --pre-max-height: 320px;
   --hit-min: 28px;
   --waiting-line: 32px;
