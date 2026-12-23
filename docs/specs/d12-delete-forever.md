@@ -1,6 +1,6 @@
 # Spec D12: delete forever
 
-**Status:** reviewed by Fable, 22 Dec 2026, and written with the recommended answer to D12-P2, which is open. Its test cases wait for that answer. The last package of V2.5: it is built after dreams are switched on.
+**Status:** reviewed by Fable, 22 Dec 2026, and Paril chose (b) for D12-P2 on 23 Dec 2026. The last package of V2.5: it is built after dreams are switched on.
 
 **Package:** D12 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q19 (a), Q18; memory.md Q22. **Builds on:** M1 (K, S, H, B), [D1](d1-dream-state.md), [D3](d3-memory-changes.md), [D10a](d10a-note-and-undo.md).
 
@@ -12,10 +12,10 @@ One PR for the daemon. The button and dialog are D10b's pattern (M5 DR), in the 
 
 ## What goes (WH)
 
-- **WH1 For one memory id:** every version of its file in `nodes/`, `bench/` and `tombstones/`, in every commit of `live`. Kept and rejected refs that reach one of them are deleted whole, and the dialog says how many **[Paril, D12-P2]**.
+- **WH1 For one memory id:** every version of its file in `nodes/`, `bench/` and `tombstones/`, in every commit of `live`. Kept and rejected refs that reach one of them are deleted whole, and the dialog says how many.
 - **WH2 In dream state:** its candidate and rejections, trace lines of its candidate and sources, found by their ids, its ledger events, notes' lines, and a waiting item it came from.
 - **WH3 Copies in links.** Other memories never hold its title, only its id. A link to it is removed in every version.
-- **WH4 What can't go,** and the dialog says so: the chat it came from (deleted on its own), chats in which the agent opened this memory and start records that showed its waiting item, which still hold its text, records of tasks that show its id, what the provider was sent, backups the user made, and what other memories say in their own words. Folders of a memory that was set aside (M1 B) are named with their path. svapna doesn't change them (M1 B7).
+- **WH4 What can't go,** and the dialog says so: the chat it came from (deleted on its own), chats in which the agent opened this memory or declared it, whose records hold its text or title (found from `taskFinished.memories` and the stored `memory.applied`), start records that showed its waiting item, which still hold its text, records of tasks that show its id, what the provider was sent, backups the user made, and what other memories say in their own words. Folders of a memory or of dream files that were set aside (M1 B, D1 SF) are named with their path. svapna doesn't change them here (M1 B7).
 
 ## How (HO)
 
@@ -53,10 +53,9 @@ One PR for the daemon. The button and dialog are D10b's pattern (M5 DR), in the 
 ## For Paril
 
 - **D12-P1** The words of the dialog (DG1).
-- **D12-P2 How much history to rewrite.** Memory's history can hold changes made outside svapna, with merges, and set-aside restore points.
+- **D12-P2 How much history to rewrite. Answered by Paril, 23 Dec 2026: (b).** Memory's history can hold changes made outside svapna, with merges, and set-aside restore points.
   - (a) Rewrite all of it. Every version of everything else stays. It is much more code, on the most delicate file svapna has.
   - (b) Rewrite only svapna's own line. What outside changes brought stays, but not their own versions, and restore points that hold the memory are deleted.
-  - **Recommended: (b),** by Fable and the planner. This spec is written for it.
 
 ## Settled by the reviewer
 
@@ -66,5 +65,5 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D12-G2** Old commit ids are looked up in a map; task records aren't rewritten (HO3).
 - **D12-G3** It is a second step after a normal delete (DG1).
 - **D12-R1** Set-aside folders are named, not changed (WH4).
-- **D12-R2** The dialog says which chats still hold the text (WH4).
+- **D12-R2** The dialog says which chats still hold the text or the title (WH4). Chats in which the agent declared the memory were added on 23 Dec 2026, after a ruling on V2.4.
 - **D12-R3** Every step can be repeated after a cut (HO7).
