@@ -1,14 +1,16 @@
 // The deleted memories, each opening on its history (M5 DL).
 import { useEffect, useRef } from "react";
 import type { MemoryDeletedItem } from "../../generated/MemoryDeletedItem";
-import type { MemoryVisit, PageData } from "../../model/memory";
+import { type MemoryVisit, type PageData, formPage } from "../../model/memory";
 import { DELETED_COPY, LOAD_COPY, dateCopy } from "../../model/memoryCopy";
+import { WRITE_COPY } from "../../model/memoryFormCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { type Go, Sentence, Title } from "./Bits";
 import { HistoryList } from "./One";
+import { UnsavedMark, useDraft, useWriteOff } from "./Writes";
 
 function Entry({
   store,
@@ -23,16 +25,23 @@ function Entry({
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   const entry = visit.entries.get(item.id);
+  const page = formPage("restore", item.id);
+  const draft = useDraft(store, visit, page);
+  const { off, about } = useWriteOff(store);
+  const waits = off && draft === null;
   return (
     <Fold
       line={
         <span className="memory-entry-line">
           <Title text={item.title} />{" "}
-          <span className="memory-note">
-            <Escaped
-              text={DELETED_COPY.deleted(dateCopy(item.deleted))}
-              oneLine
-            />
+          <span className="memory-marks">
+            {draft !== null && <UnsavedMark />}
+            <span className="memory-mark">
+              <Escaped
+                text={DELETED_COPY.deleted(dateCopy(item.deleted))}
+                oneLine
+              />
+            </span>
           </span>
         </span>
       }
@@ -68,6 +77,18 @@ function Entry({
             </Button>
           </div>
         )}
+        <div className="memory-bar">
+          <Button
+            data-from={`restore:${item.id}`}
+            disabled={waits}
+            aria-describedby={waits ? about : undefined}
+            onClick={() => {
+              go(visit.scope, page, `restore:${item.id}`, item.title);
+            }}
+          >
+            {WRITE_COPY.restore}
+          </Button>
+        </div>
       </div>
     </Fold>
   );

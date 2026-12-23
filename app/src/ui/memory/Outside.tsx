@@ -42,6 +42,7 @@ import { Fold } from "../parts/Fold";
 import { Panel } from "../parts/Panel";
 import { CutList, Path, ScopeName, Sentence, StandIn, Title } from "./Bits";
 import { FreshButton, FreshRefused } from "./Broken";
+import { HELD_ID } from "./Writes";
 
 // PB1: what a problem is about, its field, then PB's words.
 export function Problems({
@@ -486,7 +487,7 @@ export function OutsidePanel({
             ? OUTSIDE_COPY.absent
             : OUTSIDE_COPY.foreign}
       </p>
-      <p>
+      <p id={HELD_ID}>
         {card.last === null ? OUTSIDE_COPY.untilNoLast : OUTSIDE_COPY.until}
       </p>
       {phase === "reading" && (

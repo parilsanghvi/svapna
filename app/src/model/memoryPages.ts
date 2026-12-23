@@ -8,6 +8,7 @@ import type { MemoryNodeResult } from "../generated/MemoryNodeResult";
 import type { MemoryOutsideChangeResult } from "../generated/MemoryOutsideChangeResult";
 import type { MemoryOutsideFileResult } from "../generated/MemoryOutsideFileResult";
 import type { MemoryRefusedData } from "../generated/MemoryRefusedData";
+import type { MemoryRestorePreviewResult } from "../generated/MemoryRestorePreviewResult";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { MemoryScopesResult } from "../generated/MemoryScopesResult";
 import type { MemoryStatus } from "../generated/MemoryStatus";
@@ -16,10 +17,12 @@ import { type AllowedMethod, isRelayError, reasonOf } from "../relay/types";
 import { relayTag, requestErrorCopy } from "./copy";
 import { escapedText } from "./escape";
 import {
+  type CardPress,
   type CheckButton,
   type DeletedEntry,
   FIRST_CHANGES,
   type FileDiff,
+  type FormPage,
   type MemoryLeft,
   type MemoryOrigin,
   type MemoryPage,
@@ -54,7 +57,11 @@ import {
   OUTSIDE_COPY,
   REFUSED_COPY,
   type Words,
+  wordsText,
 } from "./memoryCopy";
+import { draftKey } from "./memoryDrafts";
+import { type Left, MemoryEdits, type WriteEnd } from "./memoryEdits";
+import { formHeading } from "./memoryFormCopy";
 
 // What the pages need of the store: its relay, its connection, and a place to keep and show their state.
 export interface MemoryHost {
@@ -102,7 +109,7 @@ function readWords(e: unknown): Words {
 }
 
 // PB5: what accept, undo and a fresh start say when they are refused.
-function pressWords(e: unknown, press: MemoryPress): Words {
+function pressWords(e: unknown, press: CardPress): Words {
   const reason = reasonOf(e);
   if (reason === "secretsUnavailable") {
     return [REFUSED_COPY.noSecrets];
@@ -184,7 +191,11 @@ function turned(was: MemoryStatus | null, now: MemoryStatus): string | null {
   }
 }
 
-function headingOf(page: MemoryPage, data: PageData): string {
+function headingOf(
+  page: MemoryPage,
+  data: PageData,
+  title: string | null,
+): string {
   switch (page.kind) {
     case "list":
       return LIST_COPY.count(data.graph?.items.length ?? 0);
@@ -194,6 +205,8 @@ function headingOf(page: MemoryPage, data: PageData): string {
       return escapedText(data.node?.node.title ?? "", true);
     case "version":
       return escapedText(data.version?.node.title ?? "", true);
+    case "form":
+      return wordsText(formHeading(page.form, page.id, title));
   }
 }
 
@@ -218,8 +231,55 @@ export class MemoryPages {
   private heldBack: MemoryStatus | null = null;
   private scrolled: (() => number) | null = null;
   private answerLost = false;
+  private hushed: number | null = null;
+  readonly edits: MemoryEdits;
 
-  constructor(private readonly host: MemoryHost) {}
+  constructor(private readonly host: MemoryHost) {
+    this.edits = new MemoryEdits({
+      m: () => this.m,
+      patch: (patch) => {
+        this.patch(patch);
+      },
+      say: (text, atOnce) => {
+        this.say(text, atOnce);
+      },
+      connected: () => host.connected(),
+      ask: (method, params) => this.ask(method, params),
+      write: (press, method, params, saving) =>
+        this.write(press, method, params, saving),
+      open: (scope, page, left) => {
+        this.open(scope, page, left);
+      },
+      back: () => {
+        this.back();
+      },
+      visit: (scope, id) => {
+        const visit = this.visit(scope, { kind: "memory", id }, null);
+        this.hushed = visit.key;
+        return visit;
+      },
+      go: (trail) => {
+        this.stop();
+        this.host.set({ ...this.rested(this.m), trail });
+      },
+      load: () => {
+        void this.load(true);
+      },
+      readForm: async (scope, page) => {
+        const { commits, data } = await this.readFormOf(scope, page);
+        const [commit = null, ...others] = commits;
+        return others.every((c) => c === commit)
+          ? { ...NO_DATA, ...data, commit }
+          : null;
+      },
+      lastKey: () => this.keys,
+      refused: refusedData,
+      take: (status) => {
+        this.take(status, true);
+      },
+      readWords,
+    });
+  }
 
   private get m(): MemoryState {
     return this.host.memory();
@@ -310,11 +370,7 @@ export class MemoryPages {
   }
 
   // PG3: `from` names what was pressed, so Back can put focus on it again.
-  open(
-    scope: MemoryScope,
-    page: MemoryPage,
-    left: { from: string | null; scroll: number; title: string | null },
-  ): void {
+  open(scope: MemoryScope, page: MemoryPage, left: Left): void {
     if (visitOf(this.m) === null) {
       return;
     }
@@ -361,7 +417,11 @@ export class MemoryPages {
 
   restore(left: MemoryLeft): void {
     this.stop();
-    this.host.set({ ...this.rested(this.m), ...left });
+    this.host.set({
+      ...this.rested(this.m),
+      ...left,
+      trail: this.edits.open(left.trail),
+    });
     void this.load(true);
   }
 
@@ -377,7 +437,14 @@ export class MemoryPages {
   }
 
   private rested(m: MemoryState): MemoryState {
-    return { ...m, dialog: null, refused: null, lost: false, still: false };
+    return {
+      ...m,
+      dialog: null,
+      refused: null,
+      lost: false,
+      still: false,
+      drafts: this.edits.kept(m),
+    };
   }
 
   // LD5: nothing of this page goes on, and a late answer finds nobody waiting.
@@ -442,15 +509,19 @@ export class MemoryPages {
 
   // LD6, LD8: what is on screen stays; a press whose answer is lost is over, and FM-18 says so after the reconnect.
   onDisconnected(): void {
-    const lost = this.answerLost || this.m.press !== null;
+    const { saving, press } = this.m;
+    const lost = this.answerLost || (press !== null && saving === null);
+    if (saving !== null) {
+      this.edits.lost(saving);
+    }
     this.stop();
     this.answerLost = lost;
     this.link += 1;
     this.running = 0;
     this.waiting = [];
     this.heldBack = null;
-    if (this.m.press !== null) {
-      this.patch({ press: null });
+    if (press !== null) {
+      this.patch({ press: null, saving: null });
     }
   }
 
@@ -462,6 +533,7 @@ export class MemoryPages {
     if (visitOf(this.m) !== null) {
       void this.load(true);
     }
+    void this.edits.onConnected();
   }
 
   // M4 ST2; FM8: while this window's own press runs, its answer comes first.
@@ -482,7 +554,7 @@ export class MemoryPages {
     }
     const other =
       top.data === null
-        ? top.error !== null
+        ? top.error !== null || top.page.kind === "form"
         : top.data.commit !== (params.commit ?? null);
     if (
       was?.state !== params.state ||
@@ -497,7 +569,9 @@ export class MemoryPages {
     const seen = dialog?.kind === "fresh" ? dialog.seen : null;
     const over =
       seen === null
-        ? dialog?.kind === "undo" && status.state !== "held"
+        ? dialog?.kind === "undo"
+          ? status.state !== "held"
+          : dialog !== null && status.state !== "ok"
         : seen.state !== status.state ||
           (seen.reasonKind ?? null) !== (status.reason?.kind ?? null);
     this.patch({
@@ -669,10 +743,60 @@ export class MemoryPages {
           },
         };
       }
+      case "form":
+        return this.readFormOf(scope, page);
     }
   }
 
+  // FM7: what each form is drawn from and compared with; a restore keeps to the version it showed.
+  private async readFormOf(
+    scope: MemoryScope,
+    page: FormPage,
+  ): Promise<{ commits: (string | null)[]; data: Partial<PageData> }> {
+    const { form } = page;
+    const id = page.id ?? "root";
+    const draft = this.m.drafts.get(draftKey(scope, page));
+    const from = draft?.fresh.restore?.from ?? page.commit;
+    const graphOf = (s: MemoryScope) =>
+      this.ask<MemoryGraphResult>("memory.graph", { scope: s });
+    const [graph, userGraph, node, preview, history] = await Promise.all([
+      form === "edit" ? null : graphOf(scope),
+      scope.kind === "project" && (form === "add" || form === "links")
+        ? graphOf({ kind: "user" })
+        : null,
+      form === "edit"
+        ? this.ask<MemoryNodeResult>("memory.node", { scope, id })
+        : null,
+      form === "restore"
+        ? this.ask<MemoryRestorePreviewResult>("memory.restorePreview", {
+            scope,
+            id,
+            ...(from === null ? {} : { commit: from }),
+          })
+        : null,
+      form === "restore" && page.at === null
+        ? this.ask<MemoryHistoryResult>("memory.history", { scope, id })
+        : null,
+    ]);
+    return {
+      commits: [graph, userGraph, node, preview, history]
+        .filter((r) => r !== null)
+        .map((r) => r.commit ?? null),
+      data: { graph, userGraph, node, preview, history },
+    };
+  }
+
   private loaded(visit: MemoryVisit, data: PageData): void {
+    if (
+      visit.page.kind === "form" &&
+      !this.edits.loaded(visit, visit.page, data)
+    ) {
+      this.gone(false);
+      return;
+    }
+    if (visitOf(this.m)?.key !== visit.key) {
+      return;
+    }
     const refs = visitOf(this.m)?.refs ?? NO_CHECK;
     const has =
       visit.scope.kind === "project" &&
@@ -699,8 +823,10 @@ export class MemoryPages {
               commit: data.commit,
             },
     });
-    if (visit.data === null) {
-      this.say(headingOf(visit.page, data));
+    if (visit.data === null && visit.key !== this.hushed) {
+      this.say(
+        headingOf(visit.page, data, this.edits.onForm()?.fresh.title ?? null),
+      );
     }
     if (visit.page.kind === "deleted") {
       for (const id of visitOf(this.m)?.opened ?? []) {
@@ -723,25 +849,27 @@ export class MemoryPages {
         return;
       }
     }
-    const gone = (entry: boolean) => {
-      this.patchVisit({
-        busy: false,
-        data: null,
-        error: { words: [LOAD_COPY.gone], again: false, gone: true, entry },
-      });
-    };
     const { page, scope } = visit;
     const id = page.kind === "list" ? null : page.id;
-    switch (reasonOf(e)) {
+    const reason = reasonOf(e);
+    if (
+      page.kind === "form" &&
+      (reason === "deletedMemory" || reason === "unknownMemory") &&
+      this.edits.loaded(visit, page, null)
+    ) {
+      this.patchVisit({ busy: false, data: null });
+      return;
+    }
+    switch (reason) {
       case "deletedMemory":
         if (visit.data !== null) {
-          gone(true);
+          this.gone(true);
           return;
         }
         this.openDeletedHere();
         return;
       case "unknownMemory":
-        gone(false);
+        this.gone(false);
         return;
       case "unknownVersion": {
         const entry = await this.ask<MemoryDeletedResult>("memory.deleted", {
@@ -752,7 +880,7 @@ export class MemoryPages {
           () => false,
         );
         if (run === this.run) {
-          gone(entry);
+          this.gone(entry);
         }
         return;
       }
@@ -766,6 +894,15 @@ export class MemoryPages {
       default:
         this.patchVisit({ busy: false, error: pageError(readWords(e)) });
     }
+  }
+
+  // LD-6, LD-6b.
+  private gone(entry: boolean): void {
+    this.patchVisit({
+      busy: false,
+      data: null,
+      error: { words: [LOAD_COPY.gone], again: false, gone: true, entry },
+    });
   }
 
   // LD7, P-S23: the deleted list takes the memory's place, so Back goes to where the user came from.
@@ -1412,28 +1549,83 @@ export class MemoryPages {
   }
 
   // MX1, LD8: one at a time, and never sent again by itself.
-  private async press(
+  private async send(
     press: MemoryPress,
     method: AllowedMethod,
     params: object,
-  ): Promise<void> {
+    saving: string | null = null,
+  ): Promise<WriteEnd | null> {
     if (this.m.press !== null || !this.host.connected()) {
-      return;
+      return null;
     }
     const { link } = this;
-    this.patch({ press, refused: null, lost: false, still: false });
-    let answer: unknown;
+    this.patch({ press, saving, refused: null, lost: false, still: false });
     try {
-      answer = await this.ask<unknown>(method, params);
-    } catch (e) {
-      if (link === this.link) {
-        this.pressFailed(press, e);
+      const answer = await this.ask<unknown>(method, params);
+      return link === this.link ? { answer } : null;
+    } catch (error) {
+      return link === this.link ? { error } : null;
+    }
+  }
+
+  // FM8: the write's answer comes first, then the status that waited for it.
+  private async write(
+    press: MemoryPress,
+    method: AllowedMethod,
+    params: object,
+    saving?: string,
+  ): Promise<WriteEnd | null> {
+    const end = await this.send(press, method, params, saving);
+    if (end === null) {
+      return null;
+    }
+    const later = this.heldBack;
+    this.heldBack = null;
+    if ("error" in end && dropped(end.error)) {
+      if (saving === undefined) {
+        this.answerLost = true;
+      } else {
+        this.edits.lost(saving);
       }
+      this.patch({ press: null, saving: null });
+      return null;
+    }
+    this.patch({ press: null, saving: null });
+    if (later !== null) {
+      this.take(later, true);
+    }
+    if ("error" in end) {
+      const { status } = refusedData(end.error);
+      if (isStatus(status)) {
+        this.take(status, true);
+      }
+      const now = this.m.status;
+      const top = visitOf(this.m);
+      if (
+        later !== null &&
+        now !== null &&
+        (!canRead(now) || (top?.data?.commit ?? null) !== (now.commit ?? null))
+      ) {
+        void this.load(false);
+      }
+    }
+    return end;
+  }
+
+  private async press(
+    press: CardPress,
+    method: AllowedMethod,
+    params: object,
+  ): Promise<void> {
+    const end = await this.send(press, method, params);
+    if (end === null) {
       return;
     }
-    if (link !== this.link) {
+    if ("error" in end) {
+      this.pressFailed(press, end.error);
       return;
     }
+    const { answer } = end;
     const later = this.heldBack;
     this.heldBack = null;
     this.patch({ press: null, dialog: null });
@@ -1445,7 +1637,7 @@ export class MemoryPages {
   }
 
   // HC-22, UN-15, UN-16: said for this window's own press.
-  private landed(press: MemoryPress, status: MemoryStatus): void {
+  private landed(press: CardPress, status: MemoryStatus): void {
     const was = this.m.status;
     this.take(status, false);
     if (status.state !== "ok") {
@@ -1468,7 +1660,7 @@ export class MemoryPages {
     );
   }
 
-  private pressFailed(press: MemoryPress, e: unknown): void {
+  private pressFailed(press: CardPress, e: unknown): void {
     const later = this.heldBack;
     this.heldBack = null;
     if (dropped(e)) {
