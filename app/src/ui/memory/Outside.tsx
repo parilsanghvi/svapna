@@ -47,12 +47,14 @@ export function Problems({
   card,
   beside,
   focusAt = 0,
+  className = "",
 }: {
   problems: readonly MemoryProblem[];
   more: number;
   card: boolean;
   beside?: React.ReactNode;
   focusAt?: number;
+  className?: string;
 }) {
   return (
     <CutList
@@ -62,7 +64,7 @@ export function Problems({
       count={REFUSED_COPY.moreProblems}
       beside={beside}
       focusAt={focusAt}
-      className="memory-problems"
+      className={className}
       row={(p) => {
         const about = problemAbout(p);
         const label = problemLabel(p);

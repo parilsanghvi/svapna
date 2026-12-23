@@ -35,7 +35,12 @@ export function BrokenPanel({
         </p>
       )}
       {problems.length > 0 && (
-        <Problems problems={problems} more={reason?.more ?? 0} card />
+        <Problems
+          problems={problems}
+          more={reason?.more ?? 0}
+          card
+          className="memory-dots"
+        />
       )}
       {still && (
         <p>

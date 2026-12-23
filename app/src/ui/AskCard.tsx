@@ -281,16 +281,18 @@ function diffRow(entry: DiffEntry, i: number): React.ReactNode {
   }
 }
 
-// M5 HC4: the same rows with a column for the sign, so a line that starts with "+" is never taken for an added one.
+const SIGN = { same: "\u00a0", add: "+", del: "-" };
+
+// M5 HC4: the same rows with a column for the sign, which a long word never leaves behind on a line of its own.
 export function DiffRows({ entries }: { entries: readonly DiffEntry[] }) {
   return entries.map((entry, i) =>
-    entry.op === "same" ? (
-      <span key={i}>
-        {"  "}
+    entry.op === "skip" ? (
+      diffRow(entry, i)
+    ) : (
+      <span key={i} className={entry.op === "same" ? undefined : entry.op}>
+        {`${SIGN[entry.op]}\u00a0`}
         <Escaped text={entry.text} />
       </span>
-    ) : (
-      diffRow(entry, i)
     ),
   );
 }

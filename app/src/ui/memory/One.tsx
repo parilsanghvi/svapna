@@ -143,7 +143,7 @@ function LinkedFrom({
                   {rel === "open" ? NODE_COPY.leadsHere : NODE_COPY.mayConflict}
                   {!sameScope(from.scope, scope) && (
                     <>
-                      {" · "}
+                      {"\u00a0· "}
                       <ScopeName
                         store={store}
                         scope={from.scope}
@@ -199,7 +199,7 @@ function CodeRefs({
                   <code className="memory-path">
                     <Escaped text={ref.symbol} oneLine />
                   </code>
-                  {" · "}
+                  {"\u00a0· "}
                 </>
               )}
               {ref.branch != null && (
@@ -208,7 +208,7 @@ function CodeRefs({
                   <code className="memory-path">
                     <Escaped text={ref.branch} oneLine />
                   </code>
-                  {" · "}
+                  {"\u00a0· "}
                 </>
               )}
               {NODE_COPY.commit}:{" "}

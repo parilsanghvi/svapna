@@ -1,5 +1,5 @@
 // The Memory page: its heading, its way back, and what each state of memory puts on it (M5 PG, LD, KB).
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { MemoryStatus } from "../../generated/MemoryStatus";
 import {
   type MemoryVisit,
@@ -246,6 +246,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const end = useRef<HTMLDivElement>(null);
   const { scope, reads, refs, page: at } = visit;
   const path = useScopePath(store, scope);
+  const when = useId();
 
   // KB2, PG3: Back puts the scroll and the focus where they were.
   const arrival = useRef(visit);
@@ -339,20 +340,26 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
               >
                 {PAGE_COPY.back}
               </Button>
+              {at.kind === "version" && at.at !== null && (
+                <p id={when} className="memory-version-line">
+                  {NODE_COPY.versionBefore}
+                  <Escaped text={timeCopy(at.at)} oneLine />
+                  {NODE_COPY.versionAfter}
+                </p>
+              )}
             </div>
             <div className="memory-title">
-              <h1 ref={heading} tabIndex={-1}>
+              <h1
+                ref={heading}
+                tabIndex={-1}
+                aria-describedby={
+                  at.kind === "version" && at.at !== null ? when : undefined
+                }
+              >
                 <Heading store={store} visit={visit} />
               </h1>
               <HeadFacts store={store} visit={visit} />
             </div>
-            {at.kind === "version" && at.at !== null && (
-              <p className="memory-version-line">
-                {NODE_COPY.versionBefore}
-                <Escaped text={timeCopy(at.at)} oneLine />
-                {NODE_COPY.versionAfter}
-              </p>
-            )}
           </div>
         </header>
         <div ref={body} className="settings-body">
@@ -365,11 +372,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
                 }}
               />
             )}
-            {lost && (
-              <p className="memory-danger" id="memory-lost">
-                {LOAD_COPY.lost}
-              </p>
-            )}
+            {lost && <p className="memory-danger">{LOAD_COPY.lost}</p>}
             {at.kind === "list" && path !== null && (
               <p className="memory-note">
                 <code className="memory-path">

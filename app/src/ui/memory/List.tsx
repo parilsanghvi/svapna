@@ -153,7 +153,7 @@ function Tree({
   return (
     <ul
       role="tree"
-      className="memory-tree"
+      className={visit.filter === "" ? "memory-tree" : "memory-tree flat"}
       aria-label={label}
       onFocus={(e) => {
         const key = e.target.dataset.row;
@@ -218,19 +218,20 @@ function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   if (line === null) {
     return null;
   }
-  return (
-    <div className="memory-bar memory-note">
-      {line === "running" ? LIST_COPY.checking : LIST_COPY.notChecked}
-      {line === "failed" && (
-        <Button
-          disabled={!connected}
-          onClick={() => {
-            store.memory.recheckRefs();
-          }}
-        >
-          {LIST_COPY.checkAgain}
-        </Button>
-      )}
+  return line === "running" ? (
+    <p className="memory-note">{LIST_COPY.checking}</p>
+  ) : (
+    <div className="memory-bar">
+      <span>{LIST_COPY.notChecked}</span>
+      <Button
+        kind="link"
+        disabled={!connected}
+        onClick={() => {
+          store.memory.recheckRefs();
+        }}
+      >
+        {LIST_COPY.checkAgain}
+      </Button>
     </div>
   );
 }
@@ -356,9 +357,7 @@ export function MemoryList({
       )}
       {!user && <CheckLine store={store} visit={visit} />}
       {none ? (
-        <p className="memory-lead">
-          {user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}
-        </p>
+        <p>{user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}</p>
       ) : rows.length === 0 && filter !== "" ? (
         <p>
           <Sentence words={LIST_COPY.noMatch(filter)} />

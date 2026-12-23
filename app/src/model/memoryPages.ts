@@ -1187,11 +1187,11 @@ export class MemoryPages {
   // HC5: Check this change again.
   recheckChange(): void {
     if (this.outsideCheck === null) {
-      void this.checkChange();
+      void this.checkChange(true);
     }
   }
 
-  private async checkChange(): Promise<void> {
+  private async checkChange(pressed = false): Promise<void> {
     const { card } = this.m;
     if (card === null || this.outsideCheck !== null || !this.reading()) {
       return;
@@ -1216,6 +1216,9 @@ export class MemoryPages {
         this.say(OUTSIDE_COPY.passed);
       } else {
         done({ phase: "problems", problems: r.problems, more: r.more });
+        if (pressed) {
+          this.toProblem();
+        }
         this.sayProblems();
       }
     } catch (e) {
@@ -1232,6 +1235,11 @@ export class MemoryPages {
         this.noLongerHeld(e);
       }
     }
+  }
+
+  // KB5: focus goes to the first problem after the user's own press only.
+  private toProblem(): void {
+    this.patchCard({ toProblem: (this.m.card?.toProblem ?? 0) + 1 });
   }
 
   private sayProblems(): void {
@@ -1404,8 +1412,8 @@ export class MemoryPages {
           problems: problems ?? [],
           more: more ?? 0,
         },
-        toProblem: (this.m.card?.toProblem ?? 0) + 1,
       });
+      this.toProblem();
       this.sayProblems();
       return;
     }
