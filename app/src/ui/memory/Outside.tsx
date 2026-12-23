@@ -189,7 +189,7 @@ function WholePath({ file }: { file: MemoryOutsideEntry }) {
     return null;
   }
   return (
-    <p className="memory-note">
+    <p className="memory-note memory-whole">
       <code className="memory-path">
         <Escaped text={file.path} oneLine />
       </code>
