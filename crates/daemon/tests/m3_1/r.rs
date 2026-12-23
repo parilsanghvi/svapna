@@ -17,7 +17,7 @@ use svapna_protocol::{ChatEvent, ChatKind, Secret, UserMessageSpan};
 use svapna_provider::{
     GeminiOptions, GeminiParts, GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore, TokioClock,
 };
-use svapna_store::{ChatId, ContextBudgets, ProjectId, Store};
+use svapna_store::{Appended, ChatId, ContextBudgets, ProjectId, Store};
 use tokio::sync::oneshot;
 
 use crate::h3::{Fj, FjSeam};
@@ -42,7 +42,7 @@ struct Sink {
 }
 
 impl EventSink for Sink {
-    fn publish(&self, _: &ChatId, _: u64, event: &ChatEvent) {
+    fn publish(&self, _: &ChatId, _: &Appended, event: &ChatEvent) {
         let event = serde_json::to_value(event).expect("an event");
         self.events.lock().expect("events").push(event);
     }
