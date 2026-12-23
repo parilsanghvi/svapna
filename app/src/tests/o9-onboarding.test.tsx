@@ -44,7 +44,6 @@ import {
   drafted,
   field,
   gear,
-  held,
   key,
   next,
   noteEv,
@@ -55,6 +54,7 @@ import {
   openPage,
   page,
   pages,
+  paneLine,
   plainText,
   proposalEv,
   retries,
@@ -277,7 +277,7 @@ describe("C3 to C5: what the card does", () => {
     expect(s.store.getSnapshot().openChatId).toBe("c1");
   });
 
-  test("T-O9-68 a refusal for changed settings brings the held card in place of this one", async () => {
+  test("T-O9-68 a refusal for changed settings brings the held line in place of this card", async () => {
     const s = await open9();
     s.fr.on("onboarding.start", () => {
       throw rpcError(-32602, "configHeld");
@@ -288,7 +288,7 @@ describe("C3 to C5: what the card does", () => {
     };
     await click(button(must(setupCard()), SET_UP));
     expect(setupCard()).toBeNull();
-    expect(text(held(chatPane()))).toContain(COPY.H1("alpha"));
+    expect(text(paneLine())).toBe(`${COPY.HC1("alpha")} ${COPY.H10}`);
   });
 
   test("T-O9-68 both buttons are off while disconnected or while either call is out", async () => {
@@ -752,7 +752,7 @@ describe("H2: the held card in an onboarding chat", () => {
     await push(s, [cfgStatus("p1", "changedOutside", { hash: HB })]);
     const line = must(chatPane().querySelector(".onboarding-bar"));
     expect(text(line)).toBe(COPY.B2("alpha"));
-    expect(before(must(held(chatPane())), line)).toBe(true);
+    expect(before(must(paneLine()), line)).toBe(true);
     expect(composerBox()).toBeNull();
   });
 });

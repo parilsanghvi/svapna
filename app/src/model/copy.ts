@@ -1333,6 +1333,7 @@ export const FIELD_ERROR_COPY = {
 // O9 S: the project settings page.
 export const SETTINGS_COPY = {
   title: "Settings for ",
+  back: "Back",
   checks: "Checks",
   review: "Review",
   newChats: "New chats",
@@ -1469,6 +1470,12 @@ export const FORM_COPY = {
   accept: "Accept",
   skip: "Skip",
   close: "Close",
+  tickAll: "Tick all",
+  untickAll: "Untick all",
+  loseText: "Leave this draft? What you ticked and edited here will be lost.",
+  loseClose: "Leave",
+  loseSkip: "Skip and drop it",
+  keepEditing: "Keep editing",
   moved:
     "This project's settings changed since the draft opened. Reload to start from them; your ticks stay.",
 };
@@ -1507,6 +1514,16 @@ export const HELD_CONFIG_COPY = {
   waits: " were changed outside svapna and wait for your acknowledgement.",
   open: "Open settings",
   unreadableBefore: "svapna can't read the settings for ",
+  chatChanged:
+    " were changed outside svapna. Until you acknowledge, its checks don't run and every task waits for your review.",
+  chatUnreadable:
+    ". Until it's fixed, its checks don't run and every task waits for your review.",
+  loosens: "can loosen a guard",
+  runs: "runs without asking",
+  count: (n: number, marked: number) =>
+    marked === 0
+      ? `${String(n)} changes`
+      : `${String(n)} changes, ${String(marked)} marked`,
   unreadableIn: " in ",
   unreadableAfter:
     ". Until it's fixed, svapna runs none of their checks or install, holds every task for your review, and starts new chats in Ask.",

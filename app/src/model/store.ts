@@ -88,7 +88,9 @@ import {
   type OnboardingDraft,
   type OnboardingForm,
   formConfig,
+  formTouched,
   proposedItems,
+  sameDraft,
 } from "./onboarding";
 import {
   type DiffState,
@@ -293,6 +295,8 @@ export interface AppState {
   onboardingCalls: Record<string, OnboardingCall>;
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
+  settingsReturn: "chat" | "form" | "start";
+  draftDeleted: boolean;
 }
 
 const initial: AppState = {
@@ -360,6 +364,8 @@ const initial: AppState = {
   onboardingCalls: {},
   onboardingDrafts: {},
   onboardingForm: null,
+  settingsReturn: "chat",
+  draftDeleted: false,
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -1008,8 +1014,8 @@ export class AppStore {
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
   openChat(chatId: string): void {
-    if (this.state.mainView.kind !== "chat") {
-      this.set({ mainView: { kind: "chat" } });
+    if (this.state.mainView.kind !== "chat" || this.state.draftDeleted) {
+      this.set({ mainView: { kind: "chat" }, draftDeleted: false });
     }
     const previous = this.state.openChatId;
     if (previous === chatId) {
@@ -1401,6 +1407,12 @@ export class AppStore {
     });
   }
 
+  // UI-1 DF4: opening this draft would drop another one's edits.
+  dropsEdits(draft: OnboardingDraft): boolean {
+    const form = this.state.onboardingForm;
+    return form !== null && !sameDraft(form.draft, draft) && formTouched(form);
+  }
+
   // O9 F1, B4: the same draft opened again keeps what the user did on it, until Accept, Skip or Close.
   openDraft(returnChatId: string, draft: OnboardingDraft): void {
     const projectId = this.state.sidebar[draft.chatId]?.info.projectId;
@@ -1408,12 +1420,12 @@ export class AppStore {
       return;
     }
     const known = this.state.onboardingForm;
-    const same =
-      known?.draft.chatId === draft.chatId && known.draft.seq === draft.seq;
+    const same = known !== null && sameDraft(known.draft, draft);
     this.clearCallError(projectId);
     this.hideReviewSecrets();
     this.set({
       mainView: { kind: "onboardingForm", projectId },
+      draftDeleted: false,
       onboardingForm: same
         ? { ...known, returnChatId }
         : {
@@ -1456,7 +1468,7 @@ export class AppStore {
     }
   }
 
-  // O9 F2, F8: the base comes from a `get` that isn't held, on opening and on Reload; the user's own edits stay.
+  // O9 F2, UI-1 DF5: the base follows every `get` that isn't held, but for one that lands during Accept; the user's own edits stay.
   private rebaseDraftForm(
     projectId: string,
     { status, config }: ProjectConfigEntry,
@@ -1467,7 +1479,9 @@ export class AppStore {
     }
     if (status.state !== "ok" || config === null) {
       this.patchDraftForm({ reloading: false });
-    } else if (form.base === null || form.reloading) {
+    } else if (form.busy || form.base?.hash === status.hash) {
+      this.patchDraftForm({ reloading: false, moved: false });
+    } else {
       this.patchDraftForm({
         base: { hash: status.hash, config },
         reloading: false,
@@ -1496,7 +1510,11 @@ export class AppStore {
     ) {
       return true;
     }
-    const { projectId, base } = form;
+    const { projectId, base, draft } = form;
+    const current = () => {
+      const now = this.state.onboardingForm;
+      return now !== null && sameDraft(now.draft, draft);
+    };
     const { config } = formConfig(base.config, form.edits);
     if (configProblems(config).size > 0) {
       this.patchDraftForm({ checked: true });
@@ -1510,15 +1528,22 @@ export class AppStore {
       );
       this.noteWritten(projectId, base.hash, hash, config);
       this.dropDraft(projectId);
+      if (!current()) {
+        return true;
+      }
       const shown = this.formProject() === projectId;
       this.set({ onboardingForm: null });
       if (shown) {
         this.openSettings(projectId);
       }
     } catch (e) {
+      if (!current()) {
+        return true;
+      }
       const reason = reasonOf(e);
       if (reason === "hashMismatch") {
         this.patchDraftForm({ busy: false, moved: true });
+        void this.loadConfig(projectId);
         return true;
       }
       const field =
@@ -1532,7 +1557,11 @@ export class AppStore {
           text: settingsErrorCopy(e),
         },
       });
-      if (reason === "configHeld" || reason === "configUnreadable") {
+      if (
+        reason === "configHeld" ||
+        reason === "configUnreadable" ||
+        this.state.projectConfigs[projectId]?.status.hash !== base.hash
+      ) {
         void this.loadConfig(projectId);
       }
     }
@@ -1546,6 +1575,10 @@ export class AppStore {
       form === null ||
       (skip && !(await this.skipOnboarding(form.projectId)))
     ) {
+      return;
+    }
+    const now = this.state.onboardingForm;
+    if (now === null || !sameDraft(now.draft, form.draft)) {
       return;
     }
     const shown = this.formProject() === form.projectId;
@@ -1568,6 +1601,17 @@ export class AppStore {
   // The project whose settings the main pane shows, on the page or on the form.
   private configProject(): string | null {
     return this.settingsProject() ?? this.formProject();
+  }
+
+  // UI-1 HC3: the project whose held settings the main pane already names.
+  heldShown(): string | null {
+    const { mainView, openChatId, sidebar, views } = this.state;
+    if (mainView.kind !== "chat") {
+      return this.configProject();
+    }
+    return openChatId === null || views[openChatId]?.deleted === true
+      ? null
+      : (sidebar[openChatId]?.info.projectId ?? null);
   }
 
   isPreparing(chatId: string): boolean {
@@ -2505,7 +2549,48 @@ export class AppStore {
     if (this.state.discardConfirm === chatId) {
       patch.discardConfirm = null;
     }
+    const draftGone = this.state.onboardingForm?.draft.chatId === chatId;
+    const formShown = this.state.mainView.kind === "onboardingForm";
+    if (draftGone) {
+      patch.onboardingForm = null;
+      if (this.state.settingsReturn === "form") {
+        patch.settingsReturn = "start";
+      }
+    }
     this.set(patch);
+    if (draftGone && formShown) {
+      this.openStart();
+      this.set({ draftDeleted: true });
+    }
+  }
+
+  private openStart(): void {
+    const chatId = this.state.openChatId;
+    this.set({ mainView: { kind: "chat" }, openChatId: null });
+    if (chatId !== null && !this.deletedIds.has(chatId)) {
+      void this.req("chat.unsubscribe", { chatId }).catch(() => undefined);
+    }
+  }
+
+  // UI-1 SP1: back to what the page was opened from, or the start screen when that is gone.
+  leaveSettings(): void {
+    if (this.settingsProject() === null) {
+      return;
+    }
+    const { settingsReturn, onboardingForm: form, openChatId } = this.state;
+    if (settingsReturn === "form" && form !== null) {
+      this.set({
+        mainView: { kind: "onboardingForm", projectId: form.projectId },
+      });
+      void this.loadConfig(form.projectId);
+    } else if (
+      settingsReturn === "start" ||
+      (openChatId !== null && this.state.views[openChatId]?.deleted === true)
+    ) {
+      this.openStart();
+    } else {
+      this.set({ mainView: { kind: "chat" } });
+    }
   }
 
   // R1: one line per project that isn't ok; a newer status ends a stale acknowledge (Q19).
@@ -2586,8 +2671,16 @@ export class AppStore {
     }
     this.clearCallError(projectId);
     this.hideReviewSecrets();
+    const from = this.state.mainView.kind;
     this.set({
       mainView: { kind: "settings", projectId },
+      draftDeleted: false,
+      settingsReturn:
+        from === "settings"
+          ? this.state.settingsReturn
+          : from === "onboardingForm" && this.state.onboardingForm !== null
+            ? "form"
+            : "chat",
       configForms: {
         ...this.state.configForms,
         [projectId]: {
@@ -2676,9 +2769,10 @@ export class AppStore {
     }
     if (
       this.configProject() === p.projectId ||
+      this.state.onboardingForm?.projectId === p.projectId ||
       this.configLoads.has(p.projectId)
     ) {
-      void this.loadConfig(p.projectId);
+      void this.loadConfig(p.projectId, true);
     } else if (!p.exists) {
       this.cardConfigFor = null;
       this.checkSetupCard();

@@ -6,7 +6,12 @@ import {
   DEFAULT_TIMEOUT_MINUTES,
 } from "../generated/ProjectConfigConstants";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
-import type { CheckList, GlobList } from "./config";
+import {
+  CHECK_LISTS,
+  type CheckList,
+  GLOB_LISTS,
+  type GlobList,
+} from "./config";
 import { FORM_COPY } from "./copy";
 
 // A proposal and the event that holds it.
@@ -14,6 +19,10 @@ export interface OnboardingDraft {
   chatId: string;
   seq: number;
   proposal: ProjectConfigProposal;
+}
+
+export function sameDraft(a: OnboardingDraft, b: OnboardingDraft): boolean {
+  return a.chatId === b.chatId && a.seq === b.seq;
 }
 
 export type TextList = GlobList | "install";
@@ -243,4 +252,39 @@ export function formConfig(
       edits.criteria === null ? base.criteria : joinCriteria(edits.criteria),
   };
   return { config, at };
+}
+
+// DF3: whether leaving would lose anything the user did on the form, measured against how it opened and today's base.
+export function formTouched(form: OnboardingForm): boolean {
+  const { base, edits, draft } = form;
+  const opened = new Map(
+    proposedItems(draft.proposal).map((i) => [i.id, JSON.stringify(value(i))]),
+  );
+  if (
+    edits.items.some(
+      (item) =>
+        item.ticked || opened.get(item.id) !== JSON.stringify(value(item)),
+    )
+  ) {
+    return true;
+  }
+  if (base === null) {
+    return false;
+  }
+  const lists = formLists(base.config, edits);
+  const { config } = formConfig(base.config, edits);
+  return (
+    config.criteria !== base.config.criteria ||
+    lists.install !== base.config.install ||
+    [...CHECK_LISTS, ...GLOB_LISTS].some(
+      (list) => lists.base[list].length !== base.config[list].length,
+    ) ||
+    (Object.keys(edits.knobs) as (keyof FormKnobs)[]).some(
+      (knob) => edits.knobs[knob] !== base.config[knob],
+    )
+  );
+}
+
+function value(item: FormItem): ProjectCheck | string {
+  return "check" in item ? item.check : item.text;
 }

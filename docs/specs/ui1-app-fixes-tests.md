@@ -354,7 +354,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | 2, none marked | 2 changes |
 | 1, marked or not; an empty list | no count |
 | one check changed in command, folder and time limit, plus a criteria change | 2 changes, 2 marked |
-| one added check (4 entries) and a new order | 2 changes, 1 marked |
+| one added check (3 entries) and a new order | 2 changes, 1 marked |
 
 - It stands before the list, and Acknowledge sends the shown hash.
 
@@ -378,7 +378,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - Each mark is text in its row. No row or line says that an unmarked change is safe. An unknown field shows no raw name.
 
 **U1-53 Groups and order** (HC5, O1 H6, A5) [V]
-- Setup, in this order: gate retries; tests `unit` time limit; constraint `unit` removed; a test file added; tests `unit` command; criteria changed; tests `e2e` added (4 entries).
+- Setup, in this order: gate retries; tests `unit` time limit; constraint `unit` removed; a test file added; tests `unit` command; criteria changed; tests `e2e` added (3 entries).
 - Expect: tests `unit` (both entries together, `can loosen a guard` and `runs without asking` once each), constraint `unit`, criteria, `e2e`, then gate retries, test file. The two `unit` checks aren't merged. The full name, command, folder and time limit of `e2e` show.
 
 ### Settings page
@@ -423,6 +423,10 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 **U1-57 Section list** (SP5, A6) [V] [B]
 - [V] Links `Checks`, `Review`, `New chats`, `Rules`, in that order, equal to the shown sections' headings; none for Run onboarding again. While `unreadable`, a section not on the page has no link. A press focuses that section's heading and sends nothing.
 - [B] At 1000x700 and 720x480, after each press the heading's top is at or below the row's bottom, and the row is still in view at the page's end.
+
+**U1-79 Back lines up** (LY2, SP1) [B]
+- Setup: the settings page at 1440x900 and 720x480, Back focused by key.
+- Expect: the left edge of Back's text and of the first link's text is within 1 px of the title's text. Back's focus ring shows and lies wholly inside the header, which hides its overflow.
 
 ### Draft form
 

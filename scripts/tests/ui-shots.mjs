@@ -588,6 +588,7 @@ function chatHolds(end) {
       ["8 lines typed", () => box.fill(lines(8))],
       ["cleared", () => box.fill("")],
       ["a queued message", queue],
+      ["the held line", () => outside(page)],
     ]) {
       const last = await mark();
       await change();
@@ -639,6 +640,154 @@ function chatHolds(end) {
     }
     return wrong;
   };
+}
+
+// The project's settings file changed outside svapna.
+function outside(page) {
+  return page.evaluate(() => {
+    window.pushToApp("projectConfig.status", {
+      projectId: "p-E:\\svapna",
+      state: "changedOutside",
+      exists: true,
+      hash: "h1",
+      file: "E:\\svapna-home-dev\\projects\\p1.config.toml",
+      changes: [],
+      unknownKeys: [],
+    });
+  });
+}
+
+// UI-1 HC4 (U1-50): the card is the column, a long list scrolls inside it, and Acknowledge is in view.
+function heldCard(count) {
+  return async (page) => {
+    const wrong = await page.evaluate((n) => {
+      const bad = [];
+      const list = document.querySelector(".held-config .held-changes");
+      if (list.children.length !== n) {
+        bad.push(`${list.children.length} changes shown, not ${n}`);
+      }
+      const scrolls = list.scrollHeight > list.clientHeight + 1;
+      if (scrolls !== n > 2) {
+        bad.push(`the list ${scrolls ? "scrolls" : "doesn't scroll"}`);
+      }
+      const tall = list.getBoundingClientRect().height;
+      if (tall > window.innerHeight / 2 + 1) {
+        bad.push(`the list is ${tall} tall`);
+      }
+      const body = document.querySelector(".settings-body");
+      if (body.scrollTop !== 0) {
+        bad.push(`the page is scrolled to ${body.scrollTop}`);
+      }
+      const view = body.getBoundingClientRect();
+      const press = [...document.querySelectorAll(".held-config button")]
+        .find((b) => b.textContent === "Acknowledge")
+        .getBoundingClientRect();
+      if (press.top < view.top || press.bottom > view.bottom) {
+        bad.push(
+          `Acknowledge ${press.top} to ${press.bottom}, view ${view.top} to ${view.bottom}`,
+        );
+      }
+      return bad;
+    }, count);
+    return [
+      ...wrong,
+      ...(await page.evaluate(oneColumn, {
+        column: ".settings-head-inner",
+        parts: [".held-config"],
+        bar: ".settings-body",
+      })),
+    ];
+  };
+}
+
+// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end.
+async function sectionLinks(page) {
+  const wrong = [];
+  const row = () =>
+    page.evaluate(() => {
+      const r = document
+        .querySelector(".section-links")
+        .getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+  const links = page.locator(".section-links [role=link]");
+  const count = await links.count();
+  if (count !== 4) {
+    wrong.push(`${count} links`);
+  }
+  for (let i = 0; i < count; i += 1) {
+    const name = await links.nth(i).textContent();
+    await links.nth(i).click();
+    await page.waitForTimeout(400);
+    const { bottom } = await row();
+    const at = await page.evaluate(() => {
+      const el = document.activeElement;
+      const r = el.getBoundingClientRect();
+      const view = document
+        .querySelector(".settings-body")
+        .getBoundingClientRect();
+      return {
+        text: el.textContent,
+        top: r.top,
+        bottom: r.bottom,
+        end: view.bottom,
+      };
+    });
+    if (at.text !== name) {
+      wrong.push(`${name}: focus on ${at.text}`);
+    }
+    if (at.top < bottom - 1 || at.bottom > at.end + 1) {
+      wrong.push(`${name}: at ${at.top}, links end at ${bottom}`);
+    }
+  }
+  await page.evaluate(() => {
+    const body = document.querySelector(".settings-body");
+    body.scrollTop = body.scrollHeight;
+  });
+  await page.waitForTimeout(100);
+  const end = await row();
+  if (end.top < 0 || end.bottom <= end.top) {
+    wrong.push(`at the page's end the links are at ${end.top}`);
+  }
+  return wrong;
+}
+
+// UI-1 LY2 (U1-79): Back's text starts where the title and the links do, and its focus ring is whole.
+async function backLinesUp(page) {
+  await page.keyboard.press("Shift");
+  await page.locator(".settings-head .back").focus();
+  return page.evaluate(() => {
+    const wrong = [];
+    const textLeft = (selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(selector));
+      return range.getBoundingClientRect().left;
+    };
+    const title = textLeft(".settings-head h1");
+    for (const part of [".back", ".section-links [role=link]"]) {
+      const left = textLeft(`.settings-head ${part}`);
+      if (Math.abs(left - title) > 1) {
+        wrong.push(`${part} text at ${left}, title at ${title}`);
+      }
+    }
+    const back = document.querySelector(".settings-head .back");
+    const style = getComputedStyle(back);
+    const ring =
+      parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    if (style.outlineStyle === "none" || !(ring > 0)) {
+      wrong.push("Back has no focus ring, so this proves nothing");
+    }
+    const head = document
+      .querySelector(".settings-head")
+      .getBoundingClientRect();
+    const box = back.getBoundingClientRect();
+    if (box.left - ring < head.left || box.top - ring < head.top) {
+      wrong.push(
+        `the ring starts at ${box.left - ring}, ${box.top - ring}, the header at ${head.left}, ${head.top}`,
+      );
+    }
+    return wrong;
+  });
 }
 
 // UI-1 MO3 (U1-27): text on top, mode left, Send right, one box; Shift+Tab on a button goes back.
@@ -1418,6 +1567,35 @@ const SHOTS = [
     check: oneColumn,
     arg: { column: ".composer-box", parts: [".waiting-line"], bar: ".rows" },
   })),
+  ...[
+    [1440, 900],
+    [720, 480],
+  ].map(([w, h]) => ({
+    name: `98-back-lines-up-${w}`,
+    s: "settings",
+    w,
+    h,
+    steps: backLinesUp,
+  })),
+  ...[
+    [1000, 700],
+    [720, 480],
+  ].flatMap(([w, h]) => [
+    ...[60, 2].map((n) => ({
+      name: `93-held-${n}-changes-${w}`,
+      s: `settings-held-${n}`,
+      w,
+      h,
+      steps: heldCard(n),
+    })),
+    {
+      name: `94-section-links-${w}`,
+      s: "settings",
+      w,
+      h,
+      steps: sectionLinks,
+    },
+  ]),
   {
     name: "88-new-chat",
     s: "setup",
