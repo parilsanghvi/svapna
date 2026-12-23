@@ -5811,6 +5811,308 @@ const memoryAgain = (page) =>
     ],
   );
 
+// Rows are drawn as they come near, so a link in the chat's middle is reached by scrolling up to it.
+const chatLink = async (page, key) => {
+  const link = page.locator(`[data-from="${key}"]`);
+  for (let i = 0; i < 120 && (await link.count()) === 0; i++) {
+    await page.evaluate(() => {
+      document.querySelector(".rows").scrollTop -= 250;
+    });
+    await page.waitForTimeout(40);
+  }
+  return link;
+};
+// `memoryTasks` has six events for each task, the last of them its end.
+const helpedKey = (task, at) => `helped:s${task * 6}:${at}`;
+const inChat = (page) =>
+  page.evaluate(() => {
+    const box = document.querySelector(".rows").getBoundingClientRect();
+    const el = document.activeElement;
+    const r = el.getBoundingClientRect();
+    return {
+      from: el.dataset.from ?? el.tagName,
+      top: Math.round(r.top - box.top),
+      whole: r.top >= box.top - 1 && r.bottom <= box.bottom + 1,
+    };
+  });
+
+// TL1, TL2, ES9 (T-M5-153, 154, 186): 50 memories with the longest titles, under every line of svapna's own, folded and open.
+const memoryTaskLine = (page) =>
+  eachMemorySize(page, async (px) => {
+    await memoryAt(page, "memory-tasks", px);
+    const key = helpedKey(3, 0);
+    await (await chatLink(page, key)).scrollIntoViewIfNeeded();
+    const look = () =>
+      page.evaluate((first) => {
+        const wrong = window.fits();
+        const line = document
+          .querySelector(`[data-from="${first}"]`)
+          .closest(".task-helped");
+        const divider = line.closest(".task-divider");
+        const box = divider.getBoundingClientRect();
+        const muted = window.tokenColour("--muted");
+        const links = [...line.querySelectorAll("button")];
+        if (links.length !== 50) {
+          wrong.push(`${links.length} links`);
+        }
+        for (const el of [line, ...line.querySelectorAll("*")]) {
+          const css = getComputedStyle(el);
+          if (el.closest(".sr-only") !== null) {
+            continue;
+          }
+          for (const r of el.getClientRects()) {
+            if (r.left < box.left - 1 || r.right > box.right + 1) {
+              wrong.push(`"${el.textContent.slice(0, 20)}" leaves the divider`);
+            }
+          }
+          if (css.textOverflow === "ellipsis" || css.webkitLineClamp > 0) {
+            wrong.push(`"${el.textContent.slice(0, 20)}" is cut`);
+          }
+        }
+        if (getComputedStyle(line).color !== muted) {
+          wrong.push(`the line is ${getComputedStyle(line).color}`);
+        }
+        const mono = links.filter(
+          (b) =>
+            getComputedStyle(b).fontFamily.toLowerCase().includes("mono") ||
+            getComputedStyle(b).fontFamily.toLowerCase().includes("consolas"),
+        );
+        if (
+          mono.length !== 10 ||
+          mono.some((b) => b.textContent.includes('"'))
+        ) {
+          wrong.push(`${mono.length} ids in monospace`);
+        }
+        const top = line.getBoundingClientRect().top;
+        for (const el of divider.children) {
+          if (el !== line && el.getBoundingClientRect().bottom > top + 1) {
+            wrong.push(`${el.className} is under the agent's line`);
+          }
+        }
+        return wrong;
+      }, key);
+    const wrong = say("folded", await look());
+    await page.evaluate((first) => {
+      const divider = document
+        .querySelector(`[data-from="${first}"]`)
+        .closest(".task-divider");
+      for (const fold of divider.querySelectorAll('[aria-expanded="false"]')) {
+        fold.click();
+      }
+    }, key);
+    await page.waitForTimeout(300);
+    return [...wrong, ...say("open", await look())];
+  });
+
+// SN5, SN7 (T-M5-30): one quiet line under the message that started its task, with no edge and no box.
+const memoryTaskNotice = (page) =>
+  eachMemorySize(page, async (px) => {
+    await memoryAt(page, "memory-tasks", px);
+    const wrong = [];
+    for (const taskId of ["t12", "t4", "t2"]) {
+      const link = await chatLink(page, `notice:${taskId}`);
+      if ((await link.count()) === 0) {
+        wrong.push(`${taskId}: no notice`);
+        continue;
+      }
+      await link.scrollIntoViewIfNeeded();
+      wrong.push(
+        ...say(
+          taskId,
+          await link.evaluate((button) => {
+            const found = window.fits();
+            const row = button.closest(".row");
+            const slot = row.closest(".row-slot");
+            const message = [...slot.querySelectorAll("*")].find(
+              (e) => e.children.length === 0 && /^Job \d+$/.test(e.textContent),
+            );
+            if (message === undefined) {
+              return ["not in its message's place"];
+            }
+            if (
+              row.getBoundingClientRect().top <
+              message.getBoundingClientRect().bottom
+            ) {
+              found.push("not under the message");
+            }
+            const css = getComputedStyle(row);
+            if (css.color !== window.tokenColour("--muted")) {
+              found.push(`it is ${css.color}`);
+            }
+            const edges = ["Top", "Right", "Bottom", "Left"].filter(
+              (side) => css[`border${side}Width`] !== "0px",
+            );
+            if (
+              edges.length > 0 ||
+              css.backgroundColor !== "rgba(0, 0, 0, 0)"
+            ) {
+              found.push(`a box of its own: ${edges} ${css.backgroundColor}`);
+            }
+            return found;
+          }),
+        ),
+      );
+    }
+    return wrong;
+  });
+
+// TL3, KB2 (T-M5-155): Back lands on the link that opened the memory, in view.
+const memoryTaskBack = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    for (const [task, at] of [
+      [1, 1],
+      [3, 0],
+      [3, 49],
+      [6, 0],
+      [12, 1],
+      [4, null],
+    ]) {
+      await memoryAt(page, "memory-tasks", px);
+      const key = at === null ? `notice:t${task}` : helpedKey(task, at);
+      const link = await chatLink(page, key);
+      if ((await link.count()) === 0) {
+        wrong.push(`${key}: not in the chat`);
+        continue;
+      }
+      await link.focus();
+      await page.waitForTimeout(150);
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(400);
+      if ((await page.locator(".memory").count()) === 0) {
+        wrong.push(`${key}: opened nothing`);
+        continue;
+      }
+      await pressed(page, "Back").click();
+      await page.waitForTimeout(1200);
+      const now = await inChat(page);
+      if (now.from !== key || !now.whole) {
+        wrong.push(`${key}: ${JSON.stringify(now)}`);
+      }
+      await page.waitForTimeout(600);
+      const later = await inChat(page);
+      if (Math.abs(later.top - now.top) > 1) {
+        wrong.push(`${key}: moved after it had landed`);
+      }
+    }
+    return wrong;
+  });
+
+// TR6, ND5 (T-M5-38, 48): numbers that come late move nothing, in either order; on the list, nor do ones that fail.
+const memoryLateCounts = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    const tops = () =>
+      page.evaluate(() =>
+        [
+          ...document.querySelectorAll(
+            '.memory [role="treeitem"], .memory h2, .memory button',
+          ),
+        ]
+          .filter((e) => e.textContent !== "Use")
+          .map((e) => [
+            e.textContent.slice(0, 16),
+            Math.round(e.getBoundingClientRect().top),
+          ]),
+      );
+    const steps = [
+      ["both come", ["project", "full"], ["user", "full"]],
+      ["the user scope first", ["user", "full"], ["project", "full"]],
+      ["the project's fails", ["project", "fail"], ["user", "full"]],
+      ["both fail", ["project", "fail"], ["user", "fail"]],
+    ];
+    for (const where of ["list", "memory"]) {
+      const own = steps.filter(
+        ([, ...answers]) =>
+          where === "list" || !answers.some(([, how]) => how === "fail"),
+      );
+      for (const [what, ...answers] of own) {
+        await memoryAt(page, "memory-empty", px);
+        await memoryAt(page, "memory-list", px);
+        await page.evaluate(() => {
+          window.memoryWorld.counting = "wait";
+          window.openMemoryList();
+        });
+        await page.waitForTimeout(400);
+        if (where === "memory") {
+          await page.locator(".tree-row").first().click();
+          await page.waitForTimeout(400);
+        }
+        const before = await tops();
+        for (const [of, how] of answers) {
+          await page.evaluate(
+            ([scope, answer]) => {
+              window.memoryWorld.giveCounts(scope, answer);
+            },
+            [of, how],
+          );
+          await page.waitForTimeout(150);
+          const now = await tops();
+          const moved = before.findIndex((b, i) => b[1] !== now[i]?.[1]);
+          if (moved >= 0 || now.length !== before.length) {
+            wrong.push(
+              `${where}, ${what}, ${of} ${how}: "${before[moved]?.[0]}" from ${before[moved]?.[1]} to ${now[moved]?.[1]}`,
+            );
+            break;
+          }
+        }
+        const text = await page.locator(".memory").textContent();
+        if (
+          text.includes("finished task") !==
+          (answers[0][0] === "user" || answers[0][1] === "full")
+        ) {
+          wrong.push(`${where}, ${what}: the numbers aren't as they should be`);
+        }
+      }
+    }
+    return wrong;
+  });
+
+// LO3, TR3 (T-M5-190): the counts are muted and have no edge, and a title is told apart from them.
+const memoryCountMarks = (page) =>
+  eachMemorySize(page, async (px, w) => {
+    await memoryAt(page, "memory-list", px);
+    return page.evaluate((wide) => {
+      const wrong = [];
+      const muted = window.tokenColour("--muted");
+      let seen = 0;
+      for (const row of document.querySelectorAll(".tree-row")) {
+        const name = row.querySelector(".memory-name");
+        const mark = [...row.querySelectorAll(".memory-mark")].at(-1);
+        const what = name.textContent.slice(0, 12);
+        if (!/^opened 50, declared 50/.test(mark?.textContent ?? "")) {
+          wrong.push(`${what}: no counts at the end`);
+          continue;
+        }
+        seen += 1;
+        const css = getComputedStyle(mark);
+        if (css.color !== muted || css.borderTopWidth !== "0px") {
+          wrong.push(`${what}: ${css.color}, edge ${css.borderTopWidth}`);
+        }
+        const title = getComputedStyle(name);
+        if (title.color === css.color && title.fontSize === css.fontSize) {
+          wrong.push(`${what}: the title looks like the counts`);
+        }
+        const t = name.getBoundingClientRect();
+        const m = mark.getBoundingClientRect();
+        const under = m.top >= t.bottom - 1;
+        if (!under && m.left < t.right) {
+          wrong.push(`${what}: the title reaches the counts`);
+        }
+        if (wide <= 1000 && name.textContent.length === 80 && !under) {
+          wrong.push(`${what}: not under a long title`);
+        }
+        if (m.right > row.getBoundingClientRect().right + 1) {
+          wrong.push(`${what}: the counts leave the row`);
+        }
+      }
+      if (seen < 5) {
+        wrong.push(`only ${seen} rows with counts`);
+      }
+      return wrong;
+    }, w);
+  });
+
 // LN8 (T-M5-183): the mark of a user memory, at the right in a wide window and under a long title in a small one.
 const memoryUserMarks = (page) =>
   eachMemorySize(
@@ -5907,6 +6209,11 @@ const memoryPrimary = async (page) => {
 const memoryDraftMarks = (page) =>
   eachMemorySize(page, async (px) => {
     await memoryAt(page, "memory-drafts", px);
+    await page
+      .locator(".tree-row", { hasText: "Unsaved changes" })
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => undefined);
     return page.evaluate(() => {
       const wrong = [];
       const own = [...document.querySelectorAll(".tree-row")].filter((r) =>
@@ -6815,6 +7122,12 @@ const SHOTS = [
     "165-memory-primary-light": memoryPrimary,
     "165-memory-primary-dark": memoryPrimary,
     "167-memory-again": memoryAgain,
+    "168-memory-task-line": memoryTaskLine,
+    "169-memory-task-notice": memoryTaskNotice,
+    "170-memory-task-back": memoryTaskBack,
+    "171-memory-late-counts": memoryLateCounts,
+    "172-memory-count-marks-light": memoryCountMarks,
+    "172-memory-count-marks-dark": memoryCountMarks,
     "166-memory-draft-marks-light": memoryDraftMarks,
     "166-memory-draft-marks-dark": memoryDraftMarks,
   }).map(([name, steps]) => ({

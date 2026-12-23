@@ -20,7 +20,7 @@ import type {
 } from "../src/relay/types";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
-import { MemoryWorld, isMemory, memoryChats } from "./memory";
+import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
 
 const query = new URLSearchParams(location.search);
 const scenario = query.get("s") ?? "chat";
@@ -798,6 +798,9 @@ function longChat(): ChatEvent[] {
 }
 
 function events(): ChatEvent[] {
+  if (scenario === "memory-tasks") {
+    return memoryTasks();
+  }
   if (scenario.startsWith("long-chat")) {
     return longChat();
   }
@@ -1706,6 +1709,10 @@ Object.assign(window, {
   askProject: () => {
     askProject();
     projectAsked = false;
+  },
+  openMemoryList: () => {
+    const projectId = chats[0]?.projectId ?? PROJECT;
+    store.openMemory({ kind: "project", projectId });
   },
   openChat: (chatId: string) => {
     store.openChat(chatId);
