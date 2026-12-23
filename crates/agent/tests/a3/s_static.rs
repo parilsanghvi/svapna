@@ -125,12 +125,12 @@ fn t89_no_live_provider() {
     }
 }
 
-/// T-A3-75 [U] (T2, Paril 11 Dec): once `AUTO_RELEASED` is true the shipped prompt is version 6 (O0-P), names every class with its meaning, and says a blocked action stays blocked.
+/// T-A3-75 [U] (T2, Paril 11 Dec): once `AUTO_RELEASED` is true the shipped prompt is version 7 (M3 RS11), names every class with its meaning, and says a blocked action stays blocked.
 #[test]
 fn t75_prompt_released() {
     let source = svapna_agent::prompt::SYSTEM_PROMPT_SOURCE;
     let prompt = svapna_agent::system_prompt().expect("prompt");
-    assert_eq!(prompt.version, 6);
+    assert_eq!(prompt.version, 7);
     for c in svapna_judge::ClassTable::shipped().classes() {
         assert!(
             source.contains(&format!("{}: {}", c.name, c.meaning)),

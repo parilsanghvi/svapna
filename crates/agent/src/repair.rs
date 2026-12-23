@@ -10,6 +10,7 @@ use svapna_store::{ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc}
 use crate::copy;
 use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
+use crate::memory::StartMemory;
 use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
 use crate::tail::{
     INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
@@ -278,10 +279,9 @@ fn task_of_run(
         return Ok(task.clone());
     }
     let task = crate::new_task_id();
-    store.append_task(
-        chat,
-        &crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model),
-    )?;
+    let mut record = crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model);
+    StartMemory::not_ready().record_in(&mut record);
+    store.append_task(chat, &record)?;
     Ok(task)
 }
 
