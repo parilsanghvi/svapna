@@ -293,6 +293,8 @@ struct ModelCopy {
     line_bytes: usize,
     line_chars: usize,
     pending_cr: bool,
+    /// The kept text's end and where it stood, once only white space was left of the tail (UI-2 GC4).
+    before_blank: Option<(String, usize)>,
 }
 
 impl ModelCopy {
@@ -355,6 +357,15 @@ impl ModelCopy {
             while !self.tail.is_char_boundary(from) {
                 from += 1;
             }
+            if self.tail[from..].trim_end().is_empty() {
+                let text = self.tail.trim_end();
+                if !text.is_empty() {
+                    let stood = self.total_bytes + s.len() - (self.tail.len() - text.len());
+                    self.before_blank = Some((text.to_owned(), stood));
+                }
+            } else {
+                self.before_blank = None;
+            }
             self.tail.drain(..from);
         }
         self.total_bytes += s.len();
@@ -372,6 +383,12 @@ impl ModelCopy {
         let cut = self.line_bytes.min(self.tail.len());
         let keep = self.tail.len() - cut;
         self.tail.truncate(keep);
+        if let Some((text, stood)) = &mut self.before_blank
+            && *stood > start
+        {
+            text.truncate(text.len().saturating_sub(*stood - start));
+            *stood = start;
+        }
         self.total_bytes = start;
         self.total_chars -= self.line_chars;
         self.line_bytes = 0;
@@ -390,7 +407,10 @@ impl ModelCopy {
         } else {
             redact_all(list, &self.tail)
         };
-        let end = end_of(&tail, self.tail.len() == self.total_bytes);
+        let end = end_of(&tail, whole || self.tail.len() == self.total_bytes).or_else(|| {
+            let (text, stood) = self.before_blank.as_ref()?;
+            end_of(&redact_all(list, text), text.len() == *stood)
+        });
         let total = if whole {
             prefix.chars().count()
         } else {

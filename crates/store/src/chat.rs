@@ -17,8 +17,8 @@ use crate::fsx::{self, Op, retry};
 use crate::ids::{ChatId, ProjectId};
 use crate::jsonl::{self, SCHEMA_VERSION};
 use crate::layout::{
-    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, deleted_path,
-    log_path, messages_path, meta_path, tasks_path, workspace_path,
+    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, WORKSPACE_FILE, chat_dir, chats_dir,
+    deleted_path, log_path, messages_path, meta_path, tasks_path, workspace_path,
 };
 use crate::store::Store;
 
@@ -658,12 +658,18 @@ impl Store {
         if targets.is_empty() {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
-        targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
+        // UI-2 UC4: the meta near the end, then the copy's record, so a chat still listed always names its copy.
+        let is_named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
+        targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
         slot.meta = None;
         slot.state_unwritten = false;
         slot.last_task = None;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
+            if !remaining.is_empty() && is_named(&path, WORKSPACE_FILE) {
+                remaining.push(path);
+                continue;
+            }
             let removed = if is_dir {
                 retry(Op::RenameOrDelete, || fs::remove_dir_all(&path)).is_ok()
             } else {
