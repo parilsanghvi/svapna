@@ -1,5 +1,6 @@
-// UI-3 (U3-01, U3-02, U3-18 to U3-20, U3-23): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit>
+// UI-3 (U3-01, U3-02, U3-18 to U3-20, U3-23, U3-36): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit> [--dist <built app>]
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -10,6 +11,7 @@ const { values } = parseArgs({
     base: { type: "string" },
     tip: { type: "string" },
     from: { type: "string" },
+    dist: { type: "string" },
     only: { type: "string", default: "" },
   },
 });
@@ -55,6 +57,13 @@ function sources() {
       copy: show("app/src/model/copy.ts").split("\n"),
     };
   };
+  if (values.dist !== undefined) {
+    const name = "lucide-license.txt";
+    const built = readFileSync(join(values.dist, name), "utf8");
+    if (built !== readFileSync(join(root, "app/public", name), "utf8")) {
+      wrong.push(`the built ${name} is not the source's`);
+    }
+  }
   const [base, tip] = [at(values.from), at("HEAD")];
   for (const part of ["methods", "commands", "storage", "packages"]) {
     if (base[part] === undefined || base[part] !== tip[part]) {

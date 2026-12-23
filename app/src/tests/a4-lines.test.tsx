@@ -230,9 +230,7 @@ describe("L: lines for judged actions", () => {
       const b = must(
         document.querySelector<HTMLButtonElement>(".row.tool.blocked .fold"),
       );
-      expect(b.textContent.replace(/^[▸▾]\s*/u, "")).toBe(
-        "Blocked: Zq-sendingDataOut",
-      );
+      expect(b.textContent.trim()).toBe("Blocked: Zq-sendingDataOut");
       expect(b.getAttribute("aria-expanded")).toBe("false");
       await click(b);
       const detail = must(must(b.parentElement).querySelector(".tool-detail"));

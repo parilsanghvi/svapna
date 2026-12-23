@@ -21,6 +21,7 @@ import {
   chatInfo,
   ev,
   foldLines,
+  faceOf,
   mockLayout,
   openChat,
   openFolds,
@@ -1149,7 +1150,7 @@ async function click(el: Element | null | undefined): Promise<void> {
 function toolButton(name: RegExp): HTMLButtonElement | undefined {
   return Array.from(
     document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
-  ).find((b) => name.test(b.textContent));
+  ).find((b) => name.test(faceOf(b)));
 }
 
 describe("TF2, TR3: the fold in the window [C]", () => {
@@ -1170,7 +1171,7 @@ describe("TF2, TR3: the fold in the window [C]", () => {
         e.textContent.trim(),
       ),
     ).toEqual(["Allowed once", "Denied"]);
-    await click(toolButton(/^▸ list c1$/));
+    await click(toolButton(/^\[chevron-right\] list c1$/));
     const c1Result =
       events.findIndex((e) => e.type === "toolResult" && e.callId === "c1") + 1;
     expect(s.fr.requests("chat.toolResult")).toEqual([
@@ -1542,9 +1543,9 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
       expect(first).toHaveLength(43);
       const tools = first.filter((x) => x.querySelector(".row.tool"));
       expect(tools).toHaveLength(26);
-      expect(tools[0]?.textContent.trim()).toBe("▸ list . (0 entries)");
-      expect(tools.at(-1)?.textContent.trim()).toBe(
-        "▸ finished the task (14 files)",
+      expect(tools.map(faceOf)[0]).toBe("[chevron-right] list . (0 entries)");
+      expect(tools.map(faceOf).at(-1)).toBe(
+        "[chevron-right] finished the task (14 files)",
       );
       expect(
         tools.filter((x) =>

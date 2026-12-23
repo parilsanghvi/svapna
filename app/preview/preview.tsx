@@ -82,6 +82,7 @@ const busy = [
   "scroll",
   "init",
   "many-notices",
+  "long-chat-live",
 ].includes(scenario);
 const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
@@ -647,7 +648,70 @@ function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
   return { ...base, text: PATCH, cut: p.path.startsWith("tests/") };
 }
 
+// UI-3 U3-43 to U3-48: 200 turns; the last one is still open.
+function longChat(): ChatEvent[] {
+  return Array.from({ length: 200 }, (_, i): ChatEvent[] => {
+    const id = String(i);
+    const parts = Array.from({ length: 4 }, (_x, part): ChatEvent[] => {
+      const messageId = `m${id}-${String(part)}`;
+      const callId = `k${id}-${String(part)}`;
+      return [
+        { type: "messageStarted", messageId, role: "model" },
+        {
+          type: "textDelta",
+          messageId,
+          partIndex: 0,
+          text: `Answer ${id}, part ${String(part)}.`,
+        },
+        { type: "partEnd", messageId, partIndex: 0 },
+        {
+          type: "toolCall",
+          messageId,
+          partIndex: 1,
+          callId,
+          name: "read_file",
+          args: { path: `src/file-${String(part)}.ts` },
+        },
+        { type: "messageEnded", messageId, finishReason: "STOP" },
+        {
+          type: "toolResult",
+          callId,
+          name: "read_file",
+          outcome: "ok",
+          display: `read src/file-${String(part)}.ts (12 lines)`,
+        },
+      ];
+    });
+    return [
+      {
+        type: "userMessage",
+        messageId: `u${id}`,
+        spans: [{ text: `Question ${id}`, origin: "typed" }],
+      },
+      { type: "taskState", taskId: `t${id}`, state: "running" },
+      ...parts.flat(),
+      ...(i === 199
+        ? []
+        : [
+            {
+              type: "taskFinished" as const,
+              taskId: `t${id}`,
+              by: "agent" as const,
+              closedAs: "done" as const,
+              commit: null,
+              filesChanged: 0,
+              checks: "noneRan" as const,
+              flags: [],
+            },
+          ]),
+    ];
+  }).flat();
+}
+
 function events(): ChatEvent[] {
+  if (scenario.startsWith("long-chat")) {
+    return longChat();
+  }
   if (/^(gate|review)/.test(scenario)) {
     return gateEvents();
   }
@@ -1126,6 +1190,21 @@ function rulesStatus(changes: object[]): BatchItem {
 class MockRelay implements Relay {
   private onBatch: ((batch: EventBatch) => void) | null = null;
   private batchId = 1;
+  private log: ChatEvent[] | null = null;
+
+  // c1's next events in one batch; `missed` ones the window hears of only by replay.
+  add(list: ChatEvent[], missed = false): void {
+    const log = (this.log ??= events());
+    const from = log.length;
+    log.push(...list);
+    if (!missed) {
+      this.push(
+        list.map((event, i) =>
+          note("chat.event", { chatId: "c1", seq: from + i + 1, event }),
+        ),
+      );
+    }
+  }
 
   push(items: BatchItem[]): void {
     this.onBatch?.({ batchId: this.batchId++, items });
@@ -1173,8 +1252,17 @@ class MockRelay implements Relay {
         });
       case "chat.subscribe":
         return Promise.resolve(
-          this.subscribe((params as { chatId: string }).chatId),
+          this.subscribe(params as { chatId: string; afterSeq?: number }),
         );
+      case "chat.toolResult":
+        return Promise.resolve({
+          modelCopy: {
+            output: Array.from(
+              { length: 300 },
+              (_, i) => `line ${String(i + 1)}`,
+            ).join("\n"),
+          },
+        });
       case "review.diff": {
         const p = params as { path: string; reveal?: boolean };
         const last = p.path.endsWith("sr.rs");
@@ -1195,11 +1283,17 @@ class MockRelay implements Relay {
     }
   }
 
-  private subscribe(chatId: string): { lastSeq: number } {
+  private subscribe({
+    chatId,
+    afterSeq = 0,
+  }: {
+    chatId: string;
+    afterSeq?: number;
+  }): { lastSeq: number } {
     if (chatId !== (onboarding ? "ob" : "c1")) {
       return { lastSeq: 0 };
     }
-    const list = onboarding ? onboardingEvents() : events();
+    const list = (this.log ??= onboarding ? onboardingEvents() : events());
     const state = onboarding
       ? (chats.find((c) => c.chatId === "ob")?.state ?? "idle")
       : scenario === "stopped"
@@ -1245,9 +1339,11 @@ class MockRelay implements Relay {
           },
           ...installWorkspace(),
         }),
-        ...list.map((event, i) =>
-          note("chat.event", { chatId, seq: i + 1, event }),
-        ),
+        ...list
+          .slice(afterSeq)
+          .map((event, i) =>
+            note("chat.event", { chatId, seq: afterSeq + i + 1, event }),
+          ),
         note("chat.stateChanged", {
           chatId,
           state,
@@ -1408,9 +1504,23 @@ Object.assign(window, {
   pushToApp: (method: string, params: unknown) => {
     relay.push([note(method, params)]);
   },
-  pushEvent: (event: ChatEvent) => {
-    const seq = (store.getSnapshot().views.c1?.lastSeq ?? 0) + 1;
-    relay.push([note("chat.event", { chatId: "c1", seq, event })]);
+  pushEvent: (...list: ChatEvent[]) => {
+    relay.add(list);
+  },
+  missEvent: (...list: ChatEvent[]) => {
+    relay.add(list, true);
+  },
+  setConnection: (state: "connected" | "reconnecting") => {
+    relay.push([
+      {
+        kind: "connection",
+        state,
+        detail: state === "connected" ? { daemon: HELLO, notice: null } : null,
+      },
+    ]);
+  },
+  openChat: (chatId: string) => {
+    store.openChat(chatId);
   },
 });
 createRoot(root).render(<App store={store} />);
