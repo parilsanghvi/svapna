@@ -1747,6 +1747,28 @@ hr.task-start {
   margin: var(--space-0-5) 0;
 }
 
+.task-helped {
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.in-line {
+  max-width: 100%;
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.helped-comma {
+  display: inline-block;
+  font-family: var(--font-sans);
+}
+
+.helped-id {
+  font-family: var(--font-mono);
+}
+
 .task-actions {
   max-width: var(--content-width);
   width: 100%;
@@ -2428,6 +2450,40 @@ hr.task-start {
 
 .settings-inner > .memory-note {
   margin-bottom: var(--space-2);
+}
+
+.memory-use {
+  min-height: 1lh;
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-use-room {
+  margin-bottom: var(--space-5);
+  visibility: hidden;
+}
+
+.memory-use-room::before {
+  content: attr(data-head);
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--title-section);
+}
+
+.memory-use-room::after {
+  content: attr(data-room);
+}
+
+.memory-mark-room {
+  visibility: hidden;
+}
+
+.memory-mark-room::before {
+  content: "\00b7";
+  margin: 0 0.286rem;
+}
+
+.memory-mark-room::after {
+  content: attr(data-room);
 }
 
 .memory-danger,

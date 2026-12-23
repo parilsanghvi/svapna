@@ -8,6 +8,7 @@ import {
   type Mark,
   type MemoryVisit,
   type TreeRow,
+  type UseCounts,
   checkLine,
   filterRows,
   flatRows,
@@ -17,6 +18,8 @@ import {
   staleIds,
   treeKey,
   treeRows,
+  lineRoom,
+  useLine,
 } from "../../model/memory";
 import { LIST_COPY, LOAD_COPY, PAGE_COPY } from "../../model/memoryCopy";
 import { ROOT, hasDraft } from "../../model/memoryDrafts";
@@ -44,34 +47,46 @@ const GROUP = formPage("group", ROOT);
 
 export const FILTER_KEY = "memory-filter";
 
-// KB1, ES9: the marks come before the title, so a title can't add one after itself.
-function rowName(marks: readonly Mark[], title: string): string {
-  return [...marks.map((m) => m.text), escapedText(capText(title), true)].join(
-    ", ",
-  );
+// KB1, ES9: the marks come before the title, so a title can't add one after itself; its use comes last.
+function rowName(
+  marks: readonly Mark[],
+  title: string,
+  use: string | null,
+): string {
+  return [
+    ...marks.map((m) => m.text),
+    escapedText(capText(title), true),
+    ...(use === null ? [] : [use]),
+  ].join(", ");
 }
 
 function Row({
   row,
   active,
   marks,
+  use,
+  room,
   onToggle,
   onOpen,
 }: {
   row: TreeRow;
   active: string | null;
   marks: (row: TreeRow) => Mark[];
+  use: (row: TreeRow) => string | null;
+  room: (row: TreeRow) => string | null;
   onToggle: (key: string) => void;
   onOpen: (row: TreeRow) => void;
 }) {
   const own = marks(row);
+  const used = use(row);
+  const due = room(row);
   const branch = row.state === "open" || row.state === "closed";
   return (
     <li
       role="treeitem"
       aria-level={row.level}
       aria-expanded={branch ? row.state === "open" : undefined}
-      aria-label={rowName(own, row.item.title)}
+      aria-label={rowName(own, row.item.title, used)}
       tabIndex={row.key === active ? 0 : -1}
       data-row={row.key}
       data-from={`row:${row.key}`}
@@ -104,6 +119,10 @@ function Row({
           <Title text={row.item.title} />
           <span className="memory-marks">
             <Marks marks={own} />
+            {used !== null && <span className="memory-mark">{used}</span>}
+            {due !== null && (
+              <span className="memory-mark-room" data-room={due} />
+            )}
           </span>
         </span>
       </div>
@@ -115,6 +134,8 @@ function Row({
               row={child}
               active={active}
               marks={marks}
+              use={use}
+              room={room}
               onToggle={onToggle}
               onOpen={onOpen}
             />
@@ -212,6 +233,8 @@ function Tree({
           row={row}
           active={active}
           marks={marks}
+          use={(r) => useLine(visit, r.item)}
+          room={(r) => lineRoom(visit, r.item)}
           onToggle={(key) => {
             store.memory.toggleRow(key);
           }}
@@ -219,6 +242,15 @@ function Tree({
         />
       ))}
     </ul>
+  );
+}
+
+// TR6, TR-11: its place is kept while the numbers are read, so no row moves when they come.
+function UseOfAll({ counts: { phase, own } }: { counts: UseCounts }) {
+  return own === null && phase === "failed" ? null : (
+    <p className="memory-note memory-use">
+      {own === null ? "" : LIST_COPY.use(own.tasks)}
+    </p>
   );
 }
 
@@ -411,6 +443,9 @@ export function MemoryList({
         />
       )}
       {!user && <CheckLine store={store} visit={visit} />}
+      {(filter === "" || rows.length > 0) && !none && (
+        <UseOfAll counts={visit.counts} />
+      )}
       {none ? null : rows.length === 0 && filter !== "" ? (
         <p>
           <Sentence words={LIST_COPY.noMatch(filter)} />

@@ -338,7 +338,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const body = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const { scope, reads, refs, page: at } = visit;
+  const { scope, reads, refs, counts, page: at } = visit;
   const path = useScopePath(store, scope);
   const when = useId();
 
@@ -369,12 +369,13 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   );
   useLayoutEffect(() => store.memory.onScreen(scrolled), [store, scrolled]);
 
-  // LD2: the code check waits for the page to be on screen.
+  // LD2: the code check and the use counts wait for the page to be on screen.
+  const due = refs.phase === "due" || counts.phase === "due";
   useEffect(() => {
-    if (connected && refs.phase === "due") {
+    if (connected && due) {
       store.memory.shown();
     }
-  }, [store, connected, reads, refs.phase]);
+  }, [store, connected, reads, due]);
 
   const shownTitle =
     (visit.data?.node ?? visit.data?.version)?.node.title ?? null;
