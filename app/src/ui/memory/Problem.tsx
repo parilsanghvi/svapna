@@ -63,6 +63,7 @@ export function ProblemWords({
   const words = problemCopy(
     other?.title == null ? p : { ...p, title: other.title },
     false,
+    isOwn(d, p),
   );
   if (other === null) {
     return <Sentence words={words} />;
@@ -114,10 +115,13 @@ function About({
   p: MemoryProblem;
   go: Go;
 }) {
-  const said = problemCopy(p, false).some(
-    (w) => typeof w !== "string" && "title" in w,
+  const own = isOwn(d, p);
+  const said = problemCopy(p, false, own).some(
+    (w) =>
+      typeof w !== "string" &&
+      ("title" in w || ("value" in w && w.value === p.path)),
   );
-  if (said || isOwn(d, p)) {
+  if (said || own) {
     return null;
   }
   const scope = p.scope ?? d.scope;

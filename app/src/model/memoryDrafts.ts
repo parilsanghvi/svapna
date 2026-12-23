@@ -321,19 +321,14 @@ const sameList = (a: readonly string[], b: readonly string[]): boolean =>
 const sameSet = (a: readonly string[], b: readonly string[]): boolean =>
   a.length === b.length && a.every((x) => b.includes(x));
 
-// FM9: line ends as LF, and line breaks at the end left out; nothing else is allowed for.
+// FM9: line ends as LF, and line breaks at the end left out; for the text only, and nothing else is allowed for.
 const plain = (text: string): string =>
   text.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
 
 function sameField(field: Field, a: Values, b: Values, loose = false): boolean {
   switch (field) {
-    case "title":
-    case "summary":
-    case "openWhen":
     case "body":
-      return loose
-        ? plain(a[field]) === plain(b[field])
-        : a[field] === b[field];
+      return loose ? plain(a.body) === plain(b.body) : a.body === b.body;
     case "refs":
       return sameList(
         a.refs.map((r) => JSON.stringify(sentRef(r))),
@@ -937,11 +932,7 @@ export function picksFor(
   const parent = place === "under" || place === "parents";
   const taken = new Set<string | null>([
     id,
-    ...(place === "under"
-      ? []
-      : place === "parents"
-        ? d.now.parents
-        : [...d.now.open, ...d.now.conflicts]),
+    ...(place === "under" ? [] : d.now[place]),
   ]);
   const all = [...names]
     .filter(([x]) => !taken.has(x) && (!parent || isParent(d, x)))
