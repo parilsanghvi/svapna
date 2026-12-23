@@ -73,6 +73,7 @@ async function sidebarOf(chats: ChatInfo[] = preList()): Promise<Setup> {
           projectId: "pn",
           folder: String(p.folder),
           lastActivityAt: `${DAY}T11:59:00.000Z`,
+          title: null,
         }),
         ...fr.chats,
       ];
@@ -201,7 +202,7 @@ function fakeClock(at = NOW): void {
 describe("sidebar upgrade (T1 to T5)", () => {
   test("T-P1.6-209 a row leads with its title, else its folder name; a title with markup shows as text", async () => {
     await sidebarOf([
-      ...preList(),
+      ...preList().map((c) => (c.chatId === "a1" ? c : { ...c, title: null })),
       info("m1", {
         projectId: "pm",
         folder: "C:\\work\\markup",
@@ -542,6 +543,7 @@ describe("a new chat's title during the session (PR 144 review)", () => {
             projectId: "pn",
             folder: String(p.folder),
             lastSeq: 0,
+            title: null,
           }),
         ];
         return { chatId: "n1", projectId: "pn" };
@@ -580,7 +582,12 @@ describe("a new chat's title during the session (PR 144 review)", () => {
 
   test("T-P1.6-222 a list at the same seq fills the title, project path and activity a notification lacked; the notification's state still wins the tie", async () => {
     const s = await sidebarOf([
-      info("n1", { projectId: "pn", folder: "C:\\work\\repo", lastSeq: 0 }),
+      info("n1", {
+        projectId: "pn",
+        folder: "C:\\work\\repo",
+        lastSeq: 0,
+        title: null,
+      }),
     ]);
     await push(s, [stateNote({ chatId: "n1", state: "running", lastSeq: 1 })]);
     expect(titleOf("n1")).toBe("repo");
