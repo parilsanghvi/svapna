@@ -14,7 +14,7 @@ async fn t87_file_path_tricks() {
     let d = start(&w, "t87", &Opts::default());
     let mut c = d.client().await;
     let (chat, project, clone) = clone_chat(&d, &mut c, &w).await;
-    let home = long(d.home());
+    let home = long(d.still_home());
     let rel = |p: &Path| p.strip_prefix(&w.base).expect("rel").display().to_string();
     let vj = rel(&clone.join("vj"));
     let jsv = rel(&clone.join("jsv"));
