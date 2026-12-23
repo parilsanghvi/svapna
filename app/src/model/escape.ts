@@ -6,7 +6,7 @@ const ESCAPED =
 
 function needsEscape(ch: string, code: number, oneLine: boolean): boolean {
   if (ch === "\n" || ch === "\t") {
-    return ch === "\n" && oneLine;
+    return oneLine;
   }
   if (code >= 0xd800 && code <= 0xdfff) {
     return true;
@@ -40,8 +40,8 @@ export function escapePieces(text: string, oneLine = false): Piece[] {
 }
 
 // For a title or a label, which takes a string only.
-export function escapedText(text: string): string {
-  return escapePieces(text)
+export function escapedText(text: string, oneLine = false): string {
+  return escapePieces(text, oneLine)
     .map((p) => ("text" in p ? p.text : p.escape))
     .join("");
 }

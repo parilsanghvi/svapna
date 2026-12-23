@@ -21,6 +21,7 @@ import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { HelloResult } from "../generated/HelloResult";
+import type { MemoryScope } from "../generated/MemoryScope";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
@@ -83,6 +84,15 @@ import {
   taskErrorCopy,
 } from "./copy";
 import { Draft } from "./draft";
+import {
+  type MemoryOrigin,
+  type MemoryPage,
+  type MemoryState,
+  NO_MEMORY,
+  type SettingsReturn,
+  visitOf,
+} from "./memory";
+import { MemoryPages } from "./memoryPages";
 import {
   type FormEdits,
   type OnboardingDraft,
@@ -160,7 +170,8 @@ export interface RulesAck {
 export type MainView =
   | { kind: "chat" }
   | { kind: "settings"; projectId: string }
-  | { kind: "onboardingForm"; projectId: string };
+  | { kind: "onboardingForm"; projectId: string }
+  | { kind: "memory"; scope: MemoryScope; page: MemoryPage };
 
 // O9 C1, C5: what the open chat's setup card offers; `looking` while it isn't known whether a draft waits.
 export type SetupCard = "looking" | "setUp" | "draft";
@@ -296,11 +307,12 @@ export interface AppState {
   onboardingCalls: Record<string, OnboardingCall>;
   onboardingDrafts: Record<string, OnboardingDraft | null>;
   onboardingForm: OnboardingForm | null;
-  settingsReturn: "chat" | "form" | "start";
+  settingsReturn: SettingsReturn;
   draftDeleted: boolean;
   // UI-2 UC6: the chats whose own unused delete is unanswered.
   leaving: Record<string, true>;
   composerFocus: number;
+  memory: MemoryState;
 }
 
 const initial: AppState = {
@@ -373,6 +385,7 @@ const initial: AppState = {
   draftDeleted: false,
   leaving: {},
   composerFocus: 0,
+  memory: NO_MEMORY,
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -457,6 +470,17 @@ export class AppStore {
   private readonly left = new Set<string>();
   private swept = false;
   private connectionNo = 0;
+  readonly memory: MemoryPages = new MemoryPages({
+    req: (method, params) => this.req<unknown>(method, params),
+    connected: () => this.state.connection === "connected",
+    memory: () => this.state.memory,
+    set: (memory) => {
+      this.setMemory(memory);
+    },
+    leave: (origin) => {
+      this.leaveMemory(origin);
+    },
+  });
 
   constructor(readonly relay: Relay) {}
 
@@ -468,6 +492,20 @@ export class AppStore {
   getSnapshot = (): AppState => this.state;
 
   private set(patch: Partial<AppState>): void {
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "memory" &&
+      this.state.mainView.kind === "memory"
+    ) {
+      patch = { ...patch, memory: this.memory.closed() };
+    }
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "settings" &&
+      typeof this.state.settingsReturn === "object"
+    ) {
+      patch = { ...patch, settingsReturn: "chat" };
+    }
     this.state = { ...this.state, ...patch };
     const shown = this.shownChat();
     if (shown !== null && this.state.finished[shown] === true) {
@@ -569,6 +607,9 @@ export class AppStore {
       this.connectionNo += 1;
     }
     this.set(patch);
+    if (item.state !== "connected" && was === "connected") {
+      this.memory.onDisconnected();
+    }
     if (item.state === "connected" && was !== "connected") {
       this.onConnected();
     }
@@ -644,6 +685,7 @@ export class AppStore {
     if (settings !== null) {
       void this.loadRules(settings);
     }
+    this.memory.onConnected();
     const open = this.state.openChatId;
     for (const chatId of [
       ...(open === null ? [] : [open]),
@@ -782,6 +824,9 @@ export class AppStore {
     switch (method) {
       case "chat.event":
         this.onChatEvent(params as ChatEventParams);
+        return;
+      case "memory.status":
+        this.memory.onStatus(params);
         return;
       case "chat.stateChanged":
         this.onStateChanged(params as ChatStateChangedParams);
@@ -2824,7 +2869,9 @@ export class AppStore {
       return;
     }
     const { settingsReturn, onboardingForm: form, openChatId } = this.state;
-    if (settingsReturn === "form" && form !== null) {
+    if (typeof settingsReturn === "object") {
+      this.memory.restore(settingsReturn);
+    } else if (settingsReturn === "form" && form !== null) {
       this.set({
         mainView: { kind: "onboardingForm", projectId: form.projectId },
       });
@@ -2836,6 +2883,76 @@ export class AppStore {
       this.openStart();
     } else {
       this.set({ mainView: { kind: "chat" } });
+    }
+  }
+
+  // M5 PG2: the open page is the last of Back's history.
+  private setMemory(memory: MemoryState): void {
+    const visit = visitOf(memory);
+    const { mainView } = this.state;
+    const same =
+      visit === null ||
+      (mainView.kind === "memory" &&
+        mainView.scope === visit.scope &&
+        mainView.page === visit.page);
+    this.set(
+      same
+        ? { memory }
+        : {
+            memory,
+            draftDeleted: false,
+            mainView: { kind: "memory", scope: visit.scope, page: visit.page },
+          },
+    );
+  }
+
+  // M5 PG1, PG3: the page opens in place of what was there, which Back returns to.
+  openMemory(scope: MemoryScope): void {
+    const {
+      mainView,
+      openChatId,
+      onboardingForm: form,
+      settingsReturn,
+    } = this.state;
+    this.hideReviewSecrets();
+    this.memory.openList(
+      scope,
+      mainView.kind === "memory"
+        ? this.state.memory.origin
+        : mainView.kind === "settings"
+          ? {
+              kind: "settings",
+              projectId: mainView.projectId,
+              back: settingsReturn,
+            }
+          : mainView.kind === "onboardingForm" && form !== null
+            ? { kind: "form" }
+            : { kind: openChatId === null ? "start" : "chat" },
+    );
+  }
+
+  private leaveMemory(origin: MemoryOrigin): void {
+    const { onboardingForm: form, openChatId, views } = this.state;
+    if (origin.kind === "settings") {
+      const { projectId } = origin;
+      this.set({
+        mainView: { kind: "settings", projectId },
+        settingsReturn: this.settingsBack(origin.back),
+      });
+      void this.loadConfig(projectId);
+      void this.loadRules(projectId);
+    } else if (origin.kind === "form" && form !== null) {
+      const { projectId } = form;
+      this.set({ mainView: { kind: "onboardingForm", projectId } });
+      void this.loadConfig(projectId);
+    } else if (
+      origin.kind === "chat" &&
+      openChatId !== null &&
+      views[openChatId]?.deleted !== true
+    ) {
+      this.set({ mainView: { kind: "chat" } });
+    } else {
+      this.openStart();
     }
   }
 
@@ -2917,16 +3034,11 @@ export class AppStore {
     }
     this.clearCallError(projectId);
     this.hideReviewSecrets();
-    const from = this.state.mainView.kind;
+    const settingsReturn = this.returnFromSettings();
     this.set({
       mainView: { kind: "settings", projectId },
       draftDeleted: false,
-      settingsReturn:
-        from === "settings"
-          ? this.state.settingsReturn
-          : from === "onboardingForm" && this.state.onboardingForm !== null
-            ? "form"
-            : "chat",
+      settingsReturn,
       configForms: {
         ...this.state.configForms,
         [projectId]: {
@@ -2942,6 +3054,29 @@ export class AppStore {
     });
     void this.loadConfig(projectId);
     void this.loadRules(projectId);
+  }
+
+  // M5 PG3: a memory page whose Back leads to settings adds no step.
+  private returnFromSettings(): SettingsReturn {
+    const { mainView, memory, onboardingForm, settingsReturn } = this.state;
+    switch (mainView.kind) {
+      case "settings":
+        return settingsReturn;
+      case "memory":
+        return memory.trail.length === 1 && memory.origin.kind === "settings"
+          ? this.settingsBack(memory.origin.back)
+          : this.memory.left();
+      case "onboardingForm":
+        return onboardingForm === null ? "chat" : "form";
+      case "chat":
+        return "chat";
+    }
+  }
+
+  private settingsBack(back: SettingsReturn): SettingsReturn {
+    return back === "form" && this.state.onboardingForm === null
+      ? "start"
+      : back;
   }
 
   configForm(projectId: string): ConfigForm {

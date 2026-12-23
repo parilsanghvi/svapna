@@ -1,6 +1,7 @@
 // U6: one polite region for the open chat's state changes and one assertive region for stops and every error the window shows.
 import { useEffect, useRef } from "react";
 import { CARD_COPY, LIVE_COPY } from "../model/copy";
+import { memoryErrors } from "../model/memory";
 import { isWaiting } from "../model/review";
 import { type AppState, type AppStore, useAppState } from "../model/store";
 
@@ -64,6 +65,9 @@ function errors(s: AppState): Map<string, string> {
     add(`onboarding:${project}`, c.error);
   }
   add("draftForm", s.onboardingForm?.error?.text);
+  for (const [key, text] of memoryErrors(s.memory)) {
+    add(`memory:${key}`, text);
+  }
   return all;
 }
 
@@ -113,6 +117,14 @@ export function Announcer({ store }: { store: AppStore }) {
       }
     }
   }, [open, state, waiting, stop]);
+
+  // M5 KB5: what the Memory page has to say, once each.
+  const said = useAppState(store, (s) => s.memory.said);
+  useEffect(() => {
+    if (said !== null) {
+      say((said.atOnce ? assertive : polite).current, said.text);
+    }
+  }, [said]);
 
   useEffect(() => {
     let shown = errors(store.getSnapshot());

@@ -37,7 +37,8 @@ export function fallbackFocus(): HTMLElement | null {
   const waiting = document.querySelector("[data-ask-live]") !== null;
   const composer = document.querySelector<HTMLElement>(".composer textarea");
   const row = document.querySelector<HTMLElement>(".chat-row.open");
-  return (waiting ? row : (composer ?? row)) ?? null;
+  const memory = document.querySelector<HTMLElement>(".memory h1");
+  return (waiting ? row : (composer ?? row)) ?? memory;
 }
 
 // U3: a native modal; React owns whether it is open, so it opens on mount and closes by unmounting.

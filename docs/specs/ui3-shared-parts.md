@@ -58,7 +58,7 @@ One word per action, checked in review, not by a test. A new string uses this li
 
 ## Icons and motion (IC): #235
 
-- **IC1 Lucide** (Paril), only the icons used, copied into one file as components, with Lucide's licence text kept in the built app, where a test finds it. No package. The set: settings, plus, chevron right, chevron down, x, ellipsis, check, panel-left. They replace `⚙ + ▸ ▾ × ⋯ ✓` and nothing else.
+- **IC1 Lucide** (Paril), only the icons used, copied into one file as components, with Lucide's licence text kept in the built app, where a test finds it. No package. The set: settings, plus, chevron right, chevron down, x, ellipsis, check, panel-left, and from M5 (PG1) book-open. They replace `⚙ + ▸ ▾ × ⋯ ✓` and nothing else.
 - **IC2** 16 px at normal text size and growing with the text, a 1.5 px line, the text's own colour. An icon beside words is hidden from screen readers; an icon alone in a button keeps the button's label and tooltip.
 - **IC3 Motion.** Closing is instant. As in P2.6, only opacity and position animate, and nothing does while the window is hidden.
   - A menu fades in over 120 ms when it opens. A fold's content fades in; its height doesn't animate.

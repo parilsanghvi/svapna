@@ -20,6 +20,7 @@ import type {
 } from "../src/relay/types";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
+import { MemoryWorld, isMemory, memoryChats } from "./memory";
 
 const query = new URLSearchParams(location.search);
 const scenario = query.get("s") ?? "chat";
@@ -103,71 +104,73 @@ const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
   scenario.startsWith(s),
 );
 
-const chats: ChatInfo[] = onboarding
-  ? [
-      info("c1", "E:\\svapna", "idle", "2026-12-06T17:40:00Z"),
-      ...(scenario === "setup"
-        ? []
-        : [
-            info(
-              "ob",
-              "E:\\svapna",
-              scenario === "onboarding"
-                ? "running"
-                : scenario === "onboarding-limit"
-                  ? "stopped"
-                  : "idle",
-              "2026-12-06T17:30:00Z",
-              { kind: "onboarding" as const, lastSeq: 6, mode: "ask" },
-            ),
-          ]),
-      info("c2", "E:\\svapna", "idle", "2026-12-05T11:02:00Z"),
-    ]
-  : scenario === "empty" || scenario === "key"
-    ? []
-    : [
-        info(
-          "c1",
-          longPath ? LONG_PATH : "E:\\svapna",
-          busy ? "running" : "idle",
-          "2026-12-06T17:40:00Z",
-          {
-            pendingAsk:
-              ["chat", "init"].includes(scenario) ||
-              scenario.startsWith("ask-tall"),
-            openTask:
-              !scenario.startsWith("review") && scenario !== "new-ready",
-            pendingReviewId: reviews ? "r1" : null,
-            pendingGateCardId: gateCardWaits ? "card1" : null,
-          },
-        ),
-        info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
-          pendingReviewId: scenario === "review" ? "r9" : null,
-        }),
-        info(
-          "c3",
-          "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
-          "stopped",
-          "2026-12-05T21:15:00Z",
-        ),
-        info(
-          "c4",
-          "D:\\work\\payments-service",
-          "interrupted",
-          "2026-12-04T09:30:00Z",
-        ),
-        info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
-          workspaceState: "readOnly",
-        }),
-        ...Array.from({ length: scroll ? 40 : manyChats ? 60 : 0 }, (_, i) =>
+const chats: ChatInfo[] = isMemory(scenario)
+  ? memoryChats(scenario, info)
+  : onboarding
+    ? [
+        info("c1", "E:\\svapna", "idle", "2026-12-06T17:40:00Z"),
+        ...(scenario === "setup"
+          ? []
+          : [
+              info(
+                "ob",
+                "E:\\svapna",
+                scenario === "onboarding"
+                  ? "running"
+                  : scenario === "onboarding-limit"
+                    ? "stopped"
+                    : "idle",
+                "2026-12-06T17:30:00Z",
+                { kind: "onboarding" as const, lastSeq: 6, mode: "ask" },
+              ),
+            ]),
+        info("c2", "E:\\svapna", "idle", "2026-12-05T11:02:00Z"),
+      ]
+    : scenario === "empty" || scenario === "key"
+      ? []
+      : [
           info(
-            `s${String(i)}`,
-            `D:\\work\\repo-${String(i)}`,
-            "idle",
-            "2026-11-30T08:00:00Z",
+            "c1",
+            longPath ? LONG_PATH : "E:\\svapna",
+            busy ? "running" : "idle",
+            "2026-12-06T17:40:00Z",
+            {
+              pendingAsk:
+                ["chat", "init"].includes(scenario) ||
+                scenario.startsWith("ask-tall"),
+              openTask:
+                !scenario.startsWith("review") && scenario !== "new-ready",
+              pendingReviewId: reviews ? "r1" : null,
+              pendingGateCardId: gateCardWaits ? "card1" : null,
+            },
           ),
-        ),
-      ];
+          info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
+            pendingReviewId: scenario === "review" ? "r9" : null,
+          }),
+          info(
+            "c3",
+            "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
+            "stopped",
+            "2026-12-05T21:15:00Z",
+          ),
+          info(
+            "c4",
+            "D:\\work\\payments-service",
+            "interrupted",
+            "2026-12-04T09:30:00Z",
+          ),
+          info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
+            workspaceState: "readOnly",
+          }),
+          ...Array.from({ length: scroll ? 40 : manyChats ? 60 : 0 }, (_, i) =>
+            info(
+              `s${String(i)}`,
+              `D:\\work\\repo-${String(i)}`,
+              "idle",
+              "2026-11-30T08:00:00Z",
+            ),
+          ),
+        ];
 
 const LONG_MARKDOWN = `I looked at the retry loop in \`crates/daemon/src/model.rs\`. Three things stand out:
 
@@ -1578,6 +1581,9 @@ class MockRelay implements Relay {
 
   daemonRequest(method: AllowedMethod, params: object): Promise<unknown> {
     console.debug("relay", method, JSON.stringify(params));
+    if (isMemory(scenario) && method.startsWith("memory.")) {
+      return world.request(method, params);
+    }
     switch (method) {
       case "chat.list":
         return Promise.resolve({
@@ -1906,6 +1912,9 @@ if (root === null) {
   throw new Error("preview/index.html has no #root element");
 }
 const relay = new MockRelay();
+const world = new MemoryWorld(scenario, (method, params) => {
+  relay.push([note(method, params)]);
+});
 const store = new AppStore(relay);
 let projectAsked = scenario.startsWith("project-question");
 function askProject(): void {
@@ -1950,6 +1959,7 @@ Object.assign(window, {
       },
     ]);
   },
+  memoryWorld: world,
   askProject: () => {
     askProject();
     projectAsked = false;
@@ -2002,6 +2012,11 @@ if (scenario === "many-notices") {
       relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
     });
   }, 300);
+}
+if (isMemory(scenario)) {
+  window.setTimeout(() => {
+    void world.start(store);
+  }, 200);
 }
 if (scenario === "auto-notice") {
   window.setTimeout(() => {
