@@ -1,6 +1,6 @@
 # UI-2, stage 1 fixes that need the daemon: test cases (written from the spec, before any code)
 
-Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, with the answers added in `28b2b69`, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" points to an answer listed at the end. U2-90 to U2-95 came with those answers and stand in their groups, so no number changed.
+Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, with the answers added in `28b2b69` and `00b09cc`, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" points to an answer listed at the end. U2-90 to U2-96 came with those answers and stand in their groups, so no number changed.
 
 ## Conventions
 
@@ -132,7 +132,11 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 |---|---|---|
 | 20 lines, with and without a last line break | all 20 | absent |
 | 21 lines, with and without | lines 2 to 21 | true |
-| 20 lines and one empty line, then a line break | lines 2 to 20 and the empty one | true |
+| 20 lines, then one empty line, or 25 lines that are empty or only spaces and tabs | all 20 | absent |
+| 21 lines, then the same | lines 2 to 21 | true |
+| 20 lines with an empty line in the middle | the last 20, the empty one counted | true |
+| an error, then 25 empty lines; then 3,000 | the error | absent |
+| 1,990 characters, then 50 empty lines | all 1,990 | absent |
 | one line of 2,000 characters | all | absent |
 | one line of 2,001; of 5,000 | its last 2,000 | true |
 | 20 lines of 150 | the last 2,000, line breaks counted | true |
@@ -140,7 +144,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | 2,100 emoji of 4 bytes | the last 2,000 emoji (8,000 bytes) | true |
 | 1 MB, where `finish_task`'s copy leaves out the middle | the true last 20 lines, with no "characters left out" marker | true |
 
-- Expect: stored, sent live and in `chat.get`, all equal. No last line break is kept, and dropping it alone is no cut.
+- Expect: stored, sent live and in `chat.get`, all equal. The text ends in no line break and no blank line.
 
 **U2-19 Cleaned and redacted first** (N1) [D]
 - Setup: a key K of 40 characters from the daemon's environment.
@@ -157,11 +161,11 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - The first two rows catch a cut made before the redaction.
 
 **U2-20 Against a plain model** [D]
-- Do: 2,000 fixed-seed outputs (0 to 60 lines, 0 to 3,000 characters, line breaks, emoji, redacted values across every edge).
-- Expect: equal to the rule written the slow way over the redacted full copy; never over 20 lines or 2,000 characters; `cut` is true exactly when something was dropped, and the field absent exactly when the text is empty or white space.
+- Do: 2,000 fixed-seed outputs (0 to 60 lines, then 0 to 40 blank ones, 0 to 3,000 characters, line breaks, emoji, redacted values across every edge).
+- Expect: equal to the rule written the slow way over the redacted full copy; never over 20 lines or 2,000 characters; `cut` is true exactly when the 20 or the 2,000 dropped something, and the field absent exactly when nothing is left.
 
 **U2-21 When it is absent** [D]
-- Rows: the judge failed; a check that couldn't start; no output; only colour codes; only line breaks, spaces and tabs; an error followed by 25 empty lines, or by 2,001 spaces (the test is made after the cut); a passed, stopped, cancelled or cut-off run; a run within which an earlier check printed and passed and the failing one printed nothing.
+- Rows: the judge failed; a check that couldn't start; no output; only colour codes; only line breaks, spaces and tabs; a passed, stopped, cancelled or cut-off run; a run within which an earlier check printed and passed and the failing one printed nothing.
 - Expect: the key is absent. A timed-out check that printed has it.
 
 **U2-22 Where it is kept** [D]
@@ -272,7 +276,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 **U2-37 What it lists** [D]
 - Setup: one task adds, edits and deletes files, renames one unchanged, turns a file into a link where the disk allows, makes a no-op edit, and leaves out a copied ignored file that stopped being ignored, a nested repository and a junction (Q7). Names include `B`, `a`, `é`, a space, a quote and U+202E.
 - Expect: `git diff --name-status --no-renames` of the commit gives the same paths and statuses: the rename is one `deleted` and one `added`; the no-op and what the commit left out are absent and not counted. Names are exact, not git's quoted form. Order is by bytes.
-- A changed file another process holds open (Q7): with reading shared, it is listed as any other. With nothing shared, the commit, the count and the list still agree, or the commit fails and the task stays open with no `taskFinished` (P2.5 C5); once it is let go, the next close lists it.
+- A changed file another process holds open (Q7): with reading shared, it is listed as any other. With nothing shared, the commit, the count and the list still agree, or the commit fails and the task stays open with no `taskFinished` (P2.5 C5); once it is let go, the next close lists it. No `files` list, stored or sent, ever names something no commit holds.
 
 **U2-38 Every way of closing** [D]
 - Rows: `finish_task` with no checks; after a passed gate whose checks changed a file; Mark done; Mark done during a gate; Mark done anyway; Close task; the close in Auto. Then a read-only chat, and a task whose commit nets to nothing.
@@ -415,11 +419,14 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | two old rows, then a new one | above the new one |
 | all old | none |
 | 23 Dec, then 22 Dec (the clock went back), then 23 Dec | above all three (Q9) |
-| the day changes inside a closed fold; the row after it is of the new day | above the row after it |
-| the same, the fold opened | above the first row of the new day inside it, and no longer above the row after |
-| a closed fold holds the only rows of a day | no date for that day |
 | the day changes in the middle of an answer | above the next row that begins that day |
+| a fold wholly on a new day | above the fold; none on the row after it that day |
+| a closed fold from 22 Dec 23:58 to 23 Dec 00:05, then a row of 23 Dec | 22 Dec stands above the fold if the row before it is older; 23 Dec above the row after |
+| the same, opened | as when closed, and 23 Dec also above the first row of that day inside |
+| that fold, then a row of 22 Dec (the clock went back) | none above that row: the fold's day is 22 Dec |
+| a fold whose first row has no time (older) and whose next has one | none above the fold; inside, above the row with a time |
 
+- Opening and closing a fold changes no date outside it, and gives the same dates every time.
 - The date is written out, with its year in the tooltip at least, and never "Today" or "Yesterday". It isn't a heading and isn't in the row a card or tool line answers to.
 
 **U2-63 Another zone, and no timer** [V]
@@ -495,20 +502,26 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 - After each false, the chat still opens, lists and takes a message.
 
-**U2-70 The copy goes first** (UC4) [D]
-- Do: stop the daemon at each point below; look at `workspaces/pending-delete.json`; start it again; then send the `ifUnused` delete once more.
+**U2-70 The order of a delete** (UC4) [D]
+- Do: stop the daemon at each point below, look at `workspaces/pending-delete.json`, and start it again. For an `ifUnused` delete, and for a plain one of a chat with a message whose work was brought back.
 
 | Stopped | In the file | After the start |
 |---|---|---|
-| after the check | no entry | the whole copy, the chat listed |
-| entry written, folder untouched | the copy's path | no copy, no entry, the chat listed |
-| in the middle of the folder | the copy's path | the same |
-| after the folder, before the record | not pinned | the same |
-| after the record | not pinned | nothing left |
+| after the check | no entry | the chat listed, its copy byte for byte whole |
+| entry written, record untouched | the copy's path | the same, and the entry gone |
+| while the record goes | the copy's path | listed and whole, or gone with its copy |
+| record gone, folder untouched; in the middle of the folder | the copy's path | the chat, folder and entry gone |
+| after the folder | not pinned | the same |
 
-- Expect: while any file of the copy is gone, its path was already in the file. The second delete answers true in the first four rows. Never a folder under `svwt` that has no chat and no entry.
-- An entry that names the copy of a chat with a message, at a start: that copy stays whole (N2, P2.2 Y10).
+- Expect: never a listed chat with half a copy, and never a folder under `svwt` with no chat and no entry. After the first two rows, the same delete sent again answers true; in another run the chat opens and takes a message.
+- A delete that is refused, or whose copy P2.2 X2 keeps, writes no entry.
 - An unchanged file held open for 30 s: true after about 2 s, and the folder goes at the next start (P2.2 X3).
+
+**U2-96 An old entry takes no work** (UC4, P2.2 X2, Y10) [D]
+- Do: stop the daemon right after the entry is written; start it. Send a message, let the task commit, leave an edit too, and delete the chat by hand: X2 keeps the folder. Start twice more. Run it with the first delete `ifUnused`, then plain.
+- Expect: the kept folder is byte for byte whole after each start, and the file names it at no time after the first start. Catches a sweep that skips the entry and leaves it.
+- The same with the entry in another spelling (forward slashes, another letter case, a `\\?\` prefix). Entries of other, deleted chats in the file are still worked off.
+- The same with no crash (Q5): the record can't be removed because a program holds it, so the delete fails and the chat stays; then the message, the delete by hand, and the start.
 
 **U2-71 While a project is set up** (UC5) [D]
 
@@ -560,7 +573,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 **U2-94 One after another** (UC2) [V]
 - Setup: five unused chats in the first `chat.list`; the deletes' answers are held.
 - Expect: with one delete sent and none answered, the sidebar and the start screen are drawn, and another chat opens and takes text. The second goes only after the first's answer, and so on; `deleted: false` and an error let the next one go too.
-- Before its turn, one chat is opened and typed in, and another gets a title by `chat.stateChanged`: neither is sent. No chat is sent twice.
+- Before their turns, one chat is opened and typed in, one is only opened, and one gets a title by `chat.stateChanged`: none of them is sent. Leaving the one only opened later sends its one delete. No chat is sent twice.
+- The connection drops after the second is sent: the other three are not sent, during the drop or after the reconnect.
 
 **U2-77 Set-up in progress** (UC5) [V]
 - Setup: alpha has no settings, an onboarding chat with a waiting draft, and unused c1 and c4; beta has settings and an unused c3.
@@ -658,15 +672,15 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | US1 | 32 | UC1 | 65, 66, 75 |
 | US2 | 31 to 33 | UC2 | 74 to 78, 94 |
 | US3 | 34 | UC3 | 65 to 68, 72, 73, 90 |
-| US4 | 35 | UC4 | 69, 70 |
+| US4 | 35 | UC4 | 69, 70, 96 |
 | FL1 | 36 to 39 | UC5 | 71, 74, 77 |
 | FL2 | 40, 41, 43, 44 | UC6 | 79 to 81 |
 | FL3 | 42 | Version, optional fields | 82 to 85 |
 | FL4 | 43 | Copy | 88 |
 | All, together | 87, 89 | UC7 | 90 to 93 |
 
-- **Must nots:** N1: 19, 25, 41, 49. N2: 66 to 68, 70, 75, 90. N3: 31, 33 to 35. N4: 15 and every [V] case. N5: 23, 52, 59, 86 and BODY.
-- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86, 95. A7: 65 to 80, 90 to 94.
+- **Must nots:** N1: 19, 25, 41, 49. N2: 66 to 68, 70, 75, 90, 96. N3: 31, 33 to 35. N4: 15 and every [V] case. N5: 23, 52, 59, 86 and BODY.
+- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86, 95. A7: 65 to 80, 90 to 94, 96.
 
 ## Existing tests that change
 
@@ -684,7 +698,6 @@ Found by searching the tests at `6049eca` for today's behaviour; nothing was run
 | T-P2.6-94 in `rest.test.tsx`; `ui-fix.test.tsx` T-UI-U2-13 to 16 and about line 788; `rest.test.tsx` T-P2.6-66, 83, 84 | they expect no `chat.delete`, or exactly one, but their chats have no title, so start-up and leaving now send one |
 | [ui1-app-fixes-tests.md](ui1-app-fixes-tests.md) U1-70 | says a gate card isn't counted "until batch 2" |
 | T-P1.6-174's text, "at most one chat subscribed" | a chat holding typed text stays subscribed too (UC7); its test types nothing and stays green |
-| T-P2.2-101 (`g_delete.rs`, `t101_*`) | the start-up sweep skips any copy a listed chat's record names; UC4 needs it to finish an unused chat's |
 
 **Helpers and exact shapes**
 
@@ -696,21 +709,21 @@ Found by searching the tests at `6049eca` for today's behaviour; nothing was run
 - `ui-shots.mjs`: the `gate-card` and `gate-card-far` states change. The preview page needs a failed `gateFinished` with output, files, labels, times and unknown calls, and titles on its chats.
 - `cards.test.tsx` T-P2.6-48 (the status line waits only for a live card): add the gate card.
 
-**Should pass unchanged**, and prove what must not move: `ui-fix.test.tsx` T-UI-U6-08 (calls with no label), `a4-lines.test.tsx` T-A4-48 (old `?`), T-P2.6-71 (the divider's words), T-O3-56 and 58 (repair and the rebuilt state), `crates/agent/tests/perf_same`, `prompt_v4` and `o5/c_input.rs`.
+**Should pass unchanged**, and prove what must not move: `ui-fix.test.tsx` T-UI-U6-08 (calls with no label), `a4-lines.test.tsx` T-A4-48 (old `?`), T-P2.6-71 (the divider's words), T-O3-56 and 58 (repair and the rebuilt state), T-P2.2-99, 101 and 103 (the order of a delete, and the sweep skipping a live chat's copy), `crates/agent/tests/perf_same`, `prompt_v4` and `o5/c_input.rs`.
 
 ## Questions
 
 Settled on 23 Dec 2026; the cases follow these.
 
-- **Q1** `failedOutput` is `{ text, cut? }`, absent when the text is empty or only white space after the cut.
-- **Q2** A refusal is `{ deleted: false, cloneDeleted: false }`; `deleted` is true whenever the chat is gone, with or without `ifUnused`.
+- **Q1** `failedOutput` is `{ text, cut? }`, absent when nothing is left. Blank lines at the end go before the cut and don't set `cut`.
+- **Q2** A refusal is `{ deleted: false, cloneDeleted: false }`; `deleted` is true only when this call removed the chat, with or without `ifUnused`.
 - **Q3** A chat whose records or queue can't be read stays.
 - **Q4** Whichever takes the claim first wins; a message that comes after is answered `unknownChat`.
-- **Q5** The copy's path goes into `pending-delete.json` before its folder is touched, the next start finishes it, and a copy that is gone holds nothing.
+- **Q5** P2.2 Y9's order: the path into `pending-delete.json`, then the chat's record, then the folder. The start-up sweep skips a live chat's copy and drops that entry. A copy that is gone holds nothing.
 - **Q6** "Without counts" shows on every role's line; a call lacking at least one count is counted once.
 - **Q7** Both are tested: a file the commit left out, and one another process holds open.
 - **Q8** The 60 count the argument alone, taken as `display` takes it; only white space is empty.
-- **Q9** A date stands where a row's day differs from the last dated row's; rows in a closed fold don't count.
+- **Q9** A date stands where a row's day differs from the row before it. A fold is one row with the time of its first row; rows inside an open fold are compared only with each other.
 - **Q10** Any onboarding chat keeps the unused ones until the project has settings.
 - **Q11** The same folder is the same path, ignoring letter case and a last slash.
 - **Q12** The composer is disabled until the window's own delete is answered; P2.6 X4 applies if the chat goes.
