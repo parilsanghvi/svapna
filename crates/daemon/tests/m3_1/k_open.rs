@@ -604,14 +604,19 @@ async fn t76_replaced_under_an_open_task() {
                 let next = mem().with(|t| t.edit("PA/nodes/0d4vh8tr", |n| n.title = "New".into()));
                 w.edit(&mem(), &next);
             }
-            let good = at.map_or(pin.0, |at| w.lab().id_at(pin, &at));
+            let good = at.as_ref().map_or(pin.0, |at| w.lab().id_at(pin, at));
             let repo = w.lab().repo();
             let whole = w.lab().dir.join("whole.git");
             copy(&repo, &whole);
             let other = w.lab().object("blob", b"NODE-TEXT-FAULT");
             w.lab().put_in_place_of(good, other);
-            // A cold reader, so that nothing kept from the task's open answers.
-            w.repo().gc().ok();
+            let warm = calls(&w, &mut c, &chat, &[&[mo(asked)]]).await;
+            // The commit's list of files was read and checked when the task opened, and is kept.
+            let kept = at.as_ref().is_none_or(|at| *at == folder);
+            let want = if kept { OPEN_FULL } else { OUT };
+            assert_eq!(warm[0].answer(), ("ok", want), "{what}: at once");
+            let w = w.restart(&Opts::default()).await;
+            let mut c = w.client().await;
             let got = calls(&w, &mut c, &chat, &[&[mo(asked)]]).await;
             assert_eq!(got[0].answer(), ("ok", OUT), "{what}");
             let state = w.repo().status().state;

@@ -859,7 +859,7 @@ Every [I] case also checks:
 **T-M3-76 A replaced object**
 - Verifies: UH5, UH3, MN6, IF1, M1 E2 (MR23), M3-A15.
 - Rows: HG rewrites the loose object of, in turn, `0d4vh8tr`'s blob, PA's `nodes` tree and the pinned commit, with valid zlib holding a canary. (a) Before the task opens. (b) After it opened, before mo. (c) As (b), with the pin older than `live` and `last` (EDITs in between) and the reader's tree cache cold after a restart.
-- Expect: (a) SM `unavailable`, `reason: "corruptObject"`, no slot. (b) mo gives TXT-OUT; memory is `unavailable { corruptObject }`. (c) mo gives TXT-OUT and memory stays `ok`, since the pinned commit is no longer the trusted one (MR23). The canary is in no request, record, log or diagnostics line. After the object is put back and `recheck()`, the same task's mo gives the golden bytes.
+- Expect: (a) SM `unavailable`, `reason: "corruptObject"`, no slot. (b) For the blob, mo gives TXT-OUT and memory is `unavailable { corruptObject }`. For the tree and the commit, M1 E1 keeps the list of files it checked at the task's open, so mo still gives the golden bytes; after a restart it is as for the blob. (c) mo gives TXT-OUT and memory stays `ok`, since the pinned commit is no longer the trusted one (MR23). The canary is in no request, record, log or diagnostics line. After the object is put back and `recheck()`, the same task's mo gives the golden bytes.
 - Runs: [I], PR2 (row (a) PR1).
 - Automated: (a) in `b_faults.rs`, `t76_a_replaced_object`; `k_open.rs`, `t76_replaced_under_an_open_task`.
 
