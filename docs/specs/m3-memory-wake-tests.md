@@ -663,8 +663,9 @@ Every [I] case also checks:
 - Rows: an unknown valid id; `root`; `00000000` (bench); `zzzzzzzz` (tombstone); `b7b7b7b7` (PB); a PA node opened from CN; `0D4VH8TR`; ` 0d4vh8tr`; `0d4vh8t`; `0d4vh8trr`; `0d4vh8ti` (not in the alphabet); empty; `../root`; `..\..\user\nodes\7k2m9qxa`; `7k2m9qxa.md`; `nodes/7k2m9qxa`; a 100,000-character string; U+202E.
 - Expect: every row ends `error` with exactly TXT-NONE, the same bytes; TR-M is `{ listed: [], refused: "unknown", model }`. For rows that don't parse, SEAM-MEMGATE shows no node read with the id. For `root` it shows no read at all (MO2).
 - [I] In the same task, mo(`7k2m9qxa`) works from CA, CB and CN.
+- [U] Under SH-ANY, an id that both scopes hold opens the project's memory, and ma records it with `scope: project`.
 - Runs: [U] + [I], PR2.
-- Automated: `k_open.rs`, `t48_t49_golden` and `t51_one_answer`.
+- Automated: `k_open.rs`, `t48_t49_golden`, `t51_one_answer` and `t51_the_projects_own_first`.
 
 **T-M3-52 Bad arguments**
 - Verifies: MO1 (no pattern), P1.4 V1.
@@ -1050,7 +1051,7 @@ Every [I] case also checks:
 **T-M3-98 The run's memory view**
 - Verifies: IF1, IF4, MO2, MN3, MN4.
 - [U] `RunMemory` over a temporary repo, for PA, PB and no project: it can name only the pinned commit, and with no project only the user scope is visible. Every M1 read it makes passes that commit and a deadline.
-- [U] Every `MemoryError` a read can give maps to TXT-OUT, `notNow` for a passed deadline included and `notFound` for an absent node excepted (TQ8). The outcome is `ok`. At a task open, the same errors give `unavailable` with `reason: "readFailed"`, M1's own `unavailable` gives its reason's name, and a passed deadline's `notNow` gives `notReady` with no `reason`.
+- [U] Every `MemoryError` a read can give maps to TXT-OUT, `notNow` for a passed deadline included and `notFound` for an absent node excepted (TQ8). The outcome is `ok`. At a task open, the same errors give `unavailable` with `reason: "readFailed"`, M1's own `unavailable` gives its reason's name, and a passed deadline's `notNow` gives `notReady` with no `reason`. A commit whose list of files is cut at a cap is a failed read, never "no such memory".
 - Runs: [U], PR2.
 - Automated: `b_faults.rs`, `t06_the_nine_names`; `m_lost.rs`, `t72_opened_without_memory` and `t98_every_failed_read`.
 
