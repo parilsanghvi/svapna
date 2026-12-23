@@ -122,8 +122,7 @@ async fn t13_each_condition_stops_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t13_loops_stop_it() {
     let mut t = T::new("tidy-loop").await;
-    let folder = t.w.lab().dir.join("plain");
-    std::fs::create_dir_all(&folder).expect("folder");
+    let folder = chat_folder(t.w.lab());
     let mut c = t.w.chat_client().await;
     let chat = t.w.d().create(&mut c, &folder).await;
     let open = gate();
@@ -220,8 +219,7 @@ async fn t14_edges() {
         ("loop-600", Duration::ZERO, "Tidied"),
     ] {
         let mut t = T::new(label).await;
-        let folder = t.w.lab().dir.join("plain");
-        std::fs::create_dir_all(&folder).expect("folder");
+        let folder = chat_folder(t.w.lab());
         let mut c = t.w.chat_client().await;
         let chat = t.w.d().create(&mut c, &folder).await;
         t.write();

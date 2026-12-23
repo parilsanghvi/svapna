@@ -12,7 +12,10 @@ use svapna_daemon_lib::provider::{
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_daemon_lib::{MemorySeams, MemoryStep};
-use svapna_memory::{Action, Actor, CommitId, MemoryRepo, Seams, StateName, WriteInputs};
+use svapna_memory::{
+    Action, Actor, Change, CommitId, MemoryRepo, NodeFile, RefResult, RefResults, Scope, Seams,
+    StateName, WriteInputs,
+};
 use svapna_protocol::Secret;
 
 use crate::build::Files;
@@ -367,7 +370,10 @@ impl W {
     /// The same, before the daemon is told.
     pub fn write_quietly(&self, old: &Files, new: &Files, action: Action) -> CommitId {
         let changes = changes(old, new);
-        let inputs = WriteInputs::default();
+        let inputs = WriteInputs {
+            refs: Some(all_present(&changes)),
+            ..WriteInputs::default()
+        };
         let repo = self.repo();
         repo.write(&changes, self.head(), &inputs, Actor::User, action)
             .expect("the write")
@@ -408,6 +414,24 @@ pub fn changes(old: &Files, new: &Files) -> Vec<svapna_memory::Change> {
     let gone = old.0.keys().filter(|path| !new.0.contains_key(*path));
     put.chain(gone.map(|path| svapna_memory::Change::Remove { path: path.clone() }))
         .collect()
+}
+
+/// What a checkout that holds every code reference of these changes says (M2 CR5).
+fn all_present(changes: &[Change]) -> RefResults {
+    let mut results = RefResults::default();
+    for change in changes {
+        let Change::Put { path, bytes } = change else {
+            continue;
+        };
+        let (Scope::Project(project), Ok(node)) = (path.scope(), NodeFile::parse(path, bytes))
+        else {
+            continue;
+        };
+        for code_ref in node.code_refs {
+            results.insert(project.clone(), code_ref, RefResult::Present);
+        }
+    }
+    results
 }
 
 fn name_of(step: MemoryStep<'_>) -> String {

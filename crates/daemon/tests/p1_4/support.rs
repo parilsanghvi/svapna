@@ -431,6 +431,14 @@ impl D {
         self.daemon.home()
     }
 
+    /// The home once memory's start steps, which make and remove files in it, are done.
+    pub fn still_home(&self) -> &Path {
+        if let Some(memory) = self.daemon.memory_repo() {
+            let _ = memory.status();
+        }
+        self.home()
+    }
+
     /// Restarts the daemon on the same home, keeping the transport and key store.
     pub async fn restart(self) -> Self {
         let Self {
@@ -682,7 +690,7 @@ impl D {
         for (i, r) in self.tt.model_requests().iter().enumerate() {
             pairing(&r.body).unwrap_or_else(|e| panic!("PV: request {i}: {e}\n{}", r.body));
         }
-        sweep(self.home(), &self.key, &self.tt.requests());
+        sweep(self.still_home(), &self.key, &self.tt.requests());
     }
 }
 

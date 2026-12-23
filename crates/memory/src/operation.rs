@@ -66,6 +66,18 @@ pub enum Step {
     ReaderStopped,
     /// H1 step 4, once `gc` has ended.
     Collected,
+    /// H3 step 3, with a rejected ref to test; from here to step 5 no hold is kept between steps.
+    RepairStarted,
+    /// H3 step 4, the control.
+    ControlTested,
+    /// H3 step 4, each rejected ref, tested or not.
+    RejectedTested,
+    /// H3 step 5, holding the repo alone, before the first drop.
+    RepairLocked,
+    /// H3 step 5, each damaged ref, dropped or not.
+    RejectedDropped,
+    /// H3 step 6, after the second `gc` when there was one.
+    RepairEnded,
 }
 
 /// What a test may change about a repo (test-only).
@@ -186,10 +198,7 @@ impl<'a> Held<'a> {
         let reader = &self.core.reader;
         let ran = reader.git.memory(self.hold.access(), call);
         if let Err(error) = &ran {
-            let stderr = match error {
-                GitError::Exit { stderr_head, .. } => stderr_head.trim(),
-                _ => "",
-            };
+            let stderr = stderr_of(error);
             tracing::warn!(%error, stderr, "a memory git call failed");
             if may_have_run(error) {
                 clear_locks(&reader.home);
@@ -289,6 +298,14 @@ impl<'a> Held<'a> {
         self.core.record_last(pending.commit);
         self.core.step(Step::LastRecorded);
         Ok(())
+    }
+}
+
+/// What git said when it failed (G10).
+pub(crate) fn stderr_of(error: &GitError) -> &str {
+    match error {
+        GitError::Exit { stderr_head, .. } => stderr_head.trim(),
+        _ => "",
     }
 }
 
