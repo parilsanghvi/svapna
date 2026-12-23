@@ -254,6 +254,7 @@ fn plant_locks(lab: &Lab) -> Vec<std::path::PathBuf> {
         "refs/heads/live.lock",
         "packed-refs.lock",
         "gc.pid",
+        "gc.pid.lock",
         "refs/svapna/kept/1.lock",
     ];
     names
@@ -295,6 +296,9 @@ fn t60_t118_stale_locks() {
     put(&repo.join("packed-refs.lock"), "");
     refuses(&lab, &["pack-refs", "--all"], "File exists");
     std::fs::remove_file(repo.join("packed-refs.lock")).expect("the lock");
+    put(&repo.join("gc.pid.lock"), "");
+    refuses(&lab, &["gc"], "File exists");
+    assert!(repo.join("gc.pid.lock").exists(), "git leaves it there");
 
     let locks = plant_locks(&lab);
     let spy = lab.spy();
@@ -311,6 +315,7 @@ fn t60_t118_stale_locks() {
     }
     mem.wrote(&one("NODE-TEXT-91"), Action::Create);
     lab.hg(&["pack-refs", "--all"]);
+    lab.hg(&["gc"]);
     drop(mem);
 
     plant_locks(&lab);

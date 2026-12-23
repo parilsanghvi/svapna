@@ -169,7 +169,7 @@ function strip(): HTMLButtonElement {
 }
 
 function stripText(): string {
-  return text(strip()).replace(/^[▸▾]\s*/u, "");
+  return text(strip());
 }
 
 async function expanded(): Promise<HTMLElement> {

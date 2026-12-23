@@ -22,6 +22,9 @@ mod rows;
 )]
 #[path = "../p2_2/h.rs"]
 mod h;
+#[expect(dead_code, reason = "the fixtures are shared with P2.2")]
+#[path = "../p2_2/local.rs"]
+mod local;
 #[expect(dead_code, reason = "each test module uses part of the harness")]
 mod w;
 
@@ -30,3 +33,4 @@ mod b_checks;
 mod c_write;
 mod d_repeat;
 mod e_diff;
+mod f_local;

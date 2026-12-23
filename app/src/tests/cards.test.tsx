@@ -16,6 +16,7 @@ import {
   conn,
   disconnected,
   ev,
+  faceOf,
   foldLines,
   note,
   openChat,
@@ -356,9 +357,7 @@ describe("P1: when a card shows", () => {
     openAll();
     const open = Array.from(document.querySelectorAll(".row-slot"));
     const inside = open.filter((x) => x.classList.contains("in-group"));
-    expect(inside.map((x) => x.textContent.trim())).toEqual([
-      "▸ list . (3 entries)",
-    ]);
+    expect(inside.map(faceOf)).toEqual(["[chevron-right] list . (3 entries)"]);
     expect(
       open.filter((x) => x.textContent.includes("Running a command…")),
     ).toHaveLength(1);

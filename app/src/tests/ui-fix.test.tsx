@@ -20,6 +20,7 @@ import {
   composer,
   conn,
   ev,
+  faceOf,
   foldLines,
   note,
   openChat,
@@ -1190,8 +1191,8 @@ describe("U7: the task footer (T1, T3)", () => {
   });
 
   test.each([
-    ["agent", "done", "Task finished", "✓ "],
-    ["user", "done", "Marked done", "✓ "],
+    ["agent", "done", "Task finished", "[check] "],
+    ["user", "done", "Marked done", "[check] "],
     ["user", "abandoned", "Closed as abandoned", ""],
   ] as const)(
     "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title has a check mark once its changes are back, never when abandoned",
@@ -1206,9 +1207,7 @@ describe("U7: the task footer (T1, T3)", () => {
       const dividers = document.querySelectorAll(".task-divider");
       expect(dividers).toHaveLength(1);
       const shown = () =>
-        must(document.querySelector(".task-divider .task-title"))
-          .textContent.replace(/\s+/g, " ")
-          .trim();
+        faceOf(must(document.querySelector(".task-divider .task-title")));
       expect(shown()).toBe(title);
       await push(s, [
         ev("c1", 10, {
@@ -1361,7 +1360,7 @@ describe("U5: sidebar rows (S2, X1)", () => {
     for (const id of ["c1", "c2", "c3"]) {
       const label = moreOf(id).getAttribute("aria-label") ?? "";
       expect(label.trim()).not.toBe("");
-      expect(label).not.toBe("⋯");
+      expect(faceOf(moreOf(id))).toBe("[ellipsis]");
     }
     await click(moreOf("c1"));
     const menu = within(itemOf("c1")).getByRole("menu");
@@ -1868,11 +1867,7 @@ describe("U6: tool verbs", () => {
   }
 
   function toolLine(): string {
-    const copy = must(document.querySelector(".row.tool .fold")).cloneNode(
-      true,
-    ) as Element;
-    copy.querySelector(".caret")?.remove();
-    return copy.textContent.trim();
+    return must(document.querySelector(".row.tool .fold")).textContent.trim();
   }
 
   test.each([
@@ -1915,7 +1910,9 @@ describe("U6: tool verbs", () => {
     );
     expect(foldLines()).toEqual(["Read 1 file"]);
     const slots = () => Array.from(document.querySelectorAll(".row-slot"));
-    expect(slots().at(-1)?.textContent.trim()).toBe("▸ Editing a file…");
+    expect(faceOf(must(slots().at(-1)))).toBe(
+      "[chevron-right] Editing a file…",
+    );
     await openFolds();
     const texts = slots().map((x) => x.textContent.trim());
     expect(texts.filter((t) => t.includes("Editing a file…"))).toHaveLength(1);

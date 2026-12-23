@@ -207,6 +207,32 @@ pub fn looks(steps: &Steps) -> Vec<String> {
         .collect()
 }
 
+/// Holds the first tool of a chat's loop, which no clock limits, until it is let go.
+#[derive(Clone, Default)]
+pub struct HeldTool(Arc<(AtomicBool, AtomicBool)>);
+
+impl HeldTool {
+    pub fn hook(&self) -> svapna_agent::run::ToolHook {
+        let held = Arc::clone(&self.0);
+        Arc::new(move || {
+            held.0.store(true, Ordering::SeqCst);
+            let until = Instant::now() + HANG;
+            while !held.1.load(Ordering::SeqCst) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        })
+    }
+
+    /// Waits until the tool runs.
+    pub async fn runs(&self) {
+        until("the tool runs", || self.0.0.load(Ordering::SeqCst)).await;
+    }
+
+    pub fn let_go(&self) {
+        self.0.1.store(true, Ordering::SeqCst);
+    }
+}
+
 /// How a daemon is started.
 #[derive(Clone)]
 pub struct Opts {

@@ -187,7 +187,7 @@ Every [I] case also checks:
 **T-M4-13 Each condition alone stops a tidy**
 - Verifies: HK2, MD1, M4-8, AG-M4-16, M4-A7.
 - Setup: every condition true: one write made through M1 20 minutes ago, no loop for 20 minutes, no earlier tidy, memory `ok`.
-- Rows, each with one condition broken: a loop running (Tt held); that loop with another queued behind it; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
+- Rows, each with one condition broken: a loop running (its tool held, which no clock limits); that loop with another queued behind it; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
 - Expect: the control row calls `gc` once. Every other row makes no `gc` call at the look. An open task with no loop running does not stop it (MD1).
 - [U] `tidy_due` over every combination of the conditions is true only when all hold.
 - Runs: [I] + [U], PR1 (the in-flight rows use the hub's counter, and real methods in PR2).
