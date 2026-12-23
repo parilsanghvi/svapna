@@ -476,6 +476,22 @@ describe("T-M5-164 A restore whose memory changed sides", () => {
     expect(sent(s, "memory.restore")).toHaveLength(1);
   });
 
+  it("drops the warning beside Restore when the user leaves the form", async () => {
+    const s = await openB({ changes: { restore: { parents: TWO } } });
+    await toRestore();
+    await type(title(), "Typed");
+    await elsewhere(s, () => {
+      restored(s);
+    });
+    expect(besideSave()).toContain(T("DR-15"));
+    await back();
+    await openP();
+    await tap(must(drafts()[0]));
+    expect(title().value).toBe("Typed");
+    expect(on(save())).toBe(true);
+    expect(besideSave()).not.toContain(T("DR-15"));
+  });
+
   it.each(["status", "staleBase"])("it is deleted now: %s", async (way) => {
     const s = await openB();
     await toOlder();

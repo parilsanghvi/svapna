@@ -3,7 +3,10 @@ import { act, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { DiffEntry } from "../generated/DiffEntry";
+import type { MemoryChatNotice } from "../generated/MemoryChatNotice";
 import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
+import type { MemoryCount } from "../generated/MemoryCount";
+import type { MemoryCountsResult } from "../generated/MemoryCountsResult";
 import type { MemoryDeletedItem } from "../generated/MemoryDeletedItem";
 import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
 import type { MemoryItem } from "../generated/MemoryItem";
@@ -439,7 +442,27 @@ export interface World {
   diff: (path: string, skip: number) => MemoryOutsideFileResult;
   problems: MemoryProblem[];
   problemsMore: number;
+  counts: Map<string, MemoryCountsResult>;
+  notices: Map<string, MemoryChatNotice[]>;
+  noticesMore: number;
 }
+
+export const COUNT = (
+  id: string,
+  patch: Partial<MemoryCount> = {},
+): MemoryCount => ({
+  id,
+  shown: 0,
+  listed: 0,
+  opened: 0,
+  declared: 0,
+  ...patch,
+});
+
+export const COUNTS = (
+  tasks: number,
+  ...items: MemoryCount[]
+): MemoryCountsResult => ({ tasks, items });
 
 export const keyOf = (scope: MemoryScope) =>
   scope.kind === "user" ? "" : scope.projectId;
@@ -510,6 +533,9 @@ function freshWorld(): World {
     diff: () => OFILE(),
     problems: [],
     problemsMore: 0,
+    counts: new Map(),
+    notices: new Map(),
+    noticesMore: 0,
   };
 }
 
@@ -621,6 +647,11 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
         tips: w.tips,
       }));
       on("memory.cancelCheck", () => ({}));
+      on("memory.counts", (p) => w.counts.get(scopeOf(p)) ?? COUNTS(0));
+      on("memory.chatNotices", (p) => ({
+        notices: w.notices.get(p.chatId as string) ?? [],
+        more: w.noticesMore,
+      }));
       on("memory.outsideChange", () => w.change);
       on("memory.outsideFile", (p) =>
         w.diff(p.path as string, (p.skip as number | undefined) ?? 0),
