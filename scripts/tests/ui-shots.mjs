@@ -674,7 +674,7 @@ function heldCard(count) {
       if (tall > window.innerHeight / 2 + 1) {
         bad.push(`the list is ${tall} tall`);
       }
-      const body = document.querySelector(".settings-body");
+      const body = window.settingsView();
       if (body.scrollTop !== 0) {
         bad.push(`the page is scrolled to ${body.scrollTop}`);
       }
@@ -694,13 +694,16 @@ function heldCard(count) {
       ...(await page.evaluate(oneColumn, {
         column: ".settings-head-inner",
         parts: [".held-config"],
-        bar: ".settings-body",
+        bar: (await page.evaluate(() => window.settingsView().className))
+          .split(" ")
+          .map((c) => `.${c}`)
+          .join(""),
       })),
     ];
   };
 }
 
-// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end.
+// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end, or in a low window (UI-3 NL5) scroll away with it.
 async function sectionLinks(page) {
   const wrong = [];
   const row = () =>
@@ -710,6 +713,12 @@ async function sectionLinks(page) {
         .getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
+  const low = await page.evaluate(() =>
+    window.settingsView().matches(".settings-scroll"),
+  );
+  if (low !== page.viewportSize().height < 500) {
+    wrong.push(`the links ${low ? "scroll" : "stay"} at this height`);
+  }
   const links = page.locator(".section-links [role=link]");
   const count = await links.count();
   if (count !== 4) {
@@ -719,13 +728,11 @@ async function sectionLinks(page) {
     const name = await links.nth(i).textContent();
     await links.nth(i).click();
     await page.waitForTimeout(400);
-    const { bottom } = await row();
+    const bottom = low ? 0 : (await row()).bottom;
     const at = await page.evaluate(() => {
       const el = document.activeElement;
       const r = el.getBoundingClientRect();
-      const view = document
-        .querySelector(".settings-body")
-        .getBoundingClientRect();
+      const view = window.settingsView().getBoundingClientRect();
       return {
         text: el.textContent,
         top: r.top,
@@ -741,12 +748,12 @@ async function sectionLinks(page) {
     }
   }
   await page.evaluate(() => {
-    const body = document.querySelector(".settings-body");
+    const body = window.settingsView();
     body.scrollTop = body.scrollHeight;
   });
   await page.waitForTimeout(100);
   const end = await row();
-  if (end.top < 0 || end.bottom <= end.top) {
+  if (low ? end.bottom > 0 : end.top < 0 || end.bottom <= end.top) {
     wrong.push(`at the page's end the links are at ${end.top}`);
   }
   return wrong;
@@ -777,24 +784,31 @@ async function backLinesUp(page) {
     if (style.outlineStyle === "none" || !(ring > 0)) {
       wrong.push("Back has no focus ring, so this proves nothing");
     }
-    const head = document
-      .querySelector(".settings-head")
-      .getBoundingClientRect();
+    let clips = back.parentElement;
+    while (
+      clips !== document.documentElement &&
+      getComputedStyle(clips).overflow === "visible"
+    ) {
+      clips = clips.parentElement;
+    }
+    const edge = clips.getBoundingClientRect();
     const box = back.getBoundingClientRect();
-    if (box.left - ring < head.left || box.top - ring < head.top) {
+    if (box.left - ring < edge.left || box.top - ring < edge.top) {
       wrong.push(
-        `the ring starts at ${box.left - ring}, ${box.top - ring}, the header at ${head.left}, ${head.top}`,
+        `the ring starts at ${box.left - ring}, ${box.top - ring}, what clips it at ${edge.left}, ${edge.top}`,
       );
     }
     return wrong;
   });
 }
 
-// UI-1 SB1 (U1-66): with the sidebar hidden the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
+// UI-1 SB1 (U1-66): with the sidebar hidden, as it starts in a narrow window (UI-3 NL2), the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
 function sidebarHidden(column) {
   return async (page) => {
-    await page.keyboard.press("Control+b");
-    await page.waitForTimeout(200);
+    if (page.viewportSize().width >= 820) {
+      await page.keyboard.press("Control+b");
+      await page.waitForTimeout(200);
+    }
     const wrong = await page.evaluate(() => {
       const bad = [];
       const wide = document.documentElement.clientWidth;
@@ -877,6 +891,7 @@ async function insideTheBox(page) {
 // UI-1 MO4 (U1-28): the menu lies above the mode button and inside the window.
 async function menuAbove(page) {
   await page.locator(".composer button.mode").click();
+  await page.waitForTimeout(200);
   return page.evaluate(() => {
     const menu = document.querySelector('[role="menu"]');
     const r = menu.getBoundingClientRect();
@@ -1347,7 +1362,7 @@ async function longestField(page) {
   });
 }
 
-// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on; Copy is no part's button until step 2.
+// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on. A chat's folds, its + and the composer's text had no edge before UI-3 either.
 function systemEdges({ off }) {
   const wrong = [];
   const probe = document.createElement("i");
@@ -1357,8 +1372,11 @@ function systemEdges({ off }) {
   probe.remove();
   const looks = { on: new Set(), off: new Set() };
   for (const el of document.querySelectorAll(
-    '.main button:not(.copy), .main textarea, .main input[type="number"]',
+    '.main button, dialog[open] button, .main textarea, .main input[type="number"]',
   )) {
+    if (el.matches(".rows .fold, .new-here, .composer-text")) {
+      continue;
+    }
     const style = getComputedStyle(el);
     const name = `${el.tagName} ${el.className} ${el.textContent.slice(0, 20)}`;
     if (el.classList.contains("link")) {
@@ -1467,6 +1485,3481 @@ async function headingLooks(page, { rootFont }) {
   }
   return wrong;
 }
+
+// Opens each state in turn on one page, with the shot's own text size.
+async function eachState(page, states, look, rootFont) {
+  const wrong = [];
+  for (const s of states) {
+    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+    await page.waitForTimeout(900);
+    if (rootFont !== undefined) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, rootFont);
+      await page.waitForTimeout(200);
+    }
+    wrong.push(...(await look(s)).map((w) => `${s}: ${w}`));
+  }
+  return wrong;
+}
+
+const pressed = (page, name, at = 0) =>
+  page.locator(".main").getByRole("button", { name, exact: true }).nth(at);
+
+// UI-3 SP2 (U3-20): each card's edge says how much it weighs; under forced colours each has one.
+const WEIGHTS = [
+  ["setup", ".setup-card", "--border"],
+  ["gate-card", "[data-card]", "--border-field"],
+  ["review", ".review-card", "--border-field"],
+  ["settings-held", ".held-config", "--border-field"],
+  ["table", '[role="alertdialog"]', "--border-field", "Discard"],
+  ["settings", '[role="alertdialog"]', "--border-field", "Remove"],
+  ["form", '[role="alertdialog"]', "--border-field", "Skip"],
+  ["settings-unreadable", ".held-config", "--danger"],
+];
+
+async function cardWeights(page, { forced }) {
+  const wrong = [];
+  for (const [s, card, token, open] of WEIGHTS) {
+    wrong.push(
+      ...(await eachState(page, [s], async () => {
+        if (s === "form") {
+          await page
+            .locator('.main .entry input[type="checkbox"]')
+            .first()
+            .click();
+        }
+        if (open === "Remove") {
+          await page.locator(".main tbody button").first().click();
+        } else if (open !== undefined) {
+          await pressed(page, open).click();
+        }
+        await page.waitForTimeout(150);
+        return page
+          .locator(card)
+          .first()
+          .evaluate(
+            (el, [want, system]) => {
+              const bad = [];
+              const css = getComputedStyle(el);
+              const ground = getComputedStyle(document.body).backgroundColor;
+              for (const side of ["Top", "Right", "Bottom", "Left"]) {
+                const colour = css[`border${side}Color`];
+                const right = system
+                  ? colour !== ground
+                  : colour === window.tokenColour(want);
+                if (!right || parseFloat(css[`border${side}Width`]) < 1) {
+                  bad.push(`${side} edge is ${colour}, not ${want}`);
+                }
+              }
+              return bad;
+            },
+            [token, forced],
+          );
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 SP2, N2 (U3-22): no computed colour on the page is the accent, but on the live permission card.
+function accents(card = false) {
+  const mine = ["--accent", "--accent-fill"].map(window.tokenColour);
+  const found = [];
+  for (const el of document.querySelectorAll("body, body *")) {
+    if ((el.closest("[data-ask-live]") !== null) !== card) {
+      continue;
+    }
+    for (const pseudo of [null, "::before", "::after"]) {
+      const css = getComputedStyle(el, pseudo);
+      if (pseudo !== null && css.content === "none") {
+        continue;
+      }
+      const drawn = [
+        css.color,
+        css.backgroundColor,
+        css.accentColor,
+        css.fill,
+        css.stroke,
+        ...(css.outlineStyle === "none" ? [] : [css.outlineColor]),
+        ...["Top", "Right", "Bottom", "Left"]
+          .filter((side) => parseFloat(css[`border${side}Width`]) > 0)
+          .map((side) => css[`border${side}Color`]),
+      ];
+      if (drawn.some((c) => mine.includes(c))) {
+        found.push(
+          `${el.tagName}.${el.className}${pseudo ?? ""} is the accent`,
+        );
+      }
+    }
+  }
+  return [...new Set(found)];
+}
+
+const EVERY = [
+  "chat shell running stopped notices many-notices empty key died connect-error",
+  "delete project-question auto-notice deleted init held installing installed",
+  "setup setup-waiting onboarding onboarding-limit draft form form-again",
+  "settings settings-auto settings-held settings-unreadable",
+  "gate gate-judge gate-card gate-strip check-ask scroll table",
+  "review review-inspect review-open review-whole review-failed review-folded",
+].map((line) => line.split(" "));
+
+// Hovers, focuses and holds down each button in turn; what it does is not the point, so the press ends elsewhere.
+async function eachButton(page) {
+  const wrong = [];
+  const buttons = page.locator("button:enabled");
+  const count = await buttons.count();
+  for (let i = 0; i < count; i++) {
+    const button = buttons.nth(i);
+    if (
+      !(await button.isVisible()) ||
+      (await button.evaluate((el) => el.closest("[data-ask-live]") !== null))
+    ) {
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    if (box === null) {
+      continue;
+    }
+    await button.evaluate((el) => {
+      el.focus();
+    });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    wrong.push(...(await page.evaluate(accents)));
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+  return count === 0 ? ["no button"] : [...new Set(wrong)];
+}
+
+const noAccentIn = (states) => (page) =>
+  eachState(page, states, () => page.evaluate(accents));
+
+const noAccentOn = (states) => (page) =>
+  eachState(page, states, () => eachButton(page));
+
+// The card makes the accent while it asks, and nothing does once it is answered or withdrawn.
+async function accentGoes(page) {
+  const wrong = [];
+  for (const event of [
+    { type: "permissionAnswered", askId: "a1", answer: "allowOnce" },
+    { type: "permissionCancelled", askId: "a1" },
+  ]) {
+    wrong.push(
+      ...(await eachState(page, ["chat"], async () => {
+        const live = page.locator("[data-ask-live]");
+        const before = await live.count();
+        const drawn = await page.evaluate(accents, true);
+        await page.evaluate((e) => window.pushEvent(e), event);
+        await page.waitForTimeout(300);
+        const after = await live.count();
+        return [
+          ...(before === 1 && after === 0
+            ? []
+            : [`${before} cards before, ${after} after ${event.type}`]),
+          ...(drawn.length > 1 ? [] : ["the live card has no accent"]),
+          ...(await page.evaluate(accents)),
+        ];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 SP3 (U3-24): svapna's headings on the cards have the section's size and weight or the group's, and no other.
+async function cardHeadings(page, { rootFont }) {
+  const read = (selector) =>
+    page.evaluate((s) => {
+      return [...document.querySelectorAll(s)]
+        .filter((h) => h.closest(".md") === null)
+        .map((h) => {
+          const { fontSize, fontWeight } = getComputedStyle(h);
+          return [
+            `${h.tagName} ${h.textContent.slice(0, 30)}`,
+            `${fontSize} ${fontWeight}`,
+          ];
+        });
+    }, selector);
+  const looks = [];
+  const wrong = await eachState(
+    page,
+    ["settings"],
+    async () => {
+      looks.push(
+        (await read(".main h2"))[0][1],
+        (await read(".main h3"))[0][1],
+      );
+      return [];
+    },
+    rootFont,
+  );
+  const cards = {
+    "review-open": ".review-card",
+    "gate-card": "[data-card]",
+    setup: ".setup-card",
+  };
+  wrong.push(
+    ...(await eachState(
+      page,
+      Object.keys(cards),
+      async (s) => {
+        const found = await read(
+          `${cards[s]} :is(h1, h2, h3, h4, h5, .panel-title)`,
+        );
+        return found.length === 0
+          ? ["no heading"]
+          : found
+              .filter(([, look]) => !looks.includes(look))
+              .map(
+                ([what, look]) =>
+                  `${what} is ${look}, not ${looks.join(" or ")}`,
+              );
+      },
+      rootFont,
+    )),
+  );
+  return wrong;
+}
+
+// UI-3 NL6 (U3-26): the longest fold lines wrap or are cut with their whole text on hover, and the sign and the result stay in view.
+async function longestFolds(page) {
+  const wrong = [];
+  const group = page.locator(".main button[aria-expanded]", {
+    hasText: "Read 1 file",
+  });
+  const has = await group.count();
+  if (has > 0) {
+    await group.click();
+    await page.waitForTimeout(200);
+  }
+  const line = page.locator(".main button[aria-expanded]", {
+    hasText: has > 0 ? "pppp" : "nnnn",
+  });
+  if ((await line.count()) === 0) {
+    return ["the long line is not on the page"];
+  }
+  await line.first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  wrong.push(
+    ...(await line.first().evaluate((el) => {
+      const bad = [];
+      const pane = document.querySelector(".rows").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+      if (
+        rects.some((r) => r.left < pane.left - 1 || r.right > pane.right + 1)
+      ) {
+        bad.push("the line leaves the pane");
+      }
+      const cut = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0;
+      if (cut && el.title === "" && el.querySelector("[title]") === null) {
+        bad.push("the line is cut and has no tooltip");
+      }
+      if (rects[0].left < pane.left || rects[0].width === 0) {
+        bad.push("the sign is out of view");
+      }
+      return bad;
+    })),
+  );
+  return wrong;
+}
+
+// UI-3 SP1, NL6 (U3-27): every button of a full card can be scrolled into view, is whole and is on top there.
+async function cardButtonsSeen(page, card) {
+  const wrong = [];
+  const root = page.locator(card).first();
+  const buttons = root.locator("button");
+  const count = await buttons.count();
+  if (count === 0) {
+    wrong.push(`${card} has no button`);
+  }
+  for (let i = 0; i < count; i++) {
+    await buttons.nth(i).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(80);
+    wrong.push(
+      ...(await buttons.nth(i).evaluate((el) => {
+        const name = el.textContent.slice(0, 30);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const box = el.getBoundingClientRect();
+        const words = range.getBoundingClientRect();
+        const bad = [];
+        const { clientWidth, clientHeight } = document.documentElement;
+        if (box.left < 0 || box.right > clientWidth) {
+          bad.push(`${name} is ${box.left} to ${box.right}`);
+        }
+        if (
+          box.height < clientHeight / 2 &&
+          (box.top < 0 || box.bottom > clientHeight)
+        ) {
+          bad.push(`${name} is ${box.top} to ${box.bottom}`);
+        }
+        if (words.left < box.left - 1 || words.right > box.right + 1) {
+          bad.push(`${name} cuts its words`);
+        }
+        const top = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + Math.min(box.height, clientHeight) / 2,
+        );
+        if (top === null || !(el === top || el.contains(top))) {
+          bad.push(`${name} is covered by ${top?.className}`);
+        }
+        return bad;
+      })),
+    );
+  }
+  return wrong;
+}
+
+const fullCard = (card, column) => async (page) => [
+  ...(await cardButtonsSeen(page, card)),
+  ...(await page.evaluate(insideColumn, { column, parts: [card] })),
+];
+
+// UI-3 SP1 (U3-31): many notices at once cover neither each other, the composer nor Stop, and each button can be reached.
+async function manyNotices(page) {
+  const wrong = await page.evaluate(() => {
+    const bad = [];
+    const boxes = [...document.querySelectorAll(".notice, .composer-box")].map(
+      (el) => [
+        `${el.className} ${el.textContent.slice(0, 20)}`,
+        el.getBoundingClientRect(),
+      ],
+    );
+    if (boxes.length < 5) {
+      bad.push(`${boxes.length} notices and boxes`);
+    }
+    for (const [i, [a, p]] of boxes.entries()) {
+      for (const [b, q] of boxes.slice(i + 1)) {
+        if (
+          p.left < q.right - 1 &&
+          q.left < p.right - 1 &&
+          p.top < q.bottom - 1 &&
+          q.top < p.bottom - 1
+        ) {
+          bad.push(`${a} covers ${b}`);
+        }
+      }
+    }
+    return bad;
+  });
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  for (const button of [
+    stop,
+    ...(await page.locator(".notice button").all()),
+  ]) {
+    await button.scrollIntoViewIfNeeded();
+    wrong.push(
+      ...(await button.evaluate((el) => {
+        const name = el.getAttribute("aria-label") ?? el.textContent;
+        const b = el.getBoundingClientRect();
+        const spots = [
+          [0.5, 0.5],
+          [0.15, 0.2],
+          [0.85, 0.2],
+          [0.15, 0.8],
+          [0.85, 0.8],
+        ].map(([x, y]) =>
+          document.elementFromPoint(b.left + b.width * x, b.top + b.height * y),
+        );
+        const whole =
+          b.width > 0 &&
+          b.left >= 0 &&
+          b.top >= 0 &&
+          b.right <= window.innerWidth &&
+          b.bottom <= window.innerHeight;
+        return whole && spots.every((t) => t !== null && el.contains(t))
+          ? []
+          : [`${name} isn't seen at ${b.left}, ${b.top}`];
+      })),
+    );
+  }
+  return [
+    ...wrong,
+    ...(await page.evaluate(insideColumn, {
+      column: "body",
+      parts: [".notice"],
+    })),
+  ];
+}
+
+// UI-3 IC2 (U3-38): 16 px and a 1.5 px line at normal size, twice that at 200%, in the colour of the words beside it, never squeezed.
+function iconLooks({ scale }) {
+  const wrong = [];
+  const icons = [...document.querySelectorAll("svg[data-icon]")].filter(
+    (el) => el.getBoundingClientRect().width > 0,
+  );
+  if (icons.length < 5) {
+    wrong.push(`${icons.length} icons`);
+  }
+  for (const el of icons) {
+    const { width, height } = el.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const line = (parseFloat(css.strokeWidth) * width) / 24;
+    const name = `${el.dataset.icon} in ${el.parentElement.className}`;
+    if (Math.abs(width - 16 * scale) > 0.1 || Math.abs(height - width) > 0.1) {
+      wrong.push(`${name} is ${width} by ${height}`);
+    }
+    if (Math.abs(line - 1.5 * scale) > 0.02) {
+      wrong.push(`${name} has a line of ${line}`);
+    }
+    if (css.stroke !== getComputedStyle(el.parentElement).color) {
+      wrong.push(`${name} is ${css.stroke}, not its words' colour`);
+    }
+  }
+  return wrong;
+}
+
+const allIconLooks = (states, scale) => (page) =>
+  eachState(
+    page,
+    states,
+    async (s) => {
+      const wrong = await page.evaluate(iconLooks, { scale });
+      for (const button of await page.locator("button:has(svg)").all()) {
+        if (s === "chat" && (await button.isVisible())) {
+          await button.hover({ force: true });
+          wrong.push(...(await page.evaluate(iconLooks, { scale })));
+        }
+      }
+      await page.evaluate(() => window.setConnection("reconnecting"));
+      await page.waitForTimeout(100);
+      wrong.push(...(await page.evaluate(iconLooks, { scale })));
+      return [...new Set(wrong)];
+    },
+    scale === 2 ? "28px" : undefined,
+  );
+
+// Counts what the page asked of the mock relay.
+function asks(page) {
+  const list = [];
+  page.on("console", (m) => {
+    const [, method] = /^relay (\S+)/.exec(m.text()) ?? [];
+    if (method !== undefined) {
+      list.push(method);
+    }
+  });
+  return (method) => list.filter((m) => m === method).length;
+}
+
+// UI-3 IC2, IC4 (U3-40): a press on the drawing itself does what its button does, once.
+async function iconPresses(page) {
+  const wrong = [];
+  const sent = asks(page);
+  const fresh = async () => {
+    await page.goto(page.url());
+    await page.waitForTimeout(900);
+  };
+  const at = async (button) => {
+    await button.scrollIntoViewIfNeeded();
+    await button.hover({ force: true });
+    const box = await button.locator("svg").first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(200);
+  };
+  const named = (name) =>
+    page.getByRole("button", { name, exact: true }).first();
+  const expect = (what, ok) => {
+    if (!ok) {
+      wrong.push(`not so: ${what}`);
+    }
+  };
+  const menus = () => page.locator('[role="menu"]').count();
+  await at(named("More for svapna"));
+  expect("More opens the menu", (await menus()) === 1);
+  await at(named("More for svapna"));
+  expect("a second press closes it for good", (await menus()) === 0);
+  await at(named("New chat in svapna"));
+  expect("New chat asks once", sent("chat.create") === 1);
+  await fresh();
+  await at(named("Another chat in this folder"));
+  expect("the header's + asks once more", sent("chat.create") === 2);
+  await fresh();
+  const notices = await page.locator(".notice").count();
+  await at(named("Dismiss"));
+  expect(
+    "Dismiss takes one notice",
+    (await page.locator(".notice").count()) === notices - 1,
+  );
+  const fold = page.locator(".rows .fold").first();
+  await at(fold);
+  expect("a fold opens", (await fold.getAttribute("aria-expanded")) === "true");
+  await at(fold);
+  expect("it closes", (await fold.getAttribute("aria-expanded")) === "false");
+  const group = page
+    .locator(".sidebar button[aria-expanded]:not([aria-haspopup])")
+    .first();
+  await at(group);
+  expect(
+    "a project closes",
+    (await group.getAttribute("aria-expanded")) === "false",
+  );
+  await at(group);
+  await at(named("Hide sidebar (Ctrl+B)"));
+  expect("the sidebar hides", !(await page.locator(".sidebar").isVisible()));
+  await at(named("Show sidebar (Ctrl+B)"));
+  expect("the sidebar shows", await page.locator(".sidebar").isVisible());
+  await at(named("Settings for svapna"));
+  expect("the settings open", (await page.locator(".settings").count()) === 1);
+  return wrong;
+}
+
+// MOVES: what animates between two looks, without the working dot and the waiting line's delay, which are older than UI-3.
+async function watchMoves(page) {
+  await page.addInitScript(() => {
+    const seen = new WeakSet();
+    const moves = [];
+    const look = () => {
+      for (const a of document.getAnimations()) {
+        const old = ["working-pulse", "show-late"].includes(a.animationName);
+        if (seen.has(a) || (old && !window.everyMove)) {
+          continue;
+        }
+        seen.add(a);
+        const el = a.effect.target;
+        const props = a.effect.getKeyframes().flatMap((k) => Object.keys(k));
+        moves.push({
+          el: `${el.className} ${el.textContent.slice(0, 40)}`,
+          ms: a.effect.getTiming().duration,
+          props: [...new Set(props)].filter(
+            (p) =>
+              !["offset", "computedOffset", "easing", "composite"].includes(p),
+          ),
+        });
+      }
+    };
+    const frame = () => {
+      look();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    window.takeMoves = () => {
+      look();
+      return moves.splice(0);
+    };
+  });
+  await page.reload();
+  await page.waitForTimeout(900);
+}
+
+// What moved during `run`; `want` is how many moves there should be, each of opacity or position over `ms`.
+async function movesOf(page, what, want, run, ms = 120) {
+  await page.evaluate(() => window.takeMoves());
+  await run();
+  await page.waitForTimeout(350);
+  const moves = await page.evaluate(() => window.takeMoves());
+  const wrong = moves
+    .filter(
+      (m) =>
+        m.ms !== ms ||
+        m.props.some((p) => !["opacity", "transform", "translate"].includes(p)),
+    )
+    .map((m) => `${what}: ${m.el} moves ${m.props.join()} for ${m.ms}`);
+  return moves.length === want
+    ? wrong
+    : [
+        ...wrong,
+        `${what}: ${moves.length} moves, not ${want}: ${moves.map((m) => m.el).join("; ")}`,
+      ];
+}
+
+const ASKED = {
+  type: "permissionAsked",
+  askId: "live1",
+  callId: "k4",
+  tool: "edit_file",
+  summary: "src/a.ts",
+  reasons: ["defaultAsk"],
+  alwaysAllow: null,
+  offers: ["allowOnce", "deny"],
+  description: null,
+};
+const NOTED = {
+  type: "harnessNote",
+  taskId: "t2",
+  kind: "gateRetry",
+  text: "Try again.",
+};
+const GATED = {
+  type: "gateCard",
+  taskId: "t2",
+  cardId: "live2",
+  failedRuns: 2,
+  allowance: 2,
+};
+const REVIEWED = {
+  type: "reviewCard",
+  cardId: "live3",
+  taskIds: ["t2"],
+  headCommit: "9f3c2a1b7e",
+  mode: "ask",
+  level: "approve",
+  reasons: [],
+  tasks: [
+    { taskId: "t2", level: "approve", summary: "Done.", agentReview: null },
+  ],
+  sections: [
+    {
+      id: "rest",
+      kind: "rest",
+      flagged: false,
+      paths: [{ path: "docs/a.md", status: "modified" }],
+      omitted: 0,
+    },
+  ],
+};
+const FINISHED = {
+  type: "taskFinished",
+  taskId: "t2",
+  by: "agent",
+  closedAs: "done",
+  commit: "9f3c2a1b7e",
+  filesChanged: 1,
+  checks: "noneRan",
+  flags: [],
+};
+const ANSWERED = {
+  type: "permissionAnswered",
+  askId: "live1",
+  answer: "allowOnce",
+};
+const pushed = (page, ...events) =>
+  page.evaluate((list) => window.pushEvent(...list), events);
+const clicked = (selector, at) => (page) =>
+  at === "last"
+    ? page.locator(selector).last().click()
+    : page.locator(selector).first().click();
+const MODE = ".composer button.mode";
+const STRIP = ".task-divider .fold";
+
+// The acts of U3-42: a name, the state it starts from, how many moves it makes, and what it does.
+const ACTS = [
+  [
+    "a chat's menu",
+    "table",
+    1,
+    (page) =>
+      page
+        .getByRole("button", { name: "More for svapna", exact: true })
+        .first()
+        .click(),
+  ],
+  ["the mode menu", "table", 1, clicked(MODE)],
+  ["a tool line", "table", 1, clicked(".rows .row.tool .fold", "last")],
+  ["a strip", "gate-strip", 1, clicked(STRIP, "last")],
+  ["a review section", "review-inspect", 1, clicked(".review-card .fold")],
+  ["a permission card", "running", 1, (page) => pushed(page, ASKED)],
+  ["a gate card", "running", 1, (page) => pushed(page, GATED)],
+  ["a review card", "running", 1, (page) => pushed(page, FINISHED, REVIEWED)],
+  ["a note", "running", 1, (page) => pushed(page, NOTED)],
+  [
+    "hiding the sidebar in a wide window",
+    "table",
+    0,
+    (page) => page.keyboard.press("Control+b"),
+  ],
+  [
+    "showing it again",
+    "table",
+    0,
+    async (page) => {
+      await page.keyboard.press("Control+b");
+      await page.waitForTimeout(300);
+      await page.keyboard.press("Control+b");
+    },
+  ],
+];
+
+const whatMoves = (reduced) => async (page) => {
+  await watchMoves(page);
+  const wrong = [];
+  for (const [what, state, want, run] of ACTS) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await page.evaluate((on) => {
+          window.everyMove = on;
+        }, reduced);
+        return movesOf(page, what, reduced ? 0 : want, () => run(page));
+      })),
+    );
+  }
+  return wrong;
+};
+
+// Closing is instant (IC3): nothing moves, and the first frame after the close has no trace of it.
+async function closesAtOnce(page) {
+  await watchMoves(page);
+  const wrong = [];
+  const CLOSES = [
+    ["table", '[role="menu"]', clicked(MODE), "Escape"],
+    [
+      "gate-strip",
+      `${STRIP}[aria-expanded="true"]`,
+      clicked(STRIP, "last"),
+      "Enter",
+    ],
+    [
+      "notices",
+      ".notice .dismiss",
+      (page) => page.locator(".notice .dismiss").first().focus(),
+      "Enter",
+    ],
+    ["running", "[data-ask-live]", (page) => pushed(page, ASKED), null],
+  ];
+  for (const [state, what, open, key] of CLOSES) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await open(page);
+        await page.waitForTimeout(350);
+        const shown = page.locator(what);
+        const before = await shown.count();
+        const moved = await movesOf(page, `closing ${what}`, 0, () =>
+          key === null ? pushed(page, ANSWERED) : page.keyboard.press(key),
+        );
+        const after = await shown.count();
+        return after === before - 1
+          ? moved
+          : [...moved, `${what}: ${before} before, ${after} after`];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 IC3, IC4 (U3-43): once a card and a note have faded in, nothing brings the fade back.
+async function fadesOnce(page) {
+  await watchMoves(page);
+  const wrong = [];
+  const scrollTo = (top) =>
+    page.evaluate((y) => document.querySelector(".rows").scrollTo(0, y), top);
+  const AGAIN = {
+    "scrolled away and back": async () => {
+      await scrollTo(0);
+      await page.waitForTimeout(300);
+      await scrollTo(1e7);
+    },
+    "another chat and back": async () => {
+      await page.evaluate(() => window.openChat("c2"));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => window.openChat("c1"));
+    },
+    "dropped and restored": async () => {
+      await page.evaluate(() => window.setConnection("reconnecting"));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => window.setConnection("connected"));
+    },
+    "fallen behind": () =>
+      page.evaluate((e) => {
+        window.missEvent(e);
+        window.pushToApp("chat.subscriptionEnded", {
+          chatId: "c1",
+          reason: "slow",
+        });
+      }, NOTED),
+    resized: async () => {
+      const { width, height } = page.viewportSize();
+      await page.setViewportSize({ width: 760, height });
+      await page.waitForTimeout(300);
+      await page.setViewportSize({ width, height });
+    },
+    "the next event": () =>
+      pushed(page, {
+        type: "retrying",
+        attempt: 1,
+        waitSeconds: 1,
+        reason: "rateLimited",
+      }),
+    answered: () => pushed(page, ANSWERED),
+  };
+  for (const [what, run] of Object.entries(AGAIN)) {
+    wrong.push(
+      ...(await eachState(page, ["long-chat-live"], async () => {
+        const first = await movesOf(page, "the arrival", 2, async () => {
+          await pushed(page, NOTED);
+          await page.waitForTimeout(200);
+          await pushed(page, ASKED);
+        });
+        return [...first, ...(await movesOf(page, what, 0, run))];
+      })),
+    );
+  }
+  wrong.push(
+    ...(await eachState(page, ["running"], () =>
+      movesOf(page, "came while dropped", 0, async () => {
+        await page.evaluate((e) => {
+          window.setConnection("reconnecting");
+          window.missEvent(e);
+        }, ASKED);
+        await page.waitForTimeout(200);
+        await page.evaluate(() => window.setConnection("connected"));
+        await page.locator("[data-ask-live]").waitFor({ timeout: 5000 });
+      }),
+    )),
+  );
+  return wrong;
+}
+
+// UI-3 IC3 (U3-44): a card that arrives out of sight, or in another chat, doesn't fade when it comes into view.
+async function outOfSight(page) {
+  await watchMoves(page);
+  const card = page.locator("[data-card]");
+  return [
+    ...(await eachState(page, ["long-chat"], async () => {
+      await page.evaluate(() => {
+        const rows = document.querySelector(".rows");
+        rows.scrollTo(0, rows.scrollHeight / 2);
+      });
+      await page.waitForTimeout(400);
+      return movesOf(page, "scrolled to", 0, async () => {
+        await pushed(page, GATED);
+        await page.waitForTimeout(2000);
+        for (let i = 0; i < 20 && (await card.count()) === 0; i++) {
+          await page.evaluate(() =>
+            document.querySelector(".rows").scrollTo(0, 1e7),
+          );
+          await page.waitForTimeout(100);
+        }
+        await card.waitFor({ timeout: 5000 });
+      });
+    })),
+    ...(await eachState(page, ["table"], async () => {
+      await page.evaluate(() => window.openChat("c2"));
+      await page.waitForTimeout(300);
+      return movesOf(page, "in another chat", 0, async () => {
+        await page.evaluate((e) => window.missEvent(e), GATED);
+        await page.waitForTimeout(500);
+        await page.evaluate(() => window.openChat("c1"));
+        await card.waitFor({ timeout: 5000 });
+      });
+    })),
+  ];
+}
+
+// UI-3 IC3 (U3-45): a second batch 30 ms later neither restarts nor cuts the card's fade.
+async function twoAtOnce(page) {
+  await watchMoves(page);
+  const wrong = await movesOf(page, "the review card", 1, () =>
+    page.evaluate(
+      ([first, second]) => {
+        window.pushEvent(...first);
+        window.setTimeout(() => {
+          window.pushEvent(second);
+        }, 30);
+      },
+      [
+        [FINISHED, REVIEWED],
+        { type: "taskState", taskId: "t2", state: "finished" },
+      ],
+    ),
+  );
+  const seen = await page.locator(".review-card").evaluate((el) => {
+    let least = 1;
+    for (let up = el; up !== null; up = up.parentElement) {
+      least = Math.min(least, Number(getComputedStyle(up).opacity));
+    }
+    return least;
+  });
+  return seen === 1 ? wrong : [...wrong, `the card ends at ${seen}`];
+}
+
+// UI-3 IC4, N3 (U3-46): in the first frame something is drawn, a press on it acts once, and it doesn't move afterwards.
+async function firstFrame(page) {
+  await watchMoves(page);
+  const sent = asks(page);
+  const wrong = [];
+  const PRESSES = [
+    ["running", "[data-ask-live] button", "permission.answer", "push"],
+    ["running", "[data-ask-live] button", "permission.answer", "y"],
+    ["table", '[role="menu"] button', "chat.create", ".sidebar .row-more"],
+    ["review", ".review-card ul .fold", "review.diff", ".review-card .fold"],
+  ];
+  for (const [state, what, method, how] of PRESSES) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await page.evaluate(() => document.activeElement?.blur());
+        const before = sent(method);
+        const [first, last, hit] = await page.evaluate(
+          ([selector, by, event]) =>
+            new Promise((done) => {
+              const live = by === "push" || by === "y";
+              const place = (el) => {
+                const r = el.getBoundingClientRect();
+                return [r.left, r.top, r.width, r.height];
+              };
+              let tries = 0;
+              const frame = () => {
+                const el = document.querySelector(selector);
+                if (el === null) {
+                  tries++;
+                  if (tries > 120) {
+                    done([null, null, false]);
+                  } else {
+                    requestAnimationFrame(frame);
+                  }
+                  return;
+                }
+                const at = place(el);
+                const top = document.elementFromPoint(
+                  at[0] + at[2] / 2,
+                  at[1] + at[3] / 2,
+                );
+                const found = top !== null && el.contains(top);
+                if (by === "y") {
+                  document.body.dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "y", bubbles: true }),
+                  );
+                } else if (found) {
+                  top.dispatchEvent(
+                    new MouseEvent("click", { bubbles: true, detail: 1 }),
+                  );
+                }
+                window.setTimeout(() => {
+                  done([at, el.isConnected ? place(el) : null, found]);
+                }, 300);
+              };
+              if (live) {
+                window.pushEvent(event);
+              } else {
+                document.querySelector(by).click();
+              }
+              requestAnimationFrame(frame);
+            }),
+          [what, how, ASKED],
+        );
+        const count = sent(method) - before;
+        const moved =
+          last !== null && [0, 1].some((i) => Math.abs(first[i] - last[i]) > 1);
+        return [
+          ...(hit ? [] : [`${how}: nothing to press in the first frame`]),
+          ...(count === 1 ? [] : [`${how}: ${method} sent ${count} times`]),
+          ...(moved
+            ? [`${how}: the button went from ${first} to ${last}`]
+            : []),
+        ];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 IC4, A3 (U3-47): nothing moves while an answer streams, while a long chat opens or scrolls, or when a chat with a card opens.
+async function nothingMoves(page) {
+  await watchMoves(page);
+  const words =
+    "Here is a plan.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nThat is all of it, and it goes on for a while so that two hundred pieces are sent.";
+  return [
+    ...(await eachState(page, ["running"], () =>
+      movesOf(page, "streaming", 0, async () => {
+        await pushed(page, {
+          type: "messageStarted",
+          messageId: "m9",
+          role: "model",
+        });
+        for (let i = 0; i < 200; i++) {
+          await pushed(page, {
+            type: "textDelta",
+            messageId: "m9",
+            partIndex: 0,
+            text: words[i % words.length],
+          });
+        }
+      }),
+    )),
+    ...(await movesOf(page, "opening a long chat", 0, async () => {
+      await page.goto(page.url().replace(/s=.*/, "s=long-chat"));
+      await page.waitForTimeout(1500);
+    })),
+    ...(await movesOf(page, "scrolling it", 0, async () => {
+      for (let i = 0; i < 400; i++) {
+        const top = await page.evaluate(() => {
+          const rows = document.querySelector(".rows");
+          rows.scrollBy(0, -rows.clientHeight / 2);
+          return rows.scrollTop;
+        });
+        await page.waitForTimeout(16);
+        if (top <= 0) {
+          break;
+        }
+      }
+    })),
+    ...(await movesOf(page, "opening a chat with a card", 0, async () => {
+      await page.goto(page.url().replace(/s=.*/, "s=chat"));
+      await page.waitForTimeout(1200);
+    })),
+  ];
+}
+
+// UI-3 IC4, N3 (U3-48): the line of a fold with 300 lines under it stays under the pointer in every frame while it opens.
+const foldStays = (where, by) => async (page) => {
+  const live = where === "streaming";
+  const away = where === "middle" || where === "top";
+  await page.goto(
+    page.url().replace(/s=.*/, `s=${live ? "long-chat-live" : "long-chat"}`),
+  );
+  await page.waitForTimeout(1200);
+  if (away) {
+    await page.evaluate(() => {
+      const rows = document.querySelector(".rows");
+      rows.scrollTo(0, rows.scrollHeight / 2);
+    });
+    await page.waitForTimeout(400);
+  }
+  const groups = page.locator(".tool-group .fold");
+  const mid = Math.floor((await groups.count()) / 2);
+  await (away ? groups.nth(mid) : groups.last()).click();
+  await page.waitForTimeout(400);
+  const line = page.locator(".row.tool .fold").last();
+  if ((await line.count()) === 0) {
+    return ["no tool line"];
+  }
+  if (where === "top") {
+    await line.evaluate((el) => {
+      const rows = document.querySelector(".rows");
+      rows.scrollBy(
+        0,
+        el.getBoundingClientRect().top - rows.getBoundingClientRect().top,
+      );
+    });
+    await page.waitForTimeout(300);
+  }
+  const held = await line.elementHandle();
+  const box = await held.boundingBox();
+  const spot = [box.x + 30, box.y + box.height / 2];
+  await page.mouse.move(...spot);
+  await held.evaluate((el) => {
+    window.tops = [];
+    const start = performance.now();
+    const frame = () => {
+      window.tops.push(el.isConnected ? el.getBoundingClientRect().top : 1e6);
+      if (performance.now() - start < 700) {
+        requestAnimationFrame(frame);
+      }
+    };
+    frame();
+  });
+  if (by === "Enter") {
+    await held.evaluate((el) => {
+      el.focus({ preventScroll: true });
+    });
+    await page.keyboard.press("Enter");
+  } else {
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(900);
+  return held.evaluate((el, [x, y]) => {
+    const { tops } = window;
+    const far = Math.max(...tops.map((t) => Math.abs(t - tops[0])));
+    const tall = document.querySelector(".tool-detail")?.scrollHeight ?? 0;
+    return [
+      ...(el.getAttribute("aria-expanded") === "true" ? [] : ["not open"]),
+      ...(tops.length > 20 ? [] : [`only ${tops.length} frames`]),
+      ...(far <= 1 ? [] : [`the line moved by ${far}`]),
+      ...(el.contains(document.elementFromPoint(x, y))
+        ? []
+        : ["the pointer is off the line"]),
+      ...(tall > 200 ? [] : [`the content is ${tall} tall`]),
+    ];
+  }, spot);
+};
+
+// UI-3 step 4. SEEN: has a size, lies wholly in the window, and is what a click at its centre and near each corner meets.
+function installSeen() {
+  window.seen = (el, name) => {
+    if (el === null || el === undefined) {
+      return [`${name}: not on the page`];
+    }
+    const r = el.getBoundingClientRect();
+    const inside =
+      r.width > 0 &&
+      r.height > 0 &&
+      r.left >= -0.5 &&
+      r.top >= -0.5 &&
+      r.right <= window.innerWidth + 0.5 &&
+      r.bottom <= window.innerHeight + 0.5;
+    const spots = [
+      [0.5, 0.5],
+      [0.12, 0.2],
+      [0.88, 0.2],
+      [0.12, 0.8],
+      [0.88, 0.8],
+    ].map(([x, y]) =>
+      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y),
+    );
+    const top = spots.find((t) => t === null || !el.contains(t));
+    if (inside && top === undefined) {
+      return [];
+    }
+    const at = [r.left, r.top, r.right, r.bottom].map(Math.round).join(" ");
+    return [
+      `${name}: at ${at}${top === undefined ? "" : `, under ${top?.className || top?.tagName}`}`,
+    ];
+  };
+  // What scrolls on settings and the form: the body, or in a low window (NL5) the page around it.
+  window.settingsView = () => {
+    const all = document.querySelector(".settings-scroll");
+    return all !== null && getComputedStyle(all).overflowY === "auto"
+      ? all
+      : document.querySelector(".settings-body");
+  };
+  window.byName = (name, root = document) =>
+    [...root.querySelectorAll("button")].find(
+      (b) =>
+        (b.getAttribute("aria-label") ?? b.textContent).trim() === name ||
+        b.textContent.replace(/\s+/g, " ").trim() === name,
+    );
+  // FITS: nothing scrolls sideways, and no control passes the window's edge.
+  window.fits = () => {
+    const wrong = [];
+    for (const el of [
+      document.documentElement,
+      document.body,
+      document.querySelector(".main"),
+    ]) {
+      if (el.scrollWidth > el.clientWidth) {
+        wrong.push(
+          `${el.tagName} scrolls sideways: ${el.scrollWidth} in ${el.clientWidth}`,
+        );
+      }
+    }
+    for (const el of document.querySelectorAll("button, textarea, input")) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || el.closest("pre, table, .tool-detail") !== null) {
+        continue;
+      }
+      if (r.left < -0.5 || r.right > window.innerWidth + 0.5) {
+        wrong.push(
+          `${el.getAttribute("aria-label") ?? el.textContent.slice(0, 30)} is ${r.left} to ${r.right}`,
+        );
+      }
+    }
+    return wrong;
+  };
+}
+
+const say = (what, list) => list.map((w) => `${what}: ${w}`);
+const textSize = async (page, px) => {
+  await page.evaluate((size) => {
+    document.documentElement.style.fontSize = size;
+  }, `${px}px`);
+  await page.waitForTimeout(250);
+};
+const resize = async (page, width, height) => {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(200);
+};
+const goTo = async (page, s, px) => {
+  await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+  await page.waitForTimeout(900);
+  if (px !== undefined) {
+    await textSize(page, px);
+  }
+};
+const slideOver = async (page) => {
+  await page.keyboard.press("Control+b");
+  await page.waitForTimeout(350);
+};
+const sideNow = (page) =>
+  page.evaluate(() => {
+    const bar = document.querySelector(".sidebar");
+    const main = document.querySelector(".main");
+    return bar === null
+      ? main.inert
+        ? "gone, page off"
+        : "hidden"
+      : main.inert
+        ? "over"
+        : main.getBoundingClientRect().left >=
+            bar.getBoundingClientRect().right - 1
+          ? "beside"
+          : "over, page on";
+  });
+const isSide = async (page, what, want) => {
+  const got = await sideNow(page);
+  return got === want ? [] : [`${what}: the sidebar is ${got}, not ${want}`];
+};
+const focusIn = (page, selector) =>
+  page.evaluate((s) => document.activeElement?.closest(s) != null, selector);
+
+// NL1 (U3-51 to U3-54): the limit from both sides, larger text with no resize, a hidden sidebar still counted, and its width.
+async function narrowLimit(page) {
+  const wrong = [];
+  const add = async (what, want) =>
+    wrong.push(...(await isSide(page, what, want)));
+  for (const [px, limit, others] of [
+    [14, 820, [720]],
+    [21, 1230, []],
+    [28, 1640, [1440, 1000]],
+  ]) {
+    for (const [w, want] of [
+      [limit, "beside"],
+      [limit - 1, "hidden"],
+      [limit, "beside"],
+      ...others.map((o) => [o, "hidden"]),
+    ]) {
+      await resize(page, w, 700);
+      await textSize(page, px);
+      await add(`${w} at ${px}`, want);
+    }
+    for (const [w, want] of [
+      [limit, "beside"],
+      [limit - 1, "hidden"],
+    ]) {
+      await resize(page, w, 700);
+      await page.addInitScript((size) => {
+        document.documentElement?.style.setProperty("font-size", size);
+      }, `${px}px`);
+      await page.reload();
+      await page.waitForTimeout(700);
+      await textSize(page, px);
+      await add(`loaded at ${w} at ${px}`, want);
+    }
+  }
+  await resize(page, 1000, 700);
+  await textSize(page, 14);
+  await add("1000 at 100%", "beside");
+  await textSize(page, 28);
+  await add("the text doubled", "hidden");
+  wrong.push(...(await page.evaluate(() => window.fits())));
+  await textSize(page, 14);
+  await add("and back", "beside");
+  await page.keyboard.press("Control+b");
+  await resize(page, 800, 700);
+  await add("hidden, then 800", "hidden");
+  const wide = () =>
+    page.locator(".main").evaluate((el) => el.getBoundingClientRect().width);
+  const before = await wide();
+  await slideOver(page);
+  await add("Ctrl+B at 800", "over");
+  if ((await wide()) !== before) {
+    wrong.push("the page changed its width under the sidebar");
+  }
+  await page.keyboard.press("Escape");
+  for (const [px, want] of [
+    [14, 260],
+    [28, 520],
+    [42, 672],
+  ]) {
+    await resize(page, 720, 480);
+    await textSize(page, px);
+    await slideOver(page);
+    const [width, out] = await page.evaluate(() => {
+      const bar = document.querySelector(".sidebar");
+      const right = bar.getBoundingClientRect().right;
+      return [
+        bar.getBoundingClientRect().width,
+        [...bar.querySelectorAll("button, .state, .chat-title")]
+          .filter((el) => el.getBoundingClientRect().right > right + 0.5)
+          .map((el) => el.textContent.slice(0, 20)),
+      ];
+    });
+    if (Math.abs(width - want) > 1) {
+      wrong.push(`at ${px} it is ${width} wide, not ${want}`);
+    }
+    if (out.length > 0) {
+      wrong.push(`at ${px} outside it: ${out.join()}`);
+    }
+    await page.mouse.click(720 - 24, 240);
+    await page.waitForTimeout(150);
+    await add(`a click beside it at ${px}`, "hidden");
+  }
+  return wrong;
+}
+
+// NL2, IC4 (U3-55): loaded narrow, the sidebar is in no frame and nothing moves.
+async function startsHidden(page) {
+  await page.addInitScript(() => {
+    window.drawn = 0;
+    const frame = () => {
+      window.drawn +=
+        document.querySelector(".sidebar, .under-sidebar") === null ? 0 : 1;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await watchMoves(page);
+  return eachState(page, ["table", "settings", "empty"], () =>
+    page.evaluate(() => [
+      ...(window.drawn === 0 ? [] : [`drawn in ${window.drawn} frames`]),
+      ...window.takeMoves().map((m) => `${m.el} moves`),
+      ...window.seen(
+        window.byName("Show sidebar (Ctrl+B)"),
+        "Show sidebar (Ctrl+B)",
+      ),
+    ]),
+  );
+}
+
+// NL2, NL2a (U3-56, 60, 61, Q24): it lies over an unmoved page, and a press on the layer meets nothing below.
+async function liesOver(page) {
+  const wrong = [];
+  const sent = asks(page);
+  const rects = () =>
+    page.evaluate(() =>
+      [".chat", ".rows", ".composer", ".row-slot"].map((s) => {
+        const r = document.querySelector(s).getBoundingClientRect();
+        return [r.left, r.top, r.width, r.height].map(Math.round).join(" ");
+      }),
+    );
+  const before = (await rects()).join();
+  for (const open of [
+    () => slideOver(page),
+    () => page.getByRole("button", { name: "Show sidebar (Ctrl+B)" }).click(),
+  ]) {
+    await open();
+    await page.waitForTimeout(350);
+    wrong.push(...(await isSide(page, "opened", "over")));
+    wrong.push(
+      ...(await page.evaluate(() => {
+        const bad = window.seen(window.byName("Close"), "Close");
+        const layer = document.querySelector(".under-sidebar");
+        for (const [x, y] of [
+          [window.innerWidth - 10, 10],
+          [window.innerWidth - 10, window.innerHeight - 5],
+        ]) {
+          if (document.elementFromPoint(x, y) !== layer) {
+            bad.push(`no layer at ${x}, ${y}`);
+          }
+        }
+        return bad;
+      })),
+    );
+    if ((await rects()).join() !== before) {
+      wrong.push(`the page moved: ${await rects()}, was ${before}`);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(150);
+    if ((await rects()).join() !== before) {
+      wrong.push("the page moved after closing");
+    }
+  }
+  await goTo(page, "many-chats");
+  await slideOver(page);
+  const top = () =>
+    page.evaluate(() => document.querySelector(".rows").scrollTop);
+  const was = await top();
+  const box = await page.locator(".sidebar").boundingBox();
+  await page.mouse.move(box.x + 100, box.y + 200);
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.wheel(0, 400);
+  }
+  await page.waitForTimeout(200);
+  if ((await top()) !== was) {
+    wrong.push("scrolling the sidebar scrolled the chat");
+  }
+  await page.mouse.click(700, 240);
+  // Each press lands where the page's own button lies once the sidebar is gone.
+  for (const [state, name, method] of [
+    ["chat", "Allow once Y", "permission.answer"],
+    ["running", "Stop", "chat.cancel"],
+    ["table", "Send", "chat.send"],
+    ["table", "Show sidebar (Ctrl+B)", null],
+  ]) {
+    for (const twice of [false, true]) {
+      await goTo(page, state);
+      if (name === "Send") {
+        await page.locator(".composer textarea").fill("hello");
+      }
+      if (name === "Allow once Y") {
+        await page.evaluate(() => {
+          window.byName("Allow once Y").scrollIntoView({ block: "center" });
+        });
+        await page.waitForTimeout(150);
+      }
+      const at = await page.evaluate((n) => {
+        const el = window.byName(n);
+        const pane = document.querySelector(".sidebar-probe");
+        pane?.remove();
+        const r = el.getBoundingClientRect();
+        return [r.right - 4, r.top + r.height / 2];
+      }, name);
+      const spot = at[0] > 270 ? at : null;
+      const calls = method === null ? 0 : sent(method);
+      await slideOver(page);
+      if (spot === null) {
+        await page.evaluate(() => {
+          document.querySelector(".sidebar").style.width = "8px";
+        });
+      }
+      await page.mouse.click(...at, twice ? { clickCount: 2 } : {});
+      await page.waitForTimeout(250);
+      const what = `${name}, ${twice ? "double" : "one"} click`;
+      wrong.push(...(await isSide(page, what, "hidden")));
+      if (method !== null && sent(method) !== calls) {
+        wrong.push(`${what}: ${method} was sent`);
+      }
+      if (
+        method !== null &&
+        (await page.evaluate(
+          (n) => document.activeElement === window.byName(n),
+          name,
+        ))
+      ) {
+        wrong.push(`${what}: the button has focus`);
+      }
+      if (method !== null && !twice) {
+        await page.waitForTimeout(600);
+        await page.mouse.click(...at);
+        await page.waitForTimeout(250);
+        if (sent(method) !== calls + 1) {
+          wrong.push(`${what}: a separate click sent ${sent(method) - calls}`);
+        }
+      }
+    }
+  }
+  return wrong;
+}
+
+// NL2, NL2a (U3-57 by key, 62, 63, 65): real keys: Enter and Space close, Tab stays inside, a held key reaches nothing.
+async function sidebarKeys(page) {
+  const wrong = [];
+  const sent = asks(page);
+  const add = async (what, want) =>
+    wrong.push(...(await isSide(page, what, want)));
+  for (const key of ["Enter", "Space"]) {
+    await slideOver(page);
+    await page.getByRole("button", { name: "Close", exact: true }).focus();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(150);
+    await add(`${key} on Close`, "hidden");
+  }
+  await slideOver(page);
+  await page.locator('[data-chat="c2"] .chat-row').focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(300);
+  await add("Enter on a row", "hidden");
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press("Tab");
+  if (await focusIn(page, "body > :not(#root)")) {
+    wrong.push("Tab leaves the page after closing");
+  }
+  // Esc with the dialog, the menu and then neither.
+  await goTo(page, "running");
+  await slideOver(page);
+  const more = page
+    .locator('[data-chat="c2"]')
+    .getByRole("button", { name: /^More for/ });
+  await more.focus();
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Delete chat" }).click();
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  if ((await page.locator("dialog[open]").count()) > 0) {
+    wrong.push("Esc left the dialog open");
+  }
+  await add("Esc on the dialog", "over");
+  if (!(await focusIn(page, ".sidebar"))) {
+    wrong.push("after the dialog, focus isn't in the sidebar");
+  }
+  await more.focus();
+  await more.press("Enter");
+  await page.waitForTimeout(150);
+  await page.keyboard.down("Escape");
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.down("Escape");
+    await page.waitForTimeout(20);
+  }
+  await page.keyboard.up("Escape");
+  await add("Esc held on the menu", "over");
+  if ((await page.locator('[role="menu"]').count()) > 0) {
+    wrong.push("Esc left the menu open");
+  }
+  await page.keyboard.down("Escape");
+  for (let i = 0; i < 20; i++) {
+    await page.keyboard.down("Escape");
+    await page.waitForTimeout(20);
+  }
+  await page.keyboard.up("Escape");
+  await add("Esc held", "hidden");
+  if (sent("chat.cancel") !== 0) {
+    wrong.push("a held Esc stopped the answer");
+  }
+  for (const s of ["table", "many-chats"]) {
+    for (const key of ["Tab", "Shift+Tab"]) {
+      await goTo(page, s);
+      await slideOver(page);
+      const at = new Set();
+      for (let i = 0; i < 100; i++) {
+        await page.keyboard.press(key);
+        if (!(await focusIn(page, ".sidebar"))) {
+          wrong.push(`${s}: ${key} ${i + 1} left the sidebar`);
+          break;
+        }
+        at.add(
+          await page.evaluate(() =>
+            [...document.querySelectorAll("button")].indexOf(
+              document.activeElement,
+            ),
+          ),
+        );
+      }
+      const stops = await page.locator(".sidebar button:enabled").count();
+      if (at.size < Math.min(stops, s === "table" ? stops : 100)) {
+        wrong.push(`${s}: ${key} met ${at.size} of ${stops}`);
+      }
+    }
+    const reached = await page.evaluate(() => {
+      const el = document.querySelector(".composer textarea");
+      el.focus();
+      return document.activeElement === el;
+    });
+    if (reached) {
+      wrong.push(`${s}: a script's focus() reaches the composer`);
+    }
+    const cdp = await page.context().newCDPSession(page);
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    if (
+      nodes.some(
+        (n) =>
+          !n.ignored &&
+          ["main", "contentinfo", "textbox"].includes(n.role?.value),
+      )
+    ) {
+      wrong.push(`${s}: the page is in the accessibility tree`);
+    }
+  }
+  if (sent("chat.setMode") !== 0) {
+    wrong.push("Shift+Tab changed the mode");
+  }
+  // A held Enter closes the sidebar and reaches nothing under it.
+  for (const from of ["Close", "row"]) {
+    await goTo(page, "chat");
+    if (from === "row") {
+      await page.evaluate(() => window.openChat("c2"));
+      await page.waitForTimeout(300);
+    } else {
+      await page.locator("[data-ask-live] button").first().focus();
+    }
+    await slideOver(page);
+    await (
+      from === "row"
+        ? page.locator('[data-chat="c1"] .chat-row')
+        : page.getByRole("button", { name: "Close", exact: true })
+    ).focus();
+    for (const key of ["Enter"]) {
+      for (let i = 0; i < 60; i++) {
+        await page.keyboard.down(key);
+        await page.waitForTimeout(30);
+      }
+      await page.keyboard.up(key);
+    }
+    await add(`Enter held on ${from}`, "hidden");
+    if (sent("permission.answer") !== 0) {
+      wrong.push(`Enter held on ${from} answered the card`);
+    }
+  }
+  return wrong;
+}
+
+// NL2, NL2a (U3-67, 68): a dialog comes up over it, works, and leaves it as it was; the live regions stay on.
+async function dialogsOver(page) {
+  const wrong = [];
+  const cover = {
+    "a project question": {
+      start: (p) => p.evaluate(() => window.askProject()),
+      close: "New project",
+    },
+    Delete: {
+      start: async (p) => {
+        await p
+          .locator('[data-chat="c2"]')
+          .getByRole("button", { name: /^More for/ })
+          .click();
+        await p.getByRole("menuitem", { name: "Delete chat" }).click();
+      },
+      close: "Cancel",
+    },
+  };
+  for (const [what, { start, close }] of Object.entries(cover)) {
+    await goTo(page, "table");
+    await slideOver(page);
+    await start(page);
+    await page.waitForTimeout(300);
+    wrong.push(
+      ...say(
+        what,
+        await page.evaluate(() => {
+          const dialog = document.querySelector("dialog[open]");
+          if (dialog === null) {
+            return ["no dialog"];
+          }
+          return [
+            ...[...dialog.querySelectorAll("button")].flatMap((b) =>
+              window.seen(b, b.textContent.slice(0, 20)),
+            ),
+            ...[...document.querySelectorAll("[aria-live]")]
+              .filter((el) => el.closest("[inert], [aria-hidden=true]"))
+              .map(() => "a live region is off"),
+          ];
+        }),
+      ),
+    );
+    await page
+      .locator("dialog[open]")
+      .getByRole("button", { name: close })
+      .click();
+    await page.waitForTimeout(200);
+    const side = await sideNow(page);
+    const where = side === "over" ? ".sidebar" : ".main";
+    if (!["over", "hidden"].includes(side) || !(await focusIn(page, where))) {
+      wrong.push(`after ${what}: ${side}, and the focus isn't in ${where}`);
+    }
+  }
+  return wrong;
+}
+
+// NL3, N3 (U3-72): 40 crossings of the limit while an answer streams and things arrive lose and double nothing.
+async function resizeWhileLive(page) {
+  const wrong = [];
+  for (const middle of [false, true]) {
+    await goTo(page, "running");
+    await page.locator(".composer textarea").fill("half a thought");
+    await page.evaluate(() => {
+      const el = document.querySelector(".composer textarea");
+      el.focus();
+      el.setSelectionRange(4, 4);
+    });
+    if (middle) {
+      await page.evaluate(() => {
+        const rows = document.querySelector(".rows");
+        rows.scrollTop = rows.scrollHeight / 2;
+      });
+      await page.waitForTimeout(200);
+    }
+    const topRow = () =>
+      page.evaluate(() => {
+        const pane = document.querySelector(".rows").getBoundingClientRect();
+        return [...document.querySelectorAll(".row-slot")]
+          .map((el) => [el.dataset.index, el.getBoundingClientRect()])
+          .sort((a, b) => a[1].top - b[1].top)
+          .find(([, r]) => r.bottom > pane.top + 1)[0];
+      });
+    const first = await topRow();
+    await page.evaluate((ask) => {
+      window.pushEvent({
+        type: "messageStarted",
+        messageId: "live",
+        role: "model",
+      });
+      let n = 0;
+      const timer = setInterval(() => {
+        window.pushEvent({
+          type: "textDelta",
+          messageId: "live",
+          partIndex: 0,
+          text: `p${n} `,
+        });
+        n++;
+        if (n === 20) {
+          window.pushToApp("chat.queueChanged", {
+            chatId: "c1",
+            pending: [
+              {
+                queueId: "z1",
+                spans: [{ text: "one waiting message", origin: "typed" }],
+              },
+            ],
+            returned: [],
+          });
+        }
+        if (n === 30) {
+          for (const state of ["running", "idle"]) {
+            window.pushToApp("chat.stateChanged", {
+              chatId: "c2",
+              state,
+              lastSeq: state === "idle" ? 902 : 901,
+              pendingAsk: false,
+            });
+          }
+        }
+        if (n === 45) {
+          window.setConnection("reconnecting");
+        }
+        if (n === 55) {
+          window.setConnection("connected");
+        }
+        if (n === 100) {
+          clearInterval(timer);
+          window.pushEvent({
+            type: "partEnd",
+            messageId: "live",
+            partIndex: 0,
+          });
+          window.pushEvent(ask);
+          window.liveDone = true;
+        }
+      }, 20);
+    }, ASKED);
+    for (let i = 0; i < 20; i++) {
+      await page.setViewportSize({ width: 760, height: 700 });
+      await page.waitForTimeout(40);
+      await page.setViewportSize({ width: 900, height: 700 });
+      await page.waitForTimeout(40);
+    }
+    await page.waitForFunction(() => window.liveDone === true);
+    await page.waitForTimeout(700);
+    const what = middle ? "in the middle" : "at the end";
+    const now = await page.evaluate(() => {
+      const rows = document.querySelector(".rows");
+      const box = document.querySelector(".composer textarea");
+      return {
+        gap: rows.scrollHeight - rows.scrollTop - rows.clientHeight,
+        text: box.value,
+        caret: box.selectionStart,
+        focus: document.activeElement === box,
+        queued: document.querySelectorAll(".queued li").length,
+      };
+    });
+    wrong.push(...(await isSide(page, what, "beside")));
+    if (now.text !== "half a thought" || now.caret !== 4 || !now.focus) {
+      wrong.push(`${what}: the composer has ${JSON.stringify(now)}`);
+    }
+    if (now.queued !== 1) {
+      wrong.push(`${what}: ${now.queued} waiting messages`);
+    }
+    if (middle ? (await topRow()) !== first : now.gap > 32) {
+      wrong.push(`${what}: moved, ${now.gap} from the end`);
+    }
+    await page.evaluate(() => {
+      document.querySelector(".rows").scrollTop = 1e7;
+    });
+    await page.waitForTimeout(400);
+    const got = await page.evaluate(() => ({
+      cards: document.querySelectorAll("[data-ask-live]").length,
+      pieces: (
+        [...document.querySelectorAll(".row.model")]
+          .map((el) => el.textContent)
+          .find((t) => t.includes("p0 ")) ?? ""
+      ).match(/p\d+/g),
+      dot: document.querySelector('[data-chat="c2"] .finished-dot') !== null,
+    }));
+    const whole = Array.from({ length: 100 }, (_, i) => `p${i}`).join();
+    if ((got.pieces ?? []).join() !== whole) {
+      wrong.push(`${what}: the text has ${got.pieces?.length} pieces`);
+    }
+    if (got.cards !== 1 || !got.dot) {
+      wrong.push(`${what}: ${got.cards} cards, dot ${got.dot}`);
+    }
+    const sent = asks(page);
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press("y");
+    await page.waitForTimeout(150);
+    if (sent("permission.answer") !== 1) {
+      wrong.push(`${what}: y sent ${sent("permission.answer")}`);
+    }
+  }
+  return wrong;
+}
+
+// NL2, N2 (U3-74): the page is darker under the layer and the sidebar isn't; under forced colours it is opaque with an edge.
+const layerLooks = (forced) => async (page) => {
+  const pixel = async (x, y) => {
+    const shot = await page.screenshot({
+      clip: { x, y, width: 1, height: 1 },
+    });
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, shot.toString("base64"));
+  };
+  const sum = (c) => c[0] + c[1] + c[2];
+  const spot = [716, 120];
+  const before = sum(await pixel(...spot));
+  const wanted = await page.evaluate(() => window.tokenColour("--sidebar-bg"));
+  await slideOver(page);
+  const wrong = [];
+  const after = sum(await pixel(...spot));
+  if (!forced && after >= before) {
+    wrong.push(`the page went from ${before} to ${after}`);
+  }
+  const look = await page.evaluate(() => {
+    const css = getComputedStyle(document.querySelector(".sidebar"));
+    return {
+      bg: css.backgroundColor,
+      edge: css.borderRightStyle !== "none" && parseFloat(css.borderRightWidth),
+      opacity: css.opacity,
+    };
+  });
+  if (
+    /rgba\(.*, 0(\.\d+)?\)|transparent/.test(look.bg) ||
+    look.opacity !== "1"
+  ) {
+    wrong.push(`the sidebar is see-through: ${look.bg}`);
+  }
+  if (!(look.edge > 0)) {
+    wrong.push("the sidebar has no edge toward the page");
+  }
+  return wanted === undefined ? ["no sidebar colour"] : wrong;
+};
+
+const SIZES = [
+  [720, 480, 14],
+  [1000, 700, 14],
+  [1440, 900, 14],
+  [2560, 1440, 14],
+  [720, 480, 28],
+  [1000, 700, 28],
+  [2560, 1440, 28],
+  [720, 1440, 14],
+  [2560, 480, 14],
+  [720, 1440, 28],
+  [2560, 480, 28],
+];
+const BOX = ".composer textarea";
+const showing = (...names) => names;
+
+// NL4 (U3-75): a state, what to do there, and what must be SEEN at the page's top and at its end.
+const PASS_MARK = [
+  ["table", showing(BOX, "Send"), (p) => p.locator(BOX).fill(lines(30))],
+  ["running", showing(BOX, "Stop")],
+  ["long-path", showing(BOX, "Stop")],
+  ["setup", showing(BOX, "Send")],
+  ["chat", showing(BOX, "Stop")],
+  ["init", showing(BOX, "Stop")],
+  ["gate-card", showing(BOX, "Send")],
+  ["review-folded", showing(BOX, "Send")],
+  ["review-open", showing(BOX, "Send")],
+  ["review", showing(BOX, "Send")],
+  [
+    "table",
+    showing(BOX, "Send"),
+    (p) => pressed(p, "Discard").click(),
+    undefined,
+    "Cancel",
+  ],
+  ["stopped", showing(BOX, "Send")],
+  ["read-only", showing(BOX, "Send")],
+  ["installing", showing(BOX)],
+  ["installed", showing(BOX, "Send")],
+  ["onboarding", showing("Stop")],
+  ["draft", []],
+  ["deleted", []],
+  ["empty", showing("New chat Ctrl+N")],
+  [
+    "settings",
+    showing("Save"),
+    (p) => p.getByLabel("Completion criteria").fill("changed"),
+  ],
+  ["settings-held-2", showing("Save"), undefined, "Acknowledge"],
+  ["settings-unreadable", []],
+  ["form", showing("Accept")],
+  ["form-again", showing("Accept")],
+];
+
+const passMark = (states) => async (page) => {
+  const { width, height } = page.viewportSize();
+  const px = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  const wrong = [];
+  for (const [state, wanted, act, atTop, opened] of states) {
+    await goTo(page, state, px);
+    await act?.(page);
+    await page.waitForTimeout(200);
+    if (opened !== undefined) {
+      wrong.push(
+        ...say(
+          `${width}x${height} at ${px}, ${state}`,
+          await page.evaluate(
+            (n) =>
+              window.seen(
+                window.byName(n, document.querySelector(".main")),
+                `${n} as it opens`,
+              ),
+            opened,
+          ),
+        ),
+      );
+    }
+    for (const end of ["top", "end"]) {
+      await page.evaluate((e) => {
+        for (const s of [".rows", ".settings-body", ".settings-scroll"]) {
+          const el = document.querySelector(s);
+          if (el !== null) {
+            el.scrollTop = e === "top" ? 0 : 1e7;
+          }
+        }
+      }, end);
+      await page.waitForTimeout(120);
+      wrong.push(
+        ...say(
+          `${width}x${height} at ${px}, ${state}, ${end}`,
+          await page.evaluate(
+            ([names, first]) => [
+              ...window.fits(),
+              ...names.flatMap((n) =>
+                window.seen(
+                  n.startsWith(".")
+                    ? document.querySelector(n)
+                    : window.byName(n, document.querySelector(".main")),
+                  n,
+                ),
+              ),
+              ...window.seen(
+                document.querySelector(".sidebar-toggle"),
+                "the sidebar button",
+              ),
+              ...(first === undefined
+                ? []
+                : window.seen(
+                    window.byName(first, document.querySelector(".main")),
+                    first,
+                  )),
+            ],
+            [wanted, end === "top" ? atTop : undefined],
+          ),
+        ),
+      );
+    }
+    const where = new Set();
+    for (let i = 0; i < 60; i++) {
+      await page.keyboard.press("Tab");
+      await page.waitForTimeout(30);
+      const bad = await page.evaluate(() => {
+        const el = document.activeElement;
+        if (el === null || el === document.body) {
+          return [null, []];
+        }
+        const id = [...document.querySelectorAll("*")].indexOf(el);
+        const tall = el.getBoundingClientRect().height;
+        return [
+          id,
+          tall > window.innerHeight / 2
+            ? []
+            : window.seen(
+                el.querySelector(".chat-title") ?? el,
+                `focus on ${(el.getAttribute("aria-label") ?? el.textContent).slice(0, 25)}`,
+              ),
+        ];
+      });
+      if (bad[0] === null || where.has(bad[0])) {
+        break;
+      }
+      where.add(bad[0]);
+      wrong.push(...say(`${width}x${height} at ${px}, ${state}`, bad[1]));
+    }
+  }
+  return wrong;
+};
+
+// NL4, NL5 (U3-76): the worst pile, then a card, the Delete dialog and the open sidebar on it.
+async function worstPile(page) {
+  const wrong = [];
+  for (const [w, h, px] of SIZES) {
+    await resize(page, w, h);
+    await goTo(page, "waiting-two", px);
+    const at = `${w}x${h} at ${px}`;
+    const look = async (what, names) =>
+      wrong.push(
+        ...say(
+          `${at}, ${what}`,
+          await page.evaluate(
+            (list) => [
+              ...window.fits(),
+              ...list.flatMap((n) =>
+                window.seen(
+                  n.startsWith(".")
+                    ? document.querySelector(n)
+                    : window.byName(n),
+                  n,
+                ),
+              ),
+            ],
+            names,
+          ),
+        ),
+      );
+    await look("the pile", [BOX, "Stop"]);
+    await pushed(page, ASKED);
+    await page.waitForTimeout(250);
+    await look("with a card", [BOX, "Stop"]);
+    if ((await sideNow(page)) === "hidden") {
+      await slideOver(page);
+      await look("with the sidebar", ["Close"]);
+      wrong.push(
+        ...say(
+          at,
+          await page.evaluate(() =>
+            window.seen(
+              document.activeElement.querySelector(".chat-title"),
+              "the focused row",
+            ),
+          ),
+        ),
+      );
+    }
+    await page
+      .locator('[data-chat="c1"]')
+      .getByRole("button", { name: /^More for/ })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete chat" }).click();
+    await page.waitForTimeout(200);
+    wrong.push(
+      ...say(
+        `${at}, the dialog`,
+        await page.evaluate(() => [
+          ...window.seen(
+            window.byName("Cancel", document.querySelector("dialog[open]")),
+            "Cancel",
+          ),
+          ...(document.activeElement?.textContent === "Cancel"
+            ? []
+            : ["Cancel doesn't have focus"]),
+        ]),
+      ),
+    );
+  }
+  return wrong;
+}
+
+// NL5 (U3-77): in a new chat the start text goes first, then the workspace line, then the composer's rows, the same way back.
+async function givesWay(page) {
+  const wrong = [];
+  const now = () =>
+    page.evaluate(() => {
+      const text = document.querySelector(".new-chat-text");
+      const pane = document.querySelector(".rows").getBoundingClientRect();
+      const gone = (el) => {
+        if (el === null) {
+          return true;
+        }
+        const r = el.getBoundingClientRect();
+        return r.height < 1;
+      };
+      const cut = (el) => {
+        const r = el.getBoundingClientRect();
+        return r.top < pane.top - 1 || r.bottom > pane.bottom + 1;
+      };
+      const line = document.querySelector(".ws-line");
+      const box = document.querySelector(".composer textarea");
+      const css = getComputedStyle(box);
+      const row = parseFloat(css.lineHeight);
+      const height =
+        box.clientHeight -
+        parseFloat(css.paddingTop) -
+        parseFloat(css.paddingBottom);
+      const most = Math.min(10 * row, 0.4 * window.innerHeight);
+      return {
+        S: gone(text) || [...text.children].some(cut),
+        W:
+          line === null ||
+          !line.textContent.includes("private copy") ||
+          gone([...line.querySelectorAll("span")][0] ?? line),
+        C: height < most - 1,
+      };
+    });
+  for (const w of [720, 1000]) {
+    for (const px of [14, 28]) {
+      await resize(page, w, 1000);
+      await goTo(page, "new-ready", px);
+      await page.locator(BOX).fill(lines(10));
+      await page.waitForTimeout(150);
+      const down = {};
+      const heights = Array.from({ length: 53 }, (_, i) => 1000 - i * 10);
+      for (const h of heights) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(50);
+        const got = await now();
+        down[h] = JSON.stringify(got);
+        if (h === 1000 && px === 14 && (got.S || got.W)) {
+          wrong.push(`${w} at ${px}: nothing to look at`);
+        }
+        if ((got.C && !got.W) || (got.W && !got.S)) {
+          wrong.push(`${w}x${h} at ${px}: ${down[h]}`);
+        }
+        if (w === 1000 && h === 800 && px === 14 && (got.S || got.W || got.C)) {
+          wrong.push(`1000x800 at 100% gave way: ${down[h]}`);
+        }
+      }
+      for (const h of heights.reverse()) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(50);
+        const got = JSON.stringify(await now());
+        if (got !== down[h]) {
+          wrong.push(`${w}x${h} at ${px} going up: ${got}, was ${down[h]}`);
+        }
+      }
+    }
+  }
+  return wrong;
+}
+
+// NL5 (U3-78): at SMALL the workspace line's toggle opens all it says, and closes it again.
+async function peeks(page) {
+  const wrong = [];
+  for (const [state, words] of [
+    ["table", ["main", "e0b0976"]],
+    ["read-only", ["read"]],
+    ["installed", ["install"]],
+  ]) {
+    await goTo(page, state, 28);
+    const see = () =>
+      page.evaluate(() => {
+        const button = [
+          ...document.querySelectorAll(".chat-header button"),
+        ].find(
+          (b) =>
+            b.hasAttribute("aria-expanded") &&
+            b.getBoundingClientRect().height > 0,
+        );
+        button?.scrollIntoView({ block: "nearest" });
+        return [
+          button === undefined
+            ? ["no toggle"]
+            : window.seen(button, button.textContent),
+          button?.textContent,
+          document.querySelector(".chat-header").innerText,
+        ];
+      });
+    const [bad, name] = await see();
+    wrong.push(...say(state, bad));
+    if (name !== "Details") {
+      wrong.push(`${state}: the toggle is named ${name}`);
+      continue;
+    }
+    const press = async () => {
+      await page
+        .locator(".chat-header button[aria-expanded]:visible")
+        .first()
+        .click();
+      await page.waitForTimeout(150);
+    };
+    await press();
+    const [, , open] = await see();
+    for (const word of words) {
+      if (!open.toLowerCase().includes(word)) {
+        wrong.push(`${state}: open, it doesn't say "${word}"`);
+      }
+    }
+    await press();
+    const [, again] = await see();
+    if (again !== "Details") {
+      wrong.push(`${state}: it doesn't close`);
+    }
+  }
+  return wrong;
+}
+
+// NL5 (U3-79): the notice, the changed-settings line and the waiting messages share one scroll, with Stop outside it.
+async function oneArea(page) {
+  const wrong = [];
+  const sent = asks(page);
+  const small = [
+    [720, 480, 14],
+    [720, 480, 28],
+  ];
+  for (const [w, h, px] of small) {
+    for (const state of ["waiting-two", "waiting-long"]) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} at ${px}`;
+      const got = await page.evaluate(() => {
+        const scrolls = (el) => {
+          const { overflowY } = getComputedStyle(el);
+          return /auto|scroll/.test(overflowY);
+        };
+        const parts = [
+          ".queued",
+          ".held-line",
+          ".chat .notice:not(.held-line)",
+        ].map((s) => document.querySelector(s));
+        const area = (el) => {
+          let up = el?.parentElement ?? null;
+          while (up !== null && !scrolls(up)) {
+            up = up.parentElement;
+          }
+          return up;
+        };
+        const areas = parts.map(area);
+        const own = parts.flatMap((p) =>
+          p === null
+            ? []
+            : [p, ...p.querySelectorAll("*")].filter(
+                (el) => scrolls(el) && el.scrollHeight > el.clientHeight + 1,
+              ),
+        );
+        const stop = window.byName("Stop", document.querySelector(".main"));
+        return [
+          ...parts.flatMap((p, i) =>
+            p === null ? [`part ${i} is missing`] : [],
+          ),
+          ...(areas[0] !== null && areas.every((a) => a === areas[0])
+            ? []
+            : [`areas: ${areas.map((a) => a?.className ?? "none").join()}`]),
+          ...own.map((el) => `${el.className || el.tagName} scrolls by itself`),
+          ...(areas[0]?.contains(stop) === true ? ["Stop is inside"] : []),
+        ];
+      });
+      wrong.push(...say(at, got));
+      const area = page.locator(".queued").locator("xpath=..");
+      for (const part of [0, 0.5, 1]) {
+        await area.evaluate((el, f) => {
+          el.scrollTop = f * el.scrollHeight;
+        }, part);
+        await page.waitForTimeout(60);
+        wrong.push(
+          ...say(
+            `${at}, scrolled ${part}`,
+            await page.evaluate(() =>
+              window.seen(
+                window.byName("Stop", document.querySelector(".main")),
+                "Stop",
+              ),
+            ),
+          ),
+        );
+      }
+      const buttons = area.locator("button");
+      const count = await buttons.count();
+      if (count < (state === "waiting-two" ? 6 : 4)) {
+        wrong.push(`${at}: ${count} buttons`);
+      }
+      for (let i = 0; i < count; i++) {
+        await area.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await buttons.nth(i).focus();
+        await page.waitForTimeout(60);
+        const look = (how) =>
+          buttons
+            .nth(i)
+            .evaluate(
+              (el, h) => window.seen(el, `${el.textContent} by ${h}`),
+              how,
+            );
+        wrong.push(...say(at, await look("Tab")));
+      }
+    }
+  }
+  await goTo(page, "waiting-two", 28);
+  const remove = page
+    .locator(".queued")
+    .getByRole("button", { name: "Remove" });
+  await remove.nth(1).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  if (sent("chat.queueRemove") + sent("chat.unqueue") < 1) {
+    wrong.push("Remove asked for nothing");
+  }
+  await page.evaluate(() => {
+    window.pushToApp("chat.queueChanged", {
+      chatId: "c1",
+      pending: [],
+      returned: [],
+    });
+  });
+  await page.waitForTimeout(200);
+  wrong.push(
+    ...(await page.evaluate(() =>
+      document.activeElement === document.body
+        ? ["removing the last message loses the focus"]
+        : [],
+    )),
+  );
+  await resize(page, 1440, 900);
+  await goTo(page, "running");
+  const bar = await page
+    .locator(".queued")
+    .locator("xpath=..")
+    .evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+  if (bar) {
+    wrong.push("one short message at 1440 has a scrollbar");
+  }
+  await resize(page, 720, 480);
+  await goTo(page, "waiting-two");
+  await pushed(page, ASKED);
+  await page.evaluate(() => {
+    document.querySelector(".rows").scrollTop = 0;
+  });
+  await page.waitForTimeout(300);
+  wrong.push(
+    ...(await page.evaluate(() => [
+      ...window.seen(document.querySelector(".waiting-line"), "PL1's line"),
+      ...(document.querySelector(
+        ".queued + * .waiting-line, .before-composer .waiting-line",
+      ) === null
+        ? []
+        : ["PL1's line is inside the area"]),
+    ])),
+  );
+  return wrong;
+}
+
+// NL5, look rule 12 (U3-80): in a low window the links scroll away, the save bar stays, and 180 px are left between the fixed parts.
+async function lowPages(page) {
+  const wrong = [];
+  for (const [w, h, px, low] of [
+    [720, 480, 14, true],
+    [720, 480, 28, true],
+    [1000, 800, 14, false],
+  ]) {
+    for (const state of ["settings", "form"]) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} ${w}x${h} at ${px}`;
+      if (state === "settings") {
+        const links = page.locator(".section-links [role=link]");
+        for (let i = 0; i < (await links.count()); i++) {
+          await links.nth(i).scrollIntoViewIfNeeded();
+          const name = await links.nth(i).textContent();
+          await links.nth(i).click();
+          await page.waitForTimeout(400);
+          wrong.push(
+            ...say(
+              `${at}, ${name}`,
+              await page.evaluate((n) => {
+                const el = document.activeElement;
+                return el.textContent === n
+                  ? window.seen(el, "the heading")
+                  : [`focus on ${el.textContent.slice(0, 20)}`];
+              }, name),
+            ),
+          );
+        }
+        await page.evaluate(() => {
+          for (const s of [".settings-body", ".settings-scroll"]) {
+            document.querySelector(s).scrollTop = 1e7;
+          }
+        });
+        await page.waitForTimeout(150);
+        const linkSeen = await page.evaluate(
+          () =>
+            window.seen(
+              document.querySelector(".section-links [role=link]"),
+              "a link",
+            ).length === 0,
+        );
+        if (linkSeen === low) {
+          wrong.push(
+            `${at}: the links are ${linkSeen ? "still" : "not"} there`,
+          );
+        }
+      }
+      await page.evaluate(() => {
+        for (const s of [".settings-body", ".settings-scroll"]) {
+          document.querySelector(s).scrollTop = 1e7;
+        }
+      });
+      await page.waitForTimeout(100);
+      const gap = await page.evaluate(() => {
+        const bar = document.querySelector(".save-bar").getBoundingClientRect();
+        const scroller =
+          [".settings-scroll", ".settings-body"]
+            .map((s) => document.querySelector(s))
+            .find((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)) ??
+          document.body;
+        return {
+          room: bar.top - scroller.getBoundingClientRect().top,
+          bar: window.seen(
+            window.byName("Save") ?? window.byName("Accept"),
+            "the bar's button",
+          ),
+        };
+      });
+      wrong.push(...say(at, gap.bar));
+      if (low && gap.room < 180) {
+        wrong.push(`${at}: ${gap.room} px between the fixed parts`);
+      }
+      const fields = page.locator(
+        ".settings-inner input:visible, .settings-inner textarea:visible",
+      );
+      await fields.last().focus();
+      await page.waitForTimeout(100);
+      wrong.push(
+        ...say(
+          at,
+          await page.evaluate(() => {
+            const r = document.activeElement.getBoundingClientRect();
+            const bar = document
+              .querySelector(".save-bar")
+              .getBoundingClientRect();
+            return r.bottom > bar.top + 1 && r.top > 0 && r.height < 150
+              ? [`the last field ends at ${r.bottom}, the bar at ${bar.top}`]
+              : [];
+          }),
+        ),
+      );
+    }
+  }
+  return wrong;
+}
+
+// NL5 (U3-81): the status line loses the usage first, then the version, then the folder's end, stays one row, and keeps its tooltip.
+async function statusLine(page) {
+  const wrong = [];
+  for (const id of ["c2", "c5", "c4"]) {
+    await page.evaluate((chatId) => {
+      window.pushToApp("chat.stateChanged", {
+        chatId,
+        state: "running",
+        lastSeq: 900,
+        pendingAsk: true,
+      });
+    }, id);
+  }
+  for (const px of [14, 28]) {
+    await textSize(page, px);
+    for (let w = 819; w >= 720; w -= 9) {
+      await page.setViewportSize({ width: w, height: 480 });
+      await page.waitForTimeout(60);
+      const at = `${w} at ${px}`;
+      const got = await page.evaluate(() => {
+        const line = document.querySelector(".status-line");
+        const cut = (s) => {
+          const el = line.querySelector(s);
+          return el === null || el.getBoundingClientRect().width < 1
+            ? 2
+            : el.scrollWidth > el.clientWidth + 1
+              ? 1
+              : 0;
+        };
+        const [usage, version, folder] = [".usage", ".version", ".badge"].map(
+          cut,
+        );
+        const rows = new Set(
+          [...line.children]
+            .filter((el) => el.getBoundingClientRect().width > 0)
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return Math.round((r.top + r.bottom) / 2 / 8);
+            }),
+        );
+        const tip = [...document.querySelectorAll(".statusbar [title]")]
+          .map((el) => el.title)
+          .join("\n");
+        return {
+          usage,
+          version,
+          folder,
+          rows: rows.size,
+          tip,
+          bad: [
+            ...window.fits(),
+            ...window.seen(line.querySelector(".sidebar-toggle"), "the button"),
+            ...window.seen(
+              [...line.querySelectorAll("button")].find((b) =>
+                b.textContent.endsWith("waiting on you"),
+              ),
+              "SB-3",
+            ),
+            ...window.seen(line.querySelector(".conn"), "the connection"),
+          ],
+        };
+      });
+      wrong.push(...say(at, got.bad));
+      if (
+        (got.version > 0 && got.usage < 2) ||
+        (got.folder > 0 && got.version < 2)
+      ) {
+        wrong.push(
+          `${at}: usage ${got.usage}, version ${got.version}, folder ${got.folder}`,
+        );
+      }
+      if (got.rows > 1) {
+        wrong.push(`${at}: ${got.rows} rows`);
+      }
+      if (
+        (got.usage > 0 && !got.tip.includes("calls")) ||
+        (got.version > 0 && !got.tip.includes("daemon")) ||
+        (got.folder > 0 && !got.tip.includes("f".repeat(40))) ||
+        got.tip.includes("\u202e") ||
+        !got.tip.includes("<U+202E>")
+      ) {
+        wrong.push(`${at}: the tooltip is ${got.tip.slice(0, 200)}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// NL5 (U3-82): every dialog lies in the window with its edge, scrolls inside, and shows each button by Tab and by wheel.
+async function dialogsFit(page) {
+  const wrong = [];
+  for (const px of [14, 28]) {
+    await page.addInitScript((size) => {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.documentElement.style.fontSize = size;
+      });
+    }, `${px}px`);
+    for (const [state, act] of [
+      ["delete"],
+      ["key", (p) => p.getByRole("button", { name: "Save key" }).click()],
+      ["died"],
+      ["connect-error"],
+      ["project-question-20"],
+      ["auto-notice"],
+    ]) {
+      await goTo(page, state);
+      await act?.(page);
+      await page.waitForTimeout(150);
+      const at = `${state} at ${px}`;
+      const look = await page.evaluate(() => {
+        const box = document.querySelector("dialog[open]");
+        if (box === null) {
+          return ["no dialog"];
+        }
+        const r = box.getBoundingClientRect();
+        const focus = document.activeElement;
+        return [
+          ...(r.left >= 1 &&
+          r.top >= 1 &&
+          r.right <= window.innerWidth - 1 &&
+          r.bottom <= window.innerHeight - 1
+            ? []
+            : [
+                `lies at ${[r.left, r.top, r.right, r.bottom].map(Math.round).join(" ")}`,
+              ]),
+          ...(box.contains(focus) && focus !== box && focus.matches("button")
+            ? window.seen(focus, `focused ${focus.textContent.slice(0, 20)}`)
+            : []),
+          ...(box.scrollWidth > box.clientWidth ? ["scrolls sideways"] : []),
+        ];
+      });
+      wrong.push(...say(at, look));
+      const buttons = page.locator("dialog[open] button:enabled");
+      const count = await buttons.count();
+      for (let i = 0; i < count; i++) {
+        await buttons.nth(i).focus();
+        await page.waitForTimeout(40);
+        wrong.push(
+          ...say(
+            `${at}, focused`,
+            await buttons
+              .nth(i)
+              .evaluate((el) =>
+                el.getBoundingClientRect().height > window.innerHeight * 0.6
+                  ? []
+                  : window.seen(el, el.textContent.slice(0, 20)),
+              ),
+          ),
+        );
+      }
+      const behind = () =>
+        page.evaluate(() =>
+          [".rows", ".settings-body", "html"].map(
+            (s) => document.querySelector(s)?.scrollTop ?? 0,
+          ),
+        );
+      const was = (await behind()).join();
+      const r = await page.locator("dialog[open]").boundingBox();
+      await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+      const top = () =>
+        page.evaluate(() => {
+          document.querySelector("dialog[open]").scrollTop = 0;
+        });
+      await top();
+      for (let i = 0; i < 60; i++) {
+        await page.mouse.wheel(0, 150);
+      }
+      await page.waitForTimeout(200);
+      if ((await behind()).join() !== was) {
+        wrong.push(`${at}: the page behind scrolled`);
+      }
+      wrong.push(
+        ...say(
+          `${at}, by wheel`,
+          await buttons
+            .last()
+            .evaluate((el) => window.seen(el, "the last button")),
+        ),
+      );
+    }
+  }
+  return wrong;
+}
+
+// NL5 (U3-83): no card is wider than its column; the setup and held cards fit their space; every button can be reached.
+async function cardsFit(page) {
+  const wrong = [];
+  for (const px of [14, 28]) {
+    for (const [state, card, column, whole, act] of [
+      ["setup", ".setup-card", ".chat", ".main"],
+      [
+        "settings-held-60",
+        ".held-config",
+        ".settings-inner",
+        ".settings-scroll",
+      ],
+      ["gate-card-judge", "[data-card]", ".rows", null],
+      ["review-full", ".review-card", ".rows", null],
+      ["review-tall", ".review-card", ".rows", null],
+      [
+        "table",
+        '.main [role="alertdialog"]',
+        ".chat",
+        null,
+        (p) => pressed(p, "Discard").click(),
+      ],
+    ]) {
+      await goTo(page, state, px);
+      await act?.(page);
+      await page.waitForTimeout(250);
+      const at = `${state} at ${px}`;
+      wrong.push(...say(at, await cardButtonsSeen(page, card)));
+      wrong.push(
+        ...say(
+          at,
+          await page.evaluate(
+            ([c, col, w]) => {
+              const el = document.querySelector(c);
+              const r = el.getBoundingClientRect();
+              const space = document.querySelector(col).getBoundingClientRect();
+              const room =
+                w === null
+                  ? Infinity
+                  : document.querySelector(w).getBoundingClientRect().height;
+              return [
+                ...window.fits(),
+                ...(r.left < space.left - 0.5 || r.right > space.right + 0.5
+                  ? [
+                      `the card is ${r.left} to ${r.right}, its column ${space.left} to ${space.right}`,
+                    ]
+                  : []),
+                ...(r.height > room
+                  ? [`the card is ${r.height} tall in ${room}`]
+                  : []),
+              ];
+            },
+            [card, column, whole],
+          ),
+        ),
+      );
+    }
+  }
+  return wrong;
+}
+
+// NL5, NL4 (U3-83, Q16): in a low window the changed-settings card fits its space, Acknowledge is in view at the page's top and while the card is on screen, and every change can be read.
+async function heldLow(page) {
+  const wrong = [];
+  for (const px of [14, 28]) {
+    for (const n of [5, 60]) {
+      await goTo(page, `settings-held-${n}`, px);
+      const at = `${n} changes at ${px}`;
+      const now = () =>
+        page.evaluate((count) => {
+          const view = window.settingsView().getBoundingClientRect();
+          const card = document.querySelector(".held-config");
+          const r = card.getBoundingClientRect();
+          const list = card.querySelector(".held-changes");
+          const l = list.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(list);
+          const line = words.getClientRects()[0].height;
+          const press = window.byName("Acknowledge", card);
+          const p = press.getBoundingClientRect();
+          return {
+            on: Math.min(r.bottom, view.bottom) - Math.max(r.top, view.top),
+            press: p.height,
+            wrong: [
+              ...(r.height > view.height
+                ? [`the card is ${r.height} tall in ${view.height}`]
+                : []),
+              ...(list.children.length === count
+                ? []
+                : [`${list.children.length} changes`]),
+              ...(l.height >= 2 * line - 1
+                ? []
+                : [`the list is ${l.height} tall, a line ${line}`]),
+              ...(p.bottom > r.bottom + 0.5 || p.top < r.top - 0.5
+                ? ["Acknowledge is outside the card"]
+                : []),
+            ],
+            seen: window.seen(press, "Acknowledge"),
+          };
+        }, n);
+      const top = await now();
+      wrong.push(...say(`${at}, at the top`, [...top.wrong, ...top.seen]));
+      const tall = await page.evaluate(() => {
+        const v = window.settingsView();
+        return v.scrollHeight - v.clientHeight;
+      });
+      for (let y = 40; y < Math.min(tall, 600); y += 40) {
+        await page.evaluate((to) => {
+          window.settingsView().scrollTop = to;
+        }, y);
+        await page.waitForTimeout(40);
+        const got = await now();
+        if (got.on >= 2 * got.press) {
+          wrong.push(...say(`${at}, scrolled ${y}`, got.seen));
+        }
+      }
+      await page.evaluate(() => {
+        window.settingsView().scrollTop = 0;
+      });
+      for (const which of ["first", "last"]) {
+        const change = page.locator(".held-changes > *")[which]();
+        await change.scrollIntoViewIfNeeded();
+        await page.waitForTimeout(60);
+        wrong.push(
+          ...say(
+            `${at}, the ${which} change`,
+            await change.evaluate((el) => {
+              const r = el.getBoundingClientRect();
+              const on = document.elementFromPoint(
+                r.left + 20,
+                r.top + Math.min(r.height, 20) / 2,
+              );
+              return el.contains(on) ? [] : [`under ${on?.className}`];
+            }),
+          ),
+        );
+      }
+      const spot = await page.locator(".held-changes").boundingBox();
+      await page.mouse.move(spot.x + 40, spot.y + spot.height / 2);
+      for (let i = 0; i < 40; i++) {
+        await page.mouse.wheel(0, 100);
+      }
+      await page.waitForTimeout(200);
+      const read = await page
+        .locator(".held-changes")
+        .evaluate((el) => el.scrollTop + el.clientHeight - el.scrollHeight);
+      if (read < -1) {
+        wrong.push(`${at}: the wheel stops ${-read} before the last change`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// NL4, NL5 (U3-84): at SMALL each menu is inside the window, and End brings its last item into view.
+async function smallMenus(page) {
+  const wrong = [];
+  const look = async (what) => {
+    await page.waitForTimeout(200);
+    const inside = await page.evaluate(() => {
+      const el = document.querySelector('[role="menu"]');
+      if (el === null) {
+        return ["no menu"];
+      }
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 &&
+        r.top >= 0 &&
+        r.right <= window.innerWidth &&
+        r.bottom <= window.innerHeight
+        ? []
+        : [`lies at ${r.left} ${r.top} ${r.right} ${r.bottom}`];
+    });
+    await page.keyboard.press("End");
+    await page.waitForTimeout(60);
+    const last = await page.evaluate(() => {
+      const all = document.querySelectorAll('[role="menu"] [role^=menuitem]');
+      return document.activeElement === all[all.length - 1]
+        ? window.seen(document.activeElement, "the last item")
+        : ["End isn't on the last item"];
+    });
+    wrong.push(...say(what, [...inside, ...last]));
+    await page.keyboard.press("Escape");
+  };
+  await page.locator(MODE).click();
+  await look("the mode menu");
+  await goTo(page, "many-chats", 28);
+  await slideOver(page);
+  for (const where of ["first", "last"]) {
+    await page.evaluate((w) => {
+      const seen = [...document.querySelectorAll(".row-more")].filter((b) => {
+        b.closest("li").querySelector(".chat-row");
+        const r = b.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight;
+      });
+      seen.at(w === "first" ? 0 : -1).click();
+    }, where);
+    await look(`the ${where} row's menu`);
+  }
+  return wrong;
+}
+
+// Where the tall card's parts are, against the chat's visible area.
+const tallNow = (page) =>
+  page.evaluate(() => {
+    const pane = document.querySelector(".rows");
+    const view = pane.getBoundingClientRect();
+    const card = document.querySelector("[data-ask-live]");
+    if (card === null) {
+      return null;
+    }
+    const r = card.getBoundingClientRect();
+    const buttons = [...card.querySelectorAll(".actions button")];
+    const rule = card.querySelector(".ask-rule");
+    const block = card.querySelector(".ask-block");
+    const seenIn = (el) => {
+      const b = el.getBoundingClientRect();
+      return b.top >= view.top - 1 && b.bottom <= view.bottom + 1;
+    };
+    return {
+      top: r.top - view.top,
+      bottom: r.bottom - view.bottom,
+      height: r.height,
+      view: view.height,
+      buttons: buttons.map((b) => window.seen(b, b.textContent)).flat(),
+      allButtons: buttons.every(seenIn),
+      rule: rule === null ? null : seenIn(rule),
+      ruleLines:
+        rule === null
+          ? 0
+          : rule.clientHeight / parseFloat(getComputedStyle(rule).lineHeight),
+      ruleScrolls: rule !== null && rule.scrollHeight > rule.clientHeight + 1,
+      ruleText: rule?.textContent ?? "",
+      line: parseFloat(getComputedStyle(block).lineHeight),
+      foot: (rule ?? buttons[0]).getBoundingClientRect().top - view.top,
+      scroll: pane.scrollTop,
+      gap: pane.scrollHeight - pane.scrollTop - pane.clientHeight,
+      pl1: document.querySelector(".waiting-line") !== null,
+    };
+  });
+const scrollRows = async (page, top) => {
+  await page.evaluate((y) => {
+    document.querySelector(".rows").scrollTop = y;
+  }, top);
+  await page.waitForTimeout(200);
+};
+
+// NL5a (U3-85): a tall card opens at its top when the chat was at its end, or is opened with it waiting; elsewhere the chat keeps its place.
+const tallOpens = (px) => async (page) => {
+  const wrong = [];
+  const atTop = async (what) => {
+    await page.waitForTimeout(500);
+    const now = await tallNow(page);
+    if (now === null || Math.abs(now.top) > 1) {
+      wrong.push(`${what}: the card's top is at ${now?.top}`);
+    }
+    if (now !== null && now.height <= now.view) {
+      wrong.push(`${what}: the card isn't taller than the view`);
+    }
+  };
+  await goTo(page, "running", px);
+  await page.evaluate(() => window.tallAsk("80"));
+  await atTop("live, at the end");
+  await goTo(page, "ask-tall", px);
+  await atTop("already waiting");
+  await page.evaluate(() => window.openChat("c2"));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => window.openChat("c1"));
+  await atTop("opened again");
+  for (const [how, run] of [
+    ["Ctrl+J", () => page.keyboard.press("Control+j")],
+    ["PL1's line", () => page.locator(".waiting-line").click()],
+  ]) {
+    await scrollRows(page, 0);
+    await run();
+    await atTop(how);
+  }
+  await goTo(page, "running", px);
+  await scrollRows(page, 40);
+  const was = await page.evaluate(
+    () => document.querySelector(".rows").scrollTop,
+  );
+  await page.evaluate(() => window.tallAsk("80"));
+  await page.waitForTimeout(500);
+  const now = await page.evaluate(() => ({
+    top: document.querySelector(".rows").scrollTop,
+    pl1: document.querySelector(".waiting-line") !== null,
+  }));
+  if (Math.abs(now.top - was) > 1 || !now.pl1) {
+    wrong.push(`scrolled up: ${JSON.stringify(now)}, was ${was}`);
+  }
+  await resize(page, 1440, 900);
+  await goTo(page, "running", 14);
+  await pushed(page, ASKED);
+  await page.waitForTimeout(400);
+  const short = await tallNow(page);
+  if (short === null || short.gap > 32) {
+    wrong.push(`a card that fits: ${short?.gap} from the end`);
+  }
+  return wrong;
+};
+
+// NL5a (U3-86, U3-87): scrolled from top to end, the buttons and the rule stay at the card's edge, and nothing is lost.
+async function tallPinned(page) {
+  const wrong = [];
+  for (const [rule, boxed] of [
+    ["1", false],
+    ["80", true],
+    ["word", true],
+    ["none", null],
+  ]) {
+    await goTo(page, `ask-tall-${rule}`);
+    const start = await tallNow(page);
+    const end = start.scroll + start.height - start.view;
+    for (const part of [0, 0.25, 0.5, 0.75, 1]) {
+      await scrollRows(page, start.scroll + (end - start.scroll) * part);
+      const now = await tallNow(page);
+      const at = `rule ${rule}, at ${part}`;
+      wrong.push(...say(at, now.buttons));
+      if (now.rule === false) {
+        wrong.push(`${at}: the rule isn't in view`);
+      }
+      if (boxed === true && (!now.ruleScrolls || now.ruleLines > 2.1)) {
+        wrong.push(
+          `${at}: the rule's box has ${now.ruleLines} lines, scrolls ${now.ruleScrolls}`,
+        );
+      }
+      if (boxed === false && now.ruleScrolls) {
+        wrong.push(`${at}: a short rule scrolls`);
+      }
+      if (boxed === null && now.rule !== null) {
+        wrong.push(`${at}: a rule with none offered`);
+      }
+    }
+    const clear = await page.evaluate(() => {
+      const card = document.querySelector("[data-ask-live]");
+      const blocks = [...card.querySelectorAll(".ask-block")];
+      const last = blocks.at(-1).getBoundingClientRect();
+      const foot = (
+        card.querySelector(".ask-rule") ?? card.querySelector(".actions")
+      ).getBoundingClientRect();
+      return last.bottom <= foot.top + 1
+        ? []
+        : [`the command ends at ${last.bottom}, under ${foot.top}`];
+    });
+    wrong.push(...say(`rule ${rule}, at the end`, clear));
+    if (boxed === true) {
+      const box = page.locator(".ask-rule");
+      const spot = await box.boundingBox();
+      await page.mouse.move(spot.x + 40, spot.y + spot.height / 2);
+      await page.mouse.wheel(0, 3000);
+      await page.waitForTimeout(200);
+      const atEnd = await box.evaluate(
+        (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+      );
+      if (!atEnd) {
+        wrong.push(`rule ${rule}: the wheel doesn't reach its end`);
+      }
+      await box.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.press("Tab");
+        if (
+          await box.evaluate(
+            (el) =>
+              document.activeElement === el ||
+              el.contains(document.activeElement),
+          )
+        ) {
+          break;
+        }
+      }
+      await page.keyboard.press("End");
+      await page.waitForTimeout(600);
+      const byKey = await box.evaluate(
+        (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
+      );
+      if (!byKey) {
+        wrong.push(`rule ${rule}: no key reaches its end`);
+      }
+      const words = await box.evaluate((el) => [
+        el.scrollWidth > el.clientWidth + 1,
+        el.textContent.includes("\u202e"),
+      ]);
+      if (words[0] || words[1]) {
+        wrong.push(`rule ${rule}: cut or unescaped`);
+      }
+    }
+  }
+  for (const part of [0, 0.5, 1]) {
+    await goTo(page, "ask-tall");
+    const sent = asks(page);
+    const now = await tallNow(page);
+    await scrollRows(page, now.scroll + (now.height - now.view) * part);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("y");
+    await page.waitForTimeout(150);
+    if (sent("permission.answer") !== 1) {
+      wrong.push(`y at ${part} sent ${sent("permission.answer")}`);
+    }
+  }
+  return wrong;
+}
+
+// NL4, NL5a (U3-87): a long word in the reason (the card keeps 200 characters of it) and one of 1,000 in the rule wrap inside the card, its buttons pinned (14 px) or not (28 px).
+async function tallWords(page) {
+  const wrong = [];
+  for (const [px, pinned] of [
+    [14, true],
+    [28, false],
+  ]) {
+    await goTo(page, "ask-tall-word", px);
+    const now = await tallNow(page);
+    if (now.allButtons !== pinned) {
+      wrong.push(`at ${px}: buttons in view is ${now.allButtons}`);
+    }
+    wrong.push(
+      ...say(
+        `at ${px}`,
+        await page.evaluate(() => {
+          const card = document.querySelector("[data-ask-live]");
+          const edge = card.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(card);
+          const out = [...text.getClientRects()].filter(
+            (r) => r.right > edge.right + 1 || r.left < edge.left - 1,
+          );
+          return [
+            ...(card.textContent.match(/w{150,}/g)?.length === 2
+              ? []
+              : ["the two long words aren't both there"]),
+            ...(out.length > 0 ? [`${out.length} pieces of text run out`] : []),
+            ...[
+              card,
+              ...card.querySelectorAll(".ask-rule"),
+              document.querySelector(".rows"),
+            ]
+              .filter((el) => el.scrollWidth > el.clientWidth + 1)
+              .map((el) => `${el.className} scrolls sideways`),
+          ];
+        }),
+      ),
+    );
+  }
+  return wrong;
+}
+
+// How many pixels differ between two pictures of the same size.
+const pixelsApart = (page, a, b) =>
+  page.evaluate(
+    async (pair) => {
+      const [x, y] = await Promise.all(
+        pair.map(async (data) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${data}`;
+          await img.decode();
+          const canvas = new OffscreenCanvas(img.width, img.height);
+          const to = canvas.getContext("2d");
+          to.drawImage(img, 0, 0);
+          return new Uint32Array(
+            to.getImageData(0, 0, img.width, img.height).data.buffer,
+          );
+        }),
+      );
+      return x.filter((v, i) => v !== y[i]).length;
+    },
+    [a.toString("base64"), b.toString("base64")],
+  );
+
+// NL5a, N2 (U3-86): from the pinned part's top to the list's bottom edge, hiding the rest of the card changes nothing, so none of it shows there; Edge may redraw a pixel of a button's round corner.
+async function tallClear(page) {
+  const wrong = [];
+  for (const rule of ["1", "80", "none"]) {
+    await goTo(page, `ask-tall-${rule}`);
+    const start = await tallNow(page);
+    const end = start.scroll + start.height - start.view;
+    for (const [where, top] of [
+      ["the top", start.scroll],
+      ["the middle", (start.scroll + end) / 2],
+      ["the end", end],
+    ]) {
+      await scrollRows(page, top);
+      const at = `rule ${rule}, at ${where}`;
+      const box = await page.evaluate(() => {
+        const view = document.querySelector(".rows").getBoundingClientRect();
+        const card = document.querySelector("[data-ask-live]");
+        const foot = card.querySelector(".ask-foot").getBoundingClientRect();
+        const { left, width } = card.getBoundingClientRect();
+        return { left, width, top: view.top, foot: foot.top, end: view.bottom };
+      });
+      const look = (from, to) =>
+        page.screenshot({
+          clip: { x: box.left, y: from, width: box.width, height: to - from },
+          animations: "disabled",
+          caret: "hide",
+        });
+      const both = async () => [
+        await look(box.top, box.foot),
+        await look(box.foot, box.end),
+      ];
+      const shown = await both();
+      await page.evaluate(() => {
+        const foot = document.querySelector("[data-ask-live] .ask-foot");
+        for (
+          let el = foot;
+          !el.matches("[data-ask-live]");
+          el = el.parentElement
+        ) {
+          for (const other of el.parentElement.children) {
+            if (other !== el) {
+              other.style.visibility = "hidden";
+            }
+          }
+        }
+      });
+      const hidden = await both();
+      await page.evaluate(() => {
+        for (const el of document.querySelectorAll("[data-ask-live] *")) {
+          el.style.visibility = "";
+        }
+      });
+      if ((await pixelsApart(page, shown[0], hidden[0])) < 100) {
+        wrong.push(
+          `${at}: hiding the command changes nothing above the buttons`,
+        );
+      }
+      if ((await pixelsApart(page, shown[1], hidden[1])) > 4) {
+        wrong.push(`${at}: the card shows through or below the buttons`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// NL5a (U3-88): pinned while four lines are left for the reason and the command, and not at all below that.
+async function fourLines(page) {
+  const wrong = [];
+  for (const rule of ["1", "80", "word", "none"]) {
+    await resize(page, 720, 700);
+    await goTo(page, `ask-tall-${rule}`);
+    let edge = null;
+    for (let h = 700; h >= 200; h -= edge === null ? 10 : 1) {
+      await page.setViewportSize({ width: 720, height: h });
+      await page.waitForTimeout(40);
+      const now = await tallNow(page);
+      if (now === null) {
+        wrong.push(`rule ${rule}: no card at ${h}`);
+        break;
+      }
+      const start = now.top + now.scroll;
+      await scrollRows(page, now.scroll + now.top);
+      const at = await tallNow(page);
+      const pinned = at.allButtons;
+      if (!pinned) {
+        if (edge === null && h < 690) {
+          edge = h;
+          h += 11;
+          continue;
+        }
+        const room = at.view - (at.height - at.foot + at.top);
+        if (room > 5 * at.line) {
+          wrong.push(`rule ${rule} at ${h}: not pinned with ${room} left`);
+        }
+        break;
+      }
+      const room = at.foot;
+      if (room < 3 * at.line) {
+        wrong.push(`rule ${rule} at ${h}: pinned with ${room} left`);
+        break;
+      }
+      if (start === undefined) {
+        break;
+      }
+    }
+    if (edge === null) {
+      wrong.push(`rule ${rule}: never unpinned down to 200`);
+      continue;
+    }
+    await scrollRows(page, 1e7);
+    wrong.push(
+      ...say(
+        `rule ${rule}, below the edge`,
+        await cardButtonsSeen(page, "[data-ask-live]"),
+      ),
+    );
+  }
+  await resize(page, 720, 480);
+  await goTo(page, "ask-tall", 28);
+  const small = await tallNow(page);
+  await scrollRows(page, small.scroll + small.top);
+  if ((await tallNow(page)).allButtons) {
+    wrong.push("at SMALL the buttons are pinned");
+  }
+  return wrong;
+}
+
+// NL5a, N3 (U3-89): with the card pinned, things around it change and neither the focus nor the line at the top moves.
+async function tallWhile(page) {
+  const wrong = [];
+  const deny = page.locator("[data-ask-live] .actions button").last();
+  const CHANGES = {
+    "eight lines typed": () =>
+      page.locator(BOX).evaluate((el, text) => {
+        const set = Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        ).set;
+        set.call(el, text);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }, lines(8)),
+    "a message queued": () =>
+      page.evaluate(() => {
+        window.pushToApp("chat.queueChanged", {
+          chatId: "c1",
+          pending: [
+            {
+              queueId: "z1",
+              spans: [{ text: "one waiting message", origin: "typed" }],
+            },
+          ],
+          returned: [],
+        });
+      }),
+    "a taller window": () => resize(page, 720, 2400),
+    "a lower window": () => resize(page, 720, 300),
+    "text doubled": () => textSize(page, 28),
+  };
+  for (const [what, run] of Object.entries(CHANGES)) {
+    const sent = asks(page);
+    await resize(page, 720, 480);
+    await goTo(page, "ask-tall");
+    await deny.evaluate((el) => {
+      el.focus({ preventScroll: true });
+    });
+    const before = await tallNow(page);
+    await page.evaluate(() => window.takeMoves?.());
+    await run();
+    await page.waitForTimeout(400);
+    const now = await tallNow(page);
+    if (!(await deny.evaluate((el) => el === document.activeElement))) {
+      wrong.push(`${what}: Deny lost the focus`);
+    }
+    if (sent("permission.answer") !== 0) {
+      wrong.push(`${what}: answered`);
+    }
+    if (now.height > now.view && Math.abs(now.top - before.top) > 1) {
+      wrong.push(`${what}: the top went from ${before.top} to ${now.top}`);
+    }
+    const moves = await page.evaluate(() => window.takeMoves?.() ?? []);
+    if (moves.length > 0) {
+      wrong.push(`${what}: ${moves.map((m) => m.el).join()} moved`);
+    }
+  }
+  await resize(page, 720, 480);
+  await goTo(page, "ask-tall");
+  await pushed(page, {
+    type: "permissionAnswered",
+    askId: "tall1",
+    answer: "allowOnce",
+  });
+  await pushed(page, {
+    type: "messageStarted",
+    messageId: "after",
+    role: "model",
+  });
+  for (let i = 0; i < 30; i++) {
+    await pushed(page, {
+      type: "textDelta",
+      messageId: "after",
+      partIndex: 0,
+      text: `line ${i}\n\n`,
+    });
+  }
+  await page.waitForTimeout(400);
+  const gap = await page.evaluate(() => {
+    const el = document.querySelector(".rows");
+    return el.scrollHeight - el.scrollTop - el.clientHeight;
+  });
+  if (gap > 32) {
+    wrong.push(`after the answer the chat is ${gap} from its end`);
+  }
+  return wrong;
+}
+
+// NL6 (U3-90): code, tables and diffs scroll in their own box, by key too; words, paths and links wrap; nothing else scrolls sideways.
+async function longContent(page) {
+  await page.evaluate((word) => {
+    window.pushToApp("chat.stateChanged", {
+      chatId: "c1",
+      state: "running",
+      lastSeq: 900,
+      pendingAsk: false,
+      title: word,
+    });
+  }, "unbroken".repeat(38));
+  await scrollRows(page, 1e7);
+  const wrong = [];
+  const look = async (what) => {
+    wrong.push(
+      ...say(
+        what,
+        await page.evaluate(() => {
+          const bad = window.fits();
+          for (const el of document.querySelectorAll(".main *")) {
+            const css = getComputedStyle(el);
+            if (
+              el.scrollWidth > el.clientWidth + 1 &&
+              el.clientWidth > 0 &&
+              /auto|scroll/.test(css.overflowX) &&
+              el.closest(
+                "pre, .table-scroll, .md-table, .diff, table, .tool-detail, .review-diff, textarea",
+              ) === null &&
+              el.querySelector(":scope > table") === null
+            ) {
+              bad.push(`${el.className || el.tagName} scrolls sideways`);
+            }
+          }
+          for (const el of document.querySelectorAll(
+            ".main pre, .main .md table",
+          )) {
+            const box = el.matches("table") ? el.parentElement : el;
+            if (
+              box.scrollWidth > box.clientWidth + 1 &&
+              box.tabIndex < 0 &&
+              box.querySelector("button, a") === null
+            ) {
+              box.focus();
+            }
+          }
+          return bad;
+        }),
+      ),
+    );
+  };
+  await look("the end");
+  await scrollRows(page, 0);
+  await look("the top");
+  const seen = await page.evaluate(() => {
+    const text = document.querySelector(".main").textContent;
+    return ["A word:", "A path:", "A link:"].filter((t) => !text.includes(t));
+  });
+  await scrollRows(page, 300);
+  const later = await page.evaluate(() =>
+    document.querySelector(".main").textContent.includes("A link:"),
+  );
+  return seen.length > 0 && !later
+    ? [...wrong, "the answer isn't drawn"]
+    : wrong;
+}
+
+// FD1, FD4, N2 (U3-96): the dot is left of a cut title, neutral, 3:1 against each row it can lie on, and changes no row's height.
+const dotLooks = (forced) => async (page) => {
+  const rowHeight = () =>
+    page
+      .locator('[data-chat="c2"]')
+      .evaluate((el) => el.getBoundingClientRect().height);
+  const live = (state, seq, o = {}) =>
+    page.evaluate(
+      ([s, n, more]) => {
+        window.pushToApp("chat.stateChanged", {
+          chatId: "c2",
+          state: s,
+          lastSeq: n,
+          pendingAsk: false,
+          title: "a long title ".repeat(16).slice(0, 200),
+          ...more,
+        });
+      },
+      [state, seq, o],
+    );
+  if ((await sideNow(page)) === "hidden") {
+    await slideOver(page);
+  }
+  await live("idle", 900);
+  await page.waitForTimeout(150);
+  const plain = await rowHeight();
+  await live("running", 901);
+  await live("idle", 902);
+  await page.waitForTimeout(150);
+  const wrong = [];
+  if (Math.abs((await rowHeight()) - plain) > 0.5 && plain > 0) {
+    wrong.push(`the row went from ${plain} to ${await rowHeight()}`);
+  }
+  const look = async (what) =>
+    wrong.push(
+      ...say(
+        what,
+        await page.evaluate((f) => {
+          const row = document.querySelector('[data-chat="c2"]');
+          const dot = row.querySelector(".finished-dot");
+          const title = row.querySelector(".chat-title");
+          if (dot === null) {
+            return ["no dot"];
+          }
+          const [d, t] = [dot, title].map((el) => el.getBoundingClientRect());
+          const rgb = (c) =>
+            c
+              .match(/[\d.]+/g)
+              .slice(0, 3)
+              .map(Number);
+          const light = (c) => {
+            const [r, g, b] = rgb(c).map((v) => {
+              const x = v / 255;
+              return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          let back = dot;
+          while (
+            /rgba\(.*, 0\)|transparent/.test(
+              getComputedStyle(back).backgroundColor,
+            )
+          ) {
+            back = back.parentElement;
+          }
+          const css = getComputedStyle(dot);
+          const colour = css.borderLeftColor;
+          const [a, b] = [
+            light(colour),
+            light(getComputedStyle(back).backgroundColor),
+          ].sort((x, y) => y - x);
+          const ratio = (a + 0.05) / (b + 0.05);
+          return [
+            ...window.seen(dot, "the dot"),
+            ...(d.right < t.left ? [] : [`it touches the title: ${d.right}`]),
+            ...(title.scrollWidth > title.clientWidth
+              ? []
+              : ["the title isn't cut"]),
+            ...(ratio >= 3 ? [] : [`${ratio.toFixed(2)}:1`]),
+            ...(!f && colour === window.tokenColour("--accent")
+              ? ["it has the accent's colour"]
+              : []),
+            ...(row.querySelector(".state") === null
+              ? []
+              : ["a pill beside the dot"]),
+          ];
+        }, forced),
+      ),
+    );
+  await look("resting");
+  await page.locator('[data-chat="c2"] .chat-row').hover();
+  await look("hovered");
+  await live("stopped", 903);
+  await page.waitForTimeout(100);
+  if ((await page.locator('[data-chat="c2"] .finished-dot').count()) > 0) {
+    wrong.push("a dot beside the stopped pill");
+  }
+  return wrong;
+};
+
+// IC3, IC4 (U3-42, 46, 49 for the sidebar): narrow it slides in over 200 ms and closes at once; a row in its first frame acts once.
+const slideMoves = (reduced) => async (page) => {
+  await watchMoves(page);
+  await page.evaluate((on) => {
+    window.everyMove = on;
+  }, reduced);
+  const wrong = [
+    ...(await movesOf(
+      page,
+      "sliding in",
+      reduced ? 0 : 1,
+      () => page.keyboard.press("Control+b"),
+      200,
+    )),
+    ...(await movesOf(page, "closing", 0, () => page.keyboard.press("Escape"))),
+  ];
+  await page.keyboard.press("Control+b");
+  const got = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const row = document.querySelector('[data-chat="c2"] .chat-row');
+        row.click();
+        requestAnimationFrame(() => {
+          done([
+            document.querySelector(".sidebar") === null,
+            document.querySelector(".main").inert,
+          ]);
+        });
+      }),
+  );
+  return got[0] && !got[1] ? wrong : [...wrong, "a press while it slides in"];
+};
 
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
@@ -1707,7 +5200,10 @@ const SHOTS = [
       check: fieldEdges,
       arg: {
         fields: [".composer-box"],
-        others: [[".review-card", "Top"]],
+        others: [
+          [".chat-header", "Bottom"],
+          [".statusbar", "Top"],
+        ],
       },
     },
     {
@@ -1795,7 +5291,7 @@ const SHOTS = [
       w: 1440,
       h: 900,
       scheme,
-      act: (page) => page.locator(".gate-strip").last().click(),
+      act: (page) => page.locator(".fold.inline").last().click(),
       check: quotedWords,
       arg: { root: ".task-divider" },
     },
@@ -2091,8 +5587,228 @@ const SHOTS = [
         h: 900,
         steps: (page) => headingLooks(page, { rootFont: rootFont ?? "14px" }),
       },
+      {
+        name: `108-card-headings-${size}`,
+        s: "settings",
+        w: 1440,
+        h: 900,
+        steps: (page) => cardHeadings(page, { rootFont }),
+      },
+      ...["long-fold", "gate-strip-long"].map((s) => ({
+        name: `109-longest-${s}-${size}`,
+        s,
+        ...small,
+        steps: longestFolds,
+        check: insideColumn,
+        arg: { column: ".rows", parts: [".row"] },
+      })),
+      ...[
+        ["review-full", ".review-card", ".rows"],
+        ["gate-card-long", "[data-card]", ".rows"],
+        ["settings-held-60", ".held-config", ".settings-inner"],
+      ].map(([s, card, column]) => ({
+        name: `110-full-${s}-${size}`,
+        s,
+        ...small,
+        steps: fullCard(card, column),
+      })),
     ];
   }),
+  ...["light", "dark", "forced"].map((look) => ({
+    name: `105-card-weights-${look}`,
+    s: "setup",
+    w: 1440,
+    h: 900,
+    scheme: look === "dark" ? "dark" : "light",
+    forcedColors: look === "forced" ? "active" : "none",
+    steps: (page) => cardWeights(page, { forced: look === "forced" }),
+  })),
+  ...["light", "dark"].flatMap((scheme) => [
+    ...EVERY.map((states, i) => ({
+      name: `106-accent-${scheme}-${i}`,
+      s: states[0],
+      w: 1440,
+      h: 900,
+      scheme,
+      steps: noAccentIn(states),
+    })),
+    {
+      name: `106-accent-goes-${scheme}`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme,
+      steps: accentGoes,
+    },
+    ...["chat", "review-open", "gate-card", "settings", "form", "delete"].map(
+      (s) => ({
+        name: `107-accent-buttons-${s}-${scheme}`,
+        s,
+        w: 1440,
+        h: 900,
+        scheme,
+        steps: noAccentOn([s]),
+      }),
+    ),
+  ]),
+  ...[
+    ["shell", false],
+    ["review", true],
+    ["gate-card", true],
+    ["notices", true],
+    ["delete", true],
+  ].map(([s, off]) => ({
+    name: `102-forced-${s}`,
+    s,
+    w: 1440,
+    h: 900,
+    forcedColors: "active",
+    check: systemEdges,
+    arg: { off },
+  })),
+  ...[
+    [1000, 700],
+    [1440, 900],
+  ].map(([w, h]) => ({
+    name: `111-many-notices-${w}`,
+    s: "many-notices",
+    w,
+    h,
+    steps: manyNotices,
+  })),
+  ...["light", "dark", "forced"].flatMap((look) =>
+    [1, 2].map((scale) => ({
+      name: `112-icons-${look}-${scale}00`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme: look === "dark" ? "dark" : "light",
+      forcedColors: look === "forced" ? "active" : "none",
+      steps: allIconLooks(
+        ["chat", "gate-strip", "notices", "long-path"],
+        scale,
+      ),
+    })),
+  ),
+  ...Object.entries({
+    "113-icon-presses": ["notices", iconPresses],
+    "114-moves": ["table", whatMoves(false)],
+    "115-closes-at-once": ["table", closesAtOnce],
+    "116-fades-once": ["table", fadesOnce],
+    "117-out-of-sight": ["table", outOfSight],
+    "118-two-at-once": ["running", twoAtOnce],
+    "119-first-frame": ["table", firstFrame],
+    "120-nothing-moves": ["table", nothingMoves],
+  }).map(([name, [s, steps]]) => ({ name, s, w: 1440, h: 900, steps })),
+  ...["middle", "end", "streaming", "top"].flatMap((where) =>
+    ["mouse", "Enter"].map((by) => ({
+      name: `121-fold-stays-${where}-${by}`,
+      s: "long-chat",
+      w: 1440,
+      h: 900,
+      steps: foldStays(where, by),
+    })),
+  ),
+  {
+    name: "122-reduced-motion",
+    s: "table",
+    w: 1440,
+    h: 900,
+    reducedMotion: "reduce",
+    steps: whatMoves(true),
+  },
+  ...Object.entries({
+    "123-narrow-limit": ["table", narrowLimit],
+    "124-starts-hidden": ["table", startsHidden],
+    "125-lies-over": ["table", liesOver],
+    "126-sidebar-keys": ["table", sidebarKeys],
+    "127-dialogs-over": ["table", dialogsOver],
+    "128-resize-live": ["running", resizeWhileLive],
+    "129-layer-light": ["table", layerLooks(false)],
+    "129-layer-dark": ["table", layerLooks(false), { scheme: "dark" }],
+    "129-layer-forced": ["table", layerLooks(true), { forcedColors: "active" }],
+    "131-worst-pile": ["waiting-two", worstPile],
+    "132-gives-way": ["new-ready", givesWay],
+    "133-peeks": ["table", peeks],
+    "134-one-area": ["waiting-two", oneArea],
+    "135-low-pages": ["settings", lowPages],
+    "136-status-line": ["status-long", statusLine],
+    "137-dialogs-fit": ["delete", dialogsFit],
+    "138-cards-fit": ["setup", cardsFit],
+    "138-held-low": ["settings-held-5", heldLow],
+    "139-small-menus": ["table", smallMenus, { rootFont: "28px" }],
+    "140-tall-opens-100": ["running", tallOpens(14)],
+    "140-tall-opens-200": ["running", tallOpens(28)],
+    "141-tall-pinned": ["ask-tall", tallPinned],
+    "141-tall-words": ["ask-tall-word", tallWords],
+    "141-tall-clear-light": ["ask-tall", tallClear],
+    "141-tall-clear-dark": ["ask-tall", tallClear, { scheme: "dark" }],
+    "141-tall-clear-forced": [
+      "ask-tall",
+      tallClear,
+      { forcedColors: "active" },
+    ],
+    "142-four-lines": ["ask-tall", fourLines],
+    "143-tall-while": ["ask-tall", tallWhile],
+    "144-long-content-small": [
+      "long-content",
+      longContent,
+      { rootFont: "28px" },
+    ],
+    "144-long-content-large": [
+      "long-content",
+      longContent,
+      { w: 2560, h: 1440 },
+    ],
+    "146-slide": ["table", slideMoves(false)],
+    "146-slide-reduced": [
+      "table",
+      slideMoves(true),
+      { reducedMotion: "reduce" },
+    ],
+  }).map(([name, [s, steps, more]]) => ({
+    name,
+    s,
+    w: 720,
+    h: 480,
+    steps,
+    ...more,
+  })),
+  ...["light", "dark", "forced"].flatMap((look) =>
+    [
+      [1440, 900, 14],
+      [1440, 900, 28],
+      [720, 480, 14],
+    ].map(([w, h, px]) => ({
+      name: `145-dot-${look}-${w}-${px}`,
+      s: "table",
+      w,
+      h,
+      rootFont: `${px}px`,
+      scheme: look === "dark" ? "dark" : "light",
+      forcedColors: look === "forced" ? "active" : "none",
+      steps: dotLooks(look === "forced"),
+    })),
+  ),
+  ...SIZES.flatMap(([w, h, px]) =>
+    [0, 1, 2, 3].map((part) => ({
+      name: `130-pass-mark-${w}x${h}-${px}-${part}`,
+      s: "table",
+      w,
+      h,
+      rootFont: `${px}px`,
+      steps: passMark(PASS_MARK.filter((_, i) => i % 4 === part)),
+    })),
+  ),
+  ...[0, 1, 2, 3].map((part) => ({
+    name: `130-pass-mark-dark-${part}`,
+    s: "table",
+    w: 720,
+    h: 480,
+    rootFont: "28px",
+    scheme: "dark",
+    steps: passMark(PASS_MARK.filter((_, i) => i % 4 === part)),
+  })),
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
@@ -2116,11 +5832,13 @@ try {
       viewport: { width: shot.w, height: shot.h },
       colorScheme: shot.scheme ?? "light",
       forcedColors: shot.forcedColors ?? "none",
+      reducedMotion: shot.reducedMotion ?? "no-preference",
       deviceScaleFactor: 1,
       locale: "en-GB",
       timezoneId: "UTC",
     });
     const page = await context.newPage();
+    await page.addInitScript(installSeen);
     await page.addInitScript(() => {
       window.tokenColour = (name) => {
         const probe = document.createElement("i");

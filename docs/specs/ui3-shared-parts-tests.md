@@ -24,11 +24,17 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 1's first pull request** (settings, the draft form and the rules list; cards, notices, the menu, the sidebar and the composer move in a second one): U3-04, 09, 10, 14, 16 and 17 in `ui3-parts.test.tsx`; U3-05 to 08 in `ui3-source.test.ts`; U3-11 to 15 as shots 100 to 104 of `ui-shots.mjs`, with 68 and 99 for U1-13 and U1-80; U3-01, 02, 18 and 19 in `ui-compare.mjs`, which runs base and tip side by side. Until the second one, the cases cover these three screens only.
 
+**Automated for the second one** (cards, notices, menus, the composer and the sidebar): U3-09's other buttons, 16's other places, 21, 25, 28 to 30 and 32 to 34 in `ui3-cards.test.tsx`; U3-22's source half in `ui3-source.test.ts`, where the lists of what isn't moved are now empty; U3-20, 22, 24, 26, 27 and 31 as shots 105 to 111, with 102 for U3-13's other kinds; U3-23 and the permission card's look in U3-20 in `ui-compare.mjs`, which now walks every state of the preview page. U3-33's UI-1 cases run as they were.
+
+**Automated for step 3** (icons and motion): U3-35 to 37 and 39 in `ui3-icons.test.tsx`; U3-41's chevrons there, and its other ticks in `ui1-review.test.tsx` and `ui-fix.test.tsx`; U3-42, 43, 44, 46, 47, 49 and 50 there too, with a counted `animate`; U3-38, 40 and 42 to 49 as shots 112 to 122, which look at `document.getAnimations()` in every frame; U3-36's built page in `ui-compare.mjs --dist`. That script sets two things aside: the scroll box around many notices, which leaves the chat more room and so draws more of its rows, and the late drawing of a review's diff, which differs from run to run at the edge of the screen. The working dot and UI-1's late waiting line are older than UI-3, so they count as moves only under reduced motion. The sliding sidebar's rows of U3-42, 46 and 49 wait for step 4, which builds it.
+
+**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus and Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch, and U3-92's Memory row, which needs that page.
+
 ### The move changes nothing
 
 **U3-01 The same page to a screen reader** (SP4, N1, A1) [B]
 - Do: for every state of `ui-shots.mjs`, at 1440x900 and 720x480, take the accessibility tree at base and at tip. Do it in steps 1 to 3.
-- Expect: roles, names, descriptions, heading levels, states and order are equal. Allowed: a notice's role (Q8); in step 3 one of IC1's seven signs gone from a name that has other words; a help line that is no longer a paragraph of its own; and Discard changes, which now comes after the save bar's status text.
+- Expect: roles, names, descriptions, heading levels, states and order are equal. Allowed: one of IC1's seven signs gone from a name that has other words (the folds' chevron from step 2 on, the rest in step 3); a help line that is no longer a paragraph of its own; and Discard changes, which now comes after the save bar's status text.
 
 **U3-02 The same focus walk** (SP4, N1, A1) [B]
 - Do, at base and at tip: Tab from the top to the wrap in every state; then by key, noting the focused element after each: open and close a menu; Remove on a rule, a glob and a waiting message; Edit on a draft item; dismiss a notice; open and cancel each confirmation; answer a permission, a gate and a review card with its button; save settings with an empty check name.
@@ -146,11 +152,11 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Expect: position, size, edge, shadow and padding equal the base's within 1 px.
 
 **U3-24 Card headings** (SP3) [B]
-- Expect: the titles and group headings on the review, gate, setup and held cards use U3-15's section and group looks, and no fourth look appears. Headings in a model's answer aren't counted (Q11).
+- Expect: the titles and group headings on the review, gate and setup cards have the size and weight of U3-15's section or group, and no fourth look appears. The held cards have a sentence and no heading. Headings in a model's answer aren't counted (Q11).
 
 **U3-25 Fold** (SP1, N1) [V]
-- Setup: a tool line, a check strip, a review file, a divider's list.
-- Expect: each fold's line is one button with `aria-expanded`. Click, Enter and Space flip it once; a held key's repeats don't flip it back and forth (as at base). Focus stays on the line. Opened, scrolled out of the drawn rows and back, it is still open. An event that updates the tool line leaves it open.
+- Setup: a tool line, a check strip, a review file.
+- Expect: each fold's line is one button with `aria-expanded`. Click, Enter and Space flip it once; a held key's repeats don't flip it back and forth (as at base). Focus stays on the line. Opened, scrolled out of the drawn rows and back, it is closed, as at base. A line open in an open group stays open as more calls arrive.
 
 **U3-26 The longest fold line** (SP1, NL6) [B]
 - Setup: a tool line with a 300-character path; a strip with six failed checks of 80 characters each; at SMALL.
@@ -162,7 +168,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **U3-28 A notice's kind and role** (SP1, N1) [V]
 - Setup: one notice of each place that shows one today: rules changed outside, rules unreadable, config warning, kept private copy, a finish-later delete, an older daemon, the held line, the failed send line, and the reconnect banner.
-- Expect: each is a Notice of one kind: quiet, needs you or problem, with a polite role for the first two and an assertive one for problem (Q8). At most two buttons and one dismiss. The dismiss has a name. Only those that could be dismissed at base can be.
+- Expect: each is a Notice of one kind: quiet, needs you or problem, with no live role of its own, since the window's two live regions speak (Q8). At most two buttons and one dismiss. The dismiss has a name. Only those that could be dismissed at base can be.
 
 **U3-29 A notice is heard once** (SP1, N1, P2.6 U6) [V]
 - Do: make each notice of U3-28 appear, then change chats, then reconnect with it still there.
@@ -355,6 +361,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: a waiting permission card, laid out so that Allow once, then Stop, then Send, lies under the layer.
 - Do: click the layer exactly over each.
 - Expect: the sidebar closes; the mock relay got no request; the button isn't focused or pressed. A second, separate click then presses it.
+- A double click on the layer over Allow once: the first click closes the sidebar, and the rest of the double click is swallowed (Q24). Nothing is sent, and no button is pressed or focused.
 
 **U3-61 A click over the sidebar's own button** (NL2, NL2a) [B]
 - Do: open it, then click the layer where the status line's button lies.
@@ -394,7 +401,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | Ctrl+B held | one change only |
 | Ctrl+Alt+B, Ctrl+Shift+B | no change |
 | Ctrl+J with a chat waiting; Ctrl+N | works as today, and the sidebar closes once the view changes (Q6) |
-| any of these with the Delete dialog open | no change |
+| Ctrl+S or Ctrl+B with the Delete dialog open | no change; Ctrl+J and Ctrl+N have never stood down for a dialog |
 
 **U3-67 Announcements still speak** (NL2a, P2.6 U6) [V] [B]
 - Do: with it open, c2's run ends; a permission card arrives; a send fails.
@@ -478,6 +485,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: `waiting-two` at 720x480 and SMALL, one waiting message 60 lines long.
 - Expect: waiting messages, the changed-settings line and the notice lie in one area that scrolls; none of them has a scroll of its own. Stop is outside it and SEEN at each scroll position. By mouse and by Tab, every Edit, Remove and Open settings comes into view and acts on its own message. Removing the last waiting message by key leaves focus on something in view. At 1440x900 with one short message the area has no scrollbar.
 - With a waiting card out of view as well, UI-1 PL1's line is SEEN and outside the area (Q18).
+- A message goes while its Edit or Remove has focus, by Enter on Remove or because svapna takes it: the same button of the next message has the focus, after the last row the row before it, and with none left the message box. Focus anywhere else doesn't move. [V]
 
 **U3-80 Settings and the form in a low window** (NL5, NL4) [B]
 - Setup: 720x480 and SMALL, scrolled to the end; then 1000x800.
@@ -494,6 +502,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 **U3-83 Cards in the space they have** (NL5, A4) [B]
 - Setup: the setup card; the held card with 60 changes; the gate card with a 200-line judge's reason; the review card with 100 paths and an open diff of 300 lines; the Discard confirmation; at 720x480 and SMALL.
 - Expect: none is wider than its column. The setup card and the held card are no taller than the space they stand in and scroll inside. The gate and review cards, which are rows of the chat, may be taller than the view; then the chat scrolls through all of them, and their diffs scroll in their own box (Q1). Every button can be brought into view and pressed.
+- The held card with 5 and with 60 changes, at both sizes: with the page at its top Acknowledge is SEEN, and it stays SEEN while the card is on screen. At least two lines of the list are left, and the first and the last change can be read.
 
 **U3-84 Menus at the smallest size** (NL4, NL5) [B]
 - Setup: SMALL: the mode menu with its three items; a chat's menu on the first and the last visible row of the slid-over sidebar.
@@ -509,6 +518,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Setup: `ask-tall` at 720x480, tall enough to pin.
 - Do: scroll through the card from its top to its end.
 - Expect: at every position Allow once, Always allow and Deny are SEEN at the card's bottom edge, with the Always allow line beside them. They cover no text that can't be scrolled clear: the last line of the command can be read whole. The whole command can be reached, by wheel and by keys. `y` works at any of these positions.
+- In light, dark and forced colours, at the top, the middle and the end: from the pinned part's top to the bottom edge of the chat's list, nothing of the rest of the card shows, not between the buttons and not below them.
 
 **U3-87 The Always allow line** (NL5a) [B]
 
@@ -520,6 +530,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | Always allow not offered | no line; the buttons alone are pinned |
 
 - The text is exactly the rule from the wire, in P2.6 P2's form.
+- A long word in the agent's description wraps inside the card, with the buttons pinned and not.
 
 **U3-88 The four-line edge** (NL5a, A4) [B]
 - Setup: `ask-tall`; lower the window's height 1 px at a time.
@@ -623,14 +634,18 @@ In the installed app on a real display. None blocks on a number; what looks or w
 
 ## UI-1 checks this batch changes
 
-The browser checks written for UI-1 meet the narrow layout. When step 4's code is in, the test agent changes only these, for the reason given:
+The browser checks written for UI-1 meet the narrow layout. With step 4's code in, only these change, for the reason given:
 
 | UI-1 case | Why |
 |---|---|
-| U1-01, U1-24, U1-28 and U1-79 at 720 | the sidebar is hidden there now; the expected results stay |
-| U1-46, "720x480, sidebar shown" | the sidebar starts hidden (NL2); the setup card must still be wholly in view |
+| U1-01, U1-24, U1-28 and U1-79 at 720 | the sidebar is hidden there now; the expected results stay, and the checks needed no change for it |
+| U1-46, "720x480, sidebar shown" | the sidebar starts hidden (NL2); the setup card must still be wholly in view, and the check needed no change |
 | U1-57 at 720x480, "the row is still in view at the page's end" | the links scroll away in a low window (NL5); it stays true at 1000x700 only if that isn't low (Q17) |
 | U1-66 at 720 | hidden is the starting state there |
+| U1-38 and U1-47 in an onboarding chat | an area for notices now stands above the setup bar (NL5); the line must still come directly before the bar, with no text or button between |
+| U1-50 at 720x480 | the whole page scrolls there, not the body alone (NL5); the expected results stay |
+| U1-79, the focus ring | measured against whatever box clips it, since the header no longer does in a low window |
+| P1.6's T-P1.6-179 | the notice stands in the area above the composer (NL5) |
 | U1-20 and U1-21, `✓` | a check icon (A1 allows it) |
 
 ## Coverage
@@ -671,14 +686,14 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q5 NL2, "any press in it that changes the main view closes it".** (a) A press on the row of the chat already open changes nothing, so it stays open. (b) It closes, since choosing a chat is done with the sidebar. Assumed: (b). For New chat: (a) closes on the press, (b) closes when the new chat opens, so a cancelled picker leaves it open. Assumed: (b).
 - **Q6 NL2a, Ctrl+J and Ctrl+N with the sidebar slid open.** (a) They work, and the sidebar closes when the view changes. (b) They stand down like Ctrl+S. Assumed: (a), since the spec names only Ctrl+S and the four card keys.
 - **Q7 NL2, the focused row disappears while the sidebar is open.** (a) Focus goes where it would on opening now: the open chat's row, its group's head, or New chat. (b) To the nearest row left. Assumed: either passes; the cases only refuse the body and the inert page. I'd take (a).
-- **Q8 SP1, a notice's "matching screen-reader role".** (a) Each notice is itself a live region: `status` for quiet and needs you, `alert` for problem. (b) It has a role that isn't live, and P2.6 U6's two regions do the speaking. UI fix round case U6-10 allows exactly one polite and one assertive region, (a) could say everything twice, and a live region inside the page falls silent while NL2a makes the page inert. Assumed: (a) for the roles, with each notice heard once. If both can't hold, "heard once" and U6-10 win, and U3-28's role column is changed.
+- **Q8 SP1, a notice's "matching screen-reader role".** (a) Each notice is itself a live region: `status` for quiet and needs you, `alert` for problem. (b) It has a role that isn't live, and P2.6 U6's two regions do the speaking. UI fix round case U6-10 allows exactly one polite and one assertive region, (a) could say everything twice, and a live region inside the page falls silent while NL2a makes the page inert. Assumed: (a) for the roles, with each notice heard once. If both can't hold, "heard once" and U6-10 win, and U3-28's role column is changed. Settled: heard once wins; the two regions speak and a notice has no role of its own.
 - **Q9 SP5, "a `.tsx` file outside `parts/`".** (a) The app's own files under `app/src`, without the tests. (b) Also `app/src/tests` and `app/preview`. Assumed: (a); neither of the others ships. Settled: (a).
 - **Q10 SP1, "Replaces".** (a) The old class names go. (b) They may stay as the parts' own class names, inside the parts' block. Assumed: both pass; the case only refuses them outside the parts. Settled: (a), the old names are gone.
 - **Q11 SP3, which headings count.** (a) Every heading svapna writes on a page or card: not a model's answer, not a dialog's title ("dialogs keep theirs"), not a chat title that only a screen reader gets. (b) All of them. Assumed: (a), with NC-1 and NC-3 as page titles. Settled: (a).
-- **Q12 The slide-over's button and panel-left.** The Close button has no string in "Proposed copy", and "no shipped string changes". (a) It reuses a shipped "Close". (b) It reuses SB-1, "Hide sidebar (Ctrl+B)". Assumed: (a). IC1's set has panel-left, yet the icons "replace" seven signs "and nothing else", and panel-left matches none of them. (a) It is the face of UI-1 SB1's button. (b) It is an oversight. Assumed: (a), with the button's name and tooltip unchanged.
-- **Q13 IC1, the licence "in the built app, where a test finds it".** (a) A repo test checks the source file and that the build takes it in, and a check on demand reads `dist`. (b) The app shows it somewhere. Assumed: (a); a place to read it would be a new screen.
-- **Q14 IC2, the line at 200%.** (a) It grows with the icon, to 3 px. (b) It stays 1.5 px. Assumed: neither is tested; only the 1.5 px at normal size is.
-- **Q15 IC3, a card that arrives while the window is hidden.** (a) No fade, then or later. (b) It fades when the window is shown. Assumed: (a): the fade belongs to the moment the event arrives.
+- **Q12 The slide-over's button and panel-left.** The Close button has no string in "Proposed copy", and "no shipped string changes". (a) It reuses a shipped "Close". (b) It reuses SB-1, "Hide sidebar (Ctrl+B)". Assumed: (a). IC1's set has panel-left, yet the icons "replace" seven signs "and nothing else", and panel-left matches none of them. (a) It is the face of UI-1 SB1's button. (b) It is an oversight. Assumed: (a), with the button's name and tooltip unchanged. Settled: (a) for both.
+- **Q13 IC1, the licence "in the built app, where a test finds it".** (a) A repo test checks the source file and that the build takes it in, and a check on demand reads `dist`. (b) The app shows it somewhere. Assumed: (a); a place to read it would be a new screen. Settled: (a).
+- **Q14 IC2, the line at 200%.** (a) It grows with the icon, to 3 px. (b) It stays 1.5 px. Assumed: neither is tested; only the 1.5 px at normal size is. Settled: (a).
+- **Q15 IC3, a card that arrives while the window is hidden.** (a) No fade, then or later. (b) It fades when the window is shown. Assumed: (a): the fade belongs to the moment the event arrives. Settled: (a).
 - **Q16 NL4, "each page's main button".** (a) Save on settings also while held, with Acknowledge in view at the page's top as UI-1 HC4 has it. (b) While held, Acknowledge is the main button and must stay in view at any scroll. Assumed: (a). On the form it is Accept, on the start screen New chat. A card's own buttons in the chat aren't the page's main button: they must be reachable, not always in view.
 - **Q17 NL5, "in a low window".** The spec gives no height. (a) Things give way only when the room runs out. (b) Below one fixed height. Assumed: (a): 720x480 is low at both text sizes, 1000x800 at 100% isn't. Between them the cases check only the order. The spec also says "on settings and the draft form the section links scroll away", but UI-1 gives the form no section links: (a) only its save bar matters there, (b) the form gets links. Assumed: (a).
 - **Q18 NL5 and UI-1 PL1.** Is the line "svapna is waiting for your permission. Show it" one of the "notices above the composer" that share the scrolling area? (a) No, it stays over the chat's bottom edge. (b) Yes. Assumed: (a); inside the area it could be scrolled out of sight.
@@ -687,4 +702,4 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q21 NL5a, opening and after.** (a) A chat opened with a tall card waiting also shows the card's top, and once the card is answered the chat follows its end again, since the app moved it and not the reader. (b) NL5a is for a live arrival only, and the chat stays where the scroll left it. Assumed: (a). An init offer, which has the same shape, is read the same way.
 - **Q22 NL5a, "fewer than four lines for the reason and the command".** (a) Four of the command's line heights, counted over everything between the card's top edge and the pinned part. (b) Each text by its own line height, without the title and the agent's description. Assumed: (a). A case at the edge allows one line height either way until this is answered.
 - **Q23 FD2, "from running, in this same connection".** (a) It's enough that this connection knows the chat was running, also from `chat.list`; only the change to idle must be live. (b) The change to running must have been seen live too. Assumed: (a). A chat that goes from resuming straight to idle was never running, so no dot.
-- **Q24 NL2, a double click on the dimmed layer.** Closing is instant, so the second click of a double click lands on the page, perhaps on Allow once. (a) It is an ordinary click on what is there. (b) It is swallowed. The spec doesn't say; N3 speaks of motion only. Assumed: (a), and no case covers it. I'd ask the planner for (b), since an unread command could be allowed that way.
+- **Q24 NL2, a double click on the dimmed layer.** Closing is instant, so the second click of a double click lands on the page, perhaps on Allow once. (a) It is an ordinary click on what is there. (b) It is swallowed. The spec doesn't say; N3 speaks of motion only. Assumed: (a). Settled: (b), since an unread command could be allowed that way; U3-60 covers it.

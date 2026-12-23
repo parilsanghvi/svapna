@@ -1028,7 +1028,7 @@ export function chatPane(): HTMLElement {
 export function heldLines(): HTMLElement[] {
   return Array.from(
     must(document.querySelector("footer.statusbar")).querySelectorAll(
-      ".held-config",
+      ".held-line",
     ),
   );
 }

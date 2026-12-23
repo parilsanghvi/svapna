@@ -417,7 +417,7 @@ describe("H4, H5", () => {
     }
     nothingWritten(s);
     const c = must(held());
-    expect(c.className).toBe("notice held-config");
+    expect(c.className).toBe("panel needs held-config");
     expect(c.closest("[data-ask-live]")).toBeNull();
     expect(c.querySelector(".primary")).toBeNull();
   });

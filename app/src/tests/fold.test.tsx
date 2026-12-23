@@ -21,6 +21,7 @@ import {
   chatInfo,
   ev,
   foldLines,
+  faceOf,
   mockLayout,
   openChat,
   openFolds,
@@ -1128,7 +1129,7 @@ async function chatWith(
 
 function foldButtons(): HTMLButtonElement[] {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".tool-group-line"),
+    document.querySelectorAll<HTMLButtonElement>(".tool-group .fold"),
   );
 }
 
@@ -1148,8 +1149,8 @@ async function click(el: Element | null | undefined): Promise<void> {
 
 function toolButton(name: RegExp): HTMLButtonElement | undefined {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".row.tool .tool-line"),
-  ).find((b) => name.test(b.textContent));
+    document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
+  ).find((b) => name.test(faceOf(b)));
 }
 
 describe("TF2, TR3: the fold in the window [C]", () => {
@@ -1170,7 +1171,7 @@ describe("TF2, TR3: the fold in the window [C]", () => {
         e.textContent.trim(),
       ),
     ).toEqual(["Allowed once", "Denied"]);
-    await click(toolButton(/^▸ list c1$/));
+    await click(toolButton(/^\[chevron-right\] list c1$/));
     const c1Result =
       events.findIndex((e) => e.type === "toolResult" && e.callId === "c1") + 1;
     expect(s.fr.requests("chat.toolResult")).toEqual([
@@ -1507,13 +1508,13 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
     expect(texts[0]).toBe("USER-1");
     expect(foldLines()).toEqual([TASK1, TASK2]);
     expect(expanded()).toEqual(["false", "false"]);
-    expect(slots[1]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[1]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(texts[2]).toBe("Task 1 summary placeholder with bold.");
     expect(slots[2]?.querySelector("strong")?.textContent).toBe("bold");
     expect(texts[3]).toContain("9d87e7a");
     expect(texts[3]).toContain("14");
     expect(texts[4]).toBe("USER-2");
-    expect(slots[5]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[5]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(slots[6]?.querySelector(".row.stop")).not.toBeNull();
     expect(texts.filter((t) => t.includes("summary placeholder"))).toHaveLength(
       1,
@@ -1542,9 +1543,9 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
       expect(first).toHaveLength(43);
       const tools = first.filter((x) => x.querySelector(".row.tool"));
       expect(tools).toHaveLength(26);
-      expect(tools[0]?.textContent.trim()).toBe("▸ list . (0 entries)");
-      expect(tools.at(-1)?.textContent.trim()).toBe(
-        "▸ finished the task (14 files)",
+      expect(tools.map(faceOf)[0]).toBe("[chevron-right] list . (0 entries)");
+      expect(tools.map(faceOf).at(-1)).toBe(
+        "[chevron-right] finished the task (14 files)",
       );
       expect(
         tools.filter((x) =>

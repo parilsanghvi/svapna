@@ -36,6 +36,7 @@ import {
   NumberField,
   TextField,
   Tick,
+  showWholeOnTab,
 } from "./parts/Field";
 import { Fold } from "./parts/Fold";
 import {
@@ -717,21 +718,23 @@ export function DraftForm({
   }, []);
   return (
     <section className="settings" ref={page}>
-      <header className="settings-head">
-        <div className="settings-head-inner">
-          <h1 ref={heading} tabIndex={-1}>
-            {FORM_COPY.title}
-            <Escaped text={name} />
-          </h1>
-        </div>
-      </header>
-      <div className="settings-body">
-        <div className="settings-inner">
-          <HeldConfigLine store={store} projectId={projectId} place="pane" />
-          <FieldError text={loadError} />
-          {base !== null && (
-            <DraftFields store={store} form={form} base={base} />
-          )}
+      <div className="settings-scroll" onKeyUp={showWholeOnTab}>
+        <header className="settings-head">
+          <div className="settings-head-inner">
+            <h1 ref={heading} tabIndex={-1}>
+              {FORM_COPY.title}
+              <Escaped text={name} />
+            </h1>
+          </div>
+        </header>
+        <div className="settings-body">
+          <div className="settings-inner">
+            <HeldConfigLine store={store} projectId={projectId} place="pane" />
+            <FieldError text={loadError} />
+            {base !== null && (
+              <DraftFields store={store} form={form} base={base} />
+            )}
+          </div>
         </div>
       </div>
       <AcceptBar

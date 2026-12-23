@@ -7,7 +7,9 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
 import { Confirm } from "./Confirm";
+import { Button } from "./parts/Button";
 import { FieldError } from "./parts/Field";
+import { Panel } from "./parts/Panel";
 
 // UI-1 DF4: opening a draft asks first when that would drop another one's edits.
 function useReview(store: AppStore, chatId: string) {
@@ -58,8 +60,13 @@ export function SetupCard({
   }
   const { projectId, folder } = info;
   return (
-    <div className="setup-card" role="group" aria-label={ONBOARDING_COPY.title}>
-      <h2 className="card-title">{ONBOARDING_COPY.title}</h2>
+    <Panel
+      kind="quiet"
+      className="setup-card"
+      role="group"
+      aria-label={ONBOARDING_COPY.title}
+    >
+      <h2 className="panel-title">{ONBOARDING_COPY.title}</h2>
       {card !== "looking" && (
         <p>
           {card === "draft" ? ONBOARDING_COPY.drafted : ONBOARDING_COPY.line}
@@ -67,21 +74,19 @@ export function SetupCard({
       )}
       <div className="actions">
         {card === "setUp" && (
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
             disabled={!connected || call.busy}
             onClick={() => {
               void store.startOnboarding(projectId, folder);
             }}
           >
             {ONBOARDING_COPY.setUp}
-          </button>
+          </Button>
         )}
         {card === "draft" && (
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
             disabled={asking}
             onClick={() => {
               const draft = store.waitingDraft(projectId);
@@ -91,22 +96,21 @@ export function SetupCard({
             }}
           >
             {ONBOARDING_COPY.review}
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="ghost"
+        <Button
+          kind="ghost"
           disabled={!connected || call.busy}
           onClick={() => {
             void store.skipOnboarding(projectId);
           }}
         >
           {ONBOARDING_COPY.skip}
-        </button>
+        </Button>
       </div>
       {card === "draft" && confirm}
       <FieldError text={call.error} />
-    </div>
+    </Panel>
   );
 }
 
@@ -134,8 +138,7 @@ export function OnboardingBar({
         {ONBOARDING_COPY.noMessagesAfter}
       </span>
       {active && (
-        <button
-          type="button"
+        <Button
           className="stop"
           disabled={!connected}
           onClick={() => {
@@ -143,7 +146,7 @@ export function OnboardingBar({
           }}
         >
           Stop
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -162,15 +165,14 @@ export function ProposalRow({
   return (
     <div className="row proposal">
       <p>{proposalCopy(row.proposal)}</p>
-      <button
-        type="button"
+      <Button
         disabled={asking}
         onClick={() => {
           review({ chatId, seq: row.seq, proposal: row.proposal });
         }}
       >
         {ONBOARDING_COPY.review}
-      </button>
+      </Button>
       {confirm}
     </div>
   );

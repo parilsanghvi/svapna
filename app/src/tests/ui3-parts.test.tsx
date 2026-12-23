@@ -194,7 +194,7 @@ function kinds(root: ParentNode = page()): Record<string, string> {
   const all: Record<string, string> = {};
   for (const b of root.querySelectorAll("button")) {
     expect(b.type, text(b)).toBe("button");
-    const name = b.getAttribute("aria-label") ?? text(b).replace(/^[▸▾] /, "");
+    const name = b.getAttribute("aria-label") ?? text(b);
     const kind = kindOf(b);
     expect(all[name] ?? kind, name).toBe(kind);
     all[name] = kind;

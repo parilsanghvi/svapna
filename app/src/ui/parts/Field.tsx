@@ -1,8 +1,15 @@
 // The fields (UI-3 SP1), each with its error line and an escaped copy of a value that holds hidden characters (O9 E3, S8).
-import { type ReactNode, type Ref, useId } from "react";
+import { type KeyboardEvent, type ReactNode, type Ref, useId } from "react";
 import { SETTINGS_COPY } from "../../model/copy";
 import { escapePieces } from "../../model/escape";
 import { Escaped } from "../AskCard";
+
+// UI-3 NL4: the browser brings only a field's text cursor into view on Tab, not the whole field.
+export function showWholeOnTab(e: KeyboardEvent): void {
+  if (e.key === "Tab" && e.target instanceof HTMLElement) {
+    e.target.scrollIntoView({ block: "nearest" });
+  }
+}
 
 function Hidden({ text, oneLine }: { text: string; oneLine: boolean }) {
   if (!escapePieces(text, oneLine).some((p) => "escape" in p)) {

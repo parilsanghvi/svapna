@@ -111,6 +111,6 @@ describe("U1-14 the accent (CO3)", () => {
         makers.push(f);
       }
     }
-    expect(makers).toEqual(["ui/AskCard.tsx"]);
+    expect(makers.sort()).toEqual(["ui/AskCard.tsx", "ui/parts/Button.tsx"]);
   });
 });

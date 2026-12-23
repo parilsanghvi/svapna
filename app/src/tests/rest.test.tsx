@@ -160,12 +160,9 @@ function buttonNamed(
   );
 }
 
-// The divider's title without U7's check mark, which is aria-hidden.
 function taskTitle(): string {
   const el = document.querySelector(".task-divider .task-title");
-  const copy = el?.cloneNode(true) as Element | undefined;
-  copy?.querySelector(".task-check")?.remove();
-  return (copy?.textContent ?? "").replace(/\s+/g, " ").trim();
+  return (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 function hasButton(text: string): boolean {
@@ -889,7 +886,7 @@ describe("W: workspace header", () => {
     ]);
     expect(foldLines()).toEqual(["Edited 1 file · 1 failed"]);
     await openFolds();
-    expect(text(".row.tool .tool-line")).toContain(text(".ws-line"));
+    expect(text(".row.tool .fold")).toContain(text(".ws-line"));
   });
 
   test("T-P2.2-128 a chat on a repo that isn't local says why once, with no offer to initialise git", async () => {
@@ -1040,7 +1037,7 @@ describe("X: Delete chat", () => {
       }
       if (notice?.startsWith("Kept") === true) {
         await click(
-          buttonNamed("Copy", must(document.querySelector(".banner"))),
+          buttonNamed("Copy", must(document.querySelector(".main > .notice"))),
         );
         expect(writes).toContain("C:\\u\\svwt\\c\u202e1");
       }
