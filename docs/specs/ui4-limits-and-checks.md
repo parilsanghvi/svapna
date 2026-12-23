@@ -7,7 +7,7 @@
 ## What this package delivers
 
 - A measured baseline of the app's speed, then three limits it must keep.
-- Every change to the app is checked in a real browser: it draws without errors, fits, reads and can be used from the keyboard.
+- The app is checked in a real browser every day: it draws without errors, fits, reads and can be used from the keyboard.
 
 It changes how we build svapna. Nothing here ships in the product, but for fixes the numbers call for.
 
@@ -17,12 +17,12 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 
 ## Browser checks (BC): #101
 
-- **BC1 In CI** (amends P1.6's "end-to-end checks run on demand, not in CI", for these checks only; the real-window ones stay on demand). A new `ui` step in `scripts/ci.ps1` builds the preview page, serves it on 127.0.0.1 at a free port, and opens it in the runner's own Edge with the mock relay. Any request or socket to anywhere else is refused and fails the state. It runs when a file under `app/` other than `src-tauri/`, `scripts/tests/ui-*`, their packages, the workflow or `scripts/ci.ps1` changes, and in the daily full run. A failure fails the one `ci` result.
+- **BC1 In CI, daily** (Paril, 23 Dec: not on every run; amends P1.6's "end-to-end checks run on demand, not in CI", for these checks only; the real-window ones stay on demand). A new `ui` step in `scripts/ci.ps1` builds the preview page, serves it on 127.0.0.1 at a free port, and opens it in the runner's own Edge with the mock relay. Any request or socket to anywhere else is refused and fails the state. It runs in the daily full run and from the "Run workflow" button, never on a pull request. A failure fails that run, which opens an issue as today. Before a push that changes how the app looks or works, its author runs BC7 for the states it touches.
 - **BC2 The states** are those of `ui-shots.mjs` (50 today), each in light and dark. A new screen or card adds its state in the same pull request. Each state names the controls that must be in view; a named control that isn't on the page fails it, so nothing passes by matching nothing. The page says when a state is ready, and one that isn't within 15 seconds fails by name.
 - **BC3 What fails:** a page error or console error, a layout rule (BC4), a motion rule (BC8) or an AC rule.
 - **BC4 Layout rules:** UI-1 LY1, LY2 and NC4, and UI-3 NL4. They run at 720x480, 1000x700, 1440x900 and 2560x1440, then at 720x480, 1000x700 and 2560x1440 with the root text size doubled. Each state loads once per theme and that page is resized; it loads afresh when a size crosses UI-3 NL1's limit, so a narrow window's hidden sidebar doesn't carry over.
 - **BC5 No pixel comparison.** Shots are kept with the run at 1000x700, and for any failure, for a person to look at, also when the step fails; nothing compares them. An Edge or font update on the runner would otherwise fail pull requests that changed nothing.
-- **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. If it can't at every size, what to drop comes to Paril. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
+- **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
 - **BC7 The same command locally.** `ui-shots.ps1` runs the same checks, for one state or all.
 - **BC8 Nothing moves by chance.** Checks run with reduced motion, where no animation may run, and with the date fixed while timers go on. For UI-3 IC4, one run has motion on: nothing animates after a 200-turn chat opens or scrolls, a live card's button works in its first frame, and the chat holds still while a fold opens. No rule depends on a text's exact width.
 
@@ -63,7 +63,7 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 
 1. **SP1's baseline**: at any time, beside UI-1.
 2. **BC**, with LY1 as its first layout rule, right after UI-1's first pull request.
-3. **AC**, reporting only, then failing once UI-3 is in, with NL4 and the doubled text in BC4. Whether the Memory page waits for this is UI-1's ORD-P1, with Paril; if it doesn't, its pull requests still pass these checks as soon as they fail builds.
+3. **AC**, reporting only, then failing once UI-3 is in, with NL4 and the doubled text in BC4. Whether the Memory page waits for this is UI-1's ORD-P1, with Paril; answered (a) on 23 Dec: it doesn't, and its author runs BC7 for its states.
 
 ## Must nots
 
@@ -73,7 +73,7 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 
 ## Acceptance checks
 
-- **A1** The step runs for a style change and not for a Rust-only one; planted faults each fail it: a console error, a request to another port, a missing named control, a stale exception, a control pushed off screen, a 2:1 text colour, an unlabelled button, a wrong focus order, a state that never loads.
+- **A1** The step runs in the daily run and from the button, and not on a pull request; planted faults each fail it: a console error, a request to another port, a missing named control, a stale exception, a control pushed off screen, a 2:1 text colour, an unlabelled button, a wrong focus order, a state that never loads.
 - **A2** With nothing planted it passes three times in a row on the runner, inside BC6's time.
 - **A3** SP3's script gives numbers within 20% or 10 ms of each other, whichever is more, across three runs on Paril's PC.
 - **A4** Neither package is in `app/package.json`, its lockfile or the built app.
@@ -81,9 +81,9 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 ## Calls for Paril
 
 - **DP-P1 Two development packages:** `playwright-core` and `axe-core`, as in the table above. Without the first there are no browser checks in CI; without the second, labels and roles would need rules of our own. Recommended: yes to both.
-- **CI-P1 Up to 4 more minutes of CI** on pull requests that change the app, for the browser checks; today such a run takes about 5 to 15. Rust-only ones don't pay it. Recommended: yes, since these checks replace looking at 100 pictures by hand.
-- **SP-P1 Should CI check speed too?** (a) No: speed is measured on your PC, before each pull request that could change it. (b) Yes, against loose limits of three times the runner's usual, for about 3 minutes more. The runner's speed varies so much that it would catch only a collapse. Recommended: (a).
+- **CI-P1 When do the browser checks run in CI?** Answered by Paril, 23 Dec: not every time. They run daily and on demand (BC1), so no pull request takes longer (amends #101 and #251's "on every UI change").
+- **SP-P1 Should CI check speed too?** (a) No: speed is measured on your PC, before each pull request that could change it. (b) Yes, in the daily run, against loose limits of three times the runner's usual. The runner's speed varies so much that it would catch only a collapse. Recommended: (a).
 
 ## Choices Fable settled, for Paril's veto
 
-BC1's triggers; BC5, shots are kept but never compared; BC6's 4 minutes and one retry; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.
+BC5, shots are kept but never compared; BC6's 4 minutes and one retry; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.

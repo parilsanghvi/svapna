@@ -95,7 +95,7 @@
 - **DF1 Tick all.** Test files, Check config and Critical paths each get one button beside their heading when they have two or more suggestions. It reads DF-1 and ticks that list's suggestions and nothing else; when all are ticked it reads DF-2 and unticks them. Nothing starts ticked (O9 F3).
 - **DF2 One tick each** for checks and the install command (Paril), and for Ignored files to copy: a listed `.env` comes within reach of any code the agent writes.
 - **DF3 Skip asks first** when anything on the form is ticked, edited or added, or otherwise differs from how it opened (an entry removed, the criteria, a value under More settings), with P2.6 T4's confirmation (DF-3 to DF-6; the safe button has focus). With nothing to lose it doesn't ask. Close asks the same way: it drops the same edits. Leaving by the sidebar keeps them, so it doesn't ask. DF-5 is disabled while disconnected or while a save is in flight; DF-4 never is.
-- **DF4 A form left open** (HC1, DF3, SP1). The window keeps one form's edits in memory. They come back whenever the same draft is opened again, from any chat. They go on Accept, on a confirmed Skip or Close, and when the draft's chat is deleted. Opening another draft while this one has edits asks first, as DF3 does (DF-3, DF-4, DF-6).
+- **DF4 A form left open** (HC1, DF3, SP1). The window keeps one form's edits in memory. They come back whenever the same draft is opened again, from any chat. They go on Accept, on a confirmed Skip or Close, and when the draft's chat is deleted: a form on screen then closes to the start screen, with P2.6 X4's "This chat was deleted" once. Opening another draft while this one has edits asks first, as DF3 does (DF-3, DF-4, DF-6).
 - **DF5 Settings changed meanwhile** (amends O9 F8: no Reload press). When the project's settings become readable or change while the form is away or open, such as after Acknowledge, the form takes the new settings as its base and keeps the user's ticks and edits, by O9 F8's Reload rules. If they are held or unreadable, the base is kept and Accept is disabled (O9 F2). So Accept works after HC-2, Acknowledge and Back.
 
 ## A waiting card out of view (PL): #229
@@ -119,7 +119,7 @@
 - **MO3 Inside the box.** The text is on top. Under it, inside the same box: the mode on the left, Send or Stop on the right. Shift+Tab changes the mode only from the text box; from the buttons it moves focus back, as anywhere.
 - **MO4 Mode menu** (amends P2.6 M1, and A4 M1, I2, Z2 and A4-A5 for the click only). A click on the mode opens LY5's menu above it: Ask, Accept edits, and Auto when `autoAvailability` isn't `off`. The current one is checked. Each has one line of what it does (MO-1 to MO-3). Choosing one sends `chat.setMode`; choosing the current one sends nothing (MO5 has the one exception). The label still changes only when `modeChanged` arrives. P2.6 M1's guards stay: while disconnected, or while a `chat.setMode` is in flight, the items are disabled.
 - **MO5 Auto's notice still comes first** (A4 N). Choosing Auto in a project that hasn't accepted the current notice always opens it, from Ask or from Accept edits. Turn on Auto then does what A4 M5 says. While Auto waits for a changed notice, its item carries MO-4, and choosing it opens the notice, where accepting only acknowledges. The menu neither sets nor reads Shift+Tab's one-press skip (A4 M4), and never turns Auto on by itself.
-- **MO6** Shift+Tab stays as it is. A degraded Auto keeps its label and tooltip (A4 I2), but the changed-notice tooltip's last sentence becomes MO-5, since a click now opens the menu.
+- **MO6** Shift+Tab stays as it is. A degraded Auto keeps its label and tooltip (A4 I2), but the changed-notice tooltip's last sentence becomes MO-5, since a click now opens the menu. While Auto isn't offered (`autoAvailability` is `off`), MO-5 is left out and nothing in the menu is checked.
 
 ## Copy buttons (CB): #232
 
@@ -230,6 +230,7 @@ A separate agent writes the cases from this spec (development-process.md). Layou
 | LY5, MO5, HC5, SP1 | focus around menus; the menu ignores Shift+Tab's skip; grouping a check's changes; where Back goes |
 | PL1, PL3 | the line shows only while the card is out of view; a click on it moves no focus |
 | NC2, NC4 | when the start text shows, and that it gives way first |
+| MO6, DF4 | no "choose Auto" while Auto isn't offered; a form whose chat is deleted elsewhere closes and says so |
 | MO1, MO3 | ten rows or 40% of the window; mode and Send inside the box |
 | CB2 | Copy takes the Markdown, one message at a time |
 
