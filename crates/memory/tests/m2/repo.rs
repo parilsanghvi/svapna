@@ -5,7 +5,7 @@ use std::time::Duration;
 use svapna_memory::{Change, Hash, MemoryError, NodeId, Problem, StateName, UnavailableReason};
 
 use crate::build::*;
-use crate::h::{files_below, log_lines, snap};
+use crate::h::{files_below, log_lines, remove_folder, snap};
 use crate::judge::*;
 use crate::lab::*;
 use crate::nodes::ROOT_USER;
@@ -117,7 +117,7 @@ fn t11_a_lookup_asks_the_repo_for_nothing() {
     drop(reader);
     // With the repo closed and gone, the same answers can't have come from it.
     home.close();
-    std::fs::remove_dir_all(home.lab.repo()).expect("the repo goes");
+    remove_folder(&home.lab.repo());
     look();
 }
 

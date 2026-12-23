@@ -68,7 +68,7 @@ fn t161_when_it_is_offered() {
             lab.begin()
         }),
         ("RepoMissing", |lab| {
-            std::fs::remove_dir_all(lab.repo()).expect("delete");
+            remove_folder(&lab.repo());
             lab.begin()
         }),
         ("NewerFormat", |lab| {
@@ -316,7 +316,7 @@ fn t162_what_is_there_to_move() {
     let lab = Lab::trusted("aside-linked");
     let away = lab.victim().join("repo.git");
     std::fs::create_dir_all(lab.victim()).expect("a folder");
-    std::fs::rename(lab.repo(), &away).expect("move");
+    move_to(&lab.repo(), &away);
     junction(&lab.repo(), &away);
     let victim = snap(&lab.victim());
     let mem = lab.begin();
@@ -334,7 +334,7 @@ fn t162_what_is_there_to_move() {
     std::fs::remove_dir(&link).expect("the link");
 
     let lab = Lab::trusted("aside-no-repo");
-    std::fs::remove_dir_all(lab.repo()).expect("delete");
+    remove_folder(&lab.repo());
     let mem = lab.begin();
     assert_eq!(reason(&mem), UnavailableReason::RepoMissing);
     set_aside(&lab, &mem, "no repo", &broken(&lab, 1));
@@ -343,7 +343,7 @@ fn t162_what_is_there_to_move() {
     let lab = Lab::trusted("aside-no-tmp");
     let mem = lab.begin();
     break_it(&lab, &mem);
-    std::fs::remove_dir_all(lab.tmp()).expect("delete");
+    remove_folder(&lab.tmp());
     set_aside(&lab, &mem, "no memory-tmp", &broken(&lab, 1));
     assert_new(&lab, &mem, "no memory-tmp");
 

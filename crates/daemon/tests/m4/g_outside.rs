@@ -11,7 +11,7 @@ use svapna_protocol::Secret;
 use crate::build::{Files, nth, opens};
 use crate::client::{C, refusal};
 use crate::fixtures::*;
-use crate::h::{Lab, Spy, put};
+use crate::h::{Lab, Spy, put, remove_folder};
 use crate::nodes::{PA, PB, Rng};
 use crate::w::{Keys, Opts, W, alone};
 
@@ -171,7 +171,7 @@ async fn t64_needs_a_hold() {
     w.stop().await;
 
     let gone = trusted("holds-gone", &mv());
-    std::fs::remove_dir_all(gone.repo()).expect("remove");
+    remove_folder(&gone.repo());
     let w = W::on(gone, &Opts::default()).await;
     let mut a = w.client().await;
     not_held(&a.no("outsideChange", json!({})).await, "unavailable");

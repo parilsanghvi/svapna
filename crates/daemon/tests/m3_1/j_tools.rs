@@ -7,7 +7,7 @@ use svapna_memory::{LiveRef, WriteInputs};
 
 use crate::build::{Files, fields};
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, move_to, put, remove_folder};
 use crate::support::{Client, call, jsonl, say, turn};
 use crate::t::*;
 use crate::w::*;
@@ -44,7 +44,7 @@ fn moved(label: &str, last: &Files, now: &Files) -> Lab {
 async fn t36_when_a_task_has_the_tools() {
     let no_repo = || {
         let lab = trusted("td-gone", &mem());
-        std::fs::remove_dir_all(lab.repo()).expect("remove");
+        remove_folder(&lab.repo());
         lab
     };
     let rows: Vec<(&str, Lab, &str, bool, &str)> = vec![
@@ -200,7 +200,7 @@ async fn t37_a_chat_that_called_one_keeps_them() {
     }
 
     let stopped = w.stop().await;
-    std::fs::rename(stopped.lab.repo(), stopped.lab.dir.join("aside.git")).expect("aside");
+    move_to(&stopped.lab.repo(), &stopped.lab.dir.join("aside.git"));
     let w = stopped.on(&Opts::default()).await;
     let mut c = w.client().await;
     let (_, chat, tools) = &chats[0];
@@ -595,14 +595,16 @@ async fn t44_what_each_event_changes() {
     let stopped = w.stop().await;
     let aside = stopped.lab.dir.join("aside.git");
     let repo = stopped.lab.repo();
-    std::fs::rename(&repo, &aside).expect("aside");
+    move_to(&repo, &aside);
     w = stopped.on(&Opts::default()).await;
     c = w.client().await;
     let without = both(&w, &mut c, &chat, &listing).await;
     assert_eq!((without.0, without.1.len()), (None, 7), "unavailable");
     let stopped = w.stop().await;
-    std::fs::remove_dir_all(&repo).ok();
-    std::fs::rename(&aside, &repo).expect("back");
+    if repo.exists() {
+        remove_folder(&repo);
+    }
+    move_to(&aside, &repo);
     w = stopped.on(&Opts::default()).await;
     c = w.client().await;
     assert_eq!(both(&w, &mut c, &chat, &listing).await, last, "recovered");
@@ -615,7 +617,7 @@ async fn t44_what_each_event_changes() {
     let opened = got.iter().rfind(|g| g.name == "memory_open");
     assert_eq!(opened.expect("the call").outcome, "ok", "T-M3-31");
     let stopped = w.stop().await;
-    std::fs::rename(&repo, &aside).expect("aside again");
+    move_to(&repo, &aside);
     w = stopped.on(&Opts::default()).await;
     c = w.client().await;
     let kept = both(&w, &mut c, &chat, &listing).await;
