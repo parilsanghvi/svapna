@@ -1258,6 +1258,10 @@ export function installCopy(r: InstallResult): string {
 }
 
 export const SIDEBAR_COPY = {
+  hide: "Hide sidebar (Ctrl+B)",
+  show: "Show sidebar (Ctrl+B)",
+  waiting: (n: number) =>
+    n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
 };
