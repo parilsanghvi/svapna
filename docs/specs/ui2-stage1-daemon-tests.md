@@ -1,6 +1,6 @@
 # UI-2, stage 1 fixes that need the daemon: test cases (written from the spec, before any code)
 
-Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" marks a reading listed at the end.
+Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, with the answers added in `28b2b69`, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" points to an answer listed at the end. U2-90 to U2-95 came with those answers and stand in their groups, so no number changed.
 
 ## Conventions
 
@@ -10,7 +10,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - **HS** is UI-1's hostile string: a bidi control, a zero-width space, HTML and a link. **LS** is 200 characters with no space.
 - **SENT(m)** is the requests FR saw for method m. Exact strings come from a table in the test file, typed from the spec's copy.
 - A "character" is a Unicode scalar value. Path order is byte order.
-- **Every [D] case that calls a model also ends with BODY:** no captured request, of any role, has a key `storedAt`, `label`, `failedOutput`, `unknownCalls` or `filesMore`, or holds a label or a `storedAt` value from the records.
+- **Every [D] case that calls a model also ends with BODY:** no captured request, of any role, has a key `storedAt`, `label`, `failedOutput`, `unknownCalls` or `filesMore`, or holds a label or a `storedAt` value from the records. (A key inside a call's own arguments is the model's, and stays.)
 - **Every [V] case also ends with:** no `gate.answer`, `permission.answer`, `review.answer` or `task.*` without the case's own press; `notify_waiting` never got a gate card's id; every string from the wire shows escaped; no known-command or storage change.
 
 ## GC: the gate card
@@ -128,24 +128,24 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-18 The cut** [D]
 
-| Output, after cleaning (n = numbered lines) | `failedOutput` | Cut? (Q1) |
+| Output, after cleaning (n = numbered lines) | `text` | `cut` (Q1) |
 |---|---|---|
-| 20 lines, with and without a last line break | all 20 | no |
-| 21 lines, with and without | lines 2 to 21 | yes |
-| 20 lines and one empty line, then a line break | lines 2 to 20 and the empty one | yes |
-| one line of 2,000 characters | all | no |
-| one line of 2,001; of 5,000 | its last 2,000 | yes |
-| 20 lines of 150 | the last 2,000, line breaks counted | yes |
-| 1,999 `a`, then an emoji, then `b` | from the second `a`: 2,000 characters, the emoji whole | yes |
-| 2,100 emoji of 4 bytes | the last 2,000 emoji (8,000 bytes) | yes |
-| 1 MB, where `finish_task`'s copy leaves out the middle | the true last 20 lines, with no "characters left out" marker | yes |
+| 20 lines, with and without a last line break | all 20 | absent |
+| 21 lines, with and without | lines 2 to 21 | true |
+| 20 lines and one empty line, then a line break | lines 2 to 20 and the empty one | true |
+| one line of 2,000 characters | all | absent |
+| one line of 2,001; of 5,000 | its last 2,000 | true |
+| 20 lines of 150 | the last 2,000, line breaks counted | true |
+| 1,999 `a`, then an emoji, then `b` | from the second `a`: 2,000 characters, the emoji whole | true |
+| 2,100 emoji of 4 bytes | the last 2,000 emoji (8,000 bytes) | true |
+| 1 MB, where `finish_task`'s copy leaves out the middle | the true last 20 lines, with no "characters left out" marker | true |
 
-- Expect: stored, sent live and in `chat.get`, all equal. No last line break is kept.
+- Expect: stored, sent live and in `chat.get`, all equal. No last line break is kept, and dropping it alone is no cut.
 
 **U2-19 Cleaned and redacted first** (N1) [D]
 - Setup: a key K of 40 characters from the daemon's environment.
 
-| Output | Expect in `failedOutput` |
+| Output | Expect in `text` |
 |---|---|
 | K in the last line | `[redacted:…]`, no part of K |
 | K over the 2,000 cut: 1,980 characters follow its middle | no run of 6 characters of K |
@@ -158,10 +158,10 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-20 Against a plain model** [D]
 - Do: 2,000 fixed-seed outputs (0 to 60 lines, 0 to 3,000 characters, line breaks, emoji, redacted values across every edge).
-- Expect: equal to the rule written the slow way over the redacted full copy; never over 20 lines or 2,000 characters.
+- Expect: equal to the rule written the slow way over the redacted full copy; never over 20 lines or 2,000 characters; `cut` is true exactly when something was dropped, and the field absent exactly when the text is empty or white space.
 
 **U2-21 When it is absent** [D]
-- Rows: the judge failed; a check that couldn't start; no output; only colour codes; only one line break; a passed, stopped, cancelled or cut-off run; a run within which an earlier check printed and passed and the failing one printed nothing.
+- Rows: the judge failed; a check that couldn't start; no output; only colour codes; only line breaks, spaces and tabs; an error followed by 25 empty lines, or by 2,001 spaces (the test is made after the cut); a passed, stopped, cancelled or cut-off run; a run within which an earlier check printed and passed and the failing one printed nothing.
 - Expect: the key is absent. A timed-out check that printed has it.
 
 **U2-22 Where it is kept** [D]
@@ -184,7 +184,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | judge, with reasons | title; line; `The completion judge says:`; reasons; buttons; no GC-1 |
 | no output, or an older record | title; line; buttons; no GC-1, no empty box |
 
-- Exactly 20 lines, or exactly 2,000 characters, that weren't cut show no GC-2 (Q1).
+- GC-2 follows `cut` alone: exactly 20 lines, or 2,000 characters, without it show none; one line with it shows GC-2.
 
 **U2-25 Plain text** (N1) [V]
 - Setup: output and judge reasons with HS, `**b**`, a fence, `# h`, a URL, `<img onerror>`, a tab and 3 lines.
@@ -270,8 +270,9 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - Always: `files` and `filesMore` add up to `filesChanged`, and `files` begins the list `tasks.jsonl` has.
 
 **U2-37 What it lists** [D]
-- Setup: one task adds, edits and deletes files, renames one unchanged, turns a file into a link where the disk allows, makes a no-op edit, and leaves out a copied ignored file that stopped being ignored (Q7). Names include `B`, `a`, `é`, a space, a quote and U+202E.
-- Expect: `git diff --name-status --no-renames` of the commit gives the same paths and statuses: the rename is one `deleted` and one `added`; the no-op and the left-out file are absent and not counted. Names are exact, not git's quoted form. Order is by bytes.
+- Setup: one task adds, edits and deletes files, renames one unchanged, turns a file into a link where the disk allows, makes a no-op edit, and leaves out a copied ignored file that stopped being ignored, a nested repository and a junction (Q7). Names include `B`, `a`, `é`, a space, a quote and U+202E.
+- Expect: `git diff --name-status --no-renames` of the commit gives the same paths and statuses: the rename is one `deleted` and one `added`; the no-op and what the commit left out are absent and not counted. Names are exact, not git's quoted form. Order is by bytes.
+- A changed file another process holds open (Q7): with reading shared, it is listed as any other. With nothing shared, the commit, the count and the list still agree, or the commit fails and the task stays open with no `taskFinished` (P2.5 C5); once it is let go, the next close lists it.
 
 **U2-38 Every way of closing** [D]
 - Rows: `finish_task` with no checks; after a passed gate whose checks changed a file; Mark done; Mark done during a gate; Mark done anyway; Close task; the close in Auto. Then a read-only chat, and a task whose commit nets to nothing.
@@ -332,14 +333,14 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-47 Paths** [D]
 - Rows: relative; absolute inside the workspace, with either slash and another drive-letter case; absolute outside it; `..\x`; a folder whose name only starts like the workspace's (`C:\w2\a` beside `C:\w`).
-- Expect: the first two show the relative path, the others the path as given. The `C:\w2` row catches a match on the bare prefix. In a read-only chat the picked folder is the workspace.
+- Expect: the first two show the relative path, the others the path as given. Slashes are those `display` uses for the same call, and `list` of `.` names what `display` names (Q8). The `C:\w2` row catches a match on the bare prefix. In a read-only chat the picked folder is the workspace.
 
 **U2-48 Nothing to name** [D]
-- Rows, for each tool: argument missing; empty; a number, a list, null; no arguments. Then `finish_task`, `propose_project_config`, a memory tool, and a made-up name such as `HS`.
+- Rows, for each tool: argument missing; empty; only spaces and tabs; a number, a list, null; no arguments. Then `finish_task`, `propose_project_config`, a memory tool, and a made-up name such as `HS`.
 - Expect: `label` is there and is today's words for that tool ("Editing a file…", "Reading a file…", "Listing a folder…", "Running a command…"), and today's words for an unknown tool; the made-up name isn't in it. The app's own words for calls without a label are the same strings, compared in one table by both tests.
 
 **U2-49 Hostile arguments** [D] [V]
-- [D] A path and command with U+202E, U+200B, NUL and HTML: the label holds them raw, counted one each.
+- [D] A path and a command with U+202E, U+200B, NUL and HTML: the label's argument is what `display` shows of the same argument. In a command, control and bidi characters are spaces (P2.3 R1), and one of nothing else gives today's words.
 - [V] The line shows them escaped, with no link.
 
 **U2-50 Live equals stored** [D]
@@ -360,6 +361,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 **U2-52 Not for a model** (TL3, N5) [D]
 - Do: a task with edits and a command; a retry; a restart and a resume; an Auto chat with the action judge; the completion judge; a second task with its handoff.
 - Expect: BODY over every request. Three identical calls in a row still stop the run (P1.4 K2).
+- The history built from stored calls is the same with `label` in their bodies and without, live, after a restart and in a handoff. A call whose own arguments hold a key `label` keeps that one: catches a drop by name at any depth.
 
 ## TM: times
 
@@ -412,8 +414,11 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | 3 rows on one day | above the first only |
 | two old rows, then a new one | above the new one |
 | all old | none |
-| 23 Dec, then 22 Dec (the clock went back), then 23 Dec | (Q9) |
-| the day changes inside a closed fold, or in the middle of an answer | above the next row that begins that day |
+| 23 Dec, then 22 Dec (the clock went back), then 23 Dec | above all three (Q9) |
+| the day changes inside a closed fold; the row after it is of the new day | above the row after it |
+| the same, the fold opened | above the first row of the new day inside it, and no longer above the row after |
+| a closed fold holds the only rows of a day | no date for that day |
+| the day changes in the middle of an answer | above the next row that begins that day |
 
 - The date is written out, with its year in the tooltip at least, and never "Today" or "Yesterday". It isn't a heading and isn't in the row a card or tool line answers to.
 
@@ -422,6 +427,11 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-64 Long chats** [V]
 - Expect: with 5,000 events P1.6-A10's row limit holds; scrolling up and back, or switching chats, gives the same dates. A date line doesn't break a fold into two or hide a waiting card.
+
+**U2-95 A queued message** (Q14) [D] [V]
+- [D] Clock pinned. Queue two messages at 14:00 during a run; they are delivered at a boundary at 14:10. In a second chat, stop the daemon at 14:01, start it at 14:20 and deliver.
+- Expect: each `userMessage` has the time it was delivered, live and stored. `queue.json` gains no time.
+- [V] While it waits, a queued message shows no time; once delivered it shows 14:10.
 
 ## UC: unused chats
 
@@ -440,11 +450,12 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | this same connection is subscribed | true |
 | another connection was subscribed and left, or dropped | true |
 
-- After true: the answer comes with `chat.deleted` on every connection; `chat.list`, `chats/<id>/messages.jsonl` and the folder under `svwt` are gone; the user's repo is byte for byte the same.
+- After true: the answer comes with `chat.deleted` on every connection; no entry is left in `pending-delete.json`; `chat.list`, `chats/<id>/messages.jsonl` and the folder under `svwt` are gone; the user's repo is byte for byte the same.
 
 **U2-66 What stays** (N2) [D]
-- Rows: one `userMessage`; the same with its run stopped at once; a first message of only bidi characters, so no title; the only message queued; a message sent as the copy was being made; a permission waiting; another connection subscribed; kind `onboarding`, preparing, running and ended; unknown id; already deleted; its records or its queue file damaged (Q3).
-- Expect: `deleted: false`, an answer and not an error, no `chat.deleted`. "Nothing touched": the chat's folder and the copy are byte for byte the same, a copy being made goes on to `ready`, no `chat.workspace` is sent.
+- Rows: one `userMessage`; the same with its run stopped at once; a first message of only bidi characters, so no title; the only message queued; a message sent as the copy was being made; a permission waiting; another connection subscribed; kind `onboarding`, preparing, running and ended; unknown id; already deleted.
+- Rows that can't be read (Q3): `meta.json` damaged; a broken line in the middle of `messages.jsonl`; `queue.json` that isn't JSON, has `v: 2`, or is held by another program.
+- Expect: exactly `{ deleted: false, cloneDeleted: false }` (Q2), an answer and not an error, no `chat.deleted`. "Nothing touched": the chat's folder and the copy are byte for byte the same, a copy being made goes on to `ready`, no `chat.workspace` is sent, no damaged file is repaired or moved, and `pending-delete.json` is as it was.
 - A malformed id is still a plain -32602.
 
 **U2-67 A message against the delete** (N2) [D]
@@ -454,6 +465,20 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 **U2-68 Another window against the delete** [D]
 - As U2-67 with `chat.subscribe`, `chat.setMode` and a second `ifUnused` delete.
 - Expect: a subscribe that succeeded means the chat is there and stays; one that lost gets `unknownChat`. Of two deletes one says true. A mode change never brings the chat back.
+
+**U2-90 Who has it open** (UC3) [D]
+- Do: W1 makes a chat; W2 sends the `ifUnused` delete.
+
+| W1 | `deleted` |
+|---|---|
+| has `chat.create`'s answer and no more; the same with its copy still being made | false |
+| is subscribed, and has since subscribed to another chat too (a window that holds typed text, UC7) | false |
+| made two chats and subscribed to the second | false for both |
+| unsubscribed, having subscribed before or not | true |
+| dropped, or the daemon restarted, and W1 came back without subscribing | true |
+| sends the delete itself, before it subscribes | true |
+
+- 100 times: W2 sends the delete the moment the new chat shows in `chat.list`, as W1's create is being answered. Once W1 has its answer, the chat is there and W1's subscribe works.
 
 **U2-69 A copy worth keeping** (UC4) [D]
 
@@ -471,8 +496,18 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - After each false, the chat still opens, lists and takes a message.
 
 **U2-70 The copy goes first** (UC4) [D]
-- Do: kill the daemon after the check, in the middle of the folder's delete, after the folder and before the record, and after the record. Restart; then the window's start-up sweep.
-- Expect: never a folder under `svwt` that has no chat and isn't in `pending-delete.json`. After the second and third kill the chat is still listed, and the sweep then removes it (Q5).
+- Do: stop the daemon at each point below; look at `workspaces/pending-delete.json`; start it again; then send the `ifUnused` delete once more.
+
+| Stopped | In the file | After the start |
+|---|---|---|
+| after the check | no entry | the whole copy, the chat listed |
+| entry written, folder untouched | the copy's path | no copy, no entry, the chat listed |
+| in the middle of the folder | the copy's path | the same |
+| after the folder, before the record | not pinned | the same |
+| after the record | not pinned | nothing left |
+
+- Expect: while any file of the copy is gone, its path was already in the file. The second delete answers true in the first four rows. Never a folder under `svwt` that has no chat and no entry.
+- An entry that names the copy of a chat with a message, at a start: that copy stays whole (N2, P2.2 Y10).
 - An unchanged file held open for 30 s: true after about 2 s, and the folder goes at the next start (P2.2 X3).
 
 **U2-71 While a project is set up** (UC5) [D]
@@ -489,7 +524,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - A set-up started at the same moment as the delete, 50 times: never `deleted: true` after `onboarding.start` had succeeded.
 
 **U2-72 Plain delete is as before** [D]
-- Expect: without `ifUnused`, or with `false`: `chatBusy`, `unknownChat`, the kept copy's path and reason, and a chat with a message deleted, all as P2.2 X1 has it. `deleted` is true whenever the chat is gone, a kept copy included, and the other fields are unchanged (Q2).
+- Expect: without `ifUnused`, or with `false`: `chatBusy`, `unknownChat`, the kept copy's path and reason, and a chat with a message deleted, all as P2.2 X1 has it. `deleted` is true whenever the call removed the chat, a kept copy included, and the other fields are unchanged (Q2).
 
 **U2-73 Many at once** [D]
 - Do: 50 deletes sent together while another chat's answer streams.
@@ -516,11 +551,16 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-75 Not unused** [V]
 - c1 has, in turn: a `userMessage`; a title; a run going; a queued message; a send in flight; one typed letter; one space; a pasted chip; text typed, then settings, then c2; a failed send whose text came back; kind `onboarding`; history still loading.
-- Expect: leaving it sends nothing, and the typed text is there on return. Text typed and cleared again counts as unused. Catches a test on `lastSeq` or on the title alone.
+- Expect: leaving it sends no `chat.delete`, and the typed text is there on return. Text typed and cleared again counts as unused. Catches a test on `lastSeq` or on the title alone.
 
 **U2-76 At app start** [V]
 - Setup: the first `chat.list` has: no title and `lastSeq` 0; no title and `lastSeq` 1; a title and `lastSeq` 0; no title, kind `onboarding`; no title and running; the untitled one the window opens.
 - Expect: one `ifUnused` delete each for the first two only. No `chat.subscribe` or `chat.get` is sent to find out. A second `chat.list`, a reconnect and a daemon restart send none. When the first `chat.list` fails, the first one that succeeds counts.
+
+**U2-94 One after another** (UC2) [V]
+- Setup: five unused chats in the first `chat.list`; the deletes' answers are held.
+- Expect: with one delete sent and none answered, the sidebar and the start screen are drawn, and another chat opens and takes text. The second goes only after the first's answer, and so on; `deleted: false` and an error let the next one go too.
+- Before its turn, one chat is opened and typed in, and another gets a title by `chat.stateChanged`: neither is sent. No chat is sent twice.
 
 **U2-77 Set-up in progress** (UC5) [V]
 - Setup: alpha has no settings, an onboarding chat with a waiting draft, and unused c1 and c4; beta has settings and an unused c3.
@@ -538,12 +578,35 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | c1 is unused but c2 is open | `chat.create` |
 
 **U2-79 The answer** (UC6) [V]
-- Rows: `deleted: true`; `deleted: false`; `false` with `cloneDeleted: false`; an error; no answer at all; the connection drops.
+- Rows: `deleted: true`; `deleted: false` with `cloneDeleted: false`; an error; no answer at all; the connection drops.
 - Expect: the first takes the row away once; the others leave it. No dialog, notice, banner or announcement in any row, not "svapna will finish deleting it at its next start" (P2.6 X2) and not "This chat was deleted". Nothing is sent again by itself.
 
-**U2-80 Going back at once** [V]
-- Do: from c1 to c2 and back to c1 with the delete still held; then answer false, and in a second run `chat.deleted` and true.
-- Expect: with false, c1 works and keeps what was typed since. With true, the view is P2.6 X4's, takes no message, and never subscribes again (Q12).
+**U2-80 Going back at once** (UC6) [V]
+- Do: from c1 to c2 and back to c1 with the delete unanswered; type, paste, drop a file's text, press Enter. The same for a chat opened while its start-up delete is out.
+- Expect: c1's composer is disabled: nothing can be typed until the answer, and nothing is sent. c2's composer works.
+- Then: `deleted: false`, an error, or a drop and a reconnect: c1's composer works and is empty. `chat.deleted` and true, in either order: P2.6 X4's view, no message taken, no later subscribe, and no error beside it when c1's own subscribe got `unknownChat` (Q12).
+
+**U2-91 Typed text holds the chat** (UC7) [V]
+- Setup: c1 unused, holding, in turn, a letter, a space, a pasted chip, and text that came back from a failed send.
+- Do: go to c2; through settings to c2; to a new chat in another folder.
+- Expect: no `chat.unsubscribe` and no `chat.delete` for c1. Back on c1, the text is there. Three chats can be held like this at once.
+- A chat that isn't unused (a message, a run going, kind `onboarding`) is unsubscribed on leaving as today, typed text or not.
+
+**U2-92 What ends the hold** (UC7) [V]
+
+| While c1 is held | Then |
+|---|---|
+| another window changes its mode, twice | still subscribed; on return the new mode and each row once |
+| `chat.workspace` says its copy is ready, or failed | still subscribed |
+| another window's message arrives in it | one `chat.unsubscribe`, no delete; the text is there on return |
+| back to c1, the text cleared, away again | one `chat.unsubscribe` and one `ifUnused` delete |
+| back to c1, the text sent, away again | one `chat.unsubscribe`, no delete |
+| `chat.deleted` for it | the row goes; no subscribe, also after a reconnect |
+
+**U2-93 After a reconnect** (UC7) [V]
+- Setup: c2 open; c1 and c3 held; c4 left with a message in it and text typed.
+- Do: drop and reconnect, twice; then `chat.subscriptionEnded` for c1.
+- Expect: each time one `chat.subscribe` for c2, c1 and c3, from its last `seq`, and none for c4; no delete. When the list after the reconnect shows c3 with a title, c3 ends up not subscribed. After `subscriptionEnded`, c1 subscribes again once (P1.6 S5).
 
 **U2-81 Delete chat by hand** [V]
 - Expect: the menu's Delete still asks once and sends `{ chatId }` with no `ifUnused`, also for an unused chat, and shows P2.6 X2's notices.
@@ -590,20 +653,20 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | GC2 | 09 to 15 | TL2 | 45 to 49, 51 |
 | GC3 | 16, 17 | TL3 | 52, 86 |
 | GC4 | 18 to 23 | TM1 | 53 to 58 |
-| GC5 | 24 to 28 | TM2 | 60 to 64 |
+| GC5 | 24 to 28 | TM2 | 60 to 64, 95 |
 | GC6 | 29, 30 | TM3 | 59, 86 |
 | US1 | 32 | UC1 | 65, 66, 75 |
-| US2 | 31 to 33 | UC2 | 74 to 78 |
-| US3 | 34 | UC3 | 65 to 68, 72, 73 |
+| US2 | 31 to 33 | UC2 | 74 to 78, 94 |
+| US3 | 34 | UC3 | 65 to 68, 72, 73, 90 |
 | US4 | 35 | UC4 | 69, 70 |
 | FL1 | 36 to 39 | UC5 | 71, 74, 77 |
 | FL2 | 40, 41, 43, 44 | UC6 | 79 to 81 |
 | FL3 | 42 | Version, optional fields | 82 to 85 |
 | FL4 | 43 | Copy | 88 |
-| All, together | 87, 89 | | |
+| All, together | 87, 89 | UC7 | 90 to 93 |
 
-- **Must nots:** N1: 19, 25, 41, 49. N2: 66 to 68, 75. N3: 31, 33 to 35. N4: 15 and every [V] case. N5: 23, 52, 59, 86 and BODY.
-- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86. A7: 65 to 80.
+- **Must nots:** N1: 19, 25, 41, 49. N2: 66 to 68, 70, 75, 90. N3: 31, 33 to 35. N4: 15 and every [V] case. N5: 23, 52, 59, 86 and BODY.
+- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86, 95. A7: 65 to 80, 90 to 94.
 
 ## Existing tests that change
 
@@ -620,6 +683,8 @@ Found by searching the tests at `6049eca` for today's behaviour; nothing was run
 | `app/src/tests/followups.test.tsx` T-P1.6-195, 197 and perhaps 199, 200 | from an unused chat, New chat in the same folder now stays on it (UC2) |
 | T-P2.6-94 in `rest.test.tsx`; `ui-fix.test.tsx` T-UI-U2-13 to 16 and about line 788; `rest.test.tsx` T-P2.6-66, 83, 84 | they expect no `chat.delete`, or exactly one, but their chats have no title, so start-up and leaving now send one |
 | [ui1-app-fixes-tests.md](ui1-app-fixes-tests.md) U1-70 | says a gate card isn't counted "until batch 2" |
+| T-P1.6-174's text, "at most one chat subscribed" | a chat holding typed text stays subscribed too (UC7); its test types nothing and stays green |
+| T-P2.2-101 (`g_delete.rs`, `t101_*`) | the start-up sweep skips any copy a listed chat's record names; UC4 needs it to finish an unused chat's |
 
 **Helpers and exact shapes**
 
@@ -635,19 +700,21 @@ Found by searching the tests at `6049eca` for today's behaviour; nothing was run
 
 ## Questions
 
-Each has the reading the cases use. None is a decision.
+Settled on 23 Dec 2026; the cases follow these.
 
-- **Q1 GC4, GC5: how does the window know output was cut?** `failedOutput?` is one field and its type isn't given; the text alone can't say, since exactly 20 lines may be whole. (a) The field holds the text and a cut mark. (b) The window guesses from 20 lines or 2,000 characters, and is wrong at the edge. (c) The daemon puts GC-2 in the text, so svapna's words sit inside what it didn't write. Assumed (a). A related edge: output of only line breaks, which leaves blank lines after one is dropped; the cases pin one line break only (absent). U2-18, 21, 24.
-- **Q2 UC3: the whole answer.** `{ deleted: false }` leaves out `cloneDeleted`, which is required today, and the spec doesn't say what a plain delete puts in `deleted`. (a) `cloneDeleted: false` goes along, and a plain delete says `deleted: true` whenever the chat is gone. (b) `cloneDeleted` becomes optional. Assumed (a); the cases read only `deleted` on an `ifUnused` answer. U2-65, 72, 79.
-- **Q3 UC3: records that can't be read.** With a damaged `messages.jsonl` or `queue.json` the daemon can't tell whether there is a message. (a) It stays. (b) It goes. Assumed (a), from N2. U2-66.
-- **Q4 UC3: "a message sent at the same moment always wins".** Once the delete holds the claim, a later message can't win. (a) Whichever holds the claim first wins; a send that lost gets `unknownChat`. (b) A send that arrives during the delete stops it. Assumed (a). U2-67.
-- **Q5 UC4: a crash between the copy and the record.** The chat is then listed with no copy, or with half of one, whose missing files look like deleted work. (a) A copy that is gone holds nothing, so the next sweep deletes the chat, as a plain delete does today (`t102_delete_gone_folder`). (b) It "can't tell", so the empty chat stays for good. Assumed (a), and that the start-up sweep finishes a half-deleted copy first (P2.2 Y9). U2-70.
-- **Q6 US3: the judges' lines, and cut-short counts.** The spec's example is the Agent line. (a) Every role's line gets "without counts". (b) Only the Agent's. Assumed (a), since US2 sums each role. A call whose counts are all known but marked `tokensComplete: false` is assumed known. U2-31, 34.
-- **Q7 FL, A4: "a held file".** The word isn't in P2.2 K4. (a) A file the commit left out: a copied ignored file, a skipped link. (b) A file whose bring-back is held, which is listed as any other. Assumed (a). U2-37.
-- **Q8 TL2: what the 60 counts, and small arguments.** (a) The argument alone, ellipses not counted, as P2.3 R1 cuts a command. (b) The whole label. Assumed (a). Not pinned: which slashes a path shows, what `list` of `.` shows, an argument of only spaces, and a secret typed in a command, which the opened call shows today. U2-46, 47.
-- **Q9 TM2: "the first row of each day".** (a) A date wherever a row's day differs from the last dated row's. (b) Once per day, however the clock moved. They differ only when the clock goes back; the case pins only that no row is under a wrong date. Also assumed: only rows on screen count, so a closed fold passes its date to the next row. U2-62, 64.
-- **Q10 UC5: "has an onboarding chat".** (a) Any, as written: after a set-up run that ended with no draft, the project's unused chats pile up until it has settings. (b) Only one that is preparing or running, or holds a draft. Assumed (a), the spec's words. U2-71.
-- **Q11 UC2: "the same folder".** (a) The same path, ignoring letter case and a last slash. (b) The same project. Assumed (a), since a chat starts in its folder. U2-78.
-- **Q12 UC6: back on a chat that is just being deleted.** (a) P2.6 X4's "This chat was deleted" line, though UC6 says no notice. (b) The start screen. (c) The window holds the delete back while the user returns. Assumed (a), the rule for every deleted chat that is open. U2-80.
-- **Q13 UC1, UC-P1: text typed in another window.** The spec promises that a chat you typed in is never removed, but the daemon only knows which chats are open. Window B can hold typed text in a chat it isn't showing, or whose connection is down for a moment; window A's start or leave then deletes the chat, and the text is lost. The same goes for a chat B has made and not yet subscribed to. (a) Accept it, as rare. (b) A window holding typed text tells the daemon, which needs a new message. (c) The start-up sweep is skipped while another window is connected. No case pins it: U2-66 checks only a chat open there. This looks like a hole in the spec.
-- **Q14 TM2: a queued message's time.** "When the message was sent", but a queued one is stored when it is delivered, perhaps minutes later. (a) The time it was delivered, which is all TM1 stores. (b) The time Send was pressed, which needs a time in the queue file. Assumed (a); no case has a queued message, so (b) would need one.
+- **Q1** `failedOutput` is `{ text, cut? }`, absent when the text is empty or only white space after the cut.
+- **Q2** A refusal is `{ deleted: false, cloneDeleted: false }`; `deleted` is true whenever the chat is gone, with or without `ifUnused`.
+- **Q3** A chat whose records or queue can't be read stays.
+- **Q4** Whichever takes the claim first wins; a message that comes after is answered `unknownChat`.
+- **Q5** The copy's path goes into `pending-delete.json` before its folder is touched, the next start finishes it, and a copy that is gone holds nothing.
+- **Q6** "Without counts" shows on every role's line; a call lacking at least one count is counted once.
+- **Q7** Both are tested: a file the commit left out, and one another process holds open.
+- **Q8** The 60 count the argument alone, taken as `display` takes it; only white space is empty.
+- **Q9** A date stands where a row's day differs from the last dated row's; rows in a closed fold don't count.
+- **Q10** Any onboarding chat keeps the unused ones until the project has settings.
+- **Q11** The same folder is the same path, ignoring letter case and a last slash.
+- **Q12** The composer is disabled until the window's own delete is answered; P2.6 X4 applies if the chat goes.
+- **Q13** Typed text keeps the window subscribed (UC7), and the window that made a chat counts as having it open.
+- **Q14** A queued message's time is when it was delivered.
+
+**Open, with Paril:** a window that holds typed text, or has just made a chat, is disconnected for a moment while another window leaves that chat or starts up. The daemon then sees nobody on the chat and may delete it, and the text is lost. No case pins what should happen: U2-90's dropped row uses a window that never comes back to the chat, and U2-93 has no second window.
