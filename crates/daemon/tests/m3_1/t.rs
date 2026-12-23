@@ -291,9 +291,16 @@ pub async fn nothing_stored_is_sent(w: &W, c: &mut Client, chat: &str) {
         .as_u64()
         .expect("seq");
     let mut results = 0;
+    let mut replaying = false;
     loop {
         let wait = std::time::Duration::from_secs(20);
         let note = c.chat_event(chat, wait).await.expect("a replayed event");
+        // A live event, such as a background `taskBroughtBack`, can be queued ahead of the replay.
+        replaying |= note["seq"] == records[0]["seq"];
+        if !replaying {
+            sent.push(note);
+            continue;
+        }
         let event = &note["event"];
         if event["type"] == "toolResult" {
             results += 1;

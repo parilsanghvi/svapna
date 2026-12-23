@@ -1,0 +1,11 @@
+{
+  "f-safe-directory": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna can't copy a repo that git trusts only through your safe.directory setting",
+      "reason": "safeDirectoryOnly",
+      "state": "readOnly"
+    }
+  }
+}
