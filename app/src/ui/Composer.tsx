@@ -1,4 +1,5 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
+import { escapedText } from "../model/escape";
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { ChatMode } from "../generated/ChatMode";
 import { liveAsk } from "../model/chat";
@@ -47,7 +48,13 @@ function editOf(
   return [p, old.length - s, next.slice(p, next.length - s)];
 }
 
-function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
+export function QueuedList({
+  store,
+  chatId,
+}: {
+  store: AppStore;
+  chatId: string;
+}) {
   const pending = useAppState(store, (s) => s.views[chatId]?.pending);
   if (pending === undefined || pending.length === 0) {
     return null;
@@ -56,7 +63,10 @@ function QueuedList({ store, chatId }: { store: AppStore; chatId: string }) {
     <ul className="queued">
       {pending.map((entry) => (
         <li key={entry.queueId}>
-          <span className="queued-text">
+          <span
+            className="queued-text"
+            title={escapedText(entry.spans.map((s) => s.text).join(""))}
+          >
             {entry.spans.map((s) => s.text).join("")}
           </span>
           <Button
@@ -267,7 +277,6 @@ export function Composer({
 
   return (
     <div className="composer">
-      <QueuedList store={store} chatId={chatId} />
       {error !== null && <div className="composer-error">{error}</div>}
       <div className="composer-box">
         <textarea

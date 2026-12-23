@@ -394,7 +394,9 @@ export function ChatRows({
   useFadeArrivedRows(useLiveSpan(store, chatId), view, items, parent);
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
-  const waiting = liveAsk(view) !== null;
+  // Its slot is placed by `top`: a pinned part inside a moved slot sticks as if the slot had not moved.
+  const liveCard = liveAsk(view);
+  const waiting = liveCard !== null;
   const reveal = useAppState(store, (s) => s.reveal === chatId);
   const revealReview = useAppState(store, (s) => s.revealReview);
   const review = pendingReview(view);
@@ -431,6 +433,15 @@ export function ChatRows({
   const look = () => {
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
     setHiddenId(out?.id ?? null);
+    const wanted = showTop.current === null ? null : cardEl(showTop.current);
+    if (wanted !== null && parent.current !== null) {
+      showTop.current = null;
+      if (tallCard(parent.current) === wanted) {
+        virtualizer.scrollToOffset(topOf(parent.current, wanted));
+        stuckTop.current = parent.current.scrollTop;
+        followAfter.current = true;
+      }
+    }
     if (focusCard.current !== null) {
       const el = cardEl(focusCard.current);
       if (el !== null) {
@@ -439,6 +450,26 @@ export function ChatRows({
       }
     }
   };
+  // UI-3 NL5a: at its end, a chat with a waiting card taller than the view shows the card's top.
+  const stuckTop = useRef<number | null>(null);
+  const followAfter = useRef(false);
+  const tallCard = (el: HTMLElement) => {
+    const card = el.querySelector<HTMLElement>("[data-ask-live]");
+    return card !== null && card.offsetHeight > el.clientHeight ? card : null;
+  };
+  const topOf = (el: HTMLElement, card: HTMLElement) =>
+    el.scrollTop +
+    card.getBoundingClientRect().top -
+    el.getBoundingClientRect().top;
+  const stick = (el: HTMLElement) => {
+    const card = tallCard(el);
+    el.scrollTop = card === null ? el.scrollHeight : topOf(el, card);
+    stuckTop.current = el.scrollTop;
+    followAfter.current = card !== null;
+  };
+  const latestStick = useRef(stick);
+  latestStick.current = stick;
+  const showTop = useRef<string | null>(null);
   const latestLook = useRef(look);
   latestLook.current = look;
   const hidden = cards.find((c) => c.id === hiddenId);
@@ -448,6 +479,7 @@ export function ChatRows({
       return;
     }
     focusCard.current = byKey ? row.id : null;
+    showTop.current = row.id;
     virtualizer.scrollToIndex(at, {
       align: row.kind === "reviewCard" ? "start" : "center",
     });
@@ -455,8 +487,15 @@ export function ChatRows({
   };
   useLayoutEffect(() => {
     const el = parent.current;
-    if (el !== null && atBottom.current) {
-      el.scrollTop = el.scrollHeight;
+    if (el === null) {
+      return;
+    }
+    if (!waiting && followAfter.current) {
+      followAfter.current = false;
+      atBottom.current = true;
+    }
+    if (atBottom.current) {
+      latestStick.current(el);
     }
   }, [items, total, working, waiting, view?.pending]);
   useLayoutEffect(() => {
@@ -471,7 +510,7 @@ export function ChatRows({
     const watch = new ResizeObserver(() => {
       height.current = el.clientHeight;
       if (atBottom.current) {
-        el.scrollTop = el.scrollHeight;
+        latestStick.current(el);
       }
       latestLook.current();
     });
@@ -489,6 +528,7 @@ export function ChatRows({
       (d) => d.kind === "row" && d.row === waitingCard,
     );
     if (at >= 0) {
+      showTop.current = waitingCard.id;
       virtualizer.scrollToIndex(at, {
         align: waitingCard.kind === "reviewCard" ? "start" : "center",
       });
@@ -505,8 +545,12 @@ export function ChatRows({
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
           if (el.clientHeight === height.current || height.current === 0) {
+            const card = tallCard(el);
             atBottom.current =
-              el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+              card === null
+                ? el.scrollHeight - el.scrollTop - el.clientHeight < 32
+                : Math.abs(el.scrollTop - (stuckTop.current ?? -1)) <= 1;
+            followAfter.current &&= card !== null && inView(card, el);
           }
           look();
         }}
@@ -569,7 +613,11 @@ export function ChatRows({
                     ? "row-slot in-group"
                     : "row-slot"
                 }
-                style={{ transform: `translateY(${String(item.start)}px)` }}
+                style={
+                  shown.kind === "row" && shown.row === liveCard
+                    ? { top: item.start }
+                    : { transform: `translateY(${String(item.start)}px)` }
+                }
               >
                 {content}
               </div>

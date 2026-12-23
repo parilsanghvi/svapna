@@ -29,6 +29,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { covered } from "./Cards";
 import { folderOf, projectPathOf } from "./Chrome";
 import { HeldConfig } from "./HeldConfig";
 import { Button } from "./parts/Button";
@@ -602,7 +603,7 @@ function SaveBar({
         !e.repeat &&
         !e.isComposing &&
         latest.current.canSave &&
-        document.querySelector("dialog[open]") === null
+        !covered()
       ) {
         latest.current.save();
       }
@@ -719,7 +720,7 @@ export function SettingsPage({
         !e.altKey &&
         !e.shiftKey &&
         !e.metaKey &&
-        document.querySelector("dialog[open]") === null &&
+        !covered() &&
         document.activeElement?.matches(TYPING) !== true
       ) {
         store.leaveSettings();
@@ -739,80 +740,82 @@ export function SettingsPage({
   );
   return (
     <section className="settings" ref={page}>
-      <header className="settings-head">
-        <div className="settings-head-inner">
-          <Button
-            kind="ghost"
-            className="back flush"
-            onClick={() => {
-              store.leaveSettings();
-            }}
-          >
-            {SETTINGS_COPY.back}
-          </Button>
-          <h1 id={titleId} ref={heading} tabIndex={-1}>
-            {SETTINGS_COPY.title}
-            <Escaped text={name} />
-          </h1>
-          {path !== null && (
-            <div className="mono">
-              <Escaped text={path} />
-            </div>
-          )}
-          <SectionLinks
-            labelledBy={titleId}
-            page={page}
-            sections={[
-              ...(config === null
-                ? []
-                : [
-                    { id: "checks", label: SETTINGS_COPY.checks },
-                    { id: "review", label: SETTINGS_COPY.review },
-                    { id: "newChats", label: SETTINGS_COPY.newChats },
-                  ]),
-              { id: "rules", label: RULES_LIST_COPY.title },
-            ]}
-          />
-        </div>
-      </header>
-      <div className="settings-body">
-        <div className="settings-inner">
-          <HeldConfig store={store} projectId={projectId} />
-          {!readable && draft !== undefined && (
-            <p className="help">{SETTINGS_COPY.unsaved}</p>
-          )}
-          <FieldError text={form.loadError} />
-          {config !== null && (
-            <ConfigFields
-              store={store}
-              projectId={projectId}
-              config={config}
-              errorAt={errorAt}
-            />
-          )}
-          <RulesSection store={store} projectId={projectId} />
-          {path !== null && (
-            <RunAgain store={store} projectId={projectId} folder={path} />
-          )}
-          {status !== undefined && (
-            <div className="settings-file help">
-              <div>
-                {SETTINGS_COPY.file}
-                <code>
-                  <Escaped text={status.file} />
-                </code>
-                <CopyButton text={status.file} />
+      <div className="settings-scroll">
+        <header className="settings-head">
+          <div className="settings-head-inner">
+            <Button
+              kind="ghost"
+              className="back flush"
+              onClick={() => {
+                store.leaveSettings();
+              }}
+            >
+              {SETTINGS_COPY.back}
+            </Button>
+            <h1 id={titleId} ref={heading} tabIndex={-1}>
+              {SETTINGS_COPY.title}
+              <Escaped text={name} />
+            </h1>
+            {path !== null && (
+              <div className="mono">
+                <Escaped text={path} />
               </div>
-              {status.unknownKeys.length > 0 && (
+            )}
+            <SectionLinks
+              labelledBy={titleId}
+              page={page}
+              sections={[
+                ...(config === null
+                  ? []
+                  : [
+                      { id: "checks", label: SETTINGS_COPY.checks },
+                      { id: "review", label: SETTINGS_COPY.review },
+                      { id: "newChats", label: SETTINGS_COPY.newChats },
+                    ]),
+                { id: "rules", label: RULES_LIST_COPY.title },
+              ]}
+            />
+          </div>
+        </header>
+        <div className="settings-body">
+          <div className="settings-inner">
+            <HeldConfig store={store} projectId={projectId} />
+            {!readable && draft !== undefined && (
+              <p className="help">{SETTINGS_COPY.unsaved}</p>
+            )}
+            <FieldError text={form.loadError} />
+            {config !== null && (
+              <ConfigFields
+                store={store}
+                projectId={projectId}
+                config={config}
+                errorAt={errorAt}
+              />
+            )}
+            <RulesSection store={store} projectId={projectId} />
+            {path !== null && (
+              <RunAgain store={store} projectId={projectId} folder={path} />
+            )}
+            {status !== undefined && (
+              <div className="settings-file help">
                 <div>
-                  {SETTINGS_COPY.unknownKeys}
+                  {SETTINGS_COPY.file}
                   <code>
-                    <Escaped text={status.unknownKeys.join(", ")} />
+                    <Escaped text={status.file} />
                   </code>
+                  <CopyButton text={status.file} />
                 </div>
-              )}
-            </div>
-          )}
+                {status.unknownKeys.length > 0 && (
+                  <div>
+                    {SETTINGS_COPY.unknownKeys}
+                    <code>
+                      <Escaped text={status.unknownKeys.join(", ")} />
+                    </code>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
       {config !== null && (
