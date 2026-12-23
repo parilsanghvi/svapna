@@ -136,7 +136,7 @@ async fn t89_nothing_else_is_written() {
     l.d.wait_idle(&chat).await;
     let p2 = l.project();
     let home = |l: &L| -> Vec<_> {
-        snap(l.d.home())
+        snap(l.d.still_home())
             .into_iter()
             .filter(|(path, _)| {
                 let rel = path.strip_prefix(l.d.home()).expect("below home");

@@ -265,7 +265,7 @@ async fn t81_has_key() {
         let r = c.call("provider.hasKey", p.clone()).await;
         assert_eq!(code(&r), Some(-32602), "{p}: {r}");
     }
-    sweep(d.home(), &d.key, &d.tt.requests());
+    sweep(d.still_home(), &d.key, &d.tt.requests());
 }
 
 async fn watch_states(d: &D, chat: &str, run: impl std::future::Future<Output = ()>) -> Vec<Value> {
