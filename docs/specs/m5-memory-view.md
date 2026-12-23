@@ -224,7 +224,7 @@ These build M4's DI rules (P-S15, P-S18).
   - **Escaped after parsing.** The raw body is parsed. Every text leaf of the result (text, code, raw HTML, a link's text and address, an image's text and address) is drawn through `Escaped`. Nothing is replaced in the source first.
   - **Nothing hidden.** The formatted view is offered only when the parsed body holds nothing but: paragraphs, text, emphasis, strong, inline code, code blocks with no info line, headings, lists, block quotes, line breaks, rules and tables. Anything else (a link, an image, HTML, a definition, a footnote, an info line, a character reference) opens the body "As written", and the switch says why (ND-4). A table counts only when every row has the header's number of cells. A body with a backslash escape, a U+0000, a leading U+FEFF or a CR opens As written. Strikethrough and task lists aren't on the list. When the body opens As written for this reason, Formatted is off, and ND-4 says why.
   - **Framed.** The formatted body sits in one bordered block under its label. Its headings are drawn smaller than the page's section labels and are not in the page's heading outline.
-- **ES6 As written** is the escaped body in a monospace block, line breaks kept.
+- **ES6 As written** is the escaped body in a monospace block, line breaks and spaces kept. A long line wraps, and one with no space breaks wherever the box ends; the block never scrolls sideways (KB8). The block holds the body's text and nothing of svapna's own (no line numbers, no marks), so a wrapped part needs no indent; if it ever gains a column of svapna's, HC4's rule for wrapped parts applies.
 - **ES7 Inputs** hold the raw text. When a value has a character ES1 marks, the escaped value shows under the box (M4 DI4; O9 E3), and ES2 applies to one-line boxes.
 - **ES8 Text does nothing** (M4 DI5). No value from memory becomes a class name, an address, a key or a command. Links between memories use ids. Maps keyed by scope or id are `Map`s. Ids and scopes are closed forms; no free text from memory is ever a key.
 - **ES9 Whose words** (M4 DI7).
@@ -247,7 +247,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **KB5 Announced politely:** a page's result once loaded ("<n> memories"), the filter's count, "Saved", the end of a check, and a change to `held`, `unavailable` (but SN6) or back to `ok`. On a list, `<n>` is the scope's own memories; user memories shown on a project's page aren't counted. Any other page announces its heading. **Announced at once:** every error line the page shows, through the `errors` map of `Live.tsx`. A list of problems is announced as its count. That covers UN1's list, where the count follows UN-1 (UN1). Focus moves to the first problem only after the user's own press. A check that finishes by itself only announces its count. The code-reference check (TR8, ND4) that runs by itself announces nothing when it is done. After the user's press of Check again it announces its end once, politely: TR-13b, or TR-13's sentence when TR-13 or any of ND-25 to ND-30 shows. Focus stays on Check again, or goes to the heading when the button is gone (KB2).
 - **KB6 Not by colour alone.** Every mark, badge and diff line has words or a sign. Each input has a visible label, its counter and error are tied to it (`aria-describedby`, `aria-invalid`), and choices are real radio buttons and checkboxes in a named group.
 - **KB7 No new shortcut.** Ctrl+N, Ctrl+Shift+N and Ctrl+J work as today and leave the page. Drafts are kept (FM6).
-- **KB8 Narrow windows.** At the smallest window the app allows, and at 200% text size, the page scrolls down only. Long words and paths wrap; an "as written" block scrolls in its own box, and a diff on the outside-change card wraps (HC4).
+- **KB8 Narrow windows.** At the smallest window the app allows, and at 200% text size, the page scrolls down only. Long words, paths, an "as written" block and a diff on the outside-change card (HC4) all wrap.
 
 ## Adding and editing (FM), M5b
 
@@ -605,6 +605,7 @@ From `m5-memory-view-tests.md`, SQ1 to SQ51, and `m1-memory-repo-tests.md`, Q42.
 | Two more: Try again on a page, and the start check's count (Fable, 23 Dec) | LD7, UN1, UN2, KB5 |
 | A reference whose commit is gone, on the list (Fable, 23 Dec) | TR8, ND4, ND-24 |
 | Five points from the real screens beside the picture (Fable, 23 Dec) | HC1, HC6, HC7, HC9, TR7, PG4, ND7, ND-3, SN4 |
+| An "as written" block wraps (Fable, 23 Dec) | ES6, KB8 |
 | M1 Q42 A version with no time | ND6 |
 
 ### The picture (Fable, 23 Dec)
