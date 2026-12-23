@@ -165,7 +165,7 @@ Every [I] case also checks:
 **T-M4-10 When svapna looks again, and who uses the result**
 - Verifies: UP5 (only two reasons; memory and the resolver only), OP13.
 - Rows: `recheck` with reason `gitMissing`; `gitTooOld`; `guardFailed`; `repoMissing`; while `held`; while `ok`. A newer git than the daemon's own is on SEAM-PATH in each.
-- Expect: the afresh form of `locate_git` runs only in the first two rows. After them, Memory-mode calls and the resolver's calls start the new git; a new chat's clone and every other git call start the git found at start (SG's log names the binary). In the other rows memory keeps its git.
+- Expect: the afresh form of `locate_git` runs only in the first two rows. After them, Memory-mode calls and the resolver's calls start the new git; a new chat's clone, CO's project matching and every other git call start the git found at start, until the daemon starts again (SG's log names the binary). In the other rows memory keeps its git.
 - Runs: [I], PR2.
 
 **T-M4-11 Stopping**
@@ -187,7 +187,7 @@ Every [I] case also checks:
 **T-M4-13 Each condition alone stops a tidy**
 - Verifies: HK2, MD1, M4-8, AG-M4-16, M4-A7.
 - Setup: every condition true: one write made through M1 20 minutes ago, no loop for 20 minutes, no earlier tidy, memory `ok`.
-- Rows, each with one condition broken: a loop running (Tt held); that loop with another queued behind it; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
+- Rows, each with one condition broken: a loop running (its tool held, which no clock limits); that loop with another queued behind it; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
 - Expect: the control row calls `gc` once. Every other row makes no `gc` call at the look. An open task with no loop running does not stop it (MD1).
 - [U] `tidy_due` over every combination of the conditions is true only when all hold.
 - Runs: [I] + [U], PR1 (the in-flight rows use the hub's counter, and real methods in PR2).
@@ -328,7 +328,7 @@ Every [I] case also checks:
 **T-M4-34 Golden JSON, generated types and versions**
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
-- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
 **T-M4-35 What the shapes hold and leave out**
@@ -640,8 +640,8 @@ Every [I] case also checks:
 
 **T-M4-81 A check that takes long holds up nobody**
 - Verifies: OC5 (no exclusive lock, 40 s), M4-2, XN7, M4-A12 (last sentence).
-- Steps: hold `checkOutside` inside M1's shared read. Open a task in B; `graph` from B. FC to 40 s. Then ask again and `cancelCheck` it.
-- Expect: the task opens with the accepted memory and no wait on FC; `graph` answers. MIXLOG shows no exclusive acquire by the check. At 40 s ERR(`notReady`); the cancelled one ERR(`cancelled`). The reader serves the next read.
+- Steps: hold `checkOutside` inside M1's shared read. Open a task in B; `graph` from B. Wait it out. Then ask again and `cancelCheck` it.
+- Expect: the task opens with the accepted memory and no wait on FC; `graph` answers. MIXLOG shows no exclusive acquire by the check. An object that never comes is given up by M1 after two requests of 10 s (E3), which is ERR(`outsideUnreadable`, `path`); the 40 s and ERR(`notReady`) are T-M4-28's. The cancelled one is ERR(`cancelled`). The reader serves the next read.
 - Runs: [I], PR2.
 
 **T-M4-82 A check with nothing accepted yet**
@@ -858,7 +858,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-114 A delete too large for one commit**
 - Verifies: OP7 (`tooManyChanges`), M1 W1.
-- Rows: PA with a heading over 498 orphans, plus one more memory that links to one of them with `conflicts`; PA with a heading over 499 orphans. Both with `delete`.
+- Rows: PA with a heading over 498 orphans, and one more memory that links to one of them with `conflicts`; PA with a heading over 499 orphans. Either is 500 memories, the most a project may have. Both with `delete`.
 - Expect: the first is 499 memories removed, 499 tombstones and 2 parents, 1,000 changes: one commit. The second is 1,001: ERR(`tooManyChanges`), nothing written. `keep` works on both.
 - Runs: [I] heavy, PR2.
 
@@ -1023,13 +1023,13 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-139 Which folder svapna looks in**
 - Verifies: CO1, WT1, M2 GR2, M4-A15, CC7.
-- Rows (real identity): a save with a new reference in PA whose folder is there; a project with no record; a record with no root commits; a `lastKnownPath` that is gone; that folder now holding another repo; a second clone of the same repo at that path; a user memory with none.
-- Expect: the first and the second clone are looked up there. The others' references come back unchecked with `noCheckout`, `noCheckout`, `noCheckout`, `mismatched`. The save is ERR(`checkFailed`) and passes with the reference removed (CC7). The last starts no identity call.
+- Rows (real identity): a save with a new reference in PA whose folder is there; a project with no record; a record with no root commits; a `lastKnownPath` that is gone; that folder now holding another repo, one that is no project's and one the user said is PB's, or a repo whose config can't be read; a second clone of the same repo at that path; a user memory with none.
+- Expect: the first and the second clone are looked up there. The others' references come back unchecked with `noCheckout`, `noCheckout`, `noCheckout`, `mismatched`, `notLocal`. The save is ERR(`checkFailed`) and passes with the reference removed (CC7). The last starts no identity call.
 - Runs: [I], PR2.
 
 **T-M4-140 When svapna can't tell whose folder it is**
 - Verifies: CO2, M4-A15.
-- Rows: SEAM-IDENT `cantTell`; hung past the deadline. With a save, `checkCodeRefs` and `head`.
+- Rows: SEAM-IDENT `cantTell`, or a real repo git refuses; hung past the deadline. With a save, `checkCodeRefs` and `head`.
 - Expect: every reference of that project is `unchecked { gitFailed }`, and M2's resolver isn't called. `head` is ERR(`noHead`, `gitFailed`).
 - Runs: [I], PR2.
 
@@ -1070,8 +1070,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-146 Checks that don't run**
 - Verifies: CC1 (`staleView`), CC8, RD1, WT1.
-- Rows: an older `commit`; `id` `root`, unknown, deleted; a project with no references; a memory with none; held, with `last` as `commit`; held, with the outside commit; HELD0, with no `commit` in the request; `unavailable`; no `commit` in the request while there is an accepted one (TQ20).
-- Expect: ERR(`staleView`, current commit); ERR(`unknownMemory`) three times; empty lists with no identity or git call, twice; an answer about the accepted memory; ERR(`staleView`); empty lists and no `commit` in the answer; ERR(`unavailable`); ERR(`staleView`, current commit).
+- Rows: an older `commit`; `id` `root`, unknown, deleted; a project with no references; a memory with none; held, with `last` as `commit`; held, with the outside commit; HELD0, with no `commit` in the request, once without an `id` and once with one; `unavailable`; no `commit` in the request while there is an accepted one (TQ20).
+- Expect: ERR(`staleView`, current commit); ERR(`unknownMemory`) three times; empty lists with no identity or git call, twice; an answer about the accepted memory; ERR(`staleView`); empty lists and no `commit` in the answer, twice (RD1); ERR(`unavailable`); ERR(`staleView`, current commit).
 - Runs: [I], PR2.
 
 **T-M4-147 Two windows, one check**
@@ -1111,9 +1111,9 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Runs: [I], PR2.
 
 **T-M4-153 One 30-second limit for a whole save**
-- Verifies: WR3 step 6, M2 GR6, SV4.
+- Verifies: WR3 step 6, OC5, OP10, M2 GR6, SV4.
 - Steps: `acknowledge` with new references in three projects; the first project's git hangs. FC moved.
-- Expect: the same deadline, 30 s from the first call, reaches every project's lookup. At 30 s the references not reached are `unchecked { timedOut }`, and the answer is ERR(`checkFailed`), not `notReady`. `checkOutside` on the same change ends within its 40 s.
+- Expect: the same deadline, 30 s from the first call, reaches every project's lookup. At 30 s the references of the project whose git hangs are `unchecked { timedOut }`. A project whose folder wasn't worked out in time has `unchecked { gitFailed }` for each of its references (CO2). The answer is ERR(`checkFailed`), not `notReady`. `checkOutside` on the same change answers within its 40 s, also after 30 s of looking, with the same problems and `more` as the refusal.
 - Runs: [I], PR2.
 
 ---
@@ -1362,6 +1362,29 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | Where it lives; Not in M4 | 167 |
 
 Not covered here, by design: the format, storage, locks and repair (M1); the rules and the resolver's own answers (M2); the slot, the tools and how a record is written (M3); all drawing, wording and badges, DI's display rules included (M5); the identity function itself (issue #187).
+
+## Automation
+
+PR1 and PR2 run in `crates/daemon/tests/m4`, one file per group, with the wire's own cases in `crates/protocol/tests/m4.rs`, the relay's in `app/src-tauri/tests/relay.rs` and the window's method lists in `app/src/tests`. Build M1's spy git first when running the daemon's target alone (`-p svapna-memory --test m1_read_spy`).
+
+| PR2 cases | File | How |
+| --- | --- | --- |
+| 125 to 130 | `k_typed.rs` | by the text rules alone |
+| 91 to 114 | `l_actions.rs` | one table of actions, each row by the rules alone and again through the daemon |
+| 107, 113 [P] | `m_orphans.rs` | by the rules, over random graphs |
+| 93 to 96, 98, 116, 118, 119 | `r_restores.rs` | by the rules |
+| 19, 25, 29, 30, 32, 33, 37, 38, 44, 83 to 95, 107, 115 to 119, 127 to 138 | `n_saves.rs` | the order of a save, locks, two windows, the answer before the status, a closed window, secrets |
+| 11, 23, 26, 139 to 153 | `o_refs.rs` | checks and checkouts; M2's fake git stands behind the resolver, and real git answers whose folder it is |
+| 10, 64, 78 to 82, 120 to 124 | `p_outside_writes.rs` | an outside change checked, accepted and undone; a fresh start; a recheck |
+| 16 (c) to (e), 18, 20, 28, 30, 48 | `b_tidy.rs`, `c_serve.rs`, `f_reads.rs` | PR2's rows of PR1's cases |
+| 21, 167 | `s_static.rs` | the [S] parts |
+
+Not automated, with the reason:
+
+- **10, a newer git on SEAM-PATH.** Git is looked for in the registry before the path, so a test can't put a newer one in its way. The cases check which git runs after each reason instead.
+- **140 and 153, an identity call that hangs.** The same: identity runs the installed git. `cantTell` is made with a repo format git refuses, and an identity that gets no time is 153's second project.
+- **151, `notGit`.** The labs lie inside a git repo of their own, so a plain folder is `mismatched` there. M2's tests cover the cause.
+- **123, memory repaired between M4's check and M1's lock.** There is no seam between the two. T-M1-161 covers M1's own judgement.
 
 ## Spec questions and rulings
 

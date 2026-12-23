@@ -4,9 +4,11 @@ use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use ignore::WalkBuilder;
 
+use super::ignore_rules::{Rules, in_git_repo};
 use super::paths::{Sandbox, is_secret_name};
 
 /// What a walk honours.
@@ -57,13 +59,6 @@ pub fn compare_names(a: &OsStr, b: &OsStr) -> Ordering {
         .then_with(|| a.cmp(&b))
 }
 
-/// Whether `folder` is inside a git repo: it or a parent holds `.git`.
-fn in_git_repo(folder: &Path) -> bool {
-    folder
-        .ancestors()
-        .any(|dir| dir.join(".git").try_exists().unwrap_or(false))
-}
-
 /// Walks below `root` in sorted order until `visit` breaks; returns the count of unreadable entries.
 pub fn walk(
     sandbox: &Sandbox,
@@ -87,31 +82,21 @@ pub fn walk_to(
     let Some(folder) = sandbox.folder() else {
         return 0;
     };
-    let in_repo = in_git_repo(folder);
-    let rules = !settings.include_ignored;
+    let rules = (!settings.include_ignored).then(|| {
+        let excludes = settings.global_excludes.as_deref();
+        Rules::new(root, folder, in_git_repo(folder), excludes)
+    });
+    let mut unreadable = usize::from(rules.as_ref().is_some_and(|r| r.bad_above));
+    let rules = rules.map(Mutex::new);
+    // git's rules come from `Rules` alone.
     let mut builder = WalkBuilder::new(root);
     builder
         .standard_filters(false)
-        .hidden(false)
-        .ignore(false)
+        .require_git(false)
         .follow_links(false)
         .max_depth(max_depth)
-        .git_global(false)
-        .git_ignore(rules)
-        .git_exclude(rules && in_repo)
-        .parents(rules)
-        .require_git(in_repo)
-        .ignore_case_insensitive(true)
         .current_dir(folder)
         .sort_by_file_name(compare_names);
-    if rules
-        && in_repo
-        && let Some(excludes) = &settings.global_excludes
-        && excludes.is_file()
-    {
-        // A partial error (one bad glob) still applies the rest.
-        let _ = builder.add_ignore(excludes);
-    }
     let filter_sandbox = sandbox.clone();
     builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
@@ -121,16 +106,21 @@ pub fn walk_to(
             return false;
         }
         // H18: secret folders and svapna home are shown, not entered.
-        entry.path().parent().is_none_or(|parent| {
+        let shown = entry.path().parent().is_none_or(|parent| {
             let name = parent.file_name().map(|n| n.to_string_lossy().into_owned());
             let parent_is_root = entry.depth() == 1;
             parent_is_root
                 || !(name.is_some_and(|n| is_secret_name(&n))
                     || filter_sandbox.in_home(parent)
                     || filter_sandbox.is_ruled_secret(parent))
-        })
+        });
+        let is_folder = entry.file_type().is_some_and(|t| t.is_dir());
+        shown
+            && !rules.as_ref().is_some_and(|rules| {
+                let mut rules = rules.lock().unwrap_or_else(PoisonError::into_inner);
+                rules.ignore(entry.path(), is_folder)
+            })
     });
-    let mut unreadable = 0;
     for result in builder.build() {
         // P1.5 S2: a Stop is seen at least once per entry.
         if stop() {

@@ -387,18 +387,23 @@ fn t88_while_unavailable() {
 }
 
 #[test]
-fn t118_mr30_a_half_written_packed_refs_at_the_start() {
+fn t118_mr30_mr37_what_a_killed_gc_leaves_at_the_start() {
     let lab = Lab::trusted("packed-new");
     let last = lab.mem.commit;
     let new = lab.repo().join("packed-refs.new");
     let kept = lab.repo().join("refs/svapna/kept/1.lock");
-    put(&new, "half");
-    put(&kept, "");
+    let starting = lab.repo().join("gc.pid.lock");
+    let plant = || {
+        put(&new, "half");
+        put(&kept, "");
+        put(&starting, "");
+    };
+    plant();
     let mem = lab.begin();
     mem.assert_ok("cleared", last);
     assert_no_locks(&lab, "cleared at the start");
-    put(&new, "half");
-    put(&kept, "");
+    mem.repo.gc().expect("gc after the start");
+    plant();
     let (_, lines) = log_lines(|| mem.repo.recheck(None));
     mem.assert_ok("cleared", last);
     assert_no_locks(&lab, "cleared");

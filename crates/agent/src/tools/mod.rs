@@ -4,6 +4,7 @@ mod decode;
 pub mod edit;
 pub mod files;
 pub mod finish_task;
+mod ignore_rules;
 mod lines;
 pub mod list;
 pub mod memory_applied;

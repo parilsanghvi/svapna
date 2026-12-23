@@ -1037,6 +1037,10 @@ const READ_ONLY_COPY: Record<ReadOnlyReason, [string, boolean]> = {
   ],
   gitMissing: ["git isn't installed. Install git;", true],
   gitRefused: ["git refused this folder.", true],
+  notLocal: [
+    "This project's git data leads somewhere svapna doesn't follow, so this chat can only read.",
+    true,
+  ],
   gitTooOld: ["The installed git is too old for svapna. Update git;", true],
   midOperation: [
     "Your checkout is in the middle of a merge. Finish or abort it;",

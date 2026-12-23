@@ -159,6 +159,23 @@ describe("P2.8 task divider", () => {
     expect(lines.size).toBe(REASONS.length);
   });
 
+  test("T-P2.2-128 a task held because the checkout isn't local names the reason and stays in the private copy", async () => {
+    await chat([
+      finished("t1", "done"),
+      {
+        type: "taskBringBackHeld",
+        taskIds: ["t1"],
+        reason: "checkoutNotReady",
+        paths: [],
+        detail: "this project's git data leads somewhere svapna doesn't follow",
+      },
+    ]);
+    expect(text(".task-bring-back.held p")).toBe(
+      `Couldn't bring this task's changes into ${FOLDER}: the folder isn't ready: this project's git data leads somewhere svapna doesn't follow. They're safe in the private copy.`,
+    );
+    expect(buttons("Bring back now")).toHaveLength(1);
+  });
+
   test("T-P2.8-34 e, f: the button sends task.bringBack once and waits; errors show readable copy; a later event replaces the line", async () => {
     const s = await chat([
       finished("t1", "done"),
@@ -229,7 +246,7 @@ describe("P2.8 task divider", () => {
 describe("P2.8 relay", () => {
   test("T-P2.8-35 the window's allow-list holds task.bringBack and still not daemon.shutdown or provider.setKey", () => {
     expect(ALLOWED_METHODS as readonly string[]).toContain("task.bringBack");
-    expect(ALLOWED_METHODS).toHaveLength(42); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two and M4 WT5's nine
+    expect(ALLOWED_METHODS).toHaveLength(59); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two and M4 WT5's 26
     expect(ALLOWED_METHODS as readonly string[]).not.toContain(
       "daemon.shutdown",
     );

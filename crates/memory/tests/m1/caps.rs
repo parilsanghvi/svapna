@@ -1,9 +1,9 @@
-//! E5's caps, each at its edge and one past it (T-M1-71 to 73, 176).
+//! E5's caps, each at its edge and one past it (T-M1-71 to 73, 176, and 206's cap).
 
 use std::collections::BTreeMap;
 
 use svapna_memory::{
-    CommitId, Hash, Limit, LiveRef, MemoryError, MemoryPath, Oddity, RepoState, Tree,
+    CommitId, Hash, Limit, LiveRef, MemoryError, MemoryPath, Oddity, RepoState, Tree, TreeView,
 };
 
 use crate::h::*;
@@ -164,6 +164,9 @@ fn t72_entries_and_depth() {
     assert_too_large(tree.whole(), "user/nodes", Limit::Entries);
     let got = mem.reader.new_id(over, far());
     assert_too_large(got, "user/nodes", Limit::Entries);
+    let view = mem.reader.tree_view(over, far());
+    let view = view.map(|view| view.files().len());
+    assert_too_large(view, "user/nodes", Limit::Entries);
 
     let mut deep = file;
     for n in 0..50 {

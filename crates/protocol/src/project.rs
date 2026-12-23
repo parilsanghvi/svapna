@@ -21,6 +21,8 @@ pub enum FolderGitState {
     GitMissing,
     /// git refused the folder (dubious ownership), failed, or timed out.
     GitRefused,
+    /// Its git data leads somewhere svapna doesn't follow.
+    NotLocal,
 }
 
 /// Result of `project.resolve` (S1, S17, S28): `projectId` or `askId`, plus `state` if git failed.
@@ -102,7 +104,7 @@ pub enum ProjectWarningReason {
 pub struct ProjectWarningParams {
     /// The folder as picked.
     pub folder: String,
-    /// `gitMissing` or `gitRefused`.
+    /// `gitMissing`, `gitRefused` or `notLocal`.
     pub state: FolderGitState,
     /// Why, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]

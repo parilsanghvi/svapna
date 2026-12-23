@@ -15,6 +15,7 @@ use std::time::Instant;
 use svapna_store::Clock;
 use svapna_store::git::modes::{Access, GitError, GuardedGit};
 
+use crate::check::{TreeView, View};
 use crate::error::{Limit, MemoryError};
 use crate::ids::{CommitId, Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind, Scope, is_folder};
@@ -235,13 +236,29 @@ impl MemoryReader {
     /// # Errors
     /// [`MemoryError`]; a cap is not one, but sets [`Tree::outline`].
     pub fn read_tree(&self, commit: CommitId, deadline: Instant) -> Result<Arc<Tree>, MemoryError> {
-        let mut job = self.job(commit, deadline)?;
+        self.tree_of(&mut self.job(commit, deadline)?, commit)
+    }
+
+    fn tree_of(&self, job: &mut Job<'_>, commit: CommitId) -> Result<Arc<Tree>, MemoryError> {
         if let Some(tree) = self.kept_tree(commit) {
             return Ok(tree);
         }
-        let tree = Arc::new(walk(&mut job, commit, Unsized::List)?);
+        let tree = Arc::new(walk(job, commit, Unsized::List)?);
         job.keep_tree(commit, &tree);
         Ok(tree)
+    }
+
+    /// A commit as the check sees one: every file on L2's paths, each read when it is asked for and by `deadline`, with no lock held in between (I3, MR33).
+    /// # Errors
+    /// [`MemoryError`], as for [`MemoryReader::read_tree`], and `TooLarge` for a tree over a cap.
+    pub fn tree_view(
+        &self,
+        commit: CommitId,
+        deadline: Instant,
+    ) -> Result<impl TreeView + '_, MemoryError> {
+        let mut job = self.job(commit, deadline)?;
+        let files = self.tree_of(&mut job, commit)?.whole()?.files.clone();
+        Ok(View::new(files, Subject::free(commit, job)))
     }
 
     /// A scope's `root.md` or a node (E4).

@@ -150,7 +150,28 @@ fn t21_one_way_in() {
     named.sort();
     let others = named.iter().filter(|(path, _)| path != "memory/serve.rs");
     let serve = named.iter().find(|(path, _)| path == "memory/serve.rs");
-    assert_eq!(serve.map(|(_, count)| *count), Some(9), "{named:?}");
+    // `memory.cancelCheck` runs on the connection's own loop, so it is named outside the table, twice.
+    assert_eq!(serve.map(|(_, count)| *count), Some(25 + 2), "{named:?}");
+    let lib = std::fs::read_to_string(repo().join("crates/protocol/src/lib.rs")).expect("lib.rs");
+    let all = lib
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("pub const MEMORY_"));
+    let all: Vec<_> = all
+        .filter_map(|line| {
+            line.split(": &str")
+                .next()
+                .filter(|_| line.contains("\"memory."))
+        })
+        .collect();
+    assert_eq!(all.len(), 27, "{all:?}");
+    let text = sources("crates/daemon/src/memory");
+    let (_, text) = text
+        .iter()
+        .find(|(path, _)| path.ends_with("memory/serve.rs"))
+        .expect("it");
+    for name in all.iter().filter(|name| **name != "STATUS") {
+        assert!(text.contains(&format!("method::MEMORY_{name}")), "{name}");
+    }
     for (path, _) in others {
         let text = sources("crates/daemon/src");
         let (_, text) = text

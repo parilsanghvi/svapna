@@ -38,6 +38,8 @@ use tokio::task::JoinSet;
 pub use svapna_provider as provider;
 
 pub use memory::{MemorySeams, MemoryStep, StepHook, TidyLook};
+#[cfg(feature = "test-support")]
+pub use memory::{actions as memory_actions, graph as memory_graph, typed as memory_typed};
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
