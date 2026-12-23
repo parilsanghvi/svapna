@@ -2,6 +2,7 @@
 import { memo } from "react";
 import type { ToolGroup } from "../model/fold";
 import { Fold } from "./parts/Fold";
+import { RowTime } from "./RowTime";
 
 export const ToolGroupLine = memo(
   function ToolGroupLine({
@@ -22,6 +23,7 @@ export const ToolGroupLine = memo(
           }}
           line={group.line}
         />
+        <RowTime at={group.at} onHover />
       </div>
     );
   },
@@ -29,5 +31,6 @@ export const ToolGroupLine = memo(
     a.open === b.open &&
     a.onToggle === b.onToggle &&
     a.group.id === b.group.id &&
-    a.group.line === b.group.line,
+    a.group.line === b.group.line &&
+    a.group.at === b.group.at,
 );

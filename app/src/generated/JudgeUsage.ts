@@ -21,6 +21,10 @@ cachedInputTokens: number | null,
  */
 outputTokens: number | null, 
 /**
+ * Calls that lack at least one of the three counts; absent when there are none (UI-2 US2).
+ */
+unknownCalls?: number | null, 
+/**
  * Judgements whose strong stage ran because the light stage wasn't sure.
  */
 escalations: number, };

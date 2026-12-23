@@ -194,10 +194,11 @@ export function diffLines(text: string): DiffLine[] {
   return shown;
 }
 
-// P2.6 P7, O9 V9: a pending review waits for the user except while the chat runs.
+// P2.6 P7, O9 V9, UI-2 GC2: a pending review or gate card waits for the user except while the chat runs.
 export function isWaiting(info: ChatInfo): boolean {
   return (
     info.pendingAsk ||
-    (info.pendingReviewId != null && info.state !== "running")
+    ((info.pendingReviewId != null || info.pendingGateCardId != null) &&
+      info.state !== "running")
   );
 }

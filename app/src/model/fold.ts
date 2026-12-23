@@ -11,12 +11,13 @@ export interface ToolGroup {
   id: string;
   rows: Row[];
   line: string;
+  at?: string;
 }
 
 export type DisplayRow =
   | { kind: "row"; key: string; row: Row; inGroup: boolean }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
-  | { kind: "closing"; key: string; rowId: string; text: string };
+  | { kind: "closing"; key: string; rowId: string; text: string; at?: string };
 
 export interface ToolGroupCounts {
   read: number;
@@ -154,6 +155,10 @@ export function toolGroupLine(rows: Row[], undos: Undos = {}): string {
     .join(TOOL_GROUP_COPY.partsJoin);
 }
 
+function atOf(row: Row): { at?: string } {
+  return row.at === undefined ? {} : { at: row.at };
+}
+
 function isWaiting(row: Row): row is AskRow {
   return row.kind === "ask" && row.status.state === "waiting";
 }
@@ -201,7 +206,12 @@ function pushGroup(
   out.push({
     kind: "toolGroup",
     key: `g:${first.id}`,
-    group: { id: first.id, rows: inside, line: toolGroupLine(run, undos) },
+    group: {
+      id: first.id,
+      rows: inside,
+      line: toolGroupLine(run, undos),
+      ...atOf(first),
+    },
     open: isOpen,
   });
   if (isOpen) {
@@ -223,6 +233,13 @@ function pushGroup(
 
 // TC1, TC2: the summary of the finish_task that closed the task ending at `end`, unless the model answered in text after its last other tool call, or in text alone.
 export function closingText(rows: Row[], end: number): string | null {
+  return closingOf(rows, end)?.text ?? null;
+}
+
+function closingOf(
+  rows: Row[],
+  end: number,
+): { text: string; at?: string } | null {
   const divider = rows[end];
   if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
     return null;
@@ -250,7 +267,9 @@ export function closingText(rows: Row[], end: number): string | null {
     }
   }
   const summary = finish?.args.summary;
-  return !answered && typeof summary === "string" ? summary : null;
+  return finish !== null && !answered && typeof summary === "string"
+    ? { text: summary, ...atOf(finish) }
+    : null;
 }
 
 // TR1: the virtualiser's rows; a closed group is one row, an open one its line and then its rows.
@@ -269,13 +288,13 @@ export function displayRows(
     }
     if (row.kind !== "tool") {
       if (row.kind === "taskEnd") {
-        const text = closingText(rows, i);
-        if (text !== null) {
+        const closing = closingOf(rows, i);
+        if (closing !== null) {
           out.push({
             kind: "closing",
             key: `closing:${row.id}`,
             rowId: row.id,
-            text,
+            ...closing,
           });
         }
       }

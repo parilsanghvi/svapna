@@ -5,9 +5,11 @@ import type { AutoStage } from "./AutoStage";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
 import type { ChatMode } from "./ChatMode";
 import type { GateCardAnswer } from "./GateCardAnswer";
+import type { GateChange } from "./GateChange";
 import type { GateFailed } from "./GateFailed";
 import type { GateLayer } from "./GateLayer";
 import type { GateLayerKind } from "./GateLayerKind";
+import type { GateOutput } from "./GateOutput";
 import type { GatePlan } from "./GatePlan";
 import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
@@ -98,7 +100,11 @@ name: string,
 /**
  * The arguments, always a JSON object.
  */
-args: { [key in string]: JsonValue }, } | { "type": "toolResult", 
+args: { [key in string]: JsonValue }, 
+/**
+ * The running line's words, for the window only (UI-2 TL1).
+ */
+label?: string | null, } | { "type": "toolResult", 
 /**
  * The call this answers.
  */
@@ -358,7 +364,11 @@ layers: Array<GateLayer>,
 /**
  * What failed, for `failed`.
  */
-failed?: GateFailed | null, } | { "type": "gateCard", 
+failed?: GateFailed | null, 
+/**
+ * The end of the failing check's output, for the window only (UI-2 GC4).
+ */
+failedOutput?: GateOutput | null, } | { "type": "gateCard", 
 /**
  * The task.
  */
@@ -426,7 +436,15 @@ usage?: TaskUsage | null,
 /**
  * The task's review level and why; present exactly when it has a commit (O6 D1, P1).
  */
-review?: TaskReview | null, } | { "type": "taskDiscarded", 
+review?: TaskReview | null, 
+/**
+ * The commit's files with their statuses, at most 100 (UI-2 FL1).
+ */
+files?: Array<GateChange> | null, 
+/**
+ * How many files `files` leaves out.
+ */
+filesMore?: number | null, } | { "type": "taskDiscarded", 
 /**
  * The task.
  */

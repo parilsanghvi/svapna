@@ -138,6 +138,7 @@ function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   const causes = useAppState(store, () => store.degradedOf(chatId));
   const offered = useAppState(store, () => store.autoOffered());
+  const leaving = useAppState(store, (s) => s.leaving[chatId] === true);
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   if (mode === null) {
@@ -180,7 +181,7 @@ function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
                 ? MODE_COPY.noticeChanged
                 : undefined,
             checked: m === mode,
-            disabled: !connected || pending,
+            disabled: !connected || leaving || pending,
             onChoose: () => {
               void store.chooseMode(chatId, m);
             },
@@ -216,6 +217,9 @@ export function Composer({
   const error = useAppState(store, (s) => s.composerError);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const running = state === "running" || state === "interrupted";
+  // UI-2 UC6: while this window's own delete of the unused chat is unanswered.
+  const leaving = useAppState(store, (s) => s.leaving[chatId] === true);
+  const wanted = useAppState(store, (s) => s.composerFocus);
 
   useEffect(() => {
     const el = ref.current;
@@ -239,16 +243,28 @@ export function Composer({
     });
   }, [draft]);
 
+  const wasLeaving = useRef(leaving);
   // U3, N4: the composer takes focus when its chat opens, unless a card waits there or a modal is open, since Y, A and N ignore text fields.
   useEffect(() => {
+    const freed = wasLeaving.current && !leaving;
+    wasLeaving.current = leaving;
+    const at = document.activeElement;
+    if (
+      leaving ||
+      (freed && at !== document.body && at?.closest(".sidebar") == null)
+    ) {
+      return;
+    }
     const s = store.getSnapshot();
+    const info = s.sidebar[chatId]?.info;
     const waiting =
       liveAsk(s.views[chatId]) !== null ||
-      s.sidebar[chatId]?.info.pendingAsk === true;
+      info?.pendingAsk === true ||
+      (s.reveal === chatId && info?.pendingGateCardId != null);
     if (!waiting && document.querySelector("dialog[open]") === null) {
       ref.current?.focus();
     }
-  }, [store, chatId]);
+  }, [store, chatId, leaving, wanted]);
 
   useEffect(() => {
     const el = ref.current;
@@ -321,6 +337,7 @@ export function Composer({
           ref={ref}
           className="composer-text"
           rows={1}
+          disabled={leaving}
           placeholder={placeholder}
           aria-label="Message"
           spellCheck
@@ -419,6 +436,7 @@ export function Composer({
               className="send"
               disabled={
                 !connected ||
+                leaving ||
                 (draft.isBlank() && placeholder !== "Press Enter to resume")
               }
               onClick={() => {
