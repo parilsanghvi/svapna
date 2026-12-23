@@ -32,6 +32,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
+import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
 import { ProposalRow } from "./Onboarding";
@@ -390,6 +391,7 @@ export function ChatRows({
     overscan: 8,
     getItemKey: (i) => items[i]?.key ?? i,
   });
+  useFadeArrivedRows(useLiveSpan(store, chatId), view, items, parent);
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
   const waiting = liveAsk(view) !== null;

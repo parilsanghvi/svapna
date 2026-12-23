@@ -349,7 +349,7 @@ function divider(at = 0): HTMLElement {
 }
 
 function lineOf(b: Element): string {
-  return text(b).replace(/^[▸▾]\s*/u, "");
+  return text(b);
 }
 
 function parts(): HTMLElement[] {

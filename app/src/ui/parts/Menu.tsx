@@ -1,5 +1,7 @@
 // The one menu, for a chat's row and the composer's mode: arrow keys, Esc and Tab, and focus back to what opened it (UI-1 LY5).
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { Icon } from "./Icon";
+import { fadeIn } from "./motion";
 
 export interface MenuItem {
   id: string;
@@ -39,6 +41,7 @@ export function Menu({
   };
   useLayoutEffect(() => {
     const el = menu.current;
+    fadeIn(el);
     (
       el?.querySelector<HTMLElement>('[aria-checked="true"]:enabled') ??
       el?.querySelector<HTMLElement>("button:enabled") ??
@@ -115,6 +118,7 @@ export function Menu({
             item.onChoose();
           }}
         >
+          {item.checked === true && <Icon name="check" />}
           {item.label}
           {item.hint !== undefined && (
             <span className="menu-hint">{item.hint}</span>

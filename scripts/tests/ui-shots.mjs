@@ -877,6 +877,7 @@ async function insideTheBox(page) {
 // UI-1 MO4 (U1-28): the menu lies above the mode button and inside the window.
 async function menuAbove(page) {
   await page.locator(".composer button.mode").click();
+  await page.waitForTimeout(200);
   return page.evaluate(() => {
     const menu = document.querySelector('[role="menu"]');
     const r = menu.getBoundingClientRect();
@@ -1872,6 +1873,686 @@ async function manyNotices(page) {
   ];
 }
 
+// UI-3 IC2 (U3-38): 16 px and a 1.5 px line at normal size, twice that at 200%, in the colour of the words beside it, never squeezed.
+function iconLooks({ scale }) {
+  const wrong = [];
+  const icons = [...document.querySelectorAll("svg[data-icon]")].filter(
+    (el) => el.getBoundingClientRect().width > 0,
+  );
+  if (icons.length < 5) {
+    wrong.push(`${icons.length} icons`);
+  }
+  for (const el of icons) {
+    const { width, height } = el.getBoundingClientRect();
+    const css = getComputedStyle(el);
+    const line = (parseFloat(css.strokeWidth) * width) / 24;
+    const name = `${el.dataset.icon} in ${el.parentElement.className}`;
+    if (Math.abs(width - 16 * scale) > 0.1 || Math.abs(height - width) > 0.1) {
+      wrong.push(`${name} is ${width} by ${height}`);
+    }
+    if (Math.abs(line - 1.5 * scale) > 0.02) {
+      wrong.push(`${name} has a line of ${line}`);
+    }
+    if (css.stroke !== getComputedStyle(el.parentElement).color) {
+      wrong.push(`${name} is ${css.stroke}, not its words' colour`);
+    }
+  }
+  return wrong;
+}
+
+const allIconLooks = (states, scale) => (page) =>
+  eachState(
+    page,
+    states,
+    async (s) => {
+      const wrong = await page.evaluate(iconLooks, { scale });
+      for (const button of await page.locator("button:has(svg)").all()) {
+        if (s === "chat" && (await button.isVisible())) {
+          await button.hover({ force: true });
+          wrong.push(...(await page.evaluate(iconLooks, { scale })));
+        }
+      }
+      await page.evaluate(() => window.setConnection("reconnecting"));
+      await page.waitForTimeout(100);
+      wrong.push(...(await page.evaluate(iconLooks, { scale })));
+      return [...new Set(wrong)];
+    },
+    scale === 2 ? "28px" : undefined,
+  );
+
+// Counts what the page asked of the mock relay.
+function asks(page) {
+  const list = [];
+  page.on("console", (m) => {
+    const [, method] = /^relay (\S+)/.exec(m.text()) ?? [];
+    if (method !== undefined) {
+      list.push(method);
+    }
+  });
+  return (method) => list.filter((m) => m === method).length;
+}
+
+// UI-3 IC2, IC4 (U3-40): a press on the drawing itself does what its button does, once.
+async function iconPresses(page) {
+  const wrong = [];
+  const sent = asks(page);
+  const fresh = async () => {
+    await page.goto(page.url());
+    await page.waitForTimeout(900);
+  };
+  const at = async (button) => {
+    await button.scrollIntoViewIfNeeded();
+    await button.hover({ force: true });
+    const box = await button.locator("svg").first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(200);
+  };
+  const named = (name) =>
+    page.getByRole("button", { name, exact: true }).first();
+  const expect = (what, ok) => {
+    if (!ok) {
+      wrong.push(`not so: ${what}`);
+    }
+  };
+  const menus = () => page.locator('[role="menu"]').count();
+  await at(named("More for svapna"));
+  expect("More opens the menu", (await menus()) === 1);
+  await at(named("More for svapna"));
+  expect("a second press closes it for good", (await menus()) === 0);
+  await at(named("New chat in svapna"));
+  expect("New chat asks once", sent("chat.create") === 1);
+  await fresh();
+  await at(named("Another chat in this folder"));
+  expect("the header's + asks once more", sent("chat.create") === 2);
+  await fresh();
+  const notices = await page.locator(".notice").count();
+  await at(named("Dismiss"));
+  expect(
+    "Dismiss takes one notice",
+    (await page.locator(".notice").count()) === notices - 1,
+  );
+  const fold = page.locator(".rows .fold").first();
+  await at(fold);
+  expect("a fold opens", (await fold.getAttribute("aria-expanded")) === "true");
+  await at(fold);
+  expect("it closes", (await fold.getAttribute("aria-expanded")) === "false");
+  const group = page
+    .locator(".sidebar button[aria-expanded]:not([aria-haspopup])")
+    .first();
+  await at(group);
+  expect(
+    "a project closes",
+    (await group.getAttribute("aria-expanded")) === "false",
+  );
+  await at(group);
+  await at(named("Hide sidebar (Ctrl+B)"));
+  expect("the sidebar hides", !(await page.locator(".sidebar").isVisible()));
+  await at(named("Show sidebar (Ctrl+B)"));
+  expect("the sidebar shows", await page.locator(".sidebar").isVisible());
+  await at(named("Settings for svapna"));
+  expect("the settings open", (await page.locator(".settings").count()) === 1);
+  return wrong;
+}
+
+// MOVES: what animates between two looks, without the working dot and the waiting line's delay, which are older than UI-3.
+async function watchMoves(page) {
+  await page.addInitScript(() => {
+    const seen = new WeakSet();
+    const moves = [];
+    const look = () => {
+      for (const a of document.getAnimations()) {
+        const old = ["working-pulse", "show-late"].includes(a.animationName);
+        if (seen.has(a) || (old && !window.everyMove)) {
+          continue;
+        }
+        seen.add(a);
+        const el = a.effect.target;
+        const props = a.effect.getKeyframes().flatMap((k) => Object.keys(k));
+        moves.push({
+          el: `${el.className} ${el.textContent.slice(0, 40)}`,
+          ms: a.effect.getTiming().duration,
+          props: [...new Set(props)].filter(
+            (p) =>
+              !["offset", "computedOffset", "easing", "composite"].includes(p),
+          ),
+        });
+      }
+    };
+    const frame = () => {
+      look();
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+    window.takeMoves = () => {
+      look();
+      return moves.splice(0);
+    };
+  });
+  await page.reload();
+  await page.waitForTimeout(900);
+}
+
+// What moved during `run`; `want` is how many moves there should be, each of opacity or position over `ms`.
+async function movesOf(page, what, want, run, ms = 120) {
+  await page.evaluate(() => window.takeMoves());
+  await run();
+  await page.waitForTimeout(350);
+  const moves = await page.evaluate(() => window.takeMoves());
+  const wrong = moves
+    .filter(
+      (m) =>
+        m.ms !== ms ||
+        m.props.some((p) => !["opacity", "transform", "translate"].includes(p)),
+    )
+    .map((m) => `${what}: ${m.el} moves ${m.props.join()} for ${m.ms}`);
+  return moves.length === want
+    ? wrong
+    : [
+        ...wrong,
+        `${what}: ${moves.length} moves, not ${want}: ${moves.map((m) => m.el).join("; ")}`,
+      ];
+}
+
+const ASKED = {
+  type: "permissionAsked",
+  askId: "live1",
+  callId: "k4",
+  tool: "edit_file",
+  summary: "src/a.ts",
+  reasons: ["defaultAsk"],
+  alwaysAllow: null,
+  offers: ["allowOnce", "deny"],
+  description: null,
+};
+const NOTED = {
+  type: "harnessNote",
+  taskId: "t2",
+  kind: "gateRetry",
+  text: "Try again.",
+};
+const GATED = {
+  type: "gateCard",
+  taskId: "t2",
+  cardId: "live2",
+  failedRuns: 2,
+  allowance: 2,
+};
+const REVIEWED = {
+  type: "reviewCard",
+  cardId: "live3",
+  taskIds: ["t2"],
+  headCommit: "9f3c2a1b7e",
+  mode: "ask",
+  level: "approve",
+  reasons: [],
+  tasks: [
+    { taskId: "t2", level: "approve", summary: "Done.", agentReview: null },
+  ],
+  sections: [
+    {
+      id: "rest",
+      kind: "rest",
+      flagged: false,
+      paths: [{ path: "docs/a.md", status: "modified" }],
+      omitted: 0,
+    },
+  ],
+};
+const FINISHED = {
+  type: "taskFinished",
+  taskId: "t2",
+  by: "agent",
+  closedAs: "done",
+  commit: "9f3c2a1b7e",
+  filesChanged: 1,
+  checks: "noneRan",
+  flags: [],
+};
+const ANSWERED = {
+  type: "permissionAnswered",
+  askId: "live1",
+  answer: "allowOnce",
+};
+const pushed = (page, ...events) =>
+  page.evaluate((list) => window.pushEvent(...list), events);
+const clicked = (selector, at) => (page) =>
+  at === "last"
+    ? page.locator(selector).last().click()
+    : page.locator(selector).first().click();
+const MODE = ".composer button.mode";
+const STRIP = ".task-divider .fold";
+
+// The acts of U3-42: a name, the state it starts from, how many moves it makes, and what it does.
+const ACTS = [
+  [
+    "a chat's menu",
+    "table",
+    1,
+    (page) =>
+      page
+        .getByRole("button", { name: "More for svapna", exact: true })
+        .first()
+        .click(),
+  ],
+  ["the mode menu", "table", 1, clicked(MODE)],
+  ["a tool line", "table", 1, clicked(".rows .row.tool .fold", "last")],
+  ["a strip", "gate-strip", 1, clicked(STRIP, "last")],
+  ["a review section", "review-inspect", 1, clicked(".review-card .fold")],
+  ["a permission card", "running", 1, (page) => pushed(page, ASKED)],
+  ["a gate card", "running", 1, (page) => pushed(page, GATED)],
+  ["a review card", "running", 1, (page) => pushed(page, FINISHED, REVIEWED)],
+  ["a note", "running", 1, (page) => pushed(page, NOTED)],
+  [
+    "hiding the sidebar in a wide window",
+    "table",
+    0,
+    (page) => page.keyboard.press("Control+b"),
+  ],
+  [
+    "showing it again",
+    "table",
+    0,
+    async (page) => {
+      await page.keyboard.press("Control+b");
+      await page.waitForTimeout(300);
+      await page.keyboard.press("Control+b");
+    },
+  ],
+];
+
+const whatMoves = (reduced) => async (page) => {
+  await watchMoves(page);
+  const wrong = [];
+  for (const [what, state, want, run] of ACTS) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await page.evaluate((on) => {
+          window.everyMove = on;
+        }, reduced);
+        return movesOf(page, what, reduced ? 0 : want, () => run(page));
+      })),
+    );
+  }
+  return wrong;
+};
+
+// Closing is instant (IC3): nothing moves, and the first frame after the close has no trace of it.
+async function closesAtOnce(page) {
+  await watchMoves(page);
+  const wrong = [];
+  const CLOSES = [
+    ["table", '[role="menu"]', clicked(MODE), "Escape"],
+    [
+      "gate-strip",
+      `${STRIP}[aria-expanded="true"]`,
+      clicked(STRIP, "last"),
+      "Enter",
+    ],
+    [
+      "notices",
+      ".notice .dismiss",
+      (page) => page.locator(".notice .dismiss").first().focus(),
+      "Enter",
+    ],
+    ["running", "[data-ask-live]", (page) => pushed(page, ASKED), null],
+  ];
+  for (const [state, what, open, key] of CLOSES) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await open(page);
+        await page.waitForTimeout(350);
+        const shown = page.locator(what);
+        const before = await shown.count();
+        const moved = await movesOf(page, `closing ${what}`, 0, () =>
+          key === null ? pushed(page, ANSWERED) : page.keyboard.press(key),
+        );
+        const after = await shown.count();
+        return after === before - 1
+          ? moved
+          : [...moved, `${what}: ${before} before, ${after} after`];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 IC3, IC4 (U3-43): once a card and a note have faded in, nothing brings the fade back.
+async function fadesOnce(page) {
+  await watchMoves(page);
+  const wrong = [];
+  const scrollTo = (top) =>
+    page.evaluate((y) => document.querySelector(".rows").scrollTo(0, y), top);
+  const AGAIN = {
+    "scrolled away and back": async () => {
+      await scrollTo(0);
+      await page.waitForTimeout(300);
+      await scrollTo(1e7);
+    },
+    "another chat and back": async () => {
+      await page.evaluate(() => window.openChat("c2"));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => window.openChat("c1"));
+    },
+    "dropped and restored": async () => {
+      await page.evaluate(() => window.setConnection("reconnecting"));
+      await page.waitForTimeout(300);
+      await page.evaluate(() => window.setConnection("connected"));
+    },
+    "fallen behind": () =>
+      page.evaluate((e) => {
+        window.missEvent(e);
+        window.pushToApp("chat.subscriptionEnded", {
+          chatId: "c1",
+          reason: "slow",
+        });
+      }, NOTED),
+    resized: async () => {
+      const { width, height } = page.viewportSize();
+      await page.setViewportSize({ width: 760, height });
+      await page.waitForTimeout(300);
+      await page.setViewportSize({ width, height });
+    },
+    "the next event": () =>
+      pushed(page, {
+        type: "retrying",
+        attempt: 1,
+        waitSeconds: 1,
+        reason: "rateLimited",
+      }),
+    answered: () => pushed(page, ANSWERED),
+  };
+  for (const [what, run] of Object.entries(AGAIN)) {
+    wrong.push(
+      ...(await eachState(page, ["long-chat-live"], async () => {
+        const first = await movesOf(page, "the arrival", 2, async () => {
+          await pushed(page, NOTED);
+          await page.waitForTimeout(200);
+          await pushed(page, ASKED);
+        });
+        return [...first, ...(await movesOf(page, what, 0, run))];
+      })),
+    );
+  }
+  wrong.push(
+    ...(await eachState(page, ["running"], () =>
+      movesOf(page, "came while dropped", 0, async () => {
+        await page.evaluate((e) => {
+          window.setConnection("reconnecting");
+          window.missEvent(e);
+        }, ASKED);
+        await page.waitForTimeout(200);
+        await page.evaluate(() => window.setConnection("connected"));
+        await page.locator("[data-ask-live]").waitFor({ timeout: 5000 });
+      }),
+    )),
+  );
+  return wrong;
+}
+
+// UI-3 IC3 (U3-44): a card that arrives out of sight, or in another chat, doesn't fade when it comes into view.
+async function outOfSight(page) {
+  await watchMoves(page);
+  const card = page.locator("[data-card]");
+  return [
+    ...(await eachState(page, ["long-chat"], async () => {
+      await page.evaluate(() => {
+        const rows = document.querySelector(".rows");
+        rows.scrollTo(0, rows.scrollHeight / 2);
+      });
+      await page.waitForTimeout(400);
+      return movesOf(page, "scrolled to", 0, async () => {
+        await pushed(page, GATED);
+        await page.waitForTimeout(2000);
+        for (let i = 0; i < 20 && (await card.count()) === 0; i++) {
+          await page.evaluate(() =>
+            document.querySelector(".rows").scrollTo(0, 1e7),
+          );
+          await page.waitForTimeout(100);
+        }
+        await card.waitFor({ timeout: 5000 });
+      });
+    })),
+    ...(await eachState(page, ["table"], async () => {
+      await page.evaluate(() => window.openChat("c2"));
+      await page.waitForTimeout(300);
+      return movesOf(page, "in another chat", 0, async () => {
+        await page.evaluate((e) => window.missEvent(e), GATED);
+        await page.waitForTimeout(500);
+        await page.evaluate(() => window.openChat("c1"));
+        await card.waitFor({ timeout: 5000 });
+      });
+    })),
+  ];
+}
+
+// UI-3 IC3 (U3-45): a second batch 30 ms later neither restarts nor cuts the card's fade.
+async function twoAtOnce(page) {
+  await watchMoves(page);
+  const wrong = await movesOf(page, "the review card", 1, () =>
+    page.evaluate(
+      ([first, second]) => {
+        window.pushEvent(...first);
+        window.setTimeout(() => {
+          window.pushEvent(second);
+        }, 30);
+      },
+      [
+        [FINISHED, REVIEWED],
+        { type: "taskState", taskId: "t2", state: "finished" },
+      ],
+    ),
+  );
+  const seen = await page.locator(".review-card").evaluate((el) => {
+    let least = 1;
+    for (let up = el; up !== null; up = up.parentElement) {
+      least = Math.min(least, Number(getComputedStyle(up).opacity));
+    }
+    return least;
+  });
+  return seen === 1 ? wrong : [...wrong, `the card ends at ${seen}`];
+}
+
+// UI-3 IC4, N3 (U3-46): in the first frame something is drawn, a press on it acts once, and it doesn't move afterwards.
+async function firstFrame(page) {
+  await watchMoves(page);
+  const sent = asks(page);
+  const wrong = [];
+  const PRESSES = [
+    ["running", "[data-ask-live] button", "permission.answer", "push"],
+    ["running", "[data-ask-live] button", "permission.answer", "y"],
+    ["table", '[role="menu"] button', "chat.create", ".sidebar .row-more"],
+    ["review", ".review-card ul .fold", "review.diff", ".review-card .fold"],
+  ];
+  for (const [state, what, method, how] of PRESSES) {
+    wrong.push(
+      ...(await eachState(page, [state], async () => {
+        await page.evaluate(() => document.activeElement?.blur());
+        const before = sent(method);
+        const [first, last, hit] = await page.evaluate(
+          ([selector, by, event]) =>
+            new Promise((done) => {
+              const live = by === "push" || by === "y";
+              const place = (el) => {
+                const r = el.getBoundingClientRect();
+                return [r.left, r.top, r.width, r.height];
+              };
+              let tries = 0;
+              const frame = () => {
+                const el = document.querySelector(selector);
+                if (el === null) {
+                  tries++;
+                  if (tries > 120) {
+                    done([null, null, false]);
+                  } else {
+                    requestAnimationFrame(frame);
+                  }
+                  return;
+                }
+                const at = place(el);
+                const top = document.elementFromPoint(
+                  at[0] + at[2] / 2,
+                  at[1] + at[3] / 2,
+                );
+                const found = top !== null && el.contains(top);
+                if (by === "y") {
+                  document.body.dispatchEvent(
+                    new KeyboardEvent("keydown", { key: "y", bubbles: true }),
+                  );
+                } else if (found) {
+                  top.dispatchEvent(
+                    new MouseEvent("click", { bubbles: true, detail: 1 }),
+                  );
+                }
+                window.setTimeout(() => {
+                  done([at, el.isConnected ? place(el) : null, found]);
+                }, 300);
+              };
+              if (live) {
+                window.pushEvent(event);
+              } else {
+                document.querySelector(by).click();
+              }
+              requestAnimationFrame(frame);
+            }),
+          [what, how, ASKED],
+        );
+        const count = sent(method) - before;
+        const moved =
+          last !== null && [0, 1].some((i) => Math.abs(first[i] - last[i]) > 1);
+        return [
+          ...(hit ? [] : [`${how}: nothing to press in the first frame`]),
+          ...(count === 1 ? [] : [`${how}: ${method} sent ${count} times`]),
+          ...(moved
+            ? [`${how}: the button went from ${first} to ${last}`]
+            : []),
+        ];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 IC4, A3 (U3-47): nothing moves while an answer streams, while a long chat opens or scrolls, or when a chat with a card opens.
+async function nothingMoves(page) {
+  await watchMoves(page);
+  const words =
+    "Here is a plan.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nThat is all of it, and it goes on for a while so that two hundred pieces are sent.";
+  return [
+    ...(await eachState(page, ["running"], () =>
+      movesOf(page, "streaming", 0, async () => {
+        await pushed(page, {
+          type: "messageStarted",
+          messageId: "m9",
+          role: "model",
+        });
+        for (let i = 0; i < 200; i++) {
+          await pushed(page, {
+            type: "textDelta",
+            messageId: "m9",
+            partIndex: 0,
+            text: words[i % words.length],
+          });
+        }
+      }),
+    )),
+    ...(await movesOf(page, "opening a long chat", 0, async () => {
+      await page.goto(page.url().replace(/s=.*/, "s=long-chat"));
+      await page.waitForTimeout(1500);
+    })),
+    ...(await movesOf(page, "scrolling it", 0, async () => {
+      for (let i = 0; i < 400; i++) {
+        const top = await page.evaluate(() => {
+          const rows = document.querySelector(".rows");
+          rows.scrollBy(0, -rows.clientHeight / 2);
+          return rows.scrollTop;
+        });
+        await page.waitForTimeout(16);
+        if (top <= 0) {
+          break;
+        }
+      }
+    })),
+    ...(await movesOf(page, "opening a chat with a card", 0, async () => {
+      await page.goto(page.url().replace(/s=.*/, "s=chat"));
+      await page.waitForTimeout(1200);
+    })),
+  ];
+}
+
+// UI-3 IC4, N3 (U3-48): the line of a fold with 300 lines under it stays under the pointer in every frame while it opens.
+const foldStays = (where, by) => async (page) => {
+  const live = where === "streaming";
+  const away = where === "middle" || where === "top";
+  await page.goto(
+    page.url().replace(/s=.*/, `s=${live ? "long-chat-live" : "long-chat"}`),
+  );
+  await page.waitForTimeout(1200);
+  if (away) {
+    await page.evaluate(() => {
+      const rows = document.querySelector(".rows");
+      rows.scrollTo(0, rows.scrollHeight / 2);
+    });
+    await page.waitForTimeout(400);
+  }
+  const groups = page.locator(".tool-group .fold");
+  const mid = Math.floor((await groups.count()) / 2);
+  await (away ? groups.nth(mid) : groups.last()).click();
+  await page.waitForTimeout(400);
+  const line = page.locator(".row.tool .fold").last();
+  if ((await line.count()) === 0) {
+    return ["no tool line"];
+  }
+  if (where === "top") {
+    await line.evaluate((el) => {
+      const rows = document.querySelector(".rows");
+      rows.scrollBy(
+        0,
+        el.getBoundingClientRect().top - rows.getBoundingClientRect().top,
+      );
+    });
+    await page.waitForTimeout(300);
+  }
+  const held = await line.elementHandle();
+  const box = await held.boundingBox();
+  const spot = [box.x + 30, box.y + box.height / 2];
+  await page.mouse.move(...spot);
+  await held.evaluate((el) => {
+    window.tops = [];
+    const start = performance.now();
+    const frame = () => {
+      window.tops.push(el.isConnected ? el.getBoundingClientRect().top : 1e6);
+      if (performance.now() - start < 700) {
+        requestAnimationFrame(frame);
+      }
+    };
+    frame();
+  });
+  if (by === "Enter") {
+    await held.evaluate((el) => {
+      el.focus({ preventScroll: true });
+    });
+    await page.keyboard.press("Enter");
+  } else {
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(900);
+  return held.evaluate((el, [x, y]) => {
+    const { tops } = window;
+    const far = Math.max(...tops.map((t) => Math.abs(t - tops[0])));
+    const tall = document.querySelector(".tool-detail")?.scrollHeight ?? 0;
+    return [
+      ...(el.getAttribute("aria-expanded") === "true" ? [] : ["not open"]),
+      ...(tops.length > 20 ? [] : [`only ${tops.length} frames`]),
+      ...(far <= 1 ? [] : [`the line moved by ${far}`]),
+      ...(el.contains(document.elementFromPoint(x, y))
+        ? []
+        : ["the pointer is off the line"]),
+      ...(tall > 200 ? [] : [`the content is ${tall} tall`]),
+    ];
+  }, spot);
+};
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -2587,6 +3268,47 @@ const SHOTS = [
     h,
     steps: manyNotices,
   })),
+  ...["light", "dark", "forced"].flatMap((look) =>
+    [1, 2].map((scale) => ({
+      name: `112-icons-${look}-${scale}00`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme: look === "dark" ? "dark" : "light",
+      forcedColors: look === "forced" ? "active" : "none",
+      steps: allIconLooks(
+        ["chat", "gate-strip", "notices", "long-path"],
+        scale,
+      ),
+    })),
+  ),
+  ...Object.entries({
+    "113-icon-presses": ["notices", iconPresses],
+    "114-moves": ["table", whatMoves(false)],
+    "115-closes-at-once": ["table", closesAtOnce],
+    "116-fades-once": ["table", fadesOnce],
+    "117-out-of-sight": ["table", outOfSight],
+    "118-two-at-once": ["running", twoAtOnce],
+    "119-first-frame": ["table", firstFrame],
+    "120-nothing-moves": ["table", nothingMoves],
+  }).map(([name, [s, steps]]) => ({ name, s, w: 1440, h: 900, steps })),
+  ...["middle", "end", "streaming", "top"].flatMap((where) =>
+    ["mouse", "Enter"].map((by) => ({
+      name: `121-fold-stays-${where}-${by}`,
+      s: "long-chat",
+      w: 1440,
+      h: 900,
+      steps: foldStays(where, by),
+    })),
+  ),
+  {
+    name: "122-reduced-motion",
+    s: "table",
+    w: 1440,
+    h: 900,
+    reducedMotion: "reduce",
+    steps: whatMoves(true),
+  },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
@@ -2610,6 +3332,7 @@ try {
       viewport: { width: shot.w, height: shot.h },
       colorScheme: shot.scheme ?? "light",
       forcedColors: shot.forcedColors ?? "none",
+      reducedMotion: shot.reducedMotion ?? "no-preference",
       deviceScaleFactor: 1,
       locale: "en-GB",
       timezoneId: "UTC",

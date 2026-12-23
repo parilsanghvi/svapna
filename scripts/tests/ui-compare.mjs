@@ -1,5 +1,6 @@
-// UI-3 (U3-01, U3-02, U3-18 to U3-20, U3-23): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit>
+// UI-3 (U3-01, U3-02, U3-18 to U3-20, U3-23, U3-36): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit> [--dist <built app>]
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -10,6 +11,7 @@ const { values } = parseArgs({
     base: { type: "string" },
     tip: { type: "string" },
     from: { type: "string" },
+    dist: { type: "string" },
     only: { type: "string", default: "" },
   },
 });
@@ -55,6 +57,13 @@ function sources() {
       copy: show("app/src/model/copy.ts").split("\n"),
     };
   };
+  if (values.dist !== undefined) {
+    const name = "lucide-license.txt";
+    const built = readFileSync(join(values.dist, name), "utf8");
+    if (built !== readFileSync(join(root, "app/public", name), "utf8")) {
+      wrong.push(`the built ${name} is not the source's`);
+    }
+  }
   const [base, tip] = [at(values.from), at("HEAD")];
   for (const part of ["methods", "commands", "storage", "packages"]) {
     if (base[part] === undefined || base[part] !== tip[part]) {
@@ -338,6 +347,10 @@ const focused = (page) =>
     return `${el.tagName} ${el.type ?? ""} ${said} #${same}`;
   });
 
+// The one difference of size UI-3 means: many notices under the status line scroll in a box, so more rows of the chat are drawn.
+const NO_SCROLL_BOX =
+  ".status-notices { max-height: none !important; overflow: visible !important }";
+
 async function walk(browser, url, state, [width, height]) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -347,6 +360,15 @@ async function walk(browser, url, state, [width, height]) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const got = { trees: {}, focus: [] };
+  // Without this a review diff is drawn only near the screen, and one on that edge comes and goes from run to run.
+  await page.addInitScript(() => delete window.IntersectionObserver);
+  await page.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.append(style);
+    });
+  }, NO_SCROLL_BOX);
   await page.goto(`${url}/preview/index.html?s=${state}`);
   await page.waitForTimeout(900);
   got.trees.start = await heard(cdp);

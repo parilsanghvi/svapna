@@ -65,16 +65,16 @@ describe("chat view (S4)", () => {
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
-      "▸ Read 1 file, Listed 1 folder",
+      "[chevron-right] Read 1 file, Listed 1 folder",
       "It says hi.",
     ]);
     await openFolds();
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
-      "▾ Read 1 file, Listed 1 folder",
-      "▸ list . (3 entries)",
-      "▸ read README.md (3 lines)",
+      "[chevron-down] Read 1 file, Listed 1 folder",
+      "[chevron-right] list . (3 entries)",
+      "[chevron-right] read README.md (3 lines)",
       "It says hi.",
     ]);
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
@@ -134,8 +134,8 @@ describe("chat view (S4)", () => {
     expect(document.querySelector(".tool-detail")?.textContent).toContain("{}");
     await push(s, raEvents("c1").slice(8, 9));
     expect(rowTexts().slice(2)).toEqual([
-      "▸ Listed 1 folder",
-      "▸ Reading a file…",
+      "[chevron-right] Listed 1 folder",
+      "[chevron-right] Reading a file…",
     ]);
     await openFolds();
     expect(rowTexts().filter((t) => t.includes("list ."))).toHaveLength(1);
@@ -689,16 +689,16 @@ describe("event order (S5)", () => {
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
-      "▸ Read 1 file, Listed 1 folder",
+      "[chevron-right] Read 1 file, Listed 1 folder",
       "It says",
     ]);
     await openFolds();
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
-      "▾ Read 1 file, Listed 1 folder",
-      "▸ list . (3 entries)",
-      "▸ read README.md (3 lines)",
+      "[chevron-down] Read 1 file, Listed 1 folder",
+      "[chevron-right] list . (3 entries)",
+      "[chevron-right] read README.md (3 lines)",
       "It says",
     ]);
   });
@@ -757,9 +757,9 @@ describe("event order (S5)", () => {
     expect(rowTexts()).toEqual([
       "hi",
       "Looking.",
-      "▾ Read 1 file, Listed 1 folder",
-      "▸ list . (3 entries)",
-      "▸ read README.md (3 lines)",
+      "[chevron-down] Read 1 file, Listed 1 folder",
+      "[chevron-right] list . (3 entries)",
+      "[chevron-right] read README.md (3 lines)",
     ]);
   });
 

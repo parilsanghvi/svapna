@@ -38,6 +38,7 @@ import {
   text,
   useO9Env,
 } from "./o9-fixtures";
+import { faceOf } from "./harness";
 
 vi.hoisted(() => {
   class Near {
@@ -68,7 +69,7 @@ const TONES: Record<string, Tone> = {
   failed: "danger",
   open: "strong",
 };
-const TICK = "✓";
+const TICK = "[check]";
 const JUDGE = COPY.G10[1];
 const AGENT = COPY.V4;
 
@@ -119,7 +120,7 @@ function divider(): HTMLElement {
 }
 
 function title(): string {
-  return text(divider().querySelector(".task-title"));
+  return faceOf(must(divider().querySelector(".task-title")));
 }
 
 function reviewed(): HTMLElement {
@@ -559,7 +560,7 @@ describe("U1-20 the tick (RV3)", () => {
   ])("%s: none", async (_, words, events) => {
     await openC3([...START, ...events]);
     expect(title()).toBe(words);
-    expect(divider().textContent).not.toContain(TICK);
+    expect(faceOf(divider())).not.toContain(TICK);
   });
 
   test.each(NOT_PASSED)(
@@ -567,7 +568,7 @@ describe("U1-20 the tick (RV3)", () => {
     async (_, layer) => {
       await openC3([...START, finished({ layers: [LT_P, layer] }), BROUGHT]);
       expect(title()).toBe("Task finished");
-      expect(divider().textContent).not.toContain(TICK);
+      expect(faceOf(divider())).not.toContain(TICK);
     },
   );
 
@@ -576,7 +577,7 @@ describe("U1-20 the tick (RV3)", () => {
       ...START,
       { type: "taskDiscarded", taskId: "t1", filesDiscarded: 2, flags: [] },
     ]);
-    expect(divider().textContent).not.toContain(TICK);
+    expect(faceOf(divider())).not.toContain(TICK);
   });
 });
 

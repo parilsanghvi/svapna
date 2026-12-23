@@ -160,12 +160,9 @@ function buttonNamed(
   );
 }
 
-// The divider's title without U7's check mark, which is aria-hidden.
 function taskTitle(): string {
   const el = document.querySelector(".task-divider .task-title");
-  const copy = el?.cloneNode(true) as Element | undefined;
-  copy?.querySelector(".task-check")?.remove();
-  return (copy?.textContent ?? "").replace(/\s+/g, " ").trim();
+  return (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 function hasButton(text: string): boolean {
