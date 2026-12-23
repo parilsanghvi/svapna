@@ -244,6 +244,7 @@ export function Composer({
   }, [draft]);
 
   const wasLeaving = useRef(leaving);
+  const toCard = useRef(store.getSnapshot().reveal === chatId);
   // U3, N4: the composer takes focus when its chat opens, unless a card waits there or a modal is open, since Y, A and N ignore text fields.
   useEffect(() => {
     const freed = wasLeaving.current && !leaving;
@@ -256,11 +257,13 @@ export function Composer({
       return;
     }
     const s = store.getSnapshot();
+    const revealed = toCard.current;
+    toCard.current = false;
     const info = s.sidebar[chatId]?.info;
     const waiting =
       liveAsk(s.views[chatId]) !== null ||
       info?.pendingAsk === true ||
-      (s.reveal === chatId && info?.pendingGateCardId != null);
+      (revealed && info?.pendingGateCardId != null);
     if (!waiting && document.querySelector("dialog[open]") === null) {
       ref.current?.focus();
     }
