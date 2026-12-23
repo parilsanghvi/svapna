@@ -217,11 +217,12 @@ fn t130_repair_is_not_activity() {
     home.clock.set("2026-11-29T11:00:00Z");
     home.store.append_message(&id, &user(&["go"])).expect("u");
     home.clock.set("2026-11-29T15:00:00Z");
-    let seq = home
+    let stored = home
         .store
         .append_repair_quiet(&id, &assistant())
         .expect("repair");
-    assert_eq!(seq, 2);
+    assert_eq!(stored.seq, 2);
+    assert_eq!(stored.stored_at.as_deref(), Some("2026-11-29T15:00:00Z"));
     home.store
         .append_repair_quiet(&id, &assistant())
         .expect("repair 2");

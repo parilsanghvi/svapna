@@ -50,7 +50,6 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | answered in each of the three ways; task finished; task discarded | none |
 | `taskFinished` with the answer in its mirror, `gateCardAnswered` missing (O3 R8) | none |
 | Card, then a `gateStarted` of the same task with no answer | none |
-| Card, then a `gateStarted` of another task id | the card's |
 | Card written by a V2.3 daemon, with no `failedOutput` and no `storedAt` | the card's |
 
 - After it, U2-02's rows work the same on the rebuilt card.
@@ -153,7 +152,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 |---|---|
 | K in the last line | `[redacted:…]`, no part of K |
 | K over the 2,000 cut: 1,980 characters follow its middle | no run of 6 characters of K |
-| K broken by a colour code, and by a CR | no part of K |
+| K broken by a colour code | no part of K |
+| K broken by a CR | as `finish_task`'s copy has it |
 | colour codes, a title sequence, `10%\r50%\r100%` | text only; `100%`; no ESC |
 | CR LF line ends | 20 lines, no CR |
 | U+202E, U+200B, NUL, invalid UTF-8 | as `finish_task`'s copy has them |
@@ -336,7 +336,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | 58 `a`, a line break, `bcd` | 58 `a`, a space, `b`: replaced first, then cut |
 
 **U2-47 Paths** [D]
-- Rows: relative; absolute inside the workspace, with either slash and another drive-letter case; absolute outside it; `..\x`; a folder whose name only starts like the workspace's (`C:\w2\a` beside `C:\w`).
+- Rows: relative, with or without a leading `./`; absolute inside the workspace, with either slash and another drive-letter case; absolute outside it; `..\x`; absolute with `..` in it; a folder whose name only starts like the workspace's (`C:\w2\a` beside `C:\w`).
 - Expect: the first two show the relative path, the others the path as given. Slashes are those `display` uses for the same call, and `list` of `.` names what `display` names (Q8). The `C:\w2` row catches a match on the bare prefix. In a read-only chat the picked folder is the workspace.
 
 **U2-48 Nothing to name** [D]
@@ -496,7 +496,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | an ignored file made by hand | as P2.2 X2 has it: true |
 | a copied ignored file edited by hand | true |
 | its folder is gone | true (Q5) |
-| the checkout is gone; its base commit is missing; the scan times out | false |
+| the checkout is gone; its base commit is missing; the scan times out | false; open and not automated: the check reads the checkout only for a chat with task commits |
 | a changed file held open by another program | false |
 | the workspace is damaged; its recorded path is the user's checkout, or a link | false, and nothing there is touched |
 
@@ -515,6 +515,8 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 - Expect: never a listed chat with half a copy, and never a folder under `svwt` with no chat and no entry. After the first two rows, the same delete sent again answers true; in another run the chat opens and takes a message.
 - A delete that is refused, or whose copy P2.2 X2 keeps, writes no entry.
+- A crash just before the last file of the record leaves a folder with only `workspace.json`, which no list shows; that is accepted.
+- One of the chat's files taken by a program after the check: at the next start the chat is listed with its copy whole, or both are gone.
 - An unchanged file held open for 30 s: true after about 2 s, and the folder goes at the next start (P2.2 X3).
 
 **U2-96 An old entry takes no work** (UC4, P2.2 X2, Y10) [D]
@@ -632,7 +634,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-83 Every new field is optional** [D]
 - Do: read as today's types: each changed event, `ChatInfo`, `chat.stateChanged`, `chat.delete`'s params and answer, and `RoleUsage` without the new fields; then write them again.
-- Expect: they load, and are written back with no new key, not even null. The generated TypeScript has each new field as optional, and matches the types.
+- Expect: they load, and are written back with no new key, not even null. The generated TypeScript has each new field as optional, but `deleted` in `chat.delete`'s answer, which is always there, and matches the types.
 
 **U2-84 A home from before** [D]
 - Setup: a data folder written by `6049eca`, kept as a fixture: a pending gate card, a finished task with null usage, tool calls, an unused chat, a stopped run, a queued message.

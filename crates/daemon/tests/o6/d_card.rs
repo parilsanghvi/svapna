@@ -28,6 +28,7 @@ async fn t49_what_a_card_holds() {
         json!({
             "v": 1,
             "seq": card["seq"],
+            "storedAt": card["storedAt"],
             "type": "reviewCard",
             "cardId": card["cardId"],
             "taskIds": [t1, t2, t3],

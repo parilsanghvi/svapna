@@ -213,9 +213,29 @@ pub struct ChatHub {
     creating: Mutex<HashSet<ChatId>>,
     /// Test-only: run once a new chat's folder exists, before its first mode is decided.
     creating_hook: std::sync::OnceLock<WorkspaceHook>,
+    /// Test-only: run at each step of a chat's delete.
+    delete_hook: std::sync::OnceLock<DeleteHook>,
     /// Run when a chat's loop ends (M4 HK2).
     loop_hook: std::sync::OnceLock<LoopHook>,
 }
+
+/// The steps of a chat's delete, in order (P2.2 Y9, UI-2 UC4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteStep {
+    /// The claim is held and nothing is checked yet.
+    Claimed,
+    /// The copy is judged.
+    Checked,
+    /// The copy is in `pending-delete.json`.
+    Recorded,
+    /// The chat's record is gone.
+    RecordGone,
+    /// The copy's folder is gone.
+    FolderGone,
+}
+
+/// What runs at each step of a delete.
+pub type DeleteHook = Arc<dyn Fn(&ChatId, DeleteStep) + Send + Sync>;
 
 /// Hides a chat from every connection until dropped (O8 F1).
 struct Creating<'a> {
@@ -457,6 +477,18 @@ impl ChatHub {
             return Err(ChatError::Reason(InvalidParamsReason::UnknownChat));
         }
         Ok(())
+    }
+
+    /// Sets what runs at each step of a delete; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_delete_hook(&self, hook: DeleteHook) {
+        let _ = self.delete_hook.set(hook);
+    }
+
+    fn delete_step(&self, chat: &ChatId, step: DeleteStep) {
+        if let Some(hook) = self.delete_hook.get() {
+            hook(chat, step);
+        }
     }
 
     /// Sets what runs while a new chat is still hidden; only the first call counts.
@@ -3766,27 +3798,43 @@ fn end_open_task(store: &Store, chat: &ChatId) -> Result<(), StoreError> {
 }
 
 /// The copy recorded for deletion, then the chat's record gone (P2.2 Y9, UI-2 UC4); a chat that stays, or a copy that is kept, leaves no entry for the copy. Blocking.
-fn remove_record(store: &Store, chat: &ChatId, plan: &CopyPlan) -> Result<(), StoreError> {
+fn remove_record(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    plan: &CopyPlan,
+) -> Result<(), StoreError> {
     use svapna_agent::workspace::drop_pending_delete;
-    store.check_deletable(chat)?;
     if let Some(kept) = &plan.result.kept_path {
         drop_pending_delete(store, Path::new(kept))?;
     }
-    if let Some(path) = &plan.doomed {
-        store.add_pending_delete(&path.to_string_lossy())?;
-    }
-    let removed = end_open_task(store, chat).and_then(|()| store.delete_chat(chat));
+    let remove = || -> Result<(), StoreError> {
+        store.check_deletable(chat)?;
+        if let Some(path) = &plan.doomed {
+            store.add_pending_delete(&path.to_string_lossy())?;
+        }
+        hub.delete_step(chat, DeleteStep::Recorded);
+        end_open_task(store, chat)?;
+        store.delete_chat(chat)
+    };
+    let removed = remove();
     if removed.is_err()
         && let Some(path) = &plan.doomed
-        && !matches!(
-            store.read_workspace(chat),
-            Ok(None) | Err(StoreError::ChatNotFound(_))
-        )
-        && let Err(e) = drop_pending_delete(store, path)
+        && store.load_chat(chat).is_ok()
     {
-        tracing::warn!(chat = %chat, error = %e, "a clone that stays could not be dropped from pending-delete.json");
+        copy_stays(store, chat, path);
+    }
+    if removed.is_ok() {
+        hub.delete_step(chat, DeleteStep::RecordGone);
     }
     removed
+}
+
+/// Drops an entry an earlier delete left for a copy that stays (UI-2 UC4). Blocking.
+fn copy_stays(store: &Store, chat: &ChatId, path: &Path) {
+    if let Err(e) = svapna_agent::workspace::drop_pending_delete(store, path) {
+        tracing::warn!(chat = %chat, error = %e, "a clone that stays could not be dropped from pending-delete.json");
+    }
 }
 
 /// The planned copy's folder, once its chat's record is gone (P2.2 X3). Blocking.
@@ -3837,11 +3885,15 @@ pub async fn delete(
     shared.workspaces.cancel_and_wait(&id).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
-    let target = id.clone();
+    let (steps, target) = (Arc::clone(&hub), id.clone());
     let result = blocking(move || -> Result<ChatDeleteResult, StoreError> {
+        steps.delete_step(&target, DeleteStep::Claimed);
         let plan = plan_copy(&env, &store, &target)?;
-        remove_record(&store, &target, &plan)?;
-        Ok(remove_copy(&env, &store, &target, plan))
+        steps.delete_step(&target, DeleteStep::Checked);
+        remove_record(&store, &steps, &target, &plan)?;
+        let result = remove_copy(&env, &store, &target, plan);
+        steps.delete_step(&target, DeleteStep::FolderGone);
+        Ok(result)
     })
     .await??;
     drop(release);
@@ -3904,7 +3956,12 @@ fn unused_meta(store: &Store, chat: &ChatId) -> Result<Option<ChatMeta>, StoreEr
 /// The plan for an unused chat's copy; `None` when the copy would be kept, or can't be judged (UI-2 UC4). Blocking.
 fn plan_unused(shared: &Shared, chat: &ChatId) -> Option<CopyPlan> {
     match plan_copy(&workspaces::env(shared), &shared.store, chat) {
-        Ok(plan) => (plan.result.kept_path.is_none() && !plan.unsure).then_some(plan),
+        Ok(plan) => {
+            if let Some(kept) = &plan.result.kept_path {
+                copy_stays(&shared.store, chat, Path::new(kept));
+            }
+            (plan.result.kept_path.is_none() && !plan.unsure).then_some(plan)
+        }
         Err(e) => {
             tracing::info!(chat = %chat, error = %e, "an unused chat stays: its copy could not be judged");
             None
@@ -3941,6 +3998,7 @@ async fn delete_unused(
     let preparing = shared.workspaces.is_preparing(id);
     let (task_shared, target) = (Arc::clone(shared), id.clone());
     let judged = blocking(move || {
+        task_shared.chats.delete_step(&target, DeleteStep::Claimed);
         let meta = unused_meta(&task_shared.store, &target)
             .inspect_err(|e| tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be read"))
             .ok()
@@ -3966,11 +4024,13 @@ async fn delete_unused(
         let Some(plan) = plan else {
             return Ok(None);
         };
+        let hub = &task_shared.chats;
+        hub.delete_step(&target, DeleteStep::Checked);
         let gone = task_shared.onboarding.held(|| {
             if being_set_up(&task_shared, &project) {
                 return Ok(false);
             }
-            match remove_record(store, &target, &plan) {
+            match remove_record(store, hub, &target, &plan) {
                 Ok(()) => Ok(true),
                 Err(e) if store.load_chat(&target).is_ok() => {
                     tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be removed");
@@ -3979,7 +4039,11 @@ async fn delete_unused(
                 Err(e) => Err(e),
             }
         })?;
-        Ok(gone.then(|| remove_copy(&workspaces::env(&task_shared), store, &target, plan)))
+        Ok(gone.then(|| {
+            let result = remove_copy(&workspaces::env(&task_shared), store, &target, plan);
+            hub.delete_step(&target, DeleteStep::FolderGone);
+            result
+        }))
     })
     .await??;
     let Some(result) = removed else {

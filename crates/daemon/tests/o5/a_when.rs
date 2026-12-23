@@ -220,7 +220,7 @@ async fn t13_its_place() {
         .expect("progress");
     assert_eq!(
         *progress,
-        json!({ "v": 1, "seq": progress["seq"], "type": "gateProgress",
+        json!({ "v": 1, "seq": progress["seq"], "storedAt": progress["storedAt"], "type": "gateProgress",
             "taskId": task_of(&ev), "run": 1, "layer": "completion" })
     );
     assert!(ev.iter().any(|(_, e)| e["layer"] == "completion"), "sent");

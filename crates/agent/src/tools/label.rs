@@ -72,6 +72,9 @@ fn no_controls(text: &str) -> String {
 
 /// A path in the workspace as the finished line shows it, relative with forward slashes; any other as given.
 fn inside(raw: &str, root: &Path) -> String {
+    if raw.split(['/', '\\']).any(|part| part == "..") {
+        return raw.to_owned();
+    }
     let path = Path::new(raw);
     if path.is_absolute() {
         let key = |p: &Path| -> Vec<String> {
@@ -94,8 +97,10 @@ fn inside(raw: &str, root: &Path) -> String {
             rest.join("/")
         };
     }
-    if raw.split(['/', '\\']).any(|part| part == "..") {
-        return raw.to_owned();
+    let shown = raw.replace('\\', "/");
+    let shown = shown.trim_start_matches("./");
+    if shown.is_empty() && !raw.is_empty() {
+        return ".".to_owned();
     }
-    raw.replace('\\', "/")
+    shown.to_owned()
 }
