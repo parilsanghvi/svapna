@@ -134,6 +134,7 @@ export const NODE_COPY = {
   use: "Use",
   used: (tasks: number, n: Omit<MemoryCount, "id">) =>
     `In the last ${many(tasks, "finished task", "finished tasks")}: shown at the start in ${String(n.shown)}, listed in ${String(n.listed)}, opened in ${String(n.opened)}, declared in ${String(n.declared)}.`,
+  usedAll: "Counted in all projects.",
   evidence: "Evidence",
   history: "History",
   details: "Details",

@@ -1777,6 +1777,15 @@ hr.task-start {
   overflow-wrap: anywhere;
 }
 
+.task-helped .in-line {
+  min-height: 0;
+}
+
+.helped-untitled {
+  display: inline-block;
+  max-width: 100%;
+}
+
 .helped-comma {
   display: inline-block;
   font-family: var(--font-sans);

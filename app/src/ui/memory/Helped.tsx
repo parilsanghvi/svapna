@@ -122,7 +122,7 @@ export function Helped({
             {title !== null ? (
               link(memory, i, title)
             ) : (
-              <>
+              <span className="helped-untitled">
                 <StandIn>{HELPED_COPY.noTitle}</StandIn>
                 {"\u00a0"}
                 {isMemoryId(memory.id) ? (
@@ -133,7 +133,7 @@ export function Helped({
                     {comma(i)}
                   </code>
                 )}
-              </>
+              </span>
             )}{" "}
           </Fragment>
         );

@@ -629,10 +629,17 @@ export function lineRoom(
   return isWaiting(visit, item) ? useText(visit, item, ROOM) : null;
 }
 
+// ND-13, ND-14: a memory's own page, where one for all projects says that its numbers cover them all.
+export function usedText(
+  { scope }: MemoryVisit,
+  { tasks, count }: Use,
+): string {
+  const text = NODE_COPY.used(tasks, count);
+  return scope.kind === "user" ? `${text} ${NODE_COPY.usedAll}` : text;
+}
+
 export function useRoom(visit: MemoryVisit): string | null {
-  return isWaiting(visit, visit)
-    ? NODE_COPY.used(ROOM.tasks, ROOM.count)
-    : null;
+  return isWaiting(visit, visit) ? usedText(visit, ROOM) : null;
 }
 
 // TR8: what the list says of its code check.

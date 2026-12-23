@@ -20,6 +20,7 @@ import {
   refLines,
   useOf,
   useRoom,
+  usedText,
   sameScope,
   versionOpens,
 } from "../../model/memory";
@@ -304,7 +305,7 @@ function Used({ visit, id }: { visit: MemoryVisit; id: string }) {
   return (
     <section>
       <h2>{NODE_COPY.use}</h2>
-      <p className="memory-use">{NODE_COPY.used(use.tasks, use.count)}</p>
+      <p className="memory-use">{usedText(visit, use)}</p>
     </section>
   );
 }
