@@ -206,7 +206,7 @@ fn make_clone(
         .run(At::Nowhere, Call::new(init).cancel(Some(m.cancel)))?;
     require(&out, "git init failed")?;
     let branch = format!("refs/heads/{}", branch_name(chat));
-    if let Some(base) = &info.base {
+    if info.base.is_some() {
         // W3: the checkout's HEAD fetched over git's non-local transport straight into svapna's branch; no remote, no tags, no tag objects (include-tag is off with --no-tags).
         let mut refspec = std::ffi::OsString::from("+HEAD:");
         refspec.push(&branch);

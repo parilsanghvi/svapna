@@ -60,7 +60,7 @@ impl Layout {
     }
 
     fn empty(lab: &Lab, env: &Value) -> Self {
-        let root = (1..)
+        let root = (1..1000)
             .map(|n| lab.base().join(format!("g{n}")))
             .find(|dir| !dir.exists())
             .expect("a free folder")
@@ -513,8 +513,8 @@ fn child(entry: &str, job: &Value, changes: &[(&str, Option<String>)]) -> Value 
     cmd.env_clear();
     for (name, value) in std::env::vars_os() {
         let text = name.to_string_lossy();
-        let changed = changes.iter().any(|(n, _)| text.eq_ignore_ascii_case(n));
-        if !changed && !text.starts_with('=') {
+        let replaced = changes.iter().any(|(n, _)| text.eq_ignore_ascii_case(n));
+        if !replaced && !text.starts_with('=') {
             cmd.env(&name, value);
         }
     }
