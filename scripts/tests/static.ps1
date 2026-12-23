@@ -5303,16 +5303,18 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre
 Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose version was not raised, against copies and a merge base; ci.ps1 runs it given a base, fails an unavailable base, skips with none (A2 T1)' {
     $check = Join-Path $root 'scripts/check-class-table.ps1'
     $table = Read-Text 'crates/judge/data/classes.toml'
-    if ($table -notmatch '(?m)^version = 1\r?$') { 'the shipped classes.toml does not start at version = 1, so the copies below are wrong'; return }
+    if ($table -notmatch '(?m)^version = (\d+)\r?$') { 'the shipped classes.toml has no integer version line (version = N), so no copies can be built from it'; return }
+    $version = [int]$Matches[1]
+    $withVersion = { param([string]$Text, [string]$Value) $Text -replace '(?m)^version = \d+', "version = $Value" }
     $changed = $table.Replace('meaning = "Any download"', 'meaning = "Any download at all"')
     $d = New-TempDir 'a2-classes'
     try {
         $copies = [ordered]@{
             'the same file'                    = @($table, 0)
             'a changed meaning, same version'  = @($changed, 1)
-            'a changed meaning, version + 1'   = @(($changed -replace '(?m)^version = 1', 'version = 2'), 0)
-            'a lower version'                  = @(($changed -replace '(?m)^version = 1', 'version = 0'), 1)
-            'no integer version'               = @(($changed -replace '(?m)^version = 1', 'version = "2"'), 1)
+            'a changed meaning, version + 1'   = @((& $withVersion $changed ($version + 1)), 0)
+            'a lower version'                  = @((& $withVersion $changed ($version - 1)), 1)
+            'no integer version'               = @((& $withVersion $changed "`"$($version + 1)`""), 1)
         }
         $previous = Join-Path $d 'previous.toml'
         [System.IO.File]::WriteAllText($previous, $table)
@@ -5337,9 +5339,9 @@ Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose ve
         [System.IO.File]::WriteAllText($tablePath, $changed)
         $r = & $run 'main'
         if ($r.Code -ne 1) { "merge base, changed without a raised version: exit $($r.Code) ($($r.Out -join ' '))" }
-        [System.IO.File]::WriteAllText($tablePath, ($changed -replace '(?m)^version = 1', 'version = 2'))
+        [System.IO.File]::WriteAllText($tablePath, (& $withVersion $changed ($version + 1)))
         $r = & $run 'main'
-        if ($r.Code -ne 0) { "merge base, changed with version 2: exit $($r.Code) ($($r.Out -join ' '))" }
+        if ($r.Code -ne 0) { "merge base, changed with version + 1: exit $($r.Code) ($($r.Out -join ' '))" }
         $r = & $run 'empty-base'
         if ($r.Code -ne 0) { "merge base with no class table: exit $($r.Code) ($($r.Out -join ' '))" }
         $r = & $run 'no-such-base'
