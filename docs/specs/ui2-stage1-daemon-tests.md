@@ -730,4 +730,4 @@ Settled on 23 Dec 2026; the cases follow these.
 - **Q13** Typed text keeps the window subscribed (UC7), and the window that made a chat counts as having it open.
 - **Q14** A queued message's time is when it was delivered.
 
-**Open, with Paril:** a window that holds typed text, or has just made a chat, is disconnected for a moment while another window leaves that chat or starts up. The daemon then sees nobody on the chat and may delete it, and the text is lost. No case pins what should happen: U2-90's dropped row uses a window that never comes back to the chat, and U2-93 has no second window.
+**Settled by Paril, 23 Dec:** a window that holds typed text, or has just made a chat, can be disconnected for a moment while another window leaves that chat or starts up. The daemon then sees nobody on the chat and may delete it, and the text is lost. This is accepted, with no extra code, so no case pins it: U2-90's dropped row uses a window that never comes back to the chat, and U2-93 has no second window.
