@@ -99,5 +99,8 @@ fn inside(raw: &str, root: &Path) -> String {
     }
     let shown = raw.replace('\\', "/");
     let shown = shown.trim_start_matches("./");
-    if shown.is_empty() { "." } else { shown }.to_owned()
+    if shown.is_empty() && !raw.is_empty() {
+        return ".".to_owned();
+    }
+    shown.to_owned()
 }

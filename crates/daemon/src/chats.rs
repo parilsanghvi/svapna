@@ -3808,7 +3808,7 @@ fn remove_record(
     if let Some(kept) = &plan.result.kept_path {
         drop_pending_delete(store, Path::new(kept))?;
     }
-    let remove = || {
+    let remove = || -> Result<(), StoreError> {
         store.check_deletable(chat)?;
         if let Some(path) = &plan.doomed {
             store.add_pending_delete(&path.to_string_lossy())?;
