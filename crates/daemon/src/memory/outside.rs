@@ -309,7 +309,7 @@ fn page(all: Vec<DiffEntry>, skip: usize) -> (Vec<DiffEntry>, bool) {
 }
 
 /// What the checker needs to judge the outside change the user was shown, in OC5's order. A change that can't be read whole, or that a newer svapna wrote, ends it before anything else is built.
-fn inputs(call: &Call, shown: Shown, limit: Option<Instant>) -> Result<WriteInputs, Refusal> {
+fn inputs(call: &Call, shown: Shown) -> Result<WriteInputs, Refusal> {
     still_shown(call, shown)?;
     let (live, last) = (commit_of(shown.0)?, shown.1);
     let trees = Trees::read(call, live, last)?;
@@ -346,7 +346,7 @@ fn inputs(call: &Call, shown: Shown, limit: Option<Instant>) -> Result<WriteInpu
         let base = call.reader()?.tree_view(last, call.deadline);
         let base = base.map_err(|error| refused(call, error))?;
         let new = new_refs(&added, &base, &values);
-        let deadline = limit.unwrap_or_else(|| Instant::now() + GATHER_LIMIT);
+        let deadline = call.deadline.min(Instant::now() + GATHER_LIMIT);
         refs = gathered(call, new, deadline)?;
     }
     let refs = Some(refs);
@@ -359,7 +359,7 @@ pub(super) fn check(
     params: &MemoryCheckOutsideParams,
 ) -> Result<MemoryCheckOutsideResult, Refusal> {
     let shown = shown_in(&params.live, params.last.as_deref())?;
-    let inputs = inputs(call, shown, Some(call.deadline))?;
+    let inputs = inputs(call, shown)?;
     call.go_on()?;
     let repo = &call.memory.repo;
     let problems = repo.check_outside(shown.0, shown.1, &inputs, call.deadline);
@@ -375,7 +375,7 @@ pub(super) fn acknowledge(
 ) -> Result<MemoryStatus, Refusal> {
     let shown = shown_in(&params.live, params.last.as_deref())?;
     call.started()?;
-    let inputs = inputs(call, shown, None)?;
+    let inputs = inputs(call, shown)?;
     let accepted = call.change(|repo| repo.acknowledge(shown.0, shown.1, &inputs))?;
     accepted.map_err(|error| outside_refused(call, error))?;
     call.wrote();

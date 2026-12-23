@@ -1170,11 +1170,14 @@ async fn t153_one_limit() {
         .collect();
     want.push(json!([B1, 0, "unchecked", "gitFailed"]));
     assert_eq!(seen, want, "its folder was never worked out");
-    let got = b.answer(asked).await;
-    assert!(
-        got.at - begun < Duration::from_secs(45),
-        "{:?}",
-        got.at - begun
+    let checked = b.answer(asked).await;
+    let took = checked.at - begun;
+    assert!(took >= Duration::from_millis(29_950), "{took:?}");
+    assert!(took < Duration::from_secs(40), "{took:?}");
+    let same = json!({ "problems": got["problems"], "more": got["more"] });
+    assert_eq!(
+        checked.line["result"], same,
+        "what an accept is refused for"
     );
     assert_eq!(a.ok("getStatus", json!({})).await["state"], "held");
     w.stop().await;

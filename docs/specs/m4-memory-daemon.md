@@ -219,7 +219,7 @@ All of these need `held`; otherwise `notHeld`. While `starting`, accept, undo, s
 
     With no `last`, no reference is gathered (M2 CK6).
   - That is why it comes in PR2: without the resolver, every new code reference in the change would show as a problem (M2 CR5).
-  - It has 40 seconds in all and can be cancelled (CC5). The card shows the list of files first and adds the problems when they come.
+  - It has 40 seconds in all and can be cancelled (CC5). Gathering has 30 of them, as in OP10, so a git that hangs shows as the unchecked references an accept would be refused for. The card shows the list of files first and adds the problems when they come.
 - **OC6 What the user was shown.** OC3, OC5, OP10 and OP11 each carry `{ live, last? }`, as OC1 returned them. `live` is a `MemoryLive`.
   - Each first runs `check_live()`. Not held is `notHeld`, with the status. Held with another `live` or `last` is `staleChange` with the new status, and nothing is read, checked or written.
   - OC3, OC5 and OP10 with `absent` or `foreign` answer `outsideUnreadable`.

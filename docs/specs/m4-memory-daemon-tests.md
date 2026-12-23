@@ -1111,9 +1111,9 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Runs: [I], PR2.
 
 **T-M4-153 One 30-second limit for a whole save**
-- Verifies: WR3 step 6, M2 GR6, SV4.
+- Verifies: WR3 step 6, OC5, OP10, M2 GR6, SV4.
 - Steps: `acknowledge` with new references in three projects; the first project's git hangs. FC moved.
-- Expect: the same deadline, 30 s from the first call, reaches every project's lookup. At 30 s the references of the project whose git hangs are `unchecked { timedOut }`. A project whose folder wasn't worked out in time has `unchecked { gitFailed }` for each of its references (CO2). The answer is ERR(`checkFailed`), not `notReady`. `checkOutside` on the same change ends within its 40 s.
+- Expect: the same deadline, 30 s from the first call, reaches every project's lookup. At 30 s the references of the project whose git hangs are `unchecked { timedOut }`. A project whose folder wasn't worked out in time has `unchecked { gitFailed }` for each of its references (CO2). The answer is ERR(`checkFailed`), not `notReady`. `checkOutside` on the same change answers within its 40 s, also after 30 s of looking, with the same problems and `more` as the refusal.
 - Runs: [I], PR2.
 
 ---
@@ -1382,7 +1382,7 @@ PR1 and PR2 run in `crates/daemon/tests/m4`, one file per group, with the wire's
 Not automated, with the reason:
 
 - **10, a newer git on SEAM-PATH.** Git is looked for in the registry before the path, so a test can't put a newer one in its way. The cases check which git runs after each reason instead.
-- **140 and 153, an identity call that hangs.** The same: identity runs the installed git. `cantTell` is made with a git config that can't be read, and an identity that gets no time is 153's second project.
+- **140 and 153, an identity call that hangs.** The same: identity runs the installed git. `cantTell` is made with a repo format git refuses, and an identity that gets no time is 153's second project.
 - **151, `notGit`.** The labs lie inside a git repo of their own, so a plain folder is `mismatched` there. M2's tests cover the cause.
 - **123, memory repaired between M4's check and M1's lock.** There is no seam between the two. T-M1-161 covers M1's own judgement.
 
