@@ -658,7 +658,7 @@ impl Store {
         if targets.is_empty() {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
-        // UI-2 UC4: the meta near the end, then the copy's record, so a chat still listed always names its copy.
+        // UI-2 UC4: the meta, then the copy's record, last and only once the rest is gone, so a chat still listed always names its copy.
         let is_named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
         targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
         slot.meta = None;
@@ -666,7 +666,8 @@ impl Store {
         slot.last_task = None;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
-            if !remaining.is_empty() && is_named(&path, WORKSPACE_FILE) {
+            let last = is_named(&path, META_FILE) || is_named(&path, WORKSPACE_FILE);
+            if last && !remaining.is_empty() {
                 remaining.push(path);
                 continue;
             }

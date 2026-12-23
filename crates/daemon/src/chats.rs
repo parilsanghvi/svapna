@@ -3820,10 +3820,7 @@ fn remove_record(
     let removed = remove();
     if removed.is_err()
         && let Some(path) = &plan.doomed
-        && !matches!(
-            store.read_workspace(chat),
-            Ok(None) | Err(StoreError::ChatNotFound(_))
-        )
+        && store.load_chat(chat).is_ok()
     {
         copy_stays(store, chat, path);
     }
