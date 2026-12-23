@@ -66,7 +66,7 @@ No new crate, store or knob. Nothing M4 keeps outlives the daemon.
   - A `checkId` is registered on the connection's own loop before the method's task starts, so a `memory.cancelCheck` that follows it always finds it.
 - **SV3 At most 8** memory methods run at once per connection. The next one is refused with `busy`. Answers are never dropped, and each is at most 4 MiB. An answer that would pass 4 MiB is a bug: -32603 and one diagnostics line.
 - **SV4 Deadlines.** Each read has 10 seconds in all, unless its rule says otherwise. Past it the answer is `notReady`, and the app may ask again. A write isn't cut off: M1 bounds each git call. M4 gives a write no deadline; it waits for M1's lock, which a tidy holds for at most 60 seconds. The reads a write makes for itself wait for a tidy too; SV4's 10 seconds are for read methods only.
-- **SV5 A closed connection** cancels its checks and any gathering for a write that hasn't reached M1's `write`. It also gives up the connection's running reads. Once `write`, `acknowledge`, `revert` or `start_fresh` has been called, it runs to its end.
+- **SV5 A closed connection** cancels its checks and any gathering for a write that hasn't reached M1's `write`. It also gives up the connection's running reads, each before its next read of M1. Once `write`, `acknowledge`, `revert` or `start_fresh` has been called, it runs to its end.
 - **SV6 No partial answers.** A method answers in full, or with one error. Lists that can be cut say so (`more`). Every `more` and `...More` field is a number, 0 when nothing was left out, except in RD5 and RD7, where `more` is true or false.
 
 ## Wire types (WT), PR1
@@ -177,11 +177,11 @@ One notification: `memory.status` (ST2).
 - **RD5 `memory.history { scope, id }`** returns `{ commit, versions: [{ commit, at?, actor?, action?, own?, outside, state }], more }`, newest first, at most 200 (M1 E6). It works for a deleted memory too. `id: root` is `unknownMemory`.
   - Each version also carries `own?`: true when the commit's action was about this memory, worked out by the daemon. `create`: the file isn't in the commit's parent. `restore`: `Svapna-Restore` names this id. `delete`: `state` is `removed`. `edit`, `pin`, `relink`: always true. Absent when `outside`.
   - `state` is `present`, `removed` or `unreadable`. Only `present` can be opened or restored.
-  - A version whose commit, tree or file can't be read within M1 E5's limits has `state: unreadable`; the call doesn't fail for it. If the 10 seconds end first, the answer holds the versions read so far and `more` is true.
+  - A version whose commit, tree or file can't be read within M1 E5's limits has `state: unreadable`; the call doesn't fail for it. If the 10 seconds end first, the answer holds the versions read so far and `more` is true. With none read, it is `notReady` (M1 E6).
   - `at` is absent on an entry whose commit couldn't be read (M1 E6, MR20). Such an entry has no `actor`, `action` or `own` either.
   - `actor` and `action` come from svapna's own trailers, and are absent when `outside` is true (M1 X6).
   - `more` is true when there are more than 200.
-- **RD6 `memory.version { scope, id, commit }`** returns `{ commit, node: MemoryNode }` at that commit. `commit` must be one of RD5's `present` versions, worked out again by the daemon. Anything else is `unknownVersion`. So no request can read a commit the user hasn't accepted. `id: root` is `unknownMemory`.
+- **RD6 `memory.version { scope, id, commit }`** returns `{ commit, node: MemoryNode }` at that commit. `commit` must be one of RD5's `present` versions, worked out again by the daemon. Anything else is `unknownVersion`, or `notReady` when the 10 seconds ended before the whole list was worked out. So no request can read a commit the user hasn't accepted. `id: root` is `unknownMemory`.
 - **RD7 `memory.deleted { scope, id? }`** returns `{ commit?, items: [{ id, title, deleted }], more }` from the tombstones, by `deleted`, newest first, then id, at most 1,000 (A19). With `id` it returns that one entry or none.
 - **RD8 Headers are read once.** RD2 to RD4 need only headers, and reading 5,000 of them cold takes 0.5 to 1.9 seconds. M4 reads them through the checker's cache by blob id (M2 CK8), which the start check has filled. M2 gives a read-only `header(blob_id)`. M4 asks only for blob ids it read from the trusted tree, and a miss falls back to M1's read without filling the cache. It keeps no cache of its own. Target once filled: 100 ms for `memory.graph` on a 500-memory project. Tests use a 2-second bound, best of three.
 
@@ -385,7 +385,7 @@ M4 sends raw text (WT3). These are the safety rules M5 builds to, and M5 adds no
   | `tooManyChanges` | | OP7 |
   | `tooLarge` | | M1 `tooLarge` on a write |
   | `checkFailed` | `problems`, `more` | M1 `checkFailed` |
-  | `outsideUnreadable` | `path?`, `what?` | M1 `unreadable`, `tooLarge`, `invalidPath` at OC5 or an acknowledge; OC1, OC3, OC6 |
+  | `outsideUnreadable` | `path?`, `what?`: `live`, `commit`, `path`, `tooLarge` or `invalidPath` | M1 `unreadable`, `tooLarge`, `invalidPath` at OC5 or an acknowledge; OC1, OC3, OC6 |
   | `outsideNewer` | `path` | M1 `newerFormat` at OC5 or an acknowledge |
   | `secretsUnavailable` | | SL2 |
   | `noHead`, `noCommits` | `cause?` | CC6 |

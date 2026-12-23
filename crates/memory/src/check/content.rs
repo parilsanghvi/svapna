@@ -8,15 +8,10 @@ use crate::check::refs::{branch_ok, commit_ok, path_ok};
 use crate::check::secrets::Secrets;
 use crate::check::{Detail, Record};
 use crate::layout::{MemoryPath, PathKind, Scope};
+use crate::limits;
 use crate::node::{Author, NodeFile, Rel};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
-
-const MAX_BODY: usize = 3_000;
-const MAX_OPENS: usize = 20;
-const MAX_CONFLICTS: usize = 10;
-const MAX_EVIDENCE: usize = 5;
-const MAX_REFS: usize = 10;
 
 /// How a string is checked.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,30 +52,34 @@ fn pieces(record: &Record) -> Vec<Piece<'_>> {
 
 fn of_node(node: &NodeFile) -> Vec<Piece<'_>> {
     let mut all = vec![
-        piece("title", Class::Said(80), &node.title),
-        piece("summary", Class::Said(200), &node.summary),
-        piece("openWhen", Class::Said(160), &node.open_when),
+        piece("title", Class::Said(limits::TITLE), &node.title),
+        piece("summary", Class::Said(limits::SUMMARY), &node.summary),
+        piece("openWhen", Class::Said(limits::OPEN_WHEN), &node.open_when),
     ];
     for (n, code_ref) in node.code_refs.iter().enumerate() {
         let symbol = code_ref.symbol.as_ref();
         let branch = code_ref.branch.as_ref();
         let of_ref = [
-            Some(piece("path", Class::Named(300), &code_ref.path)),
-            symbol.map(|symbol| piece("symbol", Class::Said(100), symbol)),
-            branch.map(|branch| piece("branch", Class::Named(250), branch)),
+            Some(piece(
+                "path",
+                Class::Named(limits::REF_PATH),
+                &code_ref.path,
+            )),
+            symbol.map(|symbol| piece("symbol", Class::Said(limits::REF_SYMBOL), symbol)),
+            branch.map(|branch| piece("branch", Class::Named(limits::REF_BRANCH), branch)),
             Some(piece("commit", Class::Fixed, &code_ref.commit)),
         ];
         all.extend(at(n, of_ref.into_iter().flatten()));
     }
     if let Author::Dream { model, dream_logic } = &node.author {
-        all.push(piece("model", Class::Said(80), model));
-        all.push(piece("dreamLogic", Class::Said(80), dream_logic));
+        all.push(piece("model", Class::Said(limits::MODEL), model));
+        all.push(piece("dreamLogic", Class::Said(limits::MODEL), dream_logic));
     }
     for (n, item) in node.evidence.iter().enumerate() {
         let of_item = [
             piece("hash", Class::Fixed, item.hash.to_string()),
             piece("project", Class::Fixed, item.project.as_str()),
-            piece("snippet", Class::Said(300), &item.snippet),
+            piece("snippet", Class::Said(limits::SNIPPET), &item.snippet),
         ];
         all.extend(at(n, of_item));
     }
@@ -90,7 +89,7 @@ fn of_node(node: &NodeFile) -> Vec<Piece<'_>> {
 
 fn of_tombstone(tombstone: &Tombstone) -> Vec<Piece<'_>> {
     let mut all = vec![
-        piece("title", Class::Said(80), &tombstone.title),
+        piece("title", Class::Said(limits::TITLE), &tombstone.title),
         piece("digest", Class::Fixed, tombstone.digest.to_string()),
     ];
     for (n, hash) in tombstone.evidence.iter().enumerate() {
@@ -109,7 +108,7 @@ fn at<'a>(
     })
 }
 
-/// Every rule here but SE; `secret_refs` are the new refs that name a secret file.
+/// Every rule here but SE; `secret_refs` are the new refs that name a secret file (CR2).
 pub(super) fn check<'a>(
     found: &mut Found<'a>,
     path: &'a MemoryPath,
@@ -132,7 +131,7 @@ pub(super) fn check<'a>(
                 path,
                 "evidence",
                 tombstone.evidence.len(),
-                MAX_EVIDENCE,
+                limits::EVIDENCE,
             );
         }
     }
@@ -173,7 +172,7 @@ fn check_piece<'a>(found: &mut Found<'a>, path: &'a MemoryPath, piece: &Piece<'_
     let text = &*piece.text;
     let (limit, actual, kind) = match piece.class {
         Class::Fixed => return,
-        Class::Body => (MAX_BODY, text.len(), TextKind::Body),
+        Class::Body => (limits::BODY_BYTES, text.len(), TextKind::Body),
         Class::Said(limit) | Class::Named(limit) => (limit, text.chars().count(), TextKind::Line),
     };
     if actual > limit {
@@ -209,14 +208,14 @@ fn check_links<'a>(found: &mut Found<'a>, path: &'a MemoryPath, node: &NodeFile)
 
 fn check_counts<'a>(found: &mut Found<'a>, path: &'a MemoryPath, node: &NodeFile) {
     for (what, actual, limit) in [
-        ("open", node.targets(Rel::Open).count(), MAX_OPENS),
+        ("open", node.targets(Rel::Open).count(), limits::OPEN_LINKS),
         (
             "conflicts",
             node.targets(Rel::Conflicts).count(),
-            MAX_CONFLICTS,
+            limits::CONFLICT_LINKS,
         ),
-        ("codeRefs", node.code_refs.len(), MAX_REFS),
-        ("evidence", node.evidence.len(), MAX_EVIDENCE),
+        ("codeRefs", node.code_refs.len(), limits::CODE_REFS),
+        ("evidence", node.evidence.len(), limits::EVIDENCE),
     ] {
         check_count(found, path, what, actual, limit);
     }

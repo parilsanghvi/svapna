@@ -262,7 +262,7 @@ const WILD: &[Move] = &[
         t.edit(rng.pick(&all), |node| node.title = title);
     },
     |t, rng| {
-        let path = *rng.pick(&["src/c.ts", "../x", ".env", "keys/a.pem", "a//b"]);
+        let path = *rng.pick(&["src/gone.ts", "../x", ".env", "keys/a.pem", "a//b"]);
         let branch = *rng.pick(&["main", "-x", "a b"]);
         let short_commit = rng.flag();
         alter(t, rng, |node| {
@@ -336,10 +336,14 @@ const WILD: &[Move] = &[
         t.unlink(&scope_and_id(&at).1);
         t.old_tomb(&at.replace("nodes", "tombstones"));
     },
+    |t, rng| {
+        let gone = named_ref("src/gone.ts", "run", "main");
+        alter(t, rng, |node| node.code_refs.push(gone));
+    },
 ];
 
-/// Every LK, SZ, SC and CR code of PR1 a change set here can cause.
-const CODES: [&str; 36] = [
+/// Every LK, SZ, SC and CR code a change set here can cause.
+const CODES: [&str; 37] = [
     "duplicateId",
     "linkTargetMissing",
     "linkToBench",
@@ -376,6 +380,7 @@ const CODES: [&str; 36] = [
     "badRefBranch",
     "badRefCommit",
     "duplicateRef",
+    "codeRefNotFound",
 ];
 
 #[test]
@@ -406,7 +411,13 @@ fn t10_the_shortcut_equals_a_whole_check() {
         let got = check(&next, Some(base), KNOWN);
         let warm = MemoryChecker::new();
         assert_eq!(warm.check(&base.view(), None, &values(&[]), None), []);
-        let again = warm.check(&next.view(), Some(&base.view()), &values(KNOWN), None);
+        let refs = gathered(&next);
+        let again = warm.check(
+            &next.view(),
+            Some(&base.view()),
+            &values(KNOWN),
+            Some(&refs),
+        );
         assert_eq!(again, got, "case {case}");
         *(if got.is_empty() { &mut none } else { &mut some }) += 1;
         seen.extend(got.iter().map(|problem| problem.code));

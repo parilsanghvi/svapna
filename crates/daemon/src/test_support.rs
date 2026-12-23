@@ -143,6 +143,19 @@ impl TestDaemon {
         options: TestOptions,
         gate: svapna_agent::gate::GateSeams,
     ) -> io::Result<Self> {
+        Self::start_with_memory(home, parts, options, gate, crate::MemorySeams::default())
+    }
+
+    /// As [`TestDaemon::start_with_gate`], with memory's test hooks (M4).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_memory(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+        memory: crate::MemorySeams,
+    ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
             clones_root,
@@ -183,6 +196,7 @@ impl TestDaemon {
                 ..crate::AutoSetup::default()
             }),
             gate,
+            memory,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
@@ -233,6 +247,23 @@ impl TestDaemon {
     #[must_use]
     pub fn shell(&self) -> Arc<svapna_agent::shell::Shell> {
         crate::conn::shell_of(&self.shared)
+    }
+
+    /// Memory's one handle, for a test that writes through it (M4); `None` once the daemon is stopping.
+    #[must_use]
+    pub fn memory_repo(&self) -> Option<Arc<svapna_memory::MemoryRepo>> {
+        self.shared.memory.repo()
+    }
+
+    /// Counts a write made through [`TestDaemon::memory_repo`] and sends memory's status, as the daemon's own writes will (M4 ST2, HK2).
+    pub fn memory_wrote(&self) {
+        self.shared.memory.wrote();
+    }
+
+    /// Until dropped, counts as a running memory method that writes or checks (M4 HK2).
+    #[must_use]
+    pub fn memory_working(&self) -> impl Drop + Send + use<> {
+        self.shared.memory.working()
     }
 
     /// Whether the daemon is still serving.
@@ -291,6 +322,9 @@ impl TestDaemon {
     pub async fn stop(self) -> io::Result<ExitCode> {
         chats::stop_all_for_quit(&self.shared).await;
         let _ = self.shared.shutdown.send_replace(true);
-        self.task.await.map_err(io::Error::other)
+        let code = self.task.await.map_err(io::Error::other)?;
+        let shared = self.shared;
+        let _ = tokio::task::spawn_blocking(move || shared.memory.wait_closed()).await;
+        Ok(code)
     }
 }

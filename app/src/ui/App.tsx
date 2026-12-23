@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY } from "../model/copy";
+import { escapedText } from "../model/escape";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
@@ -78,7 +79,12 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         {onboarding && (
           <strong className="chat-name">{ONBOARDING_COPY.chat}</strong>
         )}
-        <span className="mono">{info?.folder ?? ""}</span>
+        <span
+          className="mono chat-path"
+          title={escapedText(info?.folder ?? "")}
+        >
+          <Escaped text={info?.folder ?? ""} oneLine />
+        </span>
         {info !== undefined && (
           <button
             type="button"

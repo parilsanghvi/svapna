@@ -5,6 +5,7 @@ mod chat;
 mod envelope;
 mod error;
 mod gate;
+mod memory;
 mod permission;
 mod project;
 mod project_config;
@@ -44,6 +45,23 @@ pub use gate::{
     GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface, GateSurfaceClass,
     PromptGateCheck, TaskGate,
 };
+pub use memory::{
+    MEMORY_MAX_BODY_BYTES, MEMORY_MAX_CODE_REFS, MEMORY_MAX_CONFLICT_LINKS, MEMORY_MAX_EVIDENCE,
+    MEMORY_MAX_MODEL_CHARS, MEMORY_MAX_OPEN_LINKS, MEMORY_MAX_OPEN_WHEN_CHARS,
+    MEMORY_MAX_REF_BRANCH_CHARS, MEMORY_MAX_REF_PATH_CHARS, MEMORY_MAX_REF_SYMBOL_CHARS,
+    MEMORY_MAX_SNIPPET_CHARS, MEMORY_MAX_SUMMARY_CHARS, MEMORY_MAX_TITLE_CHARS, MemoryAction,
+    MemoryActor, MemoryAuthor, MemoryCap, MemoryCodeRef, MemoryDeletedItem, MemoryDeletedParams,
+    MemoryDeletedResult, MemoryDraft, MemoryEvidence, MemoryFileChange, MemoryFileKind,
+    MemoryGetStatusParams, MemoryGraphParams, MemoryGraphResult, MemoryGuardCheck,
+    MemoryHistoryParams, MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom,
+    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryOutsideChangeParams,
+    MemoryOutsideChangeResult, MemoryOutsideEntry, MemoryOutsideFault, MemoryOutsideFileParams,
+    MemoryOutsideFileResult, MemoryProblem, MemoryProblemCode, MemoryReason, MemoryReasonKind,
+    MemoryRef, MemoryRefResult, MemoryRefusal, MemoryRefusedData, MemoryRel, MemoryScope,
+    MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult, MemorySource, MemoryState,
+    MemoryStatus, MemoryUncheckedCause, MemoryUnexpected, MemoryVersion, MemoryVersionParams,
+    MemoryVersionResult, MemoryVersionState,
+};
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
     PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
@@ -82,8 +100,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 10 since the project config (O1 P7).
-pub const PROTOCOL_VERSION: u32 = 10;
+/// The protocol version, raised on any incompatible wire change: 11 since project memory (M4 WT5).
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -192,6 +210,26 @@ pub mod method {
     pub const PROJECT_CONFIG_STATUS: &str = "projectConfig.status";
     /// Starts an onboarding chat on a folder (O7 G1, P1).
     pub const ONBOARDING_START: &str = "onboarding.start";
+    /// Memory's status, after a look for an outside change (M4 ST3).
+    pub const MEMORY_GET_STATUS: &str = "memory.getStatus";
+    /// Which scopes memory holds (M4 RD2).
+    pub const MEMORY_SCOPES: &str = "memory.scopes";
+    /// A scope's memories and their links (M4 RD3).
+    pub const MEMORY_GRAPH: &str = "memory.graph";
+    /// One memory in full (M4 RD4).
+    pub const MEMORY_NODE: &str = "memory.node";
+    /// The commits that changed a memory (M4 RD5).
+    pub const MEMORY_HISTORY: &str = "memory.history";
+    /// A memory as it was at an earlier commit (M4 RD6).
+    pub const MEMORY_VERSION: &str = "memory.version";
+    /// A scope's deleted memories (M4 RD7).
+    pub const MEMORY_DELETED: &str = "memory.deleted";
+    /// The files a change made outside svapna touched (M4 OC1).
+    pub const MEMORY_OUTSIDE_CHANGE: &str = "memory.outsideChange";
+    /// The diff of one of those files (M4 OC3).
+    pub const MEMORY_OUTSIDE_FILE: &str = "memory.outsideFile";
+    /// Notification: memory's status (M4 ST2).
+    pub const MEMORY_STATUS: &str = "memory.status";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

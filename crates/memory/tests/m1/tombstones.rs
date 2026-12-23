@@ -112,6 +112,6 @@ fn t57_tombstones_are_not_nodes() {
     assert_eq!(read.expect("read"), Vec::new());
     let tree = mem.reader.read_tree(at, far()).expect("tree");
     let entry = tree.files.get(&ts_1_path()).expect("the file");
-    assert_eq!(entry.size, u64::try_from(TS_1.len()).expect("small"));
+    assert_eq!(entry.size, u64::try_from(TS_1.len()).ok());
     assert_eq!(tree.unexpected.len(), 0);
 }

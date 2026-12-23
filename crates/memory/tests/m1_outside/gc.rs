@@ -332,18 +332,19 @@ fn t150_t119_a_gc_pid_planted_while_running() {
 }
 
 #[test]
-fn a12_a_damaged_object_below_a_rejected_ref() {
+fn t187_a_missing_object_in_older_trusted_history() {
     let lab = Lab::trusted("gc-damaged");
-    let last = lab.mem.commit;
-    let outside = good(&lab);
-    let mem = lab.begin();
-    lab.set_live(outside);
-    mem.look();
-    mem.put_back().expect("a revert");
-    std::fs::remove_file(lab.loose(lab.id_at(outside, OUTSIDE))).expect("delete");
+    let first = lab.mem.commit;
+    let last = with(&lab, vec![put_file(ZERO, node("00000000", "newer"))]);
+    lab.set_live(last);
+    lab.record(Some(last), None);
+    std::fs::remove_file(lab.loose(lab.id_at(first, ZERO))).expect("delete");
     drop_fixture_refs(&lab);
+    let spy = lab.spy();
+    let mem = lab.begin_on(&spy, Seams::default());
     let mem_status = mem.repo.status();
     for _ in 0..2 {
+        spy.forget();
         mem.heard.take();
         let (got, lines) = log_lines(|| mem.repo.gc());
         let exit = matches!(got, Err(MemoryError::Git(GitError::Exit { .. })));
@@ -354,10 +355,12 @@ fn a12_a_damaged_object_below_a_rejected_ref() {
         assert_eq!(lines.iter().filter(holds).count(), 1, "{lines:?}");
         assert!(!lines.concat().contains("NODE-TEXT"), "{lines:?}");
         assert_no_locks(&lab, "a failed gc");
+        let mut subs = spy.subs();
+        subs.retain(|sub| sub != "for-each-ref");
+        assert_eq!(subs, ["gc"], "no repair");
     }
-    assert_eq!(numbered(&lab), these(&[("rejected/1", outside)]));
-    let read = mem.reader.read_blob(last, &path(ZERO), far());
-    assert_eq!(read.expect("a read"), lab.mem.files[ZERO].as_bytes());
+    let read = mem.reader.read_blob(last, &path(&pa_node()), far());
+    read.expect("a read");
     let next = mem.wrote(&one("NODE-TEXT-98"), Action::Create);
     drop(mem);
     assert_reopens(&lab, "after a failed gc", next);

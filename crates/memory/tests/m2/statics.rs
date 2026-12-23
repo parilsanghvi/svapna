@@ -1,4 +1,4 @@
-//! What svapna's own sources may hold (the [S] parts of T-M2-13, 45, 53, 60 and 109).
+//! What svapna's own sources may hold (the [S] parts of T-M2-13, 45, 53, 60, 67, 100 and 109, and of RO).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -158,4 +158,71 @@ fn t109_no_code_ref_is_joined_to_a_folder() {
             assert!(!(of_ref && line.contains("join(")), "{path}: {line}");
         }
     }
+}
+
+/// The resolver's own sources, and all the others but the list of exports.
+fn resolver_and_rest() -> [Vec<(String, String)>; 2] {
+    let all = memory().into_iter().filter(|(path, _)| path != "lib.rs");
+    let (resolver, rest): (Vec<_>, Vec<_>) =
+        all.partition(|(path, _)| path == "resolve.rs" || path.starts_with("resolve/"));
+    assert!(resolver.len() > 3 && rest.len() > 10);
+    [resolver, rest]
+}
+
+#[test]
+fn t100_nothing_in_memory_starts_a_check() {
+    let [resolver, rest] = resolver_and_rest();
+    for (path, text) in &rest {
+        for name in ["Resolver", "resolve::", "CheckoutGit", ".checkout("] {
+            assert!(!text.contains(name), "{path} names {name}");
+        }
+    }
+    for (path, text) in resolver.iter().chain(&rest) {
+        for call in [".check_project(", ".check_node(", ".check_at_commit("] {
+            assert!(!text.contains(call), "{path} calls {call}");
+        }
+    }
+}
+
+#[test]
+fn t67_the_resolver_knows_no_lock_and_no_repo() {
+    let [resolver, _] = resolver_and_rest();
+    for (path, text) in resolver {
+        for name in [
+            "RepoLock",
+            "MemoryRepo",
+            "MemoryReader",
+            "crate::lock",
+            "crate::repo",
+        ] {
+            assert!(!text.contains(name), "{path} names {name}");
+        }
+    }
+}
+
+#[test]
+fn t77_what_the_resolver_looks_at_itself() {
+    let [resolver, _] = resolver_and_rest();
+    let mut looks = Vec::new();
+    for (path, text) in resolver {
+        for name in [
+            "File::",
+            "OpenOptions",
+            "Command",
+            "svapna_winsys",
+            "read_link",
+        ] {
+            assert!(!text.contains(name), "{path} names {name}");
+        }
+        let used = text
+            .lines()
+            .filter(|line| line.contains("fs::") && !line.starts_with("use "));
+        looks.extend(used.map(|line| line.trim().to_owned()));
+    }
+    let want = [
+        "match fs::symlink_metadata(&git_dir) {",
+        "if !fs::metadata(&self.git_dir).is_ok_and(|m| m.is_dir()) {",
+        "let packs = match fs::read_dir(self.git_dir.join(\"objects\").join(\"pack\")) {",
+    ];
+    assert_eq!(looks, want);
 }

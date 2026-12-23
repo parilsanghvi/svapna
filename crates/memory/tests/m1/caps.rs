@@ -121,7 +121,10 @@ fn t71_files() {
     let mem = lab.memory_on(lab.holding(out), spy.located());
     let tree = mem.reader.read_tree(out, far()).expect("tree");
     let sizes = paths.each_ref().map(|p| tree.files[&path(p)].size);
-    assert_eq!((sizes, outline(&tree)), ([65_536, 65_537, HUGE], None));
+    assert_eq!(
+        (sizes, outline(&tree)),
+        ([65_536, 65_537, HUGE].map(Some), None)
+    );
     let read = mem.reader.read_blob(out, &path(&paths[0]), far());
     assert_eq!(read.expect("65,536 bytes").len(), 65_536);
     for at in &paths[1..] {
@@ -282,7 +285,7 @@ fn t72_t176_the_budget_of_an_outside_commit() {
     let mem = lab.memory_on(lab.holding(exact), spy.located());
     let tree = mem.reader.read_tree(exact, far()).expect("tree");
     assert_eq!((outline(&tree), tree.files.len()), (None, 1000));
-    assert!(tree.files.values().all(|f| f.size == 61_440));
+    assert!(tree.files.values().all(|f| f.size == Some(61_440)));
     assert_eq!(fetched(&lab, &spy), MAX_TOTAL);
 
     let spy = lab.spy();
