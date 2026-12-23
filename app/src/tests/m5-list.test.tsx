@@ -36,7 +36,6 @@ import {
   memory,
   memoryCalls,
   must,
-  named,
   open as linkTo,
   open5,
   openMemory,
@@ -555,17 +554,14 @@ describe("T-M5-36 the filter (TR4, KB5)", () => {
   });
 });
 
-test("T-M5-37 the button above the list (TR7)", async () => {
+test("T-M5-37 the buttons above the list (TR7)", async () => {
   const s = await open5();
   await openP();
   const above = Array.from(memory().querySelectorAll("button")).filter(
     (b) => text(b) !== c("PG-7"),
   );
-  expect(above.map(text)).toEqual([c("TR-14", {}, 3)]);
-  for (const at of [0, 1, 2]) {
-    expect(named(memory(), c("TR-14", {}, at))).toHaveLength(0);
-  }
-  await tap(must(above[0]));
+  expect(above.map(text)).toEqual([0, 1, 2, 3].map((at) => c("TR-14", {}, at)));
+  await tap(must(above[3]));
   expect(text(h1())).toBe(c("DL-1"));
   expect(memoryCalls(s).at(-1)).toBe("memory.deleted");
 });

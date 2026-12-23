@@ -36,7 +36,6 @@ import {
   links,
   memory,
   must,
-  nameOf,
   named,
   node,
   nothingSent,
@@ -852,11 +851,10 @@ describe("T-M5-49, 50 the deleted list (DL)", () => {
     expect(sent(s, "memory.history")).toEqual([{ scope: P1, id: "3f5g7h9j" }]);
     shows(must(entries()[0]), c("ND-42"));
     expect(foldAt(1).getAttribute("aria-expanded")).toBe("false");
-    for (const b of memory().querySelectorAll("button")) {
-      expect(nameOf(b)).not.toContain(c("DL-5", { date: "" }, 1));
-    }
+    expect(named(memory(), c("DL-5", { date: "" }, 1))).toHaveLength(1);
     await tap(must(must(entries()[0]).querySelector(".memory-history button")));
     expect(sent(s, "memory.version").at(-1)).toMatchObject({ id: "3f5g7h9j" });
+    expect(named(memory(), c("ND-53", {}, 8))).toHaveLength(1);
     await back();
     expect(text(h1())).toBe(c("DL-1"));
     expect(foldAt(0).getAttribute("aria-expanded")).toBe("true");
