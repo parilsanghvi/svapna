@@ -28,7 +28,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 3** (icons and motion): U3-35 to 37 and 39 in `ui3-icons.test.tsx`; U3-41's chevrons there, and its other ticks in `ui1-review.test.tsx` and `ui-fix.test.tsx`; U3-42, 43, 44, 46, 47, 49 and 50 there too, with a counted `animate`; U3-38, 40 and 42 to 49 as shots 112 to 122, which look at `document.getAnimations()` in every frame; U3-36's built page in `ui-compare.mjs --dist`. That script sets two things aside: the scroll box around many notices, which leaves the chat more room and so draws more of its rows, and the late drawing of a review's diff, which differs from run to run at the edge of the screen. The working dot and UI-1's late waiting line are older than UI-3, so they count as moves only under reduced motion. The sliding sidebar's rows of U3-42, 46 and 49 wait for step 4, which builds it.
 
-**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus and Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch. The Memory rows of U3-57, 58, 59 and 92 are in `m5-narrow.test.tsx`.
+**Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus, and U3-105 to 108 with Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61, 105, 107 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch. The Memory rows of U3-57, 58, 59 and 92 are in `m5-narrow.test.tsx`.
 
 ### The move changes nothing
 
@@ -369,6 +369,32 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 **U3-61 A click over the sidebar's own button** (NL2, NL2a) [B]
 - Do: open it, then click the layer where the status line's button lies.
 - Expect: it closes and stays closed: the same click doesn't open it again.
+
+**U3-105 The rest of a double click that closed it** (NL2, NL2a) [V] [B]
+- Setup: narrow, a waiting permission card, the sidebar open.
+- Do: double click each of these, with a button of the page under the second press, Allow once where the chat has the card: the waiting chat's row, another chat's row, a project's settings button, the foot's Memory button, New chat (its chat opens between the two presses), Close, the layer. [B]: the waiting chat's row, with Allow once truly under it.
+- Expect: the sidebar closes and stays closed. The second press, and a third, press and focus nothing on the page; no `permission.answer` is sent. A later, separate click on Allow once sends exactly one.
+
+**U3-106 A second press that still counts** (NL2, NL2a) [V]
+
+| Double click | Both presses count |
+|---|---|
+| narrow, open: a group's fold button | folded, then unfolded; the sidebar stays |
+| narrow, open: a chat's More button | the menu opens, then closes; the sidebar stays |
+| narrow, a press that closed it, then a separate double click on the page | on the page's button |
+| wide: a chat's row, then the second press on a button of the page | on the page's button |
+| wide: the status line's Hide sidebar button | hidden, then shown again |
+| wide, hidden: the status line's Show sidebar button | shown, then hidden again |
+
+**U3-107 The rest of a double click that opened it** (NL2a) [V] [B]
+- Setup: narrow, the sidebar hidden, a waiting permission card.
+- Do: double click the status line's Show sidebar button. The second press lies on the foot's Memory button, in [B] truly so; in [V] also on a chat's row, Close and the layer.
+- Expect: the sidebar opens and stays open. The second press, and a third, press and focus nothing in it: the main view is the same, and Memory isn't opened. A later, separate click on that button works.
+
+**U3-108 A double click on Delete in the dialog** (NL2a) [V]
+- Setup: narrow, the sidebar open, the Delete dialog of the open chat, and of another chat.
+- Do: double click Delete.
+- Expect: one `chat.delete`. For the open chat the sidebar goes with it, and the second press, and a third, press nothing on the page; a separate click does. For another chat the sidebar stays, and the second press counts on what is there.
 
 **U3-62 Esc, one thing at a time** (NL2, A5) [V] [B]
 - Setup: narrow, c2 running, the sidebar open. Open a chat's menu, choose Delete, press Esc; open the menu again and press Esc twice; then once more.
