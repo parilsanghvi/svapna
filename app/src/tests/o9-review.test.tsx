@@ -2455,6 +2455,7 @@ describe("Hygiene and copy", () => {
       expect([
         "chat.list",
         "chat.subscribe",
+        "memory.chatNotices",
         "projectConfig.get",
         "provider.hasKey",
         "review.diff",

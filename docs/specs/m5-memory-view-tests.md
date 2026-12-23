@@ -236,6 +236,7 @@ Every [A] case also checks, at its end:
   | U1's older version | `graph` (user), `version` |
   | deleted list | `deleted` |
 
+- [A] What T-M5-12 asks for after the paint, the code check and the counts, isn't in the table.
 - [A] When `getStatus` answers `unavailable` or `starting`, none of them is sent.
 - Runs: [A]. M5a.
 
@@ -295,7 +296,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-19 Reads that fail**
 - Verifies: LD7, PB5, M5-A2.
-- [A] For each read of T-M5-11's table: `notReady` and `busy` show LD-3; -32603, an unknown reason and a plain -32602 show PB-80. Each has LD-5. On a page it sends `getStatus` and LD1's reads for that page again, once each, and nothing else; for a read made on its own (T-M5-170, T-M5-194, the deleted entry's history) it sends that read alone.
+- [A] For each read of T-M5-11's table: `notReady` and `busy` show LD-3; -32603, an unknown reason and a plain -32602 show PB-80. Each has LD-5. On a page it sends `getStatus` and LD1's reads for that page again, once each, and nothing else before the paint; for a read made on its own (T-M5-170, T-M5-194, the deleted entry's history) it sends that read alone.
 - [A] A re-read that fails (LD4) leaves the old content on screen beside the error.
 - [A] `shuttingDown` shows today's line.
 - Runs: [A]. M5a.
@@ -383,7 +384,8 @@ Every [A] case also checks, at its end:
 - Verifies: SN5, M5-A16.
 - [A] Opening c2 sends one `memory.chatNotices { chatId: "c2" }`.
 - [A] Type and press Send in c1: nothing is asked on the press, nor while the `chat.send` answer is held. It is asked once, when the start row has its task id from the daemon. A message that continues the task asks nothing.
-- [A] A reconnect asks again for the open chat only.
+- [A] A task that starts while an answer is on its way is asked for once that answer is in.
+- [A] A reconnect asks again for the open chat only, also when the drop took the first answer.
 - [A] A late answer for c2 after c3 was opened draws nothing in c3.
 - Runs: [A]. M5c.
 
@@ -394,7 +396,8 @@ Every [A] case also checks, at its end:
 - [A] `more: 12` draws nothing (SQ16). A notice for a task with no row on screen draws nothing. A failed read draws nothing and shows no error. "Open Memory" opens the user page.
 - [A] An `unavailable` notice with `reasonKind: "readFailed"`, and one with an unknown one, show SN-8 and no raw name.
 - [A] The line is svapna's own row, outside the user's message.
-- Runs: [A]. M5c.
+- [B] At SIZES it stands under the message, muted, with no edge and no box of its own.
+- Runs: [A] + [B]. M5c.
 
 ## The list (TR)
 
@@ -462,7 +465,8 @@ Every [A] case also checks, at its end:
 - [A] While held and after an error the numbers and TR-11 are absent, nothing else changes, and no error shows. One scope failing leaves the other's numbers.
 - [A] `tasks: 0` for p1: no TR-11 line above the list and no numbers on p1's rows; the rows' accessible names end with the marks and the title. With `tasks: 4` for the user scope, U1's row on p1's list still reads its numbers with `in the last 4 tasks in all projects`. `tasks: 1`: the line and the numbers are back, in the singular, with zeros for a memory not in the answer.
 - [A] On the user page every row uses the user scope's answer. An id found in the other scope's answer is T-M5-166.
-- Runs: [A]. M5c.
+- [B] At SIZES: no row moves when the two answers come, in either order, or when one or both fail.
+- Runs: [A] + [B]. M5c.
 
 ## A memory's page (ND)
 
@@ -568,10 +572,11 @@ Every [A] case also checks, at its end:
 
 **T-M5-48 Use on a memory's page**
 - Verifies: ND5, TR6, M5-A15.
-- [A] The section stands between code references and evidence. A1: ND-13 with 37, then shown, listed, opened and declared in that order. Not in the answer: four zeros. U1: ND-13 with 50 and ND-14. While loading or after a failure the section is absent, with no error.
+- [A] The section stands between code references and evidence. A1: ND-13 with 37, then shown, listed, opened and declared in that order. Not in the answer: four zeros. U1: ND-13 with 50 and ND-14. While loading or after a failure the section is absent, with no error. Its room is kept while loading, and gone after a failure.
 - [A] `tasks: 0`: no Use heading and no ND-13 on A1's page. On U1's page it goes by the user scope's answer.
 - [A] A1's numbers come from p1's answer and U1's from the user scope's, whichever list the page was opened from (T-M5-166).
-- Runs: [A]. M5c.
+- [B] At SIZES nothing on the page moves when the numbers come.
+- Runs: [A] + [B]. M5c.
 
 ## Deleted memories (DL)
 
@@ -1306,7 +1311,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-135 Group under a new heading**
 - Verifies: LN4, ND10, TR7, M5-A13.
-- [A] From p1's list: LN-5, and checkboxes for H1, A1 and U1, none ticked. Tick U1, then H1, fill in title, summary and hint: one `memory.group { base: C1, scope: p1, from: "root", title, summary, openWhen, entries }` with exactly those two ids.
+- [A] From p1's list: LN-5, and checkboxes for H1, A1 and U1, none ticked. Tick U1, then H1, fill in title, summary and hint: one `memory.group { base: C1, scope: p1, from: "root", title, summary, openWhen, entries }` with exactly those two ids, H1 first: the order they have in the parent, not the order of the ticks. When that order changes somewhere else before Save, the new one is sent.
 - [A] From H1's page: A2 and A3, `from: "0d4vh8tr"`. A memory with no `open` links has no such button. `conflicts` links aren't offered.
 - [A] 20 ticked is sent. What turns Save off is T-M5-163, and the line that says where the heading goes is T-M5-183.
 - Runs: [A]. M5b.
@@ -1447,7 +1452,8 @@ Every [A] case also checks, at its end:
 - [A] 50 memories and `memoriesMore: 7`: 50 links and TL-2 with 7.
 - [A] The same id twice in two tasks gives a line on each task.
 - [A] Replayed history shows the same.
-- Runs: [A]. M5c.
+- [B] At SIZES, with 50 of the longest titles, folded and open: nothing is cut or leaves the divider, the line is muted, and an id is in monospace.
+- Runs: [A] + [B]. M5c.
 
 **T-M5-154 The title the task saw**
 - Verifies: TL2, ES9, M5-A14.
@@ -1459,12 +1465,14 @@ Every [A] case also checks, at its end:
 **T-M5-155 Opening and coming back**
 - Verifies: TL3, KB2, M5-A14.
 - [A] In c2: A1's link opens A1 in p1; U1's, with `scope: user`, opens it in the user scope. Back shows c2 with focus on that link.
-- Runs: [A]. M5c.
+- [B] At SIZES, in a chat with 12 tasks: after Back the link is wholly in view and stays where it is, for the first task and the last, the first and the last of 50 links, and a notice's Open Memory.
+- Runs: [A] + [B]. M5c.
 
 **T-M5-156 Deleted, or not known any more**
 - Verifies: TL4, LD7, DL3, M5-A14.
 - [A] `node` answers `deletedMemory`: the deleted list opens at that entry, focused. Back returns to c2 in one press.
 - [A] `unknownMemory`, as after a fresh start: LD-6, with no LD-6b.
+- [A] `unknownProject`: LD-9, with no Try again. Back returns to the link.
 - Runs: [A]. M5c.
 
 **T-M5-157 While memory isn't working**
@@ -1483,7 +1491,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-159 Every string is the approved one**
 - Verifies: M5-A9, M5-A10, MX7.
-- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id. An id is excused only until the app sends the method its text needs.
+- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id.
 - [S] None of them holds `sandbox`, `guarantee` or `proved` (P2.6 A14).
 - [S] Every id of the PR is looked for on the screen by at least one case. A case that only checks an id isn't there doesn't count.
 - Runs: [S]. Every PR.
@@ -1528,7 +1536,7 @@ Every [A] case also checks, at its end:
 - [A] Restoring an older version of A1; W2X deletes A1. The new preview has `deleted: true`: Under appears with nothing chosen, even when `parents` holds some, DR-16 shows, DR-11b goes, and Restore is off until a place is picked. It then sends that `parent`.
 - [A] A press while the new preview is being read sends the old `base` once; the answer is `staleBase`, nothing is restored, and the press isn't repeated. Once the new preview is in, DR-15 or DR-16 is on the page in the same render as the form that fits it, and only a new press sends, with the new commit. The same whichever comes first, the preview or the `staleBase`.
 - [A] Changing sides twice ends with the form that fits the newest preview, and only its line.
-- [A] DR-15 also stands beside Restore, whole, from the moment it shows, and it is still there after typing. Restore is on. A press takes it away from there, also when the answer is a refusal. It isn't there when the memory existed from the start.
+- [A] DR-15 also stands beside Restore, whole, from the moment it shows, and it is still there after typing. Restore is on. A press takes it away from there, also when the answer is a refusal. It isn't there when the memory existed from the start. Leaving the form takes it away too: the same draft opened again has its text, Restore on, and no DR-15 beside it.
 - Runs: [A]. M5b.
 
 **T-M5-165 Other drafts after this window's own write**
@@ -1835,7 +1843,8 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | The delete dialog; with hanging memories; with long lists | M5b | 140, 141, 143, 175, 187, 188 |
 | The delete dialog: a secret in the title | M5b | 147, 176 |
 | A chat while memory is held | M5a | 27 |
-| A finished task with its memories | M5c | 153 |
+| A finished task with its memories | M5c | 153 to 155 |
+| A notice at its task | M5c | 30 |
 
 ---
 
