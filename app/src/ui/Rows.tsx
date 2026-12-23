@@ -370,6 +370,7 @@ export function ChatRows({
   );
   const parent = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
+  const height = useRef(0);
   const rows = view?.rows;
   const openGroups =
     useAppState(store, (s) => s.toolGroups[chatId]) ?? NO_OPEN_GROUPS;
@@ -459,7 +460,7 @@ export function ChatRows({
     if (el !== null && atBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [items, total, working, waiting]);
+  }, [items, total, working, waiting, view?.pending]);
   useLayoutEffect(() => {
     latestLook.current();
   });
@@ -470,6 +471,7 @@ export function ChatRows({
       return undefined;
     }
     const watch = new ResizeObserver(() => {
+      height.current = el.clientHeight;
       if (atBottom.current) {
         el.scrollTop = el.scrollHeight;
       }
@@ -503,8 +505,11 @@ export function ChatRows({
         className="rows"
         onScroll={(e) => {
           const el = e.currentTarget;
-          atBottom.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
+          if (el.clientHeight === height.current || height.current === 0) {
+            atBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 32;
+          }
           look();
         }}
         onClickCapture={(e) => {
@@ -582,19 +587,21 @@ export function ChatRows({
         <div className="rows-spare" />
       </div>
       {hidden !== undefined && (
-        <button
-          type="button"
-          className="waiting-line"
-          onMouseDown={(e) => {
-            e.preventDefault();
-          }}
-          onClick={(e) => {
-            show(hidden, e.detail === 0);
-          }}
-        >
-          <span className="waiting-what">{lineFor(hidden)[0]}</span>{" "}
-          <span className="waiting-show">{lineFor(hidden)[1]}</span>
-        </button>
+        <div className="waiting-slot">
+          <button
+            type="button"
+            className="waiting-line"
+            onMouseDown={(e) => {
+              e.preventDefault();
+            }}
+            onClick={(e) => {
+              show(hidden, e.detail === 0);
+            }}
+          >
+            <span className="waiting-what">{lineFor(hidden)[0]}</span>{" "}
+            <span className="waiting-show">{lineFor(hidden)[1]}</span>
+          </button>
+        </div>
       )}
     </div>
   );

@@ -1148,6 +1148,7 @@ export const WORKSPACE_COPY = {
   path: "Private copy",
   copy: "Copy",
   copied: "Copied",
+  notCopied: "Couldn't copy",
   skipped: "Not copied in:",
   bringBack: "To bring work back, run these in Git Bash in your checkout.",
   cherryPick: "Fetch the branch and cherry-pick the task commits:",

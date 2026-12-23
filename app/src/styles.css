@@ -343,9 +343,17 @@ button:disabled {
   height: var(--waiting-line);
 }
 
-.waiting-line {
+.waiting-slot {
   position: absolute;
   inset: auto 0 0;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  padding: 0 var(--space-4);
+  pointer-events: none;
+}
+
+.waiting-line {
+  pointer-events: auto;
   display: flex;
   justify-content: center;
   gap: var(--space-1);
@@ -360,6 +368,10 @@ button:disabled {
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   animation: show-late 100ms step-end;
+}
+
+.waiting-line:focus-visible {
+  outline-offset: -2px;
 }
 
 .waiting-what {
