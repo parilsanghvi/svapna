@@ -1,6 +1,8 @@
 // The Memory page's moves and reads: Back's history, one commit a page, the code check, the outside change and the four presses (M5 PG, LD, HC, UN).
+import type { MemoryChatNoticesResult } from "../generated/MemoryChatNoticesResult";
 import type { MemoryCheckCodeRefsResult } from "../generated/MemoryCheckCodeRefsResult";
 import type { MemoryCheckOutsideResult } from "../generated/MemoryCheckOutsideResult";
+import type { MemoryCountsResult } from "../generated/MemoryCountsResult";
 import type { MemoryDeletedResult } from "../generated/MemoryDeletedResult";
 import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
 import type { MemoryHistoryResult } from "../generated/MemoryHistoryResult";
@@ -30,6 +32,7 @@ import {
   type MemoryState,
   type MemoryVisit,
   NO_CHECK,
+  NO_COUNTS,
   NO_DATA,
   NO_MEMORY,
   NO_OUTSIDE_CHECK,
@@ -38,6 +41,7 @@ import {
   type PageData,
   type PageError,
   type RefCheck,
+  type UseCounts,
   UNREAD,
   acceptLine,
   canRead,
@@ -47,6 +51,7 @@ import {
   onUserList,
   problemCount,
   sameLive,
+  taskNotices,
   visitOf,
 } from "./memory";
 import {
@@ -91,6 +96,16 @@ function refusedData(e: unknown): Partial<MemoryRefusedData> {
   return isRelayError(e) && reasonOf(e) !== null
     ? (e.data as Partial<MemoryRefusedData>)
     : {};
+}
+
+const USER_COUNTS = "";
+
+const countsKey = (scope: MemoryScope): string =>
+  scope.kind === "user" ? USER_COUNTS : scope.projectId;
+
+function isCounts(v: unknown): v is MemoryCountsResult {
+  const { tasks, items } = (v ?? {}) as Partial<MemoryCountsResult>;
+  return typeof tasks === "number" && Array.isArray(items);
 }
 
 function dropped(e: unknown): boolean {
@@ -232,6 +247,8 @@ export class MemoryPages {
   private scrolled: (() => number) | null = null;
   private answerLost = false;
   private hushed: number | null = null;
+  private readonly asking = new Map<string, boolean>();
+  private readonly unused = new Map<string, MemoryCountsResult>();
   readonly edits: MemoryEdits;
 
   constructor(private readonly host: MemoryHost) {
@@ -353,18 +370,28 @@ export class MemoryPages {
       data: null,
       error: null,
       refs: NO_CHECK,
+      counts: {
+        phase: "none",
+        own: this.unused.get(countsKey(scope)) ?? null,
+        user: this.unused.get(USER_COUNTS) ?? null,
+      },
       entries: new Map(),
     };
   }
 
-  // PG1, PG3: a sidebar button always starts afresh.
-  openList(scope: MemoryScope, origin: MemoryOrigin): void {
+  // PG1, PG3, TL3: a press outside the page always starts afresh.
+  start(
+    scope: MemoryScope,
+    origin: MemoryOrigin,
+    page: MemoryPage,
+    title: string | null,
+  ): void {
     this.stop();
     this.host.set({
       ...this.rested(this.m),
       card: null,
       origin,
-      trail: [this.visit(scope, { kind: "list" }, null)],
+      trail: [this.visit(scope, page, title)],
     });
     void this.load(true);
   }
@@ -454,8 +481,15 @@ export class MemoryPages {
     this.answerLost = false;
     this.stopCodeCheck();
     this.pauseCard();
-    const refs = visitOf(this.m)?.refs ?? NO_CHECK;
-    this.patchVisit({ busy: false, refs: { ...refs, asked: false } });
+    const { refs, counts } = visitOf(this.m) ?? {
+      refs: NO_CHECK,
+      counts: NO_COUNTS,
+    };
+    this.patchVisit({
+      busy: false,
+      refs: { ...refs, asked: false },
+      counts: counts.phase === "running" ? { ...counts, phase: "due" } : counts,
+    });
   }
 
   private cancel(checkId: string | null): void {
@@ -519,6 +553,7 @@ export class MemoryPages {
     this.link += 1;
     this.running = 0;
     this.waiting = [];
+    this.asking.clear();
     this.heldBack = null;
     if (press !== null) {
       this.patch({ press: null, saving: null });
@@ -824,6 +859,10 @@ export class MemoryPages {
               asked: refs.asked,
               commit: data.commit,
             },
+      counts:
+        visit.page.kind === "list" || visit.page.kind === "memory"
+          ? { ...visit.counts, phase: "due" }
+          : NO_COUNTS,
     });
     if (visit.data === null && visit.key !== this.hushed) {
       this.say(
@@ -927,8 +966,101 @@ export class MemoryPages {
   // LD2: called once the page is on screen.
   shown(): void {
     const visit = visitOf(this.m);
-    if (visit?.refs.phase === "due" && !visit.busy) {
+    if (visit === null || visit.busy) {
+      return;
+    }
+    if (visit.refs.phase === "due") {
       void this.checkRefs();
+    }
+    if (visit.counts.phase === "due") {
+      void this.readCounts(visit);
+    }
+  }
+
+  // LD2, LD5, TR6: each scope's numbers are drawn when they come; a failed read leaves them out and says nothing.
+  private async readCounts({
+    scope,
+    page,
+    data,
+    counts,
+  }: MemoryVisit): Promise<void> {
+    const { run } = this;
+    const graph = data?.graph;
+    const withUser =
+      page.kind === "list" &&
+      scope.kind === "project" &&
+      [...(graph?.items ?? []), ...(graph?.linked ?? [])].some(
+        (item) => item.scope.kind === "user",
+      );
+    const read = (of: MemoryScope) =>
+      this.ask<unknown>("memory.counts", { scope: of }).then(
+        (r) => (isCounts(r) ? this.counted(of, r) : null),
+        () => null,
+      );
+    const land = (patch: Partial<UseCounts>) => {
+      const now = visitOf(this.m)?.counts;
+      if (run === this.run && now !== undefined) {
+        this.patchVisit({ counts: { ...now, ...patch } });
+      }
+    };
+    land({ phase: "running", user: withUser ? counts.user : null });
+    const [own] = await Promise.all([
+      read(scope).then((answer) => {
+        land({ own: answer });
+        return answer;
+      }),
+      withUser
+        ? read({ kind: "user" }).then((user) => {
+            land({ user });
+          })
+        : null,
+    ]);
+    land({ phase: own === null ? "failed" : "done" });
+  }
+
+  // TR6: a scope with no finished task is remembered, so its next page keeps no room for numbers and nothing moves.
+  private counted(
+    scope: MemoryScope,
+    answer: MemoryCountsResult,
+  ): MemoryCountsResult {
+    if (answer.tasks === 0) {
+      this.unused.set(countsKey(scope), answer);
+    } else {
+      this.unused.delete(countsKey(scope));
+    }
+    return answer;
+  }
+
+  // SN5: the tasks of a chat that met a hold; one question at a time, asked again if a task started meanwhile.
+  async readNotices(chatId: string): Promise<void> {
+    if (!this.host.connected()) {
+      return;
+    }
+    if (this.asking.has(chatId)) {
+      this.asking.set(chatId, true);
+      return;
+    }
+    this.asking.set(chatId, false);
+    const { link } = this;
+    const answer = await this.ask<Partial<MemoryChatNoticesResult> | null>(
+      "memory.chatNotices",
+      { chatId },
+    ).catch(() => null);
+    if (link !== this.link) {
+      return;
+    }
+    const again = this.asking.get(chatId) === true;
+    this.asking.delete(chatId);
+    if (Array.isArray(answer?.notices)) {
+      this.patch({
+        notices: new Map(this.m.notices).set(
+          chatId,
+          taskNotices(answer.notices),
+        ),
+      });
+    }
+    if (again) {
+      await this.readNotices(chatId);
     }
   }
 

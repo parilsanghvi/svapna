@@ -1,4 +1,5 @@
 // The Memory page's states for the preview: every one with the longest values a real memory can hold (m5-memory-view-tests.md T-M5-186).
+import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { MemoryGraphResult } from "../src/generated/MemoryGraphResult";
 import type { MemoryItem } from "../src/generated/MemoryItem";
@@ -12,6 +13,8 @@ import type { MemoryRefState } from "../src/generated/MemoryRefState";
 import type { MemoryScope } from "../src/generated/MemoryScope";
 import type { MemoryStatus } from "../src/generated/MemoryStatus";
 import type { MemoryVersion } from "../src/generated/MemoryVersion";
+import type { TaskMemory } from "../src/generated/TaskMemory";
+import type { TaskUsage } from "../src/generated/TaskUsage";
 import { formPage } from "../src/model/memory";
 import type { AppStore } from "../src/model/store";
 
@@ -101,6 +104,96 @@ export function memoryChats(
   );
 }
 
+const USED: TaskUsage = {
+  agent: {
+    calls: 14,
+    inputTokens: 182_000,
+    cachedInputTokens: 96_000,
+    outputTokens: 4100,
+  },
+  judge: {
+    calls: 5,
+    inputTokens: 23_000,
+    cachedInputTokens: 18_000,
+    outputTokens: 120,
+    escalations: 2,
+  },
+  completionJudge: {
+    calls: 2,
+    inputTokens: 21_000,
+    cachedInputTokens: 0,
+    outputTokens: 300,
+  },
+};
+
+const helped = (n: number, title: string, scope: TaskMemory["scope"]) => ({
+  id: id(n),
+  scope,
+  title,
+});
+const TWO_HELPED: TaskMemory[] = [
+  helped(1, TITLE, "project"),
+  helped(200, "Short replies", "user"),
+];
+const FULL_HELPED: TaskMemory[] = range(50, (i) =>
+  i % 5 === 4
+    ? { id: "9c3t6fyz", scope: "project" }
+    : i % 2 === 0
+      ? helped(1, TITLE, "project")
+      : helped(200, WORD, "user"),
+);
+
+// Twelve finished tasks: the third names the 50 memories a task can, with 12 more left out.
+export function memoryTasks(): ChatEvent[] {
+  return range(12, (i): ChatEvent[] => {
+    const taskId = `t${String(i + 1)}`;
+    return [
+      {
+        type: "userMessage",
+        messageId: `u${taskId}`,
+        spans: [{ text: `Job ${String(i + 1)}`, origin: "typed" }],
+      },
+      { type: "taskState", taskId, state: "running" },
+      { type: "messageStarted", messageId: `m${taskId}`, role: "model" },
+      {
+        type: "textDelta",
+        messageId: `m${taskId}`,
+        partIndex: 0,
+        text: `${SUMMARY}\n\n${SUMMARY}`,
+      },
+      { type: "messageEnded", messageId: `m${taskId}`, finishReason: "STOP" },
+      {
+        type: "taskFinished",
+        taskId,
+        by: "agent",
+        closedAs: "done",
+        commit: "9f3c2a1b7e",
+        filesChanged: 2,
+        checks: "ran",
+        gate: {
+          runs: 1,
+          failedRuns: 0,
+          last: "passed",
+          layers: [
+            {
+              layer: "tests",
+              state: "passed",
+              checks: [{ name: "unit", result: "passed", durationMs: 1200 }],
+            },
+          ],
+          changedByChecks: [],
+          surface: null,
+        },
+        flags: [],
+        usage: USED,
+        ...(i === 2
+          ? { memories: FULL_HELPED, memoriesMore: 12 }
+          : { memories: TWO_HELPED }),
+      },
+    ];
+  }).flat();
+}
+
 const refused = (reason: string, more: object = {}): Promise<never> =>
   Promise.reject(
     Object.assign(new Error(reason), {
@@ -125,6 +218,9 @@ export class MemoryWorld {
   private gone = false;
   // What the next save of an edit meets: problems, a newer text, or no memory.
   next: "refused" | "changed" | "gone" = "refused";
+  // How `memory.counts` answers: at once, when `giveCounts` says so, or not at all.
+  counting: "now" | "wait" | "fail" = "now";
+  private readonly waiting = new Map<string, (how: string) => void>();
 
   constructor(
     private readonly s: string,
@@ -191,6 +287,32 @@ export class MemoryWorld {
 
   private get commit(): string {
     return this.status.commit ?? HEAD;
+  }
+
+  // Lets one scope's waiting counts go: with numbers, with no finished task, or refused.
+  giveCounts(of: MemoryScope["kind"], how: "full" | "none" | "fail"): void {
+    this.waiting.get(of)?.(how);
+  }
+
+  private async counts(scope: MemoryScope): Promise<unknown> {
+    const how =
+      this.counting === "wait"
+        ? await new Promise<string>((go) => {
+            this.waiting.set(scope.kind, go);
+          })
+        : this.counting;
+    return how === "fail"
+      ? refused("busy")
+      : {
+          tasks: how === "none" ? 0 : 50,
+          items: [...this.items(), ...this.user].map((x) => ({
+            id: x.id,
+            shown: 50,
+            listed: 50,
+            opened: 50,
+            declared: 50,
+          })),
+        };
   }
 
   private items(): MemoryItem[] {
@@ -496,6 +618,20 @@ export class MemoryWorld {
         return this.file(p.path ?? "");
       case "memory.checkOutside":
         return this.check();
+      case "memory.counts":
+        return this.counts(p.scope ?? USER);
+      case "memory.chatNotices":
+        return {
+          more: 0,
+          notices:
+            this.s === "memory-tasks"
+              ? [
+                  { taskId: "t2", state: "held" },
+                  { taskId: "t4", state: "unavailable" },
+                  { taskId: "t12", state: "held" },
+                ]
+              : [],
+        };
       case "memory.head":
         return { branch: `release/${WORD}`, commit: LIVE };
       case "memory.edit":
@@ -547,7 +683,7 @@ export class MemoryWorld {
   // Opens the state's page over the open chat, as the sidebar and the page's own rows do.
   async start(store: AppStore): Promise<void> {
     this.tell();
-    if (this.s === "memory-chat") {
+    if (this.s === "memory-chat" || this.s === "memory-tasks") {
       return;
     }
     const left = { from: null, scroll: 0, title: null };

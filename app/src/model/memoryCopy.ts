@@ -1,4 +1,5 @@
 // Every string of the Memory page's first part, by the ids of M5's appendix (M5 PG, LD, SN, TR, ND, DL, HC, UN, PB).
+import type { MemoryCount } from "../generated/MemoryCount";
 import type { MemoryFileChange } from "../generated/MemoryFileChange";
 import type { MemoryFileKind } from "../generated/MemoryFileKind";
 import type { MemoryKind } from "../generated/MemoryKind";
@@ -78,6 +79,17 @@ export const SIGN_COPY = {
     "Memory was changed outside svapna. Tasks don't use the change until you accept it.",
   chatUnavailable: "svapna's memory isn't working. Tasks run without it.",
   open: "Open Memory",
+  taskHeld:
+    "Memory had been changed outside svapna, so this task didn't use the change.",
+  taskUnavailable:
+    "svapna's memory wasn't working, so this task ran without it.",
+};
+
+export const HELPED_COPY = {
+  says: "The agent says these memories helped: ",
+  more: (n: number) => `and ${String(n)} more`,
+  noTitle: "a memory",
+  inert: "svapna's memory isn't working, so this can't be opened.",
 };
 
 export const KIND_LABEL: Record<MemoryKind, string> = {
@@ -105,6 +117,12 @@ export const LIST_COPY = {
       : `Code references checked. ${String(stale)} out of date.`,
   checkAgain: "Check again",
   deleted: "Deleted memories",
+  use: (tasks: number) =>
+    `Use in the last ${many(tasks, "finished task", "finished tasks")}.`,
+  used: (opened: number, declared: number) =>
+    `opened ${String(opened)}, declared ${String(declared)}`,
+  inAll: (tasks: number) =>
+    ` in the last ${many(tasks, "task", "tasks")} in all projects`,
 };
 
 export const NODE_COPY = {
@@ -113,6 +131,10 @@ export const NODE_COPY = {
   text: "Text",
   links: "Links",
   codeRefs: "Code references",
+  use: "Use",
+  used: (tasks: number, n: Omit<MemoryCount, "id">) =>
+    `In the last ${many(tasks, "finished task", "finished tasks")}: shown at the start in ${String(n.shown)}, listed in ${String(n.listed)}, opened in ${String(n.opened)}, declared in ${String(n.declared)}.`,
+  usedAll: "Counted in all projects.",
   evidence: "Evidence",
   history: "History",
   details: "Details",

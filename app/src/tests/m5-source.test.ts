@@ -104,7 +104,7 @@ const M5B = [
   "restorePreview",
   "restore",
 ].map((m) => `memory.${m}`);
-const LATER = ["counts", "chatNotices"].map((m) => `memory.${m}`);
+const M5C = ["counts", "chatNotices"].map((m) => `memory.${m}`);
 
 const SENDS = new Set(
   code
@@ -118,7 +118,7 @@ const SENDS = new Set(
 describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () => {
   test("both allow-lists hold memory's 28", () => {
     const allowed = ALLOWED_METHODS.filter((m) => m.startsWith("memory."));
-    expect(allowed.toSorted()).toEqual([...M5A, ...M5B, ...LATER].toSorted());
+    expect(allowed.toSorted()).toEqual([...M5A, ...M5B, ...M5C].toSorted());
     const [[, rust]] = read(
       import.meta.glob("../../src-tauri/src/relay.rs", {
         query: "?raw",
@@ -135,9 +135,9 @@ describe("T-M5-02 the methods the app may send, and the ones it does (MX1)", () 
     }
   });
 
-  test("the window's code sends M5a's 16, M5b's 10 and no other", () => {
+  test("the window's code sends M5a's 16, M5b's 10, M5c's 2 and no other", () => {
     expect(M5B).toHaveLength(10);
-    expect([...SENDS].toSorted()).toEqual([...M5A, ...M5B].toSorted());
+    expect([...SENDS].toSorted()).toEqual([...M5A, ...M5B, ...M5C].toSorted());
   });
 });
 
@@ -180,16 +180,8 @@ function literals(name: string, text: string): string[] {
   return all;
 }
 
-// The ids M5c draws; none is excused once the app sends the method it needs.
-const NEEDS = {
-  "memory.chatNotices": ["SN-7", "SN-8"],
-  "memory.counts": ["TR-11", "ND-13", "ND-14"],
-};
-const NOT_YET = Object.entries(NEEDS).flatMap(([method, ids]) =>
-  SENDS.has(method) ? [] : ids,
-);
-// Put together from parts by the app; the forms' cases read them on the screen.
-const IN_PARTS = ["FM-6", "FM-7", "FM-14", "DR-5", "DR-14"];
+// Put together from parts by the app; the cases read them on the screen.
+const IN_PARTS = ["TR-11", "ND-13", "FM-6", "FM-7", "FM-14", "DR-5", "DR-14"];
 
 describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
   const copy = ["memoryCopy.ts", "memoryFormCopy.ts"].flatMap((f) =>
@@ -208,7 +200,7 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
     expect(strange).toEqual([]);
   });
 
-  test("every string so far is in the app, word for word", () => {
+  test("every string is in the app, word for word", () => {
     const app = [...copy, ...literals("copy.ts", source("model/copy.ts"))].map(
       (s) => s.trim(),
     );
@@ -217,14 +209,12 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
         .split(/<[a-z ]+>|"|(?<=[.:])\s+|\.$/)
         .map((x) => x.replace(/^[.,\d\s]+/, "").trim())
         .filter(wordy);
-    const missing = Object.keys(M5)
-      .filter((id) => !id.startsWith("TL-"))
-      .filter((id) =>
-        words(id)
-          .flatMap(pieces)
-          .some((x) => !app.some((s) => s.includes(x))),
-      );
-    expect(missing).toEqual([...NOT_YET, ...IN_PARTS]);
+    const missing = Object.keys(M5).filter((id) =>
+      words(id)
+        .flatMap(pieces)
+        .some((x) => !app.some((s) => s.includes(x))),
+    );
+    expect(missing).toEqual(IN_PARTS);
   });
 
   test("the screens hold no words of their own", () => {
@@ -245,17 +235,12 @@ describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
     }
   });
 
-  test("every string so far is looked for on the screen by a case", () => {
+  test("every string is looked for on the screen by a case", () => {
     const cases = suites
       .filter(([name]) => /\.test\.tsx$|m5b-fixtures/.test(name))
       .map(([, text]) => text.replace(/\bhides\((?:[^()]|\([^()]*\))*\)/g, ""))
       .join("\n");
-    const unasked = Object.keys(M5).filter(
-      (id) =>
-        !id.startsWith("TL-") &&
-        !NOT_YET.includes(id) &&
-        !cases.includes(`"${id}"`),
-    );
+    const unasked = Object.keys(M5).filter((id) => !cases.includes(`"${id}"`));
     expect(unasked).toEqual([]);
   });
 });

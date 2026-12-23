@@ -481,7 +481,9 @@ describe("T-M5-11 what each page reads (LD1)", () => {
     const s = await open5();
     s.fr.calls.length = 0;
     await go(s);
-    const all = named2(s).filter((m) => !/checkCodeRefs|cancelCheck/.test(m));
+    const all = named2(s).filter(
+      (m) => !/checkCodeRefs|cancelCheck|counts/.test(m),
+    );
     expect(all[0]).toBe("memory.getStatus");
     expect(all.slice(1).toSorted()).toEqual(wanted.toSorted());
   });
@@ -846,10 +848,12 @@ describe("T-M5-17 disconnected (LD6, LD8)", () => {
     s.fr.calls.length = 0;
     await reconnect(s);
     await h.fail(refuse("cancelled"));
-    expect(memoryCalls(s)).toEqual([
+    expect(memoryCalls(s).filter((m) => m !== "memory.chatNotices")).toEqual([
       "memory.getStatus",
       "memory.graph",
       "memory.checkCodeRefs",
+      "memory.counts",
+      "memory.counts",
     ]);
     expect(must(sent(s, "memory.checkCodeRefs")[0]).checkId).not.toBe(checkId);
   });
@@ -1065,7 +1069,7 @@ describe("T-M5-19 reads that fail (LD7, PB5)", () => {
       working(s, method);
       s.fr.calls.length = 0;
       await tap(btn(c("LD-5")));
-      const all = memoryCalls(s).filter((m) => m !== "memory.checkCodeRefs");
+      const all = memoryCalls(s).filter((m) => !/checkCodeRefs|counts/.test(m));
       expect(all[0]).toBe("memory.getStatus");
       expect(all.slice(1).toSorted()).toEqual(WHOLE[method]);
     },

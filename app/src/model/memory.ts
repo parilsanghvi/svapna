@@ -1,6 +1,9 @@
 // The Memory page's state, and what a screen works out from memory's answers (M5 PG, LD, TR, ND, HC).
 import type { DiffEntry } from "../generated/DiffEntry";
 import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
+import type { MemoryChatNotice } from "../generated/MemoryChatNotice";
+import type { MemoryCount } from "../generated/MemoryCount";
+import type { MemoryCountsResult } from "../generated/MemoryCountsResult";
 import type { MemoryDeletePreviewResult } from "../generated/MemoryDeletePreviewResult";
 import type { MemoryDeletedItem } from "../generated/MemoryDeletedItem";
 import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
@@ -9,6 +12,7 @@ import type { MemoryItem } from "../generated/MemoryItem";
 import type { MemoryLink } from "../generated/MemoryLink";
 import type { MemoryLive } from "../generated/MemoryLive";
 import type { MemoryNodeResult } from "../generated/MemoryNodeResult";
+import type { MemoryNoticeState } from "../generated/MemoryNoticeState";
 import type { MemoryOutsideEntry } from "../generated/MemoryOutsideEntry";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryRefState } from "../generated/MemoryRefState";
@@ -25,6 +29,7 @@ import {
   HISTORY_COPY,
   KIND_LABEL,
   LIST_COPY,
+  NODE_COPY,
   LOAD_COPY,
   NOT_CHECKED,
   OUTSIDE_COPY,
@@ -82,9 +87,16 @@ export function formPage(
   };
 }
 
+// TL3: what was pressed in a chat, so Back can put focus on it again; `row` is its row's id.
+export interface ChatPlace {
+  chatId: string;
+  row: string;
+  key: string;
+}
+
 // PG3: what was open before Memory; a settings page keeps its own way back.
 export type MemoryOrigin =
-  | { kind: "chat" }
+  | { kind: "chat"; place: ChatPlace | null }
   | { kind: "settings"; projectId: string; back: SettingsReturn }
   | { kind: "form" }
   | { kind: "start" };
@@ -153,6 +165,15 @@ export const NO_CHECK: RefCheck = {
   tips: [],
 };
 
+// LD2, TR6: `own` is the page's scope, `user` what a project's list adds for the user's memories.
+export interface UseCounts {
+  phase: "none" | "due" | "running" | "done" | "failed";
+  own: MemoryCountsResult | null;
+  user: MemoryCountsResult | null;
+}
+
+export const NO_COUNTS: UseCounts = { phase: "none", own: null, user: null };
+
 // One page in Back's history, with what it needs to come back as it was left (PG3).
 export interface MemoryVisit {
   key: number;
@@ -169,6 +190,7 @@ export interface MemoryVisit {
   data: PageData | null;
   error: PageError | null;
   refs: RefCheck;
+  counts: UseCounts;
   entries: ReadonlyMap<string, DeletedEntry>;
 }
 
@@ -270,6 +292,7 @@ export interface MemoryState {
   lost: boolean;
   still: boolean;
   said: { n: number; text: string; atOnce: boolean } | null;
+  notices: ReadonlyMap<string, ReadonlyMap<string, MemoryNoticeState>>;
 }
 
 export const NO_MEMORY: MemoryState = {
@@ -285,6 +308,7 @@ export const NO_MEMORY: MemoryState = {
   lost: false,
   still: false,
   said: null,
+  notices: new Map(),
 };
 
 // HC4: how many changes open by themselves.
@@ -325,6 +349,19 @@ export function canRead(status: MemoryStatus | null): boolean {
 export function gitIsWhy(status: MemoryStatus): boolean {
   const kind = status.reason?.kind;
   return kind === "gitMissing" || kind === "gitTooOld";
+}
+
+// SN5, SN6: the tasks a chat says something under, by id.
+export function taskNotices(
+  notices: readonly MemoryChatNotice[],
+): Map<string, MemoryNoticeState> {
+  return new Map(
+    notices
+      .filter(
+        (n) => n.reasonKind !== "gitMissing" && n.reasonKind !== "gitTooOld",
+      )
+      .map((n) => [n.taskId, n.state]),
+  );
 }
 
 // SN4, SN6: the notice a chat with no task yet shows.
@@ -517,6 +554,89 @@ export function staleIds(check: RefCheck): ReadonlySet<string> {
   return new Set(check.refs.filter((r) => r.stale).map((r) => r.id));
 }
 
+export interface Use {
+  tasks: number;
+  count: Omit<MemoryCount, "id">;
+}
+
+// TR6: a memory's numbers come only from its own scope's answer.
+function answerFor(
+  { scope, counts }: MemoryVisit,
+  item: { scope: MemoryScope },
+): MemoryCountsResult | null {
+  return sameScope(item.scope, scope)
+    ? counts.own
+    : item.scope.kind === "user"
+      ? counts.user
+      : null;
+}
+
+// TR6, ND5: one with no use has zeros; a scope with no finished task has no numbers at all.
+export function useOf(
+  visit: MemoryVisit,
+  item: { id: string; scope: MemoryScope },
+): Use | null {
+  const answer = answerFor(visit, item);
+  return answer === null || answer.tasks === 0
+    ? null
+    : {
+        tasks: answer.tasks,
+        count: answer.items.find((c) => c.id === item.id) ?? {
+          shown: 0,
+          listed: 0,
+          opened: 0,
+          declared: 0,
+        },
+      };
+}
+
+// TR6, TR-11: a row's numbers; a user memory on a project's list names its own count of tasks.
+export function useLine(
+  visit: MemoryVisit,
+  item: { id: string; scope: MemoryScope },
+): string | null {
+  const use = useOf(visit, item);
+  return use === null ? null : useText(visit, item, use);
+}
+
+function useText(
+  visit: MemoryVisit,
+  item: { scope: MemoryScope },
+  { tasks, count: { opened, declared } }: Use,
+): string {
+  return `${LIST_COPY.used(opened, declared)}${
+    sameScope(item.scope, visit.scope) ? "" : LIST_COPY.inAll(tasks)
+  }`;
+}
+
+// TR6: about as long as the numbers, to keep their place.
+const ROOM: Use = {
+  tasks: 50,
+  count: { shown: 9, listed: 9, opened: 9, declared: 9 },
+};
+
+// TR6: a row's room follows its own scope, and stays after a failed read, so that no row moves.
+export function lineRoom(
+  visit: MemoryVisit,
+  item: { scope: MemoryScope },
+): string | null {
+  return answerFor(visit, item) === null ? useText(visit, item, ROOM) : null;
+}
+
+// ND-13, ND-14: a memory's own page, where one for all projects says that its numbers cover them all.
+export function usedText(
+  { scope }: MemoryVisit,
+  { tasks, count }: Use,
+): string {
+  const text = NODE_COPY.used(tasks, count);
+  return scope.kind === "user" ? `${text} ${NODE_COPY.usedAll}` : text;
+}
+
+export function useRoom(visit: MemoryVisit): string | null {
+  const { phase, own } = visit.counts;
+  return own === null && phase !== "failed" ? usedText(visit, ROOM) : null;
+}
+
 // TR8: what the list says of its code check.
 export function checkLine(check: RefCheck): "running" | "failed" | null {
   if (check.phase === "due" || check.phase === "running") {
@@ -659,7 +779,12 @@ export function versionOpens(v: MemoryVersion): boolean {
   return v.state === "present" && typeof v.at === "string";
 }
 
-// P1.2 D4, ES9: an id is a link only in its closed form.
+// M1 F3, ES9: an id is a link only in its closed form.
+export function isMemoryId(id: string): boolean {
+  return /^[0-9a-hjkmnp-tv-z]{8}$/.test(id);
+}
+
+// P1.2 D4, ES9: the same for a project's.
 export function isProjectId(id: string): boolean {
   return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
 }

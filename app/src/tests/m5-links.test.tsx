@@ -12,6 +12,7 @@ import {
   H1,
   HELD,
   P1,
+  P1_GRAPH,
   PROB,
   type S5,
   U1,
@@ -441,7 +442,7 @@ describe("T-M5-135 Group under a new heading", () => {
     await fill("Group", "Its summary.", "Its hint.");
     await tap(save());
     const p = only(s, "memory.group");
-    expect((p.entries as string[]).toSorted()).toEqual([H1, U1].toSorted());
+    expect(p.entries).toEqual([H1, U1]);
     expect({ ...p, entries: [] }).toEqual({
       base: C1,
       scope: P1,
@@ -453,6 +454,20 @@ describe("T-M5-135 Group under a new heading", () => {
     });
     expect(text(h1())).toBe(c("PG-4", { name: "alpha" }));
     shows(memory(), "Group");
+  });
+
+  it("sends them in the order they have by then", async () => {
+    const s = await openB();
+    await toGroup();
+    for (const id of [U1, A1, H1]) {
+      await tap(tickOf(titleOf(id)));
+    }
+    await fill("Group", "Its summary.", "Its hint.");
+    await elsewhere(s, () => {
+      s.setGraph({ ...P1_GRAPH, root: open(A1, U1, H1) });
+    });
+    await tap(save());
+    expect(only(s, "memory.group").entries).toEqual([A1, U1, H1]);
   });
 
   it("offers H1's open links from its page", async () => {

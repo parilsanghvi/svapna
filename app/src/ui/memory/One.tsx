@@ -18,6 +18,9 @@ import {
   itemsOf,
   notSettled,
   refLines,
+  useOf,
+  useRoom,
+  usedText,
   sameScope,
   versionOpens,
 } from "../../model/memory";
@@ -283,6 +286,27 @@ function Facts({ rows }: { rows: readonly [string, ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+// ND5, ND-13: its place is kept while the numbers are read, so History doesn't move when they come.
+function Used({ visit, id }: { visit: MemoryVisit; id: string }) {
+  const use = useOf(visit, { id, scope: visit.scope });
+  const room = useRoom(visit);
+  if (use === null) {
+    return room === null ? null : (
+      <div
+        className="memory-use-room"
+        data-head={NODE_COPY.use}
+        data-room={room}
+      />
+    );
+  }
+  return (
+    <section>
+      <h2>{NODE_COPY.use}</h2>
+      <p className="memory-use">{usedText(visit, use)}</p>
+    </section>
   );
 }
 
@@ -667,6 +691,7 @@ export function OneMemory({
         )}
       </section>
       <CodeRefs store={store} node={node} visit={now === null ? null : visit} />
+      {now !== null && <Used visit={visit} id={node.id} />}
       <Evidence store={store} node={node} />
       {history !== null && (
         <section>
