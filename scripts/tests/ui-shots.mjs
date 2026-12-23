@@ -13,11 +13,69 @@ const { values } = parseArgs({
   },
 });
 
+// UI-1 LY1 (U1-01): returns what breaks the rule on a page with a running answer and a queued message.
+function paneFits({ cut }) {
+  const wrong = [];
+  const view = document.documentElement;
+  const main = document.querySelector(".main");
+  for (const [name, el] of [
+    ["page", view],
+    ["body", document.body],
+    ["main pane", main],
+  ]) {
+    if (el.scrollWidth > el.clientWidth) {
+      wrong.push(`${name} scrolls: ${el.scrollWidth} > ${el.clientWidth}`);
+    }
+  }
+  const right = main.getBoundingClientRect().right;
+  if (right > view.clientWidth) {
+    wrong.push(`main pane ends at ${right}`);
+  }
+  for (const name of ["Stop", "Edit", "Remove"]) {
+    const found = [...main.querySelectorAll("button")].filter(
+      (b) => b.textContent.trim() === name,
+    );
+    if (found.length !== 1) {
+      wrong.push(`${name}: ${found.length} buttons`);
+      continue;
+    }
+    const box = found[0].getBoundingClientRect();
+    const inside =
+      box.width > 0 &&
+      box.height > 0 &&
+      box.left >= 0 &&
+      box.top >= 0 &&
+      box.right <= view.clientWidth &&
+      box.bottom <= view.clientHeight;
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    if (!inside || !found[0].contains(hit)) {
+      wrong.push(`${name} is not wholly in view: ${JSON.stringify(box)}`);
+    }
+  }
+  const path = document.querySelector(".chat-header .chat-path");
+  const isCut = path.scrollWidth > path.clientWidth;
+  const dots = getComputedStyle(path).textOverflow === "ellipsis";
+  if (cut !== undefined && (isCut !== cut || (cut && !dots))) {
+    wrong.push(`path cut: ${isCut}, ellipsis: ${dots}, expected ${cut}`);
+  }
+  return wrong;
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
   { name: "03-shell", s: "shell", w: 1440, h: 900 },
-  { name: "04-running", s: "running", w: 1440, h: 900 },
+  {
+    name: "04-running",
+    s: "running",
+    w: 1440,
+    h: 900,
+    check: paneFits,
+    arg: { cut: false },
+  },
   { name: "05-stopped", s: "stopped", w: 1440, h: 900 },
   { name: "06-notices", s: "notices", w: 1440, h: 900 },
   { name: "07-empty", s: "empty", w: 1440, h: 900 },
@@ -70,9 +128,94 @@ const SHOTS = [
   { name: "48-review-loaded", s: "review-open", w: 1440, h: 1300 },
   { name: "49-review-one-failed", s: "review-failed", w: 1440, h: 1300 },
   { name: "50-review-left-out", s: "review-left-out", w: 1440, h: 1300 },
-  { name: "51-long-small", s: "long", w: 720, h: 480 },
-  { name: "52-long-narrow", s: "long", w: 1000, h: 800 },
-  { name: "53-long", s: "long", w: 1440, h: 900 },
+  {
+    name: "51-long-small",
+    s: "long",
+    w: 720,
+    h: 480,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "52-long-narrow",
+    s: "long",
+    w: 1000,
+    h: 800,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "53-long",
+    s: "long",
+    w: 1440,
+    h: 900,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "54-long-text-small",
+    s: "long-text",
+    w: 720,
+    h: 480,
+    check: paneFits,
+    arg: {},
+  },
+  {
+    name: "55-long-text-narrow",
+    s: "long-text",
+    w: 1000,
+    h: 800,
+    check: paneFits,
+    arg: {},
+  },
+  {
+    name: "56-long-text",
+    s: "long-text",
+    w: 1440,
+    h: 900,
+    check: paneFits,
+    arg: {},
+  },
+  {
+    name: "57-long-path-small",
+    s: "long-path",
+    w: 720,
+    h: 480,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "58-long-path-narrow",
+    s: "long-path",
+    w: 1000,
+    h: 800,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "59-long-path",
+    s: "long-path",
+    w: 1440,
+    h: 900,
+    check: paneFits,
+    arg: { cut: true },
+  },
+  {
+    name: "60-running-small",
+    s: "running",
+    w: 720,
+    h: 480,
+    check: paneFits,
+    arg: {},
+  },
+  {
+    name: "61-running-narrow",
+    s: "running",
+    w: 1000,
+    h: 800,
+    check: paneFits,
+    arg: {},
+  },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
@@ -110,6 +253,9 @@ try {
         document.documentElement.style.fontSize = size;
       }, shot.rootFont);
       await page.waitForTimeout(200);
+    }
+    if (shot.check !== undefined) {
+      errors.push(...(await page.evaluate(shot.check, shot.arg)));
     }
     const file = join(values.out, `${shot.name}.png`);
     await page.screenshot({ path: file });

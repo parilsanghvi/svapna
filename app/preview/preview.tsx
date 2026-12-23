@@ -58,12 +58,16 @@ function info(
 // UI-1 LY1: a folder path and a queued message of 200 characters, neither with a space.
 const LONG_PATH = `E:\\${"long-folder-name-".repeat(12)}`.slice(0, 200);
 const LONG_TEXT = "unbroken".repeat(25);
+const longPath = ["long", "long-path"].includes(scenario);
+const longText = ["long", "long-text"].includes(scenario);
 
 const busy = [
   "chat",
   "shell",
   "running",
   "long",
+  "long-path",
+  "long-text",
   "gate",
   "gate-judge",
   "review-running",
@@ -100,7 +104,7 @@ const chats: ChatInfo[] = onboarding
     : [
         info(
           "c1",
-          scenario === "long" ? LONG_PATH : "E:\\svapna",
+          longPath ? LONG_PATH : "E:\\svapna",
           busy ? "running" : "idle",
           "2026-12-06T17:40:00Z",
           {
@@ -1065,7 +1069,7 @@ class MockRelay implements Relay {
           pendingAsk: ["chat", "shell", "check-ask"].includes(scenario),
           pendingReviewId: reviews ? "r1" : null,
         }),
-        ...(["running", "long"].includes(scenario)
+        ...(scenario === "running" || longPath || longText
           ? [
               note("chat.queueChanged", {
                 chatId,
@@ -1074,10 +1078,9 @@ class MockRelay implements Relay {
                     queueId: "q1",
                     spans: [
                       {
-                        text:
-                          scenario === "long"
-                            ? LONG_TEXT
-                            : "Also check the stream retry path in stream.rs while you're there",
+                        text: longText
+                          ? LONG_TEXT
+                          : "Also check the stream retry path in stream.rs while you're there",
                         origin: "typed",
                       },
                     ],
