@@ -125,7 +125,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
 - **TR5 Every memory can be reached:** M2 refuses one that isn't linked from the top (M2 LK5), so the tree needs no "other" section.
 - **TR6 Use** (Q16), M5c. With `memory.counts`, each row adds how many of the last finished tasks opened it and how many declared it, and one line above the list says how many tasks were counted (TR-11). A memory not in the answer shows zeros. For a user memory the numbers cover all projects. A user memory's numbers come only from the user-scope answer, and a project memory's only from its own project's answer. An id found in the other answer is ignored. On a project's list, a user memory's row names its own count of tasks. No flag, colour or advice. While loading or after a failure the numbers are absent, and nothing else changes.
 - **TR7 Buttons above the list:** Deleted memories (DL), and from M5b Add a memory (FM), Arrange the top level (LN1) and Group under a new heading (LN4). With no memories on the page at all, Arrange, Group and the filter are absent. Group and Arrange are off with an empty top level.
-- **TR8 The code check's line,** on a project's list only: TR-12 while it runs, nothing when it is done (announced after a press, KB5), or TR-13 with Check again. TR-13 shows when the check didn't finish, or answered with any reference `unchecked` for a cause other than `notCheckedYet`.
+- **TR8 The code check's line,** on a project's list only: TR-12 while it runs, nothing when it is done (announced after a press, KB5), or TR-13 with Check again. TR-13 shows when the check didn't finish, or answered with any reference `unchecked` for a cause other than `notCheckedYet` or `commitMissing`. A reference left unchecked only because its commit is gone was checked as far as it can be: the memory's page says so (ND-24, ND4), and the list has no mark for it (TR3).
 
 ## A memory's page (ND), M5a
 
@@ -136,7 +136,7 @@ No new Tauri command, file, local storage, timer or poll (O9 L2, L4). Existing p
   - `stale`: ND-22 or ND-23.
   - Otherwise, `atTip` is `present`: ND-21 with the branch. So a file found at the tip whose commit is gone shows ND-21 and ND-24.
   - No tip (no branch): `atCommit` `present` shows ND-21's second form; `pathMissing` shows ND-22's second form; `commitMissing` shows ND-24 alone.
-  - `unchecked`, at the tip or for the symbol: the line for its cause. "Found" shows only when the file and, if the reference has one, the symbol were both found. ND-31 is for `invalid` only.
+  - `unchecked`, at the tip or for the symbol: the line for its cause. For `commitMissing` that is ND-24, once, with no Check again. "Found" shows only when the file and, if the reference has one, the symbol were both found. ND-31 is for `invalid` only.
   - "Found" never shows for a reference whose only checked place is gone.
 
   `<branch>` is `tips.ref` without `refs/heads/`; a ref under `refs/remotes/` shows as `origin/<name>`. No `refs/` is ever shown.
@@ -603,6 +603,7 @@ From `m5-memory-view-tests.md`, SQ1 to SQ51, and `m1-memory-repo-tests.md`, Q42.
 | SQ51 A later part that can't be read | HC6 |
 | Six points from M5a's code (Fable, 23 Dec) | PG3, LD6, TR8, HC9, UN2, KB5, TR-13b, PB-60b |
 | Two more: Try again on a page, and the start check's count (Fable, 23 Dec) | LD7, UN1, UN2, KB5 |
+| A reference whose commit is gone, on the list (Fable, 23 Dec) | TR8, ND4, ND-24 |
 | M1 Q42 A version with no time | ND6 |
 
 ### The picture (Fable, 23 Dec)
@@ -744,7 +745,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | ND-21 | Reference state | Found on <branch>. / Found at its commit. | |
 | ND-22 | Stale, file | Out of date: this file isn't on <branch> any more. / Out of date: this file isn't there any more. | Q11 |
 | ND-23 | Stale, name | Out of date: <name> isn't in this file on <branch> any more. / Out of date: <name> isn't in this file. | Q11 |
-| ND-24 | `commitGone` | The commit it was recorded at isn't in this checkout. | A11 |
+| ND-24 | `commitGone`; cause `commitMissing` | The commit it was recorded at isn't in this checkout. | A11 |
 | ND-25 | `noCheckout`, `mismatched` | Not checked: svapna doesn't know where this project's folder is now. | |
 | ND-26 | `notGit` | Not checked: the project's folder isn't a git repository. | |
 | ND-27 | `gitMissing`, `gitTooOld` | Not checked: git is missing or too old. | |
