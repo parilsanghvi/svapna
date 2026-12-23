@@ -807,13 +807,13 @@ describe("S7 to S9: draft, checks and Save", () => {
       const add = async (value: string) => {
         await click(button(group(name), ADD));
         const last = must(
-          Array.from(group(name).querySelectorAll(".check-row, .glob-row")).at(
+          Array.from(group(name).querySelectorAll(".entry-form, .entry")).at(
             -1,
           ),
         );
         const [first, second] = last.querySelectorAll("textarea");
         await fill(must(first), value);
-        if (last.classList.contains("check-row")) {
+        if (last.classList.contains("entry-form")) {
           await fill(must(second), "x");
         }
       };

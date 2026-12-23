@@ -7,7 +7,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
 import { Confirm } from "./Confirm";
-import { FieldError } from "./Fields";
+import { FieldError } from "./parts/Field";
 
 // UI-1 DF4: opening a draft asks first when that would drop another one's edits.
 function useReview(store: AppStore, chatId: string) {
