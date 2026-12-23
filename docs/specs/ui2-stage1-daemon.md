@@ -1,6 +1,6 @@
 # Spec UI-2: stage 1 fixes that need the daemon
 
-**Status:** reviewed by Fable and by an independent model; not yet approved by Paril. Base: `a678305`.
+**Status:** approved by Paril on 23 Dec 2026, but for TL, whose call (TL-P1) is still open. Base: `a678305`.
 
 **Package:** batch 2 of 4 of the A+ plan's stages 1 and 2 ([plan](https://claude.ai/artifact/57YfnQH7fB4g2RKQGfC9QU)). **Issues:** #222, #166, #149, #100, #146, #148. **Decided design:** Paril's answers of 22 Dec 2026 on #222; his requests in the others. **Builds on:** [O3](o3-gate-runner.md), [O9](o9-app.md), [A3](a3-auto-flow.md), [P2.2](p2.2-workspace.md), [P2.5](p2.5-task-lifecycle.md), [UI-1](ui1-app-fixes.md).
 
@@ -54,7 +54,7 @@
 
 ## Tool labels (TL): #100
 
-- **TL1 In the app, not the daemon** (TL-P1, for Paril; changes #100's way, not its result). `toolCall` already carries its arguments, so the window can name the target itself: "Editing src/model.rs…", "Reading a.ts…", "Running pnpm test…", "Searching for useVirtualizer…". No protocol change.
+- **TL1 In the app, not the daemon** (TL-P1, still open; changes #100's way, not its result). `toolCall` already carries its arguments, so the window can name the target itself: "Editing src/model.rs…", "Reading a.ts…", "Running pnpm test…", "Searching for useVirtualizer…". No protocol change.
 - **TL2 Rules.** Each tool has its verb and its argument in TL-1's table. A path shows relative to the workspace as P2.6 P2 does and is cut from the front, so the file name stays; a command or pattern is cut at the end.
   - In this order: line breaks and tabs become spaces, then the cut to 60 whole characters, then escaping. One ellipsis at most at each end.
   - An argument that is missing, empty or not text, or a tool the window doesn't know, gives today's verb alone. Once the result arrives, the daemon's `display` replaces it, as today.
@@ -63,13 +63,13 @@
 ## Times (TM): #146
 
 - **TM1 Stored.** Each stored event, except `textDelta`, gets `storedAt` (RFC 3339, UTC), set by the store's own clock as it writes the line, to the second, so tests can pin it. The append hands it back, so the live event and the stored one always match. The store owns it as it owns `v` and `seq`: one in a body handed to it is dropped, and on reading it comes beside the body, not in it, so no reader passes it to a model by accident. `chat.event` and `chat.get` send it beside `seq`. An event from before this has none and shows no time.
-- **TM2 Shown** (TM-P1, for Paril). Recommended: the time ("14:05", in the PC's own format) shows quietly on each message of the user and on each task divider; an answer or a tool line shows its time on hover, and when focus is on a control in it. The time is when the message was sent, the answer or call began, or the task ended. The first row of each day, by the PC's own calendar, has the date above it, written out and never as "Today", so it needs no timer. The full date and time is in the tooltip.
+- **TM2 Shown** (TM-P1 (a), Paril, 23 Dec). The time ("14:05", in the PC's own format) shows quietly on each message of the user and on each task divider; an answer or a tool line shows its time on hover, and when focus is on a control in it. The time is when the message was sent, the answer or call began, or the task ended. The first row of each day, by the PC's own calendar, has the date above it, written out and never as "Today", so it needs no timer. The full date and time is in the tooltip.
 - **TM3** Times are for the user only. Nothing the model gets changes, so no request grows and no cached prefix moves.
 
 ## Unused chats (UC): #148
 
 - **UC1 Unused** means: kind `chat`, no `userMessage` stored or queued, no run going, and nothing typed in its composer. A copy still being made doesn't count: `chat.delete` stops it, as today.
-- **UC2 When** (UC-P1, for Paril). Recommended: when the user leaves it for another chat or a new one, and once at app start, after the first `chat.list`, for every chat in it with no `title` (the title is the first message, so no transcript is read, and `lastSeq` is never used, O9 C1) other than the one the window opens. New chat in the same folder, from an unused chat whose copy is ready or being made, stays on it instead of copying the folder again.
+- **UC2 When** (UC-P1 (a), Paril, 23 Dec). When the user leaves it for another chat or a new one, and once at app start, after the first `chat.list`, for every chat in it with no `title` (the title is the first message, so no transcript is read, and `lastSeq` is never used, O9 C1) other than the one the window opens. New chat in the same folder, from an unused chat whose copy is ready or being made, stays on it instead of copying the folder again.
 - **UC3 How** (amends P2.6 X1's confirmation and N1's "switching chats send nothing", for `ifUnused` only). The app sends `chat.delete { chatId, ifUnused: true }`, and `chat.delete`'s answer gains `deleted`.
   - The daemon checks for itself, holding the claim that keeps out a new message and a new subscriber for that chat. It answers `{ deleted: false }`, with nothing touched, when the chat holds a stored or queued message, a run is going, another connection has it open (only that window knows what is typed there), it isn't kind `chat`, or it is gone.
   - So a message sent at the same moment always wins. One sent while the copy is still being made has already started a run that waits (P2.2 W1).
@@ -113,9 +113,9 @@ One stack, daemon first, as O9's packages did. It takes the cargo slot when V2.4
 | FL-1 | and 20 more |
 | TL-1 | `edit_file`, `path`: Editing … / `write_file`, `path`: Writing … / `read_file`, `path`: Reading … / `list`, `path`: Listing … / `search`, `pattern`: Searching for … / `run_shell`, `command`: Running … |
 
-## Calls for Paril
+## Calls for Paril (answered 23 Dec 2026 with the recommended option, but for TL-P1)
 
-- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" and, on 6 December, left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Recommended: (a).
+- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" and, on 6 December, left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Open: Paril wants a single source of truth. The daemon already words and stores the finished line (`toolResult.display`), so (b) puts both lines' words in one place. Recommended now: (b).
 - **TM-P1 Where do times show?** (a) On your messages and task dividers always, on answers and tool lines on hover, with a date line per day. (b) On hover everywhere. (c) On every message always. Recommended: (a).
 - **UC-P1 When does an unused chat go?** (a) When you leave it, and at app start. (b) At app start only. Either way, a chat you typed in, or that another window has open, is never removed. The cost of (a): glance at another chat, and the empty one is gone and has to be made again. Recommended: (a), since (b) lets them pile up within a day.
 - **UI2-P1 The words.** The copy table above. Recommended: approve them, with any edits.
