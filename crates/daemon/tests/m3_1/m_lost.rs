@@ -188,6 +188,15 @@ async fn t98_every_failed_read() {
     let mut elsewhere = serde_json::to_value(&start).expect("json");
     elsewhere["commit"] = json!("ab".repeat(good.lab.mem.commit.to_string().len() / 2));
     let elsewhere: StartMemory = serde_json::from_value(elsewhere).expect("a record");
+    let live = good.lab.mem.commit;
+    let long = vec![b'm'; 64 * 1024];
+    let over = good
+        .lab
+        .raw_commit(good.lab.id_at(live, ""), &[live], &long);
+    let mut capped = serde_json::to_value(&start).expect("json");
+    capped["commit"] = json!(over.to_string());
+    let capped: StartMemory = serde_json::from_value(capped).expect("a record");
+    let good = Arc::new(good);
     let late: MemorySource = {
         let u = Arc::new(U::of("fails-late", &mem()));
         Arc::new(move || {
@@ -196,7 +205,7 @@ async fn t98_every_failed_read() {
             Some(u.lent())
         })
     };
-    let rows: [(&str, Option<MemorySource>, StartMemory); 6] = [
+    let rows: [(&str, Option<MemorySource>, StartMemory); 7] = [
         ("no reader", None, start.clone()),
         ("closed", Some(Arc::new(|| None)), start.clone()),
         (
@@ -206,10 +215,11 @@ async fn t98_every_failed_read() {
             }))),
             start.clone(),
         ),
+        ("a commit that isn't there", Some(lends(&good)), elsewhere),
         (
-            "a commit that isn't there",
-            Some(lends(&Arc::new(good))),
-            elsewhere,
+            "a commit whose files aren't all listed",
+            Some(lends(&good)),
+            capped,
         ),
         ("late", Some(late), start.clone()),
         (
