@@ -44,15 +44,6 @@
       "state": "readOnly"
     }
   },
-  "d-git-file-to-nowhere": {
-    "record": {
-      "attempts": 0,
-      "kind": "readOnly",
-      "message": "This folder isn't in a git repo, so svapna can read it but not change it.",
-      "reason": "notGit",
-      "state": "readOnly"
-    }
-  },
   "e-work-tree-elsewhere": {
     "record": {
       "attempts": 0,

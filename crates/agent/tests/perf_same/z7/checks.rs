@@ -69,6 +69,30 @@ fn with_config(key: &str, value: &str) -> Z {
     z
 }
 
+/// T-PERF-116 d: not recorded, since git 2.56 no longer calls this "not a git repository", so the reason follows the git in use.
+#[test]
+fn z7_any_116_git_file_to_nowhere() {
+    let z = Z::new("116d");
+    let gone = forward(&z.lab.base().join("gone"));
+    z.lab.put(".git", format!("gitdir: {gone}\n"));
+    let said = z.lab.hg_out(&z.lab.repo, &["rev-parse", "--git-dir"]);
+    assert!(!said.status.success(), "{said:?}");
+    let not_git = String::from_utf8_lossy(&said.stderr).contains("not a git repository");
+    let reason = if not_git {
+        ReadOnlyReason::NotGit
+    } else {
+        ReadOnlyReason::GitRefused
+    };
+    let name = "d-git-file-to-nowhere";
+    row(
+        &mut Map::new(),
+        name,
+        &z,
+        &z.lab.repo,
+        &Want::Reason(reason),
+    );
+}
+
 /// T-PERF-116: the first `rev-parse` with the top folder in it keeps every reason and every path.
 #[test]
 fn z7_gold_116_reasons() {
@@ -97,11 +121,6 @@ fn z7_gold_116_reasons() {
     let z = Z::new("116c");
     z.lab.put("a.txt", "one\n");
     check("c-no-repo", &z, &z.lab.repo, &not_git);
-
-    let z = Z::new("116d");
-    let gone = forward(&z.lab.base().join("gone"));
-    z.lab.put(".git", format!("gitdir: {gone}\n"));
-    check("d-git-file-to-nowhere", &z, &z.lab.repo, &not_git);
 
     let z = Z::new("116e");
     plain(&z.lab);
