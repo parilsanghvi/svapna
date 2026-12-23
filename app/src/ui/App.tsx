@@ -12,6 +12,8 @@ import { Composer } from "./Composer";
 import { DraftForm } from "./DraftForm";
 import { HeldConfigLine } from "./HeldConfig";
 import { OnboardingBar, SetupCard } from "./Onboarding";
+import { Button } from "./parts/Button";
+import { Notice } from "./parts/Notice";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
 import { Announcer } from "./Live";
@@ -93,8 +95,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             <Escaped text={info?.folder ?? ""} oneLine />
           </span>
           {info !== undefined && (
-            <button
-              type="button"
+            <Button
               className="new-here"
               aria-label="Another chat in this folder"
               title="New chat in this folder (Ctrl+Shift+N)"
@@ -104,7 +105,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
               }}
             >
               +
-            </button>
+            </Button>
           )}
           {warning !== undefined && (
             <span className="header-notice">
@@ -115,18 +116,13 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       </header>
       {queueNotice && (
-        <div className="notice">
+        <Notice
+          onDismiss={() => {
+            store.dismissQueueNotice(chatId);
+          }}
+        >
           Queued messages for this chat couldn't be read and were set aside.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
-              store.dismissQueueNotice(chatId);
-            }}
-          >
-            ×
-          </button>
-        </div>
+        </Notice>
       )}
       <ChatRows store={store} chatId={chatId} />
       <div className="below-rows">
@@ -170,16 +166,15 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
         {START_COPY.title}
       </h1>
       <p>{START_COPY.line}</p>
-      <button
-        type="button"
-        className="primary"
+      <Button
+        kind="primary"
         disabled={!connected}
         onClick={() => {
           void store.newChat();
         }}
       >
         New chat <span className="hint">Ctrl+N</span>
-      </button>
+      </Button>
     </div>
   );
 }
@@ -282,25 +277,23 @@ export function App({ store }: { store: AppStore }) {
         />
       )}
       <main className="main">
-        {connection === "reconnecting" && (
-          <div className="banner">Reconnecting…</div>
-        )}
+        {connection === "reconnecting" && <Notice>Reconnecting…</Notice>}
         {banner !== null && (
-          <div className="banner error">
+          <Notice
+            kind="problem"
+            onDismiss={() => {
+              store.dismissBanner();
+            }}
+          >
             {banner}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => {
-                store.dismissBanner();
-              }}
-            >
-              ×
-            </button>
-          </div>
+          </Notice>
         )}
         {deleteNotice !== null && (
-          <div className="banner">
+          <Notice
+            onDismiss={() => {
+              store.dismissDeleteNotice();
+            }}
+          >
             {deleteNotice.path === null ? (
               DELETE_COPY.later
             ) : (
@@ -315,16 +308,7 @@ export function App({ store }: { store: AppStore }) {
                 <CopyButton text={deleteNotice.path} />
               </>
             )}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => {
-                store.dismissDeleteNotice();
-              }}
-            >
-              ×
-            </button>
-          </div>
+          </Notice>
         )}
         {settings !== null ? (
           <SettingsPage key={settings} store={store} projectId={settings} />
