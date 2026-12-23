@@ -1268,6 +1268,8 @@ export const SIDEBAR_COPY = {
     n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
+  finished: "finished",
+  close: "Close",
 };
 
 export const DELETE_COPY = {

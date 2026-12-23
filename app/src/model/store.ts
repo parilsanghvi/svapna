@@ -241,6 +241,7 @@ export interface AppState {
   notice: string | null;
   noticeDismissed: boolean;
   sidebar: Record<string, SidebarEntry>;
+  finished: Readonly<Record<string, true>>;
   openChatId: string | null;
   workingSince: { chatId: string; at: number } | null;
   views: Record<string, ChatView>;
@@ -310,6 +311,7 @@ const initial: AppState = {
   notice: null,
   noticeDismissed: false,
   sidebar: {},
+  finished: {},
   openChatId: null,
   workingSince: null,
   views: {},
@@ -421,6 +423,8 @@ export class AppStore {
   private listInFlight = false;
   private readonly waitingSince = new Map<string, number>();
   private waitCounter = 0;
+  // UI-3 FD2: the chats this connection knows to be running.
+  private readonly runningNow = new Set<string>();
   private readonly deleting = new Set<string>();
   private readonly deletedIds = new Set<string>();
   private readonly seenAskIds = new Set<string>();
@@ -445,6 +449,10 @@ export class AppStore {
 
   private set(patch: Partial<AppState>): void {
     this.state = { ...this.state, ...patch };
+    const shown = this.shownChat();
+    if (shown !== null && this.state.finished[shown] === true) {
+      this.state.finished = without(this.state.finished, shown);
+    }
     for (const l of this.listeners) {
       l();
     }
@@ -566,9 +574,30 @@ export class AppStore {
     }
   }
 
+  // UI-3 FD2, FD3: only a live end sets the dot; a new run, a pill or the chat's deletion clears it.
+  private finishedAfter(
+    finished: AppState["finished"],
+    info: ChatInfo,
+    live: boolean,
+  ): AppState["finished"] {
+    const wasRunning = this.runningNow.has(info.chatId);
+    if (info.state === "running") {
+      this.runningNow.add(info.chatId);
+    } else {
+      this.runningNow.delete(info.chatId);
+    }
+    if (info.state !== "idle" || isWaiting(info)) {
+      return finished[info.chatId] === true
+        ? without(finished, info.chatId)
+        : finished;
+    }
+    return live && wasRunning ? { ...finished, [info.chatId]: true } : finished;
+  }
+
   // S9, C21: a fresh list rebuilds the sidebar, the key is checked, and the open chat catches up from its last seq.
   private onConnected(): void {
     this.listedSinceConnect = false;
+    this.runningNow.clear();
     this.cardConfigFor = null;
     this.draftLookFailed = false;
     this.draftLook?.done("dropped");
@@ -689,8 +718,17 @@ export class AppStore {
           modes[info.chatId] = { mode: info.mode, seq: info.lastSeq };
         }
       }
+      let finished: AppState["finished"] = Object.fromEntries(
+        Object.entries(this.state.finished).filter(
+          ([chatId]) => sidebar[chatId] !== undefined,
+        ),
+      );
+      for (const { info } of Object.values(sidebar)) {
+        finished = this.finishedAfter(finished, info, false);
+      }
       this.set({
         sidebar,
+        finished,
         modes,
         modePending,
         autoSkip,
@@ -823,6 +861,7 @@ export class AppStore {
     this.noteWaiting(p.chatId, isWaiting(info));
     this.set({
       workingSince: this.workingSince(p, known.info.state),
+      finished: this.finishedAfter(this.state.finished, info, true),
       sidebar: {
         ...this.state.sidebar,
         [p.chatId]: { info, source: "note" },
@@ -2048,10 +2087,14 @@ export class AppStore {
     this.revealFirst(this.waitingChats());
   }
 
+  private shownChat(): string | null {
+    const { mainView, openChatId } = this.state;
+    return mainView.kind === "chat" ? openChatId : null;
+  }
+
   // UI-1 SB5: the waiting chats but the one on screen.
   waitingElsewhere(): string[] {
-    const { mainView, openChatId } = this.state;
-    const shown = mainView.kind === "chat" ? openChatId : null;
+    const shown = this.shownChat();
     return this.waitingChats().filter((chatId) => chatId !== shown);
   }
 
@@ -2546,7 +2589,11 @@ export class AppStore {
     let sidebar = { ...this.state.sidebar };
     sidebar = without(sidebar, chatId);
     this.waitingSince.delete(chatId);
-    const patch: Partial<AppState> = { sidebar };
+    this.runningNow.delete(chatId);
+    const patch: Partial<AppState> = {
+      sidebar,
+      finished: without(this.state.finished, chatId),
+    };
     if (this.state.openChatId === chatId) {
       if (own) {
         patch.openChatId = null;

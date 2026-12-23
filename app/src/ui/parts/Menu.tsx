@@ -104,6 +104,16 @@ export function Menu({
       role="menu"
       aria-label={label}
       tabIndex={-1}
+      onBlur={(e) => {
+        const to = e.relatedTarget;
+        if (
+          to !== null &&
+          !e.currentTarget.contains(to) &&
+          opener()?.contains(to) !== true
+        ) {
+          onClose();
+        }
+      }}
     >
       {items.map((item) => (
         <button

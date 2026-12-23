@@ -44,7 +44,7 @@ export function Confirm({
       if (
         e.key !== "Escape" ||
         e.isComposing ||
-        document.querySelector('[role="menu"]') !== null
+        document.querySelector('[role="menu"], .sidebar.over') !== null
       ) {
         return;
       }

@@ -386,17 +386,20 @@ input[type="checkbox"] {
 }
 
 .main > .notice {
+  flex: none;
+  max-height: 30cqh;
+  overflow-y: auto;
   border-top: none;
   border-bottom: 1px solid var(--border);
 }
 
-.below-rows > .notice,
+.before-composer > .notice,
 .settings .notice {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
 
-.below-rows > .notice:not(.quiet),
+.before-composer > .notice:not(.quiet),
 .settings .notice:not(.quiet) {
   border-color: var(--border-field);
 }
@@ -479,6 +482,8 @@ input[type="checkbox"] {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-1);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow-y: auto;
 }
 
 .menu:focus {
@@ -499,6 +504,10 @@ input[type="checkbox"] {
 .menu [aria-checked="true"] > .icon {
   position: absolute;
   left: var(--space-1);
+}
+
+.settings-scroll :is(input, textarea, select, button) {
+  scroll-margin: var(--space-2);
 }
 
 @media (forced-colors: active) {
@@ -566,8 +575,36 @@ input[type="checkbox"] {
   overflow-y: auto;
 }
 
+.sidebar.over {
+  position: fixed;
+  z-index: var(--z-sidebar);
+  inset: 0 auto 0 0;
+  width: min(var(--sidebar-width), 100vw - 48px);
+}
+
+.under-sidebar {
+  position: fixed;
+  z-index: var(--z-sidebar);
+  inset: 0;
+  background: var(--scrim);
+}
+
+.rem-mark {
+  position: absolute;
+  width: 1rem;
+  height: 1rem;
+  visibility: hidden;
+}
+
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-2);
+}
+
 .new-chat {
-  margin: var(--space-3) var(--space-2);
+  flex: 1;
   text-align: left;
   display: flex;
   justify-content: space-between;
@@ -667,13 +704,27 @@ input[type="checkbox"] {
   color: inherit;
 }
 
+.chat-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.finished-dot {
+  flex: none;
+  position: relative;
+  border: 0.286rem solid var(--muted);
+  border-radius: 50%;
+}
+
 .chat-folder {
+  min-width: 0;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   margin-right: var(--hit-min);
-  line-height: var(--hit-min);
+  line-height: max(var(--hit-min), 1.4em);
 }
 
 .chat-meta {
@@ -707,6 +758,7 @@ input[type="checkbox"] {
 }
 
 .main {
+  container: main / size;
   grid-row: 1;
   display: flex;
   flex-direction: column;
@@ -715,6 +767,7 @@ input[type="checkbox"] {
 }
 
 .chat {
+  container: chat / size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -747,7 +800,7 @@ input[type="checkbox"] {
 
 .chat-header .ws-line {
   flex: 1 1 0;
-  min-width: 14rem;
+  min-width: min(14rem, 45%);
   overflow-wrap: anywhere;
 }
 
@@ -757,9 +810,10 @@ input[type="checkbox"] {
 }
 
 .rows-pane {
+  container: rows / size;
   position: relative;
   display: flex;
-  flex: 1;
+  flex: 1 1 3rem;
   min-height: 0;
 }
 
@@ -842,6 +896,7 @@ input[type="checkbox"] {
 .row {
   padding: var(--space-2) 0;
   line-height: var(--leading);
+  overflow-wrap: break-word;
 }
 
 .row.user {
@@ -1022,6 +1077,17 @@ input[type="checkbox"] {
   font-style: italic;
 }
 
+.before-composer {
+  flex: 0 1000 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+
+.before-composer:not(:empty) {
+  min-height: 2.25rem;
+}
+
 .below-rows {
   flex: none;
   overflow: hidden;
@@ -1081,8 +1147,9 @@ input[type="checkbox"] {
 
 .queued {
   list-style: none;
-  margin: 0 0 var(--space-2);
-  padding: 0;
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-4) 0;
+  max-width: calc(var(--content-width) + 2 * var(--space-4));
 }
 
 .queued li {
@@ -1139,6 +1206,26 @@ input[type="checkbox"] {
 .conn.error,
 .conn.died {
   color: var(--danger);
+}
+
+.status-line > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.status-line > :is(.usage, .version, .badge) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-line > .usage {
+  flex-shrink: 10000000000;
+}
+
+.status-line > .version {
+  flex-shrink: 100000;
 }
 
 .status-notices {
@@ -1401,6 +1488,25 @@ input[type="checkbox"] {
   margin-bottom: var(--space-2);
 }
 
+.ask-foot.pinned {
+  position: sticky;
+  bottom: var(--space-2);
+}
+
+.ask-foot.pinned::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--space-2)) 0;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+
+.ask-foot.pinned .ask-rule {
+  max-height: 2lh;
+  overflow-y: auto;
+}
+
 .ask-rule code,
 .ask-folded code,
 .ask-text code {
@@ -1451,6 +1557,10 @@ input[type="checkbox"] {
   color: var(--muted);
   text-decoration: underline;
   font-size: var(--text-xs);
+}
+
+.ws-peek {
+  display: none;
 }
 
 .ws-details {
@@ -1539,13 +1649,30 @@ hr.task-start {
   max-width: calc(100vw - var(--sidebar-width) - 4 * var(--space-4));
 }
 
+.no-sidebar .mode-menu {
+  max-width: calc(100vw - 4 * var(--space-4));
+}
+
 .composer .mode.pending {
   color: var(--muted);
 }
 
+.chat-item {
+  anchor-name: --row;
+  anchor-scope: --row;
+}
+
 .row-menu {
-  right: var(--space-2);
-  top: 100%;
+  position: fixed;
+  position-anchor: --row;
+  top: calc(anchor(top) + var(--hit-min) + var(--space-1));
+  right: anchor(right);
+  position-try-fallbacks: --above-row;
+}
+
+@position-try --above-row {
+  top: auto;
+  bottom: max(var(--space-1), anchor(bottom));
 }
 
 .rules-changes {
@@ -1555,7 +1682,7 @@ hr.task-start {
 
 .held-changes {
   margin: var(--space-1) 0;
-  padding-left: var(--space-5);
+  padding-left: 1.5em;
   max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
 }
@@ -1584,6 +1711,10 @@ hr.task-start {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.settings-scroll {
+  display: contents;
 }
 
 .settings-head {
@@ -1636,8 +1767,8 @@ hr.task-start {
   font-size: var(--text-xs);
 }
 
-.below-rows > .held-line,
-.below-rows > .setup-card {
+.before-composer > .held-line,
+.before-composer > .setup-card {
   width: calc(100% - 2 * var(--space-4));
   max-width: var(--content-width);
   margin: var(--space-2) auto 0;
@@ -1821,5 +1952,90 @@ hr.task-start {
 
   .esc {
     border-color: CanvasText;
+  }
+}
+
+/* UI-3 NL5: in a low window the start text goes first, then the workspace line, then the composer's extra rows. */
+@container rows (height < 7rem) {
+  .new-chat-text {
+    display: none;
+  }
+}
+
+@container chat (height < 20.5rem) {
+  .new-chat-text {
+    display: none;
+  }
+
+  .chat-header {
+    max-height: 40cqh;
+    overflow-y: auto;
+  }
+
+  .chat-header .ws-line:is(.read-only, .copy-line):not(.open) {
+    flex: none;
+    min-width: 0;
+  }
+
+  .ws-line.read-only:not(.open),
+  .ws-line.copy-line:not(.open) > :not(.ws-toggle) {
+    display: none;
+  }
+
+  .ws-peek {
+    display: inline;
+  }
+
+  .composer-text {
+    max-height: max(1lh, min(10lh, 40vh, 100cqh - 11rem));
+  }
+
+  .before-composer:not(:empty) ~ .below-rows .composer-text {
+    max-height: max(1lh, min(10lh, 40vh, 100cqh - 14rem));
+  }
+}
+
+@container main (height < 40rem) {
+  .settings-scroll {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+    container: page / size;
+  }
+
+  .settings-head,
+  .settings-body {
+    overflow: visible;
+  }
+
+  .held-config:has(> .held-changes) {
+    display: flex;
+    flex-direction: column;
+    max-height: 100cqh;
+  }
+
+  .held-config > * {
+    flex: none;
+  }
+
+  .held-config > .held-text {
+    flex: 0 1 auto;
+    min-height: 2lh;
+    overflow-y: auto;
+  }
+
+  .held-config > .held-changes {
+    flex: 0 1000 auto;
+    min-height: 2lh;
+    max-height: 50vh;
+  }
+
+  .held-config .actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    padding-bottom: var(--space-1);
   }
 }

@@ -56,6 +56,7 @@ function info(
 }
 
 // UI-1 LY1: a folder path and a queued message of 200 characters, neither with a space.
+const manyCandidates = scenario === "project-question-20";
 const LONG_PATH = `E:\\${"long-folder-name-".repeat(12)}`.slice(0, 200);
 const LONG_TEXT = "unbroken".repeat(25);
 const longPath = ["long", "long-path"].includes(scenario);
@@ -63,27 +64,35 @@ const longText = ["long", "long-text"].includes(scenario);
 
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
+const manyChats = scenario === "many-chats";
+// UI-3 U3-90: one word of 300 characters, for each place a long word can stand.
+const LONG_WORD = "unbroken".repeat(38).slice(0, 300);
 const LONG_COMMAND = Array.from(
   { length: 40 },
   (_, i) => `python tools/x.py --step ${String(i + 1)}`,
 ).join("\n");
 
-const busy = [
-  "chat",
-  "shell",
-  "running",
-  "long",
-  "long-path",
-  "long-text",
-  "gate",
-  "gate-judge",
-  "review-running",
-  "check-ask",
-  "scroll",
-  "init",
-  "many-notices",
-  "long-chat-live",
-].includes(scenario);
+const busy =
+  [
+    "chat",
+    "shell",
+    "running",
+    "long",
+    "long-path",
+    "long-text",
+    "gate",
+    "gate-judge",
+    "review-running",
+    "check-ask",
+    "scroll",
+    "init",
+    "many-notices",
+    "long-chat-live",
+    "waiting-two",
+    "waiting-long",
+    "status-long",
+    "long-content",
+  ].includes(scenario) || scenario.startsWith("ask-tall");
 const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
 const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
@@ -119,8 +128,11 @@ const chats: ChatInfo[] = onboarding
           busy ? "running" : "idle",
           "2026-12-06T17:40:00Z",
           {
-            pendingAsk: ["chat", "init"].includes(scenario),
-            openTask: !scenario.startsWith("review"),
+            pendingAsk:
+              ["chat", "init"].includes(scenario) ||
+              scenario.startsWith("ask-tall"),
+            openTask:
+              !scenario.startsWith("review") && scenario !== "new-ready",
             pendingReviewId: reviews ? "r1" : null,
           },
         ),
@@ -142,7 +154,7 @@ const chats: ChatInfo[] = onboarding
         info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
           workspaceState: "readOnly",
         }),
-        ...Array.from({ length: scroll ? 40 : 0 }, (_, i) =>
+        ...Array.from({ length: scroll ? 40 : manyChats ? 60 : 0 }, (_, i) =>
           info(
             `s${String(i)}`,
             `D:\\work\\repo-${String(i)}`,
@@ -286,6 +298,24 @@ if (longNames.length > 0) {
       })),
     },
   ];
+}
+
+// UI-3 U3-83: a judge's reason of 200 lines.
+if (scenario === "gate-card-judge") {
+  FAILED_GATE.layers.push({
+    layer: "completion",
+    state: "failed",
+    checks: [],
+    verdict: {
+      result: "notDone",
+      model: "judge",
+      source: "completionJudge",
+      reasons: Array.from(
+        { length: 200 },
+        (_, i) => `Reason line ${String(i + 1)}.`,
+      ).join("\n"),
+    },
+  });
 }
 
 const PASSED_GATE: TaskGate = {
@@ -645,8 +675,64 @@ function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
       text: `diff --git a/${p.path} b/${p.path}\nold mode 100644\nnew mode 100755\n`,
     };
   }
+  if (scenario === "review-tall") {
+    return {
+      ...base,
+      text: PATCH + "+ added line\n".repeat(300) + `+${"wide ".repeat(80)}\n`,
+    };
+  }
   return { ...base, text: PATCH, cut: p.path.startsWith("tests/") };
 }
+
+// UI-3 U3-85 to U3-89: a 60-line command with a long reason; its rule is "none", "word" (1,000 characters with no space, in the reason too) or some words.
+const TALL_COMMAND = Array.from(
+  { length: 60 },
+  (_, i) => `node tools/step.mjs --number ${String(i + 1)}`,
+).join("\n");
+
+function tallRule(rule: string): string | null {
+  return rule === "none"
+    ? null
+    : rule === "word"
+      ? `run ${HOSTILE.replaceAll(" ", "")}`.padEnd(1000, "w")
+      : `run node${" tool".repeat(Number(rule))}`;
+}
+
+function tallAsk(rule: string): ChatEvent {
+  const alwaysAllow = tallRule(rule);
+  return {
+    type: "permissionAsked",
+    askId: "tall1",
+    callId: "k4",
+    tool: "run_shell",
+    summary: TALL_COMMAND,
+    reasons: ["defaultAsk"],
+    alwaysAllow,
+    offers:
+      alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
+    description:
+      rule === "word"
+        ? "reason-".padEnd(1000, "w")
+        : "Run each step in turn. ".repeat(12).trim(),
+  };
+}
+
+// UI-3 U3-90: what is longer than any column.
+const LONG_CONTENT = `A word: ${LONG_WORD}
+
+A path: E:\\${"deep-folder\\".repeat(28)}
+
+A link: https://example.com/${"part/".repeat(56)}
+
+\`\`\`text
+${"code ".repeat(80)}
+\`\`\`
+
+| ${Array.from({ length: 12 }, (_, i) => `column ${String(i)}`).join(" | ")} |
+| ${Array.from({ length: 12 }, () => "---").join(" | ")} |
+| ${Array.from({ length: 12 }, () => "some words here").join(" | ")} |`;
 
 // UI-3 U3-43 to U3-48: 200 turns; the last one is still open.
 function longChat(): ChatEvent[] {
@@ -712,6 +798,10 @@ function events(): ChatEvent[] {
   if (scenario.startsWith("long-chat")) {
     return longChat();
   }
+  // UI-3 U3-77: a new chat whose private copy is ready.
+  if (scenario === "new-ready") {
+    return [];
+  }
   if (/^(gate|review)/.test(scenario)) {
     return gateEvents();
   }
@@ -775,7 +865,12 @@ function events(): ChatEvent[] {
       type: "textDelta",
       messageId: "m2",
       partIndex: 0,
-      text: scenario === "table" ? ALIGNED_TABLE : LONG_MARKDOWN,
+      text:
+        scenario === "table"
+          ? ALIGNED_TABLE
+          : scenario === "long-content"
+            ? LONG_CONTENT
+            : LONG_MARKDOWN,
     },
     { type: "partEnd", messageId: "m2", partIndex: 0 },
     {
@@ -833,7 +928,10 @@ function events(): ChatEvent[] {
       messageId: "u2",
       spans: [
         {
-          text: "Now also make the backoff honour Retry-After from the response headers please, and add a test.",
+          text:
+            scenario === "long-content"
+              ? LONG_WORD
+              : "Now also make the backoff honour Retry-After from the response headers please, and add a test.",
           origin: "typed",
         },
       ],
@@ -859,14 +957,19 @@ function events(): ChatEvent[] {
               command: "git push --force origin HEAD:main && rm -rf target",
             },
           }
-        : scroll
-          ? { name: "run_shell", args: { command: LONG_COMMAND } }
+        : scroll || scenario.startsWith("ask-tall")
+          ? {
+              name: "run_shell",
+              args: { command: scroll ? LONG_COMMAND : TALL_COMMAND },
+            }
           : {
               name: "edit_file",
               args: {
                 path: "crates/daemon/src/model.rs",
                 oldString:
-                  "    let wait = backoff(attempt);\n    sleep(wait).await;",
+                  scenario === "long-content"
+                    ? "old ".repeat(100)
+                    : "    let wait = backoff(attempt);\n    sleep(wait).await;",
                 newString:
                   '    let wait = backoff(attempt, retry_after(&resp));\n    tracing::debug!(?wait, "rate limited");\n    sleep(wait).await;',
               },
@@ -949,6 +1052,9 @@ function events(): ChatEvent[] {
         },
       ],
     });
+  }
+  if (scenario.startsWith("ask-tall")) {
+    list.push(tallAsk(/^ask-tall-(.+)$/.exec(scenario)?.[1] ?? "80"));
   }
   if (scenario === "stopped") {
     list.push(
@@ -1037,7 +1143,9 @@ const CONFIG_STATUS: ProjectConfigStatusParams = {
   state:
     scenario === "settings-unreadable"
       ? "unreadable"
-      : scenario.startsWith("settings-held") || scenario === "held"
+      : ["settings-held", "held", "waiting-"].some((s) =>
+            scenario.startsWith(s),
+          )
         ? "changedOutside"
         : "ok",
   exists: !firstRun,
@@ -1148,6 +1256,15 @@ function installWorkspace(): Partial<ChatWorkspaceParams> {
   if (scenario === "installing") {
     return { state: "preparing", stage: "installing" };
   }
+  if (scenario === "read-only") {
+    return {
+      state: "readOnly",
+      reason: "notLocal",
+      kind: "readOnly",
+      path: null,
+      report: null,
+    };
+  }
   if (scenario === "installed") {
     return {
       install: {
@@ -1236,7 +1353,7 @@ class MockRelay implements Relay {
       case "rules.list":
         return Promise.resolve(RULES);
       case "chat.create":
-        return scenario === "project-question"
+        return projectAsked
           ? Promise.reject(
               Object.assign(new Error("projectAskPending"), {
                 code: -32602,
@@ -1348,12 +1465,39 @@ class MockRelay implements Relay {
           chatId,
           state,
           lastSeq: list.length,
-          pendingAsk: ["chat", "shell", "check-ask", "scroll", "init"].includes(
-            scenario,
-          ),
+          pendingAsk:
+            ["chat", "shell", "check-ask", "scroll", "init"].includes(
+              scenario,
+            ) || scenario.startsWith("ask-tall"),
           pendingReviewId: reviews ? "r1" : null,
         }),
-        ...(scenario === "running" || longPath || longText
+        ...(scenario.startsWith("waiting-")
+          ? [
+              note("chat.queueChanged", {
+                chatId,
+                pending: (scenario === "waiting-long"
+                  ? [
+                      Array.from(
+                        { length: 60 },
+                        (_, i) => `queued line ${String(i + 1)}`,
+                      ).join("\n"),
+                    ]
+                  : ["First", "Second"].map((n) =>
+                      `${n} waiting message. `.repeat(30).slice(0, 500),
+                    )
+                ).map((text, i) => ({
+                  queueId: `w${String(i)}`,
+                  spans: [{ text, origin: "typed" }],
+                })),
+                returned: [],
+                notice: "queueUnreadable",
+              }),
+            ]
+          : []),
+        ...(scenario === "running" ||
+        scenario === "long-content" ||
+        longPath ||
+        longText
           ? [
               note("chat.queueChanged", {
                 chatId,
@@ -1362,9 +1506,12 @@ class MockRelay implements Relay {
                     queueId: "q1",
                     spans: [
                       {
-                        text: longText
-                          ? LONG_TEXT
-                          : "Also check the stream retry path in stream.rs while you're there",
+                        text:
+                          scenario === "long-content"
+                            ? LONG_WORD
+                            : longText
+                              ? LONG_TEXT
+                              : "Also check the stream retry path in stream.rs while you're there",
                         origin: "typed",
                       },
                     ],
@@ -1408,7 +1555,10 @@ class MockRelay implements Relay {
         : { state: "connected", detail: { daemon: HELLO, notice: null } },
       daemon: HELLO,
       dataFolder: {
-        path: "E:\\svapna-home-dev",
+        path:
+          scenario === "status-long"
+            ? `E:\\${HOSTILE.replaceAll("/", "")}`.padEnd(120, "f")
+            : "E:\\svapna-home-dev",
         isDefault: scenario === "empty",
       },
       configWarning:
@@ -1428,10 +1578,11 @@ class MockRelay implements Relay {
         providers: [
           {
             provider: "gemini",
-            calls: 184,
-            inputTokens: 2_341_000,
-            cachedInputTokens: 1_120_000,
-            outputTokens: 48_200,
+            calls: scenario === "status-long" ? 7_654_321 : 184,
+            inputTokens: scenario === "status-long" ? 9_876_543 : 2_341_000,
+            cachedInputTokens:
+              scenario === "status-long" ? 8_765_432 : 1_120_000,
+            outputTokens: scenario === "status-long" ? 7_123_456 : 48_200,
           },
         ],
       },
@@ -1441,7 +1592,7 @@ class MockRelay implements Relay {
 
   attachEvents(onBatch: (batch: EventBatch) => void): Promise<void> {
     this.onBatch = onBatch;
-    if (scenario === "held") {
+    if (scenario === "held" || scenario.startsWith("waiting-")) {
       window.setTimeout(() => {
         this.push([note("projectConfig.status", CONFIG_STATUS)]);
       }, 50);
@@ -1499,6 +1650,29 @@ if (root === null) {
 }
 const relay = new MockRelay();
 const store = new AppStore(relay);
+let projectAsked = scenario.startsWith("project-question");
+function askProject(): void {
+  projectAsked = true;
+  relay.push([
+    note("project.ask", {
+      askId: "q1",
+      folder: "D:\\work\\notes",
+      candidates: [
+        { projectId: "p7", lastKnownPath: "D:\\work\\notes" },
+        { projectId: "p8", lastKnownPath: "E:\\old\\notes" },
+        ...Array.from({ length: manyCandidates ? 18 : 0 }, (_, i) => ({
+          projectId: `q${String(i)}`,
+          lastKnownPath:
+            `D:\\work\\${String(i)}-${"notes-folder-".repeat(16)}`.slice(
+              0,
+              200,
+            ),
+        })),
+      ],
+    }),
+  ]);
+  void store.newChatIn("D:\\work\\notes");
+}
 // Lets a layout check deliver a notification, or c1's next event, in the middle of its steps.
 Object.assign(window, {
   pushToApp: (method: string, params: unknown) => {
@@ -1519,8 +1693,15 @@ Object.assign(window, {
       },
     ]);
   },
+  askProject: () => {
+    askProject();
+    projectAsked = false;
+  },
   openChat: (chatId: string) => {
     store.openChat(chatId);
+  },
+  tallAsk: (rule: string, missed = false) => {
+    relay.add([tallAsk(rule)], missed);
   },
 });
 createRoot(root).render(<App store={store} />);
@@ -1532,6 +1713,7 @@ if (!["empty", "key", "died", "connect-error"].includes(scenario)) {
 }
 if (
   [
+    "review-tall",
     "review-open",
     "review-whole",
     "review-loading",
@@ -1569,20 +1751,8 @@ if (scenario === "auto-notice") {
     store.openProjectNotice(PROJECT, true);
   }, 300);
 }
-if (scenario === "project-question") {
-  window.setTimeout(() => {
-    relay.push([
-      note("project.ask", {
-        askId: "q1",
-        folder: "D:\\work\\notes",
-        candidates: [
-          { projectId: "p7", lastKnownPath: "D:\\work\\notes" },
-          { projectId: "p8", lastKnownPath: "E:\\old\\notes" },
-        ],
-      }),
-    ]);
-    void store.newChatIn("D:\\work\\notes");
-  }, 300);
+if (scenario.startsWith("project-question")) {
+  window.setTimeout(askProject, 300);
 }
 if (scenario === "deleted") {
   window.setTimeout(() => {

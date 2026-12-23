@@ -1,5 +1,9 @@
-// UI-3 IC3, IC4: one 120 ms fade, never in a hidden window or under reduced motion; it blocks no press.
-export function fadeIn(el: Element | null | undefined): void {
+// UI-3 IC3, IC4: opacity and position only, never in a hidden window or under reduced motion; it blocks no press.
+function enter(
+  el: Element | null | undefined,
+  from: Keyframe,
+  duration: number,
+): void {
   if (
     el === null ||
     el === undefined ||
@@ -9,5 +13,13 @@ export function fadeIn(el: Element | null | undefined): void {
   ) {
     return;
   }
-  el.animate([{ opacity: 0 }, {}], { duration: 120, easing: "ease-out" });
+  el.animate([from, {}], { duration, easing: "ease-out" });
+}
+
+export function fadeIn(el: Element | null | undefined): void {
+  enter(el, { opacity: 0 }, 120);
+}
+
+export function slideIn(el: Element | null | undefined): void {
+  enter(el, { transform: "translateX(-100%)" }, 200);
 }

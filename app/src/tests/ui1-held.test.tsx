@@ -158,7 +158,16 @@ describe("U1-47 one line in a chat (HC1, HC2)", () => {
     await holds(s, "p1", "changedOutside", three);
     const l = must(paneLine());
     expect(text(l)).toBe(`${COPY.HC1("alpha")} ${COPY.H10}`);
-    expect(text(l.nextElementSibling)).toBe(COPY.B2("alpha"));
+    const bar = must(
+      Array.from(document.querySelectorAll("p, div, span"))
+        .filter((e) => text(e).startsWith(COPY.B2("alpha")))
+        .at(-1),
+    );
+    const between = document.createRange();
+    between.setStartAfter(l);
+    between.setEndBefore(bar);
+    expect(between.toString()).toBe("");
+    expect(between.cloneContents().querySelector("button")).toBeNull();
   });
 
   test("U1-76 the project's name is escaped in both lines", async () => {
