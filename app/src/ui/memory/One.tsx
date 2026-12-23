@@ -514,8 +514,7 @@ function TopButtons({
           {WRITE_COPY.edit}
         </FormButton>
         <Button
-          disabled={off && !pinning}
-          aria-disabled={pinning}
+          aria-disabled={off || pinning}
           aria-describedby={
             refused === null ? about : `${id} ${about ?? ""}`.trim()
           }

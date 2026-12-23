@@ -1,5 +1,5 @@
 // Deleting a memory: what goes with it, read from the daemon first, and what becomes of what only it leads to (M5 DR2, DR3, DR6).
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { MemoryRef } from "../../generated/MemoryRef";
 import {
   type DeleteDialog as Dialog,
@@ -136,7 +136,7 @@ function Secrets({
   return titles.map(({ id, name }) => {
     const row = dialog.preview?.orphans.find((o) => o.id === id);
     return (
-      <div key={id} className="memory-secret">
+      <div key={id} tabIndex={-1} data-problem="" className="memory-secret">
         {id !== dialog.id && row !== undefined && (
           <div>
             <Sentence words={[{ title: row.title ?? id }]} />
@@ -177,13 +177,31 @@ export function DeleteDialog({
     s.memory.refused?.press === "delete" ? s.memory.refused.words : null,
   );
   const cancel = useRef<HTMLButtonElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const off = !connected || press !== null || !mayDelete(dialog);
+  const { problems, secrets } = dialog;
+  const seen = useRef(problems);
+  // KB5: after the user's own press, to the first thing in the way.
+  useLayoutEffect(() => {
+    if (seen.current !== problems) {
+      seen.current = problems;
+      const first = body.current?.querySelector<HTMLElement>("[data-problem]");
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView({ block: "nearest" });
+    }
+  }, [problems]);
+  useLayoutEffect(() => {
+    if (refused !== null && body.current !== null) {
+      body.current.scrollTop = body.current.scrollHeight;
+    }
+  }, [refused]);
   const close = () => {
     store.memory.closeDialog();
   };
   return (
     <Card title={REMOVE_COPY.title} initialFocus={cancel} onClose={close}>
-      <div className="memory-dialog-body">
-        {!dialog.secrets.has(dialog.id) && (
+      <div ref={body} className="memory-dialog-body">
+        {!secrets.has(dialog.id) && (
           <p className="memory-deleting">
             <Sentence words={[{ title: dialog.title }]} />
           </p>
@@ -213,12 +231,10 @@ export function DeleteDialog({
           </>
         )}
         <Secrets store={store} dialog={dialog} scrolled={scrolled} />
-        {(dialog.problems.length > 0 || dialog.more > 0) && (
-          <Problems
-            problems={dialog.problems}
-            more={dialog.more}
-            card={false}
-          />
+        {(problems.length > 0 || dialog.more > 0) && (
+          <div tabIndex={-1} data-problem="">
+            <Problems problems={problems} more={dialog.more} card={false} />
+          </div>
         )}
         {refused !== null && (
           <div className="ask-error">
@@ -232,13 +248,9 @@ export function DeleteDialog({
         </Button>
         <Button
           kind="danger"
-          disabled={
-            press !== "delete" &&
-            (!connected || press !== null || !mayDelete(dialog))
-          }
-          aria-disabled={press === "delete"}
+          aria-disabled={off}
           onClick={() => {
-            if (press === null) {
+            if (!off) {
               void store.memory.edits.remove();
             }
           }}

@@ -592,7 +592,7 @@ export function TextForm(props: FormProps) {
   );
 }
 
-// LO2, FM8: Save, its reason, and Discard changes at the far end.
+// LO2, FM8: Save keeps the focus of its own press, on or off.
 export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const saving = useAppState(store, (s) => s.memory.saving === d.key);
   const { off, about } = useWriteOff(store);
@@ -605,8 +605,7 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
         <div className="actions">
           <Button
             kind="primary"
-            disabled={!state.on && !saving}
-            aria-disabled={saving}
+            aria-disabled={saving || !state.on}
             aria-describedby={
               saving
                 ? undefined
