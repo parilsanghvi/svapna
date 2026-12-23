@@ -347,6 +347,10 @@ const focused = (page) =>
     return `${el.tagName} ${el.type ?? ""} ${said} #${same}`;
   });
 
+// The one difference of size UI-3 means: many notices under the status line scroll in a box, so more rows of the chat are drawn.
+const NO_SCROLL_BOX =
+  ".status-notices { max-height: none !important; overflow: visible !important }";
+
 async function walk(browser, url, state, [width, height]) {
   const context = await browser.newContext({
     viewport: { width, height },
@@ -356,6 +360,15 @@ async function walk(browser, url, state, [width, height]) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const got = { trees: {}, focus: [] };
+  // Without this a review diff is drawn only near the screen, and one on that edge comes and goes from run to run.
+  await page.addInitScript(() => delete window.IntersectionObserver);
+  await page.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.append(style);
+    });
+  }, NO_SCROLL_BOX);
   await page.goto(`${url}/preview/index.html?s=${state}`);
   await page.waitForTimeout(900);
   got.trees.start = await heard(cdp);

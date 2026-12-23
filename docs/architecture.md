@@ -138,7 +138,7 @@ All seven layers ship in v1.
 
 - The **dream agent** is internal. Users cannot change or edit it, but they can **inspect it**: every dream leaves a **trace** (observations, debate arguments, validator verdicts, score changes).
 - **Trigger and process:**
-  - Runs nightly during machine idle time. A missed night is caught up the next time svapna runs.
+  - Runs nightly during machine idle time. A missed night is caught up the next time svapna runs. The user chooses whether svapna may keep a plugged-in PC awake for it (Paril, 23 Dec; [dreams.md](deep-dives/dreams.md) section 18).
   - **One dream at a time**, held by a lock. It **pauses when the user becomes active.**
   - If the budget is over 90% used, the dream is deferred to the next cycle.
   - When the user set a quota, a dream stays under 20% of it, then stops and notifies the user. Nothing reserves that share: if the day's quota is gone, the dream is skipped and the morning note says why.
@@ -210,7 +210,7 @@ All seven layers ship in v1.
   6. A memory is penalized only when attribution points at it, or when the user's correction contradicts it.
 - **Decay counts active days only**, never days the user didn't use svapna. A holiday decays nothing.
 - **Tiered decay.** Different kinds of memory decay at different rates; the root profile has its own, slower timer.
-- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user. Learnings sent there for stale code or regression stay invisible to the wake agent and can only be rescued by the user.
+- **Deletion bench.** A memory whose score falls out doesn't vanish: it waits on a deletion bench first and can be rescued by use or by the user. Learnings sent there for stale code or regression stay invisible to the wake agent. One sent there for regression can only be rescued by the user; one for stale code also comes back by itself when its code is found again (Paril, 23 Dec; [dreams.md](deep-dives/dreams.md) section 18).
 - **Immune memories** are exempt from time decay, but **bad outcomes still lower their score**.
   - When the user says "don't forget this", the memory has no timer. **Pinned memories are never deleted by penalties.**
   - In V2.5 only the user's pin does this; the AI marks nothing immune (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q7).
@@ -306,7 +306,7 @@ Decided in [dreams.md](deep-dives/dreams.md) (22 Dec): N6, N7, N9, the reward ru
 8. **Human review levels.** What the levels are, and how blast radius is computed. *Decided* (Paril, 11 Dec; [onboarding-and-gates.md](deep-dives/onboarding-and-gates.md)): `auto`, `approve` and `inspect`; blast radius by paths only, from the user's lists and P2.8's risky list.
 9. **Desktop UI stack** and how it talks to the agent loop. *Decided:* Tauri 2 with strict TypeScript over local IPC; React (first build slice).
 10. **Provider interface contract.** *Decided* in the wake loop deep dive.
-11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible and can only be rescued by the user. *Decided* ([dreams.md](deep-dives/dreams.md) S9).
+11. **Deletion bench visibility.** "Rescued by use" needs a score-decayed memory to stay visible; learnings benched for stale code or regression stay invisible. Only the user rescues one benched for regression; one for stale code also returns when its code does. *Decided* ([dreams.md](deep-dives/dreams.md) S9 and section 18).
 12. **Process model.** *Decided:* a Rust daemon plus the Tauri app.
 13. **Retrieval misses.** How to measure them, and how to repair a bad "when to open" hint. *Decided* (Paril, 22 Dec; [dreams.md](deep-dives/dreams.md) Q6): the note tells the user; no automatic rewrite.
 14. **Golden set.** A meaning-level matcher, a fake clock for bench and decay, re-runs on model changes too; it depends on the parked taxonomy. *Decided* ([dreams.md](deep-dives/dreams.md) S23).
