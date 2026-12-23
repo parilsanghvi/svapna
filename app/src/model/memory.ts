@@ -1,0 +1,731 @@
+// The Memory page's state, and what a screen works out from memory's answers (M5 PG, LD, TR, ND, HC).
+import type { DiffEntry } from "../generated/DiffEntry";
+import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
+import type { MemoryDeletedItem } from "../generated/MemoryDeletedItem";
+import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
+import type { MemoryHistoryResult } from "../generated/MemoryHistoryResult";
+import type { MemoryItem } from "../generated/MemoryItem";
+import type { MemoryLink } from "../generated/MemoryLink";
+import type { MemoryLive } from "../generated/MemoryLive";
+import type { MemoryNodeResult } from "../generated/MemoryNodeResult";
+import type { MemoryOutsideEntry } from "../generated/MemoryOutsideEntry";
+import type { MemoryProblem } from "../generated/MemoryProblem";
+import type { MemoryRefState } from "../generated/MemoryRefState";
+import type { MemoryRefTip } from "../generated/MemoryRefTip";
+import type { MemoryScope } from "../generated/MemoryScope";
+import type { MemoryScopesResult } from "../generated/MemoryScopesResult";
+import type { MemorySeen } from "../generated/MemorySeen";
+import type { MemoryStatus } from "../generated/MemoryStatus";
+import type { MemoryUnexpected } from "../generated/MemoryUnexpected";
+import type { MemoryVersion } from "../generated/MemoryVersion";
+import type { MemoryVersionResult } from "../generated/MemoryVersionResult";
+import {
+  HISTORY_COPY,
+  KIND_LABEL,
+  LIST_COPY,
+  LOAD_COPY,
+  NOT_CHECKED,
+  OUTSIDE_COPY,
+  REFUSED_COPY,
+  REF_COPY,
+  type Words,
+  causeCopy,
+  problemLine,
+  wordsText,
+} from "./memoryCopy";
+
+export type MemoryPage =
+  | { kind: "list" }
+  | { kind: "memory"; id: string }
+  | {
+      kind: "version";
+      id: string;
+      commit: string;
+      at: string | null;
+      outside: boolean;
+    }
+  | { kind: "deleted"; id: string | null };
+
+// PG3: what was open before Memory.
+export type MemoryOrigin =
+  | { kind: "chat" }
+  | { kind: "settings"; projectId: string }
+  | { kind: "form" }
+  | { kind: "start" };
+
+// `gone` is LD-6; `entry` adds LD-6b.
+export interface PageError {
+  words: Words;
+  again: boolean;
+  gone: boolean;
+  entry: boolean;
+}
+
+export interface DeletedEntry {
+  phase: "reading" | "done" | "failed";
+  history: MemoryHistoryResult | null;
+  error: Words | null;
+}
+
+export interface PageData {
+  commit: string | null;
+  graph: MemoryGraphResult | null;
+  userGraph: MemoryGraphResult | null;
+  scopes: MemoryScopesResult | null;
+  node: MemoryNodeResult | null;
+  history: MemoryHistoryResult | null;
+  version: MemoryVersionResult | null;
+  deleted: {
+    items: MemoryDeletedItem[];
+    more: boolean;
+    missing: boolean;
+  } | null;
+}
+
+export const NO_DATA: PageData = {
+  commit: null,
+  graph: null,
+  userGraph: null,
+  scopes: null,
+  node: null,
+  history: null,
+  version: null,
+  deleted: null,
+};
+
+// LD2, TR8: `due` waits for the page's first paint.
+export interface RefCheck {
+  phase: "none" | "due" | "running" | "done" | "failed";
+  commit: string | null;
+  refs: readonly MemoryRefState[];
+  tips: readonly MemoryRefTip[];
+}
+
+export const NO_CHECK: RefCheck = {
+  phase: "none",
+  commit: null,
+  refs: [],
+  tips: [],
+};
+
+// One page in Back's history, with what it needs to come back as it was left (PG3).
+export interface MemoryVisit {
+  key: number;
+  scope: MemoryScope;
+  page: MemoryPage;
+  title: string | null;
+  from: string | null;
+  scroll: number;
+  opened: ReadonlySet<string>;
+  row: string | null;
+  filter: string;
+  busy: boolean;
+  reads: number;
+  data: PageData | null;
+  error: PageError | null;
+  refs: RefCheck;
+  entries: ReadonlyMap<string, DeletedEntry>;
+}
+
+export interface FileDiff {
+  open: boolean;
+  state: "unread" | "waiting" | "reading" | "done" | "failed" | "unreadable";
+  words: Words | null;
+  entries: readonly DiffEntry[];
+  cut: boolean;
+  binary: boolean;
+  lineEndingsOnly: boolean;
+  part: "idle" | "waiting" | "reading" | "failed";
+}
+
+export const UNREAD: FileDiff = {
+  open: false,
+  state: "unread",
+  words: null,
+  entries: [],
+  cut: false,
+  binary: false,
+  lineEndingsOnly: false,
+  part: "idle",
+};
+
+export interface OutsideCheck {
+  phase:
+    "none" | "due" | "running" | "passed" | "problems" | "failed" | "refused";
+  problems: readonly MemoryProblem[];
+  more: number;
+  words: Words | null;
+}
+
+export const NO_OUTSIDE_CHECK: OutsideCheck = {
+  phase: "none",
+  problems: [],
+  more: 0,
+  words: null,
+};
+
+// HC: the card, always of one `live` and `last`; `diffs` go by a file's place, never its path (ES8).
+export interface OutsideCard {
+  key: number;
+  live: MemoryLive;
+  last: string | null;
+  phase: "reading" | "ready" | "failed" | "nothing";
+  words: Words | null;
+  files: readonly MemoryOutsideEntry[];
+  first: number;
+  more: number;
+  part: "idle" | "reading" | "failed";
+  capped: boolean;
+  unexpected: readonly MemoryUnexpected[];
+  unexpectedMore: number;
+  diffs: ReadonlyMap<number, FileDiff>;
+  check: OutsideCheck;
+  moved: boolean;
+  toProblem: number;
+}
+
+export type MemoryPress = "accept" | "undo" | "fresh" | "recheck";
+
+export interface MemoryState {
+  status: MemoryStatus | null;
+  trail: readonly MemoryVisit[];
+  origin: MemoryOrigin;
+  card: OutsideCard | null;
+  press: MemoryPress | null;
+  refused: { press: MemoryPress; words: Words } | null;
+  dialog: { kind: "undo" } | { kind: "fresh"; seen: MemorySeen } | null;
+  lost: boolean;
+  still: boolean;
+  said: { n: number; text: string } | null;
+}
+
+export const NO_MEMORY: MemoryState = {
+  status: null,
+  trail: [],
+  origin: { kind: "start" },
+  card: null,
+  press: null,
+  refused: null,
+  dialog: null,
+  lost: false,
+  still: false,
+  said: null,
+};
+
+// HC4: how many changes open by themselves.
+export const FIRST_CHANGES = 20;
+// LO5, HC2, HC5: how many of a list show before Show more.
+export const LIST_CUT = 10;
+export const PROBLEM_CUT = 5;
+
+export function sameScope(a: MemoryScope, b: MemoryScope): boolean {
+  return a.kind === "user"
+    ? b.kind === "user"
+    : b.kind === "project" && a.projectId === b.projectId;
+}
+
+export function sameLive(a: MemoryLive, b: MemoryLive): boolean {
+  return a.kind === "at"
+    ? b.kind === "at" && a.commit === b.commit
+    : a.kind === b.kind;
+}
+
+export function visitOf(m: MemoryState): MemoryVisit | null {
+  return m.trail[m.trail.length - 1] ?? null;
+}
+
+export function onUserList(visit: MemoryVisit | null): boolean {
+  return visit?.page.kind === "list" && visit.scope.kind === "user";
+}
+
+// LD7: memory has something accepted to read.
+export function canRead(status: MemoryStatus | null): boolean {
+  return (
+    status !== null &&
+    (status.state === "ok" ||
+      (status.state === "held" && typeof status.commit === "string"))
+  );
+}
+
+export function gitIsWhy(status: MemoryStatus): boolean {
+  const kind = status.reason?.kind;
+  return kind === "gitMissing" || kind === "gitTooOld";
+}
+
+// SN4, SN6: the notice a chat with no task yet shows.
+export function chatNotice(
+  status: MemoryStatus | null,
+): "held" | "unavailable" | null {
+  if (status?.state === "held") {
+    return "held";
+  }
+  return status?.state === "unavailable" && !gitIsWhy(status)
+    ? "unavailable"
+    : null;
+}
+
+export interface Mark {
+  stale: boolean;
+  text: string;
+}
+
+// TR3: a memory's marks, in the order a row's name reads them.
+export function marksOf(
+  item: Pick<MemoryItem, "scope" | "kind" | "pinned" | "protected">,
+  on: { project: boolean; shared: boolean; stale: boolean; above: boolean },
+): Mark[] {
+  const marks: [boolean, string][] = [
+    [true, KIND_LABEL[item.kind]],
+    [on.project && item.scope.kind === "user", LIST_COPY.allProjects],
+    [item.pinned, LIST_COPY.pinned],
+    [item.protected, LIST_COPY.protected],
+    [on.shared, LIST_COPY.shared],
+    [on.stale, LIST_COPY.stale],
+    [on.above, LIST_COPY.above],
+  ];
+  return marks
+    .filter(([shown]) => shown)
+    .map(([, text]) => ({ stale: text === LIST_COPY.stale, text }));
+}
+
+export interface TreeRow {
+  key: string;
+  parent: string | null;
+  item: MemoryItem;
+  level: number;
+  state: "leaf" | "closed" | "open" | "above";
+  shared: boolean;
+  children: TreeRow[];
+}
+
+export function itemsOf(graph: MemoryGraphResult): Map<string, MemoryItem> {
+  return new Map(
+    [...graph.items, ...graph.linked].map((item) => [item.id, item]),
+  );
+}
+
+function opens(links: readonly MemoryLink[]): string[] {
+  return links.filter((l) => l.rel === "open").map((l) => l.to);
+}
+
+// TR2: the memories with more than one `open` parent.
+function sharedIn(
+  graph: MemoryGraphResult,
+  byId: Map<string, MemoryItem>,
+): Set<string> {
+  const once = new Set<string>();
+  const shared = new Set<string>();
+  for (const links of [graph.root, ...[...byId.values()].map((i) => i.links)]) {
+    for (const to of new Set(opens(links))) {
+      (once.has(to) ? shared : once).add(to);
+    }
+  }
+  return shared;
+}
+
+// TR1, TR2: only opened branches are built, so a tree of shared memories stays as small as what is on screen.
+export function treeRows(
+  graph: MemoryGraphResult,
+  opened: ReadonlySet<string>,
+): TreeRow[] {
+  const byId = itemsOf(graph);
+  const shared = sharedIn(graph, byId);
+  const under = (
+    links: readonly MemoryLink[],
+    parent: string | null,
+    above: readonly string[],
+  ): TreeRow[] =>
+    opens(links).flatMap((id) => {
+      const item = byId.get(id);
+      if (item === undefined) {
+        return [];
+      }
+      const key = parent === null ? id : `${parent}/${id}`;
+      const state = above.includes(id)
+        ? "above"
+        : !opens(item.links).some((to) => byId.has(to))
+          ? "leaf"
+          : opened.has(key)
+            ? "open"
+            : "closed";
+      return [
+        {
+          key,
+          parent,
+          item,
+          level: above.length + 1,
+          state,
+          shared: shared.has(id),
+          children:
+            state === "open" ? under(item.links, key, [...above, id]) : [],
+        },
+      ];
+    });
+  return under(graph.root, null, []);
+}
+
+// KB1: the rows as Up and Down meet them.
+export function flatRows(rows: readonly TreeRow[]): TreeRow[] {
+  return rows.flatMap((row) => [row, ...flatRows(row.children)]);
+}
+
+// TR4: each memory of the answer once, in title order.
+export function filterRows(graph: MemoryGraphResult, text: string): TreeRow[] {
+  const wanted = text.toLowerCase();
+  const byId = itemsOf(graph);
+  const shared = sharedIn(graph, byId);
+  return [...byId.values()]
+    .filter((item) => item.title.toLowerCase().includes(wanted))
+    .sort((a, b) => a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1))
+    .map((item) => ({
+      key: item.id,
+      parent: null,
+      item,
+      level: 1,
+      state: "leaf",
+      shared: shared.has(item.id),
+      children: [],
+    }));
+}
+
+// KB1: where a key takes the tree: to another row, to a branch opened or closed, or into the page.
+export function treeKey(
+  rows: readonly TreeRow[],
+  at: string,
+  key: string,
+): { to: string } | { toggle: string } | { enter: string } | null {
+  const flat = flatRows(rows);
+  const i = flat.findIndex((row) => row.key === at);
+  const row = flat[i];
+  if (row === undefined) {
+    return null;
+  }
+  const to = (next: TreeRow | undefined) =>
+    next === undefined ? null : { to: next.key };
+  switch (key) {
+    case "ArrowDown":
+      return to(flat[i + 1]);
+    case "ArrowUp":
+      return to(flat[i - 1]);
+    case "Home":
+      return to(flat[0]);
+    case "End":
+      return to(flat[flat.length - 1]);
+    case "ArrowRight":
+      return row.state === "closed" ? { toggle: at } : to(row.children[0]);
+    case "ArrowLeft":
+      return row.state === "open"
+        ? { toggle: at }
+        : row.parent === null
+          ? null
+          : { to: row.parent };
+    case "Enter":
+      return { enter: at };
+    default:
+      return null;
+  }
+}
+
+// TR3: the memories with a code reference that is out of date.
+export function staleIds(check: RefCheck): ReadonlySet<string> {
+  return new Set(check.refs.filter((r) => r.stale).map((r) => r.id));
+}
+
+// TR8: what the list says of its code check.
+export function checkLine(check: RefCheck): "running" | "failed" | null {
+  if (check.phase === "due" || check.phase === "running") {
+    return "running";
+  }
+  return check.phase === "failed" ||
+    (check.phase === "done" &&
+      check.refs.some((r) =>
+        [r.atCommit, r.atTip, r.symbol].includes("unchecked"),
+      ))
+    ? "failed"
+    : null;
+}
+
+// ND4: a tip as a branch's name; no `refs/` is ever shown.
+export function branchOf(ref: string): string {
+  return ref.replace(/^refs\/(?:heads\/|remotes\/)?/, "");
+}
+
+// ND4: the line for where a reference is now, then ND-24 when its commit is gone.
+export function refLines(
+  ref: MemoryCodeRef,
+  check: RefCheck,
+  index: number,
+): Words[] {
+  if (check.phase === "due" || check.phase === "running") {
+    return [[REF_COPY.checking]];
+  }
+  const s = check.refs.find((r) => r.index === index);
+  if (check.phase !== "done" || s === undefined) {
+    return [[NOT_CHECKED]];
+  }
+  const tip = typeof s.tip === "number" ? check.tips[s.tip] : undefined;
+  const branch = tip === undefined ? null : branchOf(tip.ref);
+  const now = (): Words | null => {
+    if (
+      s.stale &&
+      (s.atTip === "pathMissing" || s.atCommit === "pathMissing")
+    ) {
+      return s.atTip === "pathMissing" && branch !== null
+        ? REF_COPY.fileGoneOn(branch)
+        : REF_COPY.fileGone;
+    }
+    if (s.stale && s.symbol === "missing") {
+      const name = ref.symbol ?? "";
+      return s.atTip === "present" && branch !== null
+        ? REF_COPY.nameGoneOn(name, branch)
+        : REF_COPY.nameGone(name);
+    }
+    if (
+      s.atTip === "unchecked" ||
+      s.symbol === "unchecked" ||
+      s.symbol === "notCheckedYet"
+    ) {
+      return [causeCopy(s.cause ?? null)];
+    }
+    if (s.atTip === "present") {
+      return branch === null
+        ? REF_COPY.foundAtCommit
+        : REF_COPY.foundOn(branch);
+    }
+    switch (s.atCommit) {
+      case "present":
+        return REF_COPY.foundAtCommit;
+      case "pathMissing":
+        return REF_COPY.fileGone;
+      case "commitMissing":
+        return null;
+      case "unchecked":
+        return [causeCopy(s.cause ?? null)];
+    }
+  };
+  const line = now();
+  return [
+    ...(line === null ? [] : [line]),
+    ...(s.commitGone || line === null ? [REF_COPY.commitGone] : []),
+  ];
+}
+
+// ND-30: a reference this check didn't settle, so Check again shows.
+export function notSettled(lines: readonly Words[]): boolean {
+  return lines.some((line) => line[0] === NOT_CHECKED);
+}
+
+// ND7a: what a version did, in words that never credit the user with another memory's change.
+export function historyWords(v: MemoryVersion): string {
+  if (v.state === "unreadable" || typeof v.at !== "string") {
+    return HISTORY_COPY.unreadable;
+  }
+  if (v.outside) {
+    return v.state === "removed"
+      ? HISTORY_COPY.outsideRemoved
+      : HISTORY_COPY.outside;
+  }
+  if (v.actor !== "user") {
+    return HISTORY_COPY.svapna;
+  }
+  const own = v.own === true;
+  switch (v.action) {
+    case "create":
+      return own ? HISTORY_COPY.added : HISTORY_COPY.addedUnder;
+    case "edit":
+      return HISTORY_COPY.edited;
+    case "pin":
+      return HISTORY_COPY.pinned;
+    case "relink":
+      return HISTORY_COPY.relinked;
+    case "delete":
+      return own ? HISTORY_COPY.deleted : HISTORY_COPY.deletedOther;
+    case "restore":
+      return own ? HISTORY_COPY.restored : HISTORY_COPY.restoredUnder;
+    default:
+      return HISTORY_COPY.other;
+  }
+}
+
+export function versionOpens(v: MemoryVersion): boolean {
+  return v.state === "present" && typeof v.at === "string";
+}
+
+// P1.2 D4, ES9: an id is a link only in its closed form.
+export function isProjectId(id: string): boolean {
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id);
+}
+
+// HC4: the changes that must be read before Accept.
+function firstDiffs(card: OutsideCard): FileDiff[] {
+  return Array.from(
+    { length: card.first },
+    (_, i) => card.diffs.get(i) ?? UNREAD,
+  );
+}
+
+export function hasUnexpected(card: OutsideCard): boolean {
+  return card.unexpected.length > 0 || card.unexpectedMore > 0;
+}
+
+export function problemCount(check: OutsideCheck): number {
+  return check.problems.length + check.more;
+}
+
+export interface AcceptLine {
+  on: boolean;
+  words: Words | null;
+  again: "files" | "check" | null;
+}
+
+// HC6: whether Accept is on, and the one line beside it, the first cause in the spec's order.
+export function acceptLine(card: OutsideCard, can: boolean): AcceptLine {
+  const off = (words: Words, again: AcceptLine["again"] = null) => ({
+    on: false,
+    words,
+    again,
+  });
+  if (card.phase === "failed") {
+    return off(card.words ?? [LOAD_COPY.notNow]);
+  }
+  if (card.capped) {
+    return off([OUTSIDE_COPY.capped]);
+  }
+  if (hasUnexpected(card)) {
+    return off([OUTSIDE_COPY.hasUnexpected]);
+  }
+  const { check } = card;
+  if (check.phase === "refused") {
+    return off(check.words ?? [OUTSIDE_COPY.cantAccept]);
+  }
+  const unreadable = [...card.diffs.values()].find(
+    (d) => d.state === "unreadable",
+  );
+  if (unreadable !== undefined) {
+    return off(unreadable.words ?? [OUTSIDE_COPY.cantAccept]);
+  }
+  if (check.phase === "problems") {
+    const [problem] = check.problems;
+    const others = problemCount(check) - 1;
+    return off([
+      OUTSIDE_COPY.problems,
+      ...(problem === undefined ? [] : [" ", ...problemLine(problem, true)]),
+      ...(others > 0 ? [` ${REFUSED_COPY.moreProblems(others)}`] : []),
+    ]);
+  }
+  if (!can) {
+    return off([OUTSIDE_COPY.cantAccept]);
+  }
+  const first = firstDiffs(card);
+  if (first.some((d) => d.state === "failed")) {
+    return off([LOAD_COPY.notNow], "files");
+  }
+  if (card.more > 0) {
+    return off([OUTSIDE_COPY.notAllListed]);
+  }
+  if (card.phase === "reading" || first.some((d) => d.state !== "done")) {
+    return off([OUTSIDE_COPY.reading]);
+  }
+  if (check.phase === "due" || check.phase === "running") {
+    return off([OUTSIDE_COPY.checking]);
+  }
+  return check.phase === "failed"
+    ? { on: true, words: [OUTSIDE_COPY.checkFailed], again: "check" }
+    : {
+        on: true,
+        words: check.phase === "passed" ? [OUTSIDE_COPY.passed] : null,
+        again: null,
+      };
+}
+
+export interface ChangeGroup {
+  scope: MemoryScope | null;
+  rows: { at: number; file: MemoryOutsideEntry }[];
+}
+
+// HC2: grouped by scope in the daemon's order, never sorted here.
+export function changeGroups(
+  files: readonly MemoryOutsideEntry[],
+): ChangeGroup[] {
+  const groups: ChangeGroup[] = [];
+  files.forEach((file, at) => {
+    const scope = file.scope ?? null;
+    const last = groups[groups.length - 1];
+    if (
+      last !== undefined &&
+      (last.scope === null || scope === null
+        ? last.scope === scope
+        : sameScope(last.scope, scope))
+    ) {
+      last.rows.push({ at, file });
+    } else {
+      groups.push({ scope, rows: [{ at, file }] });
+    }
+  });
+  return groups;
+}
+
+// LO5: what a cut list shows, what the press would add, and what the daemon left out.
+export function cutList<T>(
+  items: readonly T[],
+  cut: number,
+  all: boolean,
+  left: number,
+): { shown: readonly T[]; hidden: number; left: number } {
+  const hidden = all ? 0 : Math.max(0, items.length - cut);
+  return {
+    shown: hidden === 0 ? items : items.slice(0, cut),
+    hidden,
+    left: hidden === 0 ? left : 0,
+  };
+}
+
+// KB5: every error line the page shows, for the region that speaks at once.
+export function memoryErrors(m: MemoryState): Map<string, string> {
+  const all = new Map<string, string>();
+  const add = (key: string, words: Words | null) => {
+    if (words !== null) {
+      all.set(key, wordsText(words));
+    }
+  };
+  const visit = visitOf(m);
+  if (visit === null) {
+    return all;
+  }
+  add("page", visit.error?.words ?? null);
+  add("refused", m.refused?.words ?? null);
+  add("lost", m.lost ? [LOAD_COPY.lost] : null);
+  for (const [id, entry] of visit.entries) {
+    add(`entry:${id}`, entry.error);
+  }
+  add(
+    "refs",
+    checkLine(visit.refs) === "failed" && visit.page.kind === "list"
+      ? [LIST_COPY.notChecked]
+      : null,
+  );
+  const { card } = m;
+  if (card !== null && onUserList(visit)) {
+    add("card", card.phase === "failed" ? card.words : null);
+    add("part", card.part === "failed" ? [LOAD_COPY.notNow] : null);
+    add(
+      "check",
+      card.check.phase === "failed"
+        ? [OUTSIDE_COPY.checkFailed]
+        : card.check.phase === "refused"
+          ? card.check.words
+          : null,
+    );
+    for (const [at, diff] of card.diffs) {
+      add(
+        `file:${String(at)}`,
+        diff.state === "failed" || diff.part === "failed"
+          ? [LOAD_COPY.notNow]
+          : diff.state === "unreadable"
+            ? diff.words
+            : null,
+      );
+    }
+  }
+  return all;
+}

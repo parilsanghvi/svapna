@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
+import { visitOf } from "../model/memory";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
@@ -211,7 +212,9 @@ export function App({ store }: { store: AppStore }) {
   const view = useAppState(store, (s) =>
     s.mainView.kind === "chat"
       ? `chat:${s.openChatId ?? ""}`
-      : `${s.mainView.kind}:${s.mainView.projectId}`,
+      : s.mainView.kind === "memory"
+        ? `memory:${String(visitOf(s.memory)?.key)}`
+        : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
   const toggleSidebar = useRef(side.toggle);
