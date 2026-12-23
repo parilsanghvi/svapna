@@ -37,6 +37,9 @@ const IN_MEMORY_MAX: usize = 8 * 1024 * 1024;
 /// The streamed copy's read and write size.
 const COPY_CHUNK: usize = 64 * 1024;
 
+/// The option of the one call that writes the copy's files (perf Z7.7).
+const CHECKOUT_WORKERS: &str = "checkout.workers=4";
+
 /// How many failed attempts leave a chat `failed` for good (W7).
 pub const MAX_ATTEMPTS: u32 = 2;
 
@@ -203,7 +206,7 @@ fn make_clone(
         .run(At::Nowhere, Call::new(init).cancel(Some(m.cancel)))?;
     require(&out, "git init failed")?;
     let branch = format!("refs/heads/{}", branch_name(chat));
-    if let Some(base) = &info.base {
+    if info.base.is_some() {
         // W3: the checkout's HEAD fetched over git's non-local transport straight into svapna's branch; no remote, no tags, no tag objects (include-tag is off with --no-tags).
         let mut refspec = std::ffi::OsString::from("+HEAD:");
         refspec.push(&branch);
@@ -226,20 +229,6 @@ fn make_clone(
                 .cancel(Some(m.cancel)),
         )?;
         require(&out, "the clone failed")?;
-        let tip = m.run(
-            &[
-                "rev-parse",
-                "-q",
-                "--verify",
-                &format!("{branch}^{{commit}}"),
-            ],
-            "the clone has no commit",
-        )?;
-        if tip.text() != *base {
-            return Err(Fail::Msg(
-                "the checkout's HEAD moved while it was copied".to_owned(),
-            ));
-        }
     }
     let config = CloneConfig {
         autocrlf: info.autocrlf.clone(),
@@ -254,19 +243,25 @@ fn make_clone(
         remove_entry(&under(&dot_git, leftover))?;
     }
     m.run(&["symbolic-ref", "HEAD", &branch], "HEAD could not be set")?;
-    let refs = m.run(
-        &["for-each-ref", "--format=%(refname)"],
-        "the refs could not be listed",
-    )?;
+    let refs = list_refs(m)?;
+    if let Some(base) = &info.base
+        && !refs.contains(&format!("{base} commit {branch}"))
+    {
+        return Err(Fail::Msg(
+            "the checkout's HEAD moved while it was copied".to_owned(),
+        ));
+    }
     let mut commands = String::new();
-    for name in refs.text().lines().map(str::trim) {
-        if !name.is_empty() && name != branch {
+    for name in refs.iter().map(|line| ref_name(line)) {
+        if name != branch {
             commands.push_str("option no-deref\ndelete ");
             commands.push_str(name);
             commands.push('\n');
         }
     }
-    if !commands.is_empty() {
+    let left = if commands.is_empty() {
+        refs
+    } else {
         let file = TempFile::new(&m.env.tmp(), commands.as_bytes())?;
         let out = m.git.run(
             m.at(),
@@ -276,28 +271,41 @@ fn make_clone(
                 .cancel(Some(m.cancel)),
         )?;
         require(&out, "the clone's other refs could not be removed")?;
-    }
-    let left = m.run(
-        &["for-each-ref", "--format=%(refname)"],
-        "the refs could not be listed",
-    )?;
-    let expected = if info.base.is_some() {
-        branch.as_str()
-    } else {
-        ""
+        list_refs(m)?
     };
-    if left.text() != expected {
+    let expected = info.base.as_ref().map(|_| branch.as_str());
+    if !left.iter().map(|line| ref_name(line)).eq(expected) {
         return Err(Fail::Msg(
             "the clone holds refs other than its branch".to_owned(),
         ));
     }
     if info.base.is_some() {
-        m.run(
-            &["read-tree", "--reset", "-u", "HEAD"],
-            "the clone could not be checked out",
-        )?;
+        let mut checkout = Call::new(["read-tree", "--reset", "-u", "HEAD"])
+            .timeout(WRITE_TIMEOUT)
+            .cancel(Some(m.cancel));
+        if !info.case_twins {
+            checkout = checkout.config(CHECKOUT_WORKERS);
+        }
+        let out = m.git.run(m.at(), checkout)?;
+        require(&out, "the clone could not be checked out")?;
     }
     Ok(())
+}
+
+/// The clone's refs, each as `<object id> <type> <name>` (perf Z7.3).
+fn list_refs(m: &Making<'_>) -> Result<Vec<String>, Fail> {
+    let out = m.run(
+        &[
+            "for-each-ref",
+            "--format=%(objectname) %(objecttype) %(refname)",
+        ],
+        "the refs could not be listed",
+    )?;
+    Ok(out.text().lines().map(|l| l.trim().to_owned()).collect())
+}
+
+fn ref_name(line: &str) -> &str {
+    line.rsplit(' ').next().unwrap_or(line)
 }
 
 /// One porcelain v2 status entry of the checkout (C1).
@@ -992,22 +1000,29 @@ fn make_start_folder(m: &Making<'_>, start: &str) -> Result<(), Fail> {
     Ok(())
 }
 
-/// Points the clone's own index at the baseline and gives svapna's index the same content (G9).
-fn sync_indexes(m: &Making<'_>, baseline: Option<&str>, own_index: &Path) -> Result<(), Fail> {
+/// Points the clone's own index at the baseline, unless the checkout just wrote that index, and gives svapna's index the same content (G9, perf Z7.4).
+fn sync_indexes(
+    m: &Making<'_>,
+    baseline: Option<&str>,
+    own_index: &Path,
+    as_checked_out: bool,
+) -> Result<(), Fail> {
     let Some(baseline) = baseline else {
         return Ok(());
     };
-    m.run(
-        &["read-tree", "--reset", baseline],
-        "the clone's index could not be updated",
-    )?;
-    // A fresh clone holds only svapna's files, so refreshing its stat data reads nothing outside it.
-    let _ = m.git.run(
-        m.at(),
-        Call::new(["update-index", "-q", "--refresh"])
-            .timeout(WRITE_TIMEOUT)
-            .cancel(Some(m.cancel)),
-    );
+    if !as_checked_out {
+        m.run(
+            &["read-tree", "--reset", baseline],
+            "the clone's index could not be updated",
+        )?;
+        // A fresh clone holds only svapna's files, so refreshing its stat data reads nothing outside it.
+        let _ = m.git.run(
+            m.at(),
+            Call::new(["update-index", "-q", "--refresh"])
+                .timeout(WRITE_TIMEOUT)
+                .cancel(Some(m.cancel)),
+        );
+    }
     fs::copy(m.root.join(".git").join("index"), own_index)?;
     Ok(())
 }
@@ -1282,9 +1297,11 @@ fn prepare_inner(
             }
             make_start_folder(&making, &info.start_folder)?;
             let baseline = baseline(&making, &info, chat, &copied, &own_index)?;
+            let as_checked_out =
+                copied.copied.is_empty() && copied.deleted.is_empty() && !ignored.wrote;
             let mut report = copied.report;
             report.ignored = ignored.report;
-            sync_indexes(&making, baseline.as_deref(), &own_index)?;
+            sync_indexes(&making, baseline.as_deref(), &own_index, as_checked_out)?;
             Ok((report, baseline, view))
         });
     let settled = match made {

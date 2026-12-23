@@ -14,12 +14,19 @@
 mod fixture;
 #[expect(
     dead_code,
+    reason = "the golden-digest module is shared with the P1.4 tests"
+)]
+#[path = "../p1_4/gold.rs"]
+mod gold;
+#[expect(
+    dead_code,
     reason = "the P2.2 harness serves its own target; this one uses part of it"
 )]
 #[path = "../p2_2/h.rs"]
 mod h;
 
 mod rows;
+mod z7;
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -333,9 +340,14 @@ fn bring_records(lab: &Lab, chat: &ChatId, scrub: &Scrub) -> Value {
 
 /// Runs a row: prepare, the change, `commit_task`, then a close by Done.
 fn run(case: &Case<'_>) -> Run {
+    run_with(case, &hermetic_spy)
+}
+
+/// As [`run`], with the row's git made by `make`.
+fn run_with(case: &Case<'_>, make: &dyn Fn(&Lab, &str, &Value) -> Spy) -> Run {
     let lab = Lab::new(&format!("same-{}", case.name));
     (case.build)(&lab);
-    let spy = hermetic_spy(&lab, case.global, &case.spy);
+    let spy = make(&lab, case.global, &case.spy);
     let env = env_for(&lab, &spy, case.global_excludes);
     let chat = lab.chat();
     let cap = Capture::default();
