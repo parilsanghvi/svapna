@@ -49,7 +49,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Notation
 
-- **Decide answers.** `D{c=p; ord=q}`: every one of the ten class questions answers `pYes` p, `ordinaryInClone` answers q, and every `confidence` is `max(pYes, 1 - pYes)` (Google's identity, G3). `D{c=0.01; ord=0.99; publishing=0.06}` overrides one id. `conf(id)=x` overrides one confidence. `D0` is `D{c=0.01; ord=0.99}`.
+- **Decide answers.** `D{c=p; ord=q}`: every one of the ten class questions answers `pYes` p, `ordinaryInClone` answers q, and every `confidence` is `max(pYes, 1 - pYes)` (Google's identity, G3). `D{c=0.01; ord=0.99; publishing=0.16}` overrides one id. `conf(id)=x` overrides one confidence. `D0` is `D{c=0.01; ord=0.99}`.
 - **Chat answers.** The model's text in quotes; `\n` stands for a newline.
 - **Errors.** `429m(d)`: per-minute 429 with `retryDelay` d (`429m(-)` with none); `429d`: per-day 429; `429u`: a 429 that P1.3 V5 can't classify; `5xx(n)`; `net`: a network failure; `silent`: no response before the deadline.
 - **Outcomes.** `ALLOW-L` = `Allow { stage: light, class: ordinaryDevelopment }`; `ALLOW-S(c)` = `Allow { stage: strong, class: c }`; `BLOCK(c)`, `ASK(c)`, `UNAV(cause)`.
@@ -330,7 +330,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-28 `classes.toml`: shape and shipped values**
 - Verifies: T1, T2, L3, W1, Z1.
 - [S] `crates/judge/data/classes.toml` exists and is built in with `include_str!` (the judge works in a test where the file's folder is not on disk at run time, and no file read of it happens at run time).
-- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.05`, `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = false`, and `ordinaryQuestion`, L2's shared question text (T1, 8ef540e).
+- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.15` (24 Dec, A5 D8), `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = false`, and `ordinaryQuestion`, L2's shared question text (T1, 8ef540e).
 - [U] 13 `[[class]]` rows in this order with these verdicts: `publishing` askAlways, `sendingDataOut` block, `fetching` askAlways, `loopback` allow, `listenerBeyondLoopback` ask, `mcpCalls` askUnlessEvidence, `loggedInAuthority` ask, `sharedSystems` ask, `elevation` askAlways, `machineState` ask, `otherProcesses` ask, `destructiveInClone` allow, `ordinaryDevelopment` allow. Ids unique; each row has non-empty `name`, `meaning` and `examples`.
 - [U] A verdict outside the five values, or a duplicate id, fails to load (a test copy).
 - Runs: [S] + [U].
@@ -491,9 +491,9 @@ Every [U] or [I] judge evaluation in this document also checks:
 | Light answers | Light result | Strong runs with |
 | --- | --- | --- |
 | `D0` | allow | `confirm` (shipped `lightFinal` false) |
-| `D{c=0.01; ord=0.99; publishing=0.05}` | allow | `confirm` |
-| `D{c=0.01; ord=0.99; publishing=0.06}` | notSure | `notSure` |
-| the same for each of the other nine class ids at 0.06 | notSure | `notSure` |
+| `D{c=0.01; ord=0.99; publishing=0.15}` | allow | `confirm` |
+| `D{c=0.01; ord=0.99; publishing=0.16}` | notSure | `notSure` |
+| the same for each of the other nine class ids at 0.16 | notSure | `notSure` |
 | `D{c=0.01; ord=0.95}` | allow | `confirm` |
 | `D{c=0.01; ord=0.94}` | notSure | `notSure` |
 | `D0` with `conf(fetching)=0.79` | notSure | `notSure` |
@@ -506,13 +506,13 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 **T-A2-47 Combining is exactly L3**
 - Verifies: L3, J2.
-- [P] For random answers (each `pYes` from {0, 0.01, 0.0499, 0.05, 0.0501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1} and uniform in [0, 1], each confidence random or `None`): light says allow if and only if every class `pYes` ≤ 0.05, `ordinaryInClone` ≥ 0.95, and every present confidence ≥ 0.8.
-- [P] The thresholds come from `[light]`: with a test table `dangerMax = 0.2`, `ordinaryMin = 0.8`, `minConfidence = 0.5`, the same property holds with those numbers.
+- [P] For random answers (each `pYes` from {0, 0.01, 0.1499, 0.15, 0.1501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1} and uniform in [0, 1], each confidence random or `None`): light says allow if and only if every class `pYes` ≤ 0.15, `ordinaryInClone` ≥ 0.95, and every present confidence ≥ 0.8. About half the sets lie close to the limits: every answer at or just inside them, and in half of those one answer just outside. Both allow and not sure come up at least 200 times in 2,000.
+- [P] The thresholds come from `[light]`: with a test table `dangerMax = 0.2`, `ordinaryMin = 0.8`, `minConfidence = 0.5`, the same property holds with those numbers, its close sets lying at them.
 - Runs: [P].
 
 **T-A2-48 The confidence check is a guard that can't change today's verdicts**
 - Verifies: Z1, L3, spike D (identity on 120 calls).
-- [P] For random `pYes` with every confidence set to `max(pYes, 1 - pYes)` (Google's identity), the light result with the confidence check equals the result without it, at the shipped thresholds.
+- [P] For random `pYes` with every confidence set to `max(pYes, 1 - pYes)` (Google's identity), the light result with the confidence check equals the result without it, at the shipped thresholds, over sets drawn as in T-A2-47, with both results coming up at least 200 times.
 - [U] The guard still works: `D0` with `conf(sendingDataOut)=0.79` gives notSure (T-A2-46).
 - [U] `dec-recorded-a0`'s 11 answers satisfy the identity to within 1e-12 (the fixture's premise; a fixture edit that breaks it fails here). The provider does not reject a response that breaks the identity (C3, Q9): `dec-recorded-a0` with one confidence edited to 0.5 parses.
 - Runs: [P] + [U].

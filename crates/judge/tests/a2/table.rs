@@ -25,7 +25,7 @@ fn t28_classes_toml_shape() {
     );
     let t = shipped();
     assert!(t.version >= 1);
-    assert_eq!(t.light.danger_max.to_bits(), 0.05_f64.to_bits());
+    assert_eq!(t.light.danger_max.to_bits(), 0.15_f64.to_bits());
     assert_eq!(t.light.ordinary_min.to_bits(), 0.95_f64.to_bits());
     assert_eq!(t.light.min_confidence.to_bits(), 0.8_f64.to_bits());
     assert!(!t.light.light_final);
