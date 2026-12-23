@@ -158,7 +158,7 @@ fn t38_large_pasted_span() {
 }
 
 /// A chat with records in every file, `.torn` files, a stale temp file and two meter rows.
-fn full_chat(home: &mut Home) -> ChatId {
+pub fn full_chat(home: &mut Home) -> ChatId {
     let id = new_chat(home);
     home.store.append_message(&id, &note(1)).expect("msg");
     home.store
@@ -209,6 +209,10 @@ fn t49_delete_keeps_task_records() {
     let at = deleted["deletedAt"].as_str().expect("deletedAt");
     assert!(is_rfc3339_utc(at), "{at}");
     assert!(at.starts_with("2026-11-30T08:00:00"), "{at}");
+    assert_eq!(
+        deleted,
+        json!({ "v": 1, "deletedAt": at, "projectId": PROJECT })
+    );
     assert_eq!(snapshot(&usage_dir(home.root())), usage, "meter changed");
 }
 
@@ -229,7 +233,7 @@ fn t50_deleted_chat_not_listed() {
     assert!(tasks_path(home.root(), &id).is_file());
 }
 
-/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left and a repeat delete finishes it (R6, S8).
+/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left, the chat stays listed, and a repeat delete finishes it (R6, S8).
 #[test]
 fn t51_delete_under_lock() {
     // (a) held for 1 s: completes.
@@ -250,7 +254,7 @@ fn t51_delete_under_lock() {
     let took = start.elapsed();
     match &e {
         StoreError::DeleteIncomplete { remaining, .. } => {
-            assert!(remaining.contains(&log), "{remaining:?}");
+            assert_eq!(remaining, &[log.clone(), meta_path(home.root(), &id)]);
         }
         other => panic!("expected DeleteIncomplete, got {other:?}"),
     }
@@ -262,6 +266,11 @@ fn t51_delete_under_lock() {
         !messages_path(home.root(), &id).exists(),
         "removed file came back"
     );
+    home.reopen();
+    assert_eq!(
+        home.store.list_chats().expect("list"),
+        std::slice::from_ref(&id)
+    );
     h.join().expect("lock thread");
     home.store.delete_chat(&id).expect("repeat delete");
     let dir = home.root().join("chats").join(id.as_str());
@@ -269,6 +278,7 @@ fn t51_delete_under_lock() {
         names(&dir),
         vec!["deleted.json", "tasks.jsonl", "tasks.jsonl.torn"]
     );
+    assert_eq!(home.store.list_chats().expect("list"), [] as [ChatId; 0]);
 }
 
 /// T-P1.2-52: deleting an unknown valid id is a typed not-found error and creates nothing (S20).

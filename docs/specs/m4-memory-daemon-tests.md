@@ -1127,7 +1127,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - (a) Steps: `counts(PA)`, `counts(PB)`, `counts(user)`, and `counts` of a project with no chat.
 - Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects, so the others push the oldest PA ones out. An answer can also hold ids of the other scope that these tasks used (CN1). Those aren't counts for that scope, so the numbers are checked for the asked scope's own memories only. A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
 - (b) Shape: `items` is ordered by id, holds no memory with four zeros, and each item is exactly `id`, `shown`, `listed`, `opened`, `declared`. The answer is exactly `tasks` and `items`: no flag and no judgement. A memory that was deleted since, or was never in the tree, is still counted, since only records are read (CN5).
-- (c) A deleted chat (CN2, RC6; Paril may change this rule, so it has a test of its own): a PA chat with 3 finished tasks is deleted, and `tasks.jsonl` stays (P1.2 S41). `counts(user)` is the same before and after. `counts(PA)` had the 3 and no longer has them, and the next 3 older ones take their places. Once the folder is gone, `counts(user)` has them no more.
+- (c) A deleted chat (CN2, RC6, P1.2 S41, S44): a PA chat with 3 finished tasks is deleted, and `tasks.jsonl` stays. `counts(PA)` and `counts(user)` are the same before and after. Then `deleted.json` loses its `projectId`, as in a chat deleted before the field existed, or holds one that isn't an id: `counts(user)` is still the same, and `counts(PA)` no longer has the 3, so the next 3 older ones take their places. With the id back they count for PA again. Once the folder is gone, neither has them.
 - Runs: [I], PR3.
 
 **T-M4-155 Counted when asked, with nothing kept**
@@ -1141,7 +1141,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Verifies: CN4, P2 (a) with its exception, MD9, ST4, M4-A19.
 - Setup: a chat with tasks opened as `ok`, `held`, `unavailable` for `guardFailed`, `gitMissing`, `gitTooOld` and `readFailed`, as `notReady`, a held one discarded, a held one abandoned, a held one finished whose `finished` record repeats its state, one still open, and one with no `memory` field. Another chat has a held task of its own.
 - Expect: the held, `guardFailed` and `readFailed` ones, discarded, abandoned, finished and open ones included, each once, newest first, each with `taskId`, `state`, and `reasonKind` only when `unavailable`; `more` 0. The `ok`, git, `notReady` and field-less ones aren't there, nor is the other chat's. After a daemon restart the answer is the same. No chat event and no `chat.get` carries it.
-- With real tasks: a chat whose tasks open while memory is `ok`, then held by an outside commit, then `unavailable` for a planted file, lists the last two.
+- With real tasks: a chat whose tasks open while memory is `ok`, then held by an outside commit, then `unavailable` for a planted file that `memory.recheck` finds (M1 G5: the running reader is not checked again), lists the last two.
 - [U] The generated union of `reasonKind` holds M1's reason names and `readFailed`, and nothing else.
 - Runs: [I] + [U], PR3.
 

@@ -306,9 +306,9 @@ async fn t154_counts_match_a_count_by_hand() {
     w.stop().await;
 }
 
-/// T-M4-154 (c) (CN2, RC6): a deleted chat's tasks count for user memories and no longer for its project.
+/// T-M4-154 (c) (CN2, RC6, P1.2 S41, S44): a deleted chat's tasks count as before while they are kept; without a recorded project, for the user alone.
 #[tokio::test(flavor = "multi_thread")]
-async fn t154_a_deleted_chat_counts_for_the_user_alone() {
+async fn t154_a_deleted_chat_still_counts() {
     let w = W::mv("counts-deleted").await;
     let home = w.lab().home.clone();
     let kept: Vec<Task> = (0..52)
@@ -347,13 +347,31 @@ async fn t154_a_deleted_chat_counts_for_the_user_alone() {
     assert!(deleted.get("result").is_some(), "{deleted}");
     let folder = chat_dir(&home, &goes);
     assert!(folder.join("tasks.jsonl").exists() && !folder.join("meta.json").exists());
-    let after = counted(&mut a, &project(PA), &own, &[&kept]).await;
-    assert_eq!(after["tasks"], json!(50));
-    assert_eq!(numbers(&after, A3), None);
-    assert_eq!(numbers(&after, A4), Some([0, 0, 3, 0]), "the next three");
+    assert_eq!(a.ok("counts", project(PA)).await, before);
     assert_eq!(a.ok("counts", user()).await, of_user);
 
+    let file = folder.join("deleted.json");
+    let recorded = std::fs::read_to_string(&file).expect("the record");
+    let mut record: Value = serde_json::from_str(&recorded).expect("json");
+    assert_eq!(record["projectId"], json!(PA));
+    for project_id in [None, Some(json!("not-an-id"))] {
+        let fields = record.as_object_mut().expect("an object");
+        fields.remove("projectId");
+        fields.extend(project_id.map(|id| ("projectId".to_owned(), id)));
+        put(&file, record.to_string());
+        let without = counted(&mut a, &project(PA), &own, &[&kept]).await;
+        assert_eq!(without["tasks"], json!(50), "{record}");
+        assert_eq!(numbers(&without, A3), None, "{record}");
+        let next = numbers(&without, A4);
+        assert_eq!(next, Some([0, 0, 3, 0]), "the next three: {record}");
+        assert_eq!(a.ok("counts", user()).await, of_user, "{record}");
+    }
+    put(&file, recorded);
+    assert_eq!(a.ok("counts", project(PA)).await, before);
+
     std::fs::remove_dir_all(&folder).expect("the folder");
+    let of_pa = counted(&mut a, &project(PA), &own, &[&kept]).await;
+    assert_eq!(numbers(&of_pa, A3), None);
     let purged = counted(&mut a, &user(), &[U1, U3], &[&kept]).await;
     assert_eq!(numbers(&purged, U3), None);
     w.stop().await;
@@ -609,7 +627,11 @@ async fn t156_notices_of_real_tasks() {
                 let new = mv().with(|t| t.edit(&format!("PA/nodes/{A4}"), |n| n.pinned = true));
                 w.outside(&mv(), &new);
             }
-            "unavailable" => put(&w.lab().repo().join("commondir"), "..\n"),
+            "unavailable" => {
+                put(&w.lab().repo().join("commondir"), "..\n");
+                let status = a.ok("recheck", json!({})).await;
+                assert_eq!(status["state"], "unavailable", "{status}");
+            }
             _ => {}
         }
         w.tt.push(one("finish_task", &json!({ "summary": "done" })));
