@@ -1,0 +1,173 @@
+{
+  "a-tag": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "b-many": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "c-packed": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "d-comes-back": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the clone holds refs other than its branch",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "i-none": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  }
+}

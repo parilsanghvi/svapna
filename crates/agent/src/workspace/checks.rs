@@ -205,6 +205,74 @@ pub(crate) struct CheckoutInfo {
     pub(crate) config: ConfigEntries,
     /// The path keys, `None` when their shared read failed (perf Z2.3).
     pub(crate) paths: Option<ConfigEntries>,
+    /// Whether two paths of the base commit differ only by case (perf Z7.7).
+    pub(crate) case_twins: bool,
+}
+
+/// A path as a case-insensitive volume compares it; upper case first, since some letters share only that.
+fn folded(path: &str) -> String {
+    path.chars()
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether two of these files, or a file and a folder above another, are one path on a case-insensitive volume.
+fn has_case_twins(files: &[String]) -> bool {
+    let names: Vec<String> = files.iter().map(|path| folded(path)).collect();
+    let mut taken = HashSet::with_capacity(names.len());
+    if !names.iter().all(|name| taken.insert(name.as_str())) {
+        return true;
+    }
+    let mut folders = HashSet::new();
+    for name in &names {
+        let mut rest = name.as_str();
+        while let Some((folder, _)) = rest.rsplit_once('/') {
+            if !folders.insert(folder) {
+                break;
+            }
+            if taken.contains(folder) {
+                return true;
+            }
+            rest = folder;
+        }
+    }
+    false
+}
+
+/// What `HEAD` names: the object format, the commit unless unborn, and the branch unless detached.
+struct Head {
+    format: String,
+    commit: Option<String>,
+    branch: Option<String>,
+}
+
+/// The joined answer, or `None` when it isn't exactly the shape Z7.2 trusts.
+fn joined_head(text: &str) -> Option<Head> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let [format, commit, full, short] = lines[..] else {
+        return None;
+    };
+    let digits = match format {
+        "sha1" => 40,
+        "sha256" => 64,
+        _ => return None,
+    };
+    if commit.len() != digits || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let branch = match full.strip_prefix("refs/heads/") {
+        None if full == "HEAD" && short == "HEAD" => None,
+        Some(name) if !name.is_empty() && name != "HEAD" && !short.is_empty() => {
+            Some(short.to_owned())
+        }
+        _ => return None,
+    };
+    Some(Head {
+        format: format.to_owned(),
+        commit: Some(commit.to_owned()),
+        branch,
+    })
 }
 
 fn backslashes(s: &str) -> String {
@@ -442,6 +510,54 @@ fn refused(e: &GitFail, version: &str) -> ReadOnly {
     }
 }
 
+/// The object format, base commit and branch in one call, else in Z2.4's two (perf Z7.2).
+fn read_head(git: &Git, top: &Path) -> Result<Head, GitFail> {
+    let joined = git.read(
+        At::Checkout(top),
+        &[
+            "rev-parse",
+            "--show-object-format",
+            "HEAD^{commit}",
+            "--symbolic-full-name",
+            "HEAD",
+            "--abbrev-ref=loose",
+            "HEAD",
+        ],
+    )?;
+    if joined.ok
+        && let Some(head) = joined_head(&joined.text())
+    {
+        return Ok(head);
+    }
+    // perf Z2.4: line 1 is the object format, also on an unborn HEAD's exit 1; line 2 the base commit.
+    let head = git.read(
+        At::Checkout(top),
+        &[
+            "rev-parse",
+            "--show-object-format",
+            "-q",
+            "--verify",
+            "HEAD^{commit}",
+        ],
+    )?;
+    let text = head.text();
+    let mut lines = text.lines().map(str::trim);
+    let format = lines.next().unwrap_or("").to_owned();
+    let commit = lines
+        .next()
+        .filter(|c| head.ok && !c.is_empty())
+        .map(str::to_owned);
+    let branch = git.read(
+        At::Checkout(top),
+        &["symbolic-ref", "-q", "--short", "HEAD"],
+    )?;
+    Ok(Head {
+        format,
+        commit,
+        branch: (branch.ok && !branch.text().is_empty()).then(|| branch.text()),
+    })
+}
+
 /// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk.
 #[expect(
     clippy::too_many_lines,
@@ -483,9 +599,17 @@ pub(crate) fn check_folder(
                 "--path-format=absolute",
                 "--git-dir",
                 "--git-common-dir",
+                "--show-toplevel",
             ],
         )
         .map_err(|e| refused(&e, v))?;
+    let lines: Vec<String> = probe.text().lines().map(|l| l.trim().to_owned()).collect();
+    // perf Z7.1: git prints these three before it fails for want of a top folder.
+    if let [bare, in_git_dir, in_work_tree, ..] = &lines[..]
+        && (bare == "true" || in_git_dir == "true" || in_work_tree != "true")
+    {
+        return Err(read_only(ReadOnlyReason::UnsupportedRepo, Some(v)));
+    }
     if !probe.ok {
         return Err(if probe.stderr.contains("not a git repository") {
             read_only(ReadOnlyReason::NotGit, Some(v))
@@ -493,22 +617,12 @@ pub(crate) fn check_folder(
             read_only(ReadOnlyReason::GitRefused, Some(v))
         });
     }
-    let lines: Vec<String> = probe.text().lines().map(|l| l.trim().to_owned()).collect();
-    let [bare, in_git_dir, in_work_tree, git_dir, common_dir] = &lines[..] else {
+    let [_, _, _, git_dir, common_dir, top] = &lines[..] else {
         return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
     };
-    if bare == "true" || in_git_dir == "true" || in_work_tree != "true" {
-        return Err(read_only(ReadOnlyReason::UnsupportedRepo, Some(v)));
-    }
     let git_dir = PathBuf::from(backslashes(git_dir));
     let common_dir = PathBuf::from(backslashes(common_dir));
-    let top_out = git
-        .read(At::Checkout(folder), &["rev-parse", "--show-toplevel"])
-        .map_err(|e| refused(&e, v))?;
-    if !top_out.ok || top_out.text().is_empty() {
-        return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
-    }
-    let top = backslashes(&top_out.text());
+    let top = backslashes(top);
     let top_path = PathBuf::from(&top);
     let trusted = git
         .read(At::CheckoutNeutral(&top_path), &["rev-parse", "--git-dir"])
@@ -546,36 +660,10 @@ pub(crate) fn check_folder(
     if !unmerged.stdout.is_empty() {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
-    // perf Z2.4: line 1 is the object format, also on an unborn HEAD's exit 1; line 2 the base commit.
-    let head = git
-        .read(
-            At::Checkout(&top_path),
-            &[
-                "rev-parse",
-                "--show-object-format",
-                "-q",
-                "--verify",
-                "HEAD^{commit}",
-            ],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let head_text = head.text();
-    let mut head_lines = head_text.lines().map(str::trim);
-    let format = head_lines.next().unwrap_or("");
-    let head_commit = head
-        .ok
-        .then(|| head_lines.next().unwrap_or("").to_owned())
-        .filter(|c| !c.is_empty());
-    let object_format = (format == "sha256").then(|| "sha256".to_owned());
-    let branch = git
-        .read(
-            At::Checkout(&top_path),
-            &["symbolic-ref", "-q", "--short", "HEAD"],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let source_branch = (branch.ok && !branch.text().is_empty()).then(|| branch.text());
+    let head = read_head(git, &top_path).map_err(|e| refused(&e, v))?;
     let mut attribute_paths = Vec::new();
-    if let Some(base) = &head_commit {
+    let mut files = Vec::new();
+    if let Some(base) = &head.commit {
         let tree = git
             .read(
                 At::Checkout(&top_path),
@@ -595,6 +683,7 @@ pub(crate) fn check_folder(
             if is_attributes_file(path) {
                 attribute_paths.push(path.to_owned());
             }
+            files.push(path.to_owned());
         }
     }
     let identity = identity(&config);
@@ -605,15 +694,16 @@ pub(crate) fn check_folder(
         top,
         top_path,
         common_dir,
-        source_branch,
-        base: head_commit,
-        object_format,
+        source_branch: head.branch,
+        base: head.commit,
+        object_format: (head.format == "sha256").then_some(head.format),
         version: version.clone(),
         identity,
         autocrlf,
         eol,
         config,
         paths,
+        case_twins: has_case_twins(&files),
     };
     match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
         Ok(false) => Ok(info),

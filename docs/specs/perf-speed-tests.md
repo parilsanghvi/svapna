@@ -703,3 +703,159 @@ Defaults stand, with these changes. Q15: seams follow the crates' existing `test
 - **Q31** A fault hook that makes a `create_dir_all` call fail. Default: `seams::set_dir_create_fault(Option<Box<dyn FnMut(&Path) -> Option<io::Error>>>)`, called before each real call.
 - **Q32** Is the parent marked when the folder already exists (the call succeeds)? Default: yes, any success marks it; so an existing parent costs one call per `copy_in`.
 - **Q33** Are deletes (tracked files missing from the checkout) part of the set? Default: no, they create nothing; only copied files' parents are called.
+
+## PR 2D (Z7)
+
+Test agent, 23 Dec. Written from `docs/specs/perf-speed.md` "PR 2D (#248)" (Z7.1 to Z7.9 and its "Test agent covers" line), Z2.1 to Z2.4 and Z2.9, P2.2 (W1 to W7, C1 to C6, N1, G1 to G9, Y6, Y8, Y12) and O2 (I1, I4, I6, I12). Only test files under `crates/*/tests` were read, no file under `crates/*/src`. Ids T-PERF-116 to T-PERF-135. Questions are at the end (Q34 onward); each case tests the default. Facts marked "probed" were seen on git 2.45.2.windows.1 with plain git commands. Nothing was built.
+
+Extra conventions for this section:
+
+- **Target:** all cases go in a new module `crates/agent/tests/perf_same/z7.rs` unless the case says otherwise. It reuses `Case`, `run`, `Scrub`, `same`, `count` and the P2.2 `Lab`.
+- **LAYOUT** = a fake Git for Windows install inside the lab: `Git\cmd\git.exe`, and `Git\ucrt64\bin\git.exe` or `Git\mingw64\bin\git.exe` or both. Each is a copy of the P2.2 spy with its own `spy.json` (`name` = `cmd`, `ucrt64` or `mingw64`) and one shared log. `cmd` runs the real launcher, the others run the real git behind it (found as `real_inner` does in the M1 lab). `WorkspaceEnv.git` is `Git\cmd\git.exe`. The layout has no other git programs, so the inner copies' `env` key gives the real git the real install's folders on `PATH` (probed: without them the fetch can't find `git-upload-pack`). The log still holds the environment svapna gave. No junction into the real install is ever made.
+- **Hermetic:** the spies' `env` key sets `GIT_CONFIG_NOSYSTEM=1` and points `HOME` and `XDG_CONFIG_HOME` at a lab folder whose `.gitconfig` is the user's file. `GIT_CONFIG_GLOBAL` is not set, because the spy would set it for svapna's neutral calls too and undo their `NUL`, so the trust rows would prove nothing. T-PERF-134 keeps `hermetic_spy`'s environment, which its fixtures were recorded with.
+- **Names:** `z7_gold_*` tests record on the base commit, `z7_new_*` tests pass only with the change, `z7_any_*` tests pass with and without it. In a `z7_gold_*` test the SPY checks that need the change are off while recording.
+- **OUT** = the digest of one prepare: the scrubbed record (state, reason, message, base, branch, start folder, identity, report), and for a clone its COPYOUT, `ls-files -s`, refs, `HEAD`, config and `info/exclude`. In a `failed` row git's own error text is left out. The checkout's SNAP is equal before and after, except for what a hook of the row changed.
+- **GOLD** = OUT recorded with `SVAPNA_PERF_RECORD=1` on the commit this PR branches from, as `tests/fixtures/perf/z7-*.json`. On that commit LAYOUT runs `cmd`, on the PR the git behind it, so each GOLD row also proves the two gits agree. ORACLE is used where the test can work the value out itself.
+- **CHILD** = the test starts its own binary again (`--exact`, an `#[ignore]` entry, as O2's `o2_env_child`) with a chosen environment, because the environment of a test process with threads must not be changed. The child gets `USERPROFILE`, `HOMEDRIVE`, `HOMEPATH`, `HOME` and `TEMP` inside the lab and no `XDG_CONFIG_HOME`.
+- **[real]** needs the real Git for Windows, **[spy]** needs only the spy's own answers. LAYOUT cases are [real] through the spy.
+- Fixtures over 20 files are built with one `git fast-import`. The whole section should add under a minute to the run; this is printed, not asserted. No case asserts a time, except that a wait for an event gives up after 30 s.
+
+### Z7.1 and Z7.2 joined reads
+
+**T-PERF-116 The first `rev-parse` with the top folder keeps every reason**
+- Covers: Z7.1, N1, Y7, T1, T3. [I] [real], LAYOUT.
+- Rows: a. a bare repo; b. `.git` itself, `.git\hooks`, and `.GIT`; c. a plain folder, no repo; d. a `.git` file naming a missing folder; e. `core.worktree` set to another folder, to a subfolder of the repo, to the repo itself, and to a missing drive path; f. `core.bare = true` in a normal repo; g. `safe.bareRepository = explicit` in the global file, on a bare repo; h. another owner (`GIT_TEST_ASSUME_DIFFERENT_OWNER=1` in the spy's `env`, skipped with a reason if this git ignores it); i. the first `rev-parse` answered with exit 128 and no output; j. the same call with exit 1; k. a subfolder pick, a pick in another letter case, and a path with spaces and non-ASCII characters; l. a linked worktree.
+- Expected: OUT equals GOLD in every row. Named: a, b, f and the first two of e are `unsupportedRepo`; c is `notGit`; h, i and j are `gitRefused`; e's repo itself, k and l are `ready` with today's checkout and start folder. SPY: one `rev-parse` asks for bare, git folder, work tree and top folder, with `--show-toplevel` last, and no other call asks `--show-toplevel`. A refused row makes no clone folder. d has no GOLD: git 2.56 changed its message for it from "not a git repository" to "gitfile does not point to a valid repository", so it is `notGit` when the git in use says the former, else `gitRefused`, as on main.
+
+**T-PERF-117 Base commit, format and branch from one call**
+- Covers: Z7.2, Z2.4, W4, W5, B1. [I] [real], LAYOUT.
+- Rows: a. branch `main`; b. branch `main` and a tag `main`; c. a branch named `heads/main`, beside `main` and alone; d. `main` with a stray `refs/main`; e. `fünf/ß`; f. detached; g. detached with a tag `HEAD`; h. a repo with no commits; i. h with a file named `HEAD^{commit}`; j. an unborn branch in a repo with other branches; k. on a branch named `HEAD` (made with `symbolic-ref`, since `git branch` refuses it); l. on `main` with another branch named `HEAD`, and one named `head` (probed: a loose `head` makes the call print two lines on NTFS); m. on an unborn branch `none` with a tag or branch `HEAD` that names a commit; n. `HEAD` on `refs/foo/bar`; o. SHA-256: on a branch, detached, unborn; p. `HEAD` detached at an id that isn't in the repo, and a branch naming one; q. the joined call answered by the spy with exit 0 and: three lines, five lines, nothing, `sha512` as line 1, a 39-digit or 41-digit id, a 40-digit id with `sha256`, an id with a letter `g`, an empty line 3 or 4, a line 3 that is `main`, `refs/heads/`, `refs/heads/HEAD` or `refs/tags/HEAD`, and `HEAD` in only one of lines 3 and 4.
+- Expected: OUT equals GOLD in rows a to p. ORACLE: `sourceBranch` is what `git symbolic-ref -q --short HEAD` gives (null when it gives nothing), and the base commit is what `rev-parse -q --verify HEAD^{commit}` gives. So b is `heads/main` as today, c beside `main` is `heads/heads/main`, and m keeps the branch `none`. SPY: the joined call runs once in every row. In g to n, p, SHA-256 unborn and q the two calls of Z2.4 follow it, once each, and their answer is used; in the other rows they don't run; every q row ends `ready` with OUT as in row a.
+
+**T-PERF-118 The checks keep their order, and nothing is read before the partial check**
+- Covers: PR 2D's opening rule, Y6, Y8, N1, G2. [I] [real], LAYOUT.
+- Rows, by cause: a. shallow; b. partial (promisor settings, no network); c. shallow and mid-merge; d. mid-merge and `filter=lfs`; e. a committed submodule and `filter=lfs`; f. trusted only through `safe.directory`, and shallow; g. git too old, on a bare repo; h. an unmerged index with no `MERGE_HEAD`; i. a staged submodule entry not in the base commit; j. a clean repo.
+- Expected: OUT equals GOLD, so the same reason wins in each two-cause row; h is `midOperation`; i is `ready` and lists the skipped entry. SPY: in a and b no call names `HEAD^{commit}`, and there is no `cat-file`, `ls-tree`, `status` or `fetch`. In j Z7.1's and Z7.2's calls carry no `GIT_CONFIG_NOSYSTEM` (the user's config), the trust check of Y6 is still its own call with it, and no `config` read moved into a neutral call. Every call sets `GIT_NO_LAZY_FETCH=1`.
+
+### Z7.8 counts
+
+**T-PERF-119 Git calls per operation**
+- Covers: Z7.8, Z2.1, Z2.9, Z0.2. [I] [real], LAYOUT.
+- Rows, `prepare`: a. a clean small repo; b. one file changed and one untracked, and apart from it one changed and one deleted (a deletion makes one more call, `update-index --force-remove`); c. clean, with a branch named `HEAD` (Z7.2's fallback); d. clean, with one extra ref in the copy (T-PERF-120 a); e. clean, with one ignored file copied; f. a repo with no commits and no files. Then in b: `commit_task`, `discard_task`, `bring_back`, and the check before a delete (`check_unbrought`). On a's repo also `clone_check`, the check before onboarding.
+- Expected: a is 17 and b is 25, or 26 with the deletion (23, 29 and 30 on the base commit). The other rows follow from the count recorded on the base commit for the same row, less 1 for Z7.1, 1 for Z7.2, 2 for Z7.3 and 2 for Z7.4: a fallback adds 1 instead of saving 1 (c is 19), a deleted ref saves 1 in Z7.3 instead of 2 (d), and e saves nothing in Z7.4. f is at most today's. `commit_task` and `discard_task` equal today's; `bring_back` and `clone_check` make two fewer than today, so `bring_back` is 16; `check_unbrought` is at most today's (Q36). Each operation runs `--version` once, first. The timing line's `git_calls` equals SPY's in every row. The calls are printed when a count is wrong.
+
+### Z7.3 refs of the copy
+
+**T-PERF-120 Extra refs go, and svapna's branch must be right**
+- Covers: Z7.3, W3, M2. [I] [real], LAYOUT. A spy hook after `fetch` writes into the clone's `.git` (its path is known: `svwt\<short>`).
+- Rows: a. one extra tag; b. another branch, a note, a remote-tracking ref and a tag naming a tag object, together; c. an extra ref in `packed-refs`; d. an extra ref that a second hook writes again after its delete; e. svapna's branch file removed; f. it names another commit the clone holds; g. it names a tree; h. it names a blob; i. no extra ref.
+- Expected: a to c are `ready`, SHAPE (P2.2) holds, and svapna's branch is the only ref. d equals GOLD. e to h are `failed` with "the checkout's HEAD moved while it was copied" in the message, no baseline is recorded and the clone folder is gone. SPY: `for-each-ref` runs twice in a to d, once in e to i; its format asks for object id, type and name; no call reads the fetched tip on its own.
+
+**T-PERF-121 `HEAD` moves while the copy is made**
+- Covers: Z7.3, Z2.4 (the later re-read stays), W3, W7. [I] [real], LAYOUT with R1. A hook after the clone's `init` acts before the fetch; a hook after `fetch` acts before the status.
+- Rows, at each of the two points: a. the branch goes back one commit; b. it goes forward one commit; c. `HEAD` switches to a branch at another commit; d. `HEAD` switches to a branch at the same commit; e. `HEAD` becomes unborn.
+- Expected: OUT equals GOLD in all ten rows. Named: before the fetch, a, b and c are `failed` with "the checkout's HEAD moved while it was copied", and e is `failed`. In every row the state is `ready` only when the clone's base is the recorded base commit. A `failed` row leaves no clone folder, and the next `prepare` with no hook is `ready` at the new commit.
+
+### Z7.4 the index
+
+**T-PERF-122 After a clean copy the index is right and later edits are seen**
+- Covers: Z7.4, G9, K1, C6, M6. [I] [real], LAYOUT.
+- Rows (clean checkouts): a. LF files; b. `core.autocrlf = true` with LF and CRLF blobs; c. SHA-256; d. detached; e. 150 files (T-PERF-131's, so written by workers).
+- Steps: `prepare`; check the index; edit two files at once with no sleep, both to the same size, one with its old last-write time put back; `commit_task`; `commit_task` again with no change.
+- Expected: after `prepare`, `read-tree` ran once (the checkout) and `update-index --refresh` never. The test's own `diff-files --quiet` on the clone, run without a refresh, exits 0, `status --porcelain` is empty, `ls-files -s` equals the base tree, no `index.lock` is left, and svapna's own index (the one file under svapna home that starts with `DIRC`) is byte-equal to the clone's. `git status` in the clone shows the edit with the new time. The first commit holds both edits with the right blobs; the second makes no commit. The agent's staging in the clone still changes nothing (T-P2.2-52 on this path).
+
+**T-PERF-123 In every other case both index calls run**
+- Covers: Z7.4, C1 to C5, O2 I1, I4, I6, I12. [I] [real], LAYOUT, `prepare_clone` with a `copyIgnored` list.
+- Rows: a. copy-in copies only; b. it deletes only; c. it only skips (an untracked secret-named file, a hard link); d. the ignored copy writes one ignored file; e. a list that matches nothing; f. a list whose only match is skipped (a hard link); g. `local.cfg` is in the base commit and in `.gitignore`, the user ran `git rm --cached` on it and changed it, and the list names it; h. the same file, clean, and a hook after `status` puts in place a saved index without `local.cfg` and new content; i. an item of two files whose second one fails (`set_ignored_copy_fault`), so the first is taken out again.
+- Expected: `read-tree --reset` (without `-u`) and `update-index --refresh` run in a, b, d, g and i, and not in c, e, f and h. OUT equals GOLD in a to h, the next `commit_task` included, and the two indexes are byte-equal in every row. In g the clone's `local.cfg` has the user's bytes. In h it is skipped as `notIgnored` and keeps the base's bytes: the ignored copy never writes over a file the clone's own base holds, so a row where it does can't be made. In i the item is listed as `ioError` and nothing of it is left. In c, e, f and h the baseline is the base commit.
+
+### Z7.5 and Z7.6 the git behind the launcher
+
+**T-PERF-124 Which git each operation starts**
+- Covers: Z7.5, Z2.1, G1. [I] [spy] for a to h, answers only as far as `--version` and `notGit`; [real] for i.
+- Rows, on a plain folder: a. `ucrt64` and `mingw64`; b. `ucrt64` only; c. `mingw64` only; d. neither; e. `ucrt64\bin` exists without `git.exe`, with `mingw64`; f. `ucrt64\bin\git.exe` is a folder, with `mingw64`; g. the located git is `Git\bin\git.exe` or in a folder of another name, with `mingw64` beside it; h. the located path is spelled `CMD\GIT.EXE`. i. on a repo, in layout c: `clone_check`, `prepare`, `commit_task`, `discard_task`, `bring_back`, `check_unbrought`, `take_tree`, `review_diff`, then `init_repo` on a plain folder, then `ProjectResolver::resolve` and `ShellLocatorInputs::detect` on the same located git.
+- Expected: every call of a, b and h (with both folders) is logged by `ucrt64`, of c, e and f by `mingw64`, of d and g by the located git; `--version` included. In i every workspace call is logged by `mingw64` and none by `cmd`, while the project probe and shell detection are logged by `cmd` only, with no `MSYSTEM` and no folder added to `PATH`. T-M1-08 passes unedited (Checkout mode keeps the located git). `risky_paths` is private to the crate, so no test here calls it by itself.
+
+**T-PERF-125 The version that counts is that of the git in use**
+- Covers: Z7.5, Z2.1, G8, Y14 on Q38. [I] [spy], and [real] for e.
+- Rows: a. the inner git says 2.44.0, the launcher 2.46.0; b. the inner git says 2.46.0, the launcher 2.44.0; c. the inner git's `--version` fails, or says `banana`; d. the inner `git.exe` is an empty file that can't start; e. after a clone was made, the inner git says 2.44.0: `commit_task`, `discard_task`, `bring_back`.
+- Expected: a is `gitTooOld` after one call, and the record names 2.44.0; b goes on, and the record names the inner git's version; c and d are refused with the reason T-P2.2-48 accepts for the same answer, and the launcher is not tried instead (Q37); e: each refuses after one call and the workspace isn't `damaged`. `cmd` has no call in any row.
+
+**T-PERF-126 One runner per operation, none kept: Git upgraded between and during operations**
+- Covers: Z7.5, Z7.6, Z2.1. [I] [real], LAYOUT with `mingw64`, and `ucrt64\bin` holding only its `spy.json`.
+- Steps: 1. `prepare`, with a hook after `init` that copies `git.exe` into `ucrt64\bin`; 2. `commit_task`; 3. remove both inner `git.exe` files, then `discard_task`; 4. put `mingw64`'s back, then `commit_task` and `bring_back`, with hooks after `bring_back`'s first `rev-parse`, `cat-file` and `config` that copy `ucrt64`'s in again.
+- Expected: all calls of 1 are `mingw64` with `MSYSTEM=MINGW64`, also after the copy; all of 2 are `ucrt64` with `UCRT64`; all of 3 are `cmd` with `MSYSTEM` and `PATH` as inherited; all of 4 are `mingw64`, `bring_back`'s re-check of the checkout included. Each operation has one `--version`, first, by the same git as its other calls. Results are those of the same steps with one git throughout.
+
+**T-PERF-127 Exactly this environment is added**
+- Covers: Z7.6, G1, G3, P2.2-A11. [I] [spy], CHILD, `--version` and one refused read are enough. The spy logs `MSYSTEM`, `PATH` and the names of all variables only when `spy.json` asks for it.
+- Rows: a. `ucrt64`, a normal `PATH`; b. `mingw64`; c. `MSYSTEM=MSYS` inherited, with `ucrt64`; d. `PATH` unset, and `PATH` empty; e. the variable spelled `Path`; f. the layout with no inner git, `MSYSTEM` unset, then inherited; g. `GIT_DIR`, `GIT_CONFIG_PARAMETERS`, `GIT_EXEC_PATH` and `GIT_SSH` inherited.
+- Expected: in a to c `MSYSTEM` is `UCRT64` or `MINGW64` by folder, and `PATH` is exactly `<install>\<folder>\bin;<install>\usr\bin;<inherited>`. d: the two folders alone, with no empty entry (Q39). e: one `PATH` variable, not two. The set of names equals that of the same row with no inner git plus `MSYSTEM`: no `EXEPATH`, `PLINK_PROTOCOL`, `TERM` or `HOME` appears that wasn't inherited. f: `MSYSTEM` and `PATH` as inherited. g: no inherited `GIT_*` reaches git in either layout. The rules hold for every call, `--version` too.
+
+**T-PERF-128 The real install works whatever svapna inherited**
+- Covers: Z7.5, Z7.6, Z7.9. [I] [real], CHILD, the located git as it is, no spy. The fixture sets identity and line endings in the repo, so the machine's config can't change the result. Prints both paths and versions; fails if no git is found behind a launcher in `cmd`.
+- Rows: a. `MSYSTEM=MINGW64` inherited, `PATH` only `System32`: `prepare` with a changed file, `commit_task`, `discard_task`, `bring_back`; b. the same with `MSYSTEM=MSYS`, `prepare` only; c. no `MSYSTEM`, a decoy `sh.exe` in `<HOME>\bin`; d. a decoy `sh.exe` in a folder that is first on the inherited `PATH`. The decoy is a program that writes a marker and exits 0.
+- Expected: every operation succeeds with OUT equal to the same steps in a child with an ordinary environment. No marker is written. Printed only: whether the inner git, started by the test with row a's and c's environment and no help, fails the fetch (it does on 2.45.2).
+
+**T-PERF-129 Both gits read the same global config**
+- Covers: Z7.6, G2, Y6, W4, K3. [I] [real], CHILD, LAYOUT with and without the inner git, no `GIT_CONFIG_GLOBAL`, `global_excludes` none.
+- Setup: three lab folders with a `.gitconfig` of their own (name, email, `core.autocrlf`, `core.excludesFile`, `safe.directory`): H for `HOME`, D for `HOMEDRIVE` and `HOMEPATH`, U for `USERPROFILE`.
+- Rows: `HOME` a. set to H; b. unset; c. empty; d. unset, and no `HOMEDRIVE` and `HOMEPATH`. In each: a normal repo, a repo of another owner that the file lists in `safe.directory`, and one it doesn't list.
+- Expected: in each row the two layouts give the same OUT: identity, the clone's `autocrlf`, which files count as ignored, and `safeDirectoryOnly` for the listed repo and `gitRefused` for the other. a uses H's values. The owner rows skip with a reason if this git ignores `GIT_TEST_ASSUME_DIFFERENT_OWNER`. One child per row, so four children.
+
+**T-PERF-130 Every rule for svapna's git calls holds on the inner git**
+- Covers: G1 to G6, Y12, M1, M3, W4, Z7.7 (one call). [I] [real], LAYOUT, R1 with U.
+- Setup: markers planted as a global hook, alias, `fsmonitor`, filter driver and credential helper, and as hooks in the checkout; the global file also sets `checkout.workers = 7`.
+- Steps: `prepare`, `commit_task`, `discard_task`, `bring_back`.
+- Expected: T-P2.2-43's checks pass for every call of all four (fixed overrides, cleaned environment, explicit git dir, neutral config in the clone, working folder outside the workspace). No marker is written. The checkout, its `.git` included, is byte-identical after the first three. `checkout.workers` appears in exactly one call of the whole run: `prepare`'s `read-tree --reset -u HEAD`, as the pair `-c checkout.workers=4`. The clone's config holds W4's keys only.
+
+### Z7.7 checkout workers
+
+**T-PERF-131 A four-worker copy equals a one-worker copy**
+- Covers: Z7.7, W3, W4. [I] [real], LAYOUT. The one-worker copy is a second `prepare` through a spy that changes `checkout.workers=4` to `=1` in the arguments before it runs git.
+- Rows, 150 files in 5 folders: a. `core.autocrlf = true`, LF, CRLF and mixed blobs; b. SHA-256, `autocrlf = false`; c. `* text=auto eol=crlf`, with an empty file, a binary file, an executable entry, a symlink entry, a non-ASCII name and a path over 260 characters.
+- Expected: both copies hold the same paths, spellings and bytes, `ls-files -s`, attributes, status and OUT. In a the bytes equal the checkout's. `GIT_TRACE2_EVENT`, set through the spy's `env`, shows four `checkout--worker` processes in the first copy and none in the second, so the case can't pass without workers.
+
+**T-PERF-132 Paths that differ only by case: no workers, same winner**
+- Covers: Z7.7. [I] [real], LAYOUT. Trees are written by `fast-import`; the checkout's index marks the twins `assume-unchanged`, so copy-in doesn't cover up which twin won. ORACLE: the test's own one-worker checkout of the same commit with W4's config.
+- Rows: a. 200 files with 12 pairs in one folder; b. `Dir/x` and `dir/x`; c. `A/b` and `a/B`; d. three spellings of one name; e. `É.txt` and `é.txt`, and `Ж` and `ж` (first checked that this volume folds them); f. `Dir/x` and `dir/y`; g. `a/x` and `b/X`; h. one pair in a SHA-256 repo; i. a file and a folder: `a` and `A/b`, `A` and `a/b` (both sort orders), and `d/a` and `D/A/b`. b to i are small repos.
+- Expected: in a to e, h and i the call has no `checkout.workers`, and paths, spellings and bytes equal ORACLE. In f and g the option is there and the copy equals ORACLE. The count stays 17 when copy-in has nothing to do: finding the pairs starts no git.
+
+**T-PERF-133 A cancel or a failure during the checkout leaves nothing behind**
+- Covers: Z7.7, G1, W7, X1. [I] [spy] for a, [real] for b and c, LAYOUT.
+- Rows: a. the spy hangs in `read-tree` with a child of its own, then the token is cancelled; b. a real checkout of 1,500 small files, cancelled when the trace file shows the first `checkout--worker` start; c. the checkout call exits 128.
+- Expected: a and b return `Cancelled`; within the wait none of these is still a running `git.exe`: the hung git and its child, and in b every process id in the trace's session ids. The clone folder is gone. c is `failed` with one attempt counted and no clone folder. In each row a new `prepare` of the same chat is `ready` with every file.
+
+### Whole PR
+
+**T-PERF-134 The recorded digests of PR 2 stay equal**
+- Covers: "every outcome equals today's" for a whole chat. [I] [real].
+- Steps: run T-PERF-22, 25 and 26's rows once more with the LAYOUT in place of the bare spy: 22a, 22d (three rows), 22f, 22i (two rows), 22j, 22m, 25a, 25b-gitlink, 26c and 26e.
+- Expected: each digest equals the existing `22*`, `25*` and `26*` fixtures, which this PR doesn't edit. So commits, patch ids, changed lists, flags, bring-back records and the checkout's files are the same through the inner git.
+
+**T-PERF-135 Earlier suites pass on the git behind the launcher**
+- Covers: Z7.9. CI, and [M] for 2.45.2.
+- Steps: run `p2_2`, `p2_8` and `o3` (agent and daemon), then all other suites. T-PERF-128 prints which git ran. On CI this is CI's version. On Paril's PC it is 2.45.2 today (Q42); the version and result go in the PR.
+- Expected: `p2_2`, `p2_8` and `o3` pass with no test edited. The only edits to earlier tests are the pinned counts in Q41. No fixture file of an earlier PR changes, no dependency is added. If a target fails on the inner git on either version, Z7.5 and Z7.6 are left out, T-PERF-124 to 129 go with them, and the others run on the located git.
+
+## PR 2D questions (each case tests the default)
+
+- **Q34** Z7.2, "line 3 is the branch", is not always true. Probed on 2.45.2: with a tag `main` (or a stray `refs/main`) the branch `main` prints as `heads/main`, and so does a branch really named `heads/main`, so the line can't tell them apart. `HEAD` on `refs/foo/bar` prints `foo/bar`. Default: the recorded branch is today's in every case (T-PERF-117 b, c, d, n). A fix that keeps one call: ask `--symbolic-full-name HEAD` instead of `--abbrev-ref=loose HEAD`, and count the answer only when line 3 is `refs/heads/<name>` or exactly `HEAD`.
+- **Q35** An unborn `HEAD` in a repo that has a branch or tag named `HEAD`: the joined call exits 0 with three valid lines and `HEAD`, which Z7.2 reads as detached, while today's record names the unborn branch. Default: as today (T-PERF-117 m). The fix in Q34 covers it if `refs/heads/HEAD` is also not counted: line 3 is then `refs/heads/HEAD` or `refs/tags/HEAD`.
+- **Q36** Z7.8 gives no number for `bring_back`, and "`clone_check`" in the covers line is named in no spec or test. Default: `bring_back` is below 18, `clone_check` means the check before a delete (`check_unbrought`) and is at most today's. The spec should state both numbers; the case then pins them.
+- **Q37** The inner git is there but its `--version` fails. M1 G9 falls back to the located git; Z2.1 says an unreadable version refuses. Default: refuse, no fallback (T-PERF-125 c, d).
+- **Q38** Z7.5 lists copy, commit, discard and bring back. Do `init_repo`, `check_unbrought`, `take_tree` and `review_diff` also use the inner git? Default: yes, everything that makes its runner from `WorkspaceEnv` does (T-PERF-124 i).
+- **Q39** No inherited `PATH`, or an empty one. Default: the two folders alone, with no trailing `;`, because an empty entry can mean the current folder (T-PERF-127 d).
+- **Q40** How "differ only by case" is compared. Default: at least every pair the volume folds, non-ASCII and folder names included; a pair that is wrongly taken as a twin only costs time (T-PERF-132 b to e).
+- **Q41** Earlier tests that pin counts this PR changes: T-PERF-24 (one `--show-object-format` call on an unborn `HEAD`, now two) and T-PERF-29 (`for-each-ref` twice in `prepare`, now once; `bring_back` 18). Default: only those numbers are edited, no digest.
+- **Q42** CI has one git version. Default: the 2.45.2 run of Z7.9 is done by hand on Paril's PC and written in the PR.
+- **Q43** Z7.4, "the ignored copy wrote nothing": an item written and then removed whole (it grew past a cap, or an I/O error). Default: that counts as written, so both calls run. A seam for it exists already (`set_ignored_copy_fault`), so T-PERF-123 i tests it.
+- **Q44** Additions to the P2.2 spy (test code only): `name` and `pid` in the log, the environment of T-PERF-127 on request, an argument replacement (T-PERF-131), and a marker when it runs as `sh.exe` (T-PERF-128). Default: all are off unless `spy.json` asks, so earlier cases log what they log now.
+
+### Answers to Q34 to Q44 (23 Dec, engineering defaults, on Paril's veto list in the PR)
+
+- **Q34, Q35** Both were errors in the spec. Z7.2 now asks for the full name and the short one in the same call and counts four lines. Tried by hand on 2.45.2 in 14 states: the branch equals `symbolic-ref -q --short HEAD` in each, or the two calls run. T-PERF-117 needs two corrections to match: the oracle for `sourceBranch` is `symbolic-ref -q --short HEAD`, so row b stays `heads/main` as today and row c is `heads/heads/main` for a branch `heads/main` beside `main`, else what that command prints; the two calls follow in g to n and p, and q's wrong answers are three and five lines.
+- **Q36** `bring_back` is 16. `clone_check` is the function onboarding calls (O7 G2), not `check_unbrought`: two fewer than on the base commit. `check_unbrought` is at most today's.
+- **Q37** Refuse. The launcher would start the same broken git.
+- **Q38** Yes, everything that makes its runner from `WorkspaceEnv`, `clone_check` and `risky_paths` included.
+- **Q39, Q40, Q42, Q43, Q44** The defaults.
+- **Q41** Only those numbers change.

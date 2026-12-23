@@ -1,0 +1,148 @@
+{
+  "a-shallow": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna can't copy a shallow or partial clone, so it can read this folder but not change it.",
+      "reason": "shallowOrPartial",
+      "state": "readOnly"
+    }
+  },
+  "b-partial": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna can't copy a shallow or partial clone, so it can read this folder but not change it.",
+      "reason": "shallowOrPartial",
+      "state": "readOnly"
+    }
+  },
+  "c-shallow-and-merging": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna can't copy a shallow or partial clone, so it can read this folder but not change it.",
+      "reason": "shallowOrPartial",
+      "state": "readOnly"
+    }
+  },
+  "d-merging-and-filter": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "Finish or abort the merge in your checkout, then start a new chat.",
+      "reason": "midOperation",
+      "state": "readOnly"
+    }
+  },
+  "e-submodule-and-filter": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna can't copy a repo with submodules yet, so it can read this folder but not change it.",
+      "reason": "submodules",
+      "state": "readOnly"
+    }
+  },
+  "g-old-git-and-bare": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "svapna needs git 2.45.2 or later to copy this repo; update git, then start a new chat.",
+      "reason": "gitTooOld",
+      "state": "readOnly"
+    }
+  },
+  "h-unmerged-index": {
+    "record": {
+      "attempts": 0,
+      "kind": "readOnly",
+      "message": "Finish or abort the merge in your checkout, then start a new chat.",
+      "reason": "midOperation",
+      "state": "readOnly"
+    }
+  },
+  "i-staged-submodule": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": [
+          {
+            "path": "sub",
+            "reason": "submodule"
+          }
+        ]
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "j-clean": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "4 2c8b08da5ce60398e1f19af0e5dccc744df274b826abe585eaba68c525434806",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 5626abf0f72e58d7a153368ba57db4c673c0e171 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "105b0c3d912d34d1ce9dbd9f1918be09b98e795d commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "baselineCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  }
+}
