@@ -9,7 +9,7 @@ use svapna_memory::{RepoState, StateName, UnavailableReason};
 
 use crate::build::Files;
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, move_to, put};
 use crate::nodes::{PA, Rng};
 use crate::r::{MODEL, R, lends};
 use crate::support::{Client, call, turn};
@@ -643,7 +643,7 @@ async fn t72_real_faults() {
     let rows: [(&str, Break); 3] = [
         ("gitMissing", |_| {}),
         ("repoMissing", |lab| {
-            std::fs::rename(lab.repo(), lab.dir.join("aside.git")).expect("aside");
+            move_to(&lab.repo(), &lab.dir.join("aside.git"));
         }),
         ("guardFailed", |lab| {
             put(&lab.repo().join("commondir"), "..\n");
