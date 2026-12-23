@@ -126,6 +126,15 @@ impl MemoryView {
         self.visible(each_once)
     }
 
+    /// The nodes [`render_open`] lists for `node`, in its order, each once (M3 RC1).
+    pub fn listed<'a>(&'a self, node: &'a NodeFile) -> impl Iterator<Item = &'a NodeId> {
+        let mut seen = HashSet::new();
+        self.opens(node)
+            .chain(self.conflicts(node))
+            .map(|header| &header.node.id)
+            .filter(move |id| seen.insert(*id))
+    }
+
     /// The length of [`render_entries`] for these ids.
     pub(crate) fn entries_len<'a>(&'a self, ids: impl IntoIterator<Item = &'a NodeId>) -> usize {
         self.visible(ids).map(|header| header.entry_len).sum()

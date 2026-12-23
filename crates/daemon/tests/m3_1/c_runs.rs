@@ -83,7 +83,7 @@ async fn t09_t18_one_commit_for_the_task() {
 /// T-M3-18 (PN8, RS8): a later run never shows more than the first; a smaller budget cuts that run further, and the record stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn t18_the_budget_changes_between_runs() {
-    let w = W::holding("budgets", &mem(), &with_budget(218)).await;
+    let w = W::holding("budgets", &mem(), &with_budget(261)).await;
     let mut c = w.client().await;
     let chat = w.chat(&mut c, "pa").await;
     let first = w.run(&mut c, &chat).await;
@@ -96,13 +96,13 @@ async fn t18_the_budget_changes_between_runs() {
 
     for (what, budget, want) in [
         ("raised", 2_000, Some(cut_once.clone())),
-        ("lowered", 190, Some(body(&user, &[], true))),
+        ("lowered", 234, Some(body(&user, &[], true))),
         ("lowered to nothing", 1, None),
     ] {
         let got = run_with_budget(&w, &chat, budget).await;
         assert_eq!(got, want, "{what}");
     }
-    let w = w.restart(&with_budget(218)).await;
+    let w = w.restart(&with_budget(261)).await;
     let mut c = w.client().await;
     assert_eq!(
         slot(&w.run(&mut c, &chat).await),
@@ -197,7 +197,7 @@ async fn t19_after_memory_was_started_fresh() {
     assert_eq!(sys(&w.task(&mut c, &chat).await), prompt());
     assert_eq!(w.sm(&chat), start, "the open is still on record");
     w.task(&mut c, &chat).await;
-    assert_eq!(w.sm(&chat), shown("ok", w.head(), &[], &[], false));
+    assert_eq!(w.sm(&chat), nothing_stored(w.head()));
     w.stop().await;
 }
 
@@ -311,14 +311,14 @@ async fn t26_the_same_bytes_from_task_to_task() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t27_t31_the_configured_budget() {
     let all = mem_in_pa();
-    assert_eq!(est(&all), 219);
-    for budget in [219, 0, 1, 100] {
+    assert_eq!(est(&all), 262);
+    for budget in [262, 0, 1, 100] {
         let w = W::holding("budget", &mem(), &with_budget(budget)).await;
         let mut c = w.client().await;
         let chat = w.chat(&mut c, "pa").await;
         w.tt.push(crate::h24::one("list", &json!({})));
         let req = w.task(&mut c, &chat).await;
-        let (want, sm) = if budget == 219 {
+        let (want, sm) = if budget == 262 {
             let sm = shown("ok", w.head(), &[U1, U2], &[A1, A3], false);
             (Some(all.clone()), sm)
         } else {

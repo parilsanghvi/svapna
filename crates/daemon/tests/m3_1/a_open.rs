@@ -13,10 +13,12 @@ use crate::fix::*;
 use crate::h::{end_process, put};
 use crate::nodes::PA;
 use crate::support::{Step, gate, reason, say};
+use crate::t::*;
 use crate::w::*;
 
-const ALL: [&str; 7] = [
+const ALL: [&str; 8] = [
     "check",
+    "tree",
     "user/root",
     "PA/root",
     "user/7k2m9qxa",
@@ -76,7 +78,7 @@ async fn t03_one_check_at_the_opening_message() {
     assert_eq!(w.steps.taken(), ALL, "the opening message");
     let first = w.sm(&chat);
     w.run(&mut c, &chat).await;
-    assert_eq!(w.steps.taken(), ALL[3..], "a continue reads what was shown");
+    assert_eq!(w.steps.taken(), ALL[4..], "a continue reads what was shown");
     assert_eq!(w.starts(&chat).len(), 1);
 
     let open = gate();
@@ -222,7 +224,14 @@ async fn t06_ok_and_held() {
         assert_eq!(after.body["tools"], before.body["tools"], "{what}");
         let body = String::from_utf8_lossy(&after.raw);
         assert!(!body.contains("OUTSIDE"), "{what}");
-        let records = serde_json::to_string(&w.d().messages(&chat)).expect("json");
+        let mut records = w.d().messages(&chat);
+        for record in &mut records {
+            record
+                .as_object_mut()
+                .expect("a record")
+                .remove("taskRecord");
+        }
+        let records = serde_json::to_string(&records).expect("json");
         assert!(!records.contains("OUTSIDE") && !records.contains("\"held\""));
     }
     w.stop().await;
@@ -246,7 +255,7 @@ async fn t12_five_seconds_in_all() {
     assert_eq!(READ_LIMIT, Duration::from_secs(5));
     let w = W::holding("bound", &mem(), &Opts::default()).await;
     let mut a = w.client().await;
-    for step in ["check", "user/root", "PA/root", "PA/0d4vh8tr"] {
+    for step in ["check", "tree", "user/root", "PA/root", "PA/0d4vh8tr"] {
         for (wait, late) in [(Duration::from_secs(2), false), (HANG, true)] {
             let chat = w.chat(&mut a, "pa").await;
             w.tt.push(say("ok"));
@@ -315,7 +324,7 @@ async fn t13_while_memory_is_busy() {
     w.repo_steps.release();
     w.ready().await;
     w.task(&mut c, &chat).await;
-    assert_eq!(w.sm(&chat), shown("ok", w.head(), &[], &[], false));
+    assert_eq!(w.sm(&chat), nothing_stored(w.head()));
     w.stop().await;
 
     let w = W::holding("packing", &mem(), &Opts::default()).await;
@@ -335,7 +344,7 @@ async fn t13_while_memory_is_busy() {
     w.stop().await;
 }
 
-/// T-M3-15 (PN6): the field, exactly, for each kind of answer, in PR1's form.
+/// T-M3-15 (PN6): the field, exactly, for each kind of answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn t15_the_field_golden() {
     let u = U::of("golden", &mem());
@@ -345,7 +354,7 @@ async fn t15_the_field_golden() {
     assert_eq!(
         text(&in_pa),
         format!(
-            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":["0d4vh8tr","9c3t6fyz"]}},"cut":false,"offered":false}}"#
+            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":["0d4vh8tr","9c3t6fyz"]}},"cut":false,"offered":true}}"#
         )
     );
     let full = live.to_string();
@@ -353,13 +362,13 @@ async fn t15_the_field_golden() {
     assert_eq!(
         text(&u.open(PN, 2_000).await.start),
         format!(
-            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":[]}},"cut":false,"offered":false}}"#
+            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":[]}},"cut":false,"offered":true}}"#
         )
     );
     assert_eq!(
-        text(&u.open(PA, 218).await.start),
+        text(&u.open(PA, 261).await.start),
         format!(
-            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":["0d4vh8tr"]}},"cut":true,"offered":false}}"#
+            r#"{{"state":"ok","commit":"{live}","shown":{{"user":["7k2m9qxa","p8d2r7wc"],"project":["0d4vh8tr"]}},"cut":true,"offered":true}}"#
         )
     );
     let empty = r#""shown":{"user":[],"project":[]},"cut":false,"offered":false}"#;
@@ -377,7 +386,15 @@ async fn t15_the_field_golden() {
     let mut old: Value = serde_json::to_value(&in_pa).expect("json");
     old.as_object_mut().expect("fields").remove("offered");
     let read: StartMemory = serde_json::from_value(old).expect("a record");
-    assert_eq!(read, in_pa, "no `offered` reads as false");
+    assert!(
+        in_pa.offered && !read.offered,
+        "no `offered` reads as false"
+    );
+    let with = StartMemory {
+        offered: true,
+        ..read.clone()
+    };
+    assert_eq!(with, in_pa, "and nothing else differs");
     let ids = |ids: &[&str]| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>();
     assert_eq!(
         read.shown,
@@ -418,7 +435,7 @@ async fn t15_stored_once_and_never_sent() {
     let records = w.d().tasks(&chat);
     let with: Vec<&Value> = records
         .iter()
-        .filter(|r| r.get(MEMORY_FIELD).is_some())
+        .filter(|r| r.get(MEMORY_FIELD).is_some() && r["type"] != "finished")
         .collect();
     assert_eq!(with.len(), 1, "{records:?}");
     for field in ["taskId", "requestSeq", "systemPromptVersion", "model"] {
@@ -483,7 +500,7 @@ async fn t16_kept_whatever_happens() {
         assert_eq!(w.sm(&chat), want, "{method}");
         let records = w.d().tasks(&chat);
         let later = records.iter().skip(1);
-        for record in later {
+        for record in later.filter(|r| r["type"] != "finished") {
             assert!(record.get(MEMORY_FIELD).is_none(), "{method}: {record}");
         }
     }
@@ -594,20 +611,25 @@ async fn t17_a_task_from_before_memory() {
     let mut c = w.client().await;
     let req = w.run(&mut c, &chat).await;
     assert_eq!(sys(&req), prompt(), "a continue");
-    let req = w.task(&mut c, &chat).await;
-    assert_eq!(sys(&req), prompt(), "its last run");
+    assert_eq!(tool_names(&req), names(false));
+    let asked = calls_and_fin(&w, &mut c, &chat, &[&[mo(A1)]]).await;
+    assert!(asked[0].text.contains("unknown tool"), "{asked:?}");
+    let last = w.tt.model_requests().pop().expect("a request");
+    assert_eq!(sys(&last), prompt(), "its last run");
+    assert!(finished(&w, &chat)[0].get(MEMORY_FIELD).is_none());
     assert_eq!(w.steps.log(), Vec::<String>::new(), "no read at all");
     let records = w.d().tasks(&chat);
     let none = records.iter().all(|r| r.get(MEMORY_FIELD).is_none());
     assert!(none, "{records:?}");
     let req = w.task(&mut c, &chat).await;
     assert_eq!(slot(&req), Some(mem_in_pa()), "the next task");
+    assert_eq!(tool_names(&req), names(true));
     assert_eq!(w.sm(&chat)["state"], "ok");
     w.stop().await;
 }
 
 /// Makes a folder a git repo with its files committed.
-fn in_git(folder: &std::path::Path) {
+pub fn in_git(folder: &std::path::Path) {
     for args in [
         &["init", "-q"][..],
         &["add", "-A"],
@@ -624,6 +646,7 @@ async fn t17_onboarding_has_no_memory() {
     let mut c = w.client().await;
     let folder = w.folder("pa");
     in_git(&folder);
+    w.tt.push(crate::support::turn(&[mo(A1)], "STOP"));
     w.tt.push(say("nothing to propose"));
     w.tt.push(say("nothing to propose"));
     let folder = folder.display().to_string();
@@ -639,7 +662,10 @@ async fn t17_onboarding_has_no_memory() {
     .await;
     assert_eq!(w.steps.log(), Vec::<String>::new());
     let requests = w.tt.model_requests();
-    assert!(!requests.is_empty());
+    assert!(requests.len() >= 2);
+    let answer = responses(&requests[1]);
+    assert_eq!(answer.len(), 1, "{answer:?}");
+    assert!(answer[0].2.contains("unknown tool"), "{answer:?}");
     for req in &requests {
         assert!(!sys(req).contains("## Memory\n"));
         let names: Vec<&str> = req.body["tools"][0]["functionDeclarations"]

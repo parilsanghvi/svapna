@@ -228,7 +228,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   memory_applied:  { applied: [{ id, scope, inRoot, opened }], refused: [{ id, reason }], note?, model }
   ```
 
-  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the pinned tree's paths, since a close can't read memory to find it. `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them.
+  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the pinned tree's paths, since a close can't read memory to find it. `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them. The stored result also gains a stored-only `at`, the time RC2's `at` values come from.
 - **RC2 The `finished` record** (amends P2.5 C3). It gains:
 
   ```

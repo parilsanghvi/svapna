@@ -1,4 +1,4 @@
-//! How much one memory may hold (M2 SZ1, SZ2); a text's limit counts characters unless its name says bytes.
+//! How much one memory may hold (M2 SZ); a text's limit counts characters unless its name says bytes.
 
 /// A node's or a tombstone's `title`.
 pub const TITLE: usize = 80;
@@ -26,3 +26,5 @@ pub const CONFLICT_LINKS: usize = 10;
 pub const EVIDENCE: usize = 5;
 /// A node's code refs.
 pub const CODE_REFS: usize = 10;
+/// What `memory_open` gives for a node, whole (M2 R19).
+pub const OPEN_OUTPUT_BYTES: usize = 6_000;
