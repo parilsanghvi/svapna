@@ -41,6 +41,7 @@ import {
   type PageData,
   type PageError,
   type RefCheck,
+  type UseCounts,
   UNREAD,
   acceptLine,
   canRead,
@@ -976,7 +977,7 @@ export class MemoryPages {
     }
   }
 
-  // LD2, LD5, TR6: a failed read leaves the numbers out and says nothing.
+  // LD2, LD5, TR6: each scope's numbers are drawn when they come; a failed read leaves them out and says nothing.
   private async readCounts({
     scope,
     page,
@@ -996,16 +997,25 @@ export class MemoryPages {
         (r) => (isCounts(r) ? this.counted(of, r) : null),
         () => null,
       );
-    this.patchVisit({ counts: { ...counts, phase: "running" } });
-    const [own, user] = await Promise.all([
-      read(scope),
-      withUser ? read({ kind: "user" }) : null,
+    const land = (patch: Partial<UseCounts>) => {
+      const now = visitOf(this.m)?.counts;
+      if (run === this.run && now !== undefined) {
+        this.patchVisit({ counts: { ...now, ...patch } });
+      }
+    };
+    land({ phase: "running", user: withUser ? counts.user : null });
+    const [own] = await Promise.all([
+      read(scope).then((answer) => {
+        land({ own: answer });
+        return answer;
+      }),
+      withUser
+        ? read({ kind: "user" }).then((user) => {
+            land({ user });
+          })
+        : null,
     ]);
-    if (run === this.run) {
-      this.patchVisit({
-        counts: { phase: own === null ? "failed" : "done", own, user },
-      });
-    }
+    land({ phase: own === null ? "failed" : "done" });
   }
 
   // TR6: a scope with no finished task is remembered, so its next page keeps no room for numbers and nothing moves.

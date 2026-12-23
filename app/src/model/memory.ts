@@ -609,24 +609,18 @@ function useText(
   }`;
 }
 
-// TR6: about as long as the numbers on their way, to keep their place; null once they came or failed.
+// TR6: about as long as the numbers, to keep their place.
 const ROOM: Use = {
   tasks: 50,
   count: { shown: 9, listed: 9, opened: 9, declared: 9 },
 };
 
-function isWaiting(visit: MemoryVisit, item: { scope: MemoryScope }): boolean {
-  const { phase } = visit.counts;
-  return (
-    phase !== "done" && phase !== "failed" && answerFor(visit, item) === null
-  );
-}
-
+// TR6: a row's room follows its own scope, and stays after a failed read, so that no row moves.
 export function lineRoom(
   visit: MemoryVisit,
   item: { scope: MemoryScope },
 ): string | null {
-  return isWaiting(visit, item) ? useText(visit, item, ROOM) : null;
+  return answerFor(visit, item) === null ? useText(visit, item, ROOM) : null;
 }
 
 // ND-13, ND-14: a memory's own page, where one for all projects says that its numbers cover them all.
@@ -639,7 +633,8 @@ export function usedText(
 }
 
 export function useRoom(visit: MemoryVisit): string | null {
-  return isWaiting(visit, visit) ? usedText(visit, ROOM) : null;
+  const { phase, own } = visit.counts;
+  return own === null && phase !== "failed" ? usedText(visit, ROOM) : null;
 }
 
 // TR8: what the list says of its code check.

@@ -245,12 +245,9 @@ function Tree({
   );
 }
 
-// TR6, TR-11: its place is kept while the numbers are read, so no row moves when they come.
-function UseOfAll({ counts: { phase, own } }: { counts: UseCounts }) {
-  if (own === null ? phase === "failed" : own.tasks === 0) {
-    return null;
-  }
-  return (
+// TR6, TR-11: its place is kept until the numbers come, also after a failed read, so no row moves.
+function UseOfAll({ counts: { own } }: { counts: UseCounts }) {
+  return own?.tasks === 0 ? null : (
     <p className="memory-note memory-use">
       {own !== null && LIST_COPY.use(own.tasks)}
     </p>
