@@ -647,7 +647,11 @@ impl Store {
         slot.last_task = None;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
-            let removed = if is_dir {
+            // S8: `meta.json` is last, and stays while anything else does, so the chat can be deleted again.
+            let is_held = !remaining.is_empty() && path.file_name().is_some_and(|n| n == META_FILE);
+            let removed = if is_held {
+                false
+            } else if is_dir {
                 retry(Op::RenameOrDelete, || fs::remove_dir_all(&path)).is_ok()
             } else {
                 fsx::remove_file(&path).is_ok()
