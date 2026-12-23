@@ -998,6 +998,7 @@ Every [A] case also checks, at its end:
 - Verifies: KB8, HC4.
 - [B] At 720x480 and at SMALL: every page scrolls down only. A 300-character path, an 80-letter word and a title of 80 characters wrap.
 - [B] An as-written block with a line of 400 characters, with spaces and without, wraps: no box of its own scrolls sideways, every character is on screen by scrolling down only, and the block holds no element but the body's text. A diff on the card with the same line wraps and has no box that scrolls.
+- [B] Formatted, a code block with a line of 400 characters and a table of 12 columns: each scrolls sideways in its own box and the page doesn't; the box can be reached by Tab and scrolled by the arrow keys. Switched to As written, the same body wraps and nothing scrolls sideways.
 - [B] The sidebar, closed at this width, opens with one press, and MEM and MEMP are in it.
 - Runs: [B]. Every PR.
 
@@ -1695,7 +1696,7 @@ Every [A] case also checks, at its end:
 **T-M5-186 The worst case**
 - Verifies: LO1, LO2, KB8, MX4.
 - [B] Every state of "The picture's states", at SIZES, with the longest values: titles of 80 characters, one of them a single word; a summary of 200 and a hint of 160; a 300-character path; a tree eight levels deep; 200 links to one memory; 1,000 changed files, once with 200 problems and once with 100 `unexpected` ones; nothing accepted yet; `startCheckFailed` with 200 problems. In each:
-  - nothing scrolls sideways;
+  - nothing scrolls sideways but a code block or a table inside formatted text, in its own box;
   - every button is whole, inside its row and the window, and covers no other;
   - Back, and Save with Discard changes, or Undo, or Start memory fresh, or Check again, whichever the page has, are in view before anything is scrolled, and after scrolling to the end;
   - at least 180 px of the window's height is left for the content between the fixed parts.
