@@ -341,7 +341,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 ## Use counts and chat notices (CN), PR3
 
 - **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. No flag or judgement is sent.
-- **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately.
+- **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately. A deleted chat's tasks count for user memories only: nothing svapna keeps names its project.
 - **CN3 Read when asked.** The counts are worked out from `tasks.jsonl` on each call. There is no index or cache (P-S17). The app asks after first paint. A record that can't be read is skipped, with one diagnostics line per call, giving the number of records skipped.
 - **CN4 `memory.chatNotices { chatId }`** returns `{ notices: [{ taskId, state, reasonKind? }], more }`: the chat's tasks that opened while memory was `held` or `unavailable`, from their start records (M3 PN6), newest task first, at most 200. Records that can't be read are skipped as in CN3. `reasonKind` is one of M1's reason names or M3's `readFailed`, and the generated union holds both.
   - Tasks whose reason is `gitMissing` or `gitTooOld` are left out (P2's exception). So are `notReady` tasks: they ran without memory for one task, and nothing needs the user.
@@ -459,7 +459,7 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 - **M4-A17 Start fresh and check again** from each reason in M1 B1. After git is installed, with the search path changed after the daemon's start, check again gives `ok` with no restart. A `seen` that no longer holds is `notAllowed`, and nothing is moved.
 
 **PR3**
-- **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records.
+- **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records, which count for user memories only.
 - **M4-A19 Notices.** Tasks opened while held and while unavailable are listed. Those with git missing or too old, and `notReady` ones, are not. Both PR3 methods answer while memory is held, unavailable and starting.
 
 **Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` one higher for each PR that merges on its own, and A1's golden verdict files unchanged.
