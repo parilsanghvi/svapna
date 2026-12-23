@@ -738,7 +738,7 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
   return s9;
 }
 
-async function byUser(act9: () => void): Promise<void> {
+export async function byUser(act9: () => void): Promise<void> {
   userActs = true;
   act(act9);
   await settle();

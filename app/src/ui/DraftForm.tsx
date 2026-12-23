@@ -27,8 +27,17 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
 import { Confirm } from "./Confirm";
-import { FieldError, NumberField, TextField, useRowFocus } from "./Fields";
 import { HeldConfigLine } from "./HeldConfig";
+import { Button } from "./parts/Button";
+import { Entry, EntryForm, useRowFocus } from "./parts/Entry";
+import {
+  FieldError,
+  FieldGroup,
+  NumberField,
+  TextField,
+  Tick,
+} from "./parts/Field";
+import { Fold } from "./parts/Fold";
 import {
   DefaultMode,
   type ErrorAt,
@@ -60,7 +69,7 @@ function dropItem(edits: FormEdits, id: string): FormEdits {
 
 function CheckText({ check }: { check: ProjectCheck }) {
   return (
-    <span className="draft-text">
+    <span className="entry-text">
       <span>
         <Escaped text={check.name} oneLine />
       </span>
@@ -81,7 +90,7 @@ function CheckText({ check }: { check: ProjectCheck }) {
 
 function PlainText({ text }: { text: string }) {
   return (
-    <span className="draft-text">
+    <span className="entry-text">
       <code>
         <Escaped text={text} oneLine />
       </code>
@@ -108,53 +117,56 @@ function ItemRow({
   const [editing, setEditing] = useState(false);
   if (!item.suggested) {
     return (
-      <div className="check-row draft-own">
-        {children}
-        <div className="row-buttons">
-          <button
-            type="button"
-            className="ghost"
+      <EntryForm
+        actions={
+          <Button
+            kind="ghost"
             data-focus={`remove-${item.id}`}
             onClick={onRemove}
           >
             {FORM_COPY.remove}
-          </button>
-        </div>
-      </div>
+          </Button>
+        }
+      >
+        {children}
+      </EntryForm>
     );
   }
   const open = editing || invalid;
   return (
-    <div className="draft-item">
-      <div className="draft-line">
-        <label>
-          <input type="checkbox" checked={item.ticked} onChange={onTick} />
-          {text}
-        </label>
-        <span className="help">{FORM_COPY.suggested}</span>
-        <button
-          type="button"
-          className="ghost"
-          data-focus="edit"
-          aria-expanded={open}
-          onClick={() => {
-            setEditing(!open);
-          }}
-        >
-          {FORM_COPY.edit}
-        </button>
-      </div>
-      {open && (
-        <div
-          className="draft-fields"
-          onChange={() => {
-            setEditing(true);
-          }}
-        >
-          {children}
-        </div>
-      )}
-    </div>
+    <Entry
+      actions={
+        <>
+          <span className="help">{FORM_COPY.suggested}</span>
+          <Button
+            kind="ghost"
+            data-focus="edit"
+            aria-expanded={open}
+            onClick={() => {
+              setEditing(!open);
+            }}
+          >
+            {FORM_COPY.edit}
+          </Button>
+        </>
+      }
+      under={
+        open && (
+          <div
+            className="entry-fields"
+            onChange={() => {
+              setEditing(true);
+            }}
+          >
+            {children}
+          </div>
+        )
+      }
+    >
+      <Tick checked={item.ticked} onChange={onTick}>
+        {text}
+      </Tick>
+    </Entry>
   );
 }
 
@@ -168,15 +180,16 @@ function BaseRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="draft-item">
-      <div className="draft-line">
-        {text}
-        <button type="button" className="ghost" onClick={onRemove}>
+    <Entry
+      actions={
+        <Button kind="ghost" onClick={onRemove}>
           {FORM_COPY.remove}
-        </button>
-      </div>
-      <FieldError text={error} />
-    </div>
+        </Button>
+      }
+      under={<FieldError text={error} />}
+    >
+      {text}
+    </Entry>
   );
 }
 
@@ -247,8 +260,7 @@ function AddOwn({
   focus: (...keys: string[]) => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
       data-focus="add"
       onClick={() => {
         edit((edits, next) => {
@@ -259,7 +271,7 @@ function AddOwn({
       }}
     >
       {FORM_COPY.own}
-    </button>
+    </Button>
   );
 }
 
@@ -287,8 +299,7 @@ function DraftChecks({
     (item): item is CheckItem => item.list === list,
   );
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
+    <FieldGroup title={title} ref={ref}>
       {lists.base[list].map((check, i) => (
         <BaseRow
           key={`base:${String(i)}`}
@@ -340,7 +351,7 @@ function DraftChecks({
       })}
       <FieldError text={errorAt(list)} />
       <AddOwn list={list} edit={edit} focus={focus} />
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -353,9 +364,8 @@ function TickAll({ items, edit }: { items: TextItem[]; edit: EditForm }) {
   const all = suggested.every((item) => item.ticked);
   const ids = new Set(suggested.map((item) => item.id));
   return (
-    <button
-      type="button"
-      className="ghost"
+    <Button
+      kind="ghost"
       onClick={() => {
         edit((edits) => ({
           ...edits,
@@ -366,7 +376,7 @@ function TickAll({ items, edit }: { items: TextItem[]; edit: EditForm }) {
       }}
     >
       {all ? FORM_COPY.untickAll : FORM_COPY.tickAll}
-    </button>
+    </Button>
   );
 }
 
@@ -393,12 +403,12 @@ function DraftTexts({
         ? []
         : [lists.install];
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <div className="field-head">
-        <h3>{title}</h3>
-        {TICK_ALL.includes(list) && <TickAll items={items} edit={edit} />}
-      </div>
-      {help !== undefined && <p className="help">{help}</p>}
+    <FieldGroup
+      title={title}
+      help={help}
+      action={TICK_ALL.includes(list) && <TickAll items={items} edit={edit} />}
+      ref={ref}
+    >
       {base.map((text, i) => (
         <BaseRow
           key={`base:${String(i)}`}
@@ -448,7 +458,7 @@ function DraftTexts({
       {(list !== "install" || items.length + base.length === 0) && (
         <AddOwn list={list} edit={edit} focus={focus} />
       )}
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -509,26 +519,22 @@ function DraftFields({
           oneLine={false}
           value={criteria.text}
           error={errorAt("criteria")}
+          count={SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
           onChange={(text) => {
             edit((e) => ({ ...e, criteria: { ...criteria, text } }));
           }}
         />
-        <p className="help count">
-          {SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
-        </p>
-        <label className="tick">
-          <input
-            type="checkbox"
-            checked={criteria.asked}
-            onChange={() => {
-              edit((e) => ({
-                ...e,
-                criteria: { ...criteria, asked: !criteria.asked },
-              }));
-            }}
-          />
+        <Tick
+          checked={criteria.asked}
+          onChange={() => {
+            edit((e) => ({
+              ...e,
+              criteria: { ...criteria, asked: !criteria.asked },
+            }));
+          }}
+        >
           {FORM_COPY.asked}
-        </label>
+        </Tick>
         {config.criteria.trim() === "" && (
           <p className="help">{FORM_COPY.noCriteria}</p>
         )}
@@ -560,18 +566,13 @@ function DraftFields({
         )}
       </section>
       <section>
-        <button
-          type="button"
-          className="ghost draft-more-toggle"
-          aria-expanded={moreOpen}
-          onClick={() => {
+        <Fold
+          line={FORM_COPY.more}
+          open={moreOpen}
+          onToggle={() => {
             setMore(!moreOpen);
           }}
         >
-          <span aria-hidden="true">{moreOpen ? "▾" : "▸"}</span>{" "}
-          {FORM_COPY.more}
-        </button>
-        {moreOpen && (
           <div className="draft-more">
             <DefaultMode
               store={store}
@@ -602,7 +603,7 @@ function DraftFields({
               }}
             />
           </div>
-        )}
+        </Fold>
       </section>
     </>
   );
@@ -635,15 +636,14 @@ function AcceptBar({
         {stale && (
           <div className="help">
             {FORM_COPY.moved}{" "}
-            <button
-              type="button"
+            <Button
               disabled={!connected || reloading}
               onClick={() => {
                 store.reloadDraftForm();
               }}
             >
               {SETTINGS_COPY.reload}
-            </button>
+            </Button>
           </div>
         )}
         {error?.field === null && <FieldError text={error.text} />}
@@ -665,9 +665,8 @@ function AcceptBar({
           />
         )}
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
             disabled={!connected || !ok || base === null || busy || call.busy}
             onClick={() => {
               void store.acceptDraft().then((passed) => {
@@ -678,10 +677,9 @@ function AcceptBar({
             }}
           >
             {FORM_COPY.accept}
-          </button>
-          <button
-            type="button"
-            className="ghost"
+          </Button>
+          <Button
+            kind="ghost"
             disabled={leaving || busy || (skip && (!connected || call.busy))}
             onClick={() => {
               if (formTouched(form)) {
@@ -692,7 +690,7 @@ function AcceptBar({
             }}
           >
             {skip ? FORM_COPY.skip : FORM_COPY.close}
-          </button>
+          </Button>
         </div>
       </div>
     </footer>

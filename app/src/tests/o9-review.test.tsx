@@ -2246,7 +2246,11 @@ describe("V9, V10: waiting and the notification", () => {
     pendingReviewId: "rv1",
     pendingReviewMode: "auto",
   };
-  const pill = () => text(chatRow("c3").querySelector(".state"));
+  // An idle row that waits for nothing has none (UI-1 SB4).
+  const pill = () => {
+    const el = chatRow("c3").querySelector(".state");
+    return el === null ? null : text(el);
+  };
   const ctrlJ = () => press("j", { ctrlKey: true }, document.body);
   const openId = (s: Setup9) => s.store.getSnapshot().openChatId;
   const STORED = [...DONE, RC_AP];

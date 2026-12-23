@@ -511,7 +511,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - Expect: an idle chat's row has no pill, and neither its text nor its accessible name has `idle`. Stopped, working, resuming and waiting on you still show their pill and are in the name.
 
 **U1-70 Who is counted** (SB5, A10) [V]
-- Setup, sidebar hidden: A, open, waiting longest (permission); B (review, idle); C (gate); D (review, but running); E idle.
+- Setup, sidebar hidden: A, open, waiting longest (permission); B (review, idle); C (an init offer or permission); D (review, but running); E idle. A gate card gives its chat no pill until batch 2, so it isn't counted.
 
 | On screen | SB-3 |
 |---|---|
