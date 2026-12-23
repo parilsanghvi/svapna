@@ -1939,9 +1939,9 @@ async fn t_m4_22_memory_methods() {
     }
     let m = "memory.chatNotices";
     let f = F0::new("m4r22");
-    let chat = create(&r, &f.repo).await;
-    let none = r.relay.request(m, json!({ "chatId": chat })).await;
-    assert_eq!(none.expect(m), json!({ "notices": [], "more": 0 }));
+    let chat = self::create(&r, &f.repo).await;
+    let answer = r.relay.request(m, json!({ "chatId": chat })).await;
+    assert_eq!(answer.expect(m), json!({ "notices": [], "more": 0 }));
     let nobody = json!({ "chatId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a" });
     let e = r.relay.request(m, nobody).await.expect_err(m);
     assert_eq!(e.code, -32602, "{m}");
