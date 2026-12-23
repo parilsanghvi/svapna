@@ -123,6 +123,7 @@ fn t182_what_the_reader_offers() {
         "read_tombstones",
         "read_blob",
         "history",
+        "history_goes_on",
         "new_id",
         "read_live",
         "check_live",

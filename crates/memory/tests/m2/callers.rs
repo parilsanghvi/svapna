@@ -26,7 +26,8 @@ fn many_changes() -> (Files, Files) {
         gone.deleted = stamp("2026-12-19T10:00:00Z");
         t.tomb("PA/tombstones/ggggggg1", gone);
         t.edit("PA/nodes/aaaaaaa2", |node| {
-            node.code_refs = vec![code_ref("src/a.ts"), code_ref(".env")];
+            let gone = named_ref("src/gone.ts", "run", "main");
+            node.code_refs = vec![gone, code_ref(".env")];
         });
     });
     (base, next)
@@ -36,10 +37,10 @@ fn many_changes() -> (Files, Files) {
 fn t08_the_callers() {
     let (base, next) = many_changes();
     let known = [("GITHUB_TOKEN", RV1)];
-    // PR2 adds `codeRefNotFound` for `src/a.ts` here.
     let want = [
         "PA/bench/hhhhhhh1 idVanished",
         "PA/nodes/aaaaaaa2 secretRefPath path #1",
+        "PA/nodes/aaaaaaa2 codeRefNotFound #0 CommitMissing",
         "PA/tombstones/ggggggg1 tombstoneChanged",
         "PC/root rootRemoved",
     ];

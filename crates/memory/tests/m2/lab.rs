@@ -13,11 +13,11 @@ use svapna_store::git::modes::GuardedGit;
 
 use crate::build::*;
 use crate::h::{Change as Outside, From, Lab, NewCommit, far, put_file, real_git};
-use crate::judge::{Values, values};
+use crate::judge::{Values, gathered, values};
 use crate::nodes::t0;
 
 /// The paused clock.
-struct Paused;
+pub struct Paused;
 
 impl Clock for Paused {
     fn now(&self) -> SystemTime {
@@ -231,9 +231,28 @@ impl Home {
         known: Values<'_>,
         action: Action,
     ) -> Result<CommitId, MemoryError> {
-        let changes = diff(old, new);
+        let inputs = WriteInputs {
+            values: values(known),
+            refs: Some(gathered(new)),
+        };
         self.repo()
-            .write(&changes, self.at(), &inputs(known), Actor::User, action)
+            .write(&diff(old, new), self.at(), &inputs, Actor::User, action)
+    }
+
+    /// The user's edit with these results for its refs.
+    pub fn write_with(
+        &self,
+        old: &Files,
+        new: &Files,
+        refs: Option<RefResults>,
+    ) -> Result<CommitId, MemoryError> {
+        let inputs = WriteInputs {
+            values: values(&[]),
+            refs,
+        };
+        let (changes, edit) = (diff(old, new), Action::Edit);
+        self.repo()
+            .write(&changes, self.at(), &inputs, Actor::User, edit)
     }
 
     /// Every object in the repo.

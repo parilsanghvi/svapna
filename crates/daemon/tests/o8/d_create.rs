@@ -284,7 +284,7 @@ async fn t28_crash_points() {
 /// The home as it is on disk now, as a daemon killed at this point would leave it.
 fn image(a: &A, label: &str) -> Root {
     let image = Root::new(&format!("o8-{label}-image"));
-    copy(a.home(), &image.path);
+    copy(a.still_home(), &image.path);
     let _ = std::fs::remove_dir_all(image.path.join("daemon"));
     image
 }

@@ -8,13 +8,14 @@ use svapna_store::ProjectId;
 
 use crate::check::found::{Finding, Found, Rule};
 use crate::check::names::Names;
+use crate::check::new_refs::to_find;
 use crate::check::secrets::Secrets;
 use crate::check::{
-    CheckHook, Detail, Problem, Record, RedactionValues, RefResults, TreeView, content,
+    CheckHook, Detail, Problem, Record, RedactionValues, RefResult, RefResults, TreeView, content,
 };
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind, Scope};
-use crate::node::{NodeFile, Rel};
+use crate::node::{CodeRef, NodeFile, Rel};
 use crate::render::{Header, Layer, MemoryView, OpenLen};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
@@ -54,9 +55,9 @@ impl MemoryChecker {
         candidate: &dyn TreeView,
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
-        _: Option<&RefResults>,
+        refs: Option<&RefResults>,
     ) -> Vec<Problem> {
-        self.run(candidate, base, values, true)
+        self.run(candidate, base, values, refs, true)
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -110,13 +111,14 @@ impl MemoryChecker {
         candidate: &dyn TreeView,
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
+        refs: Option<&RefResults>,
         whole: bool,
     ) -> Vec<Problem> {
         let before = base.map(|tree| Base {
             tree,
             names: Names::of(tree),
         });
-        let run = Run::new(self, candidate, before.as_ref(), values, whole);
+        let run = Run::new(self, candidate, before.as_ref(), values, refs, whole);
         let problems = run
             .finish()
             .unwrap_or_else(|CantRead(path)| vec![Problem::new("unreadable", path.as_str())]);
@@ -132,9 +134,9 @@ impl CheckHook for MemoryChecker {
         candidate: &dyn TreeView,
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
-        _: Option<&RefResults>,
+        refs: Option<&RefResults>,
     ) -> Vec<Problem> {
-        self.run(candidate, base, values, false)
+        self.run(candidate, base, values, refs, false)
     }
 }
 
@@ -177,6 +179,7 @@ pub(super) struct Run<'a> {
     /// Every rule covers every file, not only those a change can affect.
     whole: bool,
     secrets: Secrets<'a>,
+    refs: Option<&'a RefResults>,
     titles: bool,
     /// The nodes read, by path; a file that doesn't parse isn't here.
     pub(super) headers: HashMap<&'a MemoryPath, Arc<Header>>,
@@ -192,6 +195,7 @@ impl<'a> Run<'a> {
         tree: &'a dyn TreeView,
         base: Option<&'a Base<'a>>,
         values: &'a RedactionValues,
+        refs: Option<&'a RefResults>,
         whole: bool,
     ) -> Self {
         Self {
@@ -201,6 +205,7 @@ impl<'a> Run<'a> {
             base,
             whole: whole || base.is_none(),
             secrets: Secrets::new(values),
+            refs,
             titles: values.iter().next().is_some(),
             headers: HashMap::new(),
             tombstones: HashMap::new(),
@@ -300,11 +305,23 @@ impl<'a> Run<'a> {
         let Some(record) = self.tree.record(path).map_err(|_| CantRead(path))? else {
             return Ok(false);
         };
-        let secret_refs = match &record {
-            Record::Node(node) => self.new_secret_refs(path, node)?,
-            Record::Tombstone(_) => Vec::new(),
+        let old = match &record {
+            Record::Node(node) if !node.code_refs.is_empty() => self.old_refs(path)?,
+            _ => None,
+        };
+        let secret_refs = match (&record, &old) {
+            (Record::Node(node), Some(old)) => {
+                let refs = node.code_refs.iter().enumerate();
+                refs.filter(|(_, r)| !old.contains(r) && is_secret_path(&r.path))
+                    .map(|(n, _)| n)
+                    .collect()
+            }
+            _ => Vec::new(),
         };
         content::check(&mut self.found, path, &record, &secret_refs);
+        if let (Record::Node(node), Some(old)) = (&record, &old) {
+            self.check_new_refs(path, node, old);
+        }
         if self.is_changed(path) {
             let known = |id: &str| {
                 let id = ProjectId::parse(id).ok().map(Scope::Project);
@@ -326,28 +343,32 @@ impl<'a> Run<'a> {
         Ok(true)
     }
 
-    /// The refs that name a secret file and that the base doesn't have under this id (CR2, CR5).
-    fn new_secret_refs(
-        &self,
-        path: &'a MemoryPath,
-        node: &NodeFile,
-    ) -> Result<Vec<usize>, CantRead<'a>> {
+    /// The refs the base has under this id; `None` when no ref of this file can be new (CR5).
+    fn old_refs(&self, path: &'a MemoryPath) -> Result<Option<HashSet<CodeRef>>, CantRead<'a>> {
         let Some(base) = self.base.filter(|_| path.kind() == PathKind::Node) else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
-        let refs = node.code_refs.iter().enumerate();
-        let mut secret: Vec<_> = refs.filter(|(_, r)| is_secret_path(&r.path)).collect();
-        if secret.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut old = Vec::new();
-        for &before in base.names.ids.get(path.id()).into_iter().flatten() {
-            if before.kind() != PathKind::Tombstone {
-                old.extend(self.checker.read(base.tree, before)?);
+        let mut old = HashSet::new();
+        for before in base.names.holding(path.id()) {
+            if let Some(header) = self.checker.read(base.tree, before)? {
+                old.extend(header.node.code_refs.iter().cloned());
             }
         }
-        secret.retain(|(_, r)| !old.iter().any(|h| h.node.code_refs.contains(r)));
-        Ok(secret.into_iter().map(|(n, _)| n).collect())
+        Ok(Some(old))
+    }
+
+    /// CR5: each new ref must be there, by what the caller gathered before the check.
+    fn check_new_refs(&mut self, path: &'a MemoryPath, node: &NodeFile, old: &HashSet<CodeRef>) {
+        let Scope::Project(project) = path.scope() else {
+            return;
+        };
+        for (n, code_ref) in to_find(node, old, &self.secrets) {
+            let result = self.refs.and_then(|refs| refs.get(project, code_ref));
+            if result != Some(RefResult::Present) {
+                let missing = Finding::new(Rule::RefFound, "codeRefNotFound", path);
+                self.found.add(missing.index(n).detail(Detail::Ref(result)));
+            }
+        }
     }
 
     fn layer(&self, scope: &Scope) -> Layer {

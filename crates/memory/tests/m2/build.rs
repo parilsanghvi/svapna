@@ -270,7 +270,7 @@ impl Tv {
                 .map(|(path, bytes)| {
                     let entry = FileEntry {
                         id: Hash::of_object("blob", bytes),
-                        size: bytes.len() as u64,
+                        size: Some(bytes.len() as u64),
                     };
                     (path.clone(), entry)
                 })

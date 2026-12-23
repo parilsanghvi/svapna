@@ -81,7 +81,7 @@ async fn t05_notice_store() {
         assert_eq!(reason(&r), Some("unknownProject"), "{bad}: {r}");
     }
     let mut under = Vec::new();
-    let mut stack = vec![a.home().to_path_buf()];
+    let mut stack = vec![a.still_home().to_path_buf()];
     while let Some(d) = stack.pop() {
         for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
             if e.path().is_dir() {

@@ -542,6 +542,14 @@ async fn t99_no_secret_written() {
         json!({ "folder": s(&repos.path) }),
     )
     .await;
+    // Memory's start steps make and remove files in the home.
+    for id in 4.. {
+        let (_, r) = call(&mut raw, id, "memory.getStatus", json!({})).await;
+        if r["result"]["state"] != "starting" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let mut stack = vec![home.path.clone()];
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(&dir).expect("dir").flatten() {
