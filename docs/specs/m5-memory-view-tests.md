@@ -1375,8 +1375,9 @@ Every [A] case also checks, at its end:
 - Runs: [A]. M5b.
 
 **T-M5-145 Delete, double clicks and a lost connection**
-- Verifies: DR2, DR4, LD8, FM9, KB5, MX1.
-- [A] A double click on Delete, and a repeated Enter, send one request. In flight, the dialog's buttons are off.
+- Verifies: DR2, DR4, LD8, FM9, KB5, MX1, FM8.
+- [A] A double click on Delete, and a repeated Enter, send one request. In flight, Delete and the choices are off, and Cancel is on.
+- [A] Cancel or Escape in flight closes the dialog and doesn't stop the delete: no second request goes out, and DR-9 is announced when it worked, or the refusal when it didn't. The page in view stays.
 - [A] Success: the scope's list shows, focus is on its heading, DR-9 is announced once, and Back doesn't lead to the deleted memory's page as if it were there.
 - [A] The connection drops in flight: after the reconnect FM-18 shows, and no second `memory.delete` goes out.
 - Runs: [A]. M5b.
@@ -1401,7 +1402,7 @@ Every [A] case also checks, at its end:
 - [A] From A1's older version: one `memory.restorePreview` with its commit, then the form with the preview's draft, FM-1#3, DR-11 with the version's time, DR-11b, no Under, and kind and scope as text, with no control. Where Back goes afterwards is T-M5-193.
 - [A] The button reads Restore and is on at once. It sends `memory.restore { base: <the preview's commit>, scope, id, from, draft }` with the draft as given, links included, and no `parent`.
 - [A] A changed title goes with it. After it A1's page opens, read again, with the stored text.
-- [A] Opening the preview sends no write. Cancel sends nothing.
+- [A] Opening the preview sends no write. "Discard changes" sends nothing and goes back to the version.
 - Runs: [A]. M5b.
 
 **T-M5-149 Restore a deleted memory**
@@ -1520,7 +1521,7 @@ Every [A] case also checks, at its end:
 - Verifies: DR5, FM7, MX1, MX6, M5-A9, M5-A11.
 - [A] Restoring a deleted memory with Under at H1 and a changed title; W2X restores it. From `memory.status`, and again from `staleBase`, the new preview has `deleted: false`: Under goes, DR-15 shows, the typed title stays, FM-16 doesn't show. Restore sends the new commit, the new links and no `parent`.
 - [A] Restoring an older version of A1; W2X deletes A1. The new preview has `deleted: true`: Under appears with nothing chosen, even when `parents` holds some, DR-16 shows, DR-11b goes, and Restore is off until a place is picked. It then sends that `parent`.
-- [A] Restore is never on, and no `memory.restore` is sent, between the change and its line being on the page. A press made before the line showed isn't repeated.
+- [A] A press while the new preview is being read sends the old `base` once; the answer is `staleBase`, nothing is restored, and the press isn't repeated. Once the new preview is in, DR-15 or DR-16 is on the page in the same render as the form that fits it, and only a new press sends, with the new commit. The same whichever comes first, the preview or the `staleBase`.
 - [A] Changing sides twice ends with the form that fits the newest preview, and only its line.
 - Runs: [A]. M5b.
 
@@ -1628,10 +1629,11 @@ Every [A] case also checks, at its end:
 - Runs: [A] + [B]. M5b.
 
 **T-M5-176 Delete is off while a title was refused**
-- Verifies: DR2, PB4, M5-A9.
+- Verifies: DR2, PB4, M5-A9, DR6, LD4, FM8.
 - [A] A1's own title was refused (T-M5-147): Delete INERT, with DR-14. H1's own: the same with either choice. The refused title isn't between DR-1 and DR-2.
 - [A] H1 with A2 and A3 under it, "Delete them too", and A2's title refused: Delete INERT. "Keep them": Delete is on, and a press sends `kind: "keep"`. "Delete them too" again: INERT.
 - [A] It is on again when the preview has been read again: after a `memory.status` with a new commit that changed A2's title, and after the dialog was closed and opened again. Then the title stands between DR-1 and DR-2 again.
+- [A] Any `memory.status` with a new commit, with no write from this window in flight: the open dialog reads the preview once more, DR-10 shows, the choice is back at "Keep them", and titles refused earlier are forgotten. The next press sends the new commit. With the delete in flight, the preview isn't read again before its answer.
 - [A] Nothing is sent by a press while it is off.
 - Runs: [A]. M5b.
 

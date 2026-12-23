@@ -87,7 +87,7 @@ export type DraftNotice =
 
 export type ErrorPlace = "under" | "entries" | "body";
 
-// FM6: `base` is the commit and `start` the stored values it began from; `pending` waits for Keep my text or Reload.
+// FM6: `base` and `start` are the commit and values it began from; `pending` waits for Keep my text or Reload; a `late` one may still be saved by a press whose answer was lost.
 export interface Draft {
   key: string;
   scope: MemoryScope;
@@ -102,6 +102,8 @@ export interface Draft {
   lost: boolean;
   unsure: boolean;
   notSaved: boolean;
+  late: boolean;
+  replaces: boolean;
   underGone: boolean;
   words: Words | null;
   errors: Partial<Record<ErrorPlace, Words>>;
@@ -305,6 +307,8 @@ export function newDraft(
     lost: false,
     unsure: false,
     notSaved: false,
+    late: false,
+    replaces: false,
     underGone: false,
     words: null,
     errors: {},
@@ -412,6 +416,7 @@ function withSide(d: Draft, was: Fresh): Draft {
   return {
     ...d,
     notice: d.lost ? "lost" : deleted ? "nowDeleted" : "exists",
+    replaces: !d.lost && !deleted,
     underGone: false,
     now: { ...d.now, under: null },
   };
@@ -457,15 +462,20 @@ export function settle(
   const own = FIELDS[form];
   if (own.every((f) => sameField(f, d.start, fresh.values))) {
     const still = unsure && form !== "edit";
+    const notSaved = !still && (d.lost || d.notSaved);
     return {
       ...taken,
       start: fresh.values,
       notice: still ? "lost" : null,
       unsure: still,
-      notSaved: !still && (d.lost || d.notSaved),
+      notSaved,
+      late: notSaved || d.late,
     };
   }
-  if (d.lost && own.every((f) => sameField(f, d.now, fresh.values, true))) {
+  if (
+    (d.lost || d.late) &&
+    own.every((f) => sameField(f, d.now, fresh.values, true))
+  ) {
     return "saved";
   }
   return {
@@ -650,6 +660,7 @@ export interface SaveState {
   on: boolean;
   words: Words | null;
   lost: string | null;
+  replaces: string | null;
 }
 
 // FM9: a save that may have worked is said beside Save, whole while a second press could save it twice; so is one that didn't.
@@ -667,11 +678,15 @@ export function saveState(d: Draft, can: boolean): SaveState {
         : d.notSaved
           ? FORM_COPY.notSaved
           : null,
+    replaces: d.replaces ? RESTORE_COPY.exists : null,
   };
 }
 
 // FM5, FM7, LN7, DR5: whether Save is on, and the reason beside it when the form has one.
-function saveReason(d: Draft, can: boolean): Omit<SaveState, "lost"> {
+function saveReason(
+  d: Draft,
+  can: boolean,
+): Omit<SaveState, "lost" | "replaces"> {
   const off = (words: string | null = null) => ({
     on: false,
     words: words === null ? null : [words],

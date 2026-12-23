@@ -441,10 +441,10 @@ export interface World {
   problemsMore: number;
 }
 
-const keyOf = (scope: MemoryScope) =>
+export const keyOf = (scope: MemoryScope) =>
   scope.kind === "user" ? "" : scope.projectId;
 
-type Answer = (p: Record<string, unknown>) => unknown;
+export type Answer = (p: Record<string, unknown>) => unknown;
 type Answer5 = (m: AllowedMethod, p: Record<string, unknown>) => unknown;
 
 export type S5 = Setup9 & {
@@ -513,7 +513,7 @@ function freshWorld(): World {
   };
 }
 
-function linksTo(w: World, id: string): MemoryLinkedFrom[] {
+export function linksTo(w: World, id: string): MemoryLinkedFrom[] {
   const all: MemoryLinkedFrom[] = [];
   for (const g of w.graphs.values()) {
     const path = w.scopes.find(
@@ -538,7 +538,7 @@ function linksTo(w: World, id: string): MemoryLinkedFrom[] {
   return all;
 }
 
-function nodeOf(w: World, id: string): MemoryNode {
+export function nodeOf(w: World, id: string): MemoryNode {
   const known1 = [...w.graphs.values()]
     .flatMap((g) => g.items)
     .find((i) => i.id === id);
@@ -556,11 +556,12 @@ let acting = false;
 export interface Opts5 extends Omit<Opts, "configure"> {
   status?: MemoryStatus;
   world?: Partial<World>;
+  more?: (w: World) => Partial<Record<AllowedMethod, Answer>>;
 }
 
 // The window with chats c1 (no task), c2 and c3, and memory as `status` says.
 export async function open5(o: Opts5 = {}): Promise<S5> {
-  const { status, world, ...others } = o;
+  const { status, world, more, ...others } = o;
   const w: World = { ...freshWorld(), ...world };
   w.status = status ?? w.status;
   let pending = 0;
@@ -636,6 +637,9 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
         return (w.status = OK(C2));
       });
       on("memory.recheck", () => w.status);
+      for (const [m, does] of Object.entries(more?.(w) ?? {})) {
+        on(m as AllowedMethod, does);
+      }
       const send = fr.daemonRequest.bind(fr);
       fr.daemonRequest = async (method, params) => {
         if ((WRITES as readonly string[]).includes(method) && !acting) {
@@ -955,7 +959,8 @@ export function links(at1: 0 | 1 | 2): HTMLElement[] {
       (h) => text(h) === c("ND-6", {}, at1),
     ),
   );
-  const list = head.nextElementSibling;
+  const list = (head.closest(".memory-section-head") ?? head)
+    .nextElementSibling;
   return list?.tagName === "UL"
     ? (Array.from(list.children) as HTMLElement[])
     : [];
@@ -1018,8 +1023,17 @@ const RAW =
 
 const unseenIn = (s: string): string[] => Array.from(s).filter(unseen);
 
+// What the page draws as text; a box holds the raw value (ES7), and React keeps a copy of it inside the element.
+function drawnText(): string {
+  const boxes = Array.from(document.querySelectorAll("textarea"));
+  return boxes.reduce(
+    (all, b) => (b.textContent === "" ? all : all.replace(b.textContent, "")),
+    shownText(),
+  );
+}
+
 function sweep(): void {
-  const shown = shownText();
+  const shown = drawnText();
   expect(shown).not.toMatch(RAW);
   expect(overclaims(shown)).toBeNull();
   for (const t of [shown, ...heard.map((h) => h.text)]) {

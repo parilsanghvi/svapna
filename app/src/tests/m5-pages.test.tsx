@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// M5a's pages, ways in and out, and reading (m5-memory-view-tests.md T-M5-03 to 24, 167, 168, 177, 178).
+// M5a's pages, ways in and out, and reading (m5-memory-view-tests.md T-M5-03 to 24, 167, 168, 177).
 import { act, cleanup } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { note, rpcError } from "./harness";
@@ -1281,8 +1281,9 @@ describe("T-M5-22 what is disabled, and why (LD8)", () => {
     await openP();
     await openMemory(A1);
     await stat(s, HELD);
+    const writes = [0, 1, 3, 4].map((at1) => c("ND-53", {}, at1));
     for (const b of memory().querySelectorAll<HTMLButtonElement>("button")) {
-      expect(off(b), text(b)).toBe(false);
+      expect(off(b), text(b)).toBe(writes.includes(text(b)));
     }
   });
 
@@ -1582,20 +1583,6 @@ describe("T-M5-177 with no memories at all (TR7)", () => {
     ).toBeNull();
     shows(memory(), c("LD-7"));
   });
-});
-
-test("T-M5-178 M5a has none of the buttons that change a memory (ND10)", async () => {
-  await open5();
-  await openP();
-  await openMemory(A1);
-  const words = Array.from(document.querySelectorAll(".memory button")).map(
-    (b) => b.getAttribute("aria-label") ?? text(b),
-  );
-  for (const w of words) {
-    expect(w).not.toMatch(
-      /^(Edit|Pin|Unpin|More|Move|Change links|Delete|Add|Group|Arrange)/,
-    );
-  }
 });
 
 describe("T-M5-04 nothing is written without a press (MX1)", () => {
