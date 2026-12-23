@@ -276,7 +276,7 @@ describe("U2: primary buttons", () => {
       fr.chats = [info("c1")];
     });
     const empty = must(document.querySelector<HTMLElement>(".empty"));
-    expect(variants(named("New chat", empty))).toEqual(["primary"]);
+    expect(variants(named("New chat Ctrl+N", empty))).toEqual(["primary"]);
     expect(accentLabels()).toEqual([]);
   });
 

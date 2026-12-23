@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { TaskUsage } from "../generated/TaskUsage";
+import type { AllowedMethod } from "../relay/types";
 import { compact } from "../model/copy";
 import { ALLOWED_METHODS } from "../relay/types";
 import {
@@ -788,7 +789,8 @@ describe("Protocol and must-nots", () => {
         ).find((b) => b.textContent.startsWith("Allow for this task")),
       ),
     );
-    const keys = (m: string) => sent(s.fr, m).map((p) => Object.keys(p).sort());
+    const keys = (m: AllowedMethod) =>
+      sent(s.fr, m).map((p) => Object.keys(p).sort());
     expect(keys("chat.setMode")).toEqual([["chatId", "mode"]]);
     expect(sent(s.fr, "chat.setMode")[0]?.mode).toBe("auto");
     expect(keys("autoNotice.acknowledge")).toEqual([["projectId", "version"]]);

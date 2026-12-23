@@ -17,10 +17,12 @@ import {
   a4Info,
   clear,
   click,
+  closeMenu,
   degradedNote,
   ind,
   indText,
   key,
+  modeItems,
   modes,
   must,
   neutral,
@@ -30,6 +32,7 @@ import {
   noticeText,
   nothingSent,
   paa,
+  pickMode,
   sent,
   stab,
   track,
@@ -174,34 +177,34 @@ describe("Fixture sanity", () => {
 });
 
 describe("M: reaching Auto", () => {
-  test("T-A4-02 the cycle when Auto is available and acknowledged (by Shift+Tab, by click, with dev)", async () => {
+  test("T-A4-02 the cycle when Auto is available and acknowledged (by Shift+Tab, by the menu, with dev)", async () => {
     for (const [availability, by] of [
       ["on", "stab"],
-      ["on", "click"],
+      ["on", "menu"],
       ["dev", "stab"],
     ] as const) {
       const s = await win({ chats: [a4Info("c4")], availability });
-      const press = async () => {
+      const go = async (label: "Ask" | "Accept edits" | "Auto") => {
         if (by === "stab") {
           await stab();
         } else {
-          await click(ind());
+          await pickMode(label);
         }
       };
-      await press();
+      await go("Accept edits");
       expect(sent(s.fr, "chat.setMode")).toEqual([
         { chatId: "c4", mode: "acceptEdits" },
       ]);
       expect(indText()).toBe("Ask");
       await mc(s, "c4", 1, "acceptEdits");
       expect(indText()).toBe("Accept edits");
-      await press();
+      await go("Auto");
       expect(lastMode(s)).toBe("auto");
       expect(notice()).toBeNull();
       expect(indText()).toBe("Accept edits");
       await mc(s, "c4", 2, "auto");
       expect(indText()).toBe("Auto");
-      await press();
+      await go("Ask");
       expect(sent(s.fr, "chat.setMode")).toEqual([
         { chatId: "c4", mode: "acceptEdits" },
         { chatId: "c4", mode: "auto" },
@@ -237,7 +240,9 @@ describe("M: reaching Auto", () => {
     const d = await win({ chats: [a4Info("c1", { mode: "acceptEdits" })] });
     await push(d, [conn("reconnecting")]);
     await stab();
-    await click(ind());
+    await pickMode("Auto");
+    await pickMode("Ask");
+    await closeMenu();
     expect(notice()).toBeNull();
     nothingSent(d.fr);
     await push(d, [CONNECTED]);
@@ -247,7 +252,7 @@ describe("M: reaching Auto", () => {
     await stab();
     expect(notice()).not.toBeNull();
     await stab();
-    await click(ind());
+    await pickMode("Ask");
     expect(notice()).not.toBeNull();
     nothingSent(d.fr);
   });
@@ -261,8 +266,10 @@ describe("M: reaching Auto", () => {
         seq += 1;
         await mc(s, "c4", seq, lastMode(s) as ChatMode);
       }
-      for (let i = 0; i < 2; i += 1) {
+      for (const label of ["Accept edits", "Ask"] as const) {
         await click(ind());
+        expect(modeItems()).toHaveLength(2);
+        await pickMode(label);
         seq += 1;
         await mc(s, "c4", seq, lastMode(s) as ChatMode);
       }
@@ -327,7 +334,7 @@ describe("M: reaching Auto", () => {
     const byClick = await win({
       chats: [a4Info("c1", { mode: "acceptEdits" })],
     });
-    await click(ind());
+    await pickMode("Auto");
     expect(notice()).not.toBeNull();
     nothingSent(byClick.fr);
     clear();
@@ -578,7 +585,7 @@ describe("M: reaching Auto", () => {
     expect(modes(s.fr)).toEqual(["ask"]);
     clear();
     const c = await win({ chats: [a4Info("c3")] });
-    await click(ind());
+    await pickMode("Ask");
     expect(modes(c.fr)).toEqual(["ask"]);
     clear();
 
@@ -898,7 +905,7 @@ describe("O8 V: the bump to notice version 2", () => {
     });
     expect(ind().textContent).toBe(must(I2.noticeChanged).label);
     nothingSent(a.fr);
-    await click(ind());
+    await pickMode("Auto");
     expect(notice()).not.toBeNull();
     await click(noticeButton("Turn on Auto"));
     expect(sent(a.fr, "autoNotice.acknowledge")).toEqual([
@@ -943,6 +950,14 @@ describe("O8 V: the bump to notice version 2", () => {
   });
 });
 
+// I2's title as the tooltip: a changed notice points at the menu since UI-1 MO6.
+function tooltip(cause: string): string {
+  return must(I2[cause] ?? I2.unknown).title.replace(
+    "Click here to read and accept the new notice.",
+    "Click here and choose Auto to read and accept the new notice.",
+  );
+}
+
 describe("I: the mode indicator", () => {
   test("T-A4-17 labels", async () => {
     expect(MODE_LABEL).toEqual({
@@ -963,16 +978,16 @@ describe("I: the mode indicator", () => {
         ],
       });
       expect(ind().textContent).toBe(row.label);
-      expect(ind().title).toBe(row.title);
+      expect(ind().title).toBe(tooltip(cause));
       clear();
       const n = await win({ chats: [a4Info("c3")] });
       expect(ind().textContent).toBe("Auto");
       await push(n, [degradedNote("c3", [cause])]);
       expect(ind().textContent).toBe(row.label);
-      expect(ind().title).toBe(row.title);
+      expect(ind().title).toBe(tooltip(cause));
       await push(n, [degradedNote("c3", [])]);
       expect(ind().textContent).toBe("Auto");
-      expect(Object.values(I2).map((r) => r.title)).not.toContain(ind().title);
+      expect(ind().title).toBe("Shift+Tab");
       clear();
     }
     await win({ chats: [a4Info("c4", { autoDegraded: ["elevated"] })] });
@@ -980,7 +995,7 @@ describe("I: the mode indicator", () => {
   });
 
   test("T-A4-19 several causes: the label names the first in the table's order; the title lists all, one per line", async () => {
-    const t = (c: string) => must(I2[c]).title;
+    const t = tooltip;
     const rows: [string[], string, string][] = [
       [
         ["elevated", "noClone"],
@@ -1019,11 +1034,11 @@ describe("I: the mode indicator", () => {
     }
   });
 
-  test("T-A4-20 a changed notice: the indicator opens it and Turn on Auto only acknowledges", async () => {
+  test("T-A4-20 a changed notice: the menu's Auto opens it and Turn on Auto only acknowledges", async () => {
     const s = await win({
       chats: [a4Info("c3", { autoDegraded: ["noticeChanged"] })],
     });
-    await click(ind());
+    await pickMode("Auto");
     expect(notice()).not.toBeNull();
     nothingSent(s.fr);
     await click(noticeButton("Turn on Auto"));
@@ -1038,7 +1053,7 @@ describe("I: the mode indicator", () => {
     const n = await win({
       chats: [a4Info("c3", { autoDegraded: ["noticeChanged"] })],
     });
-    await click(ind());
+    await pickMode("Auto");
     await click(noticeButton("Not now"));
     expect(notice()).toBeNull();
     nothingSent(n.fr);
@@ -1059,7 +1074,7 @@ describe("I: the mode indicator", () => {
     const both = await win({
       chats: [a4Info("c3", { autoDegraded: ["elevated", "noticeChanged"] })],
     });
-    await click(ind());
+    await pickMode("Auto");
     expect(notice()).not.toBeNull();
     nothingSent(both.fr);
     clear();
@@ -1067,8 +1082,10 @@ describe("I: the mode indicator", () => {
     const el = await win({
       chats: [a4Info("c3", { autoDegraded: ["elevated"] })],
     });
-    await click(ind());
+    await pickMode("Auto");
     expect(notice()).toBeNull();
+    expect(modes(el.fr)).toEqual([]);
+    await pickMode("Ask");
     expect(modes(el.fr)).toEqual(["ask"]);
     clear();
 
@@ -1078,7 +1095,7 @@ describe("I: the mode indicator", () => {
     f.fr.on("autoNotice.acknowledge", () => {
       throw rpcError(-32602, "staleNotice");
     });
-    await click(ind());
+    await pickMode("Auto");
     await click(noticeButton("Turn on Auto"));
     expect(notice()).not.toBeNull();
     expect(must(must(notice()).querySelector(".ask-error")).textContent).toBe(

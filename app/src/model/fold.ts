@@ -16,7 +16,7 @@ export interface ToolGroup {
 export type DisplayRow =
   | { kind: "row"; key: string; row: Row; inGroup: boolean }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
-  | { kind: "closing"; key: string; text: string };
+  | { kind: "closing"; key: string; rowId: string; text: string };
 
 export interface ToolGroupCounts {
   read: number;
@@ -271,7 +271,12 @@ export function displayRows(
       if (row.kind === "taskEnd") {
         const text = closingText(rows, i);
         if (text !== null) {
-          out.push({ kind: "closing", key: `closing:${row.id}`, text });
+          out.push({
+            kind: "closing",
+            key: `closing:${row.id}`,
+            rowId: row.id,
+            text,
+          });
         }
       }
       out.push(plain(row, false));
