@@ -22,7 +22,7 @@ import type { MemoryStatus } from "../generated/MemoryStatus";
 import type { MemoryVersion } from "../generated/MemoryVersion";
 import type { AllowedMethod } from "../relay/types";
 import { must, overclaims } from "./a4-fixtures";
-import { type RelayFailure, note, push, rpcError, shownText } from "./harness";
+import { RelayFailure, note, push, shownText } from "./harness";
 import { type CopyId, c } from "./m5-copy";
 import {
   type Opts,
@@ -298,8 +298,8 @@ export const REASONS = [
 ];
 
 export const refuse = (reason: string, extra: object = {}): RelayFailure =>
-  rpcError(-32011, reason, extra);
-export const inside = (): RelayFailure => rpcError(-32603);
+  new RelayFailure(-32011, "LEAK", { reason, ...extra });
+export const inside = (): RelayFailure => new RelayFailure(-32603, "LEAK");
 
 export const pathOf = (scope: MemoryScope, name: string): string =>
   scope.kind === "user"
@@ -1012,8 +1012,9 @@ export function plain(el: Element): void {
   );
 }
 
+// T-M5-128, 129: the wire's names, and a refusal's own message, which are never shown.
 const RAW =
-  /stale(Base|View|Change)|notHeld|noLast|notAllowed|(unknown|deleted)(Memory|Version|Path|Project)|bad(Parent|Entries|Body|Character|Ref\w+)|wouldOrphan|tooMany|checkFailed|outside(Unreadable|Newer)|secretsUnavailable|notReady|shuttingDown|git(Missing|TooOld|Failed)|guardFailed|repoMissing|newerFormat|corruptObject|readerFailed|startCheckFailed|ioFailed|readFailed|user(Preference|Typed|Pasted)|project(Convention|Pointer)|toolOutput|(commit|path|symbol)(Missing|Gone|OnFolder)|notCheckedYet|noCheckout|mismatched|notGit|timedOut|partialClone|noDefaultBranch|notLocal|codeRef[NO]|duplicate[A-Z]|root(TooLarge|Missing|Removed|LinkKind)|tombstone|linkTo|selfLink|wrongScope|evidenceMissing|reservedField|notCanonical|invalidPath|deletedEntry|canRevert|somethingNew|undefined|NaN|Invalid Date|\[object|-32\d\d\d/;
+  /LEAK|stale(Base|View|Change)|notHeld|noLast|notAllowed|(unknown|deleted)(Memory|Version|Path|Project)|bad(Parent|Entries|Body|Character|Ref\w+)|wouldOrphan|tooMany|checkFailed|outside(Unreadable|Newer)|secretsUnavailable|notReady|shuttingDown|git(Missing|TooOld|Failed)|guardFailed|repoMissing|newerFormat|corruptObject|readerFailed|startCheckFailed|ioFailed|readFailed|user(Preference|Typed|Pasted)|project(Convention|Pointer)|toolOutput|(commit|path|symbol)(Missing|Gone|OnFolder)|notCheckedYet|noCheckout|mismatched|notGit|timedOut|partialClone|noDefaultBranch|notLocal|codeRef[NO]|duplicate[A-Z]|root(TooLarge|Missing|Removed|LinkKind)|tombstone|linkTo|selfLink|wrongScope|evidenceMissing|reservedField|notCanonical|invalidPath|deletedEntry|canRevert|somethingNew|undefined|NaN|Invalid Date|\[object|-32\d\d\d/;
 
 const unseenIn = (s: string): string[] => Array.from(s).filter(unseen);
 

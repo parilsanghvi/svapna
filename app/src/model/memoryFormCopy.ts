@@ -75,6 +75,7 @@ export const FORM_COPY = {
     "The memory you chose to put this under isn't there any more. It goes to the top level unless you pick another.",
   lostShort: LOST,
   lost: `${LOST} Look at the list before you do it again.`,
+  notSaved: "The connection dropped before this was saved. Press Save again.",
   savedNow: "Saved now: ",
   refLimit: "A memory can have at most 10 code references.",
   tooLong: "This is far too long to save.",

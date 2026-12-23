@@ -101,6 +101,7 @@ export interface Draft {
   notice: DraftNotice | null;
   lost: boolean;
   unsure: boolean;
+  notSaved: boolean;
   underGone: boolean;
   words: Words | null;
   errors: Partial<Record<ErrorPlace, Words>>;
@@ -303,6 +304,7 @@ export function newDraft(
     notice: null,
     lost: false,
     unsure: false,
+    notSaved: false,
     underGone: false,
     words: null,
     errors: {},
@@ -465,6 +467,7 @@ export function settle(
       start: fresh.values,
       notice: still ? "lost" : null,
       unsure: still,
+      notSaved: !still && (d.lost || d.notSaved),
     };
   }
   if (d.lost && own.every((f) => sameField(f, d.now, fresh.values, true))) {
@@ -654,14 +657,21 @@ export interface SaveState {
   lost: string | null;
 }
 
-// FM9: a save that may have worked is said beside Save, whole while a second press could save it twice.
+// FM9: a save that may have worked is said beside Save, whole while a second press could save it twice; so is one that didn't.
 export function saveState(d: Draft, can: boolean): SaveState {
   const { on, words } = saveReason(d, can);
   const told = d.pending !== null || d.notice === "deleted";
+  const unsure = on ? FORM_COPY.lost : FORM_COPY.lostShort;
   return {
     on,
     words,
-    lost: !d.unsure || told ? null : on ? FORM_COPY.lost : FORM_COPY.lostShort,
+    lost: told
+      ? null
+      : d.unsure
+        ? unsure
+        : d.notSaved
+          ? FORM_COPY.notSaved
+          : null,
   };
 }
 
@@ -970,22 +980,26 @@ export function hasDraft(
   });
 }
 
-// FM6: the scope's drafts that no row on the page can mark; with no list drawn, every one of them.
-export function looseDrafts(
+// FM6: every draft of the scope, also one whose memory has a row.
+export function scopeDrafts(
   drafts: ReadonlyMap<string, Draft>,
   saving: string | null,
   scope: MemoryScope,
-  graph: MemoryGraphResult | null,
 ): Draft[] {
-  const rows = new Set(graph?.items.map((i) => i.id));
   return [...drafts.values()].filter(
-    (d) =>
-      sameScope(d.scope, scope) &&
-      isKept(d, saving) &&
-      (!["edit", "links", "move"].includes(d.page.form) ||
-        d.page.id === ROOT ||
-        !rows.has(d.page.id ?? ROOT)),
+    (d) => sameScope(d.scope, scope) && isKept(d, saving),
   );
+}
+
+// FM4: where FM-9 stands: above the references, or, once one is typed or none can be read, at the first svapna filled in.
+export function refHelpAt(d: Draft): "top" | number {
+  const { refs } = d.now;
+  const [head] = d.head ?? [];
+  return head === FORM_COPY.noHead ||
+    head === FORM_COPY.noCommits ||
+    refs.some((r) => r.typed)
+    ? refs.findIndex((r) => !r.typed)
+    : "top";
 }
 
 // FM-15 to FM-18, DR-15, DR-16: the line at the top of the form.
@@ -1014,6 +1028,7 @@ export function draftLine(d: Draft): Words | null {
     (d.notice === "lost" ? refused : null) ??
     (notice === null ? null : [notice]) ??
     (d.underGone ? [FORM_COPY.parentGone] : null) ??
-    refused
+    refused ??
+    (d.notSaved ? [FORM_COPY.notSaved] : null)
   );
 }

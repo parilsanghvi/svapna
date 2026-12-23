@@ -51,7 +51,13 @@ import {
   Title,
 } from "./Bits";
 import { BodySection } from "./Body";
-import { FormButton, useDraft, useWriteOff } from "./Writes";
+import {
+  FormButton,
+  refersTo,
+  useDraft,
+  useOffline,
+  useWriteOff,
+} from "./Writes";
 
 function None() {
   return <p className="memory-note">{NODE_COPY.none}</p>;
@@ -196,6 +202,7 @@ function CodeRefs({
   visit: MemoryVisit | null;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   if (node.codeRefs.length === 0) {
     return null;
   }
@@ -254,6 +261,7 @@ function CodeRefs({
         <div className="memory-bar">
           <Button
             disabled={!connected}
+            aria-describedby={offline}
             aria-disabled={asked}
             onClick={() => {
               store.memory.recheckRefs();
@@ -537,9 +545,7 @@ function TopButtons({
         </FormButton>
         <Button
           aria-disabled={off || pinning}
-          aria-describedby={
-            refused === null ? about : `${id} ${about ?? ""}`.trim()
-          }
+          aria-describedby={refersTo(about, refused !== null && id)}
           onClick={() => {
             void store.memory.edits.pin();
           }}

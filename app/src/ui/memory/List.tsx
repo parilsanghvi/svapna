@@ -39,7 +39,13 @@ import {
   StandIn,
   Title,
 } from "./Bits";
-import { FormButton, UnsavedDrafts, UnsavedMark, useDraft } from "./Writes";
+import {
+  FormButton,
+  UnsavedDrafts,
+  UnsavedMark,
+  useDraft,
+  useOffline,
+} from "./Writes";
 
 const ADD = formPage("add");
 const ARRANGE = formPage("links", ROOT);
@@ -260,6 +266,7 @@ function UseOfAll({ counts: { phase, own } }: { counts: UseCounts }) {
 // TR8: once for the list, on a project's page only.
 function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const line = checkLine(visit.refs);
   if (line === null) {
     return null;
@@ -277,6 +284,7 @@ function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       <Button
         kind="link"
         disabled={!connected}
+        aria-describedby={offline}
         aria-disabled={asked}
         onClick={() => {
           store.memory.recheckRefs();
@@ -430,7 +438,7 @@ export function MemoryList({
           {LIST_COPY.deleted}
         </Button>
       </div>
-      <UnsavedDrafts store={store} visit={visit} graph={graph} go={go} />
+      <UnsavedDrafts store={store} visit={visit} go={go} />
       {!none && (
         <TextField
           label={LIST_COPY.filter}

@@ -54,6 +54,7 @@ import {
   WRITING_ID,
   draftHeading,
   isWriting,
+  useOffline,
 } from "./Writes";
 
 const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
@@ -132,7 +133,7 @@ function HeadFacts({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
           <ScopeName store={store} scope={scope} />
         </span>
       )}
-      {node !== undefined && (
+      {node !== undefined && page.kind !== "form" && (
         <Marks
           marks={marksOf(node, {
             project: false,
@@ -179,6 +180,7 @@ function SignLine({
 
 function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const { error } = visit;
   if (error === null) {
     return null;
@@ -189,6 +191,7 @@ function ErrorLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       {error.again && (
         <Button
           disabled={!connected}
+          aria-describedby={offline}
           onClick={() => {
             store.memory.reload();
           }}
@@ -298,14 +301,15 @@ function FormContent({
   );
 }
 
-// KB2: what a re-read took the focus with, unless the user had already left it.
+const isOut = (el: Element) => !el.isConnected || el.matches(":disabled");
+
+// KB2: what a re-read or a dropped connection took the focus from, unless the user had already left it.
 function useFocusKept(heading: React.RefObject<HTMLElement | null>) {
   const last = useRef<Element | null>(null);
   useLayoutEffect(() => {
-    if (
-      last.current?.isConnected === false &&
-      document.activeElement === document.body
-    ) {
+    const el = last.current;
+    const at = document.activeElement;
+    if (el !== null && isOut(el) && (at === document.body || at === el)) {
       last.current = null;
       heading.current?.focus({ preventScroll: true });
     }
@@ -317,7 +321,7 @@ function useFocusKept(heading: React.RefObject<HTMLElement | null>) {
     onBlur: (e: React.FocusEvent) => {
       const el = e.target;
       queueMicrotask(() => {
-        if (last.current === el && el.isConnected) {
+        if (last.current === el && !isOut(el)) {
           last.current = null;
         }
       });
@@ -520,9 +524,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             {status?.state === "unavailable" && userList && (
               <BrokenPanel store={store} status={status} />
             )}
-            {unlisted && (
-              <UnsavedDrafts store={store} visit={visit} graph={null} go={go} />
-            )}
+            {unlisted && <UnsavedDrafts store={store} visit={visit} go={go} />}
             {draft !== null ? (
               <>
                 <ErrorLine store={store} visit={visit} />

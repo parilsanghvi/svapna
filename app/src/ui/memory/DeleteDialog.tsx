@@ -16,6 +16,7 @@ import { Button } from "../parts/Button";
 import { Choice } from "../parts/Field";
 import { CutList, ScopeName, Sentence, StandIn, Title } from "./Bits";
 import { Problems } from "./Outside";
+import { useOffline } from "./Writes";
 
 // LO5: so the choice under the lists stays in view.
 const DIALOG_CUT = 3;
@@ -172,6 +173,7 @@ export function DeleteDialog({
   scrolled: () => number;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const refused = useAppState(store, (s) =>
     s.memory.refused?.press === "delete" ? s.memory.refused.words : null,
@@ -191,8 +193,8 @@ export function DeleteDialog({
     }
   }, [problems]);
   useLayoutEffect(() => {
-    if (refused !== null && body.current !== null) {
-      body.current.scrollTop = body.current.scrollHeight;
+    if (refused !== null) {
+      body.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
     }
   }, [refused]);
   const close = () => {
@@ -216,6 +218,7 @@ export function DeleteDialog({
             <Sentence words={dialog.words ?? [LOAD_COPY.notNow]} />
             <Button
               disabled={!connected}
+              aria-describedby={offline}
               onClick={() => {
                 void store.memory.edits.readPreview(dialog.again);
               }}
@@ -249,6 +252,7 @@ export function DeleteDialog({
         <Button
           kind="danger"
           aria-disabled={off}
+          aria-describedby={offline}
           onClick={() => {
             if (!off) {
               void store.memory.edits.remove();
