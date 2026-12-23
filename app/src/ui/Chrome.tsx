@@ -573,11 +573,13 @@ export function StatusLine({
   store,
   hidden,
   covered,
+  narrow,
   onToggle,
 }: {
   store: AppStore;
   hidden: boolean;
   covered: boolean;
+  narrow: boolean;
   onToggle: () => void;
 }) {
   const connection = useAppState(store, (s) => s.connection);
@@ -595,9 +597,28 @@ export function StatusLine({
   const waiting = useAppState(store, () => store.waitingElsewhere().length);
   const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
+  const calls =
+    gemini === undefined
+      ? null
+      : `${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`;
+  const version =
+    daemon === null ? null : `daemon ${daemon.daemonVersion.semver}`;
+  const folder =
+    dataFolder === null || dataFolder.isDefault
+      ? null
+      : escapedText(dataFolder.path);
+  // UI-3 NL5: what a narrow line drops or cuts stays in its tooltip.
+  const whole = [
+    calls,
+    version !== null && `${version} (${daemon?.daemonVersion.buildId ?? ""})`,
+    folder !== null && `Data folder: ${folder}`,
+  ].filter((part) => typeof part === "string");
   return (
     <footer className="statusbar" inert={covered}>
-      <div className="status-line">
+      <div
+        className={narrow ? "status-line narrow" : "status-line"}
+        title={narrow ? whole.join("\n") : undefined}
+      >
         <Button
           kind="ghost"
           className="sidebar-toggle"
@@ -621,69 +642,70 @@ export function StatusLine({
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
         </span>
-        {daemon !== null && (
-          <span title={daemon.daemonVersion.buildId}>
-            {`daemon ${daemon.daemonVersion.semver}`}
+        {version !== null && (
+          <span
+            className="version"
+            title={narrow ? undefined : daemon?.daemonVersion.buildId}
+          >
+            {version}
           </span>
         )}
-        {gemini !== undefined && (
-          <span>
-            {`${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`}
-          </span>
-        )}
-        {dataFolder !== null && !dataFolder.isDefault && (
-          <span className="badge" title={dataFolder.path}>
-            Data folder: {dataFolder.path}
+        {calls !== null && <span className="usage">{calls}</span>}
+        {folder !== null && (
+          <span className="badge" title={narrow ? undefined : folder}>
+            Data folder: {folder}
           </span>
         )}
       </div>
-      {Object.values(rules).map((r) => (
-        <RulesLine key={r.projectId} store={store} status={r} />
-      ))}
-      {Object.keys(rules).length > 0 && (
-        <div className="rules-hardening">{RULES_COPY.hardening}</div>
-      )}
-      {Object.keys(configs)
-        .filter((projectId) => projectId !== named)
-        .map((projectId) => (
-          <HeldConfigLine
-            key={projectId}
-            store={store}
-            projectId={projectId}
-            place="status"
-          />
+      <div className="status-notices">
+        {Object.values(rules).map((r) => (
+          <RulesLine key={r.projectId} store={store} status={r} />
         ))}
-      {notice === "olderDaemonBusy" && (
-        <Notice
-          onDismiss={() => {
-            store.dismissNotice();
-          }}
-        >
-          An older svapna daemon is busy, so the app uses it as is until its
-          answers finish.
-        </Notice>
-      )}
-      {notice === "daemonClosesWithApp" && (
-        <Notice
-          onDismiss={() => {
-            store.dismissNotice();
-          }}
-        >
-          Windows kept svapna's daemon tied to this app, so it will close when
-          the app closes.
-        </Notice>
-      )}
-      {warning !== null && (
-        <Notice
-          onDismiss={() => {
-            store.dismissConfigWarning();
-          }}
-        >
-          {warning.unreadable
-            ? "config.toml couldn't be read, so every setting uses its default."
-            : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
-        </Notice>
-      )}
+        {Object.keys(rules).length > 0 && (
+          <div className="rules-hardening">{RULES_COPY.hardening}</div>
+        )}
+        {Object.keys(configs)
+          .filter((projectId) => projectId !== named)
+          .map((projectId) => (
+            <HeldConfigLine
+              key={projectId}
+              store={store}
+              projectId={projectId}
+              place="status"
+            />
+          ))}
+        {notice === "olderDaemonBusy" && (
+          <Notice
+            onDismiss={() => {
+              store.dismissNotice();
+            }}
+          >
+            An older svapna daemon is busy, so the app uses it as is until its
+            answers finish.
+          </Notice>
+        )}
+        {notice === "daemonClosesWithApp" && (
+          <Notice
+            onDismiss={() => {
+              store.dismissNotice();
+            }}
+          >
+            Windows kept svapna's daemon tied to this app, so it will close when
+            the app closes.
+          </Notice>
+        )}
+        {warning !== null && (
+          <Notice
+            onDismiss={() => {
+              store.dismissConfigWarning();
+            }}
+          >
+            {warning.unreadable
+              ? "config.toml couldn't be read, so every setting uses its default."
+              : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
+          </Notice>
+        )}
+      </div>
     </footer>
   );
 }

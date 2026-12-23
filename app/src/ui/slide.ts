@@ -47,6 +47,7 @@ function active(): HTMLElement | null {
 export interface SidebarFrame {
   shown: boolean;
   over: boolean;
+  narrow: boolean;
   mark: React.RefObject<HTMLDivElement | null>;
   layer: React.RefObject<HTMLDivElement | null>;
   nav: (el: HTMLElement) => () => void;
@@ -175,6 +176,7 @@ export function useSidebarFrame(view: string): SidebarFrame {
   return {
     shown,
     over,
+    narrow,
     mark,
     layer,
     nav,

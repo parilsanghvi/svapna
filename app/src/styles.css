@@ -386,17 +386,20 @@ input[type="checkbox"] {
 }
 
 .main > .notice {
+  flex: none;
+  max-height: 30cqh;
+  overflow-y: auto;
   border-top: none;
   border-bottom: 1px solid var(--border);
 }
 
-.below-rows > .notice,
+.before-composer > .notice,
 .settings .notice {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
 
-.below-rows > .notice:not(.quiet),
+.before-composer > .notice:not(.quiet),
 .settings .notice:not(.quiet) {
   border-color: var(--border-field);
 }
@@ -740,6 +743,7 @@ input[type="checkbox"] {
 }
 
 .main {
+  container: main / size;
   grid-row: 1;
   display: flex;
   flex-direction: column;
@@ -748,6 +752,7 @@ input[type="checkbox"] {
 }
 
 .chat {
+  container: chat / size;
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -780,7 +785,7 @@ input[type="checkbox"] {
 
 .chat-header .ws-line {
   flex: 1 1 0;
-  min-width: 14rem;
+  min-width: min(14rem, 45%);
   overflow-wrap: anywhere;
 }
 
@@ -790,9 +795,10 @@ input[type="checkbox"] {
 }
 
 .rows-pane {
+  container: rows / size;
   position: relative;
   display: flex;
-  flex: 1;
+  flex: 1 1 3rem;
   min-height: 0;
 }
 
@@ -1055,6 +1061,17 @@ input[type="checkbox"] {
   font-style: italic;
 }
 
+.before-composer {
+  flex: 0 1000 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+
+.before-composer:not(:empty) {
+  min-height: 2.25rem;
+}
+
 .below-rows {
   flex: none;
   overflow: hidden;
@@ -1114,8 +1131,9 @@ input[type="checkbox"] {
 
 .queued {
   list-style: none;
-  margin: 0 0 var(--space-2);
-  padding: 0;
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-4) 0;
+  max-width: calc(var(--content-width) + 2 * var(--space-4));
 }
 
 .queued li {
@@ -1172,6 +1190,31 @@ input[type="checkbox"] {
 .conn.error,
 .conn.died {
   color: var(--danger);
+}
+
+.status-line > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.status-line > :is(.usage, .version, .badge) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-line > .usage {
+  flex-shrink: 10000000000;
+}
+
+.status-line > .version {
+  flex-shrink: 100000;
+}
+
+.status-notices {
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .badge {
@@ -1481,6 +1524,10 @@ input[type="checkbox"] {
   font-size: var(--text-xs);
 }
 
+.ws-peek {
+  display: none;
+}
+
 .ws-details {
   margin-top: var(--space-1);
 }
@@ -1567,6 +1614,10 @@ hr.task-start {
   max-width: calc(100vw - var(--sidebar-width) - 4 * var(--space-4));
 }
 
+.no-sidebar .mode-menu {
+  max-width: calc(100vw - 4 * var(--space-4));
+}
+
 .composer .mode.pending {
   color: var(--muted);
 }
@@ -1612,6 +1663,10 @@ hr.task-start {
   flex-direction: column;
   flex: 1;
   min-height: 0;
+}
+
+.settings-scroll {
+  display: contents;
 }
 
 .settings-head {
@@ -1664,8 +1719,8 @@ hr.task-start {
   font-size: var(--text-xs);
 }
 
-.below-rows > .held-line,
-.below-rows > .setup-card {
+.before-composer > .held-line,
+.before-composer > .setup-card {
   width: calc(100% - 2 * var(--space-4));
   max-width: var(--content-width);
   margin: var(--space-2) auto 0;
@@ -1850,5 +1905,61 @@ hr.task-start {
 
   .esc {
     border-color: CanvasText;
+  }
+}
+
+/* UI-3 NL5: in a low window the start text goes first, then the workspace line, then the composer's extra rows. */
+@container rows (height < 7rem) {
+  .new-chat-text {
+    display: none;
+  }
+}
+
+@container chat (height < 26rem) {
+  .chat-header {
+    max-height: 40cqh;
+    overflow-y: auto;
+  }
+
+  .chat-header .ws-line:is(.read-only, .copy-line):not(.open) {
+    flex: none;
+    min-width: 0;
+  }
+
+  .ws-line.read-only:not(.open),
+  .ws-line.copy-line:not(.open) > :not(.ws-toggle) {
+    display: none;
+  }
+
+  .ws-peek {
+    display: inline;
+  }
+
+  .composer-text {
+    max-height: max(1lh, min(10lh, 40vh, 100cqh - 11rem));
+  }
+
+  .before-composer:not(:empty) ~ .below-rows .composer-text {
+    max-height: max(1lh, min(10lh, 40vh, 100cqh - 14rem));
+  }
+}
+
+@container main (height < 40rem) {
+  .settings-scroll {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .settings-body {
+    overflow: visible;
+  }
+
+  .held-config .actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg);
+    padding-bottom: var(--space-1);
   }
 }

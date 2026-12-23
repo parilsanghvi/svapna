@@ -9,7 +9,7 @@ import { AutoNoticeCard } from "./AutoNotice";
 import { useFadeOnArrival, useLiveSpan } from "./arrivals";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine, chatTitle } from "./Chrome";
-import { Composer } from "./Composer";
+import { Composer, QueuedList } from "./Composer";
 import { DraftForm } from "./DraftForm";
 import { HeldConfigLine } from "./HeldConfig";
 import { OnboardingBar, SetupCard } from "./Onboarding";
@@ -43,7 +43,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return config !== undefined && config.status.state !== "ok";
   });
   useFadeOnArrival(span, queueNotice, () =>
-    pane.current?.querySelector(":scope > .notice"),
+    pane.current?.querySelector(".before-composer > .notice:not(.held-line)"),
   );
   useFadeOnArrival(span, held, () => pane.current?.querySelector(".held-line"));
   const connected = useAppState(store, (s) => s.connection === "connected");
@@ -128,17 +128,17 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           <WorkspaceLine store={store} chatId={chatId} />
         </div>
       </header>
-      {queueNotice && (
-        <Notice
-          onDismiss={() => {
-            store.dismissQueueNotice(chatId);
-          }}
-        >
-          Queued messages for this chat couldn't be read and were set aside.
-        </Notice>
-      )}
       <ChatRows store={store} chatId={chatId} />
-      <div className="below-rows">
+      <div className="before-composer">
+        {queueNotice && (
+          <Notice
+            onDismiss={() => {
+              store.dismissQueueNotice(chatId);
+            }}
+          >
+            Queued messages for this chat couldn't be read and were set aside.
+          </Notice>
+        )}
         {info !== undefined && (
           <HeldConfigLine
             store={store}
@@ -147,6 +147,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           />
         )}
         <SetupCard store={store} chatId={chatId} />
+        {!onboarding && <QueuedList store={store} chatId={chatId} />}
+      </div>
+      <div className="below-rows">
         {info !== undefined && onboarding ? (
           <OnboardingBar
             store={store}
@@ -340,6 +343,7 @@ export function App({ store }: { store: AppStore }) {
         store={store}
         hidden={!side.shown}
         covered={side.over}
+        narrow={side.narrow}
         onToggle={side.toggle}
       />
       <ConnectionCards store={store} />
