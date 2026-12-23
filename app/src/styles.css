@@ -819,6 +819,7 @@ input[type="checkbox"] {
 
 .rows {
   flex: 1;
+  isolation: isolate;
   min-width: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
@@ -934,7 +935,11 @@ input[type="checkbox"] {
 }
 
 .row:is(.tool, .tool-group) > .row-time {
-  top: calc(var(--space-2) + var(--space-1));
+  top: var(--space-2);
+  line-height: max(
+    var(--hit-min),
+    calc(var(--leading) * var(--text-base) + 2 * var(--space-0-5))
+  );
 }
 
 .row:is(.tool, .tool-group):has(> .row-time) {
@@ -1421,9 +1426,21 @@ input[type="checkbox"] {
   overflow-wrap: anywhere;
 }
 
-.gate-output .ask-block {
-  margin: var(--space-1) 0 0;
-  max-height: calc(10lh + 2 * var(--space-2) + 2px);
+.gate-box {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.gate-box pre {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  margin: 0;
+  max-height: 10lh;
+  overflow-y: auto;
+  tab-size: 4;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

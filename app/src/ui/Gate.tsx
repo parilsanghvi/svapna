@@ -110,14 +110,11 @@ function Output({ output }: { output: GateOutput }) {
       {output.cut === true && (
         <div className="says-label">{GATE_COPY.outputCut}</div>
       )}
-      <pre
-        ref={box}
-        className="ask-block"
-        tabIndex={0}
-        aria-label={GATE_COPY.output}
-      >
-        <Escaped text={output.text} />
-      </pre>
+      <div className="gate-box">
+        <pre ref={box} tabIndex={0} aria-label={GATE_COPY.output}>
+          <Escaped text={output.text} />
+        </pre>
+      </div>
     </div>
   );
 }

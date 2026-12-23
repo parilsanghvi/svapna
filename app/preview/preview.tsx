@@ -92,7 +92,11 @@ const busy =
     "waiting-long",
     "status-long",
     "long-content",
+    "stage1-running",
   ].includes(scenario) || scenario.startsWith("ask-tall");
+const gateCardWaits =
+  scenario.startsWith("gate-card") ||
+  ["stage1", "stage1-tall", "stage1-judge"].includes(scenario);
 const reviews = scenario.startsWith("review") && scenario !== "review-folded";
 
 const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
@@ -134,6 +138,7 @@ const chats: ChatInfo[] = onboarding
             openTask:
               !scenario.startsWith("review") && scenario !== "new-ready",
             pendingReviewId: reviews ? "r1" : null,
+            pendingGateCardId: gateCardWaits ? "card1" : null,
           },
         ),
         info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
@@ -492,6 +497,242 @@ function gateEvents(): ChatEvent[] {
   return scenario.startsWith("review") ? [...both, ...reviewEvents()] : both;
 }
 
+// UI-2 stage 1: times, file lists, labels, a call without counts, and a gate card with its check's output or the judge's reasons.
+function stage1(): [string, ChatEvent][] {
+  const tall = scenario === "stage1-tall";
+  const judge = scenario === "stage1-judge";
+  const call = (
+    at: string,
+    callId: string,
+    name: string,
+    args: Record<string, string>,
+    label: string,
+    display?: string,
+  ): [string, ChatEvent][] => [
+    [
+      at,
+      {
+        type: "toolCall",
+        messageId: `m${callId}`,
+        partIndex: 0,
+        callId,
+        name,
+        args,
+        label,
+      },
+    ],
+    ...(display === undefined
+      ? []
+      : [
+          [
+            at,
+            { type: "toolResult", callId, name, outcome: "ok", display },
+          ] as [string, ChatEvent],
+        ]),
+  ];
+  const answer = (
+    at: string,
+    messageId: string,
+    text: string,
+  ): [string, ChatEvent][] => [
+    [at, { type: "messageStarted", messageId, role: "model" }],
+    [at, { type: "textDelta", messageId, partIndex: 0, text }],
+    [at, { type: "partEnd", messageId, partIndex: 0 }],
+  ];
+  const files = Array.from({ length: tall ? 100 : 7 }, (_, i) => ({
+    path: tall
+      ? `crates/part-${String(i)}/src/${"deep/".repeat(12)}lib.rs`
+      : `src/${["backoff", "stream", "retry", "limits", "clock", "old_retry", "lib"][i] ?? ""}.rs`,
+    status: (["modified", "added", "modified", "added", "modified", "deleted"][
+      i % 6
+    ] ?? "modified") as "added" | "modified" | "deleted",
+  }));
+  const output = Array.from({ length: 19 }, (_, i) =>
+    i % 4 === 0
+      ? `error[E0308]: mismatched types in backoff::tests::case_${String(i)}`
+      : `   --> src/backoff.rs:${String(40 + i)}:9`,
+  );
+  return [
+    [
+      "2026-12-22T11:40:00Z",
+      {
+        type: "userMessage",
+        messageId: "u1",
+        spans: [
+          { text: "Make the backoff honour Retry-After.", origin: "typed" },
+        ],
+      },
+    ],
+    [
+      "2026-12-22T11:40:01Z",
+      { type: "taskState", taskId: "t1", state: "running" },
+    ],
+    ...call(
+      "2026-12-22T11:40:20Z",
+      "a1",
+      "read_file",
+      { path: "src/backoff.rs" },
+      "Reading src/backoff.rs…",
+      "Read src/backoff.rs (220 lines)",
+    ),
+    ...call(
+      "2026-12-22T11:41:00Z",
+      "a2",
+      "edit_file",
+      { path: "src/backoff.rs" },
+      "Editing src/backoff.rs…",
+      "Edited src/backoff.rs",
+    ),
+    ...answer(
+      "2026-12-22T11:43:10Z",
+      "m1",
+      "The backoff now waits for as long as `Retry-After` says, and falls back to the old steps without it.",
+    ),
+    [
+      "2026-12-22T11:44:00Z",
+      {
+        type: "taskFinished",
+        taskId: "t1",
+        by: "agent",
+        closedAs: "done",
+        commit: "9f3c2a1b7e",
+        filesChanged: tall ? 120 : 7,
+        files,
+        ...(tall && { filesMore: 20 }),
+        checks: "ran",
+        gate: PASSED_GATE,
+        flags: [],
+        usage: {
+          agent: {
+            calls: 11,
+            inputTokens: 138_000,
+            cachedInputTokens: 57_500,
+            outputTokens: 25_600,
+            unknownCalls: 1,
+          },
+          judge: {
+            calls: 0,
+            escalations: 0,
+            inputTokens: 0,
+            cachedInputTokens: 0,
+            outputTokens: 0,
+          },
+          completionJudge: {
+            calls: 2,
+            inputTokens: 21_000,
+            cachedInputTokens: 0,
+            outputTokens: 310,
+          },
+        },
+      },
+    ],
+    [
+      "2026-12-23T04:05:00Z",
+      {
+        type: "userMessage",
+        messageId: "u2",
+        spans: [{ text: "Now add a test for it.", origin: "typed" }],
+      },
+    ],
+    [
+      "2026-12-23T04:05:01Z",
+      { type: "taskState", taskId: "t2", state: "running" },
+    ],
+    ...call(
+      "2026-12-23T04:06:00Z",
+      "b1",
+      "write_file",
+      { path: "src/backoff/tests.rs" },
+      "Writing src/backoff/tests.rs…",
+      "Wrote src/backoff/tests.rs",
+    ),
+    ...(scenario === "stage1-running"
+      ? call(
+          "2026-12-23T04:07:00Z",
+          "b2",
+          "run_shell",
+          { command: "cargo test -p backoff" },
+          "Running cargo test -p backoff…",
+        )
+      : ([
+          [
+            "2026-12-23T04:09:00Z",
+            {
+              type: "gateFinished",
+              taskId: "t2",
+              run: 3,
+              result: "failed",
+              layers: [
+                judge
+                  ? {
+                      layer: "completion",
+                      state: "failed",
+                      checks: [],
+                      verdict: {
+                        result: "notDone",
+                        model: "judge",
+                        source: "completionJudge",
+                        reasons:
+                          "The new test never sends a Retry-After header, so it passes with the old code too.",
+                      },
+                    }
+                  : {
+                      layer: "tests",
+                      state: "failed",
+                      checks: [
+                        {
+                          name: tall ? "unit-".padEnd(200, "n") : "unit",
+                          result: "failed",
+                          exitCode: 101,
+                          durationMs: 12_000,
+                        },
+                      ],
+                    },
+              ],
+              failed: judge
+                ? { layer: "completion" }
+                : {
+                    layer: "tests",
+                    name: tall ? "unit-".padEnd(200, "n") : "unit",
+                  },
+              ...(!judge && {
+                failedOutput: {
+                  text: [
+                    ...output,
+                    tall
+                      ? "x".repeat(1200)
+                      : "error: could not compile `backoff` (5 errors)",
+                  ].join("\n"),
+                  cut: true,
+                },
+              }),
+            },
+          ],
+          [
+            "2026-12-23T04:09:01Z",
+            {
+              type: "gateCard",
+              taskId: "t2",
+              cardId: "card1",
+              failedRuns: 3,
+              allowance: 2,
+              plan: tall ? "unavailable" : "shown",
+            },
+          ],
+          [
+            "2026-12-23T04:09:01Z",
+            { type: "taskState", taskId: "t2", state: "waiting" },
+          ],
+        ] as [string, ChatEvent][])),
+  ];
+}
+const isStage1 = scenario.startsWith("stage1");
+
+function storedAt(at: number): { storedAt?: string } {
+  const stored = isStage1 ? stage1()[at]?.[0] : undefined;
+  return stored === undefined ? {} : { storedAt: stored };
+}
+
 // UI-3 U3-27: 100 reasons' paths, 20 tasks and a summary with everything that must show escaped.
 const HOSTILE = "a\u202Eb\u200Bc <b>d</b> [x](http://x)";
 function fullReviewCard(): ChatEvent {
@@ -801,6 +1042,9 @@ function events(): ChatEvent[] {
   // UI-3 U3-77: a new chat whose private copy is ready.
   if (scenario === "new-ready") {
     return [];
+  }
+  if (isStage1) {
+    return stage1().map(([, event]) => event);
   }
   if (/^(gate|review)/.test(scenario)) {
     return gateEvents();
@@ -1317,7 +1561,12 @@ class MockRelay implements Relay {
     if (!missed) {
       this.push(
         list.map((event, i) =>
-          note("chat.event", { chatId: "c1", seq: from + i + 1, event }),
+          note("chat.event", {
+            chatId: "c1",
+            seq: from + i + 1,
+            event,
+            ...storedAt(from + i),
+          }),
         ),
       );
     }
@@ -1362,7 +1611,11 @@ class MockRelay implements Relay {
             )
           : Promise.resolve({});
       case "chat.delete":
+        if ((params as { ifUnused?: boolean }).ifUnused === true) {
+          return Promise.resolve({ deleted: false, cloneDeleted: false });
+        }
         return Promise.resolve({
+          deleted: true,
           cloneDeleted: false,
           keptPath: KEPT_PATH,
           keptReason: "unbroughtWork",
@@ -1456,11 +1709,14 @@ class MockRelay implements Relay {
           },
           ...installWorkspace(),
         }),
-        ...list
-          .slice(afterSeq)
-          .map((event, i) =>
-            note("chat.event", { chatId, seq: afterSeq + i + 1, event }),
-          ),
+        ...list.slice(afterSeq).map((event, i) =>
+          note("chat.event", {
+            chatId,
+            seq: afterSeq + i + 1,
+            event,
+            ...storedAt(afterSeq + i),
+          }),
+        ),
         note("chat.stateChanged", {
           chatId,
           state,
@@ -1470,6 +1726,7 @@ class MockRelay implements Relay {
               scenario,
             ) || scenario.startsWith("ask-tall"),
           pendingReviewId: reviews ? "r1" : null,
+          pendingGateCardId: gateCardWaits ? "card1" : null,
         }),
         ...(scenario.startsWith("waiting-")
           ? [
