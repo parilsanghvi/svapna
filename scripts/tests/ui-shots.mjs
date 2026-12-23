@@ -207,6 +207,104 @@ function fieldEdges({ fields, others = [] }) {
   return wrong;
 }
 
+// UI-1 colours (U1-80), from pixels: the boxes, radios and scrollbar the engine draws, dark on the dark page and as before on the light one.
+async function ownControls(page, { control, area, scheme }) {
+  const wrong = [];
+  const read = async (clip) => {
+    const png = await page.screenshot({ clip });
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const pen = canvas.getContext("2d");
+      pen.drawImage(image, 0, 0);
+      const { data: bytes } = pen.getImageData(0, 0, image.width, image.height);
+      const count = new Map();
+      for (let i = 0; i < bytes.length; i += 4) {
+        const colour = bytes.slice(i, i + 3).join(" ");
+        count.set(colour, (count.get(colour) ?? 0) + 1);
+      }
+      return [...count].sort((a, b) => b[1] - a[1]).map(([colour]) => colour);
+    }, png.toString("base64"));
+  };
+  const light = (colour) =>
+    colour
+      .match(/\d+/g)
+      .slice(0, 3)
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => {
+    const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const [ground, thumb] = await page.evaluate(() =>
+    ["--bg", "--border-field"].map(window.tokenColour),
+  );
+  const controls = await page.locator(control).all();
+  const fills = async () => {
+    const all = [];
+    for (const one of controls) {
+      await one.scrollIntoViewIfNeeded();
+      const box = await one.boundingBox();
+      const inset = box.width * 0.3;
+      const [fill] = await read({
+        x: box.x + inset,
+        y: box.y + inset,
+        width: box.width - 2 * inset,
+        height: box.height - 2 * inset,
+      });
+      all.push({ fill, on: await one.isChecked() });
+    }
+    return all;
+  };
+  const bar = async () => {
+    const clip = await page.locator(area).evaluate((el) => {
+      const { right, y, height } = el.getBoundingClientRect();
+      const width = (el.offsetWidth - el.clientWidth) / 2;
+      const shown = el.scrollHeight > el.clientHeight && width > 0;
+      return shown ? { x: right - width, y, width, height } : null;
+    });
+    return clip === null ? [] : read(clip);
+  };
+  const drawn = [await fills(), await bar()];
+  const off = drawn[0].filter((c) => !c.on);
+  if (off.length === 0) {
+    wrong.push(`no ${control} is off`);
+  }
+  if (drawn[1].length === 0) {
+    wrong.push(`${area} shows no scrollbar`);
+  }
+  if (scheme === "light") {
+    await page.addStyleTag({
+      content: ":root { color-scheme: normal !important; }",
+    });
+    const before = [await fills(), await bar()];
+    if (JSON.stringify(before) !== JSON.stringify(drawn)) {
+      wrong.push("light mode is not drawn as before");
+    }
+    return wrong;
+  }
+  const white = off.filter((c) => contrast(c.fill, ground) >= 3);
+  if (white.length > 0) {
+    wrong.push(
+      `${white.length} of ${off.length} ${control} that are off are filled ${white[0].fill} on ${ground}`,
+    );
+  }
+  for (const on of drawn[0].filter((c) => c.on)) {
+    if (off.some((c) => contrast(c.fill, on.fill) < 3)) {
+      wrong.push(`on ${on.fill} looks like off ${off[0].fill}`);
+    }
+  }
+  const bright = drawn[1].find((c) => light(c) > light(thumb) + 0.01);
+  if (bright !== undefined) {
+    wrong.push(`the scrollbar has ${bright}`);
+  }
+  return wrong;
+}
+
 // UI-1 CO3 (U1-14): the pills and an answer's link in the text's colour, the link underlined.
 function noAccent() {
   const wrong = [];
@@ -562,6 +660,33 @@ const SHOTS = [
       arg: { fields: [".card input"], others: [[".card", "Top"]] },
     },
     {
+      name: `99-controls-form-${scheme}`,
+      s: "form",
+      w: 1440,
+      h: 900,
+      scheme,
+      act: (page) => page.locator(".draft-line input").first().check(),
+      look: ownControls,
+      arg: {
+        control: '.main input[type="checkbox"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
+      name: `99-controls-settings-${scheme}`,
+      s: "settings",
+      w: 1440,
+      h: 900,
+      scheme,
+      look: ownControls,
+      arg: {
+        control: '.main input[type="radio"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
       name: `71-no-accent-${scheme}`,
       s: "running",
       w: 1440,
@@ -692,6 +817,9 @@ try {
     }
     if (shot.check !== undefined) {
       errors.push(...(await page.evaluate(shot.check, shot.arg)));
+    }
+    if (shot.look !== undefined) {
+      errors.push(...(await shot.look(page, shot.arg)));
     }
     const file = join(values.out, `${shot.name}.png`);
     await page.screenshot({ path: file });

@@ -96,6 +96,11 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - Setup: a review diff, an `edit_file` ask card, a script's diff, each with one added, one removed and one plain line.
 - Expect: in all three the added line's visible text starts with `+` and its colour is `--added`; the removed line's starts with `-` and isn't `--added`; the plain line has the text's own colour.
 
+**U1-80 The app's own boxes, radios and scrollbars** (A2; met by Paril, 23 Dec) [B]
+- Setup: both themes; the draft form with its first suggested command ticked and the others not; the settings page with its choices. Read the pixels of the picture, not the stylesheet.
+- Expect, dark: the inside of every unticked box and every unselected radio is within 3:1 of the page's background, so it doesn't look filled; a ticked or selected one's inside is at least 3:1 from an empty one's; no pixel of the page's scrollbar is lighter than `--border-field`.
+- Expect, light: the boxes, radios and scrollbar have the same pixels as with the engine's default (`color-scheme: normal`), which is how they were before.
+
 ### Review card and divider
 
 **U1-16 Strip results** (RV1, A3) [V]
@@ -567,7 +572,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | SB3 | 68 | | |
 
 - **Must nots:** N1: 09, 40, 41, 71, 72 and every [V] case. N2: 18, 19. N3: 02, 23, 76. N4: 30, 31, 32. N5: 58 to 62, 73, 78. N6: 61, 67, 74 and every [V] case.
-- **Acceptance:** A1: 01, 03, 50. A2: 12, 14, 15. A3: 16, 20, 22. A4: 18. A5: 47, 49, 51 to 53. A6: 48, 54 to 57. A7: 58 to 64, 78. A8: 38 to 42. A9: 09, 24 to 33, 77. A10: 65 to 71. A11: 04 to 08, 10. A12: 34, 36, 37. A13: 43 to 46. A14: 75.
+- **Acceptance:** A1: 01, 03, 50. A2: 12, 14, 15, 80. A3: 16, 20, 22. A4: 18. A5: 47, 49, 51 to 53. A6: 48, 54 to 57. A7: 58 to 64, 78. A8: 38 to 42. A9: 09, 24 to 33, 77. A10: 65 to 71. A11: 04 to 08, 10. A12: 34, 36, 37. A13: 43 to 46. A14: 75.
 - **By shots only [R]:** RV4's equal gaps; LY7 against #72's picture.
 
 ## Questions for the planner
