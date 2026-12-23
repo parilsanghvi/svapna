@@ -6,6 +6,7 @@ import { escapedText } from "../model/escape";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
+import { useFadeOnArrival, useLiveSpan } from "./arrivals";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine, chatTitle } from "./Chrome";
 import { Composer } from "./Composer";
@@ -34,6 +35,16 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     store,
     (s) => s.views[chatId]?.queueNotice ?? false,
   );
+  const pane = useRef<HTMLElement>(null);
+  const span = useLiveSpan(store, chatId);
+  const held = useAppState(store, (s) => {
+    const config = s.projectConfigs[info?.projectId ?? ""];
+    return config !== undefined && config.status.state !== "ok";
+  });
+  useFadeOnArrival(span, queueNotice, () =>
+    pane.current?.querySelector(":scope > .notice"),
+  );
+  useFadeOnArrival(span, held, () => pane.current?.querySelector(".held-line"));
   const connected = useAppState(store, (s) => s.connection === "connected");
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const installing = useAppState(store, () => store.installing(chatId));
@@ -77,7 +88,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   }
 
   return (
-    <section className="chat">
+    <section ref={pane} className="chat">
       <header className="chat-header">
         <div className="chat-header-inner">
           {onboarding ? (
