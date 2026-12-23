@@ -377,12 +377,13 @@ fn t119_a_gc_that_does_not_end() {
         "packed-refs.lock",
         "packed-refs.new",
         "refs/heads/live.lock",
+        "gc.pid.lock",
     ]
     .map(|name| lab.repo().join(name));
-    for lock in &locks[..3] {
+    for lock in &locks[..4] {
         put(lock, "");
     }
-    spy.on("lock", "gc", &json!(locks[3]));
+    spy.on("lock", "gc", &json!(locks[4]));
     let start = Instant::now();
     let got = mem.repo.gc();
     let timed_out = matches!(got, Err(MemoryError::Git(GitError::TimedOut)));
