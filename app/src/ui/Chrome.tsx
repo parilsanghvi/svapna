@@ -574,53 +574,55 @@ export function StatusLine({
           </span>
         )}
       </div>
-      {Object.values(rules).map((r) => (
-        <RulesLine key={r.projectId} store={store} status={r} />
-      ))}
-      {Object.keys(rules).length > 0 && (
-        <div className="rules-hardening">{RULES_COPY.hardening}</div>
-      )}
-      {Object.keys(configs)
-        .filter((projectId) => projectId !== named)
-        .map((projectId) => (
-          <HeldConfigLine
-            key={projectId}
-            store={store}
-            projectId={projectId}
-            place="status"
-          />
+      <div className="status-notices">
+        {Object.values(rules).map((r) => (
+          <RulesLine key={r.projectId} store={store} status={r} />
         ))}
-      {notice === "olderDaemonBusy" && (
-        <Notice
-          onDismiss={() => {
-            store.dismissNotice();
-          }}
-        >
-          An older svapna daemon is busy, so the app uses it as is until its
-          answers finish.
-        </Notice>
-      )}
-      {notice === "daemonClosesWithApp" && (
-        <Notice
-          onDismiss={() => {
-            store.dismissNotice();
-          }}
-        >
-          Windows kept svapna's daemon tied to this app, so it will close when
-          the app closes.
-        </Notice>
-      )}
-      {warning !== null && (
-        <Notice
-          onDismiss={() => {
-            store.dismissConfigWarning();
-          }}
-        >
-          {warning.unreadable
-            ? "config.toml couldn't be read, so every setting uses its default."
-            : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
-        </Notice>
-      )}
+        {Object.keys(rules).length > 0 && (
+          <div className="rules-hardening">{RULES_COPY.hardening}</div>
+        )}
+        {Object.keys(configs)
+          .filter((projectId) => projectId !== named)
+          .map((projectId) => (
+            <HeldConfigLine
+              key={projectId}
+              store={store}
+              projectId={projectId}
+              place="status"
+            />
+          ))}
+        {notice === "olderDaemonBusy" && (
+          <Notice
+            onDismiss={() => {
+              store.dismissNotice();
+            }}
+          >
+            An older svapna daemon is busy, so the app uses it as is until its
+            answers finish.
+          </Notice>
+        )}
+        {notice === "daemonClosesWithApp" && (
+          <Notice
+            onDismiss={() => {
+              store.dismissNotice();
+            }}
+          >
+            Windows kept svapna's daemon tied to this app, so it will close when
+            the app closes.
+          </Notice>
+        )}
+        {warning !== null && (
+          <Notice
+            onDismiss={() => {
+              store.dismissConfigWarning();
+            }}
+          >
+            {warning.unreadable
+              ? "config.toml couldn't be read, so every setting uses its default."
+              : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
+          </Notice>
+        )}
+      </div>
     </footer>
   );
 }
