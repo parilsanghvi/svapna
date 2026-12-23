@@ -1068,7 +1068,7 @@ pub struct MemoryOutsideChangeResult {
     pub last: Option<String>,
     /// What `live` holds now.
     pub live: MemoryLive,
-    /// The files that differ, by path; at most 1,000.
+    /// The files that differ, the user scope's first, then by path; at most 1,000.
     pub files: Vec<MemoryOutsideEntry>,
     /// How many files after these were left out.
     pub more: u32,
