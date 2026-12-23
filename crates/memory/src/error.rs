@@ -35,6 +35,20 @@ pub enum Limit {
     Total,
 }
 
+impl Limit {
+    /// The cap's name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Commit => "commit",
+            Self::Tree => "tree",
+            Self::Entries => "entries",
+            Self::Total => "total",
+        }
+    }
+}
+
 /// What could not be read, with memory's state unchanged (E2, B7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreadable {

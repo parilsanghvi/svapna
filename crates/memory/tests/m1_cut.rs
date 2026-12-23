@@ -1,8 +1,9 @@
-//! The memory stand-in: alone it does nothing; told by a test, it opens the memory of a home, does one thing with it, and stops for good after the step it is told, so that the test can end it there.
+//! The memory stand-in: alone it does nothing; told by a test, it opens the memory of a home, does one thing with it, and stops for good after the step it is told, or after that step's n-th time, so that the test can end it there.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -33,13 +34,15 @@ fn main() -> ExitCode {
     let text = |key: &str| told[key].as_str().unwrap_or_default().to_owned();
     let home = std::path::PathBuf::from(text("home"));
     let stop = text("step");
+    let nth = told["nth"].as_u64().unwrap_or(1);
+    let seen = AtomicU64::new(0);
     let tell = text("passing");
     let after_step = move |step: Step| {
         let done = format!("{step:?}");
         if done == tell {
             say("passing");
         }
-        if done == stop {
+        if done == stop && seen.fetch_add(1, Ordering::SeqCst) + 1 == nth {
             say("stopped");
             std::thread::sleep(Duration::from_secs(120));
         }

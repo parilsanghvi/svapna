@@ -5,13 +5,9 @@ use std::fmt;
 
 use svapna_store::ProjectId;
 
+use crate::limits;
 use crate::node::CodeRef;
 use crate::text::{TextKind, check_text};
-
-/// The most characters of each field (SZ1).
-pub(super) const MAX_PATH: usize = 300;
-pub(super) const MAX_SYMBOL: usize = 100;
-pub(super) const MAX_BRANCH: usize = 250;
 
 words! {
     /// Why a code ref couldn't be checked (GR6, ST6).
@@ -101,9 +97,10 @@ pub(crate) fn is_sound(code_ref: &CodeRef) -> bool {
         branch,
         commit,
     } = code_ref;
-    let symbol_ok = |symbol: &str| !symbol.trim().is_empty() && fits_line(symbol, MAX_SYMBOL);
+    let symbol_ok =
+        |symbol: &str| !symbol.trim().is_empty() && fits_line(symbol, limits::REF_SYMBOL);
     path_ok(path)
-        && fits_line(path, MAX_PATH)
+        && fits_line(path, limits::REF_PATH)
         && commit_ok(commit)
         && symbol.as_deref().is_none_or(symbol_ok)
         && branch.as_deref().is_none_or(is_branch)
@@ -111,7 +108,7 @@ pub(crate) fn is_sound(code_ref: &CodeRef) -> bool {
 
 /// Whether a branch may be named so in a code ref (CR3, SZ1, TX).
 pub(crate) fn is_branch(name: &str) -> bool {
-    branch_ok(name) && fits_line(name, MAX_BRANCH)
+    branch_ok(name) && fits_line(name, limits::REF_BRANCH)
 }
 
 fn fits_line(text: &str, limit: usize) -> bool {

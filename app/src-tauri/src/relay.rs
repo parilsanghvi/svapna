@@ -21,8 +21,8 @@ use tokio::sync::mpsc;
 /// A boxed future, so the injectable parts stay object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4).
-pub const ALLOWED_METHODS: [&str; 33] = [
+/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5).
+pub const ALLOWED_METHODS: [&str; 42] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -56,6 +56,15 @@ pub const ALLOWED_METHODS: [&str; 33] = [
     method::PROJECT_CONFIG_SET,
     method::PROJECT_CONFIG_ACKNOWLEDGE,
     method::ONBOARDING_START,
+    method::MEMORY_GET_STATUS,
+    method::MEMORY_SCOPES,
+    method::MEMORY_GRAPH,
+    method::MEMORY_NODE,
+    method::MEMORY_HISTORY,
+    method::MEMORY_VERSION,
+    method::MEMORY_DELETED,
+    method::MEMORY_OUTSIDE_CHANGE,
+    method::MEMORY_OUTSIDE_FILE,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).
@@ -287,6 +296,7 @@ struct State {
     closes_with_app: bool,
     config_warning: Option<Value>,
     usage: Option<Value>,
+    memory: Option<Value>,
     last_error: Option<ConnectError>,
     queue: NotificationQueue,
     connection_pending: bool,
@@ -378,6 +388,7 @@ impl Relay {
                 closes_with_app: false,
                 config_warning: None,
                 usage: None,
+                memory: None,
                 last_error: None,
                 queue: NotificationQueue::default(),
                 connection_pending: false,
@@ -439,6 +450,9 @@ impl Relay {
                 if let Some(usage) = &st.usage {
                     items.push(json!({ "kind": "notification", "method": method::USAGE_TOTALS, "params": usage }));
                 }
+                if let Some(memory) = &st.memory {
+                    items.push(json!({ "kind": "notification", "method": method::MEMORY_STATUS, "params": memory }));
+                }
                 if let Some(warning) = &st.config_warning {
                     items.push(json!({ "kind": "notification", "method": method::CONFIG_WARNING, "params": warning }));
                 }
@@ -478,6 +492,7 @@ impl Relay {
             let mut st = self.lock();
             match n.method.as_str() {
                 method::USAGE_TOTALS => st.usage.clone_from(&n.params),
+                method::MEMORY_STATUS => st.memory.clone_from(&n.params),
                 method::CONFIG_WARNING => st.config_warning.clone_from(&n.params),
                 _ => {}
             }

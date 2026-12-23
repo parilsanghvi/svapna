@@ -102,7 +102,7 @@ fn base() -> &'static Path {
 }
 
 /// No inherited `GIT_*`, no system or user config, a fixed identity.
-fn fixture_env(cmd: &mut Command) {
+pub fn fixture_env(cmd: &mut Command) {
     for (k, _) in std::env::vars_os() {
         if k.to_string_lossy().to_ascii_uppercase().starts_with("GIT_") {
             cmd.env_remove(k);
@@ -581,6 +581,8 @@ pub struct Called {
     pub stdin: String,
     /// The files of the `look` rule that were there when it began.
     pub there: Vec<String>,
+    /// The spy's own process.
+    pub pid: u32,
 }
 
 /// One object asked of a session.
@@ -692,6 +694,10 @@ impl Spy {
                     .flatten()
                     .map(text)
                     .collect(),
+                pid: v["pid"]
+                    .as_u64()
+                    .and_then(|pid| pid.try_into().ok())
+                    .unwrap_or(0),
             })
             .collect()
     }
@@ -951,16 +957,27 @@ static SECOND: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber:
 
 /// The lines `f` logs on this thread.
 pub fn log_lines<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
-    LazyLock::force(&SECOND);
     let lines = Lines::default();
-    let out = tracing::subscriber::with_default(lines.clone(), f);
-    let got = lines.0.lock().expect("lines").clone();
-    (out, got)
+    let out = lines.during(f);
+    (out, lines.so_far())
 }
 
 /// Keeps every event's text.
 #[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<String>>>);
+pub struct Lines(Arc<Mutex<Vec<String>>>);
+
+impl Lines {
+    /// Keeps what `f` logs on this thread.
+    pub fn during<T>(&self, f: impl FnOnce() -> T) -> T {
+        LazyLock::force(&SECOND);
+        tracing::subscriber::with_default(self.clone(), f)
+    }
+
+    /// Everything kept until now, which another thread may ask while `f` runs.
+    pub fn so_far(&self) -> Vec<String> {
+        self.0.lock().expect("lines").clone()
+    }
+}
 
 impl tracing::Subscriber for Lines {
     fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {

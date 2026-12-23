@@ -5,12 +5,12 @@ use std::collections::HashSet;
 use svapna_policy::is_secret_path;
 use svapna_store::ProjectId;
 
-use crate::check::content::MAX_REFS;
 use crate::check::names::Names;
 use crate::check::refs::is_sound;
 use crate::check::secrets::Secrets;
 use crate::check::{Record, RedactionValues, TreeView};
 use crate::layout::{PathKind, Scope};
+use crate::limits;
 use crate::node::{CodeRef, NodeFile};
 use crate::write::Change;
 
@@ -61,7 +61,7 @@ pub(super) fn to_find<'n>(
     old: &HashSet<CodeRef>,
     secrets: &Secrets<'_>,
 ) -> Vec<(usize, &'n CodeRef)> {
-    if node.code_refs.len() > MAX_REFS {
+    if node.code_refs.len() > limits::CODE_REFS {
         return Vec::new();
     }
     let mut seen = HashSet::new();
