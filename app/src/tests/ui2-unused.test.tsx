@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// UI-2 UC: unused chats go when left and at start, and typed text holds one (ui2-stage1-daemon-tests.md U2-74 to U2-81, U2-91 to U2-94).
+// UI-2 UC: unused chats go when left and at start, and typed text holds one (ui2-stage1-daemon-tests.md U2-74 to U2-81, U2-91 to U2-94, U2-97).
 import { act, cleanup } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
@@ -1164,6 +1164,161 @@ describe("U2-93 after a reconnect (UC7, P1.6 S9)", () => {
       );
     expect(last.at(-1)?.method ?? "chat.unsubscribe").toBe("chat.unsubscribe");
     expect(deletes(s)).toEqual([]);
+  });
+});
+
+describe("U2-97 left while its first message is being sent (UC7)", () => {
+  const WORDS = "first words";
+  const ofC1 = (s: Setup9, m: "chat.subscribe" | "chat.unsubscribe") =>
+    sent(s, m).filter((p) => p.chatId === "c1").length;
+
+  // c2 open; c1's first send unanswered.
+  async function left(): Promise<[Setup9, Deferred<unknown>]> {
+    const s = await withNew();
+    type(composer(), WORDS);
+    const d = s.fr.hold("chat.send");
+    d.promise.catch(() => undefined);
+    await press("Enter", {}, composer());
+    await open("c2");
+    expect(openId(s)).toBe("c2");
+    held(s);
+    return [s, d];
+  }
+  function held(s: Setup9): void {
+    expect(ofC1(s, "chat.unsubscribe")).toBe(0);
+    expect(deletes(s)).toEqual([]);
+    expect(sent(s, "chat.send")).toHaveLength(1);
+  }
+  function letGo(s: Setup9): void {
+    expect(ofC1(s, "chat.unsubscribe")).toBe(1);
+    expect(deletes(s)).toEqual([]);
+    expect(sent(s, "chat.send")).toHaveLength(1);
+  }
+  const fails = async (d: Deferred<unknown>) => {
+    d.reject(rpcError(-32602, "commitFailed"));
+    await settle();
+  };
+  const works = async (d: Deferred<unknown>) => {
+    d.resolve({ messageId: "u1" });
+    await settle();
+  };
+  const stored = (s: Setup9) =>
+    push(s, [
+      ev("c1", 1, said("u1", WORDS)),
+      stateNote("c1", "running", 1, { title: WORDS }),
+    ]);
+
+  test("the send fails: still held, the text is back, and clearing it ends the hold", async () => {
+    const [s, d] = await left();
+    await fails(d);
+    held(s);
+    await open("c1");
+    expect(composer().value).toBe(WORDS);
+    held(s);
+    while (composer().value !== "") {
+      backspace(composer());
+    }
+    await open("c2");
+    expect(ofC1(s, "chat.unsubscribe")).toBe(1);
+    expect(deletes(s)).toEqual([gone("c1")]);
+  });
+
+  test.each([
+    ["before", true],
+    ["after", false],
+  ])(
+    "the send works, the message %s the answer: one unsubscribe, no delete",
+    async (_, first) => {
+      const [s, d] = await left();
+      if (first) {
+        await stored(s);
+        await works(d);
+      } else {
+        await works(d);
+        await stored(s);
+      }
+      letGo(s);
+      await open("c1");
+      expect(composer().value).toBe("");
+      letGo(s);
+    },
+  );
+
+  const drops = async (s: Setup9, d: Deferred<unknown>, heard: boolean) => {
+    if (heard) {
+      await push(s, [conn("reconnecting")]);
+      d.reject(disconnected());
+      await settle();
+    } else {
+      d.reject(disconnected());
+      await settle();
+      await push(s, [conn("reconnecting")]);
+    }
+  };
+  const ORDER: [string, boolean][] = [
+    ["the window hears of the drop first", true],
+    ["the unanswered send fails first", false],
+  ];
+
+  test.each(ORDER)(
+    "the connection drops, the message not stored, %s: held again after the reconnect",
+    async (_, heard) => {
+      const [s, d] = await left();
+      await drops(s, d, heard);
+      const before = ofC1(s, "chat.subscribe");
+      await push(s, [UP]);
+      await settle();
+      expect(ofC1(s, "chat.subscribe")).toBe(before + 1);
+      held(s);
+      await open("c1");
+      expect(composer().value).toBe(WORDS);
+      held(s);
+    },
+  );
+
+  test.each(ORDER)(
+    "the connection drops, the message stored, %s: not subscribed in the end, no delete",
+    async (_, heard) => {
+      const [s, d] = await left();
+      await drops(s, d, heard);
+      s.fr.chats = s.fr.chats.map((c) =>
+        c.chatId === "c1" ? { ...c, title: WORDS, lastSeq: 1 } : c,
+      );
+      const from = s.fr.calls.length;
+      await push(s, [UP]);
+      await settle();
+      const last = s.fr.calls
+        .slice(from)
+        .filter(
+          (c) =>
+            (c.params as { chatId?: string } | undefined)?.chatId === "c1" &&
+            (c.method ?? "").endsWith("subscribe"),
+        )
+        .at(-1);
+      expect(last?.method ?? "chat.unsubscribe").toBe("chat.unsubscribe");
+      expect(deletes(s)).toEqual([]);
+      expect(sent(s, "chat.send")).toHaveLength(1);
+    },
+  );
+
+  test("back before the answer, then it fails: the text is there, and leaving again holds it", async () => {
+    const [s, d] = await left();
+    await open("c1");
+    await fails(d);
+    expect(composer().value).toBe(WORDS);
+    await open("c2");
+    held(s);
+  });
+
+  test("back before the answer, then it works: let go only on leaving", async () => {
+    const [s, d] = await left();
+    await open("c1");
+    await works(d);
+    await stored(s);
+    expect(composer().value).toBe("");
+    held(s);
+    await open("c2");
+    letGo(s);
   });
 });
 

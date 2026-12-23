@@ -1,6 +1,6 @@
 # UI-2, stage 1 fixes that need the daemon: test cases (written from the spec, before any code)
 
-Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, with the answers added in `28b2b69` and `00b09cc`, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" points to an answer listed at the end. U2-90 to U2-96 came with those answers and stand in their groups, so no number changed.
+Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as approved on 23 Dec, with the answers added in `28b2b69` and `00b09cc`, at main `6049eca`. Also read: the specs whose rules it cites, the protocol types, and existing tests and their helpers. No file under `crates/*/src` (but the protocol types) or `app/src` (but its tests) was opened. Selectors, seams and names the spec doesn't fix are placeholders. "(Qn)" points to an answer listed at the end. U2-90 to U2-96 came with those answers and stand in their groups, so no number changed. U2-97 came later the same day, with UC7's sentence on a first message still being sent.
 
 ## Conventions
 
@@ -624,6 +624,19 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 - Do: drop and reconnect, twice; then `chat.subscriptionEnded` for c1.
 - Expect: each time one `chat.subscribe` for c2, c1 and c3, from its last `seq`, and none for c4; no delete. When the list after the reconnect shows c3 with a title, c3 ends up not subscribed. After `subscriptionEnded`, c1 subscribes again once (P1.6 S5).
 
+**U2-97 Left while its first message is being sent** (UC7) [V]
+- Setup: c1 unused; its first message is typed and sent, the answer held; then c2 is opened.
+- Expect: until the answer, no `chat.unsubscribe` and no `chat.delete` for c1.
+
+| Then | Expect |
+|---|---|
+| the send fails | c1 is still held: no unsubscribe, no delete. Back on c1, the text is there; text cleared, then away: one unsubscribe and one `ifUnused` delete |
+| it works, the `userMessage` and the title before the answer, or after it | one unsubscribe, no delete. Back on c1, the composer is empty |
+| the connection drops, the call failing before or after the window hears of it; the message was not stored | after the reconnect one `chat.subscribe` for c1; no unsubscribe, no delete, no second send; the text is there |
+| the same, but the message was stored: the list after the reconnect shows a title | c1 ends up not subscribed; no delete, no second send |
+| back on c1 before the answer, then it fails | the text is there; away again: still held |
+| back on c1 before the answer, then it works | the composer is empty, no unsubscribe while c1 is open; away: one unsubscribe, no delete |
+
 **U2-81 Delete chat by hand** [V]
 - Expect: the menu's Delete still asks once and sends `{ chatId }` with no `ifUnused`, also for an unused chat, and shows P2.6 X2's notices.
 
@@ -679,10 +692,10 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | FL2 | 40, 41, 43, 44 | UC6 | 79 to 81 |
 | FL3 | 42 | Version, optional fields | 82 to 85 |
 | FL4 | 43 | Copy | 88 |
-| All, together | 87, 89 | UC7 | 90 to 93 |
+| All, together | 87, 89 | UC7 | 90 to 93, 97 |
 
 - **Must nots:** N1: 19, 25, 41, 49. N2: 66 to 68, 70, 75, 90, 96. N3: 31, 33 to 35. N4: 15 and every [V] case. N5: 23, 52, 59, 86 and BODY.
-- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86, 95. A7: 65 to 80, 90 to 94, 96.
+- **Acceptance:** A1: 01 to 15, 29, 30. A2: 18 to 25. A3: 31, 33. A4: 36, 37. A5: 45 to 52. A6: 53 to 60, 86, 95. A7: 65 to 80, 90 to 94, 96, 97.
 
 ## Existing tests that change
 
