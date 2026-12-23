@@ -108,7 +108,7 @@ pub(crate) fn close_records(
         start,
         ..task::Committed::default()
     };
-    let mirror = task::finished_mirror(task_id, now, CLOSE, None, &nothing, gate);
+    let mirror = task::finished_mirror(task_id, now, CLOSE, None, &nothing, gate, None);
     let mut stored = Map::new();
     stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
     let usage = task::task_usage(store, chat, task_id);

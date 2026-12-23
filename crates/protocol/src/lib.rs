@@ -49,18 +49,26 @@ pub use memory::{
     MEMORY_MAX_BODY_BYTES, MEMORY_MAX_CODE_REFS, MEMORY_MAX_CONFLICT_LINKS, MEMORY_MAX_EVIDENCE,
     MEMORY_MAX_MODEL_CHARS, MEMORY_MAX_OPEN_LINKS, MEMORY_MAX_OPEN_WHEN_CHARS,
     MEMORY_MAX_REF_BRANCH_CHARS, MEMORY_MAX_REF_PATH_CHARS, MEMORY_MAX_REF_SYMBOL_CHARS,
-    MEMORY_MAX_SNIPPET_CHARS, MEMORY_MAX_SUMMARY_CHARS, MEMORY_MAX_TITLE_CHARS, MemoryAction,
-    MemoryActor, MemoryAuthor, MemoryCap, MemoryCodeRef, MemoryDeletedItem, MemoryDeletedParams,
-    MemoryDeletedResult, MemoryDraft, MemoryEvidence, MemoryFileChange, MemoryFileKind,
-    MemoryGetStatusParams, MemoryGraphParams, MemoryGraphResult, MemoryGuardCheck,
+    MEMORY_MAX_SNIPPET_CHARS, MEMORY_MAX_SUMMARY_CHARS, MEMORY_MAX_TITLE_CHARS,
+    MemoryAcknowledgeParams, MemoryAction, MemoryActor, MemoryAuthor, MemoryCancelCheckParams,
+    MemoryCancelCheckResult, MemoryCap, MemoryCheckCodeRefsParams, MemoryCheckCodeRefsResult,
+    MemoryCheckOutsideParams, MemoryCheckOutsideResult, MemoryCodeRef, MemoryCreateParams,
+    MemoryDeleteParams, MemoryDeletePreviewParams, MemoryDeletePreviewResult, MemoryDeletedItem,
+    MemoryDeletedParams, MemoryDeletedResult, MemoryDraft, MemoryDroppedLink, MemoryEditParams,
+    MemoryEvidence, MemoryFileChange, MemoryFileKind, MemoryGetStatusParams, MemoryGraphParams,
+    MemoryGraphResult, MemoryGroupParams, MemoryGuardCheck, MemoryHeadParams, MemoryHeadResult,
     MemoryHistoryParams, MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom,
-    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryOutsideChangeParams,
-    MemoryOutsideChangeResult, MemoryOutsideEntry, MemoryOutsideFault, MemoryOutsideFileParams,
-    MemoryOutsideFileResult, MemoryProblem, MemoryProblemCode, MemoryReason, MemoryReasonKind,
-    MemoryRef, MemoryRefResult, MemoryRefusal, MemoryRefusedData, MemoryRel, MemoryScope,
-    MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult, MemorySource, MemoryState,
-    MemoryStatus, MemoryUncheckedCause, MemoryUnexpected, MemoryVersion, MemoryVersionParams,
-    MemoryVersionResult, MemoryVersionState,
+    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryOrphans,
+    MemoryOutsideChangeParams, MemoryOutsideChangeResult, MemoryOutsideEntry, MemoryOutsideFault,
+    MemoryOutsideFileParams, MemoryOutsideFileResult, MemoryPinParams, MemoryProblem,
+    MemoryProblemCode, MemoryReason, MemoryReasonKind, MemoryRecheckParams, MemoryRef,
+    MemoryRefAtCommit, MemoryRefAtTip, MemoryRefResult, MemoryRefState, MemoryRefSymbol,
+    MemoryRefTip, MemoryRefusal, MemoryRefusedData, MemoryRel, MemoryRelink, MemoryRelinkParams,
+    MemoryRestoreParams, MemoryRestorePreviewParams, MemoryRestorePreviewResult,
+    MemoryRevertParams, MemoryScope, MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult,
+    MemorySeen, MemorySource, MemoryStartFreshParams, MemoryState, MemoryStatus,
+    MemoryUncheckedCause, MemoryUnexpected, MemoryVersion, MemoryVersionParams,
+    MemoryVersionResult, MemoryVersionState, MemoryWritten, MemoryWrittenMany, MemoryWrittenOne,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
@@ -228,6 +236,40 @@ pub mod method {
     pub const MEMORY_OUTSIDE_CHANGE: &str = "memory.outsideChange";
     /// The diff of one of those files (M4 OC3).
     pub const MEMORY_OUTSIDE_FILE: &str = "memory.outsideFile";
+    /// What accepting a change made outside svapna would be refused for (M4 OC5).
+    pub const MEMORY_CHECK_OUTSIDE: &str = "memory.checkOutside";
+    /// Adds a memory (M4 OP1).
+    pub const MEMORY_CREATE: &str = "memory.create";
+    /// Changes a memory (M4 OP2).
+    pub const MEMORY_EDIT: &str = "memory.edit";
+    /// Pins or unpins a memory (M4 OP3).
+    pub const MEMORY_PIN: &str = "memory.pin";
+    /// Gives memories new links (M4 OP4).
+    pub const MEMORY_RELINK: &str = "memory.relink";
+    /// Moves entries under a new memory (M4 OP5).
+    pub const MEMORY_GROUP: &str = "memory.group";
+    /// What deleting a memory would do (M4 OP6).
+    pub const MEMORY_DELETE_PREVIEW: &str = "memory.deletePreview";
+    /// Deletes a memory (M4 OP7).
+    pub const MEMORY_DELETE: &str = "memory.delete";
+    /// What restoring a version would give (M4 OP8).
+    pub const MEMORY_RESTORE_PREVIEW: &str = "memory.restorePreview";
+    /// Restores a version or a deleted memory (M4 OP9).
+    pub const MEMORY_RESTORE: &str = "memory.restore";
+    /// Accepts a change made outside svapna (M4 OP10).
+    pub const MEMORY_ACKNOWLEDGE: &str = "memory.acknowledge";
+    /// Undoes a change made outside svapna (M4 OP11).
+    pub const MEMORY_REVERT: &str = "memory.revert";
+    /// Sets memory aside and starts an empty one (M4 OP12).
+    pub const MEMORY_START_FRESH: &str = "memory.startFresh";
+    /// Runs memory's start steps again (M4 OP13).
+    pub const MEMORY_RECHECK: &str = "memory.recheck";
+    /// Whether what code references point at is still there (M4 CC1).
+    pub const MEMORY_CHECK_CODE_REFS: &str = "memory.checkCodeRefs";
+    /// Gives up a running check (M4 CC5).
+    pub const MEMORY_CANCEL_CHECK: &str = "memory.cancelCheck";
+    /// The branch and commit a project is at (M4 CC6).
+    pub const MEMORY_HEAD: &str = "memory.head";
     /// Notification: memory's status (M4 ST2).
     pub const MEMORY_STATUS: &str = "memory.status";
 }

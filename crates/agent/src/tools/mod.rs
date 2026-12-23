@@ -1,4 +1,4 @@
-//! The tools (P1.4 R1 to R5, P2.4 T1 to T7): the read tools in-process; edits and writes through a temporary file; shell commands through P2.3.
+//! The tools (P1.4 R1 to R5, P2.4 T1 to T7, M3 TD): the read tools in-process; edits and writes through a temporary file; shell commands through P2.3.
 
 mod decode;
 pub mod edit;
@@ -8,6 +8,8 @@ mod ignore_rules;
 mod label;
 mod lines;
 pub mod list;
+pub mod memory_applied;
+pub mod memory_open;
 pub mod paths;
 pub mod propose;
 pub mod read_file;
@@ -44,6 +46,14 @@ pub const RUN_SHELL: &str = "run_shell";
 pub const FINISH_TASK: &str = "finish_task";
 /// `propose_project_config`'s name, offered only in an onboarding run (O7 T1).
 pub const PROPOSE_PROJECT_CONFIG: &str = "propose_project_config";
+/// `memory_open`'s name, offered only in a task whose start record says so (M3 TD1).
+pub const MEMORY_OPEN: &str = "memory_open";
+/// `memory_applied`'s name, offered with [`MEMORY_OPEN`] or not at all (M3 TD1).
+pub const MEMORY_APPLIED: &str = "memory_applied";
+
+/// Both memory tools' whole answer while the task's memory can't be read (M3 UH3).
+pub const MEMORY_UNAVAILABLE: &str =
+    "svapna's memory is not available right now. Carry on without it.";
 
 /// Called at least once per file entry and per chunk read (64 KB at most) (P1.5 S2).
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -185,6 +195,17 @@ static SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
 static PROPOSE_SPEC: LazyLock<Option<ToolSpec>> =
     LazyLock::new(|| spec::<propose::ProposeArgs>(PROPOSE_PROJECT_CONFIG));
 
+/// Kept apart from [`SPECS`], so a task without them neither offers nor accepts them (M3 TD4).
+static MEMORY_SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
+    [
+        spec::<memory_open::MemoryOpenArgs>(MEMORY_OPEN),
+        spec::<memory_applied::MemoryAppliedArgs>(MEMORY_APPLIED),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+});
+
 /// An onboarding run's tools, in order (O7 R3).
 fn onboarding_specs() -> impl Iterator<Item = &'static ToolSpec> {
     [READ_FILE, LIST, SEARCH]
@@ -196,13 +217,21 @@ fn onboarding_specs() -> impl Iterator<Item = &'static ToolSpec> {
 /// The tool declarations of every call of an onboarding run (O7 R3).
 #[must_use]
 pub fn onboarding_declarations() -> Vec<ToolDeclaration> {
-    onboarding_specs()
-        .map(|s| ToolDeclaration {
-            name: s.name.to_owned(),
-            description: s.description.clone(),
-            parameters: s.schema.clone(),
-        })
-        .collect()
+    onboarding_specs().map(declaration).collect()
+}
+
+/// The memory tools' declarations, sent after every other of a task that has them (M3 TD3).
+#[must_use]
+pub fn memory_declarations() -> Vec<ToolDeclaration> {
+    MEMORY_SPECS.iter().map(declaration).collect()
+}
+
+fn declaration(spec: &ToolSpec) -> ToolDeclaration {
+    ToolDeclaration {
+        name: spec.name.to_owned(),
+        description: spec.description.clone(),
+        parameters: spec.schema.clone(),
+    }
 }
 
 /// The tool declarations sent with every model call (G2), in a fixed order, with `run_shell`'s default limits.
@@ -237,6 +266,7 @@ pub fn schema(name: &str) -> Option<&'static Value> {
     SPECS
         .iter()
         .chain(PROPOSE_SPEC.as_ref())
+        .chain(MEMORY_SPECS.iter())
         .find(|s| s.name == name)
         .map(|s| &s.schema)
 }
@@ -248,6 +278,23 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
     let Some(spec) = SPECS.iter().find(|s| s.name == name) else {
         return Err(format!(
             "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL} and {FINISH_TASK}",
+            text::one_line(name, 80)
+        ));
+    };
+    check(spec, args)
+}
+
+/// Layer 1 for one call of a task that has the memory tools (M3 TD3, TD4).
+/// # Errors
+/// As for [`validate`].
+pub fn validate_with_memory(name: &str, args: &Map<String, Value>) -> Result<(), String> {
+    let Some(spec) = SPECS
+        .iter()
+        .chain(MEMORY_SPECS.iter())
+        .find(|s| s.name == name)
+    else {
+        return Err(format!(
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL}, {FINISH_TASK}, {MEMORY_OPEN} and {MEMORY_APPLIED}",
             text::one_line(name, 80)
         ));
     };

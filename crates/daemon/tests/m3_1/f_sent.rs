@@ -5,7 +5,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::build::Files;
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, put, remove_folder};
 use crate::h24::one;
 use crate::nodes::PA;
 use crate::support::{Client, Req, reason, say, turn};
@@ -14,11 +14,12 @@ use crate::w::*;
 const SETTINGS: &str = "v = 1\n\n[[test]]\nname = \"unit\"\ncommand = \"pnpm test\"\n";
 const SETTINGS_SECTION: &str = "\n\n## Project settings\n\nTests:\n- unit: pnpm test";
 
-async fn with_settings(w: &W, c: &mut Client) {
+/// Gives PA these settings, as the user accepts them.
+pub async fn with_settings(w: &W, c: &mut Client, settings: &str) {
     let file = w.d().home().join("projects");
     let file = file.join(format!("{PA}.config.toml"));
-    put(&file, SETTINGS);
-    let hash: String = Sha256::digest(SETTINGS)
+    put(&file, settings);
+    let hash: String = Sha256::digest(settings)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
@@ -34,7 +35,7 @@ async fn t22_before_the_project_settings() {
         let w = W::holding("place", &tree, &Opts::default()).await;
         let mut c = w.client().await;
         let chat = w.chat(&mut c, "pa").await;
-        with_settings(&w, &mut c).await;
+        with_settings(&w, &mut c, SETTINGS).await;
         let sent = sys(&w.run(&mut c, &chat).await);
         let memory = memory.map_or_else(String::new, |body| format!("{HEADING}{body}"));
         assert_eq!(sent, format!("{}{memory}{SETTINGS_SECTION}", prompt()));
@@ -47,7 +48,7 @@ async fn t22_before_the_project_settings() {
 async fn t33_no_entry_no_section() {
     let missing_repo = || {
         let lab = trusted("none-unavailable", &mem());
-        std::fs::remove_dir_all(lab.repo()).expect("remove");
+        remove_folder(&lab.repo());
         lab
     };
     let rows: [(&str, Lab, &str); 6] = [
@@ -177,7 +178,7 @@ async fn t94_diagnostics() {
     let count = format!("shown={count}");
     has(
         &first[0],
-        &["ok", &live, &count, "cut=true", "offered=false", &chat],
+        &["ok", &live, &count, "cut=true", "offered=true", &chat],
     );
     w.run(&mut c, &chat).await;
     w.quiet().await;

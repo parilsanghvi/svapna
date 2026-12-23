@@ -7,7 +7,7 @@ use svapna_store::git::GuardCheck;
 use crate::build::Files;
 use crate::d_text::hostile;
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, put, remove_folder};
 use crate::nodes::{PA, ROOT_USER, with_line};
 use crate::support::{Step, call, gate, say, turn};
 use crate::w::*;
@@ -57,11 +57,7 @@ async fn t06_t07_a_real_fault() {
             |lab| put(&lab.repo().join("commondir"), "..\n"),
             mem_c(),
         ),
-        (
-            "repoMissing",
-            |lab| std::fs::remove_dir_all(lab.repo()).expect("remove"),
-            mem_c(),
-        ),
+        ("repoMissing", |lab| remove_folder(&lab.repo()), mem_c()),
         (
             "newerFormat",
             |lab| {
@@ -124,6 +120,7 @@ async fn t08_a_failed_read() {
         std::fs::remove_file(lab.loose(good)).expect("remove");
     };
     let reads = [
+        ("tree", format!("projects/{PA}/nodes")),
         ("user/root", "user/root.md".to_owned()),
         ("PA/root", format!("projects/{PA}/root.md")),
         ("user/7k2m9qxa", "user/nodes/7k2m9qxa.md".to_owned()),
@@ -137,7 +134,9 @@ async fn t08_a_failed_read() {
             let start = serde_json::to_value(&opened.start).expect("json");
             assert_eq!(start, unavailable("corruptObject"), "{step} {what}");
             assert_eq!(opened.section, "", "{step} {what}");
-            assert_eq!(u.steps.log().last(), Some(&(*step).to_owned()), "{what}");
+            // An object that isn't there is missed when the commit's files are listed.
+            let last = if what == "gone" { "tree" } else { *step };
+            assert_eq!(u.steps.log().last(), Some(&last.to_owned()), "{what}");
         }
     }
 }

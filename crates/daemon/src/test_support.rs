@@ -256,7 +256,12 @@ impl TestDaemon {
         self.shared.memory.repo()
     }
 
-    /// Counts a write made through [`TestDaemon::memory_repo`] and sends memory's status, as the daemon's own writes will (M4 ST2, HK2).
+    /// From now on the daemon looks code references up with `git`, memory's own `head` included (M4 CC, WR3).
+    pub fn memory_checkouts(&self, git: Arc<dyn svapna_memory::CheckoutGit>) {
+        self.shared.memory.look_up_with(git);
+    }
+
+    /// Counts a write made through [`TestDaemon::memory_repo`] and sends memory's status, as the daemon's own writes do (M4 ST2, HK2).
     pub fn memory_wrote(&self) {
         self.shared.memory.wrote();
     }

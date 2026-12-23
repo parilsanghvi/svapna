@@ -1,7 +1,6 @@
 //! The fixtures, and memory's start and stop (UP): T-M4-01, 03 to 06, 08, 11; T-P1.1-98.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -14,7 +13,7 @@ use crate::client::{C, refusal};
 use crate::fixtures::*;
 use crate::nodes::PA;
 use crate::support::{Tt, call, say, turn};
-use crate::w::{Opts, W, alone, changes, until};
+use crate::w::{HeldTool, Opts, W, alone, changes, until};
 
 const GRAPH: &str = "called memory.graph";
 
@@ -225,19 +224,11 @@ async fn t08_one_repo() {
 /// T-M4-11: a daemon that is stopping refuses new memory work, starts no tidy, and isn't held up by what runs.
 #[tokio::test(flavor = "multi_thread")]
 async fn t11_stopping() {
-    let blocked = Arc::new((AtomicBool::new(false), AtomicBool::new(false)));
-    let gate = Arc::clone(&blocked);
-    let hook = move || {
-        gate.0.store(true, Ordering::SeqCst);
-        let until = Instant::now() + Duration::from_secs(60);
-        while !gate.1.load(Ordering::SeqCst) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
+    let tool = HeldTool::default();
     let tt = Tt::default();
     let clock = crate::w::Moved::default();
     let opts = Opts {
-        tool_hook: Some(Arc::new(hook)),
+        tool_hook: Some(tool.hook()),
         clock: Some(clock.clone()),
         tt: tt.clone(),
         ..Opts::default()
@@ -257,7 +248,7 @@ async fn t11_stopping() {
     ]);
     let sent = w.d().send(&mut c, &chat, "read it").await;
     assert!(sent.get("result").is_some(), "{sent}");
-    until("the tool runs", || blocked.0.load(Ordering::SeqCst)).await;
+    tool.runs().await;
     w.steps.hold(GRAPH);
     let held = a.send("memory.graph", project(PA)).await;
     w.steps.held(GRAPH, 1).await;
@@ -272,11 +263,14 @@ async fn t11_stopping() {
         assert_eq!(refusal(&r), json!({ "reason": "shuttingDown" }), "{method}");
     }
     clock.on(&steps, Duration::from_mins(10)).await;
-    blocked.1.store(true, Ordering::SeqCst);
+    tool.let_go();
     let closed = |c: &C| c.is_closed();
     until("the pipe closes", || closed(&a)).await;
-    let took = begun.elapsed();
-    assert!(took < Duration::from_secs(10), "the close took {took:?}");
+    let closing = begun.elapsed();
+    assert!(
+        closing < Duration::from_secs(10),
+        "the close took {closing:?}"
+    );
     assert!(a.has(held).is_none(), "the held read got an answer");
     assert_eq!(steps.waiting(GRAPH), 1);
     assert_eq!(steps.count("repo ReaderStopped"), 0, "a tidy began");

@@ -10,7 +10,7 @@ use svapna_store::{ChatId, MeterRow, Store, StoreError, WorkspaceRecord};
 
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
-use crate::memory::{MEMORY_FIELD, StartMemory};
+use crate::memory::{FinishedMemory, MEMORY_FIELD, StartMemory};
 use crate::workspace::{
     self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
     WorkspaceEnv, WorkspaceError,
@@ -628,7 +628,7 @@ pub fn finished_event(
     }
 }
 
-/// C3's mirror record with O3 D5's `gate`, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
+/// C3's mirror record with O3 D5's `gate` and M3 RC2's `memory`, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
 #[must_use]
 pub fn finished_mirror(
     task_id: &str,
@@ -637,6 +637,7 @@ pub fn finished_mirror(
     summary: Option<&str>,
     done: &Committed,
     gate: &Value,
+    memory: Option<&FinishedMemory>,
 ) -> Map<String, Value> {
     let mut record = to_map(json!({
         "type": FINISHED_TYPE,
@@ -654,6 +655,9 @@ pub fn finished_mirror(
     }));
     if let Some(summary) = summary {
         record.insert("summary".to_owned(), Value::from(summary));
+    }
+    if let Some(memory) = memory {
+        record.insert(MEMORY_FIELD.to_owned(), json!(memory));
     }
     record
 }

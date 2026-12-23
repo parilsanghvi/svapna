@@ -46,7 +46,7 @@ pub use render::{Header, MemoryView, estimate_tokens, render_entries, render_ent
 pub use repo::MemoryRepo;
 pub use resolve::{
     AtCommit, AtTip, Checkout, CheckoutGit, CheckoutRead, Head, NoHead, RefState, Resolver,
-    SymbolState, Tip,
+    SymbolState, Tip, Until,
 };
 pub use state::{LiveRef, MemoryStatus, RepoState, StateCell, StateName, UnavailableReason};
 pub use text::{BadCharacter, TextKind, check_text, escape_line};

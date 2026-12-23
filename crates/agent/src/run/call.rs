@@ -34,8 +34,8 @@ use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
 use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
-    self, EDIT_FILE, LIST, READ_FILE, RUN_SHELL, SEARCH, ToolContext, ToolRun, WRITE_FILE, edit,
-    write,
+    self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, READ_FILE, RUN_SHELL, SEARCH, ToolContext,
+    ToolRun, WRITE_FILE, edit, write,
 };
 use crate::workspace::scripts::ScriptGit;
 
@@ -45,7 +45,9 @@ pub const INIT_STARTED: &str = "initStarted";
 /// A call's result and the fields its `toolCall` log record adds.
 pub(super) struct Done {
     pub(super) run: ToolRun,
-    log: Map<String, Value>,
+    pub(super) log: Map<String, Value>,
+    /// Stored-only fields of its result.
+    pub(super) stored: Map<String, Value>,
 }
 
 impl Done {
@@ -53,6 +55,7 @@ impl Done {
         Self {
             run,
             log: Map::new(),
+            stored: Map::new(),
         }
     }
 }
@@ -286,7 +289,7 @@ fn writes(name: &str) -> bool {
     matches!(name, EDIT_FILE | WRITE_FILE | RUN_SHELL)
 }
 
-fn failure(name: &str, text: &str, what: &str) -> Done {
+pub(super) fn failure(name: &str, text: &str, what: &str) -> Done {
     Done::of(ToolRun::error(
         text.to_owned(),
         format!("{}: {what}", tools::text::one_line(name, 40)),
@@ -350,7 +353,7 @@ fn read_sandbox(
     inside: bool,
     ws: &RunWorkspace,
     home: &Path,
-) -> Result<Sandbox, Done> {
+) -> Result<Sandbox, ToolRun> {
     let base = permit::start_folder(&ws.root, &ws.start);
     let exists = judged.is_some_and(|p| svapna_winsys::fsinfo::final_path(p).is_ok());
     Ok(match judged {
@@ -364,10 +367,10 @@ fn read_sandbox(
         }
         Some(p) if exists && !inside => Sandbox::outside(p, &base, home),
         Some(_) if !inside => {
-            return Err(Done::of(ToolRun::error(
+            return Err(ToolRun::error(
                 PathError::NotFound.to_string(),
                 format!("{name}: failed"),
-            )));
+            ));
         }
         _ => Sandbox::with_base(&ws.root, &base, home),
     })
@@ -504,11 +507,16 @@ impl Loop {
         failure(&call.name, denial.text(), "denied")
     }
 
-    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4).
+    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
         let started = self.clock.now();
-        let Some(done) = self.act(call).await? else {
+        let done = if matches!(call.name.as_str(), MEMORY_OPEN | MEMORY_APPLIED) {
+            Box::pin(self.memory_call(call)).await
+        } else {
+            self.act(call).await?
+        };
+        let Some(done) = done else {
             return Ok(None);
         };
         let ok = done.run.ok;
@@ -553,7 +561,7 @@ impl Loop {
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
         self.rec
-            .result(call, outcome, &model_copy(&run), run.display)
+            .result_with(call, outcome, &model_copy(&run), run.display, done.stored)
             .await
     }
 
@@ -1733,7 +1741,7 @@ impl Loop {
                 blocking(move || {
                     let sandbox = match read_sandbox(&name, judged.as_deref(), inside, &ws, &home) {
                         Ok(sandbox) => sandbox,
-                        Err(done) => return done,
+                        Err(run) => return Done::of(run),
                     };
                     let ctx = ToolContext {
                         sandbox,
@@ -1800,6 +1808,7 @@ impl Loop {
                     Done {
                         run: file_run.run,
                         log: file_run.log,
+                        stored: Map::new(),
                     }
                 })
                 .await
@@ -1869,6 +1878,7 @@ impl Loop {
                     display: ran.display,
                 },
                 log,
+                stored: Map::new(),
             }
         })
         .await

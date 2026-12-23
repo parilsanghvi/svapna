@@ -24,7 +24,6 @@ struct Times {
     last_loop: Option<Duration>,
     last_tidy: Option<Duration>,
     /// How many methods that write or check are running.
-    #[cfg(feature = "test-support")]
     working: usize,
 }
 
@@ -52,15 +51,18 @@ impl Upkeep {
     }
 
     /// svapna has just written, acknowledged or reverted.
-    #[cfg(feature = "test-support")]
     pub(super) fn wrote(&self) {
         let mut times = self.times();
         times.writes += 1;
         times.last_write = Some(self.clock.now());
     }
 
+    /// Memory has just been started fresh, so no write needs a tidy.
+    pub(super) fn started_fresh(&self) {
+        self.times().writes = 0;
+    }
+
     /// Counts a method that writes or checks until the guard is dropped.
-    #[cfg(feature = "test-support")]
     pub(super) fn working(self: &Arc<Self>) -> Working {
         self.times().working += 1;
         Working(Arc::clone(self))
@@ -72,11 +74,7 @@ impl Upkeep {
         let times = self.times();
         let since =
             |at: Option<Duration>, least| at.is_none_or(|at| now.saturating_sub(at) >= least);
-        #[cfg(feature = "test-support")]
-        let idle = times.working == 0;
-        #[cfg(not(feature = "test-support"))]
-        let idle = true;
-        let due = idle
+        let due = times.working == 0
             && times.writes > 0
             && since(times.last_write, QUIET)
             && since(times.last_loop, QUIET)
@@ -86,10 +84,8 @@ impl Upkeep {
 }
 
 /// A running method that writes or checks.
-#[cfg(feature = "test-support")]
 pub struct Working(Arc<Upkeep>);
 
-#[cfg(feature = "test-support")]
 impl Drop for Working {
     fn drop(&mut self) {
         self.0.times().working -= 1;
