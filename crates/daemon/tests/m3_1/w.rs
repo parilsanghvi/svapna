@@ -111,6 +111,7 @@ impl Steps {
 fn name_of(read: MemoryRead<'_>) -> String {
     match read {
         MemoryRead::Check => "check".to_owned(),
+        MemoryRead::Tree => "tree".to_owned(),
         MemoryRead::Node(Scope::User, id) => format!("user/{id}"),
         MemoryRead::Node(Scope::Project(project), id) => {
             let known = [(PA, "PA"), (PB, "PB"), (PN, "PN")];

@@ -192,6 +192,7 @@ fn open(
 impl Pinned<'_> {
     /// Every file of the commit.
     pub(super) fn tree(&self) -> Result<Arc<Tree>, MemoryError> {
+        self.lent.reading(MemoryRead::Tree);
         let tree = self.lent.reader.read_tree(self.commit, self.deadline)?;
         tree.whole()?;
         Ok(tree)

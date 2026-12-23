@@ -47,6 +47,8 @@ const INTRO_ESCAPES: &str = r" In memory text, \u003c, \u003e and \u0026 stand f
 pub enum MemoryRead<'a> {
     /// The check at a task open.
     Check,
+    /// The commit's list of files.
+    Tree,
     /// One file: a scope's root, an entry or a memory.
     Node(&'a Scope, &'a NodeId),
 }
