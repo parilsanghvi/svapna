@@ -35,6 +35,7 @@
 - **CO2 Placeholders** use `--muted` at full opacity (5.5:1 light, 6.2:1 dark).
 - **CO3 Accent.** The "working" and "resuming" pills and links in answers take the normal text colour. Links keep their underline. After this the accent appears on the live permission card and nowhere else, and `--accent-text` goes.
 - **CO4 Added lines.** A new token, `--added`: `#2b6a3a` light, `#7fc18b` dark, at least 4.5:1 on the diff's background. Used for added lines in the review card, the ask card and a script's diff. The `+` and `-` signs stay, so colour is never the only sign.
+- **CO5 The app's own controls follow the theme.** The page declares `color-scheme: light dark`, so tick boxes, radio buttons and scrollbars are drawn dark in dark mode. Without it an unticked box is solid white there and looks ticked, also in the form where commands are approved. Light mode doesn't change. (Added 23 Dec 2026, found in the review of the Memory page's picture.)
 
 ## Review card and task divider (RV): #223
 
@@ -125,7 +126,7 @@
 
 - **CB1 Code blocks.** A Copy button in the top right corner of each code block in a message, never on a card's command, script or diff, shown on hover and on focus. It copies the block's text exactly.
 - **CB2 Answers.** A Copy button under each model message whose run has ended, stopped and failed runs included, shown on hover of that message and on focus. It copies that message's Markdown as the model wrote it.
-- **CB3** Both reuse today's `CopyButton`, its words and its failure behaviour, and are reachable by Tab. Shown or hidden, they move no text. "Copied" is announced politely.
+- **CB3** Both reuse today's `CopyButton` and its words, and are reachable by Tab. A failed copy reads "Couldn't copy" for as long as "Copied" would, announced politely (A12; today it says nothing). Shown or hidden, they move no text. "Copied" is announced politely.
 
 ## Sidebar (SB): #233
 

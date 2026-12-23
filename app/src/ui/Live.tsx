@@ -16,6 +16,13 @@ function say(region: HTMLDivElement | null, text: string): void {
   }
 }
 
+let politeRegion: HTMLDivElement | null = null;
+
+// UI-1 CB3: "Copied", said once in the window's one polite region.
+export function announce(text: string): void {
+  say(politeRegion, text);
+}
+
 function errors(s: AppState): Map<string, string> {
   const all = new Map<string, string>();
   const add = (key: string, text: string | null | undefined) => {
@@ -81,6 +88,13 @@ export function Announcer({ store }: { store: AppStore }) {
   const polite = useRef<HTMLDivElement>(null);
   const assertive = useRef<HTMLDivElement>(null);
   const seen = useRef({ open, state, waiting, stop: stop?.id ?? null });
+
+  useEffect(() => {
+    politeRegion = polite.current;
+    return () => {
+      politeRegion = null;
+    };
+  }, []);
 
   useEffect(() => {
     const prev = seen.current;

@@ -60,7 +60,7 @@ export type Row =
       reason: RetryingReason;
       arrivedAt: number;
     }
-  | { kind: "note"; id: string; text: string }
+  | { kind: "note"; id: string; text: string; run?: "starts" | "ended" }
   | { kind: "stop"; id: string; reason: StopReason; message: string }
   | {
       kind: "proposal";
@@ -220,6 +220,13 @@ const NOTE_LINES: Record<string, string> = {
   onboardingLastCall: ONBOARDING_COPY.lastCall,
 };
 
+// O3 E6: the notes that start a run, or that follow one that has ended.
+const NOTE_RUNS: Record<string, "starts" | "ended"> = {
+  gateRetry: "starts",
+  closed: "ended",
+  discarded: "ended",
+};
+
 function push(view: ChatView, key: string, row: Row): ChatView {
   return {
     ...view,
@@ -376,7 +383,13 @@ export function applyEvent(
           ? undefined
           : NOTE_LINES[event.kind];
       if (line !== undefined) {
-        return push(v, id, { kind: "note", id, text: line });
+        const run = NOTE_RUNS[event.kind ?? ""];
+        return push(v, id, {
+          kind: "note",
+          id,
+          text: line,
+          ...(run !== undefined && { run }),
+        });
       }
       const text = event.text.startsWith(HARNESS_PREFIX)
         ? event.text.slice(HARNESS_PREFIX.length).trim()
@@ -803,6 +816,49 @@ export function liveAsk(view: ChatView | undefined): AskRow | null {
     }
   }
   return null;
+}
+
+export type GateCardRow = Extract<Row, { kind: "gateCard" }>;
+
+// O9 G: the newest gate card still waiting, once the chat's events are applied.
+export function waitingGate(view: ChatView | undefined): GateCardRow | null {
+  const row = isReplayed(view)
+    ? view.rows.findLast((r) => r.kind === "gateCard" && r.status === "waiting")
+    : undefined;
+  return row?.kind === "gateCard" ? row : null;
+}
+
+const MID_RUN: ReadonlySet<Row["kind"]> = new Set([
+  "tool",
+  "ask",
+  "retry",
+  "note",
+]);
+
+// UI-1 CB2: where the current run starts: after what ended the last one, or at the first user message that didn't join a run at work.
+export function runStart(rows: Row[]): number {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const row = rows[i];
+    if (row?.kind === "note" && row.run === "starts") {
+      return i;
+    }
+    if (
+      row?.kind === "stop" ||
+      row?.kind === "gateCard" ||
+      (row?.kind === "note" && row.run === "ended")
+    ) {
+      return i + 1;
+    }
+    const before = rows[i - 1]?.kind;
+    if (
+      row?.kind === "user" &&
+      before !== "user" &&
+      (before === undefined || !MID_RUN.has(before))
+    ) {
+      return i;
+    }
+  }
+  return 0;
 }
 
 // Whether the working indicator shows: the chat runs and no model text is streaming (S4, C22).

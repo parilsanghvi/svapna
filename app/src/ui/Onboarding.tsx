@@ -25,7 +25,7 @@ export function SetupCard({
   const { projectId, folder } = info;
   return (
     <div className="setup-card" role="group" aria-label={ONBOARDING_COPY.title}>
-      <strong>{ONBOARDING_COPY.title}</strong>
+      <h2 className="card-title">{ONBOARDING_COPY.title}</h2>
       {card !== "looking" && (
         <p>
           {card === "draft" ? ONBOARDING_COPY.drafted : ONBOARDING_COPY.line}
@@ -35,6 +35,7 @@ export function SetupCard({
         {card === "setUp" && (
           <button
             type="button"
+            className="primary"
             disabled={!connected || call.busy}
             onClick={() => {
               void store.startOnboarding(projectId, folder);
@@ -46,6 +47,7 @@ export function SetupCard({
         {card === "draft" && (
           <button
             type="button"
+            className="primary"
             onClick={() => {
               const draft = store.waitingDraft(projectId);
               if (draft !== null) {

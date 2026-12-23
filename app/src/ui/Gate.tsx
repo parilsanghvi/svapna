@@ -1,12 +1,16 @@
 // The checks in the chat: the card after failed runs, and what ran on a task's divider (O9 G).
+import { Fragment } from "react";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { TaskGate } from "../generated/TaskGate";
 import { type Row, isReplayed } from "../model/chat";
 import {
   GATE_COPY,
+  type ResultTone,
   gateCheckCopy,
+  gateCheckTone,
   gateFoldCopy,
   gateLayerCopy,
+  gateLayerTone,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
@@ -39,8 +43,10 @@ export function GateCard({
       className={choice === null ? "row gate-card" : "row gate-card pending"}
       role="group"
       aria-label={title}
+      data-card={row.id}
+      tabIndex={-1}
     >
-      <strong>{title}</strong>
+      <h2 className="card-title">{title}</h2>
       {row.plan === "unavailable" && <p>{GATE_COPY.noPlan}</p>}
       <div className="actions">
         {ANSWERS.map((answer) => (
@@ -71,6 +77,14 @@ export function GateCard({
   );
 }
 
+function Result({ tone, text }: { tone: ResultTone; text: string }) {
+  return (
+    <span className={`result ${tone}`}>
+      <Escaped text={text} oneLine />
+    </span>
+  );
+}
+
 // G10, G11: one item per layer, opening to each check and what the checks changed; the divider and the review card draw the judge's reasons.
 export function GateStrip({
   gate,
@@ -82,11 +96,7 @@ export function GateStrip({
   setOpen: (open: boolean) => void;
 }) {
   if (gate === null) {
-    return <>{GATE_COPY.unknown}</>;
-  }
-  const items = gate.layers.map(gateLayerCopy);
-  if (gate.failedRuns > 0) {
-    items.push(GATE_COPY.after(gate.failedRuns));
+    return <Result tone="open" text={GATE_COPY.unknown} />;
   }
   const checks = gate.layers.flatMap((layer) => layer.checks);
   return (
@@ -100,7 +110,14 @@ export function GateStrip({
         }}
       >
         <span className="caret">{open ? "▾" : "▸"}</span>{" "}
-        <Escaped text={items.join(" · ")} oneLine />
+        {gate.layers.map((layer, i) => (
+          <Fragment key={i}>
+            {i > 0 && " · "}
+            <Result tone={gateLayerTone(layer)} text={gateLayerCopy(layer)} />
+          </Fragment>
+        ))}
+        {gate.failedRuns > 0 &&
+          `${gate.layers.length > 0 ? " · " : ""}${GATE_COPY.after(gate.failedRuns)}`}
       </button>
       {open && (
         <div className="gate-detail">
@@ -108,9 +125,9 @@ export function GateStrip({
             <ul>
               {checks.map((check, i) => (
                 <li key={i}>
-                  <Escaped
+                  <Result
+                    tone={gateCheckTone(check)}
                     text={`${check.name} · ${gateCheckCopy(check)}`}
-                    oneLine
                   />
                 </li>
               ))}
@@ -144,7 +161,7 @@ export function GateReasons({ gate }: { gate: TaskGate }) {
         .flatMap((layer) => layer.verdict?.reasons ?? [])
         .map((text, i) => (
           <div key={i} className="gate-detail">
-            <div>{GATE_COPY.judgeSays}</div>
+            <div className="says-label">{GATE_COPY.judgeSays}</div>
             <div className="gate-reasons">
               <Escaped text={text} />
             </div>
