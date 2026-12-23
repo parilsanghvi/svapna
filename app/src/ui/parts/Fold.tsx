@@ -1,6 +1,7 @@
 // A line that opens what is under it (UI-3 SP1); the screen keeps whether it is open.
 import type { ReactNode } from "react";
 import { Button } from "./Button";
+import { Icon } from "./Icon";
 
 export function Fold({
   line,
@@ -22,10 +23,7 @@ export function Fold({
         aria-expanded={open}
         onClick={onToggle}
       >
-        <span className="caret" aria-hidden="true">
-          {open ? "▾" : "▸"}
-        </span>{" "}
-        {line}
+        <Icon name={open ? "chevron-down" : "chevron-right"} /> {line}
       </Button>
       {open && children}
     </>

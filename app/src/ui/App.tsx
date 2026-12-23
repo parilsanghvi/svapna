@@ -13,6 +13,7 @@ import { DraftForm } from "./DraftForm";
 import { HeldConfigLine } from "./HeldConfig";
 import { OnboardingBar, SetupCard } from "./Onboarding";
 import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
@@ -104,7 +105,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
                 void store.newChatIn(info.folder);
               }}
             >
-              +
+              <Icon name="plus" />
             </Button>
           )}
           {warning !== undefined && (

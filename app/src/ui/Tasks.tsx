@@ -20,6 +20,7 @@ import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
 import { useCovered } from "./Review";
 import { type AppStore, useAppState } from "../model/store";
 
@@ -84,9 +85,9 @@ export function TaskEnd({
     <div className="row task-divider">
       <h2 className="task-title">
         {isSettled(row, covered) && (
-          <span className="task-check" aria-hidden="true">
-            ✓{" "}
-          </span>
+          <>
+            <Icon name="check" />{" "}
+          </>
         )}
         {taskTitle(row.by, row.closedAs)}
       </h2>

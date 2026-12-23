@@ -308,6 +308,17 @@ input[type="checkbox"] {
   gap: var(--space-1);
 }
 
+.icon {
+  width: 1.143rem;
+  height: 1.143rem;
+  vertical-align: -0.2rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .fold {
   border: none;
   background: transparent;
@@ -473,10 +484,9 @@ input[type="checkbox"] {
   padding-left: var(--space-6);
 }
 
-.menu [aria-checked="true"]::before {
-  content: "✓";
+.menu [aria-checked="true"] > .icon {
   position: absolute;
-  left: var(--space-2);
+  left: var(--space-1);
 }
 
 @media (forced-colors: active) {
