@@ -10,8 +10,8 @@ use crate::auto::{
     ScriptView, TaskUsage,
 };
 use crate::gate::{
-    GateCardAnswer, GateFailed, GateLayer, GateLayerKind, GatePlan, GateResult, PromptGateCheck,
-    TaskGate,
+    GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
+    GateResult, PromptGateCheck, TaskGate,
 };
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};

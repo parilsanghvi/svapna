@@ -418,6 +418,14 @@ commit?: string | null,
  */
 filesChanged: number, 
 /**
+ * The commit's files with their statuses, at most 100 (UI-2 FL1).
+ */
+files?: Array<GateChange> | null, 
+/**
+ * How many files `files` leaves out.
+ */
+filesMore?: number | null, 
+/**
  * Whether checks ran.
  */
 checks: TaskChecks, 
@@ -436,15 +444,7 @@ usage?: TaskUsage | null,
 /**
  * The task's review level and why; present exactly when it has a commit (O6 D1, P1).
  */
-review?: TaskReview | null, 
-/**
- * The commit's files with their statuses, at most 100 (UI-2 FL1).
- */
-files?: Array<GateChange> | null, 
-/**
- * How many files `files` leaves out.
- */
-filesMore?: number | null, } | { "type": "taskDiscarded", 
+review?: TaskReview | null, } | { "type": "taskDiscarded", 
 /**
  * The task.
  */
