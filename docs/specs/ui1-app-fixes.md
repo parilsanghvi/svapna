@@ -1,6 +1,6 @@
 # Spec UI-1: stage 1 fixes that touch only the app
 
-**Status:** reviewed by Fable (twice) and by an independent model; not yet approved by Paril. Base: `a678305`.
+**Status:** approved by Paril on 23 Dec 2026, with every recommendation under "Calls for Paril" (HC-P1 (a), SB-P1 (a), SB-P2 yes, UI-P1 as written, ORD-P1 (a)). Reviewed by Fable (twice) and by an independent model. Base: `a678305`.
 
 **Package:** batch 1 of 4 of the A+ plan's stages 1 and 2 ([plan](https://claude.ai/artifact/57YfnQH7fB4g2RKQGfC9QU)). **Issues:** #221, #223 to #234, #72. **Decided design:** Paril's answers of 22 Dec 2026, quoted in each issue. **Builds on:** [O9](o9-app.md), [P2.6](p2.6-app.md), [P1.6](p1.6-app.md), [A4](a4-auto-app.md).
 
@@ -233,7 +233,7 @@ A separate agent writes the cases from this spec (development-process.md). Layou
 | MO1, MO3 | ten rows or 40% of the window; mode and Send inside the box |
 | CB2 | Copy takes the Markdown, one message at a time |
 
-## Calls for Paril
+## Calls for Paril (all answered 23 Dec 2026: the recommended option each time)
 
 - **HC-P1 Which changes get a mark?** In the card for settings changed outside svapna, you asked to mark changes that loosen a guard. (a) Two marks, as in HC5's table: "can loosen a guard", and "runs without asking" for a new or changed command svapna runs by itself. Retries, time limits and order get none. (b) One mark for all of them: simpler, but a new check doesn't loosen anything. (c) As (a), and also mark a changed time limit or retry count. Recommended: (a). The risk you'd accept is that an unmarked row isn't a promise that it is harmless.
 - **SB-P1 The way back when the sidebar is hidden.** You approved Ctrl+B with nothing remembered. Hidden, it has no visible way back and hides chats that wait for you. (a) A small button at the left of the status line, with "2 chats waiting on you" beside it. (b) The button in the chat's header. (c) Ctrl+B only. Recommended: (a); the narrow layout (#250) then uses the same button.
