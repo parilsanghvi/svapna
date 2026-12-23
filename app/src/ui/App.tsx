@@ -311,9 +311,7 @@ export function App({ store }: { store: AppStore }) {
       )}
       <main className="main" inert={side.over}>
         {connection === "reconnecting" && (
-          <Notice>
-            <span id={OFFLINE_ID}>Reconnecting…</span>
-          </Notice>
+          <Notice textId={OFFLINE_ID}>Reconnecting…</Notice>
         )}
         {banner !== null && (
           <Notice
