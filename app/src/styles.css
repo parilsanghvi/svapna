@@ -1774,6 +1774,10 @@ hr.task-start {
   color: var(--muted);
 }
 
+.settings-scroll :is(input, textarea, select, button) {
+  scroll-margin: var(--space-2);
+}
+
 .settings-body {
   flex: 1;
   overflow-y: auto;

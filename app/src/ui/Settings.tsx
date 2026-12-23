@@ -40,6 +40,7 @@ import {
   FieldGroup,
   NumberField,
   TextField,
+  showWholeOnTab,
 } from "./parts/Field";
 import { RulesSection } from "./RulesList";
 import { CopyButton } from "./Workspace";
@@ -740,7 +741,7 @@ export function SettingsPage({
   );
   return (
     <section className="settings" ref={page}>
-      <div className="settings-scroll">
+      <div className="settings-scroll" onKeyUp={showWholeOnTab}>
         <header className="settings-head">
           <div className="settings-head-inner">
             <Button

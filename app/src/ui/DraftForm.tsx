@@ -36,6 +36,7 @@ import {
   NumberField,
   TextField,
   Tick,
+  showWholeOnTab,
 } from "./parts/Field";
 import { Fold } from "./parts/Fold";
 import {
@@ -717,7 +718,7 @@ export function DraftForm({
   }, []);
   return (
     <section className="settings" ref={page}>
-      <div className="settings-scroll">
+      <div className="settings-scroll" onKeyUp={showWholeOnTab}>
         <header className="settings-head">
           <div className="settings-head-inner">
             <h1 ref={heading} tabIndex={-1}>
