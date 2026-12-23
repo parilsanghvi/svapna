@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 use svapna_protocol::{WorkspaceStage, WorkspaceState};
-use svapna_store::{ChatId, Store};
+use svapna_store::{ChatId, Store, StoreError};
 use svapna_winsys::fsinfo;
 
 use super::commit::{InClone, PATCH_DIFF};
@@ -194,7 +194,7 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
     };
     let tasks = match store.read_tasks(chat) {
         Ok(tasks) => tasks,
-        Err(svapna_store::StoreError::ChatNotFound(_)) => Vec::new(),
+        Err(StoreError::ChatNotFound(_)) => Vec::new(),
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let (commits, reference) = read_records(&tasks, op.record.start_base());
@@ -322,6 +322,24 @@ pub fn delete_clone_folder(env: &WorkspaceEnv, store: &Store, path: &Path) -> De
     }
 }
 
+/// Drops a clone folder that stays from `pending-delete.json`, however its entry is spelled (UI-2 UC4); a list that can't be understood sweeps nothing.
+/// # Errors
+/// The list can't be read or written.
+pub fn drop_pending_delete(store: &Store, path: &Path) -> Result<(), StoreError> {
+    let paths = match store.read_pending_deletes() {
+        Ok(paths) => paths,
+        Err(StoreError::Damaged { .. } | StoreError::NewerFormat { .. }) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let kept = path_key(path);
+    for entry in paths {
+        if path_key(Path::new(&entry)) == kept {
+            store.remove_pending_delete(&entry)?;
+        }
+    }
+    Ok(())
+}
+
 /// Every clone path a live chat's record names; `None` if any record can't be read, since it could name any path (Y10).
 fn live_paths(store: &Store) -> Option<Vec<String>> {
     let mut out = Vec::new();
@@ -355,6 +373,10 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     };
     for path in paths {
         if live.contains(&path_key(Path::new(&path))) {
+            // UI-2 UC4: left in the list, it would take the work the chat makes later.
+            if let Err(e) = store.remove_pending_delete(&path) {
+                tracing::warn!(path = %path, error = %e, "a live chat's clone could not be dropped from pending-delete.json");
+            }
             continue;
         }
         let folder = PathBuf::from(&path);

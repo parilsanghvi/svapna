@@ -109,6 +109,23 @@ pub(crate) fn remove_file(path: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// Whether nothing holds the file against a delete, waiting as [`remove_file`] does; a missing file is fine.
+pub(crate) fn check_removable(path: &Path) -> Result<(), StoreError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    let open = || {
+        fs::OpenOptions::new()
+            .access_mode(DELETE)
+            .open(path)
+            .map(drop)
+    };
+    match retry(Op::RenameOrDelete, open) {
+        Ok(()) => Ok(()),
+        Err(e) if e.is_not_found() => Ok(()),
+        Err(e) => Err(e.into_store(path)),
+    }
+}
+
 /// Creates `dir` and its parents.
 pub(crate) fn create_dir_all(dir: &Path) -> Result<(), StoreError> {
     fs::create_dir_all(dir).map_err(|e| StoreError::io(dir, e))

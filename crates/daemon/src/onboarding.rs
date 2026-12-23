@@ -24,6 +24,12 @@ impl OnboardingHub {
         self.active.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Runs `f` while no onboarding chat can be made (UI-2 UC5).
+    pub fn held<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _active = self.lock();
+        f()
+    }
+
     /// Frees the slot this chat holds, if any (G4, G5).
     pub fn free(&self, chat: &ChatId) {
         self.lock().retain(|_, active| active != chat);
@@ -60,7 +66,7 @@ pub fn create(
     if active.contains_key(&project_id) {
         return refuse(InvalidParamsReason::OnboardingRunning);
     }
-    let meta = chats::create(shared, &project_id, folder, NewChatKind::Onboarding)?;
+    let meta = chats::create(shared, &project_id, folder, NewChatKind::Onboarding, None)?;
     let wait = shared.chats.set_launch(&meta.chat_id);
     active.insert(project_id, meta.chat_id.clone());
     Ok((meta, wait))

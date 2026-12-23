@@ -6,10 +6,11 @@ use svapna_protocol::{
     TaskClosedAs, TaskClosedBy, TaskFlag, TaskGate, TaskReview, TaskRunState, TaskUsage,
     WorkspaceKind, WorkspaceState,
 };
-use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
+use svapna_store::{ChatId, MeterRow, Store, StoreError, WorkspaceRecord};
 
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
+use crate::memory::{MEMORY_FIELD, StartMemory};
 use crate::workspace::{
     self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
     WorkspaceEnv, WorkspaceError,
@@ -57,6 +58,16 @@ pub fn request_seq_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64
         .filter(|r| task_of(r) == Some(task_id))
         .filter_map(|r| r.get("requestSeq").and_then(Value::as_u64))
         .min()
+}
+
+/// What memory was when the task opened (M3 PN6); `None` for a task that opened without the field, which runs with no memory (PN7).
+#[must_use]
+pub fn start_memory_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<StartMemory> {
+    let mut opened = tasks
+        .iter()
+        .filter(|r| task_of(r) == Some(task_id) && type_of(r).is_none());
+    let field = opened.next()?.get(MEMORY_FIELD)?;
+    serde_json::from_value(field.clone()).ok()
 }
 
 /// The task's latest recorded start commit (O2): `None` when none is recorded, `Some(None)` for an empty clone's.
@@ -492,60 +503,62 @@ fn count(n: usize) -> u32 {
 /// The agent's meter role.
 const AGENT_ROLE: &str = "wake";
 
-fn add(total: Option<u64>, row: Option<u64>) -> Option<u64> {
-    Some(total? + row?)
+/// The most files `taskFinished` lists (UI-2 FL1).
+const FILES_SHOWN: usize = 100;
+
+/// One role's calls and the counts that are known (A3 U2, UI-2 US2).
+#[derive(Default)]
+struct Counted {
+    calls: u64,
+    unknown: u64,
+    input: Option<u64>,
+    cached: Option<u64>,
+    output: Option<u64>,
 }
 
-/// A3 U2: the task's usage from its meter rows by role, a token sum null when any row's is; `escalations` counts its `judgeCall` records marked `strongReason: notSure`. `None` when the rows can't be read. Blocking.
+impl Counted {
+    fn add(&mut self, row: &MeterRow) {
+        self.calls += row.calls;
+        let counts = [row.input_tokens, row.cached_input_tokens, row.output_tokens];
+        if counts.contains(&None) {
+            self.unknown += row.calls;
+        }
+        for (sum, count) in [&mut self.input, &mut self.cached, &mut self.output]
+            .into_iter()
+            .zip(counts)
+        {
+            if let Some(count) = count {
+                *sum = Some(sum.unwrap_or(0) + count);
+            }
+        }
+    }
+
+    /// A sum: 0 with no calls, null when no call's count is known.
+    fn sum(&self, count: Option<u64>) -> Option<u64> {
+        if self.calls == 0 { Some(0) } else { count }
+    }
+
+    fn unknown_calls(&self) -> Option<u64> {
+        (self.unknown > 0).then_some(self.unknown)
+    }
+}
+
+/// A3 U2: the task's usage from its meter rows by role, each sum over the counts that are known (UI-2 US2); `escalations` counts its `judgeCall` records marked `strongReason: notSure`. `None` when the rows can't be read. Blocking.
 #[must_use]
 pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsage> {
     let rows = store.meter_rows().ok()?;
-    let mut usage = TaskUsage {
-        agent: RoleUsage {
-            input_tokens: Some(0),
-            cached_input_tokens: Some(0),
-            output_tokens: Some(0),
-            ..RoleUsage::default()
-        },
-        judge: JudgeUsage {
-            input_tokens: Some(0),
-            cached_input_tokens: Some(0),
-            output_tokens: Some(0),
-            ..JudgeUsage::default()
-        },
-        completion_judge: CompletionJudgeUsage::default(),
-    };
+    let mut agent = Counted::default();
+    let mut judge = Counted::default();
+    let mut completion = Counted::default();
     for row in rows.iter().filter(|r| r.owner == task_id) {
-        let judge = &mut usage.judge;
-        let agent = &mut usage.agent;
-        let completion = &mut usage.completion_judge;
-        let (calls, input, cached, output) = match row.role.as_str() {
-            AGENT_ROLE => (
-                &mut agent.calls,
-                &mut agent.input_tokens,
-                &mut agent.cached_input_tokens,
-                &mut agent.output_tokens,
-            ),
-            "judgeLight" | "judgeStrong" => (
-                &mut judge.calls,
-                &mut judge.input_tokens,
-                &mut judge.cached_input_tokens,
-                &mut judge.output_tokens,
-            ),
-            "completionJudge" => (
-                &mut completion.calls,
-                &mut completion.input_tokens,
-                &mut completion.cached_input_tokens,
-                &mut completion.output_tokens,
-            ),
-            _ => continue,
-        };
-        *calls += row.calls;
-        *input = add(*input, row.input_tokens);
-        *cached = add(*cached, row.cached_input_tokens);
-        *output = add(*output, row.output_tokens);
+        match row.role.as_str() {
+            AGENT_ROLE => agent.add(row),
+            "judgeLight" | "judgeStrong" => judge.add(row),
+            "completionJudge" => completion.add(row),
+            _ => {}
+        }
     }
-    usage.judge.escalations = store.read_log(chat).map_or(0, |log| {
+    let escalations = store.read_log(chat).map_or(0, |log| {
         let marked = log.iter().filter(|r| {
             r.get("type").and_then(Value::as_str) == Some("judgeCall")
                 && r.get("taskId").and_then(Value::as_str) == Some(task_id)
@@ -553,7 +566,30 @@ pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsa
         });
         u64::try_from(marked.count()).unwrap_or(u64::MAX)
     });
-    Some(usage)
+    Some(TaskUsage {
+        agent: RoleUsage {
+            calls: agent.calls,
+            input_tokens: agent.sum(agent.input),
+            cached_input_tokens: agent.sum(agent.cached),
+            output_tokens: agent.sum(agent.output),
+            unknown_calls: agent.unknown_calls(),
+        },
+        judge: JudgeUsage {
+            calls: judge.calls,
+            input_tokens: judge.sum(judge.input),
+            cached_input_tokens: judge.sum(judge.cached),
+            output_tokens: judge.sum(judge.output),
+            unknown_calls: judge.unknown_calls(),
+            escalations,
+        },
+        completion_judge: CompletionJudgeUsage {
+            calls: completion.calls,
+            input_tokens: completion.sum(completion.input),
+            cached_input_tokens: completion.sum(completion.cached),
+            output_tokens: completion.sum(completion.output),
+            unknown_calls: completion.unknown_calls(),
+        },
+    })
 }
 
 /// C1 step 2's event, with the checks' results when any ran (O3 P1) and the review when it has a commit (O6 D1).
@@ -572,6 +608,14 @@ pub fn finished_event(
         closed_as: kind.closed_as,
         commit: done.commit.clone(),
         files_changed: count(done.files.len()),
+        files: (!done.files.is_empty()).then(|| {
+            done.files
+                .iter()
+                .take(FILES_SHOWN)
+                .map(crate::gate::change_wire)
+                .collect()
+        }),
+        files_more: (done.files.len() > FILES_SHOWN).then(|| count(done.files.len() - FILES_SHOWN)),
         checks: if gate.is_some() {
             TaskChecks::Ran
         } else {

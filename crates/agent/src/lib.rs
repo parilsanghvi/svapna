@@ -6,6 +6,7 @@ pub mod context;
 pub mod copy;
 pub mod gate;
 pub mod history;
+pub mod memory;
 pub mod permit;
 pub mod project_config;
 pub mod prompt;

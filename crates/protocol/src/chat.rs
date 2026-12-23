@@ -153,6 +153,9 @@ pub struct ChatInfo {
     /// The chat's mode when that card was stored (O6 W1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_review_mode: Option<ChatMode>,
+    /// The pending gate card's id, while one waits (UI-2 GC1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_gate_card_id: Option<String>,
 }
 
 /// The shell commands and checks run in (O7 P2, P2.3 B2).
@@ -200,6 +203,9 @@ pub struct StoredChatEvent {
     pub seq: u64,
     /// The event, without its stored-only fields (M6, G1).
     pub event: ChatEvent,
+    /// When it was stored, RFC 3339 in UTC to the second (UI-2 TM1); absent for `textDelta` and older events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_at: Option<String>,
 }
 
 /// Result of `chat.get` (M3): the chat's meta plus every stored event, in order.
@@ -560,6 +566,9 @@ pub struct ChatStateChangedParams {
     /// The chat's mode when that card was stored (O6 W1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_review_mode: Option<ChatMode>,
+    /// The pending gate card's id, while one waits (UI-2 GC1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_gate_card_id: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -645,6 +654,9 @@ pub enum ChatEvent {
         name: String,
         /// The arguments, always a JSON object.
         args: Map<String, Value>,
+        /// The running line's words, for the window only (UI-2 TL1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
     },
     /// A tool call's result.
     ToolResult {
@@ -849,6 +861,9 @@ pub enum ChatEvent {
         /// What failed, for `failed`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failed: Option<GateFailed>,
+        /// The end of the failing check's output, for the window only (UI-2 GC4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed_output: Option<GateOutput>,
     },
     /// The task's failed runs passed its allowance, so the user decides (O3 E4, P4).
     GateCard {
@@ -884,6 +899,12 @@ pub enum ChatEvent {
         commit: Option<String>,
         /// How many paths the commit changed.
         files_changed: u32,
+        /// The commit's files with their statuses, at most 100 (UI-2 FL1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<GateChange>>,
+        /// How many files `files` leaves out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files_more: Option<u32>,
         /// Whether checks ran.
         checks: TaskChecks,
         /// The checks' results, exactly when `checks` is `ran` (O3 P1).

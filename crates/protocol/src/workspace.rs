@@ -334,6 +334,9 @@ pub struct ChatWorkspaceParams {
 pub struct ChatDeleteParams {
     /// The chat to delete.
     pub chat_id: String,
+    /// Delete only a chat that was never used (UI-2 UC3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub if_unused: Option<bool>,
 }
 
 /// Result of `chat.delete` (P2.2 X1, X2).
@@ -341,6 +344,8 @@ pub struct ChatDeleteParams {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ChatDeleteResult {
+    /// True when this call removed the chat (UI-2 UC3).
+    pub deleted: bool,
     /// True when the chat's clone was deleted, or will be at the next daemon start (X3).
     pub clone_deleted: bool,
     /// The clone kept because it holds work not brought back, or because the check could not finish (X2).
