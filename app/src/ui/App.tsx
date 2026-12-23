@@ -7,7 +7,7 @@ import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
 import { CopyButton, WorkspaceLine } from "./Workspace";
-import { Sidebar, StatusLine } from "./Chrome";
+import { Sidebar, StatusLine, chatTitle } from "./Chrome";
 import { Composer } from "./Composer";
 import { DraftForm } from "./DraftForm";
 import { HeldConfig } from "./HeldConfig";
@@ -67,7 +67,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return (
       <section className="chat">
         <div className="empty">
-          <p>{DELETE_COPY.deleted}</p>
+          <h1>{DELETE_COPY.deleted}</h1>
         </div>
       </section>
     );
@@ -76,35 +76,41 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <section className="chat">
       <header className="chat-header">
-        {onboarding && (
-          <strong className="chat-name">{ONBOARDING_COPY.chat}</strong>
-        )}
-        <span
-          className="mono chat-path"
-          title={escapedText(info?.folder ?? "")}
-        >
-          <Escaped text={info?.folder ?? ""} oneLine />
-        </span>
-        {info !== undefined && (
-          <button
-            type="button"
-            className="new-here"
-            aria-label="Another chat in this folder"
-            title="New chat in this folder (Ctrl+Shift+N)"
-            disabled={!connected}
-            onClick={() => {
-              void store.newChatIn(info.folder);
-            }}
+        <div className="chat-header-inner">
+          {onboarding ? (
+            <h1 className="chat-name">{ONBOARDING_COPY.chat}</h1>
+          ) : (
+            <h1 className="sr-only">
+              <Escaped text={chatTitle(info)} oneLine />
+            </h1>
+          )}
+          <span
+            className="mono chat-path"
+            title={escapedText(info?.folder ?? "")}
           >
-            +
-          </button>
-        )}
-        {warning !== undefined && (
-          <span className="header-notice">
-            {GIT_WARNING[warning.state] ?? ""}
+            <Escaped text={info?.folder ?? ""} oneLine />
           </span>
-        )}
-        <WorkspaceLine store={store} chatId={chatId} />
+          {info !== undefined && (
+            <button
+              type="button"
+              className="new-here"
+              aria-label="Another chat in this folder"
+              title="New chat in this folder (Ctrl+Shift+N)"
+              disabled={!connected}
+              onClick={() => {
+                void store.newChatIn(info.folder);
+              }}
+            >
+              +
+            </button>
+          )}
+          {warning !== undefined && (
+            <span className="header-notice">
+              {GIT_WARNING[warning.state] ?? ""}
+            </span>
+          )}
+          <WorkspaceLine store={store} chatId={chatId} />
+        </div>
       </header>
       {queueNotice && (
         <div className="notice">
@@ -121,20 +127,22 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
-      {info !== undefined && (
-        <HeldConfig store={store} projectId={info.projectId} />
-      )}
-      <SetupCard store={store} chatId={chatId} />
-      {info !== undefined && onboarding ? (
-        <OnboardingBar
-          store={store}
-          chatId={chatId}
-          projectId={info.projectId}
-          active={state === "running" || starting}
-        />
-      ) : (
-        <Composer key={chatId} store={store} chatId={chatId} />
-      )}
+      <div className="below-rows">
+        {info !== undefined && (
+          <HeldConfig store={store} projectId={info.projectId} />
+        )}
+        <SetupCard store={store} chatId={chatId} />
+        {info !== undefined && onboarding ? (
+          <OnboardingBar
+            store={store}
+            chatId={chatId}
+            projectId={info.projectId}
+            active={state === "running" || starting}
+          />
+        ) : (
+          <Composer key={chatId} store={store} chatId={chatId} />
+        )}
+      </div>
     </section>
   );
 }

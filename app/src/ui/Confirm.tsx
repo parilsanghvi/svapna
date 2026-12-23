@@ -36,10 +36,14 @@ export function Confirm({
       });
     };
   }, []);
-  // T4: Esc closes the confirmation before anything else, so it never stops the answer.
+  // T4: Esc closes the confirmation before anything else but a menu open over it (UI-1 LY5), so it never stops the answer.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing) {
+      if (
+        e.key !== "Escape" ||
+        e.isComposing ||
+        document.querySelector('[role="menu"]') !== null
+      ) {
         return;
       }
       e.stopImmediatePropagation();

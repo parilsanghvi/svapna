@@ -150,25 +150,48 @@ export interface DiffLine {
   op: "add" | "del" | null;
 }
 
-// O6 K4: git's header lines are plain, so `+++ b/<path>` is not an added line; a type change holds two patches.
+const HIDDEN_HEADER = /^(?:diff --git |index |--- |\+\+\+ )/;
+
+// O6 K4, UI-1 RV2: a file's header runs to its first hunk; its four path and blob lines go unless nothing else is left, so a hunk's line never does.
 export function diffLines(text: string): DiffLine[] {
   const lines = text.split("\n");
   if (lines.at(-1) === "") {
     lines.pop();
   }
+  const shown: DiffLine[] = [];
+  let file: DiffLine[] = [];
   let inHunk = false;
-  return lines.map((line) => {
-    if (line.startsWith("diff --git ")) {
-      inHunk = false;
-    } else if (line.startsWith("@@")) {
-      inHunk = true;
-    } else if (inHunk && line.startsWith("+")) {
-      return { text: line, op: "add" };
-    } else if (inHunk && line.startsWith("-")) {
-      return { text: line, op: "del" };
+  const endFile = () => {
+    if (inHunk) {
+      return;
     }
-    return { text: line, op: null };
-  });
+    const kept = file.filter((line) => !HIDDEN_HEADER.test(line.text));
+    shown.push(...(kept.length > 0 ? kept : file));
+    file = [];
+  };
+  for (const line of lines) {
+    if (line.startsWith("diff --git ")) {
+      endFile();
+      inHunk = false;
+    }
+    if (!inHunk && line.startsWith("@@")) {
+      shown.push(...file.filter((l) => !HIDDEN_HEADER.test(l.text)));
+      file = [];
+      inHunk = true;
+    }
+    if (!inHunk) {
+      file.push({ text: line, op: null });
+    } else {
+      const op = line.startsWith("+")
+        ? "add"
+        : line.startsWith("-")
+          ? "del"
+          : null;
+      shown.push({ text: line, op });
+    }
+  }
+  endFile();
+  return shown;
 }
 
 // P2.6 P7, O9 V9: a pending review waits for the user except while the chat runs.

@@ -597,47 +597,49 @@ function AcceptBar({
   const skip = ok && !status.exists;
   return (
     <footer className="save-bar">
-      {stale && (
-        <div className="help">
-          {FORM_COPY.moved}{" "}
+      <div className="save-bar-inner">
+        {stale && (
+          <div className="help">
+            {FORM_COPY.moved}{" "}
+            <button
+              type="button"
+              disabled={!connected || reloading}
+              onClick={() => {
+                store.reloadDraftForm();
+              }}
+            >
+              {SETTINGS_COPY.reload}
+            </button>
+          </div>
+        )}
+        {error?.field === null && <FieldError text={error.text} />}
+        <FieldError text={call.error} />
+        <div className="actions">
           <button
             type="button"
-            disabled={!connected || reloading}
+            className="primary"
+            disabled={!connected || !ok || base === null || busy || call.busy}
             onClick={() => {
-              store.reloadDraftForm();
+              void store.acceptDraft().then((passed) => {
+                if (!passed) {
+                  onBlocked();
+                }
+              });
             }}
           >
-            {SETTINGS_COPY.reload}
+            {FORM_COPY.accept}
+          </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={busy || (skip && (!connected || call.busy))}
+            onClick={() => {
+              void store.leaveDraftForm(skip);
+            }}
+          >
+            {skip ? FORM_COPY.skip : FORM_COPY.close}
           </button>
         </div>
-      )}
-      {error?.field === null && <FieldError text={error.text} />}
-      <FieldError text={call.error} />
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!connected || !ok || base === null || busy || call.busy}
-          onClick={() => {
-            void store.acceptDraft().then((passed) => {
-              if (!passed) {
-                onBlocked();
-              }
-            });
-          }}
-        >
-          {FORM_COPY.accept}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          disabled={busy || (skip && (!connected || call.busy))}
-          onClick={() => {
-            void store.leaveDraftForm(skip);
-          }}
-        >
-          {skip ? FORM_COPY.skip : FORM_COPY.close}
-        </button>
       </div>
     </footer>
   );

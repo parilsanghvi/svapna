@@ -10,6 +10,7 @@ import {
   USAGE_COPY,
   filesCopy,
   flagsCopy,
+  gateLayerTone,
   heldReasonCopy,
   manualHidden,
   refusedCopy,
@@ -52,6 +53,21 @@ function Usage({ usage }: { usage: TaskUsage | null }) {
   );
 }
 
+// UI-1 RV3: closed as done, no result left open or failed, and its changes where they belong.
+function isSettled(
+  row: Extract<Row, { kind: "taskEnd" }>,
+  covered: boolean,
+): boolean {
+  const checked =
+    row.checks !== "ran" ||
+    (row.gate?.layers.every((l) => gateLayerTone(l) === "passed") ?? false);
+  const placed =
+    row.kept ||
+    row.bringBack?.state === "brought" ||
+    (row.bringBack === null && row.filesChanged === 0);
+  return row.closedAs !== "abandoned" && checked && placed && !covered;
+}
+
 export function TaskEnd({
   row,
   store,
@@ -65,12 +81,14 @@ export function TaskEnd({
   const [open, setOpen] = useState(false);
   return (
     <div className="row task-divider">
-      <div className="task-title">
-        <span className="task-check" aria-hidden="true">
-          ✓{" "}
-        </span>
+      <h2 className="task-title">
+        {isSettled(row, covered) && (
+          <span className="task-check" aria-hidden="true">
+            ✓{" "}
+          </span>
+        )}
         {taskTitle(row.by, row.closedAs)}
-      </div>
+      </h2>
       <div className="task-meta">
         {filesCopy(row.filesChanged)}
         {row.commit !== null && (
@@ -202,7 +220,7 @@ export function TaskDiscarded({
 }) {
   return (
     <div className="row task-divider">
-      <div className="task-title">{TASK_COPY.discarded(row.files)}</div>
+      <h2 className="task-title">{TASK_COPY.discarded(row.files)}</h2>
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
