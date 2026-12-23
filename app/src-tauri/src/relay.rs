@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5).
-pub const ALLOWED_METHODS: [&str; 59] = [
+pub const ALLOWED_METHODS: [&str; 61] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -82,6 +82,8 @@ pub const ALLOWED_METHODS: [&str; 59] = [
     method::MEMORY_CHECK_CODE_REFS,
     method::MEMORY_CANCEL_CHECK,
     method::MEMORY_HEAD,
+    method::MEMORY_COUNTS,
+    method::MEMORY_CHAT_NOTICES,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).

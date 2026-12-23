@@ -1,4 +1,4 @@
-//! Project memory on the wire (M4 WT, ST, RD, OC, WR, OP, CC, ER), and M2's size limits for the app.
+//! Project memory on the wire (M4 WT, ST, RD, OC, WR, OP, CC, CN, ER), and M2's size limits for the app.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -1594,6 +1594,108 @@ pub struct MemoryHeadResult {
     pub branch: Option<String>,
     /// The commit the checkout is at.
     pub commit: String,
+}
+
+/// Params of `memory.counts` (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCountsParams {
+    /// Whose memories.
+    pub scope: MemoryScope,
+}
+
+/// How many of the counted tasks did each thing with one memory (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCount {
+    /// The memory.
+    pub id: String,
+    /// Had it in their Memory section.
+    pub shown: u32,
+    /// Opened a memory that lists it.
+    pub listed: u32,
+    /// Opened it.
+    pub opened: u32,
+    /// Said it shaped their work.
+    pub declared: u32,
+}
+
+/// Result of `memory.counts` (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCountsResult {
+    /// How many finished tasks were counted.
+    pub tasks: u32,
+    /// The memories they used, by id; one with no use is left out.
+    pub items: Vec<MemoryCount>,
+}
+
+/// Params of `memory.chatNotices` (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNoticesParams {
+    /// The chat.
+    pub chat_id: String,
+}
+
+/// What memory was when a task opened, when the user is told of it (M4 CN4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryNoticeState {
+    /// It was changed outside svapna; the task saw the last accepted commit.
+    Held,
+    /// The task ran without it.
+    Unavailable,
+}
+
+/// The reason of a task open whose read failed with memory itself still usable (M3 PN6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryReadFailed {
+    /// A read failed.
+    ReadFailed,
+}
+
+/// Why a task ran without memory (M4 CN4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum MemoryNoticeReason {
+    /// Memory was unavailable, for this reason.
+    Memory(MemoryReasonKind),
+    /// Its read failed.
+    Read(MemoryReadFailed),
+}
+
+/// One task that opened while memory was held or unavailable (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNotice {
+    /// The task.
+    pub task_id: String,
+    /// What memory was.
+    pub state: MemoryNoticeState,
+    /// Why, when `unavailable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_kind: Option<MemoryNoticeReason>,
+}
+
+/// Result of `memory.chatNotices` (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNoticesResult {
+    /// The tasks, newest first.
+    pub notices: Vec<MemoryChatNotice>,
+    /// How many were left out.
+    pub more: u32,
 }
 
 #[cfg(test)]

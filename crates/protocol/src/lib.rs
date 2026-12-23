@@ -51,24 +51,27 @@ pub use memory::{
     MEMORY_MAX_REF_BRANCH_CHARS, MEMORY_MAX_REF_PATH_CHARS, MEMORY_MAX_REF_SYMBOL_CHARS,
     MEMORY_MAX_SNIPPET_CHARS, MEMORY_MAX_SUMMARY_CHARS, MEMORY_MAX_TITLE_CHARS,
     MemoryAcknowledgeParams, MemoryAction, MemoryActor, MemoryAuthor, MemoryCancelCheckParams,
-    MemoryCancelCheckResult, MemoryCap, MemoryCheckCodeRefsParams, MemoryCheckCodeRefsResult,
-    MemoryCheckOutsideParams, MemoryCheckOutsideResult, MemoryCodeRef, MemoryCreateParams,
-    MemoryDeleteParams, MemoryDeletePreviewParams, MemoryDeletePreviewResult, MemoryDeletedItem,
-    MemoryDeletedParams, MemoryDeletedResult, MemoryDraft, MemoryDroppedLink, MemoryEditParams,
-    MemoryEvidence, MemoryFileChange, MemoryFileKind, MemoryGetStatusParams, MemoryGraphParams,
-    MemoryGraphResult, MemoryGroupParams, MemoryGuardCheck, MemoryHeadParams, MemoryHeadResult,
-    MemoryHistoryParams, MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom,
-    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryOrphans,
-    MemoryOutsideChangeParams, MemoryOutsideChangeResult, MemoryOutsideEntry, MemoryOutsideFault,
-    MemoryOutsideFileParams, MemoryOutsideFileResult, MemoryPinParams, MemoryProblem,
-    MemoryProblemCode, MemoryReason, MemoryReasonKind, MemoryRecheckParams, MemoryRef,
-    MemoryRefAtCommit, MemoryRefAtTip, MemoryRefResult, MemoryRefState, MemoryRefSymbol,
-    MemoryRefTip, MemoryRefusal, MemoryRefusedData, MemoryRel, MemoryRelink, MemoryRelinkParams,
-    MemoryRestoreParams, MemoryRestorePreviewParams, MemoryRestorePreviewResult,
-    MemoryRevertParams, MemoryScope, MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult,
-    MemorySeen, MemorySource, MemoryStartFreshParams, MemoryState, MemoryStatus,
-    MemoryUncheckedCause, MemoryUnexpected, MemoryVersion, MemoryVersionParams,
-    MemoryVersionResult, MemoryVersionState, MemoryWritten, MemoryWrittenMany, MemoryWrittenOne,
+    MemoryCancelCheckResult, MemoryCap, MemoryChatNotice, MemoryChatNoticesParams,
+    MemoryChatNoticesResult, MemoryCheckCodeRefsParams, MemoryCheckCodeRefsResult,
+    MemoryCheckOutsideParams, MemoryCheckOutsideResult, MemoryCodeRef, MemoryCount,
+    MemoryCountsParams, MemoryCountsResult, MemoryCreateParams, MemoryDeleteParams,
+    MemoryDeletePreviewParams, MemoryDeletePreviewResult, MemoryDeletedItem, MemoryDeletedParams,
+    MemoryDeletedResult, MemoryDraft, MemoryDroppedLink, MemoryEditParams, MemoryEvidence,
+    MemoryFileChange, MemoryFileKind, MemoryGetStatusParams, MemoryGraphParams, MemoryGraphResult,
+    MemoryGroupParams, MemoryGuardCheck, MemoryHeadParams, MemoryHeadResult, MemoryHistoryParams,
+    MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom, MemoryLive,
+    MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryNoticeReason, MemoryNoticeState,
+    MemoryOrphans, MemoryOutsideChangeParams, MemoryOutsideChangeResult, MemoryOutsideEntry,
+    MemoryOutsideFault, MemoryOutsideFileParams, MemoryOutsideFileResult, MemoryPinParams,
+    MemoryProblem, MemoryProblemCode, MemoryReadFailed, MemoryReason, MemoryReasonKind,
+    MemoryRecheckParams, MemoryRef, MemoryRefAtCommit, MemoryRefAtTip, MemoryRefResult,
+    MemoryRefState, MemoryRefSymbol, MemoryRefTip, MemoryRefusal, MemoryRefusedData, MemoryRel,
+    MemoryRelink, MemoryRelinkParams, MemoryRestoreParams, MemoryRestorePreviewParams,
+    MemoryRestorePreviewResult, MemoryRevertParams, MemoryScope, MemoryScopeInfo,
+    MemoryScopesParams, MemoryScopesResult, MemorySeen, MemorySource, MemoryStartFreshParams,
+    MemoryState, MemoryStatus, MemoryUncheckedCause, MemoryUnexpected, MemoryVersion,
+    MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten, MemoryWrittenMany,
+    MemoryWrittenOne,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
@@ -270,6 +273,10 @@ pub mod method {
     pub const MEMORY_CANCEL_CHECK: &str = "memory.cancelCheck";
     /// The branch and commit a project is at (M4 CC6).
     pub const MEMORY_HEAD: &str = "memory.head";
+    /// How often recent tasks used a scope's memories (M4 CN1).
+    pub const MEMORY_COUNTS: &str = "memory.counts";
+    /// A chat's tasks that opened while memory was held or unavailable (M4 CN4).
+    pub const MEMORY_CHAT_NOTICES: &str = "memory.chatNotices";
     /// Notification: memory's status (M4 ST2).
     pub const MEMORY_STATUS: &str = "memory.status";
 }
