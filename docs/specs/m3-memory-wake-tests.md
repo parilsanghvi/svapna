@@ -872,7 +872,7 @@ Every [I] case also checks:
 
 **T-M3-78 The bound inside a tool call**
 - Verifies: PN4 (third bullet), UH3, MN7.
-- [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's reads. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
+- [I] mo with a view read held: at 4,999 ms, released, it gives the golden bytes; at 5,001 ms it gives TXT-OUT and the run goes on. The same for ma's read of the list of files; a title's read is T-M3-96's. The next mo, not held, works. A Stop during a held mo ends it as P1.5 S2 says, with no FC movement.
 - Runs: [I], PR2.
 - Automated: `k_open.rs`, `t54_a_view_that_failed`; `m_lost.rs`, `t74_a_call_is_judged_whole`, `t78_the_bound_inside_a_call` and `t78_a_stop_during_a_held_call`.
 
@@ -1040,6 +1040,7 @@ Every [I] case also checks:
 - [I] The title is the pinned commit's, whether the memory was edited before the declaration, after it, or after the close. `a < b & c` is sent unescaped. Under SH-ANY, a title with U+202E is left out of the stored record and of the event, with `id` and `scope` kept, and another id of the same call keeps its title.
 - [I] With memory `unavailable`, started fresh, or reads held at the close: titles declared earlier are present, the close is CLOSED and doesn't wait, FC doesn't move, and SEAM-MEMGATE sees no read at the close. For `finish_task`, Mark done and Close task.
 - [I] With the title's read held past the bound, or failing, at the declaration: the id is accepted, the answer, outcome and display are those of a declaration with its title, `title` is absent from the record and the event, and the call ends within PN4's bound.
+- [I] A Stop while the ids are still being judged: the call gets the text of one that didn't run and records nothing (T-M3-78). A Stop while a title is being read: every id has been judged, so the call ends `ok` with its usual answer, the id is recorded without a title, and `taskFinished` names it without one. Either way the run stops at once, with no further model request.
 - [I] Declared twice: the first title, and the second call reads no title. When the first title couldn't be read, there is none.
 - [I] Only the titles of newly accepted ids are read: none for a refused id.
 - [U] A stored record whose title fails `check_text` gives an event without it. A stored record of PR2's form, with no `title`, gives `id` and `scope`.

@@ -307,43 +307,56 @@ async fn t96_a_title_that_cannot_be_read() {
     }
 }
 
-/// T-M3-96, 78 (MA2, PN4): a Stop while a title is held ends the run at once, and the call's record is whole either way.
+/// T-M3-96, 78 (MA2, PN4, P1.5 S2): a Stop while the ids are being judged leaves the call not run and nothing recorded; one while a title is being read leaves the title out, and the call ends as it would have. Either way the run stops at once.
 #[tokio::test(flavor = "multi_thread")]
 async fn t96_a_stop_while_a_title_is_held() {
     let w = W::holding("title-stop", &mem(), &Opts::default()).await;
     let mut a = w.client().await;
-    let mut quickest = Duration::MAX;
-    for _ in 0..3 {
-        let chat = w.chat(&mut a, "pa").await;
-        w.run(&mut a, &chat).await;
-        let open = crate::support::gate();
-        let step = crate::support::Step::Gate(Arc::clone(&open));
-        let asked = w.tt.model_requests().len();
-        w.tt.push(turn(&[ma(&[A1])], "STOP").with_step(0, step));
-        let mut c = w.c().await;
-        let sent = c.say(&chat, "go").await;
-        c.answer(sent).await;
-        until("the request", || w.tt.model_requests().len() > asked).await;
-        w.steps.hold("PA/0d4vh8tr");
-        open.add_permits(1);
-        w.steps.held("PA/0d4vh8tr").await;
-        let began = Instant::now();
-        assert_eq!(c.on("chat.cancel", &chat).await["result"], json!({}));
-        w.quiet().await;
-        quickest = quickest.min(began.elapsed());
-        w.steps.release();
-        let got = results(&w, &chat);
-        assert_eq!(got.len(), 1);
-        let applied = json!([{ "id": A1, "scope": "project", "inRoot": true, "opened": false }]);
-        if got[0].outcome == "notRun" {
-            assert_eq!(got[0].memory, Value::Null);
-        } else {
-            assert_eq!(got[0].text, format!("{A1}: recorded"));
-            assert_eq!(got[0].memory["applied"], applied);
+    for (held, judged) in [("tree", false), ("PA/0d4vh8tr", true)] {
+        let mut quickest = Duration::MAX;
+        for _ in 0..3 {
+            let chat = w.chat(&mut a, "pa").await;
+            w.run(&mut a, &chat).await;
+            let open = crate::support::gate();
+            let step = crate::support::Step::Gate(Arc::clone(&open));
+            let asked = w.tt.model_requests().len();
+            w.tt.push(turn(&[ma(&[A1])], "STOP").with_step(0, step));
+            let mut c = w.c().await;
+            let sent = c.say(&chat, "go").await;
+            c.answer(sent).await;
+            until("the request", || w.tt.model_requests().len() > asked).await;
+            w.steps.hold(held);
+            open.add_permits(1);
+            w.steps.held(held).await;
+            let began = Instant::now();
+            assert_eq!(c.on("chat.cancel", &chat).await["result"], json!({}));
+            w.quiet().await;
+            quickest = quickest.min(began.elapsed());
+            w.steps.release();
+            assert_eq!(w.tt.model_requests().len(), asked + 1, "{held}");
+            let records = w.d().messages(&chat);
+            let state = records.iter().rfind(|r| r["type"] == "taskState");
+            assert_eq!(state.expect("a state")["state"], "stopped", "{held}");
+            let got = results(&w, &chat);
+            assert_eq!(got.len(), 1);
+            if judged {
+                let recorded = format!("{A1}: recorded");
+                assert_eq!(got[0].answer(), ("ok", recorded.as_str()));
+                assert_eq!(got[0].display, "memory_applied: 1 recorded");
+                let applied =
+                    json!([{ "id": A1, "scope": "project", "inRoot": true, "opened": false }]);
+                assert_eq!(got[0].memory["applied"], applied);
+            } else {
+                assert_eq!(got[0].outcome, "notRun");
+                assert_eq!((&got[0].memory, &got[0].at), (&Value::Null, &Value::Null));
+            }
+            a = w.client().await;
+            calls_and_fin(&w, &mut a, &chat, &[]).await;
+            let want = judged.then(|| json!([{ "id": A1, "scope": "project" }]));
+            assert_eq!(closed(&w, &chat).get("memories"), want.as_ref(), "{held}");
         }
-        a = w.client().await;
+        assert!(quickest < Duration::from_secs(4), "{held}: {quickest:?}");
     }
-    assert!(quickest < Duration::from_secs(4), "{quickest:?}");
     w.stop().await;
 }
 
