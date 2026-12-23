@@ -5,7 +5,7 @@ use svapna_protocol::{
     ChatEvent, GateCardAnswer, GateResult, StopReason, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
-use svapna_store::{ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
+use svapna_store::{Appended, ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
 
 use crate::copy;
 use crate::gate::{self, GateEnd};
@@ -74,7 +74,7 @@ pub fn repair_tail(
     chat: &ChatId,
     tail: &mut Tail,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     repair(store, chat, Target::Tail(tail), settings)
 }
 
@@ -86,7 +86,7 @@ pub fn repair_history(
     chat: &ChatId,
     history: &mut ChatHistory,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     repair(store, chat, Target::History(history), settings)
 }
 
@@ -105,16 +105,16 @@ struct Repairer<'a> {
     store: &'a Store,
     chat: &'a ChatId,
     target: Target<'a>,
-    stored: Vec<(u64, ChatEvent)>,
+    stored: Vec<(Appended, ChatEvent)>,
 }
 
 impl Repairer<'_> {
     fn put(&mut self, event: ChatEvent, stored_only: Map<String, Value>) -> Result<(), StoreError> {
         let mut body = record_body(&event, stored_only);
-        let seq = self.store.append_repair_quiet(self.chat, &body)?;
-        body.insert("seq".to_owned(), Value::from(seq));
+        let stored = self.store.append_repair_quiet(self.chat, &body)?;
+        body.insert("seq".to_owned(), Value::from(stored.seq));
         self.target.apply(&body);
-        self.stored.push((seq, event));
+        self.stored.push((stored, event));
         Ok(())
     }
 
@@ -348,7 +348,7 @@ fn repair_close(
     chat: &ChatId,
     target: Target<'_>,
     pending: &PendingClose,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     let tasks = store.read_tasks(chat)?;
     if !crate::task::has_mirror(&tasks, &pending.task_id, pending.seq)
         && let Some(mirror) = pending.mirror.clone()
@@ -431,7 +431,7 @@ fn repair(
     chat: &ChatId,
     target: Target<'_>,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     if let Some(pending) = target.tail().pending_close.clone() {
         return repair_close(store, chat, target, &pending);
     }
@@ -534,6 +534,7 @@ fn repair(
                     result: GateResult::CutOff,
                     layers: Vec::new(),
                     failed: None,
+                    failed_output: None,
                 },
                 Map::new(),
             )?;

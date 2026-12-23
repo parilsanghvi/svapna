@@ -423,7 +423,7 @@ impl Connection {
                 }
                 method::PROVIDER_HAS_KEY => self.has_key(id, params).await,
                 method::CHAT_DELETE => {
-                    let outcome = chats::delete(&self.shared, params.as_ref()).await;
+                    let outcome = chats::delete(&self.shared, self.conn, params.as_ref()).await;
                     self.reply_chat(id, method::CHAT_DELETE, outcome).await;
                 }
                 method::PERMISSION_ANSWER => {
@@ -653,8 +653,15 @@ impl Connection {
         };
         let shared = Arc::clone(&self.shared);
         let folder = params.folder.clone();
+        let conn = self.conn;
         let created = tokio::task::spawn_blocking(move || {
-            chats::create(&shared, &project_id, &folder, NewChatKind::Normal)
+            chats::create(
+                &shared,
+                &project_id,
+                &folder,
+                NewChatKind::Normal,
+                Some(conn),
+            )
         })
         .await;
         match created {

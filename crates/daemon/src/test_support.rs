@@ -301,9 +301,13 @@ impl TestDaemon {
 
     /// Publishes `event` as stored event `seq` of `chat` with a line that fails to serialize, so nothing is sent while `event` still updates the run state (perf Z5.5, Q9).
     pub fn publish_unserializable(&self, chat: &ChatId, seq: u64, event: &ChatEvent) {
+        let stored = svapna_store::Appended {
+            seq,
+            stored_at: None,
+        };
         self.shared
             .chats
-            .publish_as(chat, seq, event, &Unserializable);
+            .publish_as(chat, &stored, event, &Unserializable);
     }
 
     /// Calls `hook` on the blocking pool each time a new chat's folder exists but its first mode isn't decided yet (O8 F1, F7); only the first hook set counts.

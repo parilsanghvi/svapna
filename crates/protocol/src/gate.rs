@@ -325,6 +325,18 @@ pub struct TaskGate {
     pub surface: Option<GateSurface>,
 }
 
+/// The end of a failing check's output, cleaned and redacted (UI-2 GC4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct GateOutput {
+    /// At most its last 20 lines, and of those at most the last 2,000 characters.
+    pub text: String,
+    /// True when either limit dropped anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cut: Option<bool>,
+}
+
 /// What the gate card shows of the plan under `showPlan` (O3 E5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

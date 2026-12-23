@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use svapna_policy::ShellKind;
-use svapna_protocol::Secret;
+use svapna_protocol::{GateOutput, Secret};
 use svapna_winsys::job::KillOnCloseJob;
 use svapna_winsys::launch::{Launch, launch, process_exe_names};
 
@@ -288,6 +288,8 @@ pub struct CheckRun {
     pub job_empty: bool,
     /// The agent's copy of the output.
     pub output: String,
+    /// Its last lines for the gate card (UI-2 GC4).
+    pub end: Option<GateOutput>,
     /// The log's copy.
     pub log_text: String,
     /// From the shell's start to its end.
@@ -304,6 +306,7 @@ impl CheckRun {
             leftovers_stopped: false,
             job_empty: true,
             output: String::new(),
+            end: None,
             log_text: String::new(),
             duration: Duration::ZERO,
         }
@@ -336,6 +339,7 @@ pub fn run_check(req: &RunRequest<'_>) -> Result<CheckRun, StartRefusal> {
         leftovers_stopped: ran.leftovers,
         job_empty: ran.job_empty,
         output: ran.copies.model,
+        end: ran.copies.end,
         log_text: ran.copies.log,
         duration: ran.ran_for,
     })
@@ -595,6 +599,7 @@ fn empty_copies() -> Copies {
         model: NO_OUTPUT.to_owned(),
         log: String::new(),
         lossy: false,
+        end: None,
     }
 }
 
