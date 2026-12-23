@@ -1003,7 +1003,7 @@ Every [I] case also checks:
 - Verifies: RC6, A13, R16.
 - [U] For a PA node: PA's chats only; PB, no-project and onboarding tasks never take a place. For a user node: PA, PB and no-project tasks share one window, so 50 newer PB tasks push out a PA one for `7k2m9qxa` but not for `0d4vh8tr`.
 - [U] A task that opened a memory five times and listed it through three opens counts once for each kind. Showing in either `shown` list counts once as shown.
-- [U] Done and abandoned tasks count; a discarded or still open one doesn't. A deleted chat's records count while they are kept and stop when they go.
+- [U] Done and abandoned tasks count; a discarded or still open one doesn't. A deleted chat's records count for its project too, while they are kept, and stop when they go. Without a project in `deleted.json` they count for user memories only (T-M4-154 (c)).
 - Expect: the result is four numbers per node and no flag.
 - Runs: [U], PR2.
 - Automated: `p_pure.rs`, `t92_whose_tasks_and_what`.

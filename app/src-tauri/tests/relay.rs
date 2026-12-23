@@ -1746,8 +1746,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window.len(), relay.len());
     assert_eq!(
         relay.len(),
-        59,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 26 memory methods"
+        61,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 28 memory methods"
     );
     for m in [
         "permission.answer",
@@ -1809,7 +1809,7 @@ async fn t_p26_52_nothing_held_while_disconnected() {
     );
 }
 
-/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's 26 methods and answers as the daemon does; a method of a later part, the push itself and a misspelt one are refused.
+/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's 28 methods and answers as the daemon does; the push itself and a misspelt one are refused.
 #[tokio::test]
 async fn t_m4_22_memory_methods() {
     let d = D::start("m4r22");
@@ -1859,7 +1859,8 @@ async fn t_m4_22_memory_methods() {
         ("node", node.clone(), false),
         ("history", node.clone(), false),
         ("version", version, false),
-        ("deleted", user, true),
+        ("deleted", user.clone(), true),
+        ("counts", user, true),
         ("outsideChange", json!({}), false),
         ("outsideFile", json!({ "live": live, "path": "x" }), false),
         (
@@ -1921,16 +1922,7 @@ async fn t_m4_22_memory_methods() {
             }
         }
     }
-    for m in [
-        "counts",
-        "chatNotices",
-        "status",
-        "gc",
-        "write",
-        "Graph",
-        "graph ",
-        "",
-    ] {
+    for m in ["status", "gc", "write", "Graph", "graph ", ""] {
         let m = format!("memory.{m}");
         let e = r.relay.request(&m, json!({})).await.expect_err(&m);
         assert_eq!(
@@ -1945,9 +1937,18 @@ async fn t_m4_22_memory_methods() {
         assert_eq!(e.code, -32602, "{m}");
         assert_eq!(e.data, Some(json!({ "reason": "unknownProject" })), "{m}");
     }
+    let m = "memory.chatNotices";
+    let f = F0::new("m4r22");
+    let chat = self::create(&r, &f.repo).await;
+    let answer = r.relay.request(m, json!({ "chatId": chat })).await;
+    assert_eq!(answer.expect(m), json!({ "notices": [], "more": 0 }));
+    let nobody = json!({ "chatId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a" });
+    let e = r.relay.request(m, nobody).await.expect_err(m);
+    assert_eq!(e.code, -32602, "{m}");
+    assert_eq!(e.data, Some(json!({ "reason": "unknownChat" })), "{m}");
     let listed = svapna_app_lib::relay::ALLOWED_METHODS;
     let memory = listed.iter().filter(|m| m.starts_with("memory."));
-    assert_eq!(memory.count(), 26);
+    assert_eq!(memory.count(), 28);
 }
 
 /// T-M4-23 (M4 SV2, M4-A6): while a memory method is held, the relay and the daemon answer everything else.

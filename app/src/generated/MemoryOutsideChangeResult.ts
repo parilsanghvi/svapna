@@ -17,7 +17,7 @@ last?: string | null,
  */
 live: MemoryLive, 
 /**
- * The files that differ, by path; at most 1,000.
+ * The files that differ, the user scope's first, then by path; at most 1,000.
  */
 files: Array<MemoryOutsideEntry>, 
 /**

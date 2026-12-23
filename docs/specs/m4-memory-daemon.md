@@ -73,7 +73,7 @@ No new crate, store or knob. Nothing M4 keeps outlives the daemon.
 
 Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. Counts are numbers.
 
-- **WT1 Scope.** `MemoryScope` is `{ kind: "user" }` or `{ kind: "project", projectId }`. A project id svapna doesn't know is -32602 `unknownProject`, as in O1 P5. The exception is a project whose folder is in the trusted commit's tree and that has no readable record. Reads and writes both work, `projectPath` is absent, and CO1 gives `None`, so a new code reference is refused as M2-P1 says. `unknownProject` is for an id that fails P1.2 D4, or that has neither a record nor a folder in the tree.
+- **WT1 Scope.** `MemoryScope` is `{ kind: "user" }` or `{ kind: "project", projectId }`. A project id svapna doesn't know is -32602 `unknownProject`, as in O1 P5. The exception is a project whose folder is in the trusted commit's tree and that has no readable record. Reads and writes both work, `projectPath` is absent, and CO1 gives `None`, so a new code reference is refused as M2-P1 says. `unknownProject` is for an id that fails P1.2 D4, or that has neither a record nor a folder in the tree. `memory.counts` is the exception: it never reads memory (CN5), so it refuses only an id that fails P1.2 D4.
 - **WT2 Shared shapes.**
 
   | Type | Fields |
@@ -94,7 +94,7 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   - Closed values go out as M1's names, each a generated string union.
 - **WT3 Raw text.** Every string from memory goes out as stored. M4 never escapes or cuts a title, body or snippet. How the app must show them is DI.
 - **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
-- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` goes up once for each PR that merges on its own, to the next number at merge. Each PR lists its new wire names.
+- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. Each PR lists its new wire names.
 - **WT6 Limits for the app.** M2's SZ1 and SZ2 limits are exported as generated constants, as O1 P6 does, with a test that they equal `svapna-memory`'s.
 - **WT7 Form first.** A memory id, a commit or a closed value that hasn't its form is a plain -32602, before anything is read. No badly formed value reaches M1.
 
@@ -191,9 +191,9 @@ All of these need `held`; otherwise `notHeld`. While `starting`, accept, undo, s
 
 - **OC1 `memory.outsideChange { after? }`** returns `{ last?, live: MemoryLive, files, more, capped?, unexpected, unexpectedMore }` (Q20, P-S6).
   - svapna compares the trees of `last` and `live` itself, by path and blob id, under M1 E5's caps. There is no git diff, external diff or textconv (P-S18).
-  - `files` is every path that differs: `{ path, change, what, scope?, id?, title? }`. `change` is `added`, `removed` or `changed`. `what` is `memory`, `root`, `deletedEntry` or `bench`. `title` is the one in `live` if that file parses, else the one in `last`, else absent. Sorted by path, at most 1,000, then `more`.
+  - `files` is every path that differs: `{ path, change, what, scope?, id?, title? }`. `change` is `added`, `removed` or `changed`. `what` is `memory`, `root`, `deletedEntry` or `bench`. `title` is the one in `live` if that file parses, else the one in `last`, else absent. Sorted with the user scope's paths first, then by path, at most 1,000, then `more`.
   - `title` is sent only when it passes M2's `check_text(title, Line)`, is within M2 SZ1's title limit, and matches nothing on SL's list. If the list can't be built, no title is sent. Otherwise the card shows the path. This is M2's own rule for a problem's title, and M3 DV2's for the divider.
-  - With `after` (a path), the answer holds the next 1,000 files after it in path order, and `more` is the number still left.
+  - With `after` (a path), the answer holds the next 1,000 files after it in the same order, and `more` is the number still left.
   - A file under `bench/` keeps `what: bench`. V2.4 lists nothing from `bench/` (RD3), so M5 says on the card that svapna won't use it or show it.
   - `unexpected` lists entries outside the repo's layout, at most 100. It is `[{ path, cut }]`. Every path on the wire is cut at 1,024 bytes (ER5), and `cut` says so. Their content is never read (M1 E5).
   - A file that can't be read is still listed, with no title from it. A tree that is missing or damaged is `outsideUnreadable`. A tree over a cap is `capped`, never an error.
@@ -340,14 +340,14 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
 
 ## Use counts and chat notices (CN), PR3
 
-- **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. No flag or judgement is sent.
-- **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately.
+- **CN1 `memory.counts { scope }`** returns `{ tasks, items: [{ id, shown, listed, opened, declared }] }` (Q16 (a)). `tasks` is how many finished tasks were counted, at most 50. Each number is tasks, not calls. Memories with no use are left out. Ordered by id. A project's answer can hold ids of user memories its tasks used, since RC2's `opened` and `listed` carry no scope. The reader uses only the ids of the scope it asked for. No flag or judgement is sent.
+- **CN2 The window** is M3 RC6's, through the function M3 ships (IF3). For a user memory it covers every project, so a project page asks for the user scope separately. A deleted chat's tasks count for the project that `deleted.json`'s `projectId` names too (M3 RC6, P1.2 S41). Use counts are the field's only reader. Any other reader, V2.5's dreams and purge included, needs its own spec line.
 - **CN3 Read when asked.** The counts are worked out from `tasks.jsonl` on each call. There is no index or cache (P-S17). The app asks after first paint. A record that can't be read is skipped, with one diagnostics line per call, giving the number of records skipped.
 - **CN4 `memory.chatNotices { chatId }`** returns `{ notices: [{ taskId, state, reasonKind? }], more }`: the chat's tasks that opened while memory was `held` or `unavailable`, from their start records (M3 PN6), newest task first, at most 200. Records that can't be read are skipped as in CN3. `reasonKind` is one of M1's reason names or M3's `readFailed`, and the generated union holds both.
   - Tasks whose reason is `gitMissing` or `gitTooOld` are left out (P2's exception). So are `notReady` tasks: they ran without memory for one task, and nothing needs the user.
   - The app asks when it opens a chat and when a new task starts in it, and draws the one-line notice at that task (P2 (a)). For a chat with no task yet it uses ST2.
   - No chat event carries this (M3 PN6), so a notice survives a window reload.
-- **CN5 In every state.** CN1 and CN4 read task records, not memory, so they answer in every memory state. A chat with no tasks gives an empty list. An unknown chat is refused as `chat.get` refuses it.
+- **CN5 In every state.** CN1 and CN4 read task records, not memory, so they answer in every memory state. A chat with no tasks gives an empty list. An unknown chat is refused as `chat.get` refuses it. For `memory.counts`, a well-formed project id that no chat belongs to gives `{ tasks: 0, items: [] }`, never `unknownProject` and never a wait on memory.
 
 ## How the app must show it (DI), for M5
 
@@ -459,10 +459,10 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 - **M4-A17 Start fresh and check again** from each reason in M1 B1. After git is installed, with the search path changed after the daemon's start, check again gives `ok` with no restart. A `seen` that no longer holds is `notAllowed`, and nothing is moved.
 
 **PR3**
-- **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records.
+- **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records, which count for its project too.
 - **M4-A19 Notices.** Tasks opened while held and while unavailable are listed. Those with git missing or too old, and `notReady` ones, are not. Both PR3 methods answer while memory is held, unavailable and starting.
 
-**Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` one higher for each PR that merges on its own, and A1's golden verdict files unchanged.
+**Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` 11 (WT5), and A1's golden verdict files unchanged.
 
 ## Contradictions and gaps in the sources
 

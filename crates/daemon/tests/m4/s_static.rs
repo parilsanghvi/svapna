@@ -151,7 +151,7 @@ fn t21_one_way_in() {
     let others = named.iter().filter(|(path, _)| path != "memory/serve.rs");
     let serve = named.iter().find(|(path, _)| path == "memory/serve.rs");
     // `memory.cancelCheck` runs on the connection's own loop, so it is named outside the table, twice.
-    assert_eq!(serve.map(|(_, count)| *count), Some(25 + 2), "{named:?}");
+    assert_eq!(serve.map(|(_, count)| *count), Some(27 + 2), "{named:?}");
     let lib = std::fs::read_to_string(repo().join("crates/protocol/src/lib.rs")).expect("lib.rs");
     let all = lib
         .lines()
@@ -163,7 +163,7 @@ fn t21_one_way_in() {
                 .filter(|_| line.contains("\"memory."))
         })
         .collect();
-    assert_eq!(all.len(), 27, "{all:?}");
+    assert_eq!(all.len(), 29, "{all:?}");
     let text = sources("crates/daemon/src/memory");
     let (_, text) = text
         .iter()
@@ -221,6 +221,18 @@ fn t167_where_it_lives() {
         .collect();
     crates.retain(|name| name.contains("mem"));
     assert_eq!(crates, ["memory"]);
+    let counts = repo().join("crates/daemon/src/memory/tasks.rs");
+    let counts = std::fs::read_to_string(counts).expect("tasks.rs");
+    for word in [
+        "static ",
+        "Mutex",
+        "OnceLock",
+        "LazyLock",
+        "thread_local",
+        "RefCell",
+    ] {
+        assert!(!counts.contains(word), "kept between calls: {word}");
+    }
 }
 
 /// T-M4-40: the app's limits are memory's own.

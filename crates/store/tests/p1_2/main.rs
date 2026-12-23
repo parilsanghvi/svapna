@@ -6,6 +6,7 @@ mod support;
 mod chats;
 mod config;
 mod crash;
+mod deletes;
 mod git_seams;
 mod ids;
 mod jsonl;
