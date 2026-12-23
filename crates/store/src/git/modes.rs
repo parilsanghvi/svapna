@@ -3,10 +3,10 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use svapna_winsys::command::{JobCommand, Stdio};
 use svapna_winsys::fsinfo;
 
 use super::checkout_guard;
@@ -230,9 +230,9 @@ impl<'a> GuardedCall<'a> {
 
     fn stdout(&self) -> Stdio {
         if self.discards_stdout {
-            Stdio::null()
+            Stdio::Null
         } else {
-            Stdio::piped()
+            Stdio::Piped
         }
     }
 }
@@ -314,7 +314,7 @@ impl GuardedGit {
             .current_dir(&self.home);
         common_env(&mut cmd);
         no_outside_config(&mut cmd);
-        let out = run_capped(&mut cmd, None, Stdio::piped(), READ_TIMEOUT, None).ok()?;
+        let out = run_capped(&mut cmd, None, Stdio::Piped, READ_TIMEOUT, None).ok()?;
         out.ok.then(|| parse_version(&out.text())).flatten()
     }
 
@@ -366,7 +366,7 @@ impl GuardedGit {
         finished(run_capped(
             &mut cmd,
             None,
-            Stdio::piped(),
+            Stdio::Piped,
             WRITE_TIMEOUT,
             None,
         ))?;
@@ -422,7 +422,7 @@ impl GuardedGit {
         Session::start(&mut cmd, config)
     }
 
-    fn memory_command(&self, exe: &Path, repo: &Path) -> Result<Command, GitError> {
+    fn memory_command(&self, exe: &Path, repo: &Path) -> Result<JobCommand, GitError> {
         let work_dir = memory_tmp_dir(&self.home);
         if !work_dir.is_dir() {
             return Err(GitError::Io(io::Error::other(
@@ -542,7 +542,7 @@ fn git_dir_arg(git_dir: &Path) -> OsString {
 }
 
 /// G3's variables for both guarded modes, with git's messages in English.
-fn common_env(cmd: &mut Command) {
+fn common_env(cmd: &mut JobCommand) {
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -552,7 +552,7 @@ fn common_env(cmd: &mut Command) {
 }
 
 /// No system or global config or attributes (G4).
-fn no_outside_config(cmd: &mut Command) {
+fn no_outside_config(cmd: &mut JobCommand) {
     cmd.env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "NUL")
         .env("GIT_ATTR_NOSYSTEM", "1");
@@ -560,13 +560,13 @@ fn no_outside_config(cmd: &mut Command) {
 
 /// Runs a guarded command within G3's caps, with stdin closed unless there are bytes for it.
 fn run_capped(
-    cmd: &mut Command,
+    cmd: &mut JobCommand,
     stdin: Option<Vec<u8>>,
     stdout: Stdio,
     timeout: Duration,
     cancel: Option<&dyn Cancel>,
 ) -> Result<Out, Stopped> {
-    cmd.stdin(Stdio::null()).stdout(stdout);
+    cmd.stdin(Stdio::Null).stdout(stdout);
     let caps = Some(Caps {
         stdout: STDOUT_CAP,
         stderr: STDERR_CAP,
