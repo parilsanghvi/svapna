@@ -368,7 +368,7 @@ function gateEvents(): ChatEvent[] {
         : { type: "gateProgress", taskId: "t1", run: 2, layer: "completion" },
     ];
   }
-  if (scenario === "gate-card") {
+  if (scenario.startsWith("gate-card")) {
     return [
       ...start,
       ...finishTask(2, true),
@@ -381,6 +381,14 @@ function gateEvents(): ChatEvent[] {
         plan: "unavailable",
       },
       { type: "taskState", taskId: "t1", state: "waiting" },
+      ...Array.from(
+        { length: scenario === "gate-card-far" ? 60 : 0 },
+        (_, i): ChatEvent => ({
+          type: "harnessNote",
+          taskId: "t1",
+          text: `Note ${String(i + 1)}`,
+        }),
+      ),
     ];
   }
   const done = (taskId: string, gate: TaskGate): ChatEvent => ({
@@ -1012,7 +1020,7 @@ class MockRelay implements Relay {
   private onBatch: ((batch: EventBatch) => void) | null = null;
   private batchId = 1;
 
-  private push(items: BatchItem[]): void {
+  push(items: BatchItem[]): void {
     this.onBatch?.({ batchId: this.batchId++, items });
   }
 
@@ -1253,7 +1261,18 @@ const root = document.getElementById("root");
 if (root === null) {
   throw new Error("preview/index.html has no #root element");
 }
-const store = new AppStore(new MockRelay());
+const relay = new MockRelay();
+const store = new AppStore(relay);
+// Lets a layout check deliver a notification, or c1's next event, in the middle of its steps.
+Object.assign(window, {
+  pushToApp: (method: string, params: unknown) => {
+    relay.push([note(method, params)]);
+  },
+  pushEvent: (event: ChatEvent) => {
+    const seq = (store.getSnapshot().views.c1?.lastSeq ?? 0) + 1;
+    relay.push([note("chat.event", { chatId: "c1", seq, event })]);
+  },
+});
 createRoot(root).render(<App store={store} />);
 if (!["empty", "key", "died"].includes(scenario)) {
   window.setTimeout(() => {

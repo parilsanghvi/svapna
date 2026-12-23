@@ -503,6 +503,31 @@ export function indText(root: ParentNode = document): string {
   return ind(root).textContent.replace(/…$/u, "");
 }
 
+export function modeItems(): HTMLButtonElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLButtonElement>(
+      '.composer [role="menu"] [role="menuitemradio"]',
+    ),
+  );
+}
+
+// UI-1 MO4: a click on the indicator opens the menu, unless it is open, and a click on `label`'s item chooses it.
+export async function pickMode(
+  label: "Ask" | "Accept edits" | "Auto",
+): Promise<void> {
+  if (modeItems().length === 0) {
+    await click(ind());
+  }
+  await click(
+    must(modeItems().find((b) => b.textContent.startsWith(`${label}:`))),
+  );
+}
+
+export async function closeMenu(): Promise<void> {
+  await click(ind());
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+}
+
 export function notice(root: ParentNode = document): HTMLDialogElement | null {
   return (
     Array.from(root.querySelectorAll<HTMLDialogElement>("dialog[open]")).find(
