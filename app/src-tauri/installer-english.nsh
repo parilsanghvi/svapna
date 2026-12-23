@@ -1,4 +1,4 @@
-; Tauri 2.13's English installer strings (tauri-bundler 2.11.0), with only deleteAppData relabelled (launcher spec L5).
+; Tauri 2.13's English installer strings (tauri-bundler 2.11.1), with only deleteAppData relabelled (launcher spec L5).
 LangString addOrReinstall ${LANG_ENGLISH} "Add/Reinstall components"
 LangString alreadyInstalled ${LANG_ENGLISH} "Already Installed"
 LangString alreadyInstalledLong ${LANG_ENGLISH} "${PRODUCTNAME} ${VERSION} is already installed. Select the operation you want to perform and click Next to continue."

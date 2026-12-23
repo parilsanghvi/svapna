@@ -162,7 +162,12 @@ fn a12_gc_ended_while_git_runs() {
     assert_eq!(child.next(), "opened");
     assert_eq!(child.next(), "passing");
     wait_until("git holds a lock", || lock.exists());
-    for name in ["gc.pid", "packed-refs.lock", "packed-refs.new"] {
+    for name in [
+        "gc.pid",
+        "gc.pid.lock",
+        "packed-refs.lock",
+        "packed-refs.new",
+    ] {
         put(&lab.repo().join(name), "");
     }
     drop(child);
