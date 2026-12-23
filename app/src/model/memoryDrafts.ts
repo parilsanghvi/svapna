@@ -350,9 +350,9 @@ export function isChanged(d: Draft): boolean {
   return FIELDS[d.page.form].some((f) => !sameField(f, d.start, d.now));
 }
 
-// FM6: a form that was only looked at leaves no draft behind.
+// FM6, FM9: a form that was only looked at leaves no draft behind; one whose save was lost does.
 export function isKept(d: Draft, saving: string | null): boolean {
-  return isChanged(d) || d.lost || d.key === saving;
+  return isChanged(d) || d.lost || d.notice === "lost" || d.key === saving;
 }
 
 // FM7, FM9: the fields that show what is stored now.

@@ -437,7 +437,6 @@ function Details({ node }: { node: MemoryNode }) {
   );
 }
 
-// ND1 for the memory as it is; ND7 for a version, which has no history, check or "Linked from".
 // ND7: the version on the page, as a form (DR5).
 function RestoreButton({
   store,
@@ -588,6 +587,7 @@ function TopButtons({
   );
 }
 
+// ND1 for the memory as it is; ND7 for a version, which has no history, check or "Linked from".
 export function OneMemory({
   store,
   visit,
