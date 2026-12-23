@@ -50,7 +50,7 @@ async fn u71_a_project_being_set_up() {
     assert_eq!(r["deleted"], true, "the set-up chat is gone: {r}");
 }
 
-/// U2-71: once the project has settings the unused chat goes, though the onboarding chat is still listed.
+/// U2-71, 86: once the project has settings the unused chat goes, though the onboarding chat is still listed; the onboarding run was sent no new field.
 #[tokio::test]
 async fn u71_settings_saved() {
     let l = L::new("u71s");
@@ -68,6 +68,7 @@ async fn u71_settings_saved() {
     let r = leave(&mut c, &unused).await;
     assert_eq!(r["deleted"], true, "{r}");
     assert_eq!(leave(&mut c, &set_up).await, stays(), "never this kind");
+    crate::body::body(&l.d.tt.requests(), &l.d.messages(&set_up));
 }
 
 /// U2-71: a set-up started at the same moment as the delete: never both a set-up that had started and a chat that then went.

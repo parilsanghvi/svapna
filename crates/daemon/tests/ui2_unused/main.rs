@@ -11,6 +11,8 @@
 
 mod a_goes;
 mod b_stays;
+#[path = "../ui2/body.rs"]
+mod body;
 mod c_at_once;
 mod d_open;
 mod e_copy;
