@@ -1,5 +1,11 @@
 // The permission card and init offer inline in the chat, their keys, and the folded lines (P2.6 P1 to P9).
-import { type RefObject, useEffect, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { DiffEntry } from "../generated/DiffEntry";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PromptStop } from "../generated/PromptStop";
@@ -429,13 +435,11 @@ function Body({
   chatId,
   row,
   workspace,
-  inAuto,
 }: {
   store: AppStore;
   chatId: string;
   row: AskRow;
   workspace: string | undefined;
-  inAuto: boolean;
 }) {
   if (row.offer === "init") {
     const [a, git, b, end] = CARD_COPY.initWhere;
@@ -488,15 +492,6 @@ function Body({
           script={script}
         />
       ))}
-      {row.alwaysAllow !== null && choicesFor(row).includes("alwaysAllow") && (
-        <div className="ask-rule">
-          {CARD_COPY.rule}{" "}
-          <code>
-            <Escaped text={row.alwaysAllow} />
-          </code>
-          {inAuto && <> {AUTO_COPY.ruleInAuto}</>}
-        </div>
-      )}
     </>
   );
 }
@@ -561,6 +556,58 @@ function Folded({
   );
 }
 
+const PIN_ROOM_LINES = 4;
+const PIN_RULE_LINES = 2;
+
+function lineHeight(el: Element): number {
+  const { lineHeight: line, fontSize } = getComputedStyle(el);
+  return parseFloat(line) || parseFloat(fontSize) * 1.5;
+}
+
+// UI-3 NL5a: a card taller than the chat's view pins its buttons and rule while four lines are left above them.
+function usePinned(
+  card: RefObject<HTMLElement | null>,
+  foot: RefObject<HTMLElement | null>,
+  live: boolean,
+): boolean {
+  const [pinned, setPinned] = useState(false);
+  useLayoutEffect(() => {
+    const [cardEl, footEl] = [card.current, foot.current];
+    const pane = cardEl?.closest(".rows");
+    if (
+      cardEl === null ||
+      footEl === null ||
+      pane == null ||
+      typeof ResizeObserver === "undefined"
+    ) {
+      return undefined;
+    }
+    const measure = () => {
+      const rule = footEl.querySelector(".ask-rule");
+      const ruleNow = rule?.clientHeight ?? 0;
+      const ruleWhole = rule?.scrollHeight ?? 0;
+      const rulePinned =
+        rule === null
+          ? 0
+          : Math.min(ruleWhole, PIN_RULE_LINES * lineHeight(rule));
+      const whole = cardEl.offsetHeight - ruleNow + ruleWhole;
+      const room =
+        pane.clientHeight - (footEl.offsetHeight - ruleNow + rulePinned);
+      const line = lineHeight(cardEl.querySelector(".ask-block") ?? cardEl);
+      setPinned(whole > pane.clientHeight && room >= PIN_ROOM_LINES * line);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    for (const el of [pane, cardEl, footEl]) {
+      watch.observe(el);
+    }
+    return () => {
+      watch.disconnect();
+    };
+  }, [card, foot, live]);
+  return pinned && live;
+}
+
 export function AskView({
   store,
   chatId,
@@ -578,6 +625,9 @@ export function AskView({
   const connected = useAppState(store, (s) => s.connection === "connected");
   const workspace = useAppState(store, (s) => s.workspacePaths[chatId]);
   const inAuto = useAppState(store, () => store.raisedInAuto(chatId, row.seq));
+  const card = useRef<HTMLDivElement>(null);
+  const foot = useRef<HTMLDivElement>(null);
+  const pinned = usePinned(card, foot, live);
   if (row.status.state !== "waiting") {
     return <Folded store={store} chatId={chatId} row={row} />;
   }
@@ -587,34 +637,45 @@ export function AskView({
   const chosen = answer?.choice ?? null;
   return (
     <div
+      ref={card}
       className={chosen === null ? "row ask-card" : "row ask-card pending"}
       data-ask-live={row.askId}
       data-card={row.id}
       tabIndex={-1}
     >
-      <Body
-        store={store}
-        chatId={chatId}
-        row={row}
-        workspace={workspace}
-        inAuto={inAuto}
-      />
-      <div className="actions">
-        {choicesFor(row).map((choice) => (
-          <Button
-            key={choice}
-            kind={choice === "allowOnce" ? "accent" : "secondary"}
-            disabled={!connected || chosen !== null}
-            aria-pressed={chosen === choice}
-            onClick={() => {
-              void store.answer(chatId, row.askId, choice);
-            }}
-          >
-            {label(row, choice)} <span className="hint">{KEY_OF[choice]}</span>
-          </Button>
-        ))}
+      <Body store={store} chatId={chatId} row={row} workspace={workspace} />
+      <div ref={foot} className={pinned ? "ask-foot pinned" : "ask-foot"}>
+        {row.offer !== "init" &&
+          row.alwaysAllow !== null &&
+          choicesFor(row).includes("alwaysAllow") && (
+            <div className="ask-rule">
+              {CARD_COPY.rule}{" "}
+              <code>
+                <Escaped text={row.alwaysAllow} />
+              </code>
+              {inAuto && <> {AUTO_COPY.ruleInAuto}</>}
+            </div>
+          )}
+        <div className="actions">
+          {choicesFor(row).map((choice) => (
+            <Button
+              key={choice}
+              kind={choice === "allowOnce" ? "accent" : "secondary"}
+              disabled={!connected || chosen !== null}
+              aria-pressed={chosen === choice}
+              onClick={() => {
+                void store.answer(chatId, row.askId, choice);
+              }}
+            >
+              {label(row, choice)}{" "}
+              <span className="hint">{KEY_OF[choice]}</span>
+            </Button>
+          ))}
+        </div>
+        {answer?.error != null && (
+          <div className="ask-error">{answer.error}</div>
+        )}
       </div>
-      {answer?.error != null && <div className="ask-error">{answer.error}</div>}
     </div>
   );
 }
