@@ -193,6 +193,7 @@ Written from Z3.1 to Z3.7 with Paril's call 1: call 3 is always `rev-list --igno
 **T-PERF-34 Refusals, timeouts and missing git**
 - Covers: Z3.1, Z3.6, S28, S33, S39. [I] `p1_2/git_seams.rs` rows.
 - Rows: dubious ownership (Recorder `refuse`): `Refused`, not `NotRepo`; SPY `hang` on `rev-parse` and on `rev-list` with a 3 s timeout: `Refused { timeout: true }`, child gone; SPY `hang` on `worktree` in a linked worktree: the same; git `None`: `Missing`.
+- Each hung call returns in under 15 s (raised from 8 s, 22 Dec 2026). That limit is checked only at full strength (`SVAPNA_TESTS_FULL` exactly `1`; P1.0 C24.23, T-P1.0-368). The 3 s timeout and `Refused { timeout: true }` are checked on every run.
 
 **T-PERF-35 Nothing written in the repo**
 - Covers: Z3.6, N1. [I] same module.
