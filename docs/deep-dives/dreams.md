@@ -149,7 +149,7 @@ Web pages, MCP results, command output, pasted text and repo text never support 
 - **`result.json` is a redo log of changes, never of file contents.** It is written whole (temp file, flush, rename) before anything moves. Each change has a key made from its content (node, day, task), so applying it twice does nothing. Watermarks only move forward.
 - **Every other writer** of these files (`/remember`, drop, reject, chat delete) uses the same keyed changes, so a paused dream never overwrites what the user did meanwhile.
 - **Order:** `result.json` is durable, then M1's own transaction moves `live` through M1's API, then the other stores are applied, then `applied` is written. An applied run is never replayed, so a deleted chat's candidates can't come back.
-- **An interrupted run** is finished or dropped at daemon start, right after memory's own repair and before any task, memory write or chat delete. It runs when memory is ok or on hold, and waits only while it is unavailable. It looks for the dream's commit from the last commit svapna wrote or the user acknowledged, never from an unacknowledged `live`.
+- **An interrupted run** is finished at daemon start if its commit was made; otherwise it is opened again with its stored model answers (settled by Fable in the D1 spec, open to veto), right after memory's own repair and before any task, memory write or chat delete. It runs when memory is ok or on hold, and waits while memory is unavailable, or on hold with no sign yet of the dream's commit. A run that changed no memory doesn't wait. It looks for the dream's commit from the last commit svapna wrote or the user acknowledged, never from an unacknowledged `live`.
 - **What the user did during a pause** is checked again under the write lock: an item whose waiting instruction was dropped or whose chat was deleted is left out.
 - **"Did this dream happen?"** Yes, if a commit that svapna wrote with the trailer `Svapna-Dream-Run: <runId>` is reachable from that last known commit. A dream that changes no memory makes no commit, and its commit point is the rename of `result.json`, made under memory's write lock after checking that `live` is still its base.
 - **If the user edits memory during the run:** all zero-token steps run again on the new base with the stored model answers, and any node the user touched is left out, with its events. **If memory goes on hold or becomes unavailable,** the run stops, keeps its folder and resumes after the user has answered.
@@ -447,4 +447,30 @@ Run on 22 Dec 2026 on `gemini-helium`: 12 learnings from the November spike that
 
 **Settled by Fable, open to veto:** a behaviour memory names the situation where it applies, or it is rejected as not useful. Any response it suggests is worded as something to consider.
 
-**Open:** whether to build Stage B now, with the five trial nights as the next gate (recommended by Fable), or to run another round first. In the trial nights Paril would mark each night's candidates before seeing the outcome.
+**Decided by Paril, 22 Dec 2026:** the debate design is accepted. Stage B is built after V2.4, because both need the one build slot, and the five trial nights are the next gate. Paril marks each night's candidates before seeing the outcome. Specs are written and reviewed meanwhile.
+
+## 18. Answers on the specs, 23 Dec 2026
+
+Paril answered the 21 questions that the twelve specs left open. Where they differ from the sections above, these count. The rules are in the specs.
+
+| What | Answer | Spec |
+|---|---|---|
+| A correction said once (Q5) | One mention is enough for a preference or convention, when typed words correct something the agent did. The debate and three days on the bench stay | D5 SO8 |
+| A part of a chat that can't be read (S8) | Skipped after three nights, and the note says so | D4 RD6 |
+| A `/remember` no dream has looked at | Shown to the agent for 7 days, then on screen only | D9 SL9 |
+| A fading memory used in a task with no verdict | That use saves it, except after the user contradicted it | D7 FA2 |
+| A memory hidden for stale code (S9) | Comes back by itself when a file is found again | D7 ST4 |
+| "Delete forever" (Q19) | Rewrites svapna's own line of history only | D12 WH1, HO2 |
+| Keeping the PC awake (Q13) | The user's choice, off unless ticked. Without it a dream runs at a quiet time or, from 05:00 on, while svapna is open | D6 S8, P4 |
+| The morning note (Q16) | Its questions come the next day only, never on the day of the run | D10a NO7 |
+| `/dream now` on battery | It runs | D6 N1 |
+| Starting with Windows | On and off together with dreams | D6 L1 |
+| When the user is asked (Q14) | At the first start, as part of setup | D10a CO1 |
+| The settings (Q14) | At the foot of the Dreams page | D10b CS3 |
+| Whether dreams help (Q11) | Shown to users too, on the Dreams page | D8 SH3, D10b DP6 |
+| Damaged dream files | A button "Start dreams fresh". The old files are set aside and deleted after 30 days | D1 SF, D10b RU6 |
+| The five trial nights (section 17) | They work on a separate copy, and pass by D5's rule | D6 T2, D5 TN2 |
+| The golden set | Passes by D11's rule, and a live run may cost about $2.50 | D11 MT4, RU2 |
+| The words the agent reads | Approved as written | D3 WK, D9 TX |
+
+Still with Paril: whether "Delete forever" names other memories that rest on the same sentence (D12-P3), the golden set's answers (D11-P1), and the words of the screens, with screenshots.

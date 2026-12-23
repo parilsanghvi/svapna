@@ -10,7 +10,7 @@ use crate::fix::*;
 use crate::nodes::{PA, PB, Rng, id};
 use crate::w::*;
 
-const GOLDEN_IN_PA: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.
+const GOLDEN_IN_PA: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. Open one with memory_open when it fits the task. If a memory shaped your work, call memory_applied with its id before finish_task. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.
 <memory-root>
 About the user:
 - 7k2m9qxa: Prefers small commits | One change per commit, short messages. | open when: committing
@@ -30,27 +30,26 @@ pub fn hostile() -> Files {
     mem().with(|t| t.edit("PA/nodes/0d4vh8tr", |n| FORGED.clone_into(&mut n.title)))
 }
 
-/// T-M3-21 (RS1, RS3 to RS6): the section's exact bytes in PR1's form, for both scopes, for the user's alone and for the project's alone.
+/// T-M3-21 (RS1, RS3 to RS6): the section's exact bytes, for both scopes, for the user's alone and for the project's alone.
 #[tokio::test(flavor = "multi_thread")]
 async fn t21_golden() {
     let u = U::of("golden", &mem());
     let in_pa = u.open(PA, 2_000).await.section;
     assert_eq!(in_pa, GOLDEN_IN_PA);
-    assert_eq!(in_pa.len(), 642);
+    assert_eq!(in_pa.len(), 773);
     assert_eq!(mem_in_pa(), GOLDEN_IN_PA, "the test's own builder");
-    assert!(!in_pa.contains("memory_open") && !in_pa.contains("memory_applied"));
 
     let (head, _) = GOLDEN_IN_PA.split_once("About this project:").expect("two");
     let alone = u.open(PN, 2_000).await.section;
     assert_eq!(alone, format!("{head}</memory-root>"));
-    assert_eq!(alone.len(), 395);
+    assert_eq!(alone.len(), 526);
 
     let (head, rest) = GOLDEN_IN_PA.split_once(USER).expect("two");
     let (_, project) = rest.split_once(PROJECT).expect("two");
     let u = U::of("golden-p", &mem_p());
     let alone = u.open(PA, 2_000).await.section;
     assert_eq!(alone, format!("{head}{PROJECT}{project}"));
-    assert_eq!(alone.len(), 439);
+    assert_eq!(alone.len(), 570);
 }
 
 /// T-M3-23 (RS1, Q24): the two roots' entries and nothing of any other project, folder, bench, tombstone or commit.
@@ -134,6 +133,7 @@ async fn t25_the_reads() {
     u.open(PA, 2_000).await;
     let want = [
         "check",
+        "tree",
         "user/root",
         "PA/root",
         "user/7k2m9qxa",
@@ -348,12 +348,12 @@ async fn t32_the_fixed_part_and_the_caps() {
         false,
     );
     let fixed = HEADING.len() + both.len() - 2 * "-\n".len();
-    assert_eq!(fixed, 241);
+    assert_eq!(fixed, 372);
     let opened = U::of("caps", &mem_cap()).open(PA, 2_000).await;
     assert!(!opened.start.cut);
     let count = opened.start.shown.user.len() + opened.start.shown.project.len();
     assert_eq!(count, 30);
-    assert_eq!(HEADING.len() + opened.section.len(), 241 + 1_800 + 3_600);
+    assert_eq!(HEADING.len() + opened.section.len(), 372 + 1_800 + 3_600);
     let sent = format!("{HEADING}{}", opened.section);
-    assert_eq!(estimate_text(&sent), 1_881);
+    assert_eq!(estimate_text(&sent), 1_924);
 }

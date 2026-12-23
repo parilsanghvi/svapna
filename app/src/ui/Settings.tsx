@@ -1,5 +1,5 @@
 // A project's settings page: its checks, review, new chats and rules, edited as a draft and saved whole (O9 S).
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { ChatMode } from "../generated/ChatMode";
 import type { Escalation } from "../generated/Escalation";
@@ -24,19 +24,22 @@ import {
   MODE_LABEL,
   ONBOARDING_COPY,
   REVIEW_LABEL,
+  RULES_LIST_COPY,
   SETTINGS_COPY,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf, projectPathOf } from "./Chrome";
+import { HeldConfig } from "./HeldConfig";
+import { Button } from "./parts/Button";
+import { Entry, EntryForm, useRowFocus } from "./parts/Entry";
 import {
   Choice,
   FieldError,
+  FieldGroup,
   NumberField,
   TextField,
-  useRowFocus,
-} from "./Fields";
-import { HeldConfig } from "./HeldConfig";
+} from "./parts/Field";
 import { RulesSection } from "./RulesList";
 import { CopyButton } from "./Workspace";
 
@@ -92,8 +95,7 @@ function Checks({
     edit({ [list]: next });
   };
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
+    <FieldGroup title={title} ref={ref}>
       {checks.map((check, i) => {
         const at = `${list}[${String(i)}]`;
         const patch = (p: Partial<ProjectCheck>) => {
@@ -108,7 +110,47 @@ function Checks({
           put(moved(checks, i, to));
         };
         return (
-          <div key={i} className="check-row">
+          <EntryForm
+            key={i}
+            actions={
+              <>
+                <Button
+                  kind="ghost"
+                  data-focus={`up-${String(i)}`}
+                  disabled={i === 0}
+                  onClick={() => {
+                    move(i - 1, "up");
+                  }}
+                >
+                  {SETTINGS_COPY.up}
+                </Button>
+                <Button
+                  kind="ghost"
+                  data-focus={`down-${String(i)}`}
+                  disabled={i === checks.length - 1}
+                  onClick={() => {
+                    move(i + 1, "down");
+                  }}
+                >
+                  {SETTINGS_COPY.down}
+                </Button>
+                <Button
+                  kind="ghost"
+                  data-focus={`remove-${String(i)}`}
+                  onClick={() => {
+                    focusRow(
+                      `remove-${String(i)}`,
+                      `remove-${String(i - 1)}`,
+                      "add",
+                    );
+                    put(checks.filter((_, j) => j !== i));
+                  }}
+                >
+                  {SETTINGS_COPY.remove}
+                </Button>
+              </>
+            }
+          >
             <TextField
               label={SETTINGS_COPY.name}
               value={check.name}
@@ -144,51 +186,11 @@ function Checks({
                 patch({ timeoutMinutes });
               }}
             />
-            <div className="row-buttons">
-              <button
-                type="button"
-                className="ghost"
-                data-focus={`up-${String(i)}`}
-                disabled={i === 0}
-                onClick={() => {
-                  move(i - 1, "up");
-                }}
-              >
-                {SETTINGS_COPY.up}
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                data-focus={`down-${String(i)}`}
-                disabled={i === checks.length - 1}
-                onClick={() => {
-                  move(i + 1, "down");
-                }}
-              >
-                {SETTINGS_COPY.down}
-              </button>
-              <button
-                type="button"
-                className="ghost"
-                data-focus={`remove-${String(i)}`}
-                onClick={() => {
-                  focusRow(
-                    `remove-${String(i)}`,
-                    `remove-${String(i - 1)}`,
-                    "add",
-                  );
-                  put(checks.filter((_, j) => j !== i));
-                }}
-              >
-                {SETTINGS_COPY.remove}
-              </button>
-            </div>
-          </div>
+          </EntryForm>
         );
       })}
       <FieldError text={errorAt(list)} />
-      <button
-        type="button"
+      <Button
         data-focus="add"
         onClick={() => {
           focusRow(`name-${String(checks.length)}`);
@@ -204,8 +206,8 @@ function Checks({
         }}
       >
         {SETTINGS_COPY.add}
-      </button>
-    </div>
+      </Button>
+    </FieldGroup>
   );
 }
 
@@ -229,11 +231,27 @@ function Globs({
     edit({ [list]: next });
   };
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
-      {help !== undefined && <p className="help">{help}</p>}
+    <FieldGroup title={title} help={help} ref={ref}>
       {globs.map((glob, i) => (
-        <div key={i} className="glob-row">
+        <Entry
+          key={i}
+          actions={
+            <Button
+              kind="ghost"
+              data-focus={`remove-${String(i)}`}
+              onClick={() => {
+                focusRow(
+                  `remove-${String(i)}`,
+                  `remove-${String(i - 1)}`,
+                  "add",
+                );
+                put(globs.filter((_, j) => j !== i));
+              }}
+            >
+              {SETTINGS_COPY.remove}
+            </Button>
+          }
+        >
           <TextField
             label={title}
             hideLabel
@@ -244,22 +262,10 @@ function Globs({
               put(globs.map((g, j) => (j === i ? value : g)));
             }}
           />
-          <button
-            type="button"
-            className="ghost"
-            data-focus={`remove-${String(i)}`}
-            onClick={() => {
-              focusRow(`remove-${String(i)}`, `remove-${String(i - 1)}`, "add");
-              put(globs.filter((_, j) => j !== i));
-            }}
-          >
-            {SETTINGS_COPY.remove}
-          </button>
-        </div>
+        </Entry>
       ))}
       <FieldError text={errorAt(list)} />
-      <button
-        type="button"
+      <Button
         data-focus="add"
         onClick={() => {
           focusRow(`glob-${String(globs.length)}`);
@@ -267,8 +273,8 @@ function Globs({
         }}
       >
         {SETTINGS_COPY.add}
-      </button>
-    </div>
+      </Button>
+    </FieldGroup>
   );
 }
 
@@ -306,22 +312,21 @@ export function DefaultMode({
         options={choices}
         value={value}
         error={error}
+        help={auto && off ? SETTINGS_COPY.autoOff : undefined}
         onPick={(mode) => {
           store.pickDefaultMode(projectId, mode);
         }}
       />
-      {auto && off && <p className="help">{SETTINGS_COPY.autoOff}</p>}
       {auto && !off && !accepted && (
         <p className="help">
           {SETTINGS_COPY.autoNotice}{" "}
-          <button
-            type="button"
+          <Button
             onClick={() => {
               store.openProjectNotice(projectId, false);
             }}
           >
             {SETTINGS_COPY.readNotice}
-          </button>
+          </Button>
         </p>
       )}
     </>
@@ -338,17 +343,15 @@ export function RetriesField({
   onChange: (value: number) => void;
 }) {
   return (
-    <>
-      <NumberField
-        label={SETTINGS_COPY.gateRetries}
-        value={value}
-        min={0}
-        max={MAX_GATE_RETRIES}
-        error={error}
-        onChange={onChange}
-      />
-      <p className="help">{SETTINGS_COPY.retriesHelp}</p>
-    </>
+    <NumberField
+      label={SETTINGS_COPY.gateRetries}
+      value={value}
+      min={0}
+      max={MAX_GATE_RETRIES}
+      error={error}
+      help={SETTINGS_COPY.retriesHelp}
+      onChange={onChange}
+    />
   );
 }
 
@@ -382,16 +385,14 @@ export function ReviewField({
   onPick: (value: ReviewLevel) => void;
 }) {
   return (
-    <>
-      <Choice
-        label={SETTINGS_COPY.reviewMinimum}
-        options={options(REVIEW_LABEL)}
-        value={value}
-        error={error}
-        onPick={onPick}
-      />
-      <p className="help">{SETTINGS_COPY.reviewHelp}</p>
-    </>
+    <Choice
+      label={SETTINGS_COPY.reviewMinimum}
+      options={options(REVIEW_LABEL)}
+      value={value}
+      error={error}
+      help={SETTINGS_COPY.reviewHelp}
+      onPick={onPick}
+    />
   );
 }
 
@@ -408,16 +409,15 @@ function RunAgain({
   const connected = useAppState(store, (s) => s.connection === "connected");
   const call = useAppState(store, () => store.onboardingCall(projectId));
   return (
-    <div className="field">
-      <button
-        type="button"
+    <div className="field-group">
+      <Button
         disabled={!connected || call.busy}
         onClick={() => {
           void store.startOnboarding(projectId, folder);
         }}
       >
         {ONBOARDING_COPY.again}
-      </button>
+      </Button>
       <FieldError text={call.error} />
       <p className="help">{ONBOARDING_COPY.againHelp}</p>
     </div>
@@ -447,7 +447,9 @@ function ConfigFields({
   return (
     <>
       <section>
-        <h2>{SETTINGS_COPY.checks}</h2>
+        <h2 data-section="checks" tabIndex={-1}>
+          {SETTINGS_COPY.checks}
+        </h2>
         <Checks
           list="test"
           title={SETTINGS_COPY.tests}
@@ -481,14 +483,12 @@ function ConfigFields({
           oneLine={false}
           value={config.criteria}
           error={errorAt("criteria")}
+          count={SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
+          help={SETTINGS_COPY.criteriaHelp}
           onChange={(criteria) => {
             edit({ criteria });
           }}
         />
-        <p className="help count">
-          {SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
-        </p>
-        <p className="help">{SETTINGS_COPY.criteriaHelp}</p>
         <Globs
           list="testFiles"
           title={SETTINGS_COPY.testFiles}
@@ -509,7 +509,9 @@ function ConfigFields({
         )}
       </section>
       <section>
-        <h2>{SETTINGS_COPY.review}</h2>
+        <h2 data-section="review" tabIndex={-1}>
+          {SETTINGS_COPY.review}
+        </h2>
         <Globs
           list="criticalPaths"
           title={SETTINGS_COPY.criticalPaths}
@@ -527,7 +529,9 @@ function ConfigFields({
         />
       </section>
       <section>
-        <h2>{SETTINGS_COPY.newChats}</h2>
+        <h2 data-section="newChats" tabIndex={-1}>
+          {SETTINGS_COPY.newChats}
+        </h2>
         <DefaultMode
           store={store}
           projectId={projectId}
@@ -539,11 +543,11 @@ function ConfigFields({
           label={SETTINGS_COPY.install}
           value={config.install}
           error={errorAt("install")}
+          help={SETTINGS_COPY.installHelp}
           onChange={(install) => {
             edit({ install });
           }}
         />
-        <p className="help">{SETTINGS_COPY.installHelp}</p>
         <Globs
           list="copyIgnored"
           title={SETTINGS_COPY.copyIgnored}
@@ -576,57 +580,114 @@ function SaveBar({
     !form.saving &&
     ok &&
     (form.moved || status.hash !== draft.baseHash);
+  const canSave = connected && draft !== undefined && ok && !form.saving;
+  const save = () => {
+    void store.saveConfig(projectId).then((passed) => {
+      if (!passed) {
+        onBlocked();
+      }
+    });
+  };
+  const latest = useRef({ canSave, save });
+  latest.current = { canSave, save };
+  // UI-1 SP4: Ctrl+S does what Save does.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.key.toLowerCase() === "s" &&
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        latest.current.canSave &&
+        document.querySelector("dialog[open]") === null
+      ) {
+        latest.current.save();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
   return (
     <footer className="save-bar">
-      {stale && (
-        <div className="help">
-          {SETTINGS_COPY.moved}{" "}
-          <button
-            type="button"
-            disabled={!connected || form.reloading}
+      <div className="save-bar-inner">
+        {stale && (
+          <div className="help">
+            {SETTINGS_COPY.moved}{" "}
+            <Button
+              disabled={!connected || form.reloading}
+              onClick={() => {
+                store.reloadConfig(projectId);
+              }}
+            >
+              {SETTINGS_COPY.reload}
+            </Button>
+          </div>
+        )}
+        {form.error?.field === null && <FieldError text={form.error.text} />}
+        <div className="actions">
+          <Button kind="primary" disabled={!canSave} onClick={save}>
+            {SETTINGS_COPY.save}
+          </Button>
+          <span className="help" role="status">
+            {draft !== undefined
+              ? SETTINGS_COPY.unsaved
+              : form.saved
+                ? SETTINGS_COPY.saved
+                : ""}
+          </span>
+          <Button
+            kind="ghost"
+            className="at-end"
+            disabled={draft === undefined || form.saving}
             onClick={() => {
-              store.reloadConfig(projectId);
+              store.discardConfig(projectId);
             }}
           >
-            {SETTINGS_COPY.reload}
-          </button>
+            {SETTINGS_COPY.discard}
+          </Button>
         </div>
-      )}
-      {form.error?.field === null && <FieldError text={form.error.text} />}
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!connected || draft === undefined || !ok || form.saving}
-          onClick={() => {
-            void store.saveConfig(projectId).then((passed) => {
-              if (!passed) {
-                onBlocked();
-              }
-            });
-          }}
-        >
-          {SETTINGS_COPY.save}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          disabled={draft === undefined || form.saving}
-          onClick={() => {
-            store.discardConfig(projectId);
-          }}
-        >
-          {SETTINGS_COPY.discard}
-        </button>
-        <span className="help" role="status">
-          {draft !== undefined
-            ? SETTINGS_COPY.unsaved
-            : form.saved
-              ? SETTINGS_COPY.saved
-              : ""}
-        </span>
       </div>
     </footer>
+  );
+}
+
+// A field that takes typed text keeps Esc to itself (UI-1 SP2).
+const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
+
+// UI-1 SP5: a press brings a section's heading into view and focuses it.
+function SectionLinks({
+  sections,
+  labelledBy,
+  page,
+}: {
+  sections: { id: string; label: string }[];
+  labelledBy: string;
+  page: React.RefObject<HTMLElement | null>;
+}) {
+  return (
+    <nav className="section-links" aria-labelledby={labelledBy}>
+      {sections.map(({ id, label }) => (
+        <Button
+          key={id}
+          role="link"
+          kind="link"
+          onClick={() => {
+            const heading = page.current?.querySelector<HTMLElement>(
+              `[data-section="${id}"]`,
+            );
+            heading?.focus({ preventScroll: true });
+            heading?.scrollIntoView({ block: "start" });
+          }}
+        >
+          {label}
+        </Button>
+      ))}
+    </nav>
   );
 }
 
@@ -647,6 +708,28 @@ export function SettingsPage({
   useEffect(() => {
     heading.current?.focus();
   }, []);
+  const titleId = useId();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.repeat &&
+        !e.isComposing &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        document.querySelector("dialog[open]") === null &&
+        document.activeElement?.matches(TYPING) !== true
+      ) {
+        store.leaveSettings();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store]);
   const status = entry?.status;
   const readable = status?.state !== "unreadable";
   const config = readable ? (draft?.config ?? entry?.config ?? null) : null;
@@ -657,15 +740,40 @@ export function SettingsPage({
   return (
     <section className="settings" ref={page}>
       <header className="settings-head">
-        <h1 ref={heading} tabIndex={-1}>
-          {SETTINGS_COPY.title}
-          <Escaped text={name} />
-        </h1>
-        {path !== null && (
-          <div className="mono">
-            <Escaped text={path} />
-          </div>
-        )}
+        <div className="settings-head-inner">
+          <Button
+            kind="ghost"
+            className="back"
+            onClick={() => {
+              store.leaveSettings();
+            }}
+          >
+            {SETTINGS_COPY.back}
+          </Button>
+          <h1 id={titleId} ref={heading} tabIndex={-1}>
+            {SETTINGS_COPY.title}
+            <Escaped text={name} />
+          </h1>
+          {path !== null && (
+            <div className="mono">
+              <Escaped text={path} />
+            </div>
+          )}
+          <SectionLinks
+            labelledBy={titleId}
+            page={page}
+            sections={[
+              ...(config === null
+                ? []
+                : [
+                    { id: "checks", label: SETTINGS_COPY.checks },
+                    { id: "review", label: SETTINGS_COPY.review },
+                    { id: "newChats", label: SETTINGS_COPY.newChats },
+                  ]),
+              { id: "rules", label: RULES_LIST_COPY.title },
+            ]}
+          />
+        </div>
       </header>
       <div className="settings-body">
         <div className="settings-inner">

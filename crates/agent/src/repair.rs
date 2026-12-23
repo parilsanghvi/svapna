@@ -280,7 +280,11 @@ fn task_of_run(
     }
     let task = crate::new_task_id();
     let mut record = crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model);
-    StartMemory::not_ready().record_in(&mut record);
+    let start = StartMemory {
+        offered: tail.memory().called_when_offered(&records),
+        ..StartMemory::not_ready()
+    };
+    start.record_in(&mut record);
     store.append_task(chat, &record)?;
     Ok(task)
 }

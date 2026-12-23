@@ -29,6 +29,7 @@ import {
   open9,
   openPage,
   page,
+  paneLine,
   plainText,
   sent,
   status,
@@ -52,14 +53,31 @@ async function hold(
   await push(s, [note("projectConfig.status", now)]);
 }
 
-function ack(root: ParentNode = page()): HTMLButtonElement {
-  return button(must(held(root)), COPY.H5);
+function ack(): HTMLButtonElement {
+  return button(must(held()), COPY.H5);
 }
 
-function lines(root: ParentNode = page()): string[] {
-  return Array.from(
-    must(held(root)).querySelectorAll(".held-changes > li"),
-  ).map((l) => text(l));
+function rows(): Element[] {
+  return Array.from(must(held()).querySelectorAll(".held-changes > li"));
+}
+
+function marksOf(row: Element): string {
+  return Array.from(row.querySelectorAll(".mark"))
+    .map((m) => (text(m) === COPY.HC4 ? "L" : text(m) === COPY.HC5 ? "R" : "?"))
+    .join("");
+}
+
+// Each change's words, then its HC5 marks: L for HC-4, R for HC-5.
+function lines(): string[] {
+  return rows().map((l) => {
+    const words = l.cloneNode(true) as Element;
+    words.querySelectorAll(".mark").forEach((m) => {
+      m.previousSibling?.remove();
+      m.remove();
+    });
+    const marks = marksOf(l);
+    return marks === "" ? text(words) : `${text(words)} [${marks}]`;
+  });
 }
 
 function wholeCheck(
@@ -81,12 +99,12 @@ describe("H1, H2: where it shows", () => {
   test("T-O9-33 the card comes from a status or a get, and an ok status clears it everywhere", async () => {
     const s = await open9({ open: "c3" });
     await hold(s, "changedOutside");
-    expect(held(chatPane())).not.toBeNull();
-    expect(heldLines()).toHaveLength(1);
+    expect(paneLine()).not.toBeNull();
+    expect(heldLines()).toHaveLength(0);
     await openPage("beta");
     expect(held()).not.toBeNull();
     await hold(s, "ok");
-    expect(document.querySelector(".held-config")).toBeNull();
+    expect(document.querySelector(".held-config, .held-line")).toBeNull();
     next();
     await open9({
       configure: (_fr, srv) => {
@@ -100,7 +118,7 @@ describe("H1, H2: where it shows", () => {
     expect(text(held())).toContain(COPY.H1("beta"));
   });
 
-  test("T-O9-34 the card is on the page and above the composer; under the status line each held project has one line", async () => {
+  test("T-O9-34 the card is on the page, one line above the composer; under the status line each other held project has one line", async () => {
     const s = await open9({ open: "c3" });
     await push(s, [rulesStatus("p1", "unreadable", [])]);
     await hold(s, "changedOutside", {
@@ -108,8 +126,12 @@ describe("H1, H2: where it shows", () => {
         change({ field: "defaultMode", before: "ask", after: "acceptEdits" }),
       ],
     });
-    expect(before(must(held(chatPane())), must(composerBox()))).toBe(true);
-    expect(lines(chatPane())).toEqual(["Default mode: Ask → Accept edits"]);
+    expect(before(must(paneLine()), must(composerBox()))).toBe(true);
+    expect(text(paneLine())).toBe(`${COPY.HC1("beta")} ${COPY.H10}`);
+    expect(held(chatPane())).toBeNull();
+    expect(heldLines()).toHaveLength(0);
+    await click(must(document.querySelector('[data-chat="c1"] .chat-row')));
+    expect(paneLine()).toBeNull();
     const line = () => must(heldLines()[0]);
     expect(heldLines()).toHaveLength(1);
     expect(text(line())).toBe(`${COPY.H9[0]("beta")} ${COPY.H10}`);
@@ -117,26 +139,25 @@ describe("H1, H2: where it shows", () => {
     expect(line().querySelectorAll("li")).toHaveLength(0);
     const bar = must(document.querySelector("footer.statusbar"));
     expect(before(must(bar.querySelector(".notice.rules")), line())).toBe(true);
-
-    await click(must(document.querySelector('[data-chat="c1"] .chat-row')));
-    expect(held(chatPane())).toBeNull();
-    expect(heldLines()).toHaveLength(1);
     await push(s, [
       cfgStatus("p1", "unreadable", { problem: { kind: "syntax" } }),
     ]);
+    expect(text(paneLine())).toBe(`${COPY.HC3("alpha")} ${COPY.H10}`);
     expect(heldLines().map((l) => text(l))).toEqual([
       `${COPY.H9[0]("beta")} ${COPY.H10}`,
-      `${COPY.H9[1]("alpha")} ${COPY.H10}`,
     ]);
 
     await click(button(line(), COPY.H10));
     expect(text(page().querySelector("h1"))).toBe(COPY.S1("beta"));
     expect(before(must(held()), must(page().querySelector("h2")))).toBe(true);
-    expect(heldLines()).toHaveLength(2);
+    expect(lines()).toEqual(["Default mode: Ask → Accept edits [L]"]);
+    expect(heldLines().map((l) => text(l))).toEqual([
+      `${COPY.H9[1]("alpha")} ${COPY.H10}`,
+    ]);
     nothingWritten(s);
   });
 
-  test("T-O9-34 a gate that stopped on the settings leaves the card above that chat's composer", async () => {
+  test("T-O9-34 a gate that stopped on the settings leaves the line above that chat's composer", async () => {
     const s = await open9({ open: "c3" });
     await hold(s, "changedOutside");
     await push(s, [
@@ -157,12 +178,12 @@ describe("H1, H2: where it shows", () => {
       }),
       ev("c3", 19, { type: "taskState", taskId: "t1", state: "waiting" }),
     ]);
-    expect(before(must(held(chatPane())), must(composerBox()))).toBe(true);
+    expect(before(must(paneLine()), must(composerBox()))).toBe(true);
   });
 });
 
 describe("H3: changed outside", () => {
-  test("T-O9-35 each change is one line by label, and an added or removed check is shown whole", async () => {
+  test("T-O9-35 each change is one line by label, marked ones first (UI-1 HC5), and an added or removed check is shown whole", async () => {
     const s = await open9();
     await hold(s, "changedOutside", {
       changes: [
@@ -199,19 +220,19 @@ describe("H3: changed outside", () => {
     await openPage("beta");
     expect(text(held())).toContain(COPY.H1("beta"));
     expect(lines()).toEqual([
-      "unit: Command pnpm test → pnpm test --watch=false",
-      "Added Test: lintCommand: pnpm lintFolder: toolsTime limit (minutes): 15",
-      "Removed Test: e2eCommand: pnpm e2eFolder: webTime limit (minutes): 20",
+      "unit: Command pnpm test → pnpm test --watch=false [LR]",
+      "Added Test: lintCommand: pnpm lintFolder: toolsTime limit (minutes): 15 [R]",
+      "Removed Test: e2eCommand: pnpm e2eFolder: webTime limit (minutes): 20 [L]",
+      "Completion criteria: a → b [L]",
+      "Removed Critical paths: auth/** [L]",
+      "Install command: → npm ci [R]",
+      "Default mode: Ask → Auto [L]",
+      `Review minimum: ${COPY.S19[2]} → ${COPY.S19[0]} [L]`,
       COPY.H2order,
       "types: Time limit (minutes) 10 → 30",
-      "Completion criteria: a → b",
       "Added Test files: tests/**",
-      "Removed Critical paths: auth/**",
-      "Install command: → npm ci",
-      "Default mode: Ask → Auto",
       "Gate retries: 2 → 0",
       `When checks keep failing: ${COPY.S26[0]} → ${COPY.S26[1]}`,
-      `Review minimum: ${COPY.S19[2]} → ${COPY.S19[0]}`,
     ]);
   });
 
@@ -224,8 +245,8 @@ describe("H3: changed outside", () => {
     });
     await openPage("beta");
     expect(lines()).toEqual([
-      "Added Test: aCommand: xFolder: .Time limit (minutes): 1",
-      "Added Test: bCommand: xFolder: .Time limit (minutes): 1",
+      "Added Test: aCommand: xFolder: .Time limit (minutes): 1 [R]",
+      "Added Test: bCommand: xFolder: .Time limit (minutes): 1 [R]",
     ]);
   });
 
@@ -242,11 +263,11 @@ describe("H3: changed outside", () => {
     });
     await openPage("beta");
     expect(lines()).toEqual([
-      `Added Test: ${HS_SHOWN}Command: ${HS_SHOWN}`,
-      `${HS_SHOWN}: Folder ${HS_SHOWN} → ${HS_SHOWN}`,
-      `Completion criteria: ${HS_SHOWN} → ${HS_SHOWN}`,
+      `Added Test: ${HS_SHOWN}Command: ${HS_SHOWN} [R]`,
+      `${HS_SHOWN}: Folder ${HS_SHOWN} → ${HS_SHOWN} [LR]`,
+      `Completion criteria: ${HS_SHOWN} → ${HS_SHOWN} [L]`,
+      `Install command: ${HS_SHOWN} → ${HS_SHOWN} [R]`,
       `Added Test files: ${HS_SHOWN}`,
-      `Install command: ${HS_SHOWN} → ${HS_SHOWN}`,
     ]);
     plainText(must(held()));
   });
@@ -262,11 +283,12 @@ describe("H3: changed outside", () => {
   test("T-O9-37 Acknowledge sends the hash shown, once, from the click", async () => {
     const s = await open9({ open: "c3" });
     await hold(s, "changedOutside");
+    await openPage("beta");
     nothingWritten(s);
     const d = s.fr.hold("projectConfig.acknowledge");
-    await click(ack(chatPane()));
-    expect(ack(chatPane()).disabled).toBe(true);
-    await click(ack(chatPane()));
+    await click(ack());
+    expect(ack().disabled).toBe(true);
+    await click(ack());
     expect(sent(s, "projectConfig.acknowledge")).toEqual([
       { projectId: "p2", hash: HB },
     ]);
@@ -276,7 +298,7 @@ describe("H3: changed outside", () => {
     expect(document.querySelector(".held-config")).toBeNull();
     await hold(s, "changedOutside", { hash: HC });
     await push(s, [conn("reconnecting")]);
-    expect(ack(chatPane()).disabled).toBe(true);
+    expect(ack().disabled).toBe(true);
   });
 
   test("T-O9-38 a stale acknowledgement waits for the newer changes", async () => {
@@ -319,6 +341,8 @@ describe("H3: changed outside", () => {
   test("T-O9-39 configUnreadable fetches the config again and shows the unreadable card", async () => {
     const s = await open9({ open: "c3" });
     await hold(s, "changedOutside");
+    await openPage("beta");
+    const gets = sent(s, "projectConfig.get").length;
     s.srv.configs.p2 = {
       status: status("p2", "unreadable", { problem: { kind: "locked" } }),
       config: null,
@@ -326,12 +350,12 @@ describe("H3: changed outside", () => {
     s.fr.on("projectConfig.acknowledge", () => {
       throw rpcError(-32602, "configUnreadable");
     });
-    await click(ack(chatPane()));
-    expect(sent(s, "projectConfig.get")).toEqual([{ projectId: "p2" }]);
-    expect(text(held(chatPane()))).toContain(
-      COPY.H7("beta", F2, COPY.H8.locked),
-    );
-    expect(buttons(must(held(chatPane())), COPY.H5)).toEqual([]);
+    await click(ack());
+    expect(sent(s, "projectConfig.get").slice(gets)).toEqual([
+      { projectId: "p2" },
+    ]);
+    expect(text(held())).toContain(COPY.H7("beta", F2, COPY.H8.locked));
+    expect(buttons(must(held()), COPY.H5)).toEqual([]);
   });
 });
 
@@ -387,11 +411,12 @@ describe("H4, H5", () => {
   test("T-O9-41 the card answers to its buttons only and carries no accent", async () => {
     const s = await open9({ open: "c3" });
     await hold(s, "changedOutside");
+    await openPage("beta");
     for (const k of ["y", "a", "n", "t", "Enter"]) {
       await key(k, document.body);
     }
     nothingWritten(s);
-    const c = must(held(chatPane()));
+    const c = must(held());
     expect(c.className).toBe("notice held-config");
     expect(c.closest("[data-ask-live]")).toBeNull();
     expect(c.querySelector(".primary")).toBeNull();

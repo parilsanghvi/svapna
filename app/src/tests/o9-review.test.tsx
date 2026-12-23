@@ -607,7 +607,7 @@ describe("V1, V2: the card, its header and reasons", () => {
       expect(card().textContent).toContain(line(shown));
       expect(card().getAttribute("aria-label")).toBe(line(shown));
       expect(
-        must(card().querySelector("strong")).querySelector("a, b, em"),
+        must(card().querySelector("h2")).querySelector("a, b, em"),
       ).toBeNull();
       next();
     }
@@ -914,7 +914,7 @@ describe("V4: sections and diffs", () => {
     ]);
   }
 
-  test("T-O9-111 a click asks for the one diff, whose header lines stay plain", async () => {
+  test("T-O9-111 a click asks for the one diff, whose git header lines are hidden", async () => {
     const s = await review(RC_IN);
     await openPart(REST);
     expect(sent(s, "review.diff")).toEqual([]);
@@ -923,10 +923,6 @@ describe("V4: sections and diffs", () => {
       { chatId: "c3", cardId: "rv1", path: "src/b.ts" },
     ]);
     expect(patch(row)).toEqual([
-      ["diff --git a/src/b.ts b/src/b.ts", ""],
-      ["index 1111111..2222222 100644", ""],
-      ["--- a/src/b.ts", ""],
-      ["+++ b/src/b.ts", ""],
       ["@@ -1,3 +1,3 @@", ""],
       [" same", ""],
       ["-old", "-"],
@@ -935,7 +931,7 @@ describe("V4: sections and diffs", () => {
     expect(text(row)).not.toContain(CUT);
   });
 
-  test("T-O9-111 a line like a header inside a hunk is a change; a second patch starts a header again; a mode change is header only", async () => {
+  test("T-O9-111 a line like a header inside a hunk is a change; a second patch starts a header again; a mode change shows its mode lines", async () => {
     const two = [
       "diff --git a/l b/l",
       "deleted file mode 100644",
@@ -963,10 +959,14 @@ describe("V4: sections and diffs", () => {
       }),
     });
     expect(patch(await openFile(REST, "l"))).toEqual(
-      two.map((l, i) => [l, i === 5 ? "-" : i === 11 ? "+" : ""]),
+      two.flatMap((l, i) =>
+        [0, 2, 3, 6, 8, 9].includes(i)
+          ? []
+          : [[l, i === 5 ? "-" : i === 11 ? "+" : ""]],
+      ),
     );
     expect(patch(await openFile(REST, "run.sh"))).toEqual(
-      mode.map((l) => [l, ""]),
+      mode.slice(1).map((l) => [l, ""]),
     );
   });
 
@@ -1047,7 +1047,7 @@ describe("V4: sections and diffs", () => {
     expect(sent(s, "review.diff")).toHaveLength(1);
     await click(head(must(files(REST)[0])));
     expect(sent(s, "review.diff")).toHaveLength(2);
-    expect(patch(must(files(REST)[0]))).toHaveLength(8);
+    expect(patch(must(files(REST)[0]))).toHaveLength(4);
   });
 });
 
@@ -2246,7 +2246,11 @@ describe("V9, V10: waiting and the notification", () => {
     pendingReviewId: "rv1",
     pendingReviewMode: "auto",
   };
-  const pill = () => text(chatRow("c3").querySelector(".state"));
+  // An idle row that waits for nothing has none (UI-1 SB4).
+  const pill = () => {
+    const el = chatRow("c3").querySelector(".state");
+    return el === null ? null : text(el);
+  };
   const ctrlJ = () => press("j", { ctrlKey: true }, document.body);
   const openId = (s: Setup9) => s.store.getSnapshot().openChatId;
   const STORED = [...DONE, RC_AP];
@@ -2475,10 +2479,12 @@ describe("Hygiene and copy", () => {
         })),
       }),
     );
-    const shown = Array.from(card().querySelectorAll(".review-task")).map((t) =>
-      t.textContent.slice(COPY.V4.length),
+    const shown = Array.from(card().querySelectorAll(".review-task")).map(
+      (t) => t.textContent,
     );
-    expect(shown).toEqual(all.map((s) => esc(s)));
+    expect(shown).toEqual(
+      all.map((s, i) => `Task ${String(i + 1)} of 500${COPY.V4}${esc(s)}`),
+    );
     for (const mark of card().querySelectorAll(
       ".review-task .gate-reasons *",
     )) {

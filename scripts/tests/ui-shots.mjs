@@ -64,6 +64,1410 @@ function paneFits({ cut }) {
   return wrong;
 }
 
+// UI-1 LY2 (U1-03): each of `parts` shares the edges of the page's column, which is centred and no wider than the token.
+function oneColumn({ column, parts, bar }) {
+  const wrong = [];
+  const edges = (selector) => {
+    const el = document.querySelector(selector);
+    if (el === null) {
+      wrong.push(`${selector} is not on the page`);
+      return { left: NaN, right: NaN, width: NaN };
+    }
+    return el.getBoundingClientRect();
+  };
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const col = edges(column);
+  const pane = edges(".main");
+  if (!near(col.left + col.right, pane.left + pane.right)) {
+    wrong.push(`${column} is not centred: ${col.left} to ${col.right}`);
+  }
+  const widest = parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue(
+      "--content-width",
+    ),
+  );
+  if (col.width > widest) {
+    wrong.push(`${column} is ${col.width} wide`);
+  }
+  const scroller = document.querySelector(bar);
+  if (scroller.offsetWidth === scroller.clientWidth) {
+    wrong.push(`${bar} has no scrollbar room, so this proves nothing`);
+  }
+  for (const part of parts) {
+    const box = edges(part);
+    if (!near(box.left, col.left) || !near(box.right, col.right)) {
+      wrong.push(
+        `${part} ${box.left} to ${box.right}, column ${col.left} to ${col.right}`,
+      );
+    }
+  }
+  const line = edges(".statusbar");
+  if (line.left !== 0 || line.right !== document.documentElement.clientWidth) {
+    wrong.push(`status line ${line.left} to ${line.right}`);
+  }
+  return wrong;
+}
+
+// UI-1 LY6 (U1-10): the headers of a table with one column per alignment.
+function tableHeaders() {
+  const got = [...document.querySelectorAll(".md-table th")].map((th) =>
+    getComputedStyle(th).textAlign.replace("start", "left"),
+  );
+  const want = ["left", "left", "center", "right"];
+  return got.join() === want.join() ? [] : [`headers: ${got.join()}`];
+}
+
+// UI-1 LY7 (U1-11): each of `areas` scrolls, and every scrolling area is thin in the field colour, or in the system's under forced colours.
+function scrollbars({ areas, forced = false }) {
+  const wrong = [];
+  const scrolls = (el) => {
+    const style = getComputedStyle(el);
+    return (
+      (/auto|scroll/.test(style.overflowY) &&
+        el.scrollHeight > el.clientHeight) ||
+      (/auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth)
+    );
+  };
+  for (const area of areas) {
+    if (![...document.querySelectorAll(area)].some(scrolls)) {
+      wrong.push(`${area} doesn't scroll`);
+    }
+  }
+  const ours = `${window.tokenColour("--border-field")} rgba(0, 0, 0, 0)`;
+  for (const el of document.querySelectorAll("*")) {
+    if (!scrolls(el)) {
+      continue;
+    }
+    const { scrollbarWidth, scrollbarColor } = getComputedStyle(el);
+    const colour = forced ? "auto" : ours;
+    if (scrollbarWidth !== "thin" || scrollbarColor !== colour) {
+      wrong.push(`${el.className}: ${scrollbarWidth}, ${scrollbarColor}`);
+    }
+  }
+  const rows = document.querySelector(".rows");
+  if (rows !== null) {
+    const width = () =>
+      document.querySelector(".rows-inner").getBoundingClientRect().width;
+    const bar = () => rows.scrollHeight > rows.clientHeight;
+    rows.style.maxHeight = "none";
+    const slot = document.querySelector(".rows-inner");
+    const height = slot.style.height;
+    slot.style.height = "10px";
+    slot.style.overflow = "hidden";
+    const [without, first] = [bar(), width()];
+    slot.style.height = "9999px";
+    const [withBar, second] = [bar(), width()];
+    slot.style.height = height;
+    slot.style.overflow = "";
+    if (without || !withBar || first !== second) {
+      wrong.push(`text ${first} wide, ${second} with a bar`);
+    }
+  }
+  return wrong;
+}
+
+// UI-1 CO1, CO2 (U1-13): each field's edge at rest and its placeholder; cards and the sidebar keep theirs.
+function fieldEdges({ fields, others = [] }) {
+  const wrong = [];
+  document.activeElement?.blur();
+  const edge = window.tokenColour("--border-field");
+  const muted = window.tokenColour("--muted");
+  for (const field of fields) {
+    const all = document.querySelectorAll(field);
+    if (all.length === 0) {
+      wrong.push(`${field} is not on the page`);
+    }
+    for (const el of all) {
+      const style = getComputedStyle(el);
+      for (const side of ["Top", "Right", "Bottom", "Left"]) {
+        const [width, colour] = [
+          style[`border${side}Width`],
+          style[`border${side}Color`],
+        ];
+        if (width !== "1px" || colour !== edge) {
+          wrong.push(`${field} ${side}: ${width} ${colour}`);
+        }
+      }
+    }
+  }
+  for (const el of document.querySelectorAll("[placeholder]")) {
+    const { color, opacity } = getComputedStyle(el, "::placeholder");
+    if (color !== muted || opacity !== "1") {
+      wrong.push(`placeholder ${color} at ${opacity}`);
+    }
+  }
+  for (const [other, side] of others) {
+    const el = document.querySelector(other);
+    const colour =
+      el === null ? "missing" : getComputedStyle(el)[`border${side}Color`];
+    if (colour !== window.tokenColour("--border")) {
+      wrong.push(`${other}: ${colour}`);
+    }
+  }
+  return wrong;
+}
+
+// UI-1 colours (U1-80), from pixels: the boxes, radios and scrollbar the engine draws, dark on the dark page and as before on the light one.
+async function ownControls(page, { control, area, scheme }) {
+  const wrong = [];
+  const read = async (clip) => {
+    const png = await page.screenshot({ clip });
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const pen = canvas.getContext("2d");
+      pen.drawImage(image, 0, 0);
+      const { data: bytes } = pen.getImageData(0, 0, image.width, image.height);
+      const count = new Map();
+      for (let i = 0; i < bytes.length; i += 4) {
+        const colour = bytes.slice(i, i + 3).join(" ");
+        count.set(colour, (count.get(colour) ?? 0) + 1);
+      }
+      return [...count].sort((a, b) => b[1] - a[1]).map(([colour]) => colour);
+    }, png.toString("base64"));
+  };
+  const light = (colour) =>
+    colour
+      .match(/\d+/g)
+      .slice(0, 3)
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => {
+    const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const [ground, thumb] = await page.evaluate(() =>
+    ["--bg", "--border-field"].map(window.tokenColour),
+  );
+  const controls = await page.locator(control).all();
+  const fills = async () => {
+    const all = [];
+    for (const one of controls) {
+      await one.scrollIntoViewIfNeeded();
+      const box = await one.boundingBox();
+      const inset = box.width * 0.3;
+      const [fill] = await read({
+        x: box.x + inset,
+        y: box.y + inset,
+        width: box.width - 2 * inset,
+        height: box.height - 2 * inset,
+      });
+      all.push({ fill, on: await one.isChecked() });
+    }
+    return all;
+  };
+  const bar = async () => {
+    const clip = await page.locator(area).evaluate((el) => {
+      const { right, y, height } = el.getBoundingClientRect();
+      const width = (el.offsetWidth - el.clientWidth) / 2;
+      const shown = el.scrollHeight > el.clientHeight && width > 0;
+      return shown ? { x: right - width, y, width, height } : null;
+    });
+    return clip === null ? [] : read(clip);
+  };
+  const drawn = [await fills(), await bar()];
+  const off = drawn[0].filter((c) => !c.on);
+  if (off.length === 0) {
+    wrong.push(`no ${control} is off`);
+  }
+  if (drawn[1].length === 0) {
+    wrong.push(`${area} shows no scrollbar`);
+  }
+  if (scheme === "light") {
+    await page.addStyleTag({
+      content: ":root { color-scheme: normal !important; }",
+    });
+    const before = [await fills(), await bar()];
+    if (JSON.stringify(before) !== JSON.stringify(drawn)) {
+      wrong.push("light mode is not drawn as before");
+    }
+    return wrong;
+  }
+  const white = off.filter((c) => contrast(c.fill, ground) >= 3);
+  if (white.length > 0) {
+    wrong.push(
+      `${white.length} of ${off.length} ${control} that are off are filled ${white[0].fill} on ${ground}`,
+    );
+  }
+  for (const on of drawn[0].filter((c) => c.on)) {
+    if (off.some((c) => contrast(c.fill, on.fill) < 3)) {
+      wrong.push(`on ${on.fill} looks like off ${off[0].fill}`);
+    }
+  }
+  const bright = drawn[1].find((c) => light(c) > light(thumb) + 0.01);
+  if (bright !== undefined) {
+    wrong.push(`the scrollbar has ${bright}`);
+  }
+  return wrong;
+}
+
+// UI-1 CO3 (U1-14): the pills and an answer's link in the text's colour, the link underlined.
+function noAccent() {
+  const wrong = [];
+  const ink = window.tokenColour("--text");
+  for (const quiet of [".state.running", ".state.interrupted", ".md-link"]) {
+    const el = document.querySelector(quiet);
+    if (el === null || getComputedStyle(el).color !== ink) {
+      wrong.push(
+        `${quiet}: ${el === null ? "missing" : "not the text colour"}`,
+      );
+    }
+  }
+  const link = document.querySelector(".md-link");
+  if (
+    link !== null &&
+    !getComputedStyle(link).textDecorationLine.includes("underline")
+  ) {
+    wrong.push("the link is not underlined");
+  }
+  return wrong;
+}
+
+// UI-1 CO4 (U1-15): added lines in their colour, removed ones not, plain ones in the text's.
+function addedLines({ diff, plain }) {
+  const wrong = [];
+  const added = window.tokenColour("--added");
+  const kinds = { add: 0, del: 0, same: 0 };
+  for (const line of document.querySelectorAll(`${diff} > span`)) {
+    const kind = ["add", "del"].find((k) => line.classList.contains(k));
+    kinds[kind ?? "same"]++;
+    const { color } = getComputedStyle(line);
+    const right =
+      kind === "add"
+        ? color === added && line.textContent.startsWith("+")
+        : kind === "del"
+          ? color !== added && line.textContent.startsWith("-")
+          : color === window.tokenColour("--text");
+    if (!right) {
+      wrong.push(`${kind ?? "plain"} ${color}: ${line.textContent}`);
+    }
+  }
+  if (kinds.add === 0 || kinds.del === 0 || (plain && kinds.same === 0)) {
+    wrong.push(`${diff} lines: ${JSON.stringify(kinds)}`);
+  }
+  return wrong;
+}
+
+// UI-1 RV1 (U1-17): how a passed, a failed and any other result look.
+function resultTones() {
+  const wrong = [];
+  for (const [tone, name, weight] of [
+    ["passed", "--muted", "400"],
+    ["failed", "--danger", "600"],
+    ["open", "--text", "600"],
+  ]) {
+    const all = document.querySelectorAll(`.result.${tone}`);
+    if (all.length === 0) {
+      wrong.push(`no ${tone} result on the page`);
+    }
+    for (const el of all) {
+      const { color, fontWeight } = getComputedStyle(el);
+      if (color !== window.tokenColour(name) || fontWeight !== weight) {
+        wrong.push(`${tone}: ${color} at ${fontWeight}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-1 RV5 (U1-23): a quote's label is muted, its text indented behind a border line.
+function quotedWords({ root }) {
+  const wrong = [];
+  const labels = document.querySelectorAll(`${root} .says-label`);
+  if (labels.length === 0) {
+    wrong.push(`no label in ${root}`);
+  }
+  for (const label of labels) {
+    if (getComputedStyle(label).color !== window.tokenColour("--muted")) {
+      wrong.push(`label ${getComputedStyle(label).color}`);
+    }
+    const quote = label.nextElementSibling;
+    const { borderLeftWidth, borderLeftStyle, borderLeftColor } =
+      getComputedStyle(quote);
+    if (
+      parseFloat(borderLeftWidth) === 0 ||
+      borderLeftStyle !== "solid" ||
+      borderLeftColor !== window.tokenColour("--border")
+    ) {
+      wrong.push(
+        `line ${borderLeftWidth} ${borderLeftStyle} ${borderLeftColor}`,
+      );
+    }
+    const text = document.createRange();
+    text.selectNodeContents(quote);
+    if (
+      text.getBoundingClientRect().left <= label.getBoundingClientRect().left
+    ) {
+      wrong.push("the text is not indented");
+    }
+  }
+  return wrong;
+}
+
+// UI-1 MO1, MO2: what a step sees of the composer's text box and the chat.
+const composerNow = (page) =>
+  page.evaluate(() => {
+    const box = document.querySelector(".composer textarea");
+    const style = getComputedStyle(box);
+    const row = parseFloat(style.lineHeight);
+    const text =
+      box.clientHeight -
+      parseFloat(style.paddingTop) -
+      parseFloat(style.paddingBottom);
+    const limit = Math.min(10 * row, 0.4 * window.innerHeight);
+    const send = [...document.querySelectorAll(".composer button")].find(
+      (b) => b.textContent === "Send",
+    );
+    const at = send?.getBoundingClientRect();
+    return {
+      rows: text / row,
+      text,
+      limit,
+      scrolls: box.scrollHeight > box.clientHeight + 1,
+      sendInView:
+        at !== undefined &&
+        at.top >= 0 &&
+        at.bottom <= window.innerHeight &&
+        send.contains(
+          document.elementFromPoint(
+            at.left + at.width / 2,
+            at.top + at.height / 2,
+          ),
+        ),
+    };
+  });
+
+const isRows = (now, rows) => Math.abs(now.rows - rows) < 0.05;
+
+const lines = (n) =>
+  Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n");
+
+// UI-1 MO1 (U1-24): one row empty, the text's rows, then the limit.
+async function composerGrows(page) {
+  const wrong = [];
+  const box = page.locator(".composer textarea");
+  const wrapped = await box.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const copy = document.createElement("div");
+    copy.style.cssText = `position:absolute;visibility:hidden;white-space:pre-wrap;overflow-wrap:break-word;font:${style.font};line-height:${style.lineHeight};width:${style.width}`;
+    document.body.append(copy);
+    let text = "";
+    while (
+      copy.getBoundingClientRect().height <
+      3.5 * parseFloat(style.lineHeight)
+    ) {
+      text += "word ";
+      copy.textContent = `${text}word`;
+    }
+    copy.remove();
+    return `${text}word`;
+  });
+  for (const [what, text, rows] of [
+    ["empty", "", 1],
+    ["3 lines", lines(3), 3],
+    ["a wrapped line of 4", wrapped, 4],
+    ["2 lines", lines(2), 2],
+  ]) {
+    await box.fill(text);
+    const now = await composerNow(page);
+    if (!isRows(now, rows) || now.scrolls) {
+      wrong.push(`${what}: ${JSON.stringify(now)}`);
+    }
+  }
+  await box.fill(lines(30));
+  const full = await composerNow(page);
+  if (
+    Math.abs(full.text - full.limit) > 1 ||
+    !full.scrolls ||
+    !full.sendInView
+  ) {
+    wrong.push(`30 lines: ${JSON.stringify(full)}`);
+  }
+  await box.fill(lines(2));
+  const back = await composerNow(page);
+  if (!isRows(back, 2)) {
+    wrong.push(`back to 2 lines: ${JSON.stringify(back)}`);
+  }
+  await box.fill(lines(30));
+  return wrong;
+}
+
+// UI-1 MO1 (U1-25): the height follows a send, a switch of chats and a paste.
+async function composerFollows(page) {
+  const wrong = [];
+  const box = page.locator(".composer textarea");
+  const rows = async (what, want) => {
+    await page.waitForTimeout(150);
+    const now = await composerNow(page);
+    if (!isRows(now, want)) {
+      wrong.push(`${what}: ${JSON.stringify(now)}`);
+    }
+  };
+  const open = (chat) =>
+    page.locator(`[data-chat="${chat}"] .chat-row`).click();
+  await box.fill(lines(3));
+  await page.locator(".composer .send").click();
+  await rows("after Send", 1);
+  if ((await box.inputValue()) !== "") {
+    wrong.push("Send left text in the box");
+  }
+  await box.fill(lines(6));
+  await rows("a draft", 6);
+  await open("c2");
+  await rows("a chat with no draft", 1);
+  await open("c1");
+  await rows("the draft again", 6);
+  await box.fill("");
+  await box.evaluate((el, text) => {
+    el.focus();
+    const data = new DataTransfer();
+    data.setData("text/plain", text);
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  }, lines(40));
+  await rows("a paste of 40 lines", 1);
+  if ((await box.inputValue()) === "") {
+    wrong.push("the paste shows no chip");
+  }
+  return wrong;
+}
+
+// UI-1 MO2 (U1-26): the last row's distance from the bottom at the end, or the top row's place in the middle.
+function chatHolds(end) {
+  return async (page) => {
+    const wrong = [];
+    const mark = () =>
+      page.evaluate((atEnd) => {
+        const pane = document.querySelector(".rows");
+        const view = pane.getBoundingClientRect();
+        const slots = [...document.querySelectorAll(".row-slot")]
+          .map((el) => ({ el, box: el.getBoundingClientRect() }))
+          .sort((a, b) => a.box.top - b.box.top);
+        const row = atEnd
+          ? slots.at(-1)
+          : slots.find(({ box }) => box.bottom > view.top + 1);
+        return {
+          id: row.el.dataset.index,
+          at: atEnd ? view.bottom - row.box.bottom : row.box.top - view.top,
+          height: view.height,
+          left: pane.scrollHeight - pane.scrollTop - pane.clientHeight,
+        };
+      }, end);
+    await page.evaluate((atEnd) => {
+      const pane = document.querySelector(".rows");
+      pane.scrollTop = atEnd
+        ? pane.scrollHeight
+        : (pane.scrollHeight - pane.clientHeight) / 2;
+    }, end);
+    await page.waitForTimeout(200);
+    const before = await mark();
+    if (!end && before.left < 100) {
+      wrong.push(`not in the middle: ${JSON.stringify(before)}`);
+    }
+    const box = page.locator(".composer textarea");
+    const queue = () =>
+      page.evaluate(() => {
+        window.pushToApp("chat.queueChanged", {
+          chatId: "c1",
+          pending: [
+            { queueId: "q1", spans: [{ text: "And this", origin: "typed" }] },
+          ],
+          returned: [],
+        });
+      });
+    for (const [what, change] of [
+      ["8 lines typed", () => box.fill(lines(8))],
+      ["cleared", () => box.fill("")],
+      ["a queued message", queue],
+      ["the held line", () => outside(page)],
+    ]) {
+      const last = await mark();
+      await change();
+      await page.waitForTimeout(200);
+      const now = await mark();
+      if (now.height === last.height) {
+        wrong.push(`${what}: the chat's height didn't change`);
+      }
+      if (now.id !== before.id || Math.abs(now.at - before.at) > 1) {
+        wrong.push(
+          `${what}: row ${before.id} at ${before.at}, then row ${now.id} at ${now.at}`,
+        );
+      }
+    }
+    // A queued message that goes and comes within a frame, as when one is sent while another is taken.
+    const moved = await page.evaluate(async () => {
+      const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+      const pane = document.querySelector(".rows");
+      const queued = (pending) => {
+        window.pushToApp("chat.queueChanged", {
+          chatId: "c1",
+          pending,
+          returned: [],
+        });
+      };
+      const one = {
+        queueId: "q1",
+        spans: [{ text: "And this", origin: "typed" }],
+      };
+      const end = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= 1;
+      let count = 0;
+      for (let i = 0; i < 10; i += 1) {
+        const before = pane.scrollTop;
+        queued([]);
+        await wait(0);
+        queued([one]);
+        await wait(120);
+        const left = pane.scrollHeight - pane.scrollTop - pane.clientHeight;
+        if (end ? left > 1 : Math.abs(pane.scrollTop - before) > 1) {
+          count += 1;
+          pane.scrollTop = end ? pane.scrollHeight : before;
+          await wait(120);
+        }
+      }
+      return count;
+    });
+    if (moved > 0) {
+      wrong.push(`a queue change within a frame moved it ${moved} times in 10`);
+    }
+    return wrong;
+  };
+}
+
+// The project's settings file changed outside svapna.
+function outside(page) {
+  return page.evaluate(() => {
+    window.pushToApp("projectConfig.status", {
+      projectId: "p-E:\\svapna",
+      state: "changedOutside",
+      exists: true,
+      hash: "h1",
+      file: "E:\\svapna-home-dev\\projects\\p1.config.toml",
+      changes: [],
+      unknownKeys: [],
+    });
+  });
+}
+
+// UI-1 HC4 (U1-50): the card is the column, a long list scrolls inside it, and Acknowledge is in view.
+function heldCard(count) {
+  return async (page) => {
+    const wrong = await page.evaluate((n) => {
+      const bad = [];
+      const list = document.querySelector(".held-config .held-changes");
+      if (list.children.length !== n) {
+        bad.push(`${list.children.length} changes shown, not ${n}`);
+      }
+      const scrolls = list.scrollHeight > list.clientHeight + 1;
+      if (scrolls !== n > 2) {
+        bad.push(`the list ${scrolls ? "scrolls" : "doesn't scroll"}`);
+      }
+      const tall = list.getBoundingClientRect().height;
+      if (tall > window.innerHeight / 2 + 1) {
+        bad.push(`the list is ${tall} tall`);
+      }
+      const body = document.querySelector(".settings-body");
+      if (body.scrollTop !== 0) {
+        bad.push(`the page is scrolled to ${body.scrollTop}`);
+      }
+      const view = body.getBoundingClientRect();
+      const press = [...document.querySelectorAll(".held-config button")]
+        .find((b) => b.textContent === "Acknowledge")
+        .getBoundingClientRect();
+      if (press.top < view.top || press.bottom > view.bottom) {
+        bad.push(
+          `Acknowledge ${press.top} to ${press.bottom}, view ${view.top} to ${view.bottom}`,
+        );
+      }
+      return bad;
+    }, count);
+    return [
+      ...wrong,
+      ...(await page.evaluate(oneColumn, {
+        column: ".settings-head-inner",
+        parts: [".held-config"],
+        bar: ".settings-body",
+      })),
+    ];
+  };
+}
+
+// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end.
+async function sectionLinks(page) {
+  const wrong = [];
+  const row = () =>
+    page.evaluate(() => {
+      const r = document
+        .querySelector(".section-links")
+        .getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom };
+    });
+  const links = page.locator(".section-links [role=link]");
+  const count = await links.count();
+  if (count !== 4) {
+    wrong.push(`${count} links`);
+  }
+  for (let i = 0; i < count; i += 1) {
+    const name = await links.nth(i).textContent();
+    await links.nth(i).click();
+    await page.waitForTimeout(400);
+    const { bottom } = await row();
+    const at = await page.evaluate(() => {
+      const el = document.activeElement;
+      const r = el.getBoundingClientRect();
+      const view = document
+        .querySelector(".settings-body")
+        .getBoundingClientRect();
+      return {
+        text: el.textContent,
+        top: r.top,
+        bottom: r.bottom,
+        end: view.bottom,
+      };
+    });
+    if (at.text !== name) {
+      wrong.push(`${name}: focus on ${at.text}`);
+    }
+    if (at.top < bottom - 1 || at.bottom > at.end + 1) {
+      wrong.push(`${name}: at ${at.top}, links end at ${bottom}`);
+    }
+  }
+  await page.evaluate(() => {
+    const body = document.querySelector(".settings-body");
+    body.scrollTop = body.scrollHeight;
+  });
+  await page.waitForTimeout(100);
+  const end = await row();
+  if (end.top < 0 || end.bottom <= end.top) {
+    wrong.push(`at the page's end the links are at ${end.top}`);
+  }
+  return wrong;
+}
+
+// UI-1 LY2 (U1-79): Back's text starts where the title and the links do, and its focus ring is whole.
+async function backLinesUp(page) {
+  await page.keyboard.press("Shift");
+  await page.locator(".settings-head .back").focus();
+  return page.evaluate(() => {
+    const wrong = [];
+    const textLeft = (selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(selector));
+      return range.getBoundingClientRect().left;
+    };
+    const title = textLeft(".settings-head h1");
+    for (const part of [".back", ".section-links [role=link]"]) {
+      const left = textLeft(`.settings-head ${part}`);
+      if (Math.abs(left - title) > 1) {
+        wrong.push(`${part} text at ${left}, title at ${title}`);
+      }
+    }
+    const back = document.querySelector(".settings-head .back");
+    const style = getComputedStyle(back);
+    const ring =
+      parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    if (style.outlineStyle === "none" || !(ring > 0)) {
+      wrong.push("Back has no focus ring, so this proves nothing");
+    }
+    const head = document
+      .querySelector(".settings-head")
+      .getBoundingClientRect();
+    const box = back.getBoundingClientRect();
+    if (box.left - ring < head.left || box.top - ring < head.top) {
+      wrong.push(
+        `the ring starts at ${box.left - ring}, ${box.top - ring}, the header at ${head.left}, ${head.top}`,
+      );
+    }
+    return wrong;
+  });
+}
+
+// UI-1 SB1 (U1-66): with the sidebar hidden the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
+function sidebarHidden(column) {
+  return async (page) => {
+    await page.keyboard.press("Control+b");
+    await page.waitForTimeout(200);
+    const wrong = await page.evaluate(() => {
+      const bad = [];
+      const wide = document.documentElement.clientWidth;
+      if (document.querySelector(".sidebar") !== null) {
+        bad.push("the sidebar is on the page");
+      }
+      const main = document.querySelector(".main").getBoundingClientRect();
+      if (main.left !== 0 || Math.abs(main.right - wide) > 1) {
+        bad.push(`main ${main.left} to ${main.right}, window ${wide}`);
+      }
+      if (document.documentElement.scrollWidth > wide) {
+        bad.push(`the page is ${document.documentElement.scrollWidth} wide`);
+      }
+      return bad;
+    });
+    return [...wrong, ...(await page.evaluate(oneColumn, column))];
+  };
+}
+
+// UI-1 MO3 (U1-27): text on top, mode left, Send right, one box; Shift+Tab on a button goes back.
+async function insideTheBox(page) {
+  const wrong = await page.evaluate(() => {
+    const box = document.querySelector(".composer-box").getBoundingClientRect();
+    const text = document
+      .querySelector(".composer textarea")
+      .getBoundingClientRect();
+    const mode = document
+      .querySelector(".composer button.mode")
+      .getBoundingClientRect();
+    const send = document
+      .querySelector(".composer .send")
+      .getBoundingClientRect();
+    const bad = [];
+    for (const [name, r] of [
+      ["text", text],
+      ["mode", mode],
+      ["Send", send],
+    ]) {
+      if (
+        r.left < box.left ||
+        r.right > box.right ||
+        r.top < box.top ||
+        r.bottom > box.bottom
+      ) {
+        bad.push(`${name} is outside the box`);
+      }
+    }
+    if (mode.top < text.bottom || send.top < text.bottom) {
+      bad.push("a button isn't under the text");
+    }
+    if (mode.right > send.left || mode.left - box.left > 16) {
+      bad.push(`mode ${mode.left} to ${mode.right}, Send from ${send.left}`);
+    }
+    if (box.right - send.right > 16) {
+      bad.push(`Send ends at ${send.right}, the box at ${box.right}`);
+    }
+    return bad;
+  });
+  const mode = page.locator(".composer button.mode");
+  const label = await mode.textContent();
+  await page.locator(".composer textarea").fill("hello");
+  await page.locator(".composer .send").focus();
+  for (const want of ["button.mode", "textarea"]) {
+    await page.keyboard.press("Shift+Tab");
+    if (
+      !(await page.evaluate(
+        (s) => document.activeElement.matches(`.composer ${s}`),
+        want,
+      ))
+    ) {
+      wrong.push(`Shift+Tab didn't go to ${want}`);
+    }
+  }
+  if ((await mode.textContent()) !== label) {
+    wrong.push("Shift+Tab on a button changed the mode");
+  }
+  return wrong;
+}
+
+// UI-1 MO4 (U1-28): the menu lies above the mode button and inside the window.
+async function menuAbove(page) {
+  await page.locator(".composer button.mode").click();
+  return page.evaluate(() => {
+    const menu = document.querySelector('[role="menu"]');
+    const r = menu.getBoundingClientRect();
+    const b = document
+      .querySelector(".composer button.mode")
+      .getBoundingClientRect();
+    const items = [...menu.querySelectorAll("[role=menuitemradio]")];
+    const hidden = items.filter((i) => {
+      const x = i.getBoundingClientRect();
+      return !i.contains(
+        document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2),
+      );
+    });
+    return [
+      ...(r.bottom <= b.top + 1
+        ? []
+        : [`menu ends at ${r.bottom}, button starts at ${b.top}`]),
+      ...(r.top >= 0 &&
+      r.left >= 0 &&
+      r.right <= window.innerWidth &&
+      r.bottom <= window.innerHeight
+        ? []
+        : [`menu is outside the window: ${JSON.stringify(r)}`]),
+      ...(items.length === 3 ? [] : [`${items.length} items`]),
+      ...hidden.map((i) => `covered: ${i.textContent}`),
+    ];
+  });
+}
+
+// UI-1 CB1 to CB3 (U1-37): hidden until hover or focus, and no text line moves.
+async function copyShows(page) {
+  const wrong = [];
+  const textLines = () =>
+    page.evaluate(() => {
+      const out = [];
+      const walk = document.createTreeWalker(
+        document.querySelector(".rows"),
+        NodeFilter.SHOW_TEXT,
+      );
+      while (walk.nextNode()) {
+        if (walk.currentNode.parentElement.closest(".copy") === null) {
+          const range = document.createRange();
+          range.selectNodeContents(walk.currentNode);
+          out.push(
+            ...[...range.getClientRects()].map((r) =>
+              [r.left, r.top, r.right, r.bottom].map(Math.round).join(),
+            ),
+          );
+        }
+      }
+      return out;
+    });
+  const away = async () => {
+    await page.mouse.move(1, 1);
+    await page.evaluate(() => document.activeElement.blur());
+  };
+  await page.context().grantPermissions(["clipboard-write"]);
+  await away();
+  for (const [kind, host] of [
+    ["answer", ".answer:has(.md-code)"],
+    ["block", ".md-code"],
+  ]) {
+    const at = page.locator(host).last();
+    const copy = at.locator("> .copy");
+    await at.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(100);
+    const before = (await textLines()).join("|");
+    const opacity = () => copy.evaluate((el) => getComputedStyle(el).opacity);
+    const same = async (what) => {
+      if ((await textLines()).join("|") !== before) {
+        wrong.push(`${kind}: text moved on ${what}`);
+      }
+    };
+    if ((await opacity()) !== "0") {
+      wrong.push(`${kind}: shown with no hover`);
+    }
+    await at.hover({ position: { x: 5, y: 5 } });
+    if ((await opacity()) !== "1") {
+      wrong.push(`${kind}: hidden on hover`);
+    }
+    await same("hover");
+    await away();
+    await page.locator(".composer textarea").focus();
+    await page.keyboard.press("Shift+Tab");
+    await copy.focus();
+    if ((await opacity()) !== "1") {
+      wrong.push(`${kind}: hidden on focus`);
+    }
+    await same("focus");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(100);
+    if ((await copy.textContent()) !== "Copied") {
+      wrong.push(`${kind}: no Copied`);
+    }
+    await same("Copied");
+    await page.waitForTimeout(1600);
+    await away();
+  }
+  const covered = await page.evaluate(() => {
+    const b = [...document.querySelectorAll(".answer > .copy")];
+    return b.filter((c) => {
+      const r = c.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(c.parentElement.querySelector(".row.model"));
+      return [...range.getClientRects()].some(
+        (t) =>
+          t.width > 0 &&
+          t.left < r.right &&
+          t.right > r.left &&
+          t.top < r.bottom - 1 &&
+          t.bottom > r.top + 1,
+      );
+    }).length;
+  });
+  if (covered > 0) {
+    wrong.push(`${covered} answer Copy buttons lie over text`);
+  }
+  return wrong;
+}
+
+// UI-1 PL2, PL3 (U1-42): the waiting line changes no size or scroll place, covers nothing at the end, and a click brings the card.
+async function lineMovesNothing(page) {
+  const wrong = [];
+  const now = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector(".rows");
+      const line = document.querySelector(".waiting-line");
+      const box = line?.getBoundingClientRect();
+      const ends = [
+        ...document.querySelectorAll(".rows button, .row-slot"),
+      ].filter((el) => el.getBoundingClientRect().height > 0);
+      const last = Math.max(
+        ...ends.map((el) => el.getBoundingClientRect().bottom),
+      );
+      return {
+        client: pane.clientHeight,
+        height: pane.scrollHeight,
+        top: pane.scrollTop,
+        line: line === null ? null : line.textContent,
+        lineBottom: box?.bottom,
+        composerTop: document.querySelector(".composer").getBoundingClientRect()
+          .top,
+        paneBottom: pane.getBoundingClientRect().bottom,
+        covered:
+          box !== undefined &&
+          ends.some((el) => {
+            const r = el.getBoundingClientRect();
+            return r.top < box.bottom - 1 && r.bottom > box.top + 1;
+          }),
+        spare:
+          pane.scrollHeight -
+          pane.scrollTop -
+          (last - pane.getBoundingClientRect().top),
+      };
+    });
+  const to = async (where) => {
+    await page.evaluate((w) => {
+      const pane = document.querySelector(".rows");
+      if (w === "card") {
+        document.querySelector("[data-card]").scrollIntoView();
+      } else {
+        pane.scrollTop = w === "end" ? pane.scrollHeight : 0;
+      }
+    }, where);
+    await page.waitForTimeout(250);
+    return now();
+  };
+  await to("end");
+  const end = await to("end");
+  if (end.line === null) {
+    wrong.push("no line at the end, though the card is far above");
+  }
+  if (end.covered) {
+    wrong.push(`the line covers a row or a button: ${JSON.stringify(end)}`);
+  }
+  if (Math.abs(end.lineBottom - end.composerTop) > 1) {
+    wrong.push(`line ends at ${end.lineBottom}, composer ${end.composerTop}`);
+  }
+  await page.locator(".composer textarea").focus();
+  await page.locator(".waiting-line").click();
+  await page.waitForTimeout(400);
+  const card = await now();
+  const seen = await page.evaluate(() => {
+    const el = document.querySelector("[data-card]");
+    const r = el?.getBoundingClientRect();
+    const p = document.querySelector(".rows").getBoundingClientRect();
+    return r !== undefined && r.bottom > p.top && r.top < p.bottom;
+  });
+  if (!seen || card.line !== null) {
+    wrong.push(`a click left the card out of view: ${JSON.stringify(card)}`);
+  }
+  if (
+    !(await page.evaluate(() => document.activeElement.matches("textarea")))
+  ) {
+    wrong.push("a click moved focus");
+  }
+  if (card.client !== end.client || card.height !== end.height) {
+    wrong.push(
+      `sizes: ${end.client}/${end.height} with it, ${card.client}/${card.height} without`,
+    );
+  }
+  await page.waitForTimeout(300);
+  const later = await now();
+  if (later.top !== card.top) {
+    wrong.push(`the chat moved by itself: ${card.top} to ${later.top}`);
+  }
+  await page.evaluate(() => {
+    window.pushEvent({
+      type: "gateCardAnswered",
+      cardId: "card1",
+      answer: "keepWorking",
+    });
+  });
+  const none = await to("end");
+  if (none.line !== null || Math.abs(none.spare - end.spare) > 1) {
+    wrong.push(`spare room: ${end.spare} while waiting, ${none.spare} after`);
+  }
+  return wrong;
+}
+
+// UI-1 NC2 (U1-44), NC4 (U1-46): the new chat's text is centred in its pane, and nothing overlaps or leaves the window.
+function newChat({ centred }) {
+  const wrong = [];
+  const rect = (s) => document.querySelector(s).getBoundingClientRect();
+  const pane = rect(".rows");
+  const parts = [...document.querySelector(".new-chat-text").children].map(
+    (el) => el.getBoundingClientRect(),
+  );
+  const text = {
+    left: Math.min(...parts.map((r) => r.left)),
+    right: Math.max(...parts.map((r) => r.right)),
+    top: Math.max(pane.top, Math.min(...parts.map((r) => r.top))),
+    bottom: Math.min(pane.bottom, Math.max(...parts.map((r) => r.bottom))),
+  };
+  for (const s of [
+    ".setup-card",
+    ".setup-card .primary",
+    ".setup-card .ghost",
+    ".composer-box",
+    ".composer .send",
+  ]) {
+    const r = rect(s);
+    if (
+      r.top < 0 ||
+      r.left < 0 ||
+      r.right > window.innerWidth ||
+      r.bottom > window.innerHeight
+    ) {
+      wrong.push(`${s} is outside the window`);
+    }
+    if (text.bottom > text.top && text.bottom > r.top && text.top < r.bottom) {
+      wrong.push(`the text overlaps ${s}`);
+    }
+  }
+  const view = document.documentElement;
+  if (view.scrollHeight > view.clientHeight) {
+    wrong.push("the page scrolls");
+  }
+  if (centred) {
+    const under = getComputedStyle(
+      document.querySelector(".new-chat-text p"),
+    ).marginBottom;
+    const spare = (rect(".rows-spare").height + parseFloat(under)) / 2 + 1;
+    const dx = (text.left + text.right - pane.left - pane.right) / 2;
+    const dy = (text.top + text.bottom - pane.top - pane.bottom) / 2;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > spare) {
+      wrong.push(`text is off centre by ${dx}, ${dy}`);
+    }
+    if (parts.some((r) => r.height === 0 || r.bottom > pane.bottom)) {
+      wrong.push("the text is cut");
+    }
+  }
+  return wrong;
+}
+
+// UI-1 NC3 (U1-45): the setup card's edge, on top of its place in the column.
+function setupEdge() {
+  const style = getComputedStyle(document.querySelector(".setup-card"));
+  const want = window.tokenColour("--border");
+  return ["top", "right", "bottom", "left"].flatMap((side) =>
+    style.getPropertyValue(`border-${side}-color`) === want &&
+    parseFloat(style.getPropertyValue(`border-${side}-width`)) >= 1
+      ? []
+      : [`border-${side} isn't --border`],
+  );
+}
+
+// UI-3 NL6: nothing scrolls sideways, and each of `parts` keeps inside the page's column with its own text inside it.
+function insideColumn({ column, parts }) {
+  const wrong = [];
+  const view = document.documentElement;
+  for (const el of [view, document.body, document.querySelector(".main")]) {
+    if (el.scrollWidth > el.clientWidth) {
+      wrong.push(
+        `${el.tagName} scrolls: ${el.scrollWidth} > ${el.clientWidth}`,
+      );
+    }
+  }
+  for (const el of document.querySelectorAll("button, input, textarea")) {
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && (box.left < 0 || box.right > view.clientWidth)) {
+      wrong.push(`${el.tagName} ${box.left} to ${box.right} leaves the window`);
+    }
+  }
+  const col = document.querySelector(column).getBoundingClientRect();
+  for (const part of parts) {
+    const all = [...document.querySelectorAll(part)];
+    if (all.length === 0) {
+      wrong.push(`${part} is not on the page`);
+    }
+    for (const el of all) {
+      const box = el.getBoundingClientRect();
+      if (box.left < col.left - 1 || box.right > col.right + 1) {
+        wrong.push(`${part} ${box.left} to ${box.right} leaves the column`);
+      }
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+        wrong.push(`${part} cuts its text: ${el.scrollWidth}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-11): each radio group is one tab stop entered at the chosen one, arrows choose, Space flips a tick, and the ring is whole.
+async function byKey(page) {
+  const wrong = [];
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (
+        !el.matches('.main input[type="radio"], .main input[type="checkbox"]')
+      ) {
+        return el === document.body ? null : {};
+      }
+      const { outlineStyle, outlineWidth, outlineOffset } =
+        getComputedStyle(el);
+      const room = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+      const box = el.getBoundingClientRect();
+      let whole = outlineStyle !== "none" && parseFloat(outlineWidth) >= 2;
+      for (let up = el.parentElement; up !== null; up = up.parentElement) {
+        const edge = up.getBoundingClientRect();
+        whole &&=
+          getComputedStyle(up).overflow === "visible" ||
+          (box.left - room >= edge.left &&
+            box.right + room <= edge.right &&
+            box.top - room >= edge.top &&
+            box.bottom + room <= edge.bottom);
+      }
+      const like = [
+        ...document.querySelectorAll(`.main input[type="${el.type}"]`),
+      ];
+      const group = like.filter(
+        (o) => el.type === "radio" && o.name === el.name,
+      );
+      return {
+        id: `${el.type} ${el.name} ${like.indexOf(el)}`,
+        group: el.type === "radio" ? el.name : undefined,
+        others: group.filter((o) => !o.disabled).length,
+        on: el.checked,
+        whole,
+      };
+    });
+  const seen = new Set();
+  const groups = new Set();
+  let ticks = 0;
+  await page.locator(".main h1").first().focus();
+  for (let i = 0; i < 200; i++) {
+    await page.keyboard.press("Tab");
+    const at = await focused();
+    if (at === null || seen.has(at.id)) {
+      break;
+    }
+    if (at.id === undefined) {
+      continue;
+    }
+    seen.add(at.id);
+    if (!at.whole) {
+      wrong.push(`${at.id}: the focus ring is cut or missing`);
+    }
+    if (at.group === undefined) {
+      ticks++;
+      const flips = [];
+      for (let press = 0; press < 2; press++) {
+        await page.keyboard.press("Space");
+        flips.push((await focused()).on);
+      }
+      if (flips.join() !== `${!at.on},${at.on}`) {
+        wrong.push(`${at.id} went ${at.on} to ${flips.join()}`);
+      }
+      continue;
+    }
+    if (groups.has(at.group) || !at.on) {
+      wrong.push(`${at.id} is a second stop or isn't the chosen one`);
+    }
+    groups.add(at.group);
+    if (at.others > 1) {
+      await page.keyboard.press("ArrowDown");
+      const down = await focused();
+      await page.keyboard.press("ArrowUp");
+      const up = await focused();
+      if (down.id === at.id || !down.on || !down.whole || up.id !== at.id) {
+        wrong.push(`${at.id}: Down gave ${down.id}, Up gave ${up.id}`);
+      }
+    }
+  }
+  if (ticks === 0 && groups.size === 0) {
+    wrong.push("no radio or tick was reached");
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-12): the longest texts a field can hold; the app's own labels and helps are lengthened on the page.
+async function longestField(page) {
+  const names = page.getByLabel("Name", { exact: true });
+  await page
+    .getByLabel("Command", { exact: true })
+    .first()
+    .fill(`${"\u202E".repeat(25)}${"x".repeat(3975)}`);
+  await names.first().fill("");
+  await page.getByLabel("Completion criteria").fill("w".repeat(1001));
+  await page.waitForTimeout(100);
+  return page.evaluate(() => {
+    const wrong = [];
+    const long = (n) => "word ".repeat(n / 5).trim();
+    for (const [part, text] of [
+      [".field-label", long(80)],
+      [".field-error", long(200)],
+      [".field .help:not(.count)", long(200)],
+    ]) {
+      const all = document.querySelectorAll(part);
+      if (all.length === 0) {
+        wrong.push(`${part} is not on the page`);
+      }
+      for (const el of all) {
+        el.textContent = text;
+      }
+    }
+    if (document.querySelector(".field .count") === null) {
+      wrong.push("no count is on the page");
+    }
+    for (const label of document.querySelectorAll(
+      ".choice-options label, .tick",
+    )) {
+      const words = document.createElement("span");
+      words.textContent = long(200);
+      label.append(words);
+      const box = label.querySelector("input").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const lines = range.getClientRects();
+      const first = lines[0];
+      const off = (first.top + first.bottom - box.top - box.bottom) / 2;
+      if (lines.length < 2 || Math.abs(off) > first.height / 4) {
+        wrong.push(`a box is ${off} from the first of ${lines.length} lines`);
+      }
+    }
+    for (const field of document.querySelectorAll(".field")) {
+      const kids = [...field.children].map((el) => el.getBoundingClientRect());
+      for (const [i, box] of kids.entries()) {
+        if (i > 0 && box.top < kids[i - 1].bottom - 0.5) {
+          wrong.push(
+            `part ${i} of a field starts at ${box.top}, over the last`,
+          );
+        }
+      }
+    }
+    return wrong;
+  });
+}
+
+// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on; Copy is no part's button until step 2.
+function systemEdges({ off }) {
+  const wrong = [];
+  const probe = document.createElement("i");
+  probe.style.cssText = "forced-color-adjust: none; color: Canvas";
+  document.body.append(probe);
+  const ground = getComputedStyle(probe).color;
+  probe.remove();
+  const looks = { on: new Set(), off: new Set() };
+  for (const el of document.querySelectorAll(
+    '.main button:not(.copy), .main textarea, .main input[type="number"]',
+  )) {
+    const style = getComputedStyle(el);
+    const name = `${el.tagName} ${el.className} ${el.textContent.slice(0, 20)}`;
+    if (el.classList.contains("link")) {
+      if (style.textDecorationLine !== "underline") {
+        wrong.push(`${name} has no underline`);
+      }
+      continue;
+    }
+    for (const side of ["Top", "Right", "Bottom", "Left"]) {
+      const colour = style[`border${side}Color`];
+      const width = parseFloat(style[`border${side}Width`]);
+      if (width < 1 || colour === ground || /^rgba.*, 0\)$/.test(colour)) {
+        wrong.push(`${name} ${side}: ${width} ${colour}`);
+      }
+    }
+    if (el.tagName === "BUTTON") {
+      looks[el.disabled ? "off" : "on"].add(style.color);
+    }
+  }
+  if (looks.on.size === 0 || looks.off.size > 0 !== off) {
+    wrong.push(`${looks.on.size} looks on, ${looks.off.size} off`);
+  }
+  for (const colour of looks.off) {
+    if (looks.on.has(colour)) {
+      wrong.push(`off and on are both ${colour}`);
+    }
+  }
+  for (const el of document.querySelectorAll(
+    '.main input[type="radio"], .main input[type="checkbox"]',
+  )) {
+    const { appearance, opacity } = getComputedStyle(el);
+    if (appearance === "none" || opacity === "0") {
+      wrong.push(`${el.type} isn't drawn by the system`);
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-14): entries with 200 characters and no space wrap, and the buttons of two entries never touch.
+function longEntries({ entry, text }) {
+  const wrong = [];
+  const entries = [...document.querySelectorAll(entry)];
+  if (entries.length < 2) {
+    wrong.push(`${entries.length} of ${entry}`);
+  }
+  for (const el of entries) {
+    const code = el.querySelector(text);
+    if (code?.tagName === "TEXTAREA") {
+      continue;
+    }
+    code.textContent = "x".repeat(200);
+  }
+  const boxes = entries.map((el) =>
+    [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()),
+  );
+  for (const [i, el] of entries.entries()) {
+    const words = el.querySelector(text).getBoundingClientRect();
+    if (boxes[i].length === 0) {
+      wrong.push(`entry ${i} has no button`);
+    }
+    for (const b of boxes[i]) {
+      if (
+        b.left < words.right &&
+        words.left < b.right &&
+        b.top < words.bottom &&
+        words.top < b.bottom
+      ) {
+        wrong.push(`a button of entry ${i} covers its text`);
+      }
+      if (boxes[i + 1]?.some((n) => n.top <= b.bottom && n.left < b.right)) {
+        wrong.push(`buttons of entries ${i} and ${i + 1} touch`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP3 (U3-15): one look for each heading level on settings and the form, each smaller than the one above.
+async function headingLooks(page, { rootFont }) {
+  const wrong = [];
+  const looks = new Map();
+  for (const s of ["settings", "settings-held", "form"]) {
+    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+    await page.locator(".main h3").first().waitFor();
+    const found = await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+      return [...document.querySelectorAll(".main :is(h1, h2, h3, h4)")].map(
+        (h) => {
+          const { fontSize, fontWeight, lineHeight } = getComputedStyle(h);
+          return [h.tagName, `${fontSize} ${fontWeight} ${lineHeight}`];
+        },
+      );
+    }, rootFont);
+    for (const [level, look] of found) {
+      looks.set(level, looks.get(level) ?? look);
+      if (looks.get(level) !== look) {
+        wrong.push(`${level} on ${s} is ${look}, not ${looks.get(level)}`);
+      }
+    }
+  }
+  const sizes = [...looks]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, look]) => parseFloat(look));
+  if (sizes.length !== 3 || sizes[0] <= sizes[1] || sizes[1] <= sizes[2]) {
+    wrong.push(`sizes ${sizes.join(", ")}`);
+  }
+  return wrong;
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -216,6 +1620,479 @@ const SHOTS = [
     check: paneFits,
     arg: {},
   },
+  ...[1000, 1440].flatMap((w) => [
+    {
+      name: `62-column-chat-${w}`,
+      s: "chat",
+      w,
+      h: 800,
+      check: oneColumn,
+      arg: {
+        column: ".rows-inner",
+        parts: [".chat-header-inner", ".composer-box"],
+        bar: ".rows",
+      },
+    },
+    {
+      name: `63-column-settings-${w}`,
+      s: "settings",
+      w,
+      h: 800,
+      act: (page) => page.getByLabel("Completion criteria").fill("changed"),
+      check: oneColumn,
+      arg: {
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      },
+    },
+    {
+      name: `64-column-form-${w}`,
+      s: "form",
+      w,
+      h: 800,
+      check: oneColumn,
+      arg: {
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      },
+    },
+  ]),
+  { name: "65-table", s: "table", w: 1440, h: 900, check: tableHeaders },
+  ...["light", "dark"].flatMap((scheme) => [
+    {
+      name: `66-scroll-${scheme}`,
+      s: "scroll",
+      w: 1000,
+      h: 800,
+      scheme,
+      check: scrollbars,
+      arg: { areas: [".rows", ".sidebar ul", ".ask-block"] },
+    },
+    {
+      name: `67-scroll-settings-${scheme}`,
+      s: "settings",
+      w: 1000,
+      h: 800,
+      scheme,
+      check: scrollbars,
+      arg: { areas: [".settings-body"] },
+    },
+    {
+      name: `68-fields-settings-${scheme}`,
+      s: "settings",
+      w: 1440,
+      h: 2600,
+      scheme,
+      check: fieldEdges,
+      arg: {
+        fields: [
+          ".field textarea.one-line",
+          ".field textarea:not(.one-line)",
+          '.field input[type="number"]',
+        ],
+        others: [
+          [".sidebar", "Right"],
+          [".entry-form", "Top"],
+        ],
+      },
+    },
+    {
+      name: `69-fields-chat-${scheme}`,
+      s: "review",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: fieldEdges,
+      arg: {
+        fields: [".composer-box"],
+        others: [[".review-card", "Top"]],
+      },
+    },
+    {
+      name: `70-fields-key-${scheme}`,
+      s: "key",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: fieldEdges,
+      arg: { fields: [".card input"], others: [[".card", "Top"]] },
+    },
+    {
+      name: `99-controls-form-${scheme}`,
+      s: "form",
+      w: 1440,
+      h: 900,
+      scheme,
+      act: (page) => page.locator(".entry-line input").first().check(),
+      look: ownControls,
+      arg: {
+        control: '.main input[type="checkbox"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
+      name: `99-controls-settings-${scheme}`,
+      s: "settings",
+      w: 1440,
+      h: 900,
+      scheme,
+      look: ownControls,
+      arg: {
+        control: '.main input[type="radio"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
+      name: `71-no-accent-${scheme}`,
+      s: "running",
+      w: 1440,
+      h: 1600,
+      scheme,
+      check: noAccent,
+    },
+    {
+      name: `72-added-edit-${scheme}`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".ask-card .ask-diff", plain: false },
+    },
+    {
+      name: `73-added-script-${scheme}`,
+      s: "scroll",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".ask-card .ask-script-text", plain: true },
+    },
+    {
+      name: `74-added-review-${scheme}`,
+      s: "review-open",
+      w: 1440,
+      h: 1300,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".review-patch", plain: true },
+    },
+    {
+      name: `75-tones-${scheme}`,
+      s: "gate-strip",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: resultTones,
+    },
+    {
+      name: `76-quotes-divider-${scheme}`,
+      s: "gate-strip",
+      w: 1440,
+      h: 900,
+      scheme,
+      act: (page) => page.locator(".gate-strip").last().click(),
+      check: quotedWords,
+      arg: { root: ".task-divider" },
+    },
+    {
+      name: `77-quotes-card-${scheme}`,
+      s: "review",
+      w: 1440,
+      h: 1300,
+      scheme,
+      check: quotedWords,
+      arg: { root: ".review-card" },
+    },
+  ]),
+  {
+    name: "78-scroll-forced",
+    s: "scroll",
+    w: 1000,
+    h: 800,
+    forcedColors: "active",
+    check: scrollbars,
+    arg: { areas: [".rows", ".sidebar ul", ".ask-block"], forced: true },
+  },
+  ...[
+    [1000, 900],
+    [720, 480],
+  ].map(([w, h]) => ({
+    name: `79-composer-grows-${w}`,
+    s: "table",
+    w,
+    h,
+    steps: composerGrows,
+  })),
+  {
+    name: "80-composer-follows",
+    s: "table",
+    w: 1000,
+    h: 800,
+    steps: composerFollows,
+  },
+  ...[true, false].map((end) => ({
+    name: `81-chat-holds-${end ? "end" : "middle"}`,
+    s: "gate-card-far",
+    w: 1000,
+    h: 600,
+    steps: chatHolds(end),
+  })),
+  {
+    name: "82-composer-box",
+    s: "table",
+    w: 1000,
+    h: 800,
+    steps: insideTheBox,
+  },
+  {
+    name: "83-mode-menu-small",
+    s: "table",
+    w: 720,
+    h: 480,
+    steps: menuAbove,
+  },
+  ...["light", "dark"].map((scheme) => ({
+    name: `84-mode-menu-${scheme}`,
+    s: "table",
+    w: 1000,
+    h: 800,
+    scheme,
+    steps: menuAbove,
+  })),
+  { name: "85-copy", s: "stopped", w: 1000, h: 800, steps: copyShows },
+  {
+    name: "86-waiting-line",
+    s: "gate-card-far",
+    w: 1000,
+    h: 700,
+    steps: lineMovesNothing,
+  },
+  ...["light", "dark"].map((scheme) => ({
+    name: `87-waiting-look-${scheme}`,
+    s: "scroll",
+    w: 1000,
+    h: 700,
+    scheme,
+    act: (page) =>
+      page.evaluate(() => {
+        document.querySelector(".rows").scrollTop = 0;
+      }),
+  })),
+  ...[1000, 1440].map((w) => ({
+    name: `92-waiting-column-${w}`,
+    s: "scroll",
+    w,
+    h: 700,
+    act: (page) =>
+      page.evaluate(() => {
+        document.querySelector(".rows").scrollTop = 0;
+      }),
+    check: oneColumn,
+    arg: { column: ".composer-box", parts: [".waiting-line"], bar: ".rows" },
+  })),
+  ...[
+    [1440, 900],
+    [720, 480],
+  ].map(([w, h]) => ({
+    name: `98-back-lines-up-${w}`,
+    s: "settings",
+    w,
+    h,
+    steps: backLinesUp,
+  })),
+  ...[720, 1000, 1440].flatMap((w) => [
+    {
+      name: `95-no-sidebar-chat-${w}`,
+      s: "chat",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".rows-inner",
+        parts: [".chat-header-inner", ".composer-box"],
+        bar: ".rows",
+      }),
+    },
+    {
+      name: `96-no-sidebar-settings-${w}`,
+      s: "settings",
+      w,
+      h: 800,
+      act: (page) => page.getByLabel("Completion criteria").fill("changed"),
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".settings-head-inner", ".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+    {
+      name: `97-no-sidebar-form-${w}`,
+      s: "form",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+  ]),
+  ...[
+    [1000, 700],
+    [720, 480],
+  ].flatMap(([w, h]) => [
+    ...[60, 2].map((n) => ({
+      name: `93-held-${n}-changes-${w}`,
+      s: `settings-held-${n}`,
+      w,
+      h,
+      steps: heldCard(n),
+    })),
+    {
+      name: `94-section-links-${w}`,
+      s: "settings",
+      w,
+      h,
+      steps: sectionLinks,
+    },
+  ]),
+  {
+    name: "88-new-chat",
+    s: "setup",
+    w: 1000,
+    h: 800,
+    check: newChat,
+    arg: { centred: true },
+  },
+  {
+    name: "89-new-chat-small",
+    s: "setup",
+    w: 720,
+    h: 480,
+    check: newChat,
+    arg: { centred: false },
+  },
+  ...[1000, 1440].map((w) => ({
+    name: `90-setup-column-${w}`,
+    s: "setup",
+    w,
+    h: 800,
+    check: oneColumn,
+    arg: { column: ".composer-box", parts: [".setup-card"], bar: ".rows" },
+  })),
+  ...["light", "dark"].map((scheme) => ({
+    name: `91-setup-edge-${scheme}`,
+    s: "setup",
+    w: 1000,
+    h: 800,
+    scheme,
+    check: setupEdge,
+  })),
+  ...["settings", "form"].flatMap((s) => [
+    ...["light", "dark", "forced"].map((look) => ({
+      name: `100-keys-${s}-${look}`,
+      s,
+      w: 1000,
+      h: 800,
+      scheme: look === "dark" ? "dark" : "light",
+      forcedColors: look === "forced" ? "active" : "none",
+      steps: byKey,
+    })),
+    {
+      name: `102-forced-${s}`,
+      s,
+      w: 1440,
+      h: 2600,
+      forcedColors: "active",
+      act: (page) =>
+        s === "form"
+          ? page.getByRole("button", { name: "Tick all" }).click()
+          : undefined,
+      check: systemEdges,
+      arg: { off: s === "settings" },
+    },
+  ]),
+  ...[undefined, "28px"].flatMap((rootFont) => {
+    const size = rootFont === undefined ? "100" : "200";
+    const small = { w: 720, h: 480, rootFont };
+    return [
+      {
+        name: `101-longest-field-${size}`,
+        s: "settings",
+        ...small,
+        steps: longestField,
+        check: insideColumn,
+        arg: {
+          column: ".settings-inner",
+          parts: [
+            ".field-label",
+            ".field textarea",
+            ".field-error",
+            ".field-hidden",
+            ".field .help",
+            ".choice-options label",
+          ],
+        },
+      },
+      {
+        name: `103-long-entries-form-${size}`,
+        s: "form",
+        ...small,
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: [".entry", ".entry code", ".entry button"],
+          })),
+        ],
+        arg: { entry: ".entry", text: "code" },
+      },
+      {
+        name: `103-long-entries-globs-${size}`,
+        s: "settings",
+        ...small,
+        act: async (page) => {
+          for (const glob of await page.getByLabel("Test files").all()) {
+            if (await glob.evaluate((el) => el.tagName === "TEXTAREA")) {
+              await glob.fill("x".repeat(200));
+            }
+          }
+        },
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: [".entry", ".entry textarea", ".entry button"],
+          })),
+        ],
+        arg: { entry: ".entry:has(textarea)", text: "textarea" },
+      },
+      {
+        name: `103-long-entries-rules-${size}`,
+        s: "settings",
+        ...small,
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: ["tbody td:first-child", "tbody button"],
+          })),
+        ],
+        arg: { entry: ".main tbody tr", text: "code" },
+      },
+      {
+        name: `104-headings-${size}`,
+        s: "settings",
+        w: 1440,
+        h: 900,
+        steps: (page) => headingLooks(page, { rootFont: rootFont ?? "14px" }),
+      },
+    ];
+  }),
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
@@ -223,7 +2100,11 @@ const { chromium } = await import(
   pathToFileURL(join(values.playwright, "index.mjs")).href
 );
 mkdirSync(values.out, { recursive: true });
-const browser = await chromium.launch({ channel: "msedge" });
+// Headless Edge hides scrollbars unless told not to; the app's window shows them.
+const browser = await chromium.launch({
+  channel: "msedge",
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+});
 let failed = 0;
 let taken = 0;
 try {
@@ -234,11 +2115,22 @@ try {
     const context = await browser.newContext({
       viewport: { width: shot.w, height: shot.h },
       colorScheme: shot.scheme ?? "light",
+      forcedColors: shot.forcedColors ?? "none",
       deviceScaleFactor: 1,
       locale: "en-GB",
       timezoneId: "UTC",
     });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.tokenColour = (name) => {
+        const probe = document.createElement("i");
+        probe.style.color = `var(${name})`;
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+    });
     const errors = [];
     page.on("console", (m) => {
       if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
@@ -254,8 +2146,18 @@ try {
       }, shot.rootFont);
       await page.waitForTimeout(200);
     }
+    if (shot.act !== undefined) {
+      await shot.act(page);
+      await page.waitForTimeout(200);
+    }
+    if (shot.steps !== undefined) {
+      errors.push(...(await shot.steps(page)));
+    }
     if (shot.check !== undefined) {
       errors.push(...(await page.evaluate(shot.check, shot.arg)));
+    }
+    if (shot.look !== undefined) {
+      errors.push(...(await shot.look(page, shot.arg)));
     }
     const file = join(values.out, `${shot.name}.png`);
     await page.screenshot({ path: file });

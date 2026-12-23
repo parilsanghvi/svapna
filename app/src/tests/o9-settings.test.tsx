@@ -266,7 +266,10 @@ describe("S1 to S4: the page", () => {
     const head = must(root.querySelector("header"));
     expect(text(head.querySelector("h1"))).toBe(COPY.S1("alpha"));
     expect(text(head)).toContain("C:\\work\\alpha");
-    expect(head.querySelectorAll("input, textarea, button")).toHaveLength(0);
+    expect(head.querySelectorAll("input, textarea")).toHaveLength(0);
+    expect(
+      Array.from(head.querySelectorAll("button, a")).map((b) => text(b)),
+    ).toEqual([COPY.SP1, COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
     expect(text(root)).not.toMatch(/rename/i);
     next();
 
@@ -804,13 +807,13 @@ describe("S7 to S9: draft, checks and Save", () => {
       const add = async (value: string) => {
         await click(button(group(name), ADD));
         const last = must(
-          Array.from(group(name).querySelectorAll(".check-row, .glob-row")).at(
+          Array.from(group(name).querySelectorAll(".entry-form, .entry")).at(
             -1,
           ),
         );
         const [first, second] = last.querySelectorAll("textarea");
         await fill(must(first), value);
-        if (last.classList.contains("check-row")) {
+        if (last.classList.contains("entry-form")) {
           await fill(must(second), "x");
         }
       };

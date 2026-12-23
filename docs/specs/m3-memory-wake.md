@@ -182,7 +182,7 @@ With no memory stored, an agent call is byte-identical to one without this packa
   ```
 
   An empty list or more than 50 ids is a layer 1 error, like any bad argument.
-- **MA2 What counts** (Q14, R16, A13). An id is accepted when it is in either list of the start record's `shown`, or a `memory_open` of it succeeded earlier in this task, an earlier call of the same turn included. Being listed in another memory's output isn't enough. No check is made of whether the work reflects the memory. Every id of a call is judged before any is recorded. If memory can't be read meanwhile, the whole call gets UH3's answer and records nothing. An id's scope, and whether it is a memory the task can see, come from the pinned tree's file list (M1 `read_tree`, cached per commit): `user/nodes/<id>.md` or this project's `nodes/<id>.md`. No view is built. `notOpened` is a visible id neither shown nor opened; `unknown` is everything else.
+- **MA2 What counts** (Q14, R16, A13). An id is accepted when it is in either list of the start record's `shown`, or a `memory_open` of it succeeded earlier in this task, an earlier call of the same turn included. Being listed in another memory's output isn't enough. No check is made of whether the work reflects the memory. Every id of a call is judged before any is recorded. If memory can't be read meanwhile, the whole call gets UH3's answer and records nothing. An id's scope, and whether it is a memory the task can see, come from the pinned tree's file list (M1 `read_tree`, cached per commit): `user/nodes/<id>.md` or this project's `nodes/<id>.md`. No view is built. `notOpened` is a visible id neither shown nor opened; `unknown` is everything else. After the ids are judged, the title of each newly accepted id is read at the pin, within the tool's own deadline. A title that can't be read is left out. That never refuses an id, changes the answer (MA4) or the outcome, and never becomes UH3's answer.
 - **MA3 Once per task.** Repeats in one call, and ids accepted earlier in the task, count once. They are answered as recorded, and the first note stays. An id refused before and opened since is accepted. RC1's `applied` lists only ids newly accepted in that call. RC2 keeps the first acceptance as it was; a later note for the same id is not kept. `note` is stored only with a newly accepted id.
 - **MA4 Answer** (R6). One line per distinct id, in call order:
 
@@ -225,10 +225,10 @@ With no memory stored, an agent call is byte-identical to one without this packa
 
   ```
   memory_open:     { opened?: id, listed: [id], refused?: "unknown" | "unavailable" | "tooLarge", model }
-  memory_applied:  { applied: [{ id, scope, inRoot, opened }], refused: [{ id, reason }], note?, model }
+  memory_applied:  { applied: [{ id, scope, inRoot, opened, title? }], refused: [{ id, reason }], note?, model }
   ```
 
-  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the pinned tree's paths, since a close can't read memory to find it. `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them.
+  `listed` holds the distinct ids under "Open next" and "May conflict with", in output order. `scope` is `user` or `project`, from the pinned tree's paths, since a close can't read memory to find it. `title` is DV2's, absent when it couldn't be read or fails `check_text`. It is not copied into `finished.memory` (RC2). `inRoot` and `opened` are both recorded when both hold. `memory_applied`'s `reason` is `notOpened`, `unknown` or `unavailable`. `model` is the run's model id. Refused ids are stored as MA4 echoes them. The stored result also gains a stored-only `at`, the time RC2's `at` values come from.
 - **RC2 The `finished` record** (amends P2.5 C3). It gains:
 
   ```
@@ -246,16 +246,16 @@ With no memory stored, an agent call is byte-identical to one without this packa
 - **RC3 One function builds it** from the start record and the task's stored tool results. It runs at P2.5 C1 step 2 for every close (`finish_task`, Mark done, Close task), and its result goes in `taskFinished`'s stored-only `taskRecord`, so C7's repair writes the same section. `seq` order decides "first"; times are the stored results'.
 - **RC4 Repair.** A memory call cut off by a crash gets `notRun` as any call does (P1.5 R2), with no `memory` field, and counts as nothing. No memory call is ever run twice (P1.5 N1).
 - **RC5 Discarded and cut-off tasks** have the start record and whatever tool results were stored. Nothing is added to the `discarded` record (R14).
-- **RC6 The count window** (Q16, P-S17), for M4 PR3. The window is the 50 newest `finished` records that have a `memory` section, newest first by `at`, ties by `taskId` descending. For a project's node it covers that project's plain chats; for a user node, all projects. A record without the section is skipped and takes no place. A chat with no project counts for user memories. Done and abandoned tasks both count, and a deleted chat's records count while P1.2 S41 still keeps them. Per node, the counts are the number of tasks that showed, listed, opened and declared it: tasks, not calls. No flag is drawn from them.
+- **RC6 The count window** (Q16, P-S17), for M4 PR3. The window is the 50 newest `finished` records that have a `memory` section, newest first by `at`, ties by `taskId` descending. For a project's node it covers that project's plain chats; for a user node, all projects. A record without the section is skipped and takes no place. A chat with no project counts for user memories. Done and abandoned tasks both count, and so do a deleted chat's, while P1.2 S41 still keeps their records. A deleted chat's project comes from `deleted.json`'s `projectId`. Without it, its tasks count for user memories only. Per node, the counts are the number of tasks that showed, listed, opened and declared it: tasks, not calls. No flag is drawn from them.
 - **RC7 What V2.5 reads.** The start record and `finished.memory`, keyed by commit (N9). Root and opened exposure stay apart (R16). Declarations per model come from `model` (N6). A miss ("listed, never opened") comes from `listed` and `opened`. M3 computes no score and marks no miss.
 - **RC8 Diagnostics.** One line at each task open (state, the reason's name only, commit, entries shown, cut, offered) and one per failed read. Never a title, summary, body or note. `log.jsonl`'s `toolCall` record keeps the full result, as for any tool (P1.4 H32), and goes with the chat.
 
 ## The divider field (DV), PR3 (Paril, 19 Dec, Q25)
 
 - **DV1 Field.** The `taskFinished` event gains `memories?: [{ id, scope, title? }]`: the task's accepted declarations, in order, at most 50, with `memoriesMore?` for the rest. Absent when there are none.
-- **DV2 Title.** The title at the pinned commit, as stored and unescaped, since the app shows it as plain text. The title is sent only if it passes M2's `check_text(title, Line)`; otherwise it is absent. It is also absent if it can't be read at the close; the close never waits on memory or fails over it. Where the title comes from when no run is alive is settled in PR3. A later edit doesn't change it.
+- **DV2 Title.** The title at the pinned commit, as stored and unescaped, since the app shows it as plain text. It is read once, when the memory is first accepted (MA3), and kept in that call's stored-only record (RC1). Every close and the repair take it from there, so no close reads memory, waits on it or fails over it. It is kept only if it passes M2's `check_text(title, Line)`, and is checked again when the event is built; otherwise it is absent. A later edit, or memory going away after the declaration, doesn't change it. It is in no model request and no event but `taskFinished`.
 - **DV3 Not in it.** No note, refusal, or memory that was opened but not declared.
-- **DV4 Protocol.** The version goes up once and the TypeScript types are regenerated. Older stored events have no field and show no line.
+- **DV4 Protocol.** The TypeScript types are regenerated. The version stays 11, which no release has yet (M4 WT5). Older stored events have no field and show no line.
 - **DV5 Drawing it** is M5c's: the links, the deleted case and the unavailable case (P-S23).
 
 ## Interfaces (IF)
@@ -329,7 +329,7 @@ PR2:
 
 PR3:
 
-- **M3-A19** `taskFinished` carries the declared memories in order, with titles from the pinned commit; none when nothing was declared; no title for one that fails `check_text`; no title, and a normal close, when memory is unavailable.
+- **M3-A19** `taskFinished` carries the declared memories in order, with the titles read when each was declared; no title for one that fails `check_text` or couldn't be read then; a memory declared before memory became unavailable keeps its title; every close is normal and reads no memory. None when nothing was declared.
 
 Timing checks use a generous bound and the best of several runs (9 Dec rule). The target for PN1 plus the slot on a warm reader is 50 ms (proposed).
 
@@ -473,3 +473,9 @@ From `fable-m2m3.md`, 19 Dec 2026. Paril may veto any of them.
 | TQ9 | The note line also shows when no id was newly accepted | MA5 |
 | TQ10 | The count window ships in M3 PR2 as a pure function; M4 PR3 calls it | IF3 |
 | TQ11 | The two tool sentences are sent only when `offered` is true | RS4 |
+
+### The divider's titles (Fable, 23 Dec; Paril may veto)
+
+| Item | Ruling | Where |
+|---|---|---|
+| DV2's open question: where a title comes from when no run is alive | It is read when the memory is first accepted and kept in that call's stored-only record. Every close and the repair take it from there | MA2, RC1, DV2, M3-A19 |

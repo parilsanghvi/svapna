@@ -276,7 +276,7 @@ describe("U2: primary buttons", () => {
       fr.chats = [info("c1")];
     });
     const empty = must(document.querySelector<HTMLElement>(".empty"));
-    expect(variants(named("New chat", empty))).toEqual(["primary"]);
+    expect(variants(named("New chat Ctrl+N", empty))).toEqual(["primary"]);
     expect(accentLabels()).toEqual([]);
   });
 
@@ -1190,12 +1190,12 @@ describe("U7: the task footer (T1, T3)", () => {
   });
 
   test.each([
-    ["agent", "done", "Task finished"],
-    ["user", "done", "Marked done"],
-    ["user", "abandoned", "Closed as abandoned"],
+    ["agent", "done", "Task finished", "✓ "],
+    ["user", "done", "Marked done", "✓ "],
+    ["user", "abandoned", "Closed as abandoned", ""],
   ] as const)(
-    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title starts with a check mark",
-    async (by, closedAs, title) => {
+    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title has a check mark once its changes are back, never when abandoned",
+    async (by, closedAs, title, tick) => {
       const s = await chat(TASK, { info: { openTask: true } });
       expect(footerLabels()).toHaveLength(3);
       await push(s, [
@@ -1205,8 +1205,19 @@ describe("U7: the task footer (T1, T3)", () => {
       expect(footerLabels()).toEqual([]);
       const dividers = document.querySelectorAll(".task-divider");
       expect(dividers).toHaveLength(1);
-      const t = must(dividers[0]?.querySelector(".task-title"));
-      expect(t.textContent.replace(/\s+/g, " ").trim()).toBe(`✓ ${title}`);
+      const shown = () =>
+        must(document.querySelector(".task-divider .task-title"))
+          .textContent.replace(/\s+/g, " ")
+          .trim();
+      expect(shown()).toBe(title);
+      await push(s, [
+        ev("c1", 10, {
+          type: "taskBroughtBack",
+          taskIds: ["t1"],
+          paths: ["src/a.ts"],
+        }),
+      ]);
+      expect(shown()).toBe(`${tick}${title}`);
     },
   );
 

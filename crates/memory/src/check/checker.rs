@@ -15,12 +15,12 @@ use crate::check::{
 };
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind, Scope};
+use crate::limits::OPEN_OUTPUT_BYTES;
 use crate::node::{CodeRef, NodeFile, Rel};
 use crate::render::{Header, Layer, MemoryView, OpenLen};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
 
-const MAX_OPEN_OUTPUT: usize = 6_000;
 const MAX_USER_ROOT: usize = 1_800;
 const MAX_PROJECT_ROOT: usize = 3_600;
 
@@ -456,11 +456,11 @@ impl<'a> Found<'a> {
         project: Option<&ProjectId>,
         actual: usize,
     ) {
-        if actual > MAX_OPEN_OUTPUT {
+        if actual > OPEN_OUTPUT_BYTES {
             let too_large = Finding::new(Rule::OpenOutput, "openOutputTooLarge", path);
             self.add(too_large.detail(Detail::OpenOutput {
                 project: project.cloned(),
-                limit: MAX_OPEN_OUTPUT,
+                limit: OPEN_OUTPUT_BYTES,
                 actual,
             }));
         }

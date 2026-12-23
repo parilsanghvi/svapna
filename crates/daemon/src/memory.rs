@@ -10,6 +10,7 @@ mod reads;
 mod refs;
 mod serve;
 mod status;
+mod tasks;
 mod tidy;
 pub mod typed;
 mod wire;

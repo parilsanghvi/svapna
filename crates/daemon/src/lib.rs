@@ -523,7 +523,8 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
 
     // O6 S1: the pipe is held until every review step ends; the process would wait for them anyway.
     shared.chats.wait_reviews_done().await;
-    // L3: stop accepting, close every connection, delete the token, exit 0.
+    // L3, K5: once the pipe name is gone another daemon may start, so the token goes first or this would delete that daemon's.
+    token::remove(home);
     drop(listener);
     let _ = tokio::join!(
         tokio::time::timeout(CLOSE_WAIT, async {
@@ -532,7 +533,6 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         shared.memory.close(CLOSE_WAIT),
     );
     connections.abort_all();
-    token::remove(home);
     tracing::info!("daemon stopped");
     ExitCode::SUCCESS
 }

@@ -19,14 +19,25 @@ import {
   baseKey,
   formConfig,
   formLists,
+  formTouched,
   ownItem,
   splitCriteria,
 } from "../model/onboarding";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
-import { FieldError, NumberField, TextField, useRowFocus } from "./Fields";
-import { HeldConfig } from "./HeldConfig";
+import { Confirm } from "./Confirm";
+import { HeldConfigLine } from "./HeldConfig";
+import { Button } from "./parts/Button";
+import { Entry, EntryForm, useRowFocus } from "./parts/Entry";
+import {
+  FieldError,
+  FieldGroup,
+  NumberField,
+  TextField,
+  Tick,
+} from "./parts/Field";
+import { Fold } from "./parts/Fold";
 import {
   DefaultMode,
   type ErrorAt,
@@ -58,7 +69,7 @@ function dropItem(edits: FormEdits, id: string): FormEdits {
 
 function CheckText({ check }: { check: ProjectCheck }) {
   return (
-    <span className="draft-text">
+    <span className="entry-text">
       <span>
         <Escaped text={check.name} oneLine />
       </span>
@@ -79,7 +90,7 @@ function CheckText({ check }: { check: ProjectCheck }) {
 
 function PlainText({ text }: { text: string }) {
   return (
-    <span className="draft-text">
+    <span className="entry-text">
       <code>
         <Escaped text={text} oneLine />
       </code>
@@ -106,53 +117,56 @@ function ItemRow({
   const [editing, setEditing] = useState(false);
   if (!item.suggested) {
     return (
-      <div className="check-row draft-own">
-        {children}
-        <div className="row-buttons">
-          <button
-            type="button"
-            className="ghost"
+      <EntryForm
+        actions={
+          <Button
+            kind="ghost"
             data-focus={`remove-${item.id}`}
             onClick={onRemove}
           >
             {FORM_COPY.remove}
-          </button>
-        </div>
-      </div>
+          </Button>
+        }
+      >
+        {children}
+      </EntryForm>
     );
   }
   const open = editing || invalid;
   return (
-    <div className="draft-item">
-      <div className="draft-line">
-        <label>
-          <input type="checkbox" checked={item.ticked} onChange={onTick} />
-          {text}
-        </label>
-        <span className="help">{FORM_COPY.suggested}</span>
-        <button
-          type="button"
-          className="ghost"
-          data-focus="edit"
-          aria-expanded={open}
-          onClick={() => {
-            setEditing(!open);
-          }}
-        >
-          {FORM_COPY.edit}
-        </button>
-      </div>
-      {open && (
-        <div
-          className="draft-fields"
-          onChange={() => {
-            setEditing(true);
-          }}
-        >
-          {children}
-        </div>
-      )}
-    </div>
+    <Entry
+      actions={
+        <>
+          <span className="help">{FORM_COPY.suggested}</span>
+          <Button
+            kind="ghost"
+            data-focus="edit"
+            aria-expanded={open}
+            onClick={() => {
+              setEditing(!open);
+            }}
+          >
+            {FORM_COPY.edit}
+          </Button>
+        </>
+      }
+      under={
+        open && (
+          <div
+            className="entry-fields"
+            onChange={() => {
+              setEditing(true);
+            }}
+          >
+            {children}
+          </div>
+        )
+      }
+    >
+      <Tick checked={item.ticked} onChange={onTick}>
+        {text}
+      </Tick>
+    </Entry>
   );
 }
 
@@ -166,15 +180,16 @@ function BaseRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="draft-item">
-      <div className="draft-line">
-        {text}
-        <button type="button" className="ghost" onClick={onRemove}>
+    <Entry
+      actions={
+        <Button kind="ghost" onClick={onRemove}>
           {FORM_COPY.remove}
-        </button>
-      </div>
-      <FieldError text={error} />
-    </div>
+        </Button>
+      }
+      under={<FieldError text={error} />}
+    >
+      {text}
+    </Entry>
   );
 }
 
@@ -245,8 +260,7 @@ function AddOwn({
   focus: (...keys: string[]) => void;
 }) {
   return (
-    <button
-      type="button"
+    <Button
       data-focus="add"
       onClick={() => {
         edit((edits, next) => {
@@ -257,7 +271,7 @@ function AddOwn({
       }}
     >
       {FORM_COPY.own}
-    </button>
+    </Button>
   );
 }
 
@@ -285,8 +299,7 @@ function DraftChecks({
     (item): item is CheckItem => item.list === list,
   );
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
+    <FieldGroup title={title} ref={ref}>
       {lists.base[list].map((check, i) => (
         <BaseRow
           key={`base:${String(i)}`}
@@ -338,9 +351,36 @@ function DraftChecks({
       })}
       <FieldError text={errorAt(list)} />
       <AddOwn list={list} edit={edit} focus={focus} />
-    </div>
+    </FieldGroup>
   );
 }
+
+// UI-1 DF1: ticks a list's suggestions, or unticks them once all are ticked, and nothing else.
+function TickAll({ items, edit }: { items: TextItem[]; edit: EditForm }) {
+  const suggested = items.filter((item) => item.suggested);
+  if (suggested.length < 2) {
+    return null;
+  }
+  const all = suggested.every((item) => item.ticked);
+  const ids = new Set(suggested.map((item) => item.id));
+  return (
+    <Button
+      kind="ghost"
+      onClick={() => {
+        edit((edits) => ({
+          ...edits,
+          items: edits.items.map((item) =>
+            ids.has(item.id) ? { ...item, ticked: !all } : item,
+          ),
+        }));
+      }}
+    >
+      {all ? FORM_COPY.untickAll : FORM_COPY.tickAll}
+    </Button>
+  );
+}
+
+const TICK_ALL: TextList[] = ["testFiles", "checkConfig", "criticalPaths"];
 
 // The install command is one value, so the form adds the user's own only where none was drafted.
 function DraftTexts({
@@ -363,9 +403,12 @@ function DraftTexts({
         ? []
         : [lists.install];
   return (
-    <div className="field" ref={ref} role="group" aria-label={title}>
-      <h3>{title}</h3>
-      {help !== undefined && <p className="help">{help}</p>}
+    <FieldGroup
+      title={title}
+      help={help}
+      action={TICK_ALL.includes(list) && <TickAll items={items} edit={edit} />}
+      ref={ref}
+    >
       {base.map((text, i) => (
         <BaseRow
           key={`base:${String(i)}`}
@@ -415,7 +458,7 @@ function DraftTexts({
       {(list !== "install" || items.length + base.length === 0) && (
         <AddOwn list={list} edit={edit} focus={focus} />
       )}
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -476,26 +519,22 @@ function DraftFields({
           oneLine={false}
           value={criteria.text}
           error={errorAt("criteria")}
+          count={SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
           onChange={(text) => {
             edit((e) => ({ ...e, criteria: { ...criteria, text } }));
           }}
         />
-        <p className="help count">
-          {SETTINGS_COPY.criteriaCount(criteriaChars(config.criteria))}
-        </p>
-        <label className="tick">
-          <input
-            type="checkbox"
-            checked={criteria.asked}
-            onChange={() => {
-              edit((e) => ({
-                ...e,
-                criteria: { ...criteria, asked: !criteria.asked },
-              }));
-            }}
-          />
+        <Tick
+          checked={criteria.asked}
+          onChange={() => {
+            edit((e) => ({
+              ...e,
+              criteria: { ...criteria, asked: !criteria.asked },
+            }));
+          }}
+        >
           {FORM_COPY.asked}
-        </label>
+        </Tick>
         {config.criteria.trim() === "" && (
           <p className="help">{FORM_COPY.noCriteria}</p>
         )}
@@ -527,18 +566,13 @@ function DraftFields({
         )}
       </section>
       <section>
-        <button
-          type="button"
-          className="ghost"
-          aria-expanded={moreOpen}
-          onClick={() => {
+        <Fold
+          line={FORM_COPY.more}
+          open={moreOpen}
+          onToggle={() => {
             setMore(!moreOpen);
           }}
         >
-          <span aria-hidden="true">{moreOpen ? "▾" : "▸"}</span>{" "}
-          {FORM_COPY.more}
-        </button>
-        {moreOpen && (
           <div className="draft-more">
             <DefaultMode
               store={store}
@@ -569,7 +603,7 @@ function DraftFields({
               }}
             />
           </div>
-        )}
+        </Fold>
       </section>
     </>
   );
@@ -595,49 +629,69 @@ function AcceptBar({
   const stale =
     ok && !busy && base !== null && (moved || status.hash !== base.hash);
   const skip = ok && !status.exists;
+  const [leaving, setLeaving] = useState(false);
   return (
     <footer className="save-bar">
-      {stale && (
-        <div className="help">
-          {FORM_COPY.moved}{" "}
-          <button
-            type="button"
-            disabled={!connected || reloading}
+      <div className="save-bar-inner">
+        {stale && (
+          <div className="help">
+            {FORM_COPY.moved}{" "}
+            <Button
+              disabled={!connected || reloading}
+              onClick={() => {
+                store.reloadDraftForm();
+              }}
+            >
+              {SETTINGS_COPY.reload}
+            </Button>
+          </div>
+        )}
+        {error?.field === null && <FieldError text={error.text} />}
+        <FieldError text={call.error} />
+        {leaving && (
+          <Confirm
+            label={skip ? FORM_COPY.skip : FORM_COPY.close}
+            text={FORM_COPY.loseText}
+            confirm={skip ? FORM_COPY.loseSkip : FORM_COPY.loseClose}
+            cancel={FORM_COPY.keepEditing}
+            disabled={skip && (!connected || busy || call.busy)}
+            onConfirm={() => {
+              setLeaving(false);
+              void store.leaveDraftForm(skip);
+            }}
+            onClose={() => {
+              setLeaving(false);
+            }}
+          />
+        )}
+        <div className="actions">
+          <Button
+            kind="primary"
+            disabled={!connected || !ok || base === null || busy || call.busy}
             onClick={() => {
-              store.reloadDraftForm();
+              void store.acceptDraft().then((passed) => {
+                if (!passed) {
+                  onBlocked();
+                }
+              });
             }}
           >
-            {SETTINGS_COPY.reload}
-          </button>
-        </div>
-      )}
-      {error?.field === null && <FieldError text={error.text} />}
-      <FieldError text={call.error} />
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!connected || !ok || base === null || busy || call.busy}
-          onClick={() => {
-            void store.acceptDraft().then((passed) => {
-              if (!passed) {
-                onBlocked();
+            {FORM_COPY.accept}
+          </Button>
+          <Button
+            kind="ghost"
+            disabled={leaving || busy || (skip && (!connected || call.busy))}
+            onClick={() => {
+              if (formTouched(form)) {
+                setLeaving(true);
+              } else {
+                void store.leaveDraftForm(skip);
               }
-            });
-          }}
-        >
-          {FORM_COPY.accept}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          disabled={busy || (skip && (!connected || call.busy))}
-          onClick={() => {
-            void store.leaveDraftForm(skip);
-          }}
-        >
-          {skip ? FORM_COPY.skip : FORM_COPY.close}
-        </button>
+            }}
+          >
+            {skip ? FORM_COPY.skip : FORM_COPY.close}
+          </Button>
+        </div>
       </div>
     </footer>
   );
@@ -664,14 +718,16 @@ export function DraftForm({
   return (
     <section className="settings" ref={page}>
       <header className="settings-head">
-        <h1 ref={heading} tabIndex={-1}>
-          {FORM_COPY.title}
-          <Escaped text={name} />
-        </h1>
+        <div className="settings-head-inner">
+          <h1 ref={heading} tabIndex={-1}>
+            {FORM_COPY.title}
+            <Escaped text={name} />
+          </h1>
+        </div>
       </header>
       <div className="settings-body">
         <div className="settings-inner">
-          <HeldConfig store={store} projectId={projectId} />
+          <HeldConfigLine store={store} projectId={projectId} place="pane" />
           <FieldError text={loadError} />
           {base !== null && (
             <DraftFields store={store} form={form} base={base} />

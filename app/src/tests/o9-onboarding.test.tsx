@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ProjectConfigState } from "../generated/ProjectConfigState";
+import type { AllowedMethod } from "../relay/types";
 import { before, must } from "./a4-fixtures";
 import {
   type FakeRelay,
@@ -43,7 +44,6 @@ import {
   drafted,
   field,
   gear,
-  held,
   key,
   next,
   noteEv,
@@ -54,6 +54,7 @@ import {
   openPage,
   page,
   pages,
+  paneLine,
   plainText,
   proposalEv,
   retries,
@@ -86,7 +87,7 @@ function gets(s: Setup9, projectId = "p1"): number {
 }
 
 function looks(s: Setup9, chatId: string): [number, number] {
-  const count = (m: string) =>
+  const count = (m: AllowedMethod) =>
     sent(s, m).filter((p) => p.chatId === chatId).length;
   return [count("chat.subscribe"), count("chat.unsubscribe")];
 }
@@ -224,14 +225,16 @@ describe("C1, C2: when the card shows", () => {
     expect(offered()).toEqual([SET_UP, SKIP]);
   });
 
-  test("T-O9-67, 41 its text, its two buttons, no accent, and no key answers it", async () => {
+  test("T-O9-67, 41 its text, its two buttons, Set up primary, no accent, and no key answers it", async () => {
     const s = await open9();
     const card = must(setupCard());
     expect(text(card)).toBe(`${COPY.C1}${COPY.C2}${SET_UP}${SKIP}`);
     expect(
       card.querySelectorAll("a, input, [tabindex], [onclick]"),
     ).toHaveLength(0);
-    expect(card.querySelector(".primary")).toBeNull();
+    expect(
+      Array.from(card.querySelectorAll("button")).map((b) => b.className),
+    ).toEqual(["primary", "ghost"]);
     expect(card.closest("[data-ask-live]")).toBeNull();
     for (const k of ["y", "a", "n", "t", "Enter"]) {
       await key(k, document.body);
@@ -274,7 +277,7 @@ describe("C3 to C5: what the card does", () => {
     expect(s.store.getSnapshot().openChatId).toBe("c1");
   });
 
-  test("T-O9-68 a refusal for changed settings brings the held card in place of this one", async () => {
+  test("T-O9-68 a refusal for changed settings brings the held line in place of this card", async () => {
     const s = await open9();
     s.fr.on("onboarding.start", () => {
       throw rpcError(-32602, "configHeld");
@@ -285,7 +288,7 @@ describe("C3 to C5: what the card does", () => {
     };
     await click(button(must(setupCard()), SET_UP));
     expect(setupCard()).toBeNull();
-    expect(text(held(chatPane()))).toContain(COPY.H1("alpha"));
+    expect(text(paneLine())).toBe(`${COPY.HC1("alpha")} ${COPY.H10}`);
   });
 
   test("T-O9-68 both buttons are off while disconnected or while either call is out", async () => {
@@ -545,7 +548,7 @@ describe("B: the onboarding chat", () => {
   test("T-O9-72 its name, in the sidebar and its header", async () => {
     await openO1();
     expect(text(chatRow("o1").querySelector(".chat-title"))).toBe(COPY.B1);
-    expect(text(chatPane().querySelector("header strong"))).toBe(COPY.B1);
+    expect(text(chatPane().querySelector("header h1"))).toBe(COPY.B1);
     expect(text(chatRow("c1").querySelector(".chat-title"))).toBe("alpha");
   });
 
@@ -723,10 +726,10 @@ describe("B4: the draft's row", () => {
       await click(button(row(), COPY.B5));
       expect(text(page().querySelector("h1"))).toBe(COPY.F1("alpha"));
       expect(
-        page().querySelectorAll('.draft-item input[type="checkbox"]'),
+        page().querySelectorAll('.entry input[type="checkbox"]'),
       ).toHaveLength(9);
       expect(
-        page().querySelectorAll('.draft-item input[type="checkbox"]:checked'),
+        page().querySelectorAll('.entry input[type="checkbox"]:checked'),
       ).toHaveLength(0);
       expect(s.fr.calls.flatMap((c) => c.method ?? [])).toEqual([
         "projectConfig.get",
@@ -749,7 +752,7 @@ describe("H2: the held card in an onboarding chat", () => {
     await push(s, [cfgStatus("p1", "changedOutside", { hash: HB })]);
     const line = must(chatPane().querySelector(".onboarding-bar"));
     expect(text(line)).toBe(COPY.B2("alpha"));
-    expect(before(must(held(chatPane())), line)).toBe(true);
+    expect(before(must(paneLine()), line)).toBe(true);
     expect(composerBox()).toBeNull();
   });
 });

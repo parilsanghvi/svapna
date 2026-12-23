@@ -7,7 +7,8 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { RulesLine } from "./Chrome";
 import { Confirm } from "./Confirm";
-import { Choice, FieldError, TextField } from "./Fields";
+import { Button } from "./parts/Button";
+import { Choice, FieldError, FieldGroup, TextField } from "./parts/Field";
 
 function madeOn(createdAt: string | null | undefined): string {
   const at = new Date(createdAt ?? "");
@@ -54,16 +55,15 @@ function RuleRow({
         </td>
         <td>{madeOn(rule.createdAt)}</td>
         <td>
-          <button
-            type="button"
-            className="ghost"
+          <Button
+            kind="ghost"
             disabled={disabled || confirming}
             onClick={() => {
               setConfirming(true);
             }}
           >
             {RULES_LIST_COPY.remove}
-          </button>
+          </Button>
         </td>
       </tr>
       {confirming && (
@@ -125,8 +125,7 @@ function AddRule({
       });
   };
   return (
-    <div className="field" role="group" aria-label={RULES_LIST_COPY.addTitle}>
-      <h3>{RULES_LIST_COPY.addTitle}</h3>
+    <FieldGroup title={RULES_LIST_COPY.addTitle}>
       <div className="rule-choices">
         <Choice
           label={RULES_LIST_COPY.rule}
@@ -157,12 +156,12 @@ function AddRule({
         onChange={setPattern}
         onEnter={add}
       />
-      <button type="button" disabled={disabled} onClick={add}>
+      <Button disabled={disabled} onClick={add}>
         {RULES_LIST_COPY.add}
-      </button>
+      </Button>
       {error?.at === "add" && <FieldError text={error.text} />}
       <p className="help">{RULES_LIST_COPY.addHelp}</p>
-    </div>
+    </FieldGroup>
   );
 }
 
@@ -182,7 +181,9 @@ export function RulesSection({
   const disabled = !connected || busy || held || list === undefined;
   return (
     <section>
-      <h2>{RULES_LIST_COPY.title}</h2>
+      <h2 data-section="rules" tabIndex={-1}>
+        {RULES_LIST_COPY.title}
+      </h2>
       {status !== undefined && <RulesLine store={store} status={status} />}
       {list !== undefined && list.rules.length > 0 && (
         <table className="rules-table">
@@ -214,7 +215,7 @@ export function RulesSection({
         <FieldError text={error.text} />
       )}
       <AddRule store={store} projectId={projectId} disabled={disabled} />
-      <div className="field">
+      <div className="field-group">
         <h3>{RULES_LIST_COPY.builtIn}</h3>
         <ul className="help">
           {RULES_LIST_COPY.builtInLines.map((line) => (

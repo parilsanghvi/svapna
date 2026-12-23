@@ -1,6 +1,6 @@
 # Spec UI-3: shared parts, icons, narrow layout and the finished dot
 
-**Status:** reviewed by Fable and by an independent model; not yet approved by Paril. Base: `a678305`.
+**Status:** approved by Paril on 23 Dec 2026. Base: `a678305`.
 
 **Package:** batch 3 of 4 of the A+ plan's stages 1 and 2 ([plan](https://claude.ai/artifact/57YfnQH7fB4g2RKQGfC9QU)). **Issues:** #249, #235, #250, #253. **Decided design:** Paril's calls on the plan, 22 Dec 2026. **Builds on:** [UI-1](ui1-app-fixes.md), whose screens it turns into shared parts. **Built on it:** V2.4's Memory page ([M5](m5-memory-view.md)), so this merges first.
 
@@ -77,7 +77,7 @@ One word per action, checked in review, not by a test. A new string uses this li
 - **NL3** Growing back to a wide window removes the dimmed layer, and the sidebar is as the user last left it there, shown if they never touched it. Shrinking to a narrow one hides it, with UI-1 SB3's focus rule. Nothing is stored.
 - **NL4 Pass mark** (Paril's plan). From 720x480 to 2560x1440, with text at 100% and 200%: the message box, Stop or Send, and each page's main button are wholly in view, and no page scrolls sideways. Text at 200% means the root text size doubled. Windows scaling of 125%, 150% and 200%, and whether Windows' own Text size setting reaches the window at all, are checked once by hand in the real window; what fails there comes to Paril.
 - **NL5 What gives way.** In a low window, in this order: the start text, the header's workspace line (its details stay behind its toggle), the composer's extra rows. Then waiting messages and notices above the composer share one area that scrolls, with Stop outside it. On settings and the draft form the section links scroll away and the save bar stays. In a narrow window the status line drops its usage figures, then the version, then shortens the data folder's name; each stays in a tooltip. Cards in the page and dialogs are never taller or wider than the space they have, and scroll inside.
-- **NL5a The permission card in a low window** (NL-P1, for Paril). Recommended: when a permission card is taller than the chat's visible area and the chat was at its end, the chat scrolls to the card's top, not its end; a chat scrolled elsewhere keeps its place (UI-1 MO2, PL1). Its content scrolls, and its buttons stay pinned at its bottom edge with the line that says what Always allow would write, whole, in a box of its own that scrolls after two lines. When that would leave fewer than four lines for the reason and the command, nothing is pinned and the whole card scrolls (amends NL4 for that case).
+- **NL5a The permission card in a low window** (NL-P1 (c), Paril, 23 Dec). When a permission card is taller than the chat's visible area and the chat was at its end, the chat scrolls to the card's top, not its end; a chat scrolled elsewhere keeps its place (UI-1 MO2, PL1). Its content scrolls, and its buttons stay pinned at its bottom edge with the line that says what Always allow would write, whole, in a box of its own that scrolls after two lines. When that would leave fewer than four lines for the reason and the command, nothing is pinned and the whole card scrolls (amends NL4 for that case).
 - **NL6** Code, diffs and tables scroll in their own box. Long words and paths wrap.
 
 ## Finished dot (FD): #253
@@ -121,7 +121,7 @@ Resizing the sidebar, remembering any window state, themes, density settings, se
 
 No shipped string changes to fit the word list. If the coder finds one that should, it comes to Paril first.
 
-## Calls for Paril
+## Calls for Paril (answered 23 Dec 2026 with the recommended option)
 
 - **NL-P1 The permission card in a low window**, one where the card is taller than the chat's visible area. (a) Its buttons stay in view and everything else on it scrolls: quick, but the reason or the rule can be out of sight as you press. (b) As today: you scroll to the buttons. (c) As (a), but the card opens at its top, and the line saying what Always allow would write stays beside the buttons. When too little of the command would show, it goes back to (b). Recommended: (c).
 - **WL-P1 The words.** The word list for new strings, and FD-1. Recommended: approve both.

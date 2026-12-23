@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { TaskUsage } from "../generated/TaskUsage";
+import type { AllowedMethod } from "../relay/types";
 import { compact } from "../model/copy";
 import { ALLOWED_METHODS } from "../relay/types";
 import {
@@ -715,8 +716,10 @@ describe("Protocol and must-nots", () => {
       "gate.answer",
       "memory.acknowledge",
       "memory.cancelCheck",
+      "memory.chatNotices",
       "memory.checkCodeRefs",
       "memory.checkOutside",
+      "memory.counts",
       "memory.create",
       "memory.delete",
       "memory.deletePreview",
@@ -748,7 +751,7 @@ describe("Protocol and must-nots", () => {
       "review.diff",
       "rules.add",
       "rules.list",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 26
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
@@ -805,7 +808,8 @@ describe("Protocol and must-nots", () => {
         ).find((b) => b.textContent.startsWith("Allow for this task")),
       ),
     );
-    const keys = (m: string) => sent(s.fr, m).map((p) => Object.keys(p).sort());
+    const keys = (m: AllowedMethod) =>
+      sent(s.fr, m).map((p) => Object.keys(p).sort());
     expect(keys("chat.setMode")).toEqual([["chatId", "mode"]]);
     expect(sent(s.fr, "chat.setMode")[0]?.mode).toBe("auto");
     expect(keys("autoNotice.acknowledge")).toEqual([["projectId", "version"]]);

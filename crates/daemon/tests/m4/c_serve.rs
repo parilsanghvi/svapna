@@ -10,6 +10,7 @@ use crate::client::refusal;
 use crate::fixtures::*;
 use crate::h24::{Probe, World, always, clone_chat, hello_frame, one, run_with};
 use crate::nodes::{PA, PB};
+use crate::q_counts::{chat_no, opened_as, put_chat};
 use crate::support::{Step, call, gate, say, turn};
 use crate::w::{Opts, W, until};
 
@@ -35,7 +36,7 @@ fn all_methods(live: &str) -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// The methods that change memory, preview a change or look into a checkout, with params that would be answered.
+/// The methods that change memory, preview a change, look into a checkout or read task records, with params that would be answered.
 fn new_methods(live: &str) -> Vec<(&'static str, Value)> {
     let mut all = crate::n_saves::eleven(live, None, "ok", live, None);
     let shown = json!({ "live": { "kind": "at", "commit": live }, "checkId": "x" });
@@ -48,6 +49,8 @@ fn new_methods(live: &str) -> Vec<(&'static str, Value)> {
             json!({ "projectId": PA, "commit": live, "checkId": "x" }),
         ),
         ("head", json!({ "projectId": PA })),
+        ("counts", project(PA)),
+        ("chatNotices", json!({ "chatId": chat_no(0) })),
     ]);
     all
 }
@@ -160,7 +163,9 @@ async fn t21_no_such_tool() {
         assert!(text.contains("unknown tool"), "{name}: {text}");
         let list = text.split("the tools are ").nth(1).expect("the list");
         let list = list.split('"').next().expect("its end");
-        assert!(!list.contains("memory"), "{name}: {list}");
+        assert!(!list.contains("memory."), "{name}: {list}");
+        let tail = "run_shell, finish_task, memory_open and memory_applied";
+        assert!(list.ends_with(tail), "{name}: {list}");
     }
     for request in w.tt.model_requests() {
         let declared = request.body["tools"].to_string();
@@ -425,6 +430,12 @@ async fn t30_a_closed_connection() {
         tree.old_tomb(&format!("PA/tombstones/{}", nth('d', k)));
     }
     let lab = trusted("closed", &tree);
+    put_chat(
+        &lab.home,
+        &chat_no(0),
+        PA,
+        &[opened_as("t-1", "held", None)],
+    );
     let spy = lab.spy();
     let opts = Opts {
         git: Some(spy.located()),
@@ -496,6 +507,11 @@ async fn t31_more_is_a_number() {
     assert_eq!(history["more"], json!(false));
     let deleted = a.ok("deleted", project(PA)).await;
     assert_eq!(deleted["more"], json!(false));
+    let chat = a.chat(&chat_folder(w.lab())).await;
+    let notices = a.ok("chatNotices", json!({ "chatId": chat })).await;
+    assert_eq!(notices["more"], json!(0));
+    let counts = a.ok("counts", project(PA)).await;
+    assert!(counts.get("more").is_none(), "it leaves nothing out");
     let new = mv().with(|t| t.edit(&format!("PA/nodes/{A4}"), |n| n.pinned = true));
     w.outside(&mv(), &new);
     let change = a.ok("outsideChange", json!({})).await;

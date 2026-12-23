@@ -28,6 +28,7 @@ import {
   PROP,
   PROP0,
   type Setup9,
+  asking,
   button,
   buttons,
   cfgStatus,
@@ -55,6 +56,7 @@ import {
   openPage,
   page,
   pages,
+  paneLine,
   picked,
   plainText,
   retries,
@@ -121,12 +123,12 @@ function p2Is(
 }
 
 function items(list: string): HTMLElement[] {
-  return Array.from(group(list).querySelectorAll<HTMLElement>(".draft-item"));
+  return Array.from(group(list).querySelectorAll<HTMLElement>(".entry"));
 }
 
 function values(list: string): (string | null)[] {
   return items(list).map(
-    (i) => must(i.querySelector(".draft-text > code")).textContent,
+    (i) => must(i.querySelector(".entry-text > code")).textContent,
   );
 }
 
@@ -179,7 +181,7 @@ function onlyField(root: ParentNode): HTMLTextAreaElement {
 }
 
 function ownRow(list: string): HTMLElement {
-  return must(group(list).querySelector<HTMLElement>(".draft-own"));
+  return must(group(list).querySelector<HTMLElement>(".entry-form"));
 }
 
 describe("F1 to F4: what the form shows and what Accept sends", () => {
@@ -205,7 +207,7 @@ describe("F1 to F4: what the form shows and what Accept sends", () => {
       PROP.copyIgnored,
     ]);
     expect(suggested(COPY.S27)).toEqual(["pnpm install"]);
-    const all = Array.from(page().querySelectorAll(".draft-item"));
+    const all = Array.from(page().querySelectorAll(".entry"));
     expect(all).toHaveLength(9);
     for (const i of all) {
       expect(text(i)).toContain(COPY.F2);
@@ -483,25 +485,26 @@ describe("F2, F5: a re-run over saved settings", () => {
 });
 
 describe("F2: held settings at the form", () => {
-  test("T-O9-83 the held card leads, with no saved items and Accept off, until the settings are ok", async () => {
-    for (const [state, line, acks] of [
-      ["changedOutside", COPY.H1("beta"), 1],
-      ["unreadable", COPY.H8.syntax, 0],
+  test("T-O9-83 the held line leads (UI-1 HC1), with no saved items and Accept off, until the settings are ok", async () => {
+    for (const [state, line] of [
+      ["changedOutside", COPY.HC1("beta")],
+      ["unreadable", COPY.HC3("beta")],
     ] as const) {
       const s = await reRun({
         configure: (_fr, srv) => {
           p2Is({ srv }, state);
         },
       });
-      const card = must(held());
-      expect(text(card)).toContain(line);
+      const card = must(paneLine(page()));
+      expect(text(card)).toBe(`${line} ${COPY.H10}`);
+      expect(held()).toBeNull();
       expect(before(must(page().querySelector("h1")), card)).toBe(true);
-      expect(page().querySelectorAll(".draft-item")).toHaveLength(0);
+      expect(page().querySelectorAll(".entry")).toHaveLength(0);
       expect(accept().disabled).toBe(true);
-      expect(buttons(card, COPY.H5)).toHaveLength(acks);
+      expect(buttons(page(), COPY.H5)).toEqual([]);
       p2Is(s, "ok", { hash: HC });
       await push(s, [cfgStatus("p2", "ok", { hash: HC })]);
-      expect(held()).toBeNull();
+      expect(paneLine(page())).toBeNull();
       expect(saved(TESTS)).toEqual(["pnpm test", "pnpm e2e"]);
       await click(accept());
       expect(sent(s, "projectConfig.set")).toEqual([
@@ -511,7 +514,7 @@ describe("F2: held settings at the form", () => {
     }
   });
 
-  test("T-O9-83 Acknowledge on the form's card brings the settings in as the base", async () => {
+  test("T-O9-83 Open settings, Acknowledge and Back bring the settings in as the base", async () => {
     const s = await reRun({
       configure: (fr, srv) => {
         p2Is({ srv }, "changedOutside", {
@@ -528,11 +531,15 @@ describe("F2: held settings at the form", () => {
         });
       },
     });
+    await click(button(must(paneLine(page())), COPY.H10));
     await click(button(must(held()), COPY.H5));
     expect(sent(s, "projectConfig.acknowledge")).toEqual([
       { projectId: "p2", hash: HB },
     ]);
     expect(held()).toBeNull();
+    await click(button(page(), COPY.SP1));
+    expect(text(page().querySelector("h1"))).toBe(COPY.F1("beta"));
+    expect(paneLine(page())).toBeNull();
     await click(accept());
     expect(lastSet(s)).toEqual({
       projectId: "p2",
@@ -541,17 +548,17 @@ describe("F2: held settings at the form", () => {
     });
   });
 
-  test("T-O9-83 settings held after the form opened show the card and turn Accept off, and the user's work stays", async () => {
+  test("T-O9-83 settings held after the form opened show the line and turn Accept off, and the user's work stays", async () => {
     const s = await reRun();
     await click(tick(TESTS, "pnpm lint"));
     await fill(criteria(), "mine");
     p2Is(s, "changedOutside");
     await push(s, [cfgStatus("p2", "changedOutside", { hash: HB })]);
-    expect(text(held())).toContain(COPY.H1("beta"));
+    expect(text(paneLine(page()))).toContain(COPY.HC1("beta"));
     expect(accept().disabled).toBe(true);
     p2Is(s, "ok");
     await push(s, [cfgStatus("p2", "ok", { hash: HB })]);
-    expect(held()).toBeNull();
+    expect(paneLine(page())).toBeNull();
     expect(tick(TESTS, "pnpm lint").checked).toBe(true);
     expect(criteria().value).toBe("mine");
     nothingWritten(s);
@@ -693,7 +700,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
     }
   });
 
-  test("T-O9-89 configHeld and configUnreadable bring the held card, and the ticks stay", async () => {
+  test("T-O9-89 configHeld and configUnreadable bring the held line, and the ticks stay", async () => {
     for (const [reason, state] of [
       ["configHeld", "changedOutside"],
       ["configUnreadable", "unreadable"],
@@ -705,12 +712,12 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
       });
       p2Is(s, state);
       await click(accept());
-      expect(held()).not.toBeNull();
+      expect(paneLine(page())).not.toBeNull();
       expect(accept().disabled).toBe(true);
       expect(text(page().querySelector("h1"))).toBe(COPY.F1("beta"));
       p2Is(s, "ok", { hash: HA });
       await push(s, [cfgStatus("p2", "ok", { hash: HA })]);
-      expect(held()).toBeNull();
+      expect(paneLine(page())).toBeNull();
       expect(tick(TESTS, "pnpm lint").checked).toBe(true);
       next();
     }
@@ -733,7 +740,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
     expect(text(page().querySelector("footer .field-error"))).toMatch(/\w/);
   });
 
-  test("T-O9-90 after a hashMismatch, Reload takes the new settings and keeps everything the user did", async () => {
+  test("T-O9-90 after a hashMismatch the form takes the new settings with no Reload press (UI-1 DF5) and keeps everything the user did", async () => {
     const s = await reRun();
     await click(tick(TESTS, "pnpm lint"));
     const glob = item(TEST_FILES, "**/*.spec.ts");
@@ -763,11 +770,9 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
       throw rpcError(-32602, "hashMismatch");
     });
     expect(form()).not.toContain(COPY.F10);
+    const asks = sent(s, "projectConfig.get").length;
     await click(accept());
     expect(lastSet(s).baseHash).toBe(HA);
-    expect(form()).toContain(COPY.F10);
-    const asks = sent(s, "projectConfig.get").length;
-    await click(button(page(), COPY.S38));
     expect(sent(s, "projectConfig.get")).toHaveLength(asks + 1);
     expect(form()).not.toContain(COPY.F10);
     expect(saved(TEST_FILES)).toEqual(["tests/**", "docs/**"]);
@@ -804,12 +809,11 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
     await click(accept());
     d.reject(rpcError(-32602, "hashMismatch"));
     await settle();
-    await click(button(page(), COPY.S38));
     await click(accept());
     expect(lastSet(s)).toEqual({ projectId: "p2", baseHash: HB, config: now });
   });
 
-  test("T-O9-90 a file that appears during a first run becomes the base on Reload", async () => {
+  test("T-O9-90 a file that appears during a first run becomes the base", async () => {
     const s = await firstRun();
     await click(tick(TESTS, "pnpm lint"));
     s.srv.configs.p1 = { status: status("p1", "ok"), config: CFG_A };
@@ -817,7 +821,6 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
     await click(accept());
     d.reject(rpcError(-32602, "hashMismatch"));
     await settle();
-    await click(button(page(), COPY.S38));
     expect(buttons(page(), CLOSE)).toHaveLength(1);
     expect(buttons(page(), SKIP)).toEqual([]);
     await click(accept());
@@ -858,6 +861,8 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
       await click(tick(TESTS, "pnpm test"));
       await fill(criteria(), "x");
       await click(button(page(), SKIP));
+      nothingWritten(s);
+      await click(button(must(asking()), COPY.DF5));
       expect(sent(s, "projectConfig.set")).toEqual([
         { projectId: "p1", baseHash: null, config: DEF },
       ]);
@@ -874,6 +879,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
     await click(button(item(TESTS, "pnpm e2e"), REMOVE));
     await fill(criteria(), "x");
     await click(button(page(), CLOSE));
+    await click(button(must(asking()), COPY.DF4));
     nothingWritten(s);
     expect(pages()).toHaveLength(0);
     expect(s.store.getSnapshot().openChatId).toBe("o1");

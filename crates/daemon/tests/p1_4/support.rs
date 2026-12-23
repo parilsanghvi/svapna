@@ -897,7 +897,7 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("toolCall", &["provider"]),
     (
         "toolResult",
-        &["modelCopy", "action", "gate", "gateFailure"],
+        &["modelCopy", "action", "gate", "gateFailure", "memory", "at"],
     ),
     (
         "gateStarted",

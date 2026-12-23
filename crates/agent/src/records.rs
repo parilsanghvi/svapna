@@ -23,6 +23,8 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
             crate::auto::book::ACTION_FIELD,
             crate::gate::GATE_FIELD,
             crate::gate::GATE_FAILURE_FIELD,
+            crate::memory::MEMORY_FIELD,
+            crate::memory::AT_FIELD,
         ],
         "gateStarted" => &crate::gate::STARTED_FIELDS,
         "gateCardAnswered" => &crate::gate::ANSWERED_FIELDS,

@@ -1,16 +1,16 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { DELETE_COPY, ONBOARDING_COPY } from "../model/copy";
+import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
 import { CopyButton, WorkspaceLine } from "./Workspace";
-import { Sidebar, StatusLine } from "./Chrome";
+import { Sidebar, StatusLine, chatTitle } from "./Chrome";
 import { Composer } from "./Composer";
 import { DraftForm } from "./DraftForm";
-import { HeldConfig } from "./HeldConfig";
+import { HeldConfigLine } from "./HeldConfig";
 import { OnboardingBar, SetupCard } from "./Onboarding";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
@@ -47,7 +47,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   // S6, O9 I1: Esc anywhere in the chat stops a running answer or install; an open card handles Esc first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing) {
+      if (e.key !== "Escape" || e.isComposing || e.repeat) {
         return;
       }
       if (deleted) {
@@ -69,7 +69,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return (
       <section className="chat">
         <div className="empty">
-          <p>{DELETE_COPY.deleted}</p>
+          <h1 tabIndex={-1}>{DELETE_COPY.deleted}</h1>
         </div>
       </section>
     );
@@ -78,35 +78,43 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <section className="chat">
       <header className="chat-header">
-        {onboarding && (
-          <strong className="chat-name">{ONBOARDING_COPY.chat}</strong>
-        )}
-        <span
-          className="mono chat-path"
-          title={escapedText(info?.folder ?? "")}
-        >
-          <Escaped text={info?.folder ?? ""} oneLine />
-        </span>
-        {info !== undefined && (
-          <button
-            type="button"
-            className="new-here"
-            aria-label="Another chat in this folder"
-            title="New chat in this folder (Ctrl+Shift+N)"
-            disabled={!connected}
-            onClick={() => {
-              void store.newChatIn(info.folder);
-            }}
+        <div className="chat-header-inner">
+          {onboarding ? (
+            <h1 className="chat-name" tabIndex={-1}>
+              {ONBOARDING_COPY.chat}
+            </h1>
+          ) : (
+            <h1 className="sr-only">
+              <Escaped text={chatTitle(info)} oneLine />
+            </h1>
+          )}
+          <span
+            className="mono chat-path"
+            title={escapedText(info?.folder ?? "")}
           >
-            +
-          </button>
-        )}
-        {warning !== undefined && (
-          <span className="header-notice">
-            {GIT_WARNING[warning.state] ?? ""}
+            <Escaped text={info?.folder ?? ""} oneLine />
           </span>
-        )}
-        <WorkspaceLine store={store} chatId={chatId} />
+          {info !== undefined && (
+            <button
+              type="button"
+              className="new-here"
+              aria-label="Another chat in this folder"
+              title="New chat in this folder (Ctrl+Shift+N)"
+              disabled={!connected}
+              onClick={() => {
+                void store.newChatIn(info.folder);
+              }}
+            >
+              +
+            </button>
+          )}
+          {warning !== undefined && (
+            <span className="header-notice">
+              {GIT_WARNING[warning.state] ?? ""}
+            </span>
+          )}
+          <WorkspaceLine store={store} chatId={chatId} />
+        </div>
       </header>
       {queueNotice && (
         <div className="notice">
@@ -123,21 +131,58 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         </div>
       )}
       <ChatRows store={store} chatId={chatId} />
-      {info !== undefined && (
-        <HeldConfig store={store} projectId={info.projectId} />
-      )}
-      <SetupCard store={store} chatId={chatId} />
-      {info !== undefined && onboarding ? (
-        <OnboardingBar
-          store={store}
-          chatId={chatId}
-          projectId={info.projectId}
-          active={state === "running" || starting}
-        />
-      ) : (
-        <Composer key={chatId} store={store} chatId={chatId} />
-      )}
+      <div className="below-rows">
+        {info !== undefined && (
+          <HeldConfigLine
+            store={store}
+            projectId={info.projectId}
+            place="pane"
+          />
+        )}
+        <SetupCard store={store} chatId={chatId} />
+        {info !== undefined && onboarding ? (
+          <OnboardingBar
+            store={store}
+            chatId={chatId}
+            projectId={info.projectId}
+            active={state === "running" || starting}
+          />
+        ) : (
+          <Composer key={chatId} store={store} chatId={chatId} />
+        )}
+      </div>
     </section>
+  );
+}
+
+// UI-1 NC1; after a page or a form closes to it, its heading takes focus (SP1).
+function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const deleted = useAppState(store, (s) => s.draftDeleted);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) {
+      heading.current?.focus();
+    }
+  }, [focus]);
+  return (
+    <div className="empty start">
+      {deleted && <p role="status">{DELETE_COPY.deleted}</p>}
+      <h1 ref={heading} tabIndex={-1}>
+        {START_COPY.title}
+      </h1>
+      <p>{START_COPY.line}</p>
+      <button
+        type="button"
+        className="primary"
+        disabled={!connected}
+        onClick={() => {
+          void store.newChat();
+        }}
+      >
+        New chat <span className="hint">Ctrl+N</span>
+      </button>
+    </div>
   );
 }
 
@@ -151,11 +196,36 @@ export function App({ store }: { store: AppStore }) {
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
 
+  const [hidden, setHidden] = useState(false);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const focusLost = useRef(false);
+  const toggleSidebar = useRef(() => {
+    focusLost.current =
+      document.querySelector(".sidebar")?.contains(document.activeElement) ===
+      true;
+    setHidden((was) => !was);
+  }).current;
+  // UI-1 SB3: focus that was in the sidebar goes to the composer, or the view's heading.
+  useLayoutEffect(() => {
+    if (hidden && focusLost.current) {
+      document
+        .querySelector<HTMLElement>(".composer textarea, .main h1[tabindex]")
+        ?.focus();
+    }
+    focusLost.current = false;
+  }, [hidden]);
+
+  const fromPage = useRef(false);
+  const page = settings !== null || form !== null;
+  useEffect(() => {
+    fromPage.current = page;
+  }, [page]);
+
   useEffect(() => {
     void store.start();
   }, [store]);
 
-  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads.
+  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads. Ctrl+S never opens the browser's own save (UI-1 SP4). Ctrl+B hides or shows the sidebar (UI-1 SB1).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -167,6 +237,24 @@ export function App({ store }: { store: AppStore }) {
       ) {
         e.preventDefault();
         store.openLongestWaiting();
+        return;
+      }
+      if (
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === "b" &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        if (!e.repeat && document.querySelector("dialog[open]") === null) {
+          toggleSidebar();
+        }
+        return;
+      }
+      if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
         return;
       }
       if (!e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") {
@@ -183,12 +271,18 @@ export function App({ store }: { store: AppStore }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store]);
+  }, [store, toggleSidebar]);
 
   return (
-    <div className="app">
+    <div className={hidden ? "app no-sidebar" : "app"}>
       <Announcer store={store} />
-      <Sidebar store={store} />
+      {!hidden && (
+        <Sidebar
+          store={store}
+          collapsed={collapsed}
+          setCollapsed={setCollapsed}
+        />
+      )}
       <main className="main">
         {connection === "reconnecting" && (
           <div className="banner">Reconnecting…</div>
@@ -243,24 +337,12 @@ export function App({ store }: { store: AppStore }) {
             form={form}
           />
         ) : open === null ? (
-          <div className="empty">
-            <p>Pick a folder to start a chat about it.</p>
-            <button
-              type="button"
-              className="primary"
-              disabled={connection !== "connected"}
-              onClick={() => {
-                void store.newChat();
-              }}
-            >
-              New chat
-            </button>
-          </div>
+          <StartScreen store={store} focus={fromPage.current} />
         ) : (
           <ChatPane store={store} chatId={open} />
         )}
       </main>
-      <StatusLine store={store} />
+      <StatusLine store={store} hidden={hidden} onToggle={toggleSidebar} />
       <ConnectionCards store={store} />
       <KeyCard store={store} />
       <ProjectAskCard store={store} />

@@ -54,7 +54,7 @@ async fn kept(user: &[usize], project: &[usize], budget: u64) -> (usize, usize, 
 #[tokio::test(flavor = "multi_thread")]
 async fn t27_the_edge() {
     for (user, project, budget) in [
-        (vec![99, 88], vec![114, 115], 219),
+        (vec![99, 88], vec![114, 113], 262),
         (vec![180; 10], vec![0; 0], 2_000),
     ] {
         let mut project = project;
@@ -75,7 +75,7 @@ async fn t27_the_edge() {
     }
 }
 
-/// T-M3-28 (RS8, RS10): MEM at each budget one below what it needed, in PR1's sizes.
+/// T-M3-28 (RS8, RS10): MEM at each budget one below what it needed.
 #[tokio::test(flavor = "multi_thread")]
 async fn t28_step_by_step() {
     let u = U::of("steps", &mem());
@@ -83,11 +83,11 @@ async fn t28_step_by_step() {
     let user = lines(&tree, &["user/nodes/7k2m9qxa", "user/nodes/p8d2r7wc"]);
     let project = lines(&tree, &["PA/nodes/0d4vh8tr", "PA/nodes/9c3t6fyz"]);
     for (budget, bytes, in_user, in_project) in [
-        (219, 642, 2, 2),
-        (218, 559, 2, 1),
-        (190, 425, 2, 0),
-        (145, 337, 1, 0),
-        (116, 0, 0, 0),
+        (262, 773, 2, 2),
+        (261, 690, 2, 1),
+        (234, 556, 2, 0),
+        (189, 468, 1, 0),
+        (160, 0, 0, 0),
     ] {
         let opened = u.open(PA, budget).await;
         let cut = in_user + in_project < 4;
@@ -113,7 +113,7 @@ async fn t28_step_by_step() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t29_the_cut_line_and_the_label() {
     let project = [33; 10];
-    let user = [42];
+    let user = [43];
     let all = whole(&user, &project);
     assert_eq!((all - 4) % 3, 0, "over by 4 bytes");
     let budget = u64::try_from((all - 4) / 3).expect("small");
