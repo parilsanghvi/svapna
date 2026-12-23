@@ -402,7 +402,7 @@ export function esc(s: string, oneLine = false): string {
     .map((ch) => {
       const hidden =
         "\r\u200B\u202E\u2066\u00A0\uFEFF".includes(ch) ||
-        (oneLine && ch === "\n");
+        (oneLine && (ch === "\n" || ch === "\t"));
       return hidden
         ? `<U+${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}>`
         : ch;

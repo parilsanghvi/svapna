@@ -197,8 +197,8 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 ### Icons
 
-**U3-35 Eight icons, one file, no package** (IC1) [S]
-- Expect: one file holds exactly settings, plus, chevron right, chevron down, x, ellipsis, check and panel-left. Each is used by a screen. `package.json` has no icon package.
+**U3-35 Nine icons, one file, no package** (IC1, M5 PG1) [S]
+- Expect: one file holds exactly settings, plus, chevron right, chevron down, x, ellipsis, check, panel-left and book-open. Each is used by a screen. `package.json` has no icon package.
 
 **U3-36 The licence ships** (IC1, A3) [S] [D]
 - [S] Lucide's licence text, with its copyright line, is in a file the build takes in (Q13).
