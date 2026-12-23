@@ -2005,10 +2005,7 @@ hr.task-start {
     container: page / size;
   }
 
-  .settings-head {
-    scrollbar-gutter: auto;
-  }
-
+  .settings-head,
   .settings-body {
     overflow: visible;
   }
