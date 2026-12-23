@@ -23,6 +23,7 @@ mod gold;
 mod rows;
 #[expect(dead_code, reason = "each test module uses part of the harness")]
 mod h;
+mod local;
 
 mod a_make;
 mod b_copy;
@@ -33,6 +34,7 @@ mod f_discard;
 mod g_delete;
 mod i_life;
 mod j_perf;
+mod k_local;
 mod perf_copy;
 mod perf_dirs;
 mod perf_status;

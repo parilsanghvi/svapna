@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use svapna_protocol::{BringBackHeldReason, ChatEvent, TaskClosedAs};
 use svapna_store::{ChatId, Store, StoreError, rfc3339_utc};
 
-use super::apply::{self, Change, Consent, Plan};
+use super::apply::{self, Change, Consent, Hold, Plan};
 use super::checks;
 use super::commit::InClone;
 use super::fsops::{path_key, remove_entry};
@@ -347,6 +347,14 @@ fn held(task_ids: Vec<String>, reason: BringBackHeldReason, paths: Vec<String>) 
     }
 }
 
+/// A check's hold on the tasks it stopped.
+fn held_by(task_ids: Vec<String>, hold: Hold) -> Held {
+    Held {
+        detail: hold.detail,
+        ..held(task_ids, hold.reason, hold.paths)
+    }
+}
+
 /// P2.8: brings the chat's waiting tasks into its checkout, or holds them with the reason; every record is in `tasks.jsonl` before this returns. Blocking.
 /// # Errors
 /// [`BringError::ReadOnly`] for a chat with no ready clone (B3); a clone or store failure.
@@ -466,33 +474,14 @@ fn attempt(
 ) -> Result<Outcome, BringError> {
     let plan = match apply::check(op, checkout, from, to, consent)? {
         Ok(plan) => plan,
-        Err(hold) => {
-            return Ok(store_held(
-                store,
-                chat,
-                Held {
-                    task_ids,
-                    reason: hold.reason,
-                    paths: hold.paths,
-                    detail: hold.detail,
-                    saved_to: None,
-                    repeat: false,
-                },
-                true,
-            )?);
-        }
+        Err(hold) => return Ok(store_held(store, chat, held_by(task_ids, hold), true)?),
     };
     let backup = new_backup_dir(store, chat);
     let plan = match apply::back_up(op, plan, &backup)? {
         Ok(plan) => plan,
-        Err(paths) => {
+        Err(hold) => {
             let _ = remove_entry(&backup);
-            return Ok(store_held(
-                store,
-                chat,
-                held(task_ids, BringBackHeldReason::ChangedSince, paths),
-                true,
-            )?);
+            return Ok(store_held(store, chat, held_by(task_ids, hold), true)?);
         }
     };
     store.append_task(chat, &started_record(store, &task_ids, &plan, &backup))?;

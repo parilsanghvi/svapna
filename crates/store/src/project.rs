@@ -210,6 +210,8 @@ pub enum GitStatus {
         /// A call hit its 10-second timeout (S33).
         timeout: bool,
     },
+    /// The folder's git data isn't all local, so git was not asked and it is path-keyed.
+    NotLocal,
 }
 
 /// A candidate of an ask (P3, S1).
@@ -422,6 +424,7 @@ impl ProjectResolver {
             Probe::Bare => "bare",
             Probe::Refused { .. } => "refused",
             Probe::Missing => "missing",
+            Probe::NotLocal => "notLocal",
             Probe::Repo { .. } => "repo",
         };
         tracing::info!(
@@ -546,6 +549,7 @@ impl ProjectResolver {
         let (key, git) = match probe {
             Probe::NotRepo | Probe::Bare => plain(GitStatus::Ok),
             Probe::Missing => plain(GitStatus::Missing),
+            Probe::NotLocal => plain(GitStatus::NotLocal),
             Probe::Refused { timeout } => plain(GitStatus::Refused { timeout }),
             Probe::Repo {
                 key_path,

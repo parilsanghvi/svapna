@@ -1,4 +1,4 @@
-//! Static checks over the repo's source (T-I187-12, 41, 58, 59).
+//! Static checks over the repo's source (T-I187-12, 41, 58, 59; T-P2.2-117).
 
 use std::path::{Path, PathBuf};
 
@@ -184,4 +184,31 @@ fn t59_test_names_state_the_rule() {
             }
         }
     }
+}
+
+/// T-P2.2-117: only the fetch gives a call in the clone the checkout's path, right after the local check (G2, W3).
+#[test]
+fn t117_only_the_fetch_names_the_checkout() {
+    let files = sources(&repo_root());
+    let given = "info.top_path.as_os_str()";
+    let naming: Vec<(&str, usize)> = files
+        .iter()
+        .map(|(rel, text)| (rel.as_str(), text.matches(given).count()))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    assert_eq!(naming, [("crates/agent/src/workspace/prepare.rs", 1)]);
+    let fetching: Vec<&str> = files
+        .iter()
+        .filter(|(rel, text)| !rel.starts_with("crates/policy/") && text.contains("\"fetch\""))
+        .map(|(rel, _)| rel.as_str())
+        .collect();
+    assert_eq!(fetching, ["crates/agent/src/workspace/prepare.rs"]);
+    let prepare = &files
+        .iter()
+        .find(|(rel, _)| rel == naming[0].0)
+        .expect("prepare")
+        .1;
+    let after = &prepare[prepare.find(given).expect("the fetch")..];
+    let check = after.find("check_local(&info.top_path)?").expect("a check");
+    assert!(check < after.find(".run(").expect("the call"));
 }

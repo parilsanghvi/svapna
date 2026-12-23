@@ -716,7 +716,8 @@ impl<'a> InClone<'a> {
         tracked
             .iter()
             .filter(|p| {
-                matches!(std::fs::File::open(under(&self.root, p)), Err(e) if super::fsops::is_locked(&e, false))
+                matches!(super::fsops::first_link(&self.root, p), Ok(None))
+                    && matches!(std::fs::File::open(under(&self.root, p)), Err(e) if super::fsops::is_locked(&e, false))
             })
             .cloned()
             .collect()

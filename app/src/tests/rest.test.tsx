@@ -818,6 +818,7 @@ describe("W: workspace header", () => {
       "notGit",
       "gitMissing",
       "gitRefused",
+      "notLocal",
       "gitTooOld",
       "midOperation",
       "submodules",
@@ -847,6 +848,7 @@ describe("W: workspace header", () => {
           "gitMissing",
           "gitTooOld",
           "gitRefused",
+          "notLocal",
           "safeDirectoryOnly",
         ].includes(reason)
       ) {
@@ -885,6 +887,21 @@ describe("W: workspace header", () => {
     expect(foldLines()).toEqual(["Edited 1 file · 1 failed"]);
     await openFolds();
     expect(text(".row.tool .fold")).toContain(text(".ws-line"));
+  });
+
+  test("T-P2.2-128 a chat on a repo that isn't local says why once, with no offer to initialise git", async () => {
+    const s = await chat([]);
+    await push(s, [
+      workspace("c1", {
+        state: "readOnly",
+        kind: "readOnly",
+        reason: "notLocal",
+      }),
+    ]);
+    expect(text(".ws-line")).toBe(
+      "This project's git data leads somewhere svapna doesn't follow, so this chat can only read. svapna checks again when you send your next message.",
+    );
+    expect(document.body.textContent).not.toMatch(/initialise git/i);
   });
 
   test("T-P2.6-81 bring-back: copy buttons copy exactly; commands single-quote the path and branch (Q13)", async () => {

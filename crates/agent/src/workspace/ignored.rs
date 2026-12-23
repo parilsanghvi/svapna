@@ -610,7 +610,7 @@ fn ignored_entries(m: &Making<'_>, top: &Path, halt: Halt<'_>) -> Result<Vec<Str
         .cancel(Some(halt.cancel));
     match m.git.run(At::Checkout(top), call) {
         Ok(out) if out.ok => Ok(out.nul_list()),
-        Err(GitFail::Cancelled) => Err(Stop::Fatal(Fail::Git(GitFail::Cancelled))),
+        Err(e @ (GitFail::Cancelled | GitFail::NotLocal)) => Err(Stop::Fatal(Fail::Git(e))),
         failed => Err(not_listed(&failed, halt)),
     }
 }
