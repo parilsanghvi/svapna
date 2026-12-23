@@ -983,6 +983,16 @@ export const has = (
   at1 = 0,
 ): boolean => text(root).includes(c(id, fill, at1));
 
+// A day, or a day and a time in the window's zone, as this machine's own settings write it.
+export const dated = (at: string): string =>
+  new Date(`${at.length > 10 ? at : `${at}T12:00`}:00Z`)
+    .toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: at.length > 10 ? "short" : undefined,
+      timeZone: "UTC",
+    })
+    .replace(/\s+/g, " ");
+
 export function shows(root: Element | null, ...words: string[]): void {
   for (const w of words) {
     expect(text(root)).toContain(w);
