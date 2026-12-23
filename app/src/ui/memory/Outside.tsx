@@ -10,6 +10,7 @@ import {
 import type { MemoryOutsideEntry } from "../../generated/MemoryOutsideEntry";
 import type { MemoryProblem } from "../../generated/MemoryProblem";
 import type { MemoryStatus } from "../../generated/MemoryStatus";
+import { capText } from "../../model/copy";
 import { escapedText } from "../../model/escape";
 import {
   type CheckButton,
@@ -34,7 +35,7 @@ import {
   problemLabel,
 } from "../../model/memoryCopy";
 import { type AppStore, useAppState } from "../../model/store";
-import { DiffRows, inView } from "../AskCard";
+import { DiffRows, Escaped } from "../AskCard";
 import { Card } from "../Cards";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
@@ -178,6 +179,24 @@ function FileName({ file }: { file: MemoryOutsideEntry }) {
   );
 }
 
+// ES3: a path cut in the change's row is whole above its diff.
+function WholePath({ file }: { file: MemoryOutsideEntry }) {
+  if (
+    file.what === "root" ||
+    file.title != null ||
+    capText(file.path) === file.path
+  ) {
+    return null;
+  }
+  return (
+    <p className="memory-note">
+      <code className="memory-path">
+        <Escaped text={file.path} oneLine />
+      </code>
+    </p>
+  );
+}
+
 function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   return (
@@ -205,6 +224,7 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
                     </div>
                   }
                 >
+                  <WholePath file={file} />
                   <Diff
                     store={store}
                     at={at}
@@ -248,6 +268,7 @@ function CheckAgain({
   at: CheckButton;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const press = useAppState(store, (s) => s.memory.press);
   const button = useRef<HTMLButtonElement>(null);
   const pressed = useRef(check.asked === at);
   useLayoutEffect(() => {
@@ -258,7 +279,7 @@ function CheckAgain({
   return (
     <Button
       ref={button}
-      disabled={!connected}
+      disabled={!connected || press !== null}
       aria-disabled={check.phase === "running"}
       onClick={() => {
         store.memory.recheckChange(at);
@@ -352,20 +373,43 @@ function Accept({
   );
   const why = useId();
   const line = acceptLine(card, status.canAcknowledge);
-  const on = line.on && connected && press === null;
+  const pressed = press === "accept";
+  const on = line.on && connected && (press === null || pressed);
+  const button = useRef<HTMLButtonElement>(null);
+  const was = useRef(pressed);
+  const [held, setHeld] = useState(0);
+  // KB2: a refusal that turns Accept off leaves the focus on the line that says why.
+  useLayoutEffect(() => {
+    const el = document.activeElement;
+    if (
+      was.current &&
+      !pressed &&
+      !line.on &&
+      (el === button.current || el === document.body)
+    ) {
+      end.current?.focus({ preventScroll: true });
+    }
+    was.current = pressed;
+  }, [pressed, line.on, end]);
   const { check } = card;
   const kept =
     check.asked === "end" &&
     (check.phase === "running" || check.phase === "passed");
   return (
     <div className="memory-decide">
-      <div ref={end} id={why} tabIndex={-1} className="memory-end">
+      <div
+        ref={end}
+        id={why}
+        tabIndex={-1}
+        className="memory-end"
+        style={pressed || refused !== null ? { minHeight: held } : undefined}
+      >
         {card.moved && (
           <p>
             <strong>{OUTSIDE_COPY.moved}</strong>
           </p>
         )}
-        {line.words !== null && (on || !line.on) && (
+        {line.words !== null && (!line.on || (on && refused === null)) && (
           <p>
             <Sentence words={line.words} />
           </p>
@@ -378,10 +422,13 @@ function Accept({
       </div>
       <div className="memory-bar">
         <Button
+          ref={button}
           data-accept
           disabled={!on}
+          aria-disabled={pressed}
           aria-describedby={why}
           onClick={() => {
+            setHeld(end.current?.offsetHeight ?? 0);
             store.memory.accept();
           }}
         >
@@ -432,19 +479,18 @@ export function OutsidePanel({
           <strong>{OUTSIDE_COPY.moved}</strong>
         </p>
       )}
-      {(live.kind === "at" || phase !== "nothing") && (
-        <p>{OUTSIDE_COPY.notOurs}</p>
-      )}
+      <p>
+        {live.kind === "at" || phase !== "nothing"
+          ? OUTSIDE_COPY.notOurs
+          : live.kind === "absent"
+            ? OUTSIDE_COPY.absent
+            : OUTSIDE_COPY.foreign}
+      </p>
       <p>
         {card.last === null ? OUTSIDE_COPY.untilNoLast : OUTSIDE_COPY.until}
       </p>
       {phase === "reading" && (
         <p className="memory-note">{OUTSIDE_COPY.reading}</p>
-      )}
-      {phase === "nothing" && (
-        <p>
-          {live.kind === "absent" ? OUTSIDE_COPY.absent : OUTSIDE_COPY.foreign}
-        </p>
       )}
       {phase === "failed" && (
         <div className="memory-bar">
@@ -473,15 +519,22 @@ export function OutsidePanel({
   );
 }
 
-// HC7: whether an Accept button is on the card and out of view.
+// HC7: whether an Accept button is on the card and below what is on screen.
 function useAcceptAway(
   scroller: RefObject<HTMLElement | null>,
   on: boolean,
 ): boolean {
   const [away, setAway] = useState(false);
   const look = useRef(() => {
-    const accept = scroller.current?.querySelector("[data-accept]") ?? null;
-    setAway(accept !== null && !inView(accept, scroller.current));
+    const page = scroller.current;
+    const accept = page
+      ?.querySelector("[data-accept]")
+      ?.getBoundingClientRect();
+    const ends = Array.from(
+      page?.querySelectorAll(".settings-scroll, .settings-body") ?? [],
+      (e) => e.getBoundingClientRect(),
+    ).flatMap((r) => (r.height > 0 ? [r.bottom] : []));
+    setAway(accept !== undefined && accept.top >= Math.min(...ends));
   }).current;
   useLayoutEffect(() => {
     look();
@@ -593,7 +646,8 @@ export function UndoDialog({ store }: { store: AppStore }) {
         </Button>
         <Button
           kind="primary"
-          disabled={!connected || press !== null}
+          disabled={!connected || (press !== null && press !== "undo")}
+          aria-disabled={press === "undo"}
           onClick={() => {
             store.memory.undo();
           }}

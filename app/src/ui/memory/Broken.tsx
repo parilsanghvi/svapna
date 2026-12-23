@@ -153,7 +153,8 @@ export function FreshDialog({ store }: { store: AppStore }) {
         </Button>
         <Button
           kind="danger"
-          disabled={!connected || press !== null}
+          disabled={!connected || (press !== null && press !== "fresh")}
+          aria-disabled={press === "fresh"}
           onClick={() => {
             store.memory.startFresh();
           }}

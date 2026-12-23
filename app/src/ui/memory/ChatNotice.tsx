@@ -12,7 +12,6 @@ export function MemoryChatNotice({ store }: { store: AppStore }) {
   }
   return (
     <Notice
-      kind="needs"
       className="memory-notice"
       actions={
         <Button

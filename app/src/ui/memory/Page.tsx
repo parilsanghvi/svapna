@@ -331,27 +331,35 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       : null;
   return (
     <section className="settings memory" ref={page} {...kept}>
+      <div className="memory-top">
+        <div className="memory-strip">
+          <div className="settings-head-inner">
+            <Button
+              kind="ghost"
+              className="back flush"
+              onClick={() => {
+                store.memory.back();
+              }}
+            >
+              {PAGE_COPY.back}
+            </Button>
+          </div>
+        </div>
+        {at.kind === "version" && at.at !== null && (
+          <div className="memory-strip memory-when">
+            <div className="settings-head-inner">
+              <p id={when} className="memory-version-line">
+                {NODE_COPY.versionBefore}
+                <Escaped text={timeCopy(at.at)} oneLine />
+                {NODE_COPY.versionAfter}
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
       <div ref={outer} className="settings-scroll" onKeyUp={showWholeOnTab}>
         <header className="settings-head">
           <div className="settings-head-inner">
-            <div className="memory-top">
-              <Button
-                kind="ghost"
-                className="back flush"
-                onClick={() => {
-                  store.memory.back();
-                }}
-              >
-                {PAGE_COPY.back}
-              </Button>
-              {at.kind === "version" && at.at !== null && (
-                <p id={when} className="memory-version-line">
-                  {NODE_COPY.versionBefore}
-                  <Escaped text={timeCopy(at.at)} oneLine />
-                  {NODE_COPY.versionAfter}
-                </p>
-              )}
-            </div>
             <div className="memory-title">
               <h1
                 ref={heading}

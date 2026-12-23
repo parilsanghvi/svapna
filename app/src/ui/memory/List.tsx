@@ -222,7 +222,7 @@ function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   return line === "running" && !asked ? (
     <p className="memory-note">{LIST_COPY.checking}</p>
   ) : (
-    <div className="memory-bar">
+    <div className="memory-bar memory-check">
       {line === "running" ? (
         <span className="memory-note">{LIST_COPY.checking}</span>
       ) : (
@@ -337,6 +337,7 @@ export function MemoryList({
       <p id={lead} className="memory-lead">
         {user ? PAGE_COPY.userLead : PAGE_COPY.projectLead}
       </p>
+      {none && <p>{user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}</p>}
       <div className="memory-bar">
         <Button
           data-from="deleted"
@@ -362,9 +363,7 @@ export function MemoryList({
         />
       )}
       {!user && <CheckLine store={store} visit={visit} />}
-      {none ? (
-        <p>{user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}</p>
-      ) : rows.length === 0 && filter !== "" ? (
+      {none ? null : rows.length === 0 && filter !== "" ? (
         <p>
           <Sentence words={LIST_COPY.noMatch(filter)} />
         </p>

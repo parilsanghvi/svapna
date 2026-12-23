@@ -313,11 +313,9 @@ export function HistoryList({
     const from = `version:${id}:${v.commit}`;
     return (
       <>
-        {at !== null && (
-          <span className="memory-time">
-            <Escaped text={timeCopy(at)} oneLine />
-          </span>
-        )}{" "}
+        <span className="memory-time">
+          {at !== null && <Escaped text={timeCopy(at)} oneLine />}
+        </span>{" "}
         {versionOpens(v) ? (
           <MemoryLinkButton
             from={from}

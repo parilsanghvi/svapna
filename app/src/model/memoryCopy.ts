@@ -119,6 +119,7 @@ export const NODE_COPY = {
   formatted: "Formatted",
   asWritten: "As written",
   outside: "Not written by svapna, so it's shown as written.",
+  outsideShort: "Not written by svapna.",
   hides: "Formatting would hide part of this text, so it's shown as written.",
   noText: "No text.",
   leadsTo: "Leads to",

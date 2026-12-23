@@ -217,6 +217,7 @@ export class MemoryPages {
   private diffBusy = false;
   private heldBack: MemoryStatus | null = null;
   private scrolled: (() => number) | null = null;
+  private answerLost = false;
 
   constructor(private readonly host: MemoryHost) {}
 
@@ -383,6 +384,7 @@ export class MemoryPages {
   private stop(): void {
     this.run += 1;
     this.codeTries = 0;
+    this.answerLost = false;
     this.stopCodeCheck();
     this.pauseCard();
     const refs = visitOf(this.m)?.refs ?? NO_CHECK;
@@ -438,19 +440,25 @@ export class MemoryPages {
     });
   }
 
-  // LD6: what is on screen stays; a press whose answer is lost is over, and FM-18 will say so.
+  // LD6, LD8: what is on screen stays; a press whose answer is lost is over, and FM-18 says so after the reconnect.
   onDisconnected(): void {
+    const lost = this.answerLost || this.m.press !== null;
     this.stop();
+    this.answerLost = lost;
     this.link += 1;
     this.running = 0;
     this.waiting = [];
     this.heldBack = null;
     if (this.m.press !== null) {
-      this.patch({ press: null, dialog: null, card: null, lost: true });
+      this.patch({ press: null });
     }
   }
 
   onConnected(): void {
+    if (this.answerLost) {
+      this.answerLost = false;
+      this.patch({ dialog: null, lost: true });
+    }
     if (visitOf(this.m) !== null) {
       void this.load(true);
     }
@@ -1063,7 +1071,7 @@ export class MemoryPages {
         words:
           reasonOf(e) === "notReady"
             ? [OUTSIDE_COPY.notInTime(this.m.status?.canRevert === true)]
-            : readWords(e),
+            : (partWords(e) ?? readWords(e)),
       });
     }
   }
@@ -1464,7 +1472,8 @@ export class MemoryPages {
     const later = this.heldBack;
     this.heldBack = null;
     if (dropped(e)) {
-      this.patch({ press: null, dialog: null, card: null, lost: true });
+      this.answerLost = true;
+      this.patch({ press: null });
       return;
     }
     this.patch({ press: null });

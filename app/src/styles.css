@@ -518,6 +518,11 @@ input[type="checkbox"] {
   width: 100%;
 }
 
+.memory-change .fold {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
 .memory .field textarea {
   font: inherit;
 }
@@ -2030,8 +2035,42 @@ hr.task-start {
   display: contents;
 }
 
-.memory-version-line {
+.memory-strip {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.memory-strip .back {
+  margin-bottom: var(--space-1);
+}
+
+.memory .settings-head {
+  padding-top: 0;
+}
+
+.memory-strip.memory-when {
   order: 1;
+  padding: 0 var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-top:has(.memory-when) + .settings-scroll > .settings-head {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.memory .settings-scroll {
+  order: 1;
+}
+
+.memory .settings-body {
+  order: 2;
+}
+
+.memory .save-bar {
+  order: 3;
 }
 
 .memory .card {
@@ -2048,7 +2087,7 @@ hr.task-start {
 }
 
 .memory-plain.memory-dots {
-  padding-left: var(--space-4);
+  padding-left: 1.143rem;
   list-style: disc;
 }
 
@@ -2089,6 +2128,14 @@ hr.task-start {
 .memory-lead {
   margin: 0 0 var(--space-3);
   color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.memory-lead + p {
+  margin: 0 0 var(--space-3);
+}
+
+.memory-check {
   font-size: var(--text-sm);
 }
 
@@ -2143,7 +2190,7 @@ hr.task-start {
 
 .memory-mark:not(.stale):has(~ .memory-mark:not(.stale))::after {
   content: "\00b7";
-  margin: 0 var(--space-1);
+  margin: 0 0.286rem;
 }
 
 .memory-mark.stale {
@@ -2233,6 +2280,14 @@ hr.task-start {
   padding: var(--space-1) 0;
 }
 
+.memory-deleted > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.memory-plain + .memory-note {
+  margin-top: var(--space-2);
+}
+
 .memory-plain > li:focus {
   outline: none;
 }
@@ -2281,6 +2336,10 @@ hr.task-start {
 .memory-ref > .copy {
   flex: none;
   padding-right: 0;
+}
+
+.memory-ref {
+  align-items: baseline;
 }
 
 .memory-section-head {
@@ -2409,6 +2468,20 @@ hr.task-start {
   margin-bottom: var(--space-3);
 }
 
+.memory .panel h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-base);
+}
+
+.memory .panel > :last-child,
+.memory-decide > :last-child {
+  margin-bottom: 0;
+}
+
+.memory-change {
+  padding: var(--space-1) 0;
+}
+
 .memory-block {
   padding-bottom: var(--space-3);
 }
@@ -2452,6 +2525,12 @@ hr.task-start {
   width: calc(100% - 2 * var(--space-4));
   max-width: var(--content-width);
   margin: var(--space-2) auto 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.before-composer:last-child > .memory-notice {
+  margin-bottom: var(--space-2);
 }
 
 @media (forced-colors: active) {
@@ -2475,7 +2554,6 @@ hr.task-start {
     min-height: 0;
     overflow-y: auto;
     scrollbar-gutter: stable both-edges;
-    scroll-padding-top: calc(var(--hit-min) + 2lh);
   }
 
   .memory .settings-head,
@@ -2490,16 +2568,18 @@ hr.task-start {
 
   .memory-top {
     display: block;
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    padding: var(--space-1)
-      max(var(--space-4), (100% - var(--content-width)) / 2);
-    background: var(--bg);
+    flex: none;
+    padding: var(--space-1) 0;
     border-bottom: 1px solid var(--border);
   }
 
-  .memory-top > .back {
+  .memory-strip,
+  .memory-strip.memory-when {
+    padding: 0 var(--space-4);
+    border-bottom: none;
+  }
+
+  .memory-strip .back {
     margin-bottom: 0;
   }
 
@@ -2514,6 +2594,20 @@ hr.task-start {
 
   .memory-above-undo {
     display: none;
+  }
+}
+
+/* With large text a taller window scrolls its heading too, so Back and its line stand above. */
+@container main (height < 40rem) {
+  .memory-top {
+    display: block;
+    flex: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .memory-strip.memory-when,
+  .memory .settings-head {
+    border-bottom: none;
   }
 }
 

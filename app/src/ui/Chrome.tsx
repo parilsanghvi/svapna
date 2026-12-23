@@ -62,7 +62,7 @@ function RowMenu({
   return (
     <Menu
       className="row-menu"
-      label={SIDEBAR_COPY.more(title)}
+      label={SIDEBAR_COPY.more(escapedText(title, true))}
       opener={() =>
         document.querySelector<HTMLElement>(
           `.chat-item[data-chat="${CSS.escape(chatId)}"] ${from === "row" ? ".chat-row" : ".row-more"}`,
@@ -326,7 +326,7 @@ export function Sidebar({
                 <Button
                   kind="ghost"
                   className="group-toggle"
-                  title={group.path}
+                  title={escapedText(group.path, true)}
                   aria-expanded={!shut}
                   onClick={() => {
                     const next = new Set(collapsed);
@@ -377,8 +377,8 @@ export function Sidebar({
                 <Button
                   kind="ghost"
                   className="new-here"
-                  aria-label={`New chat in ${name}`}
-                  title={`New chat in ${folderName(newestFolder)}`}
+                  aria-label={`New chat in ${escapedText(name, true)}`}
+                  title={`New chat in ${escapedText(folderName(newestFolder), true)}`}
                   disabled={!connected}
                   onClick={() => {
                     void store.newChatIn(newestFolder);
@@ -403,7 +403,7 @@ export function Sidebar({
                       >
                         <Button
                           className={isOpen ? "chat-row open" : "chat-row"}
-                          title={info.folder}
+                          title={escapedText(info.folder, true)}
                           aria-current={isOpen ? "page" : undefined}
                           onClick={() => {
                             onChosen();
@@ -457,7 +457,9 @@ export function Sidebar({
                           <Button
                             kind="ghost"
                             className="row-more"
-                            aria-label={SIDEBAR_COPY.more(title)}
+                            aria-label={SIDEBAR_COPY.more(
+                              escapedText(title, true),
+                            )}
                             aria-haspopup="menu"
                             aria-expanded={menu?.chatId === info.chatId}
                             onClick={() => {

@@ -452,8 +452,10 @@ export function checkLine(check: RefCheck): "running" | "failed" | null {
   }
   return check.phase === "failed" ||
     (check.phase === "done" &&
-      check.refs.some((r) =>
-        [r.atCommit, r.atTip, r.symbol].includes("unchecked"),
+      check.refs.some(
+        (r) =>
+          r.cause !== "commitMissing" &&
+          [r.atCommit, r.atTip, r.symbol].includes("unchecked"),
       ))
     ? "failed"
     : null;
@@ -494,7 +496,10 @@ export function refLines(
         ? REF_COPY.nameGoneOn(name, branch)
         : REF_COPY.nameGone(name);
     }
-    if (s.atTip === "none" && s.atCommit === "commitMissing") {
+    if (
+      s.cause === "commitMissing" ||
+      (s.atTip === "none" && s.atCommit === "commitMissing")
+    ) {
       return null;
     }
     if (
