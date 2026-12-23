@@ -315,11 +315,17 @@ input[type="checkbox"] {
   color: var(--muted);
   text-align: left;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .fold.inline {
   display: inline;
   padding: 0;
+}
+
+.row.tool.error .fold,
+.row.tool.notRun .fold {
+  color: var(--danger);
 }
 
 .notice {
@@ -360,6 +366,11 @@ input[type="checkbox"] {
 .notice-text {
   text-wrap: pretty;
   overflow-wrap: anywhere;
+}
+
+.notice code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .main > .notice {
@@ -877,11 +888,6 @@ input[type="checkbox"] {
   color: var(--danger);
 }
 
-.row.tool.error .fold,
-.row.tool.notRun .fold {
-  color: var(--danger);
-}
-
 .tool-detail pre {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1247,10 +1253,6 @@ input[type="checkbox"] {
   list-style: none;
 }
 
-.review-card .fold {
-  overflow-wrap: anywhere;
-}
-
 .review-card {
   display: flex;
   flex-direction: column;
@@ -1411,8 +1413,7 @@ input[type="checkbox"] {
 .ws-details code,
 .task-divider code,
 .held-config code,
-.settings code,
-.notice code {
+.settings code {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
