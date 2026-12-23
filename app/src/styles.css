@@ -2001,7 +2001,12 @@ hr.task-start {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
     container: page / size;
+  }
+
+  .settings-head {
+    scrollbar-gutter: auto;
   }
 
   .settings-body {
@@ -2027,7 +2032,7 @@ hr.task-start {
   .held-config > .held-changes {
     flex: 0 1000 auto;
     min-height: 2lh;
-    max-height: none;
+    max-height: 50vh;
   }
 
   .held-config .actions {
