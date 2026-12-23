@@ -927,7 +927,7 @@ Every [I] case also checks:
 **T-M3-83 Where memory text can and can't go**
 - Verifies: DS1, DS6, MN1, P-S10, P-S25, O5 I12, A2 I6, M3-A14.
 - [I] MEM-C in Auto, with project checks, completion criteria and FJ: mo, ma with a canary note, an edit, a judged shell command, a permission prompt, a failed check, `fin` with both judges called.
-- Expect: node canaries appear only in SLOT and in `memory_open` results. The note's canary appears only in the call's own arguments. Neither judge's request, no permission summary, gate command, harness note, commit message, divider or notification holds a node canary, the note or a memory id.
+- Expect: node canaries appear only in SLOT and in `memory_open` results, and from PR3 the declared titles in `taskFinished` (DV2). The note's canary appears only in the call's own arguments. Neither judge's request, no permission summary, gate command, harness note, commit message or notification holds a node canary, the note or a memory id, and the divider holds no other node canary and no note.
 - [U] A2's and O5's golden inputs are unchanged with memory present.
 - [S] Neither judge's input builder takes an argument that could carry memory.
 - Runs: [I] + [U] + [S], PR2.

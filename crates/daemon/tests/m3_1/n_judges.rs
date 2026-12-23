@@ -218,7 +218,7 @@ fn holding(value: &Value, at: &str, words: &[&str], out: &mut BTreeMap<String, S
     }
 }
 
-/// T-M3-83, 45, 94 (DS1, DS6, MN1, MN9, O5 I12, A2 I6): in a task that uses everything, a memory's text stands only in the section and in what `memory_open` gave, the note only in its own call, and neither judge sees either, nor an id.
+/// T-M3-83, 45, 94 (DS1, DS6, MN1, MN9, O5 I12, A2 I6): in a task that uses everything, a memory's text stands only in the section and in what `memory_open` gave, but for the title the close names (DV2), the note only in its own call, and neither judge sees either, nor an id.
 #[tokio::test(flavor = "multi_thread")]
 async fn t83_where_memory_text_goes() {
     if !alone("n_judges::t83_where_memory_text_goes") {
@@ -300,7 +300,8 @@ async fn t83_where_memory_text_goes() {
         holding(event, kind, &[CANARY, NOTE_TEXT], &mut places);
     }
     let places: Vec<&str> = places.keys().map(String::as_str).collect();
-    assert_eq!(places, ["toolCall.args.note"]);
+    let want = ["taskFinished.memories[].title", "toolCall.args.note"];
+    assert_eq!(places, want);
     let clone = clone_of(w.d(), &chat).await.expect("a clone");
     let message = crate::h25::message(&clone, "HEAD");
     let words = [CANARY, NOTE_TEXT, A1, U1];
