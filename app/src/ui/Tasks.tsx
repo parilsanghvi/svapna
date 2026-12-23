@@ -115,6 +115,14 @@ export function TaskEnd({
   const covered = useCovered(store, chatId, row.taskId);
   const [open, setOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
+  const listed = row.files.length > 0;
+  const apart = listed && row.checks === "ran";
+  const checks =
+    row.checks === "ran" ? (
+      <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
+    ) : (
+      TASK_COPY.noChecks
+    );
   return (
     <div className="row task-divider">
       <RowTime at={row.at} />
@@ -127,7 +135,7 @@ export function TaskEnd({
         {taskTitle(row.by, row.closedAs)}
       </h2>
       <div className="task-meta">
-        {row.files.length > 0 ? (
+        {listed ? (
           <Fold
             inline
             open={filesOpen}
@@ -145,14 +153,15 @@ export function TaskEnd({
             <code>{row.commit.slice(0, 7)}</code>
           </>
         )}
-        {" · "}
-        {row.checks === "ran" ? (
-          <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
-        ) : (
-          TASK_COPY.noChecks
+        {!apart && (
+          <>
+            {" · "}
+            {checks}
+          </>
         )}
       </div>
       {filesOpen && <TaskFiles files={row.files} more={row.filesMore} />}
+      {apart && <div className="task-meta">{checks}</div>}
       {row.gate?.surface?.causes.some(
         (cause) => "edit" in cause && cause.edit === "inApp",
       ) === true && <div className="task-flags">{GATE_COPY.userEdit}</div>}

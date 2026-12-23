@@ -48,7 +48,7 @@
 ## A task's files (FL): #149
 
 - **FL1 Field.** `taskFinished` gains `files?: [{ path, status }]`, at most 100 in O3 T3's order, and `filesMore?`, how many were left out. It is the commit's own list with its own statuses (P2.2 K4; a rename is one removed and one added file), so it always agrees with `filesChanged`. Every way of closing a task that commits fills it. Both are left out when there is nothing to say. `tasks.jsonl` already has the full list and gains nothing.
-- **FL2 Shown.** On the divider, "7 files changed" becomes a toggle that opens the list: path, then what happened (O9 V-16's words). Closed by default. Paths are escaped. A path is text, not a link (O9 L2). With `filesMore`, the last line is FL-1.
+- **FL2 Shown.** On the divider, "7 files changed" becomes a toggle that opens the list: path, then what happened (O9 V-16's words). The list opens right under that line, and the check results, which have their own toggle, then stand on a line below. Closed by default. Paths are escaped. A path is text, not a link (O9 L2). With `filesMore`, the last line is FL-1.
 - **FL3** A task with no changes, or from before this, shows the count alone, as today.
 - **FL4** The full diff stays on the review card; the divider gets none (not asked for).
 
