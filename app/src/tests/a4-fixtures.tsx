@@ -13,7 +13,7 @@ import type { PromptStop } from "../generated/PromptStop";
 import type { ScriptView } from "../generated/ScriptView";
 import type { TaskUsage } from "../generated/TaskUsage";
 import { ALLOWED_METHODS } from "../relay/types";
-import type { BatchItem } from "../relay/types";
+import type { AllowedMethod, BatchItem } from "../relay/types";
 import {
   type FakeRelay,
   HELLO,
@@ -551,7 +551,10 @@ export function noticeButton(
   );
 }
 
-export function sent(fr: FakeRelay, m: string): Record<string, unknown>[] {
+export function sent(
+  fr: FakeRelay,
+  m: AllowedMethod,
+): Record<string, unknown>[] {
   return fr.requests(m);
 }
 

@@ -256,7 +256,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - Expect: while running, no answer Copy on either. After the run ends by finishing, by a stop, by a failure: one under each. Pressing the first gives that message's Markdown as sent, `##` and all, and nothing of the second. An earlier run's messages keep theirs while a new run goes. None under a user's message.
 
 **U1-37 Reach, words and failure** (CB3, A12) [V] [B]
-- [V] Tab reaches both kinds; each is named `Copy`. After success it reads `Copied`, and the polite region says so once. When the clipboard refuses: the same failure line today's button gives, and `Copied` shows nowhere.
+- [V] Tab reaches both kinds; each is named `Copy`. After success it reads `Copied`, and the polite region says so once. When the clipboard refuses: it reads `Couldn't copy` for as long as `Copied` would, the polite region says so, and `Copied` shows nowhere.
 - [B] With no hover both are invisible; hover of the message or block, and focus, show them; the rects of every text line are the same before and after.
 
 ### A waiting card out of view
@@ -292,7 +292,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 
 **U1-42 It moves nothing** (PL2, A8) [B]
 - Setup: a long chat with a waiting card; an open task with its buttons at the chat's end.
-- Expect: as the line comes and goes, the scroll area's `clientHeight`, `scrollHeight` and `scrollTop` don't change. The line's bottom is at the composer's top within 1 px. Scrolled to the end with the line showing, no task button or last text line overlaps it. With nothing waiting, the spare room at the end is the same.
+- Expect: as the line comes and goes, the scroll area's `clientHeight`, `scrollHeight` and `scrollTop` don't change. The line's bottom is at the composer's top within 1 px. Its left and right edges are the composer's within 1 px at 1000 and 1440. Scrolled to the end with the line showing, no task button or last text line overlaps it. With nothing waiting, the spare room at the end is the same.
 
 ### Start screen and setup card
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // UI-1 CB1 to CB3: Copy on code blocks and under finished answers (ui1-app-fixes-tests.md U1-34 to U1-37); hover and the still text are in scripts/tests/ui-shots.mjs.
 import { act, fireEvent, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { HarnessNoteKind } from "../generated/HarnessNoteKind";
 import { must } from "./a4-fixtures";
@@ -330,14 +330,28 @@ describe("U1-37 reach, words and failure (CB3)", () => {
     expect(writes).toHaveLength(2);
   });
 
-  test("a refusal never says Copied", async () => {
+  test("a refusal reads Couldn't copy for 1.5 s, says so politely, and never says Copied", async () => {
     const [, all] = await both();
     refuses = true;
     for (const b of all) {
-      await click(b);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.click(b);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1490);
+      });
+      expect(b.textContent).toBe("Couldn't copy");
+      expect(polite().textContent.trim()).toBe("Couldn't copy");
+      expect(document.body.textContent).not.toContain("Copied");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
       expect(b.textContent).toBe("Copy");
+      vi.useRealTimers();
     }
-    expect(document.body.textContent).not.toContain("Copied");
+    expect(writes).toEqual([]);
   });
 
   test("a letter key on it answers nothing and copies nothing", async () => {

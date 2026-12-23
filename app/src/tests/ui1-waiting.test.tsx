@@ -319,7 +319,7 @@ describe("U1-40 a click (PL3, N1)", () => {
     type(box, "a");
     expect(box.value).toBe("yea");
     expect(sent(s, "permission.answer")).toEqual([]);
-    expect(sent(s, "message.send")).toEqual([]);
+    expect(sent(s, "chat.send")).toEqual([]);
     nothingWritten(s);
     expect(s.store.getSnapshot().openChatId).toBe("c3");
   });

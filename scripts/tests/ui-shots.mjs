@@ -1406,6 +1406,18 @@ const SHOTS = [
         document.querySelector(".rows").scrollTop = 0;
       }),
   })),
+  ...[1000, 1440].map((w) => ({
+    name: `92-waiting-column-${w}`,
+    s: "scroll",
+    w,
+    h: 700,
+    act: (page) =>
+      page.evaluate(() => {
+        document.querySelector(".rows").scrollTop = 0;
+      }),
+    check: oneColumn,
+    arg: { column: ".composer-box", parts: [".waiting-line"], bar: ".rows" },
+  })),
   {
     name: "88-new-chat",
     s: "setup",

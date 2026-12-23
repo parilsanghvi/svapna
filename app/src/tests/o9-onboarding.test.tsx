@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { ProjectConfigState } from "../generated/ProjectConfigState";
+import type { AllowedMethod } from "../relay/types";
 import { before, must } from "./a4-fixtures";
 import {
   type FakeRelay,
@@ -86,7 +87,7 @@ function gets(s: Setup9, projectId = "p1"): number {
 }
 
 function looks(s: Setup9, chatId: string): [number, number] {
-  const count = (m: string) =>
+  const count = (m: AllowedMethod) =>
     sent(s, m).filter((p) => p.chatId === chatId).length;
   return [count("chat.subscribe"), count("chat.unsubscribe")];
 }
