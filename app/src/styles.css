@@ -97,11 +97,16 @@ button[aria-pressed="true"] {
   font-weight: 600;
 }
 
+.flush-end {
+  margin-right: calc(-1 * var(--space-3) - 1px);
+}
+
 .flush {
   margin-left: calc(-1 * var(--space-3) - 1px);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
@@ -208,6 +213,33 @@ input[type="checkbox"] {
   font-variant-numeric: tabular-nums;
 }
 
+.help.count.over {
+  color: var(--danger);
+}
+
+.settings .field .help.above {
+  margin: 0 0 var(--space-1);
+}
+
+.field-saved {
+  margin-top: var(--space-1);
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--border-field);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.choice.stacked .choice-options {
+  flex-flow: column nowrap;
+  gap: 0;
+}
+
+.choice.stacked .tick,
+.memory .tick {
+  margin-bottom: 0;
+}
+
 .choice {
   border: none;
   padding: 0;
@@ -226,7 +258,7 @@ input[type="checkbox"] {
 .choice-options label {
   display: flex;
   align-items: baseline;
-  gap: var(--space-1);
+  gap: 0.286rem;
   min-height: var(--hit-min);
   padding-block: calc((var(--hit-min) - 1lh) / 2);
 }
@@ -496,6 +528,12 @@ input[type="checkbox"] {
   text-align: left;
 }
 
+.menu .apart {
+  margin-top: var(--space-1);
+  border-top-color: var(--border);
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+}
+
 .menu [role="menuitemradio"] {
   position: relative;
   padding-left: var(--space-6);
@@ -504,6 +542,88 @@ input[type="checkbox"] {
 .menu [aria-checked="true"] > .icon {
   position: absolute;
   left: var(--space-1);
+}
+
+.memory .fold {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  color: var(--text);
+}
+
+.memory-deleted .fold {
+  width: 100%;
+}
+
+.memory-change .fold {
+  min-height: 0;
+  padding-bottom: 0;
+}
+
+.memory .field textarea {
+  font: inherit;
+}
+
+.memory .field textarea:not(.one-line) {
+  height: calc(6lh + 2 * var(--space-1) + 2px);
+}
+
+.memory .field .help.count {
+  margin-top: 0;
+}
+
+.memory .choice-options label {
+  gap: var(--space-2);
+}
+
+.memory-more > button[aria-expanded="true"] {
+  background: var(--selected);
+}
+
+.memory-dialog-body .choice {
+  margin: var(--space-2) 0 0;
+}
+
+.memory-form-notice:focus-visible > .notice {
+  outline: var(--focus-ring);
+}
+
+.memory-ref-form > .field {
+  margin-bottom: var(--space-2);
+}
+
+.memory-more > .menu {
+  top: calc(100% + var(--space-1));
+  left: 0;
+  width: max-content;
+}
+
+.memory .entry {
+  margin-bottom: 0;
+  padding-block: 0;
+}
+
+.memory .entry-line {
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+
+.memory .entry-line > :first-child {
+  flex: 1 1 14rem;
+}
+
+.memory .notice {
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+}
+
+.memory .notice > .notice-text {
+  flex: 1 1 16rem;
+}
+
+.memory .panel {
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
 }
 
 .settings-scroll :is(input, textarea, select, button) {
@@ -515,7 +635,8 @@ input[type="checkbox"] {
     border-color: ButtonText;
   }
 
-  button:disabled {
+  button:disabled,
+  button[aria-disabled="true"] {
     color: GrayText;
     border-color: GrayText;
   }
@@ -691,6 +812,7 @@ input[type="checkbox"] {
 }
 
 .new-here,
+.group-memory,
 .group-settings {
   border: none;
   background: transparent;
@@ -699,9 +821,37 @@ input[type="checkbox"] {
 }
 
 .new-here:hover:enabled,
+.group-memory:hover:enabled,
+.group-memory[aria-current="page"],
 .group-settings:hover:enabled,
 .group-settings[aria-current="page"] {
   color: inherit;
+}
+
+.group-memory[aria-current="page"],
+.memory-open[aria-current="page"] {
+  background: var(--selected);
+}
+
+.sidebar-foot {
+  flex: none;
+  margin-top: auto;
+  padding: var(--space-2);
+  border-top: 1px solid var(--border);
+}
+
+.memory-open {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  text-align: left;
+}
+
+.memory-open .badge {
+  border-color: var(--border-field);
+  font-size: var(--text-xs);
 }
 
 .chat-line {
@@ -1614,6 +1764,37 @@ hr.task-start {
   margin: var(--space-0-5) 0;
 }
 
+.task-helped {
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.in-line {
+  max-width: 100%;
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.task-helped .in-line {
+  min-height: 0;
+}
+
+.helped-untitled {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.helped-comma {
+  display: inline-block;
+  font-family: var(--font-sans);
+}
+
+.helped-id {
+  font-family: var(--font-mono);
+}
+
 .task-actions {
   max-width: var(--content-width);
   width: 100%;
@@ -1952,6 +2133,880 @@ hr.task-start {
 
   .esc {
     border-color: CanvasText;
+  }
+}
+
+/* The Memory page (M5 LO) */
+.memory {
+  overflow-wrap: anywhere;
+}
+
+.memory .settings-head-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.memory-top {
+  display: contents;
+}
+
+.memory-strip {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.memory-strip .back {
+  margin-bottom: var(--space-1);
+}
+
+.memory .settings-head {
+  padding-top: 0;
+}
+
+.memory-strip.memory-when {
+  order: 1;
+  padding: 0 var(--space-4) var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-top:has(.memory-when) + .settings-scroll > .settings-head {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.memory .settings-scroll {
+  order: 1;
+}
+
+.memory .settings-body {
+  order: 2;
+}
+
+.memory .save-bar {
+  order: 3;
+}
+
+.memory .card {
+  max-width: calc(100vw - 2 * var(--space-4));
+  max-height: calc(100vh - 2 * var(--space-4));
+}
+
+.memory .card[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.memory .card > * {
+  flex: none;
+}
+
+.memory .card > .memory-dialog-body,
+.memory .card > .memory-picks {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.memory .card > .memory-dialog-body {
+  position: relative;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: 0 var(--space-3) var(--space-1);
+}
+
+.memory .card p {
+  margin: var(--space-2) 0 0;
+}
+
+.memory-dialog-body .memory-dots {
+  margin-top: var(--space-1);
+}
+
+.memory-dialog-body .memory-dots > li {
+  padding: 0;
+}
+
+.memory-dialog-body > .memory-deleting {
+  font-weight: 600;
+}
+
+.memory-secret {
+  scroll-margin: var(--space-2);
+}
+
+.memory-edit-title {
+  margin-top: var(--space-2);
+}
+
+.memory .card > .memory-picks {
+  border-block: 1px solid var(--border);
+}
+
+.memory .card > h2:has(+ .field) {
+  margin-bottom: var(--space-4);
+}
+
+.memory-picks > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.memory-pick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  width: 100%;
+  padding-inline: 0;
+  border-radius: 0;
+  text-align: left;
+}
+
+.memory-back-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.memory-writing {
+  text-align: right;
+}
+
+.memory .save-bar-inner {
+  container-type: inline-size;
+}
+
+.memory-why {
+  flex: 1 1 8rem;
+}
+
+.memory .memory-why > p {
+  margin: 0;
+}
+
+@container (width < 30rem) {
+  .memory-why {
+    order: 1;
+    flex-basis: 100%;
+  }
+}
+
+.memory-add-mark {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.memory-add-mark .memory-mark.stale {
+  order: 0;
+  margin: 0;
+}
+
+.memory-section-head > h3 {
+  margin-bottom: 0;
+}
+
+.memory-more {
+  position: relative;
+}
+
+.memory-refused-line {
+  margin: 0 0 var(--space-3);
+}
+
+.memory-drafts > .memory-plain > li {
+  padding: var(--space-0-5) 0;
+}
+
+.memory-form section > .memory-add {
+  margin-top: var(--space-3);
+}
+
+.memory-form > div > .memory-add {
+  margin-top: var(--space-3);
+}
+
+.memory-form p {
+  margin: 0 0 var(--space-2);
+}
+
+.memory-form .memory-placed {
+  margin-bottom: var(--space-3);
+}
+
+.memory-restore {
+  margin-bottom: var(--space-4);
+}
+
+.memory-restore .memory-dots > li {
+  padding: 0;
+}
+
+.memory-form-notice:focus {
+  outline: none;
+}
+
+.memory-form-notice .memory-bar {
+  margin: 0;
+}
+
+.memory-refused .memory-plain > li {
+  padding: 0;
+}
+
+.memory-refused .memory-plain > li + li,
+.memory-refused .memory-new-heading {
+  margin-top: var(--space-2);
+}
+
+.memory-under-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  text-align: left;
+}
+
+.memory-ref-form {
+  padding: var(--space-3);
+  margin-bottom: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.memory-ref-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.memory-ref-end > .at-end {
+  margin-left: auto;
+}
+
+.memory-row-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
+}
+
+.memory-row-name {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-width: 0;
+}
+
+.memory-form .memory-plain > li {
+  padding: 0;
+}
+
+.memory-link + .memory-path {
+  color: var(--muted);
+}
+
+.memory-plain.memory-dots {
+  padding-left: 1.143rem;
+  list-style: disc;
+}
+
+.memory-dots .memory-problem {
+  font-size: inherit;
+}
+
+.memory-title h1 {
+  text-wrap: pretty;
+}
+
+.memory .settings-inner {
+  position: relative;
+}
+
+.memory .settings-inner > :first-child {
+  margin-top: 0;
+}
+
+.memory section {
+  padding-bottom: 0;
+  margin-bottom: var(--space-5);
+  border-bottom: none;
+}
+
+.memory section > p {
+  margin: 0;
+}
+
+.memory h2 {
+  margin-bottom: var(--space-1);
+}
+
+.memory h3 {
+  margin: var(--space-2) 0 var(--space-0-5);
+}
+
+.memory-lead {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.memory-lead + p {
+  margin: 0 0 var(--space-3);
+}
+
+.memory-check {
+  font-size: var(--text-sm);
+}
+
+.memory-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.settings-inner > .memory-note {
+  margin-bottom: var(--space-2);
+}
+
+.memory-use {
+  min-height: 1lh;
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-use-room {
+  margin-bottom: var(--space-5);
+  visibility: hidden;
+}
+
+.memory-use-room::before {
+  content: attr(data-head);
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--title-section);
+}
+
+.memory-use-room::after {
+  content: attr(data-room);
+}
+
+.memory-mark-room {
+  visibility: hidden;
+}
+
+.memory-mark-room::before {
+  content: "\00b7";
+  margin: 0 0.286rem;
+}
+
+.memory-mark-room::after {
+  content: attr(data-room);
+}
+
+.memory-danger,
+.memory h3.memory-danger {
+  color: var(--danger);
+}
+
+.memory-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.settings-inner > .memory-bar {
+  margin: 0 0 var(--space-3);
+}
+
+.settings-inner > .memory-bar + section {
+  margin-top: var(--space-5);
+}
+
+.memory .memory-path {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.stand-in {
+  color: var(--muted);
+}
+
+.memory-plain > li > .stand-in {
+  font-size: var(--text-xs);
+}
+
+.memory-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-mark:not(.stale):has(~ .memory-mark:not(.stale))::after {
+  content: "\00b7";
+  margin: 0 0.286rem;
+}
+
+.memory-mark.stale {
+  order: -1;
+  margin-right: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.memory-version-line {
+  margin: var(--space-1) 0 0;
+  font-size: var(--text-sm);
+}
+
+.memory-tree,
+.memory-tree ul,
+.memory-plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.memory-tree {
+  margin: 0 calc(-1 * var(--space-2)) var(--space-5);
+}
+
+.memory-tree li:focus-visible {
+  outline: none;
+}
+
+.memory-tree li:focus-visible > .tree-row {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
+.tree-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-height: var(--waiting-line);
+  padding: var(--space-1) var(--space-2) var(--space-1)
+    calc(
+      var(--space-1) + min(var(--level) - 1, 5) * var(--space-5) +
+        clamp(0, var(--level) - 6, 8) * var(--space-2) +
+        max(var(--level) - 14, 0) * var(--space-0-5)
+    );
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.tree-row:hover {
+  background: var(--selected);
+}
+
+.flat > li > .tree-row {
+  padding-left: var(--space-2);
+}
+
+.flat .tree-toggle {
+  display: none;
+}
+
+.tree-toggle {
+  flex: none;
+  width: 1.143rem;
+  color: var(--muted);
+}
+
+.tree-main {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  column-gap: var(--space-4);
+  min-width: 0;
+}
+
+.tree-main > .memory-name {
+  min-width: 0;
+}
+
+.memory-plain > li {
+  padding: var(--space-1) 0;
+}
+
+.memory-deleted > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.memory-plain + .memory-note {
+  margin-top: var(--space-2);
+}
+
+.memory-plain > li:focus {
+  outline: none;
+}
+
+.memory-plain > li:focus-visible {
+  outline: var(--focus-ring);
+}
+
+.memory-link {
+  min-height: 0;
+  color: var(--text);
+  font-size: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.memory-history > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-4);
+}
+
+.memory-time {
+  flex: none;
+  min-width: 11rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.memory-section-head,
+.memory-ref {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 var(--space-3);
+}
+
+.memory-ref > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.memory-ref > .copy {
+  flex: none;
+  padding-right: 0;
+}
+
+.memory-ref {
+  align-items: baseline;
+}
+
+.memory-section-head {
+  min-height: var(--hit-min);
+  margin-bottom: var(--space-1);
+}
+
+.memory-section-head > h2 {
+  margin: 0;
+}
+
+.memory-switch {
+  display: flex;
+  gap: var(--space-0-5);
+}
+
+.memory-switch > .ghost {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.memory-switch > :last-child[aria-pressed="false"] {
+  margin-right: calc(-1 * var(--space-3) - 1px);
+}
+
+.memory-switch > [aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--text);
+}
+
+.memory-section-head + .memory-note {
+  margin-bottom: var(--space-1);
+}
+
+.memory-body {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.memory-body > :first-child {
+  margin-top: 0;
+}
+
+.memory-body > :last-child {
+  margin-bottom: 0;
+}
+
+.memory-body li > p {
+  margin: 0;
+}
+
+.memory-body :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.memory-body .body-heading {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.memory .memory-written,
+.memory .memory-diff {
+  margin: 0;
+  max-height: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.memory .memory-diff > span {
+  min-height: 1lh;
+  padding-left: 4ch;
+  text-indent: -4ch;
+}
+
+.memory-facts {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-sm);
+}
+
+.memory-facts > div {
+  display: flex;
+  gap: var(--space-4);
+  padding: var(--space-0-5) 0;
+}
+
+.memory-facts dt {
+  flex: none;
+  width: 8rem;
+  color: var(--muted);
+}
+
+.memory-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.memory .fold > .icon {
+  margin: calc((1lh - 1.143rem) / 2) 0 0 calc(-1 * var(--space-1));
+  color: var(--muted);
+}
+
+.memory-fold-title {
+  font-weight: 600;
+}
+
+.memory-entry-line {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: var(--space-4);
+  min-width: 0;
+}
+
+.memory-under {
+  padding: var(--space-1) 0 var(--space-2) calc(1.143rem);
+}
+
+.memory .panel h2 {
+  font-size: var(--text-lg);
+}
+
+.memory .panel p {
+  margin: 0 0 var(--space-2);
+}
+
+.memory .panel section {
+  margin-bottom: var(--space-3);
+}
+
+.memory .panel h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-base);
+}
+
+.memory .panel > :last-child,
+.memory-decide > :last-child {
+  margin-bottom: 0;
+}
+
+.memory-change {
+  padding: var(--space-1) 0;
+}
+
+.memory-block {
+  padding-bottom: var(--space-3);
+}
+
+.memory .panel .memory-block {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-problem {
+  font-size: var(--text-xs);
+}
+
+.memory-what {
+  padding-left: 1.143rem;
+}
+
+.memory-whole {
+  margin: var(--space-1) 0;
+  padding-left: 1.143rem;
+}
+
+.memory-decide {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.memory-end:focus {
+  outline: none;
+}
+
+.memory-end:focus-visible {
+  outline: var(--focus-ring);
+}
+
+.save-bar .memory-danger {
+  margin: 0 0 var(--space-2);
+}
+
+.save-bar .memory-above-undo {
+  margin-bottom: var(--space-2);
+}
+
+.before-composer > .memory-notice {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: var(--content-width);
+  margin: var(--space-2) auto 0;
+  border-width: 1px 0 0;
+  border-radius: 0;
+}
+
+.before-composer:last-child > .memory-notice {
+  margin-bottom: var(--space-2);
+}
+
+@media (forced-colors: active) {
+  .memory-mark.stale {
+    border-color: CanvasText;
+  }
+
+  .memory-switch > [aria-pressed="true"],
+  .group-memory[aria-current="page"],
+  .memory-open[aria-current="page"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* M5 LO7: in a low window only Back, and an older version's line, stay in place. */
+@media (height < 600px) {
+  .memory .settings-scroll {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .memory .settings-head,
+  .memory .settings-head-inner {
+    display: contents;
+  }
+
+  .memory .settings-body {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+
+  .memory-top {
+    display: block;
+    flex: none;
+    padding: var(--space-1) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .memory-strip,
+  .memory-strip.memory-when {
+    padding: 0 var(--space-4);
+    border-bottom: none;
+  }
+
+  .memory-strip .back {
+    margin-bottom: 0;
+  }
+
+  .memory-version-line {
+    margin-top: 0;
+  }
+
+  .memory-title {
+    padding: var(--space-3)
+      max(var(--space-4), (100% - var(--content-width)) / 2) 0;
+  }
+
+  .memory-above-undo {
+    display: none;
+  }
+
+  .memory .card[open]:has(> .memory-dialog-body) {
+    display: block;
+    padding-bottom: 0;
+    scroll-padding-bottom: calc(1lh + 3 * var(--space-4));
+  }
+
+  .memory .card > .memory-dialog-body {
+    overflow: visible;
+  }
+
+  .memory .card[open]:has(> .memory-dialog-foot > p) {
+    scroll-padding-bottom: calc(3lh + 4 * var(--space-4));
+  }
+
+  .memory-dialog-foot {
+    position: sticky;
+    bottom: 0;
+    margin: 0 calc(-1 * var(--space-5));
+    padding: 0 var(--space-5) var(--space-4);
+    border-top: 1px solid var(--border);
+    background: var(--surface-raised);
+  }
+}
+
+/* With large text a taller window scrolls its heading too, so Back and its line stand above. */
+@container main (height < 40rem) {
+  .memory-top {
+    display: block;
+    flex: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .memory-strip.memory-when,
+  .memory .settings-head {
+    border-bottom: none;
   }
 }
 

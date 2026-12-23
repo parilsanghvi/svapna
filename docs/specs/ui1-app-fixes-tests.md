@@ -390,6 +390,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | c2 | | c2 |
 | the draft form with edits | | the form, same edits |
 | the start screen | | the start screen |
+| a memory page | | that page |
 | c2 | p2's settings from p1's | c2 |
 | c2 | c2 is deleted elsewhere | the start screen |
 | the draft form | its chat is deleted | the start screen |

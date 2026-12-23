@@ -72,12 +72,13 @@ pub struct WorkspaceEnv {
 
 impl WorkspaceEnv {
     fn runner(&self) -> Option<git::Git> {
-        Some(git::Git::new(
+        let located = git::Git::new(
             self.git.clone()?,
             self.home.clone(),
             svapna_store::layout::no_hooks_dir(&self.home),
             self.global_excludes.clone(),
-        ))
+        );
+        Some(located.behind_launcher())
     }
 
     fn tmp(&self) -> PathBuf {

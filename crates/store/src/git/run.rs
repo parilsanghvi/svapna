@@ -15,6 +15,7 @@ use svapna_winsys::job::{KillOnCloseJob, Waited, spawn_in_job, wait_for_exit};
 
 use super::checkout_guard;
 use super::local_data;
+use super::modes::inner_binary;
 
 /// What stops a call early (P1.5 S1).
 pub trait Cancel: std::fmt::Debug {
@@ -269,6 +270,38 @@ pub struct Git {
     work_dir: PathBuf,
     no_hooks: PathBuf,
     global_excludes: Option<PathBuf>,
+    inner: Option<Inner>,
+}
+
+/// What the launcher would give the git behind it (perf Z7.6).
+#[derive(Debug, Clone)]
+struct Inner {
+    system: OsString,
+    folders: OsString,
+}
+
+impl Inner {
+    /// For `<install>\<system>\bin\git.exe`.
+    fn of(exe: &Path) -> Option<Self> {
+        let bin = exe.parent()?;
+        let system = bin.parent()?;
+        let mut folders = bin.as_os_str().to_owned();
+        folders.push(";");
+        folders.push(system.parent()?.join("usr").join("bin"));
+        Some(Self {
+            system: system.file_name()?.to_ascii_uppercase(),
+            folders,
+        })
+    }
+
+    fn apply(&self, cmd: &mut Command) {
+        let mut path = self.folders.clone();
+        if let Some(rest) = std::env::var_os("PATH").filter(|p| !p.is_empty()) {
+            path.push(";");
+            path.push(rest);
+        }
+        cmd.env("MSYSTEM", &self.system).env("PATH", path);
+    }
 }
 
 /// The most a call may write before it is killed.
@@ -452,11 +485,27 @@ impl Git {
             work_dir,
             no_hooks,
             global_excludes,
+            inner: None,
         }
+    }
+
+    /// Starts the git behind Git for Windows' launcher, when there is one (perf Z7.5).
+    #[must_use]
+    pub fn behind_launcher(mut self) -> Self {
+        if let Some(exe) = inner_binary(&self.exe)
+            && let Some(inner) = Inner::of(&exe)
+        {
+            self.exe = exe;
+            self.inner = Some(inner);
+        }
+        self
     }
 
     fn command(&self, at: At<'_>, call: &Call<'_>) -> Command {
         let mut cmd = clean_command(&self.exe);
+        if let Some(inner) = &self.inner {
+            inner.apply(&mut cmd);
+        }
         cmd.arg("--no-pager");
         for pair in OVERRIDES {
             cmd.arg("-c").arg(pair);

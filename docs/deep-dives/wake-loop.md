@@ -21,6 +21,7 @@
 Read file, edit file (exact string replace), write file, list and glob, search (grep), run shell command, MCP client, open memory node, and declare memory applied.
 
 - Git runs through the shell.
+- The two memory tools arrived with V2.4 ([memory.md](memory.md)); V1 had none.
 - Web fetch waits until a deep dive justifies it.
 - Declaring memory use is an explicit tool call, so the harness records it, not the model's prose.
 - MCP uses the official Rust SDK.

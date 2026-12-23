@@ -515,8 +515,8 @@ impl GuardedGit {
     }
 }
 
-/// Git for Windows' own binary beside the `cmd\git.exe` launcher, which starts in half the time (G4).
-fn inner_binary(located: &Path) -> Option<PathBuf> {
+/// Git for Windows' own binary beside the `cmd\git.exe` launcher, which starts in half the time (G4, perf Z7.5).
+pub(super) fn inner_binary(located: &Path) -> Option<PathBuf> {
     let cmd = located.parent()?;
     let launcher = located.file_name()?.eq_ignore_ascii_case("git.exe")
         && cmd.file_name()?.eq_ignore_ascii_case("cmd");

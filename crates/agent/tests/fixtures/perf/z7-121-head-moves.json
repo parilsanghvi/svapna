@@ -1,0 +1,200 @@
+{
+  "before-fetch-a-back": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-fetch-b-forward": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-fetch-c-other": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-fetch-d-same": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "7 480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 e019be006cf33489e2d0177a3837a2384eddebc5 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "d68427d6f226874a257591daecdcd78221b05fa1 commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "baselineCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "before-fetch-e-unborn": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the clone failed",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-status-a-back": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-status-b-forward": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-status-c-other": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  },
+  "before-status-d-same": {
+    "clone": {
+      "config": "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfilemode = false\n\tsymlinks = false\n\tignorecase = true\n\tlogallrefupdates = false\n\tlongpaths = true\n",
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "files": {
+        "a.txt": "7 480c2336b410f1ad5f8bf1b28944490255804b65350c527787e74ebdd511e3a4",
+        "src/b.txt": "4 27dd8ed44a83ff94d557f9fd0412ed5a8cbca69ea04922d88c01184a07300a5a"
+      },
+      "head": "ref: refs/heads/svapna/<clone>\n",
+      "index": [
+        "100644 e019be006cf33489e2d0177a3837a2384eddebc5 0\ta.txt",
+        "100644 f719efd430d52bcfc8566a43b2eb655688d38871 0\tsrc/b.txt"
+      ],
+      "refs": [
+        "d68427d6f226874a257591daecdcd78221b05fa1 commit refs/heads/svapna/<clone>"
+      ],
+      "status": []
+    },
+    "record": {
+      "attempts": 0,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "baselineCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "path": "<base>\\svwt\\<clone>",
+      "report": {
+        "bytes": 0,
+        "copied": 0,
+        "deleted": 0,
+        "skipped": []
+      },
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "ready"
+    }
+  },
+  "before-status-e-unborn": {
+    "record": {
+      "attempts": 1,
+      "baseCommit": "d68427d6f226874a257591daecdcd78221b05fa1",
+      "checkout": "<base>\\repo",
+      "cloneConfig": {},
+      "exclude": "*.swp\n# git ls-files --others --exclude-from=.git/info/exclude\n# Lines that start with '#' are comments.\n# For a project mostly in C, the following would be a good set of\n# exclude patterns (uncomment them if you want to use them):\n# *.[oa]\n# *~\n",
+      "identity": {},
+      "kind": "clone",
+      "message": "svapna couldn't make this chat's copy of the repo: the checkout's HEAD moved while it was copied",
+      "sourceBranch": "main",
+      "startFolder": "",
+      "state": "failed"
+    }
+  }
+}

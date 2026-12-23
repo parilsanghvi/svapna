@@ -1019,7 +1019,7 @@ Every [A] case also checks, at its end:
   | install and copy report paths | header details |
   | project display name | GEAR, S-2, H-1, H-9, B-2, F-1, the notice |
 
-- [P] For 500 seeded strings drawn from ASCII, `<`, `>`, `[`, `]`, `(`, `)`, `*`, `_`, `` ` ``, CR, LF, TAB, U+200B, U+202E, U+2066, U+00A0, U+FEFF and an astral letter, placed as an install command in HELD's change list, as globs on PAGE (the line under each input, E3) and, from O9c on, as a review summary: the visible text equals the escaper's output for that string, and no element other than the escape marks is created.
+- [P] For 500 seeded strings drawn from ASCII, `<`, `>`, `[`, `]`, `(`, `)`, `*`, `_`, `` ` ``, CR, LF, TAB, U+200B, U+202E, U+2066, U+00A0, U+FEFF and an astral letter, placed as an install command in HELD's change list, as globs on PAGE (the line under each input, E3) and, from O9c on, as a review summary: the visible text equals the escaper's output for that string (a line under a one-line input marks LF and TAB too, M5 ES2), and no element other than the escape marks is created.
 - Runs: [A] + [P].
 
 **T-O9-125 Editable values with hidden characters**
