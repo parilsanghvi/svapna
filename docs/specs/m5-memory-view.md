@@ -31,7 +31,7 @@ Drawn before any code, on 23 Dec 2026, for every state at 1000x700 and at the wo
 2. **Way out.** Back, at the top left, returns to the page this one was opened from, as it was left (PG3). Esc does the same, with KB4's exceptions.
 3. **Presses.** Read a memory: 2, plus one for each closed branch above it. Correct one: 4. Add one: 3. Delete one: 5. Undo an outside change: 3. Accept one: 2, plus one press for each 1,000 changed files after the first, but the button comes after the last change, so a long change is scrolled first, on purpose; HC-33 does that in one press.
 4. **Typing not saved.** Leaving a form any way keeps its draft, marked and listed as FM6 says.
-5. **Worst case.** Nothing scrolls sideways, every button wraps instead of leaving its row, and Save, Undo and Check again stay in view. At least 180 px of the window's height stays for the content between the fixed parts.
+5. **Worst case.** Nothing scrolls sideways, but a code block or a table inside formatted text, in its own box; every button wraps instead of leaving its row, and Save, Undo and Check again stay in view. At least 180 px of the window's height stays for the content between the fixed parts.
 
 **How the pages are laid out:**
 - **LO1 One column.** The header (Back and the heading), the content and the bottom bar share their left and right edges. Only the content scrolls. One primary button per screen. Accept and Undo are plain on the page (O9 H5). In the undo dialog, "Undo the change" is the dialog's primary button; Cancel still comes first and has focus. Red is only on the button that deletes, or starts fresh, inside its dialog.
@@ -247,7 +247,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **KB5 Announced politely:** a page's result once loaded ("<n> memories"), the filter's count, "Saved", the end of a check, and a change to `held`, `unavailable` (but SN6) or back to `ok`. On a list, `<n>` is the scope's own memories; user memories shown on a project's page aren't counted. Any other page announces its heading. **Announced at once:** every error line the page shows, through the `errors` map of `Live.tsx`. A list of problems is announced as its count. That covers UN1's list, where the count follows UN-1 (UN1). Focus moves to the first problem only after the user's own press. A check that finishes by itself only announces its count. The code-reference check (TR8, ND4) that runs by itself announces nothing when it is done. After the user's press of Check again it announces its end once, politely: TR-13b, or TR-13's sentence when TR-13 or any of ND-25 to ND-30 shows. Focus stays on Check again, or goes to the heading when the button is gone (KB2).
 - **KB6 Not by colour alone.** Every mark, badge and diff line has words or a sign. Each input has a visible label, its counter and error are tied to it (`aria-describedby`, `aria-invalid`), and choices are real radio buttons and checkboxes in a named group.
 - **KB7 No new shortcut.** Ctrl+N, Ctrl+Shift+N and Ctrl+J work as today and leave the page. Drafts are kept (FM6).
-- **KB8 Narrow windows.** At the smallest window the app allows, and at 200% text size, the page scrolls down only. Long words, paths, an "as written" block and a diff on the outside-change card (HC4) all wrap.
+- **KB8 Narrow windows.** At the smallest window the app allows, and at 200% text size, the page scrolls down only. Long words, paths, an "as written" block and a diff on the outside-change card (HC4) all wrap. The one exception is inside formatted text (ES5): a code block or a table wider than the page scrolls sideways in its own box, as in a chat answer (look rule 9). The box shows that it is cut, and takes keyboard focus so it can be scrolled without a pointer.
 
 ## Adding and editing (FM), M5b
 
@@ -605,7 +605,7 @@ From `m5-memory-view-tests.md`, SQ1 to SQ51, and `m1-memory-repo-tests.md`, Q42.
 | Two more: Try again on a page, and the start check's count (Fable, 23 Dec) | LD7, UN1, UN2, KB5 |
 | A reference whose commit is gone, on the list (Fable, 23 Dec) | TR8, ND4, ND-24 |
 | Five points from the real screens beside the picture (Fable, 23 Dec) | HC1, HC6, HC7, HC9, TR7, PG4, ND7, ND-3, SN4 |
-| An "as written" block wraps (Fable, 23 Dec) | ES6, KB8 |
+| An "as written" block wraps; a code block or table in formatted text scrolls in its own box (Fable, 23 Dec) | ES6, KB8, job walk 5 |
 | M1 Q42 A version with no time | ND6 |
 
 ### The picture (Fable, 23 Dec)
