@@ -139,6 +139,11 @@ impl Trees {
     }
 }
 
+/// OC1's order: the user scope's paths, then the projects', each by path.
+fn shown_order(path: &str) -> (bool, &str) {
+    (!path.starts_with("user/"), path)
+}
+
 /// `memory.outsideChange` (OC1).
 pub(super) fn change(
     call: &Call,
@@ -167,11 +172,12 @@ pub(super) fn change(
     found.unexpected = unexpected.collect();
     found.unexpected_more = count(tree.unexpected.len().saturating_sub(MAX_UNEXPECTED));
     let after = params.after.as_deref();
-    let changes = trees.changes();
-    let left: Vec<_> = changes
+    let mut left: Vec<_> = trees
+        .changes()
         .into_iter()
-        .filter(|path| after.is_none_or(|after| path.as_str() > after))
+        .filter(|path| after.is_none_or(|after| shown_order(path.as_str()) > shown_order(after)))
         .collect();
+    left.sort_by_key(|path| shown_order(path.as_str()));
     found.more = count(left.len().saturating_sub(MAX_FILES));
     let values = secret_values(call);
     for path in left.into_iter().take(MAX_FILES) {

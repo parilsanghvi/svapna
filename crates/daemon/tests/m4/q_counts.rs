@@ -11,7 +11,7 @@ use svapna_memory::Action;
 
 use crate::client::{C, assert_bad};
 use crate::fixtures::*;
-use crate::h::{Lab, Spy, put, snap};
+use crate::h::{Lab, Spy, put, remove_folder, snap};
 use crate::h24::one;
 use crate::nodes::{PA, PB};
 use crate::w::{Logged, Moved, Opts, W, alone};
@@ -369,7 +369,7 @@ async fn t154_a_deleted_chat_still_counts() {
     put(&file, recorded);
     assert_eq!(a.ok("counts", project(PA)).await, before);
 
-    std::fs::remove_dir_all(&folder).expect("the folder");
+    remove_folder(&folder);
     let of_pa = counted(&mut a, &project(PA), &own, &[&kept]).await;
     assert_eq!(numbers(&of_pa, A3), None);
     let purged = counted(&mut a, &user(), &[U1, U3], &[&kept]).await;
@@ -848,7 +848,7 @@ async fn t158_whatever_memorys_state() {
         (
             "no repo",
             trusted("any-gone", &mv()),
-            |lab| std::fs::remove_dir_all(lab.repo()).expect("remove"),
+            |lab| remove_folder(&lab.repo()),
             "unavailable",
             Some("repoMissing"),
         ),

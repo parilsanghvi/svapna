@@ -11,7 +11,7 @@ use svapna_protocol::Secret;
 use crate::build::{Files, nth, opens};
 use crate::client::{C, refusal};
 use crate::fixtures::*;
-use crate::h::{Lab, Spy, put};
+use crate::h::{Lab, Spy, put, remove_folder};
 use crate::nodes::{PA, PB, Rng};
 use crate::w::{Keys, Opts, W, alone};
 
@@ -46,7 +46,7 @@ fn a4() -> String {
     path(&format!("PA/nodes/{A4}"))
 }
 
-/// T-M4-63: every kind of change, by path, and what lies outside the layout.
+/// T-M4-63: every kind of change, the user's files first, and what lies outside the layout.
 #[tokio::test(flavor = "multi_thread")]
 async fn t63_what_changed() {
     let w = W::mv("changed").await;
@@ -60,6 +60,11 @@ async fn t63_what_changed() {
             "other\n".clone_into(&mut n.body);
         });
         t.root("PA", [A2, A1, U1]);
+        for id in [U3, U1] {
+            t.edit(&format!("user/nodes/{id}"), |n| {
+                "other\n".clone_into(&mut n.body);
+            });
+        }
         t.old_tomb("PB/tombstones/y1y2y3y4");
         t.add(
             "PA/bench/w1w2w3w4",
@@ -126,6 +131,11 @@ async fn t63_what_changed() {
         ),
     ];
     files.sort_by_key(|file| file["path"].as_str().expect("a path").to_owned());
+    let of_user = [(U1, "Small commits"), (U3, "Commit message style")].map(|(id, title)| {
+        let of = format!("user/nodes/{id}");
+        file(&of, "changed", "memory", &user(), id, Some(title))
+    });
+    let files: Vec<Value> = of_user.into_iter().chain(files).collect();
     let want = json!({
         "last": w.head().to_string(), "live": at(live), "files": files, "more": 0,
         "unexpected": [{ "path": "README.md", "cut": false }], "unexpectedMore": 0,
@@ -171,7 +181,7 @@ async fn t64_needs_a_hold() {
     w.stop().await;
 
     let gone = trusted("holds-gone", &mv());
-    std::fs::remove_dir_all(gone.repo()).expect("remove");
+    remove_folder(&gone.repo());
     let w = W::on(gone, &Opts::default()).await;
     let mut a = w.client().await;
     not_held(&a.no("outsideChange", json!({})).await, "unavailable");
@@ -206,16 +216,11 @@ async fn t64_needs_a_hold() {
     w.stop().await;
 }
 
-/// A tree with this many more memories in PB than the standard one.
-fn with_new(count: usize) -> Files {
-    mv().with(|t| {
-        for k in 0..count {
-            t.add(
-                &format!("PB/nodes/{}", nth('b', k)),
-                m("Many", Kind::ProjectPointer, Vec::new()),
-            );
-        }
-    })
+/// This many new memories of the user's, then of PB's, in OC1's order.
+fn many(users: usize, in_pb: usize) -> Vec<String> {
+    let of_user = (0..users).map(|k| format!("user/nodes/{}", nth('b', k)));
+    let of_pb = (0..in_pb).map(|k| format!("PB/nodes/{}", nth('b', k)));
+    of_user.chain(of_pb).collect()
 }
 
 /// T-M4-64: memory that is lost while a file is read has no change to show any more.
@@ -236,44 +241,52 @@ async fn t64_lost_while_read() {
     w.stop().await;
 }
 
-/// T-M4-65, 75: a thousand files a call, the rest with `after`, and a file past the first thousand still opens.
+/// T-M4-65, 75: a thousand files a call, the user's first, the rest with `after`, and a file past the first thousand still opens.
 #[tokio::test(flavor = "multi_thread")]
 async fn t65_a_thousand_and_the_rest() {
     let w = W::mv("thousand").await;
     let mut a = w.client().await;
-    for (count, more) in [(1_000, 0), (1_001, 1), (2_500, 1_500)] {
-        w.outside(&mv(), &with_new(count));
+    let listed = |got: &Value| -> Vec<String> {
+        let files = got["files"].as_array().expect("files").iter();
+        files
+            .map(|file| file["path"].as_str().expect("a path").to_owned())
+            .collect()
+    };
+    for (users, count, more) in [(3, 1_000, 0), (3, 1_001, 1), (1_200, 2_500, 1_500)] {
+        let new = many(users, count - users);
+        let tree = mv().with(|t| {
+            for at in &new {
+                t.add(at, m("Many", Kind::ProjectPointer, Vec::new()));
+            }
+        });
+        w.outside(&mv(), &tree);
+        let all: Vec<String> = new.iter().map(|at| path(at)).collect();
         let mut got = a.ok("outsideChange", json!({})).await;
         assert_eq!(got["more"], json!(more), "{count}");
+        let first = listed(&got);
+        let of_user = first.iter().filter(|path| path.starts_with("user/"));
+        assert_eq!(of_user.count(), users.min(1_000), "{count}: the user's");
         let mut seen = Vec::new();
-        let mut left = count;
         loop {
-            let files = got["files"].as_array().expect("files");
-            assert_eq!(files.len(), left.min(1_000));
-            left -= files.len();
-            assert_eq!(got["more"], json!(left));
-            seen.extend(
-                files
-                    .iter()
-                    .map(|f| f["path"].as_str().expect("a path").to_owned()),
-            );
-            if left == 0 {
+            let part = listed(&got);
+            assert_eq!(part.len(), (count - seen.len()).min(1_000), "{count}");
+            seen.extend(part);
+            assert_eq!(got["more"], json!(count - seen.len()), "{count}");
+            if seen.len() == count {
                 break;
             }
             got = a.ok("outsideChange", json!({ "after": seen.last() })).await;
         }
-        let all: Vec<String> = (0..count)
-            .map(|k| path(&format!("PB/nodes/{}", nth('b', k))))
-            .collect();
-        assert_eq!(seen, all, "{count}: each once, in order");
-        let none = a.ok("outsideChange", json!({ "after": seen.last() })).await;
-        assert_eq!((&none["files"], &none["more"]), (&json!([]), &json!(0)));
-        let middle = a.ok("outsideChange", json!({ "after": all[499] })).await;
-        assert_eq!(middle["files"][0]["path"], json!(all[500]));
-        assert_eq!(
-            middle["more"],
-            json!((count - 500_usize).saturating_sub(1_000))
-        );
+        assert!(seen == all, "{count}: each once, in order");
+        for k in [0, users - 1, users, 499, count - 1] {
+            let after = &all[k];
+            let got = a.ok("outsideChange", json!({ "after": after })).await;
+            let left = &all[k + 1..];
+            let want = &left[..left.len().min(1_000)];
+            assert!(listed(&got) == want, "{count}: after {after}");
+            let more = left.len() - want.len();
+            assert_eq!(got["more"], json!(more), "{count}: after {after}");
+        }
         let last = a
             .ok("outsideFile", shown(&w, all.last().expect("a file")))
             .await;

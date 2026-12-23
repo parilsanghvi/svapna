@@ -10,7 +10,7 @@ use crate::client::{C, assert_bad, refusal};
 use crate::fake::Fake;
 use crate::fixtures::*;
 use crate::g_outside::capped_commit;
-use crate::h::{Lab, put, snap};
+use crate::h::{Lab, move_to, put, remove_folder, snap};
 use crate::l_actions::{create_params, tree_at};
 use crate::n_saves::{on, set_key, there, with_fake, world};
 use crate::nodes::{PA, PB, ROOT_USER, with_line};
@@ -433,7 +433,7 @@ async fn t121_undo_anything() {
             ..Opts::default()
         };
         let (w, fake, main) = with_fake(&format!("undo-{label}"), &mv(), &opts).await;
-        std::fs::remove_dir_all(main.co.dir.join(".git")).expect("the folder's git");
+        remove_folder(&main.co.dir.join(".git"));
         keys.break_it(true);
         let last = w.live();
         break_live(w.lab(), label);
@@ -579,7 +579,7 @@ async fn t123_start_fresh() {
     type Break = fn(&Lab);
     let rows: [(&str, Break); 6] = [
         ("repoMissing", |lab| {
-            std::fs::remove_dir_all(lab.repo()).expect("remove");
+            remove_folder(&lab.repo());
         }),
         ("guardFailed", |lab| {
             put(&lab.repo().join("HEAD"), "ref: refs/heads/other\n");
@@ -670,21 +670,15 @@ async fn t123_start_fresh() {
     }
 
     let w = W::mv("fresh-recovered").await;
-    std::fs::rename(
-        w.lab().repo().join("HEAD"),
-        w.lab().repo().join("HEAD.away"),
-    )
-    .expect("move");
+    let head = w.lab().repo().join("HEAD");
+    let away = w.lab().repo().join("HEAD.away");
+    move_to(&head, &away);
     let mut a = w.client().await;
     let status = a.ok("recheck", json!({})).await;
     assert_eq!(status["state"], "unavailable", "{status}");
     let seen =
         json!({ "seen": { "state": "unavailable", "reasonKind": status["reason"]["kind"] } });
-    std::fs::rename(
-        w.lab().repo().join("HEAD.away"),
-        w.lab().repo().join("HEAD"),
-    )
-    .expect("move");
+    move_to(&away, &head);
     assert_eq!(a.ok("recheck", json!({})).await["state"], "ok");
     let got = a.no("startFresh", seen).await;
     assert_eq!(
@@ -923,7 +917,7 @@ async fn t64_t78_the_change_shown() {
     w.stop().await;
 
     let gone = trusted("shown-gone", &mv());
-    std::fs::remove_dir_all(gone.repo()).expect("remove");
+    remove_folder(&gone.repo());
     let w = W::on(gone, &Opts::default()).await;
     let mut a = w.client().await;
     let shown = json!({ "live": { "kind": "at", "commit": first }, "last": first, "checkId": "x" });

@@ -191,9 +191,9 @@ All of these need `held`; otherwise `notHeld`. While `starting`, accept, undo, s
 
 - **OC1 `memory.outsideChange { after? }`** returns `{ last?, live: MemoryLive, files, more, capped?, unexpected, unexpectedMore }` (Q20, P-S6).
   - svapna compares the trees of `last` and `live` itself, by path and blob id, under M1 E5's caps. There is no git diff, external diff or textconv (P-S18).
-  - `files` is every path that differs: `{ path, change, what, scope?, id?, title? }`. `change` is `added`, `removed` or `changed`. `what` is `memory`, `root`, `deletedEntry` or `bench`. `title` is the one in `live` if that file parses, else the one in `last`, else absent. Sorted by path, at most 1,000, then `more`.
+  - `files` is every path that differs: `{ path, change, what, scope?, id?, title? }`. `change` is `added`, `removed` or `changed`. `what` is `memory`, `root`, `deletedEntry` or `bench`. `title` is the one in `live` if that file parses, else the one in `last`, else absent. Sorted with the user scope's paths first, then by path, at most 1,000, then `more`.
   - `title` is sent only when it passes M2's `check_text(title, Line)`, is within M2 SZ1's title limit, and matches nothing on SL's list. If the list can't be built, no title is sent. Otherwise the card shows the path. This is M2's own rule for a problem's title, and M3 DV2's for the divider.
-  - With `after` (a path), the answer holds the next 1,000 files after it in path order, and `more` is the number still left.
+  - With `after` (a path), the answer holds the next 1,000 files after it in the same order, and `more` is the number still left.
   - A file under `bench/` keeps `what: bench`. V2.4 lists nothing from `bench/` (RD3), so M5 says on the card that svapna won't use it or show it.
   - `unexpected` lists entries outside the repo's layout, at most 100. It is `[{ path, cut }]`. Every path on the wire is cut at 1,024 bytes (ER5), and `cut` says so. Their content is never read (M1 E5).
   - A file that can't be read is still listed, with no title from it. A tree that is missing or damaged is `outsideUnreadable`. A tree over a cap is `capped`, never an error.

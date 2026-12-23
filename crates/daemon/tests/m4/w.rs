@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use svapna_agent::shell::redaction_values;
 use svapna_daemon_lib::provider::clock::BoxFuture;
 use svapna_daemon_lib::provider::{
     Clock, GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore, TokioClock,
@@ -297,6 +298,13 @@ impl W {
             None => Arc::new(TokioClock::new()),
         };
         let clones = opts.clones.clone();
+        let key = canary_key();
+        let entry = svapna_daemon_lib::gemini_entry(&lab.home).expect("entry");
+        // With no secret at all a problem has no title, so the test's own key makes this the same on every machine.
+        if opts.keys.inner.get(&entry).expect("a key store").is_none() {
+            let own = Secret::new(key.clone());
+            opts.keys.inner.set(&entry, &own).expect("a key");
+        }
         let daemon = TestDaemon::start_with_memory(
             &lab.home,
             TestParts {
@@ -322,7 +330,7 @@ impl W {
                 tt: opts.tt.clone(),
                 keys: opts.keys.inner.clone(),
                 home: Root::new("m4"),
-                key: canary_key(),
+                key,
             }),
             steps: opts.steps.clone(),
             tt: opts.tt.clone(),
@@ -472,12 +480,20 @@ fn name_of(step: MemoryStep<'_>) -> String {
     }
 }
 
-/// Runs the named test again in a process of its own with these variables set, and says whether this is that process.
+/// Runs the named test again in a process of its own with these variables and no other secret, and says whether this is that process.
 pub fn alone(test: &str, env: &[(&str, &str)]) -> bool {
     if std::env::var("M4_ALONE").is_ok_and(|name| name == test) {
         return true;
     }
-    let out = Command::new(std::env::current_exe().expect("current exe"))
+    let mut run = Command::new(std::env::current_exe().expect("current exe"));
+    let secrets = redaction_values(&[]);
+    for (name, value) in std::env::vars_os() {
+        let value = value.to_string_lossy();
+        if secrets.iter().any(|(_, secret)| *secret == value) {
+            run.env_remove(name);
+        }
+    }
+    let out = run
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env("M4_ALONE", test)
         .envs(env.iter().copied())
