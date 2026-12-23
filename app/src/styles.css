@@ -9,6 +9,13 @@
 
 * {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-field) transparent;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
 }
 
 html,
@@ -258,7 +265,7 @@ button:disabled {
 
 .state.running,
 .state.interrupted {
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 .main {
@@ -279,6 +286,14 @@ button:disabled {
 .chat-header {
   padding: var(--space-2) var(--space-4);
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  flex: none;
+}
+
+.chat-header-inner {
+  max-width: var(--content-width);
+  margin: 0 auto;
   display: flex;
   gap: var(--space-3);
   align-items: center;
@@ -305,6 +320,7 @@ button:disabled {
 .rows {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
   padding: 0 var(--space-4);
 }
 
@@ -461,14 +477,27 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.md th {
+  text-align: left;
+}
+
 .md th,
 .md td {
   border: 1px solid var(--border);
   padding: var(--space-1) var(--space-2);
 }
 
+.md :is(h3, h4, h5, h6) {
+  font-size: var(--text-base);
+  margin: var(--space-3) 0 var(--space-2);
+}
+
+.md h3 {
+  font-size: var(--text-lg);
+}
+
 .md-link {
-  color: var(--accent-text);
+  color: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
@@ -476,6 +505,12 @@ button:disabled {
 .md-img {
   color: var(--muted);
   font-style: italic;
+}
+
+.below-rows {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
 }
 
 .composer {
@@ -493,7 +528,7 @@ button:disabled {
   display: flex;
   gap: var(--space-2);
   align-items: flex-end;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-xl);
   padding: var(--space-2);
 }
@@ -619,6 +654,12 @@ button:disabled {
   color: var(--muted);
 }
 
+.empty h1 {
+  font-size: inherit;
+  font-weight: inherit;
+  margin: var(--space-3) 0;
+}
+
 .card::backdrop {
   background: var(--scrim);
 }
@@ -642,7 +683,7 @@ button:disabled {
 .card input {
   width: 100%;
   padding: var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-md);
   font: inherit;
   color: inherit;
@@ -684,6 +725,12 @@ button:disabled {
   margin: var(--space-1) 0;
 }
 
+.card-title {
+  font-size: inherit;
+  font-weight: 700;
+  margin: 0;
+}
+
 .gate-card p {
   margin: var(--space-1) 0 0;
 }
@@ -698,6 +745,16 @@ button:disabled {
   font-size: inherit;
 }
 
+.result.failed {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.result.open {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .gate-detail {
   padding: var(--space-1) 0 var(--space-1) var(--space-4);
 }
@@ -708,7 +765,14 @@ button:disabled {
   list-style: none;
 }
 
+.says-label {
+  color: var(--muted);
+}
+
 .gate-reasons {
+  border-left: 2px solid var(--border);
+  margin-top: var(--space-1);
+  padding-left: var(--space-3);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text);
@@ -724,8 +788,15 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.review-reasons {
-  margin: var(--space-1) 0 var(--space-2);
+.review-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.gate-card.review-card :is(p, .actions, .ask-error) {
+  margin: 0;
+  padding: 0;
 }
 
 .review-reasons .review-reason-paths,
@@ -753,8 +824,15 @@ button:disabled {
 
 .review-task {
   border-top: 1px solid var(--border);
-  margin-top: var(--space-2);
-  padding-top: var(--space-2);
+  padding-top: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.review-task h3 {
+  font-size: var(--text-sm);
+  margin: 0;
 }
 
 .row.gate-card.pending,
@@ -783,6 +861,10 @@ button:disabled {
 
 .ask-diff .del {
   color: var(--danger);
+}
+
+.ask-diff .add {
+  color: var(--added);
 }
 
 .ask-script-text.ask-diff > span {
@@ -925,7 +1007,9 @@ hr.task-start {
 }
 
 .task-title {
+  font-size: inherit;
   font-weight: 600;
+  margin: 0;
 }
 
 .task-meta,
@@ -978,18 +1062,31 @@ hr.task-start {
   color: var(--muted);
 }
 
-.row-menu {
+.menu {
   display: flex;
   flex-direction: column;
   position: absolute;
-  right: var(--space-2);
-  top: 100%;
   z-index: var(--z-menu);
   background: var(--surface-raised);
   box-shadow: var(--shadow-menu);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-1);
+}
+
+.menu:focus {
+  outline: none;
+}
+
+.menu button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+}
+
+.row-menu {
+  right: var(--space-2);
+  top: 100%;
 }
 
 .rules-changes {
@@ -1059,6 +1156,7 @@ hr.task-start {
 .settings-body {
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
   padding: var(--space-3) var(--space-4);
 }
 
@@ -1115,7 +1213,7 @@ hr.task-start {
   display: block;
   width: 100%;
   padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-field);
   border-radius: var(--radius-md);
   font: inherit;
   color: inherit;
@@ -1270,6 +1368,8 @@ hr.task-start {
 }
 
 .chat-name {
+  font-size: inherit;
+  margin: 0;
   white-space: nowrap;
 }
 
@@ -1340,8 +1440,13 @@ hr.task-start {
 .save-bar {
   border-top: 1px solid var(--border);
   padding: var(--space-2) var(--space-4) var(--space-3);
-  max-width: calc(var(--content-width) + 2 * var(--space-4));
-  width: 100%;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  flex: none;
+}
+
+.save-bar-inner {
+  max-width: var(--content-width);
   margin: 0 auto;
 }
 
@@ -1355,6 +1460,10 @@ hr.task-start {
 }
 
 @media (forced-colors: active) {
+  * {
+    scrollbar-color: auto;
+  }
+
   :focus-visible {
     outline-color: Highlight;
   }
@@ -1362,7 +1471,7 @@ hr.task-start {
   button,
   .composer-box,
   .card,
-  .row-menu,
+  .menu,
   .chat-meta .state,
   .badge {
     border-color: ButtonText;
