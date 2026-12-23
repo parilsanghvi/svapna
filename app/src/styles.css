@@ -937,8 +937,12 @@ input[type="checkbox"] {
   top: calc(var(--space-2) + var(--space-1));
 }
 
-.row:is(.tool, .tool-group):has(> .row-time) > .fold {
-  margin-right: 5rem;
+.row:is(.tool, .tool-group):has(> .row-time) {
+  padding-right: 5rem;
+}
+
+.row.tool:has(> .row-time) .tool-detail {
+  margin-right: -5rem;
 }
 
 .row-slot:is(:hover, :has(:focus-visible)) .row-time.on-hover {
