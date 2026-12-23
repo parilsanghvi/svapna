@@ -22,7 +22,7 @@ use tokio::sync::Semaphore;
 
 use super::problems::wire_problems;
 use super::status::{Hold, starting, wire_status};
-use super::{Memory, MemoryStep, locked, outside, reads, refs, writes};
+use super::{Memory, MemoryStep, locked, outside, reads, refs, tasks, writes};
 use crate::conn::Shared;
 use crate::outbox::Outbox;
 
@@ -59,6 +59,8 @@ pub(super) enum Refusal {
     InvalidParams,
     /// svapna doesn't know the project.
     UnknownProject,
+    /// svapna has no such chat.
+    UnknownChat,
     /// A failure inside svapna, already logged.
     Internal,
     /// Refused, with what the app is told.
@@ -114,6 +116,7 @@ impl Refusal {
         match self {
             Self::InvalidParams => "invalidParams".to_owned(),
             Self::UnknownProject => "unknownProject".to_owned(),
+            Self::UnknownChat => "unknownChat".to_owned(),
             Self::Internal => "internalError".to_owned(),
             Self::Because(data) => serde_json::to_value(data.reason)
                 .ok()
@@ -125,17 +128,8 @@ impl Refusal {
     fn into_error(self) -> ErrorObject {
         match self {
             Self::InvalidParams => ErrorObject::new(ErrorCode::InvalidParams),
-            Self::UnknownProject => ErrorObject::with_data(
-                ErrorCode::InvalidParams,
-                serde_json::to_value(InvalidParamsData {
-                    reason: InvalidParamsReason::UnknownProject,
-                    ask_id: None,
-                    last_seq: None,
-                    message: None,
-                    field: None,
-                })
-                .unwrap_or(Value::Null),
-            ),
+            Self::UnknownProject => invalid_params(InvalidParamsReason::UnknownProject),
+            Self::UnknownChat => invalid_params(InvalidParamsReason::UnknownChat),
             Self::Internal => ErrorObject::new(ErrorCode::InternalError),
             Self::Because(data) => ErrorObject::with_data(
                 ErrorCode::MemoryRefused,
@@ -143,6 +137,20 @@ impl Refusal {
             ),
         }
     }
+}
+
+fn invalid_params(reason: InvalidParamsReason) -> ErrorObject {
+    let data = InvalidParamsData {
+        reason,
+        ask_id: None,
+        last_seq: None,
+        message: None,
+        field: None,
+    };
+    ErrorObject::with_data(
+        ErrorCode::InvalidParams,
+        serde_json::to_value(data).unwrap_or(Value::Null),
+    )
 }
 
 /// Whether anyone still wants a method's answer (SV5, CC5, UP6).
@@ -310,7 +318,7 @@ enum Kind {
 }
 
 /// Each memory method: its name, how long it may take, and what it does.
-const METHODS: [(&str, Kind, Duration, Run); 25] = [
+const METHODS: [(&str, Kind, Duration, Run); 27] = [
     (
         method::MEMORY_GET_STATUS,
         Kind::Read,
@@ -460,6 +468,18 @@ const METHODS: [(&str, Kind, Duration, Run); 25] = [
         Kind::Read,
         READ_LIMIT,
         |call, params| answer(params, |params| refs::head(call, &params)),
+    ),
+    (
+        method::MEMORY_COUNTS,
+        Kind::Read,
+        READ_LIMIT,
+        |call, params| answer(params, |params| tasks::counts(call, &params)),
+    ),
+    (
+        method::MEMORY_CHAT_NOTICES,
+        Kind::Read,
+        READ_LIMIT,
+        |call, params| answer(params, |params| tasks::chat_notices(call, &params)),
     ),
 ];
 
