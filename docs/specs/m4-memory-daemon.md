@@ -94,7 +94,7 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   - Closed values go out as M1's names, each a generated string union.
 - **WT3 Raw text.** Every string from memory goes out as stored. M4 never escapes or cuts a title, body or snippet. How the app must show them is DI.
 - **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
-- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` goes up once for each PR that merges on its own, to the next number at merge. Each PR lists its new wire names.
+- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. Each PR lists its new wire names.
 - **WT6 Limits for the app.** M2's SZ1 and SZ2 limits are exported as generated constants, as O1 P6 does, with a test that they equal `svapna-memory`'s.
 - **WT7 Form first.** A memory id, a commit or a closed value that hasn't its form is a plain -32602, before anything is read. No badly formed value reaches M1.
 
@@ -462,7 +462,7 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 - **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records, which count for user memories only.
 - **M4-A19 Notices.** Tasks opened while held and while unavailable are listed. Those with git missing or too old, and `notReady` ones, are not. Both PR3 methods answer while memory is held, unavailable and starting.
 
-**Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` one higher for each PR that merges on its own, and A1's golden verdict files unchanged.
+**Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` 11 (WT5), and A1's golden verdict files unchanged.
 
 ## Contradictions and gaps in the sources
 
