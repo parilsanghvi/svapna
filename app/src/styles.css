@@ -892,6 +892,7 @@ input[type="checkbox"] {
 .row {
   padding: var(--space-2) 0;
   line-height: var(--leading);
+  overflow-wrap: break-word;
 }
 
 .row.user {
@@ -1316,7 +1317,6 @@ input[type="checkbox"] {
 
 .row.ask-card {
   border: 1px solid var(--accent);
-  overflow-wrap: break-word;
   border-radius: var(--radius-lg);
   padding: var(--space-3);
   margin: var(--space-1) 0;
@@ -1678,7 +1678,7 @@ hr.task-start {
 
 .held-changes {
   margin: var(--space-1) 0;
-  padding-left: var(--space-5);
+  padding-left: 1.5em;
   max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
 }
@@ -1958,7 +1958,11 @@ hr.task-start {
   }
 }
 
-@container chat (height < 26rem) {
+@container chat (height < 20.5rem) {
+  .new-chat-text {
+    display: none;
+  }
+
   .chat-header {
     max-height: 40cqh;
     overflow-y: auto;
@@ -1993,16 +1997,32 @@ hr.task-start {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    container: page / size;
   }
 
   .settings-body {
     overflow: visible;
   }
 
+  .panel.held-config {
+    max-height: 100cqh;
+    overflow-y: auto;
+  }
+
+  .panel.held-config > * {
+    flex: none;
+  }
+
+  .held-changes {
+    max-height: none;
+    overflow: visible;
+  }
+
   .held-config .actions {
     position: sticky;
-    bottom: 0;
+    bottom: calc(-1 * var(--space-3));
     background: var(--bg);
-    padding-bottom: var(--space-1);
+    padding-bottom: var(--space-3);
+    margin-bottom: calc(-1 * var(--space-3));
   }
 }

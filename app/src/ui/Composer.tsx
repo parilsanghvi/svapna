@@ -1,11 +1,18 @@
 // The composer: typed and pasted text tracked apart (fail closed), long pastes as chips, Enter to send or queue, Send turning into Stop (P1.6 S6, S7, Q9).
 import { escapedText } from "../model/escape";
-import { useEffect, useReducer, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import type { ChatMode } from "../generated/ChatMode";
 import { liveAsk } from "../model/chat";
 import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
+import { fallbackFocus } from "./Cards";
 import { Button } from "./parts/Button";
 import { Menu } from "./parts/Menu";
 
@@ -56,11 +63,42 @@ export function QueuedList({
   chatId: string;
 }) {
   const pending = useAppState(store, (s) => s.views[chatId]?.pending);
+  const list = useRef<HTMLUListElement>(null);
+  const focused = useRef<{ row: number; button: number } | null>(null);
+  // UI-3 NL5: when the row with focus goes, the same button of the next row takes it.
+  useLayoutEffect(() => {
+    const was = focused.current;
+    if (was === null || document.activeElement !== document.body) {
+      return;
+    }
+    focused.current = null;
+    const rows = list.current?.children;
+    const row = rows?.[Math.min(was.row, rows.length - 1)];
+    (row?.querySelectorAll("button")[was.button] ?? fallbackFocus())?.focus();
+  }, [pending]);
   if (pending === undefined || pending.length === 0) {
     return null;
   }
   return (
-    <ul className="queued">
+    <ul
+      ref={list}
+      className="queued"
+      onFocus={(e) => {
+        const row = e.target.closest("li");
+        focused.current =
+          row === null
+            ? null
+            : {
+                row: [...e.currentTarget.children].indexOf(row),
+                button: [...row.querySelectorAll("button")].findIndex(
+                  (b) => b === document.activeElement,
+                ),
+              };
+      }}
+      onBlur={() => {
+        focused.current = null;
+      }}
+    >
       {pending.map((entry) => (
         <li key={entry.queueId}>
           <span
