@@ -27,6 +27,16 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - Timing tests must hold on a busy shared CI runner: take the best of several timed runs, keep absolute bounds generous, and never fail on a ratio of two single samples (Paril, 9 Dec 2026, after a policy timing test failed PR 126 on a ratio of 18.1 against 15).
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
 
+## New screens (trial on the Memory page, Paril, 23 Dec 2026)
+
+Nothing here waits for Paril. Agents filter and review; he gets what happened and a veto. Pull requests still need his approval, and what the Fable gate sends to him still goes to him.
+
+1. **Before code.** The spec of a new screen gets a picture made with the app's own styles, in its normal and worst cases, and five lines on its job: way in, way out, clicks for the main job, unsaved input, worst case. An agent that made neither reviews both against the spec and the look rules. The coding starts once they pass.
+2. **Before the pull requests open.** An agent that didn't write the code compares the real screens with the picture, once per stack of pull requests. A mismatch is fixed. The reviewer and the coder settle a disagreement between them; if they can't, it goes to the thread's Fable reviewer as a question with both pictures.
+3. **After a report.** The fix for a UI problem Paril reports also adds the look rule, worst case or check that should have caught it.
+
+**What Paril gets,** once step 1 passes and again after step 2: the picture, what the review changed, and what was settled and why. The first comes before the code, while a veto is cheap.
+
 ## Fable reviewer gate
 
 - Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.
