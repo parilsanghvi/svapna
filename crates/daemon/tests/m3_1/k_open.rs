@@ -10,6 +10,7 @@ use svapna_protocol::StopReason;
 
 use crate::build::{Files, code_ref, conflicts, evidence, fields, link, named_ref, opens};
 use crate::fix::*;
+use crate::h::remove_folder;
 use crate::nodes::{PA, PB};
 use crate::r::{MODEL, R};
 use crate::support::{say, turn};
@@ -650,7 +651,7 @@ async fn t76_replaced_under_an_open_task() {
                 assert!(!text.contains("NODE-TEXT-FAULT"), "{}", path.display());
             }
             let stopped = w.stop().await;
-            std::fs::remove_dir_all(&repo).expect("remove");
+            remove_folder(&repo);
             copy(&whole, &repo);
             let w = stopped.on(&Opts::default()).await;
             let mut c = w.client().await;
