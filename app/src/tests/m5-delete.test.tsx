@@ -167,6 +167,17 @@ describe("T-M5-139 Pin and Unpin", () => {
     expect(sent(s, "memory.pin")).toHaveLength(1);
   });
 
+  it("has its new name before the page is read again", async () => {
+    const s = await openB();
+    await toMemory(A1);
+    focus(btn(PIN));
+    const read = hold(s, "memory.node");
+    await tap(btn(PIN));
+    expect(document.activeElement).toBe(btn(UNPIN));
+    await read.release();
+    expect(document.activeElement).toBe(btn(UNPIN));
+  });
+
   it("reads again after staleBase and waits for a press", async () => {
     const s = await openB();
     await toMemory(A1);
@@ -789,6 +800,26 @@ describe("T-M5-176 The dialog and a change elsewhere", () => {
     s.fr.on("memory.delete", (p) => s.answer("memory.delete", p));
     await tap(del());
     expect(only(s, "memory.delete", 2).base).toBe(C2);
+  });
+
+  it("says so above the buttons, outside what scrolls", async () => {
+    const s = await openB({ changes: { preview: hanging } });
+    await toDelete(H1);
+    await stat(s, OK(C2));
+    const said = Array.from(box().querySelectorAll("p")).filter(
+      (p) => text(p) === T("DR-10"),
+    );
+    expect(said).toHaveLength(1);
+    const line = must(said[0]);
+    expect(line.closest(".memory-dialog-body")).toBeNull();
+    expect(
+      must(box().querySelector(".memory-dialog-body")).compareDocumentPosition(
+        line,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      line.compareDocumentPosition(cancel()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
   });
 
   it("waits for the answer of its own delete", async () => {

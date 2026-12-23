@@ -41,6 +41,8 @@ pub(super) struct IgnoredCopy {
     pub(super) report: Option<IgnoredCopyReport>,
     /// The items copied, for the record (I12).
     pub(super) items: Vec<String>,
+    /// Whether a file was ever put in the clone, one taken out again included (perf Z7.4).
+    pub(super) wrote: bool,
 }
 
 /// One ignored entry of the checkout that an entry of the list matches (I2).
@@ -152,6 +154,7 @@ struct Copier<'a> {
     nested: HashMap<String, bool>,
     report: IgnoredCopyReport,
     items: Vec<String>,
+    wrote: bool,
 }
 
 impl Copier<'_> {
@@ -195,7 +198,9 @@ impl Copier<'_> {
     fn take(&mut self, items: &[Item]) -> Result<(), Fail> {
         for (i, item) in items.iter().enumerate() {
             let mut run = Run::default();
-            let Err(stop) = self.item(item, &mut run) else {
+            let taken = self.item(item, &mut run);
+            self.wrote |= !run.copied.is_empty();
+            let Err(stop) = taken else {
                 self.keep(item, run);
                 continue;
             };
@@ -680,6 +685,7 @@ pub(super) fn copy_ignored(
                     ..IgnoredCopyReport::default()
                 }),
                 items: Vec::new(),
+                wrote: false,
             });
         }
     };
@@ -705,6 +711,7 @@ pub(super) fn copy_ignored(
         nested: HashMap::new(),
         report: IgnoredCopyReport::default(),
         items: Vec::new(),
+        wrote: false,
     };
     let taken = match find_items(m, info, list, copied_in, halt) {
         Ok((items, own)) => {
@@ -728,6 +735,7 @@ pub(super) fn copy_ignored(
     Ok(IgnoredCopy {
         report: Some(copier.report),
         items: copier.items,
+        wrote: copier.wrote,
     })
 }
 

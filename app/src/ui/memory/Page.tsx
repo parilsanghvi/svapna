@@ -281,8 +281,9 @@ function FormContent({
       top.current?.querySelector<HTMLElement>(
         '[data-problem], [aria-invalid="true"]',
       ) ?? top.current?.querySelector<HTMLElement>("[data-notice]");
+    const tall = (el?.offsetHeight ?? 0) > window.innerHeight / 2;
     el?.focus({ preventScroll: true });
-    el?.scrollIntoView({ block: "center" });
+    el?.scrollIntoView({ block: tall ? "start" : "center" });
   }, [toProblem]);
   const props = { store, d: draft, locked, go };
   const { form } = draft.page;

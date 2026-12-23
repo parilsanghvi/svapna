@@ -20,6 +20,7 @@ import {
   UH,
   btn,
   commit,
+  dated,
   describedBy,
   esc,
   forget,
@@ -146,7 +147,7 @@ describe("T-M5-148 Restore an older version", () => {
       words.indexOf(before.trim()) + before.trim().length,
       words.indexOf(after.trim()),
     );
-    expect(time).toMatch(/30.*10:15/);
+    expect(time.trim()).toBe(dated("2026-11-30T22:15"));
     hides(form(), T("DR-12"));
     for (const label of [LABEL.under, LABEL.where, LABEL.kind]) {
       expect(hasField(label), label).toBe(false);
@@ -453,6 +454,26 @@ describe("T-M5-164 A restore whose memory changed sides", () => {
     expect(p).not.toHaveProperty("parent");
     expect(draftOf(p).title).toBe("Typed");
     expect(draftOf(p).links).toEqual(open(A3));
+  });
+
+  it("keeps the warning beside Restore until it is pressed", async () => {
+    const s = await openB({ changes: { restore: { parents: TWO } } });
+    await toRestore();
+    expect(besideSave()).toBe("");
+    await elsewhere(s, () => {
+      restored(s);
+    });
+    expect(besideSave()).toContain(T("DR-15"));
+    expect(on(save())).toBe(true);
+    await type(title(), "Typed");
+    expect(besideSave()).toContain(T("DR-15"));
+    s.fr.on("memory.restore", () => {
+      throw refuse("busy");
+    });
+    await tap(save());
+    expect(besideSave()).toContain(T("PB-81"));
+    expect(besideSave()).not.toContain(T("DR-15"));
+    expect(sent(s, "memory.restore")).toHaveLength(1);
   });
 
   it.each(["status", "staleBase"])("it is deleted now: %s", async (way) => {

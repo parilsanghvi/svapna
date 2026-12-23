@@ -319,6 +319,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **LN2 Move** changes where a memory is listed, in its own scope. The form lists its parents there, each with Remove, and "List it somewhere else" opens the picker. At least one must stay. Save sends one `memory.relink` with an item per parent that changed. A new parent lists it last (M4 WR9).
 - **LN3 A memory left with no way to it** isn't worked out in the window. The checker refuses, and PB1 names the memories (M2 LK5).
 - **LN4 Group under a new heading** (Q9 add-on). The form lists the `open` links of the top level or of one memory as checkboxes, 1 to 20 of them, with a title, a summary and a hint for the new heading. Save sends `memory.group`. On a project's list, a user memory linked there can be chosen too. A muted line says where the heading goes: "Under: " and ND-7 or the title, in quotation marks. Its draft in "Unsaved drafts" carries the line too.
+  The chosen memories are sent in the order they have now, not the order they were ticked.
 - **LN5 Drafts and a moved base** follow FM6 to FM9. A link list is compared as one value. For Group, entries that are gone are unticked, with PB-83.
 - **LN6 The picker** is TR4's filter and flat list, with "Top level" first when a parent is asked for. It leaves out what can't be chosen: the memory itself, and links already there. For a project's links it offers the project's and the user's memories (`memory.graph` of both), and for a parent only the memory's own scope (M4 OP).
 - **LN8 A user memory** in a project's Arrange, Change links, Group or picker is marked TR-2, in a quiet column at the right, or under the title when the row wraps (ES9).
@@ -343,7 +344,7 @@ These build M4's DI rules (P-S15, P-S18).
 
   For a memory that still exists, DR-11b says that its links go back to how they were in that version. Restore from an older version of a deleted memory sends that version's commit and asks for Under. On `staleBase` a restore reads `memory.restorePreview` again and takes its links and `droppedLinks`; the typed fields stay.
 
-  **The memory changed sides.** A Restore form follows the newest `memory.restorePreview`, never FM-16. If the memory now exists, "Under" goes, no `parent` is sent, and DR-15 shows. If it is now deleted, "Under" appears with nothing chosen, and DR-16 shows. The typed fields stay, and Save is off until the user has seen the line and, for DR-16, picked a place. DR-15 also stands beside Restore, whole, until it is pressed.
+  **The memory changed sides.** A Restore form follows the newest `memory.restorePreview`, never FM-16. If the memory now exists, "Under" goes, no `parent` is sent, and DR-15 shows. If it is now deleted, "Under" appears with nothing chosen, and DR-16 shows. The typed fields stay, and Save is off until the user has seen the line and, for DR-16, picked a place. DR-15 also stands beside Restore, whole, until it is pressed or the user leaves the form; the one at the top stays.
 
   A restore shows kind and scope as text, as FM3 does, since neither can change (M4 OP9: another kind is refused, and `scope` names the memory). For a deleted memory, Under is a choice over that memory's own scope, Top level included. For a memory that still exists there is no Under, and its place doesn't change.
 

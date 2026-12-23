@@ -1095,7 +1095,7 @@ Every [A] case also checks, at its end:
 - [A] Drafts of A1's Edit, A1's links, A1's Move, A2's Edit, an Add in p1 and an Add in the user scope live side by side and never mix. U1 edited from p1's page and from the user page is one draft (SQ19).
 - [A] An Add draft opened on p1's page with Where at "All projects" is p1's: TR-15 shows beside Add a memory there and not on the user page, whose Add opens an empty form.
 - [A] "Discard changes" drops one at once, with no question, and TR-15 goes. Where it lands is T-M5-180.
-- [A] Deleting A1 in this window drops its drafts and no other.
+- [A] Deleting A1 in this window drops its drafts and no other. Deleting H1 with "Delete them too" drops A2's draft as well; with "Keep them" that draft stays.
 - Runs: [A]. M5b.
 
 **T-M5-113 Another memory changed: the draft carries on**
@@ -1152,11 +1152,13 @@ Every [A] case also checks, at its end:
 - Verifies: FM9, MX1, MX6, M5-A11.
 - [A] Drop the connection with `memory.edit` in flight. After the reconnect `node` is read, and:
   - it has the values the draft started from: the draft stays, Save is on, FM-18b is beside it and in ASSERT once, no FM-18, and nothing is claimed as saved. The next press of Save removes FM-18b and sends one `memory.edit`. Discard changes removes it too;
+  - the save lands after that reading. While FM-18b is on the form, a later reading equals the draft: it counts as saved, FM-13 is said once, no FM-15 shows, and the draft is gone. The same when Save was pressed again and the answer is `staleBase`: the reading that follows it equals the draft, and that press sent the only second request. A later reading that equals neither shows what FM7 or FM9 says, with FM-19 under the field that differs, and Save is off. A change to another memory leaves FM-18b where it is;
   - it equals the draft: it counts as saved, and the draft is gone;
   - neither: FM-18, FM-19 under each field where stored differs from the draft and under no other, Reload and Keep my text. Each works as in T-M5-114. FM-18's first sentence is beside Save, which is off.
 - [A] What "equals" allows, and no more (SQ1). A typed text `abc` stored as `abc\n`, `abc\n\n\n` as `abc\n`, and `a\r\nb` as `a\nb\n`: saved. A tab stored as 4 spaces, a soft hyphen that is gone, a trailing space that is gone, or a line break that is gone inside the text: FM-18. A title never gets the allowance.
 - [A] The draft started from `abc\n` and the user only added line breaks at its end: whichever way it counts, no typed word is lost and nothing is sent.
 - [A] No second `memory.edit` goes out without a press in any of them.
+- [A] The same when the form was left before the connection dropped: after the reconnect a saved draft is gone and FM-13 is said, and one that wasn't saved stays, with FM-18b in ASSERT once. A press answered `busy` shows PB-81 and doesn't bring FM-18b back.
 - [A] Dropped during create, restore, relink, group, pin or delete: FM-18, the draft kept where there is one, a Restore sent with nothing changed included, and nothing sent again. For create, group and restore the whole of FM-18 is beside Save, which is on; it is still there after the form is scrolled, and after a press answered `staleBase`, beside FM-14. A second press sends one request and no more by itself. The same line stands beside Save for Change links, Move and Arrange.
 - [A] FM-18 beside Save goes when the draft is saved or discarded, and when the form is opened afresh.
 - Runs: [A]. M5b.
@@ -1292,6 +1294,7 @@ Every [A] case also checks, at its end:
 - Verifies: LN2, ND10, M5-A13.
 - [A] A3's form, LN-3, lists H1 and A2, each with Remove. Remove A2 and add A1: one `memory.relink` with two items, A2's links without A3, and A1's with A3 last as `open` and its other links unchanged, the conflict included. H1 isn't in it.
 - [A] A parent removed and added again at the same place is left out.
+- [A] A2 leads to A3 and also may conflict with it. Remove A2 from A3's parents: the conflict stays in what is sent.
 - [A] A1's only parent is the top level: Remove is off, with LN-4. Once another is added, it is on.
 - [A] U1 moved from p1's page: the form shows its parents in the user scope only.
 - Runs: [A]. M5b.
@@ -1335,7 +1338,7 @@ Every [A] case also checks, at its end:
 **T-M5-139 Pin and Unpin**
 - Verifies: DR1, DR6, ND10, LD8, KB5, PB5.
 - [A] On A1: one press, one `memory.pin { base: C1, scope, id, pinned: true }`, no dialog. The page then shows Pinned and the button reads Unpin, which sends `false`. A double click sends one.
-- [A] After each, POLITE has FM-13 once and focus is on the button, now named Unpin (or Pin). A refused press adds nothing to POLITE: its line shows beside the button and is in ASSERT once.
+- [A] After each, POLITE has FM-13 once and focus is on the button, now named Unpin (or Pin), also while the page is still being read again. A refused press adds nothing to POLITE: its line shows beside the button and is in ASSERT once.
 - [A] `staleBase`: the page is read again, FM-14#2 shows, and nothing is sent until the next press, which sends the new commit and the same choice.
 - Runs: [A]. M5b.
 
@@ -1387,7 +1390,9 @@ Every [A] case also checks, at its end:
 - [A] `staleBase`, and `wouldOrphan { count: 3 }`: the preview is read again, DR-10 shows, the new links and memories show, the choice is back at "Keep them", and nothing is deleted until a new press, which carries the new commit and count.
 - [A] `checkFailed` with `rootTooLarge` (moving them up would fill the top level), `tooManyChanges` and `busy` show inside the dialog, which stays open.
 - [A] The memory has been deleted elsewhere: the dialog can't delete, and LD-6 shows.
-- Runs: [A]. M5b.
+- [A] DR-10 stands once, after the part that scrolls and directly before the buttons.
+- [B] At SMALL with the longest lists, scrolled to the top and to the end: DR-10, Cancel and Delete are in view, and DR-10 is directly above the buttons.
+- Runs: [A] + [B]. M5b.
 
 **T-M5-147 A secret in the title**
 - Verifies: DR2, PB4, M5-A9.
@@ -1478,10 +1483,10 @@ Every [A] case also checks, at its end:
 
 **T-M5-159 Every string is the approved one**
 - Verifies: M5-A9, M5-A10, MX7.
-- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id.
+- [S] Each new string in the app's copy equals the appendix's string of that id, the copy table being typed from the appendix. No id is missing, and the app has no new string without an id. An id is excused only until the app sends the method its text needs.
 - [S] None of them holds `sandbox`, `guarantee` or `proved` (P2.6 A14).
-- [A] Every id is drawn at least once by the cases here: a run-wide set of shown ids equals the table's ids for the PR.
-- Runs: [S] + [A]. Every PR.
+- [S] Every id of the PR is looked for on the screen by at least one case. A case that only checks an id isn't there doesn't count.
+- Runs: [S]. Every PR.
 
 **T-M5-160 Singular at exactly 1**
 - Verifies: TR6, HC3, PB1.
@@ -1523,6 +1528,7 @@ Every [A] case also checks, at its end:
 - [A] Restoring an older version of A1; W2X deletes A1. The new preview has `deleted: true`: Under appears with nothing chosen, even when `parents` holds some, DR-16 shows, DR-11b goes, and Restore is off until a place is picked. It then sends that `parent`.
 - [A] A press while the new preview is being read sends the old `base` once; the answer is `staleBase`, nothing is restored, and the press isn't repeated. Once the new preview is in, DR-15 or DR-16 is on the page in the same render as the form that fits it, and only a new press sends, with the new commit. The same whichever comes first, the preview or the `staleBase`.
 - [A] Changing sides twice ends with the form that fits the newest preview, and only its line.
+- [A] DR-15 also stands beside Restore, whole, from the moment it shows, and it is still there after typing. Restore is on. A press takes it away from there, also when the answer is a refusal. It isn't there when the memory existed from the start.
 - Runs: [A]. M5b.
 
 **T-M5-165 Other drafts after this window's own write**
