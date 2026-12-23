@@ -494,11 +494,15 @@ export function raEvents(chatId: string): BatchItem[] {
   return list.map((e, i) => ev(chatId, i + 1, e));
 }
 
-// The rendered rows of the open chat, in order: each row's visible text.
+// The rendered rows of the open chat, in order: each row's text, less the Copy button beside an answer (UI-1 CB2).
 export function rowTexts(): string[] {
-  return Array.from(document.querySelectorAll(".row-slot")).map((el) =>
-    el.textContent.trim(),
-  );
+  return Array.from(document.querySelectorAll(".row-slot")).map((el) => {
+    const row = el.cloneNode(true) as Element;
+    row.querySelectorAll(".answer .copy").forEach((b) => {
+      b.remove();
+    });
+    return row.textContent.trim();
+  });
 }
 
 // TF2: opens every closed tool fold in the mounted rows, one click each, as a reader would.

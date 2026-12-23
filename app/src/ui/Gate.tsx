@@ -43,6 +43,8 @@ export function GateCard({
       className={choice === null ? "row gate-card" : "row gate-card pending"}
       role="group"
       aria-label={title}
+      data-card={row.id}
+      tabIndex={-1}
     >
       <h2 className="card-title">{title}</h2>
       {row.plan === "unavailable" && <p>{GATE_COPY.noPlan}</p>}
