@@ -6,6 +6,8 @@ Test agent, 7 Dec. Source: `docs/specs/prompt-v4.md` (revision 2) on `claude/pro
 
 Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-…\`) were read for the PV-A5 baseline numbers only (counts and token totals, no content).
 
+**Since M3 (23 Dec) the prompt is version 7.** T-PV-01 and T-PV-15 expect 7, and T-PV-02 takes out the later versions' own changes before it compares.
+
 Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end; each case tests the default written there.
 
 ## Conventions

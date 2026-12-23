@@ -533,6 +533,7 @@ impl W {
                 writable: Writable::Yes,
             },
             services: Arc::new(services),
+            memory: svapna_agent::memory::RunMemory::default(),
         };
         let end = tokio::time::timeout(Duration::from_secs(180), run_task(run))
             .await
