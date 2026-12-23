@@ -607,6 +607,7 @@ async fn t149_out_of_time() {
         there(),
         with_symbol(there(), "one"),
         on_branch(there(), "main"),
+        with_symbol(there(), "two"),
     ];
     let (w, fake, _main) = with_fake("slow-git", &with_refs(refs), &Opts::default()).await;
     let (mut a, mut b) = (w.client().await, w.client().await);
@@ -645,7 +646,7 @@ async fn t149_out_of_time() {
             .as_array()
             .expect("an answer")
             .clone();
-        assert_eq!(refs.len(), 3);
+        assert_eq!(refs.len(), 4);
         for one in refs {
             assert_eq!(
                 (&one["atCommit"], &one["cause"]),
@@ -667,6 +668,7 @@ async fn t149_out_of_time() {
             .then(|| held.hold(call, cancel))
             .flatten()
     });
+    // Each search may take ten seconds, and so may both together.
     let begun = Instant::now();
     let id = a
         .send("memory.checkCodeRefs", check(&live, Some(A4), "x"))
@@ -680,6 +682,7 @@ async fn t149_out_of_time() {
         state(A4, 0, ["present", "none", "none"], None, &none),
         state(A4, 1, ["present", "none", "unchecked"], None, &slow),
         state(A4, 2, ["present", "present", "none"], Some(0), &none),
+        state(A4, 3, ["present", "none", "unchecked"], None, &slow),
     ]);
     assert_eq!(*refs, want, "what was found stays");
     w.stop().await;
@@ -771,6 +774,13 @@ async fn t139_t140_t141_which_folder() {
             no_head("mismatched"),
         ),
         (
+            "another project's repo",
+            &roots,
+            shown(&other.co.dir),
+            Some("mismatched"),
+            no_head("mismatched"),
+        ),
+        (
             "a repo git refuses",
             &roots,
             shown(&broken.dir),
@@ -795,6 +805,13 @@ async fn t139_t140_t141_which_folder() {
     let records = w.lab().home.join("projects");
     for (what, roots, folder, cause, want_head) in rows {
         record_at(w.lab(), PA, roots, &folder);
+        if what == "another project's repo" {
+            record_at(w.lab(), PB, &[&other.c1], &folder);
+            let answer = json!({ "projectId": PB, "roots": [other.c1] });
+            let folder = svapna_store::canonical_path(&folder);
+            let answers = json!({ "v": 1, "folders": { folder: answer } });
+            put(&records.join("folders.json"), answers.to_string());
+        }
         let theirs = || (f.snaps(), snap(&broken.dir), snap(&unsure.dir));
         let before = (snap(&records), theirs());
         real.take();
@@ -846,7 +863,7 @@ async fn t139_t140_t141_which_folder() {
         if cause.is_some() {
             let looked = a.ok("checkCodeRefs", check(&w.live(), None, "x")).await;
             let all = looked["refs"].as_array().expect("refs");
-            assert_ne!(all.as_slice(), []);
+            assert_ne!(all.len(), 0);
             for one in all {
                 assert_eq!(one["cause"], json!(cause), "{what}: {one}");
             }

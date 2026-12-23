@@ -1023,7 +1023,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-139 Which folder svapna looks in**
 - Verifies: CO1, WT1, M2 GR2, M4-A15, CC7.
-- Rows (real identity): a save with a new reference in PA whose folder is there; a project with no record; a record with no root commits; a `lastKnownPath` that is gone; that folder now holding another repo, or a repo whose config can't be read; a second clone of the same repo at that path; a user memory with none.
+- Rows (real identity): a save with a new reference in PA whose folder is there; a project with no record; a record with no root commits; a `lastKnownPath` that is gone; that folder now holding another repo, one that is no project's and one the user said is PB's, or a repo whose config can't be read; a second clone of the same repo at that path; a user memory with none.
 - Expect: the first and the second clone are looked up there. The others' references come back unchecked with `noCheckout`, `noCheckout`, `noCheckout`, `mismatched`, `notLocal`. The save is ERR(`checkFailed`) and passes with the reference removed (CC7). The last starts no identity call.
 - Runs: [I], PR2.
 

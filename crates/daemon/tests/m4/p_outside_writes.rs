@@ -161,7 +161,7 @@ async fn t120_refused_accepts() {
             Box::new(|t| {
                 t.edit(&format!("PA/nodes/{A1}"), |n| {
                     n.links.retain(|link| link.to.as_str() != A4);
-                })
+                });
             }),
         ),
         (
@@ -555,10 +555,10 @@ async fn t122_two_windows_at_once() {
             (&json!("ok"), &json!(w.live())),
             "{answers:?}"
         );
-        let other = refusal(&answers[1 - won]);
+        let refused = refusal(&answers[1 - won]);
         assert!(
-            other["reason"] == "notHeld" || other["reason"] == "staleChange",
-            "{other}"
+            refused["reason"] == "notHeld" || refused["reason"] == "staleChange",
+            "{refused}"
         );
         if [one, other][won] == "revert" {
             assert_eq!(w.live(), last);
