@@ -11,6 +11,7 @@ use svapna_store::{
 };
 
 use crate::fx::{self, Built, Fx, MISSING, Plant, slash};
+use crate::recorder_exe;
 
 fn git() -> PathBuf {
     locate_git(&GitLocatorInputs::from_system()).expect("git is required for the I187 tests")
@@ -76,7 +77,7 @@ fn run(mut cmd: Command) -> Output {
     cmd.output().expect("run git")
 }
 
-/// A resolver whose git is a `.cmd` recorder: it logs each call's arguments and guard variables, then runs real git, after `pre` lines.
+/// A resolver whose git runs a `.cmd` recorder: it logs each call's arguments and guard variables, then runs real git, after `pre` lines.
 struct Recorder {
     dir: PathBuf,
 }
@@ -95,11 +96,12 @@ impl Recorder {
             fx.git.display()
         );
         std::fs::write(dir.join("git.cmd"), script).expect("recorder script");
+        recorder_exe::beside(&dir);
         Self { dir }
     }
 
     fn exe(&self) -> PathBuf {
-        self.dir.join("git.cmd")
+        self.dir.join("git.exe")
     }
 
     fn lines(&self) -> Vec<String> {

@@ -1,14 +1,16 @@
 //! The guard module itself (T-I187-06 to 10): its lists, its order and its blanks.
 
-use std::ffi::OsStr;
-use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use svapna_store::git::checkout_guard::{
     ENV, FILTER_BLANKS, MAX_FILTER_DRIVERS, OVERRIDES, apply, filter_blanks,
 };
 use svapna_store::{GitLocatorInputs, locate_git};
+use svapna_winsys::command::JobCommand;
+use svapna_winsys::job::spawn_in_job;
 
 use crate::fx::Fx;
+use crate::recorder_exe;
 
 const GUARD_C: [&str; 13] = [
     "core.fsmonitor=false",
@@ -26,16 +28,33 @@ const GUARD_C: [&str; 13] = [
     "protocol.https.allow=never",
 ];
 
-fn args(cmd: &Command) -> Vec<String> {
-    cmd.get_args()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect()
+/// What a git started with a command got.
+struct Seen {
+    args: Vec<String>,
+    env: serde_json::Value,
 }
 
-fn env_of(cmd: &Command, name: &str) -> Option<String> {
-    cmd.get_envs()
-        .find(|(k, _)| *k == OsStr::new(name))
-        .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+/// Starts the spy git with `build`'s command and reads back what it logged.
+fn seen(build: impl FnOnce(&mut JobCommand)) -> Seen {
+    static N: AtomicU32 = AtomicU32::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let dir = crate::lab::base().join(format!("i187-guard-{}-{n}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("lab folder");
+    let log = dir.join("calls.jsonl");
+    let config = serde_json::json!({ "log": log });
+    std::fs::write(dir.join("spy.json"), config.to_string()).expect("spy config");
+    let mut cmd = JobCommand::new(recorder_exe::beside(&dir));
+    build(&mut cmd);
+    let (mut child, job) = spawn_in_job(&cmd).expect("the spy git");
+    child.wait().expect("the spy git's end");
+    drop(job);
+    let line = std::fs::read_to_string(&log).expect("the spy git's log");
+    let mut call: serde_json::Value = serde_json::from_str(line.trim()).expect("one call");
+    let _ = std::fs::remove_dir_all(&dir);
+    Seen {
+        args: serde_json::from_value(call["args"].take()).expect("arguments"),
+        env: call["env"].take(),
+    }
 }
 
 fn c_values(a: &[String]) -> Vec<String> {
@@ -57,11 +76,10 @@ fn t06_checkout_calls_carry_the_guard_environment() {
         ]
     );
     for config_read in [false, true] {
-        let mut cmd = Command::new("git");
-        apply(&mut cmd, config_read);
+        let got = seen(|cmd| apply(cmd, config_read));
         for (k, v) in ENV {
             assert_eq!(
-                env_of(&cmd, k).as_deref(),
+                got.env[k].as_str(),
                 Some(v),
                 "{k}, config read {config_read}"
             );
@@ -73,9 +91,7 @@ fn t06_checkout_calls_carry_the_guard_environment() {
 #[test]
 fn t07_checkout_calls_carry_exactly_the_guard_overrides() {
     assert_eq!(OVERRIDES, GUARD_C);
-    let mut cmd = Command::new("git");
-    apply(&mut cmd, false);
-    let a = args(&cmd);
+    let a = seen(|cmd| apply(cmd, false)).args;
     assert_eq!(a.first().map(String::as_str), Some("--no-pager"));
     assert_eq!(c_values(&a), GUARD_C.map(str::to_owned).to_vec());
     assert_eq!(a.len(), 1 + 2 * GUARD_C.len(), "nothing else: {a:?}");
@@ -99,25 +115,25 @@ fn t07_checkout_calls_carry_exactly_the_guard_overrides() {
 /// T-I187-08: a `git config` read carries the guard's environment and `--no-pager`, and none of its overrides (H5).
 #[test]
 fn t08_config_reads_carry_no_override() {
-    let mut cmd = Command::new("git");
-    apply(&mut cmd, true);
-    assert_eq!(args(&cmd), vec!["--no-pager".to_owned()]);
+    let a = seen(|cmd| apply(cmd, true)).args;
+    assert_eq!(a, vec!["--no-pager".to_owned()]);
 }
 
 /// T-I187-09: the guard's overrides come after every earlier pair, and a later value wins in real git (H3).
 #[test]
 fn t09_guard_values_come_last_and_win() {
-    let mut cmd = Command::new("git");
-    cmd.args([
-        "--no-pager",
-        "-c",
-        "core.fsmonitor=false",
-        "-c",
-        "gc.auto=0",
-    ])
-    .args(["-c", "core.excludesFile=x", "-c", "core.quotePath=true"]);
-    apply(&mut cmd, false);
-    let a = args(&cmd);
+    let a = seen(|cmd| {
+        cmd.args([
+            "--no-pager",
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "gc.auto=0",
+        ])
+        .args(["-c", "core.excludesFile=x", "-c", "core.quotePath=true"]);
+        apply(cmd, false);
+    })
+    .args;
     let firsts = c_values(&a);
     let last_own = firsts
         .iter()

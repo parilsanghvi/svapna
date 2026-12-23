@@ -250,3 +250,141 @@ pub fn wait_for_exit(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+
+    use super::*;
+
+    /// A folder with a copy of `cmd.exe` under a name no other process has, so what is left of it is found by name.
+    struct Lab {
+        dir: PathBuf,
+        exe: PathBuf,
+        name: String,
+    }
+
+    impl Lab {
+        fn new() -> Self {
+            let id = format!("svapna-full-{}", std::process::id());
+            let dir = std::env::temp_dir().join(&id);
+            std::fs::create_dir_all(&dir).expect("temp folder");
+            let name = format!("{id}.exe");
+            let exe = dir.join(&name);
+            let system = crate::folders::system_windows_dir().expect("Windows folder");
+            std::fs::copy(system.join("System32").join("cmd.exe"), &exe).expect("copy cmd.exe");
+            Self { dir, exe, name }
+        }
+
+        fn command(&self, line: &str) -> JobCommand {
+            let mut cmd = JobCommand::new(&self.exe);
+            cmd.args(["/d", "/c", line]).current_dir(&self.dir);
+            cmd
+        }
+
+        fn running(&self) -> usize {
+            crate::launch::process_exe_names()
+                .expect("snapshot")
+                .iter()
+                .filter(|(_, name)| name.eq_ignore_ascii_case(&self.name))
+                .count()
+        }
+    }
+
+    impl Drop for Lab {
+        fn drop(&mut self) {
+            for _ in 0..50 {
+                if std::fs::remove_dir_all(&self.dir).is_ok() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+
+    /// A kill-on-close job that holds at most one process.
+    fn one_process_job() -> KillOnCloseJob {
+        let job = KillOnCloseJob::new().expect("job");
+        // SAFETY: the struct is plain data; all-zero is a valid start.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+        info.BasicLimitInformation.ActiveProcessLimit = 1;
+        let size =
+            u32::try_from(size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>()).unwrap_or(u32::MAX);
+        // SAFETY: the handle is valid, and `info` is the struct the class names, `size` bytes long.
+        let ok = unsafe {
+            SetInformationJobObject(
+                job.raw(),
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                size,
+            )
+        };
+        assert_ne!(ok, 0, "set the process limit");
+        job
+    }
+
+    fn handles() -> u32 {
+        let mut count = 0;
+        // SAFETY: the current-process pseudo handle and a valid out pointer.
+        let ok = unsafe { GetProcessHandleCount(GetCurrentProcess(), &raw mut count) };
+        assert_ne!(ok, 0, "handle count");
+        count
+    }
+
+    /// PS-T7: a job that is full, the command's own or the agent job around it, refuses the start, and the program never runs (PS4).
+    #[test]
+    fn ps_t7_full_job_refuses_the_start() {
+        let lab = Lab::new();
+        let full = one_process_job();
+        // A `set /p` on an open pipe waits until its job ends it.
+        let mut occupant = lab.command("set /p x=");
+        occupant.stdin(crate::command::Stdio::Piped);
+        let occupied = occupant
+            .start(&[&full])
+            .expect("the first process fits the job");
+        assert_eq!(full.active_processes().expect("count"), 1);
+        assert_eq!(lab.running(), 1);
+
+        let marker = lab.dir.join("ran.txt");
+        let cmd = lab.command("echo ran>ran.txt");
+        let free = KillOnCloseJob::new().expect("job");
+        for (row, jobs) in [
+            ("a the command's job is full", [&free, &full]),
+            ("b the agent job is full", [&full, &free]),
+            ("the full job alone", [&full, &full]),
+        ] {
+            let jobs = if row.starts_with("the") {
+                &jobs[..1]
+            } else {
+                &jobs[..]
+            };
+            assert!(cmd.start(jobs).is_err(), "{row}: started");
+            assert_eq!(lab.running(), 1, "{row}: a process is left");
+            assert_eq!(free.active_processes().expect("count"), 0, "{row}");
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(lab.running(), 1, "a process turned up later");
+        assert!(!marker.exists(), "the refused program ran");
+
+        let steady = (0..5).any(|_| {
+            let before = handles();
+            for _ in 0..50 {
+                assert!(cmd.start(&[&free, &full]).is_err());
+            }
+            handles() < before + 25
+        });
+        assert!(steady, "failed starts leave handles open");
+
+        drop(full);
+        drop(occupied);
+        let (mut child, _job) = spawn_in_job(&cmd).expect("the program itself is fine");
+        assert!(child.wait().expect("wait").success());
+        assert!(marker.exists(), "the control run writes the marker");
+    }
+}

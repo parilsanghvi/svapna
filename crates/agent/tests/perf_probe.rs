@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use svapna_agent::CancelToken;
 use svapna_agent::workspace::{self, BringTrigger, Prepared, WorkspaceEnv};
+use svapna_winsys::command::JobCommand;
 
 use h::{Lab, Spy};
 
@@ -197,7 +198,9 @@ fn probe_c_spawns() {
     let mut plain = Vec::new();
     for _ in 0..50 {
         let t = Instant::now();
-        if let Ok((mut child, _job)) = svapna_winsys::job::spawn_in_job(&mut command(&git)) {
+        let mut cmd = JobCommand::new(&git);
+        cmd.arg("--version");
+        if let Ok((mut child, _job)) = svapna_winsys::job::spawn_in_job(&cmd) {
             let _ = child.wait();
             job.push(t.elapsed());
         }
