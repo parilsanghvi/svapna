@@ -262,12 +262,12 @@ Test-E2e 'T-P1.6-01' 'pick a folder, send, stream, tool line expands to the stor
     if ($user.author -ne 'user' -or @($user.spans).Count -ne 1 -or $user.spans[0].text -ne 'hi' -or $user.spans[0].origin -ne 'typed') { "userMessage: $(Get-Json $user)" }
     $line = @($rows | Where-Object { $_ -like "*$($result.display)*" })
     if ($line.Count -ne 1) { "no single tool line for '$($result.display)'" }
-    Click-El $run 'button.tool-line'
+    Click-El $run 'button.fold'
     Wait-Until $run 10 'the result shows' { (Exec $run 'return document.querySelectorAll(".tool-detail pre").length') -eq 2 -and (Exec $run 'return document.querySelectorAll(".tool-detail pre")[1].textContent !== "Loading\u2026"') -eq $true }
     $shown = Exec $run 'return document.querySelectorAll(".tool-detail pre")[1].textContent'
     $copy = if ($null -ne $result.modelCopy.PSObject.Properties['output']) { "$($result.modelCopy.output)" } else { Get-Json $result.modelCopy }
     if ($shown.Trim() -ne $copy.Trim()) { "expanded result differs from the stored modelCopy" }
-    Click-El $run 'button.tool-line'; Click-El $run 'button.tool-line'
+    Click-El $run 'button.fold'; Click-El $run 'button.fold'
     Start-Sleep -Milliseconds 500
     $log = Get-Content -LiteralPath (Join-Path $run.H 'logs\app.log') -Raw -ErrorAction SilentlyContinue
     $fetches = ([regex]::Matches("$log", 'chat\.toolResult')).Count
@@ -336,7 +336,7 @@ Test-E2e 'T-P1.6-17' 'a dropped connection reconnects, the answer catches up, th
     $pids = @((Get-AppProcesses $run 'svapna-daemon').Id)
     Exec-Async $run 'const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke("test_drop_connection").then(() => done(true), e => done(String(e)));' | Out-Null
     Open-Gate $run 'g1'
-    Wait-Until $run 10 'the banner is gone' { (Exec $run 'return document.querySelector(".banner") === null && document.querySelector(".conn.connected") !== null') -eq $true }
+    Wait-Until $run 10 'the banner is gone' { (Exec $run 'return document.querySelector(".main > .notice") === null && document.querySelector(".conn.connected") !== null') -eq $true }
     Open-Gate $run 'g2'
     Wait-Until $run 20 'abc shows' { (Get-Rows $run) -contains 'abc' }
     $rows = Get-Rows $run
@@ -356,7 +356,7 @@ Test-E2e 'T-P1.6-19' 'a killed daemon shows the died card after the grace; Resta
     Get-AppProcesses $run 'svapna-daemon' | Stop-Process -Force
     $killed = Get-Date
     [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (Get-Json @((Say 'resumed answer'))))
-    try { Wait-Until $run 5 'the banner shows' { (Exec $run 'return (document.querySelector(".banner")?.textContent ?? "") === "Reconnecting\u2026"') -eq $true } }
+    try { Wait-Until $run 5 'the banner shows' { (Exec $run 'return (document.querySelector(".main > .notice")?.textContent ?? "") === "Reconnecting\u2026"') -eq $true } }
     catch { throw "no Reconnecting banner; daemons alive: $(@(Get-AppProcesses $run 'svapna-daemon').Count); apps alive: $(@(Get-AppProcesses $run 'svapna-app').Count); text: $(Exec $run 'return document.body.textContent.split(String.fromCharCode(10)).join(" ").slice(0, 500)')" }
     Wait-Until $run 16 'the died card shows' { (Exec $run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq "svapna's daemon stopped" }
     $after = ((Get-Date) - $killed).TotalSeconds

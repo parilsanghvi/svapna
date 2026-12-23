@@ -1,6 +1,6 @@
 //! The task history sent to the model (P1.4 C3, G1, G2, A9), rebuilt byte-identically from records.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use serde_json::{Map, Value};
@@ -9,6 +9,7 @@ use svapna_provider::gemini::estimate_tokens;
 use svapna_provider::gemini::request::function_response;
 use svapna_provider::{Message, Part, Role, ToolOutcome};
 
+use crate::memory::{MemoryBook, holds_memory};
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD};
 use crate::tail::Tail;
 use crate::tools::FINISH_TASK;
@@ -31,6 +32,8 @@ pub struct ChatHistory {
     tail: Tail,
     user_starts: Vec<(u64, usize)>,
     displays: HashMap<String, String>,
+    /// The calls whose results hold a memory's text (M3 TD7).
+    opened_memories: HashSet<String>,
     auto: crate::auto::AutoBook,
 }
 
@@ -163,7 +166,7 @@ impl ChatHistory {
         &self.messages
     }
 
-    /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results shortened (CB2 to CB5), the task's own entries as stored.
+    /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results, and every memory they opened, shortened (CB2 to CB5, M3 TD7), the task's own entries as stored.
     #[must_use]
     pub fn request_messages(&self, task_start: Option<u64>) -> Vec<Message> {
         let boundary = task_start
@@ -233,7 +236,7 @@ impl ChatHistory {
                 let sent = function_response(part, gemini_ids.get(call_id))
                     .and_then(|v| serde_json::to_vec(&v).ok())
                     .map_or(0, |b| b.len());
-                if !over_threshold(sent) {
+                if !over_threshold(sent) && !self.opened_memories.contains(call_id) {
                     return part.clone();
                 }
                 let stub = result_stub(&self.display_of(call_id, name));
@@ -276,6 +279,12 @@ impl ChatHistory {
     #[must_use]
     pub fn gate(&self) -> &crate::gate::GateBook {
         self.tail.gate()
+    }
+
+    /// The chat's memory calls from the same records (M3 IF4).
+    #[must_use]
+    pub fn memory(&self) -> &MemoryBook {
+        self.tail.memory()
     }
 
     fn close_model(&mut self) {
@@ -374,6 +383,9 @@ impl ChatHistory {
                     .and_then(|v| serde_json::from_value::<ToolOutcome>(v).ok());
                 if let (Some(call_id), Some(display)) = (text("callId"), text("display")) {
                     self.displays.insert(call_id, display);
+                }
+                if holds_memory(record) {
+                    self.opened_memories.extend(text("callId"));
                 }
                 if let (Some(call_id), Some(name), Some(outcome)) =
                     (text("callId"), text("name"), outcome)

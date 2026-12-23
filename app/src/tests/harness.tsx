@@ -495,13 +495,22 @@ export function raEvents(chatId: string): BatchItem[] {
 }
 
 // The rendered rows of the open chat, in order: each row's text, less the Copy button beside an answer (UI-1 CB2).
+// An element's text with each icon read as its name, such as "[check] Task finished".
+export function faceOf(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll("svg[data-icon]").forEach((icon) => {
+    icon.replaceWith(`[${icon.getAttribute("data-icon") ?? ""}]`);
+  });
+  return copy.textContent.replace(/\s+/g, " ").trim();
+}
+
 export function rowTexts(): string[] {
   return Array.from(document.querySelectorAll(".row-slot")).map((el) => {
     const row = el.cloneNode(true) as Element;
     row.querySelectorAll(".answer .copy").forEach((b) => {
       b.remove();
     });
-    return row.textContent.trim();
+    return faceOf(row);
   });
 }
 
@@ -509,7 +518,7 @@ export function rowTexts(): string[] {
 export async function openFolds(): Promise<void> {
   for (let i = 0; i < 1000; i += 1) {
     const closed = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (closed === null) {
       return;
@@ -521,8 +530,8 @@ export async function openFolds(): Promise<void> {
 
 // TF3: the fold lines in the mounted rows, each without its caret.
 export function foldLines(): string[] {
-  return Array.from(document.querySelectorAll(".tool-group-line")).map((el) =>
-    el.textContent.replace(/^[▸▾]\s*/u, "").trim(),
+  return Array.from(document.querySelectorAll(".tool-group .fold")).map((el) =>
+    el.textContent.trim(),
   );
 }
 

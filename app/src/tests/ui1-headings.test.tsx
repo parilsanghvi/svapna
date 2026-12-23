@@ -118,7 +118,7 @@ describe("U1-05 one level 1 heading per view (LY4)", () => {
     expect(headings(2, chatPane())).toEqual([COPY.G3("2")]);
     next();
     await openC3([...START, finishedG({ checks: "noneRan" }), REVIEW]);
-    expect(headings(2, chatPane()).map((h) => h.replace("✓ ", ""))).toEqual([
+    expect(headings(2, chatPane())).toEqual([
       "Task finished",
       COPY.V1[0]("C:\\work\\beta"),
     ]);

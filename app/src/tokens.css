@@ -48,13 +48,14 @@
   --shadow-card: 0 8px 24px rgb(0 0 0 / 16%);
 
   --z-menu: 10;
+  --z-sidebar: 20;
 
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
   --content-width: 820px;
-  --sidebar-width: 260px;
+  --sidebar-width: calc(260rem / 14);
   --card-width: 31.43rem;
   --pre-max-height: 320px;
   --hit-min: 28px;

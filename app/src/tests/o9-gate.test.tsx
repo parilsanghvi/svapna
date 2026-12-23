@@ -149,7 +149,7 @@ function actions(): string[] {
 }
 
 function cards(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(".row.gate-card"));
+  return Array.from(document.querySelectorAll<HTMLElement>(".row.panel"));
 }
 
 function card(): HTMLElement {
@@ -169,7 +169,7 @@ function strip(): HTMLButtonElement {
 }
 
 function stripText(): string {
-  return text(strip()).replace(/^[▸▾]\s*/u, "");
+  return text(strip());
 }
 
 async function expanded(): Promise<HTMLElement> {

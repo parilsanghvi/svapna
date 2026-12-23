@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunState};
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
+use crate::memory::MemoryBook;
 use crate::records::MODEL_COPY_FIELD;
 use crate::tools::{FINISH_TASK, PROPOSE_PROJECT_CONFIG};
 
@@ -151,6 +152,8 @@ pub struct Tail {
     pub last_call_noted: bool,
     /// The task's gate runs and cards (O3 R5).
     gate: GateBook,
+    /// The chat's memory calls (M3 IF4).
+    memory: MemoryBook,
     /// The gate's mark on the run's last `finish_task` result (O3 R7).
     gate_mark: Option<String>,
     /// Tasks that already had their one reminder (P2.5 R2).
@@ -212,6 +215,12 @@ impl Tail {
     #[must_use]
     pub fn gate(&self) -> &GateBook {
         &self.gate
+    }
+
+    /// The chat's memory calls from the same records (M3 IF4).
+    #[must_use]
+    pub fn memory(&self) -> &MemoryBook {
+        &self.memory
     }
 
     /// Whether the run's last `finish_task` found the project's settings held (O3 R7).
@@ -296,6 +305,7 @@ impl Tail {
             self.task_id = Some(task);
         }
         self.gate.apply(record);
+        self.memory.apply(record);
         match kind.as_str() {
             // P1.6 C14: a user message is a run start only when no run is open.
             "userMessage" if self.run_start.is_some() && self.terminal.is_none() => {}

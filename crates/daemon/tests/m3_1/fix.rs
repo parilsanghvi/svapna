@@ -9,8 +9,10 @@ use crate::build::{Files, code_ref, conflicts, evidence, fields, named_ref, nth,
 use crate::h::{Change, From, Lab, NewCommit, Template, Texts, put, put_file};
 use crate::nodes::ROOT_USER;
 
-/// TXT-PARA1.
-pub const PARA: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.";
+/// TXT-PARA.
+pub const PARA: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. Open one with memory_open when it fits the task. If a memory shaped your work, call memory_applied with its id before finish_task. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.";
+/// TXT-PARA1, for a task without the memory tools.
+pub const PARA_ALONE: &str = r"Notes svapna kept from past work. Each line is one memory: id, title, summary, and when to open it. In memory text, \u003c, \u003e and \u0026 stand for <, > and &.";
 /// TXT-CUT.
 pub const CUT: &str = "[cut: more memories than fit]";
 /// HB.
@@ -180,6 +182,31 @@ pub fn mem() -> Files {
     t
 }
 
+/// The scope and title of one of MEM's memories.
+fn scope_and_title(id: &str) -> (&'static str, String) {
+    let tree = mem();
+    let at = |scope: &str| crate::build::full(&format!("{scope}/nodes/{id}"));
+    let (scope, word) = if tree.0.contains_key(&at("user")) {
+        ("user", "user")
+    } else {
+        ("PA", "project")
+    };
+    (word, tree.node(&format!("{scope}/nodes/{id}")).title)
+}
+
+pub fn title(id: &str) -> String {
+    scope_and_title(id).1
+}
+
+/// These of MEM's memories as `taskFinished` names them.
+pub fn named(ids: &[&str]) -> serde_json::Value {
+    let one = |id: &&str| {
+        let (scope, title) = scope_and_title(id);
+        json!({ "id": id, "scope": scope, "title": title })
+    };
+    ids.iter().map(one).collect()
+}
+
 /// MEM-C: MEM with a text of its own in every text field, body and evidence item.
 pub fn mem_c() -> Files {
     mem().with(|t| {
@@ -276,6 +303,21 @@ pub fn sized(user: &[usize], project: &[usize]) -> Files {
 /// MEM-CAP.
 pub fn mem_cap() -> Files {
     sized(&[180; 10], &[180; 20])
+}
+
+/// The tree with every memory of these scopes deleted by the user.
+pub fn emptied(tree: &Files, scopes: &[&str]) -> Files {
+    tree.with(|t| {
+        let paths: Vec<_> = t.0.keys().cloned().collect();
+        for path in paths {
+            let at = crate::build::short(path.as_str());
+            let (scope, rest) = at.split_once('/').expect("a scope");
+            if scopes.contains(&scope) && rest.starts_with("nodes/") {
+                t.unlink(path.id().as_str());
+                t.bury(&at);
+            }
+        }
+    })
 }
 
 fn only_root() -> Texts {

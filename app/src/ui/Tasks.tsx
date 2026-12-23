@@ -19,6 +19,8 @@ import {
 import { Escaped } from "./AskCard";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
+import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
 import { useCovered } from "./Review";
 import { type AppStore, useAppState } from "../model/store";
 
@@ -30,16 +32,16 @@ function Usage({ usage }: { usage: TaskUsage | null }) {
   }
   return (
     <div className="task-usage">
-      <button
-        type="button"
-        className="ghost"
+      <Button
+        kind="ghost"
+        className="flush"
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
         }}
       >
         {USAGE_COPY.toggle}
-      </button>
+      </Button>
       {open && (
         <>
           <div>{USAGE_COPY.agent(usage.agent)}</div>
@@ -83,9 +85,9 @@ export function TaskEnd({
     <div className="row task-divider">
       <h2 className="task-title">
         {isSettled(row, covered) && (
-          <span className="task-check" aria-hidden="true">
-            ✓{" "}
-          </span>
+          <>
+            <Icon name="check" />{" "}
+          </>
         )}
         {taskTitle(row.by, row.closedAs)}
       </h2>
@@ -192,16 +194,15 @@ function BringBack({
         <p>{BRING_BACK_COPY.savedTo(line.savedTo)}</p>
       )}
       <div className="actions">
-        <button
-          type="button"
-          className="primary"
+        <Button
+          kind="primary"
           disabled={!connected || busy}
           onClick={() => {
             void store.bringBack(chatId);
           }}
         >
           {BRING_BACK_COPY.bringBackNow}
-        </button>
+        </Button>
       </div>
       {refusal !== null && <p role="status">{refusal}</p>}
       {line.state === "held" &&
@@ -263,36 +264,33 @@ export function TaskActions({
   return (
     <div className="task-actions">
       <div className="actions">
-        <button
-          type="button"
+        <Button
           disabled={disabled}
           onClick={() => {
             void store.taskAction(chatId, "markDone");
           }}
         >
           {TASK_COPY.markDone}
-        </button>
+        </Button>
         {!running && (
-          <button
-            type="button"
+          <Button
             disabled={disabled}
             onClick={() => {
               void store.taskAction(chatId, "close");
             }}
           >
             {TASK_COPY.close}
-          </button>
+          </Button>
         )}
         {!running && !readOnly && (
-          <button
-            type="button"
+          <Button
             disabled={disabled || confirming}
             onClick={() => {
               store.openDiscard(chatId);
             }}
           >
             {TASK_COPY.discard}
-          </button>
+          </Button>
         )}
       </div>
       {confirming && !running && !readOnly && (

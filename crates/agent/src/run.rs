@@ -4,6 +4,7 @@ mod call;
 mod completion;
 mod escalate;
 mod gate;
+mod memory_tools;
 pub(crate) mod onboarding;
 mod stops;
 
@@ -34,7 +35,7 @@ use crate::context::{Slots, check_budgets, system_instruction};
 use crate::copy;
 use crate::gate as gates;
 use crate::history::ChatHistory;
-use crate::memory::{self, RunMemory, StartMemory};
+use crate::memory::{self, FinishedMemory, RunMemory, RunView, StartMemory};
 use crate::project_config::{ProjectConfigBook, project_config_summary};
 use crate::records::{MODEL_COPY_FIELD, PROVIDER_FIELD, TEXT_FIELD, record_body};
 use crate::rules::RulesBook;
@@ -922,6 +923,8 @@ struct Loop {
     memory: RunMemory,
     /// The task's start record, `None` when it has no memory (M3 PN6, PN7).
     start_memory: Option<Box<StartMemory>>,
+    /// What its memory tools read; `None` with no start record.
+    memory_view: Option<Box<RunView>>,
 }
 
 impl Loop {
@@ -1524,8 +1527,18 @@ impl Loop {
             review.record_in(&mut gate_mirror);
         }
         let at = self.rec.now_rfc3339();
-        let mirror =
-            task::finished_mirror(&self.rec.task_id, &at, kind, summary, done, &gate_mirror);
+        let task_id = &self.rec.task_id;
+        let used = self.rec.history.memory();
+        let memory = FinishedMemory::of(self.start_memory.as_deref(), used, task_id);
+        let mirror = task::finished_mirror(
+            task_id,
+            &at,
+            kind,
+            summary,
+            done,
+            &gate_mirror,
+            memory.as_ref(),
+        );
         let files = mirror.get("files").cloned().unwrap_or(Value::Null);
         let mut stored = Map::new();
         stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
@@ -1547,6 +1560,7 @@ impl Loop {
                     task_gate,
                     usage,
                     review.map(|r| r.review),
+                    memory.as_ref(),
                 ),
                 stored,
             )
@@ -1767,8 +1781,14 @@ impl Loop {
                 )
                 .await?;
         }
-        let declarations =
+        let mut declarations =
             tools::declarations_with(self.services.shell_timeout, self.services.shell_max_timeout);
+        let mut validate: fn(&str, &Map<String, Value>) -> Result<(), String> = tools::validate;
+        // M3 TD2, TD3: both memory tools or neither, for the whole task, after every other.
+        if self.start_memory.as_ref().is_some_and(|m| m.offered) {
+            declarations.extend(tools::memory_declarations());
+            validate = tools::validate_with_memory;
+        }
         let slots = self.slots().await;
         let system = system_instruction(&self.system_prompt, &slots);
         let context_tokens = self
@@ -1865,7 +1885,7 @@ impl Loop {
                     let results: Vec<Option<String>> = turn
                         .calls
                         .iter()
-                        .map(|c| tools::validate(&c.name, &c.args).err())
+                        .map(|c| validate(&c.name, &c.args).err())
                         .collect();
                     let errors: Vec<String> = results.iter().flatten().cloned().collect();
                     (!errors.is_empty()).then_some((errors, results, None))
@@ -1934,7 +1954,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         chat_id,
         task_id,
         mode,
-        folder,
+        folder: _,
         home,
         global_excludes,
         system_prompt,
@@ -1989,7 +2009,6 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         live_book: services.auto.seams.live_book.clone(),
         live_gate: services.gate.live_book.clone(),
     };
-    let _ = folder;
     let mut agent = Loop {
         rec,
         cancel,
@@ -2001,6 +2020,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         system_prompt,
         home,
         global_excludes,
+        memory_view: RunView::of(&memory, start_memory.as_deref(), &workspace.project_id),
         workspace,
         services,
         task_start,
@@ -2009,7 +2029,7 @@ pub async fn run_task(run: TaskRun) -> RunEnd {
         start_memory,
     };
     let outcome = match mode {
-        RunMode::Chat => agent.run().await,
+        RunMode::Chat => Box::pin(agent.run()).await,
         RunMode::Onboarding { prompt_version } => agent.run_onboarding(prompt_version).await,
     }
     .unwrap_or(RunOutcome::Failed);

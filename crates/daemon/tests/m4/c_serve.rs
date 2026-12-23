@@ -10,6 +10,7 @@ use crate::client::refusal;
 use crate::fixtures::*;
 use crate::h24::{Probe, World, always, clone_chat, hello_frame, one, run_with};
 use crate::nodes::{PA, PB};
+use crate::q_counts::{chat_no, opened_as, put_chat};
 use crate::support::{Step, call, gate, say, turn};
 use crate::w::{Opts, W, until};
 
@@ -33,6 +34,25 @@ fn all_methods(live: &str) -> Vec<(&'static str, Value)> {
             json!({ "live": { "kind": "at", "commit": live }, "path": "user/root.md" }),
         ),
     ]
+}
+
+/// The methods that change memory, preview a change, look into a checkout or read task records, with params that would be answered.
+fn new_methods(live: &str) -> Vec<(&'static str, Value)> {
+    let mut all = crate::n_saves::eleven(live, None, "ok", live, None);
+    let shown = json!({ "live": { "kind": "at", "commit": live }, "checkId": "x" });
+    all.extend([
+        ("deletePreview", with_id(project(PA), A4)),
+        ("restorePreview", with_id(project(PA), A4)),
+        ("checkOutside", shown),
+        (
+            "checkCodeRefs",
+            json!({ "projectId": PA, "commit": live, "checkId": "x" }),
+        ),
+        ("head", json!({ "projectId": PA })),
+        ("counts", project(PA)),
+        ("chatNotices", json!({ "chatId": chat_no(0) })),
+    ]);
+    all
 }
 
 fn frame(id: usize, method: &str, params: &Value) -> Value {
@@ -65,7 +85,9 @@ async fn t20_agent_processes_reach_no_method() {
     let mut c = w.chat_client().await;
     let (chat, _, _) = clone_chat(w.d(), &mut c, &world).await;
     let mut a = w.client().await;
-    let methods = all_methods(&live);
+    let mut methods = all_methods(&live);
+    methods.extend(new_methods(&live));
+    methods.push(("cancelCheck", json!({ "checkId": "x" })));
     let mut hello_first = vec![hello_frame()];
     let numbered = methods.iter().enumerate();
     hello_first.extend(numbered.map(|(k, (name, params))| frame(k + 2, name, params)));
@@ -141,7 +163,9 @@ async fn t21_no_such_tool() {
         assert!(text.contains("unknown tool"), "{name}: {text}");
         let list = text.split("the tools are ").nth(1).expect("the list");
         let list = list.split('"').next().expect("its end");
-        assert!(!list.contains("memory"), "{name}: {list}");
+        assert!(!list.contains("memory."), "{name}: {list}");
+        let tail = "run_shell, finish_task, memory_open and memory_applied";
+        assert!(list.ends_with(tail), "{name}: {list}");
     }
     for request in w.tt.model_requests() {
         let declared = request.body["tools"].to_string();
@@ -406,6 +430,12 @@ async fn t30_a_closed_connection() {
         tree.old_tomb(&format!("PA/tombstones/{}", nth('d', k)));
     }
     let lab = trusted("closed", &tree);
+    put_chat(
+        &lab.home,
+        &chat_no(0),
+        PA,
+        &[opened_as("t-1", "held", None)],
+    );
     let spy = lab.spy();
     let opts = Opts {
         git: Some(spy.located()),
@@ -436,7 +466,9 @@ async fn t30_a_closed_connection() {
     assert_eq!(all["items"].as_array().map(Vec::len), Some(21));
 
     let mut ends = Vec::new();
-    let methods = all_methods(&w.head().to_string());
+    let now = w.head();
+    let mut methods = all_methods(&now.to_string());
+    methods.extend(new_methods(&now.to_string()));
     for (method, params) in methods.clone() {
         let mut a = w.client().await;
         let step = format!("called memory.{method}");
@@ -458,6 +490,7 @@ async fn t30_a_closed_connection() {
     let cancelled = methods.iter();
     let cancelled = cancelled.map(|(m, _)| format!("ended memory.{m} cancelled"));
     assert_eq!(ends, cancelled.collect::<Vec<_>>());
+    assert_eq!(w.live(), now.to_string(), "none of them changed anything");
     w.stop().await;
 }
 
@@ -474,6 +507,11 @@ async fn t31_more_is_a_number() {
     assert_eq!(history["more"], json!(false));
     let deleted = a.ok("deleted", project(PA)).await;
     assert_eq!(deleted["more"], json!(false));
+    let chat = a.chat(&chat_folder(w.lab())).await;
+    let notices = a.ok("chatNotices", json!({ "chatId": chat })).await;
+    assert_eq!(notices["more"], json!(0));
+    let counts = a.ok("counts", project(PA)).await;
+    assert!(counts.get("more").is_none(), "it leaves nothing out");
     let new = mv().with(|t| t.edit(&format!("PA/nodes/{A4}"), |n| n.pinned = true));
     w.outside(&mv(), &new);
     let change = a.ok("outsideChange", json!({})).await;

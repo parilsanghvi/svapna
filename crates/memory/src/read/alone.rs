@@ -44,6 +44,14 @@ pub(crate) struct Subject<'a> {
 }
 
 impl<'a> Subject<'a> {
+    /// For reads that hold no lock between them.
+    pub(super) fn free(commit: CommitId, job: Job<'a>) -> Self {
+        Self {
+            commit,
+            job: RefCell::new(job),
+        }
+    }
+
     fn new(reader: &'a MemoryReader, commit: CommitId, stance: Stance, under: &Under) -> Self {
         let job = Job::new(reader, commit, stance, under.deadline);
         Self {

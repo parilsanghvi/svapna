@@ -1,4 +1,4 @@
-//! Project memory on the wire (M4 WT, ST, RD, OC, ER), and M2's size limits for the app.
+//! Project memory on the wire (M4 WT, ST, RD, OC, WR, OP, CC, CN, ER), and M2's size limits for the app.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -1068,7 +1068,7 @@ pub struct MemoryOutsideChangeResult {
     pub last: Option<String>,
     /// What `live` holds now.
     pub live: MemoryLive,
-    /// The files that differ, by path; at most 1,000.
+    /// The files that differ, the user scope's first, then by path; at most 1,000.
     pub files: Vec<MemoryOutsideEntry>,
     /// How many files after these were left out.
     pub more: u32,
@@ -1111,6 +1111,591 @@ pub struct MemoryOutsideFileResult {
     pub binary: bool,
     /// The two versions differ only in their line ends.
     pub line_endings_only: bool,
+}
+
+/// Params of `memory.checkOutside` (M4 OC5, OC6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCheckOutsideParams {
+    /// `live` as the user was shown it.
+    pub live: MemoryLive,
+    /// `last` as the user was shown it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+    /// The app's own name for this check: 1 to 64 ASCII letters, digits or `-`.
+    pub check_id: String,
+}
+
+/// Result of `memory.checkOutside`: what accepting the change would be refused for (M4 OC5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCheckOutsideResult {
+    /// What is wrong, at most 200.
+    pub problems: Vec<MemoryProblem>,
+    /// How many problems were left out.
+    pub more: u32,
+}
+
+/// Params of `memory.create` (M4 OP1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCreateParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memory it becomes.
+    pub scope: MemoryScope,
+    /// The memory of that scope it goes under, or `root`.
+    pub parent: String,
+    /// What the user typed.
+    pub draft: MemoryDraft,
+}
+
+/// Params of `memory.edit` (M4 OP2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryEditParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+    /// Every value as the user sees it, changed or not; `kind` is the stored one.
+    pub draft: MemoryDraft,
+}
+
+/// Params of `memory.pin` (M4 OP3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryPinParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+    /// What the pin becomes.
+    pub pinned: bool,
+}
+
+/// The new links of one memory or root (M4 OP4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRelink {
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id; `root` for the root.
+    pub id: String,
+    /// All its links, in order; at most 30.
+    pub links: Vec<MemoryLink>,
+}
+
+/// Params of `memory.relink` (M4 OP4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRelinkParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// 1 to 50, each memory once.
+    pub changes: Vec<MemoryRelink>,
+}
+
+/// Params of `memory.group` (M4 OP5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryGroupParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memories.
+    pub scope: MemoryScope,
+    /// The memory or `root` whose entries are moved.
+    pub from: String,
+    /// The new memory's title.
+    pub title: String,
+    /// The new memory's summary.
+    pub summary: String,
+    /// When an agent should open the new memory.
+    pub open_when: String,
+    /// 1 to 20 memories that `from` links to with `open`.
+    pub entries: Vec<String>,
+}
+
+/// Params of `memory.deletePreview` (M4 OP6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryDeletePreviewParams {
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+}
+
+/// Result of `memory.deletePreview` (M4 OP6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryDeletePreviewResult {
+    /// The commit it was read at.
+    pub commit: String,
+    /// The links the delete removes, as in `memory.node`; at most 200.
+    pub linked_from: Vec<MemoryLinkedFrom>,
+    /// How many of those were left out.
+    pub linked_from_more: u32,
+    /// The memories only this one leads to, by id; at most 200.
+    pub orphans: Vec<MemoryRef>,
+    /// How many of those were left out.
+    pub orphans_more: u32,
+    /// Where the orphans would go, unless the user picks another place; absent with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_under: Option<String>,
+}
+
+/// What a delete does with the memories only the deleted one leads to (M4 OP7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum MemoryOrphans {
+    /// They stay, linked from another place.
+    Keep {
+        /// A memory of the scope, or `root`.
+        under: String,
+    },
+    /// They are deleted too.
+    Delete {
+        /// How many the user was shown there are.
+        count: u32,
+    },
+}
+
+/// Params of `memory.delete` (M4 OP7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryDeleteParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+    /// Needed when the delete leaves orphans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orphans: Option<MemoryOrphans>,
+}
+
+/// Params of `memory.restorePreview` (M4 OP8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRestorePreviewParams {
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+    /// The version's commit; the last `present` one when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+}
+
+/// A link a restored version had and can't have now (M4 OP8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryDroppedLink {
+    /// The target's id.
+    pub to: String,
+    /// How the two related.
+    pub rel: MemoryRel,
+    /// The title the target had when it was deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Result of `memory.restorePreview` (M4 OP8).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRestorePreviewResult {
+    /// The commit it was read at.
+    pub commit: String,
+    /// The version's commit.
+    pub from: String,
+    /// The version, without the dropped links.
+    pub draft: MemoryDraft,
+    /// The links whose targets are no longer memories.
+    pub dropped_links: Vec<MemoryDroppedLink>,
+    /// Whether the memory is deleted now.
+    pub deleted: bool,
+    /// For a deleted memory: what linked to it then and is still there, the nearest to the root first.
+    pub parents: Vec<MemoryRef>,
+}
+
+/// Params of `memory.restore` (M4 OP9).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRestoreParams {
+    /// The commit the view came from.
+    pub base: String,
+    /// Whose memory.
+    pub scope: MemoryScope,
+    /// Its id.
+    pub id: String,
+    /// The version's commit.
+    pub from: String,
+    /// What to store; `kind` is the version's.
+    pub draft: MemoryDraft,
+    /// For a deleted memory only: the memory of the scope it goes under, or `root`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+}
+
+/// Result of `memory.edit`, `memory.pin` and `memory.relink` (M4 WR4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryWritten {
+    /// The commit memory is at now.
+    pub commit: String,
+}
+
+/// Result of `memory.create`, `memory.group` and `memory.restore` (M4 WR4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryWrittenOne {
+    /// The commit memory is at now.
+    pub commit: String,
+    /// The memory that was made or restored.
+    pub id: String,
+}
+
+/// Result of `memory.delete` (M4 WR4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryWrittenMany {
+    /// The commit memory is at now.
+    pub commit: String,
+    /// The memories that were deleted, by id.
+    pub ids: Vec<String>,
+}
+
+/// Params of `memory.acknowledge` (M4 OP10, OC6); its result is `MemoryStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryAcknowledgeParams {
+    /// `live` as the user was shown it.
+    pub live: MemoryLive,
+    /// `last` as the user was shown it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+}
+
+/// Params of `memory.revert` (M4 OP11, OC6); its result is `MemoryStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRevertParams {
+    /// `live` as the user was shown it.
+    pub live: MemoryLive,
+    /// `last` as the user was shown it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<String>,
+}
+
+/// The state the user was shown (M4 OP12).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemorySeen {
+    /// Which state.
+    pub state: MemoryState,
+    /// Why, when `unavailable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_kind: Option<MemoryReasonKind>,
+}
+
+/// Params of `memory.startFresh` (M4 OP12); its result is `MemoryStatus`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryStartFreshParams {
+    /// What the user was shown.
+    pub seen: MemorySeen,
+}
+
+/// Params of `memory.recheck`: the empty object `{}` (M4 OP13); its result is `MemoryStatus`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MemoryRecheckParams {}
+
+/// Params of `memory.checkCodeRefs` (M4 CC1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCheckCodeRefsParams {
+    /// Whose memories.
+    pub project_id: String,
+    /// The commit the view shows; absent when nothing is accepted yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Only this memory, its symbols included.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The app's own name for this check: 1 to 64 ASCII letters, digits or `-`.
+    pub check_id: String,
+}
+
+/// What a checkout has of a code reference at its recorded commit (M2 ST6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryRefAtCommit {
+    /// Its path.
+    Present,
+    /// Not the commit.
+    CommitMissing,
+    /// The commit without the path.
+    PathMissing,
+    /// Not known.
+    Unchecked,
+}
+
+/// What a checkout has of a code reference at the tip (M2 ST6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryRefAtTip {
+    /// The reference has no branch, so there is no tip.
+    None,
+    /// Its path.
+    Present,
+    /// Not the path.
+    PathMissing,
+    /// Not known.
+    Unchecked,
+}
+
+/// What a checkout has of a code reference's symbol (M2 ST6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryRefSymbol {
+    /// The reference has none.
+    None,
+    /// It is there.
+    Present,
+    /// It is gone.
+    Missing,
+    /// The file changed, and only the memory's own check looks inside.
+    NotCheckedYet,
+    /// Not known.
+    Unchecked,
+}
+
+/// How one code reference stands (M4 CC2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRefState {
+    /// The memory's id.
+    pub id: String,
+    /// Which of the memory's code references, from 0.
+    pub index: u32,
+    /// Its path at its recorded commit.
+    pub at_commit: MemoryRefAtCommit,
+    /// Its path at the tip.
+    pub at_tip: MemoryRefAtTip,
+    /// Its symbol.
+    pub symbol: MemoryRefSymbol,
+    /// Which of `tips` it was checked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tip: Option<u32>,
+    /// Why a part of it is `unchecked`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<MemoryUncheckedCause>,
+    /// What it points at is gone.
+    pub stale: bool,
+    /// Its recorded commit isn't in this checkout.
+    pub commit_gone: bool,
+}
+
+/// A branch's newest commit (M4 CC2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRefTip {
+    /// The full ref name.
+    #[serde(rename = "ref")]
+    pub name: String,
+    /// The commit.
+    pub commit: String,
+}
+
+/// Result of `memory.checkCodeRefs` (M4 CC1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCheckCodeRefsResult {
+    /// The commit the memories were read at; absent when nothing is accepted yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// By the memory's id, then `index`.
+    pub refs: Vec<MemoryRefState>,
+    /// The tips `refs` names.
+    pub tips: Vec<MemoryRefTip>,
+}
+
+/// Params of `memory.cancelCheck` (M4 CC5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCancelCheckParams {
+    /// The check's own name, as the app gave it.
+    pub check_id: String,
+}
+
+/// Result of `memory.cancelCheck`: the empty object `{}` (M4 CC5).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MemoryCancelCheckResult {}
+
+/// Params of `memory.head` (M4 CC6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryHeadParams {
+    /// The project.
+    pub project_id: String,
+}
+
+/// Result of `memory.head` (M4 CC6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryHeadResult {
+    /// Absent on a detached HEAD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The commit the checkout is at.
+    pub commit: String,
+}
+
+/// Params of `memory.counts` (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCountsParams {
+    /// Whose memories.
+    pub scope: MemoryScope,
+}
+
+/// How many of the counted tasks did each thing with one memory (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCount {
+    /// The memory.
+    pub id: String,
+    /// Had it in their Memory section.
+    pub shown: u32,
+    /// Opened a memory that lists it.
+    pub listed: u32,
+    /// Opened it.
+    pub opened: u32,
+    /// Said it shaped their work.
+    pub declared: u32,
+}
+
+/// Result of `memory.counts` (M4 CN1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryCountsResult {
+    /// How many finished tasks were counted.
+    pub tasks: u32,
+    /// The memories they used, by id; one with no use is left out.
+    pub items: Vec<MemoryCount>,
+}
+
+/// Params of `memory.chatNotices` (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNoticesParams {
+    /// The chat.
+    pub chat_id: String,
+}
+
+/// What memory was when a task opened, when the user is told of it (M4 CN4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryNoticeState {
+    /// It was changed outside svapna; the task saw the last accepted commit.
+    Held,
+    /// The task ran without it.
+    Unavailable,
+}
+
+/// The reason of a task open whose read failed with memory itself still usable (M3 PN6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryReadFailed {
+    /// A read failed.
+    ReadFailed,
+}
+
+/// Why a task ran without memory (M4 CN4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum MemoryNoticeReason {
+    /// Memory was unavailable, for this reason.
+    Memory(MemoryReasonKind),
+    /// Its read failed.
+    Read(MemoryReadFailed),
+}
+
+/// One task that opened while memory was held or unavailable (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNotice {
+    /// The task.
+    pub task_id: String,
+    /// What memory was.
+    pub state: MemoryNoticeState,
+    /// Why, when `unavailable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_kind: Option<MemoryNoticeReason>,
+}
+
+/// Result of `memory.chatNotices` (M4 CN4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryChatNoticesResult {
+    /// The tasks, newest first.
+    pub notices: Vec<MemoryChatNotice>,
+    /// How many were left out.
+    pub more: u32,
 }
 
 #[cfg(test)]

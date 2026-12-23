@@ -34,10 +34,20 @@ fn t02_nothing_real() {
     assert_eq!(starts, 1);
 }
 
-/// T-M3-99 (MN2, MN8): the code of a task open and a run's section writes nothing and starts nothing, and only the run fills the section.
+/// T-M3-99 (MN2, MN8): the code that reads memory for a run, its tools' included, writes nothing and starts nothing, and only the run fills the section.
 #[test]
 fn t99_reads_only() {
-    let text = read(&krate("agent").join("src/memory.rs"));
+    let src = krate("agent").join("src");
+    let files = [
+        "memory.rs",
+        "memory/view.rs",
+        "memory/used.rs",
+        "memory/counts.rs",
+        "run/memory_tools.rs",
+        "tools/memory_open.rs",
+        "tools/memory_applied.rs",
+    ];
+    let text = files.map(|file| read(&src.join(file))).concat();
     for never in [
         ".write(",
         ".gc(",
@@ -65,6 +75,10 @@ fn t99_reads_only() {
             }
         }
     }
+    let tools = svapna_agent::tools::memory_declarations();
+    let tools = serde_json::to_value(tools).expect("json").to_string();
+    let named = tools.matches("\"name\":\"memory_").count();
+    assert_eq!(named, 2, "{tools}");
     users.sort();
     println!("{users:?}");
     assert!(

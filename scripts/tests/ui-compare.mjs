@@ -1,5 +1,6 @@
-// UI-3 (U3-01, U3-02, U3-18, U3-19): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit>
+// UI-3 (U3-01, U3-02, U3-18 to U3-20, U3-23, U3-36): a tip against its base commit. Start Vite on app/ of both, then: node ui-compare.mjs --playwright <dir> --base <url> --tip <url> --from <commit> [--dist <built app>]
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -10,6 +11,7 @@ const { values } = parseArgs({
     base: { type: "string" },
     tip: { type: "string" },
     from: { type: "string" },
+    dist: { type: "string" },
     only: { type: "string", default: "" },
   },
 });
@@ -55,6 +57,13 @@ function sources() {
       copy: show("app/src/model/copy.ts").split("\n"),
     };
   };
+  if (values.dist !== undefined) {
+    const name = "lucide-license.txt";
+    const built = readFileSync(join(values.dist, name), "utf8");
+    if (built !== readFileSync(join(root, "app/public", name), "utf8")) {
+      wrong.push(`the built ${name} is not the source's`);
+    }
+  }
   const [base, tip] = [at(values.from), at("HEAD")];
   for (const part of ["methods", "commands", "storage", "packages"]) {
     if (base[part] === undefined || base[part] !== tip[part]) {
@@ -73,13 +82,40 @@ function sources() {
   return wrong;
 }
 
-const named = (page, name, at = 0) =>
-  page.locator(".main").getByRole("button", { name, exact: true }).nth(at);
+// IC1's signs, which UI-3 hides from a screen reader or draws as icons.
+const SIGN = /^[▸▾✓×⚙⋯◧]\s*/u;
+const ONLY_SIGN = /^[▸▾✓×⚙⋯◧+]$/u;
 
-const press = (name, at) => ({
-  name: `${name} ${at ?? 0}`,
+const press = (name, at = 0) => ({
+  name: `${name} ${at}`,
   run: async (page) => {
-    await named(page, name, at).focus();
+    const look = () =>
+      page.evaluateHandle(
+        ([want, i]) => {
+          const all = [...document.querySelectorAll("button")].filter((b) => {
+            const label = b.getAttribute("aria-label") ?? b.textContent;
+            const said = label.trim().replace(/^[▸▾✓×⚙⋯◧]\s*/u, "");
+            return want.endsWith("…")
+              ? said.startsWith(want.slice(0, -1))
+              : said === want;
+          });
+          return all[i] ?? null;
+        },
+        [name, at],
+      );
+    let button = (await look()).asElement();
+    if (button === null) {
+      // The rows far from the view aren't drawn, so look again from the top.
+      await page.evaluate(() => {
+        document.querySelector(".rows")?.scrollTo(0, 0);
+      });
+      await page.waitForTimeout(300);
+      button = (await look()).asElement();
+    }
+    if (button === null) {
+      throw new Error(`no button ${name} ${at}`);
+    }
+    await button.focus();
     await page.keyboard.press("Enter");
   },
 });
@@ -114,7 +150,140 @@ const STATES = {
     keys("Escape"),
   ],
   "form-again": [press("Remove", 0), press("Edit", 0), press("Close")],
+  chat: [
+    press("More for svapna"),
+    keys("Escape"),
+    press("Ask"),
+    keys("ArrowDown"),
+    keys("Escape"),
+    press("Allow once Y"),
+    press("Details"),
+  ],
+  shell: [press("Deny N")],
+  "check-ask": [press("Allow once Y")],
+  init: [press("No N")],
+  running: [press("Remove"), press("Stop")],
+  stopped: [],
+  table: [
+    press("Discard"),
+    keys("Escape"),
+    press("Discard"),
+    press("Cancel"),
+    press("Read 1 file, Searched once"),
+  ],
+  notices: [press("Acknowledge"), press("Dismiss")],
+  "many-notices": [press("Copy"), press("Dismiss")],
+  empty: [],
+  deleted: [],
+  held: [press("Open settings")],
+  installing: [],
+  installed: [press("Details")],
+  setup: [press("Skip")],
+  "setup-waiting": [],
+  onboarding: [press("Stop")],
+  "onboarding-limit": [],
+  draft: [press("Review the draft")],
+  gate: [],
+  "gate-judge": [],
+  "gate-card": [press("Keep working")],
+  "gate-card-far": [press("The checks still fail…")],
+  "gate-strip": [
+    press("Tests passed…"),
+    press("Tests passed…"),
+    press("Usage"),
+    press("Tests not run…"),
+  ],
+  review: [press("Tests and check config…"), press("Keep in the private copy")],
+  "review-inspect": [],
+  "review-open": [press("Bring back")],
+  "review-whole": [],
+  "review-failed": [],
+  "review-running": [],
+  "review-folded": [],
+  "review-left-out": [],
+  delete: [press("Cancel")],
+  key: [press("Save key"), keys("Escape")],
+  died: [],
+  "connect-error": [press("Try again")],
+  "project-question": [keys("Escape")],
+  "auto-notice": [press("Not now")],
 };
+
+// U3-20, U3-23: the dialogs and the live permission card keep their place and look, light and dark.
+const LOOKS = {
+  chat: "[data-ask-live]",
+  shell: "[data-ask-live]",
+  "check-ask": "[data-ask-live]",
+  init: "[data-ask-live]",
+  delete: "dialog[open]",
+  key: "dialog[open]",
+  died: "dialog[open]",
+  "connect-error": "dialog[open]",
+  "project-question": "dialog[open]",
+  "auto-notice": "dialog[open]",
+};
+
+function lookOf(selector) {
+  const root = document.querySelector(selector);
+  if (root === null) {
+    return [];
+  }
+  return [root, ...root.querySelectorAll("h2, p, button, input, pre")].map(
+    (el) => {
+      const { left, top, width, height } = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      const look = [
+        "border-top",
+        "border-right",
+        "border-bottom",
+        "border-left",
+        "border-radius",
+        "box-shadow",
+        "padding",
+        "color",
+        "background-color",
+        "font-size",
+        "font-weight",
+      ].map((k) => css.getPropertyValue(k));
+      return {
+        what: `${el.tagName} ${el.textContent.slice(0, 30)}`,
+        box: [left, top, width, height],
+        look: look.join(" | "),
+      };
+    },
+  );
+}
+
+async function looks(browser, url, state, colorScheme) {
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    colorScheme,
+    locale: "en-GB",
+    timezoneId: "UTC",
+  });
+  const page = await context.newPage();
+  await page.goto(`${url}/preview/index.html?s=${state}`);
+  await page.locator(LOOKS[state]).waitFor();
+  await page.waitForTimeout(900);
+  const got = await page.evaluate(lookOf, LOOKS[state]);
+  await context.close();
+  return got;
+}
+
+function sameLook(base, tip) {
+  if (base.length === 0 || base.length !== tip.length) {
+    return [`${base.length} elements at base, ${tip.length} at tip`];
+  }
+  return base.flatMap((b, i) => {
+    const t = tip[i];
+    const moved = b.box.some((v, k) => Math.abs(v - t.box[k]) > 1);
+    return b.what === t.what && b.look === t.look && !moved
+      ? []
+      : [
+          `${b.what}:\n    base ${b.box} ${b.look}\n    tip  ${t.box} ${t.look}`,
+        ];
+  });
+}
 
 // What a screen reader is given, in order. A paragraph and a plain box read the same, so only their text counts.
 async function heard(cdp) {
@@ -126,12 +295,16 @@ async function heard(cdp) {
     const role = node.role?.value ?? "";
     let inside = group;
     if (!node.ignored && !skipped.includes(role)) {
-      const name = node.name?.value ?? "";
+      const name = (node.name?.value ?? "").replace(SIGN, "").trim();
       const states = (node.properties ?? [])
         .filter((p) => !["url", "labelledby", "describedby"].includes(p.name))
         .map((p) => `${p.name}=${p.value.value ?? ""}`)
         .sort();
       const text = role === "StaticText";
+      const sign = text && ONLY_SIGN.test((node.name?.value ?? "").trim());
+      if (sign || (text && name === "")) {
+        return;
+      }
       lines.push(
         [
           role,
@@ -167,9 +340,16 @@ const focused = (page) =>
       el.getAttribute("aria-label") ??
       el.labels?.[0]?.textContent ??
       el.textContent;
-    const same = [...document.querySelectorAll(el.tagName)].indexOf(el);
-    return `${el.tagName} ${el.type ?? ""} ${label.trim()} #${same}`;
+    const same = [
+      ...document.querySelectorAll("button, input, textarea, a, [tabindex]"),
+    ].indexOf(el);
+    const said = label.trim().replace(/^[▸▾✓×⚙⋯◧]\s*/u, "");
+    return `${el.tagName} ${el.type ?? ""} ${said} #${same}`;
   });
+
+// The one difference of size UI-3 means: many notices under the status line scroll in a box, so more rows of the chat are drawn.
+const NO_SCROLL_BOX =
+  ".status-notices { max-height: none !important; overflow: visible !important }";
 
 async function walk(browser, url, state, [width, height]) {
   const context = await browser.newContext({
@@ -180,16 +360,25 @@ async function walk(browser, url, state, [width, height]) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   const got = { trees: {}, focus: [] };
+  // Without this a review diff is drawn only near the screen, and one on that edge comes and goes from run to run.
+  await page.addInitScript(() => delete window.IntersectionObserver);
+  await page.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.append(style);
+    });
+  }, NO_SCROLL_BOX);
   await page.goto(`${url}/preview/index.html?s=${state}`);
-  await page.locator(".main h1").first().waitFor();
   await page.waitForTimeout(900);
   got.trees.start = await heard(cdp);
   await page.evaluate(() => document.activeElement?.blur());
   const seen = new Set();
   for (let i = 0; i < 400; i++) {
     await page.keyboard.press("Tab");
+    await page.waitForTimeout(60);
     const now = await focused(page);
-    if (now === "body" || seen.has(now)) {
+    if (seen.has(now)) {
       break;
     }
     seen.add(now);
@@ -262,6 +451,17 @@ try {
       console.log(
         `${found.length === 0 ? "SAME" : "FAIL"} ${label}: ${base.focus.length} stops, ${base.trees.start.length} lines`,
       );
+      wrong.push(...found.map((f) => `${label}, ${f}`));
+    }
+    for (const scheme of state in LOOKS ? ["light", "dark"] : []) {
+      const [base, tip] = await Promise.all(
+        [values.base, values.tip].map((url) =>
+          looks(browser, url, state, scheme),
+        ),
+      );
+      const found = sameLook(base, tip);
+      const label = `${state}, look in ${scheme}`;
+      console.log(`${found.length === 0 ? "SAME" : "FAIL"} ${label}`);
       wrong.push(...found.map((f) => `${label}, ${f}`));
     }
   }

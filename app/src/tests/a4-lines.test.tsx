@@ -130,7 +130,7 @@ async function chatWith(
 function toolLine(text: string): HTMLButtonElement {
   return must(
     Array.from(
-      document.querySelectorAll<HTMLButtonElement>(".row.tool .tool-line"),
+      document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
     ).find((b) => b.textContent.includes(text)),
   );
 }
@@ -228,13 +228,9 @@ describe("L: lines for judged actions", () => {
       }));
       await openFolds();
       const b = must(
-        document.querySelector<HTMLButtonElement>(
-          ".row.tool.blocked .tool-line",
-        ),
+        document.querySelector<HTMLButtonElement>(".row.tool.blocked .fold"),
       );
-      expect(b.textContent.replace(/^[▸▾]\s*/u, "")).toBe(
-        "Blocked: Zq-sendingDataOut",
-      );
+      expect(b.textContent.trim()).toBe("Blocked: Zq-sendingDataOut");
       expect(b.getAttribute("aria-expanded")).toBe("false");
       await click(b);
       const detail = must(must(b.parentElement).querySelector(".tool-detail"));
@@ -278,7 +274,7 @@ describe("L: lines for judged actions", () => {
       ],
     );
     expect(foldLines()).toEqual(["Ran 1 command · 1 blocked"]);
-    const fold = must(document.querySelector(".tool-group-line"));
+    const fold = must(document.querySelector(".tool-group .fold"));
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector(".row.tool.blocked")).toBeNull();
     await openFolds();
@@ -714,14 +710,33 @@ describe("Protocol and must-nots", () => {
     ).toEqual([
       "autoNotice.acknowledge",
       "gate.answer",
+      "memory.acknowledge",
+      "memory.cancelCheck",
+      "memory.chatNotices",
+      "memory.checkCodeRefs",
+      "memory.checkOutside",
+      "memory.counts",
+      "memory.create",
+      "memory.delete",
+      "memory.deletePreview",
       "memory.deleted",
+      "memory.edit",
       "memory.getStatus",
       "memory.graph",
+      "memory.group",
+      "memory.head",
       "memory.history",
       "memory.node",
       "memory.outsideChange",
       "memory.outsideFile",
+      "memory.pin",
+      "memory.recheck",
+      "memory.relink",
+      "memory.restore",
+      "memory.restorePreview",
+      "memory.revert",
       "memory.scopes",
+      "memory.startFresh",
       "memory.version",
       "onboarding.start",
       "permission.scriptText",
@@ -732,7 +747,7 @@ describe("Protocol and must-nots", () => {
       "review.diff",
       "rules.add",
       "rules.list",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's nine
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),

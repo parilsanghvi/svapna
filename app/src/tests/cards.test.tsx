@@ -16,6 +16,7 @@ import {
   conn,
   disconnected,
   ev,
+  faceOf,
   foldLines,
   note,
   openChat,
@@ -245,7 +246,7 @@ function button(name: RegExp): HTMLButtonElement {
 function openAll(): void {
   for (let i = 0; i < 100; i += 1) {
     const b = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (b === null) {
       return;
@@ -344,7 +345,7 @@ describe("P1: when a card shows", () => {
     expect(slots[at - 1]?.querySelector(".row.tool")?.textContent).toContain(
       "Running a command…",
     );
-    const fold = slots[at - 2]?.querySelector(".tool-group-line");
+    const fold = slots[at - 2]?.querySelector(".tool-group .fold");
     expect(fold?.getAttribute("aria-expanded")).toBe("false");
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
@@ -356,9 +357,7 @@ describe("P1: when a card shows", () => {
     openAll();
     const open = Array.from(document.querySelectorAll(".row-slot"));
     const inside = open.filter((x) => x.classList.contains("in-group"));
-    expect(inside.map((x) => x.textContent.trim())).toEqual([
-      "▸ list . (3 entries)",
-    ]);
+    expect(inside.map(faceOf)).toEqual(["[chevron-right] list . (3 entries)"]);
     expect(
       open.filter((x) => x.textContent.includes("Running a command…")),
     ).toHaveLength(1);
@@ -541,7 +540,7 @@ describe("P1: when a card shows", () => {
       ]);
       const slots = Array.from(document.querySelectorAll(".row-slot"));
       expect(slots.at(-1)?.textContent).toContain("Running a command…");
-      expect(slots.at(-2)?.querySelector(".tool-group-line")).not.toBeNull();
+      expect(slots.at(-2)?.querySelector(".tool-group .fold")).not.toBeNull();
       expect(folded()).toEqual([line]);
       expect(
         Array.from(document.querySelectorAll(".row-slot"))
@@ -1632,7 +1631,9 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(document.querySelector(".ask-undo")).toBeNull();
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
-      document.querySelector(".tool-group-line")?.getAttribute("aria-expanded"),
+      document
+        .querySelector(".tool-group .fold")
+        ?.getAttribute("aria-expanded"),
     ).toBe("true");
   });
 
@@ -2116,7 +2117,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two and M4 PR1's nine", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 PR1's nine, M4 PR2's 17 and M4 PR3's two", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2161,6 +2162,25 @@ describe("L4, N1, N5", () => {
         "memory.deleted",
         "memory.outsideChange",
         "memory.outsideFile",
+        "memory.checkOutside",
+        "memory.create",
+        "memory.edit",
+        "memory.pin",
+        "memory.relink",
+        "memory.group",
+        "memory.deletePreview",
+        "memory.delete",
+        "memory.restorePreview",
+        "memory.restore",
+        "memory.acknowledge",
+        "memory.revert",
+        "memory.startFresh",
+        "memory.recheck",
+        "memory.checkCodeRefs",
+        "memory.cancelCheck",
+        "memory.head",
+        "memory.counts",
+        "memory.chatNotices",
       ].sort(),
     );
   });

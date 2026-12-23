@@ -232,6 +232,7 @@ describe("U1-38 when the line shows (PL1)", () => {
     ).toBeTruthy();
     const between = all.filter(
       (e) =>
+        (e.matches("button") || text(e) !== "") &&
         !l.contains(e) &&
         !e.contains(bar) &&
         !bar.contains(e) &&

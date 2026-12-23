@@ -1,6 +1,7 @@
 // TF2, TF3, TR3: a tool group's one line, a button that opens and closes it; its rows are the virtualiser's own rows.
 import { memo } from "react";
 import type { ToolGroup } from "../model/fold";
+import { Fold } from "./parts/Fold";
 
 export const ToolGroupLine = memo(
   function ToolGroupLine({
@@ -14,16 +15,13 @@ export const ToolGroupLine = memo(
   }) {
     return (
       <div className="row tool-group">
-        <button
-          type="button"
-          className="tool-line tool-group-line"
-          onClick={() => {
+        <Fold
+          open={open}
+          onToggle={() => {
             onToggle(group.id);
           }}
-          aria-expanded={open}
-        >
-          <span className="caret">{open ? "▾" : "▸"}</span> {group.line}
-        </button>
+          line={group.line}
+        />
       </div>
     );
   },

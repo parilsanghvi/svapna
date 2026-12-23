@@ -1,19 +1,24 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
 import { AutoNoticeCard } from "./AutoNotice";
+import { useFadeOnArrival, useLiveSpan } from "./arrivals";
 import { CopyButton, WorkspaceLine } from "./Workspace";
 import { Sidebar, StatusLine, chatTitle } from "./Chrome";
-import { Composer } from "./Composer";
+import { Composer, QueuedList } from "./Composer";
 import { DraftForm } from "./DraftForm";
 import { HeldConfigLine } from "./HeldConfig";
 import { OnboardingBar, SetupCard } from "./Onboarding";
+import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
+import { Notice } from "./parts/Notice";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
+import { useSidebarFrame } from "./slide";
 import { Announcer } from "./Live";
 
 const GIT_WARNING: Record<string, string> = {
@@ -33,6 +38,16 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     store,
     (s) => s.views[chatId]?.queueNotice ?? false,
   );
+  const pane = useRef<HTMLElement>(null);
+  const span = useLiveSpan(store, chatId);
+  const held = useAppState(store, (s) => {
+    const config = s.projectConfigs[info?.projectId ?? ""];
+    return config !== undefined && config.status.state !== "ok";
+  });
+  useFadeOnArrival(span, queueNotice, () =>
+    pane.current?.querySelector(".before-composer > .notice:not(.held-line)"),
+  );
+  useFadeOnArrival(span, held, () => pane.current?.querySelector(".held-line"));
   const connected = useAppState(store, (s) => s.connection === "connected");
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   const installing = useAppState(store, () => store.installing(chatId));
@@ -76,7 +91,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
   }
 
   return (
-    <section className="chat">
+    <section ref={pane} className="chat">
       <header className="chat-header">
         <div className="chat-header-inner">
           {onboarding ? (
@@ -84,7 +99,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
               {ONBOARDING_COPY.chat}
             </h1>
           ) : (
-            <h1 className="sr-only">
+            <h1 className="sr-only" tabIndex={-1}>
               <Escaped text={chatTitle(info)} oneLine />
             </h1>
           )}
@@ -95,8 +110,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             <Escaped text={info?.folder ?? ""} oneLine />
           </span>
           {info !== undefined && (
-            <button
-              type="button"
+            <Button
               className="new-here"
               aria-label="Another chat in this folder"
               title="New chat in this folder (Ctrl+Shift+N)"
@@ -105,8 +119,8 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
                 void store.newChatIn(info.folder);
               }}
             >
-              +
-            </button>
+              <Icon name="plus" />
+            </Button>
           )}
           {warning !== undefined && (
             <span className="header-notice">
@@ -116,22 +130,17 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           <WorkspaceLine store={store} chatId={chatId} />
         </div>
       </header>
-      {queueNotice && (
-        <div className="notice">
-          Queued messages for this chat couldn't be read and were set aside.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+      <ChatRows store={store} chatId={chatId} />
+      <div className="before-composer">
+        {queueNotice && (
+          <Notice
+            onDismiss={() => {
               store.dismissQueueNotice(chatId);
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
-      <ChatRows store={store} chatId={chatId} />
-      <div className="below-rows">
+            Queued messages for this chat couldn't be read and were set aside.
+          </Notice>
+        )}
         {info !== undefined && (
           <HeldConfigLine
             store={store}
@@ -140,6 +149,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           />
         )}
         <SetupCard store={store} chatId={chatId} />
+        {!onboarding && <QueuedList store={store} chatId={chatId} />}
+      </div>
+      <div className="below-rows">
         {info !== undefined && onboarding ? (
           <OnboardingBar
             store={store}
@@ -172,16 +184,15 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
         {START_COPY.title}
       </h1>
       <p>{START_COPY.line}</p>
-      <button
-        type="button"
-        className="primary"
+      <Button
+        kind="primary"
         disabled={!connected}
         onClick={() => {
           void store.newChat();
         }}
       >
         New chat <span className="hint">Ctrl+N</span>
-      </button>
+      </Button>
     </div>
   );
 }
@@ -196,24 +207,15 @@ export function App({ store }: { store: AppStore }) {
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
 
-  const [hidden, setHidden] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const focusLost = useRef(false);
-  const toggleSidebar = useRef(() => {
-    focusLost.current =
-      document.querySelector(".sidebar")?.contains(document.activeElement) ===
-      true;
-    setHidden((was) => !was);
-  }).current;
-  // UI-1 SB3: focus that was in the sidebar goes to the composer, or the view's heading.
-  useLayoutEffect(() => {
-    if (hidden && focusLost.current) {
-      document
-        .querySelector<HTMLElement>(".composer textarea, .main h1[tabindex]")
-        ?.focus();
-    }
-    focusLost.current = false;
-  }, [hidden]);
+  const view = useAppState(store, (s) =>
+    s.mainView.kind === "chat"
+      ? `chat:${s.openChatId ?? ""}`
+      : `${s.mainView.kind}:${s.mainView.projectId}`,
+  );
+  const side = useSidebarFrame(view);
+  const toggleSidebar = useRef(side.toggle);
+  toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
   const page = settings !== null || form !== null;
@@ -249,7 +251,7 @@ export function App({ store }: { store: AppStore }) {
       ) {
         e.preventDefault();
         if (!e.repeat && document.querySelector("dialog[open]") === null) {
-          toggleSidebar();
+          toggleSidebar.current();
         }
         return;
       }
@@ -271,38 +273,44 @@ export function App({ store }: { store: AppStore }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store, toggleSidebar]);
+  }, [store]);
 
   return (
-    <div className={hidden ? "app no-sidebar" : "app"}>
+    <div className={side.shown && !side.over ? "app" : "app no-sidebar"}>
+      <div ref={side.mark} className="rem-mark" aria-hidden="true" />
       <Announcer store={store} />
-      {!hidden && (
+      {side.over && (
+        <div ref={side.layer} className="under-sidebar" onClick={side.close} />
+      )}
+      {side.shown && (
         <Sidebar
+          ref={side.nav}
           store={store}
+          over={side.over}
+          onClose={side.close}
+          onChosen={side.chosen}
           collapsed={collapsed}
           setCollapsed={setCollapsed}
         />
       )}
-      <main className="main">
-        {connection === "reconnecting" && (
-          <div className="banner">Reconnecting…</div>
-        )}
+      <main className="main" inert={side.over}>
+        {connection === "reconnecting" && <Notice>Reconnecting…</Notice>}
         {banner !== null && (
-          <div className="banner error">
+          <Notice
+            kind="problem"
+            onDismiss={() => {
+              store.dismissBanner();
+            }}
+          >
             {banner}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => {
-                store.dismissBanner();
-              }}
-            >
-              ×
-            </button>
-          </div>
+          </Notice>
         )}
         {deleteNotice !== null && (
-          <div className="banner">
+          <Notice
+            onDismiss={() => {
+              store.dismissDeleteNotice();
+            }}
+          >
             {deleteNotice.path === null ? (
               DELETE_COPY.later
             ) : (
@@ -317,16 +325,7 @@ export function App({ store }: { store: AppStore }) {
                 <CopyButton text={deleteNotice.path} />
               </>
             )}
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => {
-                store.dismissDeleteNotice();
-              }}
-            >
-              ×
-            </button>
-          </div>
+          </Notice>
         )}
         {settings !== null ? (
           <SettingsPage key={settings} store={store} projectId={settings} />
@@ -342,7 +341,13 @@ export function App({ store }: { store: AppStore }) {
           <ChatPane store={store} chatId={open} />
         )}
       </main>
-      <StatusLine store={store} hidden={hidden} onToggle={toggleSidebar} />
+      <StatusLine
+        store={store}
+        hidden={!side.shown}
+        covered={side.over}
+        narrow={side.narrow}
+        onToggle={side.toggle}
+      />
       <ConnectionCards store={store} />
       <KeyCard store={store} />
       <ProjectAskCard store={store} />

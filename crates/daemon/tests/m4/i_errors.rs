@@ -12,6 +12,7 @@ use crate::client::C;
 use crate::fixtures::*;
 use crate::h::snap;
 use crate::nodes::PA;
+use crate::q_counts::{chat_no, opened_as, put_chat};
 use crate::support::{encodings, holds};
 use crate::w::{Keys, Logged, Moved, Opts, W, alone, look_after};
 
@@ -171,7 +172,7 @@ async fn t137_no_secret_leaves() {
     w.stop().await;
 }
 
-/// Each PR1 method once with an answer and once refused.
+/// Each PR1 and PR3 method once with an answer and once refused.
 async fn both_ways(a: &mut C, w: &W) -> Vec<(String, String)> {
     let mut want = Vec::new();
     let live = json!({ "kind": "at", "commit": w.live() });
@@ -203,6 +204,14 @@ async fn both_ways(a: &mut C, w: &W) -> Vec<(String, String)> {
         ("outsideChange", json!({ "after": 7 }), "invalidParams"),
         ("outsideFile", file(&path(&format!("PA/nodes/{A2}"))), "ok"),
         ("outsideFile", file("NODE-TEXT"), "unknownPath"),
+        ("counts", project(PA), "ok"),
+        ("counts", project("NODE-TEXT"), "unknownProject"),
+        ("chatNotices", json!({ "chatId": chat_no(0) }), "ok"),
+        (
+            "chatNotices",
+            json!({ "chatId": chat_no(1) }),
+            "unknownChat",
+        ),
     ] {
         let got = a.call(&format!("memory.{method}"), params).await;
         assert_eq!(
@@ -228,6 +237,8 @@ async fn t163_t164_messages_and_lines() {
     w.outside(&tree, &new);
     let mut a = w.client().await;
     a.ok("getStatus", json!({})).await;
+    let task = [opened_as("t-1", "held", None)];
+    put_chat(&w.lab().home, &chat_no(0), PA, &task);
     let before = snap(&w.lab().home);
     let lines = log.lines("memory method").len();
     let want = both_ways(&mut a, &w).await;

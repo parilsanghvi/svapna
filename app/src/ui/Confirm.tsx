@@ -1,5 +1,7 @@
 // The inline confirmation a destructive action asks once (P2.6 T4, O9 R4).
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { Button } from "./parts/Button";
+import { Panel } from "./parts/Panel";
 
 export function Confirm({
   label,
@@ -42,7 +44,7 @@ export function Confirm({
       if (
         e.key !== "Escape" ||
         e.isComposing ||
-        document.querySelector('[role="menu"]') !== null
+        document.querySelector('[role="menu"], .sidebar.over') !== null
       ) {
         return;
       }
@@ -55,26 +57,21 @@ export function Confirm({
     };
   }, []);
   return (
-    <div className="task-confirm" role="alertdialog" aria-label={label}>
+    <Panel
+      kind="needs"
+      className="confirm"
+      role="alertdialog"
+      aria-label={label}
+    >
       <p>{text}</p>
       <div className="actions">
-        <button
-          type="button"
-          className="danger"
-          disabled={disabled}
-          onClick={onConfirm}
-        >
+        <Button kind="danger" disabled={disabled} onClick={onConfirm}>
           {confirm}
-        </button>
-        <button
-          ref={cancelButton}
-          type="button"
-          className="ghost"
-          onClick={onClose}
-        >
+        </Button>
+        <Button ref={cancelButton} kind="ghost" onClick={onClose}>
           {cancel}
-        </button>
+        </Button>
       </div>
-    </div>
+    </Panel>
   );
 }

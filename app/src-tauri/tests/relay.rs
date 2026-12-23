@@ -1746,8 +1746,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window.len(), relay.len());
     assert_eq!(
         relay.len(),
-        42,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's nine memory methods"
+        61,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 28 memory methods"
     );
     for m in [
         "permission.answer",
@@ -1809,7 +1809,7 @@ async fn t_p26_52_nothing_held_while_disconnected() {
     );
 }
 
-/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's nine methods and answers as the daemon does; a method of a later part, the push itself and a misspelt one are refused.
+/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's 28 methods and answers as the daemon does; the push itself and a misspelt one are refused.
 #[tokio::test]
 async fn t_m4_22_memory_methods() {
     let d = D::start("m4r22");
@@ -1822,19 +1822,92 @@ async fn t_m4_22_memory_methods() {
     let mut version = node.clone();
     version["commit"] = json!("ab".repeat(32));
     let live = json!({ "kind": "absent" });
+    let base = loop {
+        let status = raw.call("memory.getStatus", json!({})).await;
+        if status["result"]["state"] != "starting" {
+            break status["result"]["commit"].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(base.is_string(), "memory started");
+    let draft = json!({
+        "title": "Small commits", "kind": "userPreference", "summary": "s", "openWhen": "w", "links": [],
+        "codeRefs": [], "pinned": false, "body": "",
+    });
+    let with = |params: &Value, more: &Value| {
+        let mut params = params.clone();
+        for (key, value) in more.as_object().expect("an object") {
+            params[key] = value.clone();
+        }
+        params
+    };
+    let mut item = node.clone();
+    item["links"] = json!([]);
+    let relink = json!({ "base": base, "changes": [item] });
+    let group = json!({
+        "base": base, "scope": { "kind": "user" }, "from": "root", "title": "t", "summary": "s", "openWhen": "w",
+        "entries": ["q1w2e3r4"],
+    });
+    let create = with(
+        &user,
+        &json!({ "base": base, "parent": "root", "draft": draft }),
+    );
     for (m, p, answers) in [
         ("getStatus", json!({}), true),
         ("scopes", json!({}), true),
         ("graph", user.clone(), true),
         ("node", node.clone(), false),
-        ("history", node, false),
+        ("history", node.clone(), false),
         ("version", version, false),
-        ("deleted", user, true),
+        ("deleted", user.clone(), true),
+        ("counts", user, true),
         ("outsideChange", json!({}), false),
         ("outsideFile", json!({ "live": live, "path": "x" }), false),
+        (
+            "checkOutside",
+            json!({ "live": live, "checkId": "c" }),
+            false,
+        ),
+        (
+            "edit",
+            with(&node, &json!({ "base": base, "draft": draft })),
+            false,
+        ),
+        (
+            "pin",
+            with(&node, &json!({ "base": base, "pinned": true })),
+            false,
+        ),
+        ("relink", relink, false),
+        ("group", group, false),
+        ("deletePreview", node.clone(), false),
+        ("delete", with(&node, &json!({ "base": base })), false),
+        ("restorePreview", node.clone(), false),
+        (
+            "restore",
+            with(
+                &node,
+                &json!({ "base": base, "from": base, "draft": draft }),
+            ),
+            false,
+        ),
+        ("acknowledge", json!({ "live": live }), false),
+        ("revert", json!({ "live": live }), false),
+        ("startFresh", json!({ "seen": { "state": "ok" } }), false),
+        ("recheck", json!({}), true),
+        ("cancelCheck", json!({ "checkId": "c" }), true),
+        ("create", create.clone(), true),
     ] {
         let m = format!("memory.{m}");
         let via = r.relay.request(&m, p.clone()).await;
+        if m == "memory.create" {
+            let made = via.expect("a new memory");
+            let node = json!({ "scope": { "kind": "user" }, "id": made["id"] });
+            let read = raw.call("memory.node", node).await;
+            assert_eq!(read["result"]["commit"], made["commit"], "{read}");
+            assert_eq!(read["result"]["node"]["title"], "Small commits", "{read}");
+            continue;
+        }
         let direct = raw.call(&m, p).await;
         assert_eq!(via.is_ok(), answers, "{m}: {direct}");
         match via {
@@ -1849,33 +1922,7 @@ async fn t_m4_22_memory_methods() {
             }
         }
     }
-    for m in [
-        "checkOutside",
-        "create",
-        "edit",
-        "pin",
-        "relink",
-        "group",
-        "deletePreview",
-        "delete",
-        "restorePreview",
-        "restore",
-        "acknowledge",
-        "revert",
-        "startFresh",
-        "recheck",
-        "checkCodeRefs",
-        "cancelCheck",
-        "head",
-        "counts",
-        "chatNotices",
-        "status",
-        "gc",
-        "write",
-        "Graph",
-        "graph ",
-        "",
-    ] {
+    for m in ["status", "gc", "write", "Graph", "graph ", ""] {
         let m = format!("memory.{m}");
         let e = r.relay.request(&m, json!({})).await.expect_err(&m);
         assert_eq!(
@@ -1884,9 +1931,24 @@ async fn t_m4_22_memory_methods() {
             "{m:?}"
         );
     }
+    let unknown = json!({ "projectId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a", "checkId": "c" });
+    for m in ["memory.checkCodeRefs", "memory.head"] {
+        let e = r.relay.request(m, unknown.clone()).await.expect_err(m);
+        assert_eq!(e.code, -32602, "{m}");
+        assert_eq!(e.data, Some(json!({ "reason": "unknownProject" })), "{m}");
+    }
+    let m = "memory.chatNotices";
+    let f = F0::new("m4r22");
+    let chat = self::create(&r, &f.repo).await;
+    let answer = r.relay.request(m, json!({ "chatId": chat })).await;
+    assert_eq!(answer.expect(m), json!({ "notices": [], "more": 0 }));
+    let nobody = json!({ "chatId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a" });
+    let e = r.relay.request(m, nobody).await.expect_err(m);
+    assert_eq!(e.code, -32602, "{m}");
+    assert_eq!(e.data, Some(json!({ "reason": "unknownChat" })), "{m}");
     let listed = svapna_app_lib::relay::ALLOWED_METHODS;
     let memory = listed.iter().filter(|m| m.starts_with("memory."));
-    assert_eq!(memory.count(), 9);
+    assert_eq!(memory.count(), 28);
 }
 
 /// T-M4-23 (M4 SV2, M4-A6): while a memory method is held, the relay and the daemon answer everything else.

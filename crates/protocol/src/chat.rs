@@ -288,6 +288,31 @@ pub enum TaskClosedAs {
     Abandoned,
 }
 
+/// Whose memory a finished task names: the user's, or its chat's project's (M3 DV1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskMemoryScope {
+    /// The user's.
+    User,
+    /// The project's.
+    Project,
+}
+
+/// A memory the agent said shaped its work on a finished task (M3 DV1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskMemory {
+    /// The memory.
+    pub id: String,
+    /// Whose it is.
+    pub scope: TaskMemoryScope,
+    /// Its title when the agent said so; absent when svapna couldn't read it or can't show it (M3 DV2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
 /// Whether the task's checks ran (P2.5 C1, O3 P1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -897,6 +922,12 @@ pub enum ChatEvent {
         /// The task's review level and why; present exactly when it has a commit (O6 D1, P1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         review: Option<TaskReview>,
+        /// The memories the agent said shaped its work, in the order it did; absent for none (M3 DV1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memories: Option<Vec<TaskMemory>>,
+        /// How many more there were; absent for none (M3 DV1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memories_more: Option<u32>,
     },
     /// A task's changes were discarded: the discard's commit point (P2.5 X4).
     TaskDiscarded {

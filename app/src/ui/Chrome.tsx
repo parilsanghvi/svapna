@@ -17,7 +17,10 @@ import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
-import { Menu } from "./Menu";
+import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
+import { Menu } from "./parts/Menu";
+import { Notice } from "./parts/Notice";
 
 const STATE_LABEL: Record<string, string> = {
   running: "working",
@@ -38,7 +41,7 @@ export function chatTitle(info: SidebarEntry["info"] | undefined): string {
 
 type MenuFrom = "row" | "button";
 
-// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its ⋯ button.
+// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its More button.
 function RowMenu({
   store,
   chatId,
@@ -195,16 +198,42 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
   return groups.sort((a, b) => b.latest.localeCompare(a.latest));
 }
 
+// UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
+function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
+  if (e.key !== "Tab") {
+    return;
+  }
+  const stops = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>("button:enabled"),
+  ];
+  const [from, to] = e.shiftKey
+    ? [stops[0], stops.at(-1)]
+    : [stops.at(-1), stops[0]];
+  if (document.activeElement === from) {
+    e.preventDefault();
+    to?.focus();
+  }
+}
+
 export function Sidebar({
+  ref,
   store,
+  over,
+  onClose,
+  onChosen,
   collapsed,
   setCollapsed,
 }: {
+  ref: (el: HTMLElement) => () => void;
   store: AppStore;
+  over: boolean;
+  onClose: () => void;
+  onChosen: () => void;
   collapsed: ReadonlySet<string>;
   setCollapsed: (collapsed: ReadonlySet<string>) => void;
 }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
+  const finished = useAppState(store, (s) => s.finished);
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
@@ -236,17 +265,34 @@ export function Sidebar({
   }, []);
   const groups = groupsOf(sidebar);
   return (
-    <nav className="sidebar" aria-label="Chats">
-      <button
-        type="button"
-        className="new-chat"
-        disabled={!connected}
-        onClick={() => {
-          void store.newChat();
-        }}
-      >
-        New chat <span className="hint">Ctrl+N</span>
-      </button>
+    <nav
+      ref={ref}
+      className={over ? "sidebar over" : "sidebar"}
+      aria-label="Chats"
+      onKeyDown={over ? wrapTab : undefined}
+    >
+      <div className="sidebar-head">
+        <Button
+          className="new-chat"
+          disabled={!connected}
+          onClick={() => {
+            void store.newChat();
+          }}
+        >
+          New chat <span className="hint">Ctrl+N</span>
+        </Button>
+        {over && (
+          <Button
+            kind="ghost"
+            className="sidebar-close"
+            aria-label={SIDEBAR_COPY.close}
+            title={SIDEBAR_COPY.close}
+            onClick={onClose}
+          >
+            <Icon name="x" />
+          </Button>
+        )}
+      </div>
       <ul onKeyDown={moveFocus}>
         {groups.map((group) => {
           const name = folderName(group.path);
@@ -255,13 +301,18 @@ export function Sidebar({
           return (
             <li
               key={group.projectId}
-              className="chat-group"
+              ref={keepFocus}
+              className={
+                group.entries.some((e) => e.info.chatId === open)
+                  ? "chat-group holds-open"
+                  : "chat-group"
+              }
               data-project={group.projectId}
             >
               <div className="group-head">
-                <button
-                  type="button"
-                  className="group-toggle ghost"
+                <Button
+                  kind="ghost"
+                  className="group-toggle"
                   title={group.path}
                   aria-expanded={!shut}
                   onClick={() => {
@@ -274,30 +325,29 @@ export function Sidebar({
                     setCollapsed(next);
                   }}
                 >
-                  <span className="group-caret" aria-hidden="true">
-                    {shut ? "▸" : "▾"}
-                  </span>
+                  <Icon name={shut ? "chevron-right" : "chevron-down"} />
                   <span className="group-name">
                     <Escaped text={name} />
                   </span>
-                </button>
-                <button
-                  type="button"
-                  className="group-settings ghost"
+                </Button>
+                <Button
+                  kind="ghost"
+                  className="group-settings"
                   aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
                   title={`${SETTINGS_COPY.title}${escapedText(name)}`}
                   aria-current={
                     settings === group.projectId ? "page" : undefined
                   }
                   onClick={() => {
+                    onChosen();
                     store.openSettings(group.projectId);
                   }}
                 >
-                  ⚙
-                </button>
-                <button
-                  type="button"
-                  className="new-here ghost"
+                  <Icon name="settings" />
+                </Button>
+                <Button
+                  kind="ghost"
+                  className="new-here"
                   aria-label={`New chat in ${name}`}
                   title={`New chat in ${folderName(newestFolder)}`}
                   disabled={!connected}
@@ -305,8 +355,8 @@ export function Sidebar({
                     void store.newChatIn(newestFolder);
                   }}
                 >
-                  +
-                </button>
+                  <Icon name="plus" />
+                </Button>
               </div>
               {!shut && (
                 <ul className="group-chats">
@@ -322,12 +372,12 @@ export function Sidebar({
                         className={isOpen ? "chat-item open" : "chat-item"}
                         data-chat={info.chatId}
                       >
-                        <button
-                          type="button"
+                        <Button
                           className={isOpen ? "chat-row open" : "chat-row"}
                           title={info.folder}
                           aria-current={isOpen ? "page" : undefined}
                           onClick={() => {
+                            onChosen();
                             store.openChat(info.chatId);
                           }}
                           onContextMenu={(e) => {
@@ -335,8 +385,19 @@ export function Sidebar({
                             setMenu({ chatId: info.chatId, from: "row" });
                           }}
                         >
-                          <span className="chat-folder chat-title">
-                            <Escaped text={title} />
+                          <span className="chat-line">
+                            {finished[info.chatId] === true && (
+                              <>
+                                <span className="finished-dot">
+                                  <span className="sr-only">
+                                    {SIDEBAR_COPY.finished}
+                                  </span>
+                                </span>{" "}
+                              </>
+                            )}
+                            <span className="chat-folder chat-title">
+                              <Escaped text={title} />
+                            </span>
                           </span>
                           <span className="chat-meta">
                             <span className="chat-created">
@@ -362,11 +423,11 @@ export function Sidebar({
                               )
                             )}
                           </span>
-                        </button>
+                        </Button>
                         <span className="row-actions">
-                          <button
-                            type="button"
-                            className="row-more ghost"
+                          <Button
+                            kind="ghost"
+                            className="row-more"
                             aria-label={SIDEBAR_COPY.more(title)}
                             aria-haspopup="menu"
                             aria-expanded={menu?.chatId === info.chatId}
@@ -378,8 +439,8 @@ export function Sidebar({
                               );
                             }}
                           >
-                            ⋯
-                          </button>
+                            <Icon name="ellipsis" />
+                          </Button>
                         </span>
                         {menu?.chatId === info.chatId && (
                           <RowMenu
@@ -441,18 +502,18 @@ export function RulesLine({
   const evidence = useAppState(store, (s) => s.autoAvailability !== "off");
   if (status.state === "unreadable") {
     return (
-      <div className="notice rules">
+      <Notice kind="problem" stacked className="rules">
         {RULES_COPY.unreadableBefore}
         <code>
           <Escaped text={status.file} />
         </code>
         {RULES_COPY.unreadableAfter}
-      </div>
+      </Notice>
     );
   }
   const stale = ack?.phase === "stale";
   return (
-    <div className="notice rules">
+    <Notice kind="needs" stacked className="rules">
       {RULES_COPY.changedBefore}
       <code>
         <Escaped text={project} />
@@ -486,17 +547,16 @@ export function RulesLine({
         ))}
       </ul>
       {stale && <div>{RULES_COPY.again}</div>}
-      <button
-        type="button"
+      <Button
         disabled={!connected || (ack !== undefined && ack.phase !== "idle")}
         onClick={() => {
           void store.acknowledge(status.projectId);
         }}
       >
         {RULES_COPY.acknowledge}
-      </button>
+      </Button>
       {ack?.error != null && <div className="rules-error">{ack.error}</div>}
-    </div>
+    </Notice>
   );
 }
 
@@ -512,10 +572,14 @@ const CONNECTION_LABEL: Record<string, string> = {
 export function StatusLine({
   store,
   hidden,
+  covered,
+  narrow,
   onToggle,
 }: {
   store: AppStore;
   hidden: boolean;
+  covered: boolean;
+  narrow: boolean;
   onToggle: () => void;
 }) {
   const connection = useAppState(store, (s) => s.connection);
@@ -533,110 +597,115 @@ export function StatusLine({
   const waiting = useAppState(store, () => store.waitingElsewhere().length);
   const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
+  const calls =
+    gemini === undefined
+      ? null
+      : `${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`;
+  const version =
+    daemon === null ? null : `daemon ${daemon.daemonVersion.semver}`;
+  const folder =
+    dataFolder === null || dataFolder.isDefault
+      ? null
+      : escapedText(dataFolder.path);
+  // UI-3 NL5: what a narrow line drops or cuts stays in its tooltip.
+  const whole = [
+    calls,
+    version !== null && `${version} (${daemon?.daemonVersion.buildId ?? ""})`,
+    folder !== null && `Data folder: ${folder}`,
+  ].filter((part) => typeof part === "string");
   return (
-    <footer className="statusbar">
-      <div className="status-line">
-        <button
-          type="button"
-          className="sidebar-toggle ghost"
+    <footer className="statusbar" inert={covered}>
+      <div
+        className={narrow ? "status-line narrow" : "status-line"}
+        title={narrow ? whole.join("\n") : undefined}
+      >
+        <Button
+          kind="ghost"
+          className="sidebar-toggle"
           aria-label={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
           title={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
           onClick={onToggle}
         >
-          ◧
-        </button>
+          <Icon name="panel-left" />
+        </Button>
         {hidden && waiting > 0 && (
-          <button
-            type="button"
-            className="waiting-chats ghost"
+          <Button
+            kind="ghost"
+            className="waiting-chats"
             onClick={() => {
               store.openWaitingElsewhere();
             }}
           >
             {SIDEBAR_COPY.waiting(waiting)}
-          </button>
+          </Button>
         )}
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
         </span>
-        {daemon !== null && (
-          <span title={daemon.daemonVersion.buildId}>
-            {`daemon ${daemon.daemonVersion.semver}`}
+        {version !== null && (
+          <span
+            className="version"
+            title={narrow ? undefined : daemon?.daemonVersion.buildId}
+          >
+            {version}
           </span>
         )}
-        {gemini !== undefined && (
-          <span>
-            {`${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`}
-          </span>
-        )}
-        {dataFolder !== null && !dataFolder.isDefault && (
-          <span className="badge" title={dataFolder.path}>
-            Data folder: {dataFolder.path}
+        {calls !== null && <span className="usage">{calls}</span>}
+        {folder !== null && (
+          <span className="badge" title={narrow ? undefined : folder}>
+            Data folder: {folder}
           </span>
         )}
       </div>
-      {Object.values(rules).map((r) => (
-        <RulesLine key={r.projectId} store={store} status={r} />
-      ))}
-      {Object.keys(rules).length > 0 && (
-        <div className="rules-hardening">{RULES_COPY.hardening}</div>
-      )}
-      {Object.keys(configs)
-        .filter((projectId) => projectId !== named)
-        .map((projectId) => (
-          <HeldConfigLine
-            key={projectId}
-            store={store}
-            projectId={projectId}
-            place="status"
-          />
+      <div className="status-notices">
+        {Object.values(rules).map((r) => (
+          <RulesLine key={r.projectId} store={store} status={r} />
         ))}
-      {notice === "olderDaemonBusy" && (
-        <div className="notice">
-          An older svapna daemon is busy, so the app uses it as is until its
-          answers finish.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+        {Object.keys(rules).length > 0 && (
+          <div className="rules-hardening">{RULES_COPY.hardening}</div>
+        )}
+        {Object.keys(configs)
+          .filter((projectId) => projectId !== named)
+          .map((projectId) => (
+            <HeldConfigLine
+              key={projectId}
+              store={store}
+              projectId={projectId}
+              place="status"
+            />
+          ))}
+        {notice === "olderDaemonBusy" && (
+          <Notice
+            onDismiss={() => {
               store.dismissNotice();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
-      {notice === "daemonClosesWithApp" && (
-        <div className="notice">
-          Windows kept svapna's daemon tied to this app, so it will close when
-          the app closes.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+            An older svapna daemon is busy, so the app uses it as is until its
+            answers finish.
+          </Notice>
+        )}
+        {notice === "daemonClosesWithApp" && (
+          <Notice
+            onDismiss={() => {
               store.dismissNotice();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
-      {warning !== null && (
-        <div className="notice">
-          {warning.unreadable
-            ? "config.toml couldn't be read, so every setting uses its default."
-            : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+            Windows kept svapna's daemon tied to this app, so it will close when
+            the app closes.
+          </Notice>
+        )}
+        {warning !== null && (
+          <Notice
+            onDismiss={() => {
               store.dismissConfigWarning();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
+            {warning.unreadable
+              ? "config.toml couldn't be read, so every setting uses its default."
+              : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
+          </Notice>
+        )}
+      </div>
     </footer>
   );
 }

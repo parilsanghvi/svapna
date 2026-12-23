@@ -349,7 +349,7 @@ function divider(at = 0): HTMLElement {
 }
 
 function lineOf(b: Element): string {
-  return text(b).replace(/^[▸▾]\s*/u, "");
+  return text(b);
 }
 
 function parts(): HTMLElement[] {
@@ -737,7 +737,7 @@ describe("V3: each task's strip, the judge, then the agent", () => {
       {},
       [...START, done("t1", { gate: gateOf({ layers: judged(j) }) })],
     );
-    const strip = must(card().querySelector(".gate-strip"));
+    const strip = must(card().querySelector(".fold.inline"));
     expect(text(strip)).toContain(COPY.G9.testsPassed);
     const order = [
       strip,
@@ -779,7 +779,7 @@ describe("V3: each task's strip, the judge, then the agent", () => {
       done("t1", { checks: "noneRan", gate: null }),
     ]);
     expect(text(card())).toContain("No checks ran");
-    expect(card().querySelector(".gate-strip")).toBeNull();
+    expect(card().querySelector(".fold.inline")).toBeNull();
   });
 
   test("T-O9-110 the whole card in order: svapna's statements, each task, then what it asks (E2, N8)", async () => {
@@ -805,7 +805,7 @@ describe("V3: each task's strip, the judge, then the agent", () => {
         done("t2", { gate: gateOf({ layers: judged("Second verdict.") }) }),
       ],
     );
-    const strips = Array.from(card().querySelectorAll(".gate-strip"));
+    const strips = Array.from(card().querySelectorAll(".fold.inline"));
     expect(strips).toHaveLength(2);
     const order = [
       exact(card(), COPY.V2),
@@ -2516,7 +2516,7 @@ describe("Hygiene and copy", () => {
       ],
     );
     await readAll();
-    await click(must(card().querySelector(".gate-strip")));
+    await click(must(card().querySelector(".fold.inline")));
     const raw =
       /zq-model|rv1|\bmodified\b|\binspect\b|\bapprove\b|disputed|minimum\b(?<!review minimum)|reviewCard|keep\b/;
     expect(shownText()).not.toMatch(raw);

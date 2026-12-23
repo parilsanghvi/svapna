@@ -618,6 +618,7 @@ These are for M2, M3 and M4. `svapna-memory` depends on `svapna-store`, `svapna-
 - **I3 Reads.** Every read and `check_live()` takes a deadline and can be given up without harming the reader. If no answer is ready when the deadline passes, zero included, the call returns `notNow { reason: deadline }`, and the state doesn't change.
   - `trusted_commit() -> Option<CommitId>`: `live` when `ok`, `last` when `held`.
   - `read_tree(commit) -> Tree`.
+  - `tree_view(commit) -> impl TreeView` (W5's view over one commit, read through E1 under E5's caps).
   - `read_node(commit, scope, id) -> NodeFile`.
   - `read_bench(commit, scope, id) -> NodeFile`.
   - `read_tombstones(commit, scope) -> Vec<Tombstone>`.
@@ -984,6 +985,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR29** A failed `gc` leaves memory `ok` and is logged. Nothing but H3's repair follows it before the next scheduled run (H1).
 - **MR30** K6 also removes `packed-refs.new` (K6).
 - **MR32** A check that was given up says so, with the read's own error (X3a).
+- **MR33** `tree_view(commit)` gives M4 the view that W5's hook gets, over one commit and with no lock held between its reads. M4 builds M2's `new_refs` and its own change sets from it (I3, W5; M4 WR3, OC5).
 - **MR35** After a `gc` that exits with an error, each rejected ref is tested, and those whose commit can't be read whole are dropped; then `gc` runs once more. Kept refs and `live` are never dropped, and a slow or cancelled test drops nothing (H3; M1-P5 (b), Paril 22 Dec).
 - **MR36** `read_tree` of a commit that isn't trusted lists an unreadable file with no size; the trusted commit is unchanged (E2, E4; M4 OC1).
 - **MR37** K6 also removes `gc.pid.lock` (K6).

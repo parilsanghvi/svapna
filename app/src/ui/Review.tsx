@@ -37,6 +37,9 @@ import { escapedText } from "../model/escape";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { GateStrip } from "./Gate";
+import { Button } from "./parts/Button";
+import { Fold } from "./parts/Fold";
+import { Panel } from "./parts/Panel";
 
 type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
@@ -141,14 +144,9 @@ function Diff({
         <>
           <div className="ask-count">
             {REVIEW_COPY.secret}{" "}
-            <button
-              type="button"
-              className="ghost"
-              disabled={!connected}
-              onClick={onShow}
-            >
+            <Button kind="ghost" disabled={!connected} onClick={onShow}>
               {REVIEW_COPY.show}
-            </button>
+            </Button>
           </div>
           {diff.error !== null && <div className="ask-error">{diff.error}</div>}
         </>
@@ -181,22 +179,21 @@ const File = memo(function File({
   const diff = useAppState(store, (s) => s.reviewDiffs[cardId]?.get(path));
   return (
     <li>
-      <button
-        type="button"
-        className="tool-line"
-        aria-expanded={open}
-        onClick={() => {
+      <Fold
+        open={open}
+        onToggle={() => {
           store.toggleReviewFile(chatId, cardId, sectionId, path);
         }}
+        line={
+          <>
+            <code>
+              <Escaped text={path} oneLine />
+            </code>
+            {" · "}
+            {pathStatusCopy(status)}
+          </>
+        }
       >
-        <span className="caret">{open ? "▾" : "▸"}</span>{" "}
-        <code>
-          <Escaped text={path} oneLine />
-        </code>
-        {" · "}
-        {pathStatusCopy(status)}
-      </button>
-      {open && (
         <div className="review-diff">
           <Diff
             diff={diff ?? QUEUED}
@@ -206,7 +203,7 @@ const File = memo(function File({
             }}
           />
         </div>
-      )}
+      </Fold>
     </li>
   );
 });
@@ -240,25 +237,26 @@ const Section = memo(function Section({
   }
   return (
     <div className="review-section">
-      <button
-        type="button"
-        className="tool-line"
-        aria-expanded={open}
-        onClick={() => {
+      <Fold
+        open={open}
+        onToggle={() => {
           store.toggleReviewSection(chatId, cardId, part.id);
         }}
+        line={items.join(" · ")}
+        between={
+          <>
+            {" "}
+            {part.flagged && part.id !== WHOLE_CHANGE && !read && (
+              <div className="review-flagged">{REVIEW_COPY.flagged}</div>
+            )}
+            {part.omitted > 0 && toOpen && (
+              <div className="review-flagged">
+                {REVIEW_COPY.notListed(part.omitted)}
+              </div>
+            )}
+          </>
+        }
       >
-        <span className="caret">{open ? "▾" : "▸"}</span> {items.join(" · ")}
-      </button>
-      {part.flagged && part.id !== WHOLE_CHANGE && !read && (
-        <div className="review-flagged">{REVIEW_COPY.flagged}</div>
-      )}
-      {part.omitted > 0 && toOpen && (
-        <div className="review-flagged">
-          {REVIEW_COPY.notListed(part.omitted)}
-        </div>
-      )}
-      {open && (
         <ul>
           {part.paths.map((change) => (
             <File
@@ -271,7 +269,7 @@ const Section = memo(function Section({
             />
           ))}
         </ul>
-      )}
+      </Fold>
     </div>
   );
 });
@@ -425,18 +423,17 @@ function Pending({
     });
   };
   return (
-    <div
+    <Panel
+      kind="needs"
       className={
-        choice === null
-          ? "row gate-card review-card"
-          : "row gate-card review-card pending"
+        choice === null ? "row review-card" : "row review-card pending"
       }
       role="group"
       aria-label={escapedText(title)}
       data-card={row.id}
       tabIndex={-1}
     >
-      <h2 className="card-title">
+      <h2 className="panel-title">
         <Escaped text={title} oneLine />
       </h2>
       {row.reasons.length > 0 && (
@@ -482,30 +479,28 @@ function Pending({
       {unlisted > 0 && <p>{REVIEW_COPY.notListed(unlisted)}</p>}
       {working && <p>{REVIEW_COPY.running}</p>}
       <div className="actions">
-        <button
-          type="button"
-          className="primary"
+        <Button
+          kind="primary"
           disabled={disabled || left.length > 0}
           onClick={() => {
             answer("bringBack");
           }}
         >
           {REVIEW_COPY.bringBack}
-        </button>
-        <button
-          type="button"
-          className="ghost"
+        </Button>
+        <Button
+          kind="ghost"
           disabled={disabled}
           onClick={() => {
             answer("keep");
           }}
         >
           {REVIEW_COPY.keep}
-        </button>
+        </Button>
       </div>
       <p className="ask-count">{REVIEW_COPY.changes}</p>
       {sent?.error != null && <div className="ask-error">{sent.error}</div>}
-    </div>
+    </Panel>
   );
 }
 

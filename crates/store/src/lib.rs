@@ -38,8 +38,8 @@ pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};
 pub use jsonl::{SCHEMA_VERSION, torn_path};
 pub use project::{
-    AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Planned, Project, ProjectResolver,
-    Resolution, ResolveError, Unwritten, canonical_path,
+    AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
+    ProjectResolver, Resolution, ResolveError, Unwritten, canonical_path,
 };
 pub use queue::{ChatQueue, QueueEntry};
 pub use store::{STALE_TEMP_AGE, Store};

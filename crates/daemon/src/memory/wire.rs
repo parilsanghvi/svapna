@@ -3,8 +3,8 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use svapna_memory::{
-    Action, Actor, Author, CommitId, EntryState, Kind, Limit, Link, LiveRef, NodeFile, NodeId, Rel,
-    Scope, Source,
+    Action, Actor, Author, CodeRef, CommitId, EntryState, Kind, Limit, Link, LiveRef, NodeFile,
+    NodeId, Rel, Scope, Source,
 };
 use svapna_protocol::{
     MemoryAction, MemoryActor, MemoryAuthor, MemoryCap, MemoryCodeRef, MemoryEvidence, MemoryItem,
@@ -100,7 +100,7 @@ pub(super) fn rel_out(rel: Rel) -> MemoryRel {
     }
 }
 
-fn kind_out(kind: Kind) -> MemoryKind {
+pub(super) fn kind_out(kind: Kind) -> MemoryKind {
     match kind {
         Kind::Index => MemoryKind::Index,
         Kind::UserPreference => MemoryKind::UserPreference,
@@ -157,6 +157,17 @@ pub(super) fn links_out(links: &[Link]) -> Vec<MemoryLink> {
         .collect()
 }
 
+pub(super) fn code_refs_out(code_refs: Vec<CodeRef>) -> Vec<MemoryCodeRef> {
+    let code_refs = code_refs.into_iter();
+    let code_ref_out = |code_ref: CodeRef| MemoryCodeRef {
+        path: code_ref.path,
+        symbol: code_ref.symbol,
+        branch: code_ref.branch,
+        commit: code_ref.commit,
+    };
+    code_refs.map(code_ref_out).collect()
+}
+
 pub(super) fn item_out(scope: &Scope, node: &NodeFile) -> MemoryItem {
     MemoryItem {
         id: node.id.to_string(),
@@ -186,16 +197,7 @@ pub(super) fn node_out(scope: &Scope, node: NodeFile) -> MemoryNode {
         summary: node.summary,
         open_when: node.open_when,
         links: links_out(&node.links),
-        code_refs: node
-            .code_refs
-            .into_iter()
-            .map(|code_ref| MemoryCodeRef {
-                path: code_ref.path,
-                symbol: code_ref.symbol,
-                branch: code_ref.branch,
-                commit: code_ref.commit,
-            })
-            .collect(),
+        code_refs: code_refs_out(node.code_refs),
         pinned: node.pinned,
         protected: node.protected,
         author,

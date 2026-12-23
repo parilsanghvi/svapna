@@ -8,7 +8,7 @@ use svapna_memory::{Action, Kind, NodeFile};
 use crate::build::{Files, nth, opens};
 use crate::client::C;
 use crate::fixtures::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, put, remove_folder};
 use crate::nodes::{PA, ROOT_USER, Rng, with_line};
 use crate::w::{Moved, Opts, W, until};
 
@@ -96,7 +96,7 @@ async fn t41_t42_unavailable() {
         ),
         (
             "repo-gone",
-            |lab| std::fs::remove_dir_all(lab.repo()).expect("remove"),
+            |lab| remove_folder(&lab.repo()),
             json!({ "kind": "repoMissing" }),
         ),
         (

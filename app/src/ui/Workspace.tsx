@@ -19,6 +19,7 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { announce } from "./Live";
+import { Button } from "./parts/Button";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -59,8 +60,8 @@ export function CopyButton({ text }: { text: string }) {
     };
   }, [said]);
   return (
-    <button
-      type="button"
+    <Button
+      kind="link"
       className="copy"
       onClick={() => {
         const say = (words: string) => {
@@ -78,7 +79,7 @@ export function CopyButton({ text }: { text: string }) {
       }}
     >
       {said ?? WORKSPACE_COPY.copy}
-    </button>
+    </Button>
   );
 }
 
@@ -188,8 +189,8 @@ function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <div className="ws-line">
       {INSTALL_COPY.installing}{" "}
-      <button
-        type="button"
+      <Button
+        kind="link"
         className="ws-toggle"
         disabled={!connected || stopping}
         onClick={() => {
@@ -197,7 +198,7 @@ function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
         }}
       >
         {INSTALL_COPY.stop}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -287,6 +288,18 @@ export function WorkspaceLine({
     (s) => s.views[chatId]?.taskCommits ?? EMPTY,
   );
   const state = w?.state ?? listed;
+  const toggle = (className: string) => (
+    <Button
+      kind="link"
+      className={className}
+      aria-expanded={open}
+      onClick={() => {
+        setOpen(!open);
+      }}
+    >
+      {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
+    </Button>
+  );
   if (state === "preparing" && w?.stage === "installing") {
     return <Installing store={store} chatId={chatId} />;
   }
@@ -296,18 +309,21 @@ export function WorkspaceLine({
   const readOnly = readOnlyLine(state, w?.reason);
   if (readOnly !== null) {
     return (
-      <div className="ws-line read-only">
-        {readOnly}
-        {state !== "readOnly" &&
-          w?.message !== undefined &&
-          w.message !== null &&
-          w.message !== "" && (
-            <div className="ws-message">
-              <Escaped text={w.message} />
-            </div>
-          )}
-        {w?.install != null && <InstallOutcome r={w.install} readOnly />}
-      </div>
+      <>
+        <div className={open ? "ws-line read-only open" : "ws-line read-only"}>
+          {readOnly}
+          {state !== "readOnly" &&
+            w?.message !== undefined &&
+            w.message !== null &&
+            w.message !== "" && (
+              <div className="ws-message">
+                <Escaped text={w.message} />
+              </div>
+            )}
+          {w?.install != null && <InstallOutcome r={w.install} readOnly />}
+        </div>
+        {toggle("ws-toggle ws-peek")}
+      </>
     );
   }
   if (w?.kind !== "clone") {
@@ -322,7 +338,7 @@ export function WorkspaceLine({
       ? null
       : reportCopy(w.report.copied, w.report.deleted, w.report.bytes);
   return (
-    <div className="ws-line">
+    <div className={open ? "ws-line copy-line open" : "ws-line copy-line"}>
       <span>
         {"Working on a private copy"}
         {w.sourceBranch !== undefined && w.sourceBranch !== null && (
@@ -341,16 +357,7 @@ export function WorkspaceLine({
         )}
         {report !== null && ` · ${report}`}
       </span>{" "}
-      <button
-        type="button"
-        className="ws-toggle"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
-      </button>
+      {toggle("ws-toggle")}
       {w.install != null && <InstallOutcome r={w.install} readOnly={false} />}
       {open && <Details w={w} commits={commits} />}
     </div>

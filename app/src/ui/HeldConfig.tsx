@@ -13,6 +13,9 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
+import { Button } from "./parts/Button";
+import { Notice } from "./parts/Notice";
+import { Panel } from "./parts/Panel";
 import { CopyButton } from "./Workspace";
 
 function Value({
@@ -167,14 +170,13 @@ function OpenSettings({
   projectId: string;
 }) {
   return (
-    <button
-      type="button"
+    <Button
       onClick={() => {
         store.openSettings(projectId);
       }}
     >
       {HELD_CONFIG_COPY.open}
-    </button>
+    </Button>
   );
 }
 
@@ -206,18 +208,19 @@ export function HeldConfigLine({
       ? HELD_CONFIG_COPY.chatChanged
       : HELD_CONFIG_COPY.waits;
   return (
-    <div className={pane ? "notice held-line" : "notice held-config"}>
-      <span>
-        {unreadable
-          ? HELD_CONFIG_COPY.unreadableBefore
-          : HELD_CONFIG_COPY.changedBefore}
-        <code>
-          <Escaped text={project} />
-        </code>
-        {after}
-      </span>{" "}
-      <OpenSettings store={store} projectId={projectId} />
-    </div>
+    <Notice
+      kind={unreadable ? "problem" : "needs"}
+      className="held-line"
+      actions={<OpenSettings store={store} projectId={projectId} />}
+    >
+      {unreadable
+        ? HELD_CONFIG_COPY.unreadableBefore
+        : HELD_CONFIG_COPY.changedBefore}
+      <code>
+        <Escaped text={project} />
+      </code>
+      {after}
+    </Notice>
   );
 }
 
@@ -242,7 +245,7 @@ export function HeldConfig({
   );
   if (status.state === "unreadable") {
     return (
-      <div className="notice held-config">
+      <Panel kind="problem" className="held-config">
         {HELD_CONFIG_COPY.unreadableBefore}
         {name}
         {HELD_CONFIG_COPY.unreadableIn}
@@ -253,17 +256,19 @@ export function HeldConfig({
         <Problem problem={status.problem} />
         {HELD_CONFIG_COPY.unreadableAfter}
         <CopyButton text={status.file} />
-      </div>
+      </Panel>
     );
   }
   const groups = changeGroups(status.changes ?? []);
   const marked = groups.filter((g) => g.loosens || g.runs).length;
   const stale = ack?.stale?.hash === status.hash;
   return (
-    <div className="notice held-config">
-      {HELD_CONFIG_COPY.changedBefore}
-      {name}
-      {HELD_CONFIG_COPY.changedAfter}
+    <Panel kind="needs" className="held-config">
+      <div className="held-text">
+        {HELD_CONFIG_COPY.changedBefore}
+        {name}
+        {HELD_CONFIG_COPY.changedAfter}
+      </div>
       {groups.length > 1 && (
         <div className="held-count">
           {HELD_CONFIG_COPY.count(groups.length, marked)}
@@ -279,16 +284,17 @@ export function HeldConfig({
         </ul>
       )}
       {stale && <div>{HELD_CONFIG_COPY.again}</div>}
-      <button
-        type="button"
-        disabled={!connected || stale || ack?.busy === true}
-        onClick={() => {
-          void store.acknowledgeConfig(projectId);
-        }}
-      >
-        {HELD_CONFIG_COPY.acknowledge}
-      </button>
+      <div className="actions">
+        <Button
+          disabled={!connected || stale || ack?.busy === true}
+          onClick={() => {
+            void store.acknowledgeConfig(projectId);
+          }}
+        >
+          {HELD_CONFIG_COPY.acknowledge}
+        </Button>
+      </div>
       {ack?.error != null && <div className="rules-error">{ack.error}</div>}
-    </div>
+    </Panel>
   );
 }

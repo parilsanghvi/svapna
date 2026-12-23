@@ -1,4 +1,4 @@
-//! Memory on the wire (M4 WT, ER): T-M4-31, 34 and 159, from m4-memory-daemon-tests.md.
+//! Memory on the wire (M4 WT, ER): T-M4-31, 34, 156 and 159, from m4-memory-daemon-tests.md.
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use svapna_protocol as wire;
 use svapna_protocol::{
     MemoryCap, MemoryDeletedParams, MemoryDeletedResult, MemoryDraft, MemoryGetStatusParams,
     MemoryGraphParams, MemoryGraphResult, MemoryGuardCheck, MemoryHistoryParams,
@@ -218,6 +219,142 @@ fn t34_methods() {
     golden_less::<MemoryOutsideFileResult>(&lines, &[]);
 }
 
+/// T-M4-34 (CN1, CN4): what the use counts and a chat's notices ask and answer.
+#[test]
+fn t34_counts_and_notices() {
+    golden_less::<wire::MemoryCountsParams>(&json!({ "scope": pa() }), &[]);
+    let one = json!({ "id": "c5d6e7f8", "shown": 4, "listed": 3, "opened": 2, "declared": 1 });
+    golden_less::<wire::MemoryCount>(&one, &[]);
+    golden_less::<wire::MemoryCountsResult>(&json!({ "tasks": 50, "items": [one] }), &[]);
+    let chat = "0190a1b2-0000-7000-8000-000000000002";
+    golden_less::<wire::MemoryChatNoticesParams>(&json!({ "chatId": chat }), &[]);
+    let notice = json!({ "taskId": "t-1", "state": "unavailable", "reasonKind": "guardFailed" });
+    golden_less::<wire::MemoryChatNotice>(&notice, &["reasonKind"]);
+    golden::<wire::MemoryChatNotice>(&json!({ "taskId": "t-2", "state": "held" }));
+    let answer = json!({ "notices": [notice], "more": 1 });
+    golden_less::<wire::MemoryChatNoticesResult>(&answer, &[]);
+}
+
+/// T-M4-34 (WR, OP, OC5, OC6, CC): the changing and checking methods' params and answers.
+#[test]
+fn t34_methods_that_change_or_check() {
+    let live = json!({ "kind": "at", "commit": commit() });
+    let checked = json!({ "live": live, "last": commit(), "checkId": "c-1" });
+    golden_less::<wire::MemoryCheckOutsideParams>(&checked, &["last"]);
+    let found = json!({ "problems": [problem()], "more": 1 });
+    golden_less::<wire::MemoryCheckOutsideResult>(&found, &[]);
+    let shown = json!({ "live": live, "last": commit() });
+    golden_less::<wire::MemoryAcknowledgeParams>(&shown, &["last"]);
+    golden_less::<wire::MemoryRevertParams>(&shown, &["last"]);
+    let seen = json!({ "state": "unavailable", "reasonKind": "guardFailed" });
+    golden_less::<wire::MemorySeen>(&seen, &["reasonKind"]);
+    golden_less::<wire::MemoryStartFreshParams>(&json!({ "seen": seen }), &[]);
+    golden::<wire::MemoryRecheckParams>(&json!({}));
+
+    let code_ref = json!({ "path": "src/a.rs", "commit": "ab".repeat(20) });
+    let draft = json!({
+        "title": "Small commits", "kind": "userPreference", "summary": "s", "openWhen": "w",
+        "links": [{ "to": "c5d6e7f8", "rel": "conflicts" }], "codeRefs": [code_ref], "pinned": true, "body": "b\n",
+    });
+    let create = json!({ "base": commit(), "scope": pa(), "parent": "root", "draft": draft });
+    golden_less::<wire::MemoryCreateParams>(&create, &[]);
+    let edit = json!({ "base": commit(), "scope": pa(), "id": "c5d6e7f8", "draft": draft });
+    golden_less::<wire::MemoryEditParams>(&edit, &[]);
+    let pin = json!({ "base": commit(), "scope": pa(), "id": "c5d6e7f8", "pinned": false });
+    golden_less::<wire::MemoryPinParams>(&pin, &[]);
+    let item =
+        json!({ "scope": pa(), "id": "root", "links": [{ "to": "c5d6e7f8", "rel": "open" }] });
+    golden_less::<wire::MemoryRelink>(&item, &[]);
+    golden_less::<wire::MemoryRelinkParams>(&json!({ "base": commit(), "changes": [item] }), &[]);
+    let group = json!({
+        "base": commit(), "scope": pa(), "from": "root", "title": "Heading", "summary": "s", "openWhen": "w",
+        "entries": ["c5d6e7f8"],
+    });
+    golden_less::<wire::MemoryGroupParams>(&group, &[]);
+    golden_less::<wire::MemoryWritten>(&json!({ "commit": commit() }), &[]);
+    golden_less::<wire::MemoryWrittenOne>(&json!({ "commit": commit(), "id": "c5d6e7f8" }), &[]);
+    golden_less::<wire::MemoryWrittenMany>(
+        &json!({ "commit": commit(), "ids": ["c5d6e7f8"] }),
+        &[],
+    );
+}
+
+/// T-M4-34 (OP6 to OP9): what a delete and a restore ask and answer.
+#[test]
+fn t34_deletes_and_restores() {
+    let one = json!({ "scope": pa(), "id": "c5d6e7f8" });
+    golden_less::<wire::MemoryDeletePreviewParams>(&one, &[]);
+    let orphan =
+        json!({ "scope": pa(), "id": "h5h6h7h8", "title": "First", "projectPath": "E:\\work" });
+    let preview = json!({
+        "commit": commit(), "linkedFrom": [{ "from": { "scope": pa(), "id": "root" }, "rel": "open" }],
+        "linkedFromMore": 1, "orphans": [orphan], "orphansMore": 2, "keepUnder": "root",
+    });
+    golden_less::<wire::MemoryDeletePreviewResult>(&preview, &["keepUnder"]);
+    let keep = json!({ "kind": "keep", "under": "root" });
+    golden_less::<wire::MemoryOrphans>(&keep, &[]);
+    golden_less::<wire::MemoryOrphans>(&json!({ "kind": "delete", "count": 3 }), &[]);
+    let delete = json!({ "base": commit(), "scope": pa(), "id": "c5d6e7f8", "orphans": keep });
+    golden_less::<wire::MemoryDeleteParams>(&delete, &["orphans"]);
+
+    let asked = json!({ "scope": pa(), "id": "c5d6e7f8", "commit": commit() });
+    golden_less::<wire::MemoryRestorePreviewParams>(&asked, &["commit"]);
+    let dropped = json!({ "to": "t1t2t3t4", "rel": "open", "title": "Old" });
+    golden_less::<wire::MemoryDroppedLink>(&dropped, &["title"]);
+    let draft = json!({
+        "title": "Small commits", "kind": "index", "summary": "s", "openWhen": "w", "links": [], "codeRefs": [],
+        "pinned": false, "body": "",
+    });
+    let back = json!({
+        "commit": commit(), "from": commit(), "draft": draft, "droppedLinks": [dropped], "deleted": true,
+        "parents": [{ "scope": pa(), "id": "root" }],
+    });
+    golden_less::<wire::MemoryRestorePreviewResult>(&back, &[]);
+    let restore = json!({
+        "base": commit(), "scope": pa(), "id": "c5d6e7f8", "from": commit(), "draft": draft, "parent": "root",
+    });
+    golden_less::<wire::MemoryRestoreParams>(&restore, &["parent"]);
+}
+
+/// T-M4-34 (CC1, CC2, CC5, CC6): the code references' check, its cancel and a checkout's place.
+#[test]
+fn t34_code_references() {
+    let project = pa()["projectId"].clone();
+    let check =
+        json!({ "projectId": project, "commit": commit(), "id": "c5d6e7f8", "checkId": "c-1" });
+    golden_less::<wire::MemoryCheckCodeRefsParams>(&check, &["commit", "id"]);
+    let state = json!({
+        "id": "c5d6e7f8", "index": 1, "atCommit": "present", "atTip": "unchecked", "symbol": "notCheckedYet",
+        "tip": 0, "cause": "timedOut", "stale": false, "commitGone": false,
+    });
+    golden_less::<wire::MemoryRefState>(&state, &["tip", "cause"]);
+    let tip = json!({ "ref": "refs/heads/main", "commit": "ab".repeat(20) });
+    golden_less::<wire::MemoryRefTip>(&tip, &[]);
+    let checked = json!({ "commit": commit(), "refs": [state], "tips": [tip] });
+    golden_less::<wire::MemoryCheckCodeRefsResult>(&checked, &["commit"]);
+    golden_less::<wire::MemoryCancelCheckParams>(&json!({ "checkId": "c-1" }), &[]);
+    golden::<wire::MemoryCancelCheckResult>(&json!({}));
+    golden_less::<wire::MemoryHeadParams>(&json!({ "projectId": project }), &[]);
+    let head = json!({ "branch": "main", "commit": "ab".repeat(20) });
+    golden_less::<wire::MemoryHeadResult>(&head, &["branch"]);
+
+    let at_commit = ["present", "commitMissing", "pathMissing", "unchecked"];
+    let at_tip = ["none", "present", "pathMissing", "unchecked"];
+    let symbol = ["none", "present", "missing", "notCheckedYet", "unchecked"];
+    assert_eq!(union("MemoryRefAtCommit"), at_commit);
+    assert_eq!(union("MemoryRefAtTip"), at_tip);
+    assert_eq!(union("MemoryRefSymbol"), symbol);
+    for name in at_commit {
+        golden::<wire::MemoryRefAtCommit>(&json!(name));
+    }
+    for name in at_tip {
+        golden::<wire::MemoryRefAtTip>(&json!(name));
+    }
+    for name in symbol {
+        golden::<wire::MemoryRefSymbol>(&json!(name));
+    }
+}
+
 /// The names of a generated union, or the fields of a generated type, as the app has them.
 fn generated(name: &str) -> String {
     let path = folder().join(format!("{name}.ts"));
@@ -333,6 +470,29 @@ fn t34_t159_closed_lists() {
     }
     for name in union("MemoryProblemCode") {
         golden::<MemoryProblemCode>(&json!(name));
+    }
+}
+
+/// T-M4-34, 156 (CN4): a notice has two states, and its reason is one of memory's own or a failed read.
+#[test]
+fn t34_t156_notice_lists() {
+    assert_eq!(union("MemoryNoticeState"), ["held", "unavailable"]);
+    for name in union("MemoryNoticeState") {
+        golden::<wire::MemoryNoticeState>(&json!(name));
+    }
+    assert_eq!(union("MemoryReadFailed"), ["readFailed"]);
+    let text = generated("MemoryNoticeReason");
+    let of = text.split(" = ").nth(1).expect("a union");
+    let of: Vec<&str> = of.trim().trim_end_matches(';').split(" | ").collect();
+    assert_eq!(of, ["MemoryReasonKind", "MemoryReadFailed"]);
+    let mut names = union("MemoryReasonKind");
+    names.push("readFailed".to_owned());
+    for name in names {
+        golden::<wire::MemoryNoticeReason>(&json!(name));
+    }
+    for name in ["held", "notReady", "ReadFailed", ""] {
+        let read = serde_json::from_value::<wire::MemoryNoticeReason>(json!(name));
+        assert!(read.is_err(), "{name:?}");
     }
 }
 
@@ -462,7 +622,14 @@ fn t31_more_is_a_number() {
     }
     flags.sort();
     assert_eq!(flags, ["MemoryDeletedResult", "MemoryHistoryResult"]);
-    assert!(numbers >= 6, "{numbers}");
+    assert!(numbers >= 9, "{numbers}");
+    let has_more = |name: &str| {
+        generated(name)
+            .lines()
+            .any(|line| line.starts_with("more:"))
+    };
+    assert!(has_more("MemoryChatNoticesResult"));
+    assert!(!has_more("MemoryCountsResult"), "it leaves nothing out");
 }
 
 /// T-M4-22 (WT5): the methods' names.
@@ -478,6 +645,25 @@ fn t22_names() {
         method::MEMORY_DELETED,
         method::MEMORY_OUTSIDE_CHANGE,
         method::MEMORY_OUTSIDE_FILE,
+        method::MEMORY_CHECK_OUTSIDE,
+        method::MEMORY_CREATE,
+        method::MEMORY_EDIT,
+        method::MEMORY_PIN,
+        method::MEMORY_RELINK,
+        method::MEMORY_GROUP,
+        method::MEMORY_DELETE_PREVIEW,
+        method::MEMORY_DELETE,
+        method::MEMORY_RESTORE_PREVIEW,
+        method::MEMORY_RESTORE,
+        method::MEMORY_ACKNOWLEDGE,
+        method::MEMORY_REVERT,
+        method::MEMORY_START_FRESH,
+        method::MEMORY_RECHECK,
+        method::MEMORY_CHECK_CODE_REFS,
+        method::MEMORY_CANCEL_CHECK,
+        method::MEMORY_HEAD,
+        method::MEMORY_COUNTS,
+        method::MEMORY_CHAT_NOTICES,
         method::MEMORY_STATUS,
     ];
     let want = [
@@ -490,6 +676,25 @@ fn t22_names() {
         "deleted",
         "outsideChange",
         "outsideFile",
+        "checkOutside",
+        "create",
+        "edit",
+        "pin",
+        "relink",
+        "group",
+        "deletePreview",
+        "delete",
+        "restorePreview",
+        "restore",
+        "acknowledge",
+        "revert",
+        "startFresh",
+        "recheck",
+        "checkCodeRefs",
+        "cancelCheck",
+        "head",
+        "counts",
+        "chatNotices",
         "status",
     ];
     assert_eq!(
