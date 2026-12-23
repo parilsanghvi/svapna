@@ -155,7 +155,8 @@ describe("T-M5-51 the card's first lines (HC1, HC10)", () => {
 
   test("no accented button, and no key answers the card", async () => {
     const s = await held();
-    expect(memory().querySelector(".primary")).toBeNull();
+    expect(card().querySelector(".primary")).toBeNull();
+    expect(bar().querySelector(".primary")).toBeNull();
     (document.activeElement as HTMLElement | null)?.blur();
     for (const k of ["y", "a", "n", "Enter"]) {
       await press(k, {}, document.body);

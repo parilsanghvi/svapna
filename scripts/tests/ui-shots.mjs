@@ -4992,6 +4992,20 @@ const MEMORY_STATES = [
   ["memory-broken-problems", ["Back", "Check again", "Start memory fresh"]],
   ["memory-undo", ["Cancel", "Undo the change"], "dialog[open]"],
   ["memory-fresh", ["Cancel", "Start fresh"], "dialog[open]"],
+  ["memory-drafts", ["Back"]],
+  ["memory-add", ["Back", "Save"]],
+  ["memory-edit", ["Back", "Save"]],
+  ["memory-refused", ["Back", "Save"]],
+  ["memory-changed", ["Back", "Save"]],
+  ["memory-form-held", ["Back", "Save"]],
+  ["memory-restore", ["Back", "Restore"]],
+  ["memory-restore-exists", ["Back", "Restore"]],
+  ["memory-links", ["Back", "Save"]],
+  ["memory-move", ["Back", "Save"]],
+  ["memory-arrange", ["Back", "Save"]],
+  ["memory-group", ["Back", "Save"]],
+  ["memory-picker", ["Cancel"], "dialog[open]"],
+  ["memory-delete", ["Cancel", "Delete"], "dialog[open]"],
 ];
 const eachMemorySize = async (page, run, sizes = MEMORY_SIZES) => {
   const wrong = [];
@@ -5044,8 +5058,19 @@ function memoryHolds([names, inside]) {
               ? area
               : b.closest(".save-bar, .memory-top, dialog")),
         )
-        .map((b) => [b, b.getBoundingClientRect()])
-        .filter(([, r]) => r.width > 0)
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          const list = b.closest(".memory-picks")?.getBoundingClientRect();
+          const [top, bottom] = [
+            Math.max(r.top, list?.top ?? r.top),
+            Math.min(r.bottom, list?.bottom ?? r.bottom),
+          ];
+          return [
+            b,
+            { left: r.left, right: r.right, width: r.width, top, bottom },
+          ];
+        })
+        .filter(([, r]) => r.width > 0 && r.bottom > r.top)
         .sort(([, a], [, b]) => a.top - b.top),
   );
   for (const all of areas) {
@@ -5190,10 +5215,13 @@ const memoryBoxes = (page) =>
         for (let i = 0; i < 40 && !(await at()).on; i++) {
           await page.keyboard.press("Tab");
         }
+        await page.waitForTimeout(400);
         for (let i = 0; i < 4; i++) {
           await page.keyboard.press("ArrowRight");
         }
-        await page.waitForTimeout(400);
+        for (let i = 0; i < 30 && (await at()).left === 0; i++) {
+          await page.waitForTimeout(100);
+        }
         const { left, bar, on, ring } = await at();
         wrong.push(
           ...(on ? [] : [`${q}: Tab doesn't reach it`]),
@@ -5220,7 +5248,13 @@ const memoryBoxes = (page) =>
 const memoryColumn = (page) =>
   eachMemorySize(page, async (px) => {
     const wrong = [];
-    for (const state of ["memory-list", "memory-one", "memory-held"]) {
+    for (const state of [
+      "memory-list",
+      "memory-one",
+      "memory-held",
+      "memory-edit",
+      "memory-links",
+    ]) {
       await memoryAt(page, state, px);
       const edges = await page.evaluate(() =>
         [
@@ -5276,7 +5310,12 @@ const memoryLow = (page) =>
     async (px, w, h) => {
       const wrong = [];
       const low = h < 600;
-      for (const state of ["memory-list", "memory-one", "memory-version"]) {
+      for (const state of [
+        "memory-list",
+        "memory-one",
+        "memory-version",
+        "memory-edit",
+      ]) {
         await memoryAt(page, state, px);
         await scrollMemory(page, 1e7);
         wrong.push(
@@ -5320,12 +5359,12 @@ const memoryLow = (page) =>
           return found;
         }, low)),
       );
-      for (const state of ["memory-undo", "memory-fresh"]) {
+      for (const state of ["memory-undo", "memory-fresh", "memory-delete"]) {
         await memoryAt(page, state, px);
         wrong.push(
           ...say(
             state,
-            await page.evaluate(() => {
+            await page.evaluate((away) => {
               const box = document.querySelector("dialog[open]");
               const head = box.querySelector("h1, h2");
               const by = document.getElementById(
@@ -5345,7 +5384,7 @@ const memoryLow = (page) =>
               if (scroller !== undefined) {
                 scroller.scrollTop = 1e6;
                 const moved = before - head.getBoundingClientRect().top;
-                if (Math.abs(moved - scroller.scrollTop) > 1) {
+                if (away && Math.abs(moved - scroller.scrollTop) > 1) {
                   found.push(`the heading stays: ${moved}`);
                 }
               }
@@ -5353,7 +5392,7 @@ const memoryLow = (page) =>
                 found.push(...window.seen(b, b.textContent));
               }
               return found;
-            }),
+            }, low),
           ),
         );
       }
@@ -5372,7 +5411,7 @@ const memoryDialogs = (page) =>
     page,
     async (px, w, h) => {
       const wrong = [];
-      for (const state of ["memory-undo", "memory-fresh"]) {
+      for (const state of ["memory-undo", "memory-fresh", "memory-delete"]) {
         await memoryAt(page, state, px);
         const [left, top, right, bottom] = await placeOf(page, "dialog[open]");
         const wide = right - left;
@@ -5620,6 +5659,282 @@ const memoryEmpty = (page) =>
         "the empty list's line",
       ),
     );
+  });
+
+// FM5, LO6, KB5 (T-M5-179, 182): long texts whole in their boxes, and a refusal brought into view.
+const memoryForm = (page) =>
+  eachMemorySize(
+    page,
+    async (px) => {
+      const wrong = [];
+      for (const state of ["memory-add", "memory-edit"]) {
+        await memoryAt(page, state, px);
+        wrong.push(
+          ...say(
+            state,
+            await page.evaluate(() => {
+              const boxes = [...document.querySelectorAll("textarea")].filter(
+                (b) => b.value.length === 200 || b.value.length === 160,
+              );
+              return [
+                ...(boxes.length === 2 ? [] : [`${boxes.length} long texts`]),
+                ...boxes
+                  .filter((b) => b.scrollHeight > b.clientHeight + 1)
+                  .map(
+                    (b) => `a box shows ${b.clientHeight} of ${b.scrollHeight}`,
+                  ),
+              ];
+            }),
+          ),
+        );
+      }
+      for (const next of ["refused", "changed", "gone"]) {
+        await memoryAt(page, "memory-edit", px);
+        await page.evaluate((to) => {
+          window.memoryWorld.next = to;
+        }, next);
+        await scrollMemory(page, 1e7);
+        await page.locator(".save-bar button").first().click();
+        await page.waitForTimeout(400);
+        wrong.push(
+          ...say(
+            `after Save, ${next}`,
+            await page.evaluate((what) => {
+              const el = document.querySelector(
+                what === "refused" ? "[data-problem]" : "[data-notice]",
+              );
+              if (el === null) {
+                return ["nothing arrived, so this proves nothing"];
+              }
+              const words = { changed: /changed/, gone: /deleted/ }[what];
+              if (words !== undefined && !words.test(el.textContent)) {
+                return [`it says "${el.textContent}"`];
+              }
+              const view = window.settingsView().getBoundingClientRect();
+              const { top, bottom } = el.getBoundingClientRect();
+              const from = document
+                .querySelector(".memory-strip")
+                .getBoundingClientRect().bottom;
+              const to = Math.min(
+                view.bottom,
+                document.querySelector(".save-bar").getBoundingClientRect().top,
+              );
+              const whole = bottom - top <= to - from;
+              return [
+                ...(top >= from - 1 &&
+                (whole ? bottom <= to + 1 : top < to - 40)
+                  ? []
+                  : [
+                      `it is at ${top} to ${bottom}, the view ${from} to ${to}`,
+                    ]),
+                ...(el.contains(document.activeElement)
+                  ? []
+                  : ["the focus isn't on it"]),
+              ];
+            }, next),
+          ),
+        );
+      }
+      return wrong;
+    },
+    [
+      [720, 480, 28],
+      [1000, 700, 14],
+    ],
+  );
+
+// LO5, DR3 (T-M5-175): both choices and both buttons are in view when the dialog opens.
+const memoryChoices = (page) =>
+  eachMemorySize(
+    page,
+    async (px) => {
+      await memoryAt(page, "memory-delete-three", px);
+      return page.evaluate(() => {
+        const box = document.querySelector("dialog[open]");
+        const choices = [...box.querySelectorAll('input[type="radio"]')];
+        return [
+          ...(choices.length === 2 ? [] : [`${choices.length} choices`]),
+          ...choices.flatMap((c, i) =>
+            window.seen(c.closest("label"), `choice ${i + 1}`),
+          ),
+          ...["Cancel", "Delete"].flatMap((n) =>
+            window.seen(window.byName(n, box), n),
+          ),
+        ];
+      });
+    },
+    [[720, 480, 14]],
+  );
+
+// DR2 (T-M5-146): what changed is said directly above the buttons, wherever the lists are scrolled to.
+const memoryAgain = (page) =>
+  eachMemorySize(
+    page,
+    async (px) => {
+      await memoryAt(page, "memory-delete", px);
+      await page.evaluate(() => {
+        window.memoryWorld.tell({ commit: "c".repeat(40) });
+      });
+      await page.waitForTimeout(400);
+      return page.evaluate(async () => {
+        const box = document.querySelector("dialog[open]");
+        const wrong = [];
+        for (const to of [0, 1e7]) {
+          for (const el of [box, ...box.querySelectorAll("*")]) {
+            el.scrollTop = to;
+          }
+          await new Promise((done) => setTimeout(done, 100));
+          const line = [...box.querySelectorAll("p.memory-danger")].at(-1);
+          const buttons = ["Cancel", "Delete"].map((n) =>
+            window.byName(n, box),
+          );
+          const at = `scrolled to ${to}`;
+          wrong.push(
+            ...window.seen(line, `${at}, the line`),
+            ...buttons.flatMap((b, i) => window.seen(b, `${at}, button ${i}`)),
+          );
+          if (line !== undefined) {
+            const gap =
+              buttons[0].getBoundingClientRect().top -
+              line.getBoundingClientRect().bottom;
+            if (gap < 0 || gap > 40) {
+              wrong.push(`${at}: ${gap} between the line and the buttons`);
+            }
+          }
+        }
+        return wrong;
+      });
+    },
+    [
+      [720, 480, 28],
+      [720, 480, 14],
+    ],
+  );
+
+// LN8 (T-M5-183): the mark of a user memory, at the right in a wide window and under a long title in a small one.
+const memoryUserMarks = (page) =>
+  eachMemorySize(
+    page,
+    async (px, w) => {
+      const wrong = [];
+      for (const state of ["memory-arrange", "memory-links", "memory-group"]) {
+        await memoryAt(page, state, px);
+        wrong.push(
+          ...say(
+            state,
+            await page.evaluate((wide) => {
+              const found = [];
+              const rows = [
+                ...document.querySelectorAll(
+                  ".memory-form li, .memory-form label",
+                ),
+              ].filter(
+                (r) =>
+                  r.querySelector(".memory-name") &&
+                  r.querySelector(".memory-note"),
+              );
+              if (rows.length === 0) {
+                return ["no user memory in the list, so this proves nothing"];
+              }
+              for (const row of rows) {
+                const t = row
+                  .querySelector(".memory-name")
+                  .getBoundingClientRect();
+                const m = row
+                  .querySelector(".memory-note")
+                  .getBoundingClientRect();
+                const under = m.top >= t.bottom - 1;
+                const short =
+                  row.querySelector(".memory-name").textContent.length < 80;
+                const covers = !under && m.left < t.right;
+                if (covers || (wide ? short && under : !short && !under)) {
+                  found.push(
+                    `the mark at ${m.left},${m.top}, the title to ${t.right},${t.bottom}`,
+                  );
+                }
+              }
+              return found;
+            }, w >= 1000),
+          ),
+        );
+      }
+      return wrong;
+    },
+    [
+      [1000, 700, 14],
+      [720, 480, 28],
+    ],
+  );
+
+// LO1 (T-M5-185): the page's own button keeps its style in every state, and is dimmed as an off Save is.
+const memoryPrimary = async (page) => {
+  const wrong = [];
+  const look = () =>
+    page.evaluate(() => {
+      const all = [...document.querySelectorAll(".memory .primary")];
+      const css = all.length === 1 ? getComputedStyle(all[0]) : null;
+      return css === null
+        ? [`${all.length} primary buttons`]
+        : [css.backgroundColor, css.color, css.opacity];
+    });
+  await memoryAt(page, "memory-arrange", 14);
+  const off = (await look()).join();
+  for (const state of ["memory-list", "memory-one", "memory-version"]) {
+    await memoryAt(page, state, 14);
+    const on = (await look()).join();
+    if (on === off || !on.endsWith(",1")) {
+      wrong.push(`${state}: on is ${on}, an off Save is ${off}`);
+    }
+    await page.evaluate(() => {
+      window.memoryWorld.tell({ state: "held", live: { kind: "absent" } });
+    });
+    await page.waitForTimeout(300);
+    const held = (await look()).join();
+    await page.evaluate(() => {
+      window.memoryWorld.tell({ state: "ok" });
+      window.setConnection("reconnecting");
+    });
+    await page.waitForTimeout(300);
+    const dropped = (await look()).join();
+    if (held !== off || dropped !== off) {
+      wrong.push(`${state}: held ${held}, dropped ${dropped}, Save ${off}`);
+    }
+  }
+  return wrong;
+};
+
+// LO3 (T-M5-190): the mark of a draft has an edge, isn't drawn as a title, and no title reaches it.
+const memoryDraftMarks = (page) =>
+  eachMemorySize(page, async (px) => {
+    await memoryAt(page, "memory-drafts", px);
+    return page.evaluate(() => {
+      const wrong = [];
+      const own = [...document.querySelectorAll(".tree-row")].filter((r) =>
+        r.textContent.includes("Unsaved changes"),
+      );
+      if (own.length === 0) {
+        wrong.push("no row has a draft, so this proves nothing");
+      }
+      for (const row of own) {
+        const name = row.querySelector(".memory-name");
+        const mark = [...row.querySelectorAll(".memory-mark")].find(
+          (m) => m.textContent === "Unsaved changes",
+        );
+        const css = getComputedStyle(mark);
+        if (css.borderTopWidth === "0px") {
+          wrong.push("the draft's mark has no edge");
+        }
+        if (css.fontSize === getComputedStyle(name).fontSize) {
+          wrong.push("the draft's mark looks like a title");
+        }
+        const t = name.getBoundingClientRect();
+        const m = mark.getBoundingClientRect();
+        if (m.top < t.bottom - 1 && m.left < t.right) {
+          wrong.push(`the title reaches the mark at ${m.left}`);
+        }
+      }
+      return wrong;
+    });
   });
 
 const SHOTS = [
@@ -6494,6 +6809,14 @@ const SHOTS = [
     "159-memory-accept": memoryAccept,
     "160-memory-empty": memoryEmpty,
     "161-memory-boxes": memoryBoxes,
+    "162-memory-form": memoryForm,
+    "163-memory-choices": memoryChoices,
+    "164-memory-user-marks": memoryUserMarks,
+    "165-memory-primary-light": memoryPrimary,
+    "165-memory-primary-dark": memoryPrimary,
+    "167-memory-again": memoryAgain,
+    "166-memory-draft-marks-light": memoryDraftMarks,
+    "166-memory-draft-marks-dark": memoryDraftMarks,
   }).map(([name, steps]) => ({
     name,
     s: "memory-list",

@@ -3,6 +3,7 @@ import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { MemoryGraphResult } from "../src/generated/MemoryGraphResult";
 import type { MemoryItem } from "../src/generated/MemoryItem";
 import type { MemoryLink } from "../src/generated/MemoryLink";
+import type { MemoryDraft } from "../src/generated/MemoryDraft";
 import type { MemoryNodeResult } from "../src/generated/MemoryNodeResult";
 import type { MemoryOutsideChangeResult } from "../src/generated/MemoryOutsideChangeResult";
 import type { MemoryOutsideFileResult } from "../src/generated/MemoryOutsideFileResult";
@@ -11,6 +12,7 @@ import type { MemoryRefState } from "../src/generated/MemoryRefState";
 import type { MemoryScope } from "../src/generated/MemoryScope";
 import type { MemoryStatus } from "../src/generated/MemoryStatus";
 import type { MemoryVersion } from "../src/generated/MemoryVersion";
+import { formPage } from "../src/model/memory";
 import type { AppStore } from "../src/model/store";
 
 const id = (n: number) =>
@@ -69,6 +71,17 @@ const item = (
 const DEEP = 12;
 const ALL_MARKS = { pinned: true, protected: true, codeRefCount: 1 };
 
+// The forms and what stands around them; `lists` have links to 20 memories.
+const FORMS =
+  /^memory-(add|edit|restore|links|move|arrange|group|picker|delete|delete-three|drafts|refused|changed|form-held|restore-exists)$/;
+const LISTS = /^memory-(links|arrange|group|picker|move|drafts|delete)$/;
+const SHORT = [
+  "Testing",
+  "Snapshot tests need a flag",
+  "CI runs on Windows",
+  "Use pnpm, never npm",
+];
+
 export const isMemory = (scenario: string) => scenario.startsWith("memory-");
 
 export function memoryChats(
@@ -88,9 +101,12 @@ export function memoryChats(
   );
 }
 
-const refused = (reason: string) =>
+const refused = (reason: string, more: object = {}): Promise<never> =>
   Promise.reject(
-    Object.assign(new Error(reason), { code: -32602, data: { reason } }),
+    Object.assign(new Error(reason), {
+      code: -32602,
+      data: { reason, ...more },
+    }),
   );
 const later = (ms: number) =>
   new Promise<void>((done) => {
@@ -105,6 +121,10 @@ export class MemoryWorld {
   ];
   private status: MemoryStatus;
   private lateCheck: (() => void) | null = null;
+  private changed = false;
+  private gone = false;
+  // What the next save of an edit meets: problems, a newer text, or no memory.
+  next: "refused" | "changed" | "gone" = "refused";
 
   constructor(
     private readonly s: string,
@@ -169,7 +189,26 @@ export class MemoryWorld {
     };
   }
 
+  private get commit(): string {
+    return this.status.commit ?? HEAD;
+  }
+
   private items(): MemoryItem[] {
+    if (this.s === "memory-delete-three") {
+      return SHORT.map((title, i) =>
+        item(i + 1, title, i === 0 ? open(2, 3, 4) : []),
+      );
+    }
+    if (LISTS.test(this.s)) {
+      return range(21, (i) =>
+        item(
+          i + 1,
+          i % 3 === 0 ? TITLE : i % 3 === 1 ? WORD : `Short ${String(i)}`,
+          i === 0 ? open(...range(18, (j) => j + 2), 201, 202) : [],
+          ALL_MARKS,
+        ),
+      );
+    }
     if (this.s === "memory-deep") {
       return range(DEEP, (i) =>
         item(
@@ -199,24 +238,28 @@ export class MemoryWorld {
 
   private graph(scope: MemoryScope): MemoryGraphResult {
     if (this.s.startsWith("memory-empty")) {
-      return { commit: HEAD, scope, root: [], items: [], linked: [] };
+      return { commit: this.commit, scope, root: [], items: [], linked: [] };
     }
     if (scope.kind === "user") {
       return {
-        commit: HEAD,
+        commit: this.commit,
         scope,
         root: open(200, 202),
         items: this.user,
         linked: [],
       };
     }
-    const root = this.s === "memory-marks" ? open(1, 2, 4) : open(1, 201);
+    const root = LISTS.test(this.s)
+      ? open(...range(18, (i) => i + 1), 201, 202)
+      : this.s === "memory-marks"
+        ? open(1, 2, 4)
+        : open(1, 201);
     return {
-      commit: HEAD,
+      commit: this.commit,
       scope,
       root,
       items: this.items(),
-      linked: this.user.slice(1, 2),
+      linked: this.user.slice(1),
     };
   }
 
@@ -235,15 +278,15 @@ export class MemoryWorld {
       rel: "open" as const,
     });
     return {
-      commit: HEAD,
+      commit: this.commit,
       linkedFrom: range(200, from),
       linkedFromMore: 12,
       node: {
         ...it,
-        summary: SUMMARY,
-        openWhen: HINT,
+        summary: this.changed ? `Another summary. ${HINT}` : SUMMARY,
+        openWhen: this.changed ? SUMMARY.slice(0, 150) : HINT,
         links: open(...range(20, (i) => (i % 2 === 0 ? 2 : 201))),
-        codeRefs: range(3, () => ({
+        codeRefs: range(FORMS.test(this.s) ? 10 : 3, () => ({
           path: REF_PATH,
           symbol: WORD,
           branch: `release/${WORD}`,
@@ -262,6 +305,39 @@ export class MemoryWorld {
         body: `${SUMMARY}\n\n## ${TITLE}\n\n- ${WORD}\n\n\`\`\`\n${LINE}\n${"x".repeat(400)}\n\`\`\`\n\n| Check | When |\n| --- | --- |\n| ${TITLE} | ${TITLE} |\n\n${WIDE_TABLE}\n`,
       },
     };
+  }
+
+  private draft(memory: string): MemoryDraft {
+    const { node } = this.node(memory);
+    const { title, kind, summary, openWhen, links, codeRefs, pinned, body } =
+      node;
+    return { title, kind, summary, openWhen, links, codeRefs, pinned, body };
+  }
+
+  private refusal(memory: string): Promise<never> {
+    const own = (
+      code: MemoryProblem["code"],
+      more: Partial<MemoryProblem>,
+    ) => ({
+      code,
+      path: `projects/${PROJECT}/nodes/${memory}.md`,
+      scope: OWN,
+      id: memory,
+      title: TITLE,
+      ...more,
+    });
+    const problems = [
+      own("tooLong", { field: "summary", actual: 260, limit: 200 }),
+      own("codeRefNotFound", { index: 0, result: "pathMissing" }),
+      ...range(6, (i) =>
+        own("openOutputTooLarge", {
+          id: id(i + 2),
+          title: i % 2 === 0 ? WORD : TITLE,
+        }),
+      ),
+      own("rootTooLarge", { id: "root", title: null }),
+    ];
+    return refused("checkFailed", { problems, more: 40 });
   }
 
   private change(): MemoryOutsideChangeResult {
@@ -361,7 +437,7 @@ export class MemoryWorld {
         return this.status;
       case "memory.scopes":
         return {
-          commit: HEAD,
+          commit: this.commit,
           more: 4,
           scopes: [
             { scope: USER, memories: 3, deleted: 0 },
@@ -376,17 +452,17 @@ export class MemoryWorld {
       case "memory.graph":
         return this.graph(p.scope ?? USER);
       case "memory.node":
-        return this.node(p.id ?? "");
+        return this.gone ? refused("unknownMemory") : this.node(p.id ?? "");
       case "memory.version": {
         const { node } = this.node(p.id ?? "");
         return {
-          commit: HEAD,
+          commit: this.commit,
           node: { ...node, body: `${node.body}\nab\u202Ecd\n` },
         };
       }
       case "memory.history":
         return {
-          commit: HEAD,
+          commit: this.commit,
           versions: range(200, (i): MemoryVersion => ({
             commit: i.toString(16).padStart(40, "e"),
             at: DAY,
@@ -400,7 +476,7 @@ export class MemoryWorld {
         };
       case "memory.deleted":
         return {
-          commit: HEAD,
+          commit: this.commit,
           more: true,
           items: range(30, (i) => ({
             id: id(500 + i),
@@ -410,7 +486,7 @@ export class MemoryWorld {
         };
       case "memory.checkCodeRefs":
         return {
-          commit: HEAD,
+          commit: this.commit,
           tips: [{ ref: `refs/heads/release/${WORD}`, commit: HEAD }],
           refs: this.refs(),
         };
@@ -420,6 +496,46 @@ export class MemoryWorld {
         return this.file(p.path ?? "");
       case "memory.checkOutside":
         return this.check();
+      case "memory.head":
+        return { branch: `release/${WORD}`, commit: LIVE };
+      case "memory.edit":
+        if (this.next === "refused") {
+          return this.refusal(p.id ?? "");
+        }
+        this.changed = this.next === "changed";
+        this.gone = this.next === "gone";
+        this.status = { ...this.status, commit: LIVE };
+        return refused("staleBase", { commit: LIVE });
+      case "memory.deletePreview": {
+        const three = this.s === "memory-delete-three";
+        const orphans = range(three ? 3 : 200, (i) => ({
+          scope: OWN,
+          id: id(i + 2),
+          title: three ? SHORT[i + 1] : i % 2 === 0 ? TITLE : WORD,
+        }));
+        const { linkedFrom } = this.node(p.id ?? "");
+        return {
+          commit: this.commit,
+          linkedFrom: three ? linkedFrom.slice(0, 1) : linkedFrom,
+          linkedFromMore: three ? 0 : 12,
+          orphans,
+          orphansMore: three ? 0 : 12,
+          keepUnder: "root",
+        };
+      }
+      case "memory.restorePreview":
+        return {
+          commit: this.commit,
+          from: OLD,
+          draft: this.draft(id(1)),
+          droppedLinks: range(20, (i) => ({
+            to: id(700 + i),
+            rel: "open",
+            ...(i % 3 === 0 ? {} : { title: i % 3 === 1 ? TITLE : WORD }),
+          })),
+          deleted: !this.changed,
+          parents: [],
+        };
       case "memory.acknowledge":
         await later(600);
         return refused("busy");
@@ -436,6 +552,7 @@ export class MemoryWorld {
     }
     const left = { from: null, scroll: 0, title: null };
     const own =
+      FORMS.test(this.s) ||
       /^memory-(list|one|version|deleted|deep|marks|empty|empty-plain)$/.test(
         this.s,
       );
@@ -462,6 +579,10 @@ export class MemoryWorld {
     if (this.s === "memory-fresh") {
       store.memory.askFresh();
     }
+    if (FORMS.test(this.s)) {
+      await this.startForm(store);
+      return;
+    }
     for (
       let row = this.closed();
       own && row !== undefined;
@@ -469,6 +590,103 @@ export class MemoryWorld {
     ) {
       store.memory.toggleRow(row);
       await later(10);
+    }
+  }
+
+  private async startForm(store: AppStore): Promise<void> {
+    const left = { from: null, scroll: 0, title: null };
+    const { edits } = store.memory;
+    const to = async (
+      form: Parameters<typeof formPage>[0],
+      memory: number | null = null,
+    ) => {
+      edits.openForm(
+        OWN,
+        formPage(form, memory === null ? null : id(memory)),
+        left,
+      );
+      await later(150);
+    };
+    const type = (title: string) => {
+      edits.change((d) => ({
+        ...d,
+        now: { ...d.now, title, summary: SUMMARY, openWhen: HINT, body: LINE },
+      }));
+    };
+    const drop = () => {
+      edits.change((d) => ({
+        ...d,
+        now: {
+          ...d.now,
+          open: d.now.open.slice(1),
+          parents: d.now.parents.slice(1),
+        },
+      }));
+    };
+    const name = this.s.replace("memory-", "");
+    switch (name) {
+      case "add":
+        await to("add");
+        type(TITLE);
+        break;
+      case "restore":
+        await to("restore", 500);
+        break;
+      case "restore-exists":
+        await to("restore", 500);
+        type(TITLE);
+        this.changed = true;
+        this.tell({ commit: LIVE });
+        break;
+      case "links":
+      case "picker":
+        await to("links", 1);
+        drop();
+        await later(50);
+        if (name === "picker") {
+          [...document.querySelectorAll("button")]
+            .find((b) => b.textContent === "Add a link")
+            ?.click();
+        }
+        break;
+      case "move":
+        await to("move", 5);
+        break;
+      case "arrange":
+        await to("links");
+        break;
+      case "group":
+        await to("group");
+        type(WORD);
+        break;
+      case "delete":
+      case "delete-three":
+        store.memory.open(OWN, { kind: "memory", id: id(1) }, left);
+        await later(200);
+        edits.askDelete();
+        break;
+      case "drafts":
+        for (const form of ["add", "edit", "links", "move"] as const) {
+          await to(form, form === "add" ? null : 1);
+          type(WORD);
+          drop();
+        }
+        store.openMemory(OWN);
+        break;
+      default:
+        await to("edit", 1);
+        type(TITLE);
+        if (name === "refused") {
+          await edits.save();
+        }
+        if (name === "changed") {
+          edits.change((d) => ({ ...d, now: { ...d.now, summary: WORD } }));
+          this.changed = true;
+          this.tell({ commit: LIVE });
+        }
+        if (name === "form-held") {
+          this.tell({ state: "held", live: { kind: "at", commit: LIVE } });
+        }
     }
   }
 

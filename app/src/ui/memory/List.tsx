@@ -11,6 +11,7 @@ import {
   checkLine,
   filterRows,
   flatRows,
+  formPage,
   isProjectId,
   marksOf,
   staleIds,
@@ -18,6 +19,8 @@ import {
   treeRows,
 } from "../../model/memory";
 import { LIST_COPY, LOAD_COPY, PAGE_COPY } from "../../model/memoryCopy";
+import { ROOT, hasDraft } from "../../model/memoryDrafts";
+import { WRITE_COPY } from "../../model/memoryFormCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { folderName } from "../Chrome";
 import { announce } from "../Live";
@@ -33,6 +36,11 @@ import {
   StandIn,
   Title,
 } from "./Bits";
+import { FormButton, UnsavedMark, useDraft, useOffline } from "./Writes";
+
+const ADD = formPage("add");
+const ARRANGE = formPage("links", ROOT);
+const GROUP = formPage("group", ROOT);
 
 export const FILTER_KEY = "memory-filter";
 
@@ -131,6 +139,8 @@ function Tree({
   go: Go;
 }) {
   const stale = useMemo(() => staleIds(visit.refs), [visit.refs]);
+  const drafts = useAppState(store, (s) => s.memory.drafts);
+  const saving = useAppState(store, (s) => s.memory.saving);
   const flat = flatRows(rows);
   const active =
     flat.find((r) => r.key === visit.row)?.key ?? flat[0]?.key ?? null;
@@ -139,6 +149,7 @@ function Tree({
       project: visit.scope.kind === "project",
       shared: row.shared,
       stale: stale.has(row.item.id),
+      unsaved: hasDraft(drafts, saving, row.item.scope, row.item.id),
       above: row.state === "above",
     });
   const open = (row: TreeRow) => {
@@ -214,6 +225,7 @@ function Tree({
 // TR8: once for the list, on a project's page only.
 function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const line = checkLine(visit.refs);
   if (line === null) {
     return null;
@@ -231,6 +243,7 @@ function CheckLine({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       <Button
         kind="link"
         disabled={!connected}
+        aria-describedby={offline}
         aria-disabled={asked}
         onClick={() => {
           store.memory.recheckRefs();
@@ -330,6 +343,8 @@ export function MemoryList({
     () => (filter === "" ? treeRows(graph, opened) : filterRows(graph, filter)),
     [graph, opened, filter],
   );
+  const adding = useDraft(store, visit, ADD);
+  const flat = graph.root.length === 0;
   const none = graph.items.length + graph.linked.length === 0;
   const user = scope.kind === "user";
   return (
@@ -339,6 +354,40 @@ export function MemoryList({
       </p>
       {none && <p>{user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}</p>}
       <div className="memory-bar">
+        <span className="memory-add-mark">
+          <FormButton
+            store={store}
+            visit={visit}
+            page={ADD}
+            kind="primary"
+            go={go}
+          >
+            {WRITE_COPY.add}
+          </FormButton>
+          {adding !== null && <UnsavedMark />}
+        </span>
+        {!none && (
+          <>
+            <FormButton
+              store={store}
+              visit={visit}
+              page={ARRANGE}
+              disabled={flat}
+              go={go}
+            >
+              {WRITE_COPY.arrange}
+            </FormButton>
+            <FormButton
+              store={store}
+              visit={visit}
+              page={GROUP}
+              disabled={flat}
+              go={go}
+            >
+              {WRITE_COPY.group}
+            </FormButton>
+          </>
+        )}
         <Button
           data-from="deleted"
           onClick={() => {

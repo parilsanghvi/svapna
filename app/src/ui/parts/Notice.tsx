@@ -7,6 +7,7 @@ export function Notice({
   kind = "quiet",
   stacked = false,
   className = "",
+  textId,
   actions,
   onDismiss,
   children,
@@ -14,6 +15,7 @@ export function Notice({
   kind?: "quiet" | "needs" | "problem";
   stacked?: boolean;
   className?: string;
+  textId?: string;
   actions?: ReactNode;
   onDismiss?: () => void;
   children: ReactNode;
@@ -22,7 +24,9 @@ export function Notice({
     <div
       className={`notice ${kind}${stacked ? " stacked" : ""} ${className}`.trim()}
     >
-      <div className="notice-text">{children}</div>
+      <div id={textId} className="notice-text">
+        {children}
+      </div>
       {actions !== undefined && <> {actions}</>}
       {onDismiss !== undefined && (
         <Button

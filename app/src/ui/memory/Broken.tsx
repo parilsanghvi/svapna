@@ -9,6 +9,7 @@ import { Button } from "../parts/Button";
 import { Panel } from "../parts/Panel";
 import { CopyButton } from "../Workspace";
 import { Sentence } from "./Bits";
+import { useOffline } from "./Writes";
 import { Problems } from "./Outside";
 
 export function BrokenPanel({
@@ -62,10 +63,12 @@ export function BrokenPanel({
 // UN4, HC10: offered whenever memory's status allows it; the dialog asks first.
 export function FreshButton({ store }: { store: AppStore }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   return (
     <Button
       disabled={!connected || press !== null}
+      aria-describedby={offline}
       onClick={() => {
         store.memory.askFresh();
       }}
@@ -97,6 +100,7 @@ export function BrokenBar({
   status: MemoryStatus;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   return (
     <div className="save-bar" role="group" aria-label={BROKEN_COPY.title}>
@@ -106,6 +110,7 @@ export function BrokenBar({
           <Button
             kind="primary"
             disabled={!connected || (press !== null && press !== "recheck")}
+            aria-describedby={offline}
             aria-disabled={press === "recheck"}
             onClick={() => {
               store.memory.recheck();
@@ -133,6 +138,7 @@ export function BrokenBar({
 
 export function FreshDialog({ store }: { store: AppStore }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const press = useAppState(store, (s) => s.memory.press);
   const folder = useAppState(store, (s) => s.memory.status?.dataFolder ?? null);
   const refused = useAppState(store, (s) =>
@@ -154,6 +160,7 @@ export function FreshDialog({ store }: { store: AppStore }) {
         <Button
           kind="danger"
           disabled={!connected || (press !== null && press !== "fresh")}
+          aria-describedby={offline}
           aria-disabled={press === "fresh"}
           onClick={() => {
             store.memory.startFresh();

@@ -23,8 +23,8 @@ function Hidden({ text, oneLine }: { text: string; oneLine: boolean }) {
   );
 }
 
-export function FieldError({ id, text }: { id?: string; text: string | null }) {
-  return text === null ? null : (
+export function FieldError({ id, text }: { id?: string; text: ReactNode }) {
+  return text === null || text === undefined ? null : (
     <div id={id} className="field-error">
       {text}
     </div>
@@ -43,8 +43,13 @@ export function TextField({
   value,
   error,
   count,
+  over,
+  above,
+  saved,
+  locked = false,
   help,
   focusKey,
+  boxRef,
   onChange,
   onEnter,
 }: {
@@ -52,14 +57,25 @@ export function TextField({
   hideLabel?: boolean;
   oneLine?: boolean;
   value: string;
-  error: string | null;
+  error: ReactNode;
   count?: string;
+  over?: boolean;
+  above?: ReactNode;
+  saved?: ReactNode;
+  locked?: boolean;
   help?: ReactNode;
   focusKey?: string;
+  boxRef?: Ref<HTMLTextAreaElement>;
   onChange: (value: string) => void;
   onEnter?: () => void;
 }) {
   const id = useId();
+  const about = [
+    above === undefined ? "" : `${id}-above`,
+    error === null ? "" : `${id}-error`,
+    count === undefined || over === undefined ? "" : `${id}-count`,
+    saved == null ? "" : `${id}-saved`,
+  ].filter((part) => part !== "");
   return (
     <div className="field">
       {!hideLabel && (
@@ -67,7 +83,13 @@ export function TextField({
           {label}
         </label>
       )}
+      {above !== undefined && (
+        <div id={`${id}-above`} className="help above">
+          {above}
+        </div>
+      )}
       <textarea
+        ref={boxRef}
         id={id}
         className={oneLine ? "one-line" : undefined}
         rows={oneLine ? 1 : 5}
@@ -75,7 +97,8 @@ export function TextField({
         spellCheck={!oneLine}
         aria-label={hideLabel ? label : undefined}
         aria-invalid={error !== null}
-        aria-describedby={error === null ? undefined : `${id}-error`}
+        aria-describedby={about.length === 0 ? undefined : about.join(" ")}
+        readOnly={locked}
         data-focus={focusKey}
         onChange={(e) => {
           onChange(e.currentTarget.value);
@@ -89,7 +112,19 @@ export function TextField({
       />
       <Hidden text={value} oneLine={oneLine} />
       <FieldError id={`${id}-error`} text={error} />
-      {count !== undefined && <div className="help count">{count}</div>}
+      {count !== undefined && (
+        <div
+          id={`${id}-count`}
+          className={over === true ? "help count over" : "help count"}
+        >
+          {count}
+        </div>
+      )}
+      {saved != null && (
+        <div id={`${id}-saved`} className="field-saved">
+          {saved}
+        </div>
+      )}
       <Help>{help}</Help>
     </div>
   );
@@ -140,23 +175,29 @@ export function NumberField({
 
 export function Choice<T extends string>({
   label,
+  hideLabel = false,
   options,
   value,
   error = null,
   help,
+  locked = false,
+  className = "",
   onPick,
 }: {
   label: string;
-  options: { value: T; label: string; disabled?: boolean }[];
+  hideLabel?: boolean;
+  options: { value: T; label: ReactNode; disabled?: boolean }[];
   value: T;
   error?: string | null;
   help?: ReactNode;
+  locked?: boolean;
+  className?: string;
   onPick: (value: T) => void;
 }) {
   const name = useId();
   return (
-    <fieldset className="field choice">
-      <legend className="field-label">{label}</legend>
+    <fieldset className={`field choice ${className}`.trim()}>
+      <legend className={hideLabel ? "sr-only" : "field-label"}>{label}</legend>
       <div className="choice-options">
         {options.map((o) => (
           <label key={o.value}>
@@ -164,7 +205,7 @@ export function Choice<T extends string>({
               type="radio"
               name={name}
               checked={o.value === value}
-              disabled={o.disabled ?? false}
+              disabled={locked || (o.disabled ?? false)}
               onChange={() => {
                 onPick(o.value);
               }}
@@ -181,16 +222,26 @@ export function Choice<T extends string>({
 
 export function Tick({
   checked,
+  disabled = false,
+  about,
   onChange,
   children,
 }: {
   checked: boolean;
+  disabled?: boolean;
+  about?: string;
   onChange: () => void;
   children: ReactNode;
 }) {
   return (
     <label className="tick">
-      <input type="checkbox" checked={checked} onChange={onChange} />
+      <input
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={about}
+        onChange={onChange}
+      />
       {children}
     </label>
   );

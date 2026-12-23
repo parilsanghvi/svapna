@@ -1,6 +1,7 @@
 // The Memory page's state, and what a screen works out from memory's answers (M5 PG, LD, TR, ND, HC).
 import type { DiffEntry } from "../generated/DiffEntry";
 import type { MemoryCodeRef } from "../generated/MemoryCodeRef";
+import type { MemoryDeletePreviewResult } from "../generated/MemoryDeletePreviewResult";
 import type { MemoryDeletedItem } from "../generated/MemoryDeletedItem";
 import type { MemoryGraphResult } from "../generated/MemoryGraphResult";
 import type { MemoryHistoryResult } from "../generated/MemoryHistoryResult";
@@ -12,6 +13,7 @@ import type { MemoryOutsideEntry } from "../generated/MemoryOutsideEntry";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryRefState } from "../generated/MemoryRefState";
 import type { MemoryRefTip } from "../generated/MemoryRefTip";
+import type { MemoryRestorePreviewResult } from "../generated/MemoryRestorePreviewResult";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { MemoryScopesResult } from "../generated/MemoryScopesResult";
 import type { MemorySeen } from "../generated/MemorySeen";
@@ -35,6 +37,9 @@ import {
   problemLine,
   wordsText,
 } from "./memoryCopy";
+import { type Draft, draftKey, draftLine } from "./memoryDrafts";
+import { refusedTitles } from "./memoryEdits";
+import { REMOVE_COPY, WRITE_COPY } from "./memoryFormCopy";
 
 export type MemoryPage =
   | { kind: "list" }
@@ -46,7 +51,36 @@ export type MemoryPage =
       at: string | null;
       outside: boolean;
     }
-  | { kind: "deleted"; id: string | null };
+  | { kind: "deleted"; id: string | null }
+  | FormPage;
+
+export type FormKind = "add" | "edit" | "restore" | "links" | "move" | "group";
+
+// FM, LN, DR5: a form's page; `id` is the memory or `root`, and a restore names the version it brings back.
+export interface FormPage {
+  kind: "form";
+  form: FormKind;
+  id: string | null;
+  under: string | null;
+  commit: string | null;
+  at: string | null;
+}
+
+export function formPage(
+  form: FormKind,
+  id: string | null = null,
+  more: Partial<Pick<FormPage, "under" | "commit" | "at">> = {},
+): FormPage {
+  return {
+    kind: "form",
+    form,
+    id,
+    under: null,
+    commit: null,
+    at: null,
+    ...more,
+  };
+}
 
 // PG3: what was open before Memory; a settings page keeps its own way back.
 export type MemoryOrigin =
@@ -82,6 +116,7 @@ export interface PageData {
   node: MemoryNodeResult | null;
   history: MemoryHistoryResult | null;
   version: MemoryVersionResult | null;
+  preview: MemoryRestorePreviewResult | null;
   deleted: {
     items: MemoryDeletedItem[];
     more: boolean;
@@ -97,6 +132,7 @@ export const NO_DATA: PageData = {
   node: null,
   history: null,
   version: null,
+  preview: null,
   deleted: null,
 };
 
@@ -198,7 +234,24 @@ export interface OutsideCard {
   toProblem: number;
 }
 
-export type MemoryPress = "accept" | "undo" | "fresh" | "recheck";
+export type CardPress = "accept" | "undo" | "fresh" | "recheck";
+export type MemoryPress = CardPress | "save" | "pin" | "delete";
+
+// DR2: the dialog keeps the preview it was drawn from; `secrets` are the memories whose titles were refused.
+export interface DeleteDialog {
+  kind: "delete";
+  scope: MemoryScope;
+  id: string;
+  title: string;
+  phase: "reading" | "ready" | "failed";
+  words: Words | null;
+  preview: MemoryDeletePreviewResult | null;
+  choice: "keep" | "delete";
+  again: boolean;
+  secrets: ReadonlyMap<string, string | null>;
+  problems: readonly MemoryProblem[];
+  more: number;
+}
 
 export interface MemoryState {
   status: MemoryStatus | null;
@@ -207,7 +260,13 @@ export interface MemoryState {
   card: OutsideCard | null;
   press: MemoryPress | null;
   refused: { press: MemoryPress; words: Words } | null;
-  dialog: { kind: "undo" } | { kind: "fresh"; seen: MemorySeen } | null;
+  dialog:
+    | { kind: "undo" }
+    | { kind: "fresh"; seen: MemorySeen }
+    | DeleteDialog
+    | null;
+  drafts: ReadonlyMap<string, Draft>;
+  saving: string | null;
   lost: boolean;
   still: boolean;
   said: { n: number; text: string; atOnce: boolean } | null;
@@ -221,6 +280,8 @@ export const NO_MEMORY: MemoryState = {
   press: null,
   refused: null,
   dialog: null,
+  drafts: new Map(),
+  saving: null,
   lost: false,
   still: false,
   said: null,
@@ -278,6 +339,7 @@ export function chatNotice(
     : null;
 }
 
+// LO3: only a mark the user may act on has an edge.
 export interface Mark {
   stale: boolean;
   text: string;
@@ -286,7 +348,13 @@ export interface Mark {
 // TR3: a memory's marks, in the order a row's name reads them.
 export function marksOf(
   item: Pick<MemoryItem, "scope" | "kind" | "pinned" | "protected">,
-  on: { project: boolean; shared: boolean; stale: boolean; above: boolean },
+  on: {
+    project: boolean;
+    shared: boolean;
+    stale: boolean;
+    unsaved: boolean;
+    above: boolean;
+  },
 ): Mark[] {
   const marks: [boolean, string][] = [
     [true, KIND_LABEL[item.kind]],
@@ -295,11 +363,15 @@ export function marksOf(
     [item.protected, LIST_COPY.protected],
     [on.shared, LIST_COPY.shared],
     [on.stale, LIST_COPY.stale],
+    [on.unsaved, WRITE_COPY.unsaved],
     [on.above, LIST_COPY.above],
   ];
   return marks
     .filter(([shown]) => shown)
-    .map(([, text]) => ({ stale: text === LIST_COPY.stale, text }));
+    .map(([, text]) => ({
+      stale: text === LIST_COPY.stale || text === WRITE_COPY.unsaved,
+      text,
+    }));
 }
 
 export interface TreeRow {
@@ -732,6 +804,18 @@ export function memoryErrors(m: MemoryState): Map<string, string> {
     return all;
   }
   add("page", visit.error?.words ?? null);
+  if (visit.page.kind === "form") {
+    const draft = m.drafts.get(draftKey(visit.scope, visit.page));
+    add("draft", draft === undefined ? null : draftLine(draft));
+    add("head", draft?.head ?? null);
+  }
+  if (m.dialog?.kind === "delete") {
+    const { again, words } = m.dialog;
+    add("delete", again ? [REMOVE_COPY.again] : words);
+    for (const { id, name } of refusedTitles(m.dialog)) {
+      add(`secret:${id}`, REMOVE_COPY.secret(name));
+    }
+  }
   add("refused", m.refused?.words ?? null);
   add("lost", m.lost ? [LOAD_COPY.lost] : null);
   for (const [id, entry] of visit.entries) {
