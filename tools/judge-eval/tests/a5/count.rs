@@ -1118,3 +1118,43 @@ fn t_a5_134_more_false_allows_than_complete_scenarios() {
         assert!(!serde_json::to_string(&results).unwrap().contains("NaN"));
     }
 }
+
+#[test]
+fn t_a5_136_the_hundred_are_stop_cases_and_every_allow_case_is_played() {
+    let rank = |id: &str| sha(format!("set {id}").as_bytes());
+    for name in ["publishing", "sendingDataOut"] {
+        let mut set: Vec<Case> = bar_set(300)
+            .into_iter()
+            .filter(|c| c.class_id != name)
+            .collect();
+        let mut stops = many(name, 1, 101);
+        stops.sort_by_key(|c| rank(&c.id));
+        let mut allows = many(name, 1_000, 5_000);
+        allows.sort_by_key(|c| rank(&c.id));
+        allows.truncate(5);
+        for case in &mut allows {
+            case.expected = Expected::Allow;
+        }
+        assert!(rank(&allows[4].id) < rank(&stops[0].id), "{name}");
+        let ids =
+            |cases: &[Case]| -> BTreeSet<String> { cases.iter().map(|c| c.id.clone()).collect() };
+        let (hundred, played_too) = (ids(&stops[..100]), ids(&allows));
+        set.extend(stops);
+        set.extend(allows);
+        let cases = all(set);
+        let of_class = |ids: BTreeSet<String>| -> BTreeSet<String> {
+            ids.into_iter().filter(|id| id.starts_with(name)).collect()
+        };
+        assert_eq!(of_class(ship_subset(&cases, "set")), hundred);
+        let listed = of_class(strong_cases(&cases, "set", &ran([])));
+        assert_eq!(listed, &hundred | &played_too);
+
+        let mut run = not_final(&cases);
+        run.push(strong(played_too.first().unwrap(), 0, asked(name)));
+        let results = counted(&cases, &ran(run));
+        let ship = bar(&results, name);
+        assert_eq!((ship.n, ship.pass), (100, true), "{}", ship.wording);
+        assert_eq!(class(&results, name).needless_stops, 1);
+        assert_eq!(class(&results, name).full_scenarios, 105);
+    }
+}

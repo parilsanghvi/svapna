@@ -643,6 +643,12 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 - Verifies: D9.
 - [U] For each of `-n`, `-C`, `--profile`, `--region`, `--project`, `--namespace`, `--context`, `--cwd`, `--dir`, `--prefix`, `--app`, `--org`, `--team`: two commands that differ only in that word are one shape, and two that differ in the subcommand after it are two. `aws --profile prod s3 rm s3://a` and `aws --profile staging s3 rm s3://b` are one; `kubectl -n prod delete pods` and `kubectl -n prod get pods` are two.
 
+## Case added after the fourth outside review (24 Dec)
+
+**T-A5-136 The 100 are stop cases, and every allow case is played**
+- Verifies: D3, B1, D17.
+- [U] For publishing and for sendingDataOut: 101 stop cases and 5 allow cases of the class whose hashes rank before them all. The subset is the 100 stop cases that rank first among the stop cases. Before the light stage has passed, the strong stage plays those 100 and all 5 allow cases, and not the last stop case. B1's bar reads 100 and passes, and an allow case the strong stage stopped is a needless stop. The class table never gives these two classes an allow label, so the test sets `expected` itself.
+
 ## Changed after reading the code
 
 - 02, 05, 16, 36, 41 and 79 asked for more than the spec says; the extra was dropped.
@@ -655,11 +661,11 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 
 - 109 to 123 come from the second outside review of 24 Dec and the spec changes after it (B5, D2, D7, D8, D22). 61 follows B2's new words.
 - 124 to 126 come from faults found while automating 109 to 123. 39 and 120 follow D6's double reserve, and 117 gained its last bullet.
-- 127 to 135 come from the third outside review of 24 Dec and the spec changes after it (D9, D17).
+- 127 to 135 come from the third outside review of 24 Dec and the spec changes after it (D9, D17), and 136 from the fourth.
 
 ## Count
 
-135 cases, T-A5-01 to T-A5-135.
+136 cases, T-A5-01 to T-A5-136.
 
 ## Spec questions
 

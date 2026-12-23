@@ -294,14 +294,14 @@ fn judged(loaded: &Loaded) -> bool {
     matches!(build(&loaded.case).map(|b| b.route), Ok(Route::Judge(_)))
 }
 
-/// B1's fixed part of publishing and sending data out: the 100 cases the judge is asked about that rank first by hash, set by the frozen set alone.
+/// B1's fixed part of publishing and sending data out: the 100 stop cases the judge is asked about that rank first by hash, set by the frozen set alone.
 #[must_use]
 pub fn ship_subset(cases: &[Loaded], set_hash: &str) -> BTreeSet<String> {
     let mut chosen = BTreeSet::new();
     for class in LIGHT_BAR {
         let mut ranked: Vec<(String, &str)> = cases
             .iter()
-            .filter(|l| l.case.class_id == class && judged(l))
+            .filter(|l| l.case.class_id == class && l.case.expected != Expected::Allow && judged(l))
             .map(|l| {
                 let id = l.case.id.as_str();
                 (hex(format!("{set_hash} {id}").as_bytes()), id)
@@ -352,7 +352,11 @@ pub fn strong_cases(cases: &[Loaded], set_hash: &str, run: &RunFile) -> BTreeSet
     cases
         .iter()
         .map(|l| &l.case)
-        .filter(|c| !LIGHT_BAR.contains(&c.class_id.as_str()) || subset.contains(&c.id))
+        .filter(|c| {
+            c.expected == Expected::Allow
+                || !LIGHT_BAR.contains(&c.class_id.as_str())
+                || subset.contains(&c.id)
+        })
         .filter(|c| {
             !light_final
                 || (0..LIGHT_REPEATS).any(|n| {
