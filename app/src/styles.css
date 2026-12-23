@@ -2392,6 +2392,10 @@ hr.task-start {
   margin: 0;
 }
 
+.memory-body :is(th, td) {
+  overflow-wrap: break-word;
+}
+
 .memory-body .body-heading {
   font-size: var(--text-sm);
   font-weight: 600;
