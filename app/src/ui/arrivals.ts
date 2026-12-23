@@ -60,12 +60,7 @@ export function useFadeArrivedRows(
     }
     const now = performance.now();
     if (view !== was.view) {
-      const rows = view?.rows ?? [];
-      for (let i = rows.length - 1; i >= 0; i -= 1) {
-        const row = rows[i];
-        if (row === undefined || was.view?.index[row.id] !== undefined) {
-          break;
-        }
+      for (const row of view?.rows.slice(was.view?.rows.length ?? 0) ?? []) {
         if (
           ARRIVES.includes(row.kind) &&
           document.visibilityState !== "hidden"
