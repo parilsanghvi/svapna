@@ -116,7 +116,9 @@ describe("Stop and Esc (S6, A3)", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await settle();
     expect(s.fr.requests("chat.cancel")).toHaveLength(4);
-    expect(document.querySelector(".banner.error, .composer-error")).toBeNull();
+    expect(
+      document.querySelector(".main > .notice.problem, .composer-error"),
+    ).toBeNull();
     await push(s, [stateChanged("c1", "idle", 10)]);
     fireEvent.keyDown(document.body, { key: "Escape" });
     await settle();
@@ -158,14 +160,18 @@ describe("connection (S9 to S11)", () => {
     await push(s, raEvents("c1").slice(0, 5));
     await push(s, [conn("reconnecting")]);
     expect(
-      screen.getByText("Reconnecting…", { selector: ".banner" }),
+      screen.getByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeTruthy();
     await push(s, [conn("died")]);
     s.fr.status = connectedStatus({
       connection: { state: "died", detail: null },
     });
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     const card = screen.getByRole("dialog", {
       name: /^svapna's daemon stopped /,
@@ -193,7 +199,9 @@ describe("connection (S9 to S11)", () => {
     const s = await withChat();
     await push(s, [conn("reconnecting")]);
     expect(
-      screen.getByText("Reconnecting…", { selector: ".banner" }),
+      screen.getByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeTruthy();
     const el = composer();
     type(el, "draft");
@@ -216,7 +224,9 @@ describe("connection (S9 to S11)", () => {
     expect(el.value).toBe("draft");
     await push(s, [CONNECTED]);
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     expect(el.value).toBe("draft");
     expect(s.fr.requests("chat.subscribe").at(-1)).toEqual({
@@ -229,7 +239,9 @@ describe("connection (S9 to S11)", () => {
     const s = await withChat();
     await push(s, [conn("quit")]);
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -615,7 +627,8 @@ describe("new chat and the project card (S3, A9)", () => {
       });
       fireEvent.keyDown(window, { key: "n", ctrlKey: true });
       await settle();
-      const banner = document.querySelector(".banner.error")?.textContent ?? "";
+      const banner =
+        document.querySelector(".main > .notice.problem")?.textContent ?? "";
       expect(banner).not.toMatch(
         /-32602|-32010|folderNotFound|notAFolder|newerFormat/,
       );
@@ -639,7 +652,8 @@ describe("new chat and the project card (S3, A9)", () => {
       await settle();
       fireEvent.click(screen.getByRole("button", { name: "New project" }));
       await settle();
-      const banner = document.querySelector(".banner.error")?.textContent ?? "";
+      const banner =
+        document.querySelector(".main > .notice.problem")?.textContent ?? "";
       expect(banner).not.toContain(reason);
       seen.add(banner);
       act(() => {
@@ -807,7 +821,7 @@ describe("key card (S8, N3, A6)", () => {
     expect(
       screen.getByLabelText<HTMLInputElement>("Gemini API key").value,
     ).toBe("");
-    expect(document.querySelector(".banner.error")).not.toBeNull();
+    expect(document.querySelector(".main > .notice.problem")).not.toBeNull();
     expect(s.fr.requests("chat.resume")).toEqual([]);
     n3Sweep(s.store, CANARY_KEY);
   });

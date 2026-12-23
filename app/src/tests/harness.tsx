@@ -509,7 +509,7 @@ export function rowTexts(): string[] {
 export async function openFolds(): Promise<void> {
   for (let i = 0; i < 1000; i += 1) {
     const closed = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (closed === null) {
       return;
@@ -521,7 +521,7 @@ export async function openFolds(): Promise<void> {
 
 // TF3: the fold lines in the mounted rows, each without its caret.
 export function foldLines(): string[] {
-  return Array.from(document.querySelectorAll(".tool-group-line")).map((el) =>
+  return Array.from(document.querySelectorAll(".tool-group .fold")).map((el) =>
     el.textContent.replace(/^[▸▾]\s*/u, "").trim(),
   );
 }

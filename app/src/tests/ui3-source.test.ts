@@ -24,41 +24,6 @@ const EXCEPTIONS: Record<string, Counts> = {
   "ui/Composer.tsx": { textarea: 1 },
 };
 
-// Only until step 2 of UI-3 moves these to the parts; an entry that no longer matches fails, so step 2 empties both lists.
-const NOT_MOVED: Record<string, Counts> = {
-  "ui/App.tsx": { button: 5 },
-  "ui/AskCard.tsx": { button: 4 },
-  "ui/AutoNotice.tsx": { button: 2 },
-  "ui/Cards.tsx": { button: 11 },
-  "ui/Chrome.tsx": { button: 12 },
-  "ui/Composer.tsx": { button: 5 },
-  "ui/Confirm.tsx": { button: 2 },
-  "ui/Gate.tsx": { button: 2 },
-  "ui/HeldConfig.tsx": { button: 2 },
-  "ui/Menu.tsx": { button: 1 },
-  "ui/Onboarding.tsx": { button: 5 },
-  "ui/Review.tsx": { button: 5 },
-  "ui/Rows.tsx": { button: 3 },
-  "ui/Tasks.tsx": { button: 5 },
-  "ui/ToolGroup.tsx": { button: 1 },
-  "ui/Workspace.tsx": { button: 3 },
-};
-const RULES_NOT_MOVED = [
-  ".row-actions button",
-  ".composer textarea",
-  ".status-line button",
-  ".notice.rules > button",
-  ".notice.held-config > button:not(.copy)",
-  '.notice button[aria-label="Dismiss"]',
-  '.banner button[aria-label="Dismiss"]',
-  ".card input",
-  ".choices button",
-  '.row.ask-card button[aria-pressed="true"]',
-  ".menu button",
-  ".task-usage > button",
-  ".held-line button",
-];
-
 function raw(path: string, code: string): Counts {
   const found: Counts = {};
   if (!path.endsWith(".tsx") || path.startsWith("ui/parts/")) {
@@ -103,16 +68,6 @@ function offenders(all: Record<string, string>): Record<string, Counts> {
   );
 }
 
-function plus(...lists: Record<string, Counts>[]): Record<string, Counts> {
-  const sum: Record<string, Counts> = {};
-  for (const list of lists) {
-    for (const [path, counts] of Object.entries(list)) {
-      sum[path] = { ...sum[path], ...counts };
-    }
-  }
-  return sum;
-}
-
 function blockOf(css: string): [number, number] {
   const from = css.indexOf(START);
   const to = css.indexOf(END);
@@ -145,11 +100,11 @@ const styles = () => readRepo("app/src/styles.css");
 describe("U3-05 no control outside the parts (SP5, A2)", () => {
   test("the app's files hold only the listed ones", () => {
     expect(Object.keys(files).length).toBeGreaterThan(30);
-    expect(offenders(files)).toEqual(plus(NOT_MOVED, EXCEPTIONS));
+    expect(offenders(files)).toEqual(EXCEPTIONS);
   });
 
   test("the styles hold only the listed ones", async () => {
-    expect(styled(await styles()).sort()).toEqual([...RULES_NOT_MOVED].sort());
+    expect(styled(await styles())).toEqual([]);
   });
 
   test("styles with no block for the parts fail", () => {
@@ -237,6 +192,13 @@ describe("U3-08 one place for the styles, and no spare kinds (SP1, SP6)", () => 
     "draft-fields",
     "draft-more-toggle",
     "row-buttons",
+    "tool-line",
+    "tool-group-line",
+    "gate-strip",
+    "gate-card",
+    "task-confirm",
+    "card-title",
+    "banner error",
   ];
 
   test("the replaced class names are gone", async () => {
@@ -255,13 +217,26 @@ describe("U3-08 one place for the styles, and no spare kinds (SP1, SP6)", () => 
     const css = await styles();
     const [from, to] = blockOf(css);
     const own =
-      /\.(link|field|field-group|field-head|field-label|field-error|field-hidden|choice|choice-options|tick|fold|entry|entry-line|entry-text|entry-fields|entry-form|entry-actions)$/;
+      /\.(link|field|field-group|field-head|field-label|field-error|field-hidden|choice|choice-options|tick|fold|entry|entry-line|entry-text|entry-fields|entry-form|entry-actions|notice|notice-text|dismiss|panel|panel-title|menu)$/;
     expect(
       selectors(css.slice(from, to)).filter((s) => own.test(s)).length,
     ).toBeGreaterThan(10);
     expect(
       selectors(css.slice(0, from) + css.slice(to)).filter((s) => own.test(s)),
     ).toEqual([]);
+  });
+
+  test("U3-22 only the ask card's edge and the accent button use the accent (SP2, N2)", async () => {
+    const css = (await styles()).replace(/\/\*[^]*?\*\//g, "");
+    const users = Array.from(
+      css.matchAll(/([^{}]+)\{([^{}]*var\(--accent[^{}]*)\}/g),
+      ([, selector = ""]) => selector.trim(),
+    );
+    expect(users).toEqual([
+      "button.accent",
+      "button.accent:hover:enabled",
+      ".row.ask-card",
+    ]);
   });
 
   const screens = Object.entries(files)
@@ -286,12 +261,22 @@ describe("U3-08 one place for the styles, and no spare kinds (SP1, SP6)", () => 
       String(m[1]),
     );
     expect(named.length).toBeGreaterThan(3);
-    // Secondary is the kind of a button that names none; Discard and Delete take the danger kind in step 2.
-    const later = ["danger"];
+    // Secondary is the kind of a button that names none.
     for (const kind of named.filter((k) => k !== "secondary")) {
-      expect(screens.includes(`kind="${kind}"`), kind).toBe(
-        !later.includes(kind),
+      expect(screens, kind).toMatch(
+        new RegExp(`<Button\\b[^>]*\\bkind=("${kind}"|\\{[^}]*"${kind}")`),
       );
+    }
+    for (const part of ["Notice", "Panel"]) {
+      for (const kind of ["quiet", "needs", "problem"]) {
+        expect(screens, `${part} ${kind}`).toMatch(
+          kind === "quiet" && part === "Notice"
+            ? /<Notice\s+(?!kind)/
+            : new RegExp(
+                `<${part}\\b[^>]*\\bkind=("${kind}"|\\{[^}]*"${kind}")`,
+              ),
+        );
+      }
     }
     expect(screens).toMatch(/<Button\s+(?!kind)/);
   });

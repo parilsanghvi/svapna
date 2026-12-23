@@ -245,7 +245,7 @@ function button(name: RegExp): HTMLButtonElement {
 function openAll(): void {
   for (let i = 0; i < 100; i += 1) {
     const b = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (b === null) {
       return;
@@ -344,7 +344,7 @@ describe("P1: when a card shows", () => {
     expect(slots[at - 1]?.querySelector(".row.tool")?.textContent).toContain(
       "Running a command…",
     );
-    const fold = slots[at - 2]?.querySelector(".tool-group-line");
+    const fold = slots[at - 2]?.querySelector(".tool-group .fold");
     expect(fold?.getAttribute("aria-expanded")).toBe("false");
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
@@ -541,7 +541,7 @@ describe("P1: when a card shows", () => {
       ]);
       const slots = Array.from(document.querySelectorAll(".row-slot"));
       expect(slots.at(-1)?.textContent).toContain("Running a command…");
-      expect(slots.at(-2)?.querySelector(".tool-group-line")).not.toBeNull();
+      expect(slots.at(-2)?.querySelector(".tool-group .fold")).not.toBeNull();
       expect(folded()).toEqual([line]);
       expect(
         Array.from(document.querySelectorAll(".row-slot"))
@@ -1632,7 +1632,9 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(document.querySelector(".ask-undo")).toBeNull();
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
-      document.querySelector(".tool-group-line")?.getAttribute("aria-expanded"),
+      document
+        .querySelector(".tool-group .fold")
+        ?.getAttribute("aria-expanded"),
     ).toBe("true");
   });
 
