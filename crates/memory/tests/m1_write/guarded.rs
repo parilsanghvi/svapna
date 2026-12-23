@@ -48,7 +48,7 @@ fn assert_nothing_ran(lab: &Lab, what: &str) {
 fn away(lab: &Lab, at: &str) -> PathBuf {
     let kept = lab.dir.join("kept").join(at);
     std::fs::create_dir_all(kept.parent().expect("a folder")).expect("kept");
-    std::fs::rename(lab.home.join(at), &kept).expect("moved away");
+    move_to(&lab.home.join(at), &kept);
     lab.home.join(at)
 }
 
@@ -534,7 +534,7 @@ fn t11_a_hook_that_appears_during_a_write() {
         "the hook runs when nothing stops it"
     );
     std::fs::remove_file(lab.dir.join("marker")).expect("the marker");
-    std::fs::remove_dir_all(lab.repo().join("hooks")).expect("hooks");
+    remove_folder(&lab.repo().join("hooks"));
 
     let spy = lab.spy();
     let gate = Gate::default();

@@ -8,6 +8,7 @@ use svapna_agent::memory::{MemorySource, StartMemory, section_again};
 use svapna_memory::{LiveRef, StateName, WriteInputs};
 
 use crate::fix::*;
+use crate::h::{move_to, remove_folder};
 use crate::nodes::PA;
 use crate::support::{Client, Req, Step, c3_plus, gate, say};
 use crate::w::*;
@@ -157,13 +158,15 @@ async fn t19_a_later_run_without_memory() {
     let stopped = w.stop().await;
     let repo = stopped.lab.repo();
     let aside = stopped.lab.dir.join("aside.git");
-    std::fs::rename(&repo, &aside).expect("aside");
+    move_to(&repo, &aside);
     let w = stopped.on(&Opts::default()).await;
     let mut c = w.client().await;
     assert_eq!(sys(&w.run(&mut c, &chat).await), prompt());
     let stopped = w.stop().await;
-    std::fs::remove_dir_all(&repo).ok();
-    std::fs::rename(&aside, &repo).expect("back");
+    if repo.exists() {
+        remove_folder(&repo);
+    }
+    move_to(&aside, &repo);
     let w = stopped.on(&Opts::default()).await;
     let mut c = w.client().await;
     assert_eq!(sys(&w.run(&mut c, &chat).await), sys(&first));

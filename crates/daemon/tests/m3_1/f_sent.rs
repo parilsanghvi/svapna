@@ -5,7 +5,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::build::Files;
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, put, remove_folder};
 use crate::h24::one;
 use crate::nodes::PA;
 use crate::support::{Client, Req, reason, say, turn};
@@ -47,7 +47,7 @@ async fn t22_before_the_project_settings() {
 async fn t33_no_entry_no_section() {
     let missing_repo = || {
         let lab = trusted("none-unavailable", &mem());
-        std::fs::remove_dir_all(lab.repo()).expect("remove");
+        remove_folder(&lab.repo());
         lab
     };
     let rows: [(&str, Lab, &str); 6] = [

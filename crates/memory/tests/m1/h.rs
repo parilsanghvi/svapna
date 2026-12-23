@@ -929,6 +929,31 @@ pub fn junction(link: &Path, target: &Path) {
     assert!(made.status.success(), "{made:?}");
 }
 
+/// Does it again for up to ten seconds while Windows says the file or folder is in use, as it may be just after git ended.
+fn once_free(act: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        match act() {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            done => return done,
+        }
+    }
+}
+
+/// Moves a file or folder that git may have just used.
+pub fn move_to(from: &Path, to: &Path) {
+    once_free(|| std::fs::rename(from, to))
+        .unwrap_or_else(|e| panic!("{} to {}: {e}", from.display(), to.display()));
+}
+
+/// Deletes a folder that git may have just used.
+pub fn remove_folder(path: &Path) {
+    once_free(|| std::fs::remove_dir_all(path))
+        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
 pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_secs(60);
     while !done() {
