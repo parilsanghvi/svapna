@@ -516,6 +516,15 @@ input[type="checkbox"] {
   button.danger {
     border-width: 2px;
   }
+
+  .menu {
+    border-color: ButtonText;
+  }
+
+  .settings .fold {
+    border: 1px solid ButtonText;
+    padding: var(--space-0-5) var(--space-2);
+  }
 }
 
 /* End of the shared parts */
@@ -1130,6 +1139,11 @@ input[type="checkbox"] {
 .conn.error,
 .conn.died {
   color: var(--danger);
+}
+
+.status-notices {
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .badge {
@@ -1783,7 +1797,6 @@ hr.task-start {
 
   .composer-box,
   .card,
-  .menu,
   .chat-meta .state,
   .badge {
     border-color: ButtonText;
