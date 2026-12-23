@@ -34,7 +34,7 @@ Drawn before any code, on 23 Dec 2026, for every state at 1000x700 and at the wo
 5. **Worst case.** Nothing scrolls sideways, every button wraps instead of leaving its row, and Save, Undo and Check again stay in view. At least 180 px of the window's height stays for the content between the fixed parts.
 
 **How the pages are laid out:**
-- **LO1 One column.** The header (Back and the heading), the content and the bottom bar share their left and right edges. Only the content scrolls. One primary button per screen. Accept and Undo are plain on the page (O9 H5). In the undo dialog, "Undo the change" is the dialog's primary button; Cancel still comes first and has focus. Red is only on the button that deletes, or starts fresh, inside its dialog.
+- **LO1 One column.** The header (Back and the heading), the content and the bottom bar share their left and right edges. Only the content scrolls. One primary button per screen. It keeps that style while it is off, or while memory is held or not working: off is shown by the app's ordinary look for a disabled button, and the reason by LD8's line. Accept and Undo are plain on the page (O9 H5). In the undo dialog, "Undo the change" is the dialog's primary button; Cancel still comes first and has focus. Red is only on the button that deletes, or starts fresh, inside its dialog.
 - **LO2 The bottom bar** holds the form's Save with Discard changes at the far end, Undo with HC-20 above it, or UN's buttons. With nothing accepted yet, Start memory fresh takes Undo's place. Its group has a name for screen readers: the card's or the form's heading.
 - **LO3 A row in the list** (TR3) has the title at the left. Only "Out of date" and "Unsaved changes" have an edge. The other marks and the counts are quiet text at the right, or under a long title.
 - **LO4 The tree's indent** takes small steps after the sixth level, so each level still looks lower than the one above.
@@ -274,7 +274,7 @@ These build M4's DI rules (P-S15, P-S18).
 - **FM8 While saving** the fields are locked and the button reads FM-12. A save can take over 30 seconds (M4 WR3). Leaving the page is fine: the answer goes to the draft, and FM-13 or the error is announced. While a write from this window is in flight, a `memory.status` is held until that write's answer is in. FM7 never runs against the window's own save. This covers every write, accept, undo, fresh start and recheck, so HC-22 never says "The change is gone" for the user's own press.
 
   After this window's own write, every other open draft goes through FM7 against the new commit. One whose memory the write didn't change takes the commit with no line; FM-14 is never shown for the window's own write. One whose memory it did change (a delete, a relink) gets FM7's line as usual.
-- **FM9 A lost answer.** If the connection drops during a save, the draft stays. After the reconnect an edit is read again. If the stored values equal the ones the draft started from, it wasn't saved, and the draft stays. If they equal the draft, it counts as saved. Otherwise FM-18 shows, with Reload and Keep my text as in FM7. FM-18 shows the stored value under each field where stored differs from the draft, by this comparison. For this comparison only, line ends are read as LF and line breaks at the end of the text are ignored. Nothing else is allowed for: a save in which the daemon changed a tab or a soft hyphen shows FM-18, which is true. For any other write the app can't tell, so FM-18 asks the user to look before doing it again.
+- **FM9 A lost answer.** If the connection drops during a save, the draft stays. After the reconnect an edit is read again. If the stored values equal the ones the draft started from, it wasn't saved, and the draft stays. If they equal the draft, it counts as saved. Otherwise FM-18 shows, with Reload and Keep my text as in FM7. FM-18 shows the stored value under each field where stored differs from the draft, by this comparison. For this comparison only, line ends are read as LF and line breaks at the end of the text are ignored. Nothing else is allowed for: a save in which the daemon changed a tab or a soft hyphen shows FM-18, which is true. For any other write the app can't tell, so FM-18 asks the user to look before doing it again. FM-18 also stands beside Save: its first sentence while Save is off (an edit, until Keep my text or Reload), and the whole line while Save is on (Add, Group, Restore, Change links, Move, Arrange), where a second press could save the same thing twice. It stays there until the draft is saved or discarded, or the form is opened afresh. If a press of Save is then answered `staleBase`, FM-14 shows with FM-18 still beside Save.
 
 ## When memory refuses (PB), M5b, and M5a for HC and UN
 
@@ -326,20 +326,20 @@ These build M4's DI rules (P-S15, P-S18).
 
 ## Pin, delete and restore (DR), M5b
 
-- **DR1 Pin and Unpin** send `memory.pin` at once, with no form.
+- **DR1 Pin and Unpin** send `memory.pin` at once, with no form. When it worked, FM-13 is announced (KB5) and focus stays on the button, whose name is now the other one. A refusal shows its line beside the button (PB5; FM-14's second form for `staleBase`) and is announced at once.
 - **DR2 Delete** first reads `memory.deletePreview`, then opens a dialog. Its words are Paril's, from Q22 (DR-1 and DR-2), exactly. The memory's title, quoted, escaped and wrapped, stands between them (Paril, 23 Dec). Below them:
   - the memories that only this one leads to, if any, and DR3;
   - the links that will go (M4 OP6's `linkedFrom`, project names included), with `linkedFromMore`.
 
   Cancel comes first and has focus. Delete sends the preview's commit as `base`. While the preview loads the dialog shows LD-1; a failed read shows LD-3 and Try again. A refusal of the delete shows inside the dialog. A root `keepUnder` reads "the top level".
 
-  **A secret in the title.** A `secret` problem whose path is a deleted entry shows DR-14 in the dialog, naming the variable, with a button that opens that memory's edit form. The refused title isn't shown between DR-1 and DR-2. With "Delete them too", the memory is named by its row in the dialog's own list. Delete is off while the choice on screen includes a memory refused this way, until it is read again or its title changes.
+  **A secret in the title.** A `secret` problem whose path is a deleted entry shows DR-14 in the dialog, naming the variable, or the kind of key as PB-30 does, with a button that opens that memory's edit form. The refused title isn't shown between DR-1 and DR-2. With "Delete them too", the memory is named by its row in the dialog's own list. Delete is off while the choice on screen includes a memory refused this way, until it is read again or its title changes.
 - **DR3 Memories that hang from it** (Paril, 19 Dec, M4-P2 (a)). Two choices: "Keep them" (chosen at first), moved up under `keepUnder`, which is named; or "Delete them too", with their whole number, cut list or not, which is sent as `count`. They are listed by title, with how many more when the list was cut. With `delete`, Q22's two lines stay and DR-8 adds that each can be restored on its own.
 - **DR4 After a delete** the page goes back to the list, focus goes to its heading, and DR-9 is announced.
 - **DR5 Restore** (Q23 (a)), from an older version or a deleted entry, reads `memory.restorePreview` and opens FM1's form filled with its draft:
   - DR-11 says which version it is, and that Save brings back this one memory;
   - `droppedLinks` are listed by title, or as DR-13 with none;
-  - for a deleted memory, "Under" offers `parents` first and then the picker. The first of `parents` is chosen. With none, the user must choose.
+  - for a deleted memory, "Under" offers `parents` first and then the picker. The first of `parents` is chosen. With none, the user must choose. Until then Under reads LN-6, in the stand-in style (ES9), and Save refers to it (`aria-describedby`).
 
   For a memory that still exists, DR-11b says that its links go back to how they were in that version. Restore from an older version of a deleted memory sends that version's commit and asks for Under. On `staleBase` a restore reads `memory.restorePreview` again and takes its links and `droppedLinks`; the typed fields stay.
 
@@ -874,7 +874,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | FM-16 | Deleted meanwhile | This memory was deleted somewhere else, so this can't be saved. You can still copy your text. | |
 | FM-17 | Parent gone | The memory you chose to put this under isn't there any more. It goes to the top level unless you pick another. | |
 | FM-18 | Answer lost | The connection dropped while saving, so svapna can't tell if it worked. Look at the list before you do it again. | |
-| FM-19 | Saved value | Saved now: <value> | |
+| FM-19 | Saved value | Saved now: <value> (for Pinned: Pinned / Not pinned) | |
 | FM-20 | 10 references | A memory can have at most 10 code references. | |
 | FM-21 | Over 64 KiB, `tooLarge` | This is far too long to save. | |
 | FM-23 | References hidden by Where | A memory for all projects can't point to code. Your code references are kept in case you switch back to This project. Otherwise they aren't saved. | |
@@ -955,7 +955,7 @@ Every new string, with Fable's corrections. `<...>` is filled in and escaped (ES
 | DR-11b | Restore form, a memory that still exists | Its links go back to how they were in that version. | deep dive 9 |
 | DR-12 | Dropped links | These links are left out, because the memories aren't there any more: | A19 |
 | DR-13 | Dropped, no title | A memory svapna has no title for | |
-| DR-14 | A secret in the title | This memory's title holds the value of <name>, and a deleted memory keeps its title. Edit the title first, then delete it. · Edit the title | Q21 |
+| DR-14 | A secret in the title | This memory's title holds the value of <name>, and a deleted memory keeps its title. Edit the title first, then delete it. / This memory's title holds a private key, and a deleted memory keeps its title. Edit the title first, then delete it. / This memory's title holds a key saved in svapna, and a deleted memory keeps its title. Edit the title first, then delete it. · Edit the title | Q21; forms 2 and 3 after PB-30 |
 | DR-15 | Restore form, the memory now exists | This memory was restored somewhere else. Restoring now puts this version's text in its place. | |
 | DR-16 | Restore form, the memory is now deleted | This memory was deleted somewhere else. Pick where to put it. | |
 | TL-1 | Divider | The agent says these memories helped: | Q25 |
