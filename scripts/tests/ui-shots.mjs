@@ -790,6 +790,30 @@ async function backLinesUp(page) {
   });
 }
 
+// UI-1 SB1 (U1-66): with the sidebar hidden the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
+function sidebarHidden(column) {
+  return async (page) => {
+    await page.keyboard.press("Control+b");
+    await page.waitForTimeout(200);
+    const wrong = await page.evaluate(() => {
+      const bad = [];
+      const wide = document.documentElement.clientWidth;
+      if (document.querySelector(".sidebar") !== null) {
+        bad.push("the sidebar is on the page");
+      }
+      const main = document.querySelector(".main").getBoundingClientRect();
+      if (main.left !== 0 || Math.abs(main.right - wide) > 1) {
+        bad.push(`main ${main.left} to ${main.right}, window ${wide}`);
+      }
+      if (document.documentElement.scrollWidth > wide) {
+        bad.push(`the page is ${document.documentElement.scrollWidth} wide`);
+      }
+      return bad;
+    });
+    return [...wrong, ...(await page.evaluate(oneColumn, column))];
+  };
+}
+
 // UI-1 MO3 (U1-27): text on top, mode left, Send right, one box; Shift+Tab on a button goes back.
 async function insideTheBox(page) {
   const wrong = await page.evaluate(() => {
@@ -1140,6 +1164,310 @@ function setupEdge() {
   );
 }
 
+// UI-3 NL6: nothing scrolls sideways, and each of `parts` keeps inside the page's column with its own text inside it.
+function insideColumn({ column, parts }) {
+  const wrong = [];
+  const view = document.documentElement;
+  for (const el of [view, document.body, document.querySelector(".main")]) {
+    if (el.scrollWidth > el.clientWidth) {
+      wrong.push(
+        `${el.tagName} scrolls: ${el.scrollWidth} > ${el.clientWidth}`,
+      );
+    }
+  }
+  for (const el of document.querySelectorAll("button, input, textarea")) {
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && (box.left < 0 || box.right > view.clientWidth)) {
+      wrong.push(`${el.tagName} ${box.left} to ${box.right} leaves the window`);
+    }
+  }
+  const col = document.querySelector(column).getBoundingClientRect();
+  for (const part of parts) {
+    const all = [...document.querySelectorAll(part)];
+    if (all.length === 0) {
+      wrong.push(`${part} is not on the page`);
+    }
+    for (const el of all) {
+      const box = el.getBoundingClientRect();
+      if (box.left < col.left - 1 || box.right > col.right + 1) {
+        wrong.push(`${part} ${box.left} to ${box.right} leaves the column`);
+      }
+      if (el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+        wrong.push(`${part} cuts its text: ${el.scrollWidth}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-11): each radio group is one tab stop entered at the chosen one, arrows choose, Space flips a tick, and the ring is whole.
+async function byKey(page) {
+  const wrong = [];
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (
+        !el.matches('.main input[type="radio"], .main input[type="checkbox"]')
+      ) {
+        return el === document.body ? null : {};
+      }
+      const { outlineStyle, outlineWidth, outlineOffset } =
+        getComputedStyle(el);
+      const room = parseFloat(outlineWidth) + parseFloat(outlineOffset);
+      const box = el.getBoundingClientRect();
+      let whole = outlineStyle !== "none" && parseFloat(outlineWidth) >= 2;
+      for (let up = el.parentElement; up !== null; up = up.parentElement) {
+        const edge = up.getBoundingClientRect();
+        whole &&=
+          getComputedStyle(up).overflow === "visible" ||
+          (box.left - room >= edge.left &&
+            box.right + room <= edge.right &&
+            box.top - room >= edge.top &&
+            box.bottom + room <= edge.bottom);
+      }
+      const like = [
+        ...document.querySelectorAll(`.main input[type="${el.type}"]`),
+      ];
+      const group = like.filter(
+        (o) => el.type === "radio" && o.name === el.name,
+      );
+      return {
+        id: `${el.type} ${el.name} ${like.indexOf(el)}`,
+        group: el.type === "radio" ? el.name : undefined,
+        others: group.filter((o) => !o.disabled).length,
+        on: el.checked,
+        whole,
+      };
+    });
+  const seen = new Set();
+  const groups = new Set();
+  let ticks = 0;
+  await page.locator(".main h1").first().focus();
+  for (let i = 0; i < 200; i++) {
+    await page.keyboard.press("Tab");
+    const at = await focused();
+    if (at === null || seen.has(at.id)) {
+      break;
+    }
+    if (at.id === undefined) {
+      continue;
+    }
+    seen.add(at.id);
+    if (!at.whole) {
+      wrong.push(`${at.id}: the focus ring is cut or missing`);
+    }
+    if (at.group === undefined) {
+      ticks++;
+      const flips = [];
+      for (let press = 0; press < 2; press++) {
+        await page.keyboard.press("Space");
+        flips.push((await focused()).on);
+      }
+      if (flips.join() !== `${!at.on},${at.on}`) {
+        wrong.push(`${at.id} went ${at.on} to ${flips.join()}`);
+      }
+      continue;
+    }
+    if (groups.has(at.group) || !at.on) {
+      wrong.push(`${at.id} is a second stop or isn't the chosen one`);
+    }
+    groups.add(at.group);
+    if (at.others > 1) {
+      await page.keyboard.press("ArrowDown");
+      const down = await focused();
+      await page.keyboard.press("ArrowUp");
+      const up = await focused();
+      if (down.id === at.id || !down.on || !down.whole || up.id !== at.id) {
+        wrong.push(`${at.id}: Down gave ${down.id}, Up gave ${up.id}`);
+      }
+    }
+  }
+  if (ticks === 0 && groups.size === 0) {
+    wrong.push("no radio or tick was reached");
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-12): the longest texts a field can hold; the app's own labels and helps are lengthened on the page.
+async function longestField(page) {
+  const names = page.getByLabel("Name", { exact: true });
+  await page
+    .getByLabel("Command", { exact: true })
+    .first()
+    .fill(`${"\u202E".repeat(25)}${"x".repeat(3975)}`);
+  await names.first().fill("");
+  await page.getByLabel("Completion criteria").fill("w".repeat(1001));
+  await page.waitForTimeout(100);
+  return page.evaluate(() => {
+    const wrong = [];
+    const long = (n) => "word ".repeat(n / 5).trim();
+    for (const [part, text] of [
+      [".field-label", long(80)],
+      [".field-error", long(200)],
+      [".field .help:not(.count)", long(200)],
+    ]) {
+      const all = document.querySelectorAll(part);
+      if (all.length === 0) {
+        wrong.push(`${part} is not on the page`);
+      }
+      for (const el of all) {
+        el.textContent = text;
+      }
+    }
+    if (document.querySelector(".field .count") === null) {
+      wrong.push("no count is on the page");
+    }
+    for (const label of document.querySelectorAll(
+      ".choice-options label, .tick",
+    )) {
+      const words = document.createElement("span");
+      words.textContent = long(200);
+      label.append(words);
+      const box = label.querySelector("input").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const lines = range.getClientRects();
+      const first = lines[0];
+      const off = (first.top + first.bottom - box.top - box.bottom) / 2;
+      if (lines.length < 2 || Math.abs(off) > first.height / 4) {
+        wrong.push(`a box is ${off} from the first of ${lines.length} lines`);
+      }
+    }
+    for (const field of document.querySelectorAll(".field")) {
+      const kids = [...field.children].map((el) => el.getBoundingClientRect());
+      for (const [i, box] of kids.entries()) {
+        if (i > 0 && box.top < kids[i - 1].bottom - 0.5) {
+          wrong.push(
+            `part ${i} of a field starts at ${box.top}, over the last`,
+          );
+        }
+      }
+    }
+    return wrong;
+  });
+}
+
+// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on; Copy is no part's button until step 2.
+function systemEdges({ off }) {
+  const wrong = [];
+  const probe = document.createElement("i");
+  probe.style.cssText = "forced-color-adjust: none; color: Canvas";
+  document.body.append(probe);
+  const ground = getComputedStyle(probe).color;
+  probe.remove();
+  const looks = { on: new Set(), off: new Set() };
+  for (const el of document.querySelectorAll(
+    '.main button:not(.copy), .main textarea, .main input[type="number"]',
+  )) {
+    const style = getComputedStyle(el);
+    const name = `${el.tagName} ${el.className} ${el.textContent.slice(0, 20)}`;
+    if (el.classList.contains("link")) {
+      if (style.textDecorationLine !== "underline") {
+        wrong.push(`${name} has no underline`);
+      }
+      continue;
+    }
+    for (const side of ["Top", "Right", "Bottom", "Left"]) {
+      const colour = style[`border${side}Color`];
+      const width = parseFloat(style[`border${side}Width`]);
+      if (width < 1 || colour === ground || /^rgba.*, 0\)$/.test(colour)) {
+        wrong.push(`${name} ${side}: ${width} ${colour}`);
+      }
+    }
+    if (el.tagName === "BUTTON") {
+      looks[el.disabled ? "off" : "on"].add(style.color);
+    }
+  }
+  if (looks.on.size === 0 || looks.off.size > 0 !== off) {
+    wrong.push(`${looks.on.size} looks on, ${looks.off.size} off`);
+  }
+  for (const colour of looks.off) {
+    if (looks.on.has(colour)) {
+      wrong.push(`off and on are both ${colour}`);
+    }
+  }
+  for (const el of document.querySelectorAll(
+    '.main input[type="radio"], .main input[type="checkbox"]',
+  )) {
+    const { appearance, opacity } = getComputedStyle(el);
+    if (appearance === "none" || opacity === "0") {
+      wrong.push(`${el.type} isn't drawn by the system`);
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP1 (U3-14): entries with 200 characters and no space wrap, and the buttons of two entries never touch.
+function longEntries({ entry, text }) {
+  const wrong = [];
+  const entries = [...document.querySelectorAll(entry)];
+  if (entries.length < 2) {
+    wrong.push(`${entries.length} of ${entry}`);
+  }
+  for (const el of entries) {
+    const code = el.querySelector(text);
+    if (code?.tagName === "TEXTAREA") {
+      continue;
+    }
+    code.textContent = "x".repeat(200);
+  }
+  const boxes = entries.map((el) =>
+    [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect()),
+  );
+  for (const [i, el] of entries.entries()) {
+    const words = el.querySelector(text).getBoundingClientRect();
+    if (boxes[i].length === 0) {
+      wrong.push(`entry ${i} has no button`);
+    }
+    for (const b of boxes[i]) {
+      if (
+        b.left < words.right &&
+        words.left < b.right &&
+        b.top < words.bottom &&
+        words.top < b.bottom
+      ) {
+        wrong.push(`a button of entry ${i} covers its text`);
+      }
+      if (boxes[i + 1]?.some((n) => n.top <= b.bottom && n.left < b.right)) {
+        wrong.push(`buttons of entries ${i} and ${i + 1} touch`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-3 SP3 (U3-15): one look for each heading level on settings and the form, each smaller than the one above.
+async function headingLooks(page, { rootFont }) {
+  const wrong = [];
+  const looks = new Map();
+  for (const s of ["settings", "settings-held", "form"]) {
+    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+    await page.locator(".main h3").first().waitFor();
+    const found = await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+      return [...document.querySelectorAll(".main :is(h1, h2, h3, h4)")].map(
+        (h) => {
+          const { fontSize, fontWeight, lineHeight } = getComputedStyle(h);
+          return [h.tagName, `${fontSize} ${fontWeight} ${lineHeight}`];
+        },
+      );
+    }, rootFont);
+    for (const [level, look] of found) {
+      looks.set(level, looks.get(level) ?? look);
+      if (looks.get(level) !== look) {
+        wrong.push(`${level} on ${s} is ${look}, not ${looks.get(level)}`);
+      }
+    }
+  }
+  const sizes = [...looks]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, look]) => parseFloat(look));
+  if (sizes.length !== 3 || sizes[0] <= sizes[1] || sizes[1] <= sizes[2]) {
+    wrong.push(`sizes ${sizes.join(", ")}`);
+  }
+  return wrong;
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -1366,7 +1694,7 @@ const SHOTS = [
         ],
         others: [
           [".sidebar", "Right"],
-          [".check-row", "Top"],
+          [".entry-form", "Top"],
         ],
       },
     },
@@ -1397,7 +1725,7 @@ const SHOTS = [
       w: 1440,
       h: 900,
       scheme,
-      act: (page) => page.locator(".draft-line input").first().check(),
+      act: (page) => page.locator(".entry-line input").first().check(),
       look: ownControls,
       arg: {
         control: '.main input[type="checkbox"]',
@@ -1577,6 +1905,42 @@ const SHOTS = [
     h,
     steps: backLinesUp,
   })),
+  ...[720, 1000, 1440].flatMap((w) => [
+    {
+      name: `95-no-sidebar-chat-${w}`,
+      s: "chat",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".rows-inner",
+        parts: [".chat-header-inner", ".composer-box"],
+        bar: ".rows",
+      }),
+    },
+    {
+      name: `96-no-sidebar-settings-${w}`,
+      s: "settings",
+      w,
+      h: 800,
+      act: (page) => page.getByLabel("Completion criteria").fill("changed"),
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".settings-head-inner", ".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+    {
+      name: `97-no-sidebar-form-${w}`,
+      s: "form",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+  ]),
   ...[
     [1000, 700],
     [720, 480],
@@ -1628,6 +1992,107 @@ const SHOTS = [
     scheme,
     check: setupEdge,
   })),
+  ...["settings", "form"].flatMap((s) => [
+    ...["light", "dark", "forced"].map((look) => ({
+      name: `100-keys-${s}-${look}`,
+      s,
+      w: 1000,
+      h: 800,
+      scheme: look === "dark" ? "dark" : "light",
+      forcedColors: look === "forced" ? "active" : "none",
+      steps: byKey,
+    })),
+    {
+      name: `102-forced-${s}`,
+      s,
+      w: 1440,
+      h: 2600,
+      forcedColors: "active",
+      act: (page) =>
+        s === "form"
+          ? page.getByRole("button", { name: "Tick all" }).click()
+          : undefined,
+      check: systemEdges,
+      arg: { off: s === "settings" },
+    },
+  ]),
+  ...[undefined, "28px"].flatMap((rootFont) => {
+    const size = rootFont === undefined ? "100" : "200";
+    const small = { w: 720, h: 480, rootFont };
+    return [
+      {
+        name: `101-longest-field-${size}`,
+        s: "settings",
+        ...small,
+        steps: longestField,
+        check: insideColumn,
+        arg: {
+          column: ".settings-inner",
+          parts: [
+            ".field-label",
+            ".field textarea",
+            ".field-error",
+            ".field-hidden",
+            ".field .help",
+            ".choice-options label",
+          ],
+        },
+      },
+      {
+        name: `103-long-entries-form-${size}`,
+        s: "form",
+        ...small,
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: [".entry", ".entry code", ".entry button"],
+          })),
+        ],
+        arg: { entry: ".entry", text: "code" },
+      },
+      {
+        name: `103-long-entries-globs-${size}`,
+        s: "settings",
+        ...small,
+        act: async (page) => {
+          for (const glob of await page.getByLabel("Test files").all()) {
+            if (await glob.evaluate((el) => el.tagName === "TEXTAREA")) {
+              await glob.fill("x".repeat(200));
+            }
+          }
+        },
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: [".entry", ".entry textarea", ".entry button"],
+          })),
+        ],
+        arg: { entry: ".entry:has(textarea)", text: "textarea" },
+      },
+      {
+        name: `103-long-entries-rules-${size}`,
+        s: "settings",
+        ...small,
+        look: async (page, arg) => [
+          ...(await page.evaluate(longEntries, arg)),
+          ...(await page.evaluate(insideColumn, {
+            column: ".settings-inner",
+            parts: ["tbody td:first-child", "tbody button"],
+          })),
+        ],
+        arg: { entry: ".main tbody tr", text: "code" },
+      },
+      {
+        name: `104-headings-${size}`,
+        s: "settings",
+        w: 1440,
+        h: 900,
+        steps: (page) => headingLooks(page, { rootFont: rootFont ?? "14px" }),
+      },
+    ];
+  }),
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");

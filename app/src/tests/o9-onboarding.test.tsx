@@ -726,10 +726,10 @@ describe("B4: the draft's row", () => {
       await click(button(row(), COPY.B5));
       expect(text(page().querySelector("h1"))).toBe(COPY.F1("alpha"));
       expect(
-        page().querySelectorAll('.draft-item input[type="checkbox"]'),
+        page().querySelectorAll('.entry input[type="checkbox"]'),
       ).toHaveLength(9);
       expect(
-        page().querySelectorAll('.draft-item input[type="checkbox"]:checked'),
+        page().querySelectorAll('.entry input[type="checkbox"]:checked'),
       ).toHaveLength(0);
       expect(s.fr.calls.flatMap((c) => c.method ?? [])).toEqual([
         "projectConfig.get",
