@@ -111,6 +111,7 @@ export function chatInfo(
     openTask: false,
     autoNoticeVersion: null,
     autoDegraded: [],
+    title: `${chatId}-folder`,
   };
 }
 

@@ -361,7 +361,7 @@ describe("G4: finish_task's line", () => {
     plainText(args);
   });
 
-  test("T-O9-98 a run the judge failed: its reasons show escaped in the result, and never on the gate card", async () => {
+  test("T-O9-98 a run the judge failed: its reasons show escaped in the result and on the gate card, and nowhere as a link", async () => {
     const said = (words: string) =>
       `--- start of reasons ---\n${words}\n--- end of reasons ---`;
     await gate(
@@ -387,12 +387,15 @@ describe("G4: finish_task's line", () => {
         },
       },
     );
-    expect(text(card())).toBe(COPY.G3("2") + COPY.G4.join(""));
-    expect(shownText()).not.toContain("http://x");
+    const shown =
+      COPY.G3("2") + G9.notDone + COPY.G10[1] + HS_SHOWN + COPY.G4.join("");
+    expect(text(card())).toBe(shown);
+    plainText(card());
+    expect(document.querySelector("a")).toBeNull();
     const row = await openTool(COPY.G13);
     expect(result(row)).toBe(said(HS_SHOWN));
     plainText(row);
-    expect(text(card())).toBe(COPY.G3("2") + COPY.G4.join(""));
+    expect(text(card())).toBe(shown);
   });
 });
 
@@ -562,9 +565,15 @@ describe("G5 to G8: the gate card", () => {
     };
     expect(await refuse("unknownCard")).toBe(COPY.G7[0]);
     expect(await refuse("chatBusy")).toBe(COPY.G7[1]);
+    const lines = new Map<string, string>();
     for (const reason of ["workspaceBusy", "commitFailed", "shuttingDown"]) {
       const line = await refuse(reason);
       expect(line).toMatch(/\w{3}/);
+      expect(shownText()).not.toContain(reason);
+      lines.set(reason, line);
+    }
+    await then(s, gAnswered("keepWorking"));
+    for (const [reason, line] of lines) {
       s.fr.on("task.markDone", () => {
         throw refusal(reason);
       });

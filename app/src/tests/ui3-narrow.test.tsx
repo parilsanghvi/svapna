@@ -169,6 +169,13 @@ const onForm = async (o: Opts = {}) => {
   return s;
 };
 
+// Three chats with a message, so none is an unused one (UI-2 UC1).
+const used = () => [
+  o9Info("c1", { title: "alpha" }),
+  o9Info("c2"),
+  o9Info("c3"),
+];
+
 const creates: Opts = {
   configure: (fr) => {
     fr.on("chat.create", () => {
@@ -247,7 +254,7 @@ describe("U3-57 what closes it (NL2)", () => {
   });
 
   test("a chat's row, the open one's too, a new chat and a settings button", async () => {
-    const s = await open9(creates);
+    const s = await open9({ ...creates, chats: used() });
     const ENDS: [() => Element, () => void][] = [
       [
         () => chatRow("c3"),
@@ -311,7 +318,7 @@ describe("U3-57 what closes it (NL2)", () => {
   });
 
   test("folding, a chat's menu, the arrows and Delete leave it open", async () => {
-    const s = await open9();
+    const s = await open9({ chats: used() });
     await slide();
     const fold = must(
       must(nav()).querySelector<HTMLElement>(
@@ -915,7 +922,7 @@ describe("U3-71 crossing it with something open (NL3, UI-1 SB1)", () => {
   });
 
   test("the Delete dialog stays, and Cancel gives focus to something in view", async () => {
-    const s = await open9();
+    const s = await open9({ chats: used() });
     await click(button(must(nav()), "More for beta"));
     await click(
       must(document.querySelector<HTMLElement>('[role="menuitem"]:last-child')),
