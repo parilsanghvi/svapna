@@ -247,8 +247,8 @@ Every [I] case also checks:
 
 **T-M4-22 The relay's allow-list gains exactly this PR's methods**
 - Verifies: WT5, P-S13, M4-A2, P2.6 L1.
-- [RR] Each method in the spec's table for this PR and the ones before it passes the relay. Refused: each method of a later PR; `memory.status`, `memory.gc`, `memory.write`, `memory.Graph`, `memory.graph `, `memory.`. `daemon.shutdown` and `provider.setKey` stay refused.
-- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR. The window's list gains the same rows (`cards.test.tsx`, `a4-lines.test.tsx`, and the count in `bringback.test.tsx`).
+- [RR] Each method in the spec's table for this PR and the ones before it passes the relay: 9 in PR1, 26 in PR2, all 28 in PR3. Refused: each method of a later PR; `memory.status`, `memory.gc`, `memory.write`, `memory.Graph`, `memory.graph `, `memory.`. `daemon.shutdown` and `provider.setKey` stay refused.
+- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR. The window's list gains the same rows (`cards.test.tsx`, `a4-lines.test.tsx`, and the count in `bringback.test.tsx`), and T-P1.6-173 in `scripts/tests/static.ps1` pins both.
 - Runs: [RR] + [S], PR1, PR2 and PR3.
 
 **T-M4-23 A slow memory method holds up nothing else**
@@ -284,10 +284,10 @@ Every [I] case also checks:
 **T-M4-28 Every deadline**
 - Verifies: SV4, OC2, OC5, CC1, CC6, ER2 (`notReady`), RD5.
 - [U] Constants: reads 10 s, `outsideChange` 20 s, `checkOutside` 40 s, the whole-project check 20 s, the one-memory check 10 s, the gathering for a write 30 s.
-- [I] Each method held at SEAM-MEMGATE, until its deadline is over: `getStatus`, `scopes`, `graph`, `node`, `version`, `deleted`, `outsideFile`, `deletePreview`, `restorePreview` (10 s), `outsideChange` (20 s), `checkOutside` (40 s), `head` (10 s, SEAM-IDENT hung).
+- [I] Each method held at SEAM-MEMGATE, until its deadline is over: `getStatus`, `scopes`, `graph`, `node`, `version`, `deleted`, `outsideFile`, `deletePreview`, `restorePreview` (10 s), `outsideChange` (20 s), `checkOutside` (40 s), `head` (10 s, SEAM-IDENT hung). `counts` and `chatNotices` wait for nothing of memory's (T-M4-158), so they have the constant alone.
   The hold is a start that has not ended, which every method but `getStatus` waits for, and a tidy, which `getStatus` waits for.
 - Expect: no answer before the deadline; at it, ERR(`notReady`) (for `head`, ERR(`noHead`) with the cause). Asked again after release, each works. `history` at its deadline gives what it has (T-M4-58). Every M1 read gets a deadline that ends no later than the method's own, also when a method makes several reads.
-- Runs: [U] + [I], PR1; PR2's methods in PR2.
+- Runs: [U] + [I], PR1; PR2's methods in PR2; PR3's constant in PR3.
 
 **T-M4-29 A write has no deadline**
 - Verifies: SV4 (last two sentences), HK4, A5 (writes during `gc`).
@@ -303,7 +303,7 @@ Every [I] case also checks:
 
 **T-M4-31 Lists that were cut say so, as numbers**
 - Verifies: SV6, XN9, M4-15.
-- [U] Over the generated types: every field named `more` or ending `More` is a number, except `more` in the answers of `history` and `deleted`, which is true or false. None is optional.
+- [U] Over the generated types: every field named `more` or ending `More` is a number, except `more` in the answers of `history` and `deleted`, which is true or false. None is optional. PR3: `chatNotices` has a number, and `counts`, which leaves nothing out, has none.
 - [I] On MV, every such number is 0 and both booleans are false.
 - Runs: [U] + [I], PR1, repeated in PR2 and PR3.
 
@@ -315,7 +315,7 @@ Every [I] case also checks:
 - Verifies: WT1, P1.2 D4, O1 P5.
 - Rows for `graph`: user; PA; PE (a record, no folder); PC (a folder, no record); PZ; `PA` in capitals; `..\..\x`; the empty string; `{ kind: "project" }` with no id; `{ kind: "team" }`.
 - Expect: user and PA answer. PE gives an empty graph with `commit`. PC works (T-M4-33). PZ, the capitals, `..\..\x` and the empty string are UNKP, and no file is touched for them. The last two rows are BAD.
-- The same for `node`, `history`, `deleted` and, in PR2, `create`, `head`, `checkCodeRefs`, and in PR3 `counts`.
+- The same for `node`, `history`, `deleted` and, in PR2, `create`, `head`, `checkCodeRefs`, and in PR3 `counts`: PC, which has a folder in the tree and no record, answers with `tasks` 0.
 - Runs: [I], PR1; later methods with their PR.
 
 **T-M4-33 A project with memory and no readable record**
@@ -329,6 +329,7 @@ Every [I] case also checks:
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
 - [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- PR3's new types: `memory.counts` and `memory.chatNotices`, params and answer, a count, and a notice with and without `reasonKind`; the closed lists are a notice's two states and `reasonKind`'s names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
 **T-M4-35 What the shapes hold and leave out**
@@ -1122,34 +1123,37 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-154 Counts match a count by hand**
 - Verifies: CN1, CN2, Q16 (a), M3 RC6, IF3, M4-A18.
-- Setup: task files with 51 finished tasks in PA's chats, 10 in PB's, some with a memory shown, listed, opened twice and declared in one task, one with no `memory` section, an abandoned one, one of a deleted chat kept under P1.2 S41, and one in a chat with no project.
-- Steps: `counts(PA)`, `counts(user)`, `counts(PB)`, `counts(PC)`.
-- Expect: the test's own count over the files. PA counts its 50 newest, so the oldest isn't in. The task with no section takes no place. The user scope's window is over all projects. Two opens in one task count 1. The deleted chat's task counts. Unused memories aren't listed; items are by id; `tasks` is at most 50. No flag or judgement is sent.
+- Setup: task files written record by record, with every `at` chosen. PA has 51 finished tasks with a `memory` section, spread over three chats so that no file is in time order; PB has 10, all newer; a chat with no project has 2. One PA task is abandoned, one opened a memory twice and listed it through two opens, one shows a user memory in PA's list. Between them stand a finished task with no section, a discarded task and one still open. The two oldest PA tasks have the same `at`.
+- (a) Steps: `counts(PA)`, `counts(PB)`, `counts(user)`, and `counts` of a project with no chat.
+- Expect: the test's own count over the records it wrote. PA counts its 50 newest; of the two oldest the one with the lower `taskId` is out. The task with no section, the discarded and the open one take no place and add nothing. PB's 10 are PB's alone. The user scope's window is the 50 newest over all projects and chats with no project, so PB's push the oldest PA ones out. Each scope lists only its own ids. A memory opened twice in one task counts 1. The project with no chat has `tasks` 0 and no items.
+- (b) Shape: `items` is ordered by id, holds no memory with four zeros, and each item is exactly `id`, `shown`, `listed`, `opened`, `declared`. The answer is exactly `tasks` and `items`: no flag and no judgement. A memory that was deleted since, or was never in the tree, is still counted, since only records are read (CN5).
+- (c) A deleted chat (CN2, RC6; Paril may change this rule, so it has a test of its own): a PA chat with 3 finished tasks is deleted, and `tasks.jsonl` stays (P1.2 S41). `counts(user)` is the same before and after. `counts(PA)` had the 3 and no longer has them, and the next 3 older ones take their places. Once the folder is gone, `counts(user)` has them no more.
 - Runs: [I], PR3.
 
 **T-M4-155 Counted when asked, with nothing kept**
 - Verifies: CN3, P-S17, LG1, LG2.
-- Steps: `counts`, append a finished task, `counts`; then with three records that can't be read (cut JSON, a newer `v`, a wrong type) in two files.
-- Expect: the new task is in the second answer. No new file in svapna home. The three are skipped and the rest counted; one diagnostics line for the call, with the number 3 and no content.
+- Steps: `counts(PA)`; append a finished task; `counts(PA)`; then put three records that can't be read (cut JSON, a newer `v`, a wrong type) between good ones in two of PA's files; `counts(PA)` and `counts(user)`.
+- Expect: the second answer has the new task. SNAP of svapna home is unchanged by the calls, the logs left out. The three are skipped and every good record counted, those after a bad one included. Each of the last two calls gives one diagnostics line with the number 3, and no content, path or id; a call that skipped nothing gives none.
 - Runs: [I], PR3.
 
 **T-M4-156 Notices for a chat**
-- Verifies: CN4, P2 (a) with its exception, MD9, M4-A19.
-- Setup: a chat with tasks opened as `ok`, `held`, `unavailable` for `guardFailed`, `gitMissing`, `gitTooOld` and `readFailed`, as `notReady`, one discarded, one abandoned, one still open, and one with no `memory` field.
-- Expect: the held, `guardFailed` and `readFailed` ones, discarded, abandoned and open ones included, newest first, each with `taskId`, `state`, and `reasonKind` only when `unavailable`; the last has `readFailed`. The `ok`, git, `notReady` and field-less ones aren't there. After a daemon restart the answer is the same. No chat event carries it.
+- Verifies: CN4, P2 (a) with its exception, MD9, ST4, M4-A19.
+- Setup: a chat with tasks opened as `ok`, `held`, `unavailable` for `guardFailed`, `gitMissing`, `gitTooOld` and `readFailed`, as `notReady`, a held one discarded, a held one abandoned, a held one finished whose `finished` record repeats its state, one still open, and one with no `memory` field. Another chat has a held task of its own.
+- Expect: the held, `guardFailed` and `readFailed` ones, discarded, abandoned, finished and open ones included, each once, newest first, each with `taskId`, `state`, and `reasonKind` only when `unavailable`; `more` 0. The `ok`, git, `notReady` and field-less ones aren't there, nor is the other chat's. After a daemon restart the answer is the same. No chat event and no `chat.get` carries it.
+- With real tasks: a chat whose tasks open while memory is `ok`, then held by an outside commit, then `unavailable` for a planted file, lists the last two.
 - [U] The generated union of `reasonKind` holds M1's reason names and `readFailed`, and nothing else.
 - Runs: [I] + [U], PR3.
 
 **T-M4-157 Notices at their cap**
-- Verifies: CN4 (200), XN9.
-- Rows: 200 and 201 held tasks; three records that can't be read among them; a chat with no tasks; an unknown chat; a malformed chat id.
-- Expect: all with `more` 0; the newest 200 with `more` 1; skipped with one diagnostics line; an empty list; the last two refused exactly as `chat.get` refuses them.
+- Verifies: CN4 (200), CN5, XN9, SV6.
+- Rows: 200 held tasks; 201; 201 with 5 more left out as `gitMissing`; three records that can't be read among 10 held ones; a chat with no tasks; an unknown chat; a deleted chat; a malformed chat id; no chat id.
+- Expect: all with `more` 0; the newest 200 with `more` 1; the same, the 5 not in `more`; the 10, with one diagnostics line that gives the number 3; an empty list with `more` 0; the last four refused with exactly the error `chat.get` gives for the same params.
 - Runs: [I], PR3.
 
 **T-M4-158 Both work whatever memory's state**
-- Verifies: CN5, M4-A19.
-- Rows: `starting`, held, HELD0, `unavailable` (each reason), git missing.
-- Expect: both answer the same as with `ok`, with no call on M1 and no wait.
+- Verifies: CN5, M4-A19, XN7.
+- Rows: `starting` (held at a start step), held, HELD0, `unavailable` (`guardFailed`, `startCheckFailed`, `newerFormat`, `repoMissing`), git missing, and `ok` while a tidy holds the repo alone.
+- Expect: `counts(PA)`, `counts(user)` and `chatNotices` answer the same as with `ok`, with no call on M1's repo, no git process and no wait: `starting` and the tidy are still held when they answer.
 - Runs: [I], PR3.
 
 ---
@@ -1195,7 +1199,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-164 One line per method, and no file of its own**
 - Verifies: LG1, LG2, P1.1 L5.
-- Steps: every method once with success and once refused; a tidy; a refused check with three codes.
+- Steps: every method once with success and once refused; a tidy; a refused check with three codes. PR3: `counts` of an unknown project and `chatNotices` of an unknown chat are the refused ones.
 - Expect: one line each with the method, `ok` or the reason's name, and the time taken; for the refused check the codes and their counts. DL holds. SNAP of svapna home changes only in `memory.git`, the state file, `memory-tmp`, `memory.broken-*` and the logs. No chat or task file changes.
 - Runs: [I], PR1, PR2, PR3.
 
@@ -1217,8 +1221,8 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-167 Where it lives**
 - Verifies: "Where it lives", MD2, M4's "Not in M4".
-- [S] No new crate and no new config key. [R] The `build` functions take a graph, an action and a time, and nothing else. The only state the hub keeps is in memory: the tidy's times and count, running checks and method counts. No method purges history, moves a memory to another scope or searches its text.
-- Runs: [S] + [R], PR1, PR2.
+- [S] No new crate and no new config key. [R] The `build` functions take a graph, an action and a time, and nothing else. The only state the hub keeps is in memory: the tidy's times and count, running checks and method counts. No method purges history, moves a memory to another scope or searches its text. PR3 keeps no count and no notice between calls.
+- Runs: [S] + [R], PR1, PR2, PR3.
 
 ---
 
