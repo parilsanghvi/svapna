@@ -12,7 +12,7 @@ use svapna_store::Clock;
 use svapna_store::git::modes::GuardedGit;
 
 use crate::build::*;
-use crate::h::{Change as Outside, From, Lab, NewCommit, far, put_file, real_git};
+use crate::h::{Change as Outside, From, Lab, NewCommit, far, put_file, real_git, remove_folder};
 use crate::judge::{Values, gathered, values};
 use crate::nodes::t0;
 
@@ -142,7 +142,7 @@ impl Home {
     /// An empty memory, made by the repo's own first start; the hook is off.
     pub fn new(label: &str) -> Self {
         let lab = Lab::new(label);
-        std::fs::remove_dir_all(lab.repo()).expect("the fixture repo goes");
+        remove_folder(&lab.repo());
         let mut home = Self {
             repo: None,
             hook: Arc::default(),

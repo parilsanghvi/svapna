@@ -7,7 +7,7 @@ use svapna_store::git::GuardCheck;
 use crate::build::Files;
 use crate::d_text::hostile;
 use crate::fix::*;
-use crate::h::{Lab, put};
+use crate::h::{Lab, put, remove_folder};
 use crate::nodes::{PA, ROOT_USER, with_line};
 use crate::support::{Step, call, gate, say, turn};
 use crate::w::*;
@@ -57,11 +57,7 @@ async fn t06_t07_a_real_fault() {
             |lab| put(&lab.repo().join("commondir"), "..\n"),
             mem_c(),
         ),
-        (
-            "repoMissing",
-            |lab| std::fs::remove_dir_all(lab.repo()).expect("remove"),
-            mem_c(),
-        ),
+        ("repoMissing", |lab| remove_folder(&lab.repo()), mem_c()),
         (
             "newerFormat",
             |lab| {

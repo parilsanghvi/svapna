@@ -87,7 +87,8 @@ impl RefState {
     }
 
     /// The state of a ref nothing could be found out about.
-    fn failed(code_ref: &CodeRef, cause: Unchecked) -> Self {
+    #[must_use]
+    pub fn failed(code_ref: &CodeRef, cause: Unchecked) -> Self {
         let cause = if is_sound(code_ref) {
             cause
         } else {
@@ -103,7 +104,9 @@ impl RefState {
         }
     }
 
-    fn cause(&self) -> Option<Unchecked> {
+    /// Why a part of it isn't known, the first such part's reason.
+    #[must_use]
+    pub fn cause(&self) -> Option<Unchecked> {
         match (self.at_commit, self.at_tip, self.symbol) {
             (AtCommit::Unchecked(cause), _, _)
             | (_, AtTip::Unchecked(cause), _)

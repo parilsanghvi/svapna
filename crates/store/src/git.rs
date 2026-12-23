@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -21,6 +22,8 @@ pub mod nested;
 mod pack_names;
 pub mod run;
 pub mod session;
+
+use run::Cancel;
 
 pub use memory_guard::GuardCheck;
 
@@ -142,12 +145,20 @@ pub(crate) struct GitOutput {
     pub(crate) stderr: String,
 }
 
+/// What ends every call of one read, besides each call's own timeout.
+#[derive(Debug, Clone)]
+pub(crate) struct Until {
+    pub(crate) deadline: Instant,
+    pub(crate) cancel: Arc<dyn Cancel + Send + Sync>,
+}
+
 /// Runs git with fixed arguments.
 #[derive(Debug, Clone)]
 pub(crate) struct Git {
     pub(crate) exe: PathBuf,
     pub(crate) work_dir: PathBuf,
     pub(crate) timeout: Duration,
+    pub(crate) until: Option<Until>,
 }
 
 fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
@@ -161,6 +172,13 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 impl Git {
     /// `git --no-pager -c core.fsmonitor=false -C <folder> <checkout guard> <args>` (I187 H9).
     pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
+        let given_up = || {
+            let until = self.until.as_ref();
+            until.is_some_and(|u| u.cancel.is_cancelled() || Instant::now() >= u.deadline)
+        };
+        if given_up() {
+            return Err(GitError::Timeout);
+        }
         if !local_data::is_found_local(folder, false) {
             local_data::log_stop();
             return Err(GitError::NotLocal);
@@ -194,7 +212,7 @@ impl Git {
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);
         let deadline = Instant::now() + self.timeout;
-        let status = match wait_for_exit(&mut child, deadline, || false) {
+        let status = match wait_for_exit(&mut child, deadline, given_up) {
             Ok(Waited::Exited(status)) => Some(status),
             Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
         };

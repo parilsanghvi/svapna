@@ -409,7 +409,63 @@ async fn t17_failures() {
     }
 }
 
-/// Sends each PR1 method and gives its name, id and limit.
+/// T-M4-16: a save that changed nothing asks for no tidy, an accept or an undo asks for one, and memory started fresh begins its count again.
+#[tokio::test(flavor = "multi_thread")]
+async fn t16_which_methods_count() {
+    let t = T::new("no-change").await;
+    let mut a = t.w.client().await;
+    let base = t.w.live();
+    let mut same = with_id(project(PA), A4);
+    same["base"] = json!(base);
+    same["pinned"] = json!(false);
+    assert_eq!(a.ok("pin", same.clone()).await["commit"], json!(base));
+    let mut stale = same;
+    stale["base"] = json!("0".repeat(64));
+    assert_eq!(a.no("pin", stale).await["reason"], "staleBase");
+    assert_eq!(t.look(DAY).await, "Skipped", "nothing was written");
+    t.w.stop().await;
+
+    for method in ["acknowledge", "revert"] {
+        let t = T::new(&format!("counts-{method}")).await;
+        let mut a = t.w.client().await;
+        let last = t.w.live();
+        let new = mv().with(|t| t.edit(&format!("PA/nodes/{A2}"), |n| n.pinned = true));
+        let live = t.w.outside(&mv(), &new).to_string();
+        let shown = json!({ "live": { "kind": "at", "commit": live }, "last": last });
+        assert_eq!(a.ok(method, shown).await["state"], "ok");
+        assert_eq!(t.look(DAY).await, "Tidied", "{method}");
+        t.w.stop().await;
+    }
+
+    let t = T::new("counts-fresh").await;
+    let mut a = t.w.client().await;
+    for pinned in [true, false, true] {
+        let mut pin = with_id(project(PA), A4);
+        pin["base"] = json!(t.w.live());
+        pin["pinned"] = json!(pinned);
+        a.ok("pin", pin).await;
+    }
+    let blob =
+        t.w.lab()
+            .id_at(t.w.head(), &path(&format!("PA/nodes/{A4}")));
+    t.w.lab().damage(blob, |bytes| bytes.truncate(4));
+    let mut version = with_id(project(PA), A4);
+    version["commit"] = json!(t.w.live());
+    let got = a.no("version", version).await;
+    let seen = json!({ "state": "unavailable", "reasonKind": got["status"]["reason"]["kind"] });
+    assert_eq!(
+        a.ok("startFresh", json!({ "seen": seen })).await["state"],
+        "ok"
+    );
+    assert_eq!(
+        t.look(DAY).await,
+        "Skipped",
+        "the writes went with the old memory"
+    );
+    t.w.stop().await;
+}
+
+/// Sends each method that waits for a tidy and gives its name, id and limit.
 async fn send_all(a: &mut C, b: &mut C, live: &str) -> Vec<(&'static str, bool, i64, u64)> {
     let mut sent = Vec::new();
     let node = with_id(project(PA), A4);
@@ -429,13 +485,21 @@ async fn send_all(a: &mut C, b: &mut C, live: &str) -> Vec<(&'static str, bool, 
         let id = a.send(&format!("memory.{name}"), params).await;
         sent.push((name, true, id, limit));
     }
-    let id = b.send("memory.outsideChange", json!({})).await;
-    sent.push(("outsideChange", false, id, 20));
+    let shown = json!({ "live": { "kind": "at", "commit": live }, "checkId": "x" });
+    for (name, params, limit) in [
+        ("outsideChange", json!({}), 20),
+        ("deletePreview", with_id(project(PA), A4), 10),
+        ("restorePreview", with_id(project(PA), A4), 10),
+        ("checkOutside", shown, 40),
+    ] {
+        let id = b.send(&format!("memory.{name}"), params).await;
+        sent.push((name, false, id, limit));
+    }
     sent
 }
 
 /// Reads that wait for nothing when all they need is in memory.
-const KEPT: [&str; 4] = ["scopes", "graph", "node", "deleted"];
+const KEPT: [&str; 5] = ["scopes", "graph", "node", "deleted", "deletePreview"];
 
 /// T-M4-18, 28: reads wait for a tidy, and each gives up at its own deadline and no sooner.
 #[tokio::test(flavor = "multi_thread")]
@@ -501,7 +565,7 @@ async fn t18_t28_reads_that_meet_a_tidy() {
         } else {
             b.answer(id).await
         };
-        if name.starts_with("outside") {
+        if name.contains("utside") {
             assert_eq!(refusal(&got.line)["reason"], "notHeld", "{name}");
         } else {
             assert!(got.line.get("result").is_some(), "{name}: {}", got.line);

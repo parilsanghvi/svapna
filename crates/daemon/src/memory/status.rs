@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::thread;
 
 use svapna_memory::{MemoryRepo, StateName, UnavailableReason};
@@ -11,7 +11,7 @@ use svapna_store::Store;
 
 use super::problems::{cut_path, wire_problems};
 use super::wire::{live_out, word};
-use super::{MemorySeams, MemoryStep};
+use super::{MemorySeams, MemoryStep, locked};
 use crate::chats::{ChatHub, notification_line};
 use crate::outbox::Outbox;
 
@@ -23,27 +23,93 @@ enum Ask {
 
 /// Asks for a status to be sent; it is read only when it is queued (ST2).
 #[derive(Clone)]
-pub(super) struct Publisher(Sender<Ask>);
+pub(super) struct Publisher {
+    asks: Sender<Ask>,
+    gate: Arc<Gate>,
+}
 
 impl Publisher {
     pub(super) fn new() -> (Self, Asks) {
         let (asks, asked) = channel();
-        (Self(asks), Asks(asked))
+        let gate = Arc::new(Gate::default());
+        let asked = Asks(asked, Arc::clone(&gate));
+        (Self { asks, gate }, asked)
     }
 
     /// To every connection.
     pub(super) fn everyone(&self) {
-        let _ = self.0.send(Ask::Everyone);
+        let _ = self.asks.send(Ask::Everyone);
     }
 
     /// To one new connection, already listening for the others' statuses.
     pub(super) fn one(&self, outbox: &Arc<Outbox>) {
-        let _ = self.0.send(Ask::One(Arc::downgrade(outbox)));
+        let _ = self.asks.send(Ask::One(Arc::downgrade(outbox)));
+    }
+
+    /// Keeps every status but `known` back until the hold is dropped, which is after the answer to the change it was taken for is queued (SV2).
+    pub(super) fn hold(&self, known: MemoryStatus) -> Hold {
+        let known = Arc::new(known);
+        locked(&self.gate.known).push(Arc::clone(&known));
+        Hold {
+            publisher: self.clone(),
+            known,
+            wrote: false,
+        }
+    }
+}
+
+/// The statuses that may go out while changes are still to be answered, one for each.
+#[derive(Default)]
+struct Gate {
+    known: Mutex<Vec<Arc<MemoryStatus>>>,
+    freed: Condvar,
+}
+
+impl Gate {
+    /// The status now, once every change that made it is answered; `None` once memory is closed.
+    fn status(&self, source: &Source) -> Option<MemoryStatus> {
+        loop {
+            let now = source.now()?;
+            let known = locked(&self.known);
+            if known.iter().all(|known| **known == now) {
+                return Some(now);
+            }
+            drop(
+                self.freed
+                    .wait(known)
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+        }
+    }
+}
+
+/// A change to memory that isn't answered yet.
+pub(super) struct Hold {
+    publisher: Publisher,
+    known: Arc<MemoryStatus>,
+    wrote: bool,
+}
+
+impl Hold {
+    /// Memory moved on without a change of state, of which its listener isn't told.
+    pub(super) fn wrote(&mut self) {
+        self.wrote = true;
+    }
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let gate = &self.publisher.gate;
+        locked(&gate.known).retain(|known| !Arc::ptr_eq(known, &self.known));
+        gate.freed.notify_all();
+        if self.wrote {
+            self.publisher.everyone();
+        }
     }
 }
 
 /// What the publisher was asked for.
-pub(super) struct Asks(Receiver<Ask>);
+pub(super) struct Asks(Receiver<Ask>, Arc<Gate>);
 
 /// Where a status is read.
 pub(super) struct Source {
@@ -81,7 +147,7 @@ pub(super) fn start(asks: Asks, source: Source, chats: Arc<ChatHub>, seams: Memo
         while let Ok(first) = asks.0.recv() {
             seams.step(MemoryStep::Publishing);
             let asked: Vec<Ask> = std::iter::once(first).chain(asks.0.try_iter()).collect();
-            let Some(status) = source.now() else {
+            let Some(status) = asks.1.status(&source) else {
                 return;
             };
             let line = notification_line(method::MEMORY_STATUS, serde_json::to_value(status).ok());

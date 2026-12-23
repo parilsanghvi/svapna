@@ -126,19 +126,22 @@ impl Resolver {
         results
     }
 
+    /// This resolver for one request, whose own deadline and cancel bound every call.
+    #[must_use]
+    pub fn until<'a>(&'a self, deadline: Instant, cancel: &'a dyn Cancel) -> Until<'a> {
+        Until {
+            resolver: self,
+            deadline,
+            cancel,
+        }
+    }
+
     /// The checkout's branch and commit now (GR8).
     /// # Errors
     /// [`NoHead`].
     pub fn head(&self, checkout: &Checkout) -> Result<Head, NoHead> {
-        let folder = checkout.folder()?;
-        let git = Arc::clone(&self.git);
-        let deadline = Instant::now() + HEAD_READ;
-        on_a_thread(deadline, &Never, move |cancel| {
-            let look = Look::new(&*git, &folder, deadline, cancel)?;
-            let branch = look.branch()?;
-            let commit = look.head_commit()?.ok_or(NoHead::NoCommits)?;
-            Ok(Head { branch, commit })
-        })?
+        self.until(Instant::now() + HEAD_READ, &Never)
+            .head(checkout)
     }
 
     /// How a project's refs stand, one state for each in order, with no search for a symbol (ST4). `commit` is the memory commit they came from.
@@ -151,7 +154,8 @@ impl Resolver {
         refs: &[CodeRef],
         cancel: &dyn Cancel,
     ) -> Vec<RefState> {
-        self.check(project, checkout, commit, refs, false, cancel)
+        self.until(Instant::now() + PROJECT_CHECK, cancel)
+            .check(project, checkout, commit, refs, false)
     }
 
     /// As [`Resolver::check_project`] for one node's refs, with their symbols searched for (ST5).
@@ -164,7 +168,62 @@ impl Resolver {
         node: &NodeFile,
         cancel: &dyn Cancel,
     ) -> Vec<RefState> {
-        self.check(project, checkout, commit, &node.code_refs, true, cancel)
+        self.until(Instant::now() + NODE_CHECK, cancel).check(
+            project,
+            checkout,
+            commit,
+            &node.code_refs,
+            true,
+        )
+    }
+}
+
+/// A [`Resolver`] with one request's deadline and cancel.
+#[derive(Clone, Copy)]
+pub struct Until<'a> {
+    resolver: &'a Resolver,
+    deadline: Instant,
+    cancel: &'a dyn Cancel,
+}
+
+impl Until<'_> {
+    /// As [`Resolver::head`].
+    /// # Errors
+    /// [`NoHead`].
+    pub fn head(&self, checkout: &Checkout) -> Result<Head, NoHead> {
+        let folder = checkout.folder()?;
+        let git = Arc::clone(&self.resolver.git);
+        let deadline = self.deadline;
+        on_a_thread(deadline, self.cancel, move |cancel| {
+            let look = Look::new(&*git, &folder, deadline, cancel)?;
+            let branch = look.branch()?;
+            let commit = look.head_commit()?.ok_or(NoHead::NoCommits)?;
+            Ok(Head { branch, commit })
+        })?
+    }
+
+    /// As [`Resolver::check_project`].
+    #[must_use]
+    pub fn check_project(
+        &self,
+        project: &ProjectId,
+        checkout: &Checkout,
+        commit: CommitId,
+        refs: &[CodeRef],
+    ) -> Vec<RefState> {
+        self.check(project, checkout, commit, refs, false)
+    }
+
+    /// As [`Resolver::check_node`].
+    #[must_use]
+    pub fn check_node(
+        &self,
+        project: &ProjectId,
+        checkout: &Checkout,
+        commit: CommitId,
+        refs: &[CodeRef],
+    ) -> Vec<RefState> {
+        self.check(project, checkout, commit, refs, true)
     }
 
     fn check(
@@ -174,7 +233,6 @@ impl Resolver {
         commit: CommitId,
         refs: &[CodeRef],
         search: bool,
-        cancel: &dyn Cancel,
     ) -> Vec<RefState> {
         if refs.is_empty() {
             return Vec::new();
@@ -189,20 +247,23 @@ impl Resolver {
                 return states;
             }
         };
-        let limit = if search { NODE_CHECK } else { PROJECT_CHECK };
-        let deadline = Instant::now() + limit;
         let ask = Ask {
             folder,
             commit,
             refs: refs.to_vec(),
             search,
         };
-        let (git, symbols) = (Arc::clone(&self.git), Arc::clone(&self.symbols));
-        let of = project.clone();
+        let Resolver {
+            git,
+            symbols,
+            turns,
+        } = self.resolver;
+        let (git, symbols) = (Arc::clone(git), Arc::clone(symbols));
+        let (of, deadline) = (project.clone(), self.deadline);
         let check = move |ask: &Ask, cancel: &dyn Cancel| {
             stale::check(&*git, &of, ask, &symbols, deadline, cancel)
         };
-        let checked = self.turns.take(project, ask, deadline, cancel, check);
+        let checked = turns.take(project, ask, deadline, self.cancel, check);
         checked.unwrap_or_else(|cause| stale::all_failed(refs, cause))
     }
 }

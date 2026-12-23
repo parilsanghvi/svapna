@@ -1,4 +1,4 @@
-//! The state file, memory's states, its listeners and `recheck` (T-M1-82, 84 to 90, 154, 182 to 184, and MR27).
+//! The state file, memory's states, its listeners and `recheck` (T-M1-82, 84 to 90, 154, 182 to 184, 206, and MR27).
 
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use serde_json::json;
 use svapna_memory::{
-    Action, CommitId, LiveRef, MemoryError, MemoryReader, MemoryStatus, Scope, Seams, StateName,
-    Step, UnavailableReason,
+    Action, CommitId, LiveRef, MemoryError, MemoryPath, MemoryReader, MemoryStatus, Scope, Seams,
+    StateName, Step, TreeView, UnavailableReason,
 };
 use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::{GitMode, GlobalConfig, GuardedGit};
@@ -635,4 +635,59 @@ fn t182_a_reader_beside_the_repo() {
         read.expect("after `recheck`"),
         node("33333333", "NODE-TEXT-89").as_bytes()
     );
+}
+
+#[test]
+fn t206_a_view_of_one_commit() {
+    let lab = Lab::trusted("tree-view");
+    let mem = lab.open();
+    let first = mem.at();
+    let view = mem.reader.tree_view(first, far()).expect("a view");
+    let same = |what: &str| {
+        let got: Vec<&str> = view.files().keys().map(MemoryPath::as_str).collect();
+        let want: Vec<&str> = lab.mem.files.keys().map(String::as_str).collect();
+        assert_eq!(got, want, "{what}");
+        for (at, entry) in view.files() {
+            let text = &lab.mem.files[at.as_str()];
+            assert_eq!(entry.id, lab.id_at(first, at.as_str()), "{what} {at}");
+            assert_eq!(
+                view.bytes(at).expect("bytes"),
+                text.as_bytes(),
+                "{what} {at}"
+            );
+            assert!(view.record(at).expect("a read").is_some(), "{what} {at}");
+        }
+    };
+    same("before the write");
+    let next = mem.wrote(&one("NODE-TEXT-90"), Action::Create);
+    assert_ne!(next, first);
+    same("after it");
+    let absent = path("user/nodes/zzzzzzzz.md");
+    assert!(matches!(
+        view.bytes(&absent),
+        Err(MemoryError::NotFound { .. })
+    ));
+    drop(view);
+
+    let other = lab.moved();
+    let outside = mem.reader.tree_view(other, far()).expect("an outside one");
+    let entries = lab.tree(other);
+    assert!(
+        outside
+            .files()
+            .keys()
+            .all(|at| entries.contains_key(at.as_str()))
+    );
+    let gone = CommitId::parse(&"ab".repeat(32)).expect("an id");
+    let got = mem.reader.tree_view(gone, far()).err();
+    assert!(
+        matches!(got, Some(MemoryError::Unreadable { .. })),
+        "{got:?}"
+    );
+    let unread = lab.outside_with("unread");
+    let got = mem
+        .reader
+        .tree_view(unread, std::time::Instant::now())
+        .err();
+    assert!(matches!(got, Some(MemoryError::NotNow { .. })), "{got:?}");
 }
