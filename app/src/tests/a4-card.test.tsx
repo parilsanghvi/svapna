@@ -118,7 +118,7 @@ function answers(s: Setup): unknown[] {
 function openAll(): void {
   for (let i = 0; i < 100; i += 1) {
     const b = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (b === null) {
       return;

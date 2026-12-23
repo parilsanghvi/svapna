@@ -130,7 +130,7 @@ async function chatWith(
 function toolLine(text: string): HTMLButtonElement {
   return must(
     Array.from(
-      document.querySelectorAll<HTMLButtonElement>(".row.tool .tool-line"),
+      document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
     ).find((b) => b.textContent.includes(text)),
   );
 }
@@ -228,9 +228,7 @@ describe("L: lines for judged actions", () => {
       }));
       await openFolds();
       const b = must(
-        document.querySelector<HTMLButtonElement>(
-          ".row.tool.blocked .tool-line",
-        ),
+        document.querySelector<HTMLButtonElement>(".row.tool.blocked .fold"),
       );
       expect(b.textContent.replace(/^[▸▾]\s*/u, "")).toBe(
         "Blocked: Zq-sendingDataOut",
@@ -278,7 +276,7 @@ describe("L: lines for judged actions", () => {
       ],
     );
     expect(foldLines()).toEqual(["Ran 1 command · 1 blocked"]);
-    const fold = must(document.querySelector(".tool-group-line"));
+    const fold = must(document.querySelector(".tool-group .fold"));
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector(".row.tool.blocked")).toBeNull();
     await openFolds();

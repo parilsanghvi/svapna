@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
-import { Menu, type MenuItem } from "../ui/Menu";
+import { Menu, type MenuItem } from "../ui/parts/Menu";
 import {
   CONNECTED,
   FULL,

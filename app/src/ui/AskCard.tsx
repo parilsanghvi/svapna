@@ -21,6 +21,7 @@ import {
 } from "../model/copy";
 import { escapePieces } from "../model/escape";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
+import { Button } from "./parts/Button";
 
 export function Escaped({
   text,
@@ -399,9 +400,9 @@ function Script({
       {expandable && !all && (
         <div className="ask-count">
           {SCRIPT_COPY.shown(shown.length, total)}{" "}
-          <button type="button" className="ghost" onClick={showAll}>
+          <Button kind="ghost" onClick={showAll}>
             {SCRIPT_COPY.showAll}
-          </button>
+          </Button>
         </div>
       )}
       {all && whole?.state === "error" && truncated && (
@@ -409,15 +410,14 @@ function Script({
       )}
       {expandable && all && (
         <div className="ask-count">
-          <button
-            type="button"
-            className="ghost"
+          <Button
+            kind="ghost"
             onClick={() => {
               setAll(false);
             }}
           >
             {SCRIPT_COPY.showLess}
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -545,16 +545,16 @@ function Folded({
         </code>
       )}
       {inAuto && <> {AUTO_COPY.evidence}</>}{" "}
-      <button
-        type="button"
-        className="ask-undo ghost"
+      <Button
+        kind="ghost"
+        className="ask-undo"
         disabled={!connected || undo?.phase === "sending"}
         onClick={() => {
           void store.undo(chatId, row.askId, ruleId);
         }}
       >
         {CARD_COPY.undo}
-      </button>
+      </Button>
       {held && <> {RULES_COPY.inactive}</>}
       {undo?.error != null && <div className="ask-error">{undo.error}</div>}
     </div>
@@ -601,10 +601,9 @@ export function AskView({
       />
       <div className="actions">
         {choicesFor(row).map((choice) => (
-          <button
+          <Button
             key={choice}
-            type="button"
-            className={choice === "allowOnce" ? "accent" : undefined}
+            kind={choice === "allowOnce" ? "accent" : "secondary"}
             disabled={!connected || chosen !== null}
             aria-pressed={chosen === choice}
             onClick={() => {
@@ -612,7 +611,7 @@ export function AskView({
             }}
           >
             {label(row, choice)} <span className="hint">{KEY_OF[choice]}</span>
-          </button>
+          </Button>
         ))}
       </div>
       {answer?.error != null && <div className="ask-error">{answer.error}</div>}

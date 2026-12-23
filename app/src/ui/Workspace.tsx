@@ -19,6 +19,7 @@ import {
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { announce } from "./Live";
+import { Button } from "./parts/Button";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -59,8 +60,8 @@ export function CopyButton({ text }: { text: string }) {
     };
   }, [said]);
   return (
-    <button
-      type="button"
+    <Button
+      kind="link"
       className="copy"
       onClick={() => {
         const say = (words: string) => {
@@ -78,7 +79,7 @@ export function CopyButton({ text }: { text: string }) {
       }}
     >
       {said ?? WORKSPACE_COPY.copy}
-    </button>
+    </Button>
   );
 }
 
@@ -188,8 +189,8 @@ function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
   return (
     <div className="ws-line">
       {INSTALL_COPY.installing}{" "}
-      <button
-        type="button"
+      <Button
+        kind="link"
         className="ws-toggle"
         disabled={!connected || stopping}
         onClick={() => {
@@ -197,7 +198,7 @@ function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
         }}
       >
         {INSTALL_COPY.stop}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -341,8 +342,8 @@ export function WorkspaceLine({
         )}
         {report !== null && ` · ${report}`}
       </span>{" "}
-      <button
-        type="button"
+      <Button
+        kind="link"
         className="ws-toggle"
         aria-expanded={open}
         onClick={() => {
@@ -350,7 +351,7 @@ export function WorkspaceLine({
         }}
       >
         {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
-      </button>
+      </Button>
       {w.install != null && <InstallOutcome r={w.install} readOnly={false} />}
       {open && <Details w={w} commits={commits} />}
     </div>

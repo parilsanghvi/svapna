@@ -6,6 +6,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { Card } from "./Cards";
 import { folderOf } from "./Chrome";
+import { Button } from "./parts/Button";
 
 // N2: AUTO_NOTICE's own layout: a heading, then paragraphs, a list's items starting "- ".
 function Block({ block }: { block: string }) {
@@ -59,26 +60,24 @@ export function AutoNoticeCard({ store }: { store: AppStore }) {
         <Block key={block} block={block} />
       ))}
       <div className="actions">
-        <button
+        <Button
           ref={notNow}
-          type="button"
-          className="ghost"
+          kind="ghost"
           onClick={() => {
             store.closeNotice();
           }}
         >
           {NOTICE_COPY.notNow}
-        </button>
-        <button
-          type="button"
-          className="primary"
+        </Button>
+        <Button
+          kind="primary"
           disabled={!connected || notice.busy}
           onClick={() => {
             void store.turnOnAuto();
           }}
         >
           {NOTICE_COPY.turnOn}
-        </button>
+        </Button>
       </div>
       {notice.error !== null && <div className="ask-error">{notice.error}</div>}
     </Card>

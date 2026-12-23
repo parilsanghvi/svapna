@@ -235,7 +235,7 @@ describe("U1-16 strip results (RV1)", () => {
     expect(results(divider())).toEqual([]);
     next();
     await openC3([...START, finished({ failedRuns: 2 })]);
-    expect(text(divider().querySelector(".gate-strip"))).toContain(
+    expect(text(divider().querySelector(".fold.inline"))).toContain(
       G9.after("2"),
     );
     expect(results(divider())).toEqual([[G9.testsPassed, "muted"]]);
@@ -263,7 +263,7 @@ describe("U1-16 strip results (RV1)", () => {
         ],
       }),
     ]);
-    await click(must(divider().querySelector(".gate-strip")));
+    await click(must(divider().querySelector(".fold.inline")));
     expect(results(must(divider().querySelector(".gate-detail")))).toEqual([
       ["a · passed · 1 s", "muted"],
       ["b · failed (exit code 2) · 1 s", "danger"],
@@ -711,7 +711,7 @@ describe("U1-23 whose words (RV5, N3)", () => {
     ]);
     expect(
       before(
-        must(task.querySelector(".gate-strip")),
+        must(task.querySelector(".fold.inline")),
         must(task.querySelector(".says-label")),
       ),
     ).toBe(true);
@@ -723,7 +723,7 @@ describe("U1-23 whose words (RV5, N3)", () => {
   test("on an opened divider the judge's words come last", async () => {
     await openC3([...START, JUDGED]);
     expect(quotes(divider())).toEqual([]);
-    await click(must(divider().querySelector(".gate-strip")));
+    await click(must(divider().querySelector(".fold.inline")));
     expect(quotes(divider())).toEqual([[JUDGE, [HS_SHOWN]]]);
     expect(text(divider()).endsWith(`${JUDGE}${HS_SHOWN}`)).toBe(true);
     plainText(must(divider().querySelector(".gate-reasons")));
@@ -737,7 +737,7 @@ describe("U1-23 whose words (RV5, N3)", () => {
     ]);
     expect(quotes(reviewed())).toEqual([]);
     expect(text(reviewed())).not.toContain(AGENT);
-    await click(must(divider().querySelector(".gate-strip")));
+    await click(must(divider().querySelector(".fold.inline")));
     expect(quotes(divider())).toEqual([]);
   });
 });

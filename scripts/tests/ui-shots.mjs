@@ -1347,7 +1347,7 @@ async function longestField(page) {
   });
 }
 
-// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on; Copy is no part's button until step 2.
+// UI-3 SP4 (U3-13): under forced colours every field and button has an edge, a link its underline, and off differs from on. A chat's folds, its + and the composer's text had no edge before UI-3 either.
 function systemEdges({ off }) {
   const wrong = [];
   const probe = document.createElement("i");
@@ -1357,8 +1357,11 @@ function systemEdges({ off }) {
   probe.remove();
   const looks = { on: new Set(), off: new Set() };
   for (const el of document.querySelectorAll(
-    '.main button:not(.copy), .main textarea, .main input[type="number"]',
+    '.main button, dialog[open] button, .main textarea, .main input[type="number"]',
   )) {
+    if (el.matches(".rows .fold, .new-here, .composer-text")) {
+      continue;
+    }
     const style = getComputedStyle(el);
     const name = `${el.tagName} ${el.className} ${el.textContent.slice(0, 20)}`;
     if (el.classList.contains("link")) {
@@ -1466,6 +1469,407 @@ async function headingLooks(page, { rootFont }) {
     wrong.push(`sizes ${sizes.join(", ")}`);
   }
   return wrong;
+}
+
+// Opens each state in turn on one page, with the shot's own text size.
+async function eachState(page, states, look, rootFont) {
+  const wrong = [];
+  for (const s of states) {
+    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+    await page.waitForTimeout(900);
+    if (rootFont !== undefined) {
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, rootFont);
+      await page.waitForTimeout(200);
+    }
+    wrong.push(...(await look(s)).map((w) => `${s}: ${w}`));
+  }
+  return wrong;
+}
+
+const pressed = (page, name, at = 0) =>
+  page.locator(".main").getByRole("button", { name, exact: true }).nth(at);
+
+// UI-3 SP2 (U3-20): each card's edge says how much it weighs; under forced colours each has one.
+const WEIGHTS = [
+  ["setup", ".setup-card", "--border"],
+  ["gate-card", "[data-card]", "--border-field"],
+  ["review", ".review-card", "--border-field"],
+  ["settings-held", ".held-config", "--border-field"],
+  ["table", '[role="alertdialog"]', "--border-field", "Discard"],
+  ["settings", '[role="alertdialog"]', "--border-field", "Remove"],
+  ["form", '[role="alertdialog"]', "--border-field", "Skip"],
+  ["settings-unreadable", ".held-config", "--danger"],
+];
+
+async function cardWeights(page, { forced }) {
+  const wrong = [];
+  for (const [s, card, token, open] of WEIGHTS) {
+    wrong.push(
+      ...(await eachState(page, [s], async () => {
+        if (s === "form") {
+          await page
+            .locator('.main .entry input[type="checkbox"]')
+            .first()
+            .click();
+        }
+        if (open === "Remove") {
+          await page.locator(".main tbody button").first().click();
+        } else if (open !== undefined) {
+          await pressed(page, open).click();
+        }
+        await page.waitForTimeout(150);
+        return page
+          .locator(card)
+          .first()
+          .evaluate(
+            (el, [want, system]) => {
+              const bad = [];
+              const css = getComputedStyle(el);
+              const ground = getComputedStyle(document.body).backgroundColor;
+              for (const side of ["Top", "Right", "Bottom", "Left"]) {
+                const colour = css[`border${side}Color`];
+                const right = system
+                  ? colour !== ground
+                  : colour === window.tokenColour(want);
+                if (!right || parseFloat(css[`border${side}Width`]) < 1) {
+                  bad.push(`${side} edge is ${colour}, not ${want}`);
+                }
+              }
+              return bad;
+            },
+            [token, forced],
+          );
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 SP2, N2 (U3-22): no computed colour on the page is the accent, but on the live permission card.
+function accents(card = false) {
+  const mine = ["--accent", "--accent-fill"].map(window.tokenColour);
+  const found = [];
+  for (const el of document.querySelectorAll("body, body *")) {
+    if ((el.closest("[data-ask-live]") !== null) !== card) {
+      continue;
+    }
+    for (const pseudo of [null, "::before", "::after"]) {
+      const css = getComputedStyle(el, pseudo);
+      if (pseudo !== null && css.content === "none") {
+        continue;
+      }
+      const drawn = [
+        css.color,
+        css.backgroundColor,
+        css.accentColor,
+        css.fill,
+        css.stroke,
+        ...(css.outlineStyle === "none" ? [] : [css.outlineColor]),
+        ...["Top", "Right", "Bottom", "Left"]
+          .filter((side) => parseFloat(css[`border${side}Width`]) > 0)
+          .map((side) => css[`border${side}Color`]),
+      ];
+      if (drawn.some((c) => mine.includes(c))) {
+        found.push(
+          `${el.tagName}.${el.className}${pseudo ?? ""} is the accent`,
+        );
+      }
+    }
+  }
+  return [...new Set(found)];
+}
+
+const EVERY = [
+  "chat shell running stopped notices many-notices empty key died connect-error",
+  "delete project-question auto-notice deleted init held installing installed",
+  "setup setup-waiting onboarding onboarding-limit draft form form-again",
+  "settings settings-auto settings-held settings-unreadable",
+  "gate gate-judge gate-card gate-strip check-ask scroll table",
+  "review review-inspect review-open review-whole review-failed review-folded",
+].map((line) => line.split(" "));
+
+// Hovers, focuses and holds down each button in turn; what it does is not the point, so the press ends elsewhere.
+async function eachButton(page) {
+  const wrong = [];
+  const buttons = page.locator("button:enabled");
+  const count = await buttons.count();
+  for (let i = 0; i < count; i++) {
+    const button = buttons.nth(i);
+    if (
+      !(await button.isVisible()) ||
+      (await button.evaluate((el) => el.closest("[data-ask-live]") !== null))
+    ) {
+      continue;
+    }
+    await button.scrollIntoViewIfNeeded();
+    const box = await button.boundingBox();
+    if (box === null) {
+      continue;
+    }
+    await button.evaluate((el) => {
+      el.focus();
+    });
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    wrong.push(...(await page.evaluate(accents)));
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  }
+  return count === 0 ? ["no button"] : [...new Set(wrong)];
+}
+
+const noAccentIn = (states) => (page) =>
+  eachState(page, states, () => page.evaluate(accents));
+
+const noAccentOn = (states) => (page) =>
+  eachState(page, states, () => eachButton(page));
+
+// The card makes the accent while it asks, and nothing does once it is answered or withdrawn.
+async function accentGoes(page) {
+  const wrong = [];
+  for (const event of [
+    { type: "permissionAnswered", askId: "a1", answer: "allowOnce" },
+    { type: "permissionCancelled", askId: "a1" },
+  ]) {
+    wrong.push(
+      ...(await eachState(page, ["chat"], async () => {
+        const live = page.locator("[data-ask-live]");
+        const before = await live.count();
+        const drawn = await page.evaluate(accents, true);
+        await page.evaluate((e) => window.pushEvent(e), event);
+        await page.waitForTimeout(300);
+        const after = await live.count();
+        return [
+          ...(before === 1 && after === 0
+            ? []
+            : [`${before} cards before, ${after} after ${event.type}`]),
+          ...(drawn.length > 1 ? [] : ["the live card has no accent"]),
+          ...(await page.evaluate(accents)),
+        ];
+      })),
+    );
+  }
+  return wrong;
+}
+
+// UI-3 SP3 (U3-24): svapna's headings on the cards have the section's size and weight or the group's, and no other.
+async function cardHeadings(page, { rootFont }) {
+  const read = (selector) =>
+    page.evaluate((s) => {
+      return [...document.querySelectorAll(s)]
+        .filter((h) => h.closest(".md") === null)
+        .map((h) => {
+          const { fontSize, fontWeight } = getComputedStyle(h);
+          return [
+            `${h.tagName} ${h.textContent.slice(0, 30)}`,
+            `${fontSize} ${fontWeight}`,
+          ];
+        });
+    }, selector);
+  const looks = [];
+  const wrong = await eachState(
+    page,
+    ["settings"],
+    async () => {
+      looks.push(
+        (await read(".main h2"))[0][1],
+        (await read(".main h3"))[0][1],
+      );
+      return [];
+    },
+    rootFont,
+  );
+  const cards = {
+    "review-open": ".review-card",
+    "gate-card": "[data-card]",
+    setup: ".setup-card",
+  };
+  wrong.push(
+    ...(await eachState(
+      page,
+      Object.keys(cards),
+      async (s) => {
+        const found = await read(
+          `${cards[s]} :is(h1, h2, h3, h4, h5, .panel-title)`,
+        );
+        return found.length === 0
+          ? ["no heading"]
+          : found
+              .filter(([, look]) => !looks.includes(look))
+              .map(
+                ([what, look]) =>
+                  `${what} is ${look}, not ${looks.join(" or ")}`,
+              );
+      },
+      rootFont,
+    )),
+  );
+  return wrong;
+}
+
+// UI-3 NL6 (U3-26): the longest fold lines wrap or are cut with their whole text on hover, and the sign and the result stay in view.
+async function longestFolds(page) {
+  const wrong = [];
+  const group = page.locator(".main button[aria-expanded]", {
+    hasText: "Read 1 file",
+  });
+  const has = await group.count();
+  if (has > 0) {
+    await group.click();
+    await page.waitForTimeout(200);
+  }
+  const line = page.locator(".main button[aria-expanded]", {
+    hasText: has > 0 ? "pppp" : "nnnn",
+  });
+  if ((await line.count()) === 0) {
+    return ["the long line is not on the page"];
+  }
+  await line.first().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  wrong.push(
+    ...(await line.first().evaluate((el) => {
+      const bad = [];
+      const pane = document.querySelector(".rows").getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+      if (
+        rects.some((r) => r.left < pane.left - 1 || r.right > pane.right + 1)
+      ) {
+        bad.push("the line leaves the pane");
+      }
+      const cut = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0;
+      if (cut && el.title === "" && el.querySelector("[title]") === null) {
+        bad.push("the line is cut and has no tooltip");
+      }
+      if (rects[0].left < pane.left || rects[0].width === 0) {
+        bad.push("the sign is out of view");
+      }
+      return bad;
+    })),
+  );
+  return wrong;
+}
+
+// UI-3 SP1, NL6 (U3-27): every button of a full card can be scrolled into view, is whole and is on top there.
+async function cardButtonsSeen(page, card) {
+  const wrong = [];
+  const root = page.locator(card).first();
+  const buttons = root.locator("button");
+  const count = await buttons.count();
+  if (count === 0) {
+    wrong.push(`${card} has no button`);
+  }
+  for (let i = 0; i < count; i++) {
+    await buttons.nth(i).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(80);
+    wrong.push(
+      ...(await buttons.nth(i).evaluate((el) => {
+        const name = el.textContent.slice(0, 30);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const box = el.getBoundingClientRect();
+        const words = range.getBoundingClientRect();
+        const bad = [];
+        const { clientWidth, clientHeight } = document.documentElement;
+        if (box.left < 0 || box.right > clientWidth) {
+          bad.push(`${name} is ${box.left} to ${box.right}`);
+        }
+        if (
+          box.height < clientHeight / 2 &&
+          (box.top < 0 || box.bottom > clientHeight)
+        ) {
+          bad.push(`${name} is ${box.top} to ${box.bottom}`);
+        }
+        if (words.left < box.left - 1 || words.right > box.right + 1) {
+          bad.push(`${name} cuts its words`);
+        }
+        const top = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + Math.min(box.height, clientHeight) / 2,
+        );
+        if (top === null || !(el === top || el.contains(top))) {
+          bad.push(`${name} is covered by ${top?.className}`);
+        }
+        return bad;
+      })),
+    );
+  }
+  return wrong;
+}
+
+const fullCard = (card, column) => async (page) => [
+  ...(await cardButtonsSeen(page, card)),
+  ...(await page.evaluate(insideColumn, { column, parts: [card] })),
+];
+
+// UI-3 SP1 (U3-31): many notices at once cover neither each other, the composer nor Stop, and each button can be reached.
+async function manyNotices(page) {
+  const wrong = await page.evaluate(() => {
+    const bad = [];
+    const boxes = [...document.querySelectorAll(".notice, .composer-box")].map(
+      (el) => [
+        `${el.className} ${el.textContent.slice(0, 20)}`,
+        el.getBoundingClientRect(),
+      ],
+    );
+    if (boxes.length < 5) {
+      bad.push(`${boxes.length} notices and boxes`);
+    }
+    for (const [i, [a, p]] of boxes.entries()) {
+      for (const [b, q] of boxes.slice(i + 1)) {
+        if (
+          p.left < q.right - 1 &&
+          q.left < p.right - 1 &&
+          p.top < q.bottom - 1 &&
+          q.top < p.bottom - 1
+        ) {
+          bad.push(`${a} covers ${b}`);
+        }
+      }
+    }
+    return bad;
+  });
+  const stop = page.getByRole("button", { name: "Stop", exact: true });
+  for (const button of [
+    stop,
+    ...(await page.locator(".notice button").all()),
+  ]) {
+    await button.scrollIntoViewIfNeeded();
+    wrong.push(
+      ...(await button.evaluate((el) => {
+        const name = el.getAttribute("aria-label") ?? el.textContent;
+        const b = el.getBoundingClientRect();
+        const spots = [
+          [0.5, 0.5],
+          [0.15, 0.2],
+          [0.85, 0.2],
+          [0.15, 0.8],
+          [0.85, 0.8],
+        ].map(([x, y]) =>
+          document.elementFromPoint(b.left + b.width * x, b.top + b.height * y),
+        );
+        const whole =
+          b.width > 0 &&
+          b.left >= 0 &&
+          b.top >= 0 &&
+          b.right <= window.innerWidth &&
+          b.bottom <= window.innerHeight;
+        return whole && spots.every((t) => t !== null && el.contains(t))
+          ? []
+          : [`${name} isn't seen at ${b.left}, ${b.top}`];
+      })),
+    );
+  }
+  return [
+    ...wrong,
+    ...(await page.evaluate(insideColumn, {
+      column: "body",
+      parts: [".notice"],
+    })),
+  ];
 }
 
 const SHOTS = [
@@ -1707,7 +2111,10 @@ const SHOTS = [
       check: fieldEdges,
       arg: {
         fields: [".composer-box"],
-        others: [[".review-card", "Top"]],
+        others: [
+          [".chat-header", "Bottom"],
+          [".statusbar", "Top"],
+        ],
       },
     },
     {
@@ -1795,7 +2202,7 @@ const SHOTS = [
       w: 1440,
       h: 900,
       scheme,
-      act: (page) => page.locator(".gate-strip").last().click(),
+      act: (page) => page.locator(".fold.inline").last().click(),
       check: quotedWords,
       arg: { root: ".task-divider" },
     },
@@ -2091,8 +2498,95 @@ const SHOTS = [
         h: 900,
         steps: (page) => headingLooks(page, { rootFont: rootFont ?? "14px" }),
       },
+      {
+        name: `108-card-headings-${size}`,
+        s: "settings",
+        w: 1440,
+        h: 900,
+        steps: (page) => cardHeadings(page, { rootFont }),
+      },
+      ...["long-fold", "gate-strip-long"].map((s) => ({
+        name: `109-longest-${s}-${size}`,
+        s,
+        ...small,
+        steps: longestFolds,
+        check: insideColumn,
+        arg: { column: ".rows", parts: [".row"] },
+      })),
+      ...[
+        ["review-full", ".review-card", ".rows"],
+        ["gate-card-long", "[data-card]", ".rows"],
+        ["settings-held-60", ".held-config", ".settings-inner"],
+      ].map(([s, card, column]) => ({
+        name: `110-full-${s}-${size}`,
+        s,
+        ...small,
+        steps: fullCard(card, column),
+      })),
     ];
   }),
+  ...["light", "dark", "forced"].map((look) => ({
+    name: `105-card-weights-${look}`,
+    s: "setup",
+    w: 1440,
+    h: 900,
+    scheme: look === "dark" ? "dark" : "light",
+    forcedColors: look === "forced" ? "active" : "none",
+    steps: (page) => cardWeights(page, { forced: look === "forced" }),
+  })),
+  ...["light", "dark"].flatMap((scheme) => [
+    ...EVERY.map((states, i) => ({
+      name: `106-accent-${scheme}-${i}`,
+      s: states[0],
+      w: 1440,
+      h: 900,
+      scheme,
+      steps: noAccentIn(states),
+    })),
+    {
+      name: `106-accent-goes-${scheme}`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme,
+      steps: accentGoes,
+    },
+    ...["chat", "review-open", "gate-card", "settings", "form", "delete"].map(
+      (s) => ({
+        name: `107-accent-buttons-${s}-${scheme}`,
+        s,
+        w: 1440,
+        h: 900,
+        scheme,
+        steps: noAccentOn([s]),
+      }),
+    ),
+  ]),
+  ...[
+    ["shell", false],
+    ["review", true],
+    ["gate-card", true],
+    ["notices", true],
+    ["delete", true],
+  ].map(([s, off]) => ({
+    name: `102-forced-${s}`,
+    s,
+    w: 1440,
+    h: 900,
+    forcedColors: "active",
+    check: systemEdges,
+    arg: { off },
+  })),
+  ...[
+    [1000, 700],
+    [1440, 900],
+  ].map(([w, h]) => ({
+    name: `111-many-notices-${w}`,
+    s: "many-notices",
+    w,
+    h,
+    steps: manyNotices,
+  })),
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");

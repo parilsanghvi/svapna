@@ -1,19 +1,22 @@
 // The one button (UI-3 SP1); `className` only places it.
 import type { ComponentProps } from "react";
 
-export type ButtonKind = "primary" | "secondary" | "ghost" | "danger" | "link";
+export type ButtonKind =
+  "primary" | "secondary" | "ghost" | "danger" | "link" | "accent";
 
 export function Button({
   kind = "secondary",
-  className,
+  submit = false,
+  className = "",
   ...rest
-}: Omit<ComponentProps<"button">, "type"> & { kind?: ButtonKind }) {
-  const classes = [kind === "secondary" ? "" : kind, className ?? ""]
-    .filter((c) => c !== "")
-    .join(" ");
+}: Omit<ComponentProps<"button">, "type"> & {
+  kind?: ButtonKind;
+  submit?: boolean;
+}) {
+  const classes = `${kind === "secondary" ? "" : kind} ${className}`.trim();
   return (
     <button
-      type="button"
+      type={submit ? "submit" : "button"}
       className={classes === "" ? undefined : classes}
       {...rest}
     />
