@@ -36,13 +36,7 @@ import {
   StandIn,
   Title,
 } from "./Bits";
-import {
-  FormButton,
-  UnsavedDrafts,
-  UnsavedMark,
-  useDraft,
-  useOffline,
-} from "./Writes";
+import { FormButton, UnsavedMark, useDraft, useOffline } from "./Writes";
 
 const ADD = formPage("add");
 const ARRANGE = formPage("links", ROOT);
@@ -403,7 +397,6 @@ export function MemoryList({
           {LIST_COPY.deleted}
         </Button>
       </div>
-      <UnsavedDrafts store={store} visit={visit} go={go} />
       {!none && (
         <TextField
           label={LIST_COPY.filter}

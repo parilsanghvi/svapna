@@ -430,10 +430,6 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   }, [store]);
 
   const kept = useFocusKept(heading);
-  const unread = status !== null && !canRead(status);
-  const unlisted =
-    at.kind === "list" &&
-    (unread || (visit.data === null && visit.error !== null));
   const userList = onUserList(visit);
   const sign =
     status !== null &&
@@ -523,7 +519,9 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             {status?.state === "unavailable" && userList && (
               <BrokenPanel store={store} status={status} />
             )}
-            {unlisted && <UnsavedDrafts store={store} visit={visit} go={go} />}
+            {at.kind === "list" && (
+              <UnsavedDrafts store={store} visit={visit} go={go} />
+            )}
             {draft !== null ? (
               <>
                 <ErrorLine store={store} visit={visit} />
