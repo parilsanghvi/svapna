@@ -1034,6 +1034,31 @@ describe("T-M5-61 Accept (HC6, HC8, FM8)", () => {
     expect(sent(s, "memory.acknowledge")).toHaveLength(1);
   });
 
+  test("a refusal that turns Accept off leaves focus on the line that says why", async () => {
+    const s = await held();
+    const h = hold(s, "memory.acknowledge");
+    focus(accept());
+    await press("Enter");
+    await h.fail(refuse("outsideUnreadable", { path: "user/x.md" }));
+    expect(off(accept())).toBe(true);
+    const at = must(document.activeElement);
+    expect(text(at)).toContain(c("PB-86", { path: "user/x.md" }));
+    expect(at.id).toBe(accept().getAttribute("aria-describedby"));
+    expect(card().contains(at)).toBe(true);
+  });
+
+  test("one with problems takes it to the first of them", async () => {
+    const s = await held();
+    const h = hold(s, "memory.acknowledge");
+    focus(accept());
+    await press("Enter");
+    const problems = [PROB("notCanonical"), PROB("notCanonical")];
+    await h.fail(refuse("checkFailed", { problems, more: 0 }));
+    expect(
+      must(block().querySelector("li")).contains(document.activeElement),
+    ).toBe(true);
+  });
+
   test.each([
     ["secretsUnavailable", refuse("secretsUnavailable"), "PB-88b"],
     ["-32603", inside(), "PB-80"],

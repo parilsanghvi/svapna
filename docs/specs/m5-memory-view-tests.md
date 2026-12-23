@@ -684,7 +684,7 @@ Every [A] case also checks, at its end:
 - [A] In flight: HC-31#1, and Undo is off. HC-15 (or HC-17) is still beside Accept, and Accept's place on the page is the same before, during and after a refused press.
 - [A] The answer OK(CX): the list shows, and HC-22#1 is announced once. A status OK(CX) that comes before the answer changes nothing until the answer is in, and HC-22#3 is never said.
 - [A] `checkFailed` shows its problems as the check does. `secretsUnavailable` shows PB-88b, -32603 PB-80, `busy` PB-81. After each, memory is still held, Undo is on, and nothing is sent again.
-- [A] In flight the button stays focusable and says it is unavailable, and a second press sends nothing. After Accept has worked, focus is on the page's heading; after a refusal it is still on the button. The same for Undo and Start memory fresh.
+- [A] In flight the button stays focusable and says it is unavailable, and a second press sends nothing. After Accept has worked, focus is on the page's heading; after a refusal it is still on the button. When the refusal turns Accept off, focus goes to the line beside it that says why, or with `checkFailed` to the first problem. The same for Undo and Start memory fresh.
 - [B] Accept's place on the screen is the same before, during and after a refused press.
 - Runs: [A] + [B]. M5a.
 
@@ -1722,7 +1722,7 @@ Every [A] case also checks, at its end:
 **T-M5-190 A title can't pass for a mark**
 - Verifies: LO3, ES9, TR3, KB1, M5-A4.
 - [A] Memories titled with each mark's own words (each of TR-1, TR-2 to TR-7 and TR-15) and with `opened 9, declared 1`, none of them having that mark. On a row, in the filter's list and on the memory's page the words are only in the title's element. Each mark a row does have is in an element of its own, outside the title's. In the row's name every mark comes before the title and the counts after it.
-- [B] Only TR-5 and TR-15 have an edge. The other marks and the counts are muted and at the right of the row; with an 80-character title they are under it. No title, at any of SIZES, reaches the place of a mark.
+- [B] Only TR-5 and TR-15 have an edge. The other marks and the counts are muted and at the right of the row; with an 80-character title they are under it, up to 1000x700. No title, at any of SIZES, reaches the place of a mark.
 - [B] The computed style of a title differs from that of every mark, in light and in dark.
 - Runs: [A] + [B]. M5a, TR-15 M5b, counts M5c.
 
