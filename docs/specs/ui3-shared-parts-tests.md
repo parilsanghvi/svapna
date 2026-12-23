@@ -22,11 +22,13 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 ## Step 1: shared parts, settings and the draft form
 
+**Automated for step 1's first pull request** (settings, the draft form and the rules list; cards, notices, the menu, the sidebar and the composer move in a second one): U3-04, 09, 10, 14, 16 and 17 in `ui3-parts.test.tsx`; U3-05 to 08 in `ui3-source.test.ts`; U3-11 to 15 as shots 100 to 104 of `ui-shots.mjs`, with 68 and 99 for U1-13 and U1-80; U3-01, 02, 18 and 19 in `ui-compare.mjs`, which runs base and tip side by side. Until the second one, the cases cover these three screens only.
+
 ### The move changes nothing
 
 **U3-01 The same page to a screen reader** (SP4, N1, A1) [B]
 - Do: for every state of `ui-shots.mjs`, at 1440x900 and 720x480, take the accessibility tree at base and at tip. Do it in steps 1 to 3.
-- Expect: roles, names, descriptions, heading levels, states and order are equal. Two differences are allowed: a notice's role (Q8), and in step 3 one of IC1's seven signs gone from a name that has other words.
+- Expect: roles, names, descriptions, heading levels, states and order are equal. Allowed: a notice's role (Q8); in step 3 one of IC1's seven signs gone from a name that has other words; a help line that is no longer a paragraph of its own; and Discard changes, which now comes after the save bar's status text.
 
 **U3-02 The same focus walk** (SP4, N1, A1) [B]
 - Do, at base and at tip: Tab from the top to the wrap in every state; then by key, noting the focused element after each: open and close a menu; Remove on a rule, a glob and a waiting message; Edit on a draft item; dismiss a notice; open and cancel each confirmation; answer a permission, a gate and a review card with its button; save settings with an empty check name.
@@ -44,7 +46,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **U3-05 No control outside the parts** (SP5, A2) [S]
 - Setup: every `.tsx` file under `app/src` outside `parts/` and the tests (Q9), and `styles.css`.
-- Expect: no `<button`, `<input`, `<textarea` or `<select`, and no rule outside the parts' block that selects one. The exceptions are exactly `Markdown.tsx`, the composer's text box and the key card's input, each with a reason. An exception that no longer matches anything fails. If the parts' block can't be found in `styles.css`, the test fails.
+- Expect: no `<button`, `<input`, `<textarea` or `<select`, and no rule outside the parts' block that selects one. The exceptions are exactly the composer's text box and the key card's input, each with a reason. (`Markdown.tsx`, which the spec also names, holds no such element, so it needs none.) A second list, only until every screen has moved, holds the files and rules not moved yet, each with its exact count. An entry of either list that no longer matches fails. If the parts' block can't be found in `styles.css`, the test fails.
 
 **U3-06 Planted offenders in a screen** (SP5, A2) [S]
 - Do: give the check each text as a file `Planted.tsx`, one at a time.
@@ -68,7 +70,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | `button {}` inside the parts' block | passes |
 
 **U3-08 One place for the styles, and no spare kinds** (SP1, SP6) [S]
-- Expect: the classes in SP1's "Replaces" column that a part took over are used in no file outside `parts/` and in no rule outside the parts' block (Q10). Every part and kind that `parts/` offers is used by a screen, or is on a short list in the test that names the M5 rule asking for it.
+- Expect: the class names the parts replaced are in no file and no rule (Q10), and a part's own classes are styled only in the block. Every part and kind that `parts/` offers is used by a screen, or is on a short list in the test with its reason. There is no select list, since no screen and no M5 rule uses one.
 - `package.json`'s dependencies equal the base's. No theme switch and no story file is added.
 
 ### Buttons and fields
@@ -82,11 +84,12 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | Delete in its dialog; Discard in its confirmation | danger |
 | Allow once on the live permission card | accent |
 
+- The accent kind comes with the permission card's move. "link" is a fifth kind: the section links' underlined text.
 - No other button in any state has the accent kind. Every button is `type="button"` unless it submits: Enter in a one-line field presses none that it didn't at base.
 
-**U3-10 A field's words are tied to it** (SP1, N1) [V]
+**U3-10 A field's words** (SP1, SP4, N1) [V]
 - Setup: one line, many lines, number, choice list, radio group, tick, on settings and the form, each with what it has of help, count, error and the escaped line below it (O9 E3).
-- Expect: each input's name is its visible label. Help, count, error and the line below are in its description, in that order, and each only while it shows. With an error `aria-invalid` is true; when the error goes, both go. A click on the label focuses the box or flips the tick once. Radio buttons sit in a group with the group's name.
+- Expect: each input's name is its visible label. Its description is what it was at base: the error, only while it shows. Help, count and the escaped line are visible in the field but not tied to it (SP4). With an error `aria-invalid` is true; when the error goes, both go. A click on the label focuses the box or flips the tick once. Radio buttons sit in a group with the group's name.
 
 **U3-11 Radios and ticks by key** (SP1, N1) [B]
 - Do: Tab through settings; in a radio group press Down and Up; on a tick press Space twice.
@@ -98,7 +101,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **U3-13 Fields and buttons in dark and high contrast** (SP1, SP4) [B]
 - Setup: every Field kind, ticked and unticked, filled and empty, off and on, and the five button kinds; light, dark, forced colours.
-- Expect: UI-1 U1-13 and U1-80 hold. Under forced colours each field, tick and button has an edge the system draws, and a button that is off differs from one that is on.
+- Expect: UI-1 U1-13 and U1-80 hold. Under forced colours each field, tick and button has an edge the system draws, a link button its underline, and a button that is off differs from one that is on.
 
 ### Lists, headings and what must stay
 
@@ -669,9 +672,9 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q6 NL2a, Ctrl+J and Ctrl+N with the sidebar slid open.** (a) They work, and the sidebar closes when the view changes. (b) They stand down like Ctrl+S. Assumed: (a), since the spec names only Ctrl+S and the four card keys.
 - **Q7 NL2, the focused row disappears while the sidebar is open.** (a) Focus goes where it would on opening now: the open chat's row, its group's head, or New chat. (b) To the nearest row left. Assumed: either passes; the cases only refuse the body and the inert page. I'd take (a).
 - **Q8 SP1, a notice's "matching screen-reader role".** (a) Each notice is itself a live region: `status` for quiet and needs you, `alert` for problem. (b) It has a role that isn't live, and P2.6 U6's two regions do the speaking. UI fix round case U6-10 allows exactly one polite and one assertive region, (a) could say everything twice, and a live region inside the page falls silent while NL2a makes the page inert. Assumed: (a) for the roles, with each notice heard once. If both can't hold, "heard once" and U6-10 win, and U3-28's role column is changed.
-- **Q9 SP5, "a `.tsx` file outside `parts/`".** (a) The app's own files under `app/src`, without the tests. (b) Also `app/src/tests` and `app/preview`. Assumed: (a); neither of the others ships.
-- **Q10 SP1, "Replaces".** (a) The old class names go. (b) They may stay as the parts' own class names, inside the parts' block. Assumed: both pass; the case only refuses them outside the parts.
-- **Q11 SP3, which headings count.** (a) Every heading svapna writes on a page or card: not a model's answer, not a dialog's title ("dialogs keep theirs"), not a chat title that only a screen reader gets. (b) All of them. Assumed: (a), with NC-1 and NC-3 as page titles.
+- **Q9 SP5, "a `.tsx` file outside `parts/`".** (a) The app's own files under `app/src`, without the tests. (b) Also `app/src/tests` and `app/preview`. Assumed: (a); neither of the others ships. Settled: (a).
+- **Q10 SP1, "Replaces".** (a) The old class names go. (b) They may stay as the parts' own class names, inside the parts' block. Assumed: both pass; the case only refuses them outside the parts. Settled: (a), the old names are gone.
+- **Q11 SP3, which headings count.** (a) Every heading svapna writes on a page or card: not a model's answer, not a dialog's title ("dialogs keep theirs"), not a chat title that only a screen reader gets. (b) All of them. Assumed: (a), with NC-1 and NC-3 as page titles. Settled: (a).
 - **Q12 The slide-over's button and panel-left.** The Close button has no string in "Proposed copy", and "no shipped string changes". (a) It reuses a shipped "Close". (b) It reuses SB-1, "Hide sidebar (Ctrl+B)". Assumed: (a). IC1's set has panel-left, yet the icons "replace" seven signs "and nothing else", and panel-left matches none of them. (a) It is the face of UI-1 SB1's button. (b) It is an oversight. Assumed: (a), with the button's name and tooltip unchanged.
 - **Q13 IC1, the licence "in the built app, where a test finds it".** (a) A repo test checks the source file and that the build takes it in, and a check on demand reads `dist`. (b) The app shows it somewhere. Assumed: (a); a place to read it would be a new screen.
 - **Q14 IC2, the line at 200%.** (a) It grows with the icon, to 3 px. (b) It stays 1.5 px. Assumed: neither is tested; only the 1.5 px at normal size is.
@@ -679,7 +682,7 @@ Each has two readings and the one the cases use. None changes the spec.
 - **Q16 NL4, "each page's main button".** (a) Save on settings also while held, with Acknowledge in view at the page's top as UI-1 HC4 has it. (b) While held, Acknowledge is the main button and must stay in view at any scroll. Assumed: (a). On the form it is Accept, on the start screen New chat. A card's own buttons in the chat aren't the page's main button: they must be reachable, not always in view.
 - **Q17 NL5, "in a low window".** The spec gives no height. (a) Things give way only when the room runs out. (b) Below one fixed height. Assumed: (a): 720x480 is low at both text sizes, 1000x800 at 100% isn't. Between them the cases check only the order. The spec also says "on settings and the draft form the section links scroll away", but UI-1 gives the form no section links: (a) only its save bar matters there, (b) the form gets links. Assumed: (a).
 - **Q18 NL5 and UI-1 PL1.** Is the line "svapna is waiting for your permission. Show it" one of the "notices above the composer" that share the scrolling area? (a) No, it stays over the chat's bottom edge. (b) Yes. Assumed: (a); inside the area it could be scrolled out of sight.
-- **Q19 Look rule 12** asks for 180 px of content between the fixed parts at 720x480 with 200% text. NL4 doesn't repeat it. (a) It binds UI-3's settings and form. (b) It is for new screens only. Assumed: (a) for settings and the form; for the chat it is noted in the pull request, not failed.
+- **Q19 Look rule 12** asks for 180 px of content between the fixed parts at 720x480 with 200% text. NL4 doesn't repeat it. (a) It binds UI-3's settings and form. (b) It is for new screens only. Assumed: (a) for settings and the form; for the chat it is noted in the pull request, not failed. Settled: (a).
 - **Q20 NL5, the status line "drops its usage figures, then the version, then shortens".** (a) One after another, as the room runs out. (b) All three at once in any narrow window. Assumed: either passes, since the case checks only the order. "Each stays in a tooltip": (a) on whatever part of the line is left, (b) on the part's own place. Assumed: (a).
 - **Q21 NL5a, opening and after.** (a) A chat opened with a tall card waiting also shows the card's top, and once the card is answered the chat follows its end again, since the app moved it and not the reader. (b) NL5a is for a live arrival only, and the chat stays where the scroll left it. Assumed: (a). An init offer, which has the same shape, is read the same way.
 - **Q22 NL5a, "fewer than four lines for the reason and the command".** (a) Four of the command's line heights, counted over everything between the card's top edge and the pinned part. (b) Each text by its own line height, without the title and the agent's description. Assumed: (a). A case at the edge allows one line height either way until this is answered.

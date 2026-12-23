@@ -119,11 +119,11 @@ function p2Is(
 }
 
 function items(list: string): HTMLElement[] {
-  return Array.from(group(list).querySelectorAll<HTMLElement>(".draft-item"));
+  return Array.from(group(list).querySelectorAll<HTMLElement>(".entry"));
 }
 
 function value(i: Element): string {
-  return must(i.querySelector(".draft-text > code")).textContent;
+  return must(i.querySelector(".entry-text > code")).textContent;
 }
 
 function item(list: string, v: string): HTMLElement {
@@ -166,7 +166,7 @@ function onForm(): boolean {
 }
 
 function ownRow(list: string): HTMLElement {
-  return must(group(list).querySelector<HTMLElement>(".draft-own"));
+  return must(group(list).querySelector<HTMLElement>(".entry-form"));
 }
 
 async function more(): Promise<void> {

@@ -83,9 +83,9 @@ function withDraft(open: string | null = "o1"): Promise<Setup9> {
 
 function tickBox(at = 0): HTMLInputElement {
   return must(
-    page().querySelectorAll<HTMLInputElement>(
-      ".draft-item input[type=checkbox]",
-    )[at],
+    page().querySelectorAll<HTMLInputElement>(".entry input[type=checkbox]")[
+      at
+    ],
   );
 }
 
