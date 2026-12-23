@@ -1666,9 +1666,12 @@ hr.task-start {
   padding-right: var(--space-3);
 }
 
+.rules-table td:first-child {
+  overflow-wrap: anywhere;
+}
+
 .rules-table code {
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .rules-table .help {

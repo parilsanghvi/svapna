@@ -1,5 +1,5 @@
 // A project's settings page: its checks, review, new chats and rules, edited as a draft and saved whole (O9 S).
-import { type ReactNode, useEffect, useId, useMemo, useRef } from "react";
+import { useEffect, useId, useMemo, useRef } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { ChatMode } from "../generated/ChatMode";
 import type { Escalation } from "../generated/Escalation";
@@ -305,34 +305,31 @@ export function DefaultMode({
   if (!off || auto || inFile) {
     choices.push({ value: "auto", label: MODE_LABEL.auto, disabled: off });
   }
-  let help: ReactNode;
-  if (auto && off) {
-    help = SETTINGS_COPY.autoOff;
-  } else if (auto && !accepted) {
-    help = (
-      <>
-        {SETTINGS_COPY.autoNotice}{" "}
-        <Button
-          onClick={() => {
-            store.openProjectNotice(projectId, false);
-          }}
-        >
-          {SETTINGS_COPY.readNotice}
-        </Button>
-      </>
-    );
-  }
   return (
-    <Choice
-      label={SETTINGS_COPY.defaultMode}
-      options={choices}
-      value={value}
-      error={error}
-      help={help}
-      onPick={(mode) => {
-        store.pickDefaultMode(projectId, mode);
-      }}
-    />
+    <>
+      <Choice
+        label={SETTINGS_COPY.defaultMode}
+        options={choices}
+        value={value}
+        error={error}
+        help={auto && off ? SETTINGS_COPY.autoOff : undefined}
+        onPick={(mode) => {
+          store.pickDefaultMode(projectId, mode);
+        }}
+      />
+      {auto && !off && !accepted && (
+        <p className="help">
+          {SETTINGS_COPY.autoNotice}{" "}
+          <Button
+            onClick={() => {
+              store.openProjectNotice(projectId, false);
+            }}
+          >
+            {SETTINGS_COPY.readNotice}
+          </Button>
+        </p>
+      )}
+    </>
   );
 }
 
