@@ -424,6 +424,10 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - [V] Links `Checks`, `Review`, `New chats`, `Rules`, in that order, equal to the shown sections' headings; none for Run onboarding again. While `unreadable`, a section not on the page has no link. A press focuses that section's heading and sends nothing.
 - [B] At 1000x700 and 720x480, after each press the heading's top is at or below the row's bottom, and the row is still in view at the page's end.
 
+**U1-79 Back lines up** (LY2, SP1) [B]
+- Setup: the settings page at 1440x900 and 720x480, Back focused by key.
+- Expect: the left edge of Back's text and of the first link's text is within 1 px of the title's text. Back's focus ring shows and lies wholly inside the header, which hides its overflow.
+
 ### Draft form
 
 **U1-58 Tick all** (DF1, DF2, N5, A7) [V]

@@ -752,6 +752,44 @@ async function sectionLinks(page) {
   return wrong;
 }
 
+// UI-1 LY2 (U1-79): Back's text starts where the title and the links do, and its focus ring is whole.
+async function backLinesUp(page) {
+  await page.keyboard.press("Shift");
+  await page.locator(".settings-head .back").focus();
+  return page.evaluate(() => {
+    const wrong = [];
+    const textLeft = (selector) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector(selector));
+      return range.getBoundingClientRect().left;
+    };
+    const title = textLeft(".settings-head h1");
+    for (const part of [".back", ".section-links [role=link]"]) {
+      const left = textLeft(`.settings-head ${part}`);
+      if (Math.abs(left - title) > 1) {
+        wrong.push(`${part} text at ${left}, title at ${title}`);
+      }
+    }
+    const back = document.querySelector(".settings-head .back");
+    const style = getComputedStyle(back);
+    const ring =
+      parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+    if (style.outlineStyle === "none" || !(ring > 0)) {
+      wrong.push("Back has no focus ring, so this proves nothing");
+    }
+    const head = document
+      .querySelector(".settings-head")
+      .getBoundingClientRect();
+    const box = back.getBoundingClientRect();
+    if (box.left - ring < head.left || box.top - ring < head.top) {
+      wrong.push(
+        `the ring starts at ${box.left - ring}, ${box.top - ring}, the header at ${head.left}, ${head.top}`,
+      );
+    }
+    return wrong;
+  });
+}
+
 // UI-1 MO3 (U1-27): text on top, mode left, Send right, one box; Shift+Tab on a button goes back.
 async function insideTheBox(page) {
   const wrong = await page.evaluate(() => {
@@ -1528,6 +1566,16 @@ const SHOTS = [
       }),
     check: oneColumn,
     arg: { column: ".composer-box", parts: [".waiting-line"], bar: ".rows" },
+  })),
+  ...[
+    [1440, 900],
+    [720, 480],
+  ].map(([w, h]) => ({
+    name: `98-back-lines-up-${w}`,
+    s: "settings",
+    w,
+    h,
+    steps: backLinesUp,
   })),
   ...[
     [1000, 700],
