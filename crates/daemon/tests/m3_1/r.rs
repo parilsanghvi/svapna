@@ -149,6 +149,17 @@ impl R {
         got.remove(0)
     }
 
+    /// Closes the task with `finish_task`; its `taskFinished` as stored.
+    pub async fn finish(&self) -> Value {
+        self.says("on");
+        self.tt.push(crate::w::fin("done"));
+        let outcome = self.run().await;
+        assert_eq!(outcome, RunOutcome::Finished, "{:#?}", self.messages());
+        let messages = self.messages();
+        let close = messages.iter().rfind(|r| r["type"] == "taskFinished");
+        close.expect("a close").clone()
+    }
+
     pub fn requests(&self) -> Vec<Req> {
         self.tt.model_requests()
     }

@@ -17,6 +17,13 @@ fn applied(id: &str, scope: &str, in_root: bool, opened: bool) -> Value {
     json!({ "id": id, "scope": scope, "inRoot": in_root, "opened": opened })
 }
 
+/// The same as its call keeps it, with the title it has in MEM.
+fn kept(id: &str, scope: &str, in_root: bool, opened: bool) -> Value {
+    let mut item = applied(id, scope, in_root, opened);
+    item["title"] = json!(title(id));
+    item
+}
+
 fn not(id: &str, reason: &str) -> Value {
     json!({ "id": id, "reason": reason })
 }
@@ -60,10 +67,10 @@ async fn t58_what_counts() {
     refused.extend(bad[1..].iter().map(|id| not(id, "unknown")));
     let want = json!({
         "applied": [
-            applied(U1, "user", true, false),
-            applied(U3, "user", true, false),
-            applied(A3, "project", true, true),
-            applied(A2, "project", false, true),
+            kept(U1, "user", true, false),
+            kept(U3, "user", true, false),
+            kept(A3, "project", true, true),
+            kept(A2, "project", false, true),
         ],
         "refused": refused,
         "model": model,
@@ -88,7 +95,7 @@ async fn t59_t62_t63_order_and_repeats() {
     let got = calls(&w, &mut c, &chat, &[&[mo(A2), ma(&[A2])]]).await;
     assert_eq!(
         got[1].memory["applied"],
-        json!([applied(A2, "project", false, true)])
+        json!([kept(A2, "project", false, true)])
     );
 
     let chat = w.chat(&mut c, "pa").await;
@@ -107,14 +114,14 @@ async fn t59_t62_t63_order_and_repeats() {
     assert_eq!(got[3].text, told(&[U1], &[]));
     assert_eq!(
         got[3].memory["applied"],
-        json!([applied(U1, "user", true, false)])
+        json!([kept(U1, "user", true, false)])
     );
     assert_eq!(got[3].memory["note"], "first");
     assert_eq!(got[4].text, told(&[U1, A1], &[]));
     assert_eq!(got[4].display, "memory_applied: 2 recorded");
     assert_eq!(
         got[4].memory["applied"],
-        json!([applied(A1, "project", true, false)])
+        json!([kept(A1, "project", true, false)])
     );
     for again in [&got[6], &after[0]] {
         assert_eq!(again.answer(), ("ok", told(&[U1], &[]).as_str()));
@@ -148,7 +155,7 @@ async fn t59_t62_t63_order_and_repeats() {
     w.stop().await;
 }
 
-/// T-M3-60 (RC1, MA2, MA4): without an open, whose memory an id is and why it was refused come from the list of files alone.
+/// T-M3-60, 96 (RC1, MA2, MA4): without an open, whose memory an id is and why it was refused come from the list of files, and no memory is read but a newly recorded one, for its title.
 #[tokio::test(flavor = "multi_thread")]
 async fn t60_from_the_list_of_files() {
     let u = Arc::new(U::of("list", &mem_x()));
@@ -159,13 +166,19 @@ async fn t60_from_the_list_of_files() {
     let section = u.steps.taken();
     let got = r.call(ma(&[U3, A1, A2, "abcdefgh"])).await;
     let steps = u.steps.taken();
-    assert_eq!(steps, [&section[..], &["tree".to_owned()]].concat());
+    let read = |more: &[&str]| {
+        let more: Vec<String> = more.iter().map(|step| (*step).to_owned()).collect();
+        [&section[..], &more[..]].concat()
+    };
+    assert_eq!(steps, read(&["tree", "user/t5v6w7y8", "PA/0d4vh8tr"]));
     let want = json!({
-        "applied": [applied(U3, "user", true, false), applied(A1, "project", true, false)],
+        "applied": [kept(U3, "user", true, false), kept(A1, "project", true, false)],
         "refused": [not(A2, "notOpened"), not("abcdefgh", "unknown")],
         "model": MODEL,
     });
     assert_eq!(got.memory, want);
+    r.call(ma(&[U3, A1, A2])).await;
+    assert_eq!(u.steps.taken(), read(&["tree"]), "nothing is new");
 }
 
 /// T-M3-61 (MA4, MN5): the answers for a memory only listed, a benched one, a deleted one, another project's and none at all differ in the id alone.
