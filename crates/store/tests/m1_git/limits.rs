@@ -126,6 +126,28 @@ fn t07_output_caps() {
     }
 }
 
+/// T-M1-07: a call whose output is thrown away may write past the stdout cap, never past the stderr one (M1 H3).
+#[test]
+fn t07_output_that_is_thrown_away() {
+    let lab = Lab::new("t07d");
+    let spy = lab.spy(true);
+    let git = lab.runner_at(Some(spy.located()));
+    for (stdout, stderr) in [(STDOUT_CAP + 1, 0), (0, STDERR_CAP + 1)] {
+        spy.rules(
+            &json!([{ "sub": "cat-file", "fake": true, "stdout": stdout, "stderr": stderr }]),
+        );
+        let args = ["cat-file", "-p", lab.mem.commit.as_str()];
+        let call = GuardedCall::new(args).discard_stdout();
+        let out = run(&lab, &git, Mode::Memory, call);
+        if stderr == 0 {
+            assert_eq!(out.expect("no stdout cap").stdout, b"");
+        } else {
+            let too_much = matches!(out, Err(GitError::OutputTooLarge));
+            assert!(too_much, "the stderr cap stays");
+        }
+    }
+}
+
 /// T-M1-28: a cancelled call in either guarded mode gives `cancelled`, and its tree is gone (G10).
 #[test]
 fn t28_cancel() {

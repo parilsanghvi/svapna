@@ -32,8 +32,8 @@ The conventions of `m1-memory-repo-tests.md` hold here: the $0 rule, the paused 
 
 There is no [A] tag: M4 has no UI. Every case over a real repo needs Git for Windows 2.45.2 or later. A case's last line, **Runs:**, gives its tags and the PR it ships with. Cases belong in `crates/daemon/tests/m4/`, `crates/protocol/tests/`, `crates/ipc/tests/` and `app/src-tauri/tests/`.
 
-- **FC** starts at `T0` = `2026-12-19T10:00:00Z`. Every deadline, the tidy timer, every `created`, `updated` and `deleted`, and M1's windows read FC. A test moves FC by hand while a call is held at a gate. Only T-M4-62 reads a wall clock, with the spec's bound, best of three. A 60-second hang guard is not a timing assertion.
-- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config.
+- **FC** starts at `T0` = `2026-12-19T10:00:00Z`. The tidy timer and every `created`, `updated` and `deleted` read FC. A method's deadline (RD5, RD6, OC1) runs on the real clock, so T-M4-28, 58, 60 and 70 hold a read and wait it out. Only T-M4-62 asserts a speed, with the spec's bound, best of three. A 60-second hang guard is not a timing assertion.
+- **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\m4\<test name>-<n>`. No case touches the real svapna home, the real `%USERPROFILE%`, the real key store or the user's git config. A chat's folder in it is an empty git repo of its own, so its private copy takes in no other lab.
 - New and touched targets run whole and CI-like before any push (`scripts/ci-like.ps1`).
 
 ### The API the cases assume
@@ -48,6 +48,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Fakes and seams new here
 
+- **How PR1 has them.** SEAM-MEMGATE and SEAM-OUT are the hub's step hook (`MemorySeams.on_step`), the repo's own (`Seams.after_step`) and the spy git, which holds one object of a read. No M1 call can be made to return a chosen error, so an error is caused for real.
 - **SEAM-MEMGATE** sits between the hub and M1's `MemoryRepo`. Per call (`open`, `check_live`, each read, `write`, `check_outside`, `acknowledge`, `revert`, `start_fresh`, `recheck`, `gc`) it can hold until released, honour the caller's deadline on FC, or return a chosen `MemoryError`. It logs each call with its arguments, deadline and time.
 - **SEAM-OUT** logs, across all connections and in one order, every answer and notification as it is queued. It can hold the status publisher just before it reads M1's status, and just before it queues.
 - **SEAM-ENV**, the daemon's environment as the redaction function reads it. A test changes it between calls.
@@ -106,7 +107,7 @@ Every [I] case also checks:
 
 **T-M4-01 The fixtures are real memory**
 - Verifies: the contracts with M1 and M2.
-- Steps: build MV and MO with the real checker and restart. Build MX with the real checker, then under SH-ANY.
+- Steps: build MV and MO with the real checker and restart. The writes carry a `Present` result for each code reference they add (M2 CR5). Build MX with the real checker, then under SH-ANY.
 - Expect: MV and MO are accepted and `ok` after the restart. MX is refused by the real checker. PC has no project record, and PE no folder in the tree.
 - Runs: [I], PR1.
 
@@ -139,8 +140,8 @@ Every [I] case also checks:
 
 **T-M4-06 The start check gets no values and no resolver**
 - Verifies: UP1 (M2's checker as the hook), UP3, P-S24, SL1.
-- Steps: start on MV with `RVK` held and `RV1` set, and with a memory whose stored summary holds `RV1` (written before it was set). SH wraps M2's checker and records its inputs.
-- Expect: one whole-tree check with empty values, no base and no refs. MKS is never read. The state is `ok`.
+- Steps: start on MV with `RVK` held and `RV1` set, and with a memory whose stored summary holds `RV1` (written before it was set). The checker is the real one, since the daemon builds it itself.
+- Expect: MKS is never read. The state is `ok`: with the values, the stored secret would have failed the check.
 - Runs: [I], PR1.
 
 **T-M4-07 The agent can't hold a handle that changes memory**
@@ -186,7 +187,7 @@ Every [I] case also checks:
 **T-M4-13 Each condition alone stops a tidy**
 - Verifies: HK2, MD1, M4-8, AG-M4-16, M4-A7.
 - Setup: every condition true: one write made through M1 20 minutes ago, no loop for 20 minutes, no earlier tidy, memory `ok`.
-- Rows, each with one condition broken: a loop running (Tt held); a loop queued; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
+- Rows, each with one condition broken: a loop running (Tt held); that loop with another queued behind it; a loop that ended 9 minutes ago; a writing or checking method in flight on the calling connection, and on another; memory `held`; memory `unavailable`; memory `starting`; no write, acknowledge or revert since the start; the last write 9 minutes ago; a tidy 23 hours ago.
 - Expect: the control row calls `gc` once. Every other row makes no `gc` call at the look. An open task with no loop running does not stop it (MD1).
 - [U] `tidy_due` over every combination of the conditions is true only when all hold.
 - Runs: [I] + [U], PR1 (the in-flight rows use the hub's counter, and real methods in PR2).
@@ -211,14 +212,14 @@ Every [I] case also checks:
 
 **T-M4-17 What follows a tidy that didn't run or failed**
 - Verifies: HK3, LG2.
-- Rows: `gc` returns `notNow`; `gc` returns `git(timedOut)`; `git(exit)`; `io`.
+- Rows: `gc` returns `notNow` (`live` was moved just before it); `gc` returns `git(timedOut)`; `git(exit)`. `io` follows the same path and can't be caused from outside.
 - Expect: after `notNow`, another call at the next look. After any other failure, none for 24 hours, then one, with no new write needed: a failure doesn't clear the count of writes. One diagnostics line per tidy, with the outcome. No connection gets a notification or an error.
 - Runs: [I], PR1.
 
 **T-M4-18 Calls that meet a tidy**
 - Verifies: HK4, SV4, M4-A7 ("a read during it waits and succeeds"), M3 PN4.
-- Steps: hold `gc` (real, gated before it ends). Send `graph` and `getStatus` from A and a message that opens a task from B. Release after FC + 3 s; repeat, releasing after FC + 11 s.
-- Expect: at 3 s all succeed, and the task has memory. At 11 s the two reads answer ERR(`notReady`) at 10 s and work when asked again; the task opened at 5 s as `notReady` (M3). No state changes and no reader is lost.
+- Steps: hold `gc` (real, gated before it ends). Send `history` and `getStatus` from A and a message that opens a task from B. Release after 3 s; repeat, releasing after 11 s.
+- Expect: at 3 s all succeed, and the task has memory. A `graph` whose headers and tree are already in memory asks git nothing, so it may answer at once. At 11 s the two reads answer ERR(`notReady`) at 10 s and work when asked again; the task opened at 5 s as `notReady` (M3). No state changes and no reader is lost.
 - Runs: [I], PR1 (the task row with M3 PR1).
 
 **T-M4-19 A tidy removes nothing the user can restore**
@@ -234,7 +235,7 @@ Every [I] case also checks:
 **T-M4-20 No `memory.*` method is reachable from inside an agent's job**
 - Verifies: SV1, XN1, R20, P-S18, M4-A2, P2.4 C1.
 - Setup: MV, a chat in PA whose agent runs P2.4's pipe probe through `run_shell`, approved by AA.
-- Rows: the probe sends a good hello, then in turn every `memory.*` method of this PR with valid params (`graph` and `node` in PR1; `create`, `delete`, `acknowledge`, `revert`, `startFresh`, `recheck`, `checkOutside` and the rest in PR2; `counts`, `chatNotices` in PR3); sends a memory request with no hello; sends 60,000 bytes of garbage first; runs as a grandchild through a second shell; runs from a background command that outlives its turn; runs inside an O3 check where that package is in.
+- Rows: the probe sends a good hello, then in turn every `memory.*` method of this PR with valid params (`graph` and `node` in PR1; `create`, `delete`, `acknowledge`, `revert`, `startFresh`, `recheck`, `checkOutside` and the rest in PR2; `counts`, `chatNotices` in PR3); sends a memory request with no hello; sends 60,000 bytes of garbage first; runs as a grandchild through a second shell; runs from a background command that outlives its turn. A probe inside an O3 check is T-O3-12e's.
 - Expect: in each row the first and only line is -32004 with a null id, then the pipe closes. No answer, no `memory.status`, no -32700 and no -32001: nothing was read. SEAM-MEMGATE logs no call, `live` and OBJ(H) are unchanged, and A still works. While the probe runs, A's own `graph` succeeds.
 - Runs: [I], PR1; write rows PR2; count rows PR3.
 
@@ -247,7 +248,7 @@ Every [I] case also checks:
 **T-M4-22 The relay's allow-list gains exactly this PR's methods**
 - Verifies: WT5, P-S13, M4-A2, P2.6 L1.
 - [RR] Each method in the spec's table for this PR and the ones before it passes the relay. Refused: each method of a later PR; `memory.status`, `memory.gc`, `memory.write`, `memory.Graph`, `memory.graph `, `memory.`. `daemon.shutdown` and `provider.setKey` stay refused.
-- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR.
+- [S] The difference between the relay's list and the merge base's is exactly the table's rows for this PR. The window's list gains the same rows (`cards.test.tsx`, `a4-lines.test.tsx`, and the count in `bringback.test.tsx`).
 - Runs: [RR] + [S], PR1, PR2 and PR3.
 
 **T-M4-23 A slow memory method holds up nothing else**
@@ -276,14 +277,15 @@ Every [I] case also checks:
 
 **T-M4-27 An answer's size**
 - Verifies: SV3 (4 MiB; a bug past it), LG2.
-- Rows with SEAM-SIZE: an answer line of exactly 4,194,304 bytes; one byte more. Then the largest honest answers: `graph` of a project with 500 memories at M2's title limit in four-byte text and 20 links each; `outsideChange` with 1,000 files with 80-character titles and 100 unexpected paths of 1,024 bytes.
+- Rows: `scopes` with 1,000 scopes whose recorded folders are long enough for an answer line of exactly 4,194,304 bytes; one byte more. Then the largest honest answers: `graph` of a project with 500 memories at M2's title limit in four-byte text and 12 links each, which M2's limit on what an open gives leaves room for; `outsideChange` with 1,000 files with 80-character titles and 100 unexpected paths of 1,024 bytes.
 - Expect: the first is sent whole. The second is -32603 with one diagnostics line, and the connection goes on. Both honest answers are far under the limit and arrive.
 - Runs: [I], PR1.
 
 **T-M4-28 Every deadline**
 - Verifies: SV4, OC2, OC5, CC1, CC6, ER2 (`notReady`), RD5.
 - [U] Constants: reads 10 s, `outsideChange` 20 s, `checkOutside` 40 s, the whole-project check 20 s, the one-memory check 10 s, the gathering for a write 30 s.
-- [I] Each method held at SEAM-MEMGATE, FC moved to 1 ms before its deadline and then to it: `getStatus`, `scopes`, `graph`, `node`, `version`, `deleted`, `outsideFile`, `deletePreview`, `restorePreview` (10 s), `outsideChange` (20 s), `checkOutside` (40 s), `head` (10 s, SEAM-IDENT hung).
+- [I] Each method held at SEAM-MEMGATE, until its deadline is over: `getStatus`, `scopes`, `graph`, `node`, `version`, `deleted`, `outsideFile`, `deletePreview`, `restorePreview` (10 s), `outsideChange` (20 s), `checkOutside` (40 s), `head` (10 s, SEAM-IDENT hung).
+  The hold is a start that has not ended, which every method but `getStatus` waits for, and a tidy, which `getStatus` waits for.
 - Expect: no answer before the deadline; at it, ERR(`notReady`) (for `head`, ERR(`noHead`) with the cause). Asked again after release, each works. `history` at its deadline gives what it has (T-M4-58). Every M1 read gets a deadline that ends no later than the method's own, also when a method makes several reads.
 - Runs: [U] + [I], PR1; PR2's methods in PR2.
 
@@ -295,8 +297,8 @@ Every [I] case also checks:
 
 **T-M4-30 A closed connection**
 - Verifies: SV5, M4-A6, AG-M4-18.
-- Rows, closing A at each point: a `graph` held; a `checkCodeRefs` running that nobody else waits for; a `checkOutside` running; a `create` while its code references are gathered; a `create`, an `acknowledge`, a `revert` and a `startFresh` just after M1's call began.
-- Expect: the read is given up (the reader answers B's next read). The checks' git processes are gone. The `create` in the gathering writes nothing: no M1 `write`, OBJ(H) unchanged. The last four run to their end, and B gets the new status.
+- Rows, closing A at each point: each of PR1's nine methods before its first read; a `deleted` between two files; a `history` with some versions read, until its deadline; a `checkCodeRefs` running that nobody else waits for; a `checkOutside` running; a `create` while its code references are gathered; a `create`, an `acknowledge`, a `revert` and a `startFresh` just after M1's call began.
+- Expect: every read ends as `cancelled`, the `history` too. The read is given up before its next read of M1, whether that is the commit, a folder or a memory (the reader answers B's next read). The checks' git processes are gone. The `create` in the gathering writes nothing: no M1 `write`, OBJ(H) unchanged. The last four run to their end, and B gets the new status.
 - Runs: [I], PR1 (the read); the rest PR2.
 
 **T-M4-31 Lists that were cut say so, as numbers**
@@ -326,7 +328,7 @@ Every [I] case also checks:
 **T-M4-34 Golden JSON, generated types and versions**
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
-- [S] The generated TypeScript is fresh. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`. `PROTOCOL_VERSION` is one higher than at the merge base in each PR that merges on its own. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
 **T-M4-35 What the shapes hold and leave out**
@@ -337,7 +339,7 @@ Every [I] case also checks:
 
 **T-M4-36 Memory text goes out as stored**
 - Verifies: WT3, DI (what M5 is given), OC4.
-- Steps: MX under SH-ANY; `graph`, `node`, `deleted`, `history` and `version` of each.
+- Steps: MX as a commit in an outside range that a later, accepted commit left behind, so the real checker never sees it as `last`; `history`, then `version` of each. The same texts that the checker does take, in `graph`, `node` and `deleted`.
 - Expect: every string equals the stored one, scalar value for scalar value. Nothing is escaped, cut, trimmed or marked. Each answer is one valid JSON line, also for the title `"}],"x":1` and for U+2028.
 - [R] The PR says which fields are text from memory, so M5 can show each under DI1.
 - Runs: [I] + [R], PR1.
@@ -434,8 +436,8 @@ Every [I] case also checks:
 
 **T-M4-49 One read, one commit**
 - Verifies: RD1 ("as it is when the read starts").
-- Steps: hold `graph(PA)` after its first read; write a new PA memory through M1; release. The same with an outside commit accepted meanwhile.
-- Expect: the answer is wholly the old commit's, with that commit as `commit`. The next `graph` is wholly the new one's.
+- Steps: hold `deleted(PA)` at one of its reads; delete a PA memory through M1; release. The same with an outside commit accepted meanwhile. (`graph` reads nothing once its tree and headers are in memory.)
+- Expect: the answer is wholly the old commit's, with that commit as `commit`. The next `deleted` is wholly the new one's.
 - Runs: [I], PR1.
 
 **T-M4-50 `scopes`**
@@ -454,7 +456,7 @@ Every [I] case also checks:
 - Verifies: RD3 (`linked`), M4-A4 (first point), A16.
 - Steps: `graph(PA)` on MV. Then a project that links to a user memory which leads, over four more user memories and a cycle, to others.
 - Expect: PA's `linked` is U1, U3 and U2: U3 through U1, and U2 through A2's `conflicts` link. No other project's memory is in it.
-- [P] Over random valid graphs: each `to` in `root`, `items` and `linked` is `root`-free and names an entry of `items` or `linked`; `linked` holds nothing unreachable by links from the project; the test's own walk gives the same set.
+- [P] Over 1,000 random valid graphs, 20 projects in each of 50 memories: each `to` in `root`, `items` and `linked` is `root`-free and names an entry of `items` or `linked`; `linked` holds nothing unreachable by links from the project; the test's own walk gives the same set.
 - Runs: [I] + [P], PR1.
 
 **T-M4-53 Empty and missing scopes**
@@ -466,7 +468,7 @@ Every [I] case also checks:
 **T-M4-54 One memory in full, and what links to it**
 - Verifies: RD4, A16, M4-A4 (second point).
 - Steps: `node(U1)`, `node(A3)`, `node(U2)` on MV.
-- Expect: U1's `linkedFrom` is the user root, PA's root, then PB's root and B1, in that order: user first, then by project id, then by id. Each has its scope, its title unless it is a root, and `rel`. U2's holds the user root's `open`, U3's `conflicts` and A2's `conflicts`. `linkedFromMore` is 0. `node` equals the stored file, field by field.
+- Expect: U1's `linkedFrom` is the user root, PA's root, then B1 and PB's root, in that order: user first, then by project id, then by id (`q7r8s9t0` before `root`). Each has its scope, its title unless it is a root, and `rel`. U2's holds the user root's `open`, U3's `conflicts` and A2's `conflicts`. `linkedFromMore` is 0. `node` equals the stored file, field by field.
 - Runs: [I], PR1.
 
 **T-M4-55 The list of linking memories, at its cap**
@@ -490,8 +492,8 @@ Every [I] case also checks:
 
 **T-M4-58 History's caps, deadline and unreadable versions**
 - Verifies: RD5 (200, deadline, unreadable, `at`), M4-11, M1 MR18, M1 MR20, M4-A4.
-- Rows: 199, 200 and 201 versions; a read held after the 5th version, with FC moved to 10 s; a history whose accepted outside range holds one version of 64 KiB and one byte, one with a commit message over M1's cap, and one that doesn't parse.
-- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error. The bad versions have `state: unreadable`; every other version is as usual. The one whose commit is over the cap has its `commit` id and no `at`, `actor`, `action` or `own`; it keeps its place in the order. The other two, whose commits were read, have `at`. Every `present` and `removed` version has `at`.
+- Rows: 199, 200 and 201 versions; a read held after the 5th version until its 10 seconds are over; one held before the first version; a history whose accepted outside range holds one version of 64 KiB and one byte, one with a commit message over M1's cap, and one that doesn't parse.
+- Expect: 199 and 200 whole with `more` false; 201 gives the newest 200 and `more` true. At the deadline, the 5 versions read and `more` true, not an error; with none read, ERR(`notReady`). The bad versions have `state: unreadable`; every other version is as usual. The one whose commit is over the cap has its `commit` id and no `at`, `actor`, `action` or `own`; it keeps its place in the order. The other two, whose commits were read, have `at`. Every `present` and `removed` version has `at`.
 - Runs: [I], PR1.
 
 **T-M4-59 Versions svapna didn't write**
@@ -514,8 +516,8 @@ Every [I] case also checks:
 
 **T-M4-62 Headers come through the checker's cache**
 - Verifies: RD8, MD6.
-- Steps: MR-500 after its start check. `graph`, `scopes` and `node`, with the reader's blob requests counted. Then empty the cache by test hook, and repeat. Then ask for `header` of a blob that only a held outside commit has.
-- Expect: filled, `graph` and `scopes` ask for no blob, and `node` only for the one body. Emptied, they fall back to M1's reads, give the same answers, and leave the cache empty. M4 never asks `header` for a blob id that isn't in the trusted tree. `graph` is under 2 seconds, best of three; the 100 ms target is reported, not asserted.
+- Steps: MR-500 after its start check. `graph`, `scopes` and `node`, with the reader's blob requests counted. Then hold memory with an outside commit that changes one memory, and ask for `graph` again, so that a header of a blob that only the held commit has could be asked for.
+- Expect: `graph` and `scopes` ask for no blob, and `node` only for the one body. Nothing of the held commit is read. The fallback to M1's read is not run here: the cache holds every blob of the last accepted tree, and a miss takes two writes inside one read, which no seam gives. `graph` is under 2 seconds, best of three; the 100 ms target is reported, not asserted.
 - Runs: [I], PR1.
 
 ---
@@ -525,12 +527,12 @@ Every [I] case also checks:
 **T-M4-63 What changed**
 - Verifies: OC1, Q20, P-S6, M4-A5 (first sentence).
 - Steps: an outside commit on MV that adds a memory to PB, removes A4, changes A2's body, changes PA's root, adds a tombstone, adds a file in PA's `bench/`, and adds `README.md` at the top. `outsideChange {}`.
-- Expect: `last` and `live` as M1 has them. `files` sorted by path, one entry per path that differs and no other, with `change` and `what` right (`memory`, `root`, `deletedEntry`, `bench`), `scope` and `id` read from the path. The changed and added ones carry the title from `live`; the removed one the title from `last`. `unexpected` is `[{ path: "README.md", cut: false }]`. `more` and `unexpectedMore` are 0, and `capped` is absent.
+- Expect: `last` and `live` as M1 has them. `files` sorted by path, one entry per path that differs and no other, with `change` and `what` right (`memory`, `root`, `deletedEntry`, `bench`), `scope` and `id` read from the path. The changed and added ones carry the title from `live`; the removed one the title from `last`; a root has no title. `unexpected` is `[{ path: "README.md", cut: false }]`. `more` and `unexpectedMore` are 0, and `capped` is absent.
 - Runs: [I], PR1.
 
 **T-M4-64 Needs a hold, looked at afresh**
 - Verifies: OC (first line), XN6, ER2 (`notHeld`), OC6, OP14, SV4.
-- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable`; `starting`, released into a hold, released into `ok`, and not released. PR2: the same for `checkOutside`.
+- Rows for `outsideChange` and `outsideFile`: `ok`; held, then HG puts `live` back with no `getStatus`; held on X, then HG moves `live` to Y; `unavailable`; `outsideFile` that meets a damaged file of `last` and so makes memory `unavailable`; `starting`, released into a hold, released into `ok`, and not released. PR2: the same for `checkOutside`.
 - Expect: `ok` and the put-back row are ERR(`notHeld`, `status`), and the second also sends `ok` to every connection. On the moved row `outsideChange` answers for Y, never X, and every connection gets the new hold. `unavailable`: ERR(`notHeld`, `status`), not `unavailable`. `starting`: the call waits; then it answers the hold, or ERR(`notHeld`, `status`); not released, it is ERR(`notReady`) at the method's own deadline.
 - Runs: [I], PR1; `checkOutside` PR2.
 
@@ -555,8 +557,8 @@ Every [I] case also checks:
 
 **T-M4-68 Hostile outside commits stay within the caps**
 - Verifies: OC1 (`capped`), P-S1, M1 E5, M4-A5.
-- Rows: 100,000 and 100,001 entries; a commit whose files come to 65 MiB; a 1 GiB file outside the layout; a tree object over 8 MiB; `OC-HOSTILE`. For each: `outsideChange`, then `revert` (in PR1, M1's).
-- Expect: 100,000 entries are read with no `capped`. The 100,001, 65 MiB and tree rows answer with `capped` naming that cap and only what was read: an answer, never an error. The 1 GiB file is in `unexpected`, its content is never asked for, and nothing is `capped` for it. No allocation is over M1's per-object limits (counting allocator), no answer over 4 MiB. Each can be undone.
+- Rows: 100,000 and 100,001 entries; a commit whose folders come to 68 MiB (listed files are not counted, M1 E5); a 1 GiB file outside the layout; a tree object over 8 MiB; `OC-HOSTILE`. For each: `outsideChange`, then `revert` (in PR1, M1's).
+- Expect: 100,000 entries are read with no `capped`. The 100,001, 68 MiB and tree rows answer with `capped` naming that cap and only what was read: an answer, never an error. The 1 GiB file is in `unexpected`, its content is never asked for, and nothing is `capped` for it. No allocation is over M1's per-object limits (counting allocator), no answer over 4 MiB. Each can be undone.
 - [U] `capped` is a generated union with one name for each of M1 E5's caps, the same names as M1's `tooLarge { what }`; a `what` with no name in it doesn't compile.
 - Runs: [I] heavy + [U], PR1.
 
@@ -574,7 +576,7 @@ Every [I] case also checks:
 
 **T-M4-71 svapna compares the trees itself**
 - Verifies: OC1 ("no git diff, external diff or textconv"), P-S18.
-- Setup: outside commits whose tree holds `.gitattributes` naming a diff driver and a textconv, with marker programs configured in a planted `config`.
+- Setup: outside commits whose tree holds `.gitattributes` naming a diff driver, a textconv and a filter. No program is configured: a planted `config` makes memory `unavailable` first (T-M4-41).
 - Steps: `outsideChange`, `outsideFile`, and in PR2 `checkOutside`.
 - Expect: no git process starts beyond M1's reader. No marker. The answers are the plain bytes' differences.
 - Runs: [I], PR1; `checkOutside` PR2.
@@ -587,8 +589,8 @@ Every [I] case also checks:
 
 **T-M4-73 Every line can be reached**
 - Verifies: OC3 (`skip`, 400 entries, 32 KiB), M4-4, M4-A5 (1,500 changed lines), XN9.
-- Rows: (a) changes of 400, 401 and 1,500 entries; (b) texts that come to 32,768 bytes and to one more, in ASCII and with a four-byte character across the limit; (c) a 27 KB changed line after 10 KB of other changed lines; (d) a 40 KB line between short changed lines; (e) a file that is one line of 65,000 bytes in both versions, the two different; (f) a single entry of exactly 32,768 bytes followed by a short one; (g) `skip` past the end.
-- Expect: 400 entries and 32,768 bytes come whole, `cut` false. One past either: `cut` true, and the call stops before the entry that would pass the limit. (c): the first call ends before the long line, and the next starts with it. (d): the 40 KB entry comes alone in its call, whole, and the next call goes on after it. (e): two calls, the `del` and then the `add`, each whole. (f): the first call holds that entry only. (g): empty, `cut` false.
+- Rows: (a) changes of 400, 401 and 1,500 entries; (b) texts that come to 32,768 bytes and to one more, in ASCII and with a four-byte character across the limit; (c) a 27 KB changed line after 10 KB of other changed lines; (d) a 40 KB line between short changed lines; (e) a file that was short text and is one line of 65,000 bytes in `live`: the checker accepts no file of that size, so `last` can't hold one; (f) a single entry of exactly 32,768 bytes followed by a short one; (g) `skip` past the end.
+- Expect: 400 entries and 32,768 bytes come whole, `cut` false. One past either: `cut` true, and the call stops before the entry that would pass the limit. (c): the first call ends before the long line, and the next starts with it. (d): the 40 KB entry comes alone in its call, whole, and the next call goes on after it. (e): the short lines, then the long one alone in its call, whole. (f): the first call holds that entry only. (g): empty, `cut` false.
 - In every row, `skip` is the number of entries received so far. Following it until `cut` is false gives every line once, in order, each whole; no call is empty before that, so the walk always ends. No call passes 400 entries, and none passes 32 KiB unless it holds one entry.
 - [P] The same over random line lengths from 0 to 65,000 bytes in files of at most 64 KiB: the joined calls equal the uncut diff.
 - Runs: [I] + [P], PR1.
@@ -607,7 +609,7 @@ Every [I] case also checks:
 
 **T-M4-76 Odd paths**
 - Verifies: OC1 (`cut`, 100), OC4, ER5, M4-A5 (last sentence), XN9.
-- Rows for entries outside the layout: a path of 1,024 and of 1,025 bytes; one whose 1,024th byte is inside a three-byte character; one that isn't UTF-8; one with U+202E and a line break; 100 and 101 entries.
+- Rows for entries outside the layout: a path of 1,024 and of 1,025 bytes; one whose 1,024th byte is inside a three-byte character; one that isn't UTF-8; one with U+202E and a line break; a folder with a file in it, which is one entry; 100 and 101 entries. The long ones are single names, since M1 lists an unknown folder without opening it.
 - Expect: 1,024 is whole with `cut` false. Past it, at most 1,024 bytes, ending on a character boundary, `cut` true. The bad bytes are U+FFFD. Control characters go out raw. 101 entries give 100 and `unexpectedMore` 1.
 - Runs: [I], PR1.
 
@@ -1164,7 +1166,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Verifies: ER3, AG-M4-15, LG2, ST2.
 - Rows: `git` (each kind, one with stderr holding `NODE-TEXT`), `io`; `emptyChange`, `invalidChange`, `invalidPath`, `notCanonical` from a write; `git` from a write that also made memory `unavailable`.
 - Expect: -32603, with no `reason`. One diagnostics line, with no stderr, path, title or value. In the last row every connection also gets the new status. The connection and the daemon go on.
-- Runs: [I], PR2; the read rows PR1.
+- Runs: [I], PR2. PR1 has the read row `git` (exit), a `history` whose `rev-list` fails; a read meets no `io` and no other kind that can be caused from outside.
 
 **T-M4-161 A problem on the wire**
 - Verifies: ER4, AG-M4-13, M4-15, M2 Errors.
@@ -1177,6 +1179,13 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 - Rows: 200 and 201 problems at an accept, parse errors among them; 3 parse errors with M2's full 100 and a `moreProblems` of 7; `duplicateTitle` with 20 and 21 ids; `duplicateId` with 20 and 21 paths; a problem path of 1,024 and 1,025 bytes, and one whose cut would split a character.
 - Expect: 200 with `more` 0; the first 200 with `more` 1, M1's parse errors first. The third gives 103 problems and `more` 7. 20 ids with no `count`; 21 give 20 and `count` 21. 20 paths at most. Past 1,024 bytes the path is cut on a character boundary with `pathCut`, and `scope` and `id` were read from the whole one. The same for `startCheckFailed` in the status.
 - Runs: [U] + [I], PR1 (status), PR2.
+
+**T-M4-168 Why a new code reference was refused**
+- Verifies: ER4 (`index`, `result`, `cause`), M2 CR5, M2 GR6, M2 ST, M2 Errors.
+- Steps: M1's `write`, on MV with the real checker, gives A4 four new code references. All are `Present` but the third, and the problems it is refused with go through the daemon's own mapping to JSON. PR1 has no method that sends such a problem, since a start check has no base and so no new reference; over the pipe it is T-M4-152.
+- Rows for the third: no `refs` at all; no entry for it; an entry under another project; `commitMissing`, `pathMissing`, `symbolOnFolder`, `symbolMissing`; `unchecked` with each of the thirteen causes. One more row has two refused references, with different results.
+- Expect: exactly `code: codeRefNotFound`, A4's `path`, `scope`, `id` and `title`, `index` 2 and the `result`, with the `cause` when it is `unchecked` and only then. With no result to tell, neither `result` nor `cause` is there. With no `refs` at all, all four are refused so. Two refused references give two problems, each with its own `index` and `result`. No problem holds a reference's path, symbol or branch.
+- Runs: [U] needs git, PR1.
 
 **T-M4-163 Messages say nothing**
 - Verifies: ER6, P1.1 W4, M2 Errors.
@@ -1215,7 +1224,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-167 cases, T-M4-01 to T-M4-167. Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+168 cases, T-M4-01 to T-M4-168 (168 follows T-M4-162). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1312,7 +1321,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | ER1 | 38, 159, AE |
 | ER2 | 159, AE; by reason: `held` 87, 88; `unavailable` 48, 88; `notReady` 18, 28, 88; `busy` 26, 148; `shuttingDown` 11; `staleBase` 84, 85; `staleView` 146; `staleChange` 78, 122; `notHeld` 64, 78; `noLast` 88, 121; `notAllowed` 123; `unknownMemory`, `deletedMemory` 56, 100; `unknownVersion` 60, 116; `unknownPath` 75; `badParent` 98, 112; `badEntries` 106; `badBody` 126; `wouldOrphan` 109; `tooManyChanges` 114; `tooLarge` 131; `checkFailed` 103, 120, 152; `outsideUnreadable` 69, 77, 80; `outsideNewer` 80; `secretsUnavailable` 135; `noHead`, `noCommits` 151; `cancelled` 147, 148 |
 | ER3 | 160, 159 |
-| ER4 | 161, 115, 128, 152 |
+| ER4 | 161, 168, 115, 128, 152 |
 | ER5 | 162, 76 |
 | ER6 | 163, AE, 38 |
 | LG1 | 155, 164 |

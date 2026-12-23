@@ -76,7 +76,7 @@ fn t30_every_allowed_path() {
         assert_eq!((path.as_str(), path.to_string()), (&**name, name.clone()));
         let entry = tree.files.get(&path).expect(name);
         let size = u64::try_from(name.len()).expect("small");
-        assert_eq!((entry.id, entry.size), (id, size), "{name}");
+        assert_eq!((entry.id, entry.size), (id, Some(size)), "{name}");
         let bytes = mem.reader.read_blob(commit, &path, far()).expect(name);
         assert_eq!(bytes, name.as_bytes());
     }

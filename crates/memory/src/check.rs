@@ -22,10 +22,13 @@ use svapna_store::git::modes::GitError;
 use crate::error::{Limit, MemoryError};
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind};
+use crate::limits;
 use crate::node::NodeFile;
 use crate::read::{FileEntry, Subject, Tree};
-use crate::text::BadCharacter;
+use crate::text::{BadCharacter, TextKind, check_text};
 use crate::tombstone::Tombstone;
+
+use secrets::Secrets;
 
 pub use checker::MemoryChecker;
 pub use new_refs::new_refs;
@@ -164,6 +167,14 @@ impl RedactionValues {
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().map(|(name, value)| (&**name, &**value))
     }
+
+    /// Whether `title` may be shown outside its own memory: one clean line within its limit that holds none of these values (M4 OC1).
+    #[must_use]
+    pub fn allow_title(&self, title: &str) -> bool {
+        title.chars().count() <= limits::TITLE
+            && check_text(title, TextKind::Line).is_ok()
+            && Secrets::new(self).names_in(title).is_empty()
+    }
 }
 
 impl fmt::Debug for RedactionValues {
@@ -292,7 +303,7 @@ impl<'a> View<'a> {
     pub(crate) fn put(&mut self, path: &MemoryPath, bytes: &'a [u8]) {
         let entry = FileEntry {
             id: Hash::of_object("blob", bytes),
-            size: bytes.len() as u64,
+            size: Some(bytes.len() as u64),
         };
         self.files.insert(path.clone(), entry);
         self.at_hand.insert(path.clone(), Cow::Borrowed(bytes));

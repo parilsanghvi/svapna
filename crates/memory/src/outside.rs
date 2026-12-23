@@ -405,8 +405,8 @@ impl Held<'_> {
     }
 }
 
-/// A kept ref's number, when its name is one svapna gives (L3, X5).
-fn number(name: &str) -> Option<u32> {
+/// A kept or rejected ref's number, when its name is one svapna gives (L3, X5).
+pub(crate) fn number(name: &str) -> Option<u32> {
     let number = name.parse().ok().filter(|n| (1..MAX_NUMBER).contains(n))?;
     (number.to_string() == name).then_some(number)
 }

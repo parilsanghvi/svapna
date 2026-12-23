@@ -839,7 +839,7 @@ impl G {
         for (i, r) in self.d.tt.model_requests().iter().enumerate() {
             pairing(&r.body).unwrap_or_else(|e| panic!("CALLS: request {i}: {e}\n{}", r.body));
         }
-        sweep(self.d.home(), &self.d.key, &self.d.tt.requests());
+        sweep(self.d.still_home(), &self.d.key, &self.d.tt.requests());
     }
 
     /// NC: no record or log line holds a check's command, but for a gate prompt's summary.

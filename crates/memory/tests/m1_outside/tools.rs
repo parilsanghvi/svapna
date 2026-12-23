@@ -261,6 +261,15 @@ pub const LIVE: &str = "refs/heads/live";
 
 /// Fails unless every call the spy saw is one Memory mode may make (GM), moves refs only by compare-and-swap and deletes none (NS, N7), and shows no diff (X2).
 pub fn assert_all_guarded(lab: &Lab, spy: &Spy, at: SystemTime) {
+    assert_repair_guarded(lab, spy, at);
+    for call in spy.called() {
+        assert_ne!(call.sub, "pack-objects", "{call:?}");
+        assert!(!call.args.iter().any(|a| a == "-d"), "{call:?}");
+    }
+}
+
+/// The same with H3's two calls, which may delete a rejected ref that holds the id they name (N7).
+pub fn assert_repair_guarded(lab: &Lab, spy: &Spy, at: SystemTime) {
     let calls = spy.called();
     assert!(!calls.is_empty(), "nothing to look at");
     let git_dir = format!("--git-dir={}", lab.repo().display());
@@ -301,13 +310,24 @@ pub fn assert_all_guarded(lab: &Lab, spy: &Spy, at: SystemTime) {
             "for-each-ref",
             "gc",
             "merge-base",
+            "pack-objects",
             "update-ref",
         ];
         assert!(known.contains(&call.sub.as_str()), "{call:?}");
+        if call.sub == "pack-objects" {
+            assert_eq!(rest(call), ["--revs", "--stdout", "-q"], "{call:?}");
+        }
         if call.sub == "update-ref" {
             let rest = rest(call);
             assert_eq!(rest.len(), 4, "{call:?}");
             assert_eq!(rest[0], "--no-deref", "{call:?}");
+            if rest[1] == "-d" {
+                let number = rest[2].strip_prefix("refs/svapna/rejected/");
+                let number = number.and_then(|n| n.parse::<u32>().ok());
+                assert!(number.is_some_and(|n| n > 0), "{call:?}");
+                assert_eq!(hash_of(&rest[3]).to_string(), rest[3], "{call:?}");
+                continue;
+            }
             let own = ["refs/svapna/kept/", "refs/svapna/rejected/"];
             let known = rest[1] == LIVE || own.iter().any(|o| rest[1].starts_with(o));
             assert!(known, "{call:?}");
@@ -319,8 +339,14 @@ pub fn assert_all_guarded(lab: &Lab, spy: &Spy, at: SystemTime) {
 
 /// A process of its own that opens the lab's memory and does one thing, stopping for good after `step`.
 pub fn stand_in(lab: &Lab, located: &Path, act: &str, step: Option<Step>) -> Cut {
+    stand_in_at(lab, located, act, step, 1)
+}
+
+/// The same, stopping the n-th time `step` ends.
+pub fn stand_in_at(lab: &Lab, located: &Path, act: &str, step: Option<Step>, nth: usize) -> Cut {
     let step = step.map(|step| format!("{step:?}"));
-    Cut::told(&json!({ "home": lab.home, "git": located, "act": act, "step": step }))
+    let home = &lab.home;
+    Cut::told(&json!({ "home": home, "git": located, "act": act, "step": step, "nth": nth }))
 }
 
 /// The same, which only says when it passes `step`.

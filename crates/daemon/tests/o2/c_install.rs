@@ -95,7 +95,7 @@ async fn t27_waits_and_runs_once() {
     d.run(&mut c, &id, "and again").await;
     assert_eq!(s.starts(), ["wait"]);
     assert_eq!(install_log(&d.log(&id)).len(), 1);
-    nothing_leaked(d.home());
+    nothing_leaked(d.still_home());
 }
 
 /// T-O2-32, 34, 35, 67: the install is asked of no one though a rule denies its command to the agent; after a failure the agent runs the same thing as its own work; the checkout isn't touched (J6, J9, J11, N11).
@@ -286,7 +286,7 @@ async fn t55_delete_and_quit() {
     let outcomes: Vec<_> = log.iter().map(|r| r["outcome"].as_str()).collect();
     assert_eq!(outcomes, [Some("cutOff")]);
     assert_eq!(s.starts(), ["wait", "wait"]);
-    nothing_leaked(d.home());
+    nothing_leaked(d.still_home());
 }
 
 /// T-O2-05, 57 to 59: an unaccepted config runs nothing, then or once accepted, in a chat that starts in Auto too; an accepted one runs in either mode, with git's login off only when the chat is in Auto as the install starts (F2, U1, U3).

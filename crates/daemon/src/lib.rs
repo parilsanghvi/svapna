@@ -4,6 +4,7 @@ mod auto;
 mod chats;
 mod conn;
 pub mod log;
+mod memory;
 mod onboarding;
 mod outbox;
 mod project_config;
@@ -35,6 +36,8 @@ use tokio::task::JoinSet;
 
 /// The provider crate, for callers of the test-only constructor.
 pub use svapna_provider as provider;
+
+pub use memory::{MemorySeams, MemoryStep, StepHook, TidyLook};
 
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
@@ -68,6 +71,8 @@ pub struct Services {
     pub auto: AutoSetup,
     /// Test-only hooks for the gate (O3); empty in the product.
     pub gate: svapna_agent::gate::GateSeams,
+    /// Test-only hooks for memory (M4); empty in the product.
+    pub memory: MemorySeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -137,6 +142,7 @@ impl Services {
             shell: None,
             auto: AutoSetup::default(),
             gate: svapna_agent::gate::GateSeams::default(),
+            memory: MemorySeams::default(),
         })
     }
 }
@@ -194,6 +200,7 @@ struct Bound {
     resolver: Arc<ProjectResolver>,
     store: Arc<Store>,
     config: Config,
+    git: Option<PathBuf>,
     agent_job: Arc<svapna_agent::shell::AgentJob>,
 }
 
@@ -302,9 +309,10 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
         version,
         home: home.to_path_buf(),
         config_warnings: config.warnings,
-        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
+        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git.clone())),
         store,
         config: config.config,
+        git,
         agent_job: Arc::new(agent_job),
     })
 }
@@ -362,6 +370,7 @@ fn make_shared(
         resolver,
         store,
         config,
+        git,
         agent_job,
     } = bound;
     let (judge, mut judge_warnings) = judge_for(&services, &config);
@@ -385,6 +394,13 @@ fn make_shared(
     project_configs.add_listener(Arc::new(move |event| {
         project_config::store_task_facts(&facts_store, event);
     }));
+    let memory = memory::MemoryHub::open(
+        &store,
+        git,
+        &chats,
+        Arc::clone(&services.clock),
+        services.memory.clone(),
+    );
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -406,6 +422,7 @@ fn make_shared(
         auto,
         onboarding: onboarding::OnboardingHub::default(),
         completion: Arc::new(completion),
+        memory,
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -473,6 +490,11 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         shared.shutdown.subscribe(),
     ));
     tokio::spawn(chats::start_resumes(Arc::clone(&shared), resumes));
+    // M4 HK2: memory is packed when nothing else is going on.
+    tokio::spawn(memory::tidy_loop(
+        Arc::clone(&shared),
+        shared.shutdown.subscribe(),
+    ));
     let mut connections = JoinSet::new();
     let mut next_conn: u64 = 1;
     loop {
@@ -501,10 +523,12 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     shared.chats.wait_reviews_done().await;
     // L3: stop accepting, close every connection, delete the token, exit 0.
     drop(listener);
-    let _ = tokio::time::timeout(CLOSE_WAIT, async {
-        while connections.join_next().await.is_some() {}
-    })
-    .await;
+    let _ = tokio::join!(
+        tokio::time::timeout(CLOSE_WAIT, async {
+            while connections.join_next().await.is_some() {}
+        }),
+        shared.memory.close(CLOSE_WAIT),
+    );
     connections.abort_all();
     token::remove(home);
     tracing::info!("daemon stopped");
