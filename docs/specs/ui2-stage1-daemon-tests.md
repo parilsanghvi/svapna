@@ -580,7 +580,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-77 Set-up in progress** (UC5) [V]
 - Setup: alpha has no settings, an onboarding chat with a waiting draft, and unused c1 and c4; beta has settings and an unused c3.
-- Expect: at start and on leaving c1, the window's list keeps c1 and c4; c3 goes. From the draft form, Close still returns to c1. After Accept, leaving c1 removes it.
+- Expect: at start and on leaving c1, the window's list keeps c1 and c4; c3 goes. From the draft form, Skip still returns to c1. After Accept, leaving c1 removes it.
 
 **U2-78 New chat in the same folder** [V]
 

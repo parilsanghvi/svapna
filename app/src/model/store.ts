@@ -1134,6 +1134,10 @@ export class AppStore {
 
   // UI-2 UC1, but for what is typed and for history still loading.
   private hasNoMessage(chatId: string): boolean {
+    return !this.sending.has(chatId) && this.nothingSent(chatId);
+  }
+
+  private nothingSent(chatId: string): boolean {
     const info = this.state.sidebar[chatId]?.info;
     const view = this.state.views[chatId];
     return (
@@ -1141,7 +1145,6 @@ export class AppStore {
       info.title == null &&
       info.state !== "running" &&
       info.state !== "interrupted" &&
-      !this.sending.has(chatId) &&
       (view === undefined ||
         (!view.deleted &&
           view.pending.length === 0 &&
@@ -1159,13 +1162,20 @@ export class AppStore {
     );
   }
 
+  // UI-2 UC7: a first message still being sent counts as typed text, since it comes back if the send fails.
+  private holdsText(chatId: string): boolean {
+    return (
+      this.nothingSent(chatId) &&
+      (this.sending.has(chatId) || !this.draft(chatId).isEmpty())
+    );
+  }
+
   // P1.6 S5, UI-2 UC7: a chat left behind is unsubscribed, unless it is unused and holds typed text.
   private leave(chatId: string): void {
-    const draft = this.draft(chatId);
-    if (this.hasNoMessage(chatId) && !draft.isEmpty()) {
+    if (this.holdsText(chatId)) {
       this.held.set(
         chatId,
-        draft.subscribe(() => {
+        this.draft(chatId).subscribe(() => {
           this.checkHeld(chatId);
         }),
       );
@@ -1176,10 +1186,7 @@ export class AppStore {
 
   private checkHeld(chatId: string): void {
     const stop = this.held.get(chatId);
-    if (
-      stop === undefined ||
-      (this.hasNoMessage(chatId) && !this.draft(chatId).isEmpty())
-    ) {
+    if (stop === undefined || this.holdsText(chatId)) {
       return;
     }
     stop();
@@ -1189,13 +1196,12 @@ export class AppStore {
     }
   }
 
-  // UI-2 UC3, UC6: the daemon checks that the chat is unused; whatever it answers, nothing is said.
-  private async deleteUnused(chatId: string): Promise<void> {
+  // UI-2 UC3, UC6: the daemon checks that the chat is unused; whatever it answers, nothing is said. False when the connection dropped.
+  private async deleteUnused(chatId: string): Promise<boolean> {
     if (this.state.leaving[chatId] === true) {
-      return;
+      return true;
     }
     this.left.add(chatId);
-    this.deleting.add(chatId);
     this.set({ leaving: { ...this.state.leaving, [chatId]: true } });
     try {
       const r = await this.req<ChatDeleteResult>("chat.delete", {
@@ -1203,12 +1209,12 @@ export class AppStore {
         ifUnused: true,
       });
       if (r.deleted) {
-        this.removeChat(chatId, true);
+        this.removeChat(chatId, false);
       }
-    } catch {
-      // The chat stays.
+      return true;
+    } catch (e) {
+      return relayTag(e) !== "disconnected";
     } finally {
-      this.deleting.delete(chatId);
       this.set({ leaving: without(this.state.leaving, chatId) });
     }
   }
@@ -1224,9 +1230,10 @@ export class AppStore {
         !this.left.has(chatId) &&
         !this.follows(chatId) &&
         this.hasNoMessage(chatId) &&
-        this.draft(chatId).isEmpty()
+        this.draft(chatId).isEmpty() &&
+        !(await this.deleteUnused(chatId))
       ) {
-        await this.deleteUnused(chatId);
+        return;
       }
     }
   }
@@ -1899,6 +1906,7 @@ export class AppStore {
       this.set({ composerError: requestErrorCopy(e) });
     } finally {
       this.sending.delete(chatId);
+      this.checkHeld(chatId);
     }
   }
 

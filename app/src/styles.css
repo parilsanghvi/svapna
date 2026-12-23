@@ -823,6 +823,7 @@ input[type="checkbox"] {
   min-width: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
+  scroll-padding: var(--space-2) 0 calc(var(--waiting-line) + var(--space-2));
   padding: 0 var(--space-4);
 }
 
@@ -1438,7 +1439,7 @@ input[type="checkbox"] {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   margin: 0;
-  max-height: 10lh;
+  max-height: min(10lh, max(3lh, 100cqh - 5rem));
   overflow-y: auto;
   tab-size: 4;
   white-space: pre-wrap;
