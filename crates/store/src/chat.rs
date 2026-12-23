@@ -7,7 +7,7 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::PoisonError;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatKind, SpanOrigin, TaskRunState, UserMessageSpan};
 
@@ -385,12 +385,23 @@ fn is_kept_on_delete(name: &str) -> bool {
 /// How long a deleted chat's task records are kept (S41).
 pub const DELETED_TASKS_RETENTION: std::time::Duration = std::time::Duration::from_hours(30 * 24);
 
-/// Records when the chat was deleted, beside its kept task records (S41).
+/// Records when the chat was deleted and its project, beside its kept task records (S41).
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DeletedFile {
     v: u64,
     deleted_at: String,
+    #[serde(
+        default,
+        deserialize_with = "text_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    project_id: Option<String>,
+}
+
+/// Anything but text is read as absent, so it never makes the file unreadable (S44).
+fn text_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    Ok(Value::deserialize(from)?.as_str().map(str::to_owned))
 }
 
 impl Store {
@@ -628,6 +639,9 @@ impl Store {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
         targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
+        let recorded = self.recorded_project(id).ok().flatten();
+        let project = recorded.or_else(|| self.meta_project(id).ok().flatten());
+        self.write_deleted(id, project.as_ref())?;
         slot.meta = None;
         slot.state_unwritten = false;
         slot.last_task = None;
@@ -654,12 +668,11 @@ impl Store {
             .iter()
             .any(|n| dir.join(n).exists());
         if kept {
-            // S41: the delete time beside the kept task records.
-            let deleted = DeletedFile {
-                v: SCHEMA_VERSION,
-                deleted_at: rfc3339_utc(self.now()),
-            };
-            fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
+            // S41: the file already holds the time this delete began, so the delete is done either way.
+            if let Err(e) = self.write_deleted(id, project.as_ref()) {
+                tracing::warn!(chat = %id, error = %e, "the time the delete finished could not be recorded");
+            }
+            Ok(())
         } else {
             match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
                 Ok(()) => Ok(()),
@@ -667,6 +680,16 @@ impl Store {
                 Err(e) => Err(e.into_store(&dir)),
             }
         }
+    }
+
+    /// Writes the chat's `deleted.json` with the time now (S41).
+    fn write_deleted(&self, id: &ChatId, project: Option<&ProjectId>) -> Result<(), StoreError> {
+        let deleted = DeletedFile {
+            v: SCHEMA_VERSION,
+            deleted_at: rfc3339_utc(self.now()),
+            project_id: project.map(|p| p.as_str().to_owned()),
+        };
+        fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
     }
 
     /// Removes the kept task records of chats deleted more than 30 days ago (S41); returns how many folders were removed.
@@ -699,7 +722,11 @@ impl Store {
                 .duration_since(at)
                 .is_ok_and(|age| age > DELETED_TASKS_RETENTION);
             let dir = chat_dir(self.root(), &id);
-            if expired && !dir.join(META_FILE).exists() && !dir.join(MESSAGES_FILE).exists() {
+            // S41: a delete that failed part way leaves `deleted.json` beside a live chat, so a doubt keeps the folder.
+            let is_live = [META_FILE, MESSAGES_FILE]
+                .iter()
+                .any(|n| dir.join(n).try_exists().unwrap_or(true));
+            if expired && !is_live {
                 let slot = self.chat_slot(&id);
                 let _guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
                 match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
@@ -1028,10 +1055,26 @@ impl Store {
         jsonl::scan_readable(&tasks_path(self.root(), id), visit)
     }
 
-    /// The chat's project from its `meta.json` alone, `None` for a deleted chat.
+    /// The chat's project from its `meta.json` alone, or for a deleted chat from `deleted.json`, `None` when that has none; for use counts only (M4 CN2).
     /// # Errors
-    /// Fails if `meta.json` exists but can't be read.
+    /// Fails if `meta.json` exists but can't be read, or `deleted.json` can't be opened.
     pub fn chat_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
+        match self.meta_project(id)? {
+            Some(project) => Ok(Some(project)),
+            None => self.recorded_project(id),
+        }
+    }
+
+    /// The project `deleted.json` names (S41, S44).
+    fn recorded_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
+        let bytes = fsx::read_file(&deleted_path(self.root(), id))?;
+        let deleted = bytes.and_then(|b| serde_json::from_slice::<DeletedFile>(&b).ok());
+        Ok(deleted
+            .and_then(|d| d.project_id)
+            .and_then(|p| ProjectId::parse(&p).ok()))
+    }
+
+    fn meta_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
         let file = meta_path(self.root(), id);
         let Some(bytes) = fsx::read_file(&file)? else {
             return Ok(None);
