@@ -1,6 +1,6 @@
 # Spec UI-2: stage 1 fixes that need the daemon
 
-**Status:** approved by Paril on 23 Dec 2026, but for TL, whose call (TL-P1) is still open. Base: `a678305`.
+**Status:** approved by Paril on 23 Dec 2026. Base: `a678305`.
 
 **Package:** batch 2 of 4 of the A+ plan's stages 1 and 2 ([plan](https://claude.ai/artifact/57YfnQH7fB4g2RKQGfC9QU)). **Issues:** #222, #166, #149, #100, #146, #148. **Decided design:** Paril's answers of 22 Dec 2026 on #222; his requests in the others. **Builds on:** [O3](o3-gate-runner.md), [O9](o9-app.md), [A3](a3-auto-flow.md), [P2.2](p2.2-workspace.md), [P2.5](p2.5-task-lifecycle.md), [UI-1](ui1-app-fixes.md).
 
@@ -54,11 +54,13 @@
 
 ## Tool labels (TL): #100
 
-- **TL1 In the app, not the daemon** (TL-P1, still open; changes #100's way, not its result). `toolCall` already carries its arguments, so the window can name the target itself: "Editing src/model.rs…", "Reading a.ts…", "Running pnpm test…", "Searching for useVirtualizer…". No protocol change.
-- **TL2 Rules.** Each tool has its verb and its argument in TL-1's table. A path shows relative to the workspace as P2.6 P2 does and is cut from the front, so the file name stays; a command or pattern is cut at the end.
-  - In this order: line breaks and tabs become spaces, then the cut to 60 whole characters, then escaping. One ellipsis at most at each end.
-  - An argument that is missing, empty or not text, or a tool the window doesn't know, gives today's verb alone. Once the result arrives, the daemon's `display` replaces it, as today.
-  - It shows nothing new: the finished line and the opened call already show the same command.
+- **TL1 The daemon words it** (TL-P1 (b), Paril, 23 Dec: one source of truth). `toolCall` gains `label?`: "Editing src/model.rs…", "Reading a.ts…", "Running pnpm test…", "Searching for useVirtualizer…". The daemon sets it on every call as it stores the event, so the live event and the stored one match, and the same part of the daemon words this line and the finished one (`toolResult.display`). The window shows it as it comes and builds no label of its own.
+- **TL2 Rules.** Each tool has its verb and its argument in TL-1's table. A path shows relative to the workspace and is cut from the front, so the file name stays; a command or pattern is cut at the end.
+  - In this order, in the daemon: line breaks and tabs become spaces, then the cut to 60 whole characters. One ellipsis at most at each end. The window escapes the label when it draws it, as it does `display`.
+  - An argument that is missing, empty or not text gives today's words for that tool ("Editing a file…"), and a tool without a row in the table gives today's words for an unknown one; the daemon sends those too.
+  - A call stored before this has no `label` and shows today's words from the window, which keeps them for those alone.
+  - Once the result arrives, `display` replaces it, as today. It shows nothing new: the finished line and the opened call already show the same command.
+- **TL3** `label` is for the window only. It is never part of what a model is sent, as `display` isn't.
 
 ## Times (TM): #146
 
@@ -81,9 +83,8 @@
 
 One stack, daemon first, as O9's packages did. It takes the cargo slot when V2.4 frees it, and the app half follows UI-1's third pull request and goes before or after UI-3's screens for `Tasks.tsx` and `Rows.tsx`, never beside them.
 
-1. Protocol, store and daemon: every field above, `ifUnused`, and the version bump.
-2. App: GC, FL, US3, TM2, UC.
-3. TL alone, app only; it can go at any time after UI-1.
+1. Protocol, store and daemon: every field above, `label` included, `ifUnused`, and the version bump.
+2. App: GC, FL, US3, TL, TM2, UC.
 
 ## Must nots
 
@@ -99,7 +100,7 @@ One stack, daemon first, as O9's packages did. It takes the cargo slot when V2.4
 - **A2** GC4: 21 lines, one 5,000-character line, a secret in the last line, control and bidi characters, no output, a timeout, a check that couldn't start, a judge failure, an older record; `tasks.jsonl` holds no output, and R10's repaired result is unchanged; GC5's order with and without a plan.
 - **A3** US2 with none, some and all calls unknown, and with one count missing, for each role; the stored bytes hold no invented 0.
 - **A4** FL1 at 0, 1, 100 and 101 files, with a rename, a delete and a held file; the count and the list agree.
-- **A5** TL2 for each tool, a missing argument, a 500-character command, an emoji at the cut, a line break, a bidi path.
+- **A5** TL2 for each tool, a missing argument, a 500-character command, an emoji at the cut, a line break, a bidi path, a tool without a row, a call stored before this; live and stored labels are the same; no request to a model holds one.
 - **A6** TM1 on every event but `textDelta`; an old chat loads and shows no time; the request bytes sent to the model, and what any other reader hands to a model, are unchanged.
 - **A7** UC: leave, app start (with a chat whose mode was changed and never used), leaving by way of settings, typed text, a queued message, a message racing the delete, a running install, a pending onboarding draft, work in the copy, a second window on the chat, a message sent while the copy is being made, New chat in the same folder.
 
@@ -113,9 +114,9 @@ One stack, daemon first, as O9's packages did. It takes the cargo slot when V2.4
 | FL-1 | and 20 more |
 | TL-1 | `edit_file`, `path`: Editing … / `write_file`, `path`: Writing … / `read_file`, `path`: Reading … / `list`, `path`: Listing … / `search`, `pattern`: Searching for … / `run_shell`, `command`: Running … |
 
-## Calls for Paril (answered 23 Dec 2026 with the recommended option, but for TL-P1)
+## Calls for Paril (answered 23 Dec 2026 with the recommended option)
 
-- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" and, on 6 December, left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Open: Paril wants a single source of truth. The daemon already words and stores the finished line (`toolResult.display`), so (b) puts both lines' words in one place. Recommended now: (b).
+- **TL-P1 Who names a running tool's target?** You asked for "Editing src/model.rs…" and, on 6 December, left it as a daemon label for V2. (a) The window builds it from the call's arguments, which it already gets: no Rust, no stored field. (b) The daemon sends a label: one place for the words, but it needs Rust and a new field on every call. Chosen: (b). The daemon already words and stores the finished line, so both lines' words live in one place.
 - **TM-P1 Where do times show?** (a) On your messages and task dividers always, on answers and tool lines on hover, with a date line per day. (b) On hover everywhere. (c) On every message always. Recommended: (a).
 - **UC-P1 When does an unused chat go?** (a) When you leave it, and at app start. (b) At app start only. Either way, a chat you typed in, or that another window has open, is never removed. The cost of (a): glance at another chat, and the empty one is gone and has to be made again. Recommended: (a), since (b) lets them pile up within a day.
 - **UI2-P1 The words.** The copy table above. Recommended: approve them, with any edits.
