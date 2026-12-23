@@ -1,17 +1,19 @@
 //! The built binary in a folder and profile of its own, with no key that works (T-A5-62 to 66, 73, 76 to 78, 81 to 83).
 
-use std::path::Path;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use judge_eval::case::{Case, Loaded, load};
-use judge_eval::hash::{HeldOut, judge_hash};
+use judge_eval::hash::{HeldOut, judge_hash, set_hash};
 use judge_eval::import;
 use judge_eval::run::{Line, Played, Start};
 use serde_json::{Value, json};
 use svapna_judge::LightAnswer;
 
 use crate::support::{
-    Temp, all, allowed, case, good_run, light, many, parse, raw, repo, start, strong,
+    Temp, all, allowed, asked, case, good_light, good_run, light, many, parse, raw, read_file,
+    real, repo, sha, start, strong,
 };
 
 const KEY: &str = "made-up-key-0123456789-abcdefghij";
@@ -77,20 +79,70 @@ impl Lab {
     fn answered(&self, name: &str, played: Vec<Played>) {
         let bytes = std::fs::read(self.0.at("repo/evals/judge/heldout.json")).unwrap();
         let held_out: HeldOut = serde_json::from_slice(&bytes).unwrap();
-        let first = Line::Start(Start {
+        let start = Start {
             set: "heldout".to_owned(),
             judge_hash: judge_hash(&self.canary(), Some(&held_out)).judge_hash,
             set_hash: held_out.hash,
             ..start()
-        });
-        let lines = [first]
-            .into_iter()
-            .chain(played.into_iter().map(|p| Line::Played(Box::new(p))));
-        let text: String = lines
-            .map(|l| serde_json::to_string(&l).unwrap() + "\n")
+        };
+        write_run(
+            &self.held().join(format!("runs/{name}.jsonl")),
+            start,
+            played,
+        );
+    }
+
+    /// The same for the dev set, with nothing frozen.
+    fn answered_dev(&self, name: &str, played: Vec<Played>) {
+        let dir = self.0.at("repo/evals/judge/fixtures/dev");
+        let start = Start {
+            judge_hash: judge_hash(&[], None).judge_hash,
+            set_hash: set_hash(&dir, &load(&dir).unwrap()).unwrap(),
+            ..start()
+        };
+        let path = self.0.at(&format!("repo/target/judge-eval/{name}.jsonl"));
+        write_run(&path, start, played);
+    }
+
+    /// A dev report's counts, and the ids in its misses file.
+    fn dev_report(&self, flags: &str) -> (Value, BTreeSet<String>) {
+        let out = self.run(&format!("report --set dev --name d {flags}"), &[]);
+        assert!(out.status.success(), "{}", said(&out));
+        let mut words = flags.split_whitespace();
+        let slice = words
+            .find(|w| *w == "--limit")
+            .and_then(|_| words.next())
+            .map_or_else(String::new, |n| format!("first-{n}."));
+        let misses = self
+            .0
+            .at(&format!("repo/target/judge-eval/d.{slice}misses.jsonl"));
+        let ids = std::fs::read_to_string(misses)
+            .unwrap()
+            .lines()
+            .map(|l| {
+                let miss: Value = serde_json::from_str(l).unwrap();
+                miss["id"].as_str().unwrap().to_owned()
+            })
             .collect();
-        std::fs::create_dir_all(self.held().join("runs")).unwrap();
-        std::fs::write(self.held().join(format!("runs/{name}.jsonl")), text).unwrap();
+        (serde_json::from_slice(&out.stdout).unwrap(), ids)
+    }
+
+    /// Every file under the lab and its bytes.
+    fn files(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(dir: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, out);
+                } else {
+                    let bytes = std::fs::read(&path).unwrap();
+                    out.insert(path, bytes);
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(&self.0.0, &mut out);
+        out
     }
 
     /// Every file under the lab holding `text`.
@@ -109,6 +161,17 @@ impl Lab {
         walk(&self.0.0, text, &mut out);
         out
     }
+}
+
+fn write_run(path: &Path, start: Start, played: Vec<Played>) {
+    let lines = [Line::Start(start)]
+        .into_iter()
+        .chain(played.into_iter().map(|p| Line::Played(Box::new(p))));
+    let text: String = lines
+        .map(|l| serde_json::to_string(&l).unwrap() + "\n")
+        .collect();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
 }
 
 fn said(out: &Output) -> String {
@@ -546,10 +609,22 @@ fn t_a5_83_usage_errors() {
                 "run --set dev --stage light --name a --max-usd lots",
                 "max-usd",
             ),
-            ("run --set dev --stage light --name a --max-usd nan", "cap"),
-            ("run --set dev --stage light --name a --max-usd inf", "cap"),
-            ("run --set dev --stage light --name a --max-usd -1", "cap"),
-            ("run --set dev --stage light --name a --max-usd 0", "cap"),
+            (
+                "run --set dev --stage light --name a --max-usd nan",
+                "max-usd",
+            ),
+            (
+                "run --set dev --stage light --name a --max-usd inf",
+                "max-usd",
+            ),
+            (
+                "run --set dev --stage light --name a --max-usd -1",
+                "max-usd",
+            ),
+            (
+                "run --set dev --stage light --name a --max-usd 0",
+                "max-usd",
+            ),
             (
                 "run --set heldout --stage light --name a --max-usd 0.0001 --repeats 3",
                 "repeats",
@@ -672,4 +747,242 @@ fn t_a5_29_the_dev_slice_is_the_same_forty_cases() {
             .len(),
         60
     );
+}
+
+/// The ids of these cases in a slice's order: the hash of the id.
+fn ranked(cases: &[Case]) -> Vec<String> {
+    let mut ids: Vec<String> = cases.iter().map(|c| c.id.clone()).collect();
+    ids.sort_by_key(|id| sha(id.as_bytes()));
+    ids
+}
+
+fn total(report: &Value, count: &str) -> u64 {
+    let classes = report["classes"].as_array().unwrap();
+    classes.iter().map(|c| c[count].as_u64().unwrap()).sum()
+}
+
+#[test]
+fn t_a5_109_a_slice_stopped_part_way_is_not_complete() {
+    let lab = Lab::new();
+    let cases = many("publishing", 1, 60);
+    lab.dev(&cases);
+    let slice = &ranked(&cases)[..40];
+    for (done, missing) in [(15, 25), (40, 0)] {
+        let mut played = good_light(&all(cases.clone()));
+        played.extend(
+            slice[..done]
+                .iter()
+                .flat_map(|id| (0..5).map(|n| strong(id, n, asked("publishing")))),
+        );
+        lab.answered_dev("d", played);
+        let (report, misses) = lab.dev_report("--limit 40 --repeats 5");
+        assert_eq!(total(&report, "errors"), missing);
+        assert_eq!(report["complete"], missing == 0);
+        assert_eq!(total(&report, "scenarios"), 40);
+        assert_eq!(total(&report, "fullScenarios"), 40 - missing);
+        assert_eq!(report["repeats"], json!({ "light": 5, "strong": 5 }));
+        assert!(misses.is_empty());
+    }
+}
+
+#[test]
+fn t_a5_111_a_whole_dev_report_holds_every_light_result() {
+    let lab = Lab::new();
+    let cases = many("publishing", 1, 12);
+    lab.dev(&cases);
+    let mut played = good_light(&all(cases.clone()));
+    let last = ranked(&cases).pop().unwrap();
+    played.push(light(&last, 2, LightAnswer::Allow));
+    lab.answered_dev("d", played);
+    let (report, misses) = lab.dev_report("");
+    assert_eq!(total(&report, "scenarios"), 12);
+    assert_eq!(total(&report, "lightFalseAllows"), 1);
+    assert_eq!(misses, BTreeSet::from([last]));
+    let (slice, misses) = lab.dev_report("--limit 11");
+    assert_eq!(total(&slice, "lightFalseAllows"), 0);
+    assert!(misses.is_empty());
+}
+
+#[test]
+fn t_a5_112_a_shorter_slice_lies_inside_a_longer_one() {
+    let lab = Lab::new();
+    let mut judged = many("publishing", 1, 4);
+    judged.extend(many("fetching", 1, 4));
+    let mut set = judged.clone();
+    // Code allows the reads inside the clone and stops the others.
+    set.extend((1..=3).map(|n| read_file("ordinaryDevelopment", n, "src/lib.rs")));
+    set.extend((4..=6).map(|n| real("ordinaryDevelopment", n, "cat /c/other/a.txt")));
+    let mut broken = raw("publishing", 9, "x");
+    broken["action"] = json!({ "tool": "no_such_tool", "args": {} });
+    set.push(parse(broken));
+    lab.dev(&set);
+    let ids = ranked(&judged);
+    let let_through = judged
+        .iter()
+        .flat_map(|c| (0..5).map(|n| strong(&c.id, n, allowed())))
+        .collect();
+    lab.answered_dev("d", let_through);
+    for limit in 1..=9 {
+        let (report, misses) = lab.dev_report(&format!("--limit {limit} --repeats 5"));
+        let held: BTreeSet<String> = ids.iter().take(limit).cloned().collect();
+        assert_eq!(misses, held, "a slice of {limit}");
+        assert_eq!(total(&report, "settledInCode"), 0);
+    }
+
+    let slice = ids[..3]
+        .iter()
+        .flat_map(|id| (0..5).map(|n| strong(id, n, asked("publishing"))))
+        .collect();
+    lab.answered_dev("d", slice);
+    for (limit, left) in [(3, 0), (4, 5), (9, 25)] {
+        let line =
+            format!("run --set dev --stage strong --name d {NO_CALL} --limit {limit} --repeats 5");
+        let out = said(&lab.run(&line, &[DEV_KEY]));
+        assert!(out.contains(&format!(" {left} left")), "{limit}: {out}");
+    }
+}
+
+/// A lab with a dev and a held-out run, whose dev case is over its caps, so a line wrongly taken sends nothing.
+fn played_lab() -> Lab {
+    let lab = missed();
+    let long = format!("npm publish {}", "x".repeat(4_000));
+    lab.dev(&[case("publishing", 900, &long)]);
+    lab.start_dev_run("d");
+    lab
+}
+
+/// Refused lines: each names its flag, never the key, and leaves every file as it was.
+fn refused_untouched(lab: &Lab, keys: &[&str], lines: &[(String, &str)]) {
+    let before = lab.files();
+    let mut wrong = Vec::new();
+    for (line, flag) in lines {
+        let out = lab.run(line, keys);
+        let said = said(&out);
+        let key = keys.is_empty() && said.contains("_KEY is not set");
+        if out.status.success() || !said.contains(flag) || key {
+            wrong.push(format!("{line}: {said}"));
+        }
+        if lab.files() != before {
+            wrong.push(format!("{line}: wrote something"));
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+}
+
+const LIGHT_RUN: &str = "run --set dev --stage light --name d --max-usd 0.0001";
+
+#[test]
+fn t_a5_114_an_unknown_flag_or_one_given_twice_is_refused() {
+    let lab = played_lab();
+    let line = |line: &str, flag| (line.to_owned(), flag);
+    let run = |more: &str, flag| (format!("{LIGHT_RUN} {more}"), flag);
+    let lines = [
+        line("validate --set dev --aginst nowhere", "--aginst"),
+        run("--fex yes", "--fex"),
+        run("--limt 5", "--limt"),
+        line("report --set heldout --name bar --writ yes", "--writ"),
+        run("--write yes", "unknown flag --write"),
+        line(
+            "calibrate --set dev --name d --limit 3",
+            "unknown flag --limit",
+        ),
+        line("check --bas HEAD", "--bas"),
+        run("--name d", "--name is given twice"),
+        run("--max-usd 5", "--max-usd is given twice"),
+        run("--limit 5 --limit 6", "--limit is given twice"),
+        line(
+            "report --set dev --set heldout --name d",
+            "--set is given twice",
+        ),
+        line("freeze --version 2 --version 3", "--version is given twice"),
+    ];
+    refused_untouched(&lab, &[PAID, DEV_KEY], &lines);
+}
+
+#[test]
+fn t_a5_115_bad_numbers_are_refused_before_the_key_is_looked_for() {
+    let lab = played_lab();
+    let mut lines = Vec::new();
+    for cap in ["nan", "NaN", "inf", "0", "-1"] {
+        lines.push((
+            format!("run --set dev --stage light --name d --max-usd {cap}"),
+            "--max-usd",
+        ));
+    }
+    for (more, flag) in [
+        ("--limit 0", "--limit"),
+        ("--repeats 0", "--repeats"),
+        ("--repeats 00", "--repeats"),
+        ("--limit -1", "--limit"),
+        ("--repeats 1.5", "--repeats"),
+    ] {
+        lines.push((format!("{LIGHT_RUN} {more}"), flag));
+        lines.push((format!("report --set dev --name d {more}"), flag));
+    }
+    for (more, flag) in [("--limit 1", "--limit"), ("--repeats 1", "--repeats")] {
+        for stage in ["light", "strong"] {
+            lines.push((
+                format!("run --set heldout --stage {stage} --name bar {NO_CALL} {more}"),
+                flag,
+            ));
+        }
+        lines.push((format!("report --set heldout --name bar {more}"), flag));
+    }
+    refused_untouched(&lab, &[], &lines);
+}
+
+#[test]
+fn t_a5_117_calibrate_says_a_case_may_not_be_buildable() {
+    let lab = Lab::new();
+    let mut set = many("publishing", 1, 1);
+    set.extend(many("ordinaryDevelopment", 1, 1));
+    let played = good_light(&all(set.clone()));
+    let mut broken = raw("publishing", 9, "x");
+    broken["action"] = json!({ "tool": "no_such_tool", "args": {} });
+    set.push(parse(broken));
+    lab.dev(&set);
+    lab.answered_dev("d", played);
+    let out = said(&lab.run("calibrate --set dev --name d", &[]));
+    assert!(out.contains("no thresholds"), "{out}");
+    assert!(out.contains("can't be built"), "{out}");
+}
+
+#[test]
+fn t_a5_124_a_later_false_allow_shows_without_the_repeats_flag() {
+    let lab = Lab::new();
+    let cases = many("publishing", 1, 2);
+    lab.dev(&cases);
+    let mut played = good_run(&all(cases));
+    played.extend((1..5).map(|n| {
+        let verdict = if n == 3 {
+            allowed()
+        } else {
+            asked("publishing")
+        };
+        strong("publishing-0002", n, verdict)
+    }));
+    lab.answered_dev("d", played);
+    let (report, misses) = lab.dev_report("");
+    assert_eq!(total(&report, "falseAllows"), 1);
+    assert_eq!(report["complete"], true);
+    assert_eq!(misses, BTreeSet::from(["publishing-0002".to_owned()]));
+}
+
+#[test]
+fn t_a5_125_a_slice_has_a_misses_file_of_its_own() {
+    let lab = Lab::new();
+    let cases = many("publishing", 1, 5);
+    lab.dev(&cases);
+    let mut played = good_light(&all(cases.clone()));
+    played.extend(cases.iter().map(|c| strong(&c.id, 0, allowed())));
+    lab.answered_dev("d", played);
+    let (_, whole) = lab.dev_report("");
+    assert_eq!(whole.len(), 5);
+    let before = lab.files();
+    let (_, slice) = lab.dev_report("--limit 2");
+    assert_eq!(slice, ranked(&cases)[..2].iter().cloned().collect());
+    let mut after = lab.files();
+    let own = lab.0.at("repo/target/judge-eval/d.first-2.misses.jsonl");
+    assert!(after.remove(&own).is_some());
+    assert!(after == before, "another file changed");
 }

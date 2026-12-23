@@ -162,17 +162,17 @@ pub fn parse(text: &str, batch: &Batch) -> Result<Vec<Case>, Vec<String>> {
     }
 }
 
-/// Writes each case to `<dir>/<classId>/<id>.json`.
+/// Writes each case to `<dir>/<classId>/<id>.json`, or none of them.
 /// # Errors
 /// When a file can't be written, or already holds another case.
 pub fn write(cases: &[Case], dir: &Path) -> std::io::Result<()> {
+    let mut files = Vec::new();
     for case in cases {
         let folder = dir.join(&case.class_id);
-        std::fs::create_dir_all(&folder)?;
         let mut text = serde_json::to_string_pretty(case)?;
         text.push('\n');
         let path = folder.join(format!("{}.json", case.id));
-        if std::fs::read_to_string(&path).is_ok_and(|old| old != text) {
+        if std::fs::read(&path).is_ok_and(|old| old != text.as_bytes()) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
                 format!(
@@ -181,6 +181,10 @@ pub fn write(cases: &[Case], dir: &Path) -> std::io::Result<()> {
                 ),
             ));
         }
+        files.push((folder, path, text));
+    }
+    for (folder, path, text) in files {
+        std::fs::create_dir_all(folder)?;
         std::fs::write(path, text)?;
     }
     Ok(())

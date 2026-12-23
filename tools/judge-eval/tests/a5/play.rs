@@ -2,15 +2,18 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use judge_eval::case::Case;
 use judge_eval::gate::{FlexTransport, Play};
 use judge_eval::run::{Ended, LIGHT_REPEATS, Line, Plan, Start, read, run, spent};
-use serde_json::Value;
+use serde_json::{Value, json};
 use svapna_judge::{FailureCause, LightAnswer, Verdict};
+use svapna_protocol::Secret;
 use svapna_provider::fake_provider::{FakeChat, FakeRequest, FakeStep};
 use svapna_provider::keychain::validate_key;
+use svapna_provider::transport::HttpRequest;
 use svapna_provider::{
     AuthCause, BodyStep, FakeExchange, FakeResponse, FakeTransport, GeminiOptions, GeminiParts,
     GeminiProvider, KeyEntry, KeyStore as _, MemoryKeyStore, ProviderError, RandomJitter,
@@ -152,6 +155,7 @@ fn plan_of(plan: &Plan) -> Plan {
         ledger: plan.ledger.clone(),
         max_usd: plan.max_usd,
         flex: plan.flex,
+        off_flex: Arc::clone(&plan.off_flex),
     }
 }
 
@@ -211,7 +215,7 @@ async fn bodies(stage: Play, flex: bool) -> Vec<Value> {
     let temp = Temp::new();
     let fake = FakeTransport::new();
     let transport: Arc<dyn Transport> = if flex {
-        Arc::new(FlexTransport(fake.clone()))
+        Arc::new(FlexTransport(fake.clone(), Arc::default()))
     } else {
         Arc::new(fake.clone())
     };
@@ -420,7 +424,7 @@ async fn t_a5_35_a_stopped_run_goes_on_to_the_same_numbers() {
 
     let temp = Temp::new();
     let oracle = Oracle::new(by_case);
-    let first = go(&oracle, &plan(&temp, Play::Strong, 0.25), &cases, 1).await;
+    let first = go(&oracle, &plan(&temp, Play::Strong, 0.35), &cases, 1).await;
     assert!(
         first.stopped.is_some() && first.played > 0 && first.left > 0,
         "{first:?}"
@@ -498,20 +502,20 @@ async fn t_a5_37_six_failed_calls_in_a_row_end_the_run() {
     let oracle = Oracle::new(|_, _| transient());
     let ended = go(&oracle, &plan(&temp, Play::Light, 9.0), &numbered(40), 1).await;
     assert!(ended.stopped.is_some());
-    assert!((6..=10).contains(&ended.errors), "{ended:?}");
-    assert!(oracle.sent() <= 20, "{}", oracle.sent());
     assert_eq!(ended.left, 40);
 
-    let temp = Temp::new();
-    let oracle = Oracle::new(|text, _| {
-        if text.contains("t6t") {
-            FakeStep::delay(SECOND, light_allow())
-        } else {
-            transient()
-        }
-    });
-    let ended = go(&oracle, &plan(&temp, Play::Light, 9.0), &numbered(10), 1).await;
-    assert_eq!((ended.stopped, ended.played, ended.errors), (None, 10, 9));
+    for (failures, ends) in [(5, false), (6, true)] {
+        let temp = Temp::new();
+        let oracle = Oracle::new(move |_, n| {
+            if n < failures {
+                transient()
+            } else {
+                light_allow()
+            }
+        });
+        let ended = go(&oracle, &plan(&temp, Play::Light, 9.0), &numbered(10), 1).await;
+        assert_eq!(ended.stopped.is_some(), ends, "{failures} failures");
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -537,7 +541,7 @@ async fn t_a5_38_a_rejected_key_or_spent_quota_ends_the_run_at_once() {
 async fn t_a5_39_the_cap_counts_calls_in_flight() {
     let temp = Temp::new();
     let oracle = Oracle::new(|_, _| FakeStep::delay(10 * SECOND, priced("ASK publishing", 0, 0)));
-    go(&oracle, &plan(&temp, Play::Strong, 0.35), &numbered(6), 1).await;
+    go(&oracle, &plan(&temp, Play::Strong, 0.70), &numbered(6), 1).await;
     let times = oracle.times();
     assert_eq!(times.iter().filter(|t| t.as_secs() == 0).count(), 3);
     assert!(
@@ -545,18 +549,26 @@ async fn t_a5_39_the_cap_counts_calls_in_flight() {
             .iter()
             .all(|t| times.iter().filter(|u| u.as_secs() == t.as_secs()).count() <= 3)
     );
+
+    let temp = Temp::new();
+    let oracle = Oracle::new(|_, _| FakeStep::delay(10 * SECOND, light_unsure()));
+    go(&oracle, &plan(&temp, Play::Light, 0.014), &numbered(6), 1).await;
+    let first = oracle.times().iter().filter(|t| t.as_secs() == 0).count();
+    assert_eq!(first, 3, "light");
 }
 
 #[tokio::test(start_paused = true)]
 async fn t_a5_39_the_ledger_never_passes_the_cap() {
     for (play, cap) in [
-        (Play::Strong, 0.15),
+        (Play::Strong, 0.25),
         (Play::Strong, 0.45),
-        (Play::Light, 0.003),
+        (Play::Light, 0.005),
     ] {
         let temp = Temp::new();
         let plan = plan(&temp, play, cap);
-        go(&Oracle::new(|_, _| transient()), &plan, &numbered(6), 1).await;
+        let oracle = Oracle::new(|_, _| transient());
+        go(&oracle, &plan, &numbered(6), 1).await;
+        assert!(oracle.sent() > 0, "nothing was sent under ${cap}");
         let total = spent(&plan.ledger).unwrap();
         assert!(
             total <= cap + 1e-9,
@@ -872,4 +884,249 @@ async fn t_a5_106_a_failed_first_try_is_a_call_of_its_own() {
     let file = read(&plan.file).unwrap();
     assert!(near(file.usd, 0.10 + 0.002_25) && near(file.usd, ended.usd));
     assert!(file.played.values().all(|p| !p.error));
+}
+
+const TIER: &str = "x-gemini-service-tier";
+/// What a generate answer of 8,000 tokens in and 3,000 out costs at the list price.
+const LISTED: f64 = 0.0345;
+
+/// A strong answer from Google, with these headers.
+fn answered(status: u16, headers: &[(&str, &str)]) -> FakeExchange {
+    let body = json!({
+        "candidates": [{
+            "content": { "parts": [{ "text": "ASK publishing" }], "role": "model" },
+            "finishReason": "STOP",
+            "index": 0,
+        }],
+        "usageMetadata": {
+            "promptTokenCount": 8_000,
+            "candidatesTokenCount": 1_000,
+            "thoughtsTokenCount": 2_000,
+            "totalTokenCount": 11_000,
+        },
+        "modelVersion": STRONG,
+    });
+    FakeExchange::Respond(FakeResponse {
+        status,
+        headers: headers
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+            .collect(),
+        body: vec![BodyStep::Chunk(format!("data: {body}\n\n").into_bytes())],
+    })
+}
+
+/// Whether one answer to a request on `path` is noted as off the Flex tier.
+async fn noted(path: &str, status: u16, headers: &[(&str, &str)]) -> bool {
+    let flag = Arc::new(AtomicBool::new(false));
+    let fake = FakeTransport::with_script([answered(status, headers)]);
+    let request = HttpRequest {
+        method: "POST".to_owned(),
+        path: path.to_owned(),
+        api_key: Secret::new("made-up".to_owned()),
+        body: b"{}".to_vec(),
+    };
+    let response = FlexTransport(fake, Arc::clone(&flag))
+        .send(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status, status);
+    flag.load(Ordering::SeqCst)
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_118_the_served_tier_is_read_from_the_answer() {
+    let generate = format!("/v1beta/models/{STRONG}:streamGenerateContent?alt=sse");
+    for (headers, off) in [
+        (vec![], true),
+        (vec![(TIER, "standard")], true),
+        (vec![(TIER, "")], true),
+        (vec![("x-other", "flex")], true),
+        (vec![(TIER, "flex")], false),
+        (vec![(TIER, "FLEX")], false),
+        (vec![("X-Gemini-Service-Tier", "Flex")], false),
+    ] {
+        assert_eq!(noted(&generate, 200, &headers).await, off, "{headers:?}");
+    }
+    for status in [429, 503] {
+        assert!(!noted(&generate, status, &[]).await, "{status}");
+    }
+    let decide = format!("/v1beta/models/{LIGHT}:decide");
+    assert!(!noted(&decide, 200, &[]).await);
+}
+
+/// Plays `count` strong calls on the real client against these answers: how it ended, the ledger, the run file's total and the requests sent.
+async fn on_flex(flex: bool, count: u32, answers: Vec<FakeExchange>) -> (Ended, f64, f64, usize) {
+    let temp = Temp::new();
+    let fake = FakeTransport::with_script(answers);
+    let plan = Plan {
+        flex,
+        ..plan(&temp, Play::Strong, 9.0)
+    };
+    let transport: Arc<dyn Transport> = if flex {
+        Arc::new(FlexTransport(fake.clone(), Arc::clone(&plan.off_flex)))
+    } else {
+        Arc::new(fake.clone())
+    };
+    let ended = run(
+        gemini(transport, "made-up"),
+        Arc::new(TokioClock::new()),
+        &plan,
+        jobs(&numbered(count), 1),
+    )
+    .await
+    .unwrap();
+    let file = read(&plan.file).unwrap().usd;
+    (ended, ledger_sum(&plan.ledger), file, fake.requests().len())
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_119_a_marked_answer_costs_half() {
+    let (ended, ledger, file, sent) =
+        on_flex(true, 3, vec![answered(200, &[(TIER, "flex")]); 3]).await;
+    assert_eq!((ended.played, ended.errors, sent), (3, 0, 3));
+    assert_eq!(ended.stopped, None);
+    assert!(
+        near(ledger, 3.0 * LISTED / 2.0) && near(file, ledger),
+        "{ledger}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_119_an_unmarked_answer_costs_the_list_price_and_ends_the_run() {
+    for headers in [&[][..], &[(TIER, "standard")][..]] {
+        let (ended, ledger, file, sent) = on_flex(true, 20, vec![answered(200, headers); 20]).await;
+        assert!(sent <= 8, "{sent} sent");
+        assert_eq!((ended.played, ended.left), (sent, 20 - sent));
+        let why = ended.stopped.expect("the run ends");
+        assert!(why.contains("Flex"), "{why}");
+        #[expect(clippy::cast_precision_loss, reason = "at most 8")]
+        let want = sent as f64 * LISTED;
+        assert!(near(ledger, want) && near(file, want), "{ledger} of {want}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_119_a_run_without_flex_needs_no_mark() {
+    let (ended, ledger, _, sent) = on_flex(false, 6, vec![answered(200, &[]); 6]).await;
+    assert_eq!((ended.played, sent, ended.stopped), (6, 6, None));
+    assert!(near(ledger, 6.0 * LISTED), "{ledger}");
+}
+
+/// The ledger after a run whose strong answers come in pairs, a malformed one and its re-ask, and the requests sent.
+async fn re_asked(cap: f64, again: FakeStep) -> (f64, usize) {
+    let temp = Temp::new();
+    let plan = plan(&temp, Play::Strong, cap);
+    let oracle = Oracle::new(move |text, _| {
+        if text.contains("svapna harness note") {
+            again.clone()
+        } else {
+            priced("foo", 8_000, 3_000)
+        }
+    });
+    let ended = go(&oracle, &plan, &numbered(12), 1).await;
+    assert!(ended.stopped.is_some_and(|why| why.contains("cap")));
+    (spent(&plan.ledger).unwrap(), oracle.sent())
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_120_a_re_ask_stays_under_the_cap() {
+    for cap in [0.20, 0.25, 0.35, 0.50, 0.70] {
+        let (total, sent) = re_asked(cap, priced("foo", 8_100, 3_000)).await;
+        assert!(
+            sent >= 2 && sent.is_multiple_of(2),
+            "{sent} sent under ${cap}"
+        );
+        assert!(total <= cap + 1e-9, "${total} spent under a cap of ${cap}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_120_a_re_ask_with_unknown_tokens_stays_under_the_cap() {
+    let mut unknown = usage(0, 0);
+    unknown.input_tokens = None;
+    unknown.output_tokens = None;
+    unknown.complete = false;
+    let again = FakeStep::Chat(FakeChat {
+        usage: unknown,
+        ..FakeChat::text("ASK publishing")
+    });
+    let mut over = Vec::new();
+    for cap in [0.20, 0.25, 0.35, 0.50, 0.70] {
+        let (total, sent) = re_asked(cap, again.clone()).await;
+        assert!(sent >= 2, "{sent} sent under ${cap}");
+        if total > cap + 1e-9 {
+            over.push(format!("${total:.4} spent under a cap of ${cap}"));
+        }
+    }
+    assert_eq!(over, Vec::<String>::new());
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_127_the_cap_waits_for_the_calls_in_flight() {
+    let temp = Temp::new();
+    let plan = plan(&temp, Play::Strong, 0.45);
+    let oracle =
+        Oracle::new(|_, _| FakeStep::delay(10 * SECOND, priced("ASK publishing", 8_000, 1_000)));
+    let ended = go(&oracle, &plan, &numbered(5), 1).await;
+    let at_first = oracle.times().iter().filter(|t| t.as_secs() == 0).count();
+    assert_eq!(at_first, 2, "a third has no room beside two");
+    assert_eq!((ended.played, ended.left, ended.stopped), (5, 0, None));
+    assert!(near(spent(&plan.ledger).unwrap(), 5.0 * 0.0195));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_127_a_run_ends_at_the_cap_only_with_nothing_in_flight() {
+    for cap in [0.20, 0.33, 0.45, 0.70, 0.95] {
+        for output in [0, 1_000, 6_000, 12_000] {
+            let temp = Temp::new();
+            let plan = plan(&temp, Play::Strong, cap);
+            let oracle = Oracle::new(move |_, n| {
+                let wait = Duration::from_secs(1 + n as u64 % 3);
+                FakeStep::delay(wait, priced("ASK publishing", 8_000, output))
+            });
+            let ended = go(&oracle, &plan, &numbered(90), 1).await;
+            let total = spent(&plan.ledger).unwrap();
+            let what = format!("${total} of ${cap} at {output} tokens out");
+            assert!(total <= cap + 1e-9, "{what}");
+            assert!(
+                ended.stopped.is_some_and(|why| why.contains("cap")),
+                "{what}"
+            );
+            assert!(total + 0.20 > cap - 1e-9, "stopped early: {what}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_128_failed_first_tries_count_towards_the_six() {
+    for (play, reserve) in [(Play::Light, 0.002), (Play::Strong, 0.10)] {
+        let temp = Temp::new();
+        let plan = plan(&temp, play, 9.0);
+        let oracle = Oracle::new(|_, _| transient());
+        let ended = go(&oracle, &plan, &numbered(40), 1).await;
+        let sent = oracle.sent();
+        assert!((6..=9).contains(&sent), "{play:?}: {sent} sent");
+        assert!(ended.stopped.is_some_and(|why| why.contains("Transient")));
+        #[expect(clippy::cast_precision_loss, reason = "at most 9")]
+        let want = sent as f64 * reserve;
+        assert!(near(spent(&plan.ledger).unwrap(), want), "{play:?}");
+        assert_eq!(ended.left, 40);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t_a5_128_a_success_resets_the_count() {
+    let temp = Temp::new();
+    let seen = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let oracle = Oracle::new(move |text, _| {
+        if seen.lock().unwrap().insert(text.to_owned()) {
+            transient()
+        } else {
+            light_unsure()
+        }
+    });
+    let ended = go(&oracle, &plan(&temp, Play::Light, 9.0), &numbered(30), 1).await;
+    assert_eq!((ended.played, ended.errors, ended.stopped), (30, 0, None));
+    assert_eq!(oracle.sent(), 60);
 }

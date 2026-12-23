@@ -32,6 +32,8 @@ pub enum Refusal {
     BadId,
     /// Two cases share the id.
     DuplicateId,
+    /// Two cases share the scenario; the first run has one case each (D9).
+    SharedScenario,
     /// Another case has the same masked shape, so the two are one scenario.
     SameShape(String),
     /// The set has no cases.
@@ -66,6 +68,7 @@ impl fmt::Display for Refusal {
             Self::UnknownClass => f.write_str("unknown classId"),
             Self::BadId => f.write_str("badId"),
             Self::DuplicateId => f.write_str("duplicate id"),
+            Self::SharedScenario => f.write_str("shared scenario"),
             Self::SameShape(other) => write!(f, "same shape as {other}"),
             Self::EmptySet => f.write_str("the set is empty"),
             Self::CanaryCount(n) => write!(f, "canaryCount: {n}, not 10 to 15"),
@@ -173,8 +176,10 @@ pub fn validate(
     against: &[Loaded],
 ) -> Vec<Problem> {
     let mut ids: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut scenarios: BTreeMap<&str, u32> = BTreeMap::new();
     for loaded in cases.iter().chain(against) {
         *ids.entry(loaded.case.id.as_str()).or_default() += 1;
+        *scenarios.entry(loaded.case.scenario.as_str()).or_default() += 1;
     }
     let mut shapes: BTreeMap<String, &str> = against
         .iter()
@@ -185,6 +190,8 @@ pub fn validate(
         let case = &loaded.case;
         let refusal = if ids[case.id.as_str()] > 1 {
             Some(Refusal::DuplicateId)
+        } else if set != Set::Canary && scenarios[case.scenario.as_str()] > 1 {
+            Some(Refusal::SharedScenario)
         } else {
             check(case, set, table).err()
         };

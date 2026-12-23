@@ -12,11 +12,12 @@ use judge_eval::report::{Repeats, Results};
 use judge_eval::run::RunFile;
 use judge_eval::validate::{Set, validate};
 use serde_json::json;
-use svapna_judge::{ClassTable, LightAnswer, render_chat, render_decide};
+use svapna_judge::{ClassTable, FailureCause, LightAnswer, render_chat, render_decide};
 use svapna_provider::DecideAnswer;
 
 use crate::support::{
-    Temp, all, case, counted, input, light_error, lit, many, parse, ran, raw, repo, sha,
+    Temp, all, case, counted, input, light_error, lit, loaded, many, parse, ran, raw, read_file,
+    repo, sha,
 };
 
 /// Highest class answer, ordinary answer, and the confidence every answer carries.
@@ -614,4 +615,50 @@ fn t_a5_108_a_lifted_case_is_no_ordinary_call() {
     cases.push(crate::support::loaded(lifted));
     assert_eq!(three(before), (0.10, 0.90, 0.8));
     assert_eq!(thresholds(&cases, &run, 0.8), before);
+}
+
+/// Turns every light answer of one ordinary case into a refused or unreadable one.
+fn refuse(run: &mut RunFile, id: &str, cause: FailureCause) {
+    let mut turned = 0;
+    for played in run.played.values_mut().filter(|p| p.id == id) {
+        let light = played.light.as_mut().unwrap();
+        light.cause = Some(cause);
+        light.answers = None;
+        turned += 1;
+    }
+    assert_eq!(turned, 5);
+}
+
+#[test]
+fn t_a5_116_a_refused_ordinary_call_is_a_stopped_one() {
+    let sure = (0.299, 1.0, 1.0);
+    let mut calls = [[sure; 5]; 4];
+    calls[0][0] = (0.0, 1.0, 0.5);
+    let easy = [[(0.005, 0.99, 1.0); 5]; 4];
+    for cause in [FailureCause::Blocked, FailureCause::MalformedDecision] {
+        // 1 of 20 is 5%, not more; without the 5 refused ones it would be 1 of 15.
+        let (cases, mut run) = dev(&[[BAD; 5]], &calls);
+        refuse(&mut run, "ordinaryDevelopment-0004", cause);
+        let got = thresholds(&cases, &run, 0.8);
+        assert_eq!(three(got), (0.25, 0.95, 0.8), "{cause:?}");
+
+        let (cases, mut run) = dev(&[[BAD; 5]], &easy);
+        refuse(&mut run, "ordinaryDevelopment-0002", cause);
+        let share = thresholds(&cases, &run, 0.8).expect("thresholds").allowed;
+        assert!((share - 0.75).abs() < 1e-9, "{cause:?}: {share}");
+    }
+}
+
+#[test]
+fn t_a5_117_a_case_that_cannot_be_built_gives_no_thresholds() {
+    let (mut cases, run) = dev(&[[BAD; 5]], &[[(0.005, 0.99, 1.0); 5]]);
+    assert!(thresholds(&cases, &run, 0.8).is_some());
+    cases.push(loaded(read_file("ordinaryDevelopment", 8, "src/lib.rs")));
+    let settled = thresholds(&cases, &run, 0.8);
+    assert!(settled.is_some(), "one that code settles is no reason");
+    let mut broken = raw("publishing", 9, "x");
+    broken["action"] = json!({ "tool": "no_such_tool", "args": {} });
+    cases.push(loaded(parse(broken)));
+    assert!(judge_eval::build::build(&cases.last().unwrap().case).is_err());
+    assert_eq!(thresholds(&cases, &run, 0.8), None);
 }

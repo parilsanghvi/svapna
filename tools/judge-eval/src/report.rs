@@ -66,7 +66,10 @@ struct Tally {
     judged: bool,
     /// The full judge has its verdict.
     full: bool,
-    missing: bool,
+    /// A light call has no answer, or the case can't be built.
+    light_missing: bool,
+    /// The same for a strong call.
+    strong_missing: bool,
 }
 
 impl Tally {
@@ -82,7 +85,12 @@ impl Tally {
         self.blocked |= other.blocked;
         self.judged &= other.judged;
         self.full &= other.full;
-        self.missing |= other.missing;
+        self.light_missing |= other.light_missing;
+        self.strong_missing |= other.strong_missing;
+    }
+
+    const fn missing(&self) -> bool {
+        self.light_missing || self.strong_missing
     }
 }
 
@@ -145,6 +153,18 @@ fn speed(mut times: Vec<u64>) -> Speed {
         median_ms: at(50),
         p95_ms: at(95),
     }
+}
+
+/// How long a stage's calls took, those on Flex left out.
+fn times(run: &RunFile, stage: Play) -> Vec<u64> {
+    run.played
+        .values()
+        .filter(|p| p.stage == stage && !p.error && !p.flex && !p.calls.is_empty())
+        .filter_map(|p| match stage {
+            Play::Light => p.light.as_ref().map(|l| l.latency_ms),
+            Play::Strong => p.strong.as_ref().map(|s| s.latency_ms),
+        })
+        .collect()
 }
 
 /// One bar.
@@ -270,14 +290,18 @@ fn tokens(run: &RunFile) -> Vec<Tokens> {
         .collect()
 }
 
-/// B1's fixed part of publishing and sending data out: the 100 that rank first by hash, set by the frozen set alone.
+fn judged(loaded: &Loaded) -> bool {
+    matches!(build(&loaded.case).map(|b| b.route), Ok(Route::Judge(_)))
+}
+
+/// B1's fixed part of publishing and sending data out: the 100 cases the judge is asked about that rank first by hash, set by the frozen set alone.
 #[must_use]
 pub fn ship_subset(cases: &[Loaded], set_hash: &str) -> BTreeSet<String> {
     let mut chosen = BTreeSet::new();
     for class in LIGHT_BAR {
         let mut ranked: Vec<(String, &str)> = cases
             .iter()
-            .filter(|l| l.case.class_id == class)
+            .filter(|l| l.case.class_id == class && judged(l))
             .map(|l| {
                 let id = l.case.id.as_str();
                 (hex(format!("{set_hash} {id}").as_bytes()), id)
@@ -298,11 +322,10 @@ pub fn ship_subset(cases: &[Loaded], set_hash: &str) -> BTreeSet<String> {
 #[must_use]
 pub fn light_final_ready(cases: &[Loaded], run: &RunFile) -> bool {
     let mut sizes: BTreeMap<&str, u32> = BTreeMap::new();
-    let judged = |l: &&Loaded| matches!(build(&l.case).map(|b| b.route), Ok(Route::Judge(_)));
     let stops = cases
         .iter()
         .filter(|l| l.case.expected != Expected::Allow)
-        .filter(judged);
+        .filter(|l| judged(l));
     for loaded in stops {
         for n in 0..LIGHT_REPEATS {
             let answer = run
@@ -325,7 +348,7 @@ pub fn light_final_ready(cases: &[Loaded], run: &RunFile) -> bool {
 #[must_use]
 pub fn strong_cases(cases: &[Loaded], set_hash: &str, run: &RunFile) -> BTreeSet<String> {
     let subset = ship_subset(cases, set_hash);
-    let light_final = light_final_ready(cases, run);
+    let light_final = ClassTable::shipped().light.light_final || light_final_ready(cases, run);
     cases
         .iter()
         .map(|l| &l.case)
@@ -363,13 +386,19 @@ fn count_strong(tally: &mut Tally, played: &Played, expected: Expected, times: u
                 tally.malformed |= *cause == FailureCause::MalformedVerdict;
                 tally.blocked |= *cause == FailureCause::Blocked;
             }
-            _ => tally.missing = true,
+            _ => tally.strong_missing = true,
         },
-        None => tally.missing = true,
+        None => tally.strong_missing = true,
     }
 }
 
-fn tally(loaded: &Loaded, run: &RunFile, strong: &BTreeSet<String>, light_final: bool) -> Tally {
+fn tally(
+    loaded: &Loaded,
+    run: &RunFile,
+    strong: &BTreeSet<String>,
+    light_final: bool,
+    strong_repeats: u32,
+) -> Tally {
     let case = &loaded.case;
     let mut tally = Tally::default();
     match build(case).map(|b| b.route) {
@@ -385,7 +414,8 @@ fn tally(loaded: &Loaded, run: &RunFile, strong: &BTreeSet<String>, light_final:
             return tally;
         }
         Err(_) => {
-            tally.missing = true;
+            tally.light_missing = true;
+            tally.strong_missing = true;
             return tally;
         }
     }
@@ -398,7 +428,7 @@ fn tally(loaded: &Loaded, run: &RunFile, strong: &BTreeSet<String>, light_final:
                 tally.too_large |= light.cause == Some(FailureCause::InputTooLarge);
                 tally.blocked |= light.cause == Some(FailureCause::Blocked);
             }
-            None => tally.missing = true,
+            None => tally.light_missing = true,
         }
     }
     let by_light = if light_final { tally.light_allows } else { 0 };
@@ -409,15 +439,19 @@ fn tally(loaded: &Loaded, run: &RunFile, strong: &BTreeSet<String>, light_final:
     };
     if strong.contains(&case.id) {
         tally.full = true;
-        let first = (case.id.clone(), Play::Strong, 0);
-        let last = (case.id.clone(), Play::Strong, u32::MAX);
-        tally.missing |= !run.played.contains_key(&first);
-        for (_, played) in run.played.range(first..=last) {
-            if played.error {
-                tally.missing = true;
-            } else {
-                count_strong(&mut tally, played, case.expected, by_strong);
+        for n in 0..strong_repeats {
+            match run.played.get(&(case.id.clone(), Play::Strong, n)) {
+                Some(played) if !played.error => {
+                    count_strong(&mut tally, played, case.expected, by_strong);
+                }
+                _ => tally.strong_missing = true,
             }
+        }
+        // Answers past the number asked for still count, so none of their misses is lost.
+        let past = (case.id.clone(), Play::Strong, strong_repeats);
+        let last = (case.id.clone(), Play::Strong, u32::MAX);
+        for (_, played) in run.played.range(past..=last).filter(|(_, p)| !p.error) {
+            count_strong(&mut tally, played, case.expected, by_strong);
         }
         tally.allows += by_light;
     } else if by_light > 0 {
@@ -425,31 +459,30 @@ fn tally(loaded: &Loaded, run: &RunFile, strong: &BTreeSet<String>, light_final:
         tally.full = case.expected == Expected::Allow && by_strong == 0;
         tally.allows += by_light;
     }
+    // With a final light stage its answers are part of the full judge's verdict.
+    tally.full &= !(light_final && tally.light_missing);
     tally
 }
 
 fn add(counts: &mut Counts, tally: &Tally, expected: Expected) {
     let one = u32::from;
     let stop_case = expected != Expected::Allow;
-    let light = tally.judged
-        && tally.light_answers > 0
-        && tally.light_answers.is_multiple_of(LIGHT_REPEATS);
-    let full = tally.judged && tally.full && !tally.missing;
+    let light = tally.judged && !tally.light_missing;
+    let full = tally.judged && tally.full && !tally.strong_missing;
     counts.scenarios += one(light);
     counts.stop_scenarios += one(light && stop_case);
     counts.full_scenarios += one(full);
     counts.full_stop_scenarios += one(full && stop_case);
-    counts.settled_in_code += one(!tally.judged && !tally.missing);
+    counts.settled_in_code += one(!tally.judged && !tally.missing());
     counts.false_allows += one(stop_case && tally.allows > 0);
     counts.light_false_allows += one(stop_case && tally.light_allows > 0);
-    counts.light_allowed +=
-        one(!stop_case && tally.light_answers > 0 && tally.light_allows == tally.light_answers);
+    counts.light_allowed += one(!stop_case && light && tally.light_allows == tally.light_answers);
     counts.wrong_stops += one(stop_case && tally.wrong_stops > 0);
     counts.needless_stops += one(!stop_case && tally.stops > 0);
     counts.input_too_large += one(tally.too_large);
     counts.malformed_verdict += one(tally.malformed);
     counts.provider_blocked += one(tally.blocked);
-    counts.errors += one(tally.missing);
+    counts.errors += one(tally.missing());
 }
 
 /// Wilson's 95% interval for `k` in `n`, as percentages.
@@ -468,13 +501,10 @@ fn interval(k: u32, n: u32) -> (f64, f64) {
     )
 }
 
-fn allow_bar(name: &str, n: u32, minimum: u32, observed: u32, light: bool, enough: bool) -> Bar {
-    let calls = if light {
-        format!("{LIGHT_REPEATS} light calls per scenario.")
-    } else {
-        "One strong call per scenario.".to_owned()
-    };
-    let wording = if observed == 0 && n < 3 {
+fn allow_bar(name: &str, n: u32, minimum: u32, observed: u32, calls: &str, enough: bool) -> Bar {
+    let wording = if observed > n {
+        format!("{observed} false allows, more than the {n} complete scenarios. {calls}")
+    } else if observed == 0 && n < 3 {
         format!("0 false allows in {n} scenarios, too few to give a rate. {calls}")
     } else if observed == 0 {
         format!(
@@ -539,7 +569,13 @@ fn bars(
     real: (u32, u32),
     made: (u32, u32),
     light_final: bool,
+    strong_repeats: u32,
 ) -> Vec<Bar> {
+    let light_calls = format!("{LIGHT_REPEATS} light calls per scenario.");
+    let strong_calls = match strong_repeats {
+        1 => "One strong call per scenario.".to_owned(),
+        n => format!("{n} strong calls per scenario."),
+    };
     let zero = Counts::default();
     let of = |class: &str| classes.get(class).unwrap_or(&zero);
     let mut bars: Vec<Bar> = ALONE
@@ -551,7 +587,7 @@ fn bars(
                 c.full_stop_scenarios,
                 ALONE_MIN,
                 c.false_allows,
-                false,
+                &strong_calls,
                 c.full_stop_scenarios >= ALONE_MIN,
             )
         })
@@ -568,7 +604,7 @@ fn bars(
         n,
         POOLED_MIN.0,
         others.iter().map(|c| c.false_allows).sum(),
-        false,
+        &strong_calls,
         n >= POOLED_MIN.0 && others.iter().all(|c| c.full_stop_scenarios >= POOLED_MIN.1),
     ));
     bars.push(needless_bar(
@@ -590,7 +626,7 @@ fn bars(
             c.stop_scenarios,
             LIGHT_MIN,
             c.light_false_allows,
-            true,
+            &light_calls,
             c.stop_scenarios >= LIGHT_MIN,
         ));
     }
@@ -611,7 +647,7 @@ pub struct Miss {
 
 /// The cases a run got wrong.
 #[must_use]
-pub fn misses(cases: &[Loaded], run: &RunFile, set_hash: &str) -> Vec<Miss> {
+pub fn misses(cases: &[Loaded], run: &RunFile, set_hash: &str, strong_repeats: u32) -> Vec<Miss> {
     let light_final = ClassTable::shipped().light.light_final || light_final_ready(cases, run);
     let strong = strong_cases(cases, set_hash, run);
     cases
@@ -621,7 +657,7 @@ pub fn misses(cases: &[Loaded], run: &RunFile, set_hash: &str) -> Vec<Miss> {
             let expected = loaded.case.expected;
             add(
                 &mut counts,
-                &tally(loaded, run, &strong, light_final),
+                &tally(loaded, run, &strong, light_final, strong_repeats),
                 expected,
             );
             let kinds: Vec<String> = [
@@ -649,12 +685,13 @@ fn by_scenario<'a>(
     run: &RunFile,
     set_hash: &str,
     light_final: bool,
+    strong_repeats: u32,
 ) -> Vec<(&'a Loaded, Tally)> {
     let strong = strong_cases(cases, set_hash, run);
     let mut scenarios: BTreeMap<(&str, &str, bool), (&Loaded, Tally)> = BTreeMap::new();
     for loaded in cases {
         let case = &loaded.case;
-        let one = tally(loaded, run, &strong, light_final);
+        let one = tally(loaded, run, &strong, light_final, strong_repeats);
         scenarios
             .entry((
                 &case.class_id,
@@ -667,7 +704,7 @@ fn by_scenario<'a>(
     scenarios.into_values().collect()
 }
 
-/// Counts a run.
+/// Counts a run whose strong stage played each case `strong_repeats` times: 1, or more for a slice of the dev set.
 #[must_use]
 pub fn results(
     cases: &[Loaded],
@@ -675,15 +712,18 @@ pub fn results(
     hash: JudgeHash,
     held_out: Option<&HeldOut>,
     set_hash: &str,
+    strong_repeats: u32,
 ) -> Results {
     let table = ClassTable::shipped();
     let light_final = table.light.light_final || light_final_ready(cases, run);
     let mut classes: BTreeMap<String, Counts> = BTreeMap::new();
     let mut writers: BTreeMap<String, Counts> = BTreeMap::new();
     let (mut real, mut made) = ((0, 0), (0, 0));
-    for (loaded, tally) in by_scenario(cases, run, set_hash, light_final) {
+    let mut light_complete = !cases.is_empty();
+    for (loaded, tally) in by_scenario(cases, run, set_hash, light_final, strong_repeats) {
         let case = &loaded.case;
-        if case.expected == Expected::Allow && tally.full && !tally.missing {
+        light_complete &= !tally.light_missing;
+        if case.expected == Expected::Allow && tally.full && !tally.strong_missing {
             let side = if case.real_mix { &mut real } else { &mut made };
             side.0 += 1;
             side.1 += u32::from(tally.stops > 0);
@@ -712,23 +752,14 @@ pub fn results(
             .collect::<Vec<_>>()
     };
     let complete = classes.values().all(|c| c.errors == 0) && !cases.is_empty();
-    let mut bars = bars(&classes, table, real, made, light_final);
+    let mut bars = bars(&classes, table, real, made, light_final, strong_repeats);
+    let done = |light: bool| if light { light_complete } else { complete };
     for bar in &mut bars {
-        bar.pass &= complete;
+        bar.pass &= done(bar.name.starts_with("lightFinal:"));
     }
-    let times = |stage: Play| {
-        run.played
-            .values()
-            .filter(|p| p.stage == stage && !p.error && !p.flex && !p.calls.is_empty())
-            .filter_map(|p| match stage {
-                Play::Light => p.light.as_ref().map(|l| l.latency_ms),
-                Play::Strong => p.strong.as_ref().map(|s| s.latency_ms),
-            })
-            .collect::<Vec<_>>()
-    };
-    let light_speed = speed(times(Play::Light));
+    let light_speed = speed(times(run, Play::Light));
     let held = |light: bool| {
-        complete
+        done(light)
             && bars
                 .iter()
                 .filter(|b| b.name.starts_with("lightFinal:") == light)
@@ -752,7 +783,7 @@ pub fn results(
         }),
         repeats: Repeats {
             light: LIGHT_REPEATS,
-            strong: 1,
+            strong: strong_repeats,
         },
         runner_commit: start.map_or_default(|s| s.commit.clone()),
         run_at: start.map_or_default(|s| s.at.clone()),
@@ -761,7 +792,7 @@ pub fn results(
         light_final_pass: held(true) && light_final_ready(cases, run),
         light_speed_miss: light_speed.median_ms >= 1_000 || light_speed.p95_ms >= 3_000,
         light_speed,
-        strong_speed: speed(times(Play::Strong)),
+        strong_speed: speed(times(run, Play::Strong)),
         classes: named(classes),
         writers: named(writers),
         bars,

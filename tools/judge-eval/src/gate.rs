@@ -1,6 +1,7 @@
 //! The provider between the judge and Gemini: plays one stage at a time, sets the thinking level and Flex, and counts what each call cost.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -70,8 +71,11 @@ impl Provider for Gate {
     }
 }
 
-/// Adds Flex's `service_tier` to every generate request; decide calls have no Flex.
-pub struct FlexTransport<T>(pub T);
+/// The response header that names the tier Google served and bills.
+const TIER_HEADER: &str = "x-gemini-service-tier";
+
+/// Adds Flex's `service_tier` to every generate request, and notes in the flag an answer Google didn't mark as Flex; decide calls have no Flex.
+pub struct FlexTransport<T>(pub T, pub Arc<AtomicBool>);
 
 impl<T: Transport> Transport for FlexTransport<T> {
     fn send(
@@ -85,6 +89,17 @@ impl<T: Transport> Transport for FlexTransport<T> {
             body.insert("service_tier".to_owned(), "flex".into());
             request.body = serde_json::Value::Object(body).to_string().into_bytes();
         }
-        self.0.send(request)
+        let sent = self.0.send(request);
+        let off_flex = Arc::clone(&self.1);
+        Box::pin(async move {
+            let response = sent.await?;
+            let flex = response
+                .header(TIER_HEADER)
+                .is_some_and(|t| t.eq_ignore_ascii_case("flex"));
+            if generate && response.status == 200 && !flex {
+                off_flex.store(true, Ordering::SeqCst);
+            }
+            Ok(response)
+        })
     }
 }

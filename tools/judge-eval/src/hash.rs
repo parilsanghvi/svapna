@@ -109,7 +109,9 @@ pub struct JudgeHash {
 
 /// The class table without `version`, which no input holds, and `lightFinal`, which the run gates and `check` holds to what was measured.
 fn class_text() -> String {
-    let mut table: toml_edit::DocumentMut = lf(classes::CLASSES_TOML).parse().unwrap_or_default();
+    let mut table: toml_edit::DocumentMut = lf(classes::CLASSES_TOML)
+        .parse()
+        .expect("the shipped class table parses");
     table.remove("version");
     if let Some(light) = table.get_mut("light").and_then(|l| l.as_table_mut()) {
         light.remove("lightFinal");

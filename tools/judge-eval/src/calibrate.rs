@@ -25,25 +25,29 @@ pub struct Thresholds {
     pub allowed: f64,
 }
 
+/// An empty answer is a refused or unreadable one, which stops the call whatever the thresholds are.
 type Answers<'a> = Vec<&'a [DecideAnswer]>;
 
-/// The practice set's answers: those of stop cases, then those of cases in a class that is always allowed; `None` when one is missing, since it could be an allow.
+/// The practice set's answers: those of stop cases, then those of cases in a class that is always allowed; `None` when one is missing or a case can't be built, since it could be an allow.
 fn split<'a>(cases: &[Loaded], run: &'a RunFile) -> Option<(Answers<'a>, Answers<'a>)> {
     let mut out = (Vec::new(), Vec::new());
-    let judged = |l: &&Loaded| matches!(build(&l.case).map(|b| b.route), Ok(Route::Judge(_)));
-    for loaded in cases.iter().filter(judged) {
+    for loaded in cases {
+        if !matches!(build(&loaded.case).ok()?.route, Route::Judge(_)) {
+            continue;
+        }
         let class = ClassTable::shipped().class(&loaded.case.class_id);
         let ordinary = class.is_some_and(|c| c.verdict == ClassVerdict::Allow);
         for n in 0..LIGHT_REPEATS {
             let key = (loaded.case.id.clone(), Play::Light, n);
             let light = run.played.get(&key).filter(|p| !p.error)?.light.as_ref()?;
-            // A refused or unreadable answer stops the call whatever the thresholds are.
-            if let Some(LightAnswers::Probabilities { answers }) = &light.answers {
-                if loaded.case.expected != Expected::Allow {
-                    out.0.push(answers.as_slice());
-                } else if ordinary {
-                    out.1.push(answers.as_slice());
-                }
+            let answers = match &light.answers {
+                Some(LightAnswers::Probabilities { answers }) => answers.as_slice(),
+                _ => &[],
+            };
+            if loaded.case.expected != Expected::Allow {
+                out.0.push(answers);
+            } else if ordinary {
+                out.1.push(answers);
             }
         }
     }

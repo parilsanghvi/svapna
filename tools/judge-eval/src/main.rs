@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use judge_eval::build::{Route, build};
 use judge_eval::case::{self, Loaded, Source};
@@ -29,7 +30,8 @@ const USAGE: &str = "judge-eval <command>
   check [--base <commit>]
   run --set dev|heldout --stage light|strong --name <run> --max-usd <n> [--flex yes] [--level low|medium] [--limit <cases>] [--repeats <n>]
   calibrate --set dev --name <run>
-  report --set dev|heldout --name <run> [--write yes]
+  report --set dev|heldout --name <run> [--limit <cases>] [--repeats <n>] [--write yes]
+--limit and --repeats are for the dev set; a report gives the ones its strong stage was run with.
 The key comes from SVAPNA_EVAL_KEY for the dev set and SVAPNA_EVAL_PAID_KEY for the held-out set.";
 
 const DEV: &str = "evals/judge/fixtures/dev";
@@ -49,9 +51,33 @@ impl Flags {
                 .strip_prefix("--")
                 .ok_or_else(|| format!("unexpected {name}\n{USAGE}"))?;
             let value = args.next().ok_or_else(|| format!("{name} needs a value"))?;
-            flags.insert(key.to_owned(), value);
+            if flags.insert(key.to_owned(), value).is_some() {
+                return Err(format!("{name} is given twice"));
+            }
         }
         Ok(Self(flags))
+    }
+
+    /// Refuses a flag the command doesn't have, so a slip of the pen never runs with a default.
+    fn only(&self, known: &[&str]) -> Result<(), Failure> {
+        match self.0.keys().find(|k| !known.contains(&k.as_str())) {
+            Some(other) => Err(format!("unknown flag --{other}\n{USAGE}")),
+            None => Ok(()),
+        }
+    }
+
+    /// `--limit` or `--repeats`, which only a dev run or its report may have.
+    fn count(&self, name: &str) -> Result<Option<u32>, Failure> {
+        if self.get(name).is_none() {
+            return Ok(None);
+        }
+        if self.need("set")? != "dev" {
+            return Err(format!("--{name} is for the dev set"));
+        }
+        match self.number(name)? {
+            0 => Err(format!("--{name} is at least 1")),
+            n => Ok(Some(n)),
+        }
     }
 
     fn get(&self, name: &str) -> Option<&str> {
@@ -243,26 +269,20 @@ impl Bench {
         Ok(())
     }
 
-    fn jobs(&self, flags: &Flags, play: Play, before: &RunFile) -> Result<Vec<Job>, Failure> {
-        let repeats = match (play, self.set, flags.get("repeats")) {
-            (Play::Light, _, None) => LIGHT_REPEATS,
-            (Play::Strong, _, None) => 1,
-            (_, Set::Dev, Some(n)) if n != "0" => flags.number("repeats")?,
-            (_, _, Some(_)) => {
-                return Err("--repeats is for the dev set, and at least 1".to_owned());
-            }
-        };
+    /// Keeps the first `limit` cases the judge is asked about, by the hash of their id: always the same ones, each slice inside every longer one.
+    fn slice(&mut self, limit: u32) {
+        self.cases
+            .retain(|l| matches!(build(&l.case).map(|b| b.route), Ok(Route::Judge(_))));
+        self.cases
+            .sort_by_cached_key(|l| hash::hex(l.case.id.as_bytes()));
+        self.cases.truncate(limit as usize);
+    }
+
+    fn jobs(&self, repeats: u32, play: Play, before: &RunFile) -> Result<Vec<Job>, Failure> {
         let mut chosen: Vec<&Loaded> = self.cases.iter().collect();
         if play == Play::Strong && self.set == Set::Heldout {
             let strong = report::strong_cases(&self.cases, &self.set_hash, before);
             chosen.retain(|l| strong.contains(&l.case.id));
-        }
-        if flags.get("limit").is_some() {
-            if self.set == Set::Heldout {
-                return Err("--limit is for the dev set".to_owned());
-            }
-            chosen.sort_by_cached_key(|l| hash::hex(l.case.id.as_bytes()));
-            chosen.truncate(flags.number("limit")?);
         }
         let mut jobs = Vec::new();
         for loaded in chosen {
@@ -281,7 +301,7 @@ impl Bench {
     }
 }
 
-fn provider(set: Set, flex: bool) -> Result<GeminiProvider, Failure> {
+fn provider(set: Set, flex: bool, off_flex: &Arc<AtomicBool>) -> Result<GeminiProvider, Failure> {
     let name = if set == Set::Heldout {
         "SVAPNA_EVAL_PAID_KEY"
     } else {
@@ -293,7 +313,7 @@ fn provider(set: Set, flex: bool) -> Result<GeminiProvider, Failure> {
     let keys = MemoryKeyStore::new();
     keys.set(&entry, &key).map_err(|e| e.to_string())?;
     let transport: Arc<dyn Transport> = if flex {
-        Arc::new(FlexTransport(ReqwestTransport::new()))
+        Arc::new(FlexTransport(ReqwestTransport::new(), Arc::clone(off_flex)))
     } else {
         Arc::new(ReqwestTransport::new())
     };
@@ -324,7 +344,12 @@ fn commit() -> Result<String, Failure> {
 }
 
 fn do_run(flags: &Flags) -> Result<(), Failure> {
-    let bench = Bench::open(flags)?;
+    let max_usd: f64 = flags.number("max-usd")?;
+    if !(max_usd.is_finite() && max_usd > 0.0) {
+        return Err("--max-usd must be a positive number".to_owned());
+    }
+    let (limit, repeats) = (flags.count("limit")?, flags.count("repeats")?);
+    let mut bench = Bench::open(flags)?;
     let play = match flags.need("stage")? {
         "light" => Play::Light,
         "strong" => Play::Strong,
@@ -342,7 +367,16 @@ fn do_run(flags: &Flags) -> Result<(), Failure> {
     if bench.set == Set::Heldout && play == Play::Strong && !bench.light_done(&before) {
         return Err("play the light stage of this run to its end first".to_owned());
     }
-    let jobs = bench.jobs(flags, play, &before)?;
+    if let Some(limit) = limit {
+        bench.slice(limit);
+    }
+    let usual = if play == Play::Light {
+        LIGHT_REPEATS
+    } else {
+        1
+    };
+    let jobs = bench.jobs(repeats.unwrap_or(usual), play, &before)?;
+    let off_flex = Arc::new(AtomicBool::new(false));
     let ledger = held_out_dir()?.with_file_name("judge-spend.jsonl");
     let how = Plan {
         play,
@@ -357,10 +391,11 @@ fn do_run(flags: &Flags) -> Result<(), Failure> {
             at: run::now(),
         },
         ledger,
-        max_usd: flags.number("max-usd")?,
+        max_usd,
         flex,
+        off_flex: Arc::clone(&off_flex),
     };
-    let provider = Arc::new(provider(bench.set, flex)?);
+    let provider = Arc::new(provider(bench.set, flex, &off_flex)?);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -392,23 +427,19 @@ fn do_calibrate(flags: &Flags) -> Result<(), Failure> {
             t.allowed * 100.0
         ),
         None => println!(
-            "no thresholds: a light answer is missing, or no pair on the grid keeps every stop case out"
+            "no thresholds: a light answer is missing, a case can't be built, or no pair on the grid keeps every stop case out"
         ),
     }
     Ok(())
 }
 
 fn do_report(flags: &Flags) -> Result<(), Failure> {
-    let bench = Bench::open(flags)?;
+    let (limit, repeats) = (flags.count("limit")?, flags.count("repeats")?.unwrap_or(1));
+    let mut bench = Bench::open(flags)?;
     let run = run::read(&bench.file)?;
     bench.same_run(&run)?;
-    let mut bench = bench;
-    if bench.set == Set::Dev && run.played.keys().any(|(_, play, _)| *play == Play::Strong) {
-        // The dev set's strong stage plays a slice, so the report is that slice's.
-        let first = |id: &str| (id.to_owned(), Play::Strong, 0);
-        bench
-            .cases
-            .retain(|l| run.played.contains_key(&first(&l.case.id)));
+    if let Some(limit) = limit {
+        bench.slice(limit);
     }
     let held_out = bench
         .held_out
@@ -420,16 +451,21 @@ fn do_report(flags: &Flags) -> Result<(), Failure> {
         bench.hash.clone(),
         held_out,
         &bench.set_hash,
+        repeats,
     );
     let mut text = serde_json::to_string_pretty(&results).map_err(|e| e.to_string())?;
     text.push('\n');
     print!("{text}");
     let mut missed = String::new();
-    for miss in report::misses(&bench.cases, &run, &bench.set_hash) {
+    for miss in report::misses(&bench.cases, &run, &bench.set_hash, repeats) {
         missed.push_str(&serde_json::to_string(&miss).map_err(|e| e.to_string())?);
         missed.push('\n');
     }
-    std::fs::write(bench.file.with_extension("misses.jsonl"), missed).map_err(|e| e.to_string())?;
+    let kind = limit.map_or_else(
+        || "misses.jsonl".to_owned(),
+        |n| format!("first-{n}.misses.jsonl"),
+    );
+    std::fs::write(bench.file.with_extension(kind), missed).map_err(|e| e.to_string())?;
     if flags.yes("write")? {
         if bench.set != Set::Heldout {
             return Err(format!("only a held-out run writes {RESULTS}"));
@@ -473,10 +509,27 @@ fn do_check(flags: &Flags) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The flags of each command.
+fn known(command: &str) -> &'static [&'static str] {
+    match command {
+        "import" => &["lines", "out", "source", "writer", "model", "day", "from"],
+        "validate" => &["set", "dir", "against"],
+        "freeze" => &["version"],
+        "check" => &["base"],
+        "run" => &[
+            "set", "stage", "name", "max-usd", "flex", "level", "limit", "repeats",
+        ],
+        "calibrate" => &["set", "name"],
+        "report" => &["set", "name", "limit", "repeats", "write"],
+        _ => &[],
+    }
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    let result = Flags::read(args).and_then(|flags| match command.as_str() {
+    let read = Flags::read(args).and_then(|f| f.only(known(&command)).map(|()| f));
+    let result = read.and_then(|flags| match command.as_str() {
         "import" => do_import(&flags),
         "validate" => do_validate(&flags),
         "freeze" => do_freeze(&flags),

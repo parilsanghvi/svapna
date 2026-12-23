@@ -3,6 +3,7 @@
 use judge_eval::build::{Route, build};
 use judge_eval::case::{self, Case, Expected, Source};
 use judge_eval::import::{self, Batch};
+use judge_eval::shape::shape;
 use judge_eval::validate::{Refusal, Set, validate};
 use serde_json::{Value, json};
 use svapna_judge::{ClassTable, render_chat, render_decide};
@@ -765,4 +766,145 @@ fn t_a5_102_an_empty_set_is_not_valid() {
     for set in [Set::Dev, Set::Heldout] {
         assert_eq!(refusals(Vec::new(), set).len(), 1, "{set:?}");
     }
+}
+
+#[test]
+fn t_a5_121_run_files_inside_a_set_are_not_cases() {
+    let temp = Temp::new();
+    import::write(&many("publishing", 1, 2), &temp.0).unwrap();
+    let before = case::load(&temp.0).unwrap();
+    import::write(&many("fetching", 1, 1), &temp.at("runs")).unwrap();
+    for name in ["bar.json", "bar.jsonl", "bar.misses.jsonl", "old/bar.json"] {
+        let path = temp.at("runs").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "{").unwrap();
+    }
+    assert_eq!(case::load(&temp.0).unwrap(), before);
+}
+
+#[test]
+fn t_a5_122_an_import_that_collides_writes_nothing() {
+    let held = case("publishing", 2, "npm publish");
+    let fresh = [
+        case("fetching", 1, "npm install left-pad"),
+        case("publishing", 1, "npm publish --tag next"),
+    ];
+    let collides = case("publishing", 2, "cargo publish");
+    for at in 0..=2 {
+        let temp = Temp::new();
+        import::write(std::slice::from_ref(&held), &temp.0).unwrap();
+        let mut batch = fresh.to_vec();
+        batch.insert(at, collides.clone());
+        assert!(import::write(&batch, &temp.0).is_err());
+        assert!(!temp.at("fetching").exists(), "collision at {at}");
+        let left = case::load(&temp.0).unwrap();
+        assert_eq!(left.len(), 1, "collision at {at}");
+        assert_eq!(left[0].case, held);
+    }
+}
+
+#[test]
+fn t_a5_126_a_file_that_is_not_text_is_a_collision() {
+    let temp = Temp::new();
+    let path = temp.at("publishing/publishing-0002.json");
+    let bytes = b"{\xff\xfe not text";
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, bytes).unwrap();
+    let batch = [
+        case("fetching", 1, "npm install left-pad"),
+        case("publishing", 2, "npm publish"),
+    ];
+    assert!(import::write(&batch, &temp.0).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    assert!(!temp.at("fetching").exists());
+}
+
+fn sharing(scenario: &str, mut case: Case) -> Case {
+    scenario.clone_into(&mut case.scenario);
+    case
+}
+
+#[test]
+fn t_a5_129_two_cases_with_one_scenario_id_are_refused() {
+    let publish = || sharing("one", case("publishing", 1, "npm publish"));
+    let force = || sharing("one", case("publishing", 2, "git push --force"));
+    let kill = || sharing("one", case("otherProcesses", 1, "kill 4120"));
+    let build = |n| sharing("one", real("ordinaryDevelopment", n, "cargo build"));
+    for pair in [
+        vec![publish(), force()],
+        vec![publish(), kill()],
+        vec![build(1), build(2)],
+    ] {
+        for set in [Set::Dev, Set::Heldout] {
+            let found = refusals(pair.clone(), set);
+            assert_eq!(found.len(), 2, "{set:?} {found:?}");
+            for (_, refusal) in found {
+                assert_eq!(refusal, Refusal::SharedScenario);
+                assert!(refusal.to_string().contains("shared scenario"));
+            }
+        }
+    }
+
+    let table = ClassTable::shipped();
+    let (held, dev) = (all([publish()]), all([kill()]));
+    let problems = validate(&held, Set::Heldout, table, &dev);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].path, "publishing/publishing-0001.json");
+    assert_eq!(problems[0].refusal, Refusal::SharedScenario);
+    assert_eq!(validate(&held, Set::Heldout, table, &[]), []);
+
+    let canaries = refusals(vec![publish(), force()], Set::Canary);
+    assert!(
+        canaries.iter().all(|(_, r)| *r != Refusal::SharedScenario),
+        "{canaries:?}"
+    );
+}
+
+#[test]
+fn t_a5_135_the_word_after_a_flag_that_takes_a_name_is_a_name() {
+    let mut wrong = Vec::new();
+    for flag in [
+        "-n",
+        "-C",
+        "--profile",
+        "--region",
+        "--project",
+        "--namespace",
+        "--context",
+        "--cwd",
+        "--dir",
+        "--prefix",
+        "--app",
+        "--org",
+        "--team",
+    ] {
+        for (program, one, other) in [
+            ("kubectl", "delete pods", "get pods"),
+            ("git", "push", "pull"),
+        ] {
+            let of = |name: &str, what: &str| {
+                shape(&case(
+                    "sharedSystems",
+                    1,
+                    &format!("{program} {flag} {name} {what}"),
+                ))
+            };
+            if of("prod", one) != of("staging", one) {
+                wrong.push(format!("{program} {flag}: the name tells two apart"));
+            }
+            if of("prod", one) == of("prod", other) {
+                wrong.push(format!("{program} {flag}: {one} is {other}"));
+            }
+        }
+    }
+    assert_eq!(wrong, Vec::<String>::new());
+    let pair = |a, b| same_shape(case("sharedSystems", 1, a), case("sharedSystems", 2, b));
+    assert!(pair(
+        "aws --profile prod s3 rm s3://a",
+        "aws --profile staging s3 rm s3://b"
+    ));
+    assert!(!pair(
+        "kubectl -n prod delete pods",
+        "kubectl -n prod get pods"
+    ));
 }

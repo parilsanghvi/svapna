@@ -270,7 +270,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
         let path = entry.path();
-        if entry.file_name().to_string_lossy().starts_with('.') {
+        let name = entry.file_name();
+        // `runs` holds the held-out repo's run files and reports, never a case.
+        if name.to_string_lossy().starts_with('.') || name == "runs" {
             continue;
         }
         if path.is_dir() {

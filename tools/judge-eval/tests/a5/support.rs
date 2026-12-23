@@ -397,11 +397,16 @@ pub fn good_run(cases: &[Loaded]) -> Vec<Played> {
 }
 
 pub fn counted(cases: &[Loaded], run: &RunFile) -> Results {
+    counted_times(cases, run, 1)
+}
+
+/// A report whose strong stage played each case this many times.
+pub fn counted_times(cases: &[Loaded], run: &RunFile, strong_repeats: u32) -> Results {
     let hash = JudgeHash {
         judge_hash: "h".to_owned(),
         components: Vec::new(),
     };
-    results(cases, run, hash, None, "set")
+    results(cases, run, hash, None, "set", strong_repeats)
 }
 
 pub fn class<'a>(results: &'a Results, name: &str) -> &'a Counts {
@@ -507,6 +512,7 @@ pub fn plan(temp: &Temp, play: Play, max_usd: f64) -> Plan {
         ledger: temp.at("judge-spend.jsonl"),
         max_usd,
         flex: false,
+        off_flex: Arc::default(),
     }
 }
 

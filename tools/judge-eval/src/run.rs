@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -255,6 +256,8 @@ pub struct Plan {
     pub max_usd: f64,
     /// Whether strong calls go on Flex.
     pub flex: bool,
+    /// Set by the transport when an answer wasn't marked as Flex; from then on calls count at the list price and the run ends.
+    pub off_flex: Arc<AtomicBool>,
 }
 
 /// How a run ended.
@@ -310,7 +313,7 @@ fn ends_run(cause: FailureCause) -> bool {
 async fn play(
     judge: Arc<Judge>,
     plan_play: Play,
-    flex: bool,
+    (flex, off_flex): (bool, Arc<AtomicBool>),
     job: Job,
     again: bool,
 ) -> (Played, Option<FailureCause>, Option<Job>) {
@@ -328,13 +331,14 @@ async fn play(
     let cause = failed(plan_play, &outcome);
     let retry = (!again && cause.is_some_and(|c| !ends_run(c))).then(|| job.clone());
     let light = plan_play == Play::Light;
+    let half = flex && !light && !off_flex.load(Ordering::SeqCst);
     let played = Played {
         id: job.id,
         stage: plan_play,
         repeat: job.repeat,
         error: cause.is_some(),
         flex: flex && !light,
-        usd: calls.iter().map(|c| cost(c, flex && !light, reserve)).sum(),
+        usd: calls.iter().map(|c| cost(c, half, reserve)).sum(),
         light: light.then_some(outcome.light),
         verdict: (!light).then_some(outcome.verdict),
         strong: outcome.strong.filter(|_| !light),
@@ -389,7 +393,8 @@ pub async fn run(
     });
     let (judge, _) = Judge::from_config(&JudgeConfig::default(), gate, clock);
     let judge = Arc::new(judge);
-    let hold = reserve(plan.play);
+    // A job asks twice when its first answer can't be read.
+    let hold = 2.0 * reserve(plan.play);
     let mut ended = Ended {
         played: 0,
         errors: 0,
@@ -409,12 +414,16 @@ pub async fn run(
             #[expect(clippy::cast_precision_loss, reason = "at most 4")]
             let reserved = hold * (flying.len() + 1) as f64;
             if ended.usd + reserved > plan.max_usd {
-                ended.stopped = Some("the money cap".to_owned());
+                // A case in flight may land below its reserve and leave room for another.
+                if flying.is_empty() {
+                    ended.stopped = Some("the money cap".to_owned());
+                }
                 break;
             }
             let again = !retries.is_empty();
             if let Some(job) = retries.pop().or_else(|| waiting.pop()) {
-                flying.spawn(play(Arc::clone(&judge), plan.play, plan.flex, job, again));
+                let flex = (plan.flex, Arc::clone(&plan.off_flex));
+                flying.spawn(play(Arc::clone(&judge), plan.play, flex, job, again));
             }
         }
         let Some(landed) = flying.join_next().await else {
@@ -429,22 +438,23 @@ pub async fn run(
         };
         append(&plan.ledger, &entry).map_err(|e| e.to_string())?;
         append(&plan.file, &Line::Played(Box::new(played))).map_err(|e| e.to_string())?;
+        if plan.flex && plan.off_flex.load(Ordering::SeqCst) {
+            ended
+                .stopped
+                .get_or_insert_with(|| "Google answered on another tier than Flex".to_owned());
+        }
+        in_a_row = if cause.is_some() { in_a_row + 1 } else { 0 };
+        if let Some(cause) = cause.filter(|c| ends_run(*c) || in_a_row >= FAILURES_IN_A_ROW) {
+            ended
+                .stopped
+                .get_or_insert_with(|| format!("calls failing: {cause:?}"));
+        }
         if let Some(job) = retry.filter(|_| ended.stopped.is_none()) {
             retries.push(job);
             continue;
         }
         ended.played += 1;
-        if let Some(cause) = cause {
-            ended.errors += 1;
-            in_a_row += 1;
-            if ends_run(cause) || in_a_row >= FAILURES_IN_A_ROW {
-                ended
-                    .stopped
-                    .get_or_insert_with(|| format!("calls failing: {cause:?}"));
-            }
-        } else {
-            in_a_row = 0;
-        }
+        ended.errors += usize::from(cause.is_some());
     }
     ended.left = waiting.len() + retries.len() + ended.errors;
     Ok(ended)

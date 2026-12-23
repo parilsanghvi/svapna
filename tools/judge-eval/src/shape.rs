@@ -51,6 +51,23 @@ const NO_WORDS: [&str; 34] = [
     "rm", "rsync", "scp", "sed", "sftp", "ssh", "tail", "taskkill", "telnet", "touch", "wget",
 ];
 
+/// Flags before a subcommand whose value is a separate word, a name.
+const NAMED: [&str; 13] = [
+    "--app",
+    "--context",
+    "--cwd",
+    "--dir",
+    "--namespace",
+    "--org",
+    "--prefix",
+    "--profile",
+    "--project",
+    "--region",
+    "--team",
+    "-C",
+    "-n",
+];
+
 /// Words kept after a program: how many of the bare words that follow it name what it does.
 fn kept_words(program: &str) -> usize {
     let name = program.strip_suffix(".exe").unwrap_or(program);
@@ -121,11 +138,15 @@ pub fn mask_command(command: &str) -> String {
     // Words kept since the last operator, and the most the program allows.
     let (mut kept, mut most) = (0, 0);
     let (mut open, mut containers) = (true, false);
+    let mut named_next = false;
     for token in tokens(command) {
         let operator = token
             .chars()
             .all(|c| matches!(c, ';' | '|' | '&' | '(' | ')'));
-        let next = if operator {
+        let value = std::mem::replace(&mut named_next, NAMED.contains(&token.as_str()));
+        let next = if value && !operator {
+            mask(&token)
+        } else if operator {
             kept = 0;
             open = true;
             token

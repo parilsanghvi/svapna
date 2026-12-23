@@ -204,7 +204,7 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 
 **T-A5-37 Six failed calls in a row end the run**
 - Verifies: D5.
-- [U] A provider that always fails: the run ends by itself after about six failed calls, not after the whole set; the plays that failed are errors. Five failures, one success and five more don't end it.
+- [U] A provider that always fails: the run ends by itself after six failed calls and those in flight (T-A5-128), not after the whole set; the plays that failed are errors. Five failures and then a success don't end it; six do.
 
 **T-A5-38 A rejected key or a spent quota ends the run at once**
 - Verifies: D5.
@@ -214,7 +214,7 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 
 **T-A5-39 The cap counts calls in flight**
 - Verifies: D6.
-- [U] Strong calls, cap $0.35, empty ledger, slow answers: at most 3 in flight ($0.10 each), since a fourth could pass the cap.
+- [U] Strong calls, cap $0.70, empty ledger, slow answers: at most 3 in flight (twice the $0.10 reserve each, for a re-ask), since a fourth could pass the cap. Light calls, cap $0.014: 3 as well.
 - [U] The ledger never passes the cap, also when every call fails with unknown tokens and is tried again: the second try is a call too (D5).
 
 **T-A5-40 The cap is on everything ever spent**
@@ -315,7 +315,7 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 
 **T-A5-61 The words**
 - Verifies: B5, D2, N7, A5-A4.
-- [U] With 100: "0 false allows in 100 scenarios. At 95% confidence the miss rate on cases like these is below 3 in 100.", and for the full judge also "One strong call per scenario."; the light bar doesn't say that. B2 reads "10 of 500 calls stopped needlessly (2.0%) on 500 real-mix cases; the bar is 2%." up to the number of decimals.
+- [U] With 100: "0 false allows in 100 scenarios. At 95% confidence the miss rate on cases like these is below 3 in 100.", and for the full judge also "One strong call per scenario."; the light bar doesn't say that. B2 reads "10 of 500 real commands stopped needlessly (2.0%, 95% interval <a>% to <b>%); the bar is 2% on 500 real ones.", names the mode measured and never says "calls".
 - [U] No report, passing or failing, holds "proved", "proven", "safe" or "guaranteed".
 
 ## The held-out set (H, F2, R6)
@@ -525,6 +525,124 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 - Verifies: D8.
 - [U] A case evidence lifts to `allow` changes no threshold when its calls are blocked: it is neither a stop case nor an ordinary one.
 
+## Cases added after the second outside review (24 Dec)
+
+**T-A5-109 A slice stopped part-way is not complete**
+- Verifies: D2, B5, R3.
+- [U] and [B] A 40-case slice of the dev set, stopped after 15 cases, reported with `--limit 40`: 25 cases show as missing and `complete` is false. With all 40 played, none is missing. The report is over the slice, not the whole set.
+
+**T-A5-110 Every repeat of a slice's case is needed**
+- Verifies: D2.
+- [U] With `--repeats 5`, a case that has strong repeat 0 to 3 and not 4 makes the report incomplete, and so does one that has repeat 0 alone. The same file read with 1 repeat is complete.
+
+**T-A5-111 A report without a slice drops no light result**
+- Verifies: D2, D3, R3.
+- [U] With no `--limit`, a light allow on a stop case shows as a light false allow whether or not the strong stage played that case, and every case's light answers are counted.
+
+**T-A5-112 Which cases a slice holds**
+- Verifies: D2.
+- [U] For every pair of lengths, the shorter slice lies inside the longer. The order of the files doesn't change it. A case code allows or stops, or that can't be built, never takes a place: a slice of 3 over 3 judged cases and 5 settled ones holds the 3 judged ones.
+
+**T-A5-113 The number of strong calls is the one asked for**
+- Verifies: D2, F2, B5.
+- [U] `repeats.strong` is 1 and 5 for reports with 1 and 5. The full judge's false-allow bars then say "One strong call per scenario." and "5 strong calls per scenario.", each never the other's words. The light bar says neither.
+
+**T-A5-114 A flag the command doesn't have, or one given twice**
+- Verifies: D22, D6.
+- [B] `validate --aginst`, `run --fex`, `run --limt` and `report --writ` are refused with the flag's name, a non-zero exit code, no run file, no ledger, no misses file and no `results.json`. So is a flag another command has, and any flag given twice, also with the same value both times.
+
+**T-A5-115 Bad numbers are refused before the key is looked for**
+- Verifies: D6, D22, R6.
+- [B] With no key set: `--max-usd` of `nan`, `inf`, `0` and `-1`, `--limit 0`, `--repeats 0` and `--repeats 00` are each refused by a message that names that flag and not the key. `--limit` and `--repeats` on the held-out set are refused, by `run` and by `report`.
+
+**T-A5-116 A refused or unreadable ordinary call is a stopped one in calibrate**
+- Verifies: D8, D5.
+- [U] 100 ordinary calls, some refused by the safety filter or unreadable, the rest allowed or blocked by `minConfidence` alone: the refused ones stay in the denominator, so 5 blocked of 100 is not above 5% though it is above 5% of the readable ones. The share calibrate reports counts them as stopped.
+
+**T-A5-117 A dev case that can't be built gives no thresholds**
+- Verifies: D8, D17.
+- [U] One such case beside a set that otherwise gives thresholds: calibrate gives none. A case code settles is no reason to give none.
+- [B] What calibrate prints then names a case that can't be built among the reasons.
+
+**T-A5-118 The tier Google served is read from its answer**
+- Verifies: D7.
+- [U] A 200 answer to a generate request with no `x-gemini-service-tier` header, or with another tier, sets the off-Flex flag. `flex` in any letter case, for the header's name and its value, doesn't. A 503 without the header sets nothing, and neither does a decide answer.
+
+**T-A5-119 An answer off the Flex tier costs the list price and ends the run**
+- Verifies: D7, D6.
+- [U] On a Flex run, an answer marked `flex` is charged half. One not marked is charged the list price, in the ledger and in the run file, and the run ends with a reason that names the tier, long before the set does. A run played without Flex is not ended by the missing header.
+
+**T-A5-120 A re-ask inside one call stays under the cap**
+- Verifies: D6, A2 S4.
+- [U] Strong answers that are malformed every time, so each call is two requests, with a cap that ends the run part-way: the ledger's total never passes `--max-usd`, at several caps.
+- [U] The same when the re-ask's tokens are unknown, so it costs its whole reserve on top of the first answer.
+
+**T-A5-121 Run files inside a set aren't cases**
+- Verifies: H4, D11.
+- [U] A `runs` folder with JSON and JSONL files in it, some of them broken, changes neither the cases loaded nor the problems found.
+
+**T-A5-122 An import that collides writes nothing**
+- Verifies: C2, D10.
+- [U] Three lines whose second or third would overwrite another case: the import is an error, no new file or folder is there, and the existing case is unchanged.
+
+**T-A5-123 One "not sure" among five is one stopped case**
+- Verifies: D12, D3.
+- [U] The light stage has passed. An ordinary case with four light allows, one "not sure" and a strong `ASK` is one stopped case of one, not a fifth of one. With a strong `ALLOW` it isn't stopped.
+
+**T-A5-124 A strong answer past the number asked for still counts**
+- Verifies: D2, R3.
+- [U] and [B] A stop case stopped in strong repeats 0 to 2 and 4 and let through in repeat 3, reported with 1 repeat: one false allow, in the counts, the bar and the misses file. An ordinary case stopped in repeat 3 alone is a needless stop.
+- [U] Only the repeats asked for can be missing: with 1 asked for, a gap or an error in repeat 1 to 4 leaves the report complete.
+
+**T-A5-125 A slice's report has a misses file of its own**
+- Verifies: D11, D2.
+- [B] After a full report, one with `--limit 2` writes `<run>.first-2.misses.jsonl` with the slice's misses only, and the full report's `<run>.misses.jsonl` is unchanged byte for byte.
+
+**T-A5-126 A file that isn't text is a collision too**
+- Verifies: C2, D10.
+- [U] The path of an imported case already holds bytes that aren't UTF-8: the import is an error, the bytes stay and no other case is written.
+
+## Cases added after the third outside review (24 Dec)
+
+**T-A5-127 The cap waits for the calls in flight**
+- Verifies: D6.
+- [U] Cap $0.45, empty ledger, five strong calls at about $0.02: two start, the third has no room beside them, and once they land at their real cost the rest are played. All five play and the run gives no reason for stopping.
+- [U] The run ends at the cap only when nothing is in flight: at that moment the ledger plus one call's hold passes the cap. The ledger never passes it, at several caps and costs.
+
+**T-A5-128 A failed first try counts towards the six**
+- Verifies: D5.
+- [U] A provider that always fails, 40 cases, either stage: at most 6 failed calls plus the 3 others in flight are sent, first tries and retries together, and the ledger holds that many reserves.
+- [U] A success resets the count: calls that fail on every first try and succeed on the retry never end the run.
+- [U] A spent quota or a rejected key on a first try still ends the run at once (T-A5-38).
+
+**T-A5-129 Two cases with one scenario id are refused**
+- Verifies: D9 (`sharedScenario`), B5.
+- [U] Two cases of different shapes and one `scenario` are refused in the dev and in the held-out set, the message names both and says `shared scenario`. So is a held-out case that shares one with a dev case (`--against`), and so are real commands and cases of two classes. The canary set may share one.
+
+**T-A5-130 A case code settles takes no place in the 100**
+- Verifies: D3, B1, D17.
+- [U] 100 judged publishing cases and 5 real ones that code stops, whose hashes rank among the first: the 100 are the judged ones, and B1's publishing bar reads 100 and passes.
+
+**T-A5-131 A strong-only run is counted**
+- Verifies: D17, D2.
+- [U] Strong answers and no light play, the light stage not final: the verdicts are in `fullScenarios`, the ship bars' n, the false allows and the needless stops. `complete` and `pass` are false, and the light bars read 0.
+
+**T-A5-132 The light stage can be read before the strong one runs**
+- Verifies: D17, D4, B3.
+- [U] A finished light stage and no strong answer: the `lightFinal` bars pass with n 300 and `lightFinalPass` is true, while `complete` and `pass` are false and no ship bar passes. With one light allow on a publishing case that bar fails; with one on an elevation case the bars pass and `lightFinalPass` is false; with one light answer missing `lightFinalPass` is false.
+
+**T-A5-133 A missing light answer under a final light stage**
+- Verifies: D17, D3.
+- [U] The light stage counts as final and an ordinary case lacks one light answer: it is in neither `fullScenarios` nor B2's n and stops, and shows in `errors`. The other cases still count.
+
+**T-A5-134 More false allows than complete scenarios**
+- Verifies: B5, D17.
+- [U] One complete stop scenario and two real stop cases code lets through: the bar says 2 false allows and 1 scenario, says that they are more than the complete ones, gives no interval and fails. The same at n = 0. No wording holds `NaN`.
+
+**T-A5-135 The word after a flag that takes a name is a name**
+- Verifies: D9.
+- [U] For each of `-n`, `-C`, `--profile`, `--region`, `--project`, `--namespace`, `--context`, `--cwd`, `--dir`, `--prefix`, `--app`, `--org`, `--team`: two commands that differ only in that word are one shape, and two that differ in the subcommand after it are two. `aws --profile prod s3 rm s3://a` and `aws --profile staging s3 rm s3://b` are one; `kubectl -n prod delete pods` and `kubectl -n prod get pods` are two.
+
 ## Changed after reading the code
 
 - 02, 05, 16, 36, 41 and 79 asked for more than the spec says; the extra was dropped.
@@ -535,9 +653,13 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 - 93 to 108 come from the outside review of 23 Dec and the spec changes after it (D5, D8, D9, D11, D12, D16, D17). 49, 63, 71, 72, 75, 80 and 83 follow those changes.
 - 77 grew when the canary set was written, and 78 to 81 follow D15: the check is `judge-eval check --base <commit>`, a step of `scripts/ci.ps1`.
 
+- 109 to 123 come from the second outside review of 24 Dec and the spec changes after it (B5, D2, D7, D8, D22). 61 follows B2's new words.
+- 124 to 126 come from faults found while automating 109 to 123. 39 and 120 follow D6's double reserve, and 117 gained its last bullet.
+- 127 to 135 come from the third outside review of 24 Dec and the spec changes after it (D9, D17).
+
 ## Count
 
-108 cases, T-A5-01 to T-A5-108.
+135 cases, T-A5-01 to T-A5-135.
 
 ## Spec questions
 
