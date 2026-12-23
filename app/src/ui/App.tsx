@@ -1,5 +1,5 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
@@ -67,7 +67,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return (
       <section className="chat">
         <div className="empty">
-          <h1>{DELETE_COPY.deleted}</h1>
+          <h1 tabIndex={-1}>{DELETE_COPY.deleted}</h1>
         </div>
       </section>
     );
@@ -78,7 +78,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
       <header className="chat-header">
         <div className="chat-header-inner">
           {onboarding ? (
-            <h1 className="chat-name">{ONBOARDING_COPY.chat}</h1>
+            <h1 className="chat-name" tabIndex={-1}>
+              {ONBOARDING_COPY.chat}
+            </h1>
           ) : (
             <h1 className="sr-only">
               <Escaped text={chatTitle(info)} oneLine />
@@ -192,6 +194,25 @@ export function App({ store }: { store: AppStore }) {
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
 
+  const [hidden, setHidden] = useState(false);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const focusLost = useRef(false);
+  const toggleSidebar = useRef(() => {
+    focusLost.current =
+      document.querySelector(".sidebar")?.contains(document.activeElement) ===
+      true;
+    setHidden((was) => !was);
+  }).current;
+  // UI-1 SB3: focus that was in the sidebar goes to the composer, or the view's heading.
+  useLayoutEffect(() => {
+    if (hidden && focusLost.current) {
+      document
+        .querySelector<HTMLElement>(".composer textarea, .main h1[tabindex]")
+        ?.focus();
+    }
+    focusLost.current = false;
+  }, [hidden]);
+
   const fromPage = useRef(false);
   const page = settings !== null || form !== null;
   useEffect(() => {
@@ -202,7 +223,7 @@ export function App({ store }: { store: AppStore }) {
     void store.start();
   }, [store]);
 
-  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads. Ctrl+S never opens the browser's own save (UI-1 SP4).
+  // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads. Ctrl+S never opens the browser's own save (UI-1 SP4). Ctrl+B hides or shows the sidebar (UI-1 SB1).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
@@ -214,6 +235,20 @@ export function App({ store }: { store: AppStore }) {
       ) {
         e.preventDefault();
         store.openLongestWaiting();
+        return;
+      }
+      if (
+        e.ctrlKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.metaKey &&
+        e.key.toLowerCase() === "b" &&
+        !e.isComposing
+      ) {
+        e.preventDefault();
+        if (!e.repeat && document.querySelector("dialog[open]") === null) {
+          toggleSidebar();
+        }
         return;
       }
       if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s") {
@@ -234,12 +269,18 @@ export function App({ store }: { store: AppStore }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store]);
+  }, [store, toggleSidebar]);
 
   return (
-    <div className="app">
+    <div className={hidden ? "app no-sidebar" : "app"}>
       <Announcer store={store} />
-      <Sidebar store={store} />
+      {!hidden && (
+        <Sidebar
+          store={store}
+          collapsed={collapsed}
+          setCollapsed={setCollapsed}
+        />
+      )}
       <main className="main">
         {connection === "reconnecting" && (
           <div className="banner">Reconnecting…</div>
@@ -299,7 +340,7 @@ export function App({ store }: { store: AppStore }) {
           <ChatPane store={store} chatId={open} />
         )}
       </main>
-      <StatusLine store={store} />
+      <StatusLine store={store} hidden={hidden} onToggle={toggleSidebar} />
       <ConnectionCards store={store} />
       <KeyCard store={store} />
       <ProjectAskCard store={store} />

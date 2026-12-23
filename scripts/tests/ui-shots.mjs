@@ -790,6 +790,30 @@ async function backLinesUp(page) {
   });
 }
 
+// UI-1 SB1 (U1-66): with the sidebar hidden the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
+function sidebarHidden(column) {
+  return async (page) => {
+    await page.keyboard.press("Control+b");
+    await page.waitForTimeout(200);
+    const wrong = await page.evaluate(() => {
+      const bad = [];
+      const wide = document.documentElement.clientWidth;
+      if (document.querySelector(".sidebar") !== null) {
+        bad.push("the sidebar is on the page");
+      }
+      const main = document.querySelector(".main").getBoundingClientRect();
+      if (main.left !== 0 || Math.abs(main.right - wide) > 1) {
+        bad.push(`main ${main.left} to ${main.right}, window ${wide}`);
+      }
+      if (document.documentElement.scrollWidth > wide) {
+        bad.push(`the page is ${document.documentElement.scrollWidth} wide`);
+      }
+      return bad;
+    });
+    return [...wrong, ...(await page.evaluate(oneColumn, column))];
+  };
+}
+
 // UI-1 MO3 (U1-27): text on top, mode left, Send right, one box; Shift+Tab on a button goes back.
 async function insideTheBox(page) {
   const wrong = await page.evaluate(() => {
@@ -1577,6 +1601,42 @@ const SHOTS = [
     h,
     steps: backLinesUp,
   })),
+  ...[720, 1000, 1440].flatMap((w) => [
+    {
+      name: `95-no-sidebar-chat-${w}`,
+      s: "chat",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".rows-inner",
+        parts: [".chat-header-inner", ".composer-box"],
+        bar: ".rows",
+      }),
+    },
+    {
+      name: `96-no-sidebar-settings-${w}`,
+      s: "settings",
+      w,
+      h: 800,
+      act: (page) => page.getByLabel("Completion criteria").fill("changed"),
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".settings-head-inner", ".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+    {
+      name: `97-no-sidebar-form-${w}`,
+      s: "form",
+      w,
+      h: 800,
+      steps: sidebarHidden({
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      }),
+    },
+  ]),
   ...[
     [1000, 700],
     [720, 480],

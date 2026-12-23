@@ -2045,18 +2045,35 @@ export class AppStore {
 
   // P2.6 P7, O9 V9: Ctrl+J opens the chat waiting longest and brings its card into view; nothing when none waits.
   openLongestWaiting(): void {
-    let best: string | null = null;
-    let bestAt = Infinity;
-    for (const { info } of Object.values(this.state.sidebar)) {
-      const at = this.waitingSince.get(info.chatId);
-      if (isWaiting(info) && at !== undefined && at < bestAt) {
-        best = info.chatId;
-        bestAt = at;
-      }
+    this.revealFirst(this.waitingChats());
+  }
+
+  // UI-1 SB5: the waiting chats but the one on screen.
+  waitingElsewhere(): string[] {
+    const { mainView, openChatId } = this.state;
+    const shown = mainView.kind === "chat" ? openChatId : null;
+    return this.waitingChats().filter((chatId) => chatId !== shown);
+  }
+
+  openWaitingElsewhere(): void {
+    this.revealFirst(this.waitingElsewhere());
+  }
+
+  private revealFirst([chatId]: string[]): void {
+    if (chatId !== undefined) {
+      this.reveal(chatId);
     }
-    if (best !== null) {
-      this.reveal(best);
-    }
+  }
+
+  // The longest-waiting chat first.
+  private waitingChats(): string[] {
+    const since = (chatId: string) => this.waitingSince.get(chatId) ?? Infinity;
+    return Object.values(this.state.sidebar)
+      .filter(
+        ({ info }) => isWaiting(info) && this.waitingSince.has(info.chatId),
+      )
+      .map(({ info }) => info.chatId)
+      .sort((a, b) => since(a) - since(b));
   }
 
   // A4 W4: a notification click opens its chat as Ctrl+J does; an answered or gone prompt opens nothing.
