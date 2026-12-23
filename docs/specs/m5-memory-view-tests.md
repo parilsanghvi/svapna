@@ -22,10 +22,12 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 | **M5-P1 (a)** | The strings of the appendix | Every assertion that cites an appendix id; 159 checks them all |
 | **Issue #254** | Escape goes back, as the Back button does | 97, 168 |
 | **DR2** | The memory's title stands between the delete dialog's two texts | 140, 147, 176 |
+| **HC6** | Accept stays off until every part of the list is on the page | 60, 194 |
+| **PB-24b** | A reference svapna couldn't check has words of its own on the card | 58 |
 
-TR-17, HC-33, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
+TR-17, HC-33, HC-34, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a row in "Spec questions" at the end. SQ47 and SQ48 are open. They wait for Paril, and their cases follow the spec as it is.
+**SQn** names a row in "Spec questions" at the end. None is open.
 
 ## Conventions used by every case
 
@@ -598,10 +600,10 @@ Every [A] case also checks, at its end:
 
 **T-M5-53 Show more reaches the last file**
 - Verifies: HC3, HC8, MX4, HC2, M5-A6.
-- [A] 1,000 files with `more: 1500`: HC-9#1 with 1,500 and HC-9b#1. A press sends `outsideChange { after: <the last path of the answer> }`, and its rows are added after the last row. A scope that goes on in the next part keeps its one label, and no row that was there moves, goes or shows twice. A third part ends it: the 2,500th file shows, and HC-9#1 and Show more are gone.
+- [A] 1,000 files with `more: 1500`: HC-9#1 with 1,500 and HC-9b#1. Accept is off with HC-34 until the third part is in (T-M5-194). A press sends `outsideChange { after: <the last path of the answer> }`, and its rows are added after the last row. A scope that goes on in the next part keeps its one label, and no row that was there moves, goes or shows twice. A third part ends it: the 2,500th file shows, and HC-9#1 and Show more are gone.
 - [A] `more: 1`: the singular.
 - [A] Two `unexpected` files and `unexpectedMore: 4`: HC-9#2 with 4, and no Show more for them.
-- [A] A part that fails leaves the rows and Show more, so it can be pressed again.
+- [A] A part that fails leaves the rows and Show more, so it can be pressed again. The second press sends the same `after`.
 - [A] A later part carrying another `live` or `last` is never added to the first: the card reads itself again with HC-21, as HC8 says, and no row of the first change stays beside one of the second (SQ2).
 - Runs: [A]. M5a.
 
@@ -631,14 +633,15 @@ Every [A] case also checks, at its end:
 - Runs: [A]. M5a.
 
 **T-M5-58 The check of the change**
-- Verifies: HC5, HC6, PB1, PB5, M5-A6.
-- [A] `checkOutside` is sent once, after the list is on screen, with the card's `live` and `last`. Meanwhile: HC-18, Accept INERT, Undo on. In every row below the first changes have been read. That the check doesn't wait for them is T-M5-192.
+- Verifies: HC5, HC6, PB1, PB2, PB5, M5-A6.
+- [A] `checkOutside` is sent once, after the list is on screen, with the card's `live` and `last`. Meanwhile: HC-18, Accept INERT, Undo on. In every row below the first changes have been read, and the list has `more: 0` unless the row says otherwise. That the check doesn't wait for them is T-M5-192.
 
   | Answer | Card | Accept |
   | --- | --- | --- |
   | no problems | HC-15 | on |
+  | no problems, with the list's `more` above 0 | no HC-15 | INERT, HC-34 |
   | two problems, `more: 3` | above the changes: HC-16, each starting with its title in quotation marks, ND-7 or its path, PB-60 with 3, Check again | INERT, HC-16 with the first problem and PB-60 with 4 (SQ42) |
-  | `codeRefNotFound`, unchecked by `timedOut`, as a git that hangs gives | the same, as a problem in PB-24's words, and no HC-17 | INERT, HC-16 with that problem |
+  | `codeRefNotFound`, unchecked by `timedOut`, as a git that hangs gives | the same, as a problem in PB-24b's words, never PB-24's, and no HC-17 | INERT, HC-16 with that problem in PB-24b's words |
   | `notReady`, `busy`, `secretsUnavailable` | HC-17 at the top of the card, in bold, and beside Accept, with Check again | on |
   | `outsideUnreadable { path }` | PB-86 with the path, no HC-17 | INERT, PB-86 |
   | `outsideUnreadable` with no `path` | PB-86b, with no `undefined` | INERT, PB-86b |
@@ -647,6 +650,7 @@ Every [A] case also checks, at its end:
   | `staleChange` | T-M5-63 | |
   | `notHeld` | the page as it now is | gone |
 
+- [A] PB-24b shows for every cause of an unchecked reference, and also when `checkFailed` answers a press of Accept. The other `codeRefNotFound` problems keep PB-20 to PB-23. The form keeps PB-24 (T-M5-123).
 - [A] "Check this change again" sends a new check with a new `checkId`, the same `live` and `last`, and HC-18 shows again.
 - [A] A problem about p1's `root`, which has no title, starts with ND-7, muted and with no quotation marks, in the list and beside Accept. Its path isn't there. One about a memory with no title starts with its path.
 - [A] Problems have no link to open a memory and none of PB3's buttons.
@@ -658,11 +662,11 @@ Every [A] case also checks, at its end:
 - Runs: [A]. M5a.
 
 **T-M5-60 Accept is off, and the card says why**
-- Verifies: HC6, LD8, MX5, M5-A6.
-- [A] INERT, with its line beside it: HC-10 while the list loads, and while one of the first 20 changes is read; LD-3 with LD-5 while one of them has failed (T-M5-170); PB-86 when any change was `outsideUnreadable` (T-M5-191); HC-18 while the check runs; HC-11 when the list couldn't be read; HC-12 when `capped`; HC-26 with one unexpected file; HC-16 with problems; HC-30 for `canAcknowledge: false` and nothing else.
-- [A] For every pair of these causes Accept is off, with at least one of the two lines beside it.
+- Verifies: HC6, HC8, LD8, MX5, M5-A6.
+- [A] INERT, with its line beside it: HC-10 while the list loads, and while one of the first 20 changes is read; LD-3 with LD-5 while one of them has failed (T-M5-170); PB-86 when any change was `outsideUnreadable` (T-M5-191); HC-18 while the check runs; HC-11 when the list couldn't be read; HC-12 when `capped`; HC-26 with one unexpected file; HC-16 with problems; HC-34 while the newest part of the list answered `more` above 0 (T-M5-194); HC-30 for `canAcknowledge: false` and nothing else.
+- [A] For every pair of these causes that can hold together, Accept is off with one line beside it, the first of: HC-11; HC-12; HC-26; PB-87, PB-86 or PB-86b; HC-16 with the first problem; HC-30; LD-3 with LD-5; HC-34; HC-10; HC-18. HC-34 is paired with HC-18, HC-10, LD-3 and HC-16 among them. When the first cause ends, the other's line takes its place.
+- [A] HC-21 stands above whichever line shows. HC-15 is on the page only while Accept is on.
 - [A] Its description is that line, not the one at the top of the page.
-- [A] `more` above 0 doesn't turn it off, before or after Show more (SQ23).
 - Runs: [A]. M5a.
 
 **T-M5-61 Accept**
@@ -1457,7 +1461,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-161 Review**
 - Verifies: MX7.
-- [R] Each PR lists its new strings by appendix id, and carries before and after screenshots from `scripts/tests/ui-shots.ps1`. TR-17, HC-33, LN-8, and any other string added after 19 Dec, are pointed out there for Paril's look.
+- [R] Each PR lists its new strings by appendix id, and carries before and after screenshots from `scripts/tests/ui-shots.ps1`. TR-17, HC-33, HC-34, LN-8, PB-24b, and any other string added after 19 Dec, are pointed out there for Paril's look.
 - [R] Before each PR opens, an agent that didn't write the code compares the real screens with the picture, for each state of "The picture's states" that the PR has, at 1000x700 and at the worst case.
 - Runs: [R]. Every PR.
 
@@ -1555,7 +1559,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-171 Where things stand on the card**
 - Verifies: LO2, HC2, HC5, HC6, HC7, HC8, LO5, M5-A6.
-- [A] In the order of the document: HC-1, HC-21 when it shows, HC-2, HC-3, HC-17 when it shows, the problems or the `unexpected` files, the changes, then the check's result or the reason, then Accept. After Accept the card has nothing but the Try again or Check again that goes with that line.
+- [A] In the order of the document: HC-1, HC-21 when it shows, HC-2, HC-3, HC-17 when it shows, the problems or the `unexpected` files, the changes, then the check's result or the reason, then Accept. HC-15 isn't there while HC-34 is. After Accept the card has nothing but the Try again or Check again that goes with that line.
 - [A] The bottom bar is a named group. On the card its name is HC-1, on UN's page UN-1, on a form the form's heading. It holds HC-20 and Undo; UN-13; or Save (Restore on a restore) and Discard changes, which stands apart at the far end.
 - [A] Eight problems: five, then HC-9b#1. PB-60 beside it says 3. A press shows all eight and sends nothing. With `more: 7`, PB-60 with 7 then stands after them, and beside Accept it says 14 all the time.
 - [B] At 1000x700, with the card scrolled to its fourth change: problems arrive, and that change doesn't move on the screen.
@@ -1658,7 +1662,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-184 The number of presses**
 - Verifies: PG1, HC7, M5-A1, M5-A6, M5-A9.
-- [A] From c2, counting every press of a button, a row, a branch or a menu item, and not the typing or the clicks into a box: read U1, 2; read U2, under the closed `Writing`, 3; correct U1's summary, 4; add a user memory with a title, summary and hint, 3; delete U1, 5; undo an outside change, 3; accept one, 2, or 3 with HC-33.
+- [A] From c2, counting every press of a button, a row, a branch or a menu item, and not the typing or the clicks into a box: read U1, 2; read U2, under the closed `Writing`, 3; correct U1's summary, 4; add a user memory with a title, summary and hint, 3; delete U1, 5; undo an outside change, 3; accept one, 2, or 3 with HC-33. A change of 2,500 files takes two presses more.
 - Runs: [A]. M5a, M5b.
 
 **T-M5-185 One column, one primary button, and red**
@@ -1707,7 +1711,7 @@ Every [A] case also checks, at its end:
 **T-M5-191 A change that can't be read at all**
 - Verifies: HC4, HC6, HC7, HC8, PB5, M5-A6.
 - [A] The check has passed, and the fifth of the first 20 answers `outsideUnreadable` with its path: its row shows PB-86 with the path, with no LD-3 and no LD-5, and the sixth is read. When the rest are in: Accept INERT, with PB-86 and no LD-5 beside it. Undo is on.
-- [A] The fifth so, and the seventh with `busy`: LD-5 beside Accept reads the seventh again and not the fifth. When that works, LD-5 goes, and Accept stays INERT with PB-86.
+- [A] The fifth so, and the seventh with `busy`: beside Accept stands PB-86 alone, with no LD-3 and no LD-5. LD-5 in the seventh's row reads that one again and not the fifth. When that works, Accept stays INERT with PB-86.
 - [A] The 23rd change, opened by the user while Accept is on, answers the same: Accept is INERT with PB-86 beside it. So does one that Show more added.
 - [A] Closing and opening that row doesn't turn Accept on, nor does Check this change again where HC-17 offers it. A new HELD at CY does, once its first 20 changes are read and its check has passed.
 - Runs: [A]. M5a.
@@ -1715,7 +1719,7 @@ Every [A] case also checks, at its end:
 **T-M5-192 The check doesn't wait for the changes**
 - Verifies: HC5, HC6, M5-A6.
 - [A] With the first `outsideFile` held: `memory.checkOutside` has been sent, once, after the list was on screen. With the list held, neither is sent.
-- [A] The check answers with no problems first: HC-15 shows, and Accept stays INERT with HC-10 until the 20 are in. The changes are in first: INERT with HC-18 until the check answers.
+- [A] The check answers with no problems first: Accept stays INERT with HC-10 and no HC-15 until the 20 are in, and then HC-15 shows. The changes are in first: INERT with HC-18 until the check answers.
 - [A] Problems that arrive while the changes are being read show at once, and the reading goes on.
 - [A] A first answer with `cut: true` counts as read, with HC-23 in its row, as do `binary` and `lineEndingsOnly`. With all 20 cut, Accept is on.
 - [A] Show more of this change, held, and then failed with `busy`: Accept stays on. When it answers `outsideUnreadable`: Accept INERT with PB-86 beside it, until the change moves.
@@ -1736,6 +1740,18 @@ Every [A] case also checks, at its end:
 - [A] A1, which still exists, opened from p1's list, then an older version from its page, then Restore: A1's page opens. One Back shows p1's list, not the form, the version or A1's page again. With A1 opened through a link on H1's page, one Back shows H1's page.
 - [A] Escape does the same as Back in each row.
 - Runs: [A]. M5b.
+
+**T-M5-194 Accept waits for the whole list**
+- Verifies: HC6, HC3, HC8, MX1, MX4, M5-A6.
+- [A] 1,000 files with `more: 1500`, the first 20 read and the check passed: Accept INERT with HC-34 beside it, no HC-15, and Undo on. A press on Accept sends nothing.
+- [A] Show more, held: Show more is off, a second press sends nothing, and Accept is still INERT with HC-34. The second part answers `more: 500`: still INERT, with HC-34. The third answers `more: 0`: HC-34 goes, HC-15 shows and Accept is on, with none of the rows after the first 20 opened. One press sends one `memory.acknowledge` with the card's `live` and `last`.
+- [A] The third part fails, with `notReady`, `busy` and -32603 in turn: LD-3 shows beside Show more, and Accept stays INERT with HC-34 and no LD-5 beside it. Every row, Show more and Undo stay. Nothing is asked for again without a press. Show more pressed again reads that part, LD-3 goes, and Accept is on.
+- [A] The connection drops while a part is being read: Accept is off. After the reconnect the card is read afresh, and HC-34 stands until its last part is in.
+- [A] `more: 0` in the last part doesn't lift another cause: a failed change of the first 20, a running check or problems keep Accept off, with the line T-M5-60 gives.
+- [A] The parts are one change: `memory.checkOutside` isn't sent again for a new part.
+- [A] A later part with another `live` or `last`: the card starts again from the first part (T-M5-53), and HC-34 follows the new list's `more`: with `more: 0` it goes, and with 500 it stays.
+- [A] A part is being read when HELD at CY comes. Its answer, arriving before or after the new list, adds no row and changes no line.
+- Runs: [A]. M5a.
 
 ### The picture's states
 
@@ -1759,7 +1775,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | The card: the check couldn't run | M5a | 58, 171 |
 | The card: the change moved | M5a | 63, 171 |
 | The card: one change couldn't be read | M5a | 169, 170, 191 |
-| The card: files that don't belong, and 1,000 changes | M5a | 52, 53, 60 |
+| The card: files that don't belong, and 1,000 changes | M5a | 52, 53, 60, 194 |
 | The card: something svapna can't read, with nothing accepted yet | M5a | 66 |
 | The card: a list of changes, with nothing accepted yet | M5a | 67, 172 |
 | The undo dialog | M5a | 62, 96, 187, 188 |
@@ -1783,7 +1799,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 
 ## Coverage
 
-193 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
+194 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
 
 | Rule | Cases |
 | --- | --- |
@@ -1842,12 +1858,12 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | DL4 | 49 |
 | HC1 | 26, 51 |
 | HC2 | 52, 53, 171 |
-| HC3 | 53, 54, 56, 160 |
+| HC3 | 53, 54, 56, 160, 194 |
 | HC4 | 55, 56, 57, 102, 169, 173, 191 |
 | HC5 | 58, 59, 171, 192 |
-| HC6 | 54, 58, 60, 61, 170, 171, 191, 192 |
+| HC6 | 54, 58, 60, 61, 170, 171, 191, 192, 194 |
 | HC7 | 62, 65, 66, 67, 171, 172, 184, 187, 191 |
-| HC8 | 53, 61, 63, 64, 171, 191 |
+| HC8 | 53, 60, 61, 63, 64, 171, 191, 194 |
 | HC9 | 65, 66, 172 |
 | HC10 | 51, 67, 172 |
 | UN1 | 69, 70, 129 |
@@ -1882,7 +1898,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | FM8 | 61, 106, 118, 119, 137, 165 |
 | FM9 | 68, 120, 137, 145 |
 | PB1 | 58, 70, 99, 123, 124, 132, 134, 152, 160, 182 |
-| PB2 | 123, 129 |
+| PB2 | 58, 123, 129 |
 | PB3 | 125, 126, 152 |
 | PB4 | 127, 147, 176 |
 | PB5 | 19, 35, 43, 58, 61, 75, 111, 116, 117, 128, 129, 138, 146, 150, 191 |
@@ -1905,10 +1921,10 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | TL3 | 155 |
 | TL4 | 156 |
 | TL5 | 157, 158 |
-| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164 |
+| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164, 194 |
 | MX2 | 76, 77, 92, 127 |
 | MX3 | 76, 83, 85, 88, 92 |
-| MX4 | 14, 23, 45, 53, 56, 79, 82, 144, 170, 173, 174, 175, 186 |
+| MX4 | 14, 23, 45, 53, 56, 79, 82, 144, 170, 173, 174, 175, 186, 194 |
 | MX5 | 54, 60 |
 | MX6 | 17, 22, 97, 112, 116, 118, 120, 122, 124, 150, 162, 164, 181 |
 | MX7 | 129, 159, 161 |
@@ -1919,7 +1935,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | M5-A3 | 31, 32, 33, 36, 93, 94 |
 | M5-A4 | 76, 77, 78, 80, 81, 83, 84, 85, 86, 87, 89, 90, 190 |
 | M5-A5 | 39, 41, 42, 44, 46, 47 |
-| M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67, 169, 170, 171, 172, 173, 184, 191, 192 |
+| M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67, 169, 170, 171, 172, 173, 184, 191, 192, 194 |
 | M5-A7 | 25, 28, 69, 70, 71, 73, 74, 98 |
 | M5-A8 | 27 |
 | M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164, 176, 184 |
@@ -1939,7 +1955,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 
 ### Ruled
 
-By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, SQ29 to SQ46 and SQ49 to SQ51 on 23 Dec 2026. All are on Paril's veto list.
+By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, SQ29 to SQ46 and SQ49 to SQ51 on 23 Dec 2026. All of these are on Paril's veto list. SQ47 and SQ48 are his own answers of 23 Dec 2026.
 
 | | Ruling | Cases |
 | --- | --- | --- |
@@ -1965,7 +1981,7 @@ By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, S
 | SQ20 | A kind the user hasn't picked follows Where | 104 |
 | SQ21 | Once the user has left the form, the new page doesn't open | 106 |
 | SQ22 | An outside version opens as written, and the user can switch when ES5 allows it | 46 |
-| SQ23 | `more` above 0 doesn't turn Accept off | 60 |
+| SQ23 | `more` above 0 turns Accept off (SQ47) | 60, 194 |
 | SQ24 | Divider links work while `starting` (LD-2) and while disconnected (LD6) | 158 |
 | SQ25 | Times are local, as the chat's dividers show them | 44 to 46, 49 |
 | SQ26 | "Unsaved drafts" shows in every state, also where no list is drawn, and there it lists every draft of the scope. An Add draft with a blank title is named by TR-17 | 162 |
@@ -1989,17 +2005,10 @@ By the thread's reviewer, and applied in the spec: SQ1 to SQ28 on 19 Dec 2026, S
 | SQ44 | Only boxes that take typed text hold Escape back. On a radio button, a checkbox or a button it goes back | 97 |
 | SQ45 | TR-2 stands under the heading of a form of the user scope | 179 |
 | SQ46 | HC-33 shows only while an Accept button, on or off, is on the card and out of view | 66, 67, 172 |
+| SQ47 | Accept stays off, with HC-34, until every part of the list is on the page. Changes after the first 20 needn't be opened. When several causes hold, one line shows, in HC6's order | 53, 58, 60, 171, 194 |
+| SQ48 | On the card an unchecked reference has PB-24b's words. The form keeps PB-24 | 58 |
 | SQ49 | In "Unsaved drafts" the name of SQ38 holds above a list too | 162 |
 | SQ50 | After restoring an older version of a memory that still exists, Back goes to where that memory's page was opened from | 193 |
 | SQ51 | A later part of one change turns Accept off only when it answers `outsideUnreadable` | 192 |
-
-### Open
-
-Both wait for Paril.
-
-| | What is open | Cases |
-| --- | --- | --- |
-| SQ47 | Whether Accept stays off until every changed file is listed. The spec and the cases have it on while `more` is above 0 (HC6, SQ23) | 60 |
-| SQ48 | Whether PB-24 gets words of its own on the card, where nothing is saved and nothing can be removed. The case uses PB-24 as it is | 58 |
 
 From M1's questions, **Q42:** a history entry whose commit is too large has no time, and shows ND-52 alone (T-M5-44).
