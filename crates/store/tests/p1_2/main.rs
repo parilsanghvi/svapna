@@ -9,6 +9,7 @@ mod crash;
 mod git_seams;
 mod ids;
 mod jsonl;
+mod local_check;
 mod locks;
 mod o1;
 mod o2;

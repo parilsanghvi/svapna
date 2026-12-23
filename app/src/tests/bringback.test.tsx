@@ -159,6 +159,23 @@ describe("P2.8 task divider", () => {
     expect(lines.size).toBe(REASONS.length);
   });
 
+  test("T-P2.2-128 a task held because the checkout isn't local names the reason and stays in the private copy", async () => {
+    await chat([
+      finished("t1", "done"),
+      {
+        type: "taskBringBackHeld",
+        taskIds: ["t1"],
+        reason: "checkoutNotReady",
+        paths: [],
+        detail: "this project's git data leads somewhere svapna doesn't follow",
+      },
+    ]);
+    expect(text(".task-bring-back.held p")).toBe(
+      `Couldn't bring this task's changes into ${FOLDER}: the folder isn't ready: this project's git data leads somewhere svapna doesn't follow. They're safe in the private copy.`,
+    );
+    expect(buttons("Bring back now")).toHaveLength(1);
+  });
+
   test("T-P2.8-34 e, f: the button sends task.bringBack once and waits; errors show readable copy; a later event replaces the line", async () => {
     const s = await chat([
       finished("t1", "done"),

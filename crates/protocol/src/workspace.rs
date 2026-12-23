@@ -149,6 +149,8 @@ pub enum ReadOnlyReason {
     GitMissing,
     /// git refused the repo (P1.2 S28).
     GitRefused,
+    /// Its git data leads somewhere svapna doesn't follow (P1.2 S28).
+    NotLocal,
     /// git is older than the minimum version (G8).
     GitTooOld,
     /// The checkout is mid-merge, mid-rebase, mid-cherry-pick or mid-revert, or has unmerged entries.

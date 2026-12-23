@@ -462,9 +462,9 @@ These steps run once at daemon start, in this order, and again on `recheck()`. T
 
   A cut before the rename leaves only a leftover folder, which K2 removes. A cut after the rename is handled by K3.
 - **K5 Inside the repo.** G5 checks 3 to 5.
-- **K6 Stale locks** (A7, P-S3, P-S19). Once K5 has passed, delete any `*.lock` under `refs/`, `packed-refs.lock`, `packed-refs.new` and `gc.pid`, each as a file and never through a link.
+- **K6 Stale locks** (A7, P-S3, P-S19). Once K5 has passed, delete any `*.lock` under `refs/`, `packed-refs.lock`, `packed-refs.new`, `gc.pid` and `gc.pid.lock`, each as a file and never through a link.
   - **When.** At start, and under the exclusive lock after any Memory-mode call that was killed, once its job is gone.
-  - **Why each matters** (M0-K K1.8, K1.9). `refs/heads/live.lock` blocks writes. `packed-refs.lock` blocks `pack-refs` and `gc`. A `gc.pid` naming a live process id, which may be a reused one, makes `gc` refuse. A `packed-refs.new` left by a killed `pack-refs` or `gc` makes the next `gc` fail; `packed-refs` itself is whole, since git only replaces it by a rename (MR30).
+  - **Why each matters** (M0-K K1.8, K1.9). `refs/heads/live.lock` blocks writes. `packed-refs.lock` blocks `pack-refs` and `gc`. A `gc.pid` naming a live process id, which may be a reused one, makes `gc` refuse. A `packed-refs.new` left by a killed `pack-refs` or `gc` makes the next `gc` fail; `packed-refs` itself is whole, since git only replaces it by a rename (MR30). A `gc.pid.lock` left by a `gc` killed as it starts makes every later `gc` fail (MR37).
   - **Why removal is safe.** Memory-mode processes run in kill-on-close jobs, and one daemon owns a home (G3), so no svapna git process can still be holding them.
   - **Reader.** E1 starts after this step.
 - **K7 Pending repair** (A7). This runs when a usable state file has a `pending` entry.
@@ -757,7 +757,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - A damaged state file with a repo whose `live` holds content gives `held` with no `last`.
   - A repo with a state file of `v: 2` gives `unavailable { newerFormat }` naming the state file; the file's bytes are unchanged; acknowledge and revert are refused with `unavailable`; `can_start_fresh` is true, and after `start_fresh()` the `v: 2` file is in `memory.broken-*` byte for byte.
   - A trusted commit holding a symlink, a file at `user/notes.txt` and a file with mode `100755` gives `startCheckFailed` with three `invalidPath` problems, and the hook ran once.
-  - Stale `live.lock`, other `refs/**.lock`, `packed-refs.lock`, `packed-refs.new` and `gc.pid` are removed, and a write, `pack-refs` and `gc` then succeed.
+  - Stale `live.lock`, other `refs/**.lock`, `packed-refs.lock`, `packed-refs.new`, `gc.pid` and `gc.pid.lock` are removed, and a write, `pack-refs` and `gc` then succeed.
   - A `live` equal to `last` that fails the start check gives `startCheckFailed`, with parse errors listed. A newer `v` in the trusted commit gives `newerFormat`.
   - `recheck()` after the fault is removed gives `ok` without a restart. After `gitMissing`, `recheck` with a git path gives `ok` (MR17).
   - The listener given to `open` gets the first status once, when K ends, and none before it (MR16).
@@ -986,6 +986,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **MR32** A check that was given up says so, with the read's own error (X3a).
 - **MR35** After a `gc` that exits with an error, each rejected ref is tested, and those whose commit can't be read whole are dropped; then `gc` runs once more. Kept refs and `live` are never dropped, and a slow or cancelled test drops nothing (H3; M1-P5 (b), Paril 22 Dec).
 - **MR36** `read_tree` of a commit that isn't trusted lists an unreadable file with no size; the trusted commit is unchanged (E2, E4; M4 OC1).
+- **MR37** K6 also removes `gc.pid.lock` (K6).
 
 ### Carried from earlier reviews (on Paril's veto list)
 

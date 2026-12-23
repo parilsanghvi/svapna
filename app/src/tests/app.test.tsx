@@ -675,6 +675,28 @@ describe("new chat and the project card (S3, A9)", () => {
     expect(missing).not.toBe(refused);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  test("T-P2.2-128 a folder that isn't local gets its own one-line notice", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [chatInfo("c1"), chatInfo("c2")];
+    });
+    await push(s, [
+      note("project.warning", {
+        folder: "C:\\work\\c1-folder",
+        state: "notLocal",
+      }),
+    ]);
+    await openChat(s, "c1");
+    expect(
+      document.querySelector(".chat-header .header-notice")?.textContent,
+    ).toBe(
+      "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
+    );
+    expect(document.body.textContent).not.toMatch(/initialise git/i);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await openChat(s, "c2");
+    expect(document.querySelector(".chat-header .header-notice")).toBeNull();
+  });
 });
 
 describe("key card (S8, N3, A6)", () => {
