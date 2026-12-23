@@ -117,11 +117,7 @@ impl JobCommand {
         if !program.is_absolute() {
             return Err(refused("the program is not an absolute path"));
         }
-        // Windows runs these through cmd.exe, which reads the arguments by other rules.
-        if program
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
-        {
+        if is_batch_file(program) {
             return Err(refused("batch files are not started"));
         }
         let application = wide(no_nul(program.as_os_str())?);
@@ -261,6 +257,14 @@ fn output(stdio: &Stdio) -> io::Result<(OwnedHandle, Option<File>)> {
 
 fn refused(why: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, why)
+}
+
+/// Whether Windows would run `program` through `cmd.exe`, which reads the arguments by other rules; trailing dots and spaces don't change that.
+fn is_batch_file(program: &Path) -> bool {
+    let text = program.as_os_str().to_string_lossy();
+    Path::new(text.trim_end_matches(['.', ' ']))
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
 }
 
 fn no_nul(text: &OsStr) -> io::Result<&OsStr> {

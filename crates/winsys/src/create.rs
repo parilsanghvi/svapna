@@ -262,5 +262,14 @@ pub(crate) fn environment_block(vars: &[(OsString, OsString)]) -> Vec<u16> {
 
 /// A variable name in the form two spellings of it share.
 pub(crate) fn env_key(name: &OsStr) -> String {
-    name.to_string_lossy().to_uppercase()
+    name.to_string_lossy()
+        .chars()
+        .map(|c| {
+            let mut upper = c.to_uppercase();
+            match (upper.next(), upper.next()) {
+                (Some(one), None) => one,
+                _ => c,
+            }
+        })
+        .collect()
 }
