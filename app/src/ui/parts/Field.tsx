@@ -1,8 +1,8 @@
-// The settings page's fields, each with its error line and an escaped copy of a value that holds hidden characters (O9 E3, S8).
-import { useId, useLayoutEffect, useRef } from "react";
-import { SETTINGS_COPY } from "../model/copy";
-import { escapePieces } from "../model/escape";
-import { Escaped } from "./AskCard";
+// The fields (UI-3 SP1), each with its error line and an escaped copy of a value that holds hidden characters (O9 E3, S8).
+import { type ReactNode, type Ref, useId } from "react";
+import { SETTINGS_COPY } from "../../model/copy";
+import { escapePieces } from "../../model/escape";
+import { Escaped } from "../AskCard";
 
 function Hidden({ text, oneLine }: { text: string; oneLine: boolean }) {
   if (!escapePieces(text, oneLine).some((p) => "escape" in p)) {
@@ -24,6 +24,10 @@ export function FieldError({ id, text }: { id?: string; text: string | null }) {
   );
 }
 
+function Help({ children }: { children: ReactNode }) {
+  return children === undefined ? null : <div className="help">{children}</div>;
+}
+
 // `oneLine` is a one-row textarea, not an input, because an input drops a pasted line break unseen.
 export function TextField({
   label,
@@ -31,6 +35,8 @@ export function TextField({
   oneLine = true,
   value,
   error,
+  count,
+  help,
   focusKey,
   onChange,
   onEnter,
@@ -40,6 +46,8 @@ export function TextField({
   oneLine?: boolean;
   value: string;
   error: string | null;
+  count?: string;
+  help?: ReactNode;
   focusKey?: string;
   onChange: (value: string) => void;
   onEnter?: () => void;
@@ -74,6 +82,8 @@ export function TextField({
       />
       <Hidden text={value} oneLine={oneLine} />
       <FieldError id={`${id}-error`} text={error} />
+      {count !== undefined && <div className="help count">{count}</div>}
+      <Help>{help}</Help>
     </div>
   );
 }
@@ -85,6 +95,7 @@ export function NumberField({
   min,
   max,
   error,
+  help,
   onChange,
 }: {
   label: string;
@@ -92,6 +103,7 @@ export function NumberField({
   min: number;
   max: number;
   error: string | null;
+  help?: ReactNode;
   onChange: (value: number) => void;
 }) {
   const id = useId();
@@ -114,6 +126,7 @@ export function NumberField({
         }}
       />
       <FieldError id={`${id}-error`} text={error} />
+      <Help>{help}</Help>
     </div>
   );
 }
@@ -123,12 +136,14 @@ export function Choice<T extends string>({
   options,
   value,
   error = null,
+  help,
   onPick,
 }: {
   label: string;
   options: { value: T; label: string; disabled?: boolean }[];
   value: T;
   error?: string | null;
+  help?: ReactNode;
   onPick: (value: T) => void;
 }) {
   const name = useId();
@@ -152,34 +167,50 @@ export function Choice<T extends string>({
         ))}
       </div>
       <FieldError text={error} />
+      <Help>{help}</Help>
     </fieldset>
   );
 }
 
-// U5: after a list row is added, moved or removed, focus goes to the first of these keys that is there and enabled.
-export function useRowFocus(): [
-  React.RefObject<HTMLDivElement | null>,
-  (...keys: string[]) => void,
-] {
-  const list = useRef<HTMLDivElement>(null);
-  const wanted = useRef<string[]>([]);
-  useLayoutEffect(() => {
-    const keys = wanted.current;
-    wanted.current = [];
-    for (const key of keys) {
-      const el = list.current?.querySelector<HTMLElement>(
-        `[data-focus="${key}"]:enabled`,
-      );
-      if (el != null) {
-        el.focus();
-        return;
-      }
-    }
-  });
-  return [
-    list,
-    (...keys) => {
-      wanted.current = keys;
-    },
-  ];
+export function Tick({
+  checked,
+  onChange,
+  children,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <label className="tick">
+      <input type="checkbox" checked={checked} onChange={onChange} />
+      {children}
+    </label>
+  );
+}
+
+// Several fields or entries under one group heading.
+export function FieldGroup({
+  title,
+  help,
+  action,
+  ref,
+  children,
+}: {
+  title: string;
+  help?: string | undefined;
+  action?: ReactNode;
+  ref?: Ref<HTMLDivElement>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="field-group" ref={ref} role="group" aria-label={title}>
+      <div className="field-head">
+        <h3>{title}</h3>
+        {action}
+      </div>
+      <Help>{help}</Help>
+      {children}
+    </div>
+  );
 }

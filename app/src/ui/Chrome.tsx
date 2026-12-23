@@ -20,7 +20,6 @@ import { HeldConfigLine } from "./HeldConfig";
 import { Menu } from "./Menu";
 
 const STATE_LABEL: Record<string, string> = {
-  idle: "idle",
   running: "working",
   stopped: "stopped",
   interrupted: "resuming",
@@ -196,7 +195,15 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
   return groups.sort((a, b) => b.latest.localeCompare(a.latest));
 }
 
-export function Sidebar({ store }: { store: AppStore }) {
+export function Sidebar({
+  store,
+  collapsed,
+  setCollapsed,
+}: {
+  store: AppStore;
+  collapsed: ReadonlySet<string>;
+  setCollapsed: (collapsed: ReadonlySet<string>) => void;
+}) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
@@ -206,7 +213,6 @@ export function Sidebar({ store }: { store: AppStore }) {
   const [menu, setMenu] = useState<{ chatId: string; from: MenuFrom } | null>(
     null,
   );
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [now, setNow] = useState(() => Date.now());
   // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
   useEffect(() => {
@@ -349,9 +355,11 @@ export function Sidebar({ store }: { store: AppStore }) {
                                 {CARD_COPY.badge}
                               </span>
                             ) : (
-                              <span className={`state ${info.state}`}>
-                                {STATE_LABEL[info.state] ?? info.state}
-                              </span>
+                              info.state !== "idle" && (
+                                <span className={`state ${info.state}`}>
+                                  {STATE_LABEL[info.state] ?? info.state}
+                                </span>
+                              )
                             )}
                           </span>
                         </button>
@@ -501,7 +509,15 @@ const CONNECTION_LABEL: Record<string, string> = {
   quit: "Quitting",
 };
 
-export function StatusLine({ store }: { store: AppStore }) {
+export function StatusLine({
+  store,
+  hidden,
+  onToggle,
+}: {
+  store: AppStore;
+  hidden: boolean;
+  onToggle: () => void;
+}) {
   const connection = useAppState(store, (s) => s.connection);
   const daemon = useAppState(store, (s) => s.daemon);
   const usage = useAppState(store, (s) => s.usage);
@@ -514,11 +530,32 @@ export function StatusLine({ store }: { store: AppStore }) {
   );
   const rules = useAppState(store, (s) => s.rules);
   const configs = useAppState(store, (s) => s.projectConfigs);
+  const waiting = useAppState(store, () => store.waitingElsewhere().length);
   const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   return (
     <footer className="statusbar">
       <div className="status-line">
+        <button
+          type="button"
+          className="sidebar-toggle ghost"
+          aria-label={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
+          title={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
+          onClick={onToggle}
+        >
+          ◧
+        </button>
+        {hidden && waiting > 0 && (
+          <button
+            type="button"
+            className="waiting-chats ghost"
+            onClick={() => {
+              store.openWaitingElsewhere();
+            }}
+          >
+            {SIDEBAR_COPY.waiting(waiting)}
+          </button>
+        )}
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
         </span>
