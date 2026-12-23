@@ -527,8 +527,8 @@ Every [I] case also checks:
 
 **T-M4-63 What changed**
 - Verifies: OC1, Q20, P-S6, M4-A5 (first sentence).
-- Steps: an outside commit on MV that adds a memory to PB, removes A4, changes A2's body, changes PA's root, adds a tombstone, adds a file in PA's `bench/`, and adds `README.md` at the top. `outsideChange {}`.
-- Expect: `last` and `live` as M1 has them. `files` sorted by path, one entry per path that differs and no other, with `change` and `what` right (`memory`, `root`, `deletedEntry`, `bench`), `scope` and `id` read from the path. The changed and added ones carry the title from `live`; the removed one the title from `last`; a root has no title. `unexpected` is `[{ path: "README.md", cut: false }]`. `more` and `unexpectedMore` are 0, and `capped` is absent.
+- Steps: an outside commit on MV that adds a memory to PB, removes A4, changes A2's body, changes PA's root, changes the bodies of U1 and U3, adds a tombstone, adds a file in PA's `bench/`, and adds `README.md` at the top. `outsideChange {}`.
+- Expect: `last` and `live` as M1 has them. `files` has the two user files first, then the projects' files, each part by path: one entry per path that differs and no other, with `change` and `what` right (`memory`, `root`, `deletedEntry`, `bench`), `scope` and `id` read from the path. The changed and added ones carry the title from `live`; the removed one the title from `last`; a root has no title. `unexpected` is `[{ path: "README.md", cut: false }]`. `more` and `unexpectedMore` are 0, and `capped` is absent.
 - Runs: [I], PR1.
 
 **T-M4-64 Needs a hold, looked at afresh**
@@ -539,8 +539,8 @@ Every [I] case also checks:
 
 **T-M4-65 A thousand files and the rest**
 - Verifies: OC1 (`after`, `more`), M4-4, M4-A5 (1,001 files), XN9.
-- Rows: 1,000, 1,001 and 2,500 changed files; `after` a file in the middle; `after` the last path.
-- Expect: `more` is 0, 1 and 1,500 on the first call. Following `after` with the last path of each answer reaches every file once, in path order, and the last answer has `more` 0. After the last path, an empty list.
+- Rows: 1,000 and 1,001 changed files, 3 of them the user's; 2,500 changed files, 1,200 of them the user's. For each, `after` the first user path, the last user path, the first project path, the 500th path and the last path.
+- Expect: `more` is 0, 1 and 1,500 on the first call. Following `after` with the last path of each answer reaches every file once, the user scope's first and then the projects', each by path, and the last answer has `more` 0. The first call holds every user file of the first two rows, and only user files in the third. Each `after` gives the next 1,000 files of that same order, with `more` the number still left; after a project path there is no user file. After the last path, an empty list.
 - Runs: [I], PR1.
 
 **T-M4-66 Which titles are sent**
