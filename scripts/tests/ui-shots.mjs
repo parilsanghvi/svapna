@@ -70,6 +70,9 @@ const SHOTS = [
   { name: "48-review-loaded", s: "review-open", w: 1440, h: 1300 },
   { name: "49-review-one-failed", s: "review-failed", w: 1440, h: 1300 },
   { name: "50-review-left-out", s: "review-left-out", w: 1440, h: 1300 },
+  { name: "51-long-small", s: "long", w: 720, h: 480 },
+  { name: "52-long-narrow", s: "long", w: 1000, h: 800 },
+  { name: "53-long", s: "long", w: 1440, h: 900 },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
