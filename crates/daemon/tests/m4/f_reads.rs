@@ -113,7 +113,9 @@ async fn t48_which_commit() {
     for (method, params) in [
         ("node", a4.clone()),
         ("history", a4.clone()),
-        ("version", with_commit(a4, &live)),
+        ("version", with_commit(a4.clone(), &live)),
+        ("deletePreview", a4.clone()),
+        ("restorePreview", a4),
     ] {
         assert_eq!(a.no(method, params).await, unknown(), "{method}");
     }

@@ -420,7 +420,7 @@ async fn t67_t134_no_list_no_titles() {
 }
 
 /// A commit over one of the caps, or just under it.
-fn capped_commit(lab: &Lab, label: &str) -> CommitId {
+pub fn capped_commit(lab: &Lab, label: &str) -> CommitId {
     let blob = lab.object("blob", b"x\n");
     let under = |names: &[String]| {
         let list: Vec<_> = names

@@ -201,13 +201,18 @@ pub fn folder_of(project: &str) -> String {
     format!(r"C:\work\{}", &project[..2])
 }
 
-/// A project's record.
+/// The record of a project that is no git repo.
 pub fn record_project(lab: &Lab, project: &str) {
+    record_at(lab, project, &[], &folder_of(project));
+}
+
+/// A project's record, with its repo's first commits and its folder.
+pub fn record_at(lab: &Lab, project: &str, roots: &[&str], folder: &str) {
     let record = json!({
         "v": 1,
         "projectId": project,
-        "rootCommits": [],
-        "lastKnownPath": folder_of(project),
+        "rootCommits": roots,
+        "lastKnownPath": folder,
         "createdAt": "2026-12-18T09:00:00Z",
     });
     let file = lab.home.join("projects").join(format!("{project}.json"));

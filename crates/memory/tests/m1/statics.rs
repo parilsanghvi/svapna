@@ -118,6 +118,7 @@ fn t182_what_the_reader_offers() {
     let reads = [
         "trusted_commit",
         "read_tree",
+        "tree_view",
         "read_node",
         "read_bench",
         "read_tombstones",

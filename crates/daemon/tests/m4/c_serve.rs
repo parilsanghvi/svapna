@@ -35,6 +35,23 @@ fn all_methods(live: &str) -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// The methods that change memory, preview a change or look into a checkout, with params that would be answered.
+fn new_methods(live: &str) -> Vec<(&'static str, Value)> {
+    let mut all = crate::n_saves::eleven(live, None, "ok", live, None);
+    let shown = json!({ "live": { "kind": "at", "commit": live }, "checkId": "x" });
+    all.extend([
+        ("deletePreview", with_id(project(PA), A4)),
+        ("restorePreview", with_id(project(PA), A4)),
+        ("checkOutside", shown),
+        (
+            "checkCodeRefs",
+            json!({ "projectId": PA, "commit": live, "checkId": "x" }),
+        ),
+        ("head", json!({ "projectId": PA })),
+    ]);
+    all
+}
+
 fn frame(id: usize, method: &str, params: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": format!("memory.{method}"), "params": params })
 }
@@ -65,7 +82,9 @@ async fn t20_agent_processes_reach_no_method() {
     let mut c = w.chat_client().await;
     let (chat, _, _) = clone_chat(w.d(), &mut c, &world).await;
     let mut a = w.client().await;
-    let methods = all_methods(&live);
+    let mut methods = all_methods(&live);
+    methods.extend(new_methods(&live));
+    methods.push(("cancelCheck", json!({ "checkId": "x" })));
     let mut hello_first = vec![hello_frame()];
     let numbered = methods.iter().enumerate();
     hello_first.extend(numbered.map(|(k, (name, params))| frame(k + 2, name, params)));
@@ -436,7 +455,9 @@ async fn t30_a_closed_connection() {
     assert_eq!(all["items"].as_array().map(Vec::len), Some(21));
 
     let mut ends = Vec::new();
-    let methods = all_methods(&w.head().to_string());
+    let now = w.head();
+    let mut methods = all_methods(&now.to_string());
+    methods.extend(new_methods(&now.to_string()));
     for (method, params) in methods.clone() {
         let mut a = w.client().await;
         let step = format!("called memory.{method}");
@@ -458,6 +479,7 @@ async fn t30_a_closed_connection() {
     let cancelled = methods.iter();
     let cancelled = cancelled.map(|(m, _)| format!("ended memory.{m} cancelled"));
     assert_eq!(ends, cancelled.collect::<Vec<_>>());
+    assert_eq!(w.live(), now.to_string(), "none of them changed anything");
     w.stop().await;
 }
 
