@@ -131,7 +131,8 @@ const chats: ChatInfo[] = onboarding
             pendingAsk:
               ["chat", "init"].includes(scenario) ||
               scenario.startsWith("ask-tall"),
-            openTask: !scenario.startsWith("review"),
+            openTask:
+              !scenario.startsWith("review") && scenario !== "new-ready",
             pendingReviewId: reviews ? "r1" : null,
           },
         ),
@@ -683,7 +684,7 @@ function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
   return { ...base, text: PATCH, cut: p.path.startsWith("tests/") };
 }
 
-// UI-3 U3-85 to U3-89: a 60-line command with a long reason; its rule is "none", "word" (1,000 characters, no space) or some words.
+// UI-3 U3-85 to U3-89: a 60-line command with a long reason; its rule is "none", "word" (1,000 characters with no space, in the reason too) or some words.
 const TALL_COMMAND = Array.from(
   { length: 60 },
   (_, i) => `node tools/step.mjs --number ${String(i + 1)}`,
@@ -711,7 +712,10 @@ function tallAsk(rule: string): ChatEvent {
       alwaysAllow === null
         ? ["allowOnce", "deny"]
         : ["allowOnce", "alwaysAllow", "deny"],
-    description: "Run each step in turn. ".repeat(12).trim(),
+    description:
+      rule === "word"
+        ? "reason-".padEnd(1000, "w")
+        : "Run each step in turn. ".repeat(12).trim(),
   };
 }
 
@@ -793,6 +797,10 @@ function longChat(): ChatEvent[] {
 function events(): ChatEvent[] {
   if (scenario.startsWith("long-chat")) {
     return longChat();
+  }
+  // UI-3 U3-77: a new chat whose private copy is ready.
+  if (scenario === "new-ready") {
+    return [];
   }
   if (/^(gate|review)/.test(scenario)) {
     return gateEvents();
@@ -1135,7 +1143,9 @@ const CONFIG_STATUS: ProjectConfigStatusParams = {
   state:
     scenario === "settings-unreadable"
       ? "unreadable"
-      : scenario.startsWith("settings-held") || scenario === "held"
+      : ["settings-held", "held", "waiting-"].some((s) =>
+            scenario.startsWith(s),
+          )
         ? "changedOutside"
         : "ok",
   exists: !firstRun,
@@ -1337,7 +1347,7 @@ class MockRelay implements Relay {
       case "rules.list":
         return Promise.resolve(RULES);
       case "chat.create":
-        return scenario.startsWith("project-question")
+        return projectAsked
           ? Promise.reject(
               Object.assign(new Error("projectAskPending"), {
                 code: -32602,
@@ -1634,6 +1644,29 @@ if (root === null) {
 }
 const relay = new MockRelay();
 const store = new AppStore(relay);
+let projectAsked = scenario.startsWith("project-question");
+function askProject(): void {
+  projectAsked = true;
+  relay.push([
+    note("project.ask", {
+      askId: "q1",
+      folder: "D:\\work\\notes",
+      candidates: [
+        { projectId: "p7", lastKnownPath: "D:\\work\\notes" },
+        { projectId: "p8", lastKnownPath: "E:\\old\\notes" },
+        ...Array.from({ length: manyCandidates ? 18 : 0 }, (_, i) => ({
+          projectId: `q${String(i)}`,
+          lastKnownPath:
+            `D:\\work\\${String(i)}-${"notes-folder-".repeat(16)}`.slice(
+              0,
+              200,
+            ),
+        })),
+      ],
+    }),
+  ]);
+  void store.newChatIn("D:\\work\\notes");
+}
 // Lets a layout check deliver a notification, or c1's next event, in the middle of its steps.
 Object.assign(window, {
   pushToApp: (method: string, params: unknown) => {
@@ -1653,6 +1686,10 @@ Object.assign(window, {
         detail: state === "connected" ? { daemon: HELLO, notice: null } : null,
       },
     ]);
+  },
+  askProject: () => {
+    askProject();
+    projectAsked = false;
   },
   openChat: (chatId: string) => {
     store.openChat(chatId);
@@ -1709,27 +1746,7 @@ if (scenario === "auto-notice") {
   }, 300);
 }
 if (scenario.startsWith("project-question")) {
-  window.setTimeout(() => {
-    relay.push([
-      note("project.ask", {
-        askId: "q1",
-        folder: "D:\\work\\notes",
-        candidates: [
-          { projectId: "p7", lastKnownPath: "D:\\work\\notes" },
-          { projectId: "p8", lastKnownPath: "E:\\old\\notes" },
-          ...Array.from({ length: manyCandidates ? 18 : 0 }, (_, i) => ({
-            projectId: `q${String(i)}`,
-            lastKnownPath:
-              `D:\\work\\${String(i)}-${"notes-folder-".repeat(16)}`.slice(
-                0,
-                200,
-              ),
-          })),
-        ],
-      }),
-    ]);
-    void store.newChatIn("D:\\work\\notes");
-  }, 300);
+  window.setTimeout(askProject, 300);
 }
 if (scenario === "deleted") {
   window.setTimeout(() => {

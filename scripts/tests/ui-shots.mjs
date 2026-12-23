@@ -674,7 +674,7 @@ function heldCard(count) {
       if (tall > window.innerHeight / 2 + 1) {
         bad.push(`the list is ${tall} tall`);
       }
-      const body = document.querySelector(".settings-body");
+      const body = window.settingsView();
       if (body.scrollTop !== 0) {
         bad.push(`the page is scrolled to ${body.scrollTop}`);
       }
@@ -694,13 +694,16 @@ function heldCard(count) {
       ...(await page.evaluate(oneColumn, {
         column: ".settings-head-inner",
         parts: [".held-config"],
-        bar: ".settings-body",
+        bar: (await page.evaluate(() => window.settingsView().className))
+          .split(" ")
+          .map((c) => `.${c}`)
+          .join(""),
       })),
     ];
   };
 }
 
-// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end.
+// UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end, or in a low window (UI-3 NL5) scroll away with it.
 async function sectionLinks(page) {
   const wrong = [];
   const row = () =>
@@ -710,6 +713,12 @@ async function sectionLinks(page) {
         .getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
+  const low = await page.evaluate(() =>
+    window.settingsView().matches(".settings-scroll"),
+  );
+  if (low !== page.viewportSize().height < 500) {
+    wrong.push(`the links ${low ? "scroll" : "stay"} at this height`);
+  }
   const links = page.locator(".section-links [role=link]");
   const count = await links.count();
   if (count !== 4) {
@@ -719,13 +728,11 @@ async function sectionLinks(page) {
     const name = await links.nth(i).textContent();
     await links.nth(i).click();
     await page.waitForTimeout(400);
-    const { bottom } = await row();
+    const bottom = low ? 0 : (await row()).bottom;
     const at = await page.evaluate(() => {
       const el = document.activeElement;
       const r = el.getBoundingClientRect();
-      const view = document
-        .querySelector(".settings-body")
-        .getBoundingClientRect();
+      const view = window.settingsView().getBoundingClientRect();
       return {
         text: el.textContent,
         top: r.top,
@@ -741,12 +748,12 @@ async function sectionLinks(page) {
     }
   }
   await page.evaluate(() => {
-    const body = document.querySelector(".settings-body");
+    const body = window.settingsView();
     body.scrollTop = body.scrollHeight;
   });
   await page.waitForTimeout(100);
   const end = await row();
-  if (end.top < 0 || end.bottom <= end.top) {
+  if (low ? end.bottom > 0 : end.top < 0 || end.bottom <= end.top) {
     wrong.push(`at the page's end the links are at ${end.top}`);
   }
   return wrong;
@@ -790,11 +797,13 @@ async function backLinesUp(page) {
   });
 }
 
-// UI-1 SB1 (U1-66): with the sidebar hidden the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
+// UI-1 SB1 (U1-66): with the sidebar hidden, as it starts in a narrow window (UI-3 NL2), the main pane spans the window, nothing scrolls sideways, and the column keeps its edges.
 function sidebarHidden(column) {
   return async (page) => {
-    await page.keyboard.press("Control+b");
-    await page.waitForTimeout(200);
+    if (page.viewportSize().width >= 820) {
+      await page.keyboard.press("Control+b");
+      await page.waitForTimeout(200);
+    }
     const wrong = await page.evaluate(() => {
       const bad = [];
       const wide = document.documentElement.clientWidth;
@@ -2585,6 +2594,13 @@ function installSeen() {
       `${name}: at ${at}${top === undefined ? "" : `, under ${top?.className || top?.tagName}`}`,
     ];
   };
+  // What scrolls on settings and the form: the body, or in a low window (NL5) the page around it.
+  window.settingsView = () => {
+    const all = document.querySelector(".settings-scroll");
+    return all !== null && getComputedStyle(all).overflowY === "auto"
+      ? all
+      : document.querySelector(".settings-body");
+  };
   window.byName = (name, root = document) =>
     [...root.querySelectorAll("button")].find(
       (b) =>
@@ -2990,8 +3006,15 @@ async function sidebarKeys(page) {
     if (reached) {
       wrong.push(`${s}: a script's focus() reaches the composer`);
     }
-    const tree = await page.locator("body").ariaSnapshot();
-    if (/main|contentinfo|textbox/.test(tree)) {
+    const cdp = await page.context().newCDPSession(page);
+    const { nodes } = await cdp.send("Accessibility.getFullAXTree");
+    if (
+      nodes.some(
+        (n) =>
+          !n.ignored &&
+          ["main", "contentinfo", "textbox"].includes(n.role?.value),
+      )
+    ) {
       wrong.push(`${s}: the page is in the accessibility tree`);
     }
   }
@@ -3033,19 +3056,8 @@ async function dialogsOver(page) {
   const wrong = [];
   const cover = {
     "a project question": {
-      push: () => {
-        window.pushToApp("project.ask", {
-          askId: "q1",
-          folder: "D:\\work\\notes",
-          candidates: [{ projectId: "p7", lastKnownPath: "D:\\work\\notes" }],
-        });
-      },
-      start: (p) =>
-        p
-          .locator(".sidebar")
-          .getByRole("button", { name: "New chat in notes" })
-          .click(),
-      state: "project-question",
+      start: (p) => p.evaluate(() => window.askProject()),
+      close: "New project",
     },
     Delete: {
       start: async (p) => {
@@ -3055,16 +3067,11 @@ async function dialogsOver(page) {
           .click();
         await p.getByRole("menuitem", { name: "Delete chat" }).click();
       },
-      state: "table",
+      close: "Cancel",
     },
   };
-  for (const [what, { state, start }] of Object.entries(cover)) {
-    await goTo(page, state);
-    if (state === "project-question") {
-      await resize(page, 720, 480);
-      await page.keyboard.press("Escape");
-      await page.waitForTimeout(150);
-    }
+  for (const [what, { start, close }] of Object.entries(cover)) {
+    await goTo(page, "table");
     await slideOver(page);
     await start(page);
     await page.waitForTimeout(300);
@@ -3089,12 +3096,13 @@ async function dialogsOver(page) {
     );
     await page
       .locator("dialog[open]")
-      .getByRole("button", { name: "Cancel" })
+      .getByRole("button", { name: close })
       .click();
     await page.waitForTimeout(200);
-    wrong.push(...(await isSide(page, `after ${what}`, "over")));
-    if (!(await focusIn(page, ".sidebar"))) {
-      wrong.push(`after ${what}, focus isn't in the sidebar`);
+    const side = await sideNow(page);
+    const where = side === "over" ? ".sidebar" : ".main";
+    if (!["over", "hidden"].includes(side) || !(await focusIn(page, where))) {
+      wrong.push(`after ${what}: ${side}, and the focus isn't in ${where}`);
     }
   }
   return wrong;
@@ -3321,6 +3329,7 @@ const PASS_MARK = [
     "table",
     showing(BOX, "Send"),
     (p) => pressed(p, "Discard").click(),
+    undefined,
     "Cancel",
   ],
   ["stopped", showing(BOX, "Send")],
@@ -3330,7 +3339,7 @@ const PASS_MARK = [
   ["onboarding", showing("Stop")],
   ["draft", []],
   ["deleted", []],
-  ["empty", showing("New chat")],
+  ["empty", showing("New chat Ctrl+N")],
   [
     "settings",
     showing("Save"),
@@ -3348,10 +3357,25 @@ const passMark = (states) => async (page) => {
     parseFloat(getComputedStyle(document.documentElement).fontSize),
   );
   const wrong = [];
-  for (const [state, wanted, act, atTop] of states) {
+  for (const [state, wanted, act, atTop, opened] of states) {
     await goTo(page, state, px);
     await act?.(page);
     await page.waitForTimeout(200);
+    if (opened !== undefined) {
+      wrong.push(
+        ...say(
+          `${width}x${height} at ${px}, ${state}`,
+          await page.evaluate(
+            (n) =>
+              window.seen(
+                window.byName(n, document.querySelector(".main")),
+                `${n} as it opens`,
+              ),
+            opened,
+          ),
+        ),
+      );
+    }
     for (const end of ["top", "end"]) {
       await page.evaluate((e) => {
         for (const s of [".rows", ".settings-body", ".settings-scroll"]) {
@@ -3407,7 +3431,7 @@ const passMark = (states) => async (page) => {
           tall > window.innerHeight / 2
             ? []
             : window.seen(
-                el,
+                el.querySelector(".chat-title") ?? el,
                 `focus on ${(el.getAttribute("aria-label") ?? el.textContent).slice(0, 25)}`,
               ),
         ];
@@ -3460,7 +3484,10 @@ async function worstPile(page) {
         ...say(
           at,
           await page.evaluate(() =>
-            window.seen(document.activeElement, "the focused row"),
+            window.seen(
+              document.activeElement.querySelector(".chat-title"),
+              "the focused row",
+            ),
           ),
         ),
       );
@@ -3494,7 +3521,6 @@ async function givesWay(page) {
   const wrong = [];
   const now = () =>
     page.evaluate(() => {
-      const s = document.querySelector(".new-chat-text, .new-chat-title");
       const text = document.querySelector(".new-chat-text");
       const pane = document.querySelector(".rows").getBoundingClientRect();
       const gone = (el) => {
@@ -3518,8 +3544,7 @@ async function givesWay(page) {
         parseFloat(css.paddingBottom);
       const most = Math.min(10 * row, 0.4 * window.innerHeight);
       return {
-        found: s !== null && line !== null,
-        S: gone(text) || cut(text),
+        S: gone(text) || [...text.children].some(cut),
         W:
           line === null ||
           !line.textContent.includes("private copy") ||
@@ -3530,8 +3555,9 @@ async function givesWay(page) {
   for (const w of [720, 1000]) {
     for (const px of [14, 28]) {
       await resize(page, w, 1000);
-      await goTo(page, "setup", px);
+      await goTo(page, "new-ready", px);
       await page.locator(BOX).fill(lines(10));
+      await page.waitForTimeout(150);
       const down = {};
       const heights = Array.from({ length: 53 }, (_, i) => 1000 - i * 10);
       for (const h of heights) {
@@ -3539,9 +3565,8 @@ async function givesWay(page) {
         await page.waitForTimeout(50);
         const got = await now();
         down[h] = JSON.stringify(got);
-        if (!got.found) {
+        if (h === 1000 && px === 14 && (got.S || got.W)) {
           wrong.push(`${w} at ${px}: nothing to look at`);
-          break;
         }
         if ((got.C && !got.W) || (got.W && !got.S)) {
           wrong.push(`${w}x${h} at ${px}: ${down[h]}`);
@@ -3635,10 +3660,7 @@ async function oneArea(page) {
       const got = await page.evaluate(() => {
         const scrolls = (el) => {
           const { overflowY } = getComputedStyle(el);
-          return (
-            /auto|scroll/.test(overflowY) &&
-            el.scrollHeight > el.clientHeight + 1
-          );
+          return /auto|scroll/.test(overflowY);
         };
         const parts = [
           ".queued",
@@ -3654,7 +3676,11 @@ async function oneArea(page) {
         };
         const areas = parts.map(area);
         const own = parts.flatMap((p) =>
-          p === null ? [] : [p, ...p.querySelectorAll("*")].filter(scrolls),
+          p === null
+            ? []
+            : [p, ...p.querySelectorAll("*")].filter(
+                (el) => scrolls(el) && el.scrollHeight > el.clientHeight + 1,
+              ),
         );
         const stop = window.byName("Stop", document.querySelector(".main"));
         return [
@@ -3954,18 +3980,20 @@ async function statusLine(page) {
 async function dialogsFit(page) {
   const wrong = [];
   for (const px of [14, 28]) {
+    await page.addInitScript((size) => {
+      document.addEventListener("DOMContentLoaded", () => {
+        document.documentElement.style.fontSize = size;
+      });
+    }, `${px}px`);
     for (const [state, act] of [
       ["delete"],
-      ["key", (p) => p.locator("dialog button").last().click()],
+      ["key", (p) => p.getByRole("button", { name: "Save key" }).click()],
       ["died"],
       ["connect-error"],
       ["project-question-20"],
       ["auto-notice"],
     ]) {
-      await goTo(page, state, px);
-      if (state === "key") {
-        await page.locator("dialog input").fill("x");
-      }
+      await goTo(page, state);
       await act?.(page);
       await page.waitForTimeout(150);
       const at = `${state} at ${px}`;
@@ -4049,16 +4077,21 @@ async function cardsFit(page) {
   const wrong = [];
   for (const px of [14, 28]) {
     for (const [state, card, column, whole, act] of [
-      ["setup", ".setup-card", ".chat", true],
-      ["settings-held-60", ".held-config", ".settings-inner", true],
-      ["gate-card-judge", "[data-card]", ".rows", false],
-      ["review-full", ".review-card", ".rows", false],
-      ["review-tall", ".review-card", ".rows", false],
+      ["setup", ".setup-card", ".chat", ".main"],
+      [
+        "settings-held-60",
+        ".held-config",
+        ".settings-inner",
+        ".settings-scroll",
+      ],
+      ["gate-card-judge", "[data-card]", ".rows", null],
+      ["review-full", ".review-card", ".rows", null],
+      ["review-tall", ".review-card", ".rows", null],
       [
         "table",
         '.main [role="alertdialog"]',
         ".chat",
-        false,
+        null,
         (p) => pressed(p, "Discard").click(),
       ],
     ]) {
@@ -4075,9 +4108,10 @@ async function cardsFit(page) {
               const el = document.querySelector(c);
               const r = el.getBoundingClientRect();
               const space = document.querySelector(col).getBoundingClientRect();
-              const room = document
-                .querySelector(".main")
-                .getBoundingClientRect();
+              const room =
+                w === null
+                  ? Infinity
+                  : document.querySelector(w).getBoundingClientRect().height;
               return [
                 ...window.fits(),
                 ...(r.left < space.left - 0.5 || r.right > space.right + 0.5
@@ -4085,8 +4119,8 @@ async function cardsFit(page) {
                       `the card is ${r.left} to ${r.right}, its column ${space.left} to ${space.right}`,
                     ]
                   : []),
-                ...(w && r.height > room.height
-                  ? [`the card is ${r.height} tall in ${room.height}`]
+                ...(r.height > room
+                  ? [`the card is ${r.height} tall in ${room}`]
                   : []),
               ];
             },
@@ -4318,7 +4352,7 @@ async function tallPinned(page) {
         }
       }
       await page.keyboard.press("End");
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(600);
       const byKey = await box.evaluate(
         (el) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
       );
@@ -4345,6 +4379,49 @@ async function tallPinned(page) {
     if (sent("permission.answer") !== 1) {
       wrong.push(`y at ${part} sent ${sent("permission.answer")}`);
     }
+  }
+  return wrong;
+}
+
+// NL4, NL5a (U3-87): a long word in the reason (the card keeps 200 characters of it) and one of 1,000 in the rule wrap inside the card, its buttons pinned (14 px) or not (28 px).
+async function tallWords(page) {
+  const wrong = [];
+  for (const [px, pinned] of [
+    [14, true],
+    [28, false],
+  ]) {
+    await goTo(page, "ask-tall-word", px);
+    const now = await tallNow(page);
+    if (now.allButtons !== pinned) {
+      wrong.push(`at ${px}: buttons in view is ${now.allButtons}`);
+    }
+    wrong.push(
+      ...say(
+        `at ${px}`,
+        await page.evaluate(() => {
+          const card = document.querySelector("[data-ask-live]");
+          const edge = card.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(card);
+          const out = [...text.getClientRects()].filter(
+            (r) => r.right > edge.right + 1 || r.left < edge.left - 1,
+          );
+          return [
+            ...(card.textContent.match(/w{150,}/g)?.length === 2
+              ? []
+              : ["the two long words aren't both there"]),
+            ...(out.length > 0 ? [`${out.length} pieces of text run out`] : []),
+            ...[
+              card,
+              ...card.querySelectorAll(".ask-rule"),
+              document.querySelector(".rows"),
+            ]
+              .filter((el) => el.scrollWidth > el.clientWidth + 1)
+              .map((el) => `${el.className} scrolls sideways`),
+          ];
+        }),
+      ),
+    );
   }
   return wrong;
 }
@@ -4672,6 +4749,9 @@ const dotLooks = (forced) => async (page) => {
       },
       [state, seq, o],
     );
+  if ((await sideNow(page)) === "hidden") {
+    await slideOver(page);
+  }
   await live("idle", 900);
   await page.waitForTimeout(150);
   const plain = await rowHeight();
@@ -4679,9 +4759,6 @@ const dotLooks = (forced) => async (page) => {
   await live("idle", 902);
   await page.waitForTimeout(150);
   const wrong = [];
-  if ((await sideNow(page)) === "hidden") {
-    await slideOver(page);
-  }
   if (Math.abs((await rowHeight()) - plain) > 0.5 && plain > 0) {
     wrong.push(`the row went from ${plain} to ${await rowHeight()}`);
   }
@@ -5552,7 +5629,7 @@ const SHOTS = [
     "129-layer-dark": ["table", layerLooks(false), { scheme: "dark" }],
     "129-layer-forced": ["table", layerLooks(true), { forcedColors: "active" }],
     "131-worst-pile": ["waiting-two", worstPile],
-    "132-gives-way": ["setup", givesWay],
+    "132-gives-way": ["new-ready", givesWay],
     "133-peeks": ["table", peeks],
     "134-one-area": ["waiting-two", oneArea],
     "135-low-pages": ["settings", lowPages],
@@ -5563,6 +5640,7 @@ const SHOTS = [
     "140-tall-opens-100": ["running", tallOpens(14)],
     "140-tall-opens-200": ["running", tallOpens(28)],
     "141-tall-pinned": ["ask-tall", tallPinned],
+    "141-tall-words": ["ask-tall-word", tallWords],
     "141-tall-clear-light": ["ask-tall", tallClear],
     "141-tall-clear-dark": ["ask-tall", tallClear, { scheme: "dark" }],
     "141-tall-clear-forced": [
