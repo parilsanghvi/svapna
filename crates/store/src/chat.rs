@@ -569,6 +569,17 @@ impl Store {
     /// # Errors
     /// Fails if `chats\` exists but cannot be read.
     pub fn list_chats(&self) -> Result<Vec<ChatId>, StoreError> {
+        self.chat_folders(|path| path.join(META_FILE).exists() || path.join(MESSAGES_FILE).exists())
+    }
+
+    /// Every chat with task records, deleted ones that still keep theirs included (S41), in id order.
+    /// # Errors
+    /// As for [`Store::list_chats`].
+    pub fn list_task_chats(&self) -> Result<Vec<ChatId>, StoreError> {
+        self.chat_folders(|path| path.join(TASKS_FILE).exists())
+    }
+
+    fn chat_folders(&self, wanted: impl Fn(&Path) -> bool) -> Result<Vec<ChatId>, StoreError> {
         let dir = chats_dir(self.root());
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
@@ -586,8 +597,7 @@ impl Store {
                 tracing::warn!(folder = %entry.path().display(), "skipped a folder under chats that is not a chat id");
                 continue;
             };
-            let path = entry.path();
-            if path.join(META_FILE).exists() || path.join(MESSAGES_FILE).exists() {
+            if wanted(&entry.path()) {
                 ids.push(id);
             }
         }
@@ -1005,6 +1015,28 @@ impl Store {
         }
         let parsed = jsonl::load(&self.checked, &tasks_path(self.root(), id))?;
         Ok(parsed.lines.into_iter().map(|l| l.record).collect())
+    }
+
+    /// Gives `visit` each of the chat's task records that can be read until it breaks, and answers how many can't be.
+    /// # Errors
+    /// Fails if the file exists but can't be opened or read to its end.
+    pub fn scan_tasks(
+        &self,
+        id: &ChatId,
+        visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<usize, StoreError> {
+        jsonl::scan_readable(&tasks_path(self.root(), id), visit)
+    }
+
+    /// The chat's project from its `meta.json` alone, `None` for a deleted chat.
+    /// # Errors
+    /// Fails if `meta.json` exists but can't be read.
+    pub fn chat_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
+        let file = meta_path(self.root(), id);
+        let Some(bytes) = fsx::read_file(&file)? else {
+            return Ok(None);
+        };
+        Ok(Some(decode_meta(&file, id, &bytes)?.project_id))
     }
 
     /// The chat's product log records.

@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
@@ -183,6 +184,42 @@ pub(crate) fn stream(
         tail,
         len: u64::try_from(offset).unwrap_or(u64::MAX),
     }))
+}
+
+/// Gives `visit` each record that can be read until it breaks, one line in memory at a time, and answers how many can't be; a missing file has none.
+pub(crate) fn scan_readable(
+    file: &Path,
+    mut visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+) -> Result<usize, StoreError> {
+    let handle = match retry(Op::Open, || File::open(file)) {
+        Ok(handle) => handle,
+        Err(e) if e.is_not_found() => return Ok(0),
+        Err(e) => return Err(e.into_store(file)),
+    };
+    let mut reader = BufReader::with_capacity(STREAM_CHUNK, handle);
+    let mut line = Vec::new();
+    let mut unreadable = 0;
+    loop {
+        line.clear();
+        let read = reader
+            .read_until(b'\n', &mut line)
+            .map_err(|e| StoreError::io(file, e))?;
+        if read == 0 {
+            return Ok(unreadable);
+        }
+        let raw = line.strip_suffix(b"\n").unwrap_or(&line[..]);
+        if is_blank(raw) {
+            continue;
+        }
+        match serde_json::from_slice::<Value>(raw) {
+            Ok(Value::Object(record)) if check_version(&record).is_ok() => {
+                if visit(record).is_break() {
+                    return Ok(unreadable);
+                }
+            }
+            _ => unreadable += 1,
+        }
+    }
 }
 
 /// A missing file is empty; a failed load forgets the checked length so the next append fails the same way (R3, S5).
