@@ -1265,6 +1265,7 @@ export const SIDEBAR_COPY = {
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
   finished: "finished",
+  close: "Close",
 };
 
 export const DELETE_COPY = {

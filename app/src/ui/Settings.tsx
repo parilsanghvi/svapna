@@ -29,6 +29,7 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
+import { covered } from "./Cards";
 import { folderOf, projectPathOf } from "./Chrome";
 import { HeldConfig } from "./HeldConfig";
 import { Button } from "./parts/Button";
@@ -602,7 +603,7 @@ function SaveBar({
         !e.repeat &&
         !e.isComposing &&
         latest.current.canSave &&
-        document.querySelector("dialog[open]") === null
+        !covered()
       ) {
         latest.current.save();
       }
@@ -719,7 +720,7 @@ export function SettingsPage({
         !e.altKey &&
         !e.shiftKey &&
         !e.metaKey &&
-        document.querySelector("dialog[open]") === null &&
+        !covered() &&
         document.activeElement?.matches(TYPING) !== true
       ) {
         store.leaveSettings();

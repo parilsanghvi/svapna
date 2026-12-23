@@ -198,12 +198,37 @@ function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
   return groups.sort((a, b) => b.latest.localeCompare(a.latest));
 }
 
+// UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
+function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
+  if (e.key !== "Tab") {
+    return;
+  }
+  const stops = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>("button:enabled"),
+  ];
+  const [from, to] = e.shiftKey
+    ? [stops[0], stops.at(-1)]
+    : [stops.at(-1), stops[0]];
+  if (document.activeElement === from) {
+    e.preventDefault();
+    to?.focus();
+  }
+}
+
 export function Sidebar({
+  ref,
   store,
+  over,
+  onClose,
+  onChosen,
   collapsed,
   setCollapsed,
 }: {
+  ref: (el: HTMLElement) => () => void;
   store: AppStore;
+  over: boolean;
+  onClose: () => void;
+  onChosen: () => void;
   collapsed: ReadonlySet<string>;
   setCollapsed: (collapsed: ReadonlySet<string>) => void;
 }) {
@@ -240,16 +265,34 @@ export function Sidebar({
   }, []);
   const groups = groupsOf(sidebar);
   return (
-    <nav className="sidebar" aria-label="Chats">
-      <Button
-        className="new-chat"
-        disabled={!connected}
-        onClick={() => {
-          void store.newChat();
-        }}
-      >
-        New chat <span className="hint">Ctrl+N</span>
-      </Button>
+    <nav
+      ref={ref}
+      className={over ? "sidebar over" : "sidebar"}
+      aria-label="Chats"
+      onKeyDown={over ? wrapTab : undefined}
+    >
+      <div className="sidebar-head">
+        <Button
+          className="new-chat"
+          disabled={!connected}
+          onClick={() => {
+            void store.newChat();
+          }}
+        >
+          New chat <span className="hint">Ctrl+N</span>
+        </Button>
+        {over && (
+          <Button
+            kind="ghost"
+            className="sidebar-close"
+            aria-label={SIDEBAR_COPY.close}
+            title={SIDEBAR_COPY.close}
+            onClick={onClose}
+          >
+            <Icon name="x" />
+          </Button>
+        )}
+      </div>
       <ul onKeyDown={moveFocus}>
         {groups.map((group) => {
           const name = folderName(group.path);
@@ -258,7 +301,12 @@ export function Sidebar({
           return (
             <li
               key={group.projectId}
-              className="chat-group"
+              ref={keepFocus}
+              className={
+                group.entries.some((e) => e.info.chatId === open)
+                  ? "chat-group holds-open"
+                  : "chat-group"
+              }
               data-project={group.projectId}
             >
               <div className="group-head">
@@ -291,6 +339,7 @@ export function Sidebar({
                     settings === group.projectId ? "page" : undefined
                   }
                   onClick={() => {
+                    onChosen();
                     store.openSettings(group.projectId);
                   }}
                 >
@@ -328,6 +377,7 @@ export function Sidebar({
                           title={info.folder}
                           aria-current={isOpen ? "page" : undefined}
                           onClick={() => {
+                            onChosen();
                             store.openChat(info.chatId);
                           }}
                           onContextMenu={(e) => {
@@ -335,7 +385,7 @@ export function Sidebar({
                             setMenu({ chatId: info.chatId, from: "row" });
                           }}
                         >
-                          <span className="chat-name">
+                          <span className="chat-line">
                             {finished[info.chatId] === true && (
                               <>
                                 <span className="finished-dot">
@@ -522,10 +572,12 @@ const CONNECTION_LABEL: Record<string, string> = {
 export function StatusLine({
   store,
   hidden,
+  covered,
   onToggle,
 }: {
   store: AppStore;
   hidden: boolean;
+  covered: boolean;
   onToggle: () => void;
 }) {
   const connection = useAppState(store, (s) => s.connection);
@@ -544,7 +596,7 @@ export function StatusLine({
   const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   return (
-    <footer className="statusbar">
+    <footer className="statusbar" inert={covered}>
       <div className="status-line">
         <Button
           kind="ghost"

@@ -692,7 +692,7 @@ export function useAskKeys(
       }
       if (
         document.querySelector(
-          '[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open], .sidebar.over',
         ) !== null
       ) {
         return;

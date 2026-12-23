@@ -7,7 +7,33 @@ import { Button } from "./parts/Button";
 
 const openCards: HTMLDialogElement[] = [];
 
+// UI-3 NL2: the open chat's row, its folded group's head, or New chat.
+const SIDEBAR_PLACES = [
+  ".chat-row.open",
+  ".chat-group.holds-open .group-toggle",
+  ".new-chat:enabled",
+  ".sidebar-close",
+];
+
+export function sidebarPlace(): HTMLElement | null {
+  for (const place of SIDEBAR_PLACES) {
+    const el = document.querySelector<HTMLElement>(`.sidebar ${place}`);
+    if (el !== null) {
+      return el;
+    }
+  }
+  return null;
+}
+
+// UI-3 NL2a: a dialog, or the sidebar slid over the page, so the page's keys stand down.
+export function covered(): boolean {
+  return document.querySelector("dialog[open], .sidebar.over") !== null;
+}
+
 export function fallbackFocus(): HTMLElement | null {
+  if (document.querySelector(".sidebar.over") !== null) {
+    return sidebarPlace();
+  }
   const waiting = document.querySelector("[data-ask-live]") !== null;
   const composer = document.querySelector<HTMLElement>(".composer textarea");
   const row = document.querySelector<HTMLElement>(".chat-row.open");
