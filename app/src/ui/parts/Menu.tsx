@@ -9,6 +9,8 @@ export interface MenuItem {
   hint?: string | undefined;
   checked?: boolean;
   disabled?: boolean;
+  apart?: boolean;
+  about?: string | undefined;
   onChoose: () => void;
 }
 
@@ -123,6 +125,8 @@ export function Menu({
           aria-checked={item.checked}
           tabIndex={-1}
           disabled={item.disabled}
+          className={item.apart === true ? "apart" : undefined}
+          aria-describedby={item.about}
           onClick={() => {
             back();
             item.onChoose();
