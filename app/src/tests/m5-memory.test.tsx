@@ -21,6 +21,7 @@ import {
   UH,
   USER,
   btn,
+  dated,
   commit,
   failing,
   focus,
@@ -139,8 +140,8 @@ describe("T-M5-39 every field is on the page (ND1, ND9)", () => {
       [c("ND-15", {}, 3)]: c("ND-59"),
       [c("ND-15", {}, 8)]: c("ND-56"),
     });
-    expect(shown[c("ND-15", {}, 6)]).toContain("30 Nov 2026");
-    expect(shown[c("ND-15", {}, 7)]).toContain("4 Dec 2026");
+    expect(shown[c("ND-15", {}, 6)]).toBe(dated("2026-11-30T22:15"));
+    expect(shown[c("ND-15", {}, 7)]).toBe(dated("2026-12-04T17:40"));
     expect(shown).not.toHaveProperty(c("ND-15", {}, 4));
     expect(shown).not.toHaveProperty(c("ND-15", {}, 5));
   });
@@ -599,7 +600,9 @@ describe("T-M5-44, 45 what happened, in words, and which open (ND6, ND7a)", () =
     expect(lines()).toHaveLength(WORDS.length);
     WORDS.forEach(([patch, words], i) => {
       const li = must(lines()[i]);
-      expect(text(li)).toContain(`${String(28 - i)} Nov 2026`);
+      expect(text(li)).toContain(
+        dated(`2026-11-${String(28 - i).padStart(2, "0")}T13:00`),
+      );
       expect(text(li).endsWith(words), text(li)).toBe(true);
       expect(li.querySelector("button") !== null).toBe(
         (patch.state ?? "present") === "present",
@@ -733,7 +736,7 @@ describe("T-M5-46 an older version (ND7)", () => {
     ]);
     expect(sent(s, "memory.checkCodeRefs")).toHaveLength(0);
     const when = c("ND-17", { time: "" }).replace(/\.$/, "").trim();
-    inOrder(memory(), [when, "30 Nov 2026", nd1(0)]);
+    inOrder(memory(), [when, dated("2026-11-30T22:15"), nd1(0)]);
     expect(labels()).toEqual([0, 1, 2, 3, 4, 6].map(nd1));
     hides(memory(), c("ND-6", {}, 2), c("ND-20"), c("ND-21", main));
     expect(facts(await details())).toMatchObject({
@@ -811,7 +814,7 @@ test.each([
   await openA1(s);
   const shown = facts(must(section(nd1(6)).querySelector("dl")));
   expect(shown).toEqual({
-    [c("ND-54")]: expect.stringContaining("30 Nov 2026") as string,
+    [c("ND-54")]: dated("2026-11-30"),
     [c("ND-54", {}, 1)]: words,
     [c("ND-54", {}, 2)]: "alpha",
     [c("ND-54", {}, 3)]: "please use pnpm",
@@ -835,7 +838,7 @@ describe("T-M5-49, 50 the deleted list (DL)", () => {
     const s = await open5({
       world: {
         deleted: [
-          { id: "3f5g7h9j", title: "Same", deleted: "2026-12-03T10:00:00Z" },
+          { id: "3f5g7h9j", title: "Same", deleted: "2026-12-04T02:00:00Z" },
           { id: "6q8r2s4t", title: "Same", deleted: "2026-12-02T10:00:00Z" },
         ],
       },
@@ -844,7 +847,7 @@ describe("T-M5-49, 50 the deleted list (DL)", () => {
     await openDeleted();
     inOrder(memory(), [c("DL-1"), c("DL-4"), "Same", "Same"]);
     expect(entries()).toHaveLength(2);
-    shows(must(entries()[0]), c("DL-5", { date: "3 Dec 2026" }));
+    shows(must(entries()[0]), c("DL-5", { date: dated("2026-12-03") }));
     expect(foldAt(0).getAttribute("aria-expanded")).toBe("false");
     s.fr.calls.length = 0;
     await tap(foldAt(0));
