@@ -784,13 +784,18 @@ async function backLinesUp(page) {
     if (style.outlineStyle === "none" || !(ring > 0)) {
       wrong.push("Back has no focus ring, so this proves nothing");
     }
-    const head = document
-      .querySelector(".settings-head")
-      .getBoundingClientRect();
+    let clips = back.parentElement;
+    while (
+      clips !== document.documentElement &&
+      getComputedStyle(clips).overflow === "visible"
+    ) {
+      clips = clips.parentElement;
+    }
+    const edge = clips.getBoundingClientRect();
     const box = back.getBoundingClientRect();
-    if (box.left - ring < head.left || box.top - ring < head.top) {
+    if (box.left - ring < edge.left || box.top - ring < edge.top) {
       wrong.push(
-        `the ring starts at ${box.left - ring}, ${box.top - ring}, the header at ${head.left}, ${head.top}`,
+        `the ring starts at ${box.left - ring}, ${box.top - ring}, what clips it at ${edge.left}, ${edge.top}`,
       );
     }
     return wrong;

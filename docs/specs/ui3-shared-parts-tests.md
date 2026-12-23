@@ -634,14 +634,18 @@ In the installed app on a real display. None blocks on a number; what looks or w
 
 ## UI-1 checks this batch changes
 
-The browser checks written for UI-1 meet the narrow layout. When step 4's code is in, the test agent changes only these, for the reason given:
+The browser checks written for UI-1 meet the narrow layout. With step 4's code in, only these change, for the reason given:
 
 | UI-1 case | Why |
 |---|---|
-| U1-01, U1-24, U1-28 and U1-79 at 720 | the sidebar is hidden there now; the expected results stay |
-| U1-46, "720x480, sidebar shown" | the sidebar starts hidden (NL2); the setup card must still be wholly in view |
+| U1-01, U1-24, U1-28 and U1-79 at 720 | the sidebar is hidden there now; the expected results stay, and the checks needed no change for it |
+| U1-46, "720x480, sidebar shown" | the sidebar starts hidden (NL2); the setup card must still be wholly in view, and the check needed no change |
 | U1-57 at 720x480, "the row is still in view at the page's end" | the links scroll away in a low window (NL5); it stays true at 1000x700 only if that isn't low (Q17) |
 | U1-66 at 720 | hidden is the starting state there |
+| U1-38 and U1-47 in an onboarding chat | an area for notices now stands above the setup bar (NL5); the line must still come directly before the bar, with no text or button between |
+| U1-50 at 720x480 | the whole page scrolls there, not the body alone (NL5); the expected results stay |
+| U1-79, the focus ring | measured against whatever box clips it, since the header no longer does in a low window |
+| P1.6's T-P1.6-179 | the notice stands in the area above the composer (NL5) |
 | U1-20 and U1-21, `✓` | a check icon (A1 allows it) |
 
 ## Coverage
