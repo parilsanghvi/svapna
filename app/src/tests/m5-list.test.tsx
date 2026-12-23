@@ -59,6 +59,7 @@ import {
   useM5Env,
   working,
   write,
+  open as opens,
 } from "./m5-fixtures";
 
 useM5Env();
@@ -357,6 +358,39 @@ describe("T-M5-34 out of date, and the check's line (TR3, TR8, KB5)", () => {
     expect(notChecked()).toBe(false);
   });
 
+  const GONE = REF(A1, 0, {
+    atCommit: "commitMissing",
+    atTip: "none",
+    symbol: "unchecked",
+    cause: "commitMissing",
+    commitGone: true,
+  });
+  test.each([
+    ["alone", [GONE], false],
+    [
+      "beside one not checked yet",
+      [GONE, REF(A1, 1, { symbol: "notCheckedYet" })],
+      false,
+    ],
+    [
+      "beside one that timed out",
+      [GONE, REF(A1, 1, { atTip: "unchecked", cause: "timedOut" })],
+      true,
+    ],
+  ])("a commit that is gone, %s", async (_, refs, line) => {
+    const s = await open5({ world: { refs } });
+    await openP();
+    expect(notChecked()).toBe(line);
+    hides(memory(), c("TR-5"));
+    failing(s, "memory.checkCodeRefs", refuse("busy"));
+    await stat(s, OK(C2));
+    working(s, "memory.checkCodeRefs");
+    s.w.refs = refs;
+    forget();
+    await tap(again());
+    expect(POLITE()).toEqual([line ? c("TR-13") : c("TR-13b")]);
+  });
+
   test("the user page has neither line", async () => {
     await open5();
     await openUser();
@@ -459,6 +493,21 @@ describe("T-M5-36 the filter (TR4, KB5)", () => {
     await write(filterBox(), "");
     expect(rowTitles()).toEqual(titles(H1, A2, A3, A1, U1));
     expect(s.fr.calls).toHaveLength(0);
+  });
+
+  test("title order isn't the order of the ids or of the answer", async () => {
+    const s = await open5();
+    const names = ["b", "a", "c"];
+    s.setGraph(
+      graph(
+        P1,
+        opens(A1, A2, A3),
+        [A1, A2, A3].map((id, i) => item(id, `Same ${String(names[i])}`)),
+      ),
+    );
+    await openP();
+    await write(filterBox(), "same");
+    expect(rowTitles()).toEqual(["Same a", "Same b", "Same c"]);
   });
 
   test("no match shows what was typed", async () => {

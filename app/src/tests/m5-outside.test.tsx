@@ -1274,6 +1274,19 @@ describe("T-M5-64 the hold ends elsewhere (HC8, KB2, KB5)", () => {
     shows(memory(), c("UN-1"), c("UN-11"));
     expect(POLITE().join(" ")).not.toContain(c("HC-22", {}, 2));
   });
+
+  test.each([
+    ["ok", OK(CX)],
+    ["unavailable", UNAV("ioFailed")],
+  ])("the undo dialog goes with it: %s", async (_, status) => {
+    const s = await held();
+    await tap(undo());
+    expect(dlg()).not.toBeNull();
+    await stat(s, status);
+    expect(dlg()).toBeNull();
+    expect(document.activeElement).toBe(h1());
+    expect(sent(s, "memory.revert")).toHaveLength(0);
+  });
 });
 
 describe("T-M5-65 Undo works when every read fails (HC7, HC9)", () => {
