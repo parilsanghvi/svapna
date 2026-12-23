@@ -128,11 +128,13 @@ async fn t13_loops_stop_it() {
     let open = gate();
     t.w.tt.push(held_reply(&open));
     t.write();
+    t.clock.on(&t.steps, 9 * MIN).await;
     let sent = t.w.d().send(&mut c, &chat, "hello").await;
     assert!(sent.get("result").is_some(), "{sent}");
     until("the request", || !t.w.tt.model_requests().is_empty()).await;
-    assert_eq!(t.look(20 * MIN).await, "Skipped", "a loop runs");
-    t.clock.on(&t.steps, MIN).await;
+    // The model's first byte may take 5 minutes by this clock, so the reply is held for less.
+    assert_eq!(t.look(MIN).await, "Skipped", "a loop runs");
+    assert_eq!(t.w.daemon().running_tasks(), 1);
     open.add_permits(1);
     until("the loop's end", || t.w.daemon().running_tasks() == 0).await;
     t.w.d().wait_idle(&chat).await;
