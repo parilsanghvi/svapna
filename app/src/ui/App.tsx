@@ -19,6 +19,8 @@ import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
+import { MemoryChatNotice } from "./memory/ChatNotice";
+import { MemoryPage } from "./memory/Page";
 import { useSidebarFrame } from "./slide";
 import { Announcer } from "./Live";
 
@@ -59,6 +61,9 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     store,
     () => onboarding && store.isPreparing(chatId),
   );
+
+  // M5 SN4: a plain chat with no task yet.
+  const fresh = useAppState(store, () => store.isNewChat(chatId));
 
   // S6, O9 I1: Esc anywhere in the chat stops a running answer or install; an open card handles Esc first.
   useEffect(() => {
@@ -149,6 +154,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
             place="pane"
           />
         )}
+        {fresh && <MemoryChatNotice store={store} />}
         <SetupCard store={store} chatId={chatId} />
         {!onboarding && <QueuedList store={store} chatId={chatId} />}
       </div>
@@ -179,22 +185,27 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
     }
   }, [focus]);
   return (
-    <div className="empty start">
-      {deleted && <p role="status">{DELETE_COPY.deleted}</p>}
-      <h1 ref={heading} tabIndex={-1}>
-        {START_COPY.title}
-      </h1>
-      <p>{START_COPY.line}</p>
-      <Button
-        kind="primary"
-        disabled={!connected}
-        onClick={() => {
-          void store.newChat();
-        }}
-      >
-        New chat <span className="hint">Ctrl+N</span>
-      </Button>
-    </div>
+    <>
+      <div className="empty start">
+        {deleted && <p role="status">{DELETE_COPY.deleted}</p>}
+        <h1 ref={heading} tabIndex={-1}>
+          {START_COPY.title}
+        </h1>
+        <p>{START_COPY.line}</p>
+        <Button
+          kind="primary"
+          disabled={!connected}
+          onClick={() => {
+            void store.newChat();
+          }}
+        >
+          New chat <span className="hint">Ctrl+N</span>
+        </Button>
+      </div>
+      <div className="before-composer">
+        <MemoryChatNotice store={store} />
+      </div>
+    </>
   );
 }
 
@@ -204,6 +215,7 @@ export function App({ store }: { store: AppStore }) {
   const form = useAppState(store, (s) =>
     s.mainView.kind === "onboardingForm" ? s.onboardingForm : null,
   );
+  const memory = useAppState(store, (s) => s.mainView.kind === "memory");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -221,7 +233,7 @@ export function App({ store }: { store: AppStore }) {
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
-  const page = settings !== null || form !== null;
+  const page = settings !== null || form !== null || memory;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
@@ -338,6 +350,8 @@ export function App({ store }: { store: AppStore }) {
             store={store}
             form={form}
           />
+        ) : memory ? (
+          <MemoryPage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (

@@ -12,6 +12,7 @@ import {
   compact,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
+import { PAGE_COPY, SIGN_COPY } from "../model/memoryCopy";
 import { isWaiting } from "../model/review";
 import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
@@ -238,6 +239,18 @@ export function Sidebar({
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
   const settings = useAppState(store, () => store.settingsProject());
+  const memory = useAppState(store, ({ mainView: v }) =>
+    v.kind !== "memory"
+      ? null
+      : v.scope.kind === "user"
+        ? "user"
+        : v.scope.projectId,
+  );
+  const sign = useAppState(store, ({ memory: { status } }) =>
+    status?.state === "held" || status?.state === "unavailable"
+      ? SIGN_COPY[status.state]
+      : null,
+  );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const [menu, setMenu] = useState<{ chatId: string; from: MenuFrom } | null>(
     null,
@@ -329,6 +342,22 @@ export function Sidebar({
                   <span className="group-name">
                     <Escaped text={name} />
                   </span>
+                </Button>
+                <Button
+                  kind="ghost"
+                  className="group-memory"
+                  aria-label={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+                  title={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+                  aria-current={memory === group.projectId ? "page" : undefined}
+                  onClick={() => {
+                    onChosen();
+                    store.openMemory({
+                      kind: "project",
+                      projectId: group.projectId,
+                    });
+                  }}
+                >
+                  <Icon name="book-open" />
                 </Button>
                 <Button
                   kind="ghost"
@@ -463,6 +492,25 @@ export function Sidebar({
           );
         })}
       </ul>
+      <div className="sidebar-foot">
+        <Button
+          kind="ghost"
+          className="memory-open"
+          aria-current={memory === "user" ? "page" : undefined}
+          onClick={() => {
+            onChosen();
+            store.openMemory({ kind: "user" });
+          }}
+        >
+          {PAGE_COPY.memory}
+          {sign !== null && (
+            <>
+              {" "}
+              <span className="badge">{sign}</span>
+            </>
+          )}
+        </Button>
+      </div>
     </nav>
   );
 }

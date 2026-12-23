@@ -281,6 +281,20 @@ function diffRow(entry: DiffEntry, i: number): React.ReactNode {
   }
 }
 
+// M5 HC4: the same rows with a column for the sign, so a line that starts with "+" is never taken for an added one.
+export function DiffRows({ entries }: { entries: readonly DiffEntry[] }) {
+  return entries.map((entry, i) =>
+    entry.op === "same" ? (
+      <span key={i}>
+        {"  "}
+        <Escaped text={entry.text} />
+      </span>
+    ) : (
+      diffRow(entry, i)
+    ),
+  );
+}
+
 // The text a diff row stands for, so S2's caps count it like a content line.
 function diffText(entry: DiffEntry): string {
   return entry.op === "skip" ? SCRIPT_COPY.skip(entry.count) : entry.text;

@@ -670,14 +670,7 @@ export class MemoryPages {
           gone(true);
           return;
         }
-        this.stop();
-        this.patch({
-          trail: [
-            ...this.m.trail.slice(0, -1),
-            this.visit(scope, { kind: "deleted", id }, null),
-          ],
-        });
-        await this.load(true);
+        this.openDeletedHere();
         return;
       case "unknownMemory":
         gone(false);
@@ -705,6 +698,23 @@ export class MemoryPages {
       default:
         this.patchVisit({ busy: false, error: pageError(readWords(e)) });
     }
+  }
+
+  // LD7, P-S23: the deleted list takes the memory's place, so Back goes to where the user came from.
+  openDeletedHere(): void {
+    const visit = visitOf(this.m);
+    if (visit === null || visit.page.kind === "list") {
+      return;
+    }
+    const { scope, page } = visit;
+    this.stop();
+    this.patch({
+      trail: [
+        ...this.m.trail.slice(0, -1),
+        this.visit(scope, { kind: "deleted", id: page.id }, null),
+      ],
+    });
+    void this.load(true);
   }
 
   // LD2: called once the page is on screen.
