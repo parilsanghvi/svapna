@@ -64,6 +64,350 @@ function paneFits({ cut }) {
   return wrong;
 }
 
+// UI-1 LY2 (U1-03): each of `parts` shares the edges of the page's column, which is centred and no wider than the token.
+function oneColumn({ column, parts, bar }) {
+  const wrong = [];
+  const edges = (selector) => {
+    const el = document.querySelector(selector);
+    if (el === null) {
+      wrong.push(`${selector} is not on the page`);
+      return { left: NaN, right: NaN, width: NaN };
+    }
+    return el.getBoundingClientRect();
+  };
+  const near = (a, b) => Math.abs(a - b) <= 1;
+  const col = edges(column);
+  const pane = edges(".main");
+  if (!near(col.left + col.right, pane.left + pane.right)) {
+    wrong.push(`${column} is not centred: ${col.left} to ${col.right}`);
+  }
+  const widest = parseFloat(
+    getComputedStyle(document.documentElement).getPropertyValue(
+      "--content-width",
+    ),
+  );
+  if (col.width > widest) {
+    wrong.push(`${column} is ${col.width} wide`);
+  }
+  const scroller = document.querySelector(bar);
+  if (scroller.offsetWidth === scroller.clientWidth) {
+    wrong.push(`${bar} has no scrollbar room, so this proves nothing`);
+  }
+  for (const part of parts) {
+    const box = edges(part);
+    if (!near(box.left, col.left) || !near(box.right, col.right)) {
+      wrong.push(
+        `${part} ${box.left} to ${box.right}, column ${col.left} to ${col.right}`,
+      );
+    }
+  }
+  const line = edges(".statusbar");
+  if (line.left !== 0 || line.right !== document.documentElement.clientWidth) {
+    wrong.push(`status line ${line.left} to ${line.right}`);
+  }
+  return wrong;
+}
+
+// UI-1 LY6 (U1-10): the headers of a table with one column per alignment.
+function tableHeaders() {
+  const got = [...document.querySelectorAll(".md-table th")].map((th) =>
+    getComputedStyle(th).textAlign.replace("start", "left"),
+  );
+  const want = ["left", "left", "center", "right"];
+  return got.join() === want.join() ? [] : [`headers: ${got.join()}`];
+}
+
+// UI-1 LY7 (U1-11): each of `areas` scrolls, and every scrolling area is thin in the field colour, or in the system's under forced colours.
+function scrollbars({ areas, forced = false }) {
+  const wrong = [];
+  const scrolls = (el) => {
+    const style = getComputedStyle(el);
+    return (
+      (/auto|scroll/.test(style.overflowY) &&
+        el.scrollHeight > el.clientHeight) ||
+      (/auto|scroll/.test(style.overflowX) && el.scrollWidth > el.clientWidth)
+    );
+  };
+  for (const area of areas) {
+    if (![...document.querySelectorAll(area)].some(scrolls)) {
+      wrong.push(`${area} doesn't scroll`);
+    }
+  }
+  const ours = `${window.tokenColour("--border-field")} rgba(0, 0, 0, 0)`;
+  for (const el of document.querySelectorAll("*")) {
+    if (!scrolls(el)) {
+      continue;
+    }
+    const { scrollbarWidth, scrollbarColor } = getComputedStyle(el);
+    const colour = forced ? "auto" : ours;
+    if (scrollbarWidth !== "thin" || scrollbarColor !== colour) {
+      wrong.push(`${el.className}: ${scrollbarWidth}, ${scrollbarColor}`);
+    }
+  }
+  const rows = document.querySelector(".rows");
+  if (rows !== null) {
+    const width = () =>
+      document.querySelector(".rows-inner").getBoundingClientRect().width;
+    const bar = () => rows.scrollHeight > rows.clientHeight;
+    rows.style.maxHeight = "none";
+    const slot = document.querySelector(".rows-inner");
+    const height = slot.style.height;
+    slot.style.height = "10px";
+    slot.style.overflow = "hidden";
+    const [without, first] = [bar(), width()];
+    slot.style.height = "9999px";
+    const [withBar, second] = [bar(), width()];
+    slot.style.height = height;
+    slot.style.overflow = "";
+    if (without || !withBar || first !== second) {
+      wrong.push(`text ${first} wide, ${second} with a bar`);
+    }
+  }
+  return wrong;
+}
+
+// UI-1 CO1, CO2 (U1-13): each field's edge at rest and its placeholder; cards and the sidebar keep theirs.
+function fieldEdges({ fields, others = [] }) {
+  const wrong = [];
+  document.activeElement?.blur();
+  const edge = window.tokenColour("--border-field");
+  const muted = window.tokenColour("--muted");
+  for (const field of fields) {
+    const all = document.querySelectorAll(field);
+    if (all.length === 0) {
+      wrong.push(`${field} is not on the page`);
+    }
+    for (const el of all) {
+      const style = getComputedStyle(el);
+      for (const side of ["Top", "Right", "Bottom", "Left"]) {
+        const [width, colour] = [
+          style[`border${side}Width`],
+          style[`border${side}Color`],
+        ];
+        if (width !== "1px" || colour !== edge) {
+          wrong.push(`${field} ${side}: ${width} ${colour}`);
+        }
+      }
+    }
+  }
+  for (const el of document.querySelectorAll("[placeholder]")) {
+    const { color, opacity } = getComputedStyle(el, "::placeholder");
+    if (color !== muted || opacity !== "1") {
+      wrong.push(`placeholder ${color} at ${opacity}`);
+    }
+  }
+  for (const [other, side] of others) {
+    const el = document.querySelector(other);
+    const colour =
+      el === null ? "missing" : getComputedStyle(el)[`border${side}Color`];
+    if (colour !== window.tokenColour("--border")) {
+      wrong.push(`${other}: ${colour}`);
+    }
+  }
+  return wrong;
+}
+
+// UI-1 colours (U1-80), from pixels: the boxes, radios and scrollbar the engine draws, dark on the dark page and as before on the light one.
+async function ownControls(page, { control, area, scheme }) {
+  const wrong = [];
+  const read = async (clip) => {
+    const png = await page.screenshot({ clip });
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [image.width, image.height];
+      const pen = canvas.getContext("2d");
+      pen.drawImage(image, 0, 0);
+      const { data: bytes } = pen.getImageData(0, 0, image.width, image.height);
+      const count = new Map();
+      for (let i = 0; i < bytes.length; i += 4) {
+        const colour = bytes.slice(i, i + 3).join(" ");
+        count.set(colour, (count.get(colour) ?? 0) + 1);
+      }
+      return [...count].sort((a, b) => b[1] - a[1]).map(([colour]) => colour);
+    }, png.toString("base64"));
+  };
+  const light = (colour) =>
+    colour
+      .match(/\d+/g)
+      .slice(0, 3)
+      .map((c) => c / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const contrast = (a, b) => {
+    const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const [ground, thumb] = await page.evaluate(() =>
+    ["--bg", "--border-field"].map(window.tokenColour),
+  );
+  const controls = await page.locator(control).all();
+  const fills = async () => {
+    const all = [];
+    for (const one of controls) {
+      await one.scrollIntoViewIfNeeded();
+      const box = await one.boundingBox();
+      const inset = box.width * 0.3;
+      const [fill] = await read({
+        x: box.x + inset,
+        y: box.y + inset,
+        width: box.width - 2 * inset,
+        height: box.height - 2 * inset,
+      });
+      all.push({ fill, on: await one.isChecked() });
+    }
+    return all;
+  };
+  const bar = async () => {
+    const clip = await page.locator(area).evaluate((el) => {
+      const { right, y, height } = el.getBoundingClientRect();
+      const width = (el.offsetWidth - el.clientWidth) / 2;
+      const shown = el.scrollHeight > el.clientHeight && width > 0;
+      return shown ? { x: right - width, y, width, height } : null;
+    });
+    return clip === null ? [] : read(clip);
+  };
+  const drawn = [await fills(), await bar()];
+  const off = drawn[0].filter((c) => !c.on);
+  if (off.length === 0) {
+    wrong.push(`no ${control} is off`);
+  }
+  if (drawn[1].length === 0) {
+    wrong.push(`${area} shows no scrollbar`);
+  }
+  if (scheme === "light") {
+    await page.addStyleTag({
+      content: ":root { color-scheme: normal !important; }",
+    });
+    const before = [await fills(), await bar()];
+    if (JSON.stringify(before) !== JSON.stringify(drawn)) {
+      wrong.push("light mode is not drawn as before");
+    }
+    return wrong;
+  }
+  const white = off.filter((c) => contrast(c.fill, ground) >= 3);
+  if (white.length > 0) {
+    wrong.push(
+      `${white.length} of ${off.length} ${control} that are off are filled ${white[0].fill} on ${ground}`,
+    );
+  }
+  for (const on of drawn[0].filter((c) => c.on)) {
+    if (off.some((c) => contrast(c.fill, on.fill) < 3)) {
+      wrong.push(`on ${on.fill} looks like off ${off[0].fill}`);
+    }
+  }
+  const bright = drawn[1].find((c) => light(c) > light(thumb) + 0.01);
+  if (bright !== undefined) {
+    wrong.push(`the scrollbar has ${bright}`);
+  }
+  return wrong;
+}
+
+// UI-1 CO3 (U1-14): the pills and an answer's link in the text's colour, the link underlined.
+function noAccent() {
+  const wrong = [];
+  const ink = window.tokenColour("--text");
+  for (const quiet of [".state.running", ".state.interrupted", ".md-link"]) {
+    const el = document.querySelector(quiet);
+    if (el === null || getComputedStyle(el).color !== ink) {
+      wrong.push(
+        `${quiet}: ${el === null ? "missing" : "not the text colour"}`,
+      );
+    }
+  }
+  const link = document.querySelector(".md-link");
+  if (
+    link !== null &&
+    !getComputedStyle(link).textDecorationLine.includes("underline")
+  ) {
+    wrong.push("the link is not underlined");
+  }
+  return wrong;
+}
+
+// UI-1 CO4 (U1-15): added lines in their colour, removed ones not, plain ones in the text's.
+function addedLines({ diff, plain }) {
+  const wrong = [];
+  const added = window.tokenColour("--added");
+  const kinds = { add: 0, del: 0, same: 0 };
+  for (const line of document.querySelectorAll(`${diff} > span`)) {
+    const kind = ["add", "del"].find((k) => line.classList.contains(k));
+    kinds[kind ?? "same"]++;
+    const { color } = getComputedStyle(line);
+    const right =
+      kind === "add"
+        ? color === added && line.textContent.startsWith("+")
+        : kind === "del"
+          ? color !== added && line.textContent.startsWith("-")
+          : color === window.tokenColour("--text");
+    if (!right) {
+      wrong.push(`${kind ?? "plain"} ${color}: ${line.textContent}`);
+    }
+  }
+  if (kinds.add === 0 || kinds.del === 0 || (plain && kinds.same === 0)) {
+    wrong.push(`${diff} lines: ${JSON.stringify(kinds)}`);
+  }
+  return wrong;
+}
+
+// UI-1 RV1 (U1-17): how a passed, a failed and any other result look.
+function resultTones() {
+  const wrong = [];
+  for (const [tone, name, weight] of [
+    ["passed", "--muted", "400"],
+    ["failed", "--danger", "600"],
+    ["open", "--text", "600"],
+  ]) {
+    const all = document.querySelectorAll(`.result.${tone}`);
+    if (all.length === 0) {
+      wrong.push(`no ${tone} result on the page`);
+    }
+    for (const el of all) {
+      const { color, fontWeight } = getComputedStyle(el);
+      if (color !== window.tokenColour(name) || fontWeight !== weight) {
+        wrong.push(`${tone}: ${color} at ${fontWeight}`);
+      }
+    }
+  }
+  return wrong;
+}
+
+// UI-1 RV5 (U1-23): a quote's label is muted, its text indented behind a border line.
+function quotedWords({ root }) {
+  const wrong = [];
+  const labels = document.querySelectorAll(`${root} .says-label`);
+  if (labels.length === 0) {
+    wrong.push(`no label in ${root}`);
+  }
+  for (const label of labels) {
+    if (getComputedStyle(label).color !== window.tokenColour("--muted")) {
+      wrong.push(`label ${getComputedStyle(label).color}`);
+    }
+    const quote = label.nextElementSibling;
+    const { borderLeftWidth, borderLeftStyle, borderLeftColor } =
+      getComputedStyle(quote);
+    if (
+      parseFloat(borderLeftWidth) === 0 ||
+      borderLeftStyle !== "solid" ||
+      borderLeftColor !== window.tokenColour("--border")
+    ) {
+      wrong.push(
+        `line ${borderLeftWidth} ${borderLeftStyle} ${borderLeftColor}`,
+      );
+    }
+    const text = document.createRange();
+    text.selectNodeContents(quote);
+    if (
+      text.getBoundingClientRect().left <= label.getBoundingClientRect().left
+    ) {
+      wrong.push("the text is not indented");
+    }
+  }
+  return wrong;
+}
+
 const SHOTS = [
   { name: "01-chat-light", s: "chat", w: 1440, h: 900 },
   { name: "02-chat-dark", s: "chat", w: 1440, h: 900, scheme: "dark" },
@@ -216,6 +560,204 @@ const SHOTS = [
     check: paneFits,
     arg: {},
   },
+  ...[1000, 1440].flatMap((w) => [
+    {
+      name: `62-column-chat-${w}`,
+      s: "chat",
+      w,
+      h: 800,
+      check: oneColumn,
+      arg: {
+        column: ".rows-inner",
+        parts: [".chat-header-inner", ".composer-box"],
+        bar: ".rows",
+      },
+    },
+    {
+      name: `63-column-settings-${w}`,
+      s: "settings",
+      w,
+      h: 800,
+      act: (page) => page.getByLabel("Completion criteria").fill("changed"),
+      check: oneColumn,
+      arg: {
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      },
+    },
+    {
+      name: `64-column-form-${w}`,
+      s: "form",
+      w,
+      h: 800,
+      check: oneColumn,
+      arg: {
+        column: ".settings-inner",
+        parts: [".save-bar-inner"],
+        bar: ".settings-body",
+      },
+    },
+  ]),
+  { name: "65-table", s: "table", w: 1440, h: 900, check: tableHeaders },
+  ...["light", "dark"].flatMap((scheme) => [
+    {
+      name: `66-scroll-${scheme}`,
+      s: "scroll",
+      w: 1000,
+      h: 800,
+      scheme,
+      check: scrollbars,
+      arg: { areas: [".rows", ".sidebar ul", ".ask-block"] },
+    },
+    {
+      name: `67-scroll-settings-${scheme}`,
+      s: "settings",
+      w: 1000,
+      h: 800,
+      scheme,
+      check: scrollbars,
+      arg: { areas: [".settings-body"] },
+    },
+    {
+      name: `68-fields-settings-${scheme}`,
+      s: "settings",
+      w: 1440,
+      h: 2600,
+      scheme,
+      check: fieldEdges,
+      arg: {
+        fields: [
+          ".field textarea.one-line",
+          ".field textarea:not(.one-line)",
+          '.field input[type="number"]',
+        ],
+        others: [
+          [".sidebar", "Right"],
+          [".check-row", "Top"],
+        ],
+      },
+    },
+    {
+      name: `69-fields-chat-${scheme}`,
+      s: "review",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: fieldEdges,
+      arg: {
+        fields: [".composer-box"],
+        others: [[".review-card", "Top"]],
+      },
+    },
+    {
+      name: `70-fields-key-${scheme}`,
+      s: "key",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: fieldEdges,
+      arg: { fields: [".card input"], others: [[".card", "Top"]] },
+    },
+    {
+      name: `99-controls-form-${scheme}`,
+      s: "form",
+      w: 1440,
+      h: 900,
+      scheme,
+      act: (page) => page.locator(".draft-line input").first().check(),
+      look: ownControls,
+      arg: {
+        control: '.main input[type="checkbox"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
+      name: `99-controls-settings-${scheme}`,
+      s: "settings",
+      w: 1440,
+      h: 900,
+      scheme,
+      look: ownControls,
+      arg: {
+        control: '.main input[type="radio"]',
+        area: ".settings-body",
+        scheme,
+      },
+    },
+    {
+      name: `71-no-accent-${scheme}`,
+      s: "running",
+      w: 1440,
+      h: 1600,
+      scheme,
+      check: noAccent,
+    },
+    {
+      name: `72-added-edit-${scheme}`,
+      s: "chat",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".ask-card .ask-diff", plain: false },
+    },
+    {
+      name: `73-added-script-${scheme}`,
+      s: "scroll",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".ask-card .ask-script-text", plain: true },
+    },
+    {
+      name: `74-added-review-${scheme}`,
+      s: "review-open",
+      w: 1440,
+      h: 1300,
+      scheme,
+      check: addedLines,
+      arg: { diff: ".review-patch", plain: true },
+    },
+    {
+      name: `75-tones-${scheme}`,
+      s: "gate-strip",
+      w: 1440,
+      h: 900,
+      scheme,
+      check: resultTones,
+    },
+    {
+      name: `76-quotes-divider-${scheme}`,
+      s: "gate-strip",
+      w: 1440,
+      h: 900,
+      scheme,
+      act: (page) => page.locator(".gate-strip").last().click(),
+      check: quotedWords,
+      arg: { root: ".task-divider" },
+    },
+    {
+      name: `77-quotes-card-${scheme}`,
+      s: "review",
+      w: 1440,
+      h: 1300,
+      scheme,
+      check: quotedWords,
+      arg: { root: ".review-card" },
+    },
+  ]),
+  {
+    name: "78-scroll-forced",
+    s: "scroll",
+    w: 1000,
+    h: 800,
+    forcedColors: "active",
+    check: scrollbars,
+    arg: { areas: [".rows", ".sidebar ul", ".ask-block"], forced: true },
+  },
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");
@@ -223,7 +765,11 @@ const { chromium } = await import(
   pathToFileURL(join(values.playwright, "index.mjs")).href
 );
 mkdirSync(values.out, { recursive: true });
-const browser = await chromium.launch({ channel: "msedge" });
+// Headless Edge hides scrollbars unless told not to; the app's window shows them.
+const browser = await chromium.launch({
+  channel: "msedge",
+  ignoreDefaultArgs: ["--hide-scrollbars"],
+});
 let failed = 0;
 let taken = 0;
 try {
@@ -234,11 +780,22 @@ try {
     const context = await browser.newContext({
       viewport: { width: shot.w, height: shot.h },
       colorScheme: shot.scheme ?? "light",
+      forcedColors: shot.forcedColors ?? "none",
       deviceScaleFactor: 1,
       locale: "en-GB",
       timezoneId: "UTC",
     });
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.tokenColour = (name) => {
+        const probe = document.createElement("i");
+        probe.style.color = `var(${name})`;
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      };
+    });
     const errors = [];
     page.on("console", (m) => {
       if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
@@ -254,8 +811,15 @@ try {
       }, shot.rootFont);
       await page.waitForTimeout(200);
     }
+    if (shot.act !== undefined) {
+      await shot.act(page);
+      await page.waitForTimeout(200);
+    }
     if (shot.check !== undefined) {
       errors.push(...(await page.evaluate(shot.check, shot.arg)));
+    }
+    if (shot.look !== undefined) {
+      errors.push(...(await shot.look(page, shot.arg)));
     }
     const file = join(values.out, `${shot.name}.png`);
     await page.screenshot({ path: file });

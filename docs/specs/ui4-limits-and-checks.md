@@ -1,6 +1,6 @@
 # Spec UI-4: speed limits and automatic UI checks
 
-**Status:** reviewed by Fable and by an independent model; not yet approved by Paril. Base: `a678305`.
+**Status:** approved by Paril on 23 Dec 2026, with CI-P1 changed: daily, not on every run. Base: `a678305`.
 
 **Package:** batch 4 of 4 of the A+ plan's stages 1 and 2 ([plan](https://claude.ai/artifact/57YfnQH7fB4g2RKQGfC9QU)). **Issues:** #252, #101, #251. **Decided design:** Paril's calls on the plan, 22 Dec 2026. **Builds on:** `scripts/tests/ui-shots.ps1` and the preview page with its mock relay; [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), whose layout rules it checks.
 
@@ -46,11 +46,11 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
   - Clicks: 100 of each kind with nothing running, each on a tool line, section or chat not opened before. The 95th percentile counts.
   - Opening: 5 times, each on a fresh page, until the last row is drawn. The median counts.
 - **SP4 On Paril's PC** `scripts/tests/ui-speed.ps1` runs it on demand, in under a minute, and its result goes in each pull request that touches the chat's list, the composer or the store.
-- **SP5 Not in CI** (SP-P1, for Paril). #252 asks for limits on his PC, and SP4 holds them there.
+- **SP5 Not in CI** (SP-P1 (a), Paril, 23 Dec). #252 asks for limits on his PC, and SP4 holds them there.
 - **SP6 What the page can't show.** The mock relay leaves out the daemon and the window's own bridge. One on-demand run against P1.6 C26's test build (a fake model, temporary folders) says what they add. If the real app misses an SP2 limit that the page meets, that goes to SP7.
 - **SP7 Fixes.** If the baseline misses a limit, the fix gets its own short spec, and until it lands no pull request may make that number worse than the baseline by more than A3's margin. This one doesn't guess at causes.
 
-## New development packages (DP-P1, for Paril)
+## New development packages (DP-P1, approved by Paril, 23 Dec)
 
 | Package | For | Notes |
 |---|---|---|
@@ -63,7 +63,7 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 
 1. **SP1's baseline**: at any time, beside UI-1.
 2. **BC**, with LY1 as its first layout rule, right after UI-1's first pull request.
-3. **AC**, reporting only, then failing once UI-3 is in, with NL4 and the doubled text in BC4. Whether the Memory page waits for this is UI-1's ORD-P1, with Paril; answered (a) on 23 Dec: it doesn't, and its author runs BC7 for its states.
+3. **AC**, reporting only, then failing once UI-3 is in, with NL4 and the doubled text in BC4. Whether the Memory page waits for this is UI-1's ORD-P1, answered (a) on 23 Dec: it doesn't, and its author runs BC7 for its states.
 
 ## Must nots
 
@@ -78,7 +78,7 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 - **A3** SP3's script gives numbers within 20% or 10 ms of each other, whichever is more, across three runs on Paril's PC.
 - **A4** Neither package is in `app/package.json`, its lockfile or the built app.
 
-## Calls for Paril
+## Calls for Paril (answered 23 Dec 2026 with the recommended option, but for CI-P1)
 
 - **DP-P1 Two development packages:** `playwright-core` and `axe-core`, as in the table above. Without the first there are no browser checks in CI; without the second, labels and roles would need rules of our own. Recommended: yes to both.
 - **CI-P1 When do the browser checks run in CI?** Answered by Paril, 23 Dec: not every time. They run daily and on demand (BC1), so no pull request takes longer (amends #101 and #251's "on every UI change").

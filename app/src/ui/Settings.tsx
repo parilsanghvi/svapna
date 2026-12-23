@@ -578,53 +578,55 @@ function SaveBar({
     (form.moved || status.hash !== draft.baseHash);
   return (
     <footer className="save-bar">
-      {stale && (
-        <div className="help">
-          {SETTINGS_COPY.moved}{" "}
+      <div className="save-bar-inner">
+        {stale && (
+          <div className="help">
+            {SETTINGS_COPY.moved}{" "}
+            <button
+              type="button"
+              disabled={!connected || form.reloading}
+              onClick={() => {
+                store.reloadConfig(projectId);
+              }}
+            >
+              {SETTINGS_COPY.reload}
+            </button>
+          </div>
+        )}
+        {form.error?.field === null && <FieldError text={form.error.text} />}
+        <div className="actions">
           <button
             type="button"
-            disabled={!connected || form.reloading}
+            className="primary"
+            disabled={!connected || draft === undefined || !ok || form.saving}
             onClick={() => {
-              store.reloadConfig(projectId);
+              void store.saveConfig(projectId).then((passed) => {
+                if (!passed) {
+                  onBlocked();
+                }
+              });
             }}
           >
-            {SETTINGS_COPY.reload}
+            {SETTINGS_COPY.save}
           </button>
+          <button
+            type="button"
+            className="ghost"
+            disabled={draft === undefined || form.saving}
+            onClick={() => {
+              store.discardConfig(projectId);
+            }}
+          >
+            {SETTINGS_COPY.discard}
+          </button>
+          <span className="help" role="status">
+            {draft !== undefined
+              ? SETTINGS_COPY.unsaved
+              : form.saved
+                ? SETTINGS_COPY.saved
+                : ""}
+          </span>
         </div>
-      )}
-      {form.error?.field === null && <FieldError text={form.error.text} />}
-      <div className="actions">
-        <button
-          type="button"
-          className="primary"
-          disabled={!connected || draft === undefined || !ok || form.saving}
-          onClick={() => {
-            void store.saveConfig(projectId).then((passed) => {
-              if (!passed) {
-                onBlocked();
-              }
-            });
-          }}
-        >
-          {SETTINGS_COPY.save}
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          disabled={draft === undefined || form.saving}
-          onClick={() => {
-            store.discardConfig(projectId);
-          }}
-        >
-          {SETTINGS_COPY.discard}
-        </button>
-        <span className="help" role="status">
-          {draft !== undefined
-            ? SETTINGS_COPY.unsaved
-            : form.saved
-              ? SETTINGS_COPY.saved
-              : ""}
-        </span>
       </div>
     </footer>
   );

@@ -26,7 +26,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 
 **U1-03 One column** (LY2, A1) [B]
 - Setup, at 1000 and 1440: (a) c2 open; (b) the settings page with an unsaved edit; (c) the draft form.
-- Expect: the left and right edges of the header's content (a), the save bar's content (b) and the form bar's content (c) are each within 1 px of their column's. The column is centred in the pane within 1 px and no wider than `--content-width`. The status line's left edge is the window's, not the column's.
+- Expect: the left and right edges of the header's content (a), the save bar's content (b) and the form bar's content (c) are each within 1 px of their column's. So are the composer's box's (a), against the header's and the chat rows' (the planner, 23 Dec). The column is centred in the pane within 1 px and no wider than `--content-width`. The status line's left edge is the window's, not the column's.
 
 **U1-04 Build id** (LY3, A11) [V]
 - Expect: with version `2.3.0` and build `abc1234`, the status line's text has `daemon 2.3.0` and not `abc1234`; that text's tooltip has `abc1234`.
@@ -95,6 +95,11 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 **U1-15 Added lines** (CO4, A2) [V] [B]
 - Setup: a review diff, an `edit_file` ask card, a script's diff, each with one added, one removed and one plain line.
 - Expect: in all three the added line's visible text starts with `+` and its colour is `--added`; the removed line's starts with `-` and isn't `--added`; the plain line has the text's own colour.
+
+**U1-80 The app's own boxes, radios and scrollbars** (A2; met by Paril, 23 Dec) [B]
+- Setup: both themes; the draft form with its first suggested command ticked and the others not; the settings page with its choices. Read the pixels of the picture, not the stylesheet.
+- Expect, dark: the inside of every unticked box and every unselected radio is within 3:1 of the page's background, so it doesn't look filled; a ticked or selected one's inside is at least 3:1 from an empty one's; no pixel of the page's scrollbar is lighter than `--border-field`.
+- Expect, light: the boxes, radios and scrollbar have the same pixels as with the engine's default (`color-scheme: normal`), which is how they were before.
 
 ### Review card and divider
 
@@ -229,6 +234,10 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 **U1-32 A changed notice** (MO5, MO6, A4 I2, A9) [V]
 - Setup: a chat in Auto with `autoDegraded: ["noticeChanged"]`, availability `on`.
 - Expect: the label is `Auto (asks: notice changed)`; the tooltip ends with MO-5 and has no "Click here to read". A click opens the menu, not the notice; Auto is checked and holds MO-4. Choosing it opens the notice; Turn on Auto sends `autoNotice.acknowledge` only. In Auto with no cause, or with only `elevated`, no MO-4 shows and choosing Auto sends nothing. A chat in Ask shows no MO-4 (Q6).
+
+**U1-77 A chat in Auto while Auto isn't offered** (MO4, MO6) [V]
+- Setup: a chat in Auto, availability `off`; then the same with `autoDegraded: ["noticeChanged"]`.
+- Expect: the label still names Auto, as A4 has it. The menu has Ask and Accept edits only, neither checked, and opens on the first one. The tooltip has neither MO-5 nor "Click here to read". Choosing Ask sends `chat.setMode ask`.
 
 **U1-33 Shift+Tab unchanged** (MO6) [V]
 - Expect: with the notice accepted, three presses in the text box send accept edits, auto, ask, each after the last `modeChanged`. With `off`, two modes. A repeat, a press during composition, one in flight and one while disconnected send nothing.
@@ -446,6 +455,10 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - Setup: draft A with edits left open; draft B in project beta. Press B's `Review the draft`.
 - Expect: DF-3 with DF-4 and DF-6. DF-6: B doesn't open, A's edits remain. DF-4: B opens untouched, and A opened again has no edits. With A untouched, or after `chat.deleted` for A's chat, B opens with no question.
 
+**U1-78 The draft's chat is deleted** (DF4, P2.6 X4) [V]
+- Setup: a draft form with a tick and an edit; `chat.deleted` arrives for its chat (a) with the form on screen, (b) with the form left by the sidebar and c1 on screen.
+- Expect: (a) the form closes with no question, the start screen shows, and "This chat was deleted" shows once. (b) c1 stays on screen. In both the edits are gone: another draft opens with no question, and nothing is sent.
+
 **U1-63 After Acknowledge** (DF5, HC1, A7) [V]
 - Setup: a re-run form for CFG-A at hash HA with a tick, an edited suggestion, an added check, a removed saved check, criteria text and a retry count; the settings change outside (hash HB, one more saved test, saved criteria changed).
 - Do: HC-2, Acknowledge, status `ok` at HB, Back, Accept.
@@ -538,7 +551,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | LY5 | 07, 08, 09, 28 | SP5 | 57 |
 | LY6 | 10 | DF1, DF2 | 58 |
 | LY7 | 11 | DF3 | 59, 60 |
-| CO1 | 12, 13 | DF4 | 61, 62 |
+| CO1 | 12, 13 | DF4 | 61, 62, 78 |
 | CO2 | 12, 13 | DF5 | 63, 64 |
 | CO3 | 14 | PL1 | 38 |
 | CO4 | 12, 15, 18 | PL2 | 42 |
@@ -551,15 +564,15 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | HC3 | 49 | MO1 | 24, 25 |
 | HC4 | 50, 51 | MO2 | 26 |
 | HC5 | 51, 52, 53 | MO3 | 27 |
-| CB1 | 34, 35 | MO4 | 28, 29 |
+| CB1 | 34, 35 | MO4 | 28, 29, 77 |
 | CB2 | 36 | MO5 | 30, 31, 32 |
-| CB3 | 37 | MO6 | 31, 32, 33 |
+| CB3 | 37 | MO6 | 31, 32, 33, 77 |
 | SB1 | 65, 66 | SB4 | 69 |
 | SB2 | 67 | SB5 | 70, 71 |
 | SB3 | 68 | | |
 
-- **Must nots:** N1: 09, 40, 41, 71, 72 and every [V] case. N2: 18, 19. N3: 02, 23, 76. N4: 30, 31, 32. N5: 58 to 62, 73. N6: 61, 67, 74 and every [V] case.
-- **Acceptance:** A1: 01, 03, 50. A2: 12, 14, 15. A3: 16, 20, 22. A4: 18. A5: 47, 49, 51 to 53. A6: 48, 54 to 57. A7: 58 to 64. A8: 38 to 42. A9: 09, 24 to 33. A10: 65 to 71. A11: 04 to 08, 10. A12: 34, 36, 37. A13: 43 to 46. A14: 75.
+- **Must nots:** N1: 09, 40, 41, 71, 72 and every [V] case. N2: 18, 19. N3: 02, 23, 76. N4: 30, 31, 32. N5: 58 to 62, 73, 78. N6: 61, 67, 74 and every [V] case.
+- **Acceptance:** A1: 01, 03, 50. A2: 12, 14, 15, 80. A3: 16, 20, 22. A4: 18. A5: 47, 49, 51 to 53. A6: 48, 54 to 57. A7: 58 to 64, 78. A8: 38 to 42. A9: 09, 24 to 33, 77. A10: 65 to 71. A11: 04 to 08, 10. A12: 34, 36, 37. A13: 43 to 46. A14: 75.
 - **By shots only [R]:** RV4's equal gaps; LY7 against #72's picture.
 
 ## Questions for the planner
@@ -569,7 +582,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 - **Q10** When the `userMessage` arrives.
 - **Q12** The chat the form came from: an accepted draft is done with.
 - **Q16 (b)** Yes, it brings the card into view, as Ctrl+J does.
-- **Q6 (a)** and **Q17** are with the reviewer.
+- **Q6 (a)** and **Q17** are settled in the spec (MO6, DF4): U1-77 and U1-78.
 
 Each has the reading the cases use. None changes the spec.
 
@@ -578,7 +591,7 @@ Each has the reading the cases use. None changes the spec.
 - **Q3 CO2** gives 5.5:1 and 6.2:1 without the background. I check 4.5 on every field background.
 - **Q4 CO3, init offer and the accent.** "The live permission card and nowhere else": P2.6 P8 gives the init offer the same card shape. I read it as sharing the ask card's rules, accent included.
 - **Q5 MO1, the limit's box.** With or without the text box's padding? I read without.
-- **Q6 MO4 to MO6, Auto's edges.** (a) A chat already in Auto while availability is `off`: the menu has no Auto item, so nothing is checked, and if its notice changed, MO-5 says "choose Auto", which the menu doesn't offer. This looks like a contradiction; no case pins it. (b) MO-4 on a chat in Ask whose project accepted an older notice: I read no, since the rule says "while Auto waits", though the notice still opens.
+- **Q6 MO4 to MO6, Auto's edges.** (a) A chat already in Auto while availability is `off`: the menu has no Auto item, so nothing is checked, and if its notice changed, MO-5 says "choose Auto", which the menu doesn't offer. Settled 23 Dec (MO6): MO-5 is left out and nothing is checked; U1-77. (b) MO-4 on a chat in Ask whose project accepted an older notice: I read no, since the rule says "while Auto waits", though the notice still opens.
 - **Q7 CB1, "exactly".** Does the copy end with the newline before the closing fence? I read no: the lines joined by LF, so `a` copies as `a`, and a last blank line leaves one LF.
 - **Q8 PL, what is pressed.** I read the whole line as one button, "Show it" included.
 - **Q9 NC1, "No chat yet".** SP1 also sends people to the start screen when chats exist. I read: whenever no chat, settings page or form is open.
@@ -589,7 +602,7 @@ Each has the reading the cases use. None changes the spec.
 - **Q14 DF4, a confirmed Skip that fails.** "They go on a confirmed Skip": if its save fails, are the edits gone? I read no: only on success.
 - **Q15 DF5 and O9 F-10.** If Accept answers `hashMismatch` before the new status arrives, does the Reload line still show? I read that it may show briefly, but no press is needed once the status is in.
 - **Q16 SB3, SB5.** (a) An onboarding chat has no composer; I read focus goes to its level 1 heading. (b) Does SB-3's press also scroll to the card, as Ctrl+J does? Not said, not checked.
-- **Q17 DF4, a form on screen when its chat is deleted** in another window: does it stay, or close to the start screen? Its edits go either way. Not covered.
+- **Q17 DF4, a form on screen when its chat is deleted** in another window: does it stay, or close to the start screen? Settled 23 Dec (DF4): it closes to the start screen, with "This chat was deleted" once; U1-78.
 - **Q18 N5 against DF4.** N5 says no other added press drops a tick, but DF4's Leave, when opening another draft, does so after asking. I read a confirmed Leave as allowed.
 - **Q19 RV3, "kept in the private copy by the user".** O9 V8 shows "Kept in the private copy" for any kept task no card covers. I read that line as the user's choice, so it gets the tick.
 - **Q20 SP2 on the draft form.** Esc is defined for the settings page only. I read that the form's Esc doesn't change; no case covers it.
