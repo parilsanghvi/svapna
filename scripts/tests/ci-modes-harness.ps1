@@ -747,6 +747,12 @@ function Set-ReplayLists {
         $text = $text.Remove($block.Groups[1].Index, $block.Groups[1].Length).Insert($block.Groups[1].Index, ($kept -join ''))
         Write-Utf8 $ci $text
     }
+    $block = [regex]::Match($text, '(?ms)^\$dailyTests = @\{\r?\n(.*?)^\}')
+    if ($block.Success) {
+        $kept = [regex]::Replace($block.Groups[1].Value, "(?ms)^    '([^']+)' = @\(\r?\n.*?^    \)\r?\n", { param($m) if ($have.ContainsKey($m.Groups[1].Value) -and @([regex]::Matches($m.Value, "File = '([^']+)'") | Where-Object { -not (Test-Path -LiteralPath (Join-Path $c $_.Groups[1].Value)) }).Count -eq 0) { $m.Value } else { '' } })
+        $text = $text.Remove($block.Groups[1].Index, $block.Groups[1].Length).Insert($block.Groups[1].Index, $kept)
+        Write-Utf8 $ci $text
+    }
     $tt = Join-Path $c 'scripts/ci-test-times.json'
     if (Test-Path -LiteralPath $tt) {
         $o = [System.IO.File]::ReadAllText($tt) | ConvertFrom-Json
