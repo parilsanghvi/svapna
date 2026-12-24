@@ -22,7 +22,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **BC3 What fails:** a page error or console error, a layout rule (BC4), a motion rule (BC8) or an AC rule.
 - **BC4 Layout rules:** UI-1 LY1, LY2 and NC4, and UI-3 NL4. They run at 720x480, 1000x700, 1440x900 and 2560x1440, then at 720x480, 1000x700 and 2560x1440 with the root text size doubled. Each state loads once and that page is resized, for light and dark together, since the theme is CSS alone; the run fails if any app code reads the theme (Paril, 24 Dec). At each size, both themes are checked at the top and at the end of what scrolls: a control that scrolls must be fully seen from one of the two, any other from both. It loads afresh when a size crosses UI-3 NL1's limit, so a narrow window's hidden sidebar doesn't carry over.
 - **BC5 No pixel comparison.** Shots are kept with the run at 1000x700, and for any failure, for a person to look at, also when the step fails; nothing compares them. An Edge or font update on the runner would otherwise fail pull requests that changed nothing.
-- **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
+- **BC6 Time.** The step ends within 10 minutes on the runner (4 before AC was added), with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
 - **BC7 The same command locally.** `node scripts/tests/ui-checks.mjs` runs the same checks, for one state (`--only`) or all.
 - **BC8 Nothing moves by chance.** Checks run with reduced motion, where no animation may run, and with the date fixed while timers go on. For UI-3 IC4, one run has motion on: nothing animates after a 200-turn chat opens or scrolls, a live card's button works in its first frame, and the chat holds still while a fold opens. No rule depends on a text's exact width.
 - **BC9 The feature checks.** `ui-shots.mjs`, about 350 checks of single features, runs in the same daily run and fails it (Paril, 24 Dec). It builds and serves the preview itself. A page that crashed or never loaded is tried once more, alone, and named in the summary; a check that found a fault is not tried again.
@@ -37,6 +37,16 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
   - With a dialog or the slid-over sidebar open, only its controls are reached. Esc leaves it and gives focus back; a dialog that can't be dismissed (P2.6 U3) stays.
   - No control has a positive `tabindex`. Shift+Tab in the composer is the mode key (P2.6 M1), not a trap.
 - **AC4 No silent exceptions.** An exception names its state, rule and reason in one file. It starts empty, and an entry that no longer matches a fault fails.
+
+### How AC works (24 Dec 2026)
+
+- **Looks.** The four sizes with text at its normal size. At each, axe-core's full rules run in light. Two more looks, 1,000 and 720 wide and as tall as their content (at most 16,000), judge the contrast of every text in both themes, also of those that are otherwise scrolled out of view; a text's colours don't depend on the window's size.
+- **The Tab walk** is on loads of its own: light at 1000x700, 2560x1440 and 720x480, dark at 1440x900; at 720x480 also through the slid-over sidebar.
+- **Long lists.** With more than 150 tab stops the walk takes the first 60 and the last 15, and the summary says so (`CUT`; Paril, 24 Dec). Such lists, today in Memory and in the sidebar, should become one stop that arrows move through, which is a task of its own.
+- **Rules left out** (Paril, 24 Dec), in code with their reasons, and printed by each run (`LEFT OUT`): `scrollable-region-focusable`, since Edge makes a scrolling box a tab stop itself and the walk fails when one isn't reached; and `label-content-name-mismatch` on tree rows only, since axe takes the whole open branch for the row's label, and a memory's marks come before its title so that a title can't fake one (KB1, ES9).
+- **Undecided results** are one `UNSURE` line for each state and rule.
+- **Not covered:** the walk with doubled text, and the ring in dark at the other three sizes.
+- **Fixed in the app with it:** Tab goes on from the composer when it came there from the waiting card (P2.6 P3); the "waiting for your permission" line stays while it has the focus; after Esc, focus falls back to the page's heading; and a ring is no longer cut off in the status line, the sidebar's list, the line of a queued message, and at the page's edges.
 
 ## Speed (SP): #252
 
@@ -87,4 +97,4 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 
 ## Choices Fable settled, for Paril's veto
 
-BC5, shots are kept but never compared; BC6's 4 minutes and one retry; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.
+BC5, shots are kept but never compared; BC6's time (4 minutes, 10 with AC) and one retry; the looks and themes in "How AC works"; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.

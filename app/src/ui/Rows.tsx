@@ -447,6 +447,7 @@ export function ChatRows({
     running ? null : review,
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
+  const waitingLine = useRef<HTMLButtonElement>(null);
   const focusCard = useRef<string | null>(null);
   const cardEl = (id: string) =>
     [
@@ -455,7 +456,10 @@ export function ChatRows({
   // UI-1 PL1, PL4: the first waiting card that P2.6 P3's test calls out of view.
   const look = () => {
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
-    setHiddenId(out?.id ?? null);
+    // AC3: the line stays while it has the focus, so that never falls to nothing.
+    if (out !== undefined || document.activeElement !== waitingLine.current) {
+      setHiddenId(out?.id ?? null);
+    }
     const wanted = showTop.current === null ? null : cardEl(showTop.current);
     if (wanted !== null && parent.current !== null) {
       showTop.current = null;
@@ -603,7 +607,7 @@ export function ChatRows({
     <div className="rows-pane">
       <div
         ref={parent}
-        className="rows"
+        className={cards.length > 0 ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
@@ -714,7 +718,13 @@ export function ChatRows({
       {hidden !== undefined && (
         <div className="waiting-slot">
           <Button
+            ref={waitingLine}
             className="waiting-line"
+            onBlur={() => {
+              queueMicrotask(() => {
+                latestLook.current();
+              });
+            }}
             onMouseDown={(e) => {
               e.preventDefault();
             }}

@@ -667,6 +667,18 @@ input[type="checkbox"] {
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+  scroll-margin: var(--space-1);
+}
+
+.statusbar :focus-visible,
+:is(pre, .md-table, .memory-pick):focus-visible {
+  outline-offset: -2px;
+}
+
+.flush:focus-visible,
+.flush-end:focus-visible,
+.memory-switch > :focus-visible {
+  outline-offset: 1px;
 }
 
 .mono {
@@ -986,8 +998,12 @@ input[type="checkbox"] {
   min-width: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  scroll-padding: var(--space-2) 0 calc(var(--waiting-line) + var(--space-2));
+  scroll-padding: var(--space-2) 0;
   padding: 0 var(--space-4);
+}
+
+.rows.with-card {
+  scroll-padding-bottom: calc(var(--waiting-line) + var(--space-2));
 }
 
 .rows-inner {
@@ -1307,6 +1323,7 @@ input[type="checkbox"] {
 
 .before-composer:not(:empty) {
   min-height: 2.25rem;
+  padding-bottom: var(--space-0-5);
 }
 
 .below-rows {
@@ -2419,6 +2436,7 @@ hr.task-start {
 
 .memory .memory-failed {
   margin: 0 0 var(--space-1);
+  padding-top: var(--space-1);
 }
 
 .memory-found {

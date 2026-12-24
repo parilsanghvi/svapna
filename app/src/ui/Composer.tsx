@@ -197,6 +197,10 @@ function setCaret(el: HTMLTextAreaElement, draft: Draft, caret: number): void {
   el.setSelectionRange(caret, caret);
 }
 
+const askOnPage = (): string | null =>
+  document.querySelector("[data-ask-live]")?.getAttribute("data-ask-live") ??
+  null;
+
 export function Composer({
   store,
   chatId,
@@ -208,6 +212,7 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const before = useRef<Before | null>(null);
   const applying = useRef(false);
+  const fromCard = useRef<string | null>(null);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const state = useAppState(
     store,
@@ -344,6 +349,15 @@ export function Composer({
           placeholder={placeholder}
           aria-label="Message"
           spellCheck
+          onFocus={(e) => {
+            const from = e.relatedTarget?.closest(
+              "[data-ask-live], .waiting-slot",
+            );
+            fromCard.current = from == null ? null : askOnPage();
+          }}
+          onClick={() => {
+            fromCard.current = null;
+          }}
           onPaste={(e) => {
             const text = e.clipboardData.getData("text/plain");
             if (!isLongPaste(text)) {
@@ -372,6 +386,8 @@ export function Composer({
               return;
             }
             const el = e.currentTarget;
+            const passed = fromCard.current;
+            fromCard.current = null;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void store.submit(chatId);
@@ -393,11 +409,11 @@ export function Composer({
               !e.altKey &&
               !e.metaKey
             ) {
-              // P2.6 P3: Tab from the composer reaches a waiting card.
+              // P2.6 P3: Tab from the composer reaches a waiting card, unless it just came from there.
               const button = document.querySelector<HTMLButtonElement>(
                 "[data-ask-live] button:enabled",
               );
-              if (button !== null) {
+              if (button !== null && askOnPage() !== passed) {
                 e.preventDefault();
                 button.focus();
               }
