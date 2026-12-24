@@ -111,13 +111,20 @@ $json = & $Cargo metadata --format-version 1 --no-deps --locked
 if ($LASTEXITCODE -ne 0) { exit 101 }
 $meta = ($json -join "`n") | ConvertFrom-Json
 $daily = @{}
+$scans = @{}
 $ciPath = Join-Path ([string]$meta.workspace_root) 'scripts/ci.ps1'
 if (Test-Path -LiteralPath $ciPath) {
+    $ciText = [System.IO.File]::ReadAllText($ciPath)
     $cur = $null
-    $block = [regex]::Match([System.IO.File]::ReadAllText($ciPath), '(?ms)^\$dailyTests = @\{\r?\n(.*?)^\}')
+    $block = [regex]::Match($ciText, '(?ms)^\$dailyTests = @\{\r?\n(.*?)^\}')
     foreach ($l in @($block.Groups[1].Value -split "\r?\n")) {
         if ($l -match "^\s*'([^']+)' = @\(") { $cur = $Matches[1]; $daily[$cur] = @() }
         elseif ($cur -and $l -match "Name = '([^']+)'") { $daily[$cur] += $Matches[1] }
+    }
+    # Cargo shim T5 (C24.26): each static-scan module of the clone's list gets one listed test, <module>::harness_scan_stub.
+    $scanBlock = [regex]::Match($ciText, '(?ms)^\$staticScans = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($scanBlock.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\((.*)\)") { $scans[$Matches[1]] = @([regex]::Matches($Matches[2], "'([^']+)'") | ForEach-Object { "$($_.Groups[1].Value)::harness_scan_stub" }) }
     }
 }
 $items = New-Object System.Collections.Generic.List[object]
@@ -145,9 +152,12 @@ foreach ($i in $items) {
     else {
         $unlistFile = Join-Path $dir "unlist-$key"
         $unlisted = @(if (Test-Path -LiteralPath $unlistFile) { [System.IO.File]::ReadAllLines($unlistFile) | Where-Object { $_ } })
-        $names = @(@($daily["$($i.Crate)/$($i.Target)"]) + @('harness_stub_test') | Where-Object { $_ -and $unlisted -cnotcontains $_ })
-        $list = @('if not "%~1"=="--list" goto run', ">>`"$log`" echo list $($i.Crate)/$($i.Target) [cwd=%CD%] %*") + @($names | ForEach-Object { "echo $($_): test" }) + @('exit /b 0', ':run', ">>`"$log`" echo args $($i.Crate)/$($i.Target) :: %*")
-        $stub = @('@echo off') + $list + @(">>`"$log`" echo run $($i.Crate)/$($i.Target) [cwd=%CD%] [manifest=%CARGO_MANIFEST_DIR%] [pkg=%CARGO_PKG_NAME%] [TEMP=%TEMP%] [TMP=%TMP%]", "echo harness stub: $($i.Crate)/$($i.Target)", "if exist `"$dir\fail-$($i.Crate)`" exit /b 101", "if exist `"$dir\fail-run-$key`" exit /b 101", 'exit /b 0')
+        $names = @(@($daily["$($i.Crate)/$($i.Target)"]) + @($scans["$($i.Crate)/$($i.Target)"]) + @('harness_stub_test') | Where-Object { $_ -and $unlisted -cnotcontains $_ })
+        $extraFile = Join-Path $dir "list-$key"
+        if (Test-Path -LiteralPath $extraFile) { $names += @([System.IO.File]::ReadAllLines($extraFile) | Where-Object { $_ }) }
+        $listFail = if (Test-Path -LiteralPath (Join-Path $dir "listfail-$key")) { @('exit /b 101') } else { @() }
+        $list = @('if not "%~1"=="--list" goto run', ">>`"$log`" echo list $($i.Crate)/$($i.Target) [cwd=%CD%] %*") + $listFail + @($names | ForEach-Object { "echo $($_): test" }) + @('exit /b 0', ':run', ">>`"$log`" echo args $($i.Crate)/$($i.Target) :: %*")
+        $stub = @('@echo off') + $list + @(">>`"$log`" echo run $($i.Crate)/$($i.Target) [cwd=%CD%] [manifest=%CARGO_MANIFEST_DIR%] [pkg=%CARGO_PKG_NAME%] [TEMP=%TEMP%] [TMP=%TMP%]", ">>`"$log`" echo env $($i.Crate)/$($i.Target) [FULL=%SVAPNA_TESTS_FULL%]", "echo harness stub: $($i.Crate)/$($i.Target)", "if exist `"$dir\fail-$($i.Crate)`" exit /b 101", "if exist `"$dir\fail-run-$key`" exit /b 101", 'exit /b 0')
         [System.IO.File]::WriteAllText($exe, (($stub -join "`r`n") + "`r`n"))
     }
     $o = [ordered]@{ reason = 'compiler-artifact'; package_id = "path+file:///$($i.Crate)#$($i.Crate)@0.1.0"; manifest_path = $i.Manifest; target = [ordered]@{ name = $i.Target; kind = @($i.Kinds) }; profile = [ordered]@{ test = $true }; executable = $exe; fresh = $false }
@@ -157,8 +167,8 @@ foreach ($i in $items) {
 if (Test-Path -LiteralPath (Join-Path $dir 'fail-build')) { exit 101 }
 exit 0
 '@
-# order: these crate/target pairs first; omit: no artifact; badexe: an executable that does not exist; fail-run: that stub exits 101 (fail-<crate> fails all of a crate's); fail-build: the build exits 101 after its lines; unlist: names the stub's --list leaves out (C24.22).
-function Set-ShimBuild([string[]]$Order = @(), [string[]]$Omit = @(), [string[]]$BadExe = @(), [string[]]$FailRun = @(), [switch]$FailBuild, [hashtable]$Unlist = @{}) {
+# order: these crate/target pairs first; omit: no artifact; badexe: an executable that does not exist; fail-run: that stub exits 101 (fail-<crate> fails all of a crate's); fail-build: the build exits 101 after its lines; unlist: names the stub's --list leaves out (C24.22); list: names it adds; listfail: its --list exits 101 with no output (C24.26).
+function Set-ShimBuild([string[]]$Order = @(), [string[]]$Omit = @(), [string[]]$BadExe = @(), [string[]]$FailRun = @(), [switch]$FailBuild, [hashtable]$Unlist = @{}, [hashtable]$List = @{}, [string[]]$ListFail = @()) {
     Set-ShimFailures
     if ($Order.Count) { Write-Utf8 (Join-Path $script:shimDir 'order') (($Order -join "`n") + "`n") }
     foreach ($p in $Omit) { Write-Utf8 (Join-Path $script:shimDir "omit-$($p.Replace('/', '__'))") 'omit' }
@@ -166,6 +176,8 @@ function Set-ShimBuild([string[]]$Order = @(), [string[]]$Omit = @(), [string[]]
     foreach ($p in $FailRun) { Write-Utf8 (Join-Path $script:shimDir "fail-run-$($p.Replace('/', '__'))") 'fail' }
     if ($FailBuild) { Write-Utf8 (Join-Path $script:shimDir 'fail-build') 'fail' }
     foreach ($p in $Unlist.Keys) { Write-Utf8 (Join-Path $script:shimDir "unlist-$($p.Replace('/', '__'))") ((@($Unlist[$p]) -join "`n") + "`n") }
+    foreach ($p in $List.Keys) { Write-Utf8 (Join-Path $script:shimDir "list-$($p.Replace('/', '__'))") ((@($List[$p]) -join "`n") + "`n") }
+    foreach ($p in $ListFail) { Write-Utf8 (Join-Path $script:shimDir "listfail-$($p.Replace('/', '__'))") 'fail' }
 }
 # Counts the ci.ps1 steps a shim should have caught; harmless when the shims are off.
 function Register-CiRun([string]$Text) {
@@ -173,7 +185,7 @@ function Register-CiRun([string]$Text) {
 }
 # Which crates' cargo test fails (any cargo test naming the crate), and whether cargo metadata fails, under the shim.
 function Set-ShimFailures([string[]]$Crates = @(), [switch]$Metadata) {
-    Get-ChildItem -LiteralPath $script:shimDir -File | Where-Object { $_.Name -match '^(fail-|omit-|badexe-|unlist-|order$)' } | Remove-Item -Force
+    Get-ChildItem -LiteralPath $script:shimDir -File | Where-Object { $_.Name -match '^(fail-|omit-|badexe-|unlist-|list-|listfail-|order$)' } | Remove-Item -Force
     foreach ($n in $Crates) { Write-Utf8 (Join-Path $script:shimDir "fail-$n") 'fail' }
     if ($Metadata) { Write-Utf8 (Join-Path $script:shimDir 'fail-metadata') 'fail' }
 }
@@ -221,6 +233,25 @@ function Get-CloneDailyTests([string]$Dir) {
         elseif ($cur -and $l -match "Name = '([^']+)'") { $daily[$cur] += $Matches[1] }
     }
     $daily
+}
+# C24.23, C24.27: the SVAPNA_TESTS_FULL each cargo shim T5 stub saw after the first $Skip log lines: pair -> value ('' when unset).
+function Get-ShimEnv([int]$Skip = 0) {
+    $h = @{}
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    foreach ($l in @($lines | Select-Object -Skip $Skip)) {
+        $m = [regex]::Match($l, '^env (\S+) \[FULL=(.*?)\]\s*$')
+        if ($m.Success) { $h[$m.Groups[1].Value] = $(if ($m.Groups[2].Value -eq '%SVAPNA_TESTS_FULL%') { '' } else { $m.Groups[2].Value }) }
+    }
+    $h
+}
+# C24.26: a 'crate/target' -> names list block of a clone's scripts/ci.ps1, such as $staticScans or $helperTargets.
+function Get-CloneList([string]$Dir, [string]$Name) {
+    $h = @{}
+    $block = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Dir 'scripts/ci.ps1')), '(?ms)^\$' + $Name + ' = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($block.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\((.*)\)\s*$") { $h[$Matches[1]] = @([regex]::Matches($Matches[2], "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
+    }
+    $h
 }
 function Get-ShimLineCount { if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)).Count } else { 0 } }
 function Test-ShimLog([switch]$AllowEmpty) {
