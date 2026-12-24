@@ -1319,6 +1319,20 @@ $scannerTargets = @{
     'svapna-policy' = @{
         'a1' = @('crates/*.rs', 'crates/*.md')
     }
+    'svapna-daemon' = @{
+        'p1_3' = @('crates/provider/tests/fixtures/')
+        'p1_4' = @('crates/provider/tests/fixtures/')
+        'p1_5' = @('crates/provider/tests/fixtures/')
+        'p1_6' = @('crates/provider/tests/fixtures/')
+        'p1_6_log' = @('crates/provider/tests/fixtures/')
+        'p2_5' = @('crates/provider/tests/fixtures/')
+        'ui2_sent' = @('crates/provider/tests/fixtures/')
+        'perf_log' = @('crates/provider/tests/fixtures/')
+    }
+    'svapna-judge' = @{
+        'a2' = @('crates/provider/tests/a2/fixtures/')
+        'o5' = @('crates/provider/tests/a2/fixtures/')
+    }
 }
 
 # C24.22: the daily tests $Pair skips; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or for a test whose file changed.
@@ -2094,7 +2108,7 @@ elseif (Select-Step $plan 'tests' 'cargo test') {
                 Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'daily full run (C24.26)'
             }
         }
-        $mine = if ($null -ne $share) { @($testRun.Run | Where-Object { $share -ccontains $_ }) } else { @($testRun.Run) }
+        $mine = @(if ($null -ne $share) { $testRun.Run | Where-Object { $share -ccontains $_ } } else { $testRun.Run })
         if ($mine.Count -eq 0) {
             $noneWhy = if ($shared) { "machine $Machine's share is empty: $shareWhy" } else { 'no test target is selected' }
             Write-Host ''
