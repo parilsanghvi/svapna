@@ -34,9 +34,9 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
   - `<runId>` is a lowercase UUIDv7 (P1.2 D4), from the injected clock, so run folders sort by time.
   - `user.json` holds what is meant for user memory, which belongs to no project.
-- **F2 Whole files.** `meta.json`, `note.json`, `result.json`, `applied`, the candidate and pending files and the snapshot are written whole: a flushed temporary file renamed over the old one (P1.2 R5). Each starts with `"v":1`. `recover()` deletes D1's own temporary files left by a cut, known by their name pattern. Any other name D1 doesn't know is ignored and left.
+- **F2 Whole files.** `meta.json`, `note.json`, `result.json`, `applied`, the candidate and pending files and the snapshot are written whole: a flushed temporary file renamed over the old one (P1.2 R5). Each starts with `"v":1`. `recover()` deletes D1's own temporary files left by a cut, known by their name pattern and only for names D1 writes in that folder. Any other name D1 doesn't know is ignored and left.
 - **F3 Version.** A `v` above 1 in any file D1 reads, the snapshot included, makes dream state `unavailable { newerFormat { path } }`. Nothing is written over it. No dream state exists on a user's machine before dreams are switched on, so until then a package may change these formats without raising `v`. After that, a new event kind raises the line's `v`, so an older svapna reports `newerFormat` and not `damaged`.
-- **F4 Read caps.** Every read is bounded: `meta.json` and `applied` 64 KiB, `note.json` 1 MiB, `result.json` and each candidate and pending file 8 MiB, one JSONL line 256 KiB without its line end, the snapshot 64 MiB. The ledger is read line by line and has no total cap. A file over its cap is `unavailable { damaged { path } }`; a snapshot over its cap isn't used (L6). A write that would pass a cap is refused with `tooLarge { path }` before anything is written.
+- **F4 Read caps.** Every read is bounded: `meta.json` and `applied` 64 KiB, `note.json` 1 MiB, `result.json` and each candidate and pending file 8 MiB, one JSONL line 256 KiB without its line end, the snapshot 64 MiB. The ledger is read line by line and has no total cap. A file over its cap is `unavailable { damaged { path } }`; a snapshot over its cap isn't used (L6). A write that would pass a cap is refused with `tooLarge { path }` before anything is written. A blank line in a JSONL file isn't svapna's, so it is damage.
 - **F5 Links.** Before D1 opens a file or lists a folder, it checks through an open handle that `dreams\`, each folder below it on the way and the file itself are not reparse points, and that the file has one link. svapna home itself may be a link (M1 Z14). A failure is `unavailable { guardFailed { path } }`, and nothing is read or written. Deleting never follows a link (M1 K2's `remove_entry`).
 - **F6 Missing files.** `dreams\` and its folders are made when first needed. A missing candidate, pending or ledger file is an empty one. A missing or unusable snapshot is rebuilt (L6).
 - **F7 No text in the ledger.** Ledger lines hold ids, dates, numbers and fixed words, never anything a user, an agent or a model wrote.
@@ -120,10 +120,10 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 
 ## Recovery (X)
 
-- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any dream, memory write or cleaning after a chat delete. The pipe, the chats and the tasks don't wait for it. D6 ST wires this. When memory later leaves `unavailable` or `held`, M1's listener only sets a flag, and `recover()` runs before D1's next change (X4). Memory writes don't wait for it: `find_run` still finds the commit after later writes.
+- **X1 When.** `recover()` runs at daemon start, after memory's own repair (M1 K) and before any dream, memory write or cleaning after a chat delete. The pipe, the chats and the tasks don't wait for it. D6 ST wires this. When memory later leaves `unavailable` or `held`, D1's next change tries again (X4), so D1 needs no listener. Memory writes don't wait for it: `find_run` still finds the commit after later writes.
 - **X2 Did it happen?** For the run in doubt:
   - `memory` is false: yes, also while memory is `unavailable`, since no fact about memory is needed. The rename of `result.json` was its commit point.
-  - `memory` is true: yes, if `find_run` (MA3) finds a commit of this run between memory's trusted commit and `base`. A "no" counts only while memory is `ok` and M1 has no `pending` entry (MA5). While memory is `held`, the outside change may sit on top of the dream's commit, so only a "yes" counts.
+  - `memory` is true: yes, if `find_run` (MA3) finds a commit of this run between memory's trusted commit and `base`. A "no" counts only while memory is `ok` and M1 has no `pending` entry (MA5), both before the walk and after it. The walk may take 30 seconds in `recover()` and 5 in any other call. While memory is `held`, the outside change may sit on top of the dream's commit, so only a "yes" counts.
 - **X3 Then.**
 
   | The answer | What recovery does |
@@ -138,6 +138,8 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 - **X4 While a run is in doubt,** `begin`, `commit` and `change` first try X2 and X3 once. If that doesn't settle it, they refuse with `unapplied { run }`. Reads give the last whole state; after a restart, the state on disk. Memory itself keeps working.
 - **X5 An applied run is never applied again,** even if its `result.json` is still there. So a deleted chat's candidates can't come back.
 - **X6 Several runs** without `applied` or `ended` can only come from outside svapna. Those that happened are applied, oldest first. The newest of the rest stays open, and the older ones are left as they are until it ends.
+
+- **X7 What is checked at load.** Besides the ledger, the items and each run's folder, loading reads the traces of an open run and checks the changes of a run in doubt as C4 step 3 does. Damage there makes dream state `unavailable`, so there is a way out (SF1). A damaged trace of a run that is over only makes `spent` fail, so no model call is made for the nights it counts for.
 
 ## Starting fresh (SF)
 
@@ -178,7 +180,7 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 ## Interfaces (I)
 
 - `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails. The first call of any kind loads the state.
-- `status() -> ready | inDoubt { run } | unavailable { reason }`.
+- `status() -> ready | inDoubt { run } | unavailable { reason }`. The reasons are `damaged { path, line }`, `newerFormat { path }`, `guardFailed { path }` and `io { path }`. The last is a file that can't be read right now, as when another program holds it: every call tries again, and `start_fresh` doesn't answer it. **Waits for Paril** (D1-P3).
 - `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. After a cut fresh start (SF2) `run` is null, here and in `inDoubt`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
 - `start_fresh(seen)` (SF).
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
@@ -234,6 +236,10 @@ All run in temporary svapna homes with real git and no model calls.
   - (b) They stay until you delete a chat, or the folder by hand.
   - **Recommended: (a),** by Fable and the planner. Nobody needs damaged files for longer, and nobody would think of them.
   - **Paril, 23 Dec 2026: (a).**
+- **D1-P3 A dream file that is only busy.** Another program, such as a virus scanner or a backup, may hold a dream file when svapna wants to read it.
+  - (a) The Dreams page says that the file is busy, svapna tries again by itself at each call, and there is no "Start dreams fresh" button, since nothing is damaged.
+  - (b) It counts as damaged, so the page offers to start fresh over a lock that may pass.
+  - **Recommended: (a),** by the planner. Built that way; D10b gets one more line of text.
 
 ## Settled by the reviewer
 

@@ -11,8 +11,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
     FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES,
     FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo,
-    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, OPEN_EXISTING, ReplaceFileW,
-    SetFileInformationByHandle,
+    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, OPEN_ALWAYS, OPEN_EXISTING,
+    ReplaceFileW, SetFileInformationByHandle,
 };
 
 use crate::fsinfo::{self, EntryInfo};
@@ -124,6 +124,30 @@ pub fn open_here(path: &Path) -> io::Result<fsinfo::Opened> {
         FILE_GENERIC_READ | DELETE,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         OPEN_EXISTING,
+    )?)
+}
+
+/// Opens the entry `path` names itself for reading, a reparse point not followed (V2.5 D1 F5).
+/// # Errors
+/// Fails if it doesn't exist or can't be opened.
+pub fn open_to_read_here(path: &Path) -> io::Result<fsinfo::Opened> {
+    opened(create_here(
+        path,
+        FILE_GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        OPEN_EXISTING,
+    )?)
+}
+
+/// Opens the entry `path` names itself for reading and writing, a reparse point not followed, and makes it when nothing is there; others may only read it meanwhile (V2.5 D1 F5).
+/// # Errors
+/// Fails if it can't be opened or made.
+pub fn open_to_append_here(path: &Path) -> io::Result<fsinfo::Opened> {
+    opened(create_here(
+        path,
+        FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+        FILE_SHARE_READ,
+        OPEN_ALWAYS,
     )?)
 }
 

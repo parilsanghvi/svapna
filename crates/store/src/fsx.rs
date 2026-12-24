@@ -27,7 +27,7 @@ const ERROR_LOCK_VIOLATION: i32 = 33;
 
 /// Which errors an operation retries (S8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Op {
+pub enum Op {
     /// Opening, reading or writing: sharing and lock violations.
     Open,
     /// Also access denied, which Windows reports while another process holds the file open.
@@ -36,7 +36,7 @@ pub(crate) enum Op {
 
 /// The outcome of a retried operation that still failed.
 #[derive(Debug)]
-pub(crate) enum FsError {
+pub enum FsError {
     /// Still locked after the retry window.
     Locked,
     /// Any other error.
@@ -44,7 +44,9 @@ pub(crate) enum FsError {
 }
 
 impl FsError {
-    pub(crate) fn into_store(self, file: &Path) -> StoreError {
+    /// The store's error for this failure on `file`.
+    #[must_use]
+    pub fn into_store(self, file: &Path) -> StoreError {
         match self {
             Self::Locked => StoreError::Locked {
                 file: file.to_path_buf(),
@@ -53,7 +55,9 @@ impl FsError {
         }
     }
 
-    pub(crate) fn is_not_found(&self) -> bool {
+    /// Whether there is nothing under that name.
+    #[must_use]
+    pub fn is_not_found(&self) -> bool {
         matches!(self, Self::Io(e) if e.kind() == io::ErrorKind::NotFound)
     }
 }
@@ -67,7 +71,9 @@ fn is_retryable(e: &io::Error, op: Op) -> bool {
 }
 
 /// Retries sharing and lock violations with backoff for up to [`RETRY_WINDOW`] (R6, S8).
-pub(crate) fn retry<T>(op: Op, mut f: impl FnMut() -> io::Result<T>) -> Result<T, FsError> {
+/// # Errors
+/// [`FsError`]
+pub fn retry<T>(op: Op, mut f: impl FnMut() -> io::Result<T>) -> Result<T, FsError> {
     let start = Instant::now();
     let mut delay = FIRST_DELAY;
     loop {
@@ -132,7 +138,9 @@ pub(crate) fn create_dir_all(dir: &Path) -> Result<(), StoreError> {
 }
 
 /// `<file>.tmp.<pid>.<random>` (S21).
-fn temp_path(path: &Path) -> io::Result<PathBuf> {
+/// # Errors
+/// Fails when the system's random source does.
+pub fn temp_path(path: &Path) -> io::Result<PathBuf> {
     let mut random = [0u8; 8];
     getrandom::fill(&mut random)
         .map_err(|_| io::Error::other("the system random source failed"))?;
@@ -147,7 +155,8 @@ fn temp_path(path: &Path) -> io::Result<PathBuf> {
 }
 
 /// True if `name` has the temp-file form `<file>.tmp.<pid>.<random>` (S21).
-pub(crate) fn is_temp_name(name: &str) -> bool {
+#[must_use]
+pub fn is_temp_name(name: &str) -> bool {
     let mut parts = name.rsplitn(3, '.');
     let (Some(random), Some(pid), Some(rest)) = (parts.next(), parts.next(), parts.next()) else {
         return false;

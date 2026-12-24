@@ -140,7 +140,7 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri', 'tools/judge-eval')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/dream', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri', 'tools/judge-eval')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
