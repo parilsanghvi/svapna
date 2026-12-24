@@ -1,0 +1,183 @@
+//! What one night has spent, and what old runs may forget (D1 R5, SF4, I).
+
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+use serde_json::Value;
+use svapna_memory::Date;
+use svapna_store::{Clock, parse_rfc3339, rfc3339_utc, torn_path};
+
+use crate::DreamState;
+use crate::desk::Desk;
+use crate::error::DreamError;
+use crate::files::Dir;
+use crate::folder::Stage;
+use crate::run::{Trace, read_answers};
+
+/// How many calendar days an ended run keeps its answers (R5).
+const TRACE_DAYS: i32 = 90;
+
+/// The local hour a night begins at (D6 S1).
+const NIGHT_BEGINS: u64 = 22;
+
+/// What a night has used of its budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spent {
+    /// This many tokens, with the whole reservation of each request that has no real cost yet (D6 B4, B5).
+    Tokens(u64),
+    /// All of it, because dream state was started fresh in it (SF4).
+    Full,
+}
+
+/// The local day on which the night of `at` began: a night lasts from 22:00 to 22:00 (D6 S1).
+#[must_use]
+pub fn night_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
+    let offset = clock.local_offset_seconds(at);
+    let shift = Duration::from_secs(offset.unsigned_abs().into());
+    let local = if offset < 0 { at - shift } else { at + shift };
+    let mut day = rfc3339_utc(local - Duration::from_secs(NIGHT_BEGINS * 3600));
+    day.truncate(10);
+    Date::parse(&day)
+}
+
+/// A calendar day's number in one unbroken count.
+fn day_number(day: &str) -> Option<i32> {
+    let mut parts = day.splitn(3, '-').map(|part| part.parse::<i32>().ok());
+    let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
+    let year = if month > 2 { year } else { year - 1 };
+    let from_march = (month + 9) % 12;
+    let leap_days = year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400);
+    Some(365 * year + leap_days + (153 * from_march + 2) / 5 + day)
+}
+
+/// How many local calendar days lie between two times; none when `to` comes first.
+pub(crate) fn days_between(clock: &dyn Clock, from: SystemTime, to: SystemTime) -> i32 {
+    let day = |at| day_number(&clock.local_day(at));
+    match (day(from), day(to)) {
+        (Some(from), Some(to)) => (to - from).max(0),
+        _ => 0,
+    }
+}
+
+/// One request's cost: what was set aside for it, then what it really took (D6 B5).
+#[derive(Default)]
+struct Request {
+    tonight: bool,
+    reserved: u64,
+    cost: Option<u64>,
+}
+
+impl DreamState {
+    /// What the night that began on the day `night` has used, over all runs (D6 B5).
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn spent(&self, night: &Date) -> Result<Spent, DreamError> {
+        self.shared.call("spent", |desk| desk.spent(night))
+    }
+
+    /// Deletes the answers of runs that ended 90 or more calendar days before `now`, and what else has had its time (R5, SF6).
+    /// # Errors
+    /// `Unavailable` or `Io`; the next call goes on.
+    pub fn trim(&self, now: SystemTime) -> Result<(), DreamError> {
+        self.shared.call("trim", |desk| desk.trim(now))
+    }
+}
+
+impl Desk<'_> {
+    fn spent(&mut self, night: &Date) -> Result<Spent, DreamError> {
+        let clock = &*self.shared.clock;
+        let held = self.held()?;
+        let fresh = held.state.ledger.fresh.as_ref();
+        let fresh = fresh.and_then(|fresh| parse_rfc3339(&fresh.at));
+        if held
+            .owed
+            .or(fresh)
+            .and_then(|at| night_of(clock, at))
+            .as_ref()
+            == Some(night)
+        {
+            return Ok(Spent::Full);
+        }
+        let first = day_number(night.as_str()).unwrap_or_default() - 1;
+        let runs: Vec<_> = held
+            .runs
+            .iter()
+            .filter(|(_, folder)| {
+                let ended = match &folder.stage {
+                    Stage::Done(at) => at,
+                    Stage::Dropped(ended) => &ended.at,
+                    Stage::InDoubt(_) | Stage::Open => return true,
+                };
+                day_number(&ended[..10]).is_none_or(|day| day >= first)
+            })
+            .map(|(run, _)| run.clone())
+            .collect();
+        let mut total = 0_u64;
+        for run in runs {
+            let mut requests = BTreeMap::<String, Request>::new();
+            for trace in Trace::ALL {
+                read_answers(&self.folders, &run, trace, |answer| {
+                    let Some(name) = answer.key.strip_prefix("spend:") else {
+                        return;
+                    };
+                    let tokens = |name: &str| answer.fields.get(name).and_then(Value::as_u64);
+                    let (number, done) = match name.strip_suffix(":done") {
+                        Some(number) => (number, true),
+                        None => (name, false),
+                    };
+                    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+                        return;
+                    }
+                    let request = requests.entry(number.to_owned()).or_default();
+                    if done {
+                        request.cost = request.cost.or(tokens("cost"));
+                    } else {
+                        let day = answer.fields.get("night").and_then(Value::as_str);
+                        request.tonight = day == Some(night.as_str());
+                        request.reserved = tokens("reserved").unwrap_or(u64::MAX);
+                    }
+                })?;
+            }
+            self.folders.let_go(&Dir::Run(run));
+            total = requests
+                .values()
+                .filter(|request| request.tonight)
+                .map(|request| request.cost.unwrap_or(request.reserved))
+                .fold(total, u64::saturating_add);
+        }
+        Ok(Spent::Tokens(total))
+    }
+
+    fn trim(&mut self, now: SystemTime) -> Result<(), DreamError> {
+        self.held()?;
+        self.drop_leftovers();
+        let clock = &*self.shared.clock;
+        let old: Vec<_> = self
+            .held()?
+            .runs
+            .iter()
+            .filter(|(_, folder)| {
+                let ended = match &folder.stage {
+                    Stage::Done(at) => at,
+                    Stage::Dropped(ended) => &ended.at,
+                    Stage::InDoubt(_) | Stage::Open => return false,
+                };
+                parse_rfc3339(ended)
+                    .is_some_and(|ended| days_between(clock, ended, now) >= TRACE_DAYS)
+            })
+            .map(|(run, _)| run.clone())
+            .collect();
+        for run in &old {
+            let dir = Dir::Run(run.clone());
+            for trace in Trace::ALL {
+                let torn = torn_path(trace.file().as_ref());
+                self.folders.delete(&dir, trace.file())?;
+                self.folders.delete(&dir, &torn.to_string_lossy())?;
+            }
+            self.folders.let_go(&dir);
+        }
+        self.drop_set_aside(now)?;
+        tracing::info!(runs = old.len(), "old dream answers were trimmed");
+        Ok(())
+    }
+}

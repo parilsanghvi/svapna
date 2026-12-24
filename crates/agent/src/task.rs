@@ -92,7 +92,7 @@ pub fn is_ended(tasks: &[Map<String, Value>], task_id: &str) -> bool {
     })
 }
 
-/// P2.2 T6: the baseline for a chat's first task, else the last closed task's commit, or its own start commit when it made none or was discarded.
+/// P2.2 T6: the baseline for a chat's first task, else the last closed task's commit, or its own start commit when it made none or was discarded, or a later kept commit (#304 K5).
 #[must_use]
 pub fn next_start_commit(tasks: &[Map<String, Value>], baseline: Option<&str>) -> Option<String> {
     let mut last: Option<Option<String>> = None;
@@ -110,7 +110,11 @@ pub fn next_start_commit(tasks: &[Map<String, Value>], baseline: Option<&str>) -
             Some(DISCARDED_TYPE) => {
                 last = Some(record.get(TASK_START_COMMIT_FIELD).and_then(commit_value));
             }
-            _ => {}
+            _ => {
+                if let Some(base) = workspace::base_of(record) {
+                    last = Some(Some(base.to_owned()));
+                }
+            }
         }
     }
     match last {

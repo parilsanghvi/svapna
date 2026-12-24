@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::clock::rfc3339_utc;
-use crate::ids::{ChatId, ProjectId, Provider};
+use crate::clock::{parse_rfc3339, rfc3339_utc};
+use crate::ids::{ChatId, ProjectId, Provider, RunId};
 
 /// `chats\`.
 #[must_use]
@@ -129,18 +129,71 @@ pub fn memory_init_dir(root: &Path, random: u64) -> PathBuf {
 /// `memory.broken-<YYYYMMDDTHHMMSSZ>\`: damaged memory the user set aside at `at`; a repeat adds `-2`, `-3` and so on (M1 L1, B3).
 #[must_use]
 pub fn memory_broken_dir(root: &Path, at: SystemTime, repeat: u32) -> PathBuf {
-    let time = rfc3339_utc(at);
-    let time = time
-        .split('.')
-        .next()
-        .unwrap_or(&time)
-        .replace(['-', ':'], "");
+    set_aside_dir(root, "memory", at, repeat)
+}
+
+/// `dreams\`: what dreams remember between nights (V2.5 D1 F1).
+#[must_use]
+pub fn dreams_dir(root: &Path) -> PathBuf {
+    root.join("dreams")
+}
+
+/// `dreams\runs\`.
+#[must_use]
+pub fn dream_runs_dir(root: &Path) -> PathBuf {
+    dreams_dir(root).join("runs")
+}
+
+/// `dreams\runs\<runId>\`.
+#[must_use]
+pub fn dream_run_dir(root: &Path, run: &RunId) -> PathBuf {
+    dream_runs_dir(root).join(run.as_str())
+}
+
+/// `dreams\candidates\`: one file for each scope (V2.5 D1 N1).
+#[must_use]
+pub fn dream_candidates_dir(root: &Path) -> PathBuf {
+    dreams_dir(root).join("candidates")
+}
+
+/// `dreams\pending\`: one file for each scope (V2.5 D1 N1).
+#[must_use]
+pub fn dream_pending_dir(root: &Path) -> PathBuf {
+    dreams_dir(root).join("pending")
+}
+
+/// `dreams.broken-<YYYYMMDDTHHMMSSZ>\`: dream state the user set aside at `at`; a repeat adds `-2`, `-3` and so on (V2.5 D1 SF2).
+#[must_use]
+pub fn dreams_broken_dir(root: &Path, at: SystemTime, repeat: u32) -> PathBuf {
+    set_aside_dir(root, "dreams", at, repeat)
+}
+
+fn set_aside_dir(root: &Path, what: &str, at: SystemTime, repeat: u32) -> PathBuf {
+    let time = compact_time(at);
     let suffix = if repeat < 2 {
         String::new()
     } else {
         format!("-{repeat}")
     };
-    root.join(format!("memory.broken-{time}Z{suffix}"))
+    root.join(format!("{what}.broken-{time}{suffix}"))
+}
+
+/// `at` in UTC as `YYYYMMDDTHHMMSSZ`.
+#[must_use]
+pub fn compact_time(at: SystemTime) -> String {
+    let time = rfc3339_utc(at);
+    let time = time.split('.').next().unwrap_or(&time);
+    format!("{}Z", time.replace(['-', ':'], ""))
+}
+
+/// The time [`compact_time`] wrote as `text`.
+#[must_use]
+pub fn parse_compact_time(text: &str) -> Option<SystemTime> {
+    let part = |from: usize, to: usize| text.get(from..to);
+    let (year, month, day) = (part(0, 4)?, part(4, 6)?, part(6, 8)?);
+    let (hour, minute, second) = (part(9, 11)?, part(11, 13)?, part(13, 15)?);
+    let at = parse_rfc3339(&format!("{year}-{month}-{day}T{hour}:{minute}:{second}Z"))?;
+    (compact_time(at) == text).then_some(at)
 }
 
 /// `usage\`.

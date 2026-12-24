@@ -1155,6 +1155,11 @@ $dailyTests = @{
     'svapna-daemon/perf_z5_seams' = @(
         @{ Name = 'perf50_list_does_not_read_the_transcript'; File = 'crates/daemon/tests/perf_z5_seams.rs' }
     )
+    'svapna-dream/d1' = @(
+        @{ Name = 'heavy::t51_many_random_nights'; File = 'crates/dream/tests/d1/heavy.rs' }
+        @{ Name = 'heavy::t70_size'; File = 'crates/dream/tests/d1/heavy.rs' }
+        @{ Name = 'heavy::t72_c_a_state_over_the_snapshots_cap'; File = 'crates/dream/tests/d1/heavy.rs' }
+    )
     'svapna-ipc/perf_buffer' = @(
         @{ Name = 'perf64_buffer_stays_bounded'; File = 'crates/ipc/tests/perf_buffer.rs' }
         @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }

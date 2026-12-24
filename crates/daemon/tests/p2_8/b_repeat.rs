@@ -65,7 +65,7 @@ async fn t49_suppressed_click_answers_and_is_silent() {
         let r = click(client, &chat).await;
         assert_eq!(r["result"]["taskIds"], json!([t1]), "{r}");
         assert_eq!(r["result"]["broughtBack"], json!(false), "{r}");
-        assert_eq!(r["result"]["reason"], json!("changedSince"), "{r}");
+        assert_eq!(r["result"]["reason"], json!("clash"), "{r}");
     }
     assert_eq!(counts(&d, &chat), before, "nothing stored");
     assert!(
@@ -160,8 +160,12 @@ async fn t50_lost_held_event_replays_once() {
         vec![("taskBringBackHeld".to_owned(), vec![t1.clone()])]
     );
     let ev = recs(&d, &chat, "taskBringBackHeld").pop().expect("event");
-    assert_eq!(ev["reason"], json!("changedSince"));
+    assert_eq!(ev["reason"], json!("clash"));
     assert_eq!(ev["paths"], json!(["src/a.txt"]));
+    assert_eq!((&ev["total"], &ev["others"]), (&json!(1), &json!(0)));
+    assert_eq!(ev["clashes"][0]["path"], json!("src/a.txt"));
+    assert_eq!(ev["clashes"][0]["kind"], json!("changed"));
+    assert!(ev["clashes"][0]["mine"].is_string() && ev["clashes"][0]["theirs"].is_string());
     let n = counts(&d, &chat);
     let d = restart(&w, d, &opts).await;
     assert_eq!(counts(&d, &chat), n, "52 a: a second restart emits nothing");

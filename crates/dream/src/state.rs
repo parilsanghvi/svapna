@@ -1,0 +1,193 @@
+//! What dreams remember between nights: the ledger's events added up, and the items (D1 L4, L5, N).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use svapna_memory::{CommitId, Date, NodeId, Scope};
+use svapna_store::ChatId;
+
+use crate::change::{BenchState, Event, ItemStore, Items, MAX_SCORE, Origin};
+use crate::text;
+
+/// Everything dreams remember, as a copy nobody changes any more.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    /// What the ledger says.
+    pub ledger: LedgerState,
+    /// What is still being checked, by scope.
+    pub candidates: BTreeMap<Scope, Items>,
+    /// What waits to be learned at the user's word, by scope.
+    pub pending: BTreeMap<Scope, Items>,
+}
+
+impl State {
+    /// One store's items by scope.
+    #[must_use]
+    pub fn items(&self, store: ItemStore) -> &BTreeMap<Scope, Items> {
+        match store {
+            ItemStore::Candidates => &self.candidates,
+            ItemStore::Pending => &self.pending,
+        }
+    }
+
+    pub(crate) fn items_mut(&mut self, store: ItemStore) -> &mut BTreeMap<Scope, Items> {
+        match store {
+            ItemStore::Candidates => &mut self.candidates,
+            ItemStore::Pending => &mut self.pending,
+        }
+    }
+}
+
+/// The ledger's events, added up in file order (L5).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LedgerState {
+    /// Up to which message each chat is read.
+    #[serde(with = "text::keys")]
+    pub watermarks: BTreeMap<ChatId, u64>,
+    /// What is known of each node.
+    #[serde(with = "text::keys")]
+    pub nodes: BTreeMap<NodeId, NodeState>,
+    /// The fresh start this ledger began with, if any (SF3).
+    pub fresh: Option<Fresh>,
+}
+
+/// What the ledger says of one node.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NodeState {
+    /// Its score in thousandths of a point, once it has one.
+    pub score: Option<u32>,
+    /// Its bench, while it is on one.
+    pub bench: Option<Bench>,
+    /// The tasks that blamed it, in file order.
+    pub strikes: Vec<Strike>,
+    /// What it rests on, in file order.
+    pub sources: Vec<Source>,
+}
+
+/// A node's bench.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Bench {
+    /// Which; never `None`.
+    pub state: BenchState,
+    /// When it went on.
+    #[serde(with = "text")]
+    pub since: Date,
+    /// From when its days count.
+    #[serde(with = "text")]
+    pub from: Date,
+    /// Its end.
+    #[serde(with = "text::or_null")]
+    pub until: Option<Date>,
+}
+
+/// One task's blame.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Strike {
+    /// The task's id.
+    pub task: String,
+    /// The day it counts for.
+    #[serde(with = "text")]
+    pub day: Date,
+}
+
+/// One source of a node (S25).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Source {
+    /// The chat.
+    #[serde(with = "text")]
+    pub chat: ChatId,
+    /// The task's id.
+    pub task: String,
+    /// The message's `seq`.
+    pub message: u64,
+    /// The day it was said.
+    #[serde(with = "text")]
+    pub day: Date,
+    /// Who said it.
+    pub origin: Origin,
+}
+
+/// When dream state was started fresh (SF3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Fresh {
+    /// The time, RFC 3339 in UTC.
+    pub at: String,
+    /// The local day.
+    #[serde(with = "text")]
+    pub day: Date,
+    /// Memory's commit then.
+    #[serde(with = "text")]
+    pub base: CommitId,
+}
+
+impl LedgerState {
+    /// Whether `event` can be added: a score changes only once it is set (L5).
+    pub(crate) fn takes(&self, event: &Event) -> bool {
+        match event {
+            Event::Score { node, .. } => self.nodes.get(node).is_some_and(|n| n.score.is_some()),
+            _ => true,
+        }
+    }
+
+    /// Adds one event; a change of a score that isn't set does nothing.
+    pub(crate) fn add(&mut self, event: Event, at: &str) {
+        match event {
+            Event::Watermark { chat, seq } => {
+                let mark = self.watermarks.entry(chat).or_default();
+                *mark = seq.max(*mark);
+            }
+            Event::ScoreSet { node, value, .. } => {
+                self.node(node).score = Some(value.min(MAX_SCORE));
+            }
+            Event::Score { node, delta, .. } => {
+                if let Some(score) = self.nodes.get_mut(&node).and_then(|n| n.score.as_mut()) {
+                    let sum = i64::from(*score).saturating_add(delta);
+                    *score = u32::try_from(sum.clamp(0, i64::from(MAX_SCORE))).unwrap_or(MAX_SCORE);
+                }
+            }
+            Event::Bench {
+                node,
+                state,
+                since,
+                from,
+                until,
+            } => {
+                self.node(node).bench = (state != BenchState::None).then_some(Bench {
+                    state,
+                    since,
+                    from,
+                    until,
+                });
+            }
+            Event::Strike { node, task, day } => self.node(node).strikes.push(Strike { task, day }),
+            Event::Fresh { day, base } => {
+                let at = at.to_owned();
+                self.fresh = Some(Fresh { at, day, base });
+            }
+            Event::Source {
+                node,
+                chat,
+                task,
+                message,
+                day,
+                origin,
+            } => self.node(node).sources.push(Source {
+                chat,
+                task,
+                message,
+                day,
+                origin,
+            }),
+        }
+    }
+
+    fn node(&mut self, node: NodeId) -> &mut NodeState {
+        self.nodes.entry(node).or_default()
+    }
+}

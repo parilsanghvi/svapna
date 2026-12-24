@@ -2,6 +2,7 @@
 import {
   Fragment,
   type ReactNode,
+  memo,
   useLayoutEffect,
   useRef,
   useState,
@@ -217,7 +218,7 @@ export function useScopePath(
 }
 
 // The project's folder name, or "All projects" for the user's memories.
-export function ScopeName({
+export const ScopeName = memo(function ScopeName({
   store,
   scope,
   path = null,
@@ -237,4 +238,4 @@ export function ScopeName({
   ) : (
     <Escaped text={folderName(known)} oneLine />
   );
-}
+});

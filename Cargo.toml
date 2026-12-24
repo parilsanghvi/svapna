@@ -8,6 +8,7 @@ members = [
     "crates/policy",
     "crates/judge",
     "crates/memory",
+    "crates/dream",
     "crates/agent",
     "crates/winsys",
     "crates/daemon",

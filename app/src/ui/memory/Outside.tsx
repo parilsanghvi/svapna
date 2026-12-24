@@ -1,6 +1,7 @@
 // A change made outside svapna: what changed, whether it can be accepted, and the two ways out (M5 HC).
 import {
   type RefObject,
+  memo,
   useEffect,
   useId,
   useLayoutEffect,
@@ -201,6 +202,49 @@ function WholePath({ file }: { file: MemoryOutsideEntry }) {
   );
 }
 
+// The diffs come one by one, and each draws only its own change again.
+const Change = memo(function Change({
+  store,
+  at,
+  file,
+  diff,
+  connected,
+  offline,
+}: {
+  store: AppStore;
+  at: number;
+  file: MemoryOutsideEntry;
+  diff: FileDiff;
+  connected: boolean;
+  offline: string | undefined;
+}) {
+  return (
+    <div className="memory-change">
+      <Fold
+        line={<FileName file={file} />}
+        open={diff.open}
+        onToggle={() => {
+          store.memory.toggleChange(at);
+        }}
+        between={
+          <div className="memory-note memory-what">
+            {CHANGE_LABEL[file.change]} · {FILE_LABEL[file.what]}
+          </div>
+        }
+      >
+        <WholePath file={file} />
+        <Diff
+          store={store}
+          at={at}
+          diff={diff}
+          connected={connected}
+          offline={offline}
+        />
+      </Fold>
+    </div>
+  );
+});
+
 function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
   const offline = useOffline(store);
@@ -213,34 +257,17 @@ function Changes({ store, card }: { store: AppStore; card: OutsideCard }) {
               <ScopeName store={store} scope={group.scope} />
             </h3>
           )}
-          {group.rows.map(({ at, file }) => {
-            const diff = card.diffs.get(at) ?? UNREAD;
-            return (
-              <div key={at} className="memory-change">
-                <Fold
-                  line={<FileName file={file} />}
-                  open={diff.open}
-                  onToggle={() => {
-                    store.memory.toggleChange(at);
-                  }}
-                  between={
-                    <div className="memory-note memory-what">
-                      {CHANGE_LABEL[file.change]} · {FILE_LABEL[file.what]}
-                    </div>
-                  }
-                >
-                  <WholePath file={file} />
-                  <Diff
-                    store={store}
-                    at={at}
-                    diff={diff}
-                    connected={connected}
-                    offline={offline}
-                  />
-                </Fold>
-              </div>
-            );
-          })}
+          {group.rows.map(({ at, file }) => (
+            <Change
+              key={at}
+              store={store}
+              at={at}
+              file={file}
+              diff={card.diffs.get(at) ?? UNREAD}
+              connected={connected}
+              offline={offline}
+            />
+          ))}
         </section>
       ))}
       {card.more > 0 && (

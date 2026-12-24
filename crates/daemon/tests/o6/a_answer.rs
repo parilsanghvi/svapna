@@ -168,9 +168,9 @@ async fn t59_held_after_the_answer() {
     let r = l.bring().await;
     assert_eq!(
         r,
-        json!({ "taskIds": [t1, t2], "broughtBack": false, "reason": "changedSince" })
+        json!({ "taskIds": [t1, t2], "broughtBack": false, "reason": "clash" })
     );
-    assert_eq!(l.trail(), ["answered broughtBack", "held changedSince"]);
+    assert_eq!(l.trail(), ["answered broughtBack", "held clash"]);
     assert_eq!(l.trecs("bringBackHeld")[0]["paths"], json!([APP]));
     assert_eq!(l.cards().len(), 2, "no new card");
     assert_eq!(l.snap(), before);
@@ -278,7 +278,7 @@ async fn t63_one_answer_per_set() {
     let l = L::new("63").await;
     let t1 = l.done(&[a(HOOK), m("src/util.rs")]).await;
     l.user("src/util.rs", "mine\n");
-    assert_eq!(l.bring().await["reason"], "changedSince");
+    assert_eq!(l.bring().await["reason"], "clash");
     let held = l.snap();
     let t2 = l.done(&[m(APP)]).await;
     let card = l.card();
