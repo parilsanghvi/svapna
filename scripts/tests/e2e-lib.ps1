@@ -124,7 +124,7 @@ function Stop-Run($Run) {
 }
 
 function Get-AppProcesses($Run, [string]$Name) {
-    @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($Run.T, [System.StringComparison]::OrdinalIgnoreCase) })
+    @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { "$($_.Path)".StartsWith($Run.T, [System.StringComparison]::OrdinalIgnoreCase) })
 }
 
 function Exec($Run, [string]$Js, [object[]]$ArgList = @()) {
