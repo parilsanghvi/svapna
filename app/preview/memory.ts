@@ -78,9 +78,10 @@ const ALL_MARKS = { pinned: true, protected: true, codeRefCount: 1 };
 // The forms and what stands around them; `lists` have links to 20 memories.
 const FORMS =
   /^memory-(add|edit|restore|links|move|arrange|group|picker|delete|delete-three|drafts|refused|changed|form-held|restore-exists|restore-blank|failed|failed-form)$/;
-const LISTS = /^memory-(links|arrange|group|picker|move|drafts|delete)$/;
+const LISTS =
+  /^memory-(links|arrange|group|picker|move|drafts|delete|failed|failed-form)$/;
 // What check 3 can name, with a path of 1,024 bytes and no space in it.
-const FOUND = /^memory-broken-(extra|link|shared|cut)$/;
+const FOUND = /^memory-broken-(extra|link|shared|cut|spaces)$/;
 const FOUND_PATH = `C:\\${"d".repeat(1021)}`;
 const SHORT = [
   "Testing",
@@ -251,10 +252,10 @@ export class MemoryWorld {
                 ? {
                     kind: "guardFailed",
                     check: "3",
-                    found: s.endsWith("cut")
+                    found: /cut|spaces/.test(s)
                       ? "link"
                       : (s.replace("memory-broken-", "") as MemoryGuardFound),
-                    path: FOUND_PATH,
+                    path: s.endsWith("spaces") ? "C:\\one    two" : FOUND_PATH,
                     ...(s.endsWith("cut") ? { pathCut: true } : {}),
                   }
                 : {

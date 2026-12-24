@@ -782,6 +782,7 @@ Every [A] case also checks, at its end:
 - Verifies: UN2, UN3, LD8, KB5, M5-A7.
 - [A] One press, one `memory.recheck {}`. UN-14 while it runs, with Check again and Start memory fresh off.
 - [A] OK: the list, and UN-16 announced. HELD: the card, and the hold announced. UNAV of the same or another reason: that reason's line and UN-15. UNAV(`startCheckFailed`) with 2 problems: UN-15, then `2 problems`; focus stays on Check again.
+- [A] UN-15 is asked into view once each time it appears: with a file named, with problems, and with another reason. A status that comes by itself asks for nothing, and so does a check that was refused. Focus stays on Check again.
 - [A] It is offered for every reason, git included.
 - [A] `busy` and `notReady` show LD-3, -32603 shows PB-80, with no LD-5; Check again is on again, and the line goes at the next press.
 - Runs: [A]. M5a.
@@ -836,7 +837,8 @@ Every [A] case also checks, at its end:
 - Verifies: UN1, ES1, ES2, MX2, MX3, M4 ST1 (`pathCut`).
 - [A] A path whose last name is HS without its `/`, and one with a line break and a tab: shown escaped, with a line break and a tab as marks too. No link, picture or bold text comes from it, and a click on it sends nothing.
 - [A] Copy puts the path on the clipboard exactly as sent, the raw characters included, once per press, and sends nothing to the daemon. Its name is Copy, as for `newerFormat`, and holds no raw character.
-- [A] `pathCut: true`, once for a long path and once for a name with U+FFFD: the path shows as sent and there is no copy button. The lines above and below are the same.
+- [A] `pathCut: true`: the path shows as sent, there is no copy button, and the lines above and below are the same. For a path cut for its length (1,021, 1,023 and 1,024 bytes, since a cut never splits a letter) HC-32 stands right under it, before the second line. For a short name with U+FFFD there is no HC-32. A path of 1,024 bytes that wasn't cut has Copy and no HC-32. HC-32 is never announced.
+- [A] Several spaces in a row are all in the text. [B] They are drawn as wide as they are many (T-M5-204).
 - [A] Focus is on Copy when a status with `pathCut: true` comes: the button is gone and focus is on the heading (KB2).
 - Runs: [A]. The PR for issue 302.
 
@@ -1259,7 +1261,7 @@ Every [A] case also checks, at its end:
 - Verifies: FM8 (FM-13b), ES9, KB2, KB5, MX1.
 - [A] Save A1's Edit with a changed title, go to p1's list, then the answer is `checkFailed`. FM-13b reads `Not saved: Edit "Use pnpm, never npm"`: the stored title, not the typed one, in quotation marks and drawn as a title.
 - [A] Only the form's heading is the link, and its accessible name starts with "Not saved:" and holds the heading. A press opens the form with every value and its problems. Nothing is sent but reads.
-- [A] It is on each of these: p1's list, p2's list, the user page, A2's page and A1's own page, an older version, the deleted list, A2's Edit form, A1's Change links form, the user page under HELD with the card, and both kinds of page under UNAV(`ioFailed`). It is once on each, after Back and before the card, SN-3, SN-4, UN's text or the list (SQ54). It isn't on A1's Edit form, on c2, or on a settings page.
+- [A] It is on each of these: p1's list, p2's list, the user page, A2's page and A1's own page, an older version, the deleted list, A2's Edit form, A1's Change links form, the user page under HELD with the card, and both kinds of page under UNAV(`ioFailed`). It is once on each, after Back and before the heading, inside what scrolls, and so before the card, SN-3, SN-4, UN's text or the list (SQ54). It isn't on A1's Edit form, on c2, or on a settings page.
 - [A] While another write runs, LD-10 comes first and FM-13b under it.
 - [A] The heading of each form: `Add a memory`; `Restore "<title>"`; `Links of "<title>"`; `Move "<title>"`; `The top level`; `Group under a new heading`.
 - [A] A stored title with U+202E, a line break and `<b>`: shown escaped, in the link's name as plain text too.
@@ -1297,11 +1299,13 @@ Every [A] case also checks, at its end:
 - Runs: [A]. The PR for issue 302.
 
 **T-M5-204 The three on a real screen**
-- Verifies: UN1, FM5, FM8, KB8, LO1, LO2, LO7.
+- Verifies: UN1, FM5, FM8, KB8, LO1, LO2, LO7. Browser rows 150 and 173 to 177 of `ui-shots.mjs`.
 - [B] At SIZES, in light and in dark:
   - UN's page for each of the three words with a path of 1,024 bytes with no space in it, once with the copy button and once cut: the path wraps in its block, nothing scrolls sideways, the copy button is whole, and Check again is in view before scrolling.
   - A Restore form with all three boxes blank, under DR-15's line, the longer of the two it can have: FM-22 wraps, Save and Discard changes are whole, and T-M5-186's 180 px are left for the content at the sizes where they are today.
   - Two FM-13b lines with titles of 80 characters, one a single word, on p1's list, on the card under HELD and on another form, with LD-10 above them in one run: each on its own line, wrapped, none over another part.
+- [B] A path with four spaces in a row shows four.
+- [B] At 1000x599 and SMALL, scrolled to the end of p1's list and of a form: FM-13b goes with the heading and only Back stays. At 1000x600 all three stay.
 - [B] FM-13b's left edge is Back's and the content's, within 1 px. Its colour is the page's ordinary text colour, not that of an error or of muted text.
 - [B] At SMALL, scrolled to the end of a long form, each link in FM-22 puts its box in view, not behind the header or the bottom bar, with the cursor in it.
 - [R] The new strings are listed by id in the PR, with screenshots of each state.
@@ -2151,7 +2155,7 @@ The readings of SQ52 to SQ56 stand. For SQ57 the spec's UN1 now has the answer.
 | --- | --- | --- | --- |
 | SQ52 | UN-5d has `git clone` in backticks. Are they shown? | No. They are the spec's way to mark a command; the words show without them, as code or plain | 195 |
 | SQ53 | FM-22 "is left out while saving", yet it also stands after LD8's line, and a running write is one of LD8's reasons | "Saving" is this form's own save. While another form's write runs, both lines show | 200 |
-| SQ54 | FM-13b is at the top of the page under Back, and SN-3 and SN-4 are the first line of a project's page | Back, LD-10, FM-13b, then SN-3 or SN-4 and the rest. Whether FM-13b comes before or after the heading isn't tested | 201 |
+| SQ54 | FM-13b is at the top of the page under Back, and SN-3 and SN-4 are the first line of a project's page | Back, LD-10, FM-13b, the heading, then SN-3 or SN-4 and the rest | 201 |
 | SQ55 | Deleting a memory drops its drafts (FM6). Is such a draft "discarded" for FM-13b? | Yes: a line whose form is gone would lead nowhere | 202 |
 | SQ56 | "While the line is on screen", when the page is scrolled and the line is out of view | On screen means on the page that is open, scrolled or not | 202 |
 | SQ57 | A status that changes only `found` or `path` while the page is open: is it announced again? | It needs no new announcement, and that isn't tested. The announcement is UN-1 alone, and none of the block's lines is ever announced | 197 |

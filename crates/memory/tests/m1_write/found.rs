@@ -109,6 +109,7 @@ fn t211_the_line_has_the_word_and_the_path_inside() {
     for (what, plant, word, path) in rows {
         let lab = Lab::trusted("line");
         let mem = lab.open();
+        mem.told();
         plant(&lab);
         let (line, got) = line(&mem);
         assert!(line.contains(&format!("found=\"{word}\"")), "{line}");
@@ -123,6 +124,7 @@ fn t211_the_line_has_the_word_and_the_path_inside() {
 fn t211_odd_names_are_escaped() {
     let lab = Lab::trusted("odd-line");
     let mem = lab.open();
+    mem.told();
     let file = shared(&lab, "refs/heads/a\u{202e}b\u{200b}c\u{1f600}");
     let (line, path) = line(&mem);
     assert!(!line.contains(['\u{202e}', '\u{200b}']), "{line}");
@@ -134,6 +136,7 @@ fn t211_odd_names_are_escaped() {
 
     let lab = Lab::trusted("not-text");
     let mem = lab.open();
+    mem.told();
     let odd = OsString::from_wide(&[0x61, 0xd800, 0x62]);
     let file = shared(&lab, Path::new("refs/heads").join(odd));
     let (line, path) = self::line(&mem);
@@ -150,6 +153,7 @@ fn t211_a_long_path_is_cut_in_the_line_only() {
     for (letter, count) in [("a", 240), ("\u{3042}", 200)] {
         let lab = Lab::trusted("long-line");
         let mem = lab.open();
+        mem.told();
         let inside: PathBuf = std::iter::once("objects".to_owned())
             .chain((0..5).map(|_| letter.repeat(count)))
             .collect();
@@ -168,6 +172,7 @@ fn t211_a_long_path_is_cut_in_the_line_only() {
 fn t211_nothing_named_nothing_said() {
     let lab = Lab::trusted("no-word");
     let mem = lab.open();
+    mem.told();
     put(&lab.repo().join("HEAD"), "ref: refs/heads/other\n");
     let (line, path) = line(&mem);
     assert!(line.contains("guardFailed 4"), "{line}");

@@ -407,7 +407,7 @@ Every [I] case also checks:
   | a file at `commondir` | `kind`, `check` 3, `found` `extra`, `path` |
   | a junction at `objects/ab` | `kind`, `check` 3, `found` `link`, `path` |
   | a loose object with a second hard link | `kind`, `check` 3, `found` `shared`, `path` |
-  | a junction in `memory-tmp`'s place (check 1) | `kind`, `check` 1 |
+  | a junction in `memory-tmp`'s place (check 1), put there before the start, since a running svapna holds that folder; the first status has it | `kind`, `check` 1 |
   | another branch in `HEAD` (check 4) | `kind`, `check` 4 |
   | `config` deleted (check 5) | `kind`, `check` 5 |
   | an access rule that stops svapna listing `objects/ab` | `kind`, `check` 3 |

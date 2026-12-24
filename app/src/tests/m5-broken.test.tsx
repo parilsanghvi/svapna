@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Memory isn't working, and starting fresh (m5-memory-view-tests.md T-M5-69 to 75, 195 to 197).
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryStatus } from "../generated/MemoryStatus";
 import type { RelayFailure } from "./harness";
@@ -61,6 +61,15 @@ import {
 import { click } from "./o9-fixtures";
 
 useM5Env(["open_diagnostics_log"]);
+
+// Every element that was asked to come into view, in order.
+const into: Element[] = [];
+beforeEach(() => {
+  into.length = 0;
+  Element.prototype.scrollIntoView = function (this: Element) {
+    into.push(this);
+  };
+});
 
 const again = () =>
   must([c("UN-13"), c("UN-14")].flatMap((words) => named(bar(), words))[0]);
@@ -189,17 +198,51 @@ describe("T-M5-196 the path a guard found (ES1, ES2, MX2, KB2)", () => {
     expect(s.fr.calls).toHaveLength(before);
   });
 
+  const inMemory = (name: string) => `${HOME}\\memory.git\\${name}`;
+  const long = (bytes: number, end = "a") =>
+    inMemory("").padEnd(bytes - new TextEncoder().encode(end).length, "a") +
+    end;
+
   test.each([
-    ["a long path", `${HOME}\\memory.git\\${"a".repeat(1000)}`],
-    ["a name that isn't text", `${HOME}\\memory.git\\a\uFFFDb`],
-  ])("%s that was cut can't be copied", async (_, path) => {
+    ["at 1,024 bytes", long(1024), true],
+    ["a byte before a letter of two", long(1023), true],
+    ["three bytes before a letter of four", long(1021), true],
+    ["after a letter of four", long(1024, "\u{1F600}"), true],
+    ["for a name that isn't text", inMemory("a\uFFFDb"), false],
+  ])("cut %s: no Copy, and HC-32 only for its length", async (_, path, cut) => {
     const s = await broken(guard("link", { path }));
+    hides(memory(), c("HC-32"));
     focus(copy());
     await stat(s, guard("link", { path, pathCut: true }));
     expect(pathShown().textContent).toBe(path);
     expect(named(memory(), "Copy")).toEqual([]);
-    inOrder(memory(), [c("UN-5"), path, c("UN-5b")]);
+    const under = cut ? [c("HC-32")] : [];
+    inOrder(memory(), [c("UN-5"), path, ...under, c("UN-5b")]);
+    if (!cut) {
+      hides(memory(), c("HC-32"));
+    }
     expect(document.activeElement).toBe(h1());
+    await stat(s, guard("link"));
+    hides(memory(), c("HC-32"));
+    expect(named(memory(), "Copy")).toHaveLength(1);
+  });
+
+  test("HC-32 stands under a word svapna doesn't know, and is never said", async () => {
+    const s = await broken(guard("somethingNew"));
+    forget();
+    await stat(s, guard("somethingNew", { path: long(1024), pathCut: true }));
+    inOrder(memory(), [c("UN-5"), long(1024), c("HC-32")]);
+    await tap(again());
+    inOrder(memory(), [long(1024), c("HC-32"), c("UN-15")]);
+    for (const said of [...POLITE(), ...ASSERT()]) {
+      expect(said).not.toContain(c("HC-32"));
+    }
+  });
+
+  test("several spaces in a row are kept", async () => {
+    const path = inMemory("two  or   three ");
+    await broken(guard("extra", { path }));
+    expect(pathShown().textContent).toBe(path);
   });
 });
 
@@ -348,6 +391,34 @@ describe("T-M5-70 the start check's problems (UN1, PB1, LO5, KB5)", () => {
 });
 
 describe("T-M5-71 Check again (UN2, UN3, LD8, KB5)", () => {
+  const still = () => into.filter((el) => text(el) === c("UN-15"));
+
+  test.each([
+    ["with a file named", guard("extra")],
+    ["with problems", UNAV("startCheckFailed", { problems: problems(2) })],
+    ["with another reason", UNAV("ioFailed")],
+  ])("UN-15 comes into view as it appears, %s", async (_, status) => {
+    const s = await broken(UNAV("corruptObject"));
+    s.w.status = status;
+    focus(again());
+    await tap(again());
+    shows(memory(), c("UN-15"));
+    expect(still()).toHaveLength(1);
+    expect(document.activeElement).toBe(again());
+    await stat(s, status);
+    expect(still()).toHaveLength(1);
+    await tap(again());
+    expect(still()).toHaveLength(2);
+  });
+
+  test("nothing comes into view for a check that worked or was refused", async () => {
+    const s = await broken(UNAV("corruptObject"));
+    failing(s, "memory.recheck", refuse("busy"));
+    await tap(again());
+    expect(still()).toEqual([]);
+    hides(memory(), c("UN-15"));
+  });
+
   test("one press, one request, and everything that writes is off meanwhile", async () => {
     const s = await broken(UNAV("corruptObject"));
     focus(again());

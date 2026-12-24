@@ -13,7 +13,7 @@ use svapna_winsys::fsinfo::entry_info;
 use crate::build::{Files, nth, opens};
 use crate::client::C;
 use crate::fixtures::*;
-use crate::h::{Lab, junction, move_to, put, remove_folder, wait_until};
+use crate::h::{Lab, junction, move_to, put, remove_folder};
 use crate::nodes::{PA, ROOT_USER, Rng, with_line};
 use crate::w::{Moved, Opts, W, until};
 
@@ -88,11 +88,20 @@ async fn t41_t42_ok_and_held() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t41_t42_unavailable() {
     type Break = fn(&Lab);
-    let rows: [(&str, Break, Value); 6] = [
+    let rows: [(&str, Break, Value); 7] = [
         (
             "commondir",
             |lab| put(&lab.repo().join("commondir"), "..\n"),
             json!({ "kind": "guardFailed", "check": "3", "found": "extra" }),
+        ),
+        (
+            "beside",
+            |lab| {
+                let tmp = lab.home.join("memory-tmp");
+                let _ = std::fs::remove_dir_all(&tmp);
+                junction(&tmp, &lab.victim());
+            },
+            json!({ "kind": "guardFailed", "check": "1" }),
         ),
         (
             "head",
@@ -178,7 +187,7 @@ fn deep(lab: &Lab, bytes: usize, end: &str) -> PathBuf {
 #[tokio::test(flavor = "multi_thread")]
 async fn t169_what_a_guard_found() {
     type Break = fn(&Lab) -> Option<(&'static str, String)>;
-    let rows: [(&str, &str, Break); 7] = [
+    let rows: [(&str, &str, Break); 6] = [
         ("extra", "3", |lab| {
             put(&lab.repo().join("commondir"), "..\n");
             Some(("extra", at(lab, "commondir")))
@@ -192,14 +201,6 @@ async fn t169_what_a_guard_found() {
             second_link(lab, &object);
             let inside = object.strip_prefix(lab.repo()).expect("inside");
             Some(("shared", at(lab, inside.to_str().expect("text"))))
-        }),
-        ("check-1", "1", |lab| {
-            let tmp = lab.home.join("memory-tmp");
-            wait_until("the folder is free", || {
-                !tmp.exists() || std::fs::remove_dir_all(&tmp).is_ok()
-            });
-            junction(&tmp, &lab.victim());
-            None
         }),
         ("check-4", "4", |lab| {
             put(&lab.repo().join("HEAD"), "ref: refs/heads/other\n");

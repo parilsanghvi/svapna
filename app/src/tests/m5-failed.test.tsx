@@ -171,6 +171,10 @@ describe("T-M5-201 The line (FM8, ES9, KB5)", () => {
     const once = (...then: string[]) => {
       expect(failed()).toEqual([EDIT(A1)]);
       inOrder(memory(), [T("PG-7"), EDIT(A1), ...then]);
+      const line = must(document.querySelector(".memory-failed"));
+      const after = line.compareDocumentPosition(h1());
+      expect(after & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+      expect(line.closest(".settings-scroll")).not.toBeNull();
     };
     once(titleOf(H1));
     await openP("beta");
