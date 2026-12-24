@@ -198,6 +198,11 @@ pub async fn wait_queue(d: &D, chat: &str, cond: impl Fn(Option<&Value>) -> bool
 
 /// QA's first turn: "Looking.", held on `g`, then `list`; its second turn says "Done.".
 pub fn push_qa(d: &D, g: &std::sync::Arc<tokio::sync::Semaphore>) {
+    push_qa_to(d, g, say("Done."));
+}
+
+/// QA, its second turn being `last`.
+pub fn push_qa_to(d: &D, g: &std::sync::Arc<tokio::sync::Semaphore>, last: Reply) {
     d.tt.push(
         Reply::sse(&[
             chunk(&[text("Looking.")], None),
@@ -206,7 +211,7 @@ pub fn push_qa(d: &D, g: &std::sync::Arc<tokio::sync::Semaphore>) {
         ])
         .with_step(1, Step::Gate(g.clone())),
     );
-    d.tt.push(say("Done."));
+    d.tt.push(last);
 }
 
 /// A running answer held at its first byte until `g` opens: `say(text)`.

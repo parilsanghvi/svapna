@@ -48,9 +48,11 @@ fn silent_with(d: &D, chat: &str, clone: Option<&Path>, task: &str, flags: &Valu
         "{close}"
     );
     let before = d.messages(chat);
+    let late_stop = |r: &Value| r["type"] == "cancelRequested" && *flags != json!([]);
     let before = before
         .iter()
-        .rfind(|r| r["seq"].as_u64() < Some(seq) && r["type"] != "reviewCard")
+        .filter(|r| r["seq"].as_u64() < Some(seq) && r["type"] != "reviewCard")
+        .rfind(|r| !late_stop(r))
         .expect("the answer");
     assert_eq!(before["type"], "messageEnded", "right after the answer");
     let after: Vec<Value> = d

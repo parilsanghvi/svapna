@@ -15,7 +15,7 @@ async fn qa_ref(label: &str) -> (Ref, String, String) {
     let f = F0::new(&format!("{label}-qa"));
     let d = start(&format!("{label}-qa"), &Opts::default());
     let g = gate();
-    push_qa(&d, &g);
+    push_qa_to(&d, &g, cut_off("Done."));
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
@@ -24,7 +24,7 @@ async fn qa_ref(label: &str) -> (Ref, String, String) {
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
-    assert_eq!(d.messages(&chat).len(), 16, "QA's records");
+    assert_eq!(d.messages(&chat).len(), 15, "QA's records");
     (finish_ref(d, f, &chat).await, qa, qb)
 }
 
