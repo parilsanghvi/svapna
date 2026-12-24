@@ -19,7 +19,7 @@ mod workspace;
 
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
-    Appended, ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
+    Appended, ChatMeta, ChatOrigin, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
     STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE, UserMessageError, title_of,
     user_message_from_wire,
 };

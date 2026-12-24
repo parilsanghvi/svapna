@@ -8,6 +8,7 @@ mod files;
 mod folder;
 mod fresh;
 mod items;
+mod labels;
 mod ledger;
 mod night;
 mod recover;
@@ -22,16 +23,24 @@ use serde_json::{Map, Value};
 use svapna_memory::MemoryRepo;
 use svapna_store::{Clock, RunId};
 
-pub use change::{BenchState, By, Change, Event, Item, ItemStore, Items, MAX_SCORE, Origin};
+pub use change::{
+    BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, MAX_SCORE, Origin,
+};
 pub use commit::{Committed, MemoryChanges, Night};
 pub use error::{DreamError, Reason};
 #[cfg(feature = "test-support")]
 pub use files::{AfterStep, BeforeFile, DrawRunId, Fault, FileOp, Seams, Step};
 pub use folder::{EndReason, Trigger};
+pub use labels::{
+    ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, Outcome, Provisional, Reading, Review,
+    Skipped, TaskFacts, UserMessage, Words, closes_on, finalize, label, provisional,
+};
 pub use night::{Spent, night_of};
 pub use recover::{Recovery, Wait};
 pub use run::{Run, Trace};
-pub use state::{Bench, Fresh, LedgerState, NodeState, Source, State, Strike};
+pub use state::{
+    Bench, Days, Fresh, Labelled, LedgerState, NodeState, SeenTask, Source, State, Strike,
+};
 
 use desk::Shared;
 use files::{Dir, Disk, Folders};

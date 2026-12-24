@@ -1,0 +1,430 @@
+//! From records, evidence and words to the night's events (D2 W3 to W6, CO, E).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::SystemTime;
+
+use svapna_memory::Date;
+use svapna_store::{ChatId, Clock, ProjectId};
+
+use super::facts::{ChatFacts, End, Facts, Reading, TaskFacts, UserMessage};
+use super::label::{Outcome, label};
+use super::numbers::UNREAD_DAYS;
+use super::window::{after, closes_on, day_of, end_of, is_over};
+use crate::change::{Change, CorrectedBy, Event, Label};
+use crate::state::{Days, LedgerState, SeenTask};
+
+/// What this night's look into git found (GE).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Evidence {
+    /// When each task was looked at, whether or not anything could be seen (W4).
+    pub looked: BTreeMap<String, SystemTime>,
+    /// The tasks whose work a commit undid.
+    pub undone: Vec<(String, CorrectedBy)>,
+}
+
+/// The user's words about a task, checked by Stage A (CO3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Words {
+    /// The task they say was wrong.
+    pub task: String,
+    /// The chat they are in.
+    pub chat: ChatId,
+    /// The message's `seq`.
+    pub message: u64,
+}
+
+/// A part of a chat that Stage A gave up on (W5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Skipped {
+    /// The chat.
+    pub chat: ChatId,
+    /// Its first `seq`.
+    pub from: u64,
+    /// Its last `seq`.
+    pub to: u64,
+}
+
+/// What this night's reading gave.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Heard {
+    /// Up to which message each chat is read by this run.
+    pub watermarks: BTreeMap<ChatId, u64>,
+    /// The corrections in the user's words.
+    pub words: Vec<Words>,
+    /// The parts nobody could read, of this night and earlier ones.
+    pub skipped: Vec<Skipped>,
+}
+
+/// A label as it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Provisional {
+    /// The label.
+    pub label: Label,
+    /// Whether it can still change (W6).
+    pub is_final: bool,
+}
+
+/// The `seen`, `day`, `gone`, `correction` and `label` events that `facts` allow, for a run's `build` (E1).
+#[must_use]
+pub fn finalize(
+    state: &LedgerState,
+    facts: &Facts,
+    evidence: &Evidence,
+    heard: &Heard,
+    clock: &dyn Clock,
+) -> Vec<Change> {
+    let mut work = Work {
+        state,
+        facts,
+        evidence,
+        heard,
+        clock,
+        waiting: state.tasks.clone(),
+        days: state.days.clone(),
+        events: Vec::new(),
+    };
+    work.see();
+    work.end_days();
+    work.forget();
+    work.correct();
+    work.settle();
+    work.report();
+    work.events.into_iter().map(Change::of).collect()
+}
+
+/// The task's label as it stands; none for a task nobody knows (W6).
+#[must_use]
+pub fn provisional(
+    state: &LedgerState,
+    facts: &Facts,
+    clock: &dyn Clock,
+    task: &str,
+) -> Option<Provisional> {
+    if let Some(found) = state.labels.get(task) {
+        return Some(Provisional {
+            label: found.label,
+            is_final: true,
+        });
+    }
+    let (chat, records) = facts.find(task)?;
+    let seen = state.tasks.get(task);
+    let ended = match seen {
+        Some(seen) => seen.ended.clone(),
+        None => day_of(clock, records.ended)?,
+    };
+    let corrections = seen.map(|seen| seen.corrections.clone());
+    let none = Days::default();
+    let days = chat.project.as_ref().and_then(|p| state.days.get(p));
+    let closes = end_of(clock, &closes_on(&ended, &days.unwrap_or(&none).0))?;
+    let outcome = label(records, &corrections.unwrap_or_default(), closes);
+    Some(Provisional {
+        label: outcome.label,
+        is_final: false,
+    })
+}
+
+impl Facts {
+    /// An ended task and its chat.
+    fn find(&self, task: &str) -> Option<(&ChatFacts, &TaskFacts)> {
+        self.tasks().find(|(_, facts)| facts.task == task)
+    }
+
+    fn tasks(&self) -> impl Iterator<Item = (&ChatFacts, &TaskFacts)> {
+        self.chats.iter().flat_map(|chat| {
+            let tasks = chat.tasks.iter().flatten();
+            tasks.map(move |task| (chat, task))
+        })
+    }
+}
+
+struct Work<'a> {
+    state: &'a LedgerState,
+    facts: &'a Facts,
+    evidence: &'a Evidence,
+    heard: &'a Heard,
+    clock: &'a dyn Clock,
+    /// The seen tasks without a label, this night's included.
+    waiting: BTreeMap<String, SeenTask>,
+    days: BTreeMap<ProjectId, Days>,
+    events: Vec<Event>,
+}
+
+impl Work<'_> {
+    /// R4: the day each new task ended, only from a chat that could be read whole (R3).
+    fn see(&mut self) {
+        for (chat, task) in self.facts.tasks() {
+            let known =
+                self.waiting.contains_key(&task.task) || self.state.labels.contains_key(&task.task);
+            let (Some(project), true, false) = (&chat.project, chat.whole(), known) else {
+                continue;
+            };
+            let Some(ended) = day_of(self.clock, task.ended) else {
+                continue;
+            };
+            self.waiting.insert(
+                task.task.clone(),
+                SeenTask {
+                    project: project.clone(),
+                    started: task.started.clone(),
+                    ended: ended.clone(),
+                    corrections: BTreeSet::new(),
+                },
+            );
+            self.events.push(Event::Seen {
+                project: project.clone(),
+                task: task.task.clone(),
+                started: task.started.clone(),
+                ended,
+            });
+        }
+    }
+
+    /// W1, W3: the days that are over, only from tasks whose records are here.
+    fn end_days(&mut self) {
+        for (chat, task) in self.facts.tasks() {
+            let counts = matches!(
+                task.end,
+                End::Agent | End::User | End::Abandoned | End::Discarded
+            );
+            let (Some(project), true) = (&chat.project, counts) else {
+                continue;
+            };
+            let waiting = self.waiting.get(&task.task).map(|seen| &seen.ended);
+            let labelled = self.state.labels.get(&task.task).map(|found| &found.ended);
+            let Some(day) = waiting.or(labelled) else {
+                continue;
+            };
+            let days = self.days.entry(project.clone()).or_default();
+            if !days.0.contains(day) && is_over(self.clock, day, self.facts.read_at) {
+                days.0.insert(day.clone());
+                self.events.push(Event::Day {
+                    project: project.clone(),
+                    day: day.clone(),
+                });
+            }
+        }
+    }
+
+    /// E2: the tasks whose records are gone, once every chat's records could be read.
+    fn forget(&mut self) {
+        if self.facts.chats.iter().any(|chat| chat.tasks.is_none()) {
+            return;
+        }
+        let gone: Vec<String> = self
+            .waiting
+            .keys()
+            .filter(|task| self.facts.find(task).is_none())
+            .cloned()
+            .collect();
+        for task in gone {
+            self.waiting.remove(&task);
+            self.events.push(Event::Gone { task });
+        }
+    }
+
+    /// CO1 to CO4: what git and the user's words say of the tasks that still wait.
+    fn correct(&mut self) {
+        for (task, by) in &self.evidence.undone {
+            if let Some((chat, _)) = self.facts.find(task) {
+                self.record(task, *by, &chat.chat, None);
+            }
+        }
+        for words in &self.heard.words {
+            if self.is_correction(words) == Some(true) {
+                let message = Some(words.message);
+                self.record(&words.task, CorrectedBy::Words, &words.chat, message);
+            }
+        }
+    }
+
+    fn record(&mut self, task: &str, by: CorrectedBy, chat: &ChatId, message: Option<u64>) {
+        let Some(seen) = self.waiting.get_mut(task) else {
+            return;
+        };
+        if seen.corrections.insert(by) {
+            self.events.push(Event::Correction {
+                project: seen.project.clone(),
+                chat: chat.clone(),
+                task: task.to_owned(),
+                by,
+                message,
+            });
+        }
+    }
+
+    /// CO3 and CO4.
+    fn is_correction(&self, words: &Words) -> Option<bool> {
+        let seen = self.waiting.get(&words.task)?;
+        let (own, task) = self.facts.find(&words.task)?;
+        let chat = self.facts.chats.iter().find(|c| c.chat == words.chat)?;
+        let message = chat.said().iter().find(|m| m.seq == words.message)?;
+        let at = message.at?;
+        let closed = matches!(task.end, End::Agent | End::User | End::Other);
+        let late = if own.chat == chat.chat {
+            is_after(task, message) || task.said_done.iter().any(|said| *said < message.seq)
+        } else {
+            at >= task.ended
+        };
+        let in_time = at < end_of(self.clock, &self.closing_day(seen))?;
+        Some(closed && late && in_time && chat.project.as_ref() == Some(&seen.project))
+    }
+
+    fn closing_day(&self, seen: &SeenTask) -> Date {
+        let none = Days::default();
+        closes_on(
+            &seen.ended,
+            &self.days.get(&seen.project).unwrap_or(&none).0,
+        )
+    }
+
+    /// W4 to W6.
+    fn settle(&mut self) {
+        for (chat, task) in self.facts.tasks() {
+            let Some(seen) = self.waiting.get(&task.task) else {
+                continue;
+            };
+            let Some(outcome) = self.final_outcome(chat, task, seen) else {
+                continue;
+            };
+            let event = Event::Label {
+                project: seen.project.clone(),
+                chat: chat.chat.clone(),
+                task: task.task.clone(),
+                label: outcome.label,
+                ended: seen.ended.clone(),
+                failed_runs: outcome.failed_runs,
+                weakened: outcome.weakened,
+                failed_commands: task.failed_commands,
+            };
+            self.events.push(event);
+            self.waiting.remove(&task.task);
+        }
+    }
+
+    /// The label for good, once every condition of W4 holds.
+    fn final_outcome(
+        &self,
+        chat: &ChatFacts,
+        task: &TaskFacts,
+        seen: &SeenTask,
+    ) -> Option<Outcome> {
+        let now = self.facts.read_at;
+        let day = self.closing_day(seen);
+        let closes = end_of(self.clock, &day).filter(|closes| *closes <= now)?;
+        let waited = is_over(self.clock, &after(&day, UNREAD_DAYS), now);
+        let unheard = match &chat.messages {
+            _ if chat.deleted => true,
+            Reading::Read(_) if self.is_heard(chat, closes) => false,
+            Reading::NotRead | Reading::Unreadable if waited => true,
+            _ => return None,
+        };
+        let others_heard = self
+            .others(chat, seen)
+            .all(|other| other.whole() && self.is_heard(other, closes));
+        if !others_heard && !waited {
+            return None;
+        }
+        // GE1's tasks: a commit that reached the user's folder needs a look made after the window closed.
+        if task.commit && !task.brought.is_empty() {
+            self.evidence
+                .looked
+                .get(&task.task)
+                .filter(|at| **at >= closes)?;
+        }
+        let mut outcome = label(task, &seen.corrections, closes);
+        let reward = matches!(
+            outcome.label,
+            Label::PassedFirst | Label::PassedAfterRetry | Label::ReviewedClean
+        );
+        if reward && (unheard || self.skipped_words(chat, task, seen, closes)) {
+            outcome.label = Label::NoSignal;
+        }
+        Some(outcome)
+    }
+
+    /// The other existing chats of the task's project, and those nobody can place.
+    fn others(&self, own: &ChatFacts, seen: &SeenTask) -> impl Iterator<Item = &ChatFacts> {
+        self.facts.chats.iter().filter(move |chat| {
+            chat.chat != own.chat
+                && !chat.deleted
+                && chat.project.as_ref().is_none_or(|p| *p == seen.project)
+        })
+    }
+
+    /// Whether every message from before `closes` is read, this run's reading included.
+    fn is_heard(&self, chat: &ChatFacts, closes: SystemTime) -> bool {
+        let earlier = self.state.watermarks.get(&chat.chat);
+        let mark = self
+            .heard
+            .watermarks
+            .get(&chat.chat)
+            .max(earlier)
+            .copied()
+            .unwrap_or(0);
+        chat.said()
+            .iter()
+            .filter(|message| is_before(message, closes))
+            .all(|message| message.seq <= mark)
+    }
+
+    /// W5: whether Stage A gave up on a message from inside the task or its window.
+    fn skipped_words(
+        &self,
+        own: &ChatFacts,
+        task: &TaskFacts,
+        seen: &SeenTask,
+        closes: SystemTime,
+    ) -> bool {
+        let given_up = |chat: &ChatFacts, message: &UserMessage| {
+            self.heard
+                .skipped
+                .iter()
+                .any(|part| part.chat == chat.chat && (part.from..=part.to).contains(&message.seq))
+        };
+        let in_own = own
+            .said()
+            .iter()
+            .filter(|message| message.seq >= task.first_seq && is_before(message, closes))
+            .any(|message| given_up(own, message));
+        in_own
+            || self.others(own, seen).any(|chat| {
+                chat.said()
+                    .iter()
+                    .filter(|message| message.at.is_none_or(|at| at >= task.ended))
+                    .filter(|message| is_before(message, closes))
+                    .any(|message| given_up(chat, message))
+            })
+    }
+
+    /// One line for the run, with counts only (I).
+    fn report(&self) {
+        let mut labels = BTreeMap::<Label, u32>::new();
+        let mut corrections = BTreeMap::<CorrectedBy, u32>::new();
+        for event in &self.events {
+            match event {
+                Event::Label { label, .. } => *labels.entry(*label).or_default() += 1,
+                Event::Correction { by, .. } => *corrections.entry(*by).or_default() += 1,
+                _ => {}
+            }
+        }
+        tracing::info!(
+            waiting = self.waiting.len(),
+            ?labels,
+            ?corrections,
+            "the night's task labels"
+        );
+    }
+}
+
+/// Whether the message came after the task ended, in the task's own chat.
+fn is_after(task: &TaskFacts, message: &UserMessage) -> bool {
+    match task.last_seq {
+        Some(last) => message.seq > last,
+        None => message.at.is_some_and(|at| at >= task.ended),
+    }
+}
+
+/// Whether the message counts as sent before `closes`; one without a time does.
+fn is_before(message: &UserMessage, closes: SystemTime) -> bool {
+    message.at.is_none_or(|at| at < closes)
+}
