@@ -6,7 +6,7 @@
 
 1. Tool check (C12).
 2. Lint policy: unsafe and group escapes, lint config (M2, C1, C18), and the Windows API dependency rule (P1.1 K28); then the policy purity check: `svapna-policy`'s normal dependencies are all on the no-I/O allow list in `ci.ps1` (P2.1 N1); then the test-map rules: every test target a test finds by a `starts_with("<name>-")` literal is on the helper list, the helper and scanner lists name real test targets, no `ts-rs` export appears outside `crates/protocol/src/`, and every file the daily-test list names exists (C24.18, C24.21, C24.22); then the fixture check: no key, project path or project number in any fixture (P1.3 F3).
-3. `pnpm install --frozen-lockfile`, then the test agent's static checks, then the installer release config's allow list (launcher L2): `app/src-tauri/tauri.release.conf.json` holds only the allowed keys and values, and no `tauri.windows.conf.json` exists.
+3. `pnpm install --frozen-lockfile` in `app/` and `scripts/`, then the test agent's static checks, then the installer release config's allow list (launcher L2): `app/src-tauri/tauri.release.conf.json` holds only the allowed keys and values, and no `tauri.windows.conf.json` exists.
 4. Prettier and ESLint on all frontend files (C15).
 5. `tsc --noEmit`, Vitest.
 6. `vite build`, before any cargo step (M9b).
@@ -14,7 +14,8 @@
 8. Generated-types freshness against git (M10, C13): `gen-types.ps1` runs `cargo test -p svapna-protocol --lib --locked export_bindings` into a temporary folder (C24.21).
 9. `tauri build --no-bundle` (C6), release or debug. A full run then writes `build_ok=true` to `GITHUB_OUTPUT`, which the daily and manual full runs need before they save their caches (C24.4b).
 10. Dependency checks, after the builds (C24.4b): `pnpm audit`, failing on high and critical (C22); `pnpm licenses` of production dependencies against deny.toml's allow list (C22); `cargo deny`, with the devtools feature on so the dev-only tools' dependencies are checked too (also in advisories mode).
-11. Clean tree: `git status --porcelain` must be empty (M9a).
+11. Browser checks, full mode only (UI-4 BC1): `node scripts/tests/ui-checks.mjs` builds the preview page and opens every state of `app/preview/states.ts` in the runner's own Edge, in light and dark and at every size of BC4, then runs the motion checks. It fails on a page error, a layout fault, a request to anywhere else, a chance movement or 4 minutes passed, and it names the state. The shots are kept with the run for 14 days as `ui-checks`. Locally, `--only a,b` runs some states and `--out <folder>` says where the shots go; run `pnpm --dir scripts install` once first.
+12. Clean tree: `git status --porcelain` must be empty (M9a).
 
 ## Modes (C24)
 

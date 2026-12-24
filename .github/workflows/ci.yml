@@ -193,6 +193,16 @@ jobs:
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
 
+      # UI-4 BC5: the browser checks' shots, kept for a person to look at, also when the step fails.
+      - name: Keep the browser checks' shots
+        if: ${{ !cancelled() && steps.full.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-checks
+          path: ${{ runner.temp }}/svapna-ui-checks
+          if-no-files-found: ignore
+          retention-days: 14
+
       # Launcher L13, LC3: the baseline is the last passing daily or weekly full run's commit (C24.24); when it can't be read it stays empty and the tests run (fail closed).
       - name: Find the launcher baseline
         id: launcher-base
