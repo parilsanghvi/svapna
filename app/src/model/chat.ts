@@ -163,6 +163,7 @@ export type BringBackLine =
       replaced: string[];
       backup: { dir: string; until: string } | null;
       nothingWritten: boolean;
+      allWritten: boolean;
     }
   | {
       state: "held";
@@ -566,6 +567,8 @@ function applyBody(
             ? { dir: event.backupDir, until: event.backupUntil }
             : null,
         nothingWritten: event.nothingWritten === true,
+        allWritten:
+          event.nothingWritten !== true && (event.kept ?? []).length === 0,
       }));
     case "taskBringBackHeld":
       return setBringBack(v, event.taskIds, (last) => {

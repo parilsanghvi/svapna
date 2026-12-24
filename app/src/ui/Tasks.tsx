@@ -97,13 +97,6 @@ function isSettled(row: TaskEndRow, covered: boolean): boolean {
   return row.closedAs !== "abandoned" && checked && placed && !covered;
 }
 
-// P2.6 T1a: every changed file is in the user's folder as svapna wrote it.
-function allInFolder(line: BringBackLine | null): boolean {
-  return (
-    line?.state === "brought" && !line.nothingWritten && line.kept.length === 0
-  );
-}
-
 function editedInApp(row: TaskEndRow): boolean {
   return (
     row.gate?.surface?.causes.some(
@@ -214,7 +207,9 @@ function QuietEnd({
                   row.by,
                   row.filesChanged,
                   ran,
-                  allInFolder(row.bringBack) ? folderName(folder) : null,
+                  row.bringBack?.state === "brought" && row.bringBack.allWritten
+                    ? folderName(folder)
+                    : null,
                 )}
                 oneLine
               />
