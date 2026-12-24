@@ -107,7 +107,8 @@ fn status() -> Value {
     json!({
         "state": "unavailable",
         "reason": {
-            "kind": "startCheckFailed", "check": "5", "path": "user/root.md", "problems": [problem()], "more": 3,
+            "kind": "startCheckFailed", "check": "5", "path": "user/root.md", "found": "extra", "pathCut": true,
+            "problems": [problem()], "more": 3,
         },
         "commit": commit(), "live": { "kind": "at", "commit": commit() }, "canRevert": false,
         "canAcknowledge": false, "canStartFresh": true, "dataFolder": "E:\\home",
@@ -123,8 +124,17 @@ fn t34_shapes() {
     golden_less::<MemoryStatus>(&status(), &["reason", "commit", "live", "dataFolder"]);
     golden_less::<svapna_protocol::MemoryReason>(
         &status()["reason"],
-        &["check", "path", "problems", "more"],
+        &["check", "path", "found", "pathCut", "problems", "more"],
     );
+    let whole = r"E:\home\memory.git\commondir";
+    for reason in [
+        json!({ "kind": "guardFailed", "check": "3" }),
+        json!({ "kind": "guardFailed", "check": "3", "path": whole, "found": "shared" }),
+        json!({ "kind": "guardFailed", "check": "3", "path": whole, "found": "link", "pathCut": true }),
+        json!({ "kind": "newerFormat", "path": "user/root.md" }),
+    ] {
+        golden::<svapna_protocol::MemoryReason>(&reason);
+    }
     for live in [
         json!({ "kind": "at", "commit": commit() }),
         json!({ "kind": "absent" }),
@@ -408,7 +418,7 @@ fn t34_t159_closed_lists() {
         "noCommits",
         "cancelled",
     ];
-    let lists: [(&str, &[&str]); 9] = [
+    let lists: [(&str, &[&str]); 10] = [
         ("MemoryRefusal", &reasons),
         ("MemoryState", &["starting", "ok", "held", "unavailable"]),
         (
@@ -426,6 +436,7 @@ fn t34_t159_closed_lists() {
             "MemoryGuardCheck",
             &["1", "3", "4", "5", "configChangedDuringCall", "template"],
         ),
+        ("MemoryGuardFound", &["extra", "link", "shared"]),
         (
             "MemoryReasonKind",
             &[
@@ -464,6 +475,9 @@ fn t34_t159_closed_lists() {
     }
     for name in union("MemoryCap") {
         golden::<MemoryCap>(&json!(name));
+    }
+    for name in union("MemoryGuardFound") {
+        golden::<svapna_protocol::MemoryGuardFound>(&json!(name));
     }
     for name in union("MemoryGuardCheck") {
         golden::<MemoryGuardCheck>(&json!(name));

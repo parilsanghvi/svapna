@@ -4827,6 +4827,7 @@ Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an i
     $scripts = Join-Path $root 'scripts'
     foreach ($f in @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -Recurse -File)) {
         $rel = $f.FullName.Substring($scripts.Length + 1).Replace('\', '/')
+        if ($rel.StartsWith('node_modules/')) { continue }
         $t = [System.IO.File]::ReadAllText($f.FullName)
         if ($t -notmatch 'Start-Process|tauri dev|ProcessStartInfo') { continue }
         if (-not $launcherKinds.Contains($rel)) { "scripts/$rel starts processes but is not classified in T-L-36 (app, daemon or none)"; continue }
@@ -5350,6 +5351,47 @@ Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose ve
     if ($ci -notmatch [regex]::Escape("--- skipped: class table version check (A2 T1) (no base commit to compare with)")) { 'ci.ps1 does not say it skipped the class table check' }
     if ($ci -notmatch [regex]::Escape("check-class-table.ps1') -Base `$baseSha")) { 'ci.ps1 does not run the class table check against the resolved base' }
     if ($ci -notmatch [regex]::Escape("check-class-table: the base commit '`$Base' is not available.")) { 'ci.ps1 does not fail a changed-mode run whose base is not available' }
+}
+
+# UI-4 step 1's [S] cases (docs/specs/ui4-limits-and-checks-tests.md).
+Test-Case 'U4 (static)' 'the browser checks: one list of states, fixed limits, one CI step, nothing in the app and nothing real (U4-17, 30, 42, 43, 45, 47 to 50)' {
+    $r = Invoke-Native 'node' @('--test', '--test-reporter=tap', 'scripts/tests/ui-checks-static.test.mjs')
+    if ($r.Code -ne 0) { $r.Out | Where-Object { $_ -match '^\s*not ok|^\s+(error|\d+): ' } }
+    if (-not ($r.Out -match '^# pass [1-9]')) { 'no static case of UI-4 passed' }
+}
+
+function Get-UiRuns([string]$PlanText) {
+    . ([scriptblock]::Create($PlanText))
+    foreach ($m in @('full', 'changed', 'hook')) {
+        $script:Mode = $m
+        "$m=$((Get-Plan $null 'every check runs')['ui'].Run)"
+        if ($m -ne 'full') { "$m, docs only=$((Get-Plan (Get-Selection @(New-Rec 'docs/x.md') $synthCrates) '')['ui'].Run)" }
+    }
+    "advisories=$((Get-AdvisoriesPlan)['ui'].Run)"
+}
+Test-Case 'U4-43 (unit)' 'the browser checks are planned in full mode only, not when a pull request fails closed (UI-4 BC1)' {
+    if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
+    $wasMode = $script:Mode
+    try {
+        $text = @($fnAsts | Where-Object { $_.Name -eq 'Get-Plan' })[0].Extent.Text
+        $want = 'full=True; changed=False; changed, docs only=False; hook=False; hook, docs only=False; advisories=False'
+        $got = @(Get-UiRuns $text) -join '; '
+        if ($got -cne $want) { "the plan is '$got', expected '$want'" }
+        $bad = $text.Replace("Run = ($([char]36)Mode -eq 'full'); Why = 'the browser", "Run = [bool]$([char]36)FullWhy; Why = 'the browser")
+        if ($bad -ceq $text) { 'self-test: the plan line was not found' }
+        elseif ((@(Get-UiRuns $bad) -join '; ') -ceq $want) { 'self-test: a step that a failing-closed pull request reaches is missed' }
+    }
+    finally { $script:Mode = $wasMode }
+}
+
+Test-Case 'U4-47 (unit)' 'the shots are kept when the checks fail and never for a pull request (UI-4 BC5)' {
+    $keep = @($ciSteps | Where-Object { $_.Text -match 'svapna-ui-checks' })
+    if ($keep.Count -ne 1) { "$($keep.Count) steps keep the shots"; return }
+    Test-SaveCondition $keep[0]
+    if ($keep[0].Text -match 'continue-on-error') { 'a failed upload is hidden' }
+    foreach ($if in @("steps.$fullId.outcome == 'success'", 'always()')) {
+        if (-not (Test-SaveCondition (Copy-StepWithIf $keep[0] $if))) { "self-test: the condition '$if' is missed" }
+    }
 }
 
 Write-Host ''

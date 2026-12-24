@@ -25,7 +25,7 @@ pub mod session;
 
 use run::Cancel;
 
-pub use memory_guard::GuardCheck;
+pub use memory_guard::{FoundKind, GuardCheck, GuardFound};
 
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };

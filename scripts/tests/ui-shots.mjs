@@ -1,8 +1,23 @@
-// Screenshots of the UI audit's 14 states and O9's from the preview page, driven by ui-shots.ps1; Edge runs them, the engine WebView2 uses.
-import { mkdirSync } from "node:fs";
+// Checks and screenshots of the app's features on the preview page in Edge, the engine WebView2 uses: daily in CI, or through ui-shots.ps1 on demand.
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  oneColumn,
+  eachState,
+  asks,
+  watchMoves,
+  movesOf,
+  ASKED,
+  pushed,
+  firstFrame,
+  nothingMoves,
+  foldStays,
+  installSeen,
+} from "./ui-parts.mjs";
+import { appPolicy, buildPreview, serve } from "./ui-checks.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -10,6 +25,7 @@ const { values } = parseArgs({
     url: { type: "string" },
     out: { type: "string" },
     only: { type: "string", default: "" },
+    pages: { type: "string", default: "4" },
   },
 });
 
@@ -60,50 +76,6 @@ function paneFits({ cut }) {
   const dots = getComputedStyle(path).textOverflow === "ellipsis";
   if (cut !== undefined && (isCut !== cut || (cut && !dots))) {
     wrong.push(`path cut: ${isCut}, ellipsis: ${dots}, expected ${cut}`);
-  }
-  return wrong;
-}
-
-// UI-1 LY2 (U1-03): each of `parts` shares the edges of the page's column, which is centred and no wider than the token.
-function oneColumn({ column, parts, bar }) {
-  const wrong = [];
-  const edges = (selector) => {
-    const el = document.querySelector(selector);
-    if (el === null) {
-      wrong.push(`${selector} is not on the page`);
-      return { left: NaN, right: NaN, width: NaN };
-    }
-    return el.getBoundingClientRect();
-  };
-  const near = (a, b) => Math.abs(a - b) <= 1;
-  const col = edges(column);
-  const pane = edges(".main");
-  if (!near(col.left + col.right, pane.left + pane.right)) {
-    wrong.push(`${column} is not centred: ${col.left} to ${col.right}`);
-  }
-  const widest = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(
-      "--content-width",
-    ),
-  );
-  if (col.width > widest) {
-    wrong.push(`${column} is ${col.width} wide`);
-  }
-  const scroller = document.querySelector(bar);
-  if (scroller.offsetWidth === scroller.clientWidth) {
-    wrong.push(`${bar} has no scrollbar room, so this proves nothing`);
-  }
-  for (const part of parts) {
-    const box = edges(part);
-    if (!near(box.left, col.left) || !near(box.right, col.right)) {
-      wrong.push(
-        `${part} ${box.left} to ${box.right}, column ${col.left} to ${col.right}`,
-      );
-    }
-  }
-  const line = edges(".statusbar");
-  if (line.left !== 0 || line.right !== document.documentElement.clientWidth) {
-    wrong.push(`status line ${line.left} to ${line.right}`);
   }
   return wrong;
 }
@@ -1486,23 +1458,6 @@ async function headingLooks(page, { rootFont }) {
   return wrong;
 }
 
-// Opens each state in turn on one page, with the shot's own text size.
-async function eachState(page, states, look, rootFont) {
-  const wrong = [];
-  for (const s of states) {
-    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
-    await page.waitForTimeout(900);
-    if (rootFont !== undefined) {
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = size;
-      }, rootFont);
-      await page.waitForTimeout(200);
-    }
-    wrong.push(...(await look(s)).map((w) => `${s}: ${w}`));
-  }
-  return wrong;
-}
-
 const pressed = (page, name, at = 0) =>
   page.locator(".main").getByRole("button", { name, exact: true }).nth(at);
 
@@ -1934,18 +1889,6 @@ const allIconLooks = (states, scale) => (page) =>
     scale === 2 ? "28px" : undefined,
   );
 
-// Counts what the page asked of the mock relay.
-function asks(page) {
-  const list = [];
-  page.on("console", (m) => {
-    const [, method] = /^relay (\S+)/.exec(m.text()) ?? [];
-    if (method !== undefined) {
-      list.push(method);
-    }
-  });
-  return (method) => list.filter((m) => m === method).length;
-}
-
 // UI-3 IC2, IC4 (U3-40): a press on the drawing itself does what its button does, once.
 async function iconPresses(page) {
   const wrong = [];
@@ -2008,76 +1951,6 @@ async function iconPresses(page) {
   return wrong;
 }
 
-// MOVES: what animates between two looks, without the working dot and the waiting line's delay, which are older than UI-3.
-async function watchMoves(page) {
-  await page.addInitScript(() => {
-    const seen = new WeakSet();
-    const moves = [];
-    const look = () => {
-      for (const a of document.getAnimations()) {
-        const old = ["working-pulse", "show-late"].includes(a.animationName);
-        if (seen.has(a) || (old && !window.everyMove)) {
-          continue;
-        }
-        seen.add(a);
-        const el = a.effect.target;
-        const props = a.effect.getKeyframes().flatMap((k) => Object.keys(k));
-        moves.push({
-          el: `${el.className} ${el.textContent.slice(0, 40)}`,
-          ms: a.effect.getTiming().duration,
-          props: [...new Set(props)].filter(
-            (p) =>
-              !["offset", "computedOffset", "easing", "composite"].includes(p),
-          ),
-        });
-      }
-    };
-    const frame = () => {
-      look();
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-    window.takeMoves = () => {
-      look();
-      return moves.splice(0);
-    };
-  });
-  await page.reload();
-  await page.waitForTimeout(900);
-}
-
-// What moved during `run`; `want` is how many moves there should be, each of opacity or position over `ms`.
-async function movesOf(page, what, want, run, ms = 120) {
-  await page.evaluate(() => window.takeMoves());
-  await run();
-  await page.waitForTimeout(350);
-  const moves = await page.evaluate(() => window.takeMoves());
-  const wrong = moves
-    .filter(
-      (m) =>
-        m.ms !== ms ||
-        m.props.some((p) => !["opacity", "transform", "translate"].includes(p)),
-    )
-    .map((m) => `${what}: ${m.el} moves ${m.props.join()} for ${m.ms}`);
-  return moves.length === want
-    ? wrong
-    : [
-        ...wrong,
-        `${what}: ${moves.length} moves, not ${want}: ${moves.map((m) => m.el).join("; ")}`,
-      ];
-}
-
-const ASKED = {
-  type: "permissionAsked",
-  askId: "live1",
-  callId: "k4",
-  tool: "edit_file",
-  summary: "src/a.ts",
-  reasons: ["defaultAsk"],
-  alwaysAllow: null,
-  offers: ["allowOnce", "deny"],
-  description: null,
-};
 const NOTED = {
   type: "harnessNote",
   taskId: "t2",
@@ -2127,8 +2000,6 @@ const ANSWERED = {
   askId: "live1",
   answer: "allowOnce",
 };
-const pushed = (page, ...events) =>
-  page.evaluate((list) => window.pushEvent(...list), events);
 const clicked = (selector, at) => (page) =>
   at === "last"
     ? page.locator(selector).last().click()
@@ -2366,281 +2237,6 @@ async function twoAtOnce(page) {
   return seen === 1 ? wrong : [...wrong, `the card ends at ${seen}`];
 }
 
-// UI-3 IC4, N3 (U3-46): in the first frame something is drawn, a press on it acts once, and it doesn't move afterwards.
-async function firstFrame(page) {
-  await watchMoves(page);
-  const sent = asks(page);
-  const wrong = [];
-  const PRESSES = [
-    ["running", "[data-ask-live] button", "permission.answer", "push"],
-    ["running", "[data-ask-live] button", "permission.answer", "y"],
-    ["table", '[role="menu"] button', "chat.create", ".sidebar .row-more"],
-    ["review", ".review-card ul .fold", "review.diff", ".review-card .fold"],
-  ];
-  for (const [state, what, method, how] of PRESSES) {
-    wrong.push(
-      ...(await eachState(page, [state], async () => {
-        await page.evaluate(() => document.activeElement?.blur());
-        const before = sent(method);
-        const [first, last, hit] = await page.evaluate(
-          ([selector, by, event]) =>
-            new Promise((done) => {
-              const live = by === "push" || by === "y";
-              const place = (el) => {
-                const r = el.getBoundingClientRect();
-                return [r.left, r.top, r.width, r.height];
-              };
-              let tries = 0;
-              const frame = () => {
-                const el = document.querySelector(selector);
-                if (el === null) {
-                  tries++;
-                  if (tries > 120) {
-                    done([null, null, false]);
-                  } else {
-                    requestAnimationFrame(frame);
-                  }
-                  return;
-                }
-                const at = place(el);
-                const top = document.elementFromPoint(
-                  at[0] + at[2] / 2,
-                  at[1] + at[3] / 2,
-                );
-                const found = top !== null && el.contains(top);
-                if (by === "y") {
-                  document.body.dispatchEvent(
-                    new KeyboardEvent("keydown", { key: "y", bubbles: true }),
-                  );
-                } else if (found) {
-                  top.dispatchEvent(
-                    new MouseEvent("click", { bubbles: true, detail: 1 }),
-                  );
-                }
-                window.setTimeout(() => {
-                  done([at, el.isConnected ? place(el) : null, found]);
-                }, 300);
-              };
-              if (live) {
-                window.pushEvent(event);
-              } else {
-                document.querySelector(by).click();
-              }
-              requestAnimationFrame(frame);
-            }),
-          [what, how, ASKED],
-        );
-        const count = sent(method) - before;
-        const moved =
-          last !== null && [0, 1].some((i) => Math.abs(first[i] - last[i]) > 1);
-        return [
-          ...(hit ? [] : [`${how}: nothing to press in the first frame`]),
-          ...(count === 1 ? [] : [`${how}: ${method} sent ${count} times`]),
-          ...(moved
-            ? [`${how}: the button went from ${first} to ${last}`]
-            : []),
-        ];
-      })),
-    );
-  }
-  return wrong;
-}
-
-// UI-3 IC4, A3 (U3-47): nothing moves while an answer streams, while a long chat opens or scrolls, or when a chat with a card opens.
-async function nothingMoves(page) {
-  await watchMoves(page);
-  const words =
-    "Here is a plan.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nThat is all of it, and it goes on for a while so that two hundred pieces are sent.";
-  return [
-    ...(await eachState(page, ["running"], () =>
-      movesOf(page, "streaming", 0, async () => {
-        await pushed(page, {
-          type: "messageStarted",
-          messageId: "m9",
-          role: "model",
-        });
-        for (let i = 0; i < 200; i++) {
-          await pushed(page, {
-            type: "textDelta",
-            messageId: "m9",
-            partIndex: 0,
-            text: words[i % words.length],
-          });
-        }
-      }),
-    )),
-    ...(await movesOf(page, "opening a long chat", 0, async () => {
-      await page.goto(page.url().replace(/s=.*/, "s=long-chat"));
-      await page.waitForTimeout(1500);
-    })),
-    ...(await movesOf(page, "scrolling it", 0, async () => {
-      for (let i = 0; i < 400; i++) {
-        const top = await page.evaluate(() => {
-          const rows = document.querySelector(".rows");
-          rows.scrollBy(0, -rows.clientHeight / 2);
-          return rows.scrollTop;
-        });
-        await page.waitForTimeout(16);
-        if (top <= 0) {
-          break;
-        }
-      }
-    })),
-    ...(await movesOf(page, "opening a chat with a card", 0, async () => {
-      await page.goto(page.url().replace(/s=.*/, "s=chat"));
-      await page.waitForTimeout(1200);
-    })),
-  ];
-}
-
-// UI-3 IC4, N3 (U3-48): the line of a fold with 300 lines under it stays under the pointer in every frame while it opens.
-const foldStays = (where, by) => async (page) => {
-  const live = where === "streaming";
-  const away = where === "middle" || where === "top";
-  await page.goto(
-    page.url().replace(/s=.*/, `s=${live ? "long-chat-live" : "long-chat"}`),
-  );
-  await page.waitForTimeout(1200);
-  if (away) {
-    await page.evaluate(() => {
-      const rows = document.querySelector(".rows");
-      rows.scrollTo(0, rows.scrollHeight / 2);
-    });
-    await page.waitForTimeout(400);
-  }
-  const groups = page.locator(".tool-group .fold");
-  const mid = Math.floor((await groups.count()) / 2);
-  await (away ? groups.nth(mid) : groups.last()).click();
-  await page.waitForTimeout(400);
-  const line = page.locator(".row.tool .fold").last();
-  if ((await line.count()) === 0) {
-    return ["no tool line"];
-  }
-  if (where === "top") {
-    await line.evaluate((el) => {
-      const rows = document.querySelector(".rows");
-      rows.scrollBy(
-        0,
-        el.getBoundingClientRect().top - rows.getBoundingClientRect().top,
-      );
-    });
-    await page.waitForTimeout(300);
-  }
-  const held = await line.elementHandle();
-  const box = await held.boundingBox();
-  const spot = [box.x + 30, box.y + box.height / 2];
-  await page.mouse.move(...spot);
-  await held.evaluate((el) => {
-    window.tops = [];
-    const start = performance.now();
-    const frame = () => {
-      window.tops.push(el.isConnected ? el.getBoundingClientRect().top : 1e6);
-      if (performance.now() - start < 700) {
-        requestAnimationFrame(frame);
-      }
-    };
-    frame();
-  });
-  if (by === "Enter") {
-    await held.evaluate((el) => {
-      el.focus({ preventScroll: true });
-    });
-    await page.keyboard.press("Enter");
-  } else {
-    await page.mouse.down();
-    await page.mouse.up();
-  }
-  await page.waitForTimeout(900);
-  return held.evaluate((el, [x, y]) => {
-    const { tops } = window;
-    const far = Math.max(...tops.map((t) => Math.abs(t - tops[0])));
-    const tall = document.querySelector(".tool-detail")?.scrollHeight ?? 0;
-    return [
-      ...(el.getAttribute("aria-expanded") === "true" ? [] : ["not open"]),
-      ...(tops.length > 20 ? [] : [`only ${tops.length} frames`]),
-      ...(far <= 1 ? [] : [`the line moved by ${far}`]),
-      ...(el.contains(document.elementFromPoint(x, y))
-        ? []
-        : ["the pointer is off the line"]),
-      ...(tall > 200 ? [] : [`the content is ${tall} tall`]),
-    ];
-  }, spot);
-};
-
-// UI-3 step 4. SEEN: has a size, lies wholly in the window, and is what a click at its centre and near each corner meets.
-function installSeen() {
-  window.seen = (el, name) => {
-    if (el === null || el === undefined) {
-      return [`${name}: not on the page`];
-    }
-    const r = el.getBoundingClientRect();
-    const inside =
-      r.width > 0 &&
-      r.height > 0 &&
-      r.left >= -0.5 &&
-      r.top >= -0.5 &&
-      r.right <= window.innerWidth + 0.5 &&
-      r.bottom <= window.innerHeight + 0.5;
-    const spots = [
-      [0.5, 0.5],
-      [0.12, 0.2],
-      [0.88, 0.2],
-      [0.12, 0.8],
-      [0.88, 0.8],
-    ].map(([x, y]) =>
-      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y),
-    );
-    const top = spots.find((t) => t === null || !el.contains(t));
-    if (inside && top === undefined) {
-      return [];
-    }
-    const at = [r.left, r.top, r.right, r.bottom].map(Math.round).join(" ");
-    return [
-      `${name}: at ${at}${top === undefined ? "" : `, under ${top?.className || top?.tagName}`}`,
-    ];
-  };
-  // What scrolls on settings and the form: the body, or in a low window (NL5) the page around it.
-  window.settingsView = () => {
-    const all = document.querySelector(".settings-scroll");
-    return all !== null && getComputedStyle(all).overflowY === "auto"
-      ? all
-      : document.querySelector(".settings-body");
-  };
-  window.byName = (name, root = document) =>
-    [...root.querySelectorAll("button")].find(
-      (b) =>
-        (b.getAttribute("aria-label") ?? b.textContent).trim() === name ||
-        b.textContent.replace(/\s+/g, " ").trim() === name,
-    );
-  // FITS: nothing scrolls sideways, and no control passes the window's edge.
-  window.fits = () => {
-    const wrong = [];
-    for (const el of [
-      document.documentElement,
-      document.body,
-      document.querySelector(".main"),
-    ]) {
-      if (el.scrollWidth > el.clientWidth) {
-        wrong.push(
-          `${el.tagName} scrolls sideways: ${el.scrollWidth} in ${el.clientWidth}`,
-        );
-      }
-    }
-    for (const el of document.querySelectorAll("button, textarea, input")) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || el.closest("pre, table, .tool-detail") !== null) {
-        continue;
-      }
-      if (r.left < -0.5 || r.right > window.innerWidth + 0.5) {
-        wrong.push(
-          `${el.getAttribute("aria-label") ?? el.textContent.slice(0, 30)} is ${r.left} to ${r.right}`,
-        );
-      }
-    }
-    return wrong;
-  };
-}
-
 const say = (what, list) => list.map((w) => `${what}: ${w}`);
 const textSize = async (page, px) => {
   await page.evaluate((size) => {
@@ -2801,15 +2397,26 @@ async function rowOverAllow(page, sent) {
   const { width, height } = page.viewportSize();
   await resize(page, 600, 300);
   await goTo(page, "chat");
-  const at = await page.evaluate(() => {
+  await slideOver(page);
+  const rowAt = await page.evaluate(() => {
+    const row = document
+      .querySelector(".sidebar .chat-row .state.waiting")
+      ?.closest(".chat-row");
+    row?.scrollIntoView({ block: "nearest" });
+    const r = row?.getBoundingClientRect();
+    return r ? r.top + r.height / 2 : 0;
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  const at = await page.evaluate((y) => {
     const allow = window.byName("Allow once Y");
     const middle = () => {
       const r = allow.getBoundingClientRect();
       return [r.left + r.width / 2, r.top + r.height / 2];
     };
-    document.querySelector(".rows").scrollTop += middle()[1] - 120;
+    document.querySelector(".rows").scrollTop += middle()[1] - y;
     return middle();
-  });
+  }, rowAt);
   await page.waitForTimeout(250);
   const under = () =>
     page.evaluate(
@@ -5105,6 +4712,13 @@ const MEMORY_STATES = [
   ["memory-diff", ["Back", "Undo the change"]],
   ["memory-broken", ["Back", "Check again", "Start memory fresh"]],
   ["memory-broken-problems", ["Back", "Check again", "Start memory fresh"]],
+  ["memory-broken-extra", ["Back", "Check again"]],
+  ["memory-broken-link", ["Back", "Check again"]],
+  ["memory-broken-shared", ["Back", "Check again"]],
+  ["memory-broken-cut", ["Back", "Check again"]],
+  ["memory-restore-blank", ["Back", "Restore", "Discard changes"]],
+  ["memory-failed", ["Back"]],
+  ["memory-failed-form", ["Back", "Save"]],
   ["memory-undo", ["Cancel", "Undo the change"], "dialog[open]"],
   ["memory-fresh", ["Cancel", "Start fresh"], "dialog[open]"],
   ["memory-drafts", ["Back"]],
@@ -5777,6 +5391,236 @@ const memoryEmpty = (page) =>
   });
 
 // FM5, LO6, KB5 (T-M5-179, 182): long texts whole in their boxes, and a refusal brought into view.
+// UN1 (T-M5-204): the path wraps in its block, and Copy is beside it unless it was cut.
+const memoryFound = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    for (const what of ["extra", "link", "shared", "cut"]) {
+      await memoryAt(page, `memory-broken-${what}`, px);
+      wrong.push(
+        ...say(
+          what,
+          await page.evaluate((cut) => {
+            const block = document.querySelector(".memory-found");
+            const path = block?.querySelector(".memory-path") ?? null;
+            if (path === null) {
+              return ["no path"];
+            }
+            const found = [];
+            const box = block.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(path);
+            const lines = [...range.getClientRects()];
+            if (path.textContent.length !== 1024) {
+              found.push(`${path.textContent.length} characters of the path`);
+            }
+            if (new Set(lines.map((r) => Math.round(r.top))).size < 2) {
+              found.push("the path is on one line, so this proves nothing");
+            }
+            if (
+              lines.some(
+                (r) => r.left < box.left - 1 || r.right > box.right + 1,
+              )
+            ) {
+              found.push("the path leaves its block");
+            }
+            const long = [...document.querySelectorAll(".memory p")].some(
+              (p) => p.textContent === "This path is longer than svapna shows.",
+            );
+            if (long !== cut) {
+              found.push("the line under a cut path is wrong");
+            }
+            if ((block.querySelector("button") === null) !== cut) {
+              found.push("the copy button is wrong");
+            }
+            const copy = block.querySelector("button");
+            if (copy !== null) {
+              copy.scrollIntoView({ block: "center" });
+              found.push(...window.seen(copy, "Copy"));
+            }
+            return found;
+          }, what === "cut"),
+        ),
+      );
+    }
+    return wrong;
+  });
+
+// UN1 (T-M5-204): four spaces in a row are as wide as four.
+const memorySpaces = async (page) => {
+  await memoryAt(page, "memory-broken-spaces", 14);
+  return page.evaluate(() => {
+    const path = document.querySelector(".memory-found .memory-path");
+    const text = document
+      .createTreeWalker(path, NodeFilter.SHOW_TEXT)
+      .nextNode();
+    const wide = (from, to) => {
+      const range = document.createRange();
+      range.setStart(text, from);
+      range.setEnd(text, to);
+      return range.getBoundingClientRect().width;
+    };
+    const at = text.data.indexOf("    ");
+    const [spaces, letters] = [wide(at, at + 4), wide(at - 3, at)];
+    return at > 0 && Math.abs(spaces - (letters * 4) / 3) <= 1
+      ? []
+      : [`four spaces are ${spaces} wide, three letters ${letters}`];
+  });
+};
+
+// FM8, LO7 (T-M5-204): under 600 px the lines go with the heading and only Back stays; at 600 all stay.
+const memoryFailedLow = (page) =>
+  eachMemorySize(
+    page,
+    async (px, w, h) => {
+      const wrong = [];
+      for (const state of ["memory-failed", "memory-failed-form"]) {
+        await memoryAt(page, state, px);
+        const all = [".memory-strip .back", ".memory-failed", ".memory h1"];
+        const before = await Promise.all(all.map((q) => placeOf(page, q)));
+        await scrollMemory(page, 1e7);
+        const after = await Promise.all(all.map((q) => placeOf(page, q)));
+        const stays = all.map((_, i) => sameSpot(before[i], after[i]));
+        const moved = (i) => before[i][1] - after[i][1];
+        if (
+          !stays[0] ||
+          stays[1] !== h >= 600 ||
+          stays[2] !== stays[1] ||
+          Math.abs(moved(1) - moved(2)) > 1
+        ) {
+          wrong.push(
+            `${state}: Back, the line and the heading stay: ${stays.join(", ")}`,
+          );
+        }
+      }
+      return wrong;
+    },
+    [
+      [1000, 599, 14],
+      [720, 480, 28],
+      [1000, 600, 14],
+    ],
+  );
+
+// FM8 (T-M5-204): two lines, each wrapped under the last, on Back's edge and in the page's own colour.
+const memoryFailed = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    for (const state of ["memory-failed", "memory-failed-form", "held"]) {
+      await memoryAt(page, state === "held" ? "memory-failed" : state, px);
+      if (state === "held") {
+        await page.evaluate(() => {
+          window.memoryWorld.tell({
+            state: "held",
+            live: { kind: "at", commit: "b".repeat(40) },
+          });
+        });
+        await page.waitForTimeout(400);
+      }
+      wrong.push(
+        ...say(
+          state,
+          await page.evaluate(() => {
+            const lines = [...document.querySelectorAll(".memory-failed")];
+            if (lines.length !== 2) {
+              return [`${lines.length} lines`];
+            }
+            const found = window.fits();
+            const left = (el) => {
+              const css = getComputedStyle(el);
+              return (
+                el.getBoundingClientRect().left + parseFloat(css.paddingLeft)
+              );
+            };
+            const back = left(document.querySelector(".memory-strip .back"));
+            const content = left(document.querySelector(".settings-inner"));
+            const own = getComputedStyle(
+              document.querySelector(".memory h1"),
+            ).color;
+            let above = document
+              .querySelector(".memory-strip .back")
+              .getBoundingClientRect().bottom;
+            for (const line of lines) {
+              const r = line.getBoundingClientRect();
+              const at = left(line);
+              if (Math.abs(at - back) > 1 || Math.abs(at - content) > 1) {
+                found.push(`at ${at}, Back ${back}, the content ${content}`);
+              }
+              if (r.top < above - 1) {
+                found.push(`starts at ${r.top}, over ${above}`);
+              }
+              if (line.scrollWidth > line.clientWidth + 1) {
+                found.push("is wider than its line");
+              }
+              const { color } = getComputedStyle(line);
+              if (color !== own) {
+                found.push(`${color}, the page ${own}`);
+              }
+              above = r.bottom;
+            }
+            const h1 = document.querySelector(".memory h1");
+            const top = h1.getBoundingClientRect().top;
+            if (h1.getClientRects().length > 0 && top < above - 1) {
+              found.push(`the heading at ${top}, over ${above}`);
+            }
+            return found;
+          }),
+        ),
+      );
+    }
+    return wrong;
+  });
+
+// FM5 (T-M5-204): each link of FM-22 brings its box into view, with the cursor in it.
+const memoryNeeds = (page) =>
+  eachMemorySize(
+    page,
+    async (px) => {
+      const wrong = [];
+      await memoryAt(page, "memory-restore-blank", px);
+      for (const [i, name] of [
+        "a title",
+        "a summary",
+        "when to open it",
+      ].entries()) {
+        await scrollMemory(page, 1e7);
+        await page
+          .locator(".memory-why button", { hasText: name })
+          .click({ timeout: 2000 });
+        await page.waitForTimeout(400);
+        wrong.push(
+          ...say(
+            name,
+            await page.evaluate((key) => {
+              const box = document.activeElement;
+              if (box?.dataset.focus !== key) {
+                return [
+                  `the focus is on ${box?.dataset.focus ?? box?.tagName}`,
+                ];
+              }
+              const { top, bottom } = box.getBoundingClientRect();
+              const view = window.settingsView().getBoundingClientRect();
+              const from = document
+                .querySelector(".memory-strip")
+                .getBoundingClientRect().bottom;
+              const to = document
+                .querySelector(".save-bar")
+                .getBoundingClientRect().top;
+              return top < Math.max(from, view.top) - 1 || bottom > to + 1
+                ? [`at ${top} to ${bottom}, the view ${from} to ${to}`]
+                : [];
+            }, ["memory-title", "memory-summary", "memory-openWhen"][i]),
+          ),
+        );
+      }
+      return wrong;
+    },
+    [
+      [720, 480, 14],
+      [720, 480, 28],
+    ],
+  );
+
 const memoryForm = (page) =>
   eachMemorySize(
     page,
@@ -7241,6 +7085,13 @@ const SHOTS = [
     "169-memory-task-notice": memoryTaskNotice,
     "170-memory-task-back": memoryTaskBack,
     "171-memory-late-counts": memoryLateCounts,
+    "173-memory-found-light": memoryFound,
+    "173-memory-found-dark": memoryFound,
+    "174-memory-failed-light": memoryFailed,
+    "174-memory-failed-dark": memoryFailed,
+    "175-memory-needs": memoryNeeds,
+    "176-memory-spaces": memorySpaces,
+    "177-memory-failed-low": memoryFailedLow,
     "172-memory-count-marks-light": memoryCountMarks,
     "172-memory-count-marks-dark": memoryCountMarks,
     "166-memory-draft-marks-light": memoryDraftMarks,
@@ -7257,85 +7108,153 @@ const SHOTS = [
 
 const only = values.only.split(",").filter((x) => x !== "");
 const { chromium } = await import(
-  pathToFileURL(join(values.playwright, "index.mjs")).href
+  values.playwright === undefined
+    ? "playwright-core"
+    : pathToFileURL(join(values.playwright, "index.mjs")).href
 );
-mkdirSync(values.out, { recursive: true });
+const site = values.url === undefined ? await ownSite() : undefined;
+const url = values.url ?? `http://127.0.0.1:${site.server.address().port}`;
+const out =
+  values.out ??
+  join(process.env.RUNNER_TEMP ?? tmpdir(), "svapna-ui-checks", "features");
+mkdirSync(out, { recursive: true });
 // Headless Edge hides scrollbars unless told not to; the app's window shows them.
 const browser = await chromium.launch({
   channel: "msedge",
   ignoreDefaultArgs: ["--hide-scrollbars"],
 });
-let failed = 0;
-let taken = 0;
-try {
-  for (const shot of SHOTS) {
-    if (only.length > 0 && !only.some((o) => shot.name.includes(o))) {
-      continue;
-    }
-    const context = await browser.newContext({
-      viewport: { width: shot.w, height: shot.h },
-      colorScheme: shot.scheme ?? "light",
-      forcedColors: shot.forcedColors ?? "none",
-      reducedMotion: shot.reducedMotion ?? "no-preference",
-      deviceScaleFactor: 1,
-      locale: "en-GB",
-      timezoneId: "UTC",
-    });
-    const page = await context.newPage();
-    await page.addInitScript(installSeen);
-    await page.addInitScript(() => {
-      window.tokenColour = (name) => {
-        const probe = document.createElement("i");
-        probe.style.color = `var(${name})`;
-        document.body.append(probe);
-        const { color } = getComputedStyle(probe);
-        probe.remove();
-        return color;
-      };
-    });
-    const errors = [];
-    page.on("console", (m) => {
-      if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
-        errors.push(m.text());
-      }
-    });
-    page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(`${values.url}/preview/index.html?s=${shot.s}`);
-    await page.waitForTimeout(900);
-    if (shot.rootFont !== undefined) {
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = size;
-      }, shot.rootFont);
-      await page.waitForTimeout(200);
-    }
-    if (shot.act !== undefined) {
-      await shot.act(page);
-      await page.waitForTimeout(200);
-    }
-    if (shot.steps !== undefined) {
-      errors.push(...(await shot.steps(page)));
-    }
-    if (shot.check !== undefined) {
-      errors.push(...(await page.evaluate(shot.check, shot.arg)));
-    }
-    if (shot.look !== undefined) {
-      errors.push(...(await shot.look(page, shot.arg)));
-    }
-    const file = join(values.out, `${shot.name}.png`);
-    await page.screenshot({ path: file });
-    taken++;
-    if (errors.length > 0) {
-      failed++;
-      console.log(`FAIL ${shot.name}: ${errors.slice(0, 3).join(" | ")}`);
-    } else {
-      console.log(`SHOT ${file}`);
-    }
-    await context.close();
+async function ownSite() {
+  const dir = mkdtempSync(join(tmpdir(), "svapna-preview-"));
+  await buildPreview(dir);
+  return { dir, server: await serve(dir, await appPolicy()) };
+}
+
+const failures = [];
+const retried = [];
+
+async function take(shot) {
+  let context;
+  try {
+    context = await openContext(shot);
+    return await check(shot, await context.newPage());
+  } finally {
+    await context?.close().catch(() => undefined);
   }
+}
+
+function openContext(shot) {
+  return browser.newContext({
+    viewport: { width: shot.w, height: shot.h },
+    colorScheme: shot.scheme ?? "light",
+    forcedColors: shot.forcedColors ?? "none",
+    reducedMotion: shot.reducedMotion ?? "no-preference",
+    deviceScaleFactor: 1,
+    // Some checks read their own screenshot inside the page; ui-checks.mjs tests the policy.
+    bypassCSP: true,
+    locale: "en-GB",
+    timezoneId: "UTC",
+  });
+}
+
+async function check(shot, page) {
+  await page.addInitScript(installSeen);
+  await page.addInitScript(() => {
+    window.tokenColour = (name) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    };
+  });
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
+      errors.push(m.text());
+    }
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(`${url}/preview/index.html?s=${shot.s}`);
+  await page.waitForTimeout(900);
+  if (shot.rootFont !== undefined) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, shot.rootFont);
+    await page.waitForTimeout(200);
+  }
+  if (shot.act !== undefined) {
+    await shot.act(page);
+    await page.waitForTimeout(200);
+  }
+  if (shot.steps !== undefined) {
+    errors.push(...(await shot.steps(page)));
+  }
+  if (shot.check !== undefined) {
+    errors.push(...(await page.evaluate(shot.check, shot.arg)));
+  }
+  if (shot.look !== undefined) {
+    errors.push(...(await shot.look(page, shot.arg)));
+  }
+  const file = join(out, `${shot.name}.png`);
+  // On its own it keeps only the shots of failed checks.
+  if (errors.length > 0 || values.out !== undefined) {
+    await page.screenshot({ path: file });
+  }
+  if (errors.length > 0) {
+    return errors.slice(0, 3).join(" | ");
+  }
+  console.log(values.out === undefined ? `PASS ${shot.name}` : `SHOT ${file}`);
+  return null;
+}
+
+const queue = SHOTS.filter(
+  (shot) => only.length === 0 || only.some((o) => shot.name.includes(o)),
+);
+const total = queue.length;
+async function work() {
+  for (let shot = queue.shift(); shot !== undefined; shot = queue.shift()) {
+    let fault;
+    try {
+      fault = await take(shot);
+    } catch (e) {
+      // Only a page that crashed or never loaded is tried again, alone; a check that found a fault is not.
+      const lost = /Target crashed|ERR_ABORTED|page\.goto: Timeout/;
+      if (lost.test(String(e)) && !shot.again) {
+        retried.push({ ...shot, again: true });
+        console.log(`AGAIN ${shot.name}: ${String(e).split("\n")[0]}`);
+        continue;
+      }
+      fault = String(e).split("\n")[0];
+    }
+    if (fault !== null) {
+      failures.push(`${shot.name}: ${fault}`);
+      console.log(`FAIL ${failures.at(-1)}`);
+    }
+  }
+}
+try {
+  await Promise.all(Array.from({ length: Number(values.pages) }, work));
+  queue.push(...retried);
+  await work();
 } finally {
   await browser.close();
+  if (site !== undefined) {
+    site.server.close();
+    rmSync(site.dir, { recursive: true, force: true });
+  }
 }
-if (taken === 0) {
+if (total === 0) {
   console.log(`FAIL no shot matches --only=${values.only}`);
 }
-process.exit(failed > 0 || taken === 0 ? 1 : 0);
+const again = retried.map((shot) => shot.name).join(", ");
+const summary = `${total} checks, ${failures.length} failed${again === "" ? "" : `, tried again: ${again}`}`;
+console.log(summary);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const list = failures.map((f) => `- FAIL ${f}`).join("\n");
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `\n### Feature checks\n\n${summary}\n${list}\n`,
+  );
+}
+process.exit(failures.length > 0 || total === 0 ? 1 : 0);

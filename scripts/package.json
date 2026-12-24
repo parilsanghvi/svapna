@@ -1,0 +1,9 @@
+{
+  "name": "svapna-ui-checks",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

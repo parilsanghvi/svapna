@@ -956,6 +956,7 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
             }
             'ci' {
                 if ($p -ceq 'scripts/check-lint-policy.ps1') { & $want 'Lint' "lint check change: $p" }
+                if ($p -cmatch '^scripts/(package\.json|pnpm-lock\.yaml)$') { & $want 'NpmDeps' "dependency change: $p" }
                 if ($p -ceq 'scripts/check-fixtures.ps1') { & $want 'Fixtures' "fixture check change: $p" }
                 if ($p -ceq 'scripts/gen-types.ps1') { & $want 'Types' "type generator change: $p" }
             }
@@ -1021,7 +1022,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'fixtures' @($a, (& $g 'Fixtures')) 'no fixture or fixture-check change'
     $plan['pnpm'] = @{ Run = $true; Why = 'always runs: the static checks and every frontend step need it' }
     $plan['static'] = @{ Run = $true; Why = 'always runs: the test agent''s static checks, which are also the docs check' }
-    & $pick 'npm' @($a, (& $g 'NpmDeps')) 'no change to app/package.json or app/pnpm-lock.yaml'
+    & $pick 'npm' @($a, (& $g 'NpmDeps')) 'no change to a package.json or pnpm-lock.yaml of app/ or scripts/'
     $plan['audit'] = $plan['npm']
     $plan['licences'] = $plan['npm']
     & $pick 'prettier' @($a, (& $g 'Frontend'), (& $g 'Prettier')) 'no frontend change'
@@ -1034,6 +1035,8 @@ function Get-Plan($Sel, [string]$FullWhy) {
     elseif ($AppBuild -eq 'release') { $plan['app'] = @{ Run = $true; Why = 'the release build always runs (-AppBuild release)' } }
     else { & $pick 'app' @($a, (& $g 'App')) 'svapna-app is not changed and depends on no changed crate through normal or build dependencies (debug build, -AppBuild debug)' }
     & $pick 'devtools' @($a, (& $g 'Devtools')) 'svapna-provider is not changed and depends on no changed crate'
+    # UI-4 BC1: not when changed mode fails closed, which would run it on a pull request.
+    $plan['ui'] = @{ Run = ($Mode -eq 'full'); Why = 'the browser checks run in full mode only (UI-4 BC1)' }
     # Both lists empty means the whole workspace; testPairs holds 'crate/target' pairs the test-file map selects (C24.18).
     $plan['testCrates'] = @()
     $plan['testPairs'] = @()
@@ -1068,7 +1071,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
-    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'devtools', 'types', 'app')) {
+    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'devtools', 'types', 'app', 'ui')) {
         $plan[$k] = @{ Run = $false; Why = $why }
     }
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
@@ -1354,13 +1357,13 @@ function Test-SpdxAllowed([string]$Expression, [string[]]$Allowed) {
     catch { return $false }
 }
 
-function Test-NpmLicenses {
+function Test-NpmLicenses([string]$Dir) {
     $allowed = Get-AllowedLicenses
     # Read as UTF-8: package descriptions may hold non-ASCII text.
-    $r = Invoke-NativeUtf8 'pnpm' @('--dir', 'app', 'licenses', 'list', '--json', '--prod')
+    $r = Invoke-NativeUtf8 'pnpm' @('--dir', $Dir, 'licenses', 'list', '--json', '--prod')
     if ($r.Code -ne 0) { Stop-Ci "pnpm licenses list --json --prod failed (exit code $($r.Code))." }
     $text = $r.Out.Trim()
-    if ($text -eq '' -or $text -eq '{}') { Write-Host 'npm licences: no production dependencies.'; return }
+    if ($text -eq '' -or $text -eq '{}') { Write-Host "npm licences: no production dependencies in $Dir."; return }
     $byLicense = $text | ConvertFrom-Json
     $bad = @()
     $count = 0
@@ -1376,7 +1379,7 @@ function Test-NpmLicenses {
         $bad | ForEach-Object { Write-Host "  $_" }
         Stop-Ci 'production npm dependencies with a licence outside the M11 allow list (deny.toml). Raise it; never add a licence yourself.'
     }
-    Write-Host "npm licences: OK ($count production packages)."
+    Write-Host "npm licences: OK ($count production packages in $Dir)."
 }
 
 # P2.1 N1: svapna-policy's normal dependencies, on both Windows targets; each was read for I/O before it was listed.
@@ -1695,7 +1698,10 @@ if (Select-Step $plan 'fixtures' 'fixture check (F3)') {
 
 # 3. npm dependencies, and the static checks (which need node_modules).
 if (Select-Step $plan 'pnpm' 'pnpm install --frozen-lockfile') {
-    Invoke-Step 'pnpm install --frozen-lockfile' { & pnpm --dir app install --frozen-lockfile }
+    Invoke-Step 'pnpm install --frozen-lockfile' {
+        & pnpm --dir app install --frozen-lockfile
+        if ($LASTEXITCODE -eq 0) { & pnpm --dir scripts install --frozen-lockfile }
+    }
 }
 
 # C24.3 for Prettier files, now that app/node_modules exists.
@@ -1886,15 +1892,31 @@ if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText(
 
 # 10. Dependency checks, after the builds (C24.4b); cargo deny with devtools on so the dev-only tools' dependencies are checked too.
 if (Select-Step $plan 'audit' 'pnpm audit (high and critical)') {
-    Invoke-Step 'pnpm audit (high and critical)' { & pnpm --dir app audit --audit-level high }
+    Invoke-Step 'pnpm audit (high and critical)' {
+        & pnpm --dir app audit --audit-level high
+        if ($LASTEXITCODE -eq 0) { & pnpm --dir scripts audit --audit-level high }
+    }
 }
 if (Select-Step $plan 'licences' 'npm licences (production)') {
-    Invoke-Step 'npm licences (production)' { Test-NpmLicenses }
+    Invoke-Step 'npm licences (production)' { foreach ($dir in @('app', 'scripts')) { Test-NpmLicenses $dir } }
 }
 if ($Mode -eq 'advisories') {
     if (Select-Step $plan 'deny' 'cargo deny check advisories') { Invoke-Step 'cargo deny check advisories' { & cargo deny --locked --features svapna-provider/devtools check advisories } }
 }
 elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & cargo deny --locked --features svapna-provider/devtools check } }
+
+# UI-4 BC1: every preview state in the runner's own Edge, after the dependency checks so a failure here never hides theirs.
+if (Select-Step $plan 'ui' 'browser checks (UI-4)') {
+    Invoke-Step 'browser checks (UI-4)' { & node scripts/tests/ui-checks.mjs }
+}
+# The older checks of single features, moved here from an on-demand script (Paril, 24 Dec 2026).
+if (Select-Step $plan 'ui' 'feature checks in the browser') {
+    Invoke-Step 'feature checks in the browser' { & node scripts/tests/ui-shots.mjs }
+}
+# The checker's own tests on small planted pages take about 12 minutes, so they run daily only.
+if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
+    Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
+}
 
 # 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
 if ($Mode -eq 'hook') {

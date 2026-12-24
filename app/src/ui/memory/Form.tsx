@@ -1,5 +1,5 @@
 // The form that adds, edits and restores a memory, and the bar every form ends in (M5 FM, DR5, LO2, LO6).
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   MEMORY_MAX_BODY_BYTES,
   MEMORY_MAX_OPEN_WHEN_CHARS,
@@ -26,6 +26,7 @@ import {
   editRef,
   edited,
   isKept,
+  missing,
   noticeWords,
   picksFor,
   pickKind,
@@ -42,6 +43,7 @@ import {
   KINDS,
   KIND_HELP,
   LINK_COPY,
+  NEEDS_COPY,
   RESTORE_COPY,
   SAVE_REFUSED,
   WRITE_COPY,
@@ -612,6 +614,40 @@ export function TextForm(props: FormProps) {
   );
 }
 
+// FM5, FM-22: the needed boxes that are blank, each a way to its box.
+function Needs({
+  fields,
+  button,
+}: {
+  fields: ReturnType<typeof missing>;
+  button: string;
+}) {
+  return (
+    <p className="help">
+      {NEEDS_COPY.starts(button)}
+      {fields.map((field, at) => (
+        <Fragment key={field}>
+          {NEEDS_COPY.before(at, fields.length)}
+          <Button
+            kind="link"
+            className="memory-link"
+            onClick={() => {
+              const box = document.querySelector<HTMLElement>(
+                `.memory-form [data-focus="memory-${field}"]`,
+              );
+              box?.focus({ preventScroll: true });
+              box?.scrollIntoView({ block: "center" });
+            }}
+          >
+            {NEEDS_COPY[field]}
+          </Button>
+        </Fragment>
+      ))}
+      .
+    </p>
+  );
+}
+
 // LO2, FM8: Save keeps the focus of its own press, on or off.
 export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const saving = useAppState(store, (s) => s.memory.saving === d.key);
@@ -623,11 +659,13 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const beside = [state.lost, state.replaces].filter((t) => t !== null);
   const why = state.words !== null || beside.length > 0;
   const unplaced = d.fresh.restore?.deleted === true && d.now.under === null;
+  const needs = missing(d);
+  const label = restore ? WRITE_COPY.restore : FORM_COPY.save;
   const reasons = refersTo(
     offline,
-    why && id,
+    offline === undefined && about,
+    (why || needs.length > 0) && id,
     unplaced && UNDER_ID,
-    offline === undefined && !why && about,
   );
   return (
     <div className="save-bar" role="group" aria-label={headingText(d)}>
@@ -641,13 +679,9 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
               void store.memory.edits.save();
             }}
           >
-            {saving
-              ? FORM_COPY.saving
-              : restore
-                ? WRITE_COPY.restore
-                : FORM_COPY.save}
+            {saving ? FORM_COPY.saving : label}
           </Button>
-          {why && !saving && (
+          {(why || needs.length > 0) && !saving && (
             <div id={id} className="memory-why">
               {state.words !== null && (
                 <p className={d.words === null ? "help" : "memory-danger"}>
@@ -659,6 +693,7 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
                   {text}
                 </p>
               ))}
+              {needs.length > 0 && <Needs fields={needs} button={label} />}
             </div>
           )}
           <Button

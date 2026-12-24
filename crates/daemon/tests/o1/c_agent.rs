@@ -131,7 +131,7 @@ async fn t89_nothing_else_is_written() {
     let l = L::new("t89");
     let mut c = l.d.client().await;
     let (chat, p, clone) = clone_chat(&l.d, &mut c, &l.w).await;
-    l.d.tt.push(say("hello"));
+    l.d.tt.push(cut_off("hello"));
     let _ = l.d.run(&mut c, &chat, "hi").await;
     l.d.wait_idle(&chat).await;
     let p2 = l.project();

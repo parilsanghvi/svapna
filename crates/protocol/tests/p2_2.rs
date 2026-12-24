@@ -11,8 +11,8 @@ use svapna_protocol::{
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 13,
-        "M4 WT5 raised it to 11, UI-2 to 12, P2.5 AO3 to 13"
+        PROTOCOL_VERSION, 14,
+        "UI-2 raised it to 12, 302 to 13, AO3 to 14"
     );
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");

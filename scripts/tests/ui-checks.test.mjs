@@ -1,0 +1,1356 @@
+// UI-4 step 1 test cases (docs/specs/ui4-limits-and-checks-tests.md): the browser checker on small planted pages, in real Edge; `node --test scripts/tests/ui-checks.test.mjs`.
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer } from "node:http";
+import { connect } from "node:net";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright-core";
+import { STATES } from "../../app/preview/states.ts";
+import { appPolicy, buildPreview, check, themeReaders } from "./ui-checks.mjs";
+
+const REPO = resolve(import.meta.dirname, "../..");
+const DIR = join(import.meta.dirname, "ui-checks-pages");
+const GOOD = { show: [".composer textarea", "Send"] };
+// GitHub's temp folder has a short name (RUNNER~1), from which Vite can't build a copied tree.
+const LAB = realpathSync.native(mkdtempSync(join(tmpdir(), "svapna-ui4-")));
+const LOOKS = {
+  "1000x700": "1000x700",
+  "1440x900": "1440x900",
+  "2560x1440": "2560x1440",
+  "2560x1440-doubled": "2560x1440 doubled",
+  "720x480": "720x480",
+  "720x480-doubled": "720x480 doubled",
+  "1000x700-doubled": "1000x700 doubled",
+};
+let policy = "";
+let built = "";
+let elsewhere;
+let folders = 0;
+const folder = (name) => {
+  const dir = join(LAB, `${name}-${folders++}`);
+  mkdirSync(dir);
+  return dir;
+};
+
+// Every page the checker opens, seen from the browser it launches; LOAD tells a page how often its state was opened before.
+let seen;
+let tryLoads = 1e9;
+const launch = chromium.launch;
+const stateOf = (url) => /[?&]s=(.*)$/.exec(url)?.[1] ?? "";
+const watched = {
+  async launch(options) {
+    const browser = await launch.call(chromium, options);
+    const log = { browser, loads: [], open: 0, most: 0 };
+    seen = log;
+    const newContext = browser.newContext.bind(browser);
+    browser.newContext = async (o) => {
+      const context = await newContext(o);
+      await context.addInitScript(
+        "window.FRAME = window.requestAnimationFrame.bind(window);",
+      );
+      const newPage = context.newPage.bind(context);
+      context.newPage = async () => {
+        const page = await newPage();
+        log.open++;
+        log.most = Math.max(log.most, log.open);
+        let load;
+        page.on("close", () => {
+          log.open--;
+          if (load) {
+            load.end = Date.now();
+          }
+        });
+        const goto = page.goto.bind(page);
+        page.goto = async (url, ...rest) => {
+          if (!load) {
+            const state = stateOf(url);
+            const before = log.loads.filter((l) => l.state === state).length;
+            load = { state, url, start: Date.now(), end: Infinity };
+            log.loads.push(load);
+            await page.addInitScript(
+              `window.LOAD = ${before}; window.TRY = ${tryLoads};`,
+            );
+          }
+          return goto(url, ...rest);
+        };
+        return page;
+      };
+      return context;
+    };
+    return browser;
+  },
+};
+chromium.launch = watched.launch;
+
+async function run(names, options = {}) {
+  const states = Array.isArray(names)
+    ? Object.fromEntries(names.map((n) => [n, GOOD]))
+    : names;
+  const out = options.out ?? folder("shots");
+  const { ok, lines } = await check({
+    dir: DIR,
+    policy,
+    motion: {},
+    pages: 2,
+    states,
+    ...options,
+    out,
+  });
+  const at = (kind, name) =>
+    lines.find((l) => l.startsWith(`${kind} ${name}:`));
+  return {
+    ok,
+    lines,
+    out,
+    loads: seen?.loads,
+    most: seen?.most,
+    passed: (name) => !at("FAIL", name) && !at("ALONE", name),
+    fail: (name) => at("FAIL", name) ?? "",
+    alone: (name) => at("ALONE", name) ?? "",
+  };
+}
+
+// Each planted state fails with its own words, and GOOD beside it passes.
+function fails(r, wanted) {
+  assert.equal(r.ok, false);
+  assert.ok(r.passed("good"), r.fail("good"));
+  const wrong = [];
+  for (const [name, ...words] of wanted) {
+    for (const word of words) {
+      const line = r.fail(name);
+      if (word instanceof RegExp ? !word.test(line) : !line.includes(word)) {
+        wrong.push(`${name} lacks ${word}: ${line || "it passed"}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+}
+
+const TYPES = { html: "text/html", js: "text/javascript", css: "text/css" };
+// A plain server for a folder; without one it only notes what reaches it.
+async function serve(dir) {
+  const got = [];
+  const server = createServer((req, res) => {
+    got.push(req.url);
+    const file = dir && join(dir, new URL(req.url, "http://x").pathname);
+    if (!file || !existsSync(file)) {
+      res.writeHead(dir ? 404 : 200).end();
+      return;
+    }
+    const type = TYPES[file.split(".").pop()] ?? "text/plain";
+    res.writeHead(200, { "content-type": type }).end(readFileSync(file));
+  });
+  server.on("upgrade", (req, socket) => {
+    got.push(req.url);
+    socket.destroy();
+  });
+  await new Promise((done) => {
+    server.listen(0, "127.0.0.1", done);
+  });
+  return { got, port: server.address().port, close: () => server.close() };
+}
+
+// A browser and a server for one test; both are closed however it ends, or the process would never exit.
+async function withSite(dir, use) {
+  const site = await serve(dir);
+  try {
+    const browser = await launch.call(chromium, { channel: "msedge" });
+    try {
+      return await use(
+        browser,
+        `http://127.0.0.1:${site.port}/preview/index.html?s=`,
+      );
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    site.close();
+  }
+}
+
+// The page's lines, its pieces of text, and those of them in view: the chat's list drops rows far out of view when it likes.
+function textNow() {
+  const root = document.querySelector("#root");
+  const list = document.querySelector(".rows")?.getBoundingClientRect();
+  const pieces = [];
+  const inView = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    const r = el.getBoundingClientRect();
+    pieces.push(walk.currentNode.data);
+    const box = el.closest(".rows") ? list : { top: 0, bottom: innerHeight };
+    if (r.height > 0 && r.bottom > box.top && r.top < box.bottom) {
+      inView.push(walk.currentNode.data);
+    }
+  }
+  return { lines: root.innerText.split("\n"), pieces, inView };
+}
+
+// What each state's text gains, or loses in view, in the second after its ready mark; `opened` lets a test meddle with a page.
+const lateText = (dir, states, opened = async () => undefined) =>
+  withSite(dir, async (browser, url) => {
+    const names = [...states];
+    const wrong = [];
+    const open = async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 700 },
+      });
+      await page.clock.setFixedTime("2026-12-10T12:30:00Z");
+      return page;
+    };
+    const visit = async (page, name) => {
+      await page.goto(url + name);
+      await page.waitForSelector("html[data-ready]", { state: "attached" });
+      await opened(page, name);
+      const first = await page.evaluate(textNow);
+      await page.waitForTimeout(1000);
+      const last = await page.evaluate(textNow);
+      const had = first.lines;
+      const came = last.lines.filter((l) => {
+        const at = had.indexOf(l);
+        return at < 0 || had.splice(at, 1).length === 0;
+      });
+      const left = first.inView.filter((l) => !last.pieces.includes(l));
+      if (came.length + left.length > 0) {
+        const what = [...came, ...left.map((l) => `${l} (left)`)];
+        wrong.push(`${name}: ${what.slice(0, 3).join(" / ")}`);
+      }
+    };
+    const work = async () => {
+      let page = await open();
+      for (let name = names.shift(); name; name = names.shift()) {
+        try {
+          await visit(page, name);
+        } catch (e) {
+          if (!/crashed/.test(e.message)) {
+            throw e;
+          }
+          await page.close();
+          page = await open();
+          await visit(page, name).catch((again) => {
+            throw new Error(`${name}, second try: ${again.message}`);
+          });
+        }
+      }
+    };
+    await Promise.all([work(), work()]);
+    return wrong;
+  });
+
+// The real preview page as built, with a script or style planted beside it.
+function plantedBuild(js = "", css = "") {
+  const dir = folder("built");
+  cpSync(built, dir, { recursive: true });
+  writeFileSync(join(dir, "plant.js"), js);
+  writeFileSync(join(dir, "plant.css"), css);
+  const index = join(dir, "preview/index.html");
+  writeFileSync(
+    index,
+    readFileSync(index, "utf8").replace(
+      "</title>",
+      '</title><script src="/plant.js"></script><link rel="stylesheet" href="/plant.css" />',
+    ),
+  );
+  return dir;
+}
+
+// A copy of what the checker needs, so that a fault can go into the preview page's source or the config.
+function tree({ preview = "", modules = true } = {}) {
+  const root = folder("tree");
+  mkdirSync(join(root, "scripts/tests"), { recursive: true });
+  mkdirSync(join(root, "app/src-tauri"), { recursive: true });
+  for (const file of [
+    "scripts/package.json",
+    "scripts/tests/ui-checks.mjs",
+    "scripts/tests/ui-parts.mjs",
+    "app/package.json",
+    "app/tsconfig.json",
+    "app/vite.config.ts",
+    "app/src-tauri/tauri.conf.json",
+    "app/src",
+    "app/preview",
+  ]) {
+    cpSync(join(REPO, file), join(root, file), { recursive: true });
+  }
+  const link = (dir) =>
+    symlinkSync(join(REPO, dir), join(root, dir), "junction");
+  link("app/node_modules");
+  if (modules) {
+    link("scripts/node_modules");
+  }
+  if (preview) {
+    appendFileSync(join(root, "app/preview/preview.tsx"), `\n${preview}\n`);
+  }
+  return root;
+}
+
+// The command line, in a temporary folder of its own; `ms` ends a run that should have stopped by itself.
+function cli(args, { root = REPO, file, env = {}, ms = 120_000 } = {}) {
+  const temp = folder("temp");
+  const summary = join(temp, "summary.md");
+  const child = spawn(
+    process.execPath,
+    [file ?? join(root, "scripts/tests/ui-checks.mjs"), ...args],
+    {
+      cwd: root,
+      env: {
+        ...process.env,
+        TEMP: temp,
+        TMP: temp,
+        RUNNER_TEMP: temp,
+        GITHUB_STEP_SUMMARY: summary,
+        ...env,
+      },
+    },
+  );
+  let text = "";
+  child.stdout.on("data", (d) => (text += d));
+  child.stderr.on("data", (d) => (text += d));
+  const timer = setTimeout(() => {
+    text += "\nSTOPPED BY THE TEST";
+    spawnSync("taskkill", ["/PID", `${child.pid}`, "/T", "/F"]);
+  }, ms);
+  return new Promise((done) => {
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      done({
+        code,
+        text,
+        temp,
+        summary: existsSync(summary) ? readFileSync(summary, "utf8") : "",
+      });
+    });
+  });
+}
+
+// Edge processes whose command line names `dir`, as this run's own profile does.
+function edgesIn(dir) {
+  const name = dir.split(/[\\/]/).pop();
+  const { stdout } = spawnSync(
+    "powershell",
+    [
+      "-NoProfile",
+      "-Command",
+      `@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*${name}*' }).Count`,
+    ],
+    { encoding: "utf8" },
+  );
+  return Number(stdout.trim());
+}
+
+before(async () => {
+  policy = await appPolicy();
+  built = folder("real");
+  await buildPreview(built);
+  elsewhere = await serve();
+  tryLoads = (await run(["good"])).loads.length;
+});
+after(() => {
+  elsewhere?.close();
+  rmSync(LAB, { recursive: true, force: true, maxRetries: 5 });
+});
+
+test("U4-01 GOOD passes", async () => {
+  const r = await run(["good", "good-2", "good-3"]);
+  assert.equal(r.ok, true, r.lines.join("\n"));
+  assert.match(r.lines.at(-1), /3 states/);
+  assert.equal(r.lines.length, 1);
+  assert.equal(r.loads.length, 3 * tryLoads);
+});
+
+test("U4-03 two runs at once, each on 127.0.0.1 only", async () => {
+  const logs = [];
+  const one = (name) => {
+    const going = run([name], { pages: 1 });
+    return going.then((r) => {
+      logs.push(new URL(r.loads[0]?.url ?? seen.loads[0].url).origin);
+      return r;
+    });
+  };
+  const open = run(["never", "good"], { readyMs: 4000, pages: 1 });
+  await new Promise((done) => setTimeout(done, 2500));
+  const port = Number(new URL(seen.loads[0].url).port);
+  const lan = Object.values(networkInterfaces())
+    .flat()
+    .find((n) => n.family === "IPv4" && !n.internal)?.address;
+  const answers = (host) =>
+    new Promise((done) => {
+      const socket = connect({ host, port, timeout: 1000 });
+      socket.on("connect", () => done(true));
+      socket.on("error", () => done(false));
+      socket.on("timeout", () => done(false));
+    }).then((yes) => yes);
+  assert.equal(await answers("127.0.0.1"), true);
+  if (lan) {
+    assert.equal(await answers(lan), false, `answers on ${lan}`);
+  }
+  const second = await one("good");
+  assert.equal(second.ok, true, second.lines.join("\n"));
+  const first = await open;
+  assert.ok(first.passed("good"), first.fail("good"));
+  assert.notEqual(new URL(logs[0]).port, `${port}`);
+});
+
+test("U4-04, 05 console and page errors", async () => {
+  const r = await run([
+    "good",
+    "log-early",
+    "log-resize",
+    "log-dark",
+    "log-warn",
+    "throws",
+    "throws-now",
+    "rejects",
+  ]);
+  fails(r, [
+    ["log-early", "planted early"],
+    ["log-resize", "planted on resize"],
+    ["log-dark", "planted in dark"],
+    ["throws", "planted throw"],
+    ["throws-now", "planted at once"],
+    ["rejects", "planted rejection"],
+  ]);
+  assert.ok(r.passed("log-warn"), r.fail("log-warn"));
+});
+
+test("U4-04 a console error names its theme", async () => {
+  const r = await run(["good", "log-dark"]);
+  fails(r, [["log-dark", /\bdark, /]]);
+});
+
+test("U4-06 a React warning, and U4-37's code for a fault", async () => {
+  const root = tree({
+    preview: `import { createElement } from "react";
+createRoot(document.createElement("div")).render(
+  createElement("ul", null, [createElement("li"), createElement("li")]),
+);`,
+  });
+  const r = await cli(["--only", "chat"], { root });
+  assert.match(r.text, /unique "key" prop/);
+  assert.equal(r.code, 1);
+  assert.match(r.summary, /unique "key" prop/);
+});
+
+test("U4-07 a request to another port", async () => {
+  elsewhere.got.length = 0;
+  const to = (name) => `${name}&port=${elsewhere.port}`;
+  const kinds = ["fetch", "image", "script", "frame", "window"];
+  const open = await run(["good", ...kinds.map((k) => to(`go-${k}`))], {
+    policy: "",
+  });
+  fails(
+    open,
+    kinds.map((k) => [
+      to(`go-${k}`),
+      `asked for http://127.0.0.1:${elsewhere.port}/${k}`,
+    ]),
+  );
+  const real = await run(["good", "own-image", "go-ipc", to("go-fetch")]);
+  fails(real, [
+    ["go-ipc", "asked for http://ipc.localhost/ipc"],
+    [to("go-fetch"), /asked for|Content Security Policy/],
+  ]);
+  assert.ok(real.passed("own-image"), real.fail("own-image"));
+  assert.deepEqual(elsewhere.got, []);
+});
+
+test("U4-08 a WebSocket elsewhere", async () => {
+  elsewhere.got.length = 0;
+  const near = `socket-elsewhere&port=${elsewhere.port}`;
+  const r = await run(["good", near, "socket-public"], { policy: "" });
+  fails(r, [
+    [near, `ws://127.0.0.1:${elsewhere.port}/socket`],
+    ["socket-public", "wss://svapna.invalid/socket"],
+  ]);
+  assert.deepEqual(elsewhere.got, []);
+});
+
+test("U4-09 to 12, 15, 22 layout and movement faults", async () => {
+  const r = await run([
+    "good",
+    "send-absent",
+    "send-hidden",
+    "send-no-size",
+    "send-covered",
+    "send-below",
+    "send-half",
+    "other-half",
+    "wide-page",
+    "wide-body",
+    "wide-main",
+    "head-3-at-1000",
+    "head-3-at-1440",
+    "head-3-at-720",
+    "head-1",
+    "spins",
+    "spins-after",
+    "spins-script",
+    "spins-politely",
+    "slides",
+    "stays-wide",
+    "turns-narrow",
+    "wide-doubled",
+  ]);
+  fails(r, [
+    ["send-absent", "Send: not on the page"],
+    ["send-hidden", "Send: "],
+    ["send-no-size", "Send: "],
+    ["send-covered", "Send: ", "under"],
+    ["send-below", /\d+x\d+ (light|dark), Send: /],
+    ["send-half", "Send"],
+    ["other-half", "Other"],
+    ["wide-page", "HTML scrolls sideways"],
+    ["wide-body", "BODY scrolls sideways"],
+    ["wide-main", "DIV scrolls sideways"],
+    ["head-3-at-1000", "1000x700", ".chat-header-inner"],
+    ["head-3-at-1440", "1440x900", ".chat-header-inner"],
+    ["head-3-at-720", "720x480", ".chat-header-inner"],
+    ["spins", "moves under reduced motion: spins"],
+    ["spins-after", "moves under reduced motion: spins-after"],
+    ["spins-script", "moves under reduced motion: scripted"],
+    ["slides", "moves under reduced motion: slides", "1440x900"],
+    ["stays-wide", "720x480", "sidebar is shown"],
+    ["turns-narrow", "1000x700", "sidebar is hidden"],
+    ["wide-doubled", "1000x700 doubled", "sidebar is shown"],
+  ]);
+  for (const name of ["head-1", "spins-politely"]) {
+    assert.ok(r.passed(name), r.fail(name));
+  }
+  assert.doesNotMatch(r.fail("wide-body"), /HTML scrolls/);
+  assert.doesNotMatch(r.fail("wide-main"), /HTML scrolls|BODY scrolls/);
+});
+
+test("U4-13 a state that never loads: the real limit is 15 s", async () => {
+  const quick = ["log-early", "throws", "rejects", "send-below", "send-half"];
+  const r = await run(["never", "good", ...quick]);
+  fails(r, [["never", "not ready within 15 s"]]);
+  for (const load of r.loads.filter((l) => l.state === "never")) {
+    const took = load.end - load.start;
+    assert.ok(took >= 14_900 && took < 25_000, `gave up after ${took} ms`);
+  }
+});
+
+test(
+  "U4-13 the state's own action finds nothing",
+  { timeout: 90_000 },
+  async () => {
+    const r = await run(
+      { good: GOOD, "no-field": { ...GOOD, fill: "Absent field" } },
+      { readyMs: 3000, deadlineMs: 45_000 },
+    );
+    fails(r, [["no-field", "Absent field"]]);
+  },
+);
+
+test("U4-14 an unknown state name", async () => {
+  const r = await run({ nosuch: GOOD }, { dir: built, readyMs: 3000 });
+  assert.match(r.fail("nosuch"), /no such state: nosuch/);
+  assert.match(r.fail("nosuch"), /not ready/);
+});
+
+test(
+  "U4-16 a state left out by the deadline",
+  { timeout: 60_000 },
+  async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `slow&n=${i}`);
+    const start = Date.now();
+    const r = await run(names, { deadlineMs: 5000 });
+    assert.equal(r.ok, false);
+    assert.ok(Date.now() - start < 15_000);
+    const named = names.filter((n) => r.fail(n) !== "");
+    assert.ok(named.length >= 10, r.lines.join("\n"));
+    for (const n of named) {
+      assert.match(r.fail(n), /not run within 5 s/);
+    }
+  },
+);
+
+test(
+  "U4-16 the deadline before the motion checks",
+  { timeout: 60_000 },
+  async () => {
+    const r = await run(["slow", "slow&n=1"], {
+      deadlineMs: 2000,
+      motion: { "motion-a": () => [] },
+    });
+    assert.equal(r.ok, false);
+    assert.match(r.fail("motion-a"), /not run/);
+  },
+);
+
+test("U4-11 a list, a pane or a dialog that scrolls sideways", async () => {
+  const names = ["good", "wide-rows", "wide-settings", "wide-sidebar"];
+  const r = await run({
+    ...Object.fromEntries(names.map((n) => [n, GOOD])),
+    "wide-dialog": { show: ["OK"] },
+  });
+  fails(r, [
+    ["wide-rows", /DIV scrolls sideways: \d+ in \d+ rows/],
+    ["wide-settings", /DIV scrolls sideways: \d+ in \d+ settings-body/],
+    ["wide-sidebar", /DIV scrolls sideways: \d+ in \d+ sidebar/, "1000x700"],
+    ["wide-dialog", "DIV scrolls sideways: 301 in 300 dialog"],
+  ]);
+});
+
+test("U4-12 no width to hold a column to", async () => {
+  const r = await run(["good", "no-width"]);
+  fails(r, [["no-width", "--content-width has no width"]]);
+});
+
+test("U4-54 a status line that stops short, without a column", async () => {
+  const r = await run(["good", "no-column", "line-short", "line-late"]);
+  fails(r, [
+    ["line-short", "1000x700 light, status line 0 to 990"],
+    ["line-late", "1000x700 light, status line 10 to 1000"],
+  ]);
+  assert.ok(r.passed("no-column"), r.fail("no-column"));
+});
+
+test("U4-15 a movement of 120 ms that ends before the first look", async () => {
+  const r = await run(["good", "brief-style", "brief-script", "brief-gone"]);
+  fails(r, [
+    ["brief-style", "moves under reduced motion: brief"],
+    ["brief-script", "moves under reduced motion: scripted"],
+    ["brief-gone", "moves under reduced motion: brief"],
+  ]);
+});
+
+test("U4-18 nothing passes by matching nothing", async () => {
+  seen = undefined;
+  const none = await run({
+    good: GOOD,
+    bare: { show: [] },
+    "wide-only": { show: [], wide: ["New chat"] },
+  });
+  const empty = await run({}, { motion: {} });
+  assert.equal(empty.ok, false);
+  assert.equal(none.ok, false, "an entry with no named controls passed");
+  assert.match(none.fail("bare"), /names no control/);
+  assert.match(none.fail("wide-only"), /names no control/);
+  assert.equal(seen, undefined, "a page was opened");
+});
+
+test("U4-19 a control for the wide layout only", async () => {
+  const wide = { ...GOOD, wide: ["New chat"] };
+  const r = await run({ good: wide, "no-new-chat": wide });
+  fails(r, [["no-new-chat", "New chat: not on the page", "1000x700"]]);
+});
+
+test("U4-20 every look happens", async () => {
+  const r = await run(["good", ...Object.keys(LOOKS).map((l) => `look-${l}`)]);
+  for (const [look, text] of Object.entries(LOOKS)) {
+    const found = r
+      .fail(`look-${look}`)
+      .matchAll(/(\d+x\d+(?: doubled)?) (?:light|dark),/g);
+    assert.deepEqual([...new Set([...found].map((m) => m[1]))], [text]);
+    assert.doesNotMatch(r.fail(`look-${look}`), /and ([2-9]|\d\d+) more/);
+  }
+});
+
+test("U4-21 narrow is loaded afresh", async () => {
+  const r = await run(["was-wide"]);
+  assert.equal(r.ok, true, r.lines.join("\n"));
+});
+
+test("U4-21 one wide and one narrow load for both themes", async () => {
+  const r = await run(["good", "good-2"]);
+  assert.deepEqual(r.loads.map((l) => l.state).sort(), [
+    "good",
+    "good",
+    "good-2",
+    "good-2",
+  ]);
+});
+
+test("U4-21 each size at both ends, in light and in dark", async () => {
+  const ends = ["light-top", "light-end", "dark-top", "dark-end"];
+  const r = await run([
+    "good",
+    ...ends.map((e) => `at-${e}`),
+    ...list("breaks", 2),
+  ]);
+  for (const end of ends) {
+    const line = r.fail(`at-${end}`);
+    const [theme, other] = end.startsWith("dark")
+      ? ["dark", "light"]
+      : ["light", "dark"];
+    const more = Number(/and (\d+) more/.exec(line)?.[1] ?? 0);
+    assert.equal(line.split(` ${theme}, `).length - 1 + more, 7, line);
+    assert.ok(!line.includes(` ${other}, `), line);
+  }
+});
+
+const FAR = { show: [...GOOD.show, "Far down"] };
+const farStates = (names) => Object.fromEntries(names.map((n) => [n, FAR]));
+
+test("U4-52 a control that scrolls, seen from one end", async () => {
+  const seenOnce = ["good", "far-drawn-late"];
+  const never = ["far-covered", "far-middle", "far-cut", "far-absent"];
+  const r = await run(
+    farStates([
+      ...seenOnce,
+      ...never,
+      "far-covered-in-dark",
+      "far-covered-in-light",
+      "far-absent-in-dark",
+    ]),
+  );
+  fails(r, [
+    ["far-covered", "Far down: at", "under sheet"],
+    ["far-middle", "Far down: at"],
+    ["far-cut", "Far down: at"],
+    ["far-absent", "Far down: not on the page"],
+    ["far-covered-in-dark", " dark, Far down: at"],
+    ["far-covered-in-light", " light, Far down: at", "under sheet"],
+    ["far-absent-in-dark", " dark, Far down: not on the page"],
+  ]);
+  assert.ok(r.passed("far-drawn-late"), r.fail("far-drawn-late"));
+  assert.doesNotMatch(r.fail("far-covered-in-dark"), / light, /);
+  assert.doesNotMatch(r.fail("far-absent-in-dark"), / light, /);
+  assert.doesNotMatch(r.fail("far-covered-in-light"), / dark, /);
+});
+
+test("U4-53 a control that doesn't scroll, unseen from one end", async () => {
+  const r = await run(["good", "box-covered-at-top", "box-covered-at-end"]);
+  fails(r, [
+    ["box-covered-at-top", ".composer textarea: at", "under sheet"],
+    ["box-covered-at-end", ".composer textarea: at", "under sheet"],
+  ]);
+});
+
+test("U4-53 a control that doesn't scroll, absent at one end", async () => {
+  const r = await run(["good", "send-absent-at-end"]);
+  fails(r, [["send-absent-at-end", "Send: not on the page"]]);
+});
+
+test("U4-53 a box that scrolls at some sizes only", async () => {
+  const reset = { show: [...GOOD.show, "Reset"] };
+  const r = await run({ good: GOOD, "reset-covered-at-end": reset });
+  const line = r.fail("reset-covered-at-end");
+  fails(r, [
+    ["reset-covered-at-end", "1440x900 light, Reset: ", "under sheet"],
+  ]);
+  assert.doesNotMatch(line, /1000x700|720x480/);
+  assert.match(line, /and 3 more/);
+});
+
+test("U4-55 a look waits until the page has answered the scroll", async () => {
+  const r = await run(["good", "slow-frames"]);
+  fails(r, [["slow-frames", "1000x700 light, Send: ", "(end)", "and 11 more"]]);
+  assert.doesNotMatch(r.fail("slow-frames"), /\(top\)/);
+});
+
+test("U4-23 ready, not a fixed wait", async () => {
+  const acts = { show: [".composer textarea", "Save"], fill: "Name" };
+  const r = await run({
+    "late-control": GOOD,
+    "settles-late": GOOD,
+    acts,
+  });
+  assert.equal(r.ok, true, r.lines.join("\n"));
+});
+
+test(
+  "U4-24, 31 the real page: every state and the motion checks",
+  { timeout: 1_200_000 },
+  async (t) => {
+    const r = await run(STATES, {
+      dir: built,
+      motion: undefined,
+      deadlineMs: 1_100_000,
+    });
+    t.diagnostic(r.lines.join("\n"));
+    assert.equal(r.ok, true, r.lines.join("\n"));
+    assert.match(
+      r.lines.at(-1),
+      new RegExp(`${Object.keys(STATES).length + 4} states`),
+    );
+  },
+);
+
+test(
+  "U4-24 nothing arrives after the ready mark",
+  { timeout: 600_000 },
+  async () => {
+    assert.deepEqual(await lateText(built, Object.keys(STATES)), []);
+  },
+);
+
+const crash = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  // The answer never comes from a page that is gone.
+  void cdp.send("Page.crash").catch(() => undefined);
+  await page.waitForEvent("crash");
+};
+
+test("U4-24 a page that crashes is replaced, and its state tried once more", async () => {
+  const tried = [];
+  const wrong = await lateText(built, ["table", "chat"], async (page, name) => {
+    tried.push(name);
+    if (name === "table" && tried.filter((n) => n === name).length === 1) {
+      await crash(page);
+      await page.evaluate(() => 1);
+    }
+    if (name === "table") {
+      await page.evaluate(() => {
+        setTimeout(() => document.querySelector("#root").append("late"), 300);
+      });
+    }
+  });
+  assert.deepEqual(tried.sort(), ["chat", "table", "table"]);
+  assert.equal(wrong.length, 1, wrong.join());
+  assert.match(wrong[0], /^table: .*late/);
+});
+
+test("U4-24 text that leaves counts only if it was in view", async () => {
+  const at = { chat: "0", shell: "-500px" };
+  const wrong = await lateText(built, Object.keys(at), (page, name) =>
+    page.evaluate((top) => {
+      const el = document.createElement("p");
+      el.textContent = "passing";
+      el.style.cssText = `position:fixed;top:${top};margin:0`;
+      document.querySelector("#root").append(el);
+      setTimeout(() => el.remove(), 300);
+    }, at[name]),
+  );
+  assert.deepEqual(wrong, ["chat: passing (left)"]);
+});
+
+test("U4-24 a state that crashes twice fails, and all is closed", async () => {
+  let browser;
+  let origin;
+  let tries = 0;
+  await assert.rejects(
+    lateText(built, ["table"], async (page) => {
+      tries++;
+      browser = page.context().browser();
+      origin = new URL(page.url()).origin;
+      await crash(page);
+    }),
+    /table, second try: .*crashed/,
+  );
+  assert.equal(tries, 2);
+  assert.equal(browser.isConnected(), false, "Edge is still open");
+  await assert.rejects(fetch(origin), "the server still answers");
+});
+
+test("U4-25 the date stands still, timers don't", async () => {
+  const still = await run(["date-still"]);
+  assert.equal(still.ok, true, still.lines.join("\n"));
+  const date = async () =>
+    /date (\d+)/.exec((await run(["log-date"])).fail("log-date"))?.[1];
+  const first = await date();
+  assert.ok(first);
+  assert.equal(await date(), first);
+});
+
+test("U4-26 service workers are blocked", async () => {
+  await withSite(DIR, async (browser, url) => {
+    const page = await browser.newPage();
+    const [said] = await Promise.all([
+      page.waitForEvent("console", (m) => m.text().startsWith("answered")),
+      page.goto(`${url}worker`),
+    ]);
+    assert.equal(said.text(), "answered from the worker");
+  });
+  const r = await run(["worker"], { policy: "" });
+  assert.match(r.fail("worker"), /answered from the server/);
+});
+
+test("U4-27 the app's real content policy", async () => {
+  const conf = JSON.parse(
+    readFileSync(join(REPO, "app/src-tauri/tauri.conf.json"), "utf8"),
+  );
+  const { csp } = conf.app.security;
+  const rules = policy.split(";").map((r) => r.trim());
+  assert.deepEqual(
+    rules.sort(),
+    Object.entries(csp)
+      .map(([k, v]) => `${k} ${v}`)
+      .sort(),
+  );
+  const sent = await run(["own-header"], { policy: "img-src 'self'" });
+  assert.match(sent.fail("own-header"), /policy \[img-src 'self'\]/);
+  const dir = folder("inline");
+  cpSync(DIR, dir, { recursive: true });
+  appendFileSync(
+    join(dir, "preview/index.html"),
+    "<script>window.a = 1;</script>",
+  );
+  const inline = await run(["good"], { dir });
+  assert.match(inline.fail("good"), /Content Security Policy/);
+  const root = tree();
+  csp["img-src"] = "'none'";
+  writeFileSync(
+    join(root, "app/src-tauri/tauri.conf.json"),
+    JSON.stringify(conf),
+  );
+  const copy = await import(
+    pathToFileURL(join(root, "scripts/tests/ui-checks.mjs")).href
+  );
+  assert.match(await copy.appPolicy(), /img-src 'none'/);
+});
+
+test("U4-28 no more pages at once than asked, four unless asked", async () => {
+  const names = Array.from({ length: 6 }, (_, i) => `never&n=${i}`);
+  const r = await run(names, { readyMs: 1500 });
+  assert.equal(r.most, 2);
+  const code = readFileSync(join(import.meta.dirname, "ui-checks.mjs"), "utf8");
+  assert.match(code, /^ {2}pages = 4,$/m);
+  assert.doesNotMatch(code, /pages:/);
+});
+
+const list = (kind, n) => Array.from({ length: n }, (_, i) => `${kind}&n=${i}`);
+const triesOf = (r, name) =>
+  r.loads.filter((l) => l.state === name).length / tryLoads;
+
+test("U4-29 one failure is tried again, once", async () => {
+  const mends = await run(["good", "mends"]);
+  assert.equal(mends.ok, true, mends.lines.join("\n"));
+  assert.notEqual(mends.alone("mends"), "");
+  assert.equal(mends.fail("mends"), "");
+  assert.equal(triesOf(mends, "mends"), 2);
+  assert.equal(triesOf(mends, "good"), 1);
+  const breaks = await run(["good", "breaks"]);
+  fails(breaks, [["breaks", "Send"]]);
+  assert.equal(breaks.alone("breaks"), "");
+  assert.equal(triesOf(breaks, "breaks"), 2);
+  const dark = await run(["good", "mends-dark"]);
+  assert.equal(dark.ok, true, dark.lines.join("\n"));
+  assert.match(dark.alone("mends-dark"), /dark/);
+  assert.equal(dark.lines.filter((l) => l.includes("mends-dark")).length, 1);
+});
+
+test("U4-29 five are tried again, six are not", async () => {
+  const mixed = [...list("mends", 3), ...list("breaks", 2)];
+  const some = await run(["good", ...mixed]);
+  assert.equal(some.ok, false);
+  for (const name of mixed) {
+    assert.equal(triesOf(some, name), 2, name);
+    assert.equal(some.alone(name) !== "", name.startsWith("mends"), name);
+    assert.equal(some.fail(name) !== "", name.startsWith("breaks"), name);
+  }
+  const all = await run(["good", ...list("mends", 5)]);
+  assert.equal(all.ok, true, all.lines.join("\n"));
+  assert.equal(all.lines.filter((l) => l.startsWith("ALONE")).length, 5);
+  const six = await run(["good", ...list("mends", 6)]);
+  assert.equal(six.ok, false);
+  for (const name of list("mends", 6)) {
+    assert.equal(triesOf(six, name), 1, name);
+    assert.notEqual(six.fail(name), "");
+  }
+});
+
+test("U4-30 alone, one after the other", async () => {
+  const r = await run(list("never", 2), { readyMs: 1500 });
+  const retries = list("never", 2).map((n) =>
+    r.loads.filter((l) => l.state === n).slice(tryLoads),
+  );
+  const [a, b] = retries.sort((x, y) => x[0].start - y[0].start);
+  assert.equal(b.length, tryLoads);
+  assert.ok(b[0].start >= Math.max(...a.map((l) => l.end)));
+});
+
+test("U4-30 the deadline during a retry", { timeout: 60_000 }, async () => {
+  const names = list("never", 3);
+  const r = await run(names, { readyMs: 1500, deadlineMs: 6500 });
+  assert.equal(r.ok, false);
+  for (const name of names) {
+    assert.match(r.fail(name), /not ready|not run/);
+  }
+});
+
+test("U4-32 motion checks run alone, after the rest", async () => {
+  const spans = [];
+  const one = async (page) => {
+    const start = Date.now();
+    await page.waitForTimeout(500);
+    spans.push([start, Date.now()]);
+    return [];
+  };
+  const r = await run([...list("good", 3), "table"], {
+    motion: { "motion-a": one, "motion-b": one },
+  });
+  assert.equal(r.ok, true, r.lines.join("\n"));
+  assert.equal(spans.length, 2);
+  const motionLoads = r.loads.slice(-2);
+  const rest = Math.max(...r.loads.slice(0, -2).map((l) => l.end));
+  assert.ok(motionLoads[0].start >= rest);
+  assert.ok(motionLoads[1].start >= motionLoads[0].end);
+});
+
+async function motion(name, js, css) {
+  const r = await run(
+    {},
+    {
+      dir: plantedBuild(js, css),
+      motion: undefined,
+      only: [name],
+    },
+  );
+  return r.fail(name) || (r.ok ? "passed" : r.lines.join("\n"));
+}
+
+test("U4-33 the motion checks can see an animation", async () => {
+  assert.equal(await motion("motion-is-seen", "", ""), "passed");
+  assert.match(
+    await motion(
+      "motion-is-seen",
+      "Element.prototype.animate = () => ({ cancel() {}, finish() {}, addEventListener() {}, finished: Promise.resolve() });",
+      "* { animation: none !important; transition: none !important; }",
+    ),
+    /0 moves, not 1/,
+  );
+  assert.match(
+    await motion(
+      "motion-is-seen",
+      'Object.defineProperty(document, "visibilityState", { get: () => "hidden" });',
+    ),
+    /the page is hidden/,
+  );
+});
+
+const FADE = "@keyframes planted { from { opacity: 0; } }";
+test("U4-34 a chat that animates", { timeout: 300_000 }, async () => {
+  assert.match(
+    await motion(
+      "motion-nothing-moves",
+      "",
+      `${FADE} .chat-header { animation: planted 120ms; }`,
+    ),
+    /opening a long chat: [1-9]/,
+  );
+  assert.match(
+    await motion(
+      "motion-nothing-moves",
+      `addEventListener("scroll", (e) => e.target.querySelector?.(".row")?.animate({ opacity: [0, 1] }, 120), true);
+       addEventListener("DOMContentLoaded", () => { Element.prototype.scrollBy = function (x, y) { this.scrollTop += y; this.querySelector(".row")?.animate({ opacity: [0, 1] }, 120); }; });`,
+    ),
+    /scrolling it: [1-9]/,
+  );
+});
+
+test("U4-35 a button that is dead at first", { timeout: 300_000 }, async () => {
+  assert.match(
+    await motion(
+      "motion-first-frame",
+      "",
+      `@keyframes dead { from, to { pointer-events: none; } } [data-ask-live] button { animation: dead 200ms; }`,
+    ),
+    /nothing to press in the first frame|sent 0 times/,
+  );
+});
+
+test("U4-36 a fold's line that moves", { timeout: 300_000 }, async () => {
+  const onLine = (act) =>
+    `addEventListener("click", (e) => { const line = e.target.closest?.(".row.tool .fold"); if (line) { ${act} } }, true);`;
+  const rows = {
+    jumps: [
+      onLine(
+        `setTimeout(() => requestAnimationFrame(() => { line.style.translate = "0 20px"; requestAnimationFrame(() => { line.style.translate = ""; }); }), 200);`,
+      ),
+      /the line moved by/,
+    ],
+    ends: [
+      onLine(`setTimeout(() => { line.style.translate = "0 9px"; }, 100);`),
+      /the line moved by/,
+    ],
+    shut: [onLine("e.stopPropagation(); e.preventDefault();"), /not open/],
+  };
+  for (const [js, words] of Object.values(rows)) {
+    assert.match(await motion("motion-fold-stays", js), words);
+  }
+});
+
+test("U4-36 few frames", { timeout: 300_000 }, async () => {
+  const slow = (ms) =>
+    `const raf = requestAnimationFrame.bind(window); window.requestAnimationFrame = (f) => window.tops ? setTimeout(() => raf(f), ${ms}) : raf(f);`;
+  assert.match(
+    await motion("motion-fold-stays", slow(300)),
+    /only [1-4] frames/,
+  );
+  assert.equal(await motion("motion-fold-stays", slow(100)), "passed");
+});
+
+test("U4-37, 40 a passing run from the command line", async () => {
+  const status = () =>
+    spawnSync("git", ["-C", REPO, "status", "--porcelain"]).stdout.toString();
+  const was = status();
+  const out = folder("out");
+  const r = await cli(["--only", "chat,table", "--out", out]);
+  assert.equal(r.code, 0, r.text);
+  assert.match(r.summary, /2 states in \d+ s, Edge \d+\./);
+  assert.deepEqual(readdirSync(out).sort(), [
+    "chat-dark.png",
+    "chat-light.png",
+    "table-dark.png",
+    "table-light.png",
+  ]);
+  for (const file of readdirSync(out)) {
+    const png = readFileSync(join(out, file));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1000, 700]);
+  }
+  assert.equal(status(), was);
+  assert.equal(edgesIn(r.temp), 0);
+  assert.deepEqual(
+    readdirSync(r.temp).filter((f) => /^(svapna|playwright)/.test(f)),
+    [],
+  );
+});
+
+test("U4-40 without --out the shots go to a temporary folder, named last", async () => {
+  const r = await cli(["--only", "chat"]);
+  assert.equal(r.code, 0, r.text);
+  const last = r.text.trim().split("\n").at(-1);
+  assert.ok(last.includes(r.temp), last);
+  assert.ok(existsSync(join(r.temp, "svapna-ui-checks/chat-light.png")));
+});
+
+test("U4-37 a run that can't start", { timeout: 180_000 }, async () => {
+  const none = folder("no-edge");
+  const noEdge = await cli(["--only", "chat"], {
+    env: {
+      PROGRAMFILES: none,
+      "PROGRAMFILES(X86)": none,
+      LOCALAPPDATA: none,
+      HOMEDRIVE: none,
+    },
+  });
+  assert.notEqual(noEdge.code, 0);
+  assert.match(noEdge.text, /msedge/);
+  assert.doesNotMatch(noEdge.text, /STOPPED BY THE TEST|[Dd]ownloading/);
+  const noPackage = await cli(["--only", "chat"], {
+    root: tree({ modules: false }),
+  });
+  assert.notEqual(noPackage.code, 0);
+  assert.match(noPackage.text, /playwright-core/);
+  const noBuild = await cli(["--only", "chat"], {
+    root: tree({ preview: "const (" }),
+  });
+  assert.notEqual(noBuild.code, 0);
+  assert.match(noBuild.text, /preview\.tsx/);
+  const option = await cli(["--onyl", "chat"], { ms: 20_000 });
+  assert.notEqual(option.code, 0);
+  assert.match(option.text, /onyl/);
+});
+
+test("U4-38 --only", async () => {
+  const r = await run(["good", "good-2", "breaks"], {
+    only: ["good", "good-2"],
+  });
+  assert.equal(r.ok, true, r.lines.join("\n"));
+  assert.match(r.lines.at(-1), /2 states/);
+  assert.deepEqual([...new Set(r.loads.map((l) => l.state))].sort(), [
+    "good",
+    "good-2",
+  ]);
+  seen = undefined;
+  for (const only of [["nosuch"], ["good", "nosuch"]]) {
+    const wrong = await run(["good"], { only });
+    assert.equal(wrong.ok, false);
+    assert.match(wrong.lines.join("\n"), /nosuch/);
+  }
+  assert.equal(seen, undefined, "a page was opened");
+  const line = await cli(["--only", "chat,nosuch"], { ms: 20_000 });
+  assert.equal(line.code, 1, line.text);
+});
+
+test("U4-38 an empty --only", async () => {
+  const r = await cli(["--only", ""], { ms: 20_000 });
+  assert.doesNotMatch(
+    r.text,
+    /STOPPED BY THE TEST/,
+    "it began to run every state",
+  );
+  assert.notEqual(r.code, 0);
+});
+
+test("U4-39 Edge dies half way", { timeout: 60_000 }, async () => {
+  const names = list("slow", 4);
+  const going = run(names, { motion: { "motion-a": () => [] } });
+  await new Promise((done) => setTimeout(done, 3500));
+  const session = await seen.browser.newBrowserCDPSession();
+  await session.send("Browser.crash").catch(() => undefined);
+  const r = await going;
+  assert.equal(r.ok, false);
+  for (const name of [...names, "motion-a"]) {
+    assert.notEqual(r.fail(name), "", `${name} isn't named`);
+  }
+});
+
+test("U4-41 shots of each failing look", async () => {
+  const r = await run(["good", "look-720x480-doubled", "mends"]);
+  const files = readdirSync(r.out);
+  const has = (...words) =>
+    files.some((f) => words.every((w) => f.includes(w)));
+  for (const end of ["top", "end"]) {
+    const shot = `look-720x480-doubled-light-720x480-doubled-${end}-FAILED.png`;
+    assert.ok(files.includes(shot), files.join());
+  }
+  assert.ok(has("mends-", "1000x700"), files.join());
+  assert.ok(has("good-light") && has("good-dark"), files.join());
+});
+
+test("U4-41 a shot of a state that never got ready", async () => {
+  const r = await run(["good", "never"], { readyMs: 1500 });
+  const files = readdirSync(r.out);
+  for (const load of ["wide", "narrow"]) {
+    assert.ok(files.includes(`never-${load}-FAILED.png`), files.join());
+  }
+});
+
+test("U4-41 an error text over two lines", async () => {
+  const r = await run(["good", "throws-lines"]);
+  assert.match(r.fail("throws-lines"), /first \| line/);
+  assert.ok(
+    r.lines.every((l) => !l.includes("\n")),
+    r.lines.join("\n"),
+  );
+});
+
+test("U4-51 a file that reads the theme", async () => {
+  assert.deepEqual(await themeReaders(), []);
+  const app = folder("app");
+  const files = {
+    "src/tokens.css": "@media (prefers-color-scheme: dark) {}",
+    "src/tests/a.test.tsx": 'matchMedia("(prefers-color-scheme: dark)");',
+    "src/styles.css": ".a { color: red; }",
+    "src/ui/A.tsx": 'matchMedia("(prefers-color-scheme: dark)");',
+    "src/b.css": ".b { color-scheme: dark; }",
+    "preview/c.ts": 'root.style.colorScheme = "dark";',
+  };
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(join(app, file, ".."), { recursive: true });
+    writeFileSync(join(app, file), text);
+  }
+  assert.deepEqual((await themeReaders(app)).sort(), [
+    "preview/c.ts",
+    "src/b.css",
+    "src/ui/A.tsx",
+  ]);
+  const root = tree({ preview: 'matchMedia("(prefers-color-scheme: dark)");' });
+  const r = await cli(["--only", "chat"], { root });
+  assert.equal(r.code, 1, r.text);
+  assert.match(r.summary, /FAIL preview\/preview\.tsx reads the theme/, r.text);
+});
+
+// Checks put in ui-shots.mjs's place for its own; each says when it starts and how many run at that moment.
+const PLANTED_SHOTS = `
+let now = 0;
+const tries = {};
+const planted = (name, steps) => ({
+  name, s: "chat", w: 1000, h: 700,
+  steps: async (page) => {
+    now++;
+    tries[name] = (tries[name] ?? 0) + 1;
+    console.log("RAN " + name + " with " + (now - 1));
+    try {
+      return await steps(page, tries[name]);
+    } finally {
+      now--;
+    }
+  },
+});
+const crash = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  void cdp.send("Page.crash").catch(() => undefined);
+  await page.waitForEvent("crash");
+  await page.evaluate(() => 1);
+};
+SHOTS.splice(0, SHOTS.length,
+  planted("crash-once", async (page, n) => (n === 1 ? crash(page) : null) ?? []),
+  planted("crash-always", crash),
+  planted("fault", async () => ["planted fault"]),
+  planted("slow", async (page) => (await page.waitForTimeout(6000), [])),
+);
+`;
+
+test("U4-56 a feature check whose page crashed is tried once more, alone", async () => {
+  const root = tree();
+  const file = join(root, "scripts/tests/ui-shots.mjs");
+  const text = readFileSync(join(REPO, "scripts/tests/ui-shots.mjs"), "utf8");
+  const mark = "const only = values.only";
+  assert.equal(text.split(mark).length, 2);
+  writeFileSync(
+    file,
+    text.replace(mark, () => PLANTED_SHOTS + mark),
+  );
+  const site = await serve(built);
+  let r;
+  try {
+    const url = `http://127.0.0.1:${site.port}`;
+    r = await cli(["--url", url, "--pages", "2"], { root, file, ms: 90_000 });
+  } finally {
+    site.close();
+  }
+  const ran = (name) =>
+    [...r.text.matchAll(new RegExp(`RAN ${name} with (\\d+)`, "g"))].map(
+      (m) => m[1],
+    );
+  assert.equal(r.code, 1, r.text);
+  assert.equal(ran("fault").length, 1, "a found fault was tried again");
+  assert.equal(ran("slow").length, 1);
+  assert.equal(ran("crash-once").length, 2, r.text);
+  assert.equal(ran("crash-always").length, 2, r.text);
+  assert.equal(ran("crash-once")[1], "0", "not alone");
+  assert.equal(ran("crash-always")[1], "0", "not alone");
+  assert.match(r.text, /PASS crash-once/);
+  assert.match(r.text, /FAIL fault: planted fault/);
+  assert.match(r.text, /FAIL crash-always: .*crashed/);
+  const last = "4 checks, 2 failed, tried again: ";
+  for (const said of [r.text, r.summary]) {
+    const names = said.split(last)[1]?.split("\n")[0].trim().split(", ").sort();
+    assert.deepEqual(names, ["crash-always", "crash-once"], said);
+  }
+});
+
+test("U4-48, 49 the built app holds nothing of the checks", async () => {
+  const dist = folder("dist");
+  const done = spawnSync(
+    process.execPath,
+    [
+      "node_modules/vite/bin/vite.js",
+      "build",
+      "--outDir",
+      dist,
+      "--emptyOutDir",
+    ],
+    { cwd: join(REPO, "app"), encoding: "utf8" },
+  );
+  assert.equal(done.status, 0, done.stderr);
+  const files = readdirSync(dist, {
+    recursive: true,
+    withFileTypes: true,
+  }).filter((f) => f.isFile());
+  assert.ok(files.some((f) => f.name.endsWith(".js")));
+  for (const f of files) {
+    const text = readFileSync(join(f.parentPath, f.name), "latin1");
+    for (const word of [
+      "playwright",
+      "axe-core",
+      "svapna preview",
+      "dataset.ready",
+      "data-ready",
+      "gate-card-judge",
+    ]) {
+      assert.ok(!text.includes(word), `${f.name} holds ${word}`);
+    }
+  }
+});

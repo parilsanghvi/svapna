@@ -181,7 +181,16 @@ function literals(name: string, text: string): string[] {
 }
 
 // Put together from parts by the app; the cases read them on the screen.
-const IN_PARTS = ["TR-11", "ND-13", "FM-6", "FM-7", "FM-14", "DR-5", "DR-14"];
+const IN_PARTS = [
+  "TR-11",
+  "ND-13",
+  "FM-6",
+  "FM-7",
+  "FM-14",
+  "FM-22",
+  "DR-5",
+  "DR-14",
+];
 
 describe("T-M5-159 every string is the approved one (M5-A9, M5-A10)", () => {
   const copy = ["memoryCopy.ts", "memoryFormCopy.ts"].flatMap((f) =>

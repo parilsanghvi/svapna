@@ -14,7 +14,7 @@ Every toolchain, direct dependency and CI action that svapna pins, with where th
 | GitHub runner image | windows-2025-vs2026 | `.github/workflows/ci.yml` `runs-on` | https://github.com/actions/runner-images README (newest named Windows x64 image) | 2026-11-28 | |
 | tauri-driver | 2.1.0 | test-only, on demand: `cargo install tauri-driver --version 2.1.0 --locked --root E:\svapna-work\tools\tauri-driver-2.1.0` for `scripts/tests/p1.6-e2e.ps1` (P1.0 C16, Paril approved); licence Apache-2.0 OR MIT; never in the workspace or CI | https://crates.io/api/v1/crates/tauri-driver (2.1.0 published 2026-09-26) | 2026-11-29 | 2.2.0 (published 2026-11-28 13:33 UTC) was under two days old; 2.1.0 is the newest at least a few days old |
 | msedgedriver | 158.0.4370.45 | test-only, on demand: `E:\svapna-work\tools\msedgedriver-158.0.4370.45\` for `scripts/tests/p1.6-e2e.ps1` (P1.0 C20); signed by Microsoft Corporation; never committed | matches installed WebView2 (158.0.4370.45 from the EdgeUpdate client key); https://msedgedriver.microsoft.com/158.0.4370.45/edgedriver_win64.zip | 2026-11-29 | Exempt from the latest-version rule (C20) |
-| playwright-core | 1.65.2 | test-only, on demand: `npm install --prefix E:\svapna-work\tools\playwright-core-1.65.2 playwright-core@1.65.2` for `scripts/tests/ui-shots.ps1` (UI fix round U0); it drives the installed Edge (`channel: "msedge"`, the engine WebView2 uses), so no browser is downloaded; licence Apache-2.0; published 2026-12-01; never in the workspace or CI | https://registry.npmjs.org/playwright-core `dist-tags.latest` and `time` | 2026-12-07 | |
+| playwright-core | 1.66.1 | `scripts/package.json`: the browser checks (UI-4 BC, `scripts/tests/ui-checks.mjs`, daily in CI) and `scripts/tests/ui-shots.ps1` on demand; it drives the installed Edge (`channel: "msedge"`, the engine WebView2 uses), so no browser is downloaded; licence Apache-2.0; published 2026-12-17; never in the product | https://registry.npmjs.org/playwright-core `dist-tags.latest` and `time` | 2026-12-24 | |
 
 ## Rust crates
 
@@ -90,6 +90,7 @@ Pinned by full commit SHA. Source for each: the GitHub API, `repos/<action>/rele
 | actions/setup-node | v7.2.0 | 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce | 2026-12-09 |
 | actions/cache/restore | v6.1.0 | 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | 2026-11-29 |
 | actions/cache/save | v6.1.0 | 55cc8345863c7cc4c66a329aec7e433d2d1c52a9 | 2026-11-29 |
+| actions/upload-artifact | v7.0.2 | cf430e030ddbb5b0abf93d22962f4752f3646cd9 | 2026-12-24 |
 
 ## Models and provider build-time checks (P1.3)
 

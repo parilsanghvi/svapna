@@ -83,9 +83,14 @@ const GONE: readonly unknown[] = [
   "unknownVersion",
 ];
 
+// FM5: whether the user has changed anything, for as long as the draft lives.
+const typed = (was: Draft, now: Draft): Draft =>
+  now.now === was.now ? now : { ...now, touched: true };
+
 export class MemoryEdits {
   private readonly finished = new Map<string, number>();
   private asked: string | null = null;
+  private failures = 0;
   private previews = 0;
 
   constructor(private readonly host: EditHost) {}
@@ -110,13 +115,32 @@ export class MemoryEdits {
   // FM6, DR5: a form left with nothing changed leaves no draft, and DR-15 beside Restore goes with the user.
   kept(m: MemoryState): ReadonlyMap<string, Draft> {
     const left = this.onForm();
-    const drafts = new Map(
-      [...m.drafts].filter(([, d]) => isKept(d, m.saving)),
-    );
+    const all =
+      left === null || left.failedAt === null
+        ? m.drafts
+        : new Map(m.drafts).set(left.key, { ...left, failedAt: null });
+    const drafts = new Map([...all].filter(([, d]) => isKept(d, m.saving)));
     if (left?.replaces === true && drafts.has(left.key)) {
-      return drafts.set(left.key, { ...left, replaces: false });
+      return drafts.set(left.key, {
+        ...left,
+        failedAt: null,
+        replaces: false,
+      });
     }
-    return drafts.size === m.drafts.size ? m.drafts : drafts;
+    return drafts.size === all.size ? all : drafts;
+  }
+
+  // FM8: FM-13b's lines go with the user who leaves Memory.
+  told(m: MemoryState): ReadonlyMap<string, Draft> {
+    return new Map(
+      [...m.drafts].map(([key, d]) => [key, { ...d, failedAt: null }]),
+    );
+  }
+
+  // FM8: a save that failed while its form wasn't open.
+  private failedAway(d: Draft): Draft {
+    this.failures += 1;
+    return { ...d, failedAt: this.failures };
   }
 
   // PG3: a form that was saved or discarded is no longer on anyone's way back.
@@ -152,7 +176,7 @@ export class MemoryEdits {
   change(edit: (d: Draft) => Draft): void {
     const d = this.onForm();
     if (d !== null && this.host.m().saving !== d.key) {
-      this.put(edit(d));
+      this.put(typed(d, edit(d)));
     }
   }
 
@@ -184,7 +208,13 @@ export class MemoryEdits {
         (next.notice !== d.notice || next.pending !== d.pending)) ||
       (next.underGone && !d.underGone) ||
       next.errors !== d.errors;
-    this.put(asked && told ? { ...next, toProblem: next.toProblem + 1 } : next);
+    const shown =
+      asked && told ? { ...next, toProblem: next.toProblem + 1 } : next;
+    this.put(
+      next.notSaved && !d.notSaved && !this.isOpen(d.key)
+        ? this.failedAway(shown)
+        : shown,
+    );
   }
 
   keep(): void {
@@ -217,7 +247,7 @@ export class MemoryEdits {
     const land = (edit: (d: Draft) => Draft) => {
       const now = this.draft(key);
       if (now !== null) {
-        this.put(edit(now));
+        this.put(typed(now, edit(now)));
       }
     };
     try {
@@ -377,11 +407,13 @@ export class MemoryEdits {
   }
 
   private saveFailed(key: string, e: unknown): void {
-    const d = this.draft(key);
-    if (d === null) {
+    const was = this.draft(key);
+    if (was === null) {
       return;
     }
     const open = this.isOpen(key);
+    const d = open ? was : this.failedAway(was);
+    this.put(d);
     const reason = reasonOf(e);
     const at = (place: ErrorPlace, text: string) => {
       this.put({

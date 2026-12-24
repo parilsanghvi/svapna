@@ -20,10 +20,15 @@ import type {
 } from "../src/relay/types";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
+import { soon, tellWhenReady } from "./ready";
+import { STATES } from "./states";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
 
 const query = new URLSearchParams(location.search);
 const scenario = query.get("s") ?? "chat";
+if (!(scenario in STATES)) {
+  throw new Error(`no such state: ${scenario}`);
+}
 
 const HELLO: HelloResult = {
   protocolVersion: 4,
@@ -1758,7 +1763,7 @@ class MockRelay implements Relay {
         : busy
           ? "running"
           : "idle";
-    window.setTimeout(() => {
+    soon(30, () => {
       this.push([
         note("chat.workspace", {
           chatId,
@@ -1866,7 +1871,7 @@ class MockRelay implements Relay {
             ]
           : []),
       ]);
-    }, 30);
+    });
     return { lastSeq: list.length };
   }
 
@@ -1937,12 +1942,12 @@ class MockRelay implements Relay {
   attachEvents(onBatch: (batch: EventBatch) => void): Promise<void> {
     this.onBatch = onBatch;
     if (scenario === "held" || scenario.startsWith("waiting-")) {
-      window.setTimeout(() => {
+      soon(50, () => {
         this.push([note("projectConfig.status", CONFIG_STATUS)]);
-      }, 50);
+      });
     }
     if (scenario === "notices") {
-      window.setTimeout(() => {
+      soon(50, () => {
         this.push([
           rulesStatus([
             { change: "added", ruleId: "r9", rule: "run git push *" },
@@ -1954,7 +1959,7 @@ class MockRelay implements Relay {
             },
           ]),
         ]);
-      }, 50);
+      });
     }
     return Promise.resolve();
   }
@@ -2058,10 +2063,10 @@ Object.assign(window, {
 });
 createRoot(root).render(<App store={store} />);
 if (!["empty", "key", "died", "connect-error"].includes(scenario)) {
-  window.setTimeout(() => {
+  soon(60, () => {
     const chat = /^(onboarding|draft|form)/.test(scenario) ? "ob" : "c1";
     store.openChat(query.get("chat") ?? chat);
-  }, 60);
+  });
 }
 if (
   [
@@ -2073,16 +2078,16 @@ if (
     "review-left-out",
   ].includes(scenario)
 ) {
-  window.setTimeout(() => {
+  soon(400, () => {
     store.toggleReviewSection(
       "c1",
       "r1",
       scenario === "review-whole" ? "diff" : "criticalPaths",
     );
-  }, 400);
+  });
 }
 if (scenario === "many-notices") {
-  window.setTimeout(() => {
+  soon(300, () => {
     relay.push([
       rulesStatus(
         Array.from({ length: 40 }, (_, i) => ({
@@ -2093,41 +2098,40 @@ if (scenario === "many-notices") {
       ),
     ]);
     store.askDelete("c2");
-    void store.confirmDelete().then(() => {
+    return store.confirmDelete().then(() => {
       relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
     });
-  }, 300);
+  });
 }
 if (isMemory(scenario)) {
-  window.setTimeout(() => {
-    void world.start(store);
-  }, 200);
+  soon(200, () => world.start(store));
 }
 if (scenario === "auto-notice") {
-  window.setTimeout(() => {
+  soon(300, () => {
     store.openProjectNotice(PROJECT, true);
-  }, 300);
+  });
 }
 if (scenario.startsWith("project-question")) {
-  window.setTimeout(askProject, 300);
+  soon(300, askProject);
 }
 if (scenario === "deleted") {
-  window.setTimeout(() => {
+  soon(300, () => {
     relay.push([note("chat.deleted", { chatId: "c1" })]);
-  }, 300);
+  });
 }
 if (scenario === "delete") {
-  window.setTimeout(() => {
+  soon(200, () => {
     store.askDelete("c2");
-  }, 200);
+  });
 }
 if (scenario.startsWith("form")) {
-  window.setTimeout(() => {
+  soon(300, () => {
     store.openDraft("c1", { chatId: "ob", seq: 4, proposal: PROPOSAL });
-  }, 300);
+  });
 }
 if (scenario.startsWith("settings")) {
-  window.setTimeout(() => {
+  soon(200, () => {
     store.openSettings(PROJECT);
-  }, 200);
+  });
 }
+tellWhenReady();

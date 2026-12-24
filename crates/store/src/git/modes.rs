@@ -11,7 +11,7 @@ use svapna_winsys::fsinfo;
 
 use super::checkout_guard;
 use super::local_data;
-use super::memory_guard::{self, GuardCheck, HeldConfig};
+use super::memory_guard::{self, GuardCheck, GuardFound, HeldConfig};
 use super::run::{
     Cancel, Caps, Limits, MIN_GIT_VERSION, Out, READ_TIMEOUT, Stopped, WRITE_TIMEOUT,
     clean_command, parse_version, run_to_end,
@@ -106,6 +106,8 @@ pub enum GitError {
     Guard {
         /// The check.
         check: GuardCheck,
+        /// What check 3 found, when it could name it.
+        found: Option<GuardFound>,
     },
     /// `memory.git`'s config is from a newer svapna and was left alone (G5 check 5).
     NewerFormat,
@@ -128,8 +130,9 @@ impl std::fmt::Display for GitError {
             Self::Exit { code, .. } => write!(f, "git failed with exit code {code:?}"),
             Self::Guard {
                 check: GuardCheck::Local,
+                ..
             } => f.write_str("the checkout's git data leads somewhere svapna doesn't follow"),
-            Self::Guard { check } => write!(f, "the memory repo failed check {check}"),
+            Self::Guard { check, .. } => write!(f, "the memory repo failed check {check}"),
             Self::NewerFormat => f.write_str("the memory repo is from a newer svapna"),
             Self::NeedsExclusive => f.write_str("the memory repo's config needs a rewrite"),
             Self::NotAllowed => f.write_str("this git call is not allowed"),
@@ -477,6 +480,7 @@ impl GuardedGit {
             local_data::log_stop();
             return Err(GitError::Guard {
                 check: GuardCheck::Local,
+                found: None,
             });
         };
         let exe = self.binary(GitMode::Checkout { global_config })?;
