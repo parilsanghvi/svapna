@@ -18,7 +18,9 @@ updates:
     open-pull-requests-limit: 2
 
   - package-ecosystem: npm
-    directory: /app
+    directories:
+      - /app
+      - /scripts
     ignore:
       - dependency-name: typescript
         versions: [">=7.0.0"]  # typescript-eslint supports only <6.1; lift when it supports 7

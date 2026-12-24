@@ -1,4 +1,4 @@
-# On-demand UI screenshots (UI fix round U0): the preview page on Vite with a mock relay, shot in Edge by ui-shots.mjs; before and after sets go in each UI PR, never a CI gate.
+# On-demand UI screenshots (UI fix round U0): the preview page on Vite with a mock relay, shot in Edge by ui-shots.mjs; before and after sets go in each UI PR. The daily run starts ui-shots.mjs by itself.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$PlaywrightCore,
