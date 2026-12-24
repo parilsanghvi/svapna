@@ -422,10 +422,16 @@ const ChatGroup = memo(
       </li>
     );
   },
-  ({ group: was, ...before }, { group: is, ...after }) =>
+  (
+    { group: was, finished: had, ...before },
+    { group: is, finished: has, ...after },
+  ) =>
     was.path === is.path &&
     was.entries.length === is.entries.length &&
-    was.entries.every((e, i) => e === is.entries[i]) &&
+    was.entries.every(
+      (e, i) =>
+        e === is.entries[i] && had[e.info.chatId] === has[e.info.chatId],
+    ) &&
     Object.entries(after).every(
       ([key, value]) => before[key as keyof typeof before] === value,
     ),
