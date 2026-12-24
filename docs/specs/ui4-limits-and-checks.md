@@ -47,7 +47,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **Rules left out** (Paril, 24 Dec), in code with their reasons, and printed by each run (`LEFT OUT`): `scrollable-region-focusable`, since Edge makes a scrolling box a tab stop itself and the walk fails when one isn't reached; and `label-content-name-mismatch` on tree rows only, since axe takes the whole open branch for the row's label, and a memory's marks come before its title so that a title can't fake one (KB1, ES9).
 - **Undecided results** are one `UNSURE` line for each state and rule.
 - **Not covered:** the walk with doubled text, and the ring in dark at the other three sizes.
-- **Fixed in the app with it:** Tab goes on from the composer when it came there from the waiting card (P2.6 P3); the "waiting for your permission" line stays while it has the focus; after Esc, focus falls back to the page's heading; and a ring is no longer cut off in the status line, the sidebar's list, the line of a queued message, and at the page's edges.
+- **Fixed in the app with it:** Tab goes on from the composer when it came there from the waiting card (P2.6 P3); the "waiting for your permission" line stays while it has the focus; after Esc, focus falls back to the page's heading; and a ring is no longer cut off in the status line, the sidebar's list, the line of a queued message, at the page's edges, and round Back on the Memory pages in a low window. A command box in the permission card is never taller than what fits above the card's buttons, so Tab shows all of it, and the list of held settings changes no longer ends behind Acknowledge.
 
 ## Speed (SP): #252
 
