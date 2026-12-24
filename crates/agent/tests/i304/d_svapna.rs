@@ -355,6 +355,39 @@ fn t22_e_same_during_the_check() {
     }
 }
 
+/// T-i304-22 g: a hold because a file changed during the check is stored also when it equals the hold before it; the same hold with nothing changed isn't (R2, R2.2 of P2.8).
+#[test]
+fn t22_g_the_same_hold_again() {
+    for keep in [Mine, Svapna] {
+        let w = world("i22g");
+        let tip = w.next(T1, "done", |c| {
+            put(c, "src/a.txt", a_task());
+            put(c, "src/b.txt", b_task());
+        });
+        put(&w.lab.repo, "src/b.txt", b_user());
+        let list = [("src/b.txt", K::Changed)];
+        let first = w.is_clash(&w.press(&[]), &[T1], &list, 2, 1);
+        put(&w.lab.repo, "src/b.txt", "another version\n");
+        let mut now = first.clashes.clone().expect("a list").remove(0);
+        now.mine = w.mine("src/b.txt");
+        let hooks = json!([{ "sub": "hash-object", "arg": "--stdin-paths", "nth": 1, "after": [
+            { "write": p(&w.co("src/b.txt")), "text": b_user() },
+        ] }]);
+        let (o, _) = w.press_hooked(&hooks, &[choice(&now, keep)]);
+        let second = w.is_clash(&o, &[T1], &list, 2, 1);
+        assert_eq!(second.clashes, first.clashes, "{keep:?}: the same hold");
+        assert!(!second.repeat, "{keep:?}");
+        assert_eq!(w.recs("bringBackHeld").len(), 2, "{keep:?}: stored");
+        assert!(w.recs("bringBackStarted").is_empty(), "{keep:?}");
+        assert_eq!(read(&w.co("src/b.txt")), b_user().as_bytes(), "{keep:?}");
+        w.copy_at(&tip, "22g");
+        w.no_backup_folder("22g");
+        assert!(held(w.press(&[])).repeat, "{keep:?}: nothing changed");
+        assert_eq!(w.recs("bringBackHeld").len(), 2, "{keep:?}");
+        is_brought(&w.press(&all(&second, keep)));
+    }
+}
+
 /// T-i304-22 d: a kept file edited during the write keeps its newest bytes; the kept commit has the version that was chosen (K1).
 #[test]
 fn t22_d_kept_file_edited() {

@@ -255,6 +255,53 @@ rows! { t40_row:
     t40_j_nothing_to_write("j");
 }
 
+/// T-i304-40 k to m: a repair that comes after a later task leaves the private copy alone, puts the folder back and asks again (R3, V1, K1).
+fn t40_outrun(row: &str, image: &str) {
+    let r = run(&format!("i40{row}"), image == "j");
+    let w = &r.w;
+    r.at(image);
+    let t2 = w.next(T2, "done", |c| {
+        put(c, "later.txt", "later\n");
+    });
+    let branch = |c: &Copy| -> Vec<String> {
+        let heads = c.refs.lines().filter(|l| l.starts_with("refs/heads/"));
+        heads.map(str::to_owned).collect()
+    };
+    let before = w.copy();
+    let h = held(w.repair());
+    assert_eq!((h.reason, &h.task_ids), (R::Interrupted, &s(&[T1])));
+    assert_eq!(h.saved_to, None, "{row}");
+    assert!(w.recs("broughtBack").is_empty(), "{row}");
+    let after = w.copy();
+    assert_eq!(after.head, t2, "{row}: the later commit stays");
+    assert_eq!(branch(&after), branch(&before), "{row}: the branch");
+    assert_eq!(
+        (&after.index, &after.own, &after.status, &after.files),
+        (&before.index, &before.own, &before.status, &before.files),
+        "{row}: the private copy"
+    );
+    assert_eq!(w.work_snap(), r.pre, "{row}: the folder is put back");
+    assert_eq!(w.repair(), BringOutcome::Nothing, "{row}: a second start");
+    w.copy_at(&t2, row);
+    let h = held(w.press(&[]));
+    assert_eq!((h.reason, &h.task_ids), (R::Clash, &s(&[T1, T2])), "{row}");
+    assert_eq!(w.work_snap(), r.pre, "{row}: nothing replaced unasked");
+    is_brought(&w.press(&all(&h, Mine)));
+    for path in ["src/new.txt", ".env", "src/b.txt"] {
+        assert_eq!(w.work_snap().get(path), r.pre.get(path), "{row}: {path}");
+    }
+    assert_eq!(read(&w.co("later.txt")), b"later\n", "{row}");
+    w.lab
+        .hg(&w.clone, &["merge-base", "--is-ancestor", &t2, "HEAD"]);
+    w.no_leak(&r.secret, row);
+}
+
+rows! { t40_outrun:
+    t40_k_moved_then_a_later_task("k", "g");
+    t40_l_not_moved_then_a_later_task("l", "d");
+    t40_m_all_kept_then_a_later_task("m", "j");
+}
+
 /// T-i304-41 a to c: the user's edits between the crash and the start are never lost (R3, Q2).
 fn t41_row(row: &str, image: &str, path: &str) {
     let r = run(&format!("i41{row}"), false);

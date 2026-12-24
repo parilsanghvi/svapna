@@ -102,7 +102,7 @@ pub fn all(h: &Held, keep: BringBackKeep) -> Vec<BringBackChoice> {
 pub fn picks(h: &Held, keep: impl Fn(&str) -> BringBackKeep) -> Vec<BringBackChoice> {
     h.clashes
         .as_ref()
-        .expect("clashes")
+        .unwrap_or_else(|| panic!("no clashes: {h:?}"))
         .iter()
         .map(|c| choice(c, keep(&c.path)))
         .collect()
@@ -553,6 +553,30 @@ pub fn crlf_world(label: &str) -> W {
         lab.put("src/a.txt", crlf(&numbered("a", 10)));
         lab.put("src/crlf.txt", crlf(&numbered("x", 10)));
     })
+}
+
+/// A project folder that is a linked worktree of the repo at `main`, on branch `work`; answers that repo's `.git` too.
+pub fn worktree_world(label: &str) -> (W, PathBuf) {
+    let lab = crate::h::Lab::new(&format!("p28-{label}"));
+    let main = lab.base().join("main");
+    std::fs::create_dir(&main).expect("main");
+    lab.hg(&main, &["init", "-q"]);
+    put(&main, "src/a.txt", numbered("a", 10));
+    put(&main, "src/b.txt", numbered("b", 10));
+    lab.hg(&main, &["add", "-A"]);
+    lab.hg(&main, &["commit", "-q", "-m", "c1"]);
+    let folder = p(&lab.repo);
+    lab.hg(&main, &["worktree", "add", "-q", "-b", "work", &folder]);
+    let (chat, _, clone) = lab.ready();
+    let out = lab.victim.clone();
+    let git = main.join(".git");
+    let w = W {
+        lab,
+        chat,
+        clone,
+        out,
+    };
+    (w, git)
 }
 
 /// Deletes a file or folder of the lab, git's read-only objects included.

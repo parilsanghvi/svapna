@@ -114,6 +114,110 @@ rows! { t24_row:
     t24_e_setting_changed_later("e", b"a1\r\nby the user\r\n");
 }
 
+/// T-i304-24 g to j: a kept file whose version the user's own repo already has, beside one it doesn't have; nothing of theirs is touched, object times included (K2, K3, N3).
+fn t24_owned(row: &str) {
+    let label = format!("i24{row}");
+    let autocrlf = row == "j";
+    let w = if autocrlf {
+        crlf_world(&label)
+    } else {
+        world(&label)
+    };
+    let repo = w.lab.repo.clone();
+    let eol = |text: String| if autocrlf { crlf(&text) } else { text };
+    let tip = w.next(T1, "done", |c| {
+        put(c, "src/b.txt", eol(b_task()));
+        put(c, "src/new.txt", eol("new by svapna\n".to_owned()));
+    });
+    let user = [
+        ("src/b.txt", eol(b_user())),
+        ("src/new.txt", eol("new by the user\n".to_owned())),
+    ];
+    for (path, text) in &user {
+        put(&repo, path, text);
+    }
+    w.lab.hg(&repo, &["add", "src/b.txt"]);
+    if row != "g" {
+        w.lab.hg(&repo, &["commit", "-q", "-m", "by the user"]);
+    }
+    if row == "i" {
+        w.lab.hg(&repo, &["repack", "-a", "-d", "-q"]);
+    }
+    let mine: Vec<(&str, Option<String>)> = user.iter().map(|(p, _)| (*p, w.mine(p))).collect();
+    let owned: Vec<bool> = mine
+        .iter()
+        .map(|(_, id)| {
+            let id = id.as_deref().expect("a blob id");
+            w.lab
+                .hg_out(&repo, &["cat-file", "-e", id])
+                .status
+                .success()
+        })
+        .collect();
+    assert_eq!(
+        owned,
+        [true, false],
+        "{row}: which blobs the user's repo has"
+    );
+    let h = held(w.press(&[]));
+    let (files, before) = (w.work_snap(), w.git_snap());
+    let o = w.press(&all(&h, Mine));
+    same_snap(&before, &w.git_snap(), row);
+    is_brought(&o);
+    assert_eq!(w.work_snap(), files, "{row}: the folder");
+    let base = w.is_kept(&tip, &mine);
+    for (path, text) in &user {
+        let at = format!("{base}:{path}");
+        let blob = w.lab.hg_out(&w.clone, &["cat-file", "blob", &at]);
+        let clean = text.replace("\r\n", "\n");
+        assert_eq!(blob.stdout, clean.as_bytes(), "{row}: {path}'s blob");
+        assert_eq!(
+            read(&w.clone.join(path)),
+            text.as_bytes(),
+            "{row}: {path} in the copy"
+        );
+    }
+}
+
+rows! { t24_owned:
+    t24_g_staged("g");
+    t24_h_committed("h");
+    t24_i_packed("i");
+    t24_j_committed_crlf("j");
+}
+
+/// T-i304-24 k: a project folder that is a linked worktree has its `.git` elsewhere, so it is held before any choice, and nothing of the user's repo changes (P2.8 G1, C1, N3).
+#[test]
+fn t24_k_linked_worktree() {
+    let (w, git) = worktree_world("i24k");
+    let tip = w.next(T1, "done", |c| {
+        put(c, "src/b.txt", b_task());
+    });
+    put(&w.lab.repo, "src/b.txt", b_user());
+    w.lab.hg(&w.lab.repo, &["add", "src/b.txt"]);
+    w.lab
+        .hg(&w.lab.repo, &["commit", "-q", "-m", "by the user"]);
+    let choices = [BringBackChoice {
+        path: "src/b.txt".to_owned(),
+        keep: Mine,
+        mine: w.mine("src/b.txt"),
+        theirs: w.in_copy(&tip, "src/b.txt"),
+    }];
+    let (files, before) = (w.work_snap(), snap(&git));
+    for list in [&[][..], &choices[..]] {
+        let h = held(w.press(list));
+        assert_eq!((h.reason, &h.clashes), (R::CheckoutNotReady, &None));
+        assert_eq!(
+            h.detail.as_deref(),
+            Some("its .git folder is a link or points elsewhere")
+        );
+    }
+    same_snap(&before, &snap(&git), "24k");
+    assert_eq!(w.work_snap(), files);
+    w.copy_at(&tip, "24k");
+    w.no_backup_folder("24k");
+}
+
 /// T-i304-24 f: two kept and two replaced in one press.
 #[test]
 fn t24_f_both() {
