@@ -1,5 +1,6 @@
 /target/
 /app/node_modules/
+/scripts/node_modules/
 /app/dist/
 /app/src-tauri/gen/
 /app/src-tauri/binaries/
