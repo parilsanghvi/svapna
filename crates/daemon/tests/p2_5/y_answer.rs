@@ -373,7 +373,13 @@ async fn ao08b_what_no_commit_takes() {
         let kept = std::fs::read_to_string(outside.join("o.txt"));
         assert_eq!(kept.expect("the outside file"), "outside");
         d.tt.push(say(ANSWER));
-        let t = task_of(&go(&d, &mut c, &chat).await);
+        let r = d.send(&mut c, &chat, "And now?").await;
+        let t = r["result"]["taskId"].as_str().expect("task").to_owned();
+        eventually("the next answer closes its task", || {
+            !closes_of(&d, &chat, &t).is_empty()
+        })
+        .await;
+        d.wait_idle(&chat).await;
         silent(&d, &chat, Some(&clone), &t);
     }
     let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
