@@ -28,15 +28,18 @@ fn at(text: &str) -> SystemTime {
         .into()
 }
 
-/// A folder on the drive the build is on, gone at the end.
+/// A folder gone at the end.
 struct Dir(PathBuf);
 
 impl Dir {
     fn new(label: &str) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let next = NEXT.fetch_add(1, Ordering::SeqCst);
-        let name = format!("d1-{label}-{}-{next}", std::process::id());
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let id = std::process::id();
+        let dir = std::env::temp_dir().join(format!("svapna-d1-{label}-{id}-{nanos}-{next}"));
         std::fs::create_dir_all(&dir).expect("a folder");
         Self(dir)
     }
