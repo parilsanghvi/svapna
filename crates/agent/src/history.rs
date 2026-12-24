@@ -61,9 +61,8 @@ pub const HARNESS_NOTE_PREFIX: &str = "[svapna harness note, not from the user]"
 /// How many paths the handoff note lists before `and N more` (CH1).
 pub const HANDOFF_PATHS: usize = 50;
 
-/// The handoff note after a `finish_task` close (CH1): each changed path and whether it was deleted, in record order.
-#[must_use]
-pub fn handoff_note<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String {
+/// The paths of a note, each quoted and whether it was deleted, the first [`HANDOFF_PATHS`] of them.
+fn listed_paths<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String {
     let mut paths = String::new();
     let mut listed = 0usize;
     let mut more = 0usize;
@@ -87,6 +86,39 @@ pub fn handoff_note<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> Str
     if more > 0 {
         let _ = write!(paths, ", and {more} more");
     }
+    paths
+}
+
+/// The note after a bring-back where the user kept their own version of files (#304 K7): those the private copy took, then those it never gets, each with whether the user deleted it.
+#[must_use]
+pub fn kept_note<'a>(
+    taken: impl IntoIterator<Item = (&'a str, bool)>,
+    hidden: impl IntoIterator<Item = (&'a str, bool)>,
+) -> String {
+    let mut note = HARNESS_NOTE_PREFIX.to_owned();
+    let mut taken = taken.into_iter().peekable();
+    if taken.peek().is_some() {
+        let _ = write!(
+            note,
+            " When the last task's changes went into the user's folder, the user kept their own version of these files: {}. Your copy now has their version. Read them before you rely on what you wrote there.",
+            listed_paths(taken)
+        );
+    }
+    let mut hidden = hidden.into_iter().peekable();
+    if hidden.peek().is_some() {
+        let _ = write!(
+            note,
+            " The user kept their own version of these files, and you can't see it: {}. Don't create or change them again unless the user asks.",
+            listed_paths(hidden)
+        );
+    }
+    note
+}
+
+/// The handoff note after a `finish_task` close (CH1): each changed path and whether it was deleted, in record order.
+#[must_use]
+pub fn handoff_note<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String {
+    let paths = listed_paths(files);
     format!(
         "{HARNESS_NOTE_PREFIX} The previous task is finished. Its summary is in your finish_task call above. Files it changed: {paths}. File contents and long results from earlier tasks are shortened in this history; read a file again before you rely on it."
     )

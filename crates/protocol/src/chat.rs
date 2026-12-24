@@ -281,6 +281,8 @@ pub enum TaskClosedBy {
     Agent,
     /// The user, with Mark done, Close task or Discard.
     User,
+    /// svapna, after a turn that only answered (P2.5 AO1).
+    Harness,
 }
 
 /// How a task was closed (P2.5 C3).
@@ -351,6 +353,8 @@ pub enum HarnessNoteKind {
     OnboardingListing,
     /// An onboarding run's next call is its last (O7 R7).
     OnboardingLastCall,
+    /// The user kept their own version of files at a bring-back (#304 K7).
+    Kept,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -971,6 +975,21 @@ pub enum ChatEvent {
         /// The checkout's branch the changes went onto; absent when its HEAD is detached (G6).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<String>,
+        /// The paths the user kept their own version of; they aren't in `paths` (#304 K1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Vec<String>>,
+        /// The paths where the user's own version was replaced and backed up (#304 V5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replaced: Option<Vec<String>>,
+        /// The folder holding the replaced versions; absent when none was replaced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_dir: Option<String>,
+        /// Until when that folder is kept, RFC 3339.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_until: Option<String>,
+        /// Nothing was written to the folder, because the user kept every file that wasn't already the same (#304 K9).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nothing_written: Option<bool>,
     },
     /// Finished tasks' changes could not go into the user's checkout and stay in the clone (P2.8 H1).
     TaskBringBackHeld {
@@ -986,6 +1005,15 @@ pub enum ChatEvent {
         /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_to: Option<String>,
+        /// For `clash`: the files to choose a version of, in path order (#304 C2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clashes: Option<Vec<BringBackClash>>,
+        /// For `clash`: how many files the change has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u32>,
+        /// For `clash`: how many files would be written apart from the clashes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        others: Option<u32>,
     },
     /// Finished tasks wait for the user's review before they reach the user's folder; the chat's newest unanswered card is the pending one (O6 K1, U1).
     ReviewCard {
@@ -1050,6 +1078,64 @@ pub enum BringBackHeldReason {
     Interrupted,
     /// An earlier task of the chat is not brought back yet, so this one waits for it (B2, Q1).
     EarlierNotBroughtBack,
+    /// Files in the folder differ from what the change expects; the user chooses a version of each (#304 C1).
+    Clash,
+    /// Something in the folder is in the way that no choice can settle: a name in another letter case, a folder for a file or the other way round, or a file `detail` says isn't an ordinary one (#304 C3).
+    PathConflict,
+}
+
+/// How a file in the folder clashes with the change (#304 C2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BringBackClashKind {
+    /// The user edited it since svapna last saw it.
+    Changed,
+    /// svapna added it, and one was already there.
+    Exists,
+    /// The user deleted it.
+    Deleted,
+}
+
+/// One file to choose a version of (#304 C2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BringBackClash {
+    /// The repo-relative path, forward slashes.
+    pub path: String,
+    /// How it clashes.
+    pub kind: BringBackClashKind,
+    /// The blob hash of the user's version; null when they have none.
+    pub mine: Option<String>,
+    /// The blob hash of svapna's version; null when svapna deleted it.
+    pub theirs: Option<String>,
+}
+
+/// Whose version of a clashing file goes on (#304 P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BringBackKeep {
+    /// The user's.
+    Mine,
+    /// svapna's.
+    Svapna,
+}
+
+/// The user's choice for one clashing file, with the versions they were shown (#304 P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BringBackChoice {
+    /// The repo-relative path, as in the clash.
+    pub path: String,
+    /// Whose version.
+    pub keep: BringBackKeep,
+    /// The clash's `mine`.
+    pub mine: Option<String>,
+    /// The clash's `theirs`.
+    pub theirs: Option<String>,
 }
 
 /// Params of `task.bringBack` (P2.8 H3).
@@ -1059,6 +1145,9 @@ pub enum BringBackHeldReason {
 pub struct TaskBringBackParams {
     /// The chat whose finished tasks to bring back.
     pub chat_id: String,
+    /// A version for each clashing file (#304 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<BringBackChoice>>,
 }
 
 /// Result of `task.bringBack` (P2.8 H3).

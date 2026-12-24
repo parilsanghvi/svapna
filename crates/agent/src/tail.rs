@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunState};
+use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskClosedBy, TaskRunState};
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::memory::MemoryBook;
@@ -72,8 +72,8 @@ pub struct PendingClose {
     pub state: TaskRunState,
     /// The commit point's seq.
     pub seq: u64,
-    /// Whether `finish_task` closed it, so its call still needs a result.
-    pub by_agent: bool,
+    /// The agent's `finish_task` call still needs a result; svapna's own close stores no note (P2.5 AO2).
+    pub by: TaskClosedBy,
     /// The commit, for `finish_task`'s result.
     pub commit: Option<String>,
     /// How many paths changed, for its display.
@@ -156,6 +156,8 @@ pub struct Tail {
     memory: MemoryBook,
     /// The gate's mark on the run's last `finish_task` result (O3 R7).
     gate_mark: Option<String>,
+    /// The task whose last `finish_task` the gate failed, whichever run called it (P2.5 AO1).
+    finish_failed: Option<String>,
     /// Tasks that already had their one reminder (P2.5 R2).
     reminded: Vec<String>,
     /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
@@ -209,6 +211,12 @@ impl Tail {
     #[must_use]
     pub fn gate_failed(&self) -> bool {
         self.gate_mark.as_deref() == Some(MARK_FAILED)
+    }
+
+    /// Whether the gate failed the task's last `finish_task`, in this run or an earlier one (P2.5 AO1).
+    #[must_use]
+    pub fn finish_failed(&self, task_id: &str) -> bool {
+        self.finish_failed.as_deref() == Some(task_id)
     }
 
     /// The task's gate runs and cards from the same records (O3 R5).
@@ -344,7 +352,11 @@ impl Tail {
                     task_id,
                     state,
                     seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
-                    by_agent: record.get("by").and_then(Value::as_str) == Some("agent"),
+                    by: match record.get("by").and_then(Value::as_str) {
+                        Some("agent") => TaskClosedBy::Agent,
+                        Some("harness") => TaskClosedBy::Harness,
+                        _ => TaskClosedBy::User,
+                    },
                     commit: text("commit"),
                     files: record
                         .get("filesChanged")
@@ -488,6 +500,7 @@ impl Tail {
                 {
                     self.gate_ended_turn = mark.is_some();
                     self.gate_mark.clone_from(&mark);
+                    self.finish_failed = self.task_id.clone().filter(|_| self.gate_failed());
                 }
                 let interrupted = record
                     .get(MODEL_COPY_FIELD)
@@ -555,9 +568,10 @@ impl Tail {
                     let closed = self.pending_close.take().filter(|p| !p.note_stored);
                     self.note_due = closed
                         .as_ref()
-                        .filter(|p| !p.by_agent)
+                        .filter(|p| p.by == TaskClosedBy::User)
                         .map(|p| (p.task_id.clone(), s));
-                    self.handoff_due = closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
+                    self.handoff_due = closed
+                        .filter(|p| p.by == TaskClosedBy::Agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
                 self.pending_error = None;

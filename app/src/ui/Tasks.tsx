@@ -1,5 +1,11 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
 import {
@@ -15,16 +21,19 @@ import {
   TASK_COPY,
   USAGE_COPY,
   filesCopy,
+  finishedLine,
   flagsCopy,
   gateLayerTone,
   heldReasonCopy,
   manualHidden,
   moreFilesCopy,
+  pathConflictCopy,
   pathStatusCopy,
   refusedCopy,
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
+import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Helped } from "./memory/Helped";
@@ -35,8 +44,22 @@ import { fadeIn } from "./parts/motion";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
 import { type AppStore, useAppState } from "../model/store";
+import { dateOf, dayCopy } from "../model/times";
 
-// A4 U1, Q20, O9 G13: a collapsed Usage toggle; each judge's line only when it was called.
+// Each judge's line only when it was called (O9 G13).
+function UsageLines({ usage }: { usage: TaskUsage }) {
+  return (
+    <>
+      <div>{USAGE_COPY.agent(usage.agent)}</div>
+      {usage.judge.calls > 0 && <div>{USAGE_COPY.judge(usage.judge)}</div>}
+      {usage.completionJudge.calls > 0 && (
+        <div>{USAGE_COPY.completionJudge(usage.completionJudge)}</div>
+      )}
+    </>
+  );
+}
+
+// A4 U1, Q20: a collapsed Usage toggle.
 function Usage({ usage }: { usage: TaskUsage | null }) {
   const [open, setOpen] = useState(false);
   if (usage === null) {
@@ -54,24 +77,15 @@ function Usage({ usage }: { usage: TaskUsage | null }) {
       >
         {USAGE_COPY.toggle}
       </Button>
-      {open && (
-        <>
-          <div>{USAGE_COPY.agent(usage.agent)}</div>
-          {usage.judge.calls > 0 && <div>{USAGE_COPY.judge(usage.judge)}</div>}
-          {usage.completionJudge.calls > 0 && (
-            <div>{USAGE_COPY.completionJudge(usage.completionJudge)}</div>
-          )}
-        </>
-      )}
+      {open && <UsageLines usage={usage} />}
     </div>
   );
 }
 
+type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
+
 // UI-1 RV3: closed as done, no result left open or failed, and its changes where they belong.
-function isSettled(
-  row: Extract<Row, { kind: "taskEnd" }>,
-  covered: boolean,
-): boolean {
+function isSettled(row: TaskEndRow, covered: boolean): boolean {
   const checked =
     row.checks !== "ran" ||
     (row.gate?.layers.every((l) => gateLayerTone(l) === "passed") ?? false);
@@ -80,6 +94,14 @@ function isSettled(
     row.bringBack?.state === "brought" ||
     (row.bringBack === null && row.filesChanged === 0);
   return row.closedAs !== "abandoned" && checked && placed && !covered;
+}
+
+function editedInApp(row: TaskEndRow): boolean {
+  return (
+    row.gate?.surface?.causes.some(
+      (cause) => "edit" in cause && cause.edit === "inApp",
+    ) === true
+  );
 }
 
 // UI-2 FL2: the commit's files, each with what happened to it.
@@ -104,16 +126,140 @@ function TaskFiles({ files, more }: { files: GateChange[]; more: number }) {
   );
 }
 
-export function TaskEnd({
+interface TaskEndProps {
+  row: TaskEndRow;
+  store: AppStore;
+  chatId: string;
+}
+
+// P2.6 T1: a task with nothing left to look at is one folded line; one that waited on screen opens in place when it settles.
+export function TaskEnd(props: TaskEndProps) {
+  const { row, store, chatId } = props;
+  const covered = useCovered(store, chatId, row.taskId);
+  const waits =
+    row.kept ||
+    covered ||
+    row.bringBack?.state === "held" ||
+    row.bringBack?.state === "clash" ||
+    row.bringBack?.state === "clashBelow";
+  const quiet =
+    isSettled(row, covered) &&
+    !waits &&
+    row.flags.length === 0 &&
+    !editedInApp(row);
+  const waited = useRef(false);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    waited.current ||= waits;
+  }, [waits]);
+  return quiet ? (
+    <QuietEnd {...props} waited={waited} pressed={pressed} />
+  ) : (
+    <FullEnd {...props} covered={covered} pressed={pressed} />
+  );
+}
+
+function QuietEnd({
   row,
   store,
   chatId,
-}: {
-  row: Extract<Row, { kind: "taskEnd" }>;
-  store: AppStore;
-  chatId: string;
+  waited,
+  pressed,
+}: TaskEndProps & {
+  waited: RefObject<boolean>;
+  pressed: RefObject<boolean>;
 }) {
-  const covered = useCovered(store, chatId, row.taskId);
+  const [open, setOpen] = useState(false);
+  const [strip, setStrip] = useState(false);
+  const head = useRef<HTMLHeadingElement>(null);
+  const more = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (waited.current) {
+      setOpen(true);
+    }
+    if (pressed.current && document.activeElement === document.body) {
+      head.current?.querySelector("button")?.focus();
+    }
+  }, [waited, pressed]);
+  useLayoutEffect(() => {
+    if (open) {
+      fadeIn(more.current);
+    }
+  }, [open]);
+  const ran = row.checks === "ran";
+  return (
+    <div className="row task-divider quiet-end">
+      <div className="quiet-line">
+        <h2 ref={head} className="task-title">
+          <Fold
+            open={open}
+            onToggle={() => {
+              setOpen(!open);
+            }}
+            line={finishedLine(row.by, row.filesChanged, ran)}
+          />
+        </h2>
+        <RowTime at={row.at} />
+      </div>
+      {open && (
+        <div ref={more} className="quiet-more">
+          {row.files.length > 0 ? (
+            <TaskFiles files={row.files} more={row.filesMore} />
+          ) : (
+            <div>{filesCopy(row.filesChanged)}</div>
+          )}
+          {row.commit !== null && (
+            <div>
+              {TASK_COPY.commit} <code>{row.commit.slice(0, 7)}</code>
+            </div>
+          )}
+          <div>
+            {ran ? (
+              <GateStrip gate={row.gate} open={strip} setOpen={setStrip} />
+            ) : (
+              TASK_COPY.noChecks
+            )}
+          </div>
+          {row.bringBack !== null && (
+            <BringBack
+              line={row.bringBack}
+              kept={false}
+              store={store}
+              chatId={chatId}
+              taskId={row.taskId}
+              pressed={pressed}
+            />
+          )}
+          {row.usage !== null && (
+            <div className="task-usage">
+              <UsageLines usage={row.usage} />
+            </div>
+          )}
+        </div>
+      )}
+      <Helped
+        store={store}
+        chatId={chatId}
+        row={row.id}
+        memories={row.memories}
+        more={row.memoriesMore}
+      />
+      {open && strip && row.gate !== null && (
+        <div className="quiet-more">
+          <GateReasons gate={row.gate} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FullEnd({
+  row,
+  store,
+  chatId,
+  covered,
+  pressed,
+}: TaskEndProps & { covered: boolean; pressed: RefObject<boolean> }) {
   const [open, setOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const listed = row.files.length > 0;
@@ -163,9 +309,9 @@ export function TaskEnd({
       </div>
       {filesOpen && <TaskFiles files={row.files} more={row.filesMore} />}
       {apart && <div className="task-meta">{checks}</div>}
-      {row.gate?.surface?.causes.some(
-        (cause) => "edit" in cause && cause.edit === "inApp",
-      ) === true && <div className="task-flags">{GATE_COPY.userEdit}</div>}
+      {editedInApp(row) && (
+        <div className="task-flags">{GATE_COPY.userEdit}</div>
+      )}
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
       )}
@@ -179,6 +325,7 @@ export function TaskEnd({
           store={store}
           chatId={chatId}
           taskId={row.taskId}
+          pressed={pressed}
         />
       )}
       <Usage usage={row.usage} />
@@ -194,6 +341,39 @@ export function TaskEnd({
   );
 }
 
+// Issue 304 V5, K8, K9: what became of the user's own versions.
+function Brought({
+  line,
+  folder,
+}: {
+  line: Extract<BringBackLine, { state: "brought" }>;
+  folder: string;
+}) {
+  const { kept, replaced, backup } = line;
+  const until = dateOf(backup?.until);
+  return (
+    <div className="task-bring-back">
+      <p>
+        {line.nothingWritten
+          ? BRING_BACK_COPY.nothingWritten(folder, kept.length)
+          : BRING_BACK_COPY.brought(folder, line.branch)}
+      </p>
+      {kept.length > 0 && !line.nothingWritten && (
+        <p>{BRING_BACK_COPY.kept(kept.length)}</p>
+      )}
+      {replaced.length > 0 && backup !== null && (
+        <p>
+          {BRING_BACK_COPY.replaced(
+            replaced.length,
+            until === null ? null : dayCopy(until),
+            backup.dir,
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // P2.8 A1, H2, O9 V8: where the task's changes are, and "Bring back now" while they wait in the private copy.
 function BringBack({
   line: shown,
@@ -201,12 +381,14 @@ function BringBack({
   store,
   chatId,
   taskId,
+  pressed,
 }: {
   line: BringBackLine;
   kept: boolean;
   store: AppStore;
   chatId: string;
   taskId: string;
+  pressed: RefObject<boolean>;
 }) {
   const folder = useAppState(
     store,
@@ -216,12 +398,36 @@ function BringBack({
   const busy = useAppState(store, (s) => s.bringBackBusy[chatId] === true);
   const error = useAppState(store, (s) => s.bringBackErrors[chatId]);
   const refused = useAppState(store, (s) => s.bringBackRefused[chatId]);
+  useEffect(() => {
+    if (refused !== undefined || error !== undefined) {
+      pressed.current = false;
+    }
+  }, [refused, error, pressed]);
   const line: BringBackLine = kept ? { state: "notBrought" } : shown;
   if (line.state === "brought") {
+    return <Brought line={line} folder={folder} />;
+  }
+  if (line.state === "clashBelow") {
     return (
-      <div className="task-bring-back">
-        {BRING_BACK_COPY.brought(folder, line.branch)}
-      </div>
+      <div className="task-bring-back held">{BRING_BACK_COPY.clashBelow}</div>
+    );
+  }
+  if (line.state === "clash") {
+    return (
+      <>
+        <Clash
+          line={line}
+          folder={folder}
+          store={store}
+          chatId={chatId}
+          disabled={!connected || busy}
+          onPress={() => {
+            pressed.current = true;
+            void store.bringBack(chatId, line.clashes);
+          }}
+        />
+        {error !== undefined && <div className="task-error">{error}</div>}
+      </>
     );
   }
   const refusal =
@@ -254,6 +460,11 @@ function BringBack({
           ))}
         </ul>
       )}
+      {line.state === "held" && line.reason === "pathConflict" && (
+        <p>
+          <Escaped text={pathConflictCopy(line.paths, line.detail)} />
+        </p>
+      )}
       {line.state === "held" && line.savedTo !== null && (
         <p>{BRING_BACK_COPY.savedTo(line.savedTo)}</p>
       )}
@@ -262,6 +473,7 @@ function BringBack({
           kind="primary"
           disabled={!connected || busy}
           onClick={() => {
+            pressed.current = true;
             void store.bringBack(chatId);
           }}
         >

@@ -32,6 +32,8 @@ export function atOf(item: DisplayRow): string | undefined {
       return item.group.at;
     case "closing":
       return item.at;
+    case "helped":
+      return undefined;
   }
 }
 

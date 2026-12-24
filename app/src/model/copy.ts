@@ -1,5 +1,7 @@
 // What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
 import type { AutoDegraded } from "../generated/AutoDegraded";
+import type { BringBackClash } from "../generated/BringBackClash";
+import type { BringBackClashKind } from "../generated/BringBackClashKind";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatMode } from "../generated/ChatMode";
 import type { ConfigProblemKind } from "../generated/ConfigProblemKind";
@@ -648,6 +650,20 @@ export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
   return by === "user" ? "Marked done" : "Task finished";
 }
 
+// The folded line of a task with nothing left to look at (P2.6 T1).
+export function finishedLine(
+  by: TaskClosedBy,
+  files: number,
+  checked: boolean,
+): string {
+  const title = by === "user" ? "Marked done" : "Finished";
+  if (files === 0) {
+    return title;
+  }
+  const unchecked = checked ? [] : [TASK_COPY.noChecks];
+  return [title, filesCopy(files), ...unchecked].join(" · ");
+}
+
 export function filesCopy(n: number): string {
   return `${String(n)} ${n === 1 ? "file" : "files"} changed`;
 }
@@ -679,6 +695,7 @@ export function flagsCopy(flags: TaskFlag[]): string {
 
 export const TASK_COPY = {
   noChecks: "No checks ran",
+  commit: "Commit",
   markDone: "Mark done",
   close: "Close task",
   discard: "Discard",
@@ -1012,6 +1029,14 @@ export const BRING_BACK_COPY = {
   stillCant: "Still can't bring these changes back.",
   held: (folder: string, reason: string) =>
     `Couldn't bring this task's changes into ${folder}: ${reason}. They're safe in the private copy.`,
+  nothingWritten: (folder: string, kept: number) =>
+    `Nothing was written to ${folder}.${kept === 0 ? "" : ` You kept your own version of ${countedFiles(kept)}.`}`,
+  kept: (n: number) =>
+    `You kept your own version of ${countedFiles(n)}. svapna's checks didn't run with ${n === 1 ? "it" : "them"}.`,
+  replaced: (n: number, until: string | null, dir: string) =>
+    `Your versions of ${countedFiles(n)} are kept${until === null ? "" : ` until ${until}`} in ${dir}.`,
+  clashBelow:
+    "Not brought back yet. Choose a version of the clashing files under the last finished task.",
   notBrought: "Not brought back",
   notBroughtYet: "Not brought back yet",
   bringBackNow: "Bring back now",
@@ -1021,7 +1046,50 @@ export const BRING_BACK_COPY = {
     "You can also bring them back yourself with the commands in the workspace details.",
 };
 
+function countedFiles(n: number): string {
+  return `${String(n)} ${n === 1 ? "file" : "files"}`;
+}
+
+const CLASH_WHY: Record<BringBackClashKind, string> = {
+  exists: "Already in your folder, with different content",
+  changed: "You changed it since svapna last saw it",
+  deleted: "You deleted it",
+};
+
+// Issue 304 A1 to A6.
+export const CLASH_COPY = {
+  title: (clashes: number, total: number, folder: string) => {
+    const what =
+      total === 1
+        ? `The changed file clashes with a file in ${folder}.`
+        : clashes === 1
+          ? `1 of ${String(total)} files clashes with a file in ${folder}.`
+          : `${String(clashes)} of ${String(total)} files clash with files in ${folder}.`;
+    return `${what} Which version do you want?`;
+  },
+  why: ({ kind, theirs }: BringBackClash) =>
+    theirs === null ? "You changed it, but svapna deleted it" : CLASH_WHY[kind],
+  mine: "Keep mine",
+  svapna: "Use svapna's",
+  all: (n: number) => `All ${String(n)} files`,
+  more: (n: number) => `Show ${String(n)} more`,
+  keptFor: "Your version of a replaced file is kept for 30 days.",
+  first: "Choose a version for each file first.",
+  again: (paths: readonly string[]) =>
+    paths.length === 1
+      ? `${paths[0] ?? ""} changed again. Choose once more.`
+      : `${countedFiles(paths.length)} changed again. Choose once more.`,
+  press: (writes: number, ready: boolean) =>
+    writes > 0
+      ? `Bring back ${countedFiles(writes)}`
+      : ready
+        ? "Keep mine for all"
+        : "Bring back now",
+};
+
 const HELD_REASON_COPY: Record<BringBackHeldReason, string> = {
+  clash: "some of its files clash with files in the folder",
+  pathConflict: "these files are in the way",
   changedSince: "these files changed since svapna last saw them",
   addedExists:
     "this task created these files, but files with the same names are already in the folder, and svapna won't overwrite them",
@@ -1054,15 +1122,32 @@ export function refusedCopy(
   reason: BringBackHeldReason,
   folder: string,
   heldBefore: boolean,
-): string {
+): string | null {
   const what = REFUSED_WHAT[reason](folder);
-  return heldBefore ? `${BRING_BACK_COPY.stillCant} ${what}` : what;
+  const still = heldBefore ? BRING_BACK_COPY.stillCant : null;
+  return [still, what].filter((s) => s !== null).join(" ") || null;
+}
+
+// Issue 304 C3: what to do about a path that no choice settles.
+export function pathConflictCopy(
+  paths: readonly string[],
+  detail: string | null,
+): string {
+  const these = paths.length === 1 ? (paths[0] ?? "") : "these files";
+  return detail === null
+    ? `Rename or move ${these} in your folder, then try again.`
+    : `Make ${these} ${paths.length === 1 ? "an ordinary file" : "ordinary files"} on this PC, then try again.`;
 }
 
 const TRY_AGAIN =
   "Try again. If it fails again, use the commands in the workspace details.";
 
-const REFUSED_WHAT: Record<BringBackHeldReason, (folder: string) => string> = {
+const REFUSED_WHAT: Record<
+  BringBackHeldReason,
+  (folder: string) => string | null
+> = {
+  clash: () => null,
+  pathConflict: () => null,
   addedExists: (folder) =>
     `Move or rename the files listed above in ${folder}, then press Bring back now again.`,
   changedSince: () =>
@@ -1084,7 +1169,8 @@ export function heldReasonCopy(
   detail: string | null,
 ): string {
   const text = HELD_REASON_COPY[reason];
-  return reason === "checkoutNotReady" && detail !== null
+  return (reason === "checkoutNotReady" || reason === "pathConflict") &&
+    detail !== null
     ? `${text}: ${detail}`
     : text;
 }
@@ -1095,6 +1181,10 @@ export function bringBackErrorCopy(e: unknown): string {
       return "svapna is busy with this chat. Stop the answer first, then try again.";
     case "noTaskToBringBack":
       return "Every finished task is already brought back.";
+    case "keepNeedsAll":
+      return "Finish or close the open task first.";
+    case "badChoice":
+      return "The change is different now. Choose the versions again.";
     case "readOnly":
       return "This chat can only read, so there is nothing to bring back.";
     default:

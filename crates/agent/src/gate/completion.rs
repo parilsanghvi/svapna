@@ -197,10 +197,12 @@ impl CompletionQuota for NoUserQuota {
     }
 }
 
-/// The messages of `task_id` the user wrote, oldest first, pasted text kept (O5 I2).
+/// The messages of `task_id` the user wrote, oldest first, pasted text kept (O5 I2), after those of the tasks just before it that only answered (P2.5 AO6).
 #[derive(Debug, Default)]
 struct TaskMessages {
-    in_task: bool,
+    task: Option<String>,
+    carried: bool,
+    past: bool,
     open: bool,
     pending: Vec<Vec<CompletionSpan>>,
     messages: Vec<Vec<CompletionSpan>>,
@@ -208,17 +210,27 @@ struct TaskMessages {
 
 impl TaskMessages {
     fn apply(&mut self, record: &Map<String, Value>, task_id: &str) {
+        if self.past {
+            return;
+        }
         let text = |key: &str| record.get(key).and_then(Value::as_str);
         match text("type") {
             Some("taskState") => {
-                self.in_task = text("taskId") == Some(task_id);
-                self.open = text("state") == Some("running");
-                if self.in_task {
-                    self.messages.append(&mut self.pending);
-                } else {
-                    self.pending.clear();
+                if self.task.as_deref() != text("taskId") {
+                    if self.task.as_deref() == Some(task_id) {
+                        self.past = true;
+                        return;
+                    }
+                    if !self.carried {
+                        self.messages.clear();
+                    }
+                    self.carried = false;
+                    self.task = text("taskId").map(str::to_owned);
                 }
+                self.open = text("state") == Some("running");
+                self.messages.append(&mut self.pending);
             }
+            Some("taskFinished") => self.carried = text("by") == Some("harness"),
             Some("userMessage")
                 if text(crate::records::AUTHOR_FIELD).is_none_or(|a| a == "user") =>
             {
@@ -230,10 +242,10 @@ impl TaskMessages {
                     return;
                 };
                 let message = spans.into_iter().map(span).collect();
-                match (self.open, self.in_task) {
-                    (true, true) => self.messages.push(message),
-                    (true, false) => {}
-                    (false, _) => self.pending.push(message),
+                if self.open {
+                    self.messages.push(message);
+                } else {
+                    self.pending.push(message);
                 }
             }
             _ => {}
@@ -261,6 +273,9 @@ fn task_messages(
         found.apply(&record, task_id);
         ControlFlow::Continue(())
     })?;
+    if found.task.as_deref() != Some(task_id) {
+        return Ok(Vec::new());
+    }
     Ok(found.messages)
 }
 

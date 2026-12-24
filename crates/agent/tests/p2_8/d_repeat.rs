@@ -34,7 +34,7 @@ fn ref_cs(label: &str) -> W {
     user_a(&w);
     w.task(T1, "done", edit_a3);
     let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!((h.reason, h.repeat), (R::ChangedSince, false));
+    assert_eq!((h.reason, h.repeat), (R::Clash, false));
     assert_eq!(h.paths, s(&["src/a.txt"]));
     w
 }
@@ -54,7 +54,7 @@ fn t41_identical_click_is_not_stored() {
     let tasks = w.tasks();
     for _ in 0..2 {
         let h = click(&w);
-        assert_eq!((h.reason, h.task_ids.clone()), (R::ChangedSince, s(&[T1])));
+        assert_eq!((h.reason, h.task_ids.clone()), (R::Clash, s(&[T1])));
         assert!(h.repeat, "R1.1: nothing stored");
         assert!(
             BringOutcome::Held(h.clone()).event().is_none(),
@@ -101,9 +101,9 @@ fn t42_two_paths() {
     assert_eq!(count(&w, "bringBackHeld"), 3);
 }
 
-/// T-P2.8-43 a, e: a changed reason is stored; A, B, A stores all three.
+/// T-P2.8-43 a, e: a hold on other files is stored; A, B, A stores all three.
 #[test]
-fn t43_changed_reason_stored() {
+fn t43_changed_files_stored() {
     let w = world("t43");
     user_a(&w);
     w.task(T1, "done", |c| {
@@ -111,18 +111,35 @@ fn t43_changed_reason_stored() {
         put(c, "src/new.txt", "new\n");
     });
     let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!(h.reason, R::ChangedSince);
+    assert_eq!(h.reason, R::Clash);
     restore_a(&w);
     put(&w.lab.repo, "src/new.txt", "mine\n");
     let h = click(&w);
-    assert_eq!((h.reason, h.repeat), (R::AddedExists, false));
+    assert_eq!((h.reason, h.repeat), (R::Clash, false));
     assert_eq!(h.paths, s(&["src/new.txt"]));
     assert!(click(&w).repeat);
     std::fs::remove_file(w.co("src/new.txt")).expect("rm");
     user_a(&w);
     let h = click(&w);
-    assert_eq!((h.reason, h.repeat), (R::ChangedSince, false));
+    assert_eq!((h.reason, h.repeat), (R::Clash, false));
     assert_eq!(count(&w, "bringBackHeld"), 3);
+}
+
+/// T-P2.8-43 b: a changed reason for the same files is stored.
+#[test]
+fn t43_changed_reason_stored() {
+    let w = world("t43b");
+    put(&w.lab.repo, "sub/d.txt", "user\n");
+    w.task(T1, "done", |c| {
+        put(c, "sub/d.txt", "d task\n");
+    });
+    assert_eq!(held(w.bring(BringTrigger::Closed(T1))).reason, R::Clash);
+    std::fs::rename(w.co("sub"), w.lab.base().join("sub-away")).expect("move");
+    junction(&w.co("sub"), &w.out.join("sub"));
+    let h = click(&w);
+    assert_eq!((h.reason, h.repeat), (R::Link, false));
+    assert_eq!(h.paths, s(&["sub/d.txt"]));
+    assert_eq!(count(&w, "bringBackHeld"), 2);
 }
 
 /// T-P2.8-44: a refusal carrying `savedTo` is stored every time, though its other fields repeat.
@@ -206,7 +223,7 @@ fn t45_restat_refusal_stored() {
     let pre = held(w.bring(BringTrigger::Closed(T1)));
     assert_eq!(
         (pre.reason, pre.paths.clone()),
-        (R::ChangedSince, s(&["src/b.txt"]))
+        (R::Clash, s(&["src/b.txt"]))
     );
     put(&w.lab.repo, "src/b.txt", numbered("b", 10));
     let hook = json!({
@@ -246,7 +263,7 @@ fn t46_different_set_stored() {
     assert_eq!((h3.reason, h3.repeat), (R::EarlierNotBroughtBack, false));
     let h = click(&w);
     assert_eq!(h.task_ids, s(&[T1, T2, T3]));
-    assert_eq!((h.reason, h.repeat), (R::ChangedSince, false));
+    assert_eq!((h.reason, h.repeat), (R::Clash, false));
     assert!(click(&w).repeat);
     assert_eq!(count(&w, "bringBackHeld"), 4);
 }

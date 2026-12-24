@@ -37,7 +37,7 @@ import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
-import { TaskNotice } from "./memory/Helped";
+import { Helped, TaskNotice } from "./memory/Helped";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
@@ -193,12 +193,14 @@ function BlockedLine({
 const RowView = memo(function RowView({
   row,
   live,
+  afterAnswer,
   copy,
   chatId,
   store,
 }: {
   row: Row;
   live: boolean;
+  afterAnswer: boolean;
   copy: boolean;
   chatId: string;
   store: AppStore;
@@ -207,7 +209,7 @@ const RowView = memo(function RowView({
     case "user":
       return (
         <>
-          {row.startsTask && <hr className="task-start" />}
+          {row.startsTask && !afterAnswer && <hr className="task-start" />}
           <div className="row user">
             <RowTime at={row.at} />
             <div className="bubble">
@@ -565,7 +567,8 @@ export function ChatRows({
       return undefined;
     }
     const at = items.findIndex(
-      (d) => d.kind === "row" && d.row.id === place.row,
+      (d) =>
+        (d.kind === "row" || d.kind === "helped") && d.row.id === place.row,
     );
     if (at < 0) {
       store.placed();
@@ -649,6 +652,18 @@ export function ChatRows({
                   store={store}
                 />
               );
+            } else if (shown.kind === "helped") {
+              content = (
+                <div className="row task-divider quiet-end">
+                  <Helped
+                    store={store}
+                    chatId={chatId}
+                    row={shown.row.id}
+                    memories={shown.row.memories}
+                    more={shown.row.memoriesMore}
+                  />
+                </div>
+              );
             } else {
               const row = shown.row;
               const live =
@@ -659,6 +674,7 @@ export function ChatRows({
                 <RowView
                   row={row}
                   live={live}
+                  afterAnswer={shown.afterAnswer === true}
                   copy={!inRun.has(row.id)}
                   chatId={chatId}
                   store={store}

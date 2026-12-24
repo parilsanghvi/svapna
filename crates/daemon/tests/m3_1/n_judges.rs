@@ -158,7 +158,7 @@ async fn t45_in_a_read_only_chat() {
         w.tt.push(turn(parts, "STOP"));
     }
     w.tt.push(say("ok"));
-    let events = ended(&w, &mut c, &chat, "waiting").await;
+    let events = ended(&w, &mut c, &chat, "finished").await;
     assert_eq!(kinds(&events, "initGitOffered"), 0);
     assert_eq!(kinds(&events, "permissionAsked"), 0);
     let got = results(&w, &chat);

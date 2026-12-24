@@ -223,7 +223,7 @@ async fn the_connection_closes_during_the_wait() {
     assert_eq!(w.starts(&chat).len(), 1);
     assert_eq!(w.sm(&chat)["state"], "ok");
     let last = w.d().messages(&chat).pop().expect("records");
-    assert_eq!(last["state"], "waiting", "{last}");
+    assert_eq!(last["state"], "finished", "{last}");
     w.stop().await;
 }
 

@@ -155,6 +155,10 @@ async fn t20_no_task_actions() {
     l.d.tt.push_all([rf("README.md"), held(pr(&pv()), &g)]);
     let (chat, _) = ob(&mut c, &l.w.repo).await;
     requested(&l, 2).await;
+    until(120, "the second message's start stored", || {
+        of(&l.d.messages(&chat), "messageStarted").len() == 2
+    })
+    .await;
     no_task_action(&l, &mut c, &chat, "running").await;
     open(&g);
     ended(&l.d, &chat).await;

@@ -20,7 +20,7 @@ async fn t41_finish_with_prompts() {
         let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
         d.tt.push(calls(&[ed("src/a.txt", "a2", "A2"), finish("x")]));
         if answer_with == "deny" {
-            d.tt.push(say("ok"));
+            d.tt.push(cut_off("ok"));
         }
         let ev = run_with(&d, &mut c, &chat, always(answer_with)).await;
         let t = task_of(&ev);

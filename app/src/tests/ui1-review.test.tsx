@@ -70,6 +70,8 @@ const TONES: Record<string, Tone> = {
   open: "strong",
 };
 const TICK = "[check]";
+const CLOSED = "[chevron-right]";
+const OPENED = "[chevron-down]";
 const JUDGE = COPY.G10[1];
 const AGENT = COPY.V4;
 
@@ -498,32 +500,36 @@ describe("U1-15 added and removed lines keep their signs (CO4)", () => {
 
 describe("U1-20 the tick (RV3)", () => {
   const passed = finished({});
+  test("kept by the user: a tick", async () => {
+    await openC3([...START, passed, reviewCard(), ANSWERED("keep")]);
+    expect(title()).toBe(`${TICK} Task finished`);
+  });
+
   test.each<[string, string, ChatEvent[]]>([
-    ["brought back", "Task finished", [passed, BROUGHT]],
-    [
-      "kept by the user",
-      "Task finished",
-      [passed, reviewCard(), ANSWERED("keep")],
-    ],
+    ["brought back", "Finished · 2 files changed", [passed, BROUGHT]],
     [
       "no changes, no checks",
-      "Task finished",
+      "Finished",
       [finished(null, { filesChanged: 0, commit: null })],
     ],
     [
       "marked done by the user and brought back",
-      "Marked done",
+      "Marked done · 2 files changed",
       [finished({}, { by: "user" }), BROUGHT],
     ],
     [
       "passed after 2 failed runs, brought back",
-      "Task finished",
+      "Finished · 2 files changed",
       [finished({ failedRuns: 2 }), BROUGHT],
     ],
-  ])("%s: a tick", async (_, words, events) => {
-    await openC3([...START, ...events]);
-    expect(title()).toBe(`${TICK} ${words}`);
-  });
+  ])(
+    "%s: one folded line with no tick (P2.6 T1a)",
+    async (_, words, events) => {
+      await openC3([...START, ...events]);
+      expect(title()).toBe(`${CLOSED} ${words}`);
+      expect(faceOf(divider())).toBe(`${CLOSED} ${words}`);
+    },
+  );
 
   test.each<[string, string, ChatEvent[]]>([
     [
@@ -582,18 +588,19 @@ describe("U1-20 the tick (RV3)", () => {
 });
 
 describe("U1-21 the tick follows the live state (RV3)", () => {
-  const steps: [ChatEvent, boolean][] = [
-    [finished({}), false],
-    [reviewCard(), false],
-    [ANSWERED("bringBack"), false],
-    [HELD("changedSince"), false],
-    [BROUGHT, true],
+  const PLAIN = "Task finished";
+  const steps: [ChatEvent, string][] = [
+    [finished({}), PLAIN],
+    [reviewCard(), PLAIN],
+    [ANSWERED("bringBack"), PLAIN],
+    [HELD("changedSince"), PLAIN],
+    [BROUGHT, `${OPENED} Finished · 2 files changed`],
   ];
 
-  async function follow(s: Setup9, list: [ChatEvent, boolean][]) {
-    for (const [event, tick] of list) {
+  async function follow(s: Setup9, list: [ChatEvent, string][]) {
+    for (const [event, words] of list) {
       await tell(s, event);
-      expect(title().startsWith(TICK), event.type).toBe(tick);
+      expect(title(), event.type).toBe(words);
     }
   }
 
@@ -601,16 +608,16 @@ describe("U1-21 the tick follows the live state (RV3)", () => {
     await follow(await openC3(START), steps);
     next();
     await openC3([...START, ...steps.map(([e]) => e)]);
-    expect(title()).toBe(`${TICK} Task finished`);
+    expect(title()).toBe(`${CLOSED} Finished · 2 files changed`);
   });
 
   test("kept, then a Bring back that is held, then brought back", async () => {
     await follow(await openC3(START), [
-      [finished({}), false],
-      [reviewCard(), false],
-      [ANSWERED("keep"), true],
-      [HELD("changedSince"), false],
-      [BROUGHT, true],
+      [finished({}), PLAIN],
+      [reviewCard(), PLAIN],
+      [ANSWERED("keep"), `${TICK} ${PLAIN}`],
+      [HELD("changedSince"), PLAIN],
+      [BROUGHT, `${OPENED} Finished · 2 files changed`],
     ]);
   });
 });

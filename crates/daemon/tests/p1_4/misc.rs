@@ -48,7 +48,7 @@ async fn t142_sender_disconnects() {
     let stored = d.messages(&chat);
     assert_eq!(
         stored.last().map(|r| r["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     let mut c2 = d.client().await;
     let got = c2.call("chat.get", json!({ "chatId": chat })).await;
@@ -198,7 +198,7 @@ async fn t153_store_failure() {
     assert_eq!(ev[0].1["type"], "userMessage", "{ev:#?}");
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 

@@ -49,7 +49,7 @@
 
   The words don't change. In the opened list (G11), a check's line follows the same table by its own result. "No checks ran" and "after 2 failed runs" aren't results: they stay muted and don't count for RV3.
 - **RV2 git's header lines** (amends O9 V4). A file's header runs from a line that starts `diff --git ` at column 0, or from the text's start, to that file's first `@@` line. In a header, lines that start `diff --git `, `index `, `--- ` or `+++ ` are hidden. Every other header line stays, such as `old mode`, `new mode`, `new file mode` and `rename from`: they are changes. If hiding would leave a file with no line at all, all its lines show. Header lines keep O9 V4's plain look, never CO4's. No line of a hunk is ever hidden.
-- **RV3 The tick** (amends P2.6's UI fix round U7). A divider shows "✓" only when all three hold; otherwise the title stands alone:
+- **RV3 The tick** (since P2.6 T1a, a settled task is a folded line without a tick; amends P2.6's UI fix round U7). A divider shows "✓" only when all three hold; otherwise the title stands alone:
   - its title isn't "Closed as abandoned";
   - no result on its strip is in RV1's lower two rows;
   - its changes are where they belong: brought back, kept in the private copy by the user, or there were none. So no tick shows beside "Waiting for your review below", "Not brought back yet", "Not brought back", or a held or failed Bring back (P2.8).

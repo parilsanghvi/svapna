@@ -32,7 +32,7 @@ use tokio::io::AsyncWriteExt as _;
 
 use h::Opts;
 use perf_common::{
-    Raw, Seed, flags, new_chat, obj, replay, seed, stable_messages, start, task_state, user,
+    Raw, Seed, flags, new_chat, obj, repaired_messages, replay, seed, start, task_state, user,
 };
 
 // T-PERF-50
@@ -283,6 +283,8 @@ fn event_variants() -> Vec<Value> {
         json!({ "type": "taskDiscarded", "taskId": "t2", "filesDiscarded": 1, "flags": [] }),
         json!({ "type": "taskBroughtBack", "taskIds": ["t1"], "paths": ["a.txt"], "branch": "main" }),
         json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "changedSince", "paths": ["a.txt"], "detail": "d", "savedTo": "s" }),
+        json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "clash", "paths": ["a.txt"], "clashes": [{ "path": "a.txt", "kind": "changed", "mine": "1f", "theirs": null }], "total": 2, "others": 1 }),
+        json!({ "type": "taskBroughtBack", "taskIds": ["t1"], "paths": ["a.txt"], "branch": "main", "kept": ["b.txt"], "replaced": ["a.txt"], "backupDir": "d", "backupUntil": "2026-12-10T10:30:00.000Z", "nothingWritten": true }),
         json!({ "type": "textDelta", "messageId": m, "partIndex": 0, "text": "x".repeat(1_000_000) }),
         json!({ "type": "taskState", "taskId": "t1", "state": "waiting" }),
     ]
@@ -328,7 +330,7 @@ async fn perf55_replay_lines_equal_the_old_serialization_for_every_event_kind() 
         .append_message_quiet(&id, &tail)
         .expect("tail");
     let d = start(seed_home, &Opts::no_resume());
-    let stored = stable_messages(&d, id.as_str()).await;
+    let stored = repaired_messages(&d, id.as_str()).await;
     let want: Vec<(u64, Value)> = stored
         .iter()
         .filter_map(|r| Some((r["seq"].as_u64()?, expected_event(r)?)))

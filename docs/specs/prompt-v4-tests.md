@@ -10,6 +10,8 @@ Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-…\`) were read for t
 
 **Since 24 Dec it is version 8** (`a5-judge-eval.md` D24: three classes' meanings). T-PV-01 and T-PV-15 expect 8. T-PV-02 builds the class lines from the shipped table, so it follows the new meanings; T-O0P-02 checks that only those three lines changed.
 
+**Since P2.5 AO5 (24 Dec) the prompt is version 9.** T-PV-01 and T-PV-15 expect 9; PV3 lost "including when you have answered their question" and is followed by AO5's bullet, and PT1 opens with AO5's words.
+
 Case ids are T-PV-01 to T-PV-18. "Pending Qn" points to the questions at the end; each case tests the default written there.
 
 ## Conventions

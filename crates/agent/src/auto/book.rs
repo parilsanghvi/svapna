@@ -56,6 +56,8 @@ pub struct TaskBook {
 pub struct AutoBook {
     task: Option<String>,
     open: bool,
+    /// The task closed after only answering, so the next one keeps its state (P2.5 AO6).
+    carried: bool,
     pending: Vec<UserMessage>,
     /// The chat's pins, oldest first (S5).
     pub pins: Vec<ScriptPin>,
@@ -144,7 +146,10 @@ impl AutoBook {
                 };
                 if self.task.as_deref() != Some(task) {
                     self.task = Some(task.to_owned());
-                    self.current = TaskBook::default();
+                    if !self.carried {
+                        self.current = TaskBook::default();
+                    }
+                    self.carried = false;
                 }
                 self.current.messages.append(&mut self.pending);
                 self.open = text(record, "state") == Some("running");
@@ -158,6 +163,7 @@ impl AutoBook {
                     }
                 }
             }
+            "taskFinished" => self.carried = text(record, "by") == Some("harness"),
             "permissionAsked" => self.asked(record),
             "permissionAnswered" => self.answered(record),
             "autoVerdict" => self.verdict(record),

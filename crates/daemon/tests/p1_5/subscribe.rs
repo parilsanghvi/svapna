@@ -116,7 +116,7 @@ async fn t14_subscribe_races_production() {
         let sender = d.collect(&mut a, &chat).await;
         assert_eq!(
             sender.last().map(|e| e.1["state"].clone()),
-            Some(json!("waiting"))
+            Some(json!("finished"))
         );
     }
 }
@@ -405,7 +405,7 @@ async fn t72_slow_client_events() {
             let Some(e) = fast.chat_event(&fast_chat, Duration::from_secs(30)).await else {
                 break;
             };
-            let end = e["event"]["type"] == "taskState" && e["event"]["state"] == "waiting";
+            let end = e["event"]["type"] == "taskState" && e["event"]["state"] == "finished";
             got.push(e);
             if end {
                 break;

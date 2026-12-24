@@ -296,7 +296,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-42 No toggle** (FL3) [V]
 - Rows: `filesChanged: 0`; an older record with 3 files and no `files`; "Changes discarded (4 files)".
-- Expect: today's text, no button. "0 files changed" opens no empty list.
+- Expect: today's text, no button. With `filesChanged: 0` the task is P2.6 T1a's folded line: opened, it has "0 files changed", no button for it and no empty list.
 
 **U2-43 Beside the rest of the divider** [V]
 - Setup: a divider with a check strip, usage and judge reasons, all opened with the files, and a review card for the same task.

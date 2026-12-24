@@ -8,6 +8,8 @@ Case ids are T-O0P-01 to T-O0P-22.
 
 **Since 24 Dec the prompt is version 8**: v7 with the meanings of three classes changed, as `a5-judge-eval.md` D24 changed the class table (Publishing, Sending local data out, Shared systems). T-O0P-01, 16 and 17 expect 8 (a task opened under 7 keeps 7). T-O0P-02 puts v7's three lines back, then takes the Memory bullet out, before it compares, so nothing else changed. T-O0P-04 checks 7,697 stored bytes and an estimate of 2,562 as well as v7's 7,328 and v6's 7,035.
 
+**Since P2.5 AO5 (24 Dec) the prompt is version 9**: v8 plus two changes. The first "Finishing a task" sentence is shorter, a bullet about questions follows it, and `finish_task`'s description and `summary` changed with it. T-O0P-01, 16 and 17 now expect 9, T-O0P-02 and 03 undo those two changes before they compare, T-O0P-04 checks 8,056 stored bytes and an estimate of 2,682 as well as v8's 7,697 bytes, and T-O0P-08 and 09 the new texts.
+
 ## Conventions
 
 | Tag | Meaning | Runs in |
