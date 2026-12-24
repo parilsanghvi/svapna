@@ -225,6 +225,8 @@ Test-E2e 'T-P1.6-42' 'a long chat mounts at most 60 rows; the idle app uses near
         if ($n -gt 60) { "$n rows mounted at scrollTop $top" }
         if ($top -eq 0) { $first = Get-Rows $run; if (($first[0..1] -join '|') -cne 'hi|t1') { "the first rows are '$($first[0..1] -join "', '")', not 'hi', 't1'" } }
     }
+    # A blinking caret alone costs WebView2 about 0.3 s of CPU in 30 s, which is not the app's.
+    Exec $run 'document.activeElement.blur(); return true' | Out-Null
     Start-Sleep -Seconds 5
     $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
     $ids = New-Object System.Collections.Generic.HashSet[int]
