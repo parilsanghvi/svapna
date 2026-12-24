@@ -275,7 +275,7 @@ These build M4's DI rules (P-S15, P-S18).
 
   Nothing is ever saved again by itself, and the user's text is never replaced without a press.
 - **FM8 While saving** the fields are locked and the button reads FM-12. A save can take over 30 seconds (M4 WR3). Leaving the page is fine: the answer goes to the draft, and FM-13 or the error is announced.
-  **A save that fails while its form isn't open** also shows FM-13b (Paril, 24 Dec). "Fails" is any answer but success, or FM9 finding that it wasn't saved (FM-18b's case). FM9's "can't tell" case (FM-18) shows none, since "Not saved" could be false.
+  **A save that fails while its form isn't open** also shows FM-13b (Paril, 24 Dec). "Fails" is any answer but success, or FM9 finding that it wasn't saved (FM-18b's case). FM9's "can't tell" case (FM-18) shows none, since "Not saved" could be false (Paril, 24 Dec).
   - FM-13b stands at the top of every memory page (a list, a memory's page, another form, the held and not-working pages), on its own line under Back at the left edge, and under LD-10 when both show, in the page's ordinary text colour. It never stands on that draft's own form.
   - One line for each such draft, in the order the failures arrived, oldest first. The form's heading (FM-1 or LN-1, its title the one the draft started from, quoted as the heading quotes it) is a link to the form. The link's accessible name starts with "Not saved:".
   - A line goes when its form is opened, when the draft is saved or discarded, and when the user goes from a memory page to a page that isn't Memory while the line is on screen.
