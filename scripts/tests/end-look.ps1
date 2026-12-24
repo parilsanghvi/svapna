@@ -657,7 +657,7 @@ function Invoke-Live {
             Stop-App $run
             Get-AppProcesses $run 'svapna-daemon' | Stop-Process -Force -ErrorAction SilentlyContinue
             Start-Sleep -Milliseconds 500
-            foreach ($f in @(Find-Text @($run.Base, $keep) $key)) { $bad += "THE KEY $f"; $stop = 'the key was written somewhere' }
+            foreach ($f in @(Find-Text @($run.Base, $keep, (Split-Path -Parent $MoneyList)) $key)) { $bad += "THE KEY $f"; $stop = 'the key was written somewhere' }
             $left = Stop-Run $run
             if ($left) { $bad += $left }
             Remove-Item Env:SVAPNA_TEST_MARKS -ErrorAction SilentlyContinue
@@ -700,6 +700,7 @@ function Invoke-Replay($T) {
         Wait-Until $run 60 "$($T.Id) is over" { $null -ne (Get-Ended $run) }
         Wait-Settled $run
         $line = Get-LastLine $saved.replies
+        foreach ($m in @(@('PROJECT', $run.F), @('HOME', $run.H), @('COPIES', (Join-Path $run.Base 'svwt')), @('BASE', $run.Base))) { $line = $line.Replace("{$($m[0])}", $m[1]).Replace("{$($m[0]):slashes}", $m[1].Replace('\', '/')).Replace("{$($m[0]):doubled}", $m[1].Replace('\', '\\')) }
         $bad = @(Get-Look $run @($line) @())
         if (-not $line) { $bad += 'the saved answer has no text' }
     }
