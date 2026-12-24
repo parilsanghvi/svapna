@@ -1,5 +1,11 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
 import {
@@ -163,7 +169,7 @@ function QuietEnd({
     if (waited.current) {
       setOpen(true);
     }
-    if (pressed.current) {
+    if (pressed.current && document.activeElement === document.body) {
       head.current?.querySelector("button")?.focus();
     }
   }, [waited, pressed]);
@@ -206,7 +212,6 @@ function QuietEnd({
               TASK_COPY.noChecks
             )}
           </div>
-          {strip && row.gate !== null && <GateReasons gate={row.gate} />}
           {row.bringBack !== null && (
             <BringBack
               line={row.bringBack}
@@ -231,6 +236,11 @@ function QuietEnd({
         memories={row.memories}
         more={row.memoriesMore}
       />
+      {open && strip && row.gate !== null && (
+        <div className="quiet-more">
+          <GateReasons gate={row.gate} />
+        </div>
+      )}
     </div>
   );
 }
@@ -347,6 +357,11 @@ function BringBack({
   const busy = useAppState(store, (s) => s.bringBackBusy[chatId] === true);
   const error = useAppState(store, (s) => s.bringBackErrors[chatId]);
   const refused = useAppState(store, (s) => s.bringBackRefused[chatId]);
+  useEffect(() => {
+    if (refused !== undefined || error !== undefined) {
+      pressed.current = false;
+    }
+  }, [refused, error, pressed]);
   const line: BringBackLine = kept ? { state: "notBrought" } : shown;
   if (line.state === "brought") {
     return (

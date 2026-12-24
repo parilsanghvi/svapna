@@ -555,6 +555,11 @@ input[type="checkbox"] {
   width: 100%;
 }
 
+.quiet-line .fold {
+  width: 100%;
+  font-size: inherit;
+}
+
 .memory-change .fold {
   min-height: 0;
   padding-bottom: 0;
@@ -1866,11 +1871,6 @@ hr.task-start {
   flex: 1;
   min-width: 0;
   font-weight: inherit;
-}
-
-.quiet-line .fold {
-  width: 100%;
-  font-size: inherit;
 }
 
 .quiet-more {
