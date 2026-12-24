@@ -7,115 +7,82 @@ permissions:
 jobs:
   look:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 55
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history, so ci.ps1 can diff against the PR base commit
-          # (C24.1).
-          fetch-depth: 0
 
-      # pnpm version from "packageManager" in app/package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: app/package.json
 
-      # Newest Node LTS at its latest patch (C23).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.13.1
           package-manager-cache: false
 
-      # Installs the toolchain named in rust-toolchain.toml.
       - name: Install Rust toolchain
         run: rustup toolchain install
 
-      - name: Find the pnpm store
-        id: pnpm-store
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $path = "$(pnpm --dir app store path)".Trim()
-          if ($LASTEXITCODE -ne 0 -or -not $path) { throw "pnpm store path failed (exit code $LASTEXITCODE)." }
-          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$path`n")
-
-      - name: Restore the pnpm store
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
-          restore-keys: |
-            pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-
-            pnpm-store-windows-2025-vs2026-
-
-      - name: Restore the cargo registry
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-          key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: |
-            cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-
-            cargo-registry-windows-2025-vs2026-
-
-      # C24.4a: same toolchain and cargo config, the same lockfile preferred; cargo rebuilds what changed.
-      - name: Restore the target folder
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target/
-          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: |
-            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-
-            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
-
-      - name: The driver that fits WebView2
+      # EL16: the machine's own driver when it fits WebView2, else the one of the same version from Microsoft, signature checked.
+      - name: Find the driver that fits WebView2
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
-          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
-          if ($v -notmatch '^\d+(\.\d+){3}$') { throw "WebView2's version is '$v'" }
-          $d = Join-Path $env:RUNNER_TEMP 'edgedriver'; New-Item -ItemType Directory $d | Out-Null
-          Invoke-WebRequest -UseBasicParsing "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile "$d\d.zip"
-          Expand-Archive "$d\d.zip" "$d\x"
-          $sig = Get-AuthenticodeSignature "$d\x\msedgedriver.exe"
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
-          & "$d\x\msedgedriver.exe" --version
-          "LOOK_DRIVER=$d\x\msedgedriver.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue | Out-String | Write-Host
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
-          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host "screen $($_.Bounds)" }
-      - name: Build
+          $version = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          if ($version -notmatch '^\d+(\.\d+){3}$') { throw "WebView2's version reads '$version'." }
+          $driver = Join-Path "$env:EDGEWEBDRIVER" 'msedgedriver.exe'
+          if (-not (Test-Path -LiteralPath $driver) -or (Get-Item -LiteralPath $driver).VersionInfo.ProductVersion -ne $version) {
+            $dir = Join-Path $env:RUNNER_TEMP 'edgedriver'
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$dir\driver.zip"
+            Expand-Archive -LiteralPath "$dir\driver.zip" -DestinationPath "$dir\files"
+            $driver = "$dir\files\msedgedriver.exe"
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $driver
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "The driver's signature is $($signature.Status), signed by '$($signature.SignerCertificate.Subject)'." }
+          Write-Host "WebView2 $version, driver $driver"
+          "LOOK_DRIVER=$driver" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+
+      - name: Build the driver, the stand-in and the app
         shell: powershell
         run: |
-          $ErrorActionPreference = 'Continue'
-          $out = Join-Path $env:RUNNER_TEMP 'look'; New-Item -ItemType Directory -Force $out | Out-Null
-          $t = Get-Date
-          cargo install tauri-driver --version 2.1.0 --locked --root (Join-Path $out 'driver'); if ($LASTEXITCODE) { exit 1 }
-          Write-Host "driver built: $((Get-Date) - $t)"; $t = Get-Date
-          $lines = cargo test -p svapna-daemon --test crash_stand_in --no-run --locked --message-format=json; if ($LASTEXITCODE) { exit 1 }
+          $out = Join-Path $env:RUNNER_TEMP 'look'; New-Item -ItemType Directory -Path $out | Out-Null
+          cargo install tauri-driver --version 2.1.0 --locked --root "$out\driver"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $lines = cargo test -p svapna-daemon --test crash_stand_in --no-run --locked --message-format=json; if ($LASTEXITCODE -ne 0) { exit 1 }
           $exe = @($lines | Where-Object { $_ -match '"executable":"[^"]*crash_stand_in' } | ForEach-Object { ($_ | ConvertFrom-Json).executable })[-1]
-          Copy-Item $exe (Join-Path $out 'stand-in.exe')
-          Write-Host "stand-in built: $((Get-Date) - $t)"; $t = Get-Date
-          pnpm --dir app install --frozen-lockfile; if ($LASTEXITCODE) { exit 1 }
-          pnpm --dir app exec tauri build --debug --no-bundle --features test-seam -- --locked; if ($LASTEXITCODE) { exit 1 }
-          Copy-Item target/debug/svapna-app.exe $out
-          Write-Host "app built: $((Get-Date) - $t)"
-      - name: Look
+          Copy-Item -LiteralPath $exe -Destination "$out\stand-in.exe" -ErrorAction Stop
+          pnpm --dir app install --frozen-lockfile; if ($LASTEXITCODE -ne 0) { exit 1 }
+          pnpm --dir app exec tauri build --debug --no-bundle --features test-seam -- --locked; if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item -LiteralPath target\debug\svapna-app.exe -Destination $out -ErrorAction Stop
+
+      # This machine runs everything as administrator, and there WebView2 takes the driver's port only from a machine-wide policy (EL16).
+      - name: Let the driver reach the app on this machine
         shell: powershell
         run: |
-          $o = Join-Path $env:RUNNER_TEMP 'look'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/look-limited.ps1 -O $o -Driver $env:LOOK_DRIVER
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a machine GitHub hosts.' }
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force -Path $key | Out-Null
+          New-ItemProperty -Force -Path $key -Name 'svapna-app.exe' -Value '--remote-debugging-port=0' | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Look at every ending
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\end-look.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER -Pictures "$out\pictures" -Truth "$out\truth" -AllPlants
+          exit $LASTEXITCODE
+
       - name: Keep the pictures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: look
           path: |
-            ${{ runner.temp }}/look/pics-*
-            ${{ runner.temp }}/look/diag
-            ${{ runner.temp }}/look/truth-*
+            ${{ runner.temp }}/look/pictures
+            ${{ runner.temp }}/look/truth
           if-no-files-found: ignore
-          retention-days: 3
+          retention-days: 14
+
