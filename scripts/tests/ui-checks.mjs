@@ -166,9 +166,12 @@ const drawn = (page) =>
       }),
   );
 
-// The rules of one look: BC3, BC4 and BC8.
-function look({ names, narrow, columns }) {
+const SCROLLED = [".rows", ".settings-body", ".settings-scroll"];
+
+// The rules of one look: BC3, BC4 and BC8; `away` holds the controls that scroll and aren't seen from here.
+function look({ names, narrow, columns, scrolled }) {
   const wrong = window.fits();
+  const away = {};
   const shown = document.querySelector(".sidebar") !== null;
   if (shown === narrow) {
     wrong.push(`the sidebar is ${shown ? "shown" : "hidden"} at this size`);
@@ -183,7 +186,12 @@ function look({ names, narrow, columns }) {
     const el = name.startsWith(".")
       ? document.querySelector(name)
       : window.byName(name, front);
-    wrong.push(...window.seen(el, name));
+    const unseen = window.seen(el, name);
+    if (unseen.length > 0 && (!el || el.closest(scrolled.join()))) {
+      away[name] = unseen;
+    } else {
+      wrong.push(...unseen);
+    }
   }
   for (const { column, parts, bar } of columns) {
     if (document.querySelector(column) !== null) {
@@ -191,7 +199,7 @@ function look({ names, narrow, columns }) {
       wrong.push(...window.oneColumn({ column, parts: there, bar }));
     }
   }
-  return wrong;
+  return { wrong, away };
 }
 
 // One worker's browser profile: kept between loads, so that the page's script is parsed once; `wrong` is the list of the load now running.
@@ -276,24 +284,35 @@ const throughLooks = (run, state, load) => async (page, wrong) => {
   for (const [width, height, times] of load.looks) {
     const size = `${width}x${height}${times === 1 ? "" : " doubled"}`;
     await page.setViewportSize({ width, height });
-    for (const [scheme, top] of [
-      ["light", 0],
-      ["light", 1e7],
-      ["dark", 1e7],
-      ["dark", 0],
+    let before = {};
+    for (const [scheme, top, second] of [
+      ["light", 0, false],
+      ["light", 1e7, true],
+      ["dark", 1e7, false],
+      ["dark", 0, true],
     ]) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.evaluate(
-        ([px, to]) => {
+        ([px, to, scrolled]) => {
           document.documentElement.style.fontSize = `${px}px`;
-          for (const s of [".rows", ".settings-body", ".settings-scroll"]) {
+          for (const s of scrolled) {
             document.querySelector(s)?.scrollTo(0, to);
           }
         },
-        [base * times, top],
+        [base * times, top, SCROLLED],
       );
       await drawn(page);
-      const found = await page.evaluate(look, { ...names, columns });
+      const { wrong: found, away } = await page.evaluate(look, {
+        ...names,
+        columns,
+        scrolled: SCROLLED,
+      });
+      if (second) {
+        for (const [name, unseen] of Object.entries(away)) {
+          found.push(...(name in before ? unseen : []));
+        }
+      }
+      before = away;
       const failed = found.length > 0;
       if (failed || (top > 0 && !load.narrow && width === 1000)) {
         const name = failed ? `-${size.replace(" ", "-")}-FAILED` : "";
@@ -429,7 +448,10 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       only: { type: "string", default: "" },
-      out: { type: "string", default: join(tmpdir(), "svapna-ui-checks") },
+      out: {
+        type: "string",
+        default: join(process.env.RUNNER_TEMP ?? tmpdir(), "svapna-ui-checks"),
+      },
     },
   });
   const dir = mkdtempSync(join(tmpdir(), "svapna-preview-"));

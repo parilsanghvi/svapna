@@ -195,7 +195,7 @@ jobs:
 
       # UI-4 BC5: the browser checks' shots, kept for a person to look at, also when the step fails.
       - name: Keep the browser checks' shots
-        if: ${{ !cancelled() && steps.full.outcome != 'skipped' }}
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-checks
