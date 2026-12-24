@@ -74,6 +74,7 @@ Test agent, 6 Dec. Source: `E:\svapna-scratch\perf-spec\perf-speed.md` (Z0.1 to 
 - Expected: the spy and the grandchild each report being in the job (`IsProcessInJob`) from their first report; both die when the job closes; the spy inherits only its standard handles (as T-P2.3-29). Repeat 20 times.
 
 **T-PERF-12 A failed assign or resume leaves no process**
+- Replaced on 24 Dec 2026 ([issue 280](i280-process-starts-tests.md)): a process is created inside its jobs, so there is no assign or resume step. Row a is now PS-T7 (a full job refuses the start); row b is gone.
 - Covers: Z1.1. [I] `perf_spawn.rs`.
 - Rows: a. assign fails: a job already at `JOB_OBJECT_LIMIT_ACTIVE_PROCESS` = 1 (or the coder's fault seam, Q2). b. resume fails: fault seam (Q2).
 - Expected: an error is returned; the spy wrote no report (it never ran); no process with the spy's image runs 1 s later; the job's accounting shows no live process. 20 repeats leave no handle growth (heavy, [OD]).
@@ -202,7 +203,7 @@ Written from Z3.1 to Z3.7 with Paril's call 1: call 3 is always `rev-list --igno
 ## Questions (each case tests the default)
 
 - **Q1** A seam for the git that runs `--exec-path` (and for the registry values), so a test can supply SPY. Default: `ShellLocatorInputs` gains the git path or a lazy exec-path source; `from_system` fills it.
-- **Q2** A fault seam for assign and resume failures in `spawn_in_job`. Default: a test-only hook; if the caller passes the job, row 12 a uses the process-limit job.
+- **Q2** (gone with T-PERF-12's rows, 24 Dec 2026) A fault seam for assign and resume failures in `spawn_in_job`. Default: a test-only hook; if the caller passes the job, row 12 a uses the process-limit job.
 - **Q3** `bring_back` held or nothing to bring: `ok` or `error`? Default `ok`; `error` only when the operation returns an error.
 - **Q4** A missing git exe: is the failed start one `git_calls`? Default: yes, one per attempt.
 - **Q5** 16 c: main's outcome is recorded as GOLD first; the PR must match it.

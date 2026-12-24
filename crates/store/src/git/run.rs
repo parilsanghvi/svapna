@@ -5,12 +5,12 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use svapna_winsys::command::{JobChild, JobCommand, Stdio};
 use svapna_winsys::job::{KillOnCloseJob, Waited, spawn_in_job, wait_for_exit};
 
 use super::checkout_guard;
@@ -294,7 +294,7 @@ impl Inner {
         })
     }
 
-    fn apply(&self, cmd: &mut Command) {
+    fn apply(&self, cmd: &mut JobCommand) {
         let mut path = self.folders.clone();
         if let Some(rest) = std::env::var_os("PATH").filter(|p| !p.is_empty()) {
             path.push(";");
@@ -339,8 +339,8 @@ impl From<Stopped> for GitFail {
 }
 
 /// `exe` with every inherited `GIT_*` cleared.
-pub(super) fn clean_command(exe: &Path) -> Command {
-    let mut cmd = Command::new(exe);
+pub(super) fn clean_command(exe: &Path) -> JobCommand {
+    let mut cmd = JobCommand::new(exe);
     for (name, _) in std::env::vars_os() {
         if name
             .to_string_lossy()
@@ -354,7 +354,7 @@ pub(super) fn clean_command(exe: &Path) -> Command {
 }
 
 /// Starts a git process in its own kill-on-close job and counts it.
-pub(super) fn start(cmd: &mut Command) -> io::Result<(Child, KillOnCloseJob)> {
+pub(super) fn start(cmd: &mut JobCommand) -> io::Result<(JobChild, KillOnCloseJob)> {
     STARTS.with(|n| n.set(n.get() + 1));
     spawn_in_job(cmd)
 }
@@ -381,14 +381,14 @@ fn read_all(
 
 /// Runs a prepared command to its end or its first limit, killing its whole tree at a limit; stdin and stdout are the caller's unless `input` is given.
 pub(super) fn run_to_end(
-    cmd: &mut Command,
+    cmd: &mut JobCommand,
     input: Option<Vec<u8>>,
     limits: &Limits<'_>,
 ) -> Result<Out, Stopped> {
     if input.is_some() {
-        cmd.stdin(Stdio::piped());
+        cmd.stdin(Stdio::Piped);
     }
-    cmd.stderr(Stdio::piped());
+    cmd.stderr(Stdio::Piped);
     let (mut child, job) = start(cmd).map_err(Stopped::NotStarted)?;
     let over = Arc::new(AtomicBool::new(false));
     let caps = limits.caps;
@@ -406,7 +406,7 @@ pub(super) fn run_to_end(
         })
     });
     let deadline = Instant::now() + limits.timeout;
-    let waited = wait_for_exit(&mut child, deadline, || {
+    let waited = wait_for_exit(&child, deadline, || {
         over.load(Ordering::SeqCst) || limits.cancel.is_some_and(Cancel::is_cancelled)
     });
     let ended = match waited {
@@ -501,7 +501,7 @@ impl Git {
         self
     }
 
-    fn command(&self, at: At<'_>, call: &Call<'_>) -> Command {
+    fn command(&self, at: At<'_>, call: &Call<'_>) -> JobCommand {
         let mut cmd = clean_command(&self.exe);
         if let Some(inner) = &self.inner {
             inner.apply(&mut cmd);
@@ -625,12 +625,12 @@ impl Git {
         })?;
         let mut cmd = self.command(at, &call);
         match call.stdin {
-            Some(file) => cmd.stdin(Stdio::from(File::open(file).map_err(GitFail::Io)?)),
-            None => cmd.stdin(Stdio::null()),
+            Some(file) => cmd.stdin(Stdio::File(File::open(file).map_err(GitFail::Io)?)),
+            None => cmd.stdin(Stdio::Null),
         };
         match call.stdout {
-            Some(file) => cmd.stdout(Stdio::from(File::create(file).map_err(GitFail::Io)?)),
-            None => cmd.stdout(Stdio::piped()),
+            Some(file) => cmd.stdout(Stdio::File(File::create(file).map_err(GitFail::Io)?)),
+            None => cmd.stdout(Stdio::Piped),
         };
         let limits = Limits {
             timeout: call.timeout,

@@ -606,6 +606,7 @@ impl D {
                 stored.has(seq),
                 "N3: event {seq} {event} was sent before it was stored"
             );
+            stored.same_time(seq, &n);
             let end = event["type"] == "taskState" && event["state"] != "running";
             out.push((seq, event));
             if end {
@@ -662,6 +663,7 @@ impl D {
                 stored.has(seq),
                 "N3: event {seq} {event} was sent before it was stored"
             );
+            stored.same_time(seq, &n);
             let end = event["type"] == "taskState" && event["state"] != "running";
             let asked = matches!(
                 event["type"].as_str(),
@@ -698,7 +700,7 @@ impl D {
 struct StoredSeqs {
     path: PathBuf,
     offset: u64,
-    seqs: std::collections::HashSet<u64>,
+    seqs: std::collections::HashMap<u64, Option<Value>>,
 }
 
 impl StoredSeqs {
@@ -706,15 +708,22 @@ impl StoredSeqs {
         Self {
             path,
             offset: 0,
-            seqs: std::collections::HashSet::new(),
+            seqs: std::collections::HashMap::new(),
         }
     }
 
     fn has(&mut self, seq: u64) -> bool {
-        if !self.seqs.contains(&seq) {
+        if !self.seqs.contains_key(&seq) {
             self.read_on();
         }
-        self.seqs.contains(&seq)
+        self.seqs.contains_key(&seq)
+    }
+
+    /// UI-2 TM1: `note` carries its record's `storedAt`, or neither has one.
+    #[track_caller]
+    fn same_time(&self, seq: u64, note: &Value) {
+        let stored = self.seqs.get(&seq).and_then(Option::as_ref);
+        assert_eq!(note.get("storedAt"), stored, "TM1: event {seq}: {note}");
     }
 
     fn read_on(&mut self) {
@@ -738,7 +747,7 @@ impl StoredSeqs {
             if let Ok(v) = serde_json::from_slice::<Value>(line)
                 && let Some(seq) = v["seq"].as_u64()
             {
-                self.seqs.insert(seq);
+                self.seqs.insert(seq, v.get("storedAt").cloned());
             }
         }
         self.offset += end as u64 + 1;
@@ -912,11 +921,12 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("reviewCard", &["riskyPaths"]),
 ];
 
-/// A stored record as its event: `v`, `seq` and stored-only fields removed.
+/// A stored record as its event: `v`, `seq`, `storedAt` and stored-only fields removed.
 pub fn as_event(record: &Value) -> Value {
     let mut r = record.as_object().cloned().unwrap_or_default();
     r.remove("v");
     r.remove("seq");
+    r.remove("storedAt");
     let kind = r
         .get("type")
         .and_then(Value::as_str)

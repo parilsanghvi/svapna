@@ -1,4 +1,4 @@
-//! The M1 spy git: alone it does nothing; copied as `git.exe` beside a `spy.json`, it logs each call, follows that file's rules and runs the real git.
+//! The M1 spy git: alone it does nothing; copied as `git.exe` beside a `spy.json`, it logs each call, follows that file's rules and runs the real git; beside a `git.cmd`, it runs that.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -28,6 +28,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let dir = exe.parent().map_or_else(PathBuf::new, Path::to_path_buf);
+    let script = dir.join("git.cmd");
+    if script.exists() {
+        return run_script(&script);
+    }
     let config: Value = std::fs::read(dir.join("spy.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -39,6 +43,20 @@ fn main() -> ExitCode {
         args,
     };
     spy.run()
+}
+
+/// Runs the batch file as Rust starts one, with this process's arguments, streams and environment, and exits with its code.
+fn run_script(script: &Path) -> ExitCode {
+    let ran = Command::new(script)
+        .args(std::env::args_os().skip(1))
+        .status();
+    match ran {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => {
+            eprintln!("{}: {e}", script.display());
+            ExitCode::from(127)
+        }
+    }
 }
 
 struct Spy {

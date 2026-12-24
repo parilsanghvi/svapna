@@ -224,7 +224,7 @@ export function App({ store }: { store: AppStore }) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const view = useAppState(store, (s) =>
     s.mainView.kind === "chat"
-      ? `chat:${s.openChatId ?? ""}`
+      ? `chat:${s.openChatId ?? ""}:${String(s.composerFocus)}`
       : s.mainView.kind === "memory"
         ? `memory:${String(visitOf(s.memory)?.key)}`
         : `${s.mainView.kind}:${s.mainView.projectId}`,

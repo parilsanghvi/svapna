@@ -143,14 +143,14 @@ export function useSidebarFrame(view: string): SidebarFrame {
     };
   }, [over]);
 
-  // The rest of a double click on the layer, or of a held key, never lands on what the sidebar covered.
+  // The rest of a double click that opened or closed the sidebar, or of a held key, never lands on what lies there now.
   useEffect(() => {
-    let onLayer = false;
+    let wasOver = false;
     let pressed: EventTarget | null = null;
     const onMouse = (e: MouseEvent) => {
       if (e.detail <= 1) {
-        onLayer = e.target !== null && e.target === layer.current;
-      } else if (onLayer) {
+        wasOver = before.current.over;
+      } else if (before.current.over !== wasOver) {
         e.preventDefault();
         e.stopPropagation();
       }

@@ -118,8 +118,9 @@ fn t58_no_new_process_launcher() {
         "crates/agent/src/shell/find.rs",
         "crates/store/src/git.rs",
         "crates/store/src/git/run.rs",
+        "crates/winsys/src/command.rs",
+        "crates/winsys/src/create.rs",
         "crates/winsys/src/job.rs",
-        "crates/winsys/src/launch.rs",
         "crates/winsys/src/process.rs",
     ];
     assert_eq!(

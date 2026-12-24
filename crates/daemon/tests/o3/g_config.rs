@@ -517,7 +517,7 @@ async fn n1_the_repo_cannot_change_what_runs() {
     g.audit(&chat, &ev);
 }
 
-/// T-O3-86 (D1, D2, P1.4 M5, M6): the gate's events are stored and sent alike, `gateStarted`'s stored-only fields never leave, and a check's output is only in the log and the agent's result.
+/// T-O3-86 (D1, D2, P1.4 M5, M6, UI-2 GC4): the gate's events are stored and sent alike, `gateStarted`'s stored-only fields never leave, and a check's output is only in the log, the agent's result and, for the check that failed, `gateFinished`.
 #[tokio::test]
 async fn t86_the_stored_only_fields() {
     let g = G::new("t86");
@@ -544,12 +544,19 @@ async fn t86_the_stored_only_fields() {
     let holds =
         |r: &&Value| r.to_string().contains("FAIL-OUT") || r.to_string().contains("PASS-OUT");
     let held: Vec<&Value> = messages.iter().chain(&tasks).filter(holds).collect();
-    assert_eq!(held.len(), 1, "{held:#?}");
-    assert_eq!(held[0]["name"], "finish_task");
-    assert!(
-        !sent.contains("FAIL-OUT") && !sent.contains("PASS-OUT"),
-        "S1"
-    );
+    assert_eq!(held.len(), 2, "{held:#?}");
+    assert_eq!(held[0]["type"], "gateFinished");
+    assert_eq!(held[0]["failedOutput"], json!({ "text": "FAIL-OUT" }));
+    assert_eq!(held[1]["name"], "finish_task");
+    assert!(!sent.contains("PASS-OUT"), "S1");
+    let replayed = got["result"]["events"]
+        .as_array()
+        .expect("events")
+        .iter()
+        .filter(|e| e.to_string().contains("FAIL-OUT"))
+        .map(|e| word(&e["event"]["type"]))
+        .collect::<Vec<_>>();
+    assert_eq!(replayed, ["gateFinished"], "GC4");
 }
 
 /// T-O3-90 (P7, P1.4 T2): after a held config a client that connects later sees the chat idle with its task open.

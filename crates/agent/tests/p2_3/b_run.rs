@@ -8,6 +8,7 @@ use svapna_agent::shell::{
     CommandRefusal, LEFTOVERS_NOTE, LOSSY_NOTE, MAX_COMMAND_LINE, Shell, check_command,
 };
 use svapna_policy::ShellKind;
+use svapna_winsys::command::{JobCommand, Stdio};
 
 use crate::h::{self, Lab, Opts};
 
@@ -1177,13 +1178,9 @@ fn t30_concurrent_spawn_does_not_inherit() {
     std::thread::scope(|s| {
         s.spawn(|| {
             while !done.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = svapna_winsys::job::spawn_in_job(
-                    std::process::Command::new(&git)
-                        .args(["hash-object", "--stdin"])
-                        .stdin(std::process::Stdio::piped())
-                        .stdout(std::process::Stdio::null()),
-                )
-                .map(|(mut child, job)| {
+                let mut cmd = JobCommand::new(&git);
+                cmd.args(["hash-object", "--stdin"]).stdin(Stdio::Piped);
+                let _ = svapna_winsys::job::spawn_in_job(&cmd).map(|(mut child, job)| {
                     std::thread::sleep(Duration::from_millis(3000));
                     drop(child.stdin.take());
                     let _ = child.wait();

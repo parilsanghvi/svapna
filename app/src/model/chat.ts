@@ -5,6 +5,10 @@ import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
+import type { GateChange } from "../generated/GateChange";
+import type { GateCheck } from "../generated/GateCheck";
+import type { GateLayer } from "../generated/GateLayer";
+import type { GateOutput } from "../generated/GateOutput";
 import type { GatePlan } from "../generated/GatePlan";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
@@ -32,7 +36,10 @@ import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
 
-export type Row =
+// `at` is when it was stored, or when an answer began; absent for older events (UI-2 TM1).
+export type Row = RowBody & { at?: string };
+
+type RowBody =
   | {
       kind: "user";
       id: string;
@@ -54,6 +61,7 @@ export type Row =
       callId: string;
       name: string;
       args: Record<string, JsonValue | undefined>;
+      label: string | null;
       display: string | null;
       outcome: ToolResultOutcome | null;
       resultSeq: number | null;
@@ -82,6 +90,7 @@ export type Row =
       taskId: string;
       failedRuns: number;
       plan: GatePlan | null;
+      failure: GateFailure | null;
       status: "waiting" | "over" | GateCardAnswer;
     }
   | {
@@ -91,6 +100,8 @@ export type Row =
       closedAs: TaskClosedAs;
       commit: string | null;
       filesChanged: number;
+      files: GateChange[];
+      filesMore: number;
       flags: TaskFlag[];
       taskId: string;
       bringBack: BringBackLine | null;
@@ -110,6 +121,15 @@ export type Row =
     }
   | ReviewCardRow
   | AskRow;
+
+// UI-2 GC3, GC4: what failed in a task's latest failed run; `layer` and `check` are null when the run's layers don't have them.
+export interface GateFailure {
+  taskId: string;
+  name: string | null;
+  layer: GateLayer | null;
+  check: GateCheck | null;
+  output: GateOutput | null;
+}
 
 // O9 V1: a review card, replaced by a newer one when nobody answered it.
 export interface ReviewCardRow {
@@ -192,6 +212,8 @@ export interface ChatView {
   deleted: boolean;
   modeChanges: { seq: number; mode: ChatMode }[];
   gate: { run: number; progress: GateProgress | null } | null;
+  failure: GateFailure | null;
+  answerBegan: { messageId: string; at: string } | null;
   review: string | null;
 }
 
@@ -214,6 +236,8 @@ export function emptyView(chatId: string): ChatView {
     deleted: false,
     modeChanges: [],
     gate: null,
+    failure: null,
+    answerBegan: null,
     review: null,
   };
 }
@@ -273,8 +297,51 @@ function endCards(view: ChatView, taskId: string | null): ChatView {
     : view;
 }
 
-// Applies one event already known to be the next seq (S4).
+function failureOf(
+  event: Extract<ChatEvent, { type: "gateFinished" }>,
+): GateFailure {
+  const kind = event.failed?.layer;
+  const name = event.failed?.name ?? null;
+  const layer = event.layers.find((l) => l.layer === kind) ?? null;
+  const named = layer?.checks.filter((c) => c.name === name) ?? [];
+  return {
+    taskId: event.taskId,
+    name,
+    layer,
+    check: named.find((c) => c.result !== "passed") ?? named[0] ?? null,
+    output: event.failedOutput ?? null,
+  };
+}
+
+// Applies one event already known to be the next seq (S4), giving a row it starts the time it was stored.
 export function applyEvent(
+  view: ChatView,
+  seq: number,
+  event: ChatEvent,
+  now: number,
+  storedAt?: string | null,
+): ChatView {
+  const next = applyBody(view, seq, event, now);
+  const row = next.rows[view.rows.length];
+  const at =
+    event.type === "textDelta"
+      ? view.answerBegan?.messageId === event.messageId
+        ? view.answerBegan.at
+        : null
+      : storedAt;
+  if (event.type === "messageStarted") {
+    return {
+      ...next,
+      answerBegan:
+        typeof at === "string" ? { messageId: event.messageId, at } : null,
+    };
+  }
+  return row === undefined || typeof at !== "string"
+    ? next
+    : { ...next, rows: [...next.rows.slice(0, -1), { ...row, at }] };
+}
+
+function applyBody(
   view: ChatView,
   seq: number,
   event: ChatEvent,
@@ -337,6 +404,7 @@ export function applyEvent(
         callId: event.callId,
         name: event.name,
         args: event.args,
+        label: event.label ?? null,
         display: null,
         outcome: null,
         resultSeq: null,
@@ -351,6 +419,7 @@ export function applyEvent(
           callId: event.callId,
           name: event.name,
           args: {},
+          label: null,
           display: event.display,
           outcome: event.outcome,
           resultSeq: seq,
@@ -445,6 +514,8 @@ export function applyEvent(
           closedAs: event.closedAs,
           commit,
           filesChanged: event.filesChanged,
+          files: event.files ?? [],
+          filesMore: event.filesMore ?? 0,
           flags: event.flags,
           taskId: event.taskId,
           bringBack:
@@ -635,7 +706,11 @@ export function applyEvent(
           }
         : v;
     case "gateFinished":
-      return { ...v, gate: null };
+      return {
+        ...v,
+        gate: null,
+        failure: event.result === "failed" ? failureOf(event) : v.failure,
+      };
     case "gateCard":
       return push(v, `g:${event.cardId}`, {
         kind: "gateCard",
@@ -644,6 +719,7 @@ export function applyEvent(
         taskId: event.taskId,
         failedRuns: event.failedRuns,
         plan: event.plan ?? null,
+        failure: v.failure?.taskId === event.taskId ? v.failure : null,
         status: "waiting",
       });
     case "gateCardAnswered":
@@ -838,6 +914,16 @@ export function waitingGate(view: ChatView | undefined): GateCardRow | null {
     ? view.rows.findLast((r) => r.kind === "gateCard" && r.status === "waiting")
     : undefined;
   return row?.kind === "gateCard" ? row : null;
+}
+
+// P2.6 P7, UI-2 GC2: the card Ctrl+J brings into view: a permission first, then the newest.
+export function firstWaiting(view: ChatView | undefined): Row | null {
+  const ask = liveAsk(view);
+  if (ask !== null || view === undefined) {
+    return ask;
+  }
+  const cards = [waitingGate(view), pendingReview(view)];
+  return view.rows.findLast((row) => cards.some((c) => c === row)) ?? null;
 }
 
 const MID_RUN: ReadonlySet<Row["kind"]> = new Set([

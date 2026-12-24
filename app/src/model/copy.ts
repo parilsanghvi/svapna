@@ -21,6 +21,7 @@ import type { TaskClosedAs } from "../generated/TaskClosedAs";
 import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
 import { isRelayError, reasonOf } from "../relay/types";
+import type { GateFailure } from "./chat";
 
 export function connectErrorCopy(kind: string): string {
   switch (kind) {
@@ -581,18 +582,27 @@ function figures(u: {
   inputTokens: number | null;
   cachedInputTokens: number | null;
   outputTokens: number | null;
+  unknownCalls?: number | null;
 }): string {
   const calls = u.calls === 1 ? "1 call" : `${String(u.calls)} calls`;
   return `${calls} · ${tokens(u.inputTokens)} in (${tokens(u.cachedInputTokens)} cached) · ${tokens(u.outputTokens)} out`;
 }
 
+// UI-2 US3: absent when every call has its counts.
+function uncounted(n: number | null | undefined): string {
+  return n == null
+    ? ""
+    : ` · ${n === 1 ? "1 call" : `${String(n)} calls`} without counts`;
+}
+
 export const USAGE_COPY = {
   toggle: "Usage",
-  agent: (u: Parameters<typeof figures>[0]) => `Agent: ${figures(u)}`,
+  agent: (u: Parameters<typeof figures>[0]) =>
+    `Agent: ${figures(u)}${uncounted(u.unknownCalls)}`,
   judge: (u: Parameters<typeof figures>[0] & { escalations: number }) =>
-    `Judge: ${figures(u)} · ${String(u.escalations)} sent to the second check`,
+    `Judge: ${figures(u)} · ${String(u.escalations)} sent to the second check${uncounted(u.unknownCalls)}`,
   completionJudge: (u: Parameters<typeof figures>[0]) =>
-    `Completion judge: ${figures(u)}`,
+    `Completion judge: ${figures(u)}${uncounted(u.unknownCalls)}`,
 };
 
 export const SCRIPT_COPY = {
@@ -640,6 +650,10 @@ export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
 
 export function filesCopy(n: number): string {
   return `${String(n)} ${n === 1 ? "file" : "files"} changed`;
+}
+
+export function moreFilesCopy(n: number): string {
+  return `and ${String(n)} more`;
 }
 
 const FLAG_COPY: Partial<Record<string, string>> = {
@@ -692,6 +706,8 @@ export const GATE_COPY = {
   unknown: "A check svapna can't describe ran",
   changed: "Changed by the checks",
   judgeSays: "The completion judge says:",
+  output: "The end of its output:",
+  outputCut: "Earlier output isn't shown.",
   userEdit: "You changed this project's checks while this task was open.",
 };
 
@@ -835,6 +851,16 @@ export function gateCheckCopy(c: GateCheck): string {
       ? `${String(seconds)} s`
       : `${String(Math.floor(seconds / 60))} min ${String(seconds % 60)} s`;
   return `${result} · ${took}`;
+}
+
+// UI-2 GC3: the failing check as G11 words it, its name alone when the run's layers don't have it, or the judge's G10 item.
+export function gateFailureCopy(f: GateFailure): string | null {
+  if (f.layer?.layer === "completion") {
+    return gateLayerCopy(f.layer);
+  }
+  return f.name !== null && f.check !== null
+    ? `${f.name} · ${gateCheckCopy(f.check)}`
+    : f.name;
 }
 
 // P2.8 A1, H2: the divider's line for where a finished task's changes are.

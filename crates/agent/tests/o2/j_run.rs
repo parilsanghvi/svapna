@@ -141,7 +141,7 @@ fn bare_record(outcome: &str, reason: &str, view: &ProjectConfigView) -> Value {
 fn trimmed(record: &Value) -> Value {
     let mut record = record.clone();
     let fields = record.as_object_mut().expect("object");
-    for name in ["v", "seq", "at", "time", "ts"] {
+    for name in ["v", "seq", "storedAt", "at", "time", "ts"] {
         fields.remove(name);
     }
     record

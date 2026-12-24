@@ -339,7 +339,7 @@ pub(crate) fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
 }
 
 /// `\\?\C:\x` to `C:\x` and `\\?\UNC\server\share` to `\\server\share`; anything else unchanged.
-fn strip_verbatim(raw: &str) -> String {
+pub(crate) fn strip_verbatim(raw: &str) -> String {
     if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
     } else if let Some(rest) = raw.strip_prefix(r"\\?\") {

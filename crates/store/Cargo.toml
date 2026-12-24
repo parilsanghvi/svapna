@@ -27,7 +27,7 @@ tracing = "0.1.44"
 # The store's own tests use the test-only accessors.
 svapna-store = { path = ".", features = ["test-support"] }
 
-# M1 tests: a copy of this binary named git.exe logs each guarded git call, then runs the real git (test-only).
+# M1 tests: a copy of this binary named git.exe logs each guarded git call, then runs the real git, or runs the git.cmd beside it (test-only).
 [[test]]
 name = "m1_spy"
 harness = false

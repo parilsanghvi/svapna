@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use svapna_winsys::command::{JobCommand, Stdio};
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
@@ -183,7 +183,7 @@ impl Git {
             local_data::log_stop();
             return Err(GitError::NotLocal);
         }
-        let mut cmd = Command::new(&self.exe);
+        let mut cmd = JobCommand::new(&self.exe);
         for (name, _) in std::env::vars_os() {
             if name
                 .to_string_lossy()
@@ -200,19 +200,19 @@ impl Git {
         checkout_guard::apply(&mut cmd, false);
         cmd.args(args)
             .current_dir(&self.work_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Piped)
+            .stderr(Stdio::Piped);
         cmd.env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             // git's messages in English, so a refusal can be recognised.
             .env("LC_ALL", "C");
         STARTS.with(|n| n.set(n.get() + 1));
-        let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitError::Missing)?;
+        let (mut child, job) = spawn_in_job(&cmd).map_err(|_| GitError::Missing)?;
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);
         let deadline = Instant::now() + self.timeout;
-        let status = match wait_for_exit(&mut child, deadline, given_up) {
+        let status = match wait_for_exit(&child, deadline, given_up) {
             Ok(Waited::Exited(status)) => Some(status),
             Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
         };

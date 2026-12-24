@@ -43,6 +43,7 @@ async function twoChats(
         {
           ...chatInfo("n1", "idle", 0, "2026-11-30T12:00:00Z"),
           folder: String(p.folder),
+          title: null,
         },
         ...fr.chats,
       ];

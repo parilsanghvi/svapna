@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use svapna_store::{GitStatus, ProjectResolver, Resolution};
 
+use super::recorder_exe;
 use super::support::{
     Entry, Home, TempDir, capture, commit, full, git, powershell_out, read_str, real_git, repo,
     roots, s, snapshot, toplevel, write,
@@ -53,12 +54,13 @@ impl Wrap {
             s(&real_git())
         );
         write(&dir.join("git.cmd"), script);
+        recorder_exe::beside(&dir.path);
         write(&dir.join("mode.txt"), mode);
         Self { dir }
     }
 
     fn exe(&self) -> PathBuf {
-        self.dir.join("git.cmd")
+        self.dir.join("git.exe")
     }
 
     /// The logged calls' arguments.

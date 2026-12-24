@@ -16,4 +16,6 @@ mod fx;
 
 mod guard;
 mod probe;
+#[path = "../p1_2/recorder_exe.rs"]
+mod recorder_exe;
 mod statics;

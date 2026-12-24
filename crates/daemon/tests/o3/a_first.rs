@@ -26,15 +26,15 @@ async fn t41_one_passing_check_closes_the_task() {
         stored,
         [
             json!({
-                "v": 1, "seq": seq, "type": "gateStarted", "taskId": task, "run": 1, "callId": call,
+                "v": 1, "seq": seq, "storedAt": "T", "type": "gateStarted", "taskId": task, "run": 1, "callId": call,
                 "configHash": hash, "gateRetries": 2, "escalation": "ask", "startedAt": "T",
             }),
             json!({
-                "v": 1, "seq": seq + 1, "type": "gateProgress", "taskId": task, "run": 1,
+                "v": 1, "seq": seq + 1, "storedAt": "T", "type": "gateProgress", "taskId": task, "run": 1,
                 "layer": "tests", "name": "unit", "index": 1, "count": 1,
             }),
             json!({
-                "v": 1, "seq": seq + 2, "type": "gateFinished", "taskId": task, "run": 1,
+                "v": 1, "seq": seq + 2, "storedAt": "T", "type": "gateFinished", "taskId": task, "run": 1,
                 "result": "passed", "layers": [tests],
             }),
         ]

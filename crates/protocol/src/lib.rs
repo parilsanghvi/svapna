@@ -42,8 +42,8 @@ pub use gate::{
     CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
     GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
     GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind, GateLayerState,
-    GateNotRunReason, GatePathStatus, GatePlan, GateResult, GateSurface, GateSurfaceClass,
-    PromptGateCheck, TaskGate,
+    GateNotRunReason, GateOutput, GatePathStatus, GatePlan, GateResult, GateSurface,
+    GateSurfaceClass, PromptGateCheck, TaskGate,
 };
 pub use memory::{
     MEMORY_MAX_BODY_BYTES, MEMORY_MAX_CODE_REFS, MEMORY_MAX_CONFLICT_LINKS, MEMORY_MAX_EVIDENCE,
@@ -111,8 +111,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 11 since project memory (M4 WT5).
-pub const PROTOCOL_VERSION: u32 = 11;
+/// The protocol version, raised on any incompatible wire change: 12 since UI-2.
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -396,6 +396,9 @@ pub struct ChatEventParams {
     pub seq: u64,
     /// The event.
     pub event: ChatEvent,
+    /// When it was stored, RFC 3339 in UTC to the second (UI-2 TM1); absent for `textDelta` and older events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_at: Option<String>,
 }
 
 /// Where a span of a user message came from (P1).

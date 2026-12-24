@@ -144,7 +144,7 @@ impl Recorder {
             let mut stored = Vec::with_capacity(count);
             for (event, stored_only) in events {
                 let body = record_body(&event, stored_only);
-                let Some((seq, body)) = append_record(&store, &chat, body) else {
+                let Some((appended, body)) = append_record(&store, &chat, body) else {
                     break;
                 };
                 stored.push(body);
@@ -157,13 +157,13 @@ impl Recorder {
                         .is_ok();
                     sink.run_ended(&chat, ChatState::Idle);
                 }
-                sink.publish(&chat, seq, &event);
+                sink.publish(&chat, &appended, &event);
                 if written {
-                    sink.state_changed(&chat, ChatState::Idle, seq);
+                    sink.state_changed(&chat, ChatState::Idle, appended.seq);
                 }
                 if matches!(event, ChatEvent::TaskFinished { .. })
                     && let Err(e) =
-                        store.append_task(&chat, &task::mirror_with_seq(mirror.clone(), seq))
+                        store.append_task(&chat, &task::mirror_with_seq(mirror.clone(), appended.seq))
                 {
                     tracing::error!(chat = %chat, error = %e, "the finished task record could not be stored; repair completes the close");
                     break;

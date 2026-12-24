@@ -1,6 +1,6 @@
 //! The guard set every daemon git call in a user's checkout carries, defined once (I187 G, H2, H3, H5, H6, H8).
 
-use std::process::Command;
+use svapna_winsys::command::JobCommand;
 
 /// H2's environment, set after inherited `GIT_*` is cleared and before any call-specific variable.
 pub const ENV: [(&str, &str); 3] = [
@@ -38,7 +38,7 @@ pub const FILTER_BLANKS: [(&str, &str); 4] = [
 ];
 
 /// Adds H2's environment and `--no-pager`, then H3's overrides unless the call is a `git config` read (H5).
-pub fn apply(cmd: &mut Command, config_read: bool) {
+pub fn apply(cmd: &mut JobCommand, config_read: bool) {
     for (name, value) in ENV {
         cmd.env(name, value);
     }

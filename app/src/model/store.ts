@@ -310,6 +310,9 @@ export interface AppState {
   onboardingForm: OnboardingForm | null;
   settingsReturn: SettingsReturn;
   draftDeleted: boolean;
+  // UI-2 UC6: the chats whose own unused delete is unanswered.
+  leaving: Record<string, true>;
+  composerFocus: number;
   memory: MemoryState;
   chatPlace: ChatPlace | null;
 }
@@ -382,6 +385,8 @@ const initial: AppState = {
   onboardingForm: null,
   settingsReturn: "chat",
   draftDeleted: false,
+  leaving: {},
+  composerFocus: 0,
   memory: NO_MEMORY,
   chatPlace: null,
 };
@@ -413,6 +418,15 @@ function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
 // O9 V4: a file's place on a card, which may list it in more than one section.
 export function reviewFileKey(sectionId: string, path: string): string {
   return `${sectionId}\n${path}`;
+}
+
+export function sameFolder(a: string, b: string): boolean {
+  const key = (p: string) =>
+    p
+      .replace(/[\\/]+$/, "")
+      .replace(/\//g, "\\")
+      .toLowerCase();
+  return key(a) === key(b);
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -453,6 +467,12 @@ export class AppStore {
   private cardConfigFor: string | null = null;
   private draftLook: DraftLook | null = null;
   private draftLookFailed = false;
+  // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
+  private readonly held = new Map<string, () => void>();
+  private readonly sending = new Set<string>();
+  private readonly left = new Set<string>();
+  private swept = false;
+  private connectionNo = 0;
   readonly memory: MemoryPages = new MemoryPages({
     req: (method, params) => this.req<unknown>(method, params),
     connected: () => this.state.connection === "connected",
@@ -586,6 +606,8 @@ export class AppStore {
     }
     if (item.state !== "connected" && was === "connected") {
       patch.answers = this.revertUnsent();
+      patch.leaving = {};
+      this.connectionNo += 1;
     }
     this.set(patch);
     if (item.state !== "connected" && was === "connected") {
@@ -668,13 +690,16 @@ export class AppStore {
     }
     this.memory.onConnected();
     const open = this.state.openChatId;
-    if (open !== null) {
-      this.setView(open, (v) => ({
+    for (const chatId of [
+      ...(open === null ? [] : [open]),
+      ...this.held.keys(),
+    ]) {
+      this.setView(chatId, (v) => ({
         ...v,
         resubscribing: false,
         resubscribeAgain: false,
       }));
-      void this.subscribeChat(open);
+      void this.subscribeChat(chatId);
     }
   }
 
@@ -783,6 +808,13 @@ export class AppStore {
         shell: list.shell ?? null,
       });
       this.draftLookFailed = false;
+      for (const chatId of [...this.held.keys()]) {
+        this.checkHeld(chatId);
+      }
+      if (!this.swept) {
+        this.swept = true;
+        void this.sweepUnused(list.chats.map((info) => info.chatId));
+      }
     } catch {
       // The next connection or state change reloads it.
     } finally {
@@ -904,6 +936,7 @@ export class AppStore {
       pendingAskMode: p.pendingAskMode ?? null,
       pendingReviewId: p.pendingReviewId ?? null,
       pendingReviewMode: p.pendingReviewMode ?? null,
+      pendingGateCardId: p.pendingGateCardId ?? null,
       openTask: known.info.openTask && !closedByDraft,
     };
     this.noteWaiting(p.chatId, isWaiting(info));
@@ -915,6 +948,7 @@ export class AppStore {
         [p.chatId]: { info, source: "note" },
       },
     });
+    this.checkHeld(p.chatId);
     this.checkSetupCard();
   }
 
@@ -956,7 +990,7 @@ export class AppStore {
     const view = this.state.views[p.chatId];
     if (
       view === undefined ||
-      p.chatId !== this.state.openChatId ||
+      !this.follows(p.chatId) ||
       p.seq <= view.lastSeq
     ) {
       return;
@@ -968,7 +1002,7 @@ export class AppStore {
       return;
     }
     this.setView(p.chatId, (v) =>
-      applyEvent(v, p.seq, p.event, performance.now()),
+      applyEvent(v, p.seq, p.event, performance.now(), p.storedAt),
     );
     if (
       view.review !== null &&
@@ -989,6 +1023,7 @@ export class AppStore {
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
+    this.checkHeld(p.chatId);
     this.checkSetupCard();
   }
 
@@ -1012,11 +1047,7 @@ export class AppStore {
       this.draftLook.done("dropped");
     }
     const view = this.state.views[p.chatId];
-    if (
-      view === undefined ||
-      view.deleted ||
-      p.chatId !== this.state.openChatId
-    ) {
+    if (view === undefined || view.deleted || !this.follows(p.chatId)) {
       return;
     }
     if (view.resubscribing) {
@@ -1036,6 +1067,7 @@ export class AppStore {
       returned: p.returned,
       queueNotice: v.queueNotice || p.notice === "queueUnreadable",
     }));
+    this.checkHeld(p.chatId);
     this.restoreReturned(p.chatId);
   }
 
@@ -1132,10 +1164,13 @@ export class AppStore {
       if (this.draftLook?.chatId === previous) {
         this.draftLook.done("dropped");
       }
-      void this.req("chat.unsubscribe", { chatId: previous }).catch(
-        () => undefined,
-      );
     }
+    const unused = previous !== null && this.canDelete(previous);
+    if (previous !== null) {
+      this.leave(previous);
+    }
+    this.held.get(chatId)?.();
+    this.held.delete(chatId);
     const views =
       this.state.views[chatId] === undefined
         ? { ...this.state.views, [chatId]: emptyView(chatId) }
@@ -1153,6 +1188,143 @@ export class AppStore {
     if (this.state.connection === "connected") {
       void this.subscribeChat(chatId);
     }
+    if (unused) {
+      void this.deleteUnused(previous);
+    }
+  }
+
+  private follows(chatId: string): boolean {
+    return chatId === this.state.openChatId || this.held.has(chatId);
+  }
+
+  // UI-2 UC1, but for what is typed and for history still loading.
+  private hasNoMessage(chatId: string): boolean {
+    return !this.sending.has(chatId) && this.nothingSent(chatId);
+  }
+
+  private nothingSent(chatId: string): boolean {
+    const info = this.state.sidebar[chatId]?.info;
+    const view = this.state.views[chatId];
+    return (
+      info?.kind === "chat" &&
+      info.title == null &&
+      info.state !== "running" &&
+      info.state !== "interrupted" &&
+      (view === undefined ||
+        (!view.deleted &&
+          view.pending.length === 0 &&
+          view.returned.length === 0 &&
+          !view.rows.some((row) => row.kind === "user")))
+    );
+  }
+
+  private canDelete(chatId: string): boolean {
+    return (
+      this.state.connection === "connected" &&
+      this.isNewChat(chatId) &&
+      this.hasNoMessage(chatId) &&
+      this.draft(chatId).isEmpty()
+    );
+  }
+
+  // UI-2 UC7: a first message still being sent counts as typed text, since it comes back if the send fails.
+  private holdsText(chatId: string): boolean {
+    return (
+      this.nothingSent(chatId) &&
+      (this.sending.has(chatId) || !this.draft(chatId).isEmpty())
+    );
+  }
+
+  // P1.6 S5, UI-2 UC7: a chat left behind is unsubscribed, unless it is unused and holds typed text.
+  private leave(chatId: string): void {
+    if (this.holdsText(chatId)) {
+      this.held.set(
+        chatId,
+        this.draft(chatId).subscribe(() => {
+          this.checkHeld(chatId);
+        }),
+      );
+      return;
+    }
+    void this.req("chat.unsubscribe", { chatId }).catch(() => undefined);
+  }
+
+  private checkHeld(chatId: string): void {
+    const stop = this.held.get(chatId);
+    if (stop === undefined || this.holdsText(chatId)) {
+      return;
+    }
+    stop();
+    this.held.delete(chatId);
+    if (this.state.connection === "connected") {
+      void this.req("chat.unsubscribe", { chatId }).catch(() => undefined);
+    }
+  }
+
+  // UI-2 UC3, UC6: the daemon checks that the chat is unused; whatever it answers, nothing is said. False when the connection dropped.
+  private async deleteUnused(chatId: string): Promise<boolean> {
+    if (this.state.leaving[chatId] === true) {
+      return true;
+    }
+    this.left.add(chatId);
+    this.set({ leaving: { ...this.state.leaving, [chatId]: true } });
+    try {
+      const r = await this.req<ChatDeleteResult>("chat.delete", {
+        chatId,
+        ifUnused: true,
+      });
+      if (r.deleted) {
+        this.removeChat(chatId, false);
+      }
+      return true;
+    } catch (e) {
+      return relayTag(e) !== "disconnected";
+    } finally {
+      this.set({ leaving: without(this.state.leaving, chatId) });
+    }
+  }
+
+  // UI-2 UC2: the unused chats the first list shows, one after another; a dropped connection ends it.
+  private async sweepUnused(chatIds: string[]): Promise<void> {
+    const connectionNo = this.connectionNo;
+    for (const chatId of chatIds) {
+      if (this.connectionNo !== connectionNo) {
+        return;
+      }
+      if (
+        !this.left.has(chatId) &&
+        !this.follows(chatId) &&
+        this.hasNoMessage(chatId) &&
+        this.draft(chatId).isEmpty() &&
+        !(await this.deleteUnused(chatId))
+      ) {
+        return;
+      }
+    }
+  }
+
+  // UI-2 UC2: the open chat, when it is unused, in this folder, and has its copy or is getting it.
+  private staysOn(folder: string): boolean {
+    const chatId = this.state.openChatId;
+    const info = chatId === null ? undefined : this.state.sidebar[chatId]?.info;
+    if (
+      chatId === null ||
+      info === undefined ||
+      !sameFolder(info.folder, folder) ||
+      !this.hasCopy(chatId) ||
+      !this.hasNoMessage(chatId) ||
+      !this.draft(chatId).isEmpty() ||
+      this.state.leaving[chatId] === true
+    ) {
+      return false;
+    }
+    this.openChat(chatId);
+    this.set({
+      pendingAsk: null,
+      banner: null,
+      composerFocus: this.state.composerFocus + 1,
+    });
+    return true;
   }
 
   // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
@@ -1161,7 +1333,7 @@ export class AppStore {
       return;
     }
     const folder = await this.relay.pickFolder();
-    if (folder === null) {
+    if (folder === null || this.staysOn(folder)) {
       return;
     }
     await this.createIn(folder);
@@ -1169,7 +1341,7 @@ export class AppStore {
 
   // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
   async newChatIn(folder: string): Promise<void> {
-    if (this.state.connection !== "connected") {
+    if (this.state.connection !== "connected" || this.staysOn(folder)) {
       return;
     }
     await this.createIn(folder);
@@ -1189,6 +1361,7 @@ export class AppStore {
   private async createIn(folder: string): Promise<void> {
     try {
       const r = await this.req<ChatCreateResult>("chat.create", { folder });
+      this.left.add(r.chatId);
       this.set({ pendingAsk: null, banner: null });
       await this.loadList(false);
       this.openChat(r.chatId);
@@ -1754,7 +1927,10 @@ export class AppStore {
 
   // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
   async submit(chatId: string): Promise<void> {
-    if (this.state.connection !== "connected") {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.leaving[chatId] === true
+    ) {
       return;
     }
     const draft = this.draft(chatId);
@@ -1773,6 +1949,7 @@ export class AppStore {
     const spans = draft.spans();
     const sent = draft.display();
     const queue = state === "running" || state === "interrupted";
+    this.sending.add(chatId);
     try {
       if (queue) {
         await this.req("chat.queue", { chatId, spans });
@@ -1792,6 +1969,9 @@ export class AppStore {
       this.set({ composerError: null });
     } catch (e) {
       this.set({ composerError: requestErrorCopy(e) });
+    } finally {
+      this.sending.delete(chatId);
+      this.checkHeld(chatId);
     }
   }
 
@@ -2659,6 +2839,8 @@ export class AppStore {
     sidebar = without(sidebar, chatId);
     this.waitingSince.delete(chatId);
     this.runningNow.delete(chatId);
+    this.held.get(chatId)?.();
+    this.held.delete(chatId);
     const patch: Partial<AppState> = {
       sidebar,
       finished: without(this.state.finished, chatId),
@@ -2701,7 +2883,7 @@ export class AppStore {
     const chatId = this.state.openChatId;
     this.set({ mainView: { kind: "chat" }, openChatId: null });
     if (chatId !== null && !this.deletedIds.has(chatId)) {
-      void this.req("chat.unsubscribe", { chatId }).catch(() => undefined);
+      this.leave(chatId);
     }
   }
 

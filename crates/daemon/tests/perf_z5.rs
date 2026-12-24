@@ -292,6 +292,7 @@ fn expected_event(record: &Value) -> Option<Value> {
     let mut body = record.as_object()?.clone();
     body.remove("v");
     body.remove("seq");
+    body.remove("storedAt");
     serde_json::from_value::<ChatEvent>(Value::Object(body))
         .ok()
         .and_then(|e| serde_json::to_value(e).ok())
@@ -360,11 +361,18 @@ async fn perf55_replay_lines_equal_the_old_serialization_for_every_event_kind() 
     for (line, (seq, event)) in lines.iter().zip(&want) {
         assert!(!line.contains('\n') && !line.contains('\r'));
         let parsed: Value = serde_json::from_str(line).expect("json line");
-        let old = json!({
+        let time = stored
+            .iter()
+            .find(|r| r["seq"] == *seq)
+            .and_then(|r| r.get("storedAt"));
+        let mut old = json!({
             "jsonrpc": "2.0",
             "method": "chat.event",
             "params": { "chatId": id.as_str(), "seq": seq, "event": event },
         });
+        if let Some(time) = time {
+            old["params"]["storedAt"] = time.clone();
+        }
         assert_eq!(parsed, old, "seq {seq}");
         let want_head = format!(
             "\"params\":{{\"chatId\":\"{}\",\"seq\":{seq},\"event\":{{",

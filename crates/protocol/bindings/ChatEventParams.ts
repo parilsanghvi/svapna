@@ -16,4 +16,8 @@ seq: number,
 /**
  * The event.
  */
-event: ChatEvent, };
+event: ChatEvent, 
+/**
+ * When it was stored, RFC 3339 in UTC to the second (UI-2 TM1); absent for `textDelta` and older events.
+ */
+storedAt?: string | null, };

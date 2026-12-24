@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use svapna_policy::ShellKind;
 use svapna_protocol::{
     ChatEvent, GateChange, GateCheck, GateCheckResult, GateFailed, GateLayer, GateLayerKind,
-    GateResult, ProjectCheck, ProjectConfig, ProjectConfigState, StopReason, TaskActionResult,
-    TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
+    GateOutput, GateResult, ProjectCheck, ProjectConfig, ProjectConfigState, StopReason,
+    TaskActionResult, TaskClosedAs, TaskClosedBy, TaskRunState, ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
 
@@ -89,6 +89,7 @@ struct Failure {
     name: String,
     fault: CheckFault,
     output: Option<String>,
+    end: Option<GateOutput>,
 }
 
 /// How one check ended.
@@ -96,6 +97,7 @@ struct Checked {
     check: GateCheck,
     fault: Option<CheckFault>,
     output: Option<String>,
+    end: Option<GateOutput>,
     /// svapna killed its job (R1).
     killed: bool,
     settled: bool,
@@ -159,7 +161,7 @@ impl Loop {
         match ending {
             GateEnding::Passed(passed) => {
                 let (tree, pass) = *passed;
-                self.end_gate(going.run, GateResult::Passed, going.layers, None)
+                self.end_gate(going.run, GateResult::Passed, going.layers, None, None)
                     .await?;
                 close(Some(tree), Some(pass))
             }
@@ -338,6 +340,7 @@ impl Loop {
                     name: check.name.clone(),
                     fault,
                     output: checked.output,
+                    end: checked.end,
                 }));
             }
         }
@@ -491,6 +494,7 @@ impl Loop {
         result: GateResult,
         layers: Vec<GateLayer>,
         failed: Option<GateFailed>,
+        failed_output: Option<GateOutput>,
     ) -> Result<(), Fault> {
         self.rec
             .put(
@@ -500,6 +504,7 @@ impl Loop {
                     result,
                     layers,
                     failed,
+                    failed_output,
                 },
                 Map::new(),
             )
@@ -520,8 +525,14 @@ impl Loop {
             layer: failure.layer,
             name: Some(failure.name.clone()),
         };
-        self.end_gate(going.run, GateResult::Failed, going.layers, Some(failed))
-            .await?;
+        self.end_gate(
+            going.run,
+            GateResult::Failed,
+            going.layers,
+            Some(failed),
+            failure.end,
+        )
+        .await?;
         let text = gate::failed_text(
             failure.layer,
             &failure.name,
@@ -546,8 +557,14 @@ impl Loop {
             layer: GateLayerKind::Completion,
             name: None,
         };
-        self.end_gate(going.run, GateResult::Failed, going.layers, Some(failed))
-            .await?;
+        self.end_gate(
+            going.run,
+            GateResult::Failed,
+            going.layers,
+            Some(failed),
+            None,
+        )
+        .await?;
         self.refuse(
             call,
             rest,
@@ -613,7 +630,7 @@ impl Loop {
         begun: &Begun,
         going: Running,
     ) -> Result<RunOutcome, Fault> {
-        self.end_gate(going.run, GateResult::Stopped, going.layers, None)
+        self.end_gate(going.run, GateResult::Stopped, going.layers, None, None)
             .await?;
         self.log_finish(call, ToolResultOutcome::Error, INTERRUPTED, begun)
             .await;
@@ -639,7 +656,7 @@ impl Loop {
         going: Running,
         mark: MarkDone,
     ) -> Result<RunOutcome, Fault> {
-        self.end_gate(going.run, GateResult::Cancelled, going.layers, None)
+        self.end_gate(going.run, GateResult::Cancelled, going.layers, None, None)
             .await?;
         self.log_finish(call, ToolResultOutcome::Ok, gate::CANCELLED, begun)
             .await;
@@ -718,7 +735,7 @@ impl Loop {
         e: CloseError,
     ) -> Result<RunOutcome, Fault> {
         tracing::warn!(chat = %self.rec.chat_id, run = going.run, error = %e, "the gate run was cut off with no tree to commit");
-        self.end_gate(going.run, GateResult::CutOff, Vec::new(), None)
+        self.end_gate(going.run, GateResult::CutOff, Vec::new(), None, None)
             .await?;
         self.close_failed(call, rest, e, begun).await
     }
@@ -861,6 +878,7 @@ fn checked(name: &str, minutes: u64, ran: Result<CheckRun, StartFault>) -> Check
                 },
                 fault: Some(CheckFault::CouldNotStart(fault)),
                 output: None,
+                end: None,
                 killed: false,
                 settled: true,
             };
@@ -882,5 +900,6 @@ fn checked(name: &str, minutes: u64, ran: Result<CheckRun, StartFault>) -> Check
         killed: ran.stopped || ran.timed_out || ran.leftovers_stopped,
         settled: ran.job_empty,
         output: Some(ran.output),
+        end: ran.end,
     }
 }

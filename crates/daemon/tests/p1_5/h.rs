@@ -224,6 +224,7 @@ pub fn check_sub(records: &[Value], got: &[Value], after: u64, label: &str) {
             as_event(rec),
             "{label}: seq {seq} differs from its record"
         );
+        assert_eq!(e.get("storedAt"), rec.get("storedAt"), "{label}: {e}");
         assert!(
             !holds_stored_only(&e["event"]),
             "{label}: stored-only field sent: {e}"

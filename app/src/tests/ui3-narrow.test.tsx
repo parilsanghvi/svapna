@@ -28,6 +28,7 @@ import {
   type Setup9,
   UP,
   button,
+  byUser,
   chatPane,
   chatRow,
   click,
@@ -169,6 +170,13 @@ const onForm = async (o: Opts = {}) => {
   return s;
 };
 
+// Three chats with a message, so none is an unused one (UI-2 UC1).
+const used = () => [
+  o9Info("c1", { title: "alpha" }),
+  o9Info("c2"),
+  o9Info("c3"),
+];
+
 const creates: Opts = {
   configure: (fr) => {
     fr.on("chat.create", () => {
@@ -247,7 +255,7 @@ describe("U3-57 what closes it (NL2)", () => {
   });
 
   test("a chat's row, the open one's too, a new chat and a settings button", async () => {
-    const s = await open9(creates);
+    const s = await open9({ ...creates, chats: used() });
     const ENDS: [() => Element, () => void][] = [
       [
         () => chatRow("c3"),
@@ -311,7 +319,7 @@ describe("U3-57 what closes it (NL2)", () => {
   });
 
   test("folding, a chat's menu, the arrows and Delete leave it open", async () => {
-    const s = await open9();
+    const s = await open9({ chats: used() });
     await slide();
     const fold = must(
       must(nav()).querySelector<HTMLElement>(
@@ -511,46 +519,187 @@ describe("U3-59 where focus goes when it closes (NL2, P2.6 U3)", () => {
   });
 });
 
-describe("the rest of a double click on the layer (NL2, Q24)", () => {
-  test("its second click presses nothing; a new click does", async () => {
-    const s = await withCard();
-    await slide();
-    const cover = must(layer());
-    const allow = () =>
-      must(document.querySelector<HTMLElement>("[data-ask-live] button"));
-    const send = async (el: Element, detail: number) => {
-      act(() => {
-        fireEvent.mouseDown(el, { detail });
-        fireEvent.mouseUp(el, { detail });
-        fireEvent.click(el, { detail });
-      });
-      await settle();
-    };
-    await send(cover, 1);
-    expect(side()).toBe("hidden");
-    await send(allow(), 2);
-    await send(allow(), 3);
-    expect(answers(s)).toEqual([]);
+// One press of the mouse; `detail` counts it within a double or triple click, as the browser does.
+async function mouse(el: Element, detail: number): Promise<boolean> {
+  let taken = false;
+  await byUser(() => {
+    taken = !fireEvent.mouseDown(el, { detail });
+    fireEvent.mouseUp(el, { detail });
+    fireEvent.click(el, { detail });
+  });
+  return taken;
+}
+
+const allow = () =>
+  must(document.querySelector<HTMLElement>("[data-ask-live] button"));
+
+function presses(el: Element): string[] {
+  const got: string[] = [];
+  for (const kind of ["mousedown", "click"]) {
+    el.addEventListener(kind, () => got.push(kind));
+  }
+  return got;
+}
+
+const CLOSING: [string, () => Element][] = [
+  ["the waiting chat's row", () => chatRow("c3")],
+  ["another chat's row", () => chatRow("c1")],
+  ["a project's settings button", () => gear("beta")],
+  ["the foot's Memory button", () => button(must(nav()), "Memory")],
+  ["New chat", newChat],
+  ["Close", close],
+  ["the layer", () => must(layer())],
+];
+
+describe("U3-105 the rest of a double click that closed it (NL2, NL2a, Q24)", () => {
+  test.each(CLOSING)("%s", async (_, from) => {
+    const s = await openC3([...START, CALL, ASK], "running", creates, {
+      pendingAsk: true,
+    });
     s.fr.on("permission.answer", () => ({}));
-    await send(allow(), 1);
+    await slide();
+    await mouse(from(), 1);
+    expect(side()).toBe("hidden");
+    const card = document.querySelector("[data-ask-live]") !== null;
+    const under = card
+      ? allow()
+      : must(main().querySelector<HTMLElement>("button:enabled"));
+    const got = presses(under);
+    expect(await mouse(under, 2)).toBe(true);
+    expect(await mouse(under, 3)).toBe(true);
+    expect(got).toEqual([]);
+    expect(answers(s)).toEqual([]);
+    expect(side()).toBe("hidden");
+    await mouse(under, 1);
+    expect(got).toEqual(["mousedown", "click"]);
+    expect(answers(s)).toEqual(card ? ["allowOnce"] : []);
+  });
+});
+
+describe("U3-106 a second press that still counts (NL2, NL2a)", () => {
+  test("a group's fold button and a chat's More button", async () => {
+    await open9({ chats: used() });
+    await slide();
+    const fold = must(
+      must(nav()).querySelector<HTMLElement>(
+        "[aria-expanded]:not([aria-haspopup])",
+      ),
+    );
+    const more = button(must(nav()), "More for beta");
+    for (const [el, first, second] of [
+      [fold, "false", "true"],
+      [more, "true", "false"],
+    ] as const) {
+      await mouse(el, 1);
+      expect(el.getAttribute("aria-expanded")).toBe(first);
+      await mouse(el, 2);
+      expect(el.getAttribute("aria-expanded")).toBe(second);
+      expect(side()).toBe("over");
+    }
+  });
+
+  test.each(CLOSING.filter(([name]) => /waiting|layer/.test(name)))(
+    "a separate double click on the page, after %s closed it",
+    async (_, from) => {
+      await withCard();
+      await slide();
+      await mouse(from(), 1);
+      expect(side()).toBe("hidden");
+      const got = presses(composer());
+      await mouse(composer(), 1);
+      await mouse(composer(), 2);
+      expect(got).toEqual(["mousedown", "click", "mousedown", "click"]);
+    },
+  );
+
+  test("in a wide window, a row and then a button of the page", async () => {
+    const s = await withCard();
+    s.fr.on("permission.answer", () => ({}));
+    expect(side()).toBe("beside");
+    await mouse(chatRow("c3"), 1);
+    const got = presses(allow());
+    expect(await mouse(allow(), 2)).toBe(false);
+    expect(got).toEqual(["mousedown", "click"]);
     expect(answers(s)).toEqual(["allowOnce"]);
   });
 
-  test("a double click that began on the page works as before", async () => {
+  test("in a wide window, the button that hides and shows it", async () => {
     await open9();
+    for (const [first, second] of [
+      ["hidden", "beside"],
+      ["beside", "hidden"],
+    ]) {
+      await mouse(toggle(), 1);
+      expect(side()).toBe(first);
+      await mouse(toggle(), 2);
+      expect(side()).toBe(second);
+      await mouse(toggle(), 1);
+    }
+  });
+});
+
+describe("U3-107 the rest of a double click that opened it (NL2a)", () => {
+  test.each<[string, () => Element]>([
+    ["the foot's Memory button", () => button(must(nav()), "Memory")],
+    ["another chat's row", () => chatRow("c1")],
+    ["Close", close],
+    ["the layer", () => must(layer())],
+  ])("the second press on %s", async (_, under) => {
+    const s = await withCard();
+    await width(720);
+    await mouse(toggle(), 1);
+    expect(side()).toBe("over");
+    const got = presses(under());
+    expect(await mouse(under(), 2)).toBe(true);
+    expect(await mouse(under(), 3)).toBe(true);
+    expect(got).toEqual([]);
+    expect(side()).toBe("over");
+    expect(openId(s)).toBe("c3");
+    expect(document.querySelector("[data-ask-live]")).not.toBeNull();
+    await mouse(under(), 1);
+    expect(got).toEqual(["mousedown", "click"]);
+    expect(side()).toBe("hidden");
+    expect(answers(s)).toEqual([]);
+  });
+});
+
+describe("U3-108 a double click on Delete in the dialog (NL2a)", () => {
+  async function askDelete(title: string): Promise<Element> {
     await slide();
-    fireEvent.mouseDown(must(layer()), { detail: 1 });
-    fireEvent.click(must(layer()), { detail: 1 });
-    await settle();
-    let clicks = 0;
-    composer().addEventListener("click", () => {
-      clicks += 1;
-    });
-    fireEvent.mouseDown(composer(), { detail: 1 });
-    fireEvent.click(composer(), { detail: 1 });
-    fireEvent.mouseDown(composer(), { detail: 2 });
-    fireEvent.click(composer(), { detail: 2 });
-    expect(clicks).toBe(2);
+    await click(button(must(nav()), `More for ${title}`));
+    await click(
+      must(document.querySelector<HTMLElement>('[role="menuitem"]:last-child')),
+    );
+    return button(must(document.querySelector("dialog[open]")), "Delete");
+  }
+
+  test("the open chat: the sidebar goes, and the rest reaches nothing", async () => {
+    const s = await open9({ chats: used() });
+    await mouse(await askDelete("alpha"), 1);
+    expect(side()).toBe("hidden");
+    const under = must(main().querySelector<HTMLElement>("button:enabled"));
+    const got = presses(under);
+    expect(await mouse(under, 2)).toBe(true);
+    expect(await mouse(under, 3)).toBe(true);
+    expect(got).toEqual([]);
+    await mouse(under, 1);
+    expect(got).toEqual(["mousedown", "click"]);
+    expect(sent(s, "chat.delete")).toEqual([{ chatId: "c1" }]);
+  });
+
+  test("another chat: the sidebar stays, and the second press counts", async () => {
+    const s = await open9({ chats: used() });
+    await mouse(await askDelete("beta"), 1);
+    expect(side()).toBe("over");
+    const fold = must(
+      must(nav()).querySelector<HTMLElement>(
+        "[aria-expanded]:not([aria-haspopup])",
+      ),
+    );
+    await mouse(fold, 2);
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(side()).toBe("over");
+    expect(sent(s, "chat.delete")).toEqual([{ chatId: "c3" }]);
   });
 });
 
@@ -915,7 +1064,7 @@ describe("U3-71 crossing it with something open (NL3, UI-1 SB1)", () => {
   });
 
   test("the Delete dialog stays, and Cancel gives focus to something in view", async () => {
-    const s = await open9();
+    const s = await open9({ chats: used() });
     await click(button(must(nav()), "More for beta"));
     await click(
       must(document.querySelector<HTMLElement>('[role="menuitem"]:last-child')),

@@ -1,7 +1,13 @@
 // Task dividers and the open task's Mark done, Close task and Discard, with Discard's confirmation (P2.6 T1 to T5).
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { GateChange } from "../generated/GateChange";
 import type { TaskUsage } from "../generated/TaskUsage";
-import type { BringBackLine, Row } from "../model/chat";
+import {
+  type BringBackLine,
+  type Row,
+  isReplayed,
+  waitingGate,
+} from "../model/chat";
 import {
   BRING_BACK_COPY,
   GATE_COPY,
@@ -13,6 +19,8 @@ import {
   gateLayerTone,
   heldReasonCopy,
   manualHidden,
+  moreFilesCopy,
+  pathStatusCopy,
   refusedCopy,
   taskTitle,
 } from "../model/copy";
@@ -21,8 +29,11 @@ import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Helped } from "./memory/Helped";
 import { Button } from "./parts/Button";
+import { Fold } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
+import { fadeIn } from "./parts/motion";
 import { useCovered } from "./Review";
+import { RowTime } from "./RowTime";
 import { type AppStore, useAppState } from "../model/store";
 
 // A4 U1, Q20, O9 G13: a collapsed Usage toggle; each judge's line only when it was called.
@@ -71,6 +82,28 @@ function isSettled(
   return row.closedAs !== "abandoned" && checked && placed && !covered;
 }
 
+// UI-2 FL2: the commit's files, each with what happened to it.
+function TaskFiles({ files, more }: { files: GateChange[]; more: number }) {
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    fadeIn(list.current);
+  }, []);
+  return (
+    <ul ref={list} className="task-files">
+      {files.map(({ path, status }) => (
+        <li key={path}>
+          <code>
+            <Escaped text={path} oneLine />
+          </code>
+          {" · "}
+          {pathStatusCopy(status)}
+        </li>
+      ))}
+      {more > 0 && <li>{moreFilesCopy(more)}</li>}
+    </ul>
+  );
+}
+
 export function TaskEnd({
   row,
   store,
@@ -82,8 +115,18 @@ export function TaskEnd({
 }) {
   const covered = useCovered(store, chatId, row.taskId);
   const [open, setOpen] = useState(false);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const listed = row.files.length > 0;
+  const apart = listed && row.checks === "ran";
+  const checks =
+    row.checks === "ran" ? (
+      <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
+    ) : (
+      TASK_COPY.noChecks
+    );
   return (
     <div className="row task-divider">
+      <RowTime at={row.at} />
       <h2 className="task-title">
         {isSettled(row, covered) && (
           <>
@@ -93,20 +136,33 @@ export function TaskEnd({
         {taskTitle(row.by, row.closedAs)}
       </h2>
       <div className="task-meta">
-        {filesCopy(row.filesChanged)}
+        {listed ? (
+          <Fold
+            inline
+            open={filesOpen}
+            onToggle={() => {
+              setFilesOpen(!filesOpen);
+            }}
+            line={filesCopy(row.filesChanged)}
+          />
+        ) : (
+          filesCopy(row.filesChanged)
+        )}
         {row.commit !== null && (
           <>
             {" · "}
             <code>{row.commit.slice(0, 7)}</code>
           </>
         )}
-        {" · "}
-        {row.checks === "ran" ? (
-          <GateStrip gate={row.gate} open={open} setOpen={setOpen} />
-        ) : (
-          TASK_COPY.noChecks
+        {!apart && (
+          <>
+            {" · "}
+            {checks}
+          </>
         )}
       </div>
+      {filesOpen && <TaskFiles files={row.files} more={row.filesMore} />}
+      {apart && <div className="task-meta">{checks}</div>}
       {row.gate?.surface?.causes.some(
         (cause) => "edit" in cause && cause.edit === "inApp",
       ) === true && <div className="task-flags">{GATE_COPY.userEdit}</div>}
@@ -229,6 +285,7 @@ export function TaskDiscarded({
 }) {
   return (
     <div className="row task-divider">
+      <RowTime at={row.at} />
       <h2 className="task-title">{TASK_COPY.discarded(row.files)}</h2>
       {row.flags.length > 0 && (
         <div className="task-flags">{flagsCopy(row.flags)}</div>
@@ -254,6 +311,13 @@ export function TaskActions({
   const deleted = useAppState(store, (s) => s.views[chatId]?.deleted ?? false);
   // O9 G2: while the checks run, Mark done is the one action the daemon takes.
   const checking = useAppState(store, (s) => s.views[chatId]?.gate != null);
+  // UI-2 GC6: while a gate card waits, its own Mark done is the only one.
+  const gateWaits = useAppState(store, (s) => {
+    const view = s.views[chatId];
+    return isReplayed(view)
+      ? waitingGate(view) !== null
+      : s.sidebar[chatId]?.info.pendingGateCardId != null;
+  });
   const connected = useAppState(store, (s) => s.connection === "connected");
   const busy = useAppState(store, (s) => s.taskBusy[chatId]);
   const error = useAppState(store, (s) => s.taskErrors[chatId]);
@@ -272,14 +336,16 @@ export function TaskActions({
   return (
     <div className="task-actions">
       <div className="actions">
-        <Button
-          disabled={disabled}
-          onClick={() => {
-            void store.taskAction(chatId, "markDone");
-          }}
-        >
-          {TASK_COPY.markDone}
-        </Button>
+        {!gateWaits && (
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              void store.taskAction(chatId, "markDone");
+            }}
+          >
+            {TASK_COPY.markDone}
+          </Button>
+        )}
         {!running && (
           <Button
             disabled={disabled}

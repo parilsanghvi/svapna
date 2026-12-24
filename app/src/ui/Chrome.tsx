@@ -14,7 +14,12 @@ import {
 import { escapedText } from "../model/escape";
 import { PAGE_COPY, SIGN_COPY } from "../model/memoryCopy";
 import { isWaiting } from "../model/review";
-import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
+import {
+  type AppStore,
+  type SidebarEntry,
+  sameFolder,
+  useAppState,
+} from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
@@ -134,15 +139,6 @@ function keepFocus(el: HTMLLIElement) {
 // Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
 function activityOf(info: SidebarEntry["info"]): string {
   return info.lastActivityAt ?? info.createdAt;
-}
-
-function sameFolder(a: string, b: string): boolean {
-  const key = (p: string) =>
-    p
-      .replace(/[\\/]+$/, "")
-      .replace(/\//g, "\\")
-      .toLowerCase();
-  return key(a) === key(b);
 }
 
 // Sidebar T4: "now", minutes, hours, a weekday within the week, then the date.

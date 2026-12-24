@@ -11,14 +11,14 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatKind, SpanOrigin, TaskRunState, UserMessageSpan};
 
-use crate::clock::{parse_rfc3339, rfc3339_utc};
+use crate::clock::{parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds};
 use crate::error::StoreError;
 use crate::fsx::{self, Op, retry};
 use crate::ids::{ChatId, ProjectId};
 use crate::jsonl::{self, SCHEMA_VERSION};
 use crate::layout::{
-    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, chat_dir, chats_dir, deleted_path,
-    log_path, messages_path, meta_path, tasks_path, workspace_path,
+    DELETED_FILE, MESSAGES_FILE, META_FILE, TASKS_FILE, WORKSPACE_FILE, chat_dir, chats_dir,
+    deleted_path, log_path, messages_path, meta_path, tasks_path, workspace_path,
 };
 use crate::store::Store;
 
@@ -212,11 +212,28 @@ struct UserMessageRecord<'a> {
 /// The stored-only field of a user message record that came from the queue (P1.6 Q3).
 pub const QUEUE_ID_FIELD: &str = "queueId";
 
-/// A `messages.jsonl` record: `v`, `seq`, then the body.
+/// The field of a `messages.jsonl` record that says when it was stored, owned by the store like `v` and `seq` (UI-2 TM1).
+pub const STORED_AT_FIELD: &str = "storedAt";
+
+/// The event type that gets no `storedAt`.
+const TEXT_DELTA_TYPE: &str = "textDelta";
+
+/// What an append gave the record (UI-2 TM1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Appended {
+    /// Its sequence number.
+    pub seq: u64,
+    /// When it was stored, RFC 3339 in UTC to the second; `None` for `textDelta`.
+    pub stored_at: Option<String>,
+}
+
+/// A `messages.jsonl` record: `v`, `seq`, `storedAt`, then the body.
 #[derive(Serialize)]
 struct MessageLine<'a> {
     v: u64,
     seq: u64,
+    #[serde(rename = "storedAt", skip_serializing_if = "Option::is_none")]
+    stored_at: Option<&'a str>,
     #[serde(flatten)]
     body: &'a Map<String, Value>,
 }
@@ -616,6 +633,30 @@ impl Store {
         Ok(ids)
     }
 
+    /// Whether every file [`Store::delete_chat`] removes can be removed now, so a held one leaves the chat whole (UI-2 UC4).
+    /// # Errors
+    /// [`StoreError::DeleteIncomplete`] naming the held file, or the folder can't be read.
+    pub fn check_deletable(&self, id: &ChatId) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let _slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let dir = chat_dir(self.root(), id);
+        for entry in fs::read_dir(&dir).map_err(|e| StoreError::io(&dir, e))? {
+            let entry = entry.map_err(|e| StoreError::io(&dir, e))?;
+            let kept = entry.file_name().to_str().is_some_and(is_kept_on_delete);
+            if kept || !entry.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            let path = entry.path();
+            if fsx::check_removable(&path).is_err() {
+                return Err(StoreError::DeleteIncomplete {
+                    chat_id: id.clone(),
+                    remaining: vec![path],
+                });
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes a chat, keeping `tasks.jsonl` and `tasks.jsonl.torn` for metrics until purged 30 days later (R3-3, S4, S41, D3).
     /// # Errors
     /// [`StoreError::ChatNotFound`] when nothing is left to delete (S20); [`StoreError::DeleteIncomplete`] when a repeat delete must finish the job (S8).
@@ -638,7 +679,9 @@ impl Store {
         if targets.is_empty() {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
-        targets.sort_by_key(|(p, _)| p.file_name().is_some_and(|n| n == META_FILE));
+        // UI-2 UC4: the meta, then the copy's record, last and only once the rest is gone, so a chat still listed always names its copy.
+        let is_named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
+        targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
         let recorded = self.recorded_project(id).ok().flatten();
         let project = recorded.or_else(|| self.meta_project(id).ok().flatten());
         self.write_deleted(id, project.as_ref())?;
@@ -647,9 +690,9 @@ impl Store {
         slot.last_task = None;
         let mut remaining = Vec::new();
         for (path, is_dir) in targets {
-            // S8: `meta.json` is last, and stays while anything else does, so the chat can be deleted again.
-            let is_held = !remaining.is_empty() && path.file_name().is_some_and(|n| n == META_FILE);
-            let removed = if is_held {
+            // S8: these two stay while anything else does, so the chat can be deleted again.
+            let last = is_named(&path, META_FILE) || is_named(&path, WORKSPACE_FILE);
+            let removed = if last && !remaining.is_empty() {
                 false
             } else if is_dir {
                 retry(Op::RenameOrDelete, || fs::remove_dir_all(&path)).is_ok()
@@ -759,6 +802,7 @@ impl Store {
         body: &Map<String, Value>,
     ) -> Result<u64, StoreError> {
         self.append_message_inner(id, body, false, true)
+            .map(|stored| stored.seq)
     }
 
     /// As [`Store::append_message_quiet`], for a start-up repair: the record is not activity, so the chat keeps its place in the sidebar (sidebar T2).
@@ -768,7 +812,7 @@ impl Store {
         &self,
         id: &ChatId,
         body: &Map<String, Value>,
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Appended, StoreError> {
         self.append_message_inner(id, body, true, false)
     }
 
@@ -779,7 +823,7 @@ impl Store {
         &self,
         id: &ChatId,
         body: &Map<String, Value>,
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Appended, StoreError> {
         self.append_message_inner(id, body, true, true)
     }
 
@@ -801,7 +845,7 @@ impl Store {
         body: &Map<String, Value>,
         quiet: bool,
         activity: bool,
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Appended, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let meta = self.ensure_loaded(&mut slot, id)?;
@@ -809,23 +853,23 @@ impl Store {
         let mut body = body.clone();
         body.remove("v");
         body.remove("seq");
+        body.remove(STORED_AT_FIELD);
+        let now = self.now();
+        let stored_at = (body.get("type").and_then(Value::as_str) != Some(TEXT_DELTA_TYPE))
+            .then(|| rfc3339_utc_seconds(now));
         let line = MessageLine {
             v: SCHEMA_VERSION,
             seq,
+            stored_at: stored_at.as_deref(),
             body: &body,
         };
-        jsonl::append(
-            &self.checked,
-            &messages_path(self.root(), id),
-            &line,
-            self.now(),
-        )?;
+        jsonl::append(&self.checked, &messages_path(self.root(), id), &line, now)?;
         meta.last_seq = seq;
         if meta.title.is_none() {
             meta.title = title_of(&body);
         }
         if activity {
-            meta.last_activity_at = Some(rfc3339_utc(self.now()));
+            meta.last_activity_at = Some(rfc3339_utc(now));
         }
         let meta = meta.clone();
         if let Some(mark) = task_mark_of(&body) {
@@ -839,7 +883,7 @@ impl Store {
                 }
             }
         }
-        Ok(seq)
+        Ok(Appended { seq, stored_at })
     }
 
     /// Streams a chat's `messages.jsonl` oldest first until `visit` breaks, never loading it whole (P1.5 P5, N5; R3, R4).
@@ -950,6 +994,7 @@ impl Store {
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
         self.record_user_message_inner(id, None, None, spans)
+            .map(|stored| stored.seq)
     }
 
     /// As [`Store::record_user_message`], with svapna's id for the message in `messageId` (P1.4 M5).
@@ -962,6 +1007,7 @@ impl Store {
         spans: &[UserMessageSpan],
     ) -> Result<u64, StoreError> {
         self.record_user_message_inner(id, Some(message_id), None, spans)
+            .map(|stored| stored.seq)
     }
 
     /// As [`Store::record_user_message_with_id`], with the queue entry's id in `queueId` (P1.6 Q3).
@@ -972,7 +1018,7 @@ impl Store {
         message_id: &str,
         queue_id: Option<&str>,
         spans: &[UserMessageSpan],
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Appended, StoreError> {
         self.record_user_message_inner(id, Some(message_id), queue_id, spans)
     }
 
@@ -982,7 +1028,7 @@ impl Store {
         message_id: Option<&str>,
         queue_id: Option<&str>,
         spans: &[UserMessageSpan],
-    ) -> Result<u64, StoreError> {
+    ) -> Result<Appended, StoreError> {
         check_spans(spans)?;
         let record = UserMessageRecord {
             kind: USER_MESSAGE_TYPE,
@@ -1001,7 +1047,7 @@ impl Store {
             // P1.5 M3, W14: meta.json is written at the run's start, after its `taskState running`.
             self.append_message_quiet(id, &body)
         } else {
-            self.append_message(id, &body)
+            self.append_message_inner(id, &body, false, true)
         }
     }
 
