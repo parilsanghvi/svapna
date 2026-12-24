@@ -207,7 +207,7 @@ function Set-Script($Run, [object[]]$Script) { [System.IO.File]::WriteAllText((J
 function Restart-Daemon($Run, [object[]]$Script) {
     Get-AppProcesses $Run 'svapna-daemon' | Stop-Process -Force
     Set-Script $Run $Script
-    Wait-Until $Run 20 'the card about the daemon shows' { (Exec $Run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq "svapna's daemon stopped" }
+    Wait-Until $Run 20 'the card about the daemon shows' { (Exec $Run 'return document.querySelector("[role=dialog]")?.textContent.includes("daemon stopped")') -eq $true }
     Exec $Run 'document.querySelector("[role=dialog] .actions button").click(); return true' | Out-Null
 }
 
@@ -402,7 +402,7 @@ $endings = @(
         Script = @($edit, $busy)
         Outside = { param($run) Wait-Until $run 30 'the answer goes on' { (Exec $run "$lookJs return look('Next comes the README.');") -eq 'ok' }; Restart-Daemon $run @($finish) }
         Until = { param($run, $all) @(Get-Type $all 'broughtBack').Count -eq 1 }
-        Truth = { param($run) & $inFolder $run; if (@(Get-Type (Read-All $run) 'resumed').Count -ne 1) { 'not resumed once' } }
+        Truth = { param($run) & $inFolder $run; if (@(Get-Type (Read-Tasks $run) 'resumed').Count -ne 1) { 'not resumed once' } }
         See = @('The greeting is now good day.', "Finished $dot 1 file changed in hello-app $dot No checks ran"); NotSee = @()
     },
     @{
@@ -417,7 +417,7 @@ $endings = @(
             Start-Sleep -Seconds 5
         }
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
-        Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-All $run) 'resumed').Count -ne 1) { 'not resumed once' } }
+        Truth = { param($run) & $inCopy $run; if (@(Get-Type (Read-Tasks $run) 'resumed').Count -ne 1) { 'not resumed once' } }
         See = @('svapna was restarted while answering.', 'Press Enter to resume', $header); NotSee = @('Finished')
     },
     @{

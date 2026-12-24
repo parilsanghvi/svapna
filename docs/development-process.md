@@ -39,6 +39,15 @@ Nothing here waits for Paril. Agents filter and review; he gets what happened an
 
 **Where.** One Claude Doc per new screen holds the picture, the real screenshots beside it and both reports, and the pull request links to it. A small fix links to its before and after pictures instead. One screenshot may show several changes: each gets a border of the same colour and a number that matches the list of changes.
 
+## The end-of-task look (Paril, 24 Dec 2026)
+
+Three times svapna said a task was finished and Paril saw nothing. So a change to what a user sees at the end of a task counts as done only when an agent that didn't write it has said what it sees in the real app.
+
+- **When:** a pull request that changes the chat's screens, how a task ends, Bring back, or the instructions sent to the model.
+- **How:** `scripts/tests/end-look.ps1` runs twelve endings in the real app with a scripted model, checks what must be in view, and takes a picture of each, some with a fault planted. The agent gets only the pictures and three questions with fixed answers. The script compares its answers with what really happened. A fault it doesn't notice means the look doesn't count.
+- **Before the pull request opens,** once. Its text says which commit was looked at, and the result.
+- The spec is [end-look.md](specs/end-look.md).
+
 ## Fable reviewer gate
 
 - Every thread runs its own **Fable reviewer**, which also reviews that thread's implementation plan.

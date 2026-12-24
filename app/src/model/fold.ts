@@ -276,7 +276,7 @@ function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
   );
 }
 
-// TC1: the task's finish_task call, and whether the model wrote text after its last other tool call.
+// TC1, TC2: the task's finish_task call, and whether the model wrote text after its last other tool call, stop and user message.
 function answerOf(
   rows: Row[],
   end: number,
@@ -292,6 +292,8 @@ function answerOf(
       } else if (row.outcome === "ok") {
         finish = row;
       }
+    } else if (row?.kind === "stop" || row?.kind === "user") {
+      answered = false;
     } else if (row?.kind === "text" && row.text.trim() !== "") {
       answered = true;
     }
