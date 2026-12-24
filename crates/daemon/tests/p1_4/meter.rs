@@ -42,7 +42,7 @@ async fn t65_t69_t134_rows_and_task() {
         assert!(is_rfc3339_utc(r["at"].as_str().unwrap_or_default()));
     }
     let tasks = d.tasks(&chat);
-    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks.len(), 2, "opened, and closed by svapna (P2.5 AO2)");
     let t = &tasks[0];
     let source = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),

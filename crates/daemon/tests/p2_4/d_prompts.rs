@@ -581,7 +581,7 @@ async fn t48_deny_goes_on() {
     assert!(!clone.join("src/x.txt").exists());
     let reqs = d.tt.model_requests();
     assert!(String::from_utf8_lossy(&reqs[1].raw).contains("The user denied this action."));
-    assert_eq!(ev.last().expect("end").1["state"], "waiting");
+    assert_eq!(ev.last().expect("end").1["state"], "finished");
 }
 
 /// T-P2.4-49: a Stop while a prompt waits stores `permissionCancelled`, then `notRun`, then the Stop's records; later answers get `notPending`; a Quit does the same and nothing resumes (A4, P1.5 S1 to S4, W1, T3).

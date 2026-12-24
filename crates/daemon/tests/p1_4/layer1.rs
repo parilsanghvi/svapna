@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::support::{
-    Client, D, F0, Reply, call, chunk, grammar, of_type, quick_503, say, turn, types,
+    Client, D, F0, Reply, call, chunk, cut_off, grammar, of_type, quick_503, say, turn, types,
 };
 
 const PREFIX: &str = "[svapna harness note, not from the user]";
@@ -276,7 +276,7 @@ async fn t26_exhaustion() {
         turn(&[call("read_file", &json!({}))], "STOP"),
         turn(&[call("list", &json!({ "x": 1 }))], "STOP"),
         turn(&[call("nope2", &json!({}))], "STOP"),
-        say("ok"),
+        cut_off("ok"),
     ]);
     let ev = d.run(&mut c, &chat, "go").await;
     grammar(&ev);

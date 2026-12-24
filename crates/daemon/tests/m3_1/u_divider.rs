@@ -438,7 +438,9 @@ async fn ao26_a_silent_close() {
     }
     let bare = |v: &Value| {
         let mut v = v.clone();
-        v.as_object_mut().expect("a record").remove("at");
+        for d in v["declared"].as_array_mut().expect("the declared") {
+            d.as_object_mut().expect("one").remove("at");
+        }
         v
     };
     assert_eq!(bare(&kept[0]), bare(&kept[1]));
