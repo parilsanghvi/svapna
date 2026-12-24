@@ -7,6 +7,15 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+#[path = "../../agent/tests/look/fingerprint.rs"]
+mod fingerprint;
+#[expect(
+    dead_code,
+    reason = "the limits are read by the live sender's own tests"
+)]
+#[path = "look/live.rs"]
+mod live;
+
 #[test]
 fn crash_stand_in() {
     let exe = std::env::current_exe().expect("current exe");
@@ -41,8 +50,8 @@ use std::collections::VecDeque;
 
 use svapna_daemon_lib::provider::clock::BoxFuture;
 use svapna_daemon_lib::provider::{
-    GeminiOptions, HttpRequest, HttpResponse, Jitter, KeyStore as _, MemoryKeyStore, ResponseBody,
-    TokioClock, Transport, TransportError,
+    GeminiOptions, HttpRequest, HttpResponse, Jitter, KeyStore as _, MemoryKeyStore,
+    ReqwestTransport, ResponseBody, TokioClock, Transport, TransportError,
 };
 use svapna_daemon_lib::test_support::{TestDaemon, TestParts};
 
@@ -123,13 +132,84 @@ impl ResponseBody for ScriptedBody {
     }
 }
 
+/// The run's folders by their marks, from the file `SVAPNA_TEST_MARKS` names.
+fn marks() -> live::Marks {
+    let file = std::env::var_os("SVAPNA_TEST_MARKS")
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+    let pairs = file.iter().filter_map(Value::as_object).flatten();
+    live::Marks::new(
+        pairs
+            .filter_map(|(mark, folder)| Some((mark.clone(), folder.as_str()?.to_owned())))
+            .collect(),
+    )
+}
+
+/// EL12: the live sender and its key, only when `SVAPNA_TEST_LIVE` names a task's file; the key comes over the standard input, so no environment holds it.
+fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, String)>, String> {
+    let Some(file) = std::env::var_os("SVAPNA_TEST_LIVE") else {
+        return Ok(None);
+    };
+    if std::env::var_os("CI").is_some() {
+        return Err("the live mode never runs with CI set".to_owned());
+    }
+    let mut key = String::new();
+    std::io::stdin()
+        .read_line(&mut key)
+        .map_err(|_| "no key on the standard input".to_owned())?;
+    let key = key.trim().to_owned();
+    if key.is_empty() {
+        return Err("no key on the standard input".to_owned());
+    }
+    let task: Value = std::fs::read_to_string(file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .ok_or("the task's file can't be read")?;
+    let text = |name: &str| {
+        task[name]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or(format!("the task's file has no '{name}'"))
+    };
+    let now = || svapna_store::rfc3339_utc(std::time::SystemTime::now());
+    let ledger = live::Ledger::open(
+        Path::new(&text("list")?),
+        &text("run")?,
+        &text("task")?,
+        Box::new(now),
+    )?;
+    let of = |name: &str| std::env::var(name).unwrap_or_default();
+    let task = live::Task {
+        ledger,
+        marks: marks(),
+        saved: home.join("live-answers.json"),
+        fingerprint: fingerprint::todays(),
+        secrets: vec![
+            ("the key", key.clone()),
+            ("the user's name", of("USERNAME")),
+            ("the computer's name", of("COMPUTERNAME")),
+        ],
+    };
+    Ok(Some((live::Live::new(ReqwestTransport::new(), task), key)))
+}
+
 fn scripted() -> ! {
     let home = PathBuf::from(std::env::var_os("SVAPNA_HOME").expect("SVAPNA_HOME"));
+    let marks = marks();
     let script: Vec<Value> = std::fs::read_to_string(home.join("standin-script.json"))
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let key = std::env::var("SVAPNA_TEST_KEY").unwrap_or_else(|_| "standin-test-key".to_owned());
+        .map_or_else(Vec::new, |script| live::replayed(script, &marks));
+    let mut key =
+        std::env::var("SVAPNA_TEST_KEY").unwrap_or_else(|_| "standin-test-key".to_owned());
+    let live = live_parts(&home).unwrap_or_else(|why| {
+        let _ = std::fs::write(home.join("live-stop.txt"), &why);
+        eprintln!("{why}");
+        std::process::exit(3)
+    });
+    if let Some((_, real)) = &live {
+        key.clone_from(real);
+    }
     runtime().block_on(async move {
         let keys = MemoryKeyStore::new();
         let entry = svapna_daemon_lib::gemini_entry(&home).expect("entry");
@@ -138,10 +218,13 @@ fn scripted() -> ! {
             keys.set(&entry, &svapna_protocol::Secret::new(key))
                 .expect("key");
         }
-        let transport = Scripted {
-            replies: Mutex::new(script.into()),
-            log: home.join("standin-requests.log"),
-            control: home.join("control"),
+        let transport: Arc<dyn Transport> = match live {
+            Some((live, _)) => Arc::new(live),
+            None => Arc::new(Scripted {
+                replies: Mutex::new(script.into()),
+                log: home.join("standin-requests.log"),
+                control: home.join("control"),
+            }),
         };
         // End look EL4: copies outside the data folder, as in the real app, or the read tools refuse them.
         let clones =
@@ -150,7 +233,7 @@ fn scripted() -> ! {
             &home,
             TestParts {
                 keys: Arc::new(keys),
-                transport: Arc::new(transport),
+                transport,
                 clock: Arc::new(TokioClock::new()),
                 jitter: Arc::new(NoJitter),
                 options: GeminiOptions::default(),
