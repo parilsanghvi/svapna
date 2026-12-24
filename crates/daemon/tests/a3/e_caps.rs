@@ -780,20 +780,29 @@ async fn task_with_state(a: &A, c: &mut Client, chat: &str, last: Reply) {
     idle(a, chat).await;
 }
 
-/// T-AO-23 (P2.5 AO6): what the user denied, what Auto blocked, what was allowed for the task and what the user wrote hold over one or two silent closes, and over a restart.
+/// T-AO-23 (P2.5 AO6): what the user denied, what Auto blocked, what was allowed for the task and what the user wrote hold over one or two silent closes, and over a restart, as in a task that stayed open.
 #[tokio::test]
 async fn ao23_state_over_silent_closes() {
-    for (label, between, again) in [("ao23a", 0, false), ("ao23b", 1, false), ("ao23c", 0, true)] {
+    for (label, between, again) in [
+        ("ao23open", 0, false),
+        ("ao23a", 0, false),
+        ("ao23b", 1, false),
+        ("ao23c", 0, true),
+    ] {
         let o = Opts::default();
         let (w, mut a, mut c, ca) = auto(label, &o).await;
-        task_with_state(&a, &mut c, &ca.id, say("Which one do you mean?")).await;
+        let stays_open = label == "ao23open";
+        let end = if stays_open { "MAX_TOKENS" } else { "STOP" };
+        let last = turn(&[text("Which one do you mean?")], end);
+        task_with_state(&a, &mut c, &ca.id, last).await;
         for _ in 0..between {
             a.tt.push(say("And which folder?"));
             let _ = run(&a, &mut c, &ca.id, never).await;
             idle(&a, &ca.id).await;
         }
         let silent = between + 1;
-        assert_eq!(closers(&a, &ca.id), vec![json!("harness"); silent]);
+        let closed = if stays_open { 0 } else { silent };
+        assert_eq!(closers(&a, &ca.id), vec![json!("harness"); closed]);
         if again {
             drop(c);
             a = a.restart(&w, &o).await;
@@ -818,7 +827,7 @@ async fn ao23_state_over_silent_closes() {
         let inputs = a.fj.inputs.lock().expect("inputs").clone();
         let input = &inputs[judged];
         assert_eq!(input.evidence.task_allows.len(), 1, "{label}");
-        assert_eq!(input.task_denials.len(), 3, "{label}: b1, b2 and d1");
+        assert_eq!(input.task_denials.len(), 4, "{label}: b1, b2, d1 twice");
         assert_eq!(input.user_messages.len(), silent + 1, "{label}");
         a.fj.done();
     }

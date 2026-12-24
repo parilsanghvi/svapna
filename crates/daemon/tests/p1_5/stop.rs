@@ -246,7 +246,7 @@ async fn t04_stop_during_backoff() {
     let clock = ManualClock::default();
     let d = start("p15t04", &Opts::clock(&clock));
     d.tt.push(quick_429("30s"));
-    d.tt.push(say("never"));
+    d.tt.push(cut_off("never"));
     let mut a = d.client().await;
     let mut b = d.client().await;
     let chat = d.create(&mut a, &f.repo).await;

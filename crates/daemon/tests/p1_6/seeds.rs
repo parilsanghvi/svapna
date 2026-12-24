@@ -24,7 +24,7 @@ async fn qa_ref(label: &str) -> (Ref, String, String) {
     let qb = qid(&queue(&mut c, &chat, b()).await, false);
     g.add_permits(1);
     settle(&d, &chat).await;
-    assert_eq!(d.messages(&chat).len(), 15, "QA's records");
+    assert_eq!(d.messages(&chat).len(), 16, "QA's records");
     (finish_ref(d, f, &chat).await, qa, qb)
 }
 
@@ -382,7 +382,7 @@ async fn t130_takeover_delivers_pending() {
     let gate = ResumeGate::new();
     let d = start_seed(seed_qa(&r, 8, &[("qt", a())]), &r, &gated(&gate));
     repaired(&d).await;
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let mut c = d.client().await;
     let res = d.send(&mut c, &r.chat, "now").await;
     settle(&d, &r.chat).await;
@@ -464,7 +464,7 @@ async fn t106_seeded_states() {
 
     let d = start_seed(seed_qa(&r, 8, &[]), &r, &Opts::no_resume());
     repaired(&d).await;
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let mut c = d.client().await;
     let _ = qid(&queue(&mut c, &r.chat, a()).await, true);
     settle(&d, &r.chat).await;

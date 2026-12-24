@@ -60,7 +60,8 @@ async fn t56_two_queued_at_boundary() {
         "textDelta Done.",
         "partEnd Done.",
         "messageEnded STOP",
-        "taskState waiting",
+        "taskFinished",
+        "taskState finished",
     ];
     assert_eq!(got, want);
     assert_eq!(recs[8]["queueId"], json!(qa));
@@ -81,7 +82,12 @@ async fn t56_two_queued_at_boundary() {
     for (i, r) in d.tt.model_requests().iter().enumerate() {
         pairing(&r.body).unwrap_or_else(|e| panic!("PV {i}: {e}"));
     }
-    assert_eq!(d.tasks(&chat).len(), 1, "no new task, no continued");
+    let kinds: Vec<Value> = d.tasks(&chat).iter().map(|t| t["type"].clone()).collect();
+    assert_eq!(
+        kinds,
+        [Value::Null, json!("finished")],
+        "no new task, no continued"
+    );
     let notes = pull(&mut other, Duration::from_millis(300)).await;
     let last = of(&notes, "chat.queueChanged", Some(&chat));
     assert_eq!(ids(last.last(), "pending"), Vec::<String>::new());
@@ -370,7 +376,12 @@ async fn t106_queue_or_deliver_by_state() {
         .expect("user");
     assert_eq!(u["queueId"], json!(q1));
     assert_eq!(u["author"], json!("user"));
-    assert_eq!(d.tasks(&chat).len(), 2, "idle: a new task");
+    let opened = d
+        .tasks(&chat)
+        .iter()
+        .filter(|t| t["type"].is_null())
+        .count();
+    assert_eq!(opened, 2, "idle: a new task");
     assert!(queue_file(&d, &chat).is_none(), "C12: no queue.json");
     let notes = pull(&mut other, Duration::from_millis(300)).await;
     assert!(
@@ -383,7 +394,7 @@ async fn t106_queue_or_deliver_by_state() {
     wait_record_n(&d, &chat, "messageStarted", 3).await;
     let _ = cancel(&mut c, &chat).await;
     settle(&d, &chat).await;
-    d.tt.push(say("four"));
+    d.tt.push(cut_off("four"));
     let q2 = qid(&queue(&mut c, &chat, b()).await, true);
     settle(&d, &chat).await;
     let tasks = d.tasks(&chat);
@@ -402,7 +413,7 @@ async fn t106_queue_or_deliver_by_state() {
     d.tt.push(Reply::fixture("synthetic-429-per-day"));
     let _ = d.run(&mut c, &chat, "quota").await;
     settle(&d, &chat).await;
-    d.tt.push(say("five"));
+    d.tt.push(cut_off("five"));
     let _ = qid(&queue(&mut c, &chat, typed("after quota")).await, true);
     settle(&d, &chat).await;
     assert_eq!(d.tasks(&chat).last().expect("t")["type"], "continued");
@@ -816,7 +827,7 @@ async fn t120_next_turn_at_once() {
     g.add_permits(1);
     wait_until(&d, &chat, LONG, |r| {
         r.iter()
-            .filter(|x| x["type"] == "taskState" && x["state"] == "waiting")
+            .filter(|x| x["type"] == "taskState" && x["state"] != "running")
             .count()
             == 2
     })
@@ -841,7 +852,7 @@ async fn t120_next_turn_at_once() {
     assert_eq!(recs[at + 1]["queueId"], json!(qa));
     assert_eq!(recs[at + 2]["queueId"], json!(qb));
     let tasks = d.tasks(&chat);
-    assert_eq!(tasks.len(), 2, "{tasks:?}");
+    assert_eq!(tasks.len(), 3, "opened, continued, finished: {tasks:?}");
     assert_eq!(
         tasks[1]["requestSeq"],
         recs[at + 1]["seq"],
@@ -958,7 +969,13 @@ async fn t123_two_boundaries() {
     for (i, r) in d.tt.model_requests().iter().enumerate() {
         pairing(&r.body).unwrap_or_else(|e| panic!("PV {i}: {e}"));
     }
-    assert_eq!(d.tasks(&chat).len(), 1);
+    assert_eq!(
+        d.tasks(&chat)
+            .iter()
+            .filter(|t| t["type"].is_null())
+            .count(),
+        1
+    );
     let owner = d.tasks(&chat)[0]["taskId"].clone();
     assert!(meter_of(&d, &chat).iter().all(|m| m["owner"] == owner));
 }

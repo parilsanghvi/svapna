@@ -262,11 +262,13 @@ async fn ao15_failed_finish_stays_open() {
     assert_eq!(end_state(&ev)["state"], "waiting");
     let t = task_of(&ev);
     assert_eq!(recs(&g.d, &chat.id, "taskFinished"), Vec::<Value>::new());
-    g.d.tt.push(say("Still waiting for you."));
+    let still = || say("Still waiting for you.");
+    g.d.tt.push_all([still(), still()]);
     let ev = g.go(&mut c, &chat).await;
     assert_eq!(
         (task_of(&ev), &end_state(&ev)["state"]),
-        (t, &json!("waiting"))
+        (t, &json!("waiting")),
+        "{ev:#?}"
     );
     g.d.tt.push(fin("Nothing to change."));
     let _ = g.go(&mut c, &chat).await;

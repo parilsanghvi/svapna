@@ -573,6 +573,12 @@ async fn ao13_ao14_during_the_close() {
                 assert_eq!(info(&mut c, &chat).await["openTask"], true);
             } else {
                 assert_eq!(stopped, Vec::<Value>::new());
+                let at = closes_of(&d, &chat, &t)[0]["seq"].as_u64();
+                let accepted = recs(&d, &chat, "cancelRequested");
+                assert!(
+                    accepted.iter().all(|r| r["seq"].as_u64() > at),
+                    "AO2: a Stop accepted before the commit point was ignored"
+                );
                 silent(&d, &chat, Some(&clone), &t);
             }
             continue;
