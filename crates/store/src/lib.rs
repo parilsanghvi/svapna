@@ -36,8 +36,8 @@ pub use fsx::{
     rename_entry, write_file_whole,
 };
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
-pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};
-pub use jsonl::{SCHEMA_VERSION, torn_path};
+pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
+pub use jsonl::{JsonlLine, SCHEMA_VERSION, Streamed, Tail, append_lines, read_lines, torn_path};
 pub use project::{
     AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
     ProjectResolver, Resolution, ResolveError, Unwritten, canonical_path,

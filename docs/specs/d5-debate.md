@@ -1,6 +1,6 @@
 # Spec D5: Stage B, from observations to memories
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D5 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4 (steps 4 to 6), 5, 6, 7, 8 (sources) and 17, Q2 (d), Q5, Q6 (c), Q10 (b), items S2 to S5, S8, S13, S15, S25 to S29, S33, S35 to S39. **Builds on:** [D1](d1-dream-state.md), [D2](d2-task-labels.md), [D3](d3-memory-changes.md) (writes), [D4](d4-reading-chats.md) (observations), [D6](d6-dream-schedule.md) (budget, caller), [D9](d9-waiting-list.md) (waiting items).
 

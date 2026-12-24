@@ -105,7 +105,7 @@ const CLAIMS_MEASURED =
 // N4: the recorded SHA-256 of AUTO_NOTICE for each notice version; a change to the text records a new hash here, and the PR says whether it is material (bump the version) or not.
 const NOTICE_SHA256: Record<number, string> = {
   1: "dc82ead6624baf68543a4a1ecbb9870c6f22a279b552a3c230b620aa4907a10a",
-  2: "66e7544fc15870d9bd505c85fd0f5ca0ee61e8fd83e8a460ec93065ea4545bfb",
+  2: "eeab5751e73412ccb7ca75584a8eea7ae45607b357fce03ea24d43adc54e77cb",
 };
 
 describe("Fixture sanity", () => {
@@ -155,9 +155,7 @@ describe("Fixture sanity", () => {
     }
     expect(noticeImporters).toEqual(["./a4-mode.test.tsx"]);
     const fixtures = files["./a4-fixtures.tsx"] ?? "";
-    expect(fixtures).toContain(
-      "svapna hasn't measured the judge on a test set yet.",
-    );
+    expect(fixtures).toContain("Auto's judge is an adviser, not a gate.");
     expect(fixtures).toContain(
       "svapna is running as administrator, so every command would run elevated without a Windows prompt.",
     );
@@ -813,8 +811,8 @@ describe("N: the notice", () => {
     expect(dev).toBe(on);
     for (const must of [
       "Auto lowers risk; it is not a security boundary",
-      "Even a measured judge isn't proved",
-      "svapna hasn't measured the judge",
+      "Auto's judge is an adviser, not a gate",
+      "it can't catch everything",
       "install command or checks",
       "without the judge",
       "without asking you",
@@ -836,8 +834,7 @@ describe("N: the notice", () => {
     expect(on).not.toMatch(
       /svapna measured the judge|Measured is not proved|before turning Auto on/i,
     );
-    expect(on).not.toMatch(CLAIMS_MEASURED);
-    expect(on.replace("isn't proved", "")).not.toMatch(/proved|proven/i);
+    expect(on).not.toMatch(/measure|proved|proven|\d|%/i);
     expect(on.replace("not a security boundary", "")).not.toMatch(
       /boundary|sandbox|guarantee|Always allow/i,
     );
@@ -866,7 +863,7 @@ describe("N: the notice", () => {
       `no hash recorded for notice version ${String(V)}`,
     ).toBeDefined();
     expect(await sha256(AUTO_NOTICE)).toBe(recorded);
-    const changed = AUTO_NOTICE.replace("Even a", "even a");
+    const changed = AUTO_NOTICE.replace("an adviser", "An adviser");
     expect(changed).not.toBe(AUTO_NOTICE);
     expect(await sha256(changed)).not.toBe(recorded);
     const rust = await readRepo("crates/protocol/src/auto.rs");
@@ -939,14 +936,16 @@ describe("O8 V: the bump to notice version 2", () => {
 
     const a4a4 = clause(a4, "A4-A4**");
     expect(a4a4).toContain("the notice has the install-and-checks item");
-    expect(a4a4).toContain("Even a measured judge isn't proved");
-    expect(a4).not.toMatch(/has no install line|Measured is not proved/);
+    expect(a4a4).toContain("Auto's judge is an adviser, not a gate");
+    expect(a4).not.toMatch(
+      /has no install line|Measured is not proved|Even a measured judge/,
+    );
 
     const released =
       "Paril released Auto on 11 Dec, ahead of A5; the constant is true";
     expect(clause(a3, "M6 ")).toContain(released);
     expect(clause(a4, "M2 ")).toContain(released);
-    expect(clause(a4, "N3 ")).not.toContain("the measured line above");
+    expect(clause(a4, "N3 ")).not.toMatch(/the measured line above|unmeasured/);
   });
 });
 

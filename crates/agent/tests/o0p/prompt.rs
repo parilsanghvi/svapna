@@ -29,24 +29,37 @@ fn replace_one(text: &str, from: &str, to: &str) -> String {
     text.replacen(from, to, 1)
 }
 
-/// T-O0P-01 (D1, P1.4 C2, H12): version 8, ASCII, LF, no BOM, one LF at the end; the loader returns 8 and the rest.
+/// T-O0P-01 (D1, P1.4 C2, H12): version 9, ASCII, LF, no BOM, one LF at the end; the loader returns 9 and the rest.
 #[test]
 fn t01_version_and_form() {
-    assert_eq!(NOW.lines().next(), Some("version: 8"));
+    assert_eq!(NOW.lines().next(), Some("version: 9"));
     assert!(NOW.is_ascii(), "ASCII, so no BOM either");
     assert!(!NOW.contains('\r'));
     assert!(NOW.ends_with('\n') && !NOW.ends_with("\n\n"));
     let p = system_prompt().expect("prompt");
-    assert_eq!(p.version, 8);
+    assert_eq!(p.version, 9);
     let rest = NOW.split_once('\n').expect("a second line").1;
     assert_eq!(p.text.trim_end(), rest.trim_end());
 }
 
-/// v6: v8 with its version, P2.5 AO5's two changes and RS11's bullet undone.
+/// v8: v9 with its version and P2.5 AO5's two changes undone.
+fn v8() -> String {
+    let v8 = replace_one(NOW, "version: 9\n", "version: 8\n");
+    let v8 = replace_one(&v8, FIRST_NEW, FIRST_OLD);
+    replace_one(&v8, &format!("{ANSWER_BULLET}\n"), "")
+}
+
+/// v7: v8 with its version and D24's three meanings undone.
+fn v7() -> String {
+    let v7 = replace_one(&v8(), "version: 8\n", "version: 7\n");
+    CLASS_MEANINGS.iter().fold(v7, |text, (old, new)| {
+        replace_one(&text, &format!("  - {new}\n"), &format!("  - {old}\n"))
+    })
+}
+
+/// v6: v7 with its version and RS11's bullet undone.
 fn v6() -> String {
-    let v6 = replace_one(NOW, "version: 8\n", "version: 6\n");
-    let v6 = replace_one(&v6, FIRST_NEW, FIRST_OLD);
-    let v6 = replace_one(&v6, &format!("{ANSWER_BULLET}\n"), "");
+    let v6 = replace_one(&v7(), "version: 7\n", "version: 6\n");
     replace_one(&v6, &format!("{MEMORY_BULLET}\n"), "")
 }
 
@@ -59,7 +72,7 @@ fn m3_t35_the_memory_bullet() {
     assert!(!NOW.contains("memory_open") && !NOW.contains("memory_applied"));
 }
 
-/// T-O0P-02 (D1 to D8, OQ6), T-M3-35 [S]: the file is v5 with exactly D1 to D8, v7's one bullet and v8's two changes applied.
+/// T-O0P-02 (D1 to D8, OQ6), T-M3-35 [S]: the file is v5 with exactly D1 to D8, v7's one bullet, v8's three meanings and v9's two changes applied.
 #[test]
 fn t02_v5_plus_the_changes() {
     let want = replace_one(V5, "version: 5\n", "version: 6\n");
@@ -69,14 +82,14 @@ fn t02_v5_plus_the_changes() {
     assert_eq!(v6(), want);
 }
 
-/// T-O0P-03 (D3, D8, OQ6): the section's place, its five bullets in order, and "Finishing a task" as in v5 but for v8's changes.
+/// T-O0P-03 (D3, D8, OQ6): the section's place, its five bullets in order, and "Finishing a task" as in v5 but for v9's changes.
 #[test]
 fn t03_section_in_place() {
     let finishing = section(NOW, "Finishing a task:");
     assert!(finishing.len() > 1);
     assert_eq!(finishing[2], ANSWER_BULLET);
     assert_eq!(
-        section(&v6(), "Finishing a task:"),
+        section(&v8(), "Finishing a task:"),
         section(V5, "Finishing a task:")
     );
     assert_eq!(NOW.lines().filter(|l| *l == HEADING).count(), 1);
@@ -103,10 +116,12 @@ fn t03_section_in_place() {
 #[test]
 fn t04_size() {
     assert_eq!(v6().len(), 7_035);
-    assert_eq!(NOW.len(), 7_687);
+    assert_eq!(v7().len(), 7_328);
+    assert_eq!(v8().len(), 7_697);
+    assert_eq!(NOW.len(), 8_056);
     let p = system_prompt().expect("prompt");
     let sent = system_instruction(p.text, &Slots::default());
-    assert_eq!(estimate_text(&sent), 2_559);
+    assert_eq!(estimate_text(&sent), 2_682);
     assert_eq!(ContextBudgets::default().system, 4_000);
 }
 

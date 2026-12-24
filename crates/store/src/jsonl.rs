@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead as _, BufReader, Read as _, Seek as _, SeekFrom, Write as _};
+use std::io::{BufRead as _, BufReader, Read, Seek as _, SeekFrom, Write as _};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -26,13 +26,16 @@ pub(crate) struct Line {
 
 /// How a file ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Tail {
+pub enum Tail {
     /// Empty, or the last line ends in `\n`.
     Clean,
     /// The last record is valid but has no `\n`.
     MissingNewline,
     /// The last non-blank line is torn; the good content ends at this byte.
-    Torn { good_len: usize },
+    Torn {
+        /// Where the good content ends.
+        good_len: usize,
+    },
 }
 
 /// A parsed file.
@@ -120,11 +123,24 @@ pub(crate) fn parse(file: &Path, bytes: &[u8]) -> Result<Parsed, StoreError> {
 /// How much a streaming pass reads at a time.
 const STREAM_CHUNK: usize = 64 * 1024;
 
-/// What a streaming pass found: how the file ends and how many bytes it read.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Streamed {
-    pub(crate) tail: Tail,
-    pub(crate) len: u64,
+/// What a streaming pass found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Streamed {
+    /// How the file ends.
+    pub tail: Tail,
+    /// How many bytes were read.
+    pub len: u64,
+}
+
+/// One record that [`read_lines`] read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JsonlLine {
+    /// Its line number, 1 for the first line read.
+    pub number: usize,
+    /// How many bytes were read up to its end, its line end included.
+    pub end: u64,
+    /// The record.
+    pub record: Map<String, Value>,
 }
 
 /// [`parse`]'s rules, errors and line numbers, one line in memory at a time; `visit` gets each record with its line number. A missing file is `Ok(None)`.
@@ -137,7 +153,23 @@ pub(crate) fn stream(
         Err(e) if e.is_not_found() => return Ok(None),
         Err(e) => return Err(e.into_store(file)),
     };
-    let mut reader = BufReader::with_capacity(STREAM_CHUNK, handle);
+    read_lines(handle, file, usize::MAX, |line| {
+        visit(line.number, line.record);
+    })
+    .map(Some)
+}
+
+/// Gives `visit` each record from where `reader` stands, by [`parse`]'s rules, holding one line of at most `cap` bytes without its line end; `file` is only for the errors (V2.5 D1 MA4).
+/// # Errors
+/// [`StoreError`], `LineTooLong` for a line over `cap`, the last one included.
+pub fn read_lines(
+    reader: impl Read,
+    file: &Path,
+    cap: usize,
+    mut visit: impl FnMut(JsonlLine),
+) -> Result<Streamed, StoreError> {
+    let most = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(2);
+    let mut reader = BufReader::with_capacity(STREAM_CHUNK, reader);
     let mut line = Vec::new();
     let mut number = 0;
     let mut offset = 0;
@@ -147,6 +179,8 @@ pub(crate) fn stream(
     loop {
         line.clear();
         let read = reader
+            .by_ref()
+            .take(most)
             .read_until(b'\n', &mut line)
             .map_err(|e| StoreError::io(file, e))?;
         if read == 0 {
@@ -158,7 +192,8 @@ pub(crate) fn stream(
         let raw = line.strip_suffix(b"\n");
         ends_in_newline = raw.is_some();
         let raw = raw.unwrap_or(&line[..]);
-        if is_blank(raw) {
+        let too_long = raw.strip_suffix(b"\r").unwrap_or(raw).len() > cap;
+        if !too_long && is_blank(raw) {
             continue;
         }
         if let Some((at, _)) = torn {
@@ -167,23 +202,33 @@ pub(crate) fn stream(
                 line: at,
             });
         }
+        if too_long {
+            return Err(StoreError::LineTooLong {
+                file: file.to_path_buf(),
+                line: number,
+            });
+        }
         let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
         let Ok(Value::Object(record)) = serde_json::from_slice::<Value>(raw) else {
             torn = Some((number, start));
             continue;
         };
         check_record(file, number, &record)?;
-        visit(number, record);
+        visit(JsonlLine {
+            number,
+            end: u64::try_from(offset).unwrap_or(u64::MAX),
+            record,
+        });
     }
     let tail = match torn {
         Some((_, good_len)) => Tail::Torn { good_len },
         None if ends_in_newline => Tail::Clean,
         None => Tail::MissingNewline,
     };
-    Ok(Some(Streamed {
+    Ok(Streamed {
         tail,
         len: u64::try_from(offset).unwrap_or(u64::MAX),
-    }))
+    })
 }
 
 /// Gives `visit` each record that can be read until it breaks, one line in memory at a time, and answers how many can't be; a missing file has none.
@@ -361,18 +406,118 @@ pub(crate) fn append(
     Ok(())
 }
 
+/// Appends `records` to the open `file` at `path` in one write and flushes it to disk, with at most `cap` bytes in a line; a torn last line first goes to the file `open_torn` gives, and nothing before the last line is checked (V2.5 D1 MA4).
+/// # Errors
+/// [`StoreError`], `LineTooLong` for a record over `cap` with nothing written, or what `open_torn` fails with.
+pub fn append_lines<E: From<StoreError>>(
+    file: &mut File,
+    path: &Path,
+    open_torn: impl FnOnce() -> Result<File, E>,
+    records: &[impl serde::Serialize],
+    cap: usize,
+    now: SystemTime,
+) -> Result<u64, E> {
+    let io_err = |e| StoreError::io(path, e);
+    let mut out = Vec::new();
+    for (index, record) in records.iter().enumerate() {
+        let start = out.len();
+        serde_json::to_writer(&mut out, record).map_err(|e| io_err(e.into()))?;
+        if out.len() - start > cap {
+            return Err(E::from(StoreError::LineTooLong {
+                file: path.to_path_buf(),
+                line: index + 1,
+            }));
+        }
+        out.push(b'\n');
+    }
+    let len = file.metadata().map_err(io_err)?.len();
+    if out.is_empty() {
+        return Ok(len);
+    }
+    if !ends_whole(file, len, cap).map_err(io_err)? {
+        let (before, from) = last_line(file).map_err(io_err)?;
+        file.seek(SeekFrom::Start(from)).map_err(io_err)?;
+        let last = read_lines(&mut *file, path, cap, |_| {});
+        match last.map_err(|error| error.lines_later(before))?.tail {
+            Tail::Clean => {}
+            Tail::MissingNewline => out.insert(0, b'\n'),
+            Tail::Torn { good_len } => {
+                let start = from + u64::try_from(good_len).unwrap_or(u64::MAX);
+                file.seek(SeekFrom::Start(start)).map_err(io_err)?;
+                let mut cut = Vec::new();
+                file.read_to_end(&mut cut).map_err(io_err)?;
+                let mut torn = open_torn()?;
+                write_torn(&mut torn, &cut, now).map_err(|e| StoreError::io(torn_path(path), e))?;
+                file.set_len(start).map_err(io_err)?;
+                tracing::warn!(file = %path.display(), "cut a torn last line before appending");
+            }
+        }
+    }
+    let end = file.seek(SeekFrom::End(0)).map_err(io_err)?;
+    file.write_all(&out).map_err(io_err)?;
+    file.sync_all().map_err(io_err)?;
+    Ok(end + u64::try_from(out.len()).unwrap_or(u64::MAX))
+}
+
+/// How many lines come before the last non-blank one, and the byte it starts at.
+fn last_line(file: &mut File) -> std::io::Result<(usize, u64)> {
+    file.rewind()?;
+    let mut reader = BufReader::with_capacity(STREAM_CHUNK, file);
+    let (mut last, mut line, mut at) = ((0, 0), (0, 0), 0);
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(last);
+        }
+        for &byte in chunk {
+            at += 1;
+            if byte == b'\n' {
+                line = (line.0 + 1, at);
+            } else if !is_blank(&[byte]) {
+                last = line;
+            }
+        }
+        let read = chunk.len();
+        reader.consume(read);
+    }
+}
+
+/// Whether the file ends in a whole record of at most `cap` bytes and its line end.
+fn ends_whole(file: &mut File, len: u64, cap: usize) -> std::io::Result<bool> {
+    let most = u64::try_from(cap).unwrap_or(u64::MAX).saturating_add(3);
+    let start = len.saturating_sub(most);
+    file.seek(SeekFrom::Start(start))?;
+    let mut end = Vec::new();
+    Read::take(&mut *file, most).read_to_end(&mut end)?;
+    let Some(rest) = end.strip_suffix(b"\n") else {
+        return Ok(len == 0);
+    };
+    let line = match rest.iter().rposition(|b| *b == b'\n') {
+        Some(before) => &rest[before + 1..],
+        None if start == 0 => rest,
+        None => return Ok(false),
+    };
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    let record = serde_json::from_slice::<Map<String, Value>>(line);
+    Ok(line.len() <= cap && record.is_ok_and(|record| check_version(&record).is_ok()))
+}
+
 /// Written before the main file is truncated, so a crash in between at worst duplicates bytes (S4).
 fn keep_torn_bytes(file: &Path, cut: &[u8], now: SystemTime) -> Result<(), StoreError> {
     let torn = torn_path(file);
+    retry(Op::Open, || {
+        let mut f = OpenOptions::new().append(true).create(true).open(&torn)?;
+        write_torn(&mut f, cut, now)
+    })
+    .map_err(|e| e.into_store(&torn))
+}
+
+fn write_torn(torn: &mut File, cut: &[u8], now: SystemTime) -> std::io::Result<()> {
     let mut out = format!("torn at {}\n", rfc3339_utc(now)).into_bytes();
     out.extend_from_slice(cut);
     if !cut.ends_with(b"\n") {
         out.push(b'\n');
     }
-    retry(Op::Open, || {
-        let mut f = OpenOptions::new().append(true).create(true).open(&torn)?;
-        f.write_all(&out)?;
-        f.sync_all()
-    })
-    .map_err(|e| e.into_store(&torn))
+    torn.write_all(&out)?;
+    torn.sync_all()
 }

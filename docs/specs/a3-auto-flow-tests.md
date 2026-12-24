@@ -820,7 +820,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-75 The system prompt**
 - Verifies: T2, A3-A21, P2.4 SP1.
 - [D] The system instruction Tt records is byte-identical in CK, CE and CA chats.
-- [U] It names every class of A2 T2 (each `name` and `meaning`, from `classes.toml`), says some actions may be blocked or need the user, that a block stays for the task, and to ask in chat instead of working around it.
+- [U] It is version 9 (24 Dec: 8 with A5 D24, 9 with P2.5 AO5). It names every class of A2 T2 (each `name` and `meaning`, from `classes.toml`), says some actions may be blocked or need the user, that a block stays for the task, and to ask in chat instead of working around it.
 - [S] The rendering is made at build time from A2's class table: changing a class's `meaning` in a test copy of `classes.toml` changes the rendered prompt.
 - [R] Paril reviews the new `system.md` version like code; it calls nothing a security boundary.
 - Runs: [D] + [U] + [S] + [R].

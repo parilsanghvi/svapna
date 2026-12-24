@@ -1,6 +1,6 @@
 # Spec D11: the golden set
 
-**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D11 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) section 17, Q23, S23. **Builds on:** [D2](d2-task-labels.md) to [D7](d7-scores.md), [D6](d6-dream-schedule.md) (`Caller`, flex, cap), [D9](d9-waiting-list.md).
 

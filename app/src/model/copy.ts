@@ -635,7 +635,7 @@ Before you turn it on, know that:
 - If the judge can't be reached, Auto works as Ask mode does.
 - If this project's settings have an install command or checks, svapna runs them without asking you and without the judge, in every mode: the install whenever it makes a chat's private copy, before Auto decides anything, and the checks each time the agent says a task is done. They run your repo's code and code the agent wrote, with your rights and network access, so nothing in Auto stops them from downloading or publishing.
 
-svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.`;
+Auto's judge is an adviser, not a gate. It stops many risky actions, but it can't catch everything. Auto lowers risk; it is not a security boundary.`;
 
 export const NOTICE_COPY = {
   project: "<project>",

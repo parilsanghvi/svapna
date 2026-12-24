@@ -47,18 +47,18 @@ fn timeless(v: &Value) -> Value {
     }
 }
 
-/// v8 as sent, read from the file by the test.
+/// v9 as sent, read from the file by the test.
 fn prompt() -> String {
     let source = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../agent/prompts/system.md"
     ))
     .expect("system.md");
-    let text = source.strip_prefix("version: 8\n").expect("version 8");
+    let text = source.strip_prefix("version: 9\n").expect("version 9");
     text.trim_end().to_owned()
 }
 
-/// T-O0P-07, 08, 09 [D] (A11, O1 X6, 3a, O6 P9): with no project settings the first request sends v8 alone, and `finish_task`'s declaration byte for byte.
+/// T-O0P-07, 08, 09 [D] (A11, O1 X6, 3a, O6 P9): with no project settings the first request sends v9 alone, and `finish_task`'s declaration byte for byte.
 #[tokio::test]
 async fn t07_t08_t09_first_request() {
     let w = world("o0p07");
@@ -226,7 +226,7 @@ async fn t15_stored_and_counted() {
     assert_eq!(seen[2], seen[0], "null");
 }
 
-/// T-O0P-16, 17 (D1, prompt v4 H3): new tasks record 8; a task opened under 6 keeps 6, is sent v8 when continued, and the next one records 8.
+/// T-O0P-16, 17 (D1, prompt v4 H3): new tasks record 9; a task opened under 7 keeps 7, is sent v9 when continued, and the next one records 9.
 #[tokio::test]
 async fn t16_t17_versions() {
     let w = world("o0p17");
@@ -238,15 +238,15 @@ async fn t16_t17_versions() {
     let t = task_of(&go(&d, &mut c, &chat).await);
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0]["systemPromptVersion"], 8);
+    assert_eq!(open[0]["systemPromptVersion"], 9);
     drop(c);
     let id = chat.clone();
     let d = crash_at(&w, d, &opts, |home: &Path| {
         let p = home.join("chats").join(&id).join("tasks.jsonl");
         let text = std::fs::read_to_string(&p).expect("tasks");
-        let old = text.replace("\"systemPromptVersion\":8", "\"systemPromptVersion\":6");
+        let old = text.replace("\"systemPromptVersion\":9", "\"systemPromptVersion\":7");
         assert_ne!(old, text);
-        std::fs::write(&p, old).expect("seed version 6");
+        std::fs::write(&p, old).expect("seed version 7");
     })
     .await;
     let mut c = d.client().await;
@@ -255,13 +255,13 @@ async fn t16_t17_versions() {
     assert_eq!(task_of(&go(&d, &mut c, &chat).await), t, "continued");
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0]["systemPromptVersion"], 6);
+    assert_eq!(open[0]["systemPromptVersion"], 7);
     assert_eq!(system(&d.tt.model_requests()[n]), prompt());
     d.tt.push(say("hi"));
     let _ = go(&d, &mut c, &chat).await;
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 2);
-    assert_eq!(open[1]["systemPromptVersion"], 8);
+    assert_eq!(open[1]["systemPromptVersion"], 9);
 }
 
 /// T-O0P-18 (P1.5 C3): the system instruction and the tools stay the same bytes through a chat, over a close with a review and a new task.

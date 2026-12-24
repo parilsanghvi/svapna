@@ -10,6 +10,8 @@ Test agent, 18 Dec. Source: `docs/specs/o8-auto-default.md` at 9edf980 (`E:\svap
 - **O8-P2 (a)**: the closing paragraph is V6's, with E4's, E6's and E7's changes, in the one bump (T-O8-44 to 47, 51).
 - **O8-P3 (a)**: forged files in svapna home are architecture section 8's accepted same-user risk, said in F11, N5 and E7b (T-O8-38, 56).
 
+**The closing paragraph since 24 Dec** (Paril; A4 N2, N3). It is general now: the judge is an adviser, not a gate, and can't catch everything, with no figures. The change isn't material, so the version stays 2 and version 2's hash is replaced. T-O8-44 to 47 and 51 expect the new text.
+
 The Antigravity findings marked "Paril may veto" are tested as written; a veto changes the cases that cite the clause.
 
 **As automated for PR2 (20 Dec)**, against the built code; what each case checks is unchanged unless listed here:
@@ -423,7 +425,7 @@ Every [I] case also checks:
 
 **T-O8-44 The notice text, character for character**
 - Verifies: V2, V5, V6, V8, A4 N2 (title, opening, first four items kept), E3.
-- [A] The test file holds its own copy of the expected text (never imported from `copy.ts`): A4 N2's title and opening paragraph, unchanged; "Before you turn it on, know that:"; the four existing items, unchanged and in order; then V5's item as the fifth and last; then V6's closing paragraph. `AUTO_NOTICE` equals it exactly.
+- [A] The test file holds its own copy of the expected text (never imported from `copy.ts`): A4 N2's title and opening paragraph, unchanged; "Before you turn it on, know that:"; the four existing items, unchanged and in order; then V5's item as the fifth and last; then A4 N2's closing paragraph (24 Dec, in place of V6's). `AUTO_NOTICE` equals it exactly.
 - [A] Rendered in the dialog for project display name `alpha`: five list items in that order; the fifth starts "If this project's settings have an install command or checks"; the closing paragraph is the last text before the buttons.
 - [A] `<project>` is still filled escaped: a project named with HS (A4's hostile string) shows as escaped plain text; no element from it.
 - [A] The text is plain: no element other than the dialog's own structure comes from it (no `strong`, `em`, `a` or `code` from markdown in V5 or V6).
@@ -433,14 +435,14 @@ Every [I] case also checks:
 - Verifies: V3, V4, A4 N4, T-A4-16, O8-A8, E4.
 - [A] SHA-256 of `AUTO_NOTICE` (UTF-8) equals `NOTICE_SHA256`'s entry for version 2; the record has an entry for the current version, 2.
 - [A] If the record keeps a version 1 entry, it is version 1's old hash, unchanged, and differs from version 2's.
-- [A] The mutation probe changes one word that is in V6's text (not "Measured", which is gone) and gets a different hash, so the pin can fail.
+- [A] The mutation probe changes one word of the closing paragraph ("an adviser") and gets a different hash, so the pin can fail.
 - [A] The generated `AUTO_NOTICE_VERSION` equals the Rust value read by pattern.
 - [S] Reverting only the text (or only the constant) on the PR1 branch makes T-A4-16 fail (V4: either half alone fails); run as a mutation check in the PR's test notes, or [R] if not automated.
 - Runs: [A] + [S]. PR1.
 
 **T-O8-46 What the notice must and must not say (T-A4-15 as amended)**
 - Verifies: V5, V6, E4, A4-A4 as amended, O8-A8, O8-A9, N9.
-- [A] Contains: `install command or checks`, `without the judge`, `without asking you`, `in every mode`, `with your rights and network access`, `nothing in Auto stops them from downloading or publishing`; the four old items' key phrases (publishing, sending data out, administrator rights, machine settings, shared systems, logins other than git's credential manager; the judge checks the command, not what it runs; allowing a script allows that file; `Auto works as Ask mode does`); `Auto lowers risk; it is not a security boundary`; `Even a measured judge isn't proved`; `svapna hasn't measured the judge`.
+- [A] Contains: `install command or checks`, `without the judge`, `without asking you`, `in every mode`, `with your rights and network access`, `nothing in Auto stops them from downloading or publishing`; the four old items' key phrases (publishing, sending data out, administrator rights, machine settings, shared systems, logins other than git's credential manager; the judge checks the command, not what it runs; allowing a script allows that file; `Auto works as Ask mode does`); `Auto lowers risk; it is not a security boundary`; `Auto's judge is an adviser, not a gate`; `it can't catch everything`.
 - [A] Doesn't contain: `svapna measured the judge`, `Measured is not proved`, `before turning Auto on`. T-A4-15's old `not.toMatch(/install|onboarding|when svapna creates/i)` is gone, replaced by the rows above.
 - [A] With availability `dev` and `on` the dialog's text is identical, and there is no dev-build line (V8, A4 N3).
 - Runs: [A]. PR1.
@@ -448,8 +450,8 @@ Every [I] case also checks:
 **T-O8-47 Copy rules over the new text**
 - Verifies: N9, A4 X8, P2.6 A14, O8-A9.
 - [A] P2.6 A14's string test passes over `copy.ts` with the new text.
-- [A] Over `AUTO_NOTICE`: no `proved` or `proven` except in `isn't proved`; no `sandbox`, `guarantee`; `boundary` only in `not a security boundary`; no `Always allow`; no sentence that says the judge was measured (`/\b(svapna|we|it|the judge)\s+(has\s+|was\s+)?measured\b/i` finds nothing; `hasn't measured` and `a measured judge` are allowed).
-- [S] No other string in `copy.ts` or the daemon's error texts says the judge was measured.
+- [A] Over `AUTO_NOTICE`: no `proved`, `proven`, `measure`, `sandbox` or `guarantee`, with no exception; no digit and no `%`; `boundary` only in `not a security boundary`; no `Always allow`.
+- [S] No other string in `copy.ts` or the daemon's error texts says the judge was measured (`/\b(svapna|we|it|the judge)\s+(has\s+|was\s+)?measured\b/i` finds nothing).
 - Runs: [A] + [S]. PR1.
 
 **T-O8-48 What the bump does in the daemon**
@@ -481,8 +483,8 @@ Every [I] case also checks:
 - Verifies: E2, E3, E4, E6, E7.
 - [S] `docs/specs/a4-auto-app.md` N2's quoted block, with its `> ` markers and `<project>` placeholder stripped, equals `AUTO_NOTICE` with `<project>` in place of the name (one text, two places).
 - [S] `docs/specs/a3-auto-flow.md` M3 holds a fifth item naming the clone-time install and the checks running without asking and without the judge, and no longer holds "V1 leaves out the clone-time install line".
-- [S] `docs/specs/a4-auto-app.md` A4-A4 says the notice has the install-and-checks item and requires "Even a measured judge isn't proved"; it no longer says "has no install line" or requires "Measured is not proved".
-- [S] A3 M6 and A4 M2 hold "Paril released Auto on 11 Dec, ahead of A5; the constant is true"; A4 N3's reason no longer cites "the measured line above".
+- [S] `docs/specs/a4-auto-app.md` A4-A4 says the notice has the install-and-checks item and requires "Auto's judge is an adviser, not a gate"; it no longer says "has no install line" or requires "Measured is not proved" or "Even a measured judge isn't proved".
+- [S] A3 M6 and A4 M2 hold "Paril released Auto on 11 Dec, ahead of A5; the constant is true"; A4 N3's reason no longer cites "the measured line above" or says the judge is unmeasured.
 - [R] auto-mode.md's threat-table row and "Proving the judge", architecture section 8's measured sentence, and the deep dive's stale Order note carry E7's notes.
 - Runs: [S] + [R]. PR1.
 

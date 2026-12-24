@@ -546,11 +546,9 @@ async fn t22_repair_adds_the_note_once() {
             if row == "h" {
                 let p = home.join("chats").join(&id).join("tasks.jsonl");
                 let text = std::fs::read_to_string(&p).expect("tasks");
-                std::fs::write(
-                    &p,
-                    text.replace("\"systemPromptVersion\":8", "\"systemPromptVersion\":3"),
-                )
-                .expect("version 3");
+                let old = text.replace("\"systemPromptVersion\":9", "\"systemPromptVersion\":3");
+                assert_ne!(old, text);
+                std::fs::write(&p, old).expect("version 3");
             }
         })
         .await;

@@ -1,6 +1,6 @@
 # Spec D3: what a dream may write to memory
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. The words the agent reads (WK) are Paril's to review.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282. The words the agent reads (WK) are Paril's to review.
 
 **Package:** D3 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 6, 7 and 9, Q6 (c), Q7 (c), Q8 (a), Q9 (a), items S2 to S4, S7, S9, S11, S21, S25, S28 to S30; [memory.md](../deep-dives/memory.md) Q9, Q11, Q17, Q18. **Builds on:** [D1](d1-dream-state.md) (runs, ledger, MA1 to MA5), M1 (formats, writes), M2 (the checker), M3 (the wake), M4 (secret list, checkout).
 
