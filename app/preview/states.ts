@@ -62,7 +62,10 @@ export const STATES: Record<string, State> = {
   "settings-held-2": { show: ["Save", "Discard changes"] },
   "settings-held-5": { show: ["Save", "Discard changes"] },
   "settings-held-60": { show: ["Save", "Discard changes"] },
-  "settings-unreadable": { show: [], wide: [".settings-head-inner"] },
+  "settings-unreadable": {
+    show: ["Run onboarding again"],
+    wide: [".settings-head-inner"],
+  },
   gate: { show: [".composer textarea", "Stop", "Mark done"] },
   "gate-judge": { show: [".composer textarea", "Stop", "Mark done"] },
   "gate-card": {
