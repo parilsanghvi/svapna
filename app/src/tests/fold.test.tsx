@@ -1514,7 +1514,7 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
     expect(texts[2]).toBe("Task 1 summary placeholder with bold.");
     expect(slots[2]?.querySelector("strong")?.textContent).toBe("bold");
     expect(texts[3]).toBe(
-      "[chevron-right] Finished · 14 files changed · No checks ran",
+      "[chevron-right] Finished · 14 files changed in c1-folder · No checks ran",
     );
     expect(texts[4]).toBe("USER-2");
     expect(slots[5]?.querySelector(".tool-group .fold")).not.toBeNull();

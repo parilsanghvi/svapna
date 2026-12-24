@@ -284,7 +284,7 @@ describe("T-AO-43 the end still shows, with the answer in the chat", () => {
       "files changed and brought back",
       { filesChanged: 2, commit: "abcdef1234567" },
       [BROUGHT],
-      "Finished · 2 files changed · No checks ran",
+      "Finished · 2 files changed in beta · No checks ran",
     ],
     [
       "files changed, no word yet",
@@ -432,7 +432,7 @@ test("T-AO-46 several in a row, then a change", async () => {
     "reply 3",
     "now change it",
     "Done.",
-    "[chevron-right] Finished · 1 file changed · No checks ran",
+    "[chevron-right] Finished · 1 file changed in beta · No checks ran",
   ]);
 });
 
