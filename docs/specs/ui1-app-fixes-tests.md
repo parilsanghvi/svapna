@@ -148,8 +148,9 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 
 | Task | Tick |
 |---|---|
-| brought back; the user chose Keep; finished with no changes, `noneRan`; marked done by the user, brought back | yes |
-| `failedRuns: 2`, then passed, brought back | yes |
+| the user chose Keep | yes |
+| brought back; finished with no changes, `noneRan`; marked done by the user, brought back | folded |
+| `failedRuns: 2`, then passed, brought back | folded |
 | closed as abandoned, with or without changes | no |
 | brought back, but the strip has: failed, not done, still not done, declined, not sure, couldn't run, unknown | no, each |
 | covered by a pending review card | no |
@@ -157,11 +158,11 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | "Not brought back"; held; `applyFailed` | no |
 | discarded | no tick in its line, as today |
 
-- "Yes" shows `✓` beside the title; "no" shows the same title words with no `✓` in the divider.
+- "Yes" shows `✓` beside the title; "no" shows the same title words with no `✓` in the divider; "folded" is P2.6 T1a's closed line, with no `✓` (24 Dec; [T-FL-01](p2.6-finished-line-tests.md)).
 
 **U1-21 The tick follows the live state** (RV3) [V]
 - Do: push `taskFinished`, then `reviewCard`, then `reviewCardAnswered bringBack`, then `taskBringBackHeld`, then `taskBroughtBack`.
-- Expect: after the card, no tick; after the answer, no tick; after held, no tick; after brought back, a tick. A replay of the whole list gives the last state only.
+- Expect: after the card, no tick; after the answer, no tick; after held, no tick; after brought back, P2.6 T1a's line with no tick, open since the task waited on screen. A replay of the whole list gives the last state only, closed.
 
 **U1-22 The card's parts** (RV4, RV6) [V]
 - Setup: RC-IN with one task; with two tasks; a reason with 100 paths.

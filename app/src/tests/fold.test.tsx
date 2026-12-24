@@ -1511,14 +1511,21 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
     expect(slots[1]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(texts[2]).toBe("Task 1 summary placeholder with bold.");
     expect(slots[2]?.querySelector("strong")?.textContent).toBe("bold");
-    expect(texts[3]).toContain("9d87e7a");
-    expect(texts[3]).toContain("14");
+    expect(texts[3]).toBe(
+      "[chevron-right] Finished · 14 files changed · No checks ran",
+    );
     expect(texts[4]).toBe("USER-2");
     expect(slots[5]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(slots[6]?.querySelector(".row.stop")).not.toBeNull();
     expect(texts.filter((t) => t.includes("summary placeholder"))).toHaveLength(
       1,
     );
+    act(() => {
+      slots[3]?.querySelector<HTMLButtonElement>("h2 button")?.click();
+    });
+    await settle();
+    expect(rowTexts()[3]).toContain("9d87e7a");
+    expect(rowTexts()[3]).toContain("as uncommitted changes");
   });
 
   test("folds open: 43 and 14 rows in MODELROWS order, the same in both replay modes", async () => {

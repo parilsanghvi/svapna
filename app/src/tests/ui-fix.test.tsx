@@ -1191,12 +1191,22 @@ describe("U7: the task footer (T1, T3)", () => {
   });
 
   test.each([
-    ["agent", "done", "Task finished", "[check] "],
-    ["user", "done", "Marked done", "[check] "],
-    ["user", "abandoned", "Closed as abandoned", ""],
+    [
+      "agent",
+      "done",
+      "Task finished",
+      "[chevron-right] Finished · 2 files changed · No checks ran",
+    ],
+    [
+      "user",
+      "done",
+      "Marked done",
+      "[chevron-right] Marked done · 2 files changed · No checks ran",
+    ],
+    ["user", "abandoned", "Closed as abandoned", "Closed as abandoned"],
   ] as const)(
-    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title has a check mark once its changes are back, never when abandoned",
-    async (by, closedAs, title, tick) => {
+    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider becomes a folded line once its changes are back, never when abandoned",
+    async (by, closedAs, title, settled) => {
       const s = await chat(TASK, { info: { openTask: true } });
       expect(footerLabels()).toHaveLength(3);
       await push(s, [
@@ -1216,7 +1226,8 @@ describe("U7: the task footer (T1, T3)", () => {
           paths: ["src/a.ts"],
         }),
       ]);
-      expect(shown()).toBe(`${tick}${title}`);
+      expect(shown()).toBe(settled);
+      expect(document.querySelectorAll(".task-divider")).toHaveLength(1);
     },
   );
 

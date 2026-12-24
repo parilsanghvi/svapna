@@ -63,6 +63,17 @@ function dividers(): Element[] {
   return Array.from(document.querySelectorAll(".task-divider"));
 }
 
+// P2.6 T1a: opens the folded line of a settled task.
+async function unfold(d: Element | undefined): Promise<void> {
+  const line = d?.querySelector<HTMLButtonElement>(
+    'h2 button[aria-expanded="false"]',
+  );
+  if (line == null) {
+    throw new Error("no folded line");
+  }
+  await click(line);
+}
+
 function buttons(text: string): HTMLButtonElement[] {
   return Array.from(
     document.querySelectorAll<HTMLButtonElement>("button"),
@@ -111,6 +122,8 @@ describe("P2.8 task divider", () => {
       finished("t3", "abandoned"),
     ]);
     const [d1, d2, d3] = dividers();
+    await unfold(d1);
+    await unfold(d2);
     expect(text(".task-bring-back", d1)).toBe(
       `In ${FOLDER} as uncommitted changes on main`,
     );
@@ -234,7 +247,9 @@ describe("P2.8 task divider", () => {
         branch: "dev",
       },
     ]);
+    expect(dividers()).toHaveLength(2);
     for (const d of dividers()) {
+      await unfold(d);
       expect(text(".task-bring-back", d)).toBe(
         `In ${FOLDER} as uncommitted changes on dev`,
       );
