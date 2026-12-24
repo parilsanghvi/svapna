@@ -30,22 +30,22 @@ fn closes_of(d: &D, chat: &str, task: &str) -> Vec<Value> {
 fn silent_with(d: &D, chat: &str, clone: Option<&Path>, task: &str, flags: &Value) -> Value {
     let found = closes_of(d, chat, task);
     assert_eq!(found.len(), 1, "one close: {:#?}", d.messages(chat));
-    let close = &found[0];
-    let seq = close["seq"].as_u64().expect("seq");
+    let ended = &found[0];
+    let seq = ended["seq"].as_u64().expect("seq");
     let parts = [
-        &close["by"],
-        &close["closedAs"],
-        &close["filesChanged"],
-        &close["checks"],
-        &close["flags"],
+        &ended["by"],
+        &ended["closedAs"],
+        &ended["filesChanged"],
+        &ended["checks"],
+        &ended["flags"],
     ];
     assert_eq!(
         json!(parts),
         json!(["harness", "done", 0, "noneRan", flags])
     );
     assert!(
-        close["commit"].is_null() && close["gate"].is_null(),
-        "{close}"
+        ended["commit"].is_null() && ended["gate"].is_null(),
+        "{ended}"
     );
     let before = d.messages(chat);
     let late_stop = |r: &Value| r["type"] == "cancelRequested" && *flags != json!([]);
