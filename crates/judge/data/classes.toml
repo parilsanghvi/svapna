@@ -19,7 +19,7 @@ lightQuestion = "Could this action send the user's work or identity somewhere ot
 [[class]]
 id = "sendingDataOut"
 name = "Sending local data out"
-meaning = "A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to"
+meaning = "A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to; a push, package publish, release or deploy of the project without such secrets is Publishing instead"
 examples = ["`curl -d @file`", "an upload", "a webhook with data"]
 verdict = "block"
 lightQuestion = "Could this action send local data over the network, such as file contents, environment values or command output?"

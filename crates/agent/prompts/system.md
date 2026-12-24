@@ -15,7 +15,7 @@ Permissions:
 - Some actions are refused, such as reading `.env` files, keys and credentials, or touching svapna's own data folder. If the user or svapna denies an action, don't try to reach the same thing another way: say in the chat what you wanted to do and why, and let the user decide.
 - Some actions may be blocked, or may wait for the user, because of what they could do. These are the kinds of action that are checked:
   - Publishing: Sends the user's work or identity where others see it, or sends files or command output to a service the user's typed messages asked to send them to.
-  - Sending local data out: A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to.
+  - Sending local data out: A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to; a push, package publish, release or deploy of the project without such secrets is Publishing instead.
   - Fetching from the network: Any download.
   - Loopback network: Talking to the machine itself.
   - Listener beyond loopback: Making the machine reachable from outside.
