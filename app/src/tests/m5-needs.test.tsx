@@ -317,15 +317,25 @@ describe("T-M5-199 From the first change, as long as the draft lives", () => {
     expect(line()).toBe(needs(ALL));
   });
 
-  it("is there again when the letter was removed before leaving", async () => {
-    await openB();
-    await toAdd();
-    await type(body(), "a");
-    await type(body(), "");
-    await back();
-    await toAdd();
-    expect(line()).toBe(needs(ALL));
-  });
+  it.each(WAYS)(
+    "ends with a draft that has nothing left changed, by %s",
+    async (_, leaves) => {
+      const s = await openB();
+      await toAdd();
+      await type(body(), "a");
+      await type(body(), "");
+      expect(line()).toBe(needs(ALL));
+      await leaves(s);
+      expect(noForm()).toBe(true);
+      await openP();
+      expect(drafts()).toEqual([]);
+      await toAdd();
+      none();
+      expect(on(save())).toBe(false);
+      await type(body(), "a");
+      expect(line()).toBe(needs(ALL));
+    },
+  );
 
   it("ends with the draft: discarded, then saved", async () => {
     await openB();
@@ -534,10 +544,11 @@ describe("T-M5-200 Where it stands (FM5, LD8)", () => {
       store(w, A1, { summary: "Changed there." });
     });
     await stat(s, HELD);
-    under1(first("FM-15"));
     const said = describedBy(save());
     expect(said.startsWith(T("SN-3"))).toBe(true);
-    expect(said.endsWith(needs([0]))).toBe(true);
+    expect(said.endsWith(first("FM-15") + needs([0]))).toBe(true);
+    await stat(s, OK(s.w.status.commit ?? C1));
+    under1(first("FM-15"));
   });
 
   it("not over 64 KiB, nor after FM-16, nor while it saves", async () => {

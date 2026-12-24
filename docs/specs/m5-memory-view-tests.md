@@ -30,7 +30,7 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 
 TR-17, HC-33, HC-34, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a row in "Spec questions" at the end. SQ52 to SQ57, of 24 Dec, are settled.
+**SQn** names a row in "Spec questions" at the end. SQ52 to SQ58, of 24 Dec, are settled.
 
 ## Conventions used by every case
 
@@ -837,7 +837,7 @@ Every [A] case also checks, at its end:
 - Verifies: UN1, ES1, ES2, MX2, MX3, M4 ST1 (`pathCut`).
 - [A] A path whose last name is HS without its `/`, and one with a line break and a tab: shown escaped, with a line break and a tab as marks too. No link, picture or bold text comes from it, and a click on it sends nothing.
 - [A] Copy puts the path on the clipboard exactly as sent, the raw characters included, once per press, and sends nothing to the daemon. Its name is Copy, as for `newerFormat`, and holds no raw character.
-- [A] `pathCut: true`: the path shows as sent, there is no copy button, and the lines above and below are the same. For a path cut for its length (1,021, 1,023 and 1,024 bytes, since a cut never splits a letter) HC-32 stands right under it, before the second line. For a short name with U+FFFD there is no HC-32. A path of 1,024 bytes that wasn't cut has Copy and no HC-32. HC-32 is never announced.
+- [A] `pathCut: true`: the path shows as sent, there is no copy button, and the lines above and below are the same. For a path cut for its length (1,021, 1,023 and 1,024 bytes, since a cut never splits a letter) HC-32 stands right under it, before the second line. For a short name with U+FFFD there is no HC-32. A path of 1,024 bytes that wasn't cut has Copy and no HC-32. HC-32 is never announced. Not covered, and accepted: a name that isn't text, in a path of 1,021 to 1,024 bytes that wasn't cut, gets HC-32 too, since the status doesn't say why `pathCut` is set.
 - [A] Several spaces in a row are all in the text. [B] They are drawn as wide as they are many (T-M5-204).
 - [A] Focus is on Copy when a status with `pathCut: true` comes: the button is gone and focus is on the heading (KB2).
 - Runs: [A]. The PR for issue 302.
@@ -1237,7 +1237,8 @@ Every [A] case also checks, at its end:
 - [A] A form just opened shows no FM-22, though Save is off: Add, Add a memory under this, and Group. After a Tab through every field without a change, still none.
 - [A] The first change is to any field, one run each: a letter in Title, Summary, When to open it and Text; Where; Under; Kind; Pinned; Add a reference; in Group a tick. After it FM-22 names every blank box. A change to a box that is filled, on an Edit, brings no line.
 - [A] The change is taken back: a letter typed in Text and removed, the only box touched; the pin turned on and off; the title typed and cleared. FM-22 stays, with all three.
-- [A] The form is left by Back, by Escape, by opening c2 and by a shortcut, then opened again from the list, and from TR-16 where it is there: FM-22 is there at once, before any key. The same after the typed letter was removed before leaving.
+- [A] The form is left by Back, by Escape, by opening c2 and by a shortcut, then opened again from the list, and from TR-16 where it is there: FM-22 is there at once, before any key.
+- [A] The typed letter is removed and then the form is left, by each of the four ways: the draft ends (SQ58). The list names no draft, the form opens as a new one with no FM-22, and the next first change brings it.
 - [A] A draft opened again through "Add a memory under this" (T-M5-105) shows it too.
 - [A] Discard changes, then the form again: no line until a new first change. The same after a save: the next Add form has none.
 - [A] An Edit of a memory whose stored hint is blank: no line on opening; after a letter in Title, the line names when to open it.
@@ -2159,6 +2160,7 @@ The readings of SQ52 to SQ56 stand. For SQ57 the spec's UN1 now has the answer.
 | SQ55 | Deleting a memory drops its drafts (FM6). Is such a draft "discarded" for FM-13b? | Yes: a line whose form is gone would lead nowhere | 202 |
 | SQ56 | "While the line is on screen", when the page is scrolled and the line is out of view | On screen means on the page that is open, scrolled or not | 202 |
 | SQ57 | A status that changes only `found` or `path` while the page is open: is it announced again? | It needs no new announcement, and that isn't tested. The announcement is UN-1 alone, and none of the block's lines is ever announced | 197 |
+| SQ58 | Does a draft whose change was taken back still live after its form is left, so that FM-22 is there when it opens again? | No: a draft with nothing left changed ends when its form is left, as drafts did before (FM5). On Paril's veto list | 199 |
 
 ### Ruled
 
