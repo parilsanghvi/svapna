@@ -512,6 +512,11 @@ export function ChatRows({
     });
     look();
   };
+  // UI-4 SP: a chat opens at its end, whatever was done in the one before it.
+  useLayoutEffect(() => {
+    atBottom.current = true;
+    followAfter.current = false;
+  }, [chatId]);
   useLayoutEffect(() => {
     const el = parent.current;
     if (el === null) {
