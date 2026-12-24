@@ -531,7 +531,77 @@ test("U4-21 narrow is loaded afresh", async () => {
   const r = await run(["was-wide"]);
   assert.equal(r.ok, true, r.lines.join("\n"));
 });
-test.todo("U4-21 the number of loads, after Paril's answer on BC4");
+
+test("U4-21 one wide and one narrow load for both themes", async () => {
+  const r = await run(["good", "good-2"]);
+  assert.deepEqual(r.loads.map((l) => l.state).sort(), [
+    "good",
+    "good",
+    "good-2",
+    "good-2",
+  ]);
+});
+
+test("U4-21 each size at both ends, in light and in dark", async () => {
+  const ends = ["light-top", "light-end", "dark-top", "dark-end"];
+  const r = await run([
+    "good",
+    ...ends.map((e) => `at-${e}`),
+    ...list("breaks", 2),
+  ]);
+  for (const end of ends) {
+    const line = r.fail(`at-${end}`);
+    const [theme, other] = end.startsWith("dark")
+      ? ["dark", "light"]
+      : ["light", "dark"];
+    const more = Number(/and (\d+) more/.exec(line)?.[1] ?? 0);
+    assert.equal(line.split(` ${theme}, `).length - 1 + more, 7, line);
+    assert.ok(!line.includes(` ${other}, `), line);
+  }
+});
+
+const FAR = { show: [...GOOD.show, "Far down"] };
+const farStates = (names) => Object.fromEntries(names.map((n) => [n, FAR]));
+
+test("U4-52 a control that scrolls, seen from one end", async () => {
+  const seenOnce = ["good", "far-drawn-late"];
+  const never = ["far-covered", "far-middle", "far-cut", "far-absent"];
+  const r = await run(
+    farStates([
+      ...seenOnce,
+      ...never,
+      "far-covered-in-dark",
+      "far-covered-in-light",
+      "far-absent-in-dark",
+    ]),
+  );
+  fails(r, [
+    ["far-covered", "Far down: at", "under sheet"],
+    ["far-middle", "Far down: at"],
+    ["far-cut", "Far down: at"],
+    ["far-absent", "Far down: not on the page"],
+    ["far-covered-in-dark", " dark, Far down: at"],
+    ["far-covered-in-light", " light, Far down: at", "under sheet"],
+    ["far-absent-in-dark", " dark, Far down: not on the page"],
+  ]);
+  assert.ok(r.passed("far-drawn-late"), r.fail("far-drawn-late"));
+  assert.doesNotMatch(r.fail("far-covered-in-dark"), / light, /);
+  assert.doesNotMatch(r.fail("far-absent-in-dark"), / light, /);
+  assert.doesNotMatch(r.fail("far-covered-in-light"), / dark, /);
+});
+
+test("U4-53 a control that doesn't scroll, unseen from one end", async () => {
+  const r = await run(["good", "box-covered-at-top", "box-covered-at-end"]);
+  fails(r, [
+    ["box-covered-at-top", ".composer textarea: at", "under sheet"],
+    ["box-covered-at-end", ".composer textarea: at", "under sheet"],
+  ]);
+});
+
+test("U4-53 a control that doesn't scroll, absent at one end", async () => {
+  const r = await run(["good", "send-absent-at-end"]);
+  fails(r, [["send-absent-at-end", "Send: not on the page"]]);
+});
 
 test("U4-23 ready, not a fixed wait", async () => {
   const acts = { show: [".composer textarea", "Save"], fill: "Name" };

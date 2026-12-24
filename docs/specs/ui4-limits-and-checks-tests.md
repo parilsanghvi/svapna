@@ -19,7 +19,7 @@ Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-check
 - Tests may shorten the 15 s limit and the deadline, and open 2 pages at once instead of 4 (Q1). The real values are checked in U4-13 and U4-30.
 - Unless a case is about retries, a planted page is as broken the second time.
 
-**Automated:** the [N] cases in `scripts/tests/ui-checks.test.mjs`, with the planted pages in `scripts/tests/ui-checks-pages/`; `node --test scripts/tests/ui-checks.test.mjs`. Not yet: the [S] cases, and U4-21's number of loads, which waits for Paril's answer on BC4 (one load for both themes, or one each).
+**Automated:** the [N] cases in `scripts/tests/ui-checks.test.mjs`, with the planted pages in `scripts/tests/ui-checks-pages/`; `node --test scripts/tests/ui-checks.test.mjs`. Not yet: the [S] cases.
 
 ## How the planted faults get in
 
@@ -129,7 +129,8 @@ No fault, switch or test hook goes into the shipped app.
 - Expect: each FAILS, naming that look and no other.
 
 **U4-21 Fresh loads** (BC4) [N]
-- Expect: the server saw each state load twice per theme, once wide and once narrow. A page that remembers having been wide, and is wrong when narrow because of it, passes.
+- Expect: each state loads twice, once wide and once narrow; light and dark share the load (Paril, 24 Dec). A page that remembers having been wide, and is wrong when narrow because of it, passes.
+- Rows: Send off screen only in light at the top, light at the end, dark at the top, dark at the end. Expect: each FAILS at all seven sizes, in that theme only.
 
 **U4-22 Narrow or wide is asserted** (BC4) [N]
 - Rows: a page that stays wide at 720x480; one that is narrow at 1000x700 with text at 100%; one that stays wide at 1000x700 with doubled text.
@@ -271,6 +272,16 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - Setup: a folder where a script, a style and a preview file mention `prefers-color-scheme` or `color-scheme`, beside `src/tokens.css` and a test that do too.
 - Expect: `themeReaders` names the first three and not the last two, and names none in the real app.
 - Do: plant one in the preview page. Expect: exit code 1, with the file in the summary.
+
+**U4-52 A control that scrolls** (BC4, NL4) [N]
+- Setup: a named button at the end of the chat's scrolling list.
+- Expect: seen from the end only, it passes, also when it is drawn only there.
+- Rows: covered at both ends; out of view from both; taller than the list; absent at both ends. Expect: FAILS.
+- Rows: covered in dark only; absent in dark only; covered in light only. Expect: FAILS in that theme only; the other theme's result excuses nothing.
+
+**U4-53 A control that doesn't scroll** (BC4, NL4) [N]
+- Rows: the message box covered from the top only; from the end only; Send absent from the end only.
+- Expect: each FAILS.
 
 ## Not covered
 

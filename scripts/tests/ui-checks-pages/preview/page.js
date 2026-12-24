@@ -151,7 +151,40 @@ const LAID = {
     settled ||= !narrow;
     $(".send").classList.toggle("off-below", narrow && settled);
   },
+  "far-absent": () => far()?.remove(),
+  "far-middle": () => {
+    far().style.marginBottom = "3000px";
+  },
+  "far-cut": () => {
+    far().style.height = "1500px";
+  },
+  "far-covered": () => cover(far(), true),
+  "far-covered-in-dark": () => cover(far(), dark.matches),
+  "far-covered-in-light": () => cover(far(), !dark.matches),
+  "far-absent-in-dark": () => {
+    far().textContent = dark.matches ? "Gone" : "Far down";
+  },
+  "far-drawn-late": () => {
+    far().textContent = atTop() ? "Not yet" : "Far down";
+  },
+  "box-covered-at-top": () => cover($("textarea"), atTop()),
+  "box-covered-at-end": () => cover($("textarea"), !atTop()),
+  "send-absent-at-end": () => {
+    $(".send").textContent = atTop() ? "Send" : "Gone";
+  },
   "no-new-chat": () => $(".sidebar")?.replaceChildren(),
+};
+const far = () => $(".rows-inner > button");
+const atTop = () => $(".rows").scrollTop === 0;
+// Lays a sheet of its own size over an element, beside it, so that both scroll together.
+const cover = (el, on) => {
+  $(".sheet")?.remove();
+  if (on) {
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    el.parentElement.append(sheet);
+    sheet.style.cssText = `position:absolute;z-index:2;left:${el.offsetLeft}px;top:${el.offsetTop}px;width:${el.offsetWidth}px;height:${el.offsetHeight}px`;
+  }
 };
 const shift = (px) => {
   $(".chat-header-inner").style.left = `${px}px`;
@@ -177,6 +210,10 @@ function lay() {
     $(".app").prepend(side);
   }
   LAID[state]?.(look, narrow);
+  if (state.startsWith("at-")) {
+    const end = `${dark.matches ? "dark" : "light"}-${atTop() ? "top" : "end"}`;
+    $(".send").classList.toggle("off-below", state === `at-${end}`);
+  }
   if (state.startsWith("look-")) {
     $(".send").classList.toggle("off-below", state === `look-${look}`);
   }
@@ -195,6 +232,7 @@ if (state === "acts") {
 lay();
 addEventListener("resize", lay);
 dark.addEventListener("change", lay);
+$(".rows").addEventListener("scroll", lay);
 new MutationObserver(lay).observe(root, { attributeFilter: ["style"] });
 if (firstTry || state.startsWith("breaks")) {
   if (!state.includes("dark")) {
