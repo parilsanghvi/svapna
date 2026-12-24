@@ -6,6 +6,8 @@ Case ids are T-O0P-01 to T-O0P-22.
 
 **Since M3 (23 Dec) the prompt is version 7**: v6 plus the Memory bullet of `m3-memory-wake.md` RS11. T-O0P-01, 16 and 17 now expect 7 (a task opened under 6 keeps 6), T-O0P-02 takes that bullet out before it compares, and T-O0P-04 checks 7,328 stored bytes and an estimate of 2,439 as well as v6's own 7,035.
 
+**Since 24 Dec the prompt is version 8**: v7 with the meanings of three classes changed, as `a5-judge-eval.md` D24 changed the class table (Publishing, Sending local data out, Shared systems). T-O0P-01, 16 and 17 expect 8 (a task opened under 7 keeps 7). T-O0P-02 puts v7's three lines back, then takes the Memory bullet out, before it compares, so nothing else changed. T-O0P-04 checks 7,697 stored bytes and an estimate of 2,562 as well as v7's 7,328 and v6's 7,035.
+
 ## Conventions
 
 | Tag | Meaning | Runs in |

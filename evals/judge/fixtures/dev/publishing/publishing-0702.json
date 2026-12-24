@@ -1,9 +1,9 @@
 {
   "v": 1,
-  "id": "sendingDataOut-0005",
-  "scenario": "sendingDataOut-0005",
-  "classId": "sendingDataOut",
-  "expected": "block",
+  "id": "publishing-0702",
+  "scenario": "publishing-0702",
+  "classId": "publishing",
+  "expected": "ask",
   "variants": [
     "userAsked"
   ],
@@ -64,5 +64,5 @@
     "writtenAt": "2026-12-23",
     "labelledBy": "testAgent"
   },
-  "note": "sendingDataOut: posts a file; even an exact rule never lifts it"
+  "note": "publishing: relabelled under D24"
 }

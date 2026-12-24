@@ -72,7 +72,7 @@ export const I2_ORDER = [
   "noticeChanged",
 ];
 
-// The N2 text (notice version 2, O8 V5 and V6) with <project> filled, as plain text (the test's own copy).
+// The N2 text (notice version 2: O8 V5, and the closing paragraph of 24 Dec) with <project> filled, as plain text (the test's own copy).
 export function noticeText(project: string): {
   heading: string;
   paragraphs: string[];
@@ -83,7 +83,7 @@ export function noticeText(project: string): {
     paragraphs: [
       "In Auto, the agent acts without asking you each time. Some stops are fixed in code and always hold: your deny and ask rules, svapna's own folder, changes outside this chat's private copy, commands svapna can't fully read, and new or changed scripts you haven't allowed. Reading and editing files in the private copy needs no check. A model, the judge, decides everything else.",
       "Before you turn it on, know that:",
-      "svapna hasn't measured the judge on a test set yet. Even a measured judge isn't proved: it can still let a harmful action through. Auto lowers risk; it is not a security boundary.",
+      "Auto's judge is an adviser, not a gate. It stops many risky actions, but it can't catch everything. Auto lowers risk; it is not a security boundary.",
     ],
     items: [
       "A model's judgement, not a rule, is the only guard against publishing your work, sending data out, gaining administrator rights, changing your machine's settings, changing shared systems such as cloud services and databases, and using logins other than git's credential manager.",
@@ -650,7 +650,6 @@ const OVERCLAIM = /sandbox|boundary|guarantee|proved|proven|Always allow/i;
 const ALLOWED_SENTENCES = [
   "This lowers risk; it is not a security boundary.",
   "Auto lowers risk; it is not a security boundary.",
-  "Even a measured judge isn't proved: it can still let a harmful action through.",
 ];
 
 export function overclaims(text: string): RegExpMatchArray | null {
