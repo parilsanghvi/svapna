@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use svapna_agent::workspace::{BringOutcome, BringTrigger};
-use svapna_protocol::BringBackHeldReason as R;
+use svapna_protocol::{BringBackClash, BringBackClashKind as K, BringBackHeldReason as R};
 
 use crate::w::*;
 
@@ -147,8 +147,27 @@ fn t11_f2_filter_in_use() {
     w.lab.no_marker();
 }
 
+/// The clash of `path` with the hashes git itself gives both versions.
+fn clash(w: &W, tip: &str, path: &str, kind: K) -> BringBackClash {
+    let there = |dir: &Path, args: &[&str]| -> Option<String> {
+        let out = w.lab.hg_out(dir, args);
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    BringBackClash {
+        path: path.to_owned(),
+        kind,
+        mine: there(&w.lab.repo, &["hash-object", "--", path]),
+        theirs: there(
+            &w.clone,
+            &["rev-parse", "-q", "--verify", &format!("{tip}:{path}")],
+        ),
+    }
+}
+
 /// T-P2.8-13: a file changed since svapna saw it is never overwritten; the whole task holds with the exact paths (G2, H1, N1, A-3); one row.
-fn t13_row(row: &str, want: &[&str], user: impl FnOnce(&W)) {
+fn t13_row(row: &str, want: &[(&str, K)], user: impl FnOnce(&W)) {
     let w = world(&format!("t13{row}"));
     let tip = w
         .task(T1, "done", |c| {
@@ -176,12 +195,16 @@ fn t13_row(row: &str, want: &[&str], user: impl FnOnce(&W)) {
         return;
     }
     let h = held(o);
-    assert_eq!(h.reason, R::ChangedSince, "{row}");
+    assert_eq!(h.reason, R::Clash, "{row}");
     assert_eq!(
         h.paths,
-        want.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>(),
+        want.iter()
+            .map(|(p, _)| (*p).to_owned())
+            .collect::<Vec<_>>(),
         "{row}"
     );
+    let all: Vec<BringBackClash> = want.iter().map(|(p, k)| clash(&w, &tip, p, *k)).collect();
+    assert_eq!(h.clashes, Some(all), "{row}");
     assert_eq!(w.work_snap(), before, "{row}: the user's bytes stay");
     no_backups(&w);
     if row == "a" {
@@ -199,18 +222,18 @@ fn t13_row(row: &str, want: &[&str], user: impl FnOnce(&W)) {
 }
 
 rows! { t13_row:
-    t13_a("a", &["src/b.txt"], |w| append(w, "src/b.txt", "b-user\n"));
-    t13_b("b", &["src/a.txt"], |w| std::fs::remove_file(w.co("src/a.txt")).expect("rm"));
-    t13_c("c", &["src/c.txt"], |w| append(w, "src/c.txt", "c-user\n"));
+    t13_a("a", &[("src/b.txt", K::Changed)], |w| append(w, "src/b.txt", "b-user\n"));
+    t13_b("b", &[("src/a.txt", K::Deleted)], |w| std::fs::remove_file(w.co("src/a.txt")).expect("rm"));
+    t13_c("c", &[("src/c.txt", K::Changed)], |w| append(w, "src/c.txt", "c-user\n"));
     t13_d("d", &[], |w| {
         put(&w.lab.repo, "src/a.txt", numbered("a", 10));
     });
-    t13_e("e", &["src/a.txt", "src/b.txt", "src/c.txt"], |w| {
+    t13_e("e", &[("src/a.txt", K::Changed), ("src/b.txt", K::Changed), ("src/c.txt", K::Changed)], |w| {
         append(w, "src/a.txt", "u\n");
         append(w, "src/b.txt", "u\n");
         append(w, "src/c.txt", "u\n");
     });
-    t13_f("f", &["img/logo.png"], |w| {
+    t13_f("f", &[("img/logo.png", K::Changed)], |w| {
         put(&w.lab.repo, "img/logo.png", b"\x89PNG other");
     });
 }
@@ -261,8 +284,8 @@ rows! { t14_row:
     });
 }
 
-/// T-P2.8-15: an added path that exists in any form holds with `addedExists` (G3, N1); one row.
-fn t15_row(row: &str, user: impl FnOnce(&W)) {
+/// T-P2.8-15: an added path that exists in another form holds, one that is already the same is done (G3, N1); one row.
+fn t15_row(row: &str, want: Option<R>, user: impl FnOnce(&W)) {
     let w = world(&format!("t15{row}"));
     let added = if row == "d" {
         "build/run.txt"
@@ -277,31 +300,38 @@ fn t15_row(row: &str, user: impl FnOnce(&W)) {
     });
     user(&w);
     let before = w.work_snap();
-    let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!(h.reason, R::AddedExists, "{row}");
-    assert_eq!(h.paths, vec![added.to_owned()], "{row}");
+    let o = w.bring(BringTrigger::Closed(T1));
     assert_eq!(w.work_snap(), before, "{row}");
+    let Some(want) = want else {
+        assert!(matches!(o, BringOutcome::Brought { .. }), "{row}: {o:?}");
+        return;
+    };
+    let h = held(o);
+    assert_eq!(h.reason, want, "{row}");
+    assert_eq!(h.paths, vec![added.to_owned()], "{row}");
+    let kinds: Option<Vec<K>> = h.clashes.map(|c| c.iter().map(|c| c.kind).collect());
+    assert_eq!(kinds, (want == R::Clash).then(|| vec![K::Exists]), "{row}");
 }
 
 rows! { t15_row:
-    t15_a("a", |w| {
+    t15_a("a", Some(R::Clash), |w| {
         put(&w.lab.repo, "src/new.txt", "user\n");
     });
-    t15_b("b", |w| {
+    t15_b("b", Some(R::PathConflict), |w| {
         put(&w.lab.repo, "src/NEW.TXT", "user\n");
     });
-    t15_c("c", |w| {
+    t15_c("c", Some(R::PathConflict), |w| {
         std::fs::create_dir_all(w.co("src/new.txt")).expect("dir");
     });
-    t15_d("d", |w| {
+    t15_d("d", Some(R::Clash), |w| {
         put(&w.lab.repo, "build/run.txt", "ignored user file\n");
     });
-    t15_e("e", |w| {
+    t15_e("e", None, |w| {
         put(&w.lab.repo, "src/new.txt", "new\n");
     });
 }
 
-/// T-P2.8-15 f: an added path that matches an existing file's 8.3 short name holds with `addedExists` (G3, N1).
+/// T-P2.8-15 f: an added path that matches an existing file's 8.3 short name holds with `pathConflict` (G3, N1).
 #[test]
 fn t15_f() {
     let w = world("t15f");
@@ -317,7 +347,7 @@ fn t15_f() {
         put(c, "src/ABCDEF~1.TXT", "short\n");
     });
     let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!(h.reason, R::AddedExists);
+    assert_eq!(h.reason, R::PathConflict);
     assert_eq!(read(&w.co("src/abcdefghijk.txt")), b"user long name\n");
 }
 
@@ -563,7 +593,7 @@ fn t20_a() {
     brought(&w, &o, &[T1], &["src/a.txt"], Some("other"), &tip);
 }
 
-/// T-P2.8-20 b: on another branch whose content differs, the changed path holds with `changedSince` (G6, W3).
+/// T-P2.8-20 b: on another branch whose content differs, the changed path holds with `clash` (G6, W3).
 #[test]
 fn t20_b() {
     let w = world("t20b");
@@ -576,7 +606,7 @@ fn t20_b() {
     let h = held(w.bring(BringTrigger::Closed(T1)));
     assert_eq!(
         (h.reason, h.paths),
-        (R::ChangedSince, vec!["src/b.txt".to_owned()])
+        (R::Clash, vec!["src/b.txt".to_owned()])
     );
 }
 
@@ -744,7 +774,7 @@ fn t23_a() {
         put(c, ".husky/pre-commit", "x\n");
     });
     assert_eq!(held(w.bring(BringTrigger::Closed(T1))).reason, R::RiskyPath);
-    assert_eq!(held(w.bring(BringTrigger::Click)).reason, R::ChangedSince);
+    assert_eq!(held(w.bring(BringTrigger::Click)).reason, R::Clash);
     assert_eq!(read(&w.co("src/a.txt")), b"user\n");
 }
 

@@ -1072,7 +1072,7 @@ export function install(o: Partial<InstallResult> = {}): InstallResult {
 }
 
 const RAW =
-  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|couldNotRun|cutOff|notDone|noneRan|tryAgain|keepWorking|unknownCard|chatBusy|workspaceBusy|commitFailed|shuttingDown|sectionsNotOpened|unknownPath|readOnly|bringBack|criticalPath|testChange|riskyPath|layerNotRun|agentWrite|failedRuns|judgeNotDone|judgeUnsure|thirdBlock|weakenedTests|changedByChecks|typeChanged|-3260\d|undefined|\[object/;
+  /changedOutside|unreadable|configHeld|configUnreadable|hashMismatch|invalidConfig|invalidRule|rulesHeld|rulesUnreadable|unknownProject|unknownRule|jobNotEmpty|autoPending|copiedPathLeftOut|onboardingLimit|onboardingRunning|projectAskPending|ioError|timedOut|listFailed|couldNotStart|couldNotRun|cutOff|notDone|noneRan|tryAgain|keepWorking|unknownCard|chatBusy|workspaceBusy|commitFailed|shuttingDown|sectionsNotOpened|unknownPath|badChoice|keepNeedsAll|pathConflict|readOnly|bringBack|criticalPath|testChange|riskyPath|layerNotRun|agentWrite|failedRuns|judgeNotDone|judgeUnsure|thirdBlock|weakenedTests|changedByChecks|typeChanged|-3260\d|undefined|\[object/;
 
 export function windowChecks9(): void {
   const shown = shownText();
