@@ -9,7 +9,7 @@ The cases below are as written before any code, except where this section or a c
 | File | Cases |
 | --- | --- |
 | `app/src/tests/a4-fixtures.tsx` | the fixtures, builders and shared assertions (KC, NAA, the overclaim sweep) |
-| `app/src/tests/a4-mode.test.tsx` | T-A4-01 to 21 |
+| `app/src/tests/a4-mode.test.tsx` | T-A4-01 to 21, 58 to 64 |
 | `app/src/tests/a4-bump.test.tsx` | T-A4-05's raised-version row (`vi.mock` of `AutoConstants`, its own file) |
 | `app/src/tests/a4-card.test.tsx` | T-A4-22 to 43 |
 | `app/src/tests/a4-lines.test.tsx` | T-A4-44 to 57 |
@@ -276,6 +276,61 @@ Every [C] case also checks, at its end:
 - Verifies: I3, I4, A4-A5.
 - [C] PAA with `stop: { kind: "judgeUnavailable", cause: "timeout" }`: IND reads `Auto`, title unchanged.
 - [C] Across every A4 fixture, the window's text contains no line about an unmeasured judge model or a strong model weaker than the agent's (no `unmeasured`, no `weaker`, no model id from `daemon.configWarning` outside the existing config-warning line).
+- Runs: [C].
+
+### The shown mode is the newest one known (T-A4-58 to 64, added 25 Dec)
+
+Written from the rule, before the fix was read. Seen in the real app: a chat set to Accept edits showed `Ask` for good once a new chat made the window reload `chat.list`. The rule (M1, P2.6 M1, P1.6 S2): IND shows the newest, by `seq`, of the list's own `mode` (as of the list's `lastSeq`) and the `modeChanged` events. A `chat.stateChanged` carries no mode, so it neither changes IND nor makes a mode from the list count as old.
+
+- **TURN(chat, seq)** = the records of one answer at `seq` to `seq + 2` (user message, task running, task waiting), with `chat.stateChanged` running at `seq + 1` and idle at `seq + 2`.
+- **RELOAD** = a `chat.stateChanged` for a chat the window doesn't know, which makes it send one `chat.list` (P1.6 C21) while the open chat stays open.
+
+**T-A4-58 A list reload at the `lastSeq` of the last state change keeps the chat's mode**
+- Verifies: M1, P2.6 M1, P1.6 S2, C21.
+- [C] c4 listed as Ask at `lastSeq` 0 and open. `modeChanged` to Accept edits at 1, then TURN at 2, 5 and 8: IND reads `Accept edits` after each. The list now says `acceptEdits` at `lastSeq` 10. The user makes a new chat (Ctrl+N), which sends one `chat.list`, and goes back to c4: IND reads `Accept edits`.
+- [C] The same with RELOAD instead of a new chat: IND reads `Accept edits`, also after a second RELOAD and after one more TURN.
+- [C] Both rows for Auto (`modeChanged` to Accept edits at 1, to Auto at 2): IND reads `Auto`.
+- Runs: [C].
+
+**T-A4-59 The same after a reconnect, when the list is rebuilt**
+- Verifies: M1, P1.6 S9, C21.
+- [C] For Accept edits and Auto: c4 as in T-A4-58, the list at the same `lastSeq`. The connection drops and comes back: IND reads the chat's mode, and again after a TURN and a RELOAD that follow.
+- [C] The mode is changed to Auto elsewhere while the connection is down (the list says `auto` at `lastSeq` 11): IND reads `Auto` after the reconnect.
+- Runs: [C].
+
+**T-A4-60 A `modeChanged` that arrives while the list is in flight**
+- Verifies: M1, P1.6 S2.
+- [C] c4 at `lastSeq` 4 in Ask, RELOAD with the answer held. The daemon read the list at `lastSeq` 4 (`ask`). `modeChanged` at 5 arrives, to Accept edits or to Auto; then the answer: IND reads the event's mode.
+- [C] The same with a TURN after the event and before the answer: IND reads the event's mode.
+- [C] The list was read at the event itself (`lastSeq` 5, the event's mode): IND reads that mode.
+- [C] The list was read after a later change (`lastSeq` 6, `auto`; the event at 5 was to Accept edits): IND reads `Auto`, and the event at 6 that follows changes nothing.
+- Runs: [C].
+
+**T-A4-61 A mode changed elsewhere that only the list knows**
+- Verifies: M1, P2.6 M1, P1.6 S2 (rows never subscribe).
+- [C] c4 is not open here, listed as Ask at 0. Another window changes its mode, so this one sees only `chat.stateChanged`, up to `lastSeq` 9. RELOAD answers `lastSeq` 9 with `acceptEdits`, then the user opens c4: IND reads `Accept edits`. The same for `auto`; and for a chat listed as Auto that is now `ask`: IND reads `Ask`.
+- [C] The list was read before the last state change but after the mode change (list at 8, state change at 9): IND reads the list's mode, since nothing newer is known about the mode.
+- [C] On opening, the replay brings the old `modeChanged` at 1 (Accept edits) while the list said `auto` at 9: IND stays `Auto`.
+- Runs: [C].
+
+**T-A4-62 A deleted chat in the list**
+- Verifies: M1, P2.6 X4 with Q16.
+- [C] c4 open in Accept edits, c1 in the sidebar. RELOAD with the answer held, `chat.deleted` for c1, then the answer, which still holds c1 (as Auto) and c4 at its last `lastSeq`: c1's row stays away, c4's IND reads `Accept edits`.
+- [C] The open chat c4 is the one deleted, in Auto, and the late answer still holds it as Ask: its row stays away and the view says the chat was deleted.
+- Runs: [C].
+
+**T-A4-63 The next Shift+Tab goes on from the shown mode**
+- Verifies: M1, M3.
+- [C] After T-A4-58's reload, c4 (notice accepted) in Accept edits: STAB sends `auto`, and only that. In Auto: STAB sends `ask`, and only that.
+- [C] The same with c1 (notice not accepted) in Accept edits: STAB opens NOTICE and sends nothing.
+- [C] After T-A4-61's list-only change to Auto: STAB sends `ask`.
+- Runs: [C].
+
+**T-A4-64 A restart that lost the last records: the fresh list wins over what was seen before the reconnect**
+- Verifies: M1, P1.6 C21, P1.5 P3 (`seqAhead`).
+- [C] c4 listed as Auto at `lastSeq` 0 and open, `modeChanged` to Ask at 1. The connection drops and comes back; the daemon lost the record, so the list says `auto` at 0 and the re-subscribe answers `seqAhead`: IND reads `Auto`. The same for a lost change from Accept edits to Ask.
+- [C] The counterpart: c4 listed as Auto at 0, TURN at 1, `modeChanged` to Ask at 4. After the reconnect the list's answer (`auto` at 0) is held, and a `modeChanged` to Accept edits at 1 arrives, below the seq seen before the drop: IND reads `Accept edits`, and still does once the answer comes.
+- [C] Nothing lost: c4 listed as Ask at 0, `modeChanged` to Accept edits or Auto at 1. After the reconnect, while the list's answer is held, IND keeps the last mode known, and STAB goes on from it; the answer (that mode at 1) changes nothing. The same when that `chat.list` fails.
 - Runs: [C].
 
 ## The Auto prompt card (C)
@@ -569,11 +624,11 @@ The test agent amends these existing cases (they assert behaviour A4 changes); e
 
 ## Count
 
-57 cases, T-A4-01 to T-A4-57, all automated: 58 vitest tests (one per case, plus T-A4-05's raised-version row in its own file) and 8 Rust [RR] tests for T-A4-11 and 53. [CM] rows run as [C] or against the exported pure parts. [RS] rows: 01, 02, 16, 42, 52, 54, 55, 56. Review-only rows: 13 (button styling), 14 (styling), 16 (material or not), 34 (line-count wording), 35 (scrolling), 52 (live version check), 53 (bringing the window forward, the real `is_focused()`), 56 (tone).
+64 cases, T-A4-01 to T-A4-64, all automated: 65 vitest tests (one per case, plus T-A4-05's raised-version row in its own file) and 8 Rust [RR] tests for T-A4-11 and 53. [CM] rows run as [C] or against the exported pure parts. [RS] rows: 01, 02, 16, 42, 52, 54, 55, 56. Review-only rows: 13 (button styling), 14 (styling), 16 (material or not), 34 (line-count wording), 35 (scrolling), 52 (live version check), 53 (bringing the window forward, the real `is_focused()`), 56 (tone).
 
 ## Coverage map (spec clause to cases)
 
-M1: 02, 03, 20. M2: 04, 05. M3: 03, 05. M4: 06. M5: 07, 08, 09, 20. M6: 10. M7: 05, 11. N1: 13, 14. N2: 14, 15. N3: 15. N4: 16. I1: 17. I2: 18, 19, 20, 30. I3: 21, 29. I4: 21. C1: 22, 32, 33. C2: 23 to 28. C3: 29, 30. C3a: 31. C4: 32. C5: 33. S1: 24, 34. S2: 35. S3: 36. S4: 37. S5: 38. B1: 25, 39, 40. B2: 33, 42. B3: 41. B4: 43. L1: 44. L2: 45. L3: 46. L4: 47. U1: 48. U2: 49. W1: 50, 52. W2: 50, 51, 53. W3: 51. W4: 53. PR1: 37, 54. PR2: 52, 54. PR3: 11. Needs from A3 1: 02, 10. 2: 04. 3: 05, 07, 08, 16, 20. 4: 18 to 20, 30. 5: 40, 41. 6: 22 to 33. 7: 24, 34 to 38. 8: 44 to 46. 9: 50, 51. 10: 48, 49. X1: 05, 07, 09, 12. X2: 04, 10. X3: 32. X4: 34, 39, NX. X5: 27, 31, 55. X6: 52, 53. X7: 47, 49. X8: 42, 56, 57, NAA, NT. A4-A1: 03, 05 to 09. A4-A2: 02, 05, 10, 11. A4-A3: 04. A4-A4: 15, 16. A4-A5: 18 to 21, 29 to 31. A4-A6: 22, 32. A4-A7: 39 to 41. A4-A8: 35 to 38. A4-A9: 23 to 28. A4-A10: 44 to 46. A4-A11: 48, 49. A4-A12: 50 to 53. A4-A13: 42, 43, 56. A4-A14: 47. Z1: 06. Z2: 20. Z3: 31. Open 1: 22. Open 2: 43. Open 3: 46. Open 4: 53. Open 5: 48 (finished and discarded only). Open 6: 06. Decided context: D-A5 04, 15; D-LBL 17, 27, 39, 41; D-SP none (no app part); D-STK 25; D-UH 24; D-NV 05, 16. Earlier specs cited: P2.6 L4 03, 09; P2.6 P1 22; P2.6 P2 23, 33, 45; P2.6 P3 and P4 40; P2.6 P5 and P6 41; P2.6 Q1 02, 07; P2.6 Q10 38; P2.6 Q17 14; P2.6 R1 43; P2.6 U3 13; P2.6 N1 12; P2.6 N3 57; P2.6 A14 56; TF3 and TF4 46; P2.4 T4 32; P1.2 S40 48.
+M1: 02, 03, 20, 58 to 64. M2: 04, 05. M3: 03, 05. M4: 06. M5: 07, 08, 09, 20. M6: 10. M7: 05, 11. N1: 13, 14. N2: 14, 15. N3: 15. N4: 16. I1: 17. I2: 18, 19, 20, 30. I3: 21, 29. I4: 21. C1: 22, 32, 33. C2: 23 to 28. C3: 29, 30. C3a: 31. C4: 32. C5: 33. S1: 24, 34. S2: 35. S3: 36. S4: 37. S5: 38. B1: 25, 39, 40. B2: 33, 42. B3: 41. B4: 43. L1: 44. L2: 45. L3: 46. L4: 47. U1: 48. U2: 49. W1: 50, 52. W2: 50, 51, 53. W3: 51. W4: 53. PR1: 37, 54. PR2: 52, 54. PR3: 11. Needs from A3 1: 02, 10. 2: 04. 3: 05, 07, 08, 16, 20. 4: 18 to 20, 30. 5: 40, 41. 6: 22 to 33. 7: 24, 34 to 38. 8: 44 to 46. 9: 50, 51. 10: 48, 49. X1: 05, 07, 09, 12. X2: 04, 10. X3: 32. X4: 34, 39, NX. X5: 27, 31, 55. X6: 52, 53. X7: 47, 49. X8: 42, 56, 57, NAA, NT. A4-A1: 03, 05 to 09. A4-A2: 02, 05, 10, 11. A4-A3: 04. A4-A4: 15, 16. A4-A5: 18 to 21, 29 to 31. A4-A6: 22, 32. A4-A7: 39 to 41. A4-A8: 35 to 38. A4-A9: 23 to 28. A4-A10: 44 to 46. A4-A11: 48, 49. A4-A12: 50 to 53. A4-A13: 42, 43, 56. A4-A14: 47. Z1: 06. Z2: 20. Z3: 31. Open 1: 22. Open 2: 43. Open 3: 46. Open 4: 53. Open 5: 48 (finished and discarded only). Open 6: 06. Decided context: D-A5 04, 15; D-LBL 17, 27, 39, 41; D-SP none (no app part); D-STK 25; D-UH 24; D-NV 05, 16. Earlier specs cited: P2.6 L4 03, 09; P2.6 P1 22; P2.6 P2 23, 33, 45; P2.6 P3 and P4 40; P2.6 P5 and P6 41; P2.6 Q1 02, 07; P2.6 Q10 38; P2.6 Q17 14; P2.6 R1 43; P2.6 U3 13; P2.6 N1 12; P2.6 N3 57; P2.6 A14 56; TF3 and TF4 46; P2.4 T4 32; P1.2 S40 48.
 
 **Coverage gaps (not automatable here, or not covered by design):**
 

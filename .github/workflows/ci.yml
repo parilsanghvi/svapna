@@ -1,16 +1,4 @@
-# svapna CI (P1.0 M9, N4, C8, C14, C23, C24). Windows only. Every check lives
-# in scripts/ci.ps1; this workflow only prepares the toolchains, restores
-# caches and runs it under Windows PowerShell 5.1. Actions are pinned by full
-# commit SHA with the release tag in a comment. Versions and sources:
-# docs/versions.md.
-#
-# Modes (C24.1, C24.15, C24.17): a pull request runs ci.ps1 in changed mode
-# against the base GitHub merged it with, with a debug app build; the daily
-# full run is a full run with the release app build, restoring no cache; the
-# daily advisory run runs only the advisory checks (C24.24); a manual run (workflow_dispatch, C24.1b) is the
-# daily full run without its gate. CI does not run on pushes to main (Paril, 29 Nov). There are no path filters: the single "ci" job always
-# reports, and the selection happens inside ci.ps1. Never use
-# pull_request_target here.
+# svapna CI (P1.0 M9, N4, C8, C14, C23, C24): Windows only, every check in scripts/ci.ps1 under Windows PowerShell 5.1, SHA-pinned actions (docs/versions.md), no path filters, never pull_request_target; pull requests and full runs use 4 machines (C24.27).
 name: CI
 # C24.15: the gate and the failure report tell the run kinds apart by these names.
 run-name: ${{ github.event_name == 'schedule' && (github.event.schedule == '11 18 * * *' && 'CI daily full run' || 'CI daily advisory checks') || github.event_name == 'workflow_dispatch' && 'CI manual full run' || github.event.pull_request.title }}
@@ -28,9 +16,7 @@ on:
     # Advisory checks only, every day at 02:41 UTC.
     - cron: '41 2 * * *'
 
-# One run at a time per pull request: a new push to the PR cancels its
-# running check. Scheduled and manual runs get a group of their own (the run
-# id), so they are never cancelled or queued behind another run.
+# A new push to a pull request cancels its running check; scheduled and manual runs get a group of their own (the run id).
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-{1}-{2}', github.workflow, github.event_name, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -41,18 +27,16 @@ permissions:
   actions: read
 
 jobs:
-  ci:
+  # C24.1, C24.27: the daily gate is a first job whose result the machines read; it runs only for the daily full run.
+  gate:
+    if: github.event_name == 'schedule' && github.event.schedule == '11 18 * * *'
     runs-on: windows-2025-vs2026
+    outputs:
+      skip: ${{ steps.daily.outputs.skip }}
     steps:
-      # Daily full run only: if main's HEAD already passed a daily or weekly
-      # full run (C24.24), skip the full run and run only the advisory checks
-      # (pnpm audit and cargo deny advisories); the job summary says what was
-      # skipped and why. It only skips when an earlier full run passed on the
-      # same commit, so the first passing run for a commit is always a full
-      # one. If the API cannot be read, the full run goes ahead (fail closed).
+      # If main's HEAD already passed a daily or weekly full run (C24.24), the full run is skipped and only the advisory checks run; when the API cannot be read, the full run goes ahead (fail closed).
       - name: Daily full run gate
         id: daily
-        if: github.event_name == 'schedule' && github.event.schedule == '11 18 * * *'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -76,32 +60,69 @@ jobs:
           catch { Write-Host "Could not read earlier runs, so the full run goes ahead: $($_.Exception.Message)" }
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "skip=$skip`n")
 
+  # C24.27: a fixed matrix of 4 Windows machines; each runs ci.ps1 with its number, works out the same selection and takes its share.
+  machine:
+    name: machine ${{ matrix.machine }}
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.result != 'failure' }}
+    runs-on: windows-2025-vs2026
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [1, 2, 3, 4]
+    env:
+      # C24.27: machines 2 to 4 have nothing to do on the advisory run or a skipped daily full run.
+      IDLE: ${{ matrix.machine != 1 && github.event_name == 'schedule' && (github.event.schedule != '11 18 * * *' || needs.gate.outputs.skip == 'true') }}
+    steps:
+      - name: Nothing to do on this machine
+        if: env.IDLE == 'true'
+        shell: powershell
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: |
+          $text = "## svapna CI`n`n- **Machine $env:MACHINE of 4:** nothing to do; machine 1 runs the advisory checks (C24.27)`n"
+          [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text)
+          Write-Host "Machine $env:MACHINE of 4 has nothing to do on this run; machine 1 runs the advisory checks."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.IDLE != 'true'
         with:
           persist-credentials: false
-          # Full history, so ci.ps1 can diff against the PR base commit
-          # (C24.1).
+          # Full history, so ci.ps1 can diff against the PR base commit (C24.1).
           fetch-depth: 0
+
+      # Installs the toolchain named in rust-toolchain.toml; the selection needs cargo metadata and rustfmt.
+      - name: Install Rust toolchain
+        if: env.IDLE != 'true'
+        run: rustup toolchain install
+
+      # C24.27: machines 2 to 4 work out the selection before restoring caches or building, and stop when they have no share.
+      - name: Select this machine's share (pull request)
+        id: select
+        if: github.event_name == 'pull_request' && matrix.machine != 1
+        shell: cmd
+        env:
+          CI_BASE: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD: ${{ github.event.pull_request.head.sha }}
+          MACHINE: ${{ matrix.machine }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode select -Base %CI_BASE% -Head %CI_HEAD% -Machine %MACHINE% -Machines 4
 
       # pnpm version from "packageManager" in app/package.json.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.IDLE != 'true' && steps.select.outputs.share != 'false'
         with:
           package_json_file: app/package.json
 
       # Newest Node LTS at its latest patch (C23).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.IDLE != 'true' && steps.select.outputs.share != 'false'
         with:
           node-version: 26.13.1
           package-manager-cache: false
 
-      # Installs the toolchain named in rust-toolchain.toml.
-      - name: Install Rust toolchain
-        run: rustup toolchain install
-
-      # cargo-deny from its pinned release binary (C24.4), not compiled. The
-      # archive must match the SHA-256 committed in scripts/tool-checksums.txt.
-      # Installed outside ~/.cargo/bin, which is never cached.
+      # cargo-deny from its pinned release binary (C24.4), checked against scripts/tool-checksums.txt, outside the never-cached ~/.cargo/bin; only machine 1 runs cargo deny (C24.27).
       - name: Install cargo-deny
+        if: matrix.machine == 1
         shell: powershell
         env:
           CARGO_DENY_VERSION: 0.22.2
@@ -126,16 +147,10 @@ jobs:
           & $exe[0].FullName --version
           if ($LASTEXITCODE -ne 0) { throw "cargo-deny --version failed (exit code $LASTEXITCODE)." }
 
-      # Caches (C24.4): pull requests only restore them; a daily or manual
-      # full run restores none, builds from scratch and, once its builds and tests pass, saves fresh
-      # ones. Keys: runner image, toolchain, lockfile hashes and the cargo
-      # config that could carry rustflags (this workflow sets none), then the
-      # run id, so every full-run save is a new entry; a pull request restores
-      # the newest entry with a matching prefix. Keep "windows-2025-vs2026"
-      # in step with runs-on.
+      # Caches (C24.4, C24.4a): pull requests only restore them; machine 1 of a daily or manual full run builds from scratch and saves fresh ones once its own builds pass (C24.27). Keys: runner image, toolchain, lockfile hashes and cargo config, then the run id; keep "windows-2025-vs2026" in step with runs-on.
       - name: Find the pnpm store
         id: pnpm-store
-        if: steps.daily.outputs.skip != 'true'
+        if: env.IDLE != 'true' && steps.select.outputs.share != 'false' && needs.gate.outputs.skip != 'true'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -144,7 +159,7 @@ jobs:
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$path`n")
 
       - name: Restore the pnpm store
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.share != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
@@ -154,7 +169,7 @@ jobs:
             pnpm-store-windows-2025-vs2026-
 
       - name: Restore the cargo registry
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.share != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -168,7 +183,7 @@ jobs:
 
       # C24.4a: same toolchain and cargo config, the same lockfile preferred; cargo rebuilds what changed.
       - name: Restore the target folder
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.share != 'false'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
@@ -178,24 +193,27 @@ jobs:
             cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
 
       - name: Run CI checks (pull request, changed files, debug app build)
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && steps.select.outputs.share != 'false'
         shell: cmd
         # C24.17: ci.ps1 diffs against HEAD^1 when HEAD is GitHub's merge of the head commit, computed there since ^ is cmd's escape character.
         env:
           CI_BASE: ${{ github.event.pull_request.base.sha }}
           CI_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -Head %CI_HEAD% -AppBuild debug
+          MACHINE: ${{ matrix.machine }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -Head %CI_HEAD% -AppBuild debug -Machine %MACHINE% -Machines 4
 
-      # C24.4b: ci.ps1 writes build_ok=true once the builds and tests passed, before the dependency checks.
+      # C24.4b, C24.27: on machine 1 ci.ps1 writes build_ok=true once its own builds passed, before the dependency checks; machines 2 to 4 run their share of the tests.
       - name: Run CI checks (daily or manual, full, release app build, no cache restored)
         id: full
-        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) && steps.daily.outputs.skip != 'true'
+        if: (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) && needs.gate.outputs.skip != 'true'
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release
+        env:
+          MACHINE: ${{ matrix.machine }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release -Machine %MACHINE% -Machines 4
 
       # UI-4 BC5: the browser checks' shots, kept for a person to look at, also when the step fails.
       - name: Keep the browser checks' shots
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && matrix.machine == 1 && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-checks
@@ -206,7 +224,7 @@ jobs:
       # Launcher L13, LC3: the baseline is the last passing daily or weekly full run's commit (C24.24); when it can't be read it stays empty and the tests run (fail closed).
       - name: Find the launcher baseline
         id: launcher-base
-        if: steps.full.outcome == 'success'
+        if: matrix.machine == 1 && steps.full.outcome == 'success'
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -227,7 +245,7 @@ jobs:
 
       # Launcher L13, LA2 to LA5: installs, updates and uninstalls svapna for real, only after the full run passed and only when launcher files changed.
       - name: Run the launcher install tests (daily or manual, when launcher files changed)
-        if: steps.full.outcome == 'success'
+        if: matrix.machine == 1 && steps.full.outcome == 'success'
         shell: powershell
         env:
           LAUNCHER_BASE: ${{ steps.launcher-base.outputs.sha }}
@@ -239,20 +257,20 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Run CI checks (daily advisories, or the daily full run skipped)
-        if: github.event_name == 'schedule' && (github.event.schedule != '11 18 * * *' || steps.daily.outputs.skip == 'true')
+        if: matrix.machine == 1 && github.event_name == 'schedule' && (github.event.schedule != '11 18 * * *' || needs.gate.outputs.skip == 'true')
         shell: cmd
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode advisories
 
-      # C24.4b: full runs only, once their builds and tests passed, even if a later check failed; never when cancelled.
+      # C24.4b, C24.27: full runs only, on machine 1 once its own builds passed, even if a later check or another machine's tests failed; never when cancelled.
       - name: Save the pnpm store
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && matrix.machine == 1 && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
 
       - name: Save the cargo registry
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && matrix.machine == 1 && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -263,7 +281,7 @@ jobs:
 
       # C24.4c: pull requests never reuse these folders; a failed prune is reported and the save still runs.
       - name: Prune the target folder
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && matrix.machine == 1 && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         continue-on-error: true
         shell: powershell
         run: |
@@ -283,16 +301,123 @@ jobs:
           if ($failed.Count -gt 0) { throw "could not prune: $($failed -join ', ')" }
 
       - name: Save the target folder
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
+        if: ${{ !cancelled() && matrix.machine == 1 && github.event_name != 'pull_request' && steps.full.outputs.build_ok == 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
           key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
 
-  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token.
+  # End look EL2, EL16: every ending in the real app, only in the daily and manual full run, on this throwaway machine.
+  look:
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.skip != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      # EL16: the machine's own driver when it fits WebView2, else the one of the same version from Microsoft, signature checked.
+      - name: Find the driver that fits WebView2
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $version = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          if ($version -notmatch '^\d+(\.\d+){3}$') { throw "WebView2's version reads '$version'." }
+          $driver = Join-Path "$env:EDGEWEBDRIVER" 'msedgedriver.exe'
+          if (-not (Test-Path -LiteralPath $driver) -or (Get-Item -LiteralPath $driver).VersionInfo.ProductVersion -ne $version) {
+            $dir = Join-Path $env:RUNNER_TEMP 'edgedriver'
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$dir\driver.zip"
+            Expand-Archive -LiteralPath "$dir\driver.zip" -DestinationPath "$dir\files"
+            $driver = "$dir\files\msedgedriver.exe"
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $driver
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "The driver's signature is $($signature.Status), signed by '$($signature.SignerCertificate.Subject)'." }
+          Write-Host "WebView2 $version, driver $driver"
+          "LOOK_DRIVER=$driver" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+
+      - name: Build the driver, the stand-in and the app
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'; New-Item -ItemType Directory -Path $out | Out-Null
+          cargo install tauri-driver --version 2.1.0 --locked --root "$out\driver"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $lines = cargo test -p svapna-daemon --test crash_stand_in --no-run --locked --message-format=json; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = @($lines | Where-Object { $_ -match '"executable":"[^"]*crash_stand_in' } | ForEach-Object { ($_ | ConvertFrom-Json).executable })[-1]
+          Copy-Item -LiteralPath $exe -Destination "$out\stand-in.exe" -ErrorAction Stop
+          pnpm --dir app install --frozen-lockfile; if ($LASTEXITCODE -ne 0) { exit 1 }
+          pnpm --dir app exec tauri build --debug --no-bundle --features test-seam -- --locked; if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item -LiteralPath target\debug\svapna-app.exe -Destination $out -ErrorAction Stop
+
+      # This machine runs everything as administrator, and there WebView2 takes the driver's port only from a machine-wide policy (EL16).
+      - name: Let the driver reach the app on this machine
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a machine GitHub hosts.' }
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force -Path $key | Out-Null
+          New-ItemProperty -Force -Path $key -Name 'svapna-app.exe' -Value '--remote-debugging-port=0' | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Look at every ending
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\end-look.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER -Pictures "$out\pictures" -Truth "$out\truth" -AllPlants
+          exit $LASTEXITCODE
+
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: look
+          path: |
+            ${{ runner.temp }}/look/pictures
+            ${{ runner.temp }}/look/truth
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # C24.27: the required check keeps its name; it runs whatever the machines' result and fails unless all 4 succeeded, so a skipped machine cannot pass it.
+  ci:
+    needs: [machine, look]
+    if: always()
+    runs-on: windows-2025-vs2026
+    steps:
+      - name: All 4 machines succeeded
+        shell: powershell
+        env:
+          RESULT: ${{ needs.machine.result }}
+          LOOK: ${{ needs.look.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if ($env:LOOK -ne 'success' -and ($env:LOOK -ne 'skipped' -or $env:EVENT -eq 'workflow_dispatch')) {
+            Write-Host "The look at the real app ended with '$env:LOOK' (EL16)."
+            exit 1
+          }
+          if ($env:RESULT -ne 'success') {
+            Write-Host "The machines ended with '$env:RESULT'; the ci check passes only when all 4 succeeded (C24.27)."
+            exit 1
+          }
+          Write-Host 'All 4 machines succeeded.'
+
+  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token. Q82: it reports a failed ci job or a failed tag move.
   notify:
-    needs: ci
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success' }}
+    needs: [ci, daily-green]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (needs.ci.result != 'success' || needs.daily-green.result == 'failure') }}
     runs-on: windows-2025-vs2026
     # Read access finds the last successful daily or weekly full run and the pull requests merged since (C24.9, C24.24).
     permissions:
@@ -307,13 +432,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ needs.ci.result }}
+          TAG_RESULT: ${{ needs.daily-green.result }}
           HEAD_SHA: ${{ github.sha }}
           WORKFLOW: ${{ github.workflow }}
           RUN_KIND: ${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
-          $body = "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL"
+          $body = if ($env:RESULT -eq 'success') { "The $env:RUN_KIND on main passed, but moving the daily-green tag to ``$env:HEAD_SHA`` ended with ``$env:TAG_RESULT``: $env:RUN_URL" } else { "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL" }
           $merged = 'unknown: the last successful daily or weekly full run or the commits since it could not be read'
           try {
             # Filtered here, not in --jq: Windows PowerShell 5.1 splits a native argument at its inner double quotes.
@@ -341,3 +467,31 @@ jobs:
             gh issue create --title $title --body $body
             if ($LASTEXITCODE -ne 0) { throw "gh issue create failed (exit code $LASTEXITCODE)." }
           }
+
+  # C24.28: only after a daily or manual full run on main succeeded, this job, whose only write permission is contents: write, moves the tag daily-green to the commit that run tested, with github.token alone; a failed move fails it, and the notify job reports that (Q82).
+  daily-green:
+    needs: [gate, ci]
+    if: ${{ !cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *' && needs.gate.outputs.skip != 'true')) }}
+    runs-on: windows-2025-vs2026
+    permissions:
+      contents: write
+    steps:
+      - name: Move the daily-green tag to the tested commit
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TESTED_SHA: ${{ github.sha }}
+        run: |
+          # A missing tag makes the PATCH fail, so the tag is created; Continue keeps gh's error output from stopping the script first.
+          $ErrorActionPreference = 'Continue'
+          gh api -X PATCH "repos/$env:GH_REPO/git/refs/tags/daily-green" -f "sha=$env:TESTED_SHA" -F force=true --silent
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host 'No daily-green tag could be moved, so it is created.'
+            gh api -X POST "repos/$env:GH_REPO/git/refs" -f ref=refs/tags/daily-green -f "sha=$env:TESTED_SHA" --silent
+          }
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "Moving daily-green to $env:TESTED_SHA failed (exit code $LASTEXITCODE)."
+            exit 1
+          }
+          Write-Host "daily-green now points at $env:TESTED_SHA."

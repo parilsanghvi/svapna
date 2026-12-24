@@ -129,7 +129,7 @@ function Get-Look($Run, [string[]]$See, [string[]]$NotSee) {
 
 $plantJs = @{
     P1line = 'find("This task waits for your review before it goes into")[0]?.remove();'
-    P1 = 'document.querySelector(".review-card")?.remove(); find("Waiting for your review below")[0]?.remove(); document.head.append(Object.assign(document.createElement("style"), { textContent: ".chat-row .state.waiting, .waiting-line { display: none !important; }" }));'
+    P1 = 'document.querySelector(".review-card")?.remove(); find("Waiting for your review below")[0]?.remove(); const s = new CSSStyleSheet(); s.replaceSync(".chat-row .state.waiting, .waiting-line { display: none !important; }"); document.adoptedStyleSheets = [s];'
     P2line = 'find("files clash with files in")[0]?.remove();'
     P2 = 'document.querySelector(".clash")?.remove();'
     P3 = 'find("greeting.txt holds one word and a line break")[0]?.closest(".row").remove();'
