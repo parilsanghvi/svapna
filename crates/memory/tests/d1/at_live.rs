@@ -5,7 +5,6 @@ use std::thread;
 use std::time::Duration;
 
 use svapna_memory::{Action, CommitId, LiveRef, MemoryError, Seams, StateName};
-use svapna_store::git::GuardCheck;
 
 use crate::h::*;
 use crate::nodes::*;
@@ -79,8 +78,8 @@ fn t63_not_while_held_or_unavailable() {
     spy.forget();
     for what in ["a plant not seen yet", "unavailable"] {
         let got = Err::<(), _>(refused(what, &mem, base));
-        assert_unavailable_error(what, got, &guard(GuardCheck::Contents));
-        mem.assert_unavailable(what, &guard(GuardCheck::Contents));
+        assert_unavailable_error(what, got, &lab.refused());
+        mem.assert_unavailable(what, &lab.refused());
         before.assert_same(&lab, what);
     }
     assert_eq!(spy.called().len(), 0);

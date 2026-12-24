@@ -9,7 +9,6 @@ use svapna_memory::{
     Action, Change as Edit, CommitId, LiveRef, MemoryError, Moved, RefResults, Seams, StateName,
     Step,
 };
-use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::GitError;
 
 use crate::h::*;
@@ -124,7 +123,7 @@ fn t62_state_live_and_base_come_first() {
     break_it(&lab, &mem);
     spy.forget();
     let error = failed("unavailable", mem.run_on(base, &changes), Moved::No);
-    assert_unavailable_error::<()>("unavailable", Err(error), &guard(GuardCheck::Contents));
+    assert_unavailable_error::<()>("unavailable", Err(error), &lab.refused());
     assert_eq!(spy.started().len(), 0);
 }
 

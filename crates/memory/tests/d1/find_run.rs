@@ -7,7 +7,6 @@ use svapna_memory::{
     Action, CommitId, Hash, LiveRef, MemoryError, NotNow, RepoState, UnavailableReason, Unclear,
     Unreadable,
 };
-use svapna_store::git::GuardCheck;
 use svapna_store::layout::MEMORY_CONFIG;
 
 use crate::h::*;
@@ -172,9 +171,7 @@ fn t64_held_and_unavailable() {
     assert_eq!(under.expect("the commit is only below live"), None);
     let none = held(LiveRef::At(l.u1), None);
     assert!(matches!(none, Err(Unclear::NoTrusted)), "{none:?}");
-    let reason = UnavailableReason::GuardFailed {
-        check: GuardCheck::Contents,
-    };
+    let reason = l.lab.refused();
     let state = RepoState::Unavailable {
         reason: reason.clone(),
     };
