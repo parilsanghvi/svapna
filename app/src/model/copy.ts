@@ -655,13 +655,15 @@ export function finishedLine(
   by: TaskClosedBy,
   files: number,
   checked: boolean,
+  folder: string | null,
 ): string {
   const title = by === "user" ? "Marked done" : "Finished";
   if (files === 0) {
     return title;
   }
   const unchecked = checked ? [] : [TASK_COPY.noChecks];
-  return [title, filesCopy(files), ...unchecked].join(" · ");
+  const where = folder === null ? "" : ` in ${folder}`;
+  return [title, filesCopy(files) + where, ...unchecked].join(" · ");
 }
 
 export function filesCopy(n: number): string {

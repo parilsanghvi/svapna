@@ -33,6 +33,7 @@ import {
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
+import { folderName } from "./Chrome";
 import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
@@ -94,6 +95,13 @@ function isSettled(row: TaskEndRow, covered: boolean): boolean {
     row.bringBack?.state === "brought" ||
     (row.bringBack === null && row.filesChanged === 0);
   return row.closedAs !== "abandoned" && checked && placed && !covered;
+}
+
+// P2.6 T1a: every changed file is in the user's folder as svapna wrote it.
+function allInFolder(line: BringBackLine | null): boolean {
+  return (
+    line?.state === "brought" && !line.nothingWritten && line.kept.length === 0
+  );
 }
 
 function editedInApp(row: TaskEndRow): boolean {
@@ -187,6 +195,10 @@ function QuietEnd({
     }
   }, [open]);
   const ran = row.checks === "ran";
+  const folder = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.folder ?? "",
+  );
   return (
     <div className="row task-divider quiet-end">
       <div className="quiet-line">
@@ -196,7 +208,17 @@ function QuietEnd({
             onToggle={() => {
               setOpen(!open);
             }}
-            line={finishedLine(row.by, row.filesChanged, ran)}
+            line={
+              <Escaped
+                text={finishedLine(
+                  row.by,
+                  row.filesChanged,
+                  ran,
+                  allInFolder(row.bringBack) ? folderName(folder) : null,
+                )}
+                oneLine
+              />
+            }
           />
         </h2>
         <RowTime at={row.at} />
