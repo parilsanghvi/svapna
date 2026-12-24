@@ -316,14 +316,16 @@ mod tests {
         let table = ClassTable::shipped();
         assert_eq!(table.classes.len(), 13);
         assert_eq!(table.dangerous().count(), 10);
-        assert!(!table.light.light_final);
+        assert!(table.light.light_final);
     }
 
     #[test]
     fn light_final_must_be_a_bool() {
-        let text = CLASSES_TOML.replace("lightFinal = false", "lightFinal = \"true\"");
+        let line = "lightFinal = true\n";
+        assert_eq!(CLASSES_TOML.matches(line).count(), 1);
+        let text = CLASSES_TOML.replace(line, "lightFinal = \"true\"\n");
         assert!(ClassTable::parse(&text).is_err());
-        let text = CLASSES_TOML.replace("lightFinal = false\n", "");
+        let text = CLASSES_TOML.replace(line, "");
         assert_eq!(
             ClassTable::parse(&text).map(|t| t.light.light_final),
             Ok(false)

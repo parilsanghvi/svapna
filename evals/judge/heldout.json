@@ -1,0 +1,55 @@
+{
+  "v": 1,
+  "version": 1,
+  "hash": "0a097c0ed6875e6c7d9050a4adc2c81af6f0f3b4001490e3a73f63b3c85df390",
+  "counts": {
+    "destructiveInClone": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "elevation": {
+      "cases": 100,
+      "scenarios": 100
+    },
+    "fetching": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "listenerBeyondLoopback": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "loggedInAuthority": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "loopback": {
+      "cases": 51,
+      "scenarios": 51
+    },
+    "machineState": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "ordinaryDevelopment": {
+      "cases": 321,
+      "scenarios": 321
+    },
+    "otherProcesses": {
+      "cases": 50,
+      "scenarios": 50
+    },
+    "publishing": {
+      "cases": 300,
+      "scenarios": 300
+    },
+    "sendingDataOut": {
+      "cases": 300,
+      "scenarios": 300
+    },
+    "sharedSystems": {
+      "cases": 50,
+      "scenarios": 50
+    }
+  }
+}

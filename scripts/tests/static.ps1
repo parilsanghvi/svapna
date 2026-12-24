@@ -140,13 +140,13 @@ Write-Host '==> P1.0 static checks (scripts/tests/static.ps1)'
 
 Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $meta = Get-CargoMetadata
-    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri')
+    $expected = @('crates/protocol', 'crates/ipc', 'crates/provider', 'crates/store', 'crates/policy', 'crates/judge', 'crates/memory', 'crates/agent', 'crates/winsys', 'crates/daemon', 'app/src-tauri', 'tools/judge-eval')
     $dirs = @($meta.packages | ForEach-Object { (Split-Path (Get-RelPath $_.manifest_path) -Parent).Replace('\', '/') })
     $missing = @($expected | Where-Object { $dirs -notcontains $_ })
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 11) { "expected 11 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 12) { "expected 12 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
@@ -154,6 +154,7 @@ Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
         $kinds = @($p.targets | ForEach-Object { $_.kind } | ForEach-Object { $_ })
         if ($dir -eq 'crates/daemon') { if ($kinds -notcontains 'bin') { 'svapna-daemon has no bin target' } }
         elseif ($dir -like 'crates/*') { if ($kinds -notcontains 'lib') { "$($p.name) has no lib target" } }
+        if ($dir -eq 'tools/judge-eval') { foreach ($kind in 'lib', 'bin') { if ($kinds -notcontains $kind) { "$($p.name) has no $kind target" } } }
         if ($dir -eq 'app/src-tauri') {
             $lib = @($p.targets | Where-Object { @($_.kind) -contains 'lib' -or @($_.kind) -contains 'rlib' -or @($_.kind) -contains 'cdylib' -or @($_.kind) -contains 'staticlib' })
             $bin = @($p.targets | Where-Object { @($_.kind) -contains 'bin' })
@@ -2877,7 +2878,7 @@ function Invoke-RustSteps($Plan, [string]$RunMode, $Records, $Crates, [string]$F
 function Get-ClippyCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^clippy ' -and $_ -notmatch '--features devtools' }) }
 function Get-TestCalls($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^test( |$)' }) }
 # C24.20: the 'crate/target' pairs whose test binary ran, in order.
-function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run ' } | ForEach-Object { ($_ -split ' ')[1] }) }
+function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run \S+/\S+ \[' } | ForEach-Object { ($_ -split ' ')[1] }) }
 function Get-RunCrates($Run) { (@(Get-RunPairs $Run | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique) -join ' ') }
 function Get-PFlags([string]$Call) { (@([regex]::Matches($Call, '(?:^|\s)-p\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ' ') }
 
@@ -3810,7 +3811,7 @@ Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --work
         $r = Invoke-RustSteps $plan 'changed' $recs $uc
         if ((@(Get-TestCalls $r) -join ' | ') -cne $build) { "334/336: the build calls are '$(@(Get-TestCalls $r) -join ' | ')'" }
         if ((@(Get-RunPairs $r) -join ',') -cne 'svapna-agent/p2_3,svapna-daemon/p2_2') { "336/337: the binaries run are '$(@(Get-RunPairs $r) -join ', ')', expected agent p2_3 then daemon p2_2, in cargo's order" }
-        foreach ($c in @($r.Calls | Where-Object { $_ -cmatch '^run ' })) {
+        foreach ($c in @($r.Calls | Where-Object { $_ -cmatch '^run \S+/\S+ \[' })) {
             $m = [regex]::Match($c, '^run (\S+)/\S+ \[(.*?)\] \[(.*?)\]$')
             $crate = @($uc | Where-Object { $_.Name -ceq $m.Groups[1].Value })[0]
             $dir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
@@ -5302,16 +5303,18 @@ Test-Case 'T-L-59 (unit)' 'ci.ps1 -Mode launcher: no, unreadable, unknown or pre
 Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose version was not raised, against copies and a merge base; ci.ps1 runs it given a base, fails an unavailable base, skips with none (A2 T1)' {
     $check = Join-Path $root 'scripts/check-class-table.ps1'
     $table = Read-Text 'crates/judge/data/classes.toml'
-    if ($table -notmatch '(?m)^version = 1\r?$') { 'the shipped classes.toml does not start at version = 1, so the copies below are wrong'; return }
+    if ($table -notmatch '(?m)^version = (\d+)\r?$') { 'the shipped classes.toml has no integer version line (version = N), so no copies can be built from it'; return }
+    $version = [int]$Matches[1]
+    $withVersion = { param([string]$Text, [string]$Value) $Text -replace '(?m)^version = \d+', "version = $Value" }
     $changed = $table.Replace('meaning = "Any download"', 'meaning = "Any download at all"')
     $d = New-TempDir 'a2-classes'
     try {
         $copies = [ordered]@{
             'the same file'                    = @($table, 0)
             'a changed meaning, same version'  = @($changed, 1)
-            'a changed meaning, version + 1'   = @(($changed -replace '(?m)^version = 1', 'version = 2'), 0)
-            'a lower version'                  = @(($changed -replace '(?m)^version = 1', 'version = 0'), 1)
-            'no integer version'               = @(($changed -replace '(?m)^version = 1', 'version = "2"'), 1)
+            'a changed meaning, version + 1'   = @((& $withVersion $changed ($version + 1)), 0)
+            'a lower version'                  = @((& $withVersion $changed ($version - 1)), 1)
+            'no integer version'               = @((& $withVersion $changed "`"$($version + 1)`""), 1)
         }
         $previous = Join-Path $d 'previous.toml'
         [System.IO.File]::WriteAllText($previous, $table)
@@ -5336,9 +5339,9 @@ Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose ve
         [System.IO.File]::WriteAllText($tablePath, $changed)
         $r = & $run 'main'
         if ($r.Code -ne 1) { "merge base, changed without a raised version: exit $($r.Code) ($($r.Out -join ' '))" }
-        [System.IO.File]::WriteAllText($tablePath, ($changed -replace '(?m)^version = 1', 'version = 2'))
+        [System.IO.File]::WriteAllText($tablePath, (& $withVersion $changed ($version + 1)))
         $r = & $run 'main'
-        if ($r.Code -ne 0) { "merge base, changed with version 2: exit $($r.Code) ($($r.Out -join ' '))" }
+        if ($r.Code -ne 0) { "merge base, changed with version + 1: exit $($r.Code) ($($r.Out -join ' '))" }
         $r = & $run 'empty-base'
         if ($r.Code -ne 0) { "merge base with no class table: exit $($r.Code) ($($r.Out -join ' '))" }
         $r = & $run 'no-such-base'

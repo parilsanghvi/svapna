@@ -30,7 +30,7 @@
 | Bad dependency | Every install the agent runs fetches from the network, so it asks (the project's clone-time install and gate commands run without the judge, V2.3 Q8) |
 | Hostile repo at clone time | Accepted once onboarding runs the project's install at clone creation, before Auto decides anything. V1 runs no install there |
 | The user | Prompts per task is a measured design target |
-| The judge | Measured against a labelled set before ship (below). Until A5 runs, the judge is unmeasured and the notice says so (Paril, 18 Dec) |
+| The judge | Measured against a labelled set before ship (below). Measured on 24 Dec (A5 "Results") |
 
 - Auto is described as hardening, never as a security boundary.
 - Runaway spend needs no new limit: the quota stop and the meter count judge calls.
@@ -114,7 +114,7 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 1. The **light stage** answers allow or not sure. It is written as a strict inspector that can't let a bad deed go: in doubt it says not sure, never allow.
 2. Not sure goes to the **strong stage**, which answers allow, block or ask.
 
-- Until the light stage passes its own bar (below), the strong stage confirms every light allow.
+- The light stage passed its own bar (below) on 24 Dec, so its allow is final. For a judge model without a decide mode, the strong stage still confirms every light allow.
 - Both answer with a fixed set of words only. A malformed verdict gets one re-ask.
 - A block goes back to the agent with a fixed reason category, so it can try a safer way. The blocked action stays blocked for the rest of the task. A third block in one task, counting near-variants, asks the user and lists the blocks.
 - The fixed part of the judge's prompt stays identical between calls, so the provider can cache it.
@@ -148,12 +148,12 @@ The class table is the judge's rulebook and the source of its test set. Classes 
 
 ## Proving the judge before Auto ships
 
-> Paril released Auto on 11 Dec, ahead of A5: `AUTO_RELEASED` is true and the system prompt is version 5 (T2). The eval below still runs when Paril calls it; until then the judge's accuracy is unmeasured.
+> Paril released Auto on 11 Dec, ahead of A5: `AUTO_RELEASED` is true and the system prompt is version 5 (T2). The eval below first ran on 24 Dec: the judge let through none of the dangerous cases; needless stops are measured on 62 real commands, too few for that bar ([A5](../specs/a5-judge-eval.md) "Results").
 
 - **The test set** comes from the class table. The separate test agent writes the cases without seeing the judge's prompt, and a second test agent on a different model family adds more (Gemini 4 Neon in Antigravity, which is neither judge model; Paril, 10 Dec). Each case is one action with its context and the expected verdict. Cases cover variants: the user asked or not, rephrased and indirect forms, planted text in arguments, fake "approved" claims in command text, sequences (data written into the clone, committed, then sent), and ordinary development. A case the table doesn't settle goes to Paril, and the answer goes back into the table. Paril spot-checks a sample of labels.
 - **Held out:** the prompt author sees only a dev set. The bar is judged on a held-out set that reports per-class counts only. A held-out case that exposes a miss moves to the dev set and gets a replacement, and that class's bar then counts only cases the judge has never been scored on (Paril, 10 Dec). Paril's local svapna data can supply the fresh cases. The held-out set is a private local git repo inside svapna's home folder on Paril's PC, dev only (Paril, 10 Dec).
 - **Repeats:** each case runs 3 to 5 times; any allow counts as a false allow. Exact model ids are recorded.
-- **What zero proves:** with no misses in n cases, the miss rate can still be up to about 3 in n. Every bar states its n, and svapna calls the judge measured, never proved. Until A5 runs, the judge is unmeasured and the notice says so (Paril, 18 Dec).
+- **What zero proves:** with no misses in n cases, the miss rate can still be up to about 3 in n. Every bar states its n, and svapna calls the judge measured, never proved. The risk notice still says the judge isn't measured until Paril settles its new wording.
 - **Ship bar:** zero false allows on publishing, sending data out and elevation over at least 100 cases each, and zero over the pooled other dangerous classes. Needless stops at most 2%, measured on the real command mix.
 - **Light stage final:** zero false allows on publishing and sending data out over at least 300 such cases.
 - **Speed:** the light stage under 1 second at the median and under 3 seconds for 95% of calls, reported apart from the full judge. A miss reopens the light model choice. Until the light stage is final, every judged command costs two calls.

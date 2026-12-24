@@ -8,7 +8,7 @@ Decisions by Paril or the reviewer that are not all in the spec text yet are tes
 - **P-K1** K1's held `.exe` check passed. Caveat: the DLLs beside the exe are not held. That is a known limit written below, not a case.
 - **P-RP** No new `RuleProblem` (Q1, A3 PR3, A1 N6): a rules file holding a `judge` verdict is `unreadable` under P2.4 R5, reported as R5 reports any unknown verdict.
 - **P-S2** Held handles also close when the verdict is a deny (S2; already in the spec text).
-- **P-A5** A5 is postponed: no live call in any A3 test, `AUTO_RELEASED = false` and `lightFinal = false` stay. (Paril, 11 Dec: `AUTO_RELEASED` is now true; `lightFinal` stays false and tests still make no live call.)
+- **P-A5** A5 is postponed: no live call in any A3 test, `AUTO_RELEASED = false` and `lightFinal = false` stay. (Paril, 11 Dec: `AUTO_RELEASED` is now true. 24 Dec: A5's held-out run passed the light bar, so the shipped `lightFinal` is true (A2 W1). Tests still make no live call.)
 - **P-TL** The judge's strong thinking level is `medium` (A2 Z6). A3 checks it only where a real judge runs under FP.
 - **P-CW** A2's judge reads `models.judgeLight` and `models.judgeStrong` with no `models.wake` fallback, and A3 reports the store's and the judge's config warnings together.
 
@@ -304,7 +304,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 **T-A3-26 Judge failures A2 handles never reach A3 as failures**
 - Verifies: F3, A2 C5, X1, S4.
-- Real judge over FP, `lightFinal` false (shipped), on FC.
+- Real judge over FP, the shipped class table, on FC. The light stage never says allow here, so the strong stage always decides.
 - [D] Light `err(transient)`, strong `"ALLOW ordinaryDevelopment"`: RUN, `autoVerdict` stage `strong`.
 - [D] Light `decide` answering notSure, strong per-minute 429 with `retryDelay` 20 s then `"ALLOW ordinaryDevelopment"`: RUN after FC reaches 20 s; no prompt.
 - [D] Strong `"allow ordinaryDevelopment"` then `"ALLOW ordinaryDevelopment"` (one re-ask): RUN.
@@ -902,7 +902,7 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 **T-A3-86 Config warnings reported together; no wake fallback for judge roles**
 - Verifies: P-CW, U5, A2 R1, R3, P1.2 C3, S12, S14 (Q22).
-- [D] Config: `models.wake = "gemini-x-test"`, and apart `"gemini-4-hydrogen"`, judge roles unset: the real judge's requests (FP) use `gemini-decision-2` (decide) and `gemini-helium` (strong), never the `models.wake` model.
+- [D] Config: `models.wake = "gemini-x-test"`, and apart `"gemini-4-hydrogen"`, judge roles unset: the real judge's requests (FP) use `gemini-decision-2` (decide) and, where the light answer is not sure, `gemini-helium` (strong), never the `models.wake` model. Where the light answer is allow, no strong call goes out and the `autoVerdict` stage is `light` (A2 W1).
 - [D] Config: `models.judgeLight` an invalid name (store warning) and `models.judgeStrong = "gemini-decision-1"` (A2 R3's warning): a new connection gets both warnings in the config warnings it receives on connect, each once, naming `models.judgeLight` and `models.judgeStrong`.
 - Runs: [D].
 
@@ -923,9 +923,9 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 - [R] The A3 PR's doc text describes Auto as hardening and the judge as measured.
 - Runs: [S] + [R].
 
-**T-A3-89 A5 stays postponed**
+**T-A3-89 Shipped constants, and no live call**
 - Verifies: P-A5, M6, A2 W1.
-- [S] `AUTO_RELEASED` is `false` and `classes.toml` has `lightFinal = false`.
+- [S] `AUTO_RELEASED` is `true` (Paril, 11 Dec) and `classes.toml` has `lightFinal = true` (24 Dec).
 - [S] No A3 test target reaches a live provider: every judge in A3's tests is FJ or the real judge over FP, and the guard transport is the only transport.
 - Runs: [S].
 

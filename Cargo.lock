@@ -3973,6 +3973,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "svapna-judge-eval"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "svapna-agent",
+ "svapna-judge",
+ "svapna-policy",
+ "svapna-protocol",
+ "svapna-provider",
+ "time",
+ "tokio",
+ "toml_edit",
+]
+
+[[package]]
 name = "svapna-memory"
 version = "0.1.0"
 dependencies = [
