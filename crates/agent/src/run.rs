@@ -1451,7 +1451,7 @@ impl Loop {
     async fn close_answered(&mut self) -> Result<bool, Fault> {
         if self.cancel.is_cancelled()
             || self.rec.history.tail().gate_failed()
-            || self.rec.sink.has_queued(&self.rec.chat_id)
+            || self.rec.history.tail().is_onboarding()
         {
             return Ok(false);
         }
@@ -1460,6 +1460,7 @@ impl Loop {
                 Ok(Some(before)) if before.tree.is_start() => Some(before.tree),
                 Ok(_) => return Ok(false),
                 Err(e) => {
+                    let e = self.workspace_error(e)?;
                     tracing::warn!(chat = %self.rec.chat_id, error = %e, "the answered task's tree could not be taken; it stays open");
                     return Ok(false);
                 }
@@ -1467,6 +1468,9 @@ impl Loop {
         } else {
             None
         };
+        if self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id) {
+            return Ok(false);
+        }
         let kind = CloseKind {
             by: TaskClosedBy::Harness,
             closed_as: TaskClosedAs::Done,
@@ -1474,15 +1478,20 @@ impl Loop {
         let done = match self.commit(task::commit_message(kind, None), taken).await? {
             Ok(done) => done,
             Err(e) => {
+                let e = self.workspace_error(e)?;
                 tracing::warn!(chat = %self.rec.chat_id, error = %e, "the answered task could not be closed; it stays open");
                 return Ok(false);
             }
         };
-        if self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id) {
+        // C6: a commit that put a moved branch back is always recorded.
+        if done.flags.is_empty()
+            && (self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id))
+        {
             return Ok(false);
         }
         self.store_finished(kind, None, &done, None, None).await?;
-        self.rec.task_state(TaskRunState::Finished, None).await
+        self.rec.task_state(TaskRunState::Finished, None).await?;
+        Ok(true)
     }
 
     /// P2.2 K1 on the tree the gate took, or on the work tree as it is.

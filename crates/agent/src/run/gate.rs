@@ -712,7 +712,7 @@ impl Loop {
     }
 
     /// The workspace's failure, a damaged clone announced; a store failure ends the run with no record.
-    fn workspace_error(&self, e: CloseError) -> Result<WorkspaceError, Fault> {
+    pub(super) fn workspace_error(&self, e: CloseError) -> Result<WorkspaceError, Fault> {
         let e = match e {
             CloseError::Workspace(e) => e,
             CloseError::Store(e) => {
