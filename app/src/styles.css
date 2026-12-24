@@ -3084,9 +3084,19 @@ hr.task-start {
     margin-top: 0;
   }
 
-  .memory-title {
+  .memory-title,
+  .memory .memory-failed {
     padding: var(--space-3)
       max(var(--space-4), (100% - var(--content-width)) / 2) 0;
+  }
+
+  .memory .memory-failed {
+    margin: 0;
+  }
+
+  .memory-failed + .memory-failed,
+  .memory-failed + .memory-title {
+    padding-top: var(--space-1);
   }
 
   .memory-above-undo {

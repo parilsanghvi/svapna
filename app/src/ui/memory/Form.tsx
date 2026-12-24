@@ -663,7 +663,7 @@ export function FormBar({ store, d }: { store: AppStore; d: Draft }) {
   const label = restore ? WRITE_COPY.restore : FORM_COPY.save;
   const reasons = refersTo(
     offline,
-    offline === undefined && !why && about,
+    offline === undefined && about,
     (why || needs.length > 0) && id,
     unplaced && UNDER_ID,
   );
