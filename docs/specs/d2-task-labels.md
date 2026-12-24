@@ -1,6 +1,6 @@
 # Spec D2: task labels, git evidence and corrections
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril hasn't approved it. No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D2 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4 (steps 1 and 3), 5 and 8, Q3 (b), Q4 (b), items S8, S13, S17, S18, S31, S34 and S37; architecture 5 item 4 and 6. **Builds on:** [D1](d1-dream-state.md) (ledger, `Run::commit`), P2.5 (C3, X3, X4, X6), P2.8 (W3, G6), O3 (D5, B5, U4, E7), O4 (G2, G3), O6 (D2, D3), M1 (G2, G3, G8), P1.2 (S10, S41).
 

@@ -12,6 +12,13 @@ pub trait Clock: Send + Sync {
 
     /// Seconds east of UTC at `at`; usage totals bucket rows by the local calendar day (U1, U4).
     fn local_offset_seconds(&self, at: SystemTime) -> i32;
+
+    /// The local calendar day of `at` as `YYYY-MM-DD` (U1, U4); an out-of-range offset counts as UTC.
+    fn local_day(&self, at: SystemTime) -> String {
+        let offset = UtcOffset::from_whole_seconds(self.local_offset_seconds(at));
+        let t = OffsetDateTime::from(at).to_offset(offset.unwrap_or(UtcOffset::UTC));
+        format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day())
+    }
 }
 
 /// The system clock and the system's time zone.
@@ -55,11 +62,4 @@ pub(crate) fn parse_rfc3339(s: &str) -> Option<SystemTime> {
 pub(crate) fn utc_month(at: SystemTime) -> String {
     let t = OffsetDateTime::from(at);
     format!("{:04}-{:02}", t.year(), u8::from(t.month()))
-}
-
-/// The local calendar day of `at` as `YYYY-MM-DD` (U1, U4); an out-of-range offset counts as UTC.
-pub(crate) fn local_day(at: SystemTime, offset_seconds: i32) -> String {
-    let offset = UtcOffset::from_whole_seconds(offset_seconds).unwrap_or(UtcOffset::UTC);
-    let t = OffsetDateTime::from(at).to_offset(offset);
-    format!("{:04}-{:02}-{:02}", t.year(), u8::from(t.month()), t.day())
 }

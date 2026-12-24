@@ -30,7 +30,7 @@ pub use check::{
     CheckHook, Detail, MemoryChecker, Problem, Record, RedactionValues, RefResult, RefResults,
     TreeView, Unchecked, WriteInputs, new_refs,
 };
-pub use error::{Limit, MemoryError, NotNow, Unreadable};
+pub use error::{Limit, MemoryError, Moved, NotNow, RunWriteError, Unreadable};
 pub use header::{Date, Timestamp};
 pub use ids::{CommitId, Hash, NodeId};
 pub use layout::{MemoryPath, PathKind, Scope, ScopeKind};
@@ -40,7 +40,7 @@ pub use node::{Author, CodeRef, Evidence, Kind, Link, MAX_FILE, NodeFile, Rel, S
 pub use operation::{Seams, Step};
 pub use read::{
     EntryState, FileEntry, History, HistoryEntry, MAX_HISTORY, MemoryReader, Oddity, Outline, Tree,
-    Unexpected,
+    Unclear, Unexpected,
 };
 pub use render::{Header, MemoryView, estimate_tokens, render_entries, render_entry, render_open};
 pub use repo::MemoryRepo;

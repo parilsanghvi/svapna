@@ -1,6 +1,6 @@
 # Spec D9: the waiting list, `/remember` and the preferences box
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril approved the words the agent reads (TX) on 23 Dec 2026.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282. Paril approved the words the agent reads (TX) on 23 Dec 2026.
 
 **Package:** D9 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) section 7 (pending list), Q10 (b), Q18 (a), Q20 (a), Q24 (c), items S2, S19, S20 and S32; architecture 6. **Builds on:** [D1](d1-dream-state.md) (`pending\`, `change`), M3 (the memory slot RS, the start record PN6), P1.2 (messages, spans R7), P1.4 C (context slots), M2 (text rules TX, secrets SE), O7 and O9 (project setup).
 

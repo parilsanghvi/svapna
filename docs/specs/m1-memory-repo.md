@@ -556,7 +556,8 @@ Paril chose M1-P4 (a) on 19 Dec: a "Start memory fresh" button, plus "Check agai
 - **C1 Message.** The exact bytes are: the subject `svapna memory: <action>`, LF, a blank line, then the trailer lines, each ending in LF. No node text ever goes in a message, because a title or body could hold what the checker refuses.
 - **C2 Trailers** (A18), in this order:
   - `Svapna-Actor: <user|dream|svapna>`.
-  - `Svapna-Action: <init|create|edit|delete|restore|pin|relink|acknowledge>`.
+  - `Svapna-Action: <init|create|edit|delete|restore|pin|relink|acknowledge|dream>`.
+  - `Svapna-Dream-Run: <runId>`: on a `dream`, which only `write_run` makes, and on nothing else (V2.5 D1 MA1).
   - `Svapna-Project: <pid|user>`: one line per scope the change touches, in byte order. For an acknowledge, one line per scope that differs between `last` and `live`.
   - `Svapna-Node: <id>`: one line per id whose file under `nodes/` or `bench/` is put or removed, once each, in byte order. Roots and tombstones add no line, and an acknowledge has none.
   - `Svapna-Restore: <id>`: derived, never passed in. On a `restore`, one line for each id whose node is put and whose tombstone is removed; if there is none, one line for the single node the set puts (deep dive section 9; MR14).

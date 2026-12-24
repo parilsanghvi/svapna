@@ -1,6 +1,6 @@
 # Spec D10b: the dream screens
 
-**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec. Paril reviews the words and sees screenshots before the merge.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282. Paril reviews the words and sees screenshots before the merge.
 
 **Package:** D10b of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q13, Q14, Q16 to Q18, section 17. **Builds on:** [D10a](d10a-note-and-undo.md) (methods), [D9](d9-waiting-list.md) (waiting list), [D7](d7-scores.md), [D6](d6-dream-schedule.md) (status, `/dream now`), M5 (the Memory pages and its rules ES, KB, LD, DR), the UI plan (issues #249 to #270; where they and this spec differ, they win).
 

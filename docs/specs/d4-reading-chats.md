@@ -1,6 +1,6 @@
 # Spec D4: Stage A, reading the chats
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". One question is for Paril. No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". One question is for Paril. Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D4 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4 (step 2), 5, 10 and 11, Q1 (b), Q2 (d), items S1 to S5, S8, S10, S14, S16, S19, S24, S35 to S39, and section 17. **Builds on:** [D1](d1-dream-state.md) (traces, watermark), [D2](d2-task-labels.md) (labels, questions, corrections), [D6](d6-dream-schedule.md) (budget, caller, pause), P1.2 (messages, spans R7), P2.5 and O3 (task records), M2 (secrets SE, resolver GR), M3 (what a task was shown).
 

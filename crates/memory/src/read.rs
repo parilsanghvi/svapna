@@ -4,6 +4,7 @@ mod alone;
 mod history;
 mod live;
 mod object;
+mod runs;
 mod session;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -30,6 +31,7 @@ use session::{ObjectKind, Worker};
 pub(crate) use alone::{Subject, Under};
 pub use history::{EntryState, History, HistoryEntry, MAX_HISTORY};
 pub(crate) use live::{Named, loose_live};
+pub use runs::Unclear;
 
 /// The most entries one read of a tree lists (E5).
 const MAX_ENTRIES: usize = 100_000;

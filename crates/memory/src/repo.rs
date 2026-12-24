@@ -6,8 +6,10 @@ use std::thread::{self, JoinHandle};
 
 use svapna_store::Clock;
 use svapna_store::git::modes::GuardedGit;
+use svapna_store::memory_state::{MemoryState, MemoryStateFile, read_memory_state};
 
 use crate::check::CheckHook;
+use crate::ids::CommitId;
 use crate::lock::RepoLock;
 use crate::operation::Core;
 #[cfg(feature = "test-support")]
@@ -98,6 +100,21 @@ impl MemoryRepo {
     pub fn status(&self) -> MemoryStatus {
         self.core.reader.state.wait(None);
         self.core.reader.state.status()
+    }
+
+    /// Whether a change to `live` isn't recorded as finished, in memory or in the state file, which alone knows it after a start that stopped early (V2.5 D1 MA5); a file that can't be used says no, so ask only together with an `ok` status.
+    #[must_use]
+    pub fn has_pending(&self) -> bool {
+        let reader = &self.core.reader;
+        reader.state.wait(None);
+        reader.state.pending().is_some()
+            || matches!(
+                read_memory_state(&reader.home, CommitId::parse),
+                MemoryStateFile::Usable(MemoryState {
+                    pending: Some(_),
+                    ..
+                })
+            )
     }
 
     /// Calls `listener` at each later change of state, as `open`'s is called (I2).

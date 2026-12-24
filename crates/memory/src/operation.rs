@@ -15,7 +15,7 @@ use svapna_store::{Clock, remove_entry, remove_whole_file};
 use svapna_winsys::fsinfo;
 
 use crate::check::CheckHook;
-use crate::error::MemoryError;
+use crate::error::{MemoryError, Moved, RunWriteError};
 use crate::header::Timestamp;
 use crate::ids::{CommitId, Hash};
 use crate::layout::LIVE_REF;
@@ -257,7 +257,7 @@ impl<'a> Held<'a> {
     }
 
     /// Moves `live` as `pending` says and records it, or finds out why it didn't move (W4 steps 12 and 13).
-    pub(crate) fn move_live(&self, pending: Pending<CommitId>) -> Result<(), MemoryError> {
+    pub(crate) fn move_live(&self, pending: Pending<CommitId>) -> Result<(), RunWriteError> {
         let (commit, base) = (pending.commit.to_string(), pending.base.to_string());
         let ran = self.git(GuardedCall::new([
             "update-ref",
@@ -270,7 +270,15 @@ impl<'a> Held<'a> {
         let reader = &self.core.reader;
         if let Err(error) = ran {
             let live = self.live();
-            let last = reader.state.trusted()?;
+            let moved = match live {
+                Ok(LiveRef::At(id)) if id == pending.base => Moved::No,
+                _ => Moved::Unknown,
+            };
+            let failed = |error| Err(RunWriteError { error, moved });
+            let last = match reader.state.trusted() {
+                Ok(last) => last,
+                Err(error) => return failed(error),
+            };
             match live {
                 Ok(LiveRef::At(id)) if id == pending.commit => {
                     self.core.record_last(pending.commit);
@@ -283,15 +291,15 @@ impl<'a> Held<'a> {
                     self.core.clear_pending(last);
                     let error = reader.git_failed(error);
                     if live == LiveRef::At(pending.base) || reader.state.trusted().is_err() {
-                        return Err(error);
+                        return failed(error);
                     }
                     reader.state.saw(live);
-                    return Err(MemoryError::Held { live, last });
+                    return failed(MemoryError::Held { live, last });
                 }
                 Err(unread) => {
                     let error = reader.git_failed(error);
                     let unavailable = matches!(error, MemoryError::Unavailable { .. });
-                    return Err(if unavailable { error } else { unread });
+                    return failed(if unavailable { error } else { unread });
                 }
             }
         }
