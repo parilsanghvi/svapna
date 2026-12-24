@@ -283,7 +283,15 @@ async function openWorker({ browser, origin }) {
   await context.addInitScript(installSeen);
   await context.addInitScript(noteMoves);
   await context.addInitScript(`window.oneColumn = ${oneColumn};`);
+  // The fixed date brings its own timers; the page keeps the browser's real frames.
+  await context.addInitScript(() => {
+    window.browserFrames = [requestAnimationFrame, cancelAnimationFrame];
+  });
   await context.clock.setFixedTime("2026-12-10T12:30:00Z");
+  await context.addInitScript(() => {
+    [window.requestAnimationFrame, window.cancelAnimationFrame] =
+      window.browserFrames;
+  });
   return worker;
 }
 
@@ -380,7 +388,10 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
         found.push(...unseenOf(...ends));
       }
       before = controls;
-      const failed = found.length > 0;
+      const unseen = Object.values(controls).some(
+        (at) => at.place === "fixed" && at.unseen.length > 0,
+      );
+      const failed = found.length > 0 || unseen;
       if (failed || (top > 0 && !load.narrow && width === 1000)) {
         const end = top > 0 ? "end" : "top";
         const name = failed ? `-${size.replace(" ", "-")}-${end}-FAILED` : "";
