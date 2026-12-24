@@ -140,6 +140,7 @@ Every [A] case also checks, at its end:
 - Verifies: S1, S2, O9-Q4, O9-A1.
 - [A] Each sidebar project group head shows GEAR(name) beside `+` (S-1 for `alpha` and `beta`). Clicking GEAR("alpha") replaces the chat view in the main pane with PAGE; the sidebar stays.
 - [A] PAGE's header reads S-2 with `alpha` and the path `C:\work\alpha` under it. There is no text input, button or menu item for the name (no rename).
+- [A] Amended 25 Dec 2026 (UI-3 NL5, issue 295): Back stands before PAGE's header, no longer in it. It is the first stop of Tab on PAGE, and a press leaves PAGE.
 - [A] A project display name holding HS (folder `C:\work\` + HS) shows escaped in GEAR's label and in the header.
 - [R] GEAR is styled as `+` is: a muted ghost button.
 - Runs: [A] + [R].
