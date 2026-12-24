@@ -85,12 +85,13 @@ No fault, switch or test hook goes into the shipped app.
 - Expect: FAILS with the control and the look. An unnamed button further down a list that scrolls passes.
 
 **U4-11 A sideways scroll** (BC4, LY1) [N]
-- Rows: the page, the body and the main pane, each 1 px too wide.
+- Rows: the page, the body, the main pane, the chat's list, the settings pane, the sidebar and a dialog, each 1 px too wide.
 - Expect: FAILS, naming which one. A code box that scrolls inside itself passes (NL6).
 
 **U4-12 A header out of its column** (BC4, LY2) [N]
 - Setup: the header's content starts 3 px left of the column.
-- Expect: FAILS at 1000x700 and 1440x900. At 1 px it passes.
+- Expect: FAILS at 1000x700 and 1440x900, and at 720x480, where the layout is narrow. At 1 px it passes.
+- Row: `--content-width` isn't set. Expect: FAILS, saying so.
 
 **U4-13 A state that never loads** (BC2) [N]
 - Rows: the ready mark never comes; the page doesn't answer; the state's own action finds nothing to press.
@@ -102,6 +103,7 @@ No fault, switch or test hook goes into the shipped app.
 
 **U4-15 An animation under reduced motion** (BC8) [N]
 - Rows: an endless CSS animation; a long transition that starts on a resize; one on a pseudo-element; one started by script.
+- Rows that are over before the first look: 120 ms as the page loads, by style and by script; the same on an element that is then taken away.
 - Expect: FAILS with the element and the look. The same page with the animation off under `prefers-reduced-motion` passes.
 
 **U4-16 A state left out by the deadline** (N2, BC6) [N]
@@ -115,7 +117,7 @@ No fault, switch or test hook goes into the shipped app.
 - Planted: a state added to the preview page only; a name taken out of the list. Each fails with the name.
 
 **U4-18 Nothing passes by matching nothing** (BC2) [N]
-- Rows: an entry with no named controls; an empty list.
+- Rows: an entry with no named controls; one that names controls for the wide layout only; an empty list.
 - Expect: exit code not 0, with the entry named, before a page opens.
 
 **U4-19 A control for one layout only** (BC2, BC4) [N]
@@ -233,7 +235,7 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - With `--out` the shots are there. Without it they are in a temporary folder that the last line names. The work tree is unchanged.
 
 **U4-41 What a failing run leaves** (BC5) [N]
-- Expect: the same, plus a shot of each failing look, named by state, theme and look. A state that never got ready has a shot of what was there. A state that passed on the second try keeps the shot of its first failure. The summary points to them.
+- Expect: the same, plus a shot of each failing look, named by state, theme, size and end (top or end of the list). A control unseen from both ends has a shot of each. A state that never got ready has a shot of what was there, named by its load (wide or narrow). A state that passed on the second try keeps the shot of its first failure. The summary points to them.
 - An error text with `|`, a line break or HTML in it doesn't break the summary.
 
 **U4-42 No pixel comparison** (BC5) [S]
@@ -282,15 +284,25 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 **U4-53 A control that doesn't scroll** (BC4, NL4) [N]
 - Rows: the message box covered from the top only; from the end only; Send absent from the end only.
 - Expect: each FAILS.
+- Row: a button in a box that scrolls in a low window and not in a high one, covered from the end only. Expect: FAILS at the sizes where the box doesn't scroll, and only there.
+
+**U4-54 A status line that stops short** (BC4, LY1) [N]
+- Setup: a screen without a column.
+- Rows: the line ends 10 px before the right edge; it starts 10 px in.
+- Expect: FAILS with where it starts and ends. The same screen with a whole line passes.
+
+**U4-55 A look waits for the page's answer** (BC4, BC6) [N]
+- Setup: the page takes 40 ms for each frame, and Send goes off screen when the list is scrolled to its end.
+- Expect: FAILS at the end in all seven sizes, light and dark, and never at the top. A look taken before the page has handled the scroll would miss some.
 
 ## Not covered
 
 - **AC and SP.** A1's stale exception, 2:1 text colour, unlabelled button and wrong focus order come with step 2; A3 with step 3.
-- **An animation that starts and ends between two looks.** The checks see what is running when they look.
+- **A movement by script that is no animation**, such as a style changed frame by frame. The checks note animations and transitions only.
 - **"No rule depends on a text's exact width"** (BC8): for the code's reviewer.
 - **The real window:** WebView2 itself, the policy as Tauri rewrites it at build time, Windows scaling, and the daemon. The mock relay can also be wrong about the daemon.
 - **What the shots look like.** Nobody is told to look at them.
-- **The feature checks in `ui-shots.mjs`** stay on demand. This step doesn't notice when one goes stale.
+- **The feature checks in `ui-shots.mjs`** run daily, not on a pull request, so one that goes stale shows up a day later.
 - **A state name that `ui-shots.mjs` hands on through a list of its own** isn't read by U4-17. The preview page throws on it when the shot runs.
 - **A screen nobody put in the preview page.** U4-17 compares the page and the list, not the app and the list.
 - **The 4 minutes** are only read off real runs (U4-02). A node test on a busy PC would say nothing about the runner.

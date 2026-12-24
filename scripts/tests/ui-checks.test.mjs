@@ -59,6 +59,9 @@ const watched = {
     const newContext = browser.newContext.bind(browser);
     browser.newContext = async (o) => {
       const context = await newContext(o);
+      await context.addInitScript(
+        "window.FRAME = window.requestAnimationFrame.bind(window);",
+      );
       const newPage = context.newPage.bind(context);
       context.newPage = async () => {
         const page = await newPage();
@@ -404,6 +407,7 @@ test("U4-09 to 12, 15, 22 layout and movement faults", async () => {
     "wide-main",
     "head-3-at-1000",
     "head-3-at-1440",
+    "head-3-at-720",
     "head-1",
     "spins",
     "spins-after",
@@ -427,6 +431,7 @@ test("U4-09 to 12, 15, 22 layout and movement faults", async () => {
     ["wide-main", "DIV scrolls sideways"],
     ["head-3-at-1000", "1000x700", ".chat-header-inner"],
     ["head-3-at-1440", "1440x900", ".chat-header-inner"],
+    ["head-3-at-720", "720x480", ".chat-header-inner"],
     ["spins", "moves under reduced motion: spins"],
     ["spins-after", "moves under reduced motion: spins-after"],
     ["spins-script", "moves under reduced motion: scripted"],
@@ -500,13 +505,55 @@ test(
   },
 );
 
+test("U4-11 a list, a pane or a dialog that scrolls sideways", async () => {
+  const names = ["good", "wide-rows", "wide-settings", "wide-sidebar"];
+  const r = await run({
+    ...Object.fromEntries(names.map((n) => [n, GOOD])),
+    "wide-dialog": { show: ["OK"] },
+  });
+  fails(r, [
+    ["wide-rows", /DIV scrolls sideways: \d+ in \d+ rows/],
+    ["wide-settings", /DIV scrolls sideways: \d+ in \d+ settings-body/],
+    ["wide-sidebar", /DIV scrolls sideways: \d+ in \d+ sidebar/, "1000x700"],
+    ["wide-dialog", "DIV scrolls sideways: 301 in 300 dialog"],
+  ]);
+});
+
+test("U4-12 no width to hold a column to", async () => {
+  const r = await run(["good", "no-width"]);
+  fails(r, [["no-width", "--content-width has no width"]]);
+});
+
+test("U4-54 a status line that stops short, without a column", async () => {
+  const r = await run(["good", "no-column", "line-short", "line-late"]);
+  fails(r, [
+    ["line-short", "1000x700 light, status line 0 to 990"],
+    ["line-late", "1000x700 light, status line 10 to 1000"],
+  ]);
+  assert.ok(r.passed("no-column"), r.fail("no-column"));
+});
+
+test("U4-15 a movement of 120 ms that ends before the first look", async () => {
+  const r = await run(["good", "brief-style", "brief-script", "brief-gone"]);
+  fails(r, [
+    ["brief-style", "moves under reduced motion: brief"],
+    ["brief-script", "moves under reduced motion: scripted"],
+    ["brief-gone", "moves under reduced motion: brief"],
+  ]);
+});
+
 test("U4-18 nothing passes by matching nothing", async () => {
   seen = undefined;
-  const none = await run({ good: GOOD, bare: { show: [] } });
+  const none = await run({
+    good: GOOD,
+    bare: { show: [] },
+    "wide-only": { show: [], wide: ["New chat"] },
+  });
   const empty = await run({}, { motion: {} });
   assert.equal(empty.ok, false);
   assert.equal(none.ok, false, "an entry with no named controls passed");
-  assert.match(none.lines.join("\n"), /bare/);
+  assert.match(none.fail("bare"), /names no control/);
+  assert.match(none.fail("wide-only"), /names no control/);
   assert.equal(seen, undefined, "a page was opened");
 });
 
@@ -601,6 +648,23 @@ test("U4-53 a control that doesn't scroll, unseen from one end", async () => {
 test("U4-53 a control that doesn't scroll, absent at one end", async () => {
   const r = await run(["good", "send-absent-at-end"]);
   fails(r, [["send-absent-at-end", "Send: not on the page"]]);
+});
+
+test("U4-53 a box that scrolls at some sizes only", async () => {
+  const reset = { show: [...GOOD.show, "Reset"] };
+  const r = await run({ good: GOOD, "reset-covered-at-end": reset });
+  const line = r.fail("reset-covered-at-end");
+  fails(r, [
+    ["reset-covered-at-end", "1440x900 light, Reset: ", "under sheet"],
+  ]);
+  assert.doesNotMatch(line, /1000x700|720x480/);
+  assert.match(line, /and 3 more/);
+});
+
+test("U4-55 a look waits until the page has answered the scroll", async () => {
+  const r = await run(["good", "slow-frames"]);
+  fails(r, [["slow-frames", "1000x700 light, Send: ", "(end)", "and 11 more"]]);
+  assert.doesNotMatch(r.fail("slow-frames"), /\(top\)/);
 });
 
 test("U4-23 ready, not a fixed wait", async () => {
@@ -1020,10 +1084,10 @@ test("U4-41 shots of each failing look", async () => {
   const files = readdirSync(r.out);
   const has = (...words) =>
     files.some((f) => words.every((w) => f.includes(w)));
-  assert.ok(
-    has("look-720x480-doubled-", "720x480-doubled", "light"),
-    files.join(),
-  );
+  for (const end of ["top", "end"]) {
+    const shot = `look-720x480-doubled-light-720x480-doubled-${end}-FAILED.png`;
+    assert.ok(files.includes(shot), files.join());
+  }
   assert.ok(has("mends-", "1000x700"), files.join());
   assert.ok(has("good-light") && has("good-dark"), files.join());
 });
@@ -1031,10 +1095,9 @@ test("U4-41 shots of each failing look", async () => {
 test("U4-41 a shot of a state that never got ready", async () => {
   const r = await run(["good", "never"], { readyMs: 1500 });
   const files = readdirSync(r.out);
-  assert.ok(
-    files.some((f) => f.startsWith("never")),
-    files.join(),
-  );
+  for (const load of ["wide", "narrow"]) {
+    assert.ok(files.includes(`never-${load}-FAILED.png`), files.join());
+  }
 });
 
 test("U4-41 an error text over two lines", async () => {

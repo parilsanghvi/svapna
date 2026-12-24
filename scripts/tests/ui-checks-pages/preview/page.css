@@ -83,6 +83,24 @@ textarea {
     rotate: 360deg;
   }
 }
+.settings-body {
+  flex: none;
+  height: 30vh;
+  overflow-y: auto;
+}
+.settings-tall {
+  position: relative;
+  height: 250px;
+}
+.dialog {
+  position: fixed;
+  top: 50px;
+  left: 50px;
+  width: 300px;
+}
+.brief {
+  animation: spin 120ms linear;
+}
 .spins,
 .spins-after::after {
   animation: spin 1s infinite linear;

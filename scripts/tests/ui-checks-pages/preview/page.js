@@ -96,6 +96,25 @@ const START = {
     add("div", {}).style.cssText =
       "flex:none;height:1px;width:calc(100% + 1px)";
   },
+  "wide-rows": () => tooWide($(".rows")),
+  "wide-settings": () => tooWide(settings()),
+  "wide-dialog": () => {
+    const dialog = add("div", { className: "dialog", role: "dialog" });
+    add("button", { textContent: "OK" }, dialog);
+    tooWide(dialog);
+  },
+  "no-width": () => root.style.setProperty("--content-width", "initial"),
+  "line-short": () => {
+    $(".rows-inner").className = "";
+    $(".statusbar").style.width = "calc(100% - 10px)";
+  },
+  "line-late": () => {
+    $(".rows-inner").className = "";
+    $(".statusbar").style.marginLeft = "10px";
+  },
+  "no-column": () => {
+    $(".rows-inner").className = "";
+  },
   never: () => new Promise(() => undefined),
   slow: () => later(3000),
   "late-control": async () => {
@@ -109,6 +128,20 @@ const START = {
   "spins-politely": () => add("div", { className: "spins-politely" }),
   "spins-script": () => {
     add("div", { className: "scripted" }).animate({ opacity: [0, 1] }, 60_000);
+  },
+  "brief-style": () => {
+    add("div", { className: "brief", textContent: "o" });
+    return later(500);
+  },
+  "brief-script": () => {
+    add("div", { className: "scripted" }).animate({ opacity: [0, 1] }, 120);
+    return later(500);
+  },
+  "brief-gone": async () => {
+    const el = add("div", { className: "brief" });
+    await later(200);
+    el.remove();
+    await later(300);
   },
   slides: () => add("div", { className: "slides", textContent: "o" }),
   "date-still": async () => {
@@ -129,6 +162,27 @@ const START = {
   },
 };
 
+const tooWide = (box) => {
+  add("div", {}, box).style.cssText = "height:1px;width:calc(100% + 1px)";
+};
+// A box 30% of the window high around 250 px: it scrolls at 700 px and less, and not at 900 and more.
+const settings = () => {
+  const box = add("div", { className: "settings-body" });
+  const inner = add("div", { className: "settings-tall" }, box);
+  add("button", { textContent: "Reset" }, inner);
+  return box;
+};
+
+// FRAME is the browser's own requestAnimationFrame, kept by the test before the checker's clock replaces it.
+if (state === "slow-frames") {
+  const busy = () => {
+    const end = performance.now() + 40;
+    while (performance.now() < end);
+    window.FRAME(busy);
+  };
+  window.FRAME(busy);
+}
+
 let settled = 0;
 // Run after every layout, with the look's name as the checker writes it.
 const LAID = {
@@ -141,7 +195,15 @@ const LAID = {
   "dark-only": () => $(".send").classList.toggle("off-below", dark.matches),
   "head-3-at-1000": (look) => shift(look === "1000x700" ? 3 : 0),
   "head-3-at-1440": (look) => shift(look === "1440x900" ? 3 : 0),
+  "head-3-at-720": (look) => shift(look === "720x480" ? 3 : 0),
   "head-1": () => shift(1),
+  "slow-frames": () => $(".send").classList.toggle("off-below", !atTop()),
+  "wide-sidebar": () => $(".sidebar") && tooWide($(".sidebar")),
+  "reset-covered-at-end": () => {
+    const reset =
+      $(".settings-tall button") ?? settings().querySelector("button");
+    cover(reset, !atTop());
+  },
   slides: (look) => $(".slides")?.classList.toggle("gone", look === "1440x900"),
   "settles-late": () => {
     drop();

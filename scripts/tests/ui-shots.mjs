@@ -2397,15 +2397,26 @@ async function rowOverAllow(page, sent) {
   const { width, height } = page.viewportSize();
   await resize(page, 600, 300);
   await goTo(page, "chat");
-  const at = await page.evaluate(() => {
+  await slideOver(page);
+  const rowAt = await page.evaluate(() => {
+    const row = document
+      .querySelector(".sidebar .chat-row .state.waiting")
+      ?.closest(".chat-row");
+    row?.scrollIntoView({ block: "nearest" });
+    const r = row?.getBoundingClientRect();
+    return r ? r.top + r.height / 2 : 0;
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  const at = await page.evaluate((y) => {
     const allow = window.byName("Allow once Y");
     const middle = () => {
       const r = allow.getBoundingClientRect();
       return [r.left + r.width / 2, r.top + r.height / 2];
     };
-    document.querySelector(".rows").scrollTop += middle()[1] - 120;
+    document.querySelector(".rows").scrollTop += middle()[1] - y;
     return middle();
-  });
+  }, rowAt);
   await page.waitForTimeout(250);
   const under = () =>
     page.evaluate(

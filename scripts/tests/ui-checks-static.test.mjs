@@ -531,7 +531,7 @@ test("U4-49 the app's own code knows nothing of the checks", () => {
 test("U4-50 the checker touches nothing real", () => {
   const rule = (read) => {
     const mine = [CHECKER, PARTS];
-    const launches = all(read(CHECKER), /\bchromium\.(\w+)\(/g);
+    const launches = all(read(CHECKER), /\bchromium\s*\.(\w+)\(/g);
     return [
       ...mine.flatMap((f) =>
         importsOf(read(f))
@@ -569,7 +569,7 @@ test("U4-50 the checker touches nothing real", () => {
     ],
     [
       "a kept profile",
-      plant(CHECKER, "chromium.launch(", "chromium.launchPersistentContext("),
+      plant(CHECKER, ".launch(", ".launchPersistentContext("),
       /starts by launchPersistentContext/,
     ],
     [
