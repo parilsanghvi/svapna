@@ -313,8 +313,6 @@ jobs:
     if: ${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.skip != 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 40
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -366,10 +364,10 @@ jobs:
 
       # This machine runs everything as administrator, and there WebView2 takes the driver's port only from a machine-wide policy (EL16).
       - name: Let the driver reach the app on this machine
-        if: runner.environment == 'github-hosted'
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a machine GitHub hosts.' }
           $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item -Force -Path $key | Out-Null
           New-ItemProperty -Force -Path $key -Name 'svapna-app.exe' -Value '--remote-debugging-port=0' | Out-Null
