@@ -1907,10 +1907,7 @@ elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & ca
 
 # UI-4 BC1: every preview state in the runner's own Edge, after the dependency checks so a failure here never hides theirs.
 if (Select-Step $plan 'ui' 'browser checks (UI-4)') {
-    Invoke-Step 'browser checks (UI-4)' {
-        $shots = Join-Path $(if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }) 'svapna-ui-checks'
-        & node scripts/tests/ui-checks.mjs --out $shots
-    }
+    Invoke-Step 'browser checks (UI-4)' { & node scripts/tests/ui-checks.mjs }
 }
 
 # 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
