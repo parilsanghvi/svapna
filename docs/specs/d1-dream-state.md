@@ -180,7 +180,7 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 ## Interfaces (I)
 
 - `DreamState::open(home, clock, memory) -> DreamState`. It reads nothing and never fails. The first call of any kind loads the state.
-- `status() -> ready | inDoubt { run } | unavailable { reason }`. The reasons are `damaged { path, line }`, `newerFormat { path }`, `guardFailed { path }` and `io { path }`. The last is a file that can't be read right now, as when another program holds it: every call tries again, and `start_fresh` doesn't answer it. **Waits for Paril** (D1-P3).
+- `status() -> ready | inDoubt { run } | unavailable { reason }`. The reasons are `damaged { path, line }`, `newerFormat { path }`, `guardFailed { path }` and `io { path }`. The last is a file that can't be read right now, as when another program holds it: every call tries again, and `start_fresh` doesn't answer it. (D1-P3).
 - `recover() -> Recovery`: `nothing`, `applied { run }`, `reopened { run }` or `waiting { run, why }`. After a cut fresh start (SF2) `run` is null, here and in `inDoubt`. With several runs (X6), `waiting` if any waits, else `reopened` if one was, else the newest applied. An open run with no `result.json` gives `nothing`. It checks afresh each time, so it can end `unavailable` without a restart.
 - `start_fresh(seen)` (SF).
 - `begin(trigger) -> Run`. Refused with `busy` while another caller has the run lock, and with `memory(...)` unless memory is `ok` (S7).
@@ -239,7 +239,8 @@ All run in temporary svapna homes with real git and no model calls.
 - **D1-P3 A dream file that is only busy.** Another program, such as a virus scanner or a backup, may hold a dream file when svapna wants to read it.
   - (a) The Dreams page says that the file is busy, svapna tries again by itself at each call, and there is no "Start dreams fresh" button, since nothing is damaged.
   - (b) It counts as damaged, so the page offers to start fresh over a lock that may pass.
-  - **Recommended: (a),** by the planner. Built that way; D10b gets one more line of text.
+  - **Recommended: (a),** by the planner. D10b gets one more line of text.
+  - **Paril, 24 Dec 2026: (a).**
 
 ## Settled by the reviewer
 
