@@ -606,6 +606,7 @@ function Get-LastLine($Replies) {
 function Get-Ended($Run) {
     $all = @(Read-All $Run)
     if (@(Get-Type $all 'finished').Count -gt 0) { return 'finished' }
+    if (@(Get-Type $all 'permissionAsked').Count -gt @(Get-Type $all 'permissionAnswered').Count) { return 'asks' }
     $state = Get-LastState $all
     if ($null -ne $state -and @('waiting', 'stopped') -contains $state.state) { return $state.state }
 }
@@ -637,9 +638,9 @@ function Invoke-Live {
             $ended = Get-Ended $run
             $why = Get-Content -LiteralPath (Join-Path $run.H 'live-stop.txt') -Raw -ErrorAction SilentlyContinue
             $file = Join-Path $run.H 'live-answers.json'
-            if ((Test-Path -LiteralPath $file) -and ($why -or -not $ended -or $ended -eq 'stopped')) { Copy-Item -LiteralPath $file -Destination (Join-Path $keep "$($t.Id).unfinished.json") }
+            if ((Test-Path -LiteralPath $file) -and ($why -or -not $ended -or @('stopped', 'asks') -contains $ended)) { Copy-Item -LiteralPath $file -Destination (Join-Path $keep "$($t.Id).unfinished.json") }
             if ($why) { $bad += "$($t.Id): $why"; if ($why -match '\$0\.25|\$2') { $stop = $why } }
-            elseif (-not $ended -or $ended -eq 'stopped') { $bad += "$($t.Id) ended as '$ended'" }
+            elseif (-not $ended -or @('stopped', 'asks') -contains $ended) { $bad += "$($t.Id) ended as '$ended'" }
             elseif (-not (Test-Path -LiteralPath $file)) { $bad += "$($t.Id) left no answers" }
             elseif ((Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).cutByLimit) { $bad += "$($t.Id) was cut by the limit of tokens, so it doesn't count" }
             else {
@@ -671,8 +672,9 @@ function Invoke-Live {
             if ($done -contains $t.Id) { Copy-Item -LiteralPath (Join-Path $keep "$($t.Id).json") -Destination $old }
         }
     }
-    else { Write-Host "end-look: the saved answers stay as they were; this run's are in $keep." }
-    if ($explained -eq 5 -or @(Get-ChildItem -LiteralPath $keep).Count -eq 0) { Remove-Item -LiteralPath $keep -Recurse -Force }
+    else { Write-Host 'end-look: the saved answers stay as they were.' }
+    if ($done.Count -lt $tasks.Count -and @(Get-ChildItem -LiteralPath $keep).Count -gt 0) { Write-Host "end-look: this run's answers, the unfinished ones too, are in $keep." }
+    else { Remove-Item -LiteralPath $keep -Recurse -Force }
     $bad | ForEach-Object { Write-Host "     - $_" }
     Write-Host "end-look: done: $($done -join ', '); not done: $(@($tasks | ForEach-Object { $_.Id } | Where-Object { $done -notcontains $_ }) -join ', ')."
     Write-Host "end-look: $(Get-Money $runId)."
