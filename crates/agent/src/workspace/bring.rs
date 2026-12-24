@@ -83,6 +83,8 @@ pub struct Chosen {
     pub kept: Vec<String>,
     /// Of those, the ones the private copy never gets (K6).
     pub kept_hidden: Vec<String>,
+    /// Of `kept`, the ones the user had deleted.
+    pub kept_deleted: Vec<String>,
     /// The paths where their own version was replaced and backed up (V5).
     pub replaced: Vec<String>,
     /// The folder with the replaced versions, and until when it is kept.
@@ -98,12 +100,13 @@ impl Chosen {
             return None;
         }
         let hidden = |path: &&String| self.kept_hidden.contains(path);
+        let told = |path| (String::as_str(path), self.kept_deleted.contains(path));
         let taken = self.kept.iter().filter(|p| !hidden(p));
         Some(ChatEvent::HarnessNote {
             task_id: task_ids.last()?.clone(),
             text: crate::history::kept_note(
-                taken.map(String::as_str),
-                self.kept.iter().filter(hidden).map(String::as_str),
+                taken.map(told),
+                self.kept.iter().filter(hidden).map(told),
             ),
             kind: Some(HarnessNoteKind::Kept),
         })
@@ -465,6 +468,7 @@ fn store_brought(store: &Store, chat: &ChatId, end: Finish<'_>) -> Result<Outcom
     for (field, list) in [
         ("kept", &chosen.kept),
         ("keptHidden", &chosen.kept_hidden),
+        ("keptDeleted", &chosen.kept_deleted),
         ("replaced", &chosen.replaced),
     ] {
         if !list.is_empty() {
@@ -496,6 +500,7 @@ fn chosen_of(record: &Map<String, Value>) -> Chosen {
     Chosen {
         kept: strings_of(record, "kept"),
         kept_hidden: strings_of(record, "keptHidden"),
+        kept_deleted: strings_of(record, "keptDeleted"),
         replaced: strings_of(record, "replaced"),
         backup: text("backupDir").zip(text("backupUntil")),
         nothing_written: record.get("nothingWritten") == Some(&Value::Bool(true)),
@@ -816,6 +821,12 @@ impl Attempt<'_, '_> {
             Err(keep::Stop::Hold(hold)) => return Err(NotReady::Hold(hold)),
             Err(keep::Stop::Failed(e)) => return Err(NotReady::Failed(e)),
         };
+        let kept_deleted = decided
+            .kept
+            .iter()
+            .filter(|k| k.mine.is_none())
+            .map(|k| k.change.path.clone())
+            .collect();
         let kept: Vec<String> = decided.kept.into_iter().map(|k| k.change.path).collect();
         let until = self.store.clock().now() + Duration::from_secs(BACKUP_DAYS * 24 * 60 * 60);
         let chosen = Chosen {
@@ -824,6 +835,7 @@ impl Attempt<'_, '_> {
                 .filter(|p| hidden.contains(*p))
                 .cloned()
                 .collect(),
+            kept_deleted,
             nothing_written: !kept.is_empty() && plan.changes.is_empty(),
             kept,
             backup: (!decided.replaced.is_empty()).then(|| {
@@ -904,6 +916,7 @@ impl Attempt<'_, '_> {
             record.insert("choices".to_owned(), json!(choices));
             record.insert("kept".to_owned(), json!(chosen.kept));
             record.insert("keptHidden".to_owned(), json!(chosen.kept_hidden));
+            record.insert("keptDeleted".to_owned(), json!(chosen.kept_deleted));
             record.insert("replaced".to_owned(), json!(chosen.replaced));
             record.insert("nothingWritten".to_owned(), json!(chosen.nothing_written));
             if let Some((dir, until)) = &chosen.backup {

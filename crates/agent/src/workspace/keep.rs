@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::WorkspaceError;
-use super::apply::{Checked, Hold, backup_file, hold_not_local};
+use super::apply::{Checked, Hold, backup_file, hash, hold_not_local};
 use super::checks::unless_stopped;
 use super::choose::{Kept, TreeEntry, hold_unreadable, tree_with};
 use super::commit::{InClone, io_error};
@@ -122,6 +122,11 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
     let Some(mine) = kept.mine.as_ref().filter(|_| there) else {
         return Ok(!there && kept.mine.is_none());
     };
+    match hash(&op.git, &checked.top, &checked.drivers, rel, &copy) {
+        Ok(id) if id.as_ref() == Some(mine) => {}
+        Ok(_) => return Ok(false),
+        Err(_) => return Err(Stop::Hold(hold_not_local())),
+    }
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
     let theirs = checked.top.join(".git").join("objects");

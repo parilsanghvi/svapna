@@ -17,7 +17,7 @@ use super::apply::{
 };
 use super::checks::unless_stopped;
 use super::commit::InClone;
-use super::fsops::{TempFile, under};
+use super::fsops::{TempFile, is_link, under};
 use super::git::{At, Call, GitFail, WRITE_TIMEOUT};
 
 /// `pathConflict`'s details: why the user's file isn't an ordinary one (#304 C3).
@@ -148,6 +148,7 @@ fn spot(checked: &Checked, change: &Change) -> Spot {
     };
     for (end, _) in rel.match_indices('/') {
         match fsinfo::entry_info(&under(top, &rel[..end])) {
+            Ok(info) if is_link(info) => return Spot::Blocked,
             Ok(info) if info.is_directory() => {}
             Ok(_) => {
                 return match removes(&rel[..end]) {
@@ -162,6 +163,7 @@ fn spot(checked: &Checked, change: &Change) -> Spot {
     }
     let path = under(top, rel);
     match fsinfo::entry_info(&path) {
+        Ok(info) if is_link(info) => Spot::Blocked,
         Ok(info) if info.is_directory() => {
             if change.after.is_none() {
                 return Spot::Free { needs: Vec::new() };
@@ -248,6 +250,13 @@ fn seen_file(
     other_case: bool,
     mine: Option<&String>,
 ) -> Seen {
+    if other_case {
+        return Seen {
+            now: Now::Blocked(None),
+            mine: None,
+            needs: Vec::new(),
+        };
+    }
     let Some(mine) = mine else {
         return Seen {
             now: Now::Blocked(Some(odd.unwrap_or(UNREADABLE))),
@@ -255,14 +264,10 @@ fn seen_file(
             needs: Vec::new(),
         };
     };
-    let now = if change.before.is_none() && other_case {
-        Now::Blocked(None)
-    } else if change.after.as_ref() == Some(mine) {
+    let now = if change.after.as_ref() == Some(mine) {
         Now::Done
     } else if change.before.as_ref() == Some(mine) {
         Now::Ready
-    } else if other_case {
-        Now::Blocked(None)
     } else if odd.is_some() {
         Now::Blocked(odd)
     } else if change.before.is_none() {
@@ -362,10 +367,16 @@ impl<'a> Look<'a> {
             })
     }
 
-    /// The hold after `moved` changed under the bring-back: what is in the way, else every file to choose a version of (P2).
+    /// The hold after `moved` changed under the bring-back: what is in the way, else every file to choose a version of (P2), else to try again.
     pub(super) fn again(&self, moved: Vec<String>) -> Hold {
-        self.blocked()
-            .unwrap_or_else(|| self.clash(&moved.into_iter().collect()))
+        if let Some(blocked) = self.blocked() {
+            return blocked;
+        }
+        let asks = self.clash(&moved.iter().cloned().collect());
+        if asks.paths.is_empty() {
+            return hold(BringBackHeldReason::ApplyFailed, moved);
+        }
+        asks
     }
 
     /// The hold that asks for a version of each clash, and of each path in `also` that still has something to choose.
