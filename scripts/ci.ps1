@@ -1774,6 +1774,15 @@ if (Select-Step $plan 'rust' 'cargo clippy') {
     }
     else { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
 }
+# A5 K1, K2, K4: it calls no model and holds no key.
+if ($Mode -ne 'hook' -and (Select-Step $plan 'rust' 'judge results check (A5 K1)')) {
+    Invoke-Step 'judge results check (A5 K1)' {
+        $checkArgs = @('run', '-q', '-p', 'svapna-judge-eval', '--locked', '--', 'check')
+        $judgeBase = Get-Variable baseSha -ValueOnly -ErrorAction Ignore
+        if ($judgeBase) { $checkArgs += @('--base', $judgeBase) }
+        & cargo @checkArgs
+    }
+}
 if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
 if ($Mode -eq 'hook' -and $plan['rust'].Run) {
     Write-Host ''

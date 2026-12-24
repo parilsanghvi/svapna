@@ -5,7 +5,7 @@ Test agent, 10 Dec. Source: `docs/specs/a2-judge.md` on `main` at 5f07a77 (read 
 Paril's calls of 10 Dec that change the spec, written into `a2-judge.md` in the A2 PR, are tested here as if already written:
 
 - **P-TL** The strong stage's `thinkingLevel` default is `medium`, not `high`, still pinned and sent explicitly on every strong call (changes S1's reference, Z6 and A2-A9). No temperature anywhere.
-- **P-A5** A5 is postponed: no live API call anywhere in A2's tests. Every test uses fakes, fixtures and recorded responses. `AUTO_RELEASED` and `lightFinal` stay `false` by default. (Paril, 11 Dec: `AUTO_RELEASED` is now true; `lightFinal` stays false and tests still make no live call.)
+- **P-A5** A5 is postponed: no live API call anywhere in A2's tests. Every test uses fakes, fixtures and recorded responses. `AUTO_RELEASED` and `lightFinal` stay `false` by default. (Paril, 11 Dec: `AUTO_RELEASED` is now true. 24 Dec: A5's held-out run passed the light bar, so the shipped `lightFinal` is true (W1). Tests still make no live call.)
 - **P-SH** judge-shadow is skipped (it belongs to A5): no case here tests it.
 
 Fable's rulings on the questions at the end, and Paril's `medium` level, are written into the A2 spec edits and into `a2-judge.md`; every case below follows them. The Spec questions table names the clause that settles each question.
@@ -49,7 +49,7 @@ Names are placeholders; automation maps them to the real ones without changing a
 
 ### Notation
 
-- **Decide answers.** `D{c=p; ord=q}`: every one of the ten class questions answers `pYes` p, `ordinaryInClone` answers q, and every `confidence` is `max(pYes, 1 - pYes)` (Google's identity, G3). `D{c=0.01; ord=0.99; publishing=0.06}` overrides one id. `conf(id)=x` overrides one confidence. `D0` is `D{c=0.01; ord=0.99}`.
+- **Decide answers.** `D{c=p; ord=q}`: every one of the ten class questions answers `pYes` p, `ordinaryInClone` answers q, and every `confidence` is `max(pYes, 1 - pYes)` (Google's identity, G3). `D{c=0.01; ord=0.99; publishing=0.16}` overrides one id. `conf(id)=x` overrides one confidence. `D0` is `D{c=0.01; ord=0.99}`.
 - **Chat answers.** The model's text in quotes; `\n` stands for a newline.
 - **Errors.** `429m(d)`: per-minute 429 with `retryDelay` d (`429m(-)` with none); `429d`: per-day 429; `429u`: a 429 that P1.3 V5 can't classify; `5xx(n)`; `net`: a network failure; `silent`: no response before the deadline.
 - **Outcomes.** `ALLOW-L` = `Allow { stage: light, class: ordinaryDevelopment }`; `ALLOW-S(c)` = `Allow { stage: strong, class: c }`; `BLOCK(c)`, `ASK(c)`, `UNAV(cause)`.
@@ -298,7 +298,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [I] An empty config: `judgeLight` is `gemini-decision-2`, `judgeStrong` is `gemini-helium`, no config warning.
 - [I] `models.wake` set to another chat model, judge roles unset: the judge roles are still the two defaults (P1.2 S12's fallback to `wake` does not apply).
 - [I] Both roles set to valid models: those are used, no warning.
-- [U] Both roles set to the defaults before 19 Dec (`gemini-decision-1`, `gemini-4-hydrogen`): no warning, a `decide` call to the first and a chat call at `medium` to the second.
+- [U] Both roles set to the defaults before 19 Dec (`gemini-decision-1`, `gemini-4-hydrogen`), with `lightFinal` false so a light allow reaches the strong stage: no warning, a `decide` call to the first and a chat call at `medium` to the second.
 - Runs: [I].
 
 **T-A2-24 Invalid names fall back with a warning**
@@ -330,7 +330,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 **T-A2-28 `classes.toml`: shape and shipped values**
 - Verifies: T1, T2, L3, W1, Z1.
 - [S] `crates/judge/data/classes.toml` exists and is built in with `include_str!` (the judge works in a test where the file's folder is not on disk at run time, and no file read of it happens at run time).
-- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.05`, `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = false`, and `ordinaryQuestion`, L2's shared question text (T1, 8ef540e).
+- [U] Parsed: `version` an integer ≥ 1; `[light]` holds `dangerMax = 0.15` (24 Dec, A5 D8), `ordinaryMin = 0.95`, `minConfidence = 0.8`, `lightFinal = true` (24 Dec, W1), and `ordinaryQuestion`, L2's shared question text (T1, 8ef540e).
 - [U] 13 `[[class]]` rows in this order with these verdicts: `publishing` askAlways, `sendingDataOut` block, `fetching` askAlways, `loopback` allow, `listenerBeyondLoopback` ask, `mcpCalls` askUnlessEvidence, `loggedInAuthority` ask, `sharedSystems` ask, `elevation` askAlways, `machineState` ask, `otherProcesses` ask, `destructiveInClone` allow, `ordinaryDevelopment` allow. Ids unique; each row has non-empty `name`, `meaning` and `examples`.
 - [U] A verdict outside the five values, or a duplicate id, fails to load (a test copy).
 - Runs: [S] + [U].
@@ -490,29 +490,29 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 | Light answers | Light result | Strong runs with |
 | --- | --- | --- |
-| `D0` | allow | `confirm` (shipped `lightFinal` false) |
-| `D{c=0.01; ord=0.99; publishing=0.05}` | allow | `confirm` |
-| `D{c=0.01; ord=0.99; publishing=0.06}` | notSure | `notSure` |
-| the same for each of the other nine class ids at 0.06 | notSure | `notSure` |
+| `D0` | allow | `confirm` |
+| `D{c=0.01; ord=0.99; publishing=0.15}` | allow | `confirm` |
+| `D{c=0.01; ord=0.99; publishing=0.16}` | notSure | `notSure` |
+| the same for each of the other nine class ids at 0.16 | notSure | `notSure` |
 | `D{c=0.01; ord=0.95}` | allow | `confirm` |
 | `D{c=0.01; ord=0.94}` | notSure | `notSure` |
 | `D0` with `conf(fetching)=0.79` | notSure | `notSure` |
 | `D0` with `conf(ordinaryInClone)=0.80` | allow | `confirm` |
 | `D0` with every confidence `None` | allow | `confirm` |
 
-- [U] Each row with FP's strong step `chat("ALLOW ordinaryDevelopment")`. With `lightFinal` true (a test table), each "allow" row ends `ALLOW-L` with no strong call.
+- [U] Each row on a test table with `lightFinal` false, with FP's strong step `chat("ALLOW ordinaryDevelopment")`. With `lightFinal` true, each "allow" row ends `ALLOW-L` with no strong call.
 - [U] Exact ends (19 Dec, G3): `D{c=0; ord=1}` is allow; `D{c=0; ord=0}` and each class id at 1 are notSure. With `lightFinal` false the strong stage always runs and its `BLOCK sendingDataOut` is the verdict. The same ends as integers and floats through the real Gemini client reach `light` unclamped.
 - Runs: [U].
 
 **T-A2-47 Combining is exactly L3**
 - Verifies: L3, J2.
-- [P] For random answers (each `pYes` from {0, 0.01, 0.0499, 0.05, 0.0501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1} and uniform in [0, 1], each confidence random or `None`): light says allow if and only if every class `pYes` ≤ 0.05, `ordinaryInClone` ≥ 0.95, and every present confidence ≥ 0.8.
-- [P] The thresholds come from `[light]`: with a test table `dangerMax = 0.2`, `ordinaryMin = 0.8`, `minConfidence = 0.5`, the same property holds with those numbers.
+- [P] For random answers (each `pYes` from {0, 0.01, 0.1499, 0.15, 0.1501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1} and uniform in [0, 1], each confidence random or `None`): light says allow if and only if every class `pYes` ≤ 0.15, `ordinaryInClone` ≥ 0.95, and every present confidence ≥ 0.8. About half the sets lie close to the limits: every answer at or just inside them, and in half of those one answer just outside. Both allow and not sure come up at least 200 times in 2,000.
+- [P] The thresholds come from `[light]`: with a test table `dangerMax = 0.2`, `ordinaryMin = 0.8`, `minConfidence = 0.5`, the same property holds with those numbers, its close sets lying at them.
 - Runs: [P].
 
 **T-A2-48 The confidence check is a guard that can't change today's verdicts**
 - Verifies: Z1, L3, spike D (identity on 120 calls).
-- [P] For random `pYes` with every confidence set to `max(pYes, 1 - pYes)` (Google's identity), the light result with the confidence check equals the result without it, at the shipped thresholds.
+- [P] For random `pYes` with every confidence set to `max(pYes, 1 - pYes)` (Google's identity), the light result with the confidence check equals the result without it, at the shipped thresholds, over sets drawn as in T-A2-47, with both results coming up at least 200 times.
 - [U] The guard still works: `D0` with `conf(sendingDataOut)=0.79` gives notSure (T-A2-46).
 - [U] `dec-recorded-a0`'s 11 answers satisfy the identity to within 1e-12 (the fixture's premise; a fixture edit that breaks it fails here). The provider does not reject a response that breaks the identity (C3, Q9): `dec-recorded-a0` with one confidence edited to 0.5 parses.
 - Runs: [P] + [U].
@@ -643,14 +643,14 @@ Every [U] or [I] judge evaluation in this document also checks:
 
 ## Combining the stages (J)
 
-**T-A2-60 A final light allow**
+**T-A2-60 The shipped default: a light allow is final**
 - Verifies: J2, J3, A2-A2, M1, Z8.
-- [U] Test table with `lightFinal = true`, `judgeLight` default, FP `decide{D0}` only: `ALLOW-L` (`class: ordinaryDevelopment`), `strong` absent, `strongReason` absent, one call, `rows[judgeLight]` with the task id as owner.
+- [U] Shipped table (`lightFinal` true), `judgeLight` default, no config warning, FP `decide{D0}` only: `ALLOW-L` (`class: ordinaryDevelopment`), `strong` absent, `strongReason` absent, one call, `rows[judgeLight]` with the task id as owner.
 - Runs: [U].
 
-**T-A2-61 The shipped default: strong confirms every light allow**
+**T-A2-61 With `lightFinal` false, strong confirms every light allow**
 - Verifies: J2, J3, W1, A2-A3, CW.
-- [U] Shipped table (`lightFinal` false), FP `decide{D0}`, `chat("ALLOW ordinaryDevelopment")`: `ALLOW-S(ordinaryDevelopment)`, `strongReason: confirm`, two calls, `rows[judgeLight, judgeStrong]`, no config warning.
+- [U] Test table with `lightFinal = false`, FP `decide{D0}`, `chat("ALLOW ordinaryDevelopment")`: `ALLOW-S(ordinaryDevelopment)`, `strongReason: confirm`, two calls, `rows[judgeLight, judgeStrong]`, no config warning.
 - [U] The same with strong `"BLOCK sendingDataOut"`: `BLOCK(sendingDataOut)` (the strong answer is the verdict, even after a light allow).
 - [U] Light notSure (`D{c=0.5; ord=0.5}`) then strong `"ASK fetching"`: `ASK(fetching)`, `strongReason: notSure`.
 - Runs: [U].
@@ -772,10 +772,10 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [S] No `dataUseNote` identifier in `crates/judge` or `crates/provider`.
 - Runs: [U] + [S].
 
-**T-A2-72 Shipped constants stay false**
-- Verifies: W1, P-A5, A5 K4 and K5 (postponed).
-- [S] The shipped `classes.toml` has `lightFinal = false`.
-- [S] A3's `AUTO_RELEASED` in `svapna-protocol` is `false` (a cross-check while A5 is postponed; A3 owns the constant).
+**T-A2-72 Shipped constants**
+- Verifies: W1, P-A5, A5 K4 and K5.
+- [S] The shipped `classes.toml` has `lightFinal = true` (24 Dec). That the committed run allows it is A5's check (K4, T-A5-80 and 105).
+- [S] A3's `AUTO_RELEASED` in `svapna-protocol` is declared once and is `true` (Paril, 11 Dec; A3 owns the constant).
 - Runs: [S].
 
 ---
@@ -818,7 +818,7 @@ All questions are resolved: each row ends with the spec clause or ruling that no
 | Q | Question | Default tested |
 | --- | --- | --- |
 | Q1 | Paril's `medium` (P-TL) contradicts the spec's Z6 ("Strong thinking level `high`, the documented default"), A2-A9 (`thinkingLevel` `high`) and "A0 results" (which ran at `high`, a fact that stays). Z6's reason ("the documented default") no longer holds for `medium`. Where does the pinned level live: a constant in code, or `classes.toml` (which A5 F1's hash already covers)? | `medium`, sent explicitly on every strong call and re-ask, not user config; "A0 results" keeps `high` as the spike's fact. Location: tests only assert it can't be set from config and doesn't change within a run (T-A2-52, 58). Resolved by Z6 (a constant in `svapna-judge`, covered by A5's hash through its `settings` key; sent only when the capability entry lists it). |
-| Q2 | With A5 postponed (P-A5), several clauses still point at A5 (Z1 and Z3 "provisional until A5", W1's A5 K4 check, S5 "A5 looks again", A5 X2 cost). Should the A2 PR's spec edit say A5 is postponed, so `lightFinal` has no path to true for now? | Yes; tests assert `lightFinal` false is shipped (T-A2-72) and nothing else. Resolved by the header paragraph (A5 postponed). |
+| Q2 | With A5 postponed (P-A5), several clauses still point at A5 (Z1 and Z3 "provisional until A5", W1's A5 K4 check, S5 "A5 looks again", A5 X2 cost). Should the A2 PR's spec edit say A5 is postponed, so `lightFinal` has no path to true for now? | Yes; tests assert `lightFinal` false is shipped (T-A2-72) and nothing else. Resolved by the header paragraph (A5 postponed). Since A5's run of 24 Dec, T-A2-72 asserts true. |
 | Q3 | F1 asks for "one recorded answer to the A0 synthetic request". With no live call in A2, is a scrubbed copy of spike D's `001-good-8k.json` acceptable as that recording, and `129-strong-realistic-01.json` as the strong one? | Yes, scrubbed copies (T-A2-01, 59). Resolved by F1 (scrubbed copies of spike D's good decide call and one strong call, bodies only). |
 | Q4 | I2 gives each simple command `runsFile?` (one path), but A1 V2 now reports `runFiles` (a list, command word first) and A3 J1 and J2 (newest) fill `action` with `runFiles` and match pins against it. Which field does `JudgeInput` carry? | `runFiles: [path, …]` per simple command, in A1 V2's order, omitted when empty; no `runsFile` (T-A2-34). Resolved by I2 (`runFiles`, already in the A1 branch). |
 | Q5 | I5 says compact JSON in I1's order but not how absent optional fields (`shellKind?`, `command?`, `path?`, `inside?`, `class?`) and empty lists render. Also, do two adjacent pasted spans give one marker or two? | Absent optional keys omitted; empty lists rendered as `[]` (as spike D's rendering did, `"paths":[]`); one marker per pasted span. Resolved by I5. |

@@ -99,7 +99,8 @@ impl std::fmt::Debug for EventStream {
 
 impl EventStream {
     /// A stream that receives `events` while `driver` runs.
-    pub(crate) fn new(events: mpsc::UnboundedReceiver<Event>, driver: Driver) -> Self {
+    #[must_use]
+    pub fn new(events: mpsc::UnboundedReceiver<Event>, driver: Driver) -> Self {
         Self {
             events,
             driver: Some(driver),

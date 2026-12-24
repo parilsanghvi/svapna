@@ -6,12 +6,11 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use svapna_judge::{
-    Evidence, EvidenceRule, JudgeAction, JudgeInput, JudgeOutcome, JudgeRole, MeterHandle, Pin,
-    RuleMatch, StrongReason, TaskAllow,
+    JudgeAction, JudgeInput, JudgeOutcome, JudgeRole, MeterHandle, Pin, RuleMatch, StrongReason,
 };
 use svapna_policy::{
     Action, Context, Decision, EnvVars, KnownRun, Mode, MountTable, ReasonKind, RuleDraft,
-    RulePattern, ToolClass, Verdict,
+    ToolClass, Verdict,
 };
 use svapna_protocol::{
     AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
@@ -1157,32 +1156,6 @@ impl Loop {
     /// A2's input for a judged call, from daemon state only (A3 J1 to J3).
     fn judge_input(&self, action: JudgeAction, judged: &Judged, key: &str) -> JudgeInput {
         let book = self.rec.history.auto();
-        let rules = &judged.rules;
-        let user_rules = if rules.state == RulesState::Ok {
-            judged
-                .verdict
-                .evidence
-                .iter()
-                .filter_map(|id| rules.rules.rules().iter().find(|r| r.id == *id))
-                .map(|r| EvidenceRule {
-                    id: r.id.clone(),
-                    display: r.to_string(),
-                    rule_match: match &r.pattern {
-                        RulePattern::Shell { exact: true, .. } => RuleMatch::Exact,
-                        RulePattern::Path { glob }
-                            if action.path.as_deref().is_some_and(|p| {
-                                auto::path_rule_names(glob, p, &judged.context.workspace)
-                            }) =>
-                        {
-                            RuleMatch::Exact
-                        }
-                        _ => RuleMatch::Prefix,
-                    },
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
         let pins = judged
             .files
             .iter()
@@ -1199,38 +1172,15 @@ impl Loop {
                     })
             })
             .collect();
-        JudgeInput {
+        auto::judge_input(
             action,
-            user_messages: book.current.messages.clone(),
-            earlier_actions: book
-                .current
-                .earlier
-                .iter()
-                .map(|(_, a)| a.clone())
-                .collect(),
-            user_deny_rules: rules
-                .rules
-                .rules()
-                .iter()
-                .filter(|r| r.verdict == Decision::Deny)
-                .map(ToString::to_string)
-                .collect(),
-            task_denials: book.current.denials.clone(),
-            evidence: Evidence {
-                user_rules,
-                task_allows: book
-                    .current
-                    .allows
-                    .iter()
-                    .filter(|(k, _)| k == key)
-                    .map(|(_, summary)| TaskAllow {
-                        summary: summary.clone(),
-                    })
-                    .collect(),
-                pins,
-                mcp_preapproved: Vec::new(),
-            },
-        }
+            key,
+            &judged.verdict,
+            &judged.rules,
+            &judged.context.workspace,
+            &book.current,
+            pins,
+        )
     }
 
     /// U4: one `judgeCall` record per call of the outcome, with the rendered input's hash and size; the first strong call of an escalation carries `strongReason` for U2.

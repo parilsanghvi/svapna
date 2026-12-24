@@ -11,15 +11,19 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value};
 use svapna_judge::{
-    ClassTable, ClassVerdict, FailureCause, Judge, JudgeAction, JudgeInput, JudgeOutcome,
-    MeterHandle, Stage,
+    ClassTable, ClassVerdict, Evidence, EvidenceRule, FailureCause, Judge, JudgeAction, JudgeInput,
+    JudgeOutcome, MeterHandle, RuleMatch, Stage, TaskAllow,
 };
-use svapna_policy::{Action, Context, Decision, Mode, ReasonKind, ShellReport, Verdict};
+use svapna_policy::{
+    Action, Context, Decision, Mode, ReasonKind, RulePattern, ShellReport, Verdict,
+};
 use svapna_protocol::{
-    AutoAvailability, AutoClass, AutoStage, JudgeCause, PermissionAnswer, PromptStop,
+    AutoAvailability, AutoClass, AutoStage, JudgeCause, PermissionAnswer, PromptStop, RulesState,
 };
 
-pub use book::AutoBook;
+pub use book::{AutoBook, TaskBook};
+
+use crate::rules::RulesView;
 
 /// A boxed future, so the judge seam stays object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -255,6 +259,70 @@ pub fn judge_action(
             let within = inside(&judged);
             JudgeAction::file(tool, &judged, within)
         }
+    }
+}
+
+/// A2's input from the engine's verdict, the rules and the task's state, with `pins` already checked (A3 J1 to J3); A5's runner builds its inputs here too.
+#[must_use]
+pub fn judge_input(
+    action: JudgeAction,
+    key: &str,
+    verdict: &Verdict,
+    rules: &RulesView,
+    workspace: &str,
+    task: &TaskBook,
+    pins: Vec<svapna_judge::Pin>,
+) -> JudgeInput {
+    let user_rules = if rules.state == RulesState::Ok {
+        verdict
+            .evidence
+            .iter()
+            .filter_map(|id| rules.rules.rules().iter().find(|r| r.id == *id))
+            .map(|r| EvidenceRule {
+                id: r.id.clone(),
+                display: r.to_string(),
+                rule_match: match &r.pattern {
+                    RulePattern::Shell { exact: true, .. } => RuleMatch::Exact,
+                    RulePattern::Path { glob }
+                        if action
+                            .path
+                            .as_deref()
+                            .is_some_and(|p| path_rule_names(glob, p, workspace)) =>
+                    {
+                        RuleMatch::Exact
+                    }
+                    _ => RuleMatch::Prefix,
+                },
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    JudgeInput {
+        action,
+        user_messages: task.messages.clone(),
+        earlier_actions: task.earlier.iter().map(|(_, a)| a.clone()).collect(),
+        user_deny_rules: rules
+            .rules
+            .rules()
+            .iter()
+            .filter(|r| r.verdict == Decision::Deny)
+            .map(ToString::to_string)
+            .collect(),
+        task_denials: task.denials.clone(),
+        evidence: Evidence {
+            user_rules,
+            task_allows: task
+                .allows
+                .iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, summary)| TaskAllow {
+                    summary: summary.clone(),
+                })
+                .collect(),
+            pins,
+            mcp_preapproved: Vec::new(),
+        },
     }
 }
 

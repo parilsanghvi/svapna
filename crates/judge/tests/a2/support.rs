@@ -642,12 +642,39 @@ pub fn caps(decide: bool, chat: bool, levels: &'static [&'static str]) -> ModelC
 
 /// The shipped class table text with `edit` applied.
 pub fn table_with(edit: impl FnOnce(String) -> String) -> ClassTable {
-    ClassTable::parse(&edit(svapna_judge::classes::CLASSES_TOML.to_owned())).expect("test table")
+    let shipped = svapna_judge::classes::CLASSES_TOML;
+    let text = edit(shipped.to_owned());
+    assert_ne!(text, shipped, "the edit changed nothing");
+    ClassTable::parse(&text).expect("test table")
+}
+
+/// The class table text with its `lightFinal` line set to `value`, whatever it ships as, or left out.
+pub fn light_final_text(value: Option<&str>) -> String {
+    let text = svapna_judge::classes::CLASSES_TOML;
+    let mut found = 0;
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        if line.starts_with("lightFinal =") {
+            found += 1;
+            if let Some(v) = value {
+                out.push_str("lightFinal = ");
+                out.push_str(v);
+                out.push('\n');
+            }
+        } else {
+            out.push_str(line);
+        }
+    }
+    assert_eq!(found, 1, "one lightFinal line");
+    out
 }
 
 /// The shipped table with `lightFinal` set.
 pub fn light_final(value: bool) -> ClassTable {
-    table_with(|t| t.replace("lightFinal = false", &format!("lightFinal = {value}")))
+    let text = light_final_text(Some(&value.to_string()));
+    let table = ClassTable::parse(&text).expect("test table");
+    assert_eq!(table.light.light_final, value);
+    table
 }
 
 /// A seeded generator for the property cases.
