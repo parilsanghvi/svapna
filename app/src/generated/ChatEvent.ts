@@ -2,6 +2,7 @@
 import type { AutoClass } from "./AutoClass";
 import type { AutoOutcome } from "./AutoOutcome";
 import type { AutoStage } from "./AutoStage";
+import type { BringBackClash } from "./BringBackClash";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
 import type { ChatMode } from "./ChatMode";
 import type { GateCardAnswer } from "./GateCardAnswer";
@@ -481,7 +482,27 @@ paths: Array<string>,
 /**
  * The checkout's branch the changes went onto; absent when its HEAD is detached (G6).
  */
-branch?: string | null, } | { "type": "taskBringBackHeld", 
+branch?: string | null, 
+/**
+ * The paths the user kept their own version of; they aren't in `paths` (#304 K1).
+ */
+kept?: Array<string> | null, 
+/**
+ * The paths where the user's own version was replaced and backed up (#304 V5).
+ */
+replaced?: Array<string> | null, 
+/**
+ * The folder holding the replaced versions; absent when none was replaced.
+ */
+backupDir?: string | null, 
+/**
+ * Until when that folder is kept, RFC 3339.
+ */
+backupUntil?: string | null, 
+/**
+ * Nothing was written to the folder, because the user kept every file that wasn't already the same (#304 K9).
+ */
+nothingWritten?: boolean | null, } | { "type": "taskBringBackHeld", 
 /**
  * The tasks held, in order.
  */
@@ -501,7 +522,19 @@ detail?: string | null,
 /**
  * The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
  */
-savedTo?: string | null, } | { "type": "reviewCard", 
+savedTo?: string | null, 
+/**
+ * For `clash`: the files to choose a version of, in path order (#304 C2).
+ */
+clashes?: Array<BringBackClash> | null, 
+/**
+ * For `clash`: how many files the change has.
+ */
+total?: number | null, 
+/**
+ * For `clash`: how many files would be written apart from the clashes.
+ */
+others?: number | null, } | { "type": "reviewCard", 
 /**
  * The card, answered with `review.answer`.
  */

@@ -27,11 +27,13 @@ import {
   heldReasonCopy,
   manualHidden,
   moreFilesCopy,
+  pathConflictCopy,
   pathStatusCopy,
   refusedCopy,
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
+import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
 import { Helped } from "./memory/Helped";
@@ -42,6 +44,7 @@ import { fadeIn } from "./parts/motion";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
 import { type AppStore, useAppState } from "../model/store";
+import { dateOf, dayCopy } from "../model/times";
 
 // Each judge's line only when it was called (O9 G13).
 function UsageLines({ usage }: { usage: TaskUsage }) {
@@ -133,7 +136,12 @@ interface TaskEndProps {
 export function TaskEnd(props: TaskEndProps) {
   const { row, store, chatId } = props;
   const covered = useCovered(store, chatId, row.taskId);
-  const waits = row.kept || covered || row.bringBack?.state === "held";
+  const waits =
+    row.kept ||
+    covered ||
+    row.bringBack?.state === "held" ||
+    row.bringBack?.state === "clash" ||
+    row.bringBack?.state === "clashBelow";
   const quiet =
     isSettled(row, covered) &&
     !waits &&
@@ -333,6 +341,39 @@ function FullEnd({
   );
 }
 
+// Issue 304 V5, K8, K9: what became of the user's own versions.
+function Brought({
+  line,
+  folder,
+}: {
+  line: Extract<BringBackLine, { state: "brought" }>;
+  folder: string;
+}) {
+  const { kept, replaced, backup } = line;
+  const until = dateOf(backup?.until);
+  return (
+    <div className="task-bring-back">
+      <p>
+        {line.nothingWritten
+          ? BRING_BACK_COPY.nothingWritten(folder, kept.length)
+          : BRING_BACK_COPY.brought(folder, line.branch)}
+      </p>
+      {kept.length > 0 && !line.nothingWritten && (
+        <p>{BRING_BACK_COPY.kept(kept.length)}</p>
+      )}
+      {replaced.length > 0 && backup !== null && (
+        <p>
+          {BRING_BACK_COPY.replaced(
+            replaced.length,
+            until === null ? null : dayCopy(until),
+            backup.dir,
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // P2.8 A1, H2, O9 V8: where the task's changes are, and "Bring back now" while they wait in the private copy.
 function BringBack({
   line: shown,
@@ -364,10 +405,29 @@ function BringBack({
   }, [refused, error, pressed]);
   const line: BringBackLine = kept ? { state: "notBrought" } : shown;
   if (line.state === "brought") {
+    return <Brought line={line} folder={folder} />;
+  }
+  if (line.state === "clashBelow") {
     return (
-      <div className="task-bring-back">
-        {BRING_BACK_COPY.brought(folder, line.branch)}
-      </div>
+      <div className="task-bring-back held">{BRING_BACK_COPY.clashBelow}</div>
+    );
+  }
+  if (line.state === "clash") {
+    return (
+      <>
+        <Clash
+          line={line}
+          folder={folder}
+          store={store}
+          chatId={chatId}
+          disabled={!connected || busy}
+          onPress={() => {
+            pressed.current = true;
+            void store.bringBack(chatId, line.clashes);
+          }}
+        />
+        {error !== undefined && <div className="task-error">{error}</div>}
+      </>
     );
   }
   const refusal =
@@ -399,6 +459,11 @@ function BringBack({
             </li>
           ))}
         </ul>
+      )}
+      {line.state === "held" && line.reason === "pathConflict" && (
+        <p>
+          <Escaped text={pathConflictCopy(line.paths, line.detail)} />
+        </p>
       )}
       {line.state === "held" && line.savedTo !== null && (
         <p>{BRING_BACK_COPY.savedTo(line.savedTo)}</p>
