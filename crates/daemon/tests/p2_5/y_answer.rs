@@ -353,6 +353,9 @@ fn force_state(d: &D, chat: &str, state: WorkspaceState) {
     let id = ChatId::parse(chat).expect("id");
     let mut record = store.read_workspace(&id).expect("read").expect("record");
     record.state = state;
+    if state == WorkspaceState::Failed {
+        record.attempts = svapna_agent::workspace::MAX_ATTEMPTS;
+    }
     store.write_workspace(&id, &record).expect("write");
 }
 
