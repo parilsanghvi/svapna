@@ -32,8 +32,9 @@ pub use error::{DreamError, Reason};
 pub use files::{AfterStep, BeforeFile, DrawRunId, Fault, FileOp, Seams, Step};
 pub use folder::{EndReason, Trigger};
 pub use labels::{
-    ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, Outcome, Provisional, Reading, Review,
-    Skipped, TaskFacts, UserMessage, Words, closes_on, finalize, label, provisional,
+    ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, HistoryGit, Looked, Outcome,
+    Provisional, Question, Questions, Reading, Review, Skipped, TaskFacts, UserMessage, Why, Words,
+    closes_on, finalize, label, look, provisional,
 };
 pub use night::{Spent, night_of};
 pub use recover::{Recovery, Wait};

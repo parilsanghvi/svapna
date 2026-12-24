@@ -7,7 +7,7 @@ use svapna_memory::Date;
 use svapna_store::{ChatId, Clock, ProjectId};
 
 use super::facts::{ChatFacts, End, Facts, Reading, TaskFacts, UserMessage};
-use super::label::{Outcome, label};
+use super::label::{Outcome, label, without_reward};
 use super::numbers::UNREAD_DAYS;
 use super::window::{after, closes_on, day_of, end_of, is_over};
 use crate::change::{Change, CorrectedBy, Event, Label};
@@ -60,7 +60,7 @@ pub struct Heard {
 pub struct Provisional {
     /// The label.
     pub label: Label,
-    /// Whether it can still change (W6).
+    /// Whether it can no longer change (W6).
     pub is_final: bool,
 }
 
@@ -73,18 +73,17 @@ pub fn finalize(
     heard: &Heard,
     clock: &dyn Clock,
 ) -> Vec<Change> {
+    let mut events = Vec::new();
+    let standing = Standing::with(state, facts, clock, &mut events);
     let mut work = Work {
         state,
         facts,
         evidence,
         heard,
         clock,
-        waiting: state.tasks.clone(),
-        days: state.days.clone(),
-        events: Vec::new(),
+        standing,
+        events,
     };
-    work.see();
-    work.end_days();
     work.forget();
     work.correct();
     work.settle();
@@ -129,7 +128,7 @@ impl Facts {
         self.tasks().find(|(_, facts)| facts.task == task)
     }
 
-    fn tasks(&self) -> impl Iterator<Item = (&ChatFacts, &TaskFacts)> {
+    pub(super) fn tasks(&self) -> impl Iterator<Item = (&ChatFacts, &TaskFacts)> {
         self.chats.iter().flat_map(|chat| {
             let tasks = chat.tasks.iter().flatten();
             tasks.map(move |task| (chat, task))
@@ -137,28 +136,60 @@ impl Facts {
     }
 }
 
-struct Work<'a> {
-    state: &'a LedgerState,
-    facts: &'a Facts,
-    evidence: &'a Evidence,
-    heard: &'a Heard,
-    clock: &'a dyn Clock,
-    /// The seen tasks without a label, this night's included.
-    waiting: BTreeMap<String, SeenTask>,
+/// The tasks that wait for a label and the days worked on, once this night's facts are counted in.
+pub(super) struct Standing {
+    /// The seen tasks without a label.
+    pub(super) waiting: BTreeMap<String, SeenTask>,
     days: BTreeMap<ProjectId, Days>,
-    events: Vec<Event>,
 }
 
-impl Work<'_> {
+impl Standing {
+    pub(super) fn new(state: &LedgerState, facts: &Facts, clock: &dyn Clock) -> Self {
+        Self::with(state, facts, clock, &mut Vec::new())
+    }
+
+    fn with(
+        state: &LedgerState,
+        facts: &Facts,
+        clock: &dyn Clock,
+        events: &mut Vec<Event>,
+    ) -> Self {
+        let mut standing = Self {
+            waiting: state.tasks.clone(),
+            days: state.days.clone(),
+        };
+        standing.see(state, facts, clock, events);
+        standing.end_days(state, facts, clock, events);
+        standing
+    }
+
+    /// The day at whose end the task's window closes, as far as the days are known.
+    pub(super) fn closing_day(&self, seen: &SeenTask) -> Date {
+        let none = Days::default();
+        let days = self.days.get(&seen.project).unwrap_or(&none);
+        closes_on(&seen.ended, &days.0)
+    }
+
+    /// The moment the task's window closes.
+    pub(super) fn closes(&self, seen: &SeenTask, clock: &dyn Clock) -> Option<SystemTime> {
+        end_of(clock, &self.closing_day(seen))
+    }
+
     /// R4: the day each new task ended, only from a chat that could be read whole (R3).
-    fn see(&mut self) {
-        for (chat, task) in self.facts.tasks() {
+    fn see(
+        &mut self,
+        state: &LedgerState,
+        facts: &Facts,
+        clock: &dyn Clock,
+        events: &mut Vec<Event>,
+    ) {
+        for (chat, task) in facts.tasks() {
             let known =
-                self.waiting.contains_key(&task.task) || self.state.labels.contains_key(&task.task);
+                self.waiting.contains_key(&task.task) || state.labels.contains_key(&task.task);
             let (Some(project), true, false) = (&chat.project, chat.whole(), known) else {
                 continue;
             };
-            let Some(ended) = day_of(self.clock, task.ended) else {
+            let Some(ended) = day_of(clock, task.ended) else {
                 continue;
             };
             self.waiting.insert(
@@ -170,7 +201,7 @@ impl Work<'_> {
                     corrections: BTreeSet::new(),
                 },
             );
-            self.events.push(Event::Seen {
+            events.push(Event::Seen {
                 project: project.clone(),
                 task: task.task.clone(),
                 started: task.started.clone(),
@@ -180,8 +211,14 @@ impl Work<'_> {
     }
 
     /// W1, W3: the days that are over, only from tasks whose records are here.
-    fn end_days(&mut self) {
-        for (chat, task) in self.facts.tasks() {
+    fn end_days(
+        &mut self,
+        state: &LedgerState,
+        facts: &Facts,
+        clock: &dyn Clock,
+        events: &mut Vec<Event>,
+    ) {
+        for (chat, task) in facts.tasks() {
             let counts = matches!(
                 task.end,
                 End::Agent | End::User | End::Abandoned | End::Discarded
@@ -190,34 +227,52 @@ impl Work<'_> {
                 continue;
             };
             let waiting = self.waiting.get(&task.task).map(|seen| &seen.ended);
-            let labelled = self.state.labels.get(&task.task).map(|found| &found.ended);
+            let labelled = state.labels.get(&task.task).map(|found| &found.ended);
             let Some(day) = waiting.or(labelled) else {
                 continue;
             };
             let days = self.days.entry(project.clone()).or_default();
-            if !days.0.contains(day) && is_over(self.clock, day, self.facts.read_at) {
+            if !days.0.contains(day) && is_over(clock, day, facts.read_at) {
                 days.0.insert(day.clone());
-                self.events.push(Event::Day {
+                events.push(Event::Day {
                     project: project.clone(),
                     day: day.clone(),
                 });
             }
         }
     }
+}
 
+/// Whether W4's further days after a window that closed on `day` are over too.
+pub(super) fn has_waited(clock: &dyn Clock, day: &Date, now: SystemTime) -> bool {
+    is_over(clock, &after(day, UNREAD_DAYS), now)
+}
+
+struct Work<'a> {
+    state: &'a LedgerState,
+    facts: &'a Facts,
+    evidence: &'a Evidence,
+    heard: &'a Heard,
+    clock: &'a dyn Clock,
+    standing: Standing,
+    events: Vec<Event>,
+}
+
+impl Work<'_> {
     /// E2: the tasks whose records are gone, once every chat's records could be read.
     fn forget(&mut self) {
         if self.facts.chats.iter().any(|chat| chat.tasks.is_none()) {
             return;
         }
         let gone: Vec<String> = self
+            .standing
             .waiting
             .keys()
             .filter(|task| self.facts.find(task).is_none())
             .cloned()
             .collect();
         for task in gone {
-            self.waiting.remove(&task);
+            self.standing.waiting.remove(&task);
             self.events.push(Event::Gone { task });
         }
     }
@@ -238,7 +293,7 @@ impl Work<'_> {
     }
 
     fn record(&mut self, task: &str, by: CorrectedBy, chat: &ChatId, message: Option<u64>) {
-        let Some(seen) = self.waiting.get_mut(task) else {
+        let Some(seen) = self.standing.waiting.get_mut(task) else {
             return;
         };
         if seen.corrections.insert(by) {
@@ -254,7 +309,7 @@ impl Work<'_> {
 
     /// CO3 and CO4.
     fn is_correction(&self, words: &Words) -> Option<bool> {
-        let seen = self.waiting.get(&words.task)?;
+        let seen = self.standing.waiting.get(&words.task)?;
         let (own, task) = self.facts.find(&words.task)?;
         let chat = self.facts.chats.iter().find(|c| c.chat == words.chat)?;
         let message = chat.said().iter().find(|m| m.seq == words.message)?;
@@ -265,22 +320,14 @@ impl Work<'_> {
         } else {
             at >= task.ended
         };
-        let in_time = at < end_of(self.clock, &self.closing_day(seen))?;
+        let in_time = at < self.standing.closes(seen, self.clock)?;
         Some(closed && late && in_time && chat.project.as_ref() == Some(&seen.project))
-    }
-
-    fn closing_day(&self, seen: &SeenTask) -> Date {
-        let none = Days::default();
-        closes_on(
-            &seen.ended,
-            &self.days.get(&seen.project).unwrap_or(&none).0,
-        )
     }
 
     /// W4 to W6.
     fn settle(&mut self) {
         for (chat, task) in self.facts.tasks() {
-            let Some(seen) = self.waiting.get(&task.task) else {
+            let Some(seen) = self.standing.waiting.get(&task.task) else {
                 continue;
             };
             let Some(outcome) = self.final_outcome(chat, task, seen) else {
@@ -297,7 +344,7 @@ impl Work<'_> {
                 failed_commands: task.failed_commands,
             };
             self.events.push(event);
-            self.waiting.remove(&task.task);
+            self.standing.waiting.remove(&task.task);
         }
     }
 
@@ -309,9 +356,9 @@ impl Work<'_> {
         seen: &SeenTask,
     ) -> Option<Outcome> {
         let now = self.facts.read_at;
-        let day = self.closing_day(seen);
+        let day = self.standing.closing_day(seen);
         let closes = end_of(self.clock, &day).filter(|closes| *closes <= now)?;
-        let waited = is_over(self.clock, &after(&day, UNREAD_DAYS), now);
+        let waited = has_waited(self.clock, &day, now);
         let unheard = match &chat.messages {
             _ if chat.deleted => true,
             Reading::Read(_) if self.is_heard(chat, closes) => false,
@@ -332,12 +379,8 @@ impl Work<'_> {
                 .filter(|at| **at >= closes)?;
         }
         let mut outcome = label(task, &seen.corrections, closes);
-        let reward = matches!(
-            outcome.label,
-            Label::PassedFirst | Label::PassedAfterRetry | Label::ReviewedClean
-        );
-        if reward && (unheard || self.skipped_words(chat, task, seen, closes)) {
-            outcome.label = Label::NoSignal;
+        if unheard || self.skipped_words(chat, task, seen, closes) {
+            outcome.label = without_reward(outcome.label);
         }
         Some(outcome)
     }
@@ -408,7 +451,7 @@ impl Work<'_> {
             }
         }
         tracing::info!(
-            waiting = self.waiting.len(),
+            waiting = self.standing.waiting.len(),
             ?labels,
             ?corrections,
             "the night's task labels"

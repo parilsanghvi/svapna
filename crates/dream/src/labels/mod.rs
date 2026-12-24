@@ -2,11 +2,13 @@
 
 mod facts;
 mod finalize;
+mod git;
 mod label;
 mod numbers;
 mod window;
 
 pub use facts::{ChatFacts, End, Facts, Gate, GateRun, Reading, Review, TaskFacts, UserMessage};
 pub use finalize::{Evidence, Heard, Provisional, Skipped, Words, finalize, provisional};
+pub use git::{HistoryGit, Looked, Question, Questions, Why, look};
 pub use label::{Outcome, label};
 pub use window::closes_on;
