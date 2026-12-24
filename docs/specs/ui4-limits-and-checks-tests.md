@@ -145,6 +145,8 @@ No fault, switch or test hook goes into the shipped app.
 **U4-24 The real page's ready mark** (BC2) [N]
 - Do: open every state of the list on the real preview page.
 - Expect: each gets ready within 15 s, `review-loading` too, whose answer never comes by design. When the mark is set, what the state's last timer brings is on the page.
+- In the second after it, no text arrives and none in view goes. The chat's list may still drop rows far out of view.
+- A page that crashes meanwhile is replaced and its state tried once more. A second crash fails the test, which still closes its browser and its server, so it ends.
 
 **U4-25 The date stands still, timers don't** (BC8) [N]
 - Setup: a page that throws if the date changes within a second, and gets ready from a timer.
@@ -294,6 +296,10 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 **U4-55 A look waits for the page's answer** (BC4, BC6) [N]
 - Setup: the page takes 40 ms for each frame, and Send goes off screen when the list is scrolled to its end.
 - Expect: FAILS at the end in all seven sizes, light and dark, and never at the top. A look taken before the page has handled the scroll would miss some.
+
+**U4-56 A feature check whose page crashed** (BC6) [N]
+- Setup: `ui-shots.mjs` with four checks in place of its own: one crashes its page the first time, one every time, one finds a fault, one is slow.
+- Expect: both that crashed run once more, after the slow one and alone. The first then passes, the second FAILS. The one with a fault runs once and FAILS. The last line and the summary name the two that were tried again.
 
 ## Not covered
 

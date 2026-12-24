@@ -164,6 +164,94 @@ async function serve(dir) {
   return { got, port: server.address().port, close: () => server.close() };
 }
 
+// A browser and a server for one test; both are closed however it ends, or the process would never exit.
+async function withSite(dir, use) {
+  const site = await serve(dir);
+  try {
+    const browser = await launch.call(chromium, { channel: "msedge" });
+    try {
+      return await use(
+        browser,
+        `http://127.0.0.1:${site.port}/preview/index.html?s=`,
+      );
+    } finally {
+      await browser.close();
+    }
+  } finally {
+    site.close();
+  }
+}
+
+// The page's lines, its pieces of text, and those of them in view: the chat's list drops rows far out of view when it likes.
+function textNow() {
+  const root = document.querySelector("#root");
+  const list = document.querySelector(".rows")?.getBoundingClientRect();
+  const pieces = [];
+  const inView = [];
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const el = walk.currentNode.parentElement;
+    const r = el.getBoundingClientRect();
+    pieces.push(walk.currentNode.data);
+    const box = el.closest(".rows") ? list : { top: 0, bottom: innerHeight };
+    if (r.height > 0 && r.bottom > box.top && r.top < box.bottom) {
+      inView.push(walk.currentNode.data);
+    }
+  }
+  return { lines: root.innerText.split("\n"), pieces, inView };
+}
+
+// What each state's text gains, or loses in view, in the second after its ready mark; `opened` lets a test meddle with a page.
+const lateText = (dir, states, opened = async () => undefined) =>
+  withSite(dir, async (browser, url) => {
+    const names = [...states];
+    const wrong = [];
+    const open = async () => {
+      const page = await browser.newPage({
+        viewport: { width: 1000, height: 700 },
+      });
+      await page.clock.setFixedTime("2026-12-10T12:30:00Z");
+      return page;
+    };
+    const visit = async (page, name) => {
+      await page.goto(url + name);
+      await page.waitForSelector("html[data-ready]", { state: "attached" });
+      await opened(page, name);
+      const first = await page.evaluate(textNow);
+      await page.waitForTimeout(1000);
+      const last = await page.evaluate(textNow);
+      const had = first.lines;
+      const came = last.lines.filter((l) => {
+        const at = had.indexOf(l);
+        return at < 0 || had.splice(at, 1).length === 0;
+      });
+      const left = first.inView.filter((l) => !last.pieces.includes(l));
+      if (came.length + left.length > 0) {
+        const what = [...came, ...left.map((l) => `${l} (left)`)];
+        wrong.push(`${name}: ${what.slice(0, 3).join(" / ")}`);
+      }
+    };
+    const work = async () => {
+      let page = await open();
+      for (let name = names.shift(); name; name = names.shift()) {
+        try {
+          await visit(page, name);
+        } catch (e) {
+          if (!/crashed/.test(e.message)) {
+            throw e;
+          }
+          await page.close();
+          page = await open();
+          await visit(page, name).catch((again) => {
+            throw new Error(`${name}, second try: ${again.message}`);
+          });
+        }
+      }
+    };
+    await Promise.all([work(), work()]);
+    return wrong;
+  });
+
 // The real preview page as built, with a script or style planted beside it.
 function plantedBuild(js = "", css = "") {
   const dir = folder("built");
@@ -212,12 +300,12 @@ function tree({ preview = "", modules = true } = {}) {
 }
 
 // The command line, in a temporary folder of its own; `ms` ends a run that should have stopped by itself.
-function cli(args, { root = REPO, env = {}, ms = 120_000 } = {}) {
+function cli(args, { root = REPO, file, env = {}, ms = 120_000 } = {}) {
   const temp = folder("temp");
   const summary = join(temp, "summary.md");
   const child = spawn(
     process.execPath,
-    [join(root, "scripts/tests/ui-checks.mjs"), ...args],
+    [file ?? join(root, "scripts/tests/ui-checks.mjs"), ...args],
     {
       cwd: root,
       env: {
@@ -699,39 +787,67 @@ test(
   "U4-24 nothing arrives after the ready mark",
   { timeout: 600_000 },
   async () => {
-    const site = await serve(built);
-    const browser = await launch.call(chromium, { channel: "msedge" });
-    const names = Object.keys(STATES);
-    const wrong = [];
-    const text = () => document.querySelector("#root").innerText;
-    const work = async () => {
-      const page = await browser.newPage({
-        viewport: { width: 1000, height: 700 },
-      });
-      await page.clock.setFixedTime("2026-12-10T12:30:00Z");
-      for (let name = names.shift(); name; name = names.shift()) {
-        await page.goto(
-          `http://127.0.0.1:${site.port}/preview/index.html?s=${name}`,
-        );
-        await page.waitForSelector("html[data-ready]", { state: "attached" });
-        const first = await page.evaluate(text);
-        await page.waitForTimeout(1000);
-        const last = await page.evaluate(text);
-        if (first !== last) {
-          const had = new Set(first.split("\n"));
-          const came = last.split("\n").filter((l) => !had.has(l));
-          wrong.push(
-            `${name}: ${came.slice(0, 3).join(" / ") || "something left"}`,
-          );
-        }
-      }
-    };
-    await Promise.all([work(), work()]);
-    await browser.close();
-    site.close();
-    assert.deepEqual(wrong, []);
+    assert.deepEqual(await lateText(built, Object.keys(STATES)), []);
   },
 );
+
+const crash = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  // The answer never comes from a page that is gone.
+  void cdp.send("Page.crash").catch(() => undefined);
+  await page.waitForEvent("crash");
+};
+
+test("U4-24 a page that crashes is replaced, and its state tried once more", async () => {
+  const tried = [];
+  const wrong = await lateText(built, ["table", "chat"], async (page, name) => {
+    tried.push(name);
+    if (name === "table" && tried.filter((n) => n === name).length === 1) {
+      await crash(page);
+      await page.evaluate(() => 1);
+    }
+    if (name === "table") {
+      await page.evaluate(() => {
+        setTimeout(() => document.querySelector("#root").append("late"), 300);
+      });
+    }
+  });
+  assert.deepEqual(tried.sort(), ["chat", "table", "table"]);
+  assert.equal(wrong.length, 1, wrong.join());
+  assert.match(wrong[0], /^table: .*late/);
+});
+
+test("U4-24 text that leaves counts only if it was in view", async () => {
+  const at = { chat: "0", shell: "-500px" };
+  const wrong = await lateText(built, Object.keys(at), (page, name) =>
+    page.evaluate((top) => {
+      const el = document.createElement("p");
+      el.textContent = "passing";
+      el.style.cssText = `position:fixed;top:${top};margin:0`;
+      document.querySelector("#root").append(el);
+      setTimeout(() => el.remove(), 300);
+    }, at[name]),
+  );
+  assert.deepEqual(wrong, ["chat: passing (left)"]);
+});
+
+test("U4-24 a state that crashes twice fails, and all is closed", async () => {
+  let browser;
+  let origin;
+  let tries = 0;
+  await assert.rejects(
+    lateText(built, ["table"], async (page) => {
+      tries++;
+      browser = page.context().browser();
+      origin = new URL(page.url()).origin;
+      await crash(page);
+    }),
+    /table, second try: .*crashed/,
+  );
+  assert.equal(tries, 2);
+  assert.equal(browser.isConnected(), false, "Edge is still open");
+  await assert.rejects(fetch(origin), "the server still answers");
+});
 
 test("U4-25 the date stands still, timers don't", async () => {
   const still = await run(["date-still"]);
@@ -744,16 +860,14 @@ test("U4-25 the date stands still, timers don't", async () => {
 });
 
 test("U4-26 service workers are blocked", async () => {
-  const site = await serve(DIR);
-  const browser = await launch.call(chromium, { channel: "msedge" });
-  const page = await browser.newPage();
-  const said = page.waitForEvent("console", (m) =>
-    m.text().startsWith("answered"),
-  );
-  await page.goto(`http://127.0.0.1:${site.port}/preview/index.html?s=worker`);
-  assert.equal((await said).text(), "answered from the worker");
-  await browser.close();
-  site.close();
+  await withSite(DIR, async (browser, url) => {
+    const page = await browser.newPage();
+    const [said] = await Promise.all([
+      page.waitForEvent("console", (m) => m.text().startsWith("answered")),
+      page.goto(`${url}worker`),
+    ]);
+    assert.equal(said.text(), "answered from the worker");
+  });
   const r = await run(["worker"], { policy: "" });
   assert.match(r.fail("worker"), /answered from the server/);
 });
@@ -1133,6 +1247,76 @@ test("U4-51 a file that reads the theme", async () => {
   const r = await cli(["--only", "chat"], { root });
   assert.equal(r.code, 1, r.text);
   assert.match(r.summary, /FAIL preview\/preview\.tsx reads the theme/);
+});
+
+// Checks put in ui-shots.mjs's place for its own; each says when it starts and how many run at that moment.
+const PLANTED_SHOTS = `
+let now = 0;
+const tries = {};
+const planted = (name, steps) => ({
+  name, s: "chat", w: 1000, h: 700,
+  steps: async (page) => {
+    now++;
+    tries[name] = (tries[name] ?? 0) + 1;
+    console.log("RAN " + name + " with " + (now - 1));
+    try {
+      return await steps(page, tries[name]);
+    } finally {
+      now--;
+    }
+  },
+});
+const crash = async (page) => {
+  const cdp = await page.context().newCDPSession(page);
+  void cdp.send("Page.crash").catch(() => undefined);
+  await page.waitForEvent("crash");
+  await page.evaluate(() => 1);
+};
+SHOTS.splice(0, SHOTS.length,
+  planted("crash-once", async (page, n) => (n === 1 ? crash(page) : null) ?? []),
+  planted("crash-always", crash),
+  planted("fault", async () => ["planted fault"]),
+  planted("slow", async (page) => (await page.waitForTimeout(6000), [])),
+);
+`;
+
+test("U4-56 a feature check whose page crashed is tried once more, alone", async () => {
+  const root = tree();
+  const file = join(root, "scripts/tests/ui-shots.mjs");
+  const text = readFileSync(join(REPO, "scripts/tests/ui-shots.mjs"), "utf8");
+  const mark = "const only = values.only";
+  assert.equal(text.split(mark).length, 2);
+  writeFileSync(
+    file,
+    text.replace(mark, () => PLANTED_SHOTS + mark),
+  );
+  const site = await serve(built);
+  let r;
+  try {
+    const url = `http://127.0.0.1:${site.port}`;
+    r = await cli(["--url", url, "--pages", "2"], { root, file, ms: 90_000 });
+  } finally {
+    site.close();
+  }
+  const ran = (name) =>
+    [...r.text.matchAll(new RegExp(`RAN ${name} with (\\d+)`, "g"))].map(
+      (m) => m[1],
+    );
+  assert.equal(r.code, 1, r.text);
+  assert.equal(ran("fault").length, 1, "a found fault was tried again");
+  assert.equal(ran("slow").length, 1);
+  assert.equal(ran("crash-once").length, 2, r.text);
+  assert.equal(ran("crash-always").length, 2, r.text);
+  assert.equal(ran("crash-once")[1], "0", "not alone");
+  assert.equal(ran("crash-always")[1], "0", "not alone");
+  assert.match(r.text, /PASS crash-once/);
+  assert.match(r.text, /FAIL fault: planted fault/);
+  assert.match(r.text, /FAIL crash-always: .*crashed/);
+  const last = "4 checks, 2 failed, tried again: ";
+  for (const said of [r.text, r.summary]) {
+    const names = said.split(last)[1]?.split("\n")[0].trim().split(", ").sort();
+    assert.deepEqual(names, ["crash-always", "crash-once"], said);
+  }
 });
 
 test("U4-48, 49 the built app holds nothing of the checks", async () => {
