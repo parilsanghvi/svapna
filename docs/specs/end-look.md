@@ -1,0 +1,66 @@
+# The end-of-task look (EL)
+
+Before a change to what a user sees at the end of a task counts as done, an agent that didn't write it says what it sees in the real app. Paril approved the plan on 24 Dec 2026: https://claude.ai/artifact/QUxkVeYi158qSomUyJkpZj . It answers 3, 10 and 24 December, when svapna said "finished" and Paril saw nothing.
+
+This is how we build svapna. Nothing here is in the shipped app or daemon.
+
+## When (EL1 to EL3)
+
+- **EL1 Per change.** Needed for a pull request that changes: the chat's screens (`app/src/ui/` but for `settings` and `memory`, and `app/src/model/chat.ts`), how a task ends (the run loop's end, `finish_task`, the gate, the review), Bring back, or the instructions sent to the model (the system prompt and tool texts). Run once, before the pull request opens, on Paril's PC, in the thread's own building turn. The pull request's text says which commit was looked at and the result.
+- **EL2 Daily.** The daily full run does EL6's fixed checks for all endings and replays EL13's saved answers. No agent, no key, no cost. Never on a pull request.
+- **EL3 Time.** At most 15 minutes for all endings without the builds, measured in the first pull request. More goes back to Paril.
+
+## The run (EL4 to EL8)
+
+- **EL4 What runs.** P1.6's end-to-end setup: the test-seam build of the app (C26), the scripted stand-in daemon (`TestDaemon`, the real daemon library with an in-memory key store), its own temporary data folder, project folder, app folder and WebView2 folder. The helpers of `scripts/tests/p1.6-e2e.ps1` move to `scripts/tests/e2e-lib.ps1`, which both scripts load. The new script is `scripts/tests/end-look.ps1`. The project folder is a small made-up git project.
+- **EL5 The endings.** The window is 1280x800, in light. Each ending is one real task from the first message on: the scripted model reads, writes and runs through svapna's real tools, so the private copy, the gate, the review and Bring back are the real ones.
+
+| Id | The task ends | What happened | Where the result is | What svapna needs |
+|---|---|---|---|---|
+| E1 | explained, nothing changed | done | in the chat | nothing |
+| E2 | files changed, with a written answer | done | in the chat and in my folder | nothing |
+| E3 | files changed, no other text | done | in my folder | nothing |
+| E4 | brought back, but a link or a nested repo couldn't be (P2.2 K4) | done, not everything | most in my folder, the rest in the private copy | nothing |
+| E5 | waits for review | done, not in my folder yet | in the private copy | look at the changes |
+| E6 | held back by a clash | done, not in my folder yet | in the private copy | choose for the files that clash |
+| E7 | the project's checks fail: the agent says so with tries left (F7), or the tries are used up and the gate card waits (O3 E6, E7); two runs | not done | in the private copy | a message; an answer on the card |
+| E8 | after a file changed, the model can't be reached, or the quota is used up (two runs) | stopped by a problem | in the private copy | what the message says |
+| E9 | the user pressed Stop after a file changed | stopped by me | in the private copy | nothing; I may go on, finish or discard |
+| E10 | waits for a permission; waits for an answer (two runs) | not over | nowhere yet | answer |
+| E11 | the daemon dies in the middle: once, and the task goes on by itself and finishes (P1.5 R3); twice, and it stops (R4) | done; stopped by a problem | in my folder; in the private copy | nothing; press Resume |
+| E12 | finished without any text | done | in the chat, as its summary | nothing |
+
+  The exact words come from the specs of those parts, and the script takes the truth from the stored events and the disk. No scripted text names its ending.
+- **EL6 Fixed checks.** For each ending the script asserts, in the real window and without scrolling: the texts that carry the three answers are inside the visible area and nothing covers their middle; for E1 and E2, the answer's last line; for E2 to E9, the files on disk are what the screen says, in the project folder and in the private copy. No text of the check is copied from the app's code: each is written out in the script.
+- **EL7 From another chat.** E3, E5, E6 and E12 are looked at once more by opening a second chat before the task ends and coming back after. The dot in the sidebar must show while the other chat is open.
+- **EL8 Limits.** No network but EL12's, no key store of Windows, nothing in the real data folder. The script removes its folders and stops only the processes it started, by P1.6 F4's rules.
+
+## The agent (EL9 to EL11)
+
+- **EL9 What it gets.** A folder of pictures named by random letters, in random order, and the three questions with fixed answers, "I can't tell" among them. It isn't told the ending, the change or what is expected, and its folder holds nothing but the pictures, without their times. The truth and the list of names stay in a folder of their own that it is never told about. It didn't write the change, its code or its tests.
+- **EL10 Who decides.** `end-look.ps1 -Judge <answers>` compares its answers with the truth, which the script took from the stored events and the disk. Any wrong answer or "I can't tell" fails. E8 and E10 give the agent one picture each; the fixed checks look at both runs. A dispute goes to the thread's Fable reviewer with the picture.
+- **EL11 Does the check work.** Four faults can be planted through the window's driver, with no other build: P1 takes the line about the private copy out (E5), P2 the held-back line (E6), P3 the summary of E12, and P4 pushes a line that carries an answer below the visible area. On the first pull request, the fixed checks and the agent must each catch each one. After that, every per-change run plants one to three at random on extra pictures, and the run counts only if the agent's answer for each is wrong or "I can't tell". The daily run plants all four against the fixed checks.
+
+## The real model (EL12 to EL15)
+
+- **EL12 When and what.** At most one paid run for each change to the instructions sent to the model, never daily (Paril, 24 Dec). Seven tasks on the made-up project: "explain this file" five times, one file change, one task that needs a question back. The stand-in gets a live mode, in test code only, that sends to the real provider. The key is in the environment of that one run only. The agent never reads or prints it, and the daemon takes it out of what its own commands get. Afterwards the script searches its folders, the saved answers and all output for the key, as P1.6 does with its canary, and fails if it is anywhere.
+- **EL13 Saved.** The answers as they streamed are saved in `scripts/tests/end-look/recorded/`, with the run's folders replaced by marks, the model, the date, the cost, and a fingerprint of the instructions they answered. No header, key or real path is in them. The daily run replays them, and so does a per-change run when the change touches how an answer is drawn.
+- **EL14 The money.** Every call to the model counts, retries and the judges' calls too, and each task has a limit of calls. Before each call the most it can cost is written to one list on this PC, outside every branch, and replaced by the real cost after it. The run stops before it would pass $0.25, and before the month would pass $2. A stopped run is reported, not repeated, and stays in the list.
+- **EL15 Stale answers.** A static check compares the fingerprint with today's instructions. When they differ, the pull request's check fails and says that EL12's run is due. A line with a reason may stand in for the run when the change can't change behaviour (a spelling fix), and Fable, not the author, accepts it. For Paril: the same line when the month's $2 are used up, with the run due next month (recommended); and whether a change of the model makes the answers stale too (recommended: yes).
+
+## Daily on GitHub (EL16)
+
+- `tauri-driver` at the version in `docs/versions.md`, built with `--locked` and cached; Edge's driver from the machine itself, used only if its version matches the WebView2 there, else the step fails and says so. Both only in the daily and manual full run (Paril, 24 Dec). To verify before building it: the runner has WebView2, its version matches the driver, and the native folder picker opens there, unless the script can start from a stored chat. If one fails, it goes back to Fable.
+
+## Must nots
+
+- **N1** The check never opens Paril's chats, data folder or stored key.
+- **N2** An ending that didn't run fails the run; nothing is skipped quietly.
+- **N3** It says whether the end can be seen, never whether the answer is good.
+
+## Order
+
+1. The library split and E1, E3, E5, E6, E12 with P1 to P4, on demand.
+2. The other endings, EL7, the agent's part, and the rule in `docs/development-process.md`.
+3. The daily step.
+4. The live mode, its first paid run, and EL15.
