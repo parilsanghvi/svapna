@@ -4,6 +4,10 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $script:wd = 'http://127.0.0.1:4444'
 $script:tempRoot = [System.IO.Path]::GetTempPath()
 
+# One real-app script at a time on a PC: they share the driver's port. Windows frees the name when the script ends, however it ends.
+$script:turn = New-Object System.Threading.Mutex($false, 'Local\svapna-e2e')
+try { if (-not $script:turn.WaitOne(0)) { Write-Host 'e2e: waiting for another real-app script to end.'; [void]$script:turn.WaitOne() } } catch [System.Threading.AbandonedMutexException] { }
+
 function Get-Json($Value) { ConvertTo-Json -InputObject $Value -Depth 30 -Compress }
 
 # One SSE chunk as P1.4's support builds it: parts, and on the last chunk the finish reason and usage.
