@@ -609,6 +609,17 @@ pub struct Cut {
 impl Cut {
     /// Opens the home and makes this write, stopping for good after `step`.
     pub fn start(lab: &Lab, located: &Path, step: Option<Step>, changes: &[Edit]) -> Self {
+        Self::start_as(lab, located, step, changes, None)
+    }
+
+    /// The same as this dream run's write, when one is given.
+    pub fn start_as(
+        lab: &Lab,
+        located: &Path,
+        step: Option<Step>,
+        changes: &[Edit],
+        run: Option<&str>,
+    ) -> Self {
         let changes: Vec<Value> = changes
             .iter()
             .map(|change| match change {
@@ -624,6 +635,7 @@ impl Cut {
             "git": located,
             "step": step.map(|step| format!("{step:?}")),
             "changes": changes,
+            "run": run,
         });
         Self::told(&told)
     }

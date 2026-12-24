@@ -18,6 +18,7 @@ use svapna_memory::{
     StateName, WriteInputs,
 };
 use svapna_protocol::Secret;
+use svapna_store::RunId;
 
 use crate::build::Files;
 use crate::client::C;
@@ -414,6 +415,18 @@ impl W {
         let repo = self.repo();
         repo.write(&changes, self.head(), &inputs, Actor::User, action)
             .expect("the write")
+    }
+
+    /// The commit of this dream run, and the daemon told.
+    pub fn dreamt(&self, old: &Files, new: &Files, run: &RunId) -> CommitId {
+        let changes = changes(old, new);
+        let inputs = WriteInputs {
+            refs: Some(all_present(&changes)),
+            ..WriteInputs::default()
+        };
+        let made = self.repo().write_run(&changes, self.head(), &inputs, run);
+        self.daemon().memory_wrote();
+        made.expect("the run's write")
     }
 
     /// Someone else's commit on `live`, which the daemon hasn't looked at.

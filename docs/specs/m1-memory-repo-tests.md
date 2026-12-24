@@ -1367,7 +1367,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 **T-M1-182 `MemoryReader` can only read**
 - Verifies: I8 (MR15), I3, B3, P-S14.
-- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()`, I3's reads, `tree_view` among them (MR33), and `new_id`; `new`, `stop` and `starts`; and `process_ids`, which only test builds have. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
+- [S] The public methods of `MemoryReader` equal a list in this test: `check_live()`, I3's reads, `tree_view` (MR33) and `find_run` (D1 MA3) among them, and `new_id`; `new`, `stop` and `starts`; and `process_ids`, which only test builds have. It has no way to reach `write`, `acknowledge`, `check_outside`, `revert`, `gc`, `recheck` or `start_fresh`, and none that returns a `MemoryRepo`. No source in `svapna-agent` names `MemoryRepo`.
 - [U] A `MemoryReader` made right after `open` waits for K as `MemoryRepo`'s reads do, gives the same results as they do in `ok`, `held` and `unavailable`, keeps their deadlines, and still works after `recheck()`, `gc()` and `start_fresh()`.
 - [R] Only the daemon's `MemoryHub` holds a `MemoryRepo` (M4).
 - Runs: [U] + [S] + [R] needs git.

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_memory::{Action, Actor, CommitId, Kind, LiveRef, Timestamp, Tombstone, WriteInputs};
+use svapna_store::RunId;
 
 use crate::build::{Files, conflicts, nth, opens};
 use crate::fixtures::*;
@@ -722,6 +723,39 @@ async fn t57_history() {
         a.no("history", with_id(project(PA), "v1v2v3v4")).await,
         unknown()
     );
+    w.stop().await;
+}
+
+/// D1 MA1: until the wire has a word for it, a dream's version has no action.
+#[tokio::test(flavor = "multi_thread")]
+async fn d1_ma1_a_dreams_version_has_no_action_yet() {
+    let w = W::mv("dreamt").await;
+    let at = format!("PA/nodes/{A4}");
+    let edit = |tree: &Files, text: &str| {
+        let text = format!("NODE-TEXT {text}\n");
+        tree.with(|t| t.edit(&at, |n| n.body = text))
+    };
+    let run = RunId::parse("019b4a5c-7e00-7a31-8f0e-2d4c6b8a9e01").expect("a run id");
+    let (old, dreamt) = (mv(), edit(&mv(), "dreamt"));
+    let by_run = w.dreamt(&old, &dreamt, &run);
+    let by_user = w.write(&dreamt, &edit(&dreamt, "edited"), Action::Edit);
+    let mut a = w.client().await;
+    let got = a.ok("history", with_id(project(PA), A4)).await;
+    let list = got["versions"].as_array().expect("versions");
+    assert_eq!(list[0]["commit"], json!(by_user.to_string()));
+    assert_eq!(list[0]["action"], "edit");
+    let version = &list[1];
+    assert_eq!(version["commit"], json!(by_run.to_string()));
+    assert_eq!(
+        (&version["actor"], &version["own"]),
+        (&json!("dream"), &json!(true))
+    );
+    assert_eq!(
+        (&version["outside"], &version["state"]),
+        (&json!(false), &json!("present"))
+    );
+    assert!(version["action"].is_null(), "{version}");
+    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 11);
     w.stop().await;
 }
 

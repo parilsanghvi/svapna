@@ -725,7 +725,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   ```
 
 - Rows that must not parse: the trailer with another action; the action without the trailer; two such trailers; a run id in the wrong form; actor `dream` or `svapna`.
-- Expect also: `write` with the action `undo` and no run gives `invalidChange`. FADE's `protected` is false and its `updated` is the old one. Without use it falls from 50 to under 20 in 61 active days and is deleted 30 later, like any memory of a dream. **Control:** the same text brought back with `memory.restore` is `protected` and never deleted by a dream. A FADE that was `protected` before the run comes back `protected`. `find_run` still finds the dream's commit below the undo. M4's history shows the version with the action `undo`.
+- Expect also: `write` with the action `undo` and no run gives `invalidChange`. FADE's `protected` is false and its `updated` is the old one. Without use it falls from 50 to under 20 in 61 active days and is deleted 30 later, like any memory of a dream. **Control:** the same text brought back with `memory.restore` is `protected` and never deleted by a dream. A FADE that was `protected` before the run comes back `protected`. `find_run` still finds the dream's commit below the undo. M4's history shows the version with the action `undo`. The wire's action list gains `undo` and `dream`, so a dream's commit shows the action `dream`, which D1 left out.
 - Runs: [U] + [I], PR2.
 
 **T-D10a-32 What the user touched since stays as it is**

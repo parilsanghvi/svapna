@@ -746,13 +746,13 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
   ```
 
 - Rows that must not parse: the trailer with actor `user`; with action `edit`; action `dream` without the trailer; two run trailers; a run id that isn't a lowercase UUIDv7; the trailer after `Svapna-Project`.
-- Expect: byte-equal golden messages. `write` with action `dream` gives `invalidChange`, before any process, whatever the actor; `write` with actor `dream` and action `edit` works as before with no run trailer. M1's eight golden messages are unchanged, and M1's list of keys and words gains exactly these two.
-- Runs: [U].
+- Expect: byte-equal golden messages. `write` with action `dream` gives `invalidChange`, before any process, whatever the actor; `write` with actor `dream` and action `edit` works as before with no run trailer. M1's eight golden messages are unchanged, and M1's list of keys and words gains exactly these two. Until D10a raises the protocol version, `memory.history` gives the commit no `action`, with actor `dream`, own true, and version 11.
+- Runs: [U] + [I].
 
 **T-D1-62 `write_run` is `write`**
 - Verifies: MA1 (as `write`, and `moved`).
 - Steps: M1's cases for W4's order, refusals (`staleBase`, `held`, `unavailable`, `emptyChange`, `noChange`, `invalidChange`, `checkFailed`), cuts and lost ref updates (T-M1-121, T-M1-122) also run through `write_run`.
-- Expect: the same results as through `write`, except the message. Every error carries `moved`: `no` for each refusal before W4 step 12, and at step 12 when `live` read again is `base`; `unknown` when that read fails.
+- Expect: the same results as through `write`, except the message. Every error carries `moved`: `no` for each refusal before W4 step 12, and at step 12 when `live` read again is `base`; `unknown` when that read fails or finds anything else.
 - Runs: [I].
 
 **T-D1-63 `at_live`**
@@ -778,14 +778,15 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
   | i | acknowledge without `Svapna-Outside-From`, `C` below it | `notFound` |
   | j | two acknowledges, the older one from `C` | `found` |
   | k | `held`, `last` = `U1` or `C` | `found` |
-  | l | `held` with no `last`; `unavailable` | `unclear` |
+  | l | `held` with no `last`; `unavailable` | `unclear`: no trusted commit; not now |
   | m | `U1`'s message doesn't parse | `unclear` |
   | n | the message of `F`, below `base`, doesn't parse | `found` |
-  | o | `U1` can't be read, or fails its re-hash | `unclear` |
+  | o | `U1` is missing, over its cap, or fails its re-hash | `unclear`: broken |
+  | o2 | the reader dies on `U1` twice; `U1`'s file is locked; the deadline passes, before the lock or during a read | `unclear`: not now |
   | p | `U1` has two parents, one of them `C` | `unclear` |
   | q | an outside commit with an unparseable message inside an acknowledged range | as without it |
 
-- Expect also: `unclear` carries its reason, and l, m, o and p can be told apart. The lock is taken shared, no process but M1's reader runs, and nothing is written.
+- Expect also: `found` gives the commit's id. `unclear` carries its reason, and l, m, o, o2 and p can be told apart. The lock is held once for the whole walk. The lock is taken shared, no process but M1's reader runs, and nothing is written.
 - Runs: [U].
 
 **T-D1-65 `has_pending`**
@@ -796,8 +797,8 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 
 **T-D1-66 What the store opens up**
 - Verifies: MA4.
-- Steps: the append of several lines, the bounded JSONL read and the local day, called from outside the crate: a batch of 3 lines; a file at and over the line cap; days around midnight in +05:30, -08:00 and across a clock change in `Europe/Berlin`.
-- Expect: one write and one flush per batch; a line over the cap is a typed error with bounded memory; the day is the local calendar day. All P1.2 test targets pass unchanged, and no file of `crates/store/tests` is edited in PR1 [S].
+- Steps: the append of several lines, the bounded JSONL read and the local day, called from outside the crate: a batch of 3 lines; a tail that is torn, has no line end, or is whole with a bad line further up; a file at and over the line cap; days around midnight in +05:30, -08:00 and across a clock change in `Europe/Berlin`.
+- Expect: one write and one flush per batch. Only the end of the file is checked, also when a torn tail is cut; the caller's `.torn` file is asked for only then, and nothing is cut before it is kept. A line over the cap is a typed error with bounded memory, and nothing of its batch is written; the day is the local calendar day. All P1.2 test targets pass unchanged, and no file of `crates/store/tests` is edited in PR1 [S].
 - Runs: [U] + [S], no git.
 
 ## Policy, dependencies, status and size
@@ -827,6 +828,20 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 - Runs: [U] **heavy**, no git.
 
 ---
+
+## Automation
+
+PR1, 24 Dec, on MA1 to MA5 as built. `crates/memory/tests/d1` borrows the helpers of `m1`, `m1_write` and `m1_outside`; build `m1_read_spy` and `m1_cut` first when running it alone.
+
+| Cases | File |
+| --- | --- |
+| 61 | `d1/messages.rs`, `m1_write/messages.rs` (M1's list), `m4/f_reads.rs` (history) |
+| 62 | `d1/writes.rs`, `d1/cuts.rs` (T-M1-121 and 122 through `m1_cut`) |
+| 63, 65 | `d1/at_live.rs`, `d1/pending.rs` |
+| 64 | `d1/find_run.rs`, `m1/statics.rs` (the list of T-M1-182) |
+| 66 | `crates/store/tests/d1.rs`; the write is counted by Windows, the flush is read from the source |
+
+By review, not by a test: 63's [R], and that no older file of `crates/store/tests` changed.
 
 ## Coverage map (spec rule to cases)
 
