@@ -24,10 +24,13 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 | **DR2** | The memory's title stands between the delete dialog's two texts | 140, 147, 176 |
 | **HC6** | Accept stays off until every part of the list is on the page | 60, 194 |
 | **PB-24b** | A reference svapna couldn't check has words of its own on the card | 58 |
+| **24 Dec, `reason.found`** | The page names the one file a guard found, and says what to do with it | 69, 74, 195 to 197, 204 |
+| **24 Dec, FM-22** | A form says which box is blank, from the first change on | 110, 163, 198 to 200, 204 |
+| **24 Dec, FM-13b** | A save that failed after its form was left is named on every memory page | 118, 120, 201 to 204 |
 
 TR-17, HC-33, HC-34, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a row in "Spec questions" at the end. None is open.
+**SQn** names a row in "Spec questions" at the end. SQ52 to SQ57, of 24 Dec, are open; the cases follow the reading given there.
 
 ## Conventions used by every case
 
@@ -754,7 +757,8 @@ Every [A] case also checks, at its end:
   | Kind | Line | Log button |
   | --- | --- | --- |
   | `gitMissing`, `gitTooOld` | UN-3, UN-4 | no |
-  | `guardFailed { check }` | UN-5, and the check's name nowhere | yes |
+  | `guardFailed { check }` | UN-5, and the check's name nowhere; no path, no copy button and no second line | yes |
+  | `guardFailed { check, found, path }` | T-M5-195 | yes |
   | `repoMissing` | UN-6 | no |
   | `newerFormat { path }` | UN-7, the path, a copy button | no |
   | `corruptObject` | UN-8 | yes |
@@ -800,6 +804,8 @@ Every [A] case also checks, at its end:
 - Verifies: UN4, MX1, M5-A7.
 - [A] Open on UNAV(`ioFailed`): OK(C1), HELD0 and UNAV(`corruptObject`) each close it, and nothing is sent. The page shows the new state.
 - [A] The same state and reason again leave it open, with focus where it was.
+- [A] Open on `guardFailed` with `found: "extra"` and a path. A status with another path, then one with `found: "shared"`, then one with neither: the dialog stays open each time, with focus where it was, on Cancel and in another run on Start fresh; the page behind it shows the new lines and path; nothing is sent. A press of Start fresh then sends one `seen: { state: "unavailable", reasonKind: "guardFailed" }`, with no path and no word.
+- [A] From there, `ioFailed` closes it.
 - Runs: [A]. M5a.
 
 **T-M5-75 When starting fresh fails**
@@ -807,6 +813,41 @@ Every [A] case also checks, at its end:
 - [A] `notAllowed { status }`: the dialog closes, and the page shows that status. -32603: UN-21 in the dialog, which stays open. A new press sends a second request, and nothing is sent without one.
 - [A] Its dialog is closed while the call runs, and then the call is refused: the page still shows the reason, on UN's page and on the held page.
 - Runs: [A]. M5a.
+
+**T-M5-195 A file svapna can name**
+- Verifies: UN1 ("A file svapna can name"), UN-5 to UN-5d, MX7.
+- [A] UNAV(`guardFailed`) with `check: 3` and `path: C:\tmp\home\memory.git\notes-old`. After UN-1 and UN-2, in the order of the document:
+
+  | `found` | First line | Then | Second line |
+  | --- | --- | --- | --- |
+  | `extra` | UN-5 | the path, a copy button | UN-5a |
+  | `link` | UN-5 | the path, a copy button | UN-5b |
+  | `shared` | UN-5c, and UN-5 nowhere | the path, a copy button | UN-5d |
+  | `somethingNew`, `toString` | UN-5 | the path, a copy button | none, and none of UN-5a to UN-5d |
+
+- [A] The path stands in a block of its own, alone, in the monospace style `newerFormat`'s path has, and no sentence holds it. The words `somethingNew`, `toString` and the check's name are nowhere in the text, a name or a tooltip.
+- [A] UN-5d shows `git clone` as those two words, with no backtick (SQ52).
+- [A] The bottom bar is as for any `guardFailed`: Check again, Start memory fresh, Open the log.
+- [A] Check again answered with the same reason: UN-15 comes after the second line, or after the path where there is none.
+- [A] On p1's page only SN-4 shows: no path and none of these lines (T-M5-08).
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-196 The path a guard found**
+- Verifies: UN1, ES1, ES2, MX2, MX3, M4 ST1 (`pathCut`).
+- [A] A path whose last name is HS without its `/`, and one with a line break and a tab: shown escaped, with a line break and a tab as marks too. No link, picture or bold text comes from it, and a click on it sends nothing.
+- [A] Copy puts the path on the clipboard exactly as sent, the raw characters included, once per press, and sends nothing to the daemon. Its name says what it copies, and holds no raw character.
+- [A] `pathCut: true`, once for a long path and once for a name with U+FFFD: the path shows as sent and there is no copy button. The lines above and below are the same.
+- [A] Focus is on Copy when a status with `pathCut: true` comes: the button is gone and focus is on the heading (KB2).
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-197 What is said about a file a guard found**
+- Verifies: UN1, UN2, UN4, KB5.
+- [A] OK, then this status, with the user page open, for each of the three words: POLITE has one announcement with UN-1 and then the first line (UN-5, or UN-5c for `shared`). Neither POLITE nor ASSERT ever holds the path, any part of it, or UN-5a, UN-5b or UN-5d.
+- [A] The same status again: nothing is said, and nothing on the page changes.
+- [A] Another `path`, then another `found`, by themselves: the page shows the new ones and nothing of the old, focus and scroll stay, nothing is sent, and the path and the second line aren't said.
+- [A] `found` goes and the check stays: UN-5 alone, with no empty block left. `found` comes back: the whole block again.
+- [A] Check again answered with another `found`: the new lines, UN-15 after them, and focus stays on Check again.
+- Runs: [A]. The PR for issue 302.
 
 ## Showing text from memory (ES)
 
@@ -988,7 +1029,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-99 Announced at once**
 - Verifies: KB5, PB1.
-- [A] Each error line the page shows is in ASSERT, escaped. A refused Save with 4 problems says their count, not four texts, and focus goes to the first problem.
+- [A] Each error line the page shows is in ASSERT, escaped, but FM-13b and FM-22, which are in neither region (T-M5-200, 201). A refused Save with 4 problems says their count, not four texts, and focus goes to the first problem.
 - [A] The card's own check ending with 2 problems leaves focus alone; POLITE is empty for it, ASSERT has `2 problems`, and `1 problem` for one. After a press of "Check this change again" focus goes to the first.
 - Runs: [A]. M5a, M5b.
 
@@ -1080,7 +1121,7 @@ Every [A] case also checks, at its end:
 
 **T-M5-110 When Save is off**
 - Verifies: FM5, LD8, M5-A9.
-- [A] Title, summary or hint empty, or only white space (U+00A0 and U+3000 too): off. An empty text doesn't turn it off.
+- [A] Title, summary or hint empty, or only white space (U+00A0 and U+3000 too): off. An empty text doesn't turn it off. The line that says why is T-M5-198 to 200.
 - [A] Edit with nothing changed: off. One character typed: on. Typed back: off. A changed pin or reference alone: on.
 - [A] Restore with nothing typed: on. Restore of a deleted memory with no parent chosen: off; once one is chosen: on.
 - [A] Enter in a one-line field with Save off sends nothing.
@@ -1141,7 +1182,7 @@ Every [A] case also checks, at its end:
 **T-M5-118 While saving**
 - Verifies: FM8, LD8, KB5, MX6.
 - [A] With `memory.edit` held: the fields are locked, the button reads FM-12, a double click sent one request, and LD-10 shows on every Memory page, with its writing buttons off.
-- [A] Leave for c2. The answer comes: FM-13 is announced, the draft is gone, and c2 stays open. With `checkFailed` instead: the error is announced, and the draft holds the text and the problems when the form is opened again.
+- [A] Leave for c2. The answer comes: FM-13 is announced, the draft is gone, and c2 stays open. With `checkFailed` instead: the error is announced, and the draft holds the text and the problems when the form is opened again. Until then FM-13b names it on every memory page (T-M5-201).
 - [A] There is no limit in the window on how long a save takes: after 10 minutes of fake time it still waits.
 - Runs: [A]. M5b.
 
@@ -1163,10 +1204,108 @@ Every [A] case also checks, at its end:
 - [A] What "equals" allows, and no more (SQ1). A typed text `abc` stored as `abc\n`, `abc\n\n\n` as `abc\n`, and `a\r\nb` as `a\nb\n`: saved. A tab stored as 4 spaces, a soft hyphen that is gone, a trailing space that is gone, or a line break that is gone inside the text: FM-18. A title never gets the allowance.
 - [A] The draft started from `abc\n` and the user only added line breaks at its end: whichever way it counts, no typed word is lost and nothing is sent.
 - [A] No second `memory.edit` goes out without a press in any of them.
-- [A] The same when the form was left before the connection dropped: after the reconnect a saved draft is gone and FM-13 is said, and one that wasn't saved stays, with FM-18b in ASSERT once. A press answered `busy` shows PB-81 and doesn't bring FM-18b back.
+- [A] The same when the form was left before the connection dropped: after the reconnect a saved draft is gone and FM-13 is said, and one that wasn't saved stays, with FM-18b in ASSERT once and FM-13b on the memory pages (T-M5-203). A press answered `busy` shows PB-81 and doesn't bring FM-18b back.
 - [A] Dropped during create, restore, relink, group, pin or delete: FM-18, the draft kept where there is one, a Restore sent with nothing changed included, and nothing sent again. For create, group and restore the whole of FM-18 is beside Save, which is on; it is still there after the form is scrolled, and after a press answered `staleBase`, beside FM-14. A second press sends one request and no more by itself. The same line stands beside Save for Change links, Move and Arrange.
 - [A] FM-18 beside Save goes when the draft is saved or discarded, and when the form is opened afresh.
 - Runs: [A]. M5b.
+
+**T-M5-198 Which box is blank**
+- Verifies: FM5 ("Why Save is off while a box is blank"), FM-22, KB6.
+- [A] An Add form in p1 with a text typed, and an Edit of A1, each with these boxes blank and the others filled:
+
+  | Blank | The whole line |
+  | --- | --- |
+  | title | Save needs a title. |
+  | summary | Save needs a summary. |
+  | when to open it | Save needs when to open it. |
+  | title, summary | Save needs a title and a summary. |
+  | title, when to open it | Save needs a title and when to open it. |
+  | summary, when to open it | Save needs a summary and when to open it. |
+  | all three | Save needs a title, a summary and when to open it. |
+
+- [A] A Restore form, of a deleted memory and of an older version: the same seven with "Restore needs". Group under a new heading: the same seven with "Save needs".
+- [A] The order is the form's, whichever box was emptied first. A box that is filled leaves the line in the same render, and the last one takes the line with it.
+- [A] Blank is what turns Save off: spaces, a tab, U+00A0 and U+3000 alone are blank. An empty text, and a title over its limit, aren't named.
+- [A] "a title", "a summary" and "when to open it" are each a link with exactly that name; "Save needs", "and", the comma and the full stop are not in one. By a click and by Enter each puts focus in its own box and asks for it to be scrolled into view. Nothing is sent, no value changes, and Back still goes where it did.
+- [A] The line is in Save's `aria-describedby`, and it goes from there with the line.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-199 From the first change, and as long as the draft lives**
+- Verifies: FM5, FM6.
+- [A] A form just opened shows no FM-22, though Save is off: Add, Add a memory under this, and Group. After a Tab through every field without a change, still none.
+- [A] The first change is to any field, one run each: a letter in Title, Summary, When to open it and Text; Where; Under; Kind; Pinned; Add a reference; in Group a tick. After it FM-22 names every blank box. A change to a box that is filled, on an Edit, brings no line.
+- [A] The change is taken back: a letter typed in Text and removed, the only box touched; the pin turned on and off; the title typed and cleared. FM-22 stays, with all three.
+- [A] The form is left by Back, by Escape, by opening c2 and by a shortcut, then opened again from the list, and from TR-16 where it is there: FM-22 is there at once, before any key. The same after the typed letter was removed before leaving.
+- [A] A draft opened again through "Add a memory under this" (T-M5-105) shows it too.
+- [A] Discard changes, then the form again: no line until a new first change. The same after a save: the next Add form has none.
+- [A] An Edit of a memory whose stored hint is blank: no line on opening; after a letter in Title, the line names when to open it.
+- [A] A Restore whose preview has a blank summary, opened and not touched: none, though Restore is off.
+- [A] Drafts don't share it: with it on p1's Add form, a new Add form of the user scope has none.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-200 Where FM-22 stands, and when it doesn't**
+- Verifies: FM5, FM7, FM8, FM9, LD8, KB5.
+- [A] It stands beside Save, under any other line there. An Edit of A1 with its title cleared, and in turn FM-15's line, FM-18's first sentence and FM-18b; an Add with FM-18's whole line; a restore with DR-15; a refusal (PB-80, PB-81): the other line first, then FM-22, both whole.
+- [A] Under HELD, UNAV(`ioFailed`), a dropped connection, and a write of another form in flight: Save's `aria-describedby` names LD8's line first and FM-22 second, and both elements are on the page. When memory is `ok` again only FM-22 is left there.
+- [A] It isn't there: while this form's own save is in flight (SQ53); over 64 KiB with a blank title, where FM-21 stands alone, and it comes back when the text is short enough; after FM-16, whichever boxes are blank.
+- [A] After "Reload" (FM-15) no box is blank and it is gone. After "Keep my text" with a blank title it stays.
+- [A] A restore of a deleted memory with no parent chosen and a blank title: it names the title only. The title filled in: no line, and Restore stays off. Group with a filled title, summary and hint and nothing ticked: no line.
+- [A] Change links, Move and Arrange never show it.
+- [A] Not once in any of these, or in T-M5-198 and 199, is a word of it in POLITE or ASSERT, and focus moves only by a press of one of its links.
+- [A] Enter in a one-line field with the line showing sends nothing and moves nothing.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-201 A save that failed after its form was left**
+- Verifies: FM8 (FM-13b), ES9, KB2, KB5, MX1.
+- [A] Save A1's Edit with a changed title, go to p1's list, then the answer is `checkFailed`. FM-13b reads `Not saved: Edit "Use pnpm, never npm"`: the stored title, not the typed one, in quotation marks and drawn as a title.
+- [A] Only the form's heading is the link, and its accessible name starts with "Not saved:" and holds the heading. A press opens the form with every value and its problems. Nothing is sent but reads.
+- [A] It is on each of these: p1's list, p2's list, the user page, A2's page and A1's own page, an older version, the deleted list, A2's Edit form, A1's Change links form, the user page under HELD with the card, and both kinds of page under UNAV(`ioFailed`). It is once on each, after Back and before the card, SN-3, SN-4, UN's text or the list (SQ54). It isn't on A1's Edit form, on c2, or on a settings page.
+- [A] While another write runs, LD-10 comes first and FM-13b under it.
+- [A] The heading of each form: `Add a memory`; `Restore "<title>"`; `Links of "<title>"`; `Move "<title>"`; `The top level`; `Group under a new heading`.
+- [A] A stored title with U+202E, a line break and `<b>`: shown escaped, in the link's name as plain text too.
+- [A] The reason was announced once, when the answer came. Opening each page after that says "Not saved" in neither region, and says the reason no second time. Focus is where the page puts it, never on this line.
+- [A] W2X shows none. A fresh `AppStore` shows none.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-202 One line for each draft, and when it goes**
+- Verifies: FM8 (FM-13b), FM6.
+- [A] Drafts of A2, then of A1, are made in that order. A1's save fails, then A2's: two lines, A1's first. A1 opened by its line: only A2's is left. A1's save fails again: A2's, then A1's.
+- [A] One draft never has two lines, however often its save fails.
+- [A] It goes when the form is opened, one run each: by its link, by TR-16, by Edit on A1's page. After Back it isn't there.
+- [A] It goes when the draft is saved without the form being opened: FM-18b stood after a lost answer, and a later reading equals the draft. It goes in the same render as TR-15, and FM-13 is said once.
+- [A] It goes when the draft is dropped: A1's page, Delete, while A1's line and A2's show. A1's line goes and A2's stays (SQ55). Discard changes on the form, and then the list: none.
+- [A] It goes when the user leaves Memory: from a list with two lines to c2, to a settings page, to the new-chat view and by Ctrl+N, one run each. Memory opened again shows none, and the drafts are still there, marked TR-15.
+- [A] It stays from one memory page to another, through a Back, a press of MEM or MEMP, a scroll to the end of the page and then a move to another memory page, a new status, HELD and a dropped connection.
+- [A] It fails while c2 is open, and the user goes from c2 to a settings page and back to c2: it wasn't on screen yet, so the next memory page still shows it. From that page to c2: gone.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-203 Which failures get the line**
+- Verifies: FM8 (FM-13b), FM9.
+- [A] Each of these answers to A1's Edit, once with p1's list open and once with c2 open and then p1's list: `checkFailed`, `held`, `unavailable`, `staleBase` with A1 unchanged and with A1 changed, `deletedMemory`, `tooLarge`, `secretsUnavailable`, `busy`, `notReady`, a reason the app doesn't know, -32602 and -32603. Each gives the line, and its form shows the reason as it does today.
+- [A] The same for one refused save each of Add, Restore, Change links, Move, Arrange and Group.
+- [A] Success gives none, nor does a refused Pin or Delete, which have no draft.
+- [A] The answer comes while the form is open: none, and none after the user then leaves. The same for an Add refused with `rootTooLarge` whose Group form is then opened by its button.
+- [A] The form is left while saving and is open again before the answer: none.
+- [A] The connection drops with A1's Edit in flight, after its form was left. After the reconnect the reading:
+  - equals the start: the line, and FM-18b on the form;
+  - equals the draft: none, and the draft is gone;
+  - neither: none, though FM-18 is on the form.
+- [A] The same with the form opened again before that reading: none in all three.
+- [A] A create, restore, relink or group lost the same way: none, since the app can't tell. TR-15 or TR-16 still names the draft.
+- [A] While the connection is down and nothing has been read yet: none.
+- [A] FM-18b's line is there, the form is opened, Save is pressed, the form is left and the answer is `busy`: the line again.
+- Runs: [A]. The PR for issue 302.
+
+**T-M5-204 The three on a real screen**
+- Verifies: UN1, FM5, FM8, KB8, LO1, LO2, LO7.
+- [B] At SIZES, in light and in dark:
+  - UN's page for each of the three words with a path of 1,024 bytes with no space in it, once with the copy button and once cut: the path wraps in its block, nothing scrolls sideways, the copy button is whole, and Check again is in view before scrolling.
+  - A Restore form with all three boxes blank, under FM-15's line: FM-22 wraps, Save and Discard changes are whole, and T-M5-186's 180 px are left for the content at the sizes where they are today.
+  - Two FM-13b lines with titles of 80 characters, one a single word, on p1's list, on the card under HELD and on another form, with LD-10 above them in one run: each on its own line, wrapped, none over another part.
+- [B] FM-13b's left edge is Back's and the content's, within 1 px. Its colour is the page's ordinary text colour, not that of an error or of muted text.
+- [B] At SMALL, scrolled to the end of a long form, each link in FM-22 puts its box in view, not behind the header or the bottom bar, with the cursor in it.
+- [R] The new strings are listed by id in the PR, with screenshots of each state.
+- Runs: [B] + [R]. The PR for issue 302.
 
 **T-M5-121 Pasted tabs and soft hyphens**
 - Verifies: FM5, FM3.
@@ -1526,7 +1665,7 @@ Every [A] case also checks, at its end:
 **T-M5-163 Save on the link and Group forms**
 - Verifies: LN7, LD8, M5-A13.
 - [A] Change links, Arrange and Move: off with nothing changed. On after one change, and off again when the change is taken back (moved down, then up).
-- [A] Group: off with a blank title, summary or hint (white space only too), with 0 ticked, and with 21. On with 1 and with 20.
+- [A] Group: off with a blank title, summary or hint (white space only too), with 0 ticked, and with 21. On with 1 and with 20. After a first change FM-22 names the blank boxes; it says nothing about what is ticked (T-M5-198, 200).
 - [A] All of them are off under HELD, UNAV(`ioFailed`), a dropped connection and a running write, with LD8's reasons.
 - Runs: [A]. M5b.
 
@@ -1850,7 +1989,7 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 
 ## Coverage
 
-194 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
+204 cases. Every rule, must-not and acceptance check of the spec is here; the numbers are T-M5 cases.
 
 | Rule | Cases |
 | --- | --- |
@@ -1858,11 +1997,11 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | PG2 | 06 |
 | PG3 | 06, 07, 37, 97, 167, 180, 193 |
 | PG4 | 05, 09, 18, 21 |
-| PG5 | 08, 18, 21 |
+| PG5 | 08, 18, 21, 195 |
 | PG6 | 09 |
 | PG7 | 10 |
 | LO1 | 185, 186 |
-| LO2 | 66, 67, 171, 185, 186 |
+| LO2 | 66, 67, 171, 185, 186, 204 |
 | LO3 | 190 |
 | LO4 | 189 |
 | LO5 | 52, 70, 144, 171, 174, 175 |
@@ -1876,10 +2015,10 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | LD5 | 16 |
 | LD6 | 17, 158 |
 | LD7 | 15, 18, 19, 20, 21, 23, 50, 122, 142, 156, 158, 162, 177 |
-| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145, 162, 163, 178 |
+| LD8 | 17, 22, 60, 61, 62, 68, 71, 73, 110, 118, 122, 139, 145, 162, 163, 178, 200 |
 | SN1 | 25 |
 | SN2 | 26 |
-| SN3 | 08, 21, 22, 122, 162 |
+| SN3 | 08, 21, 22, 122, 162, 201 |
 | SN4 | 27, 28 |
 | SN5 | 29, 30 |
 | SN6 | 28 |
@@ -1917,37 +2056,37 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | HC8 | 53, 60, 61, 63, 64, 171, 191, 194 |
 | HC9 | 65, 66, 172 |
 | HC10 | 51, 67, 172 |
-| UN1 | 69, 70, 129 |
-| UN2 | 71 |
+| UN1 | 69, 70, 129, 195, 196, 197, 204 |
+| UN2 | 71, 195, 197 |
 | UN3 | 71, 72 |
-| UN4 | 67, 73, 74 |
+| UN4 | 67, 73, 74, 197 |
 | UN5 | 75 |
-| ES1 | 76, 77, 92 |
-| ES2 | 78, 92 |
+| ES1 | 76, 77, 92, 196, 201 |
+| ES2 | 78, 92, 196 |
 | ES3 | 79 |
 | ES4 | 80 |
 | ES5 | 40, 81, 82, 83, 84, 85, 92 |
 | ES6 | 40, 84, 86 |
 | ES7 | 87 |
 | ES8 | 88 |
-| ES9 | 41, 52, 89, 90, 91, 94, 136, 141, 151, 153, 154, 162, 180, 183, 190 |
+| ES9 | 41, 52, 89, 90, 91, 94, 136, 141, 151, 153, 154, 162, 180, 183, 190, 201 |
 | KB1 | 93, 94, 190 |
-| KB2 | 07, 50, 64, 95, 97, 155, 193 |
+| KB2 | 07, 50, 64, 95, 97, 155, 193, 196, 201 |
 | KB3 | 62, 73, 96, 136, 140, 185, 187 |
 | KB4 | 97, 168, 178, 193 |
-| KB5 | 28, 36, 61, 64, 71, 72, 98, 99, 106, 118, 139, 145, 181, 182 |
-| KB6 | 25, 33, 55, 90, 100, 109, 124, 173 |
+| KB5 | 28, 36, 61, 64, 71, 72, 98, 99, 106, 118, 139, 145, 181, 182, 197, 200, 201 |
+| KB6 | 25, 33, 55, 90, 100, 109, 124, 173, 198 |
 | KB7 | 101 |
-| KB8 | 102, 186 |
+| KB8 | 102, 186, 204 |
 | FM1 | 103, 107, 115, 148, 179 |
 | FM2 | 103, 104, 105, 106, 111, 149, 179, 193 |
 | FM3 | 107, 121 |
 | FM4 | 108, 125 |
-| FM5 | 100, 109, 110, 111, 121, 149 |
-| FM6 | 03, 97, 101, 105, 112, 137, 162, 180 |
-| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150, 164, 165, 181 |
-| FM8 | 61, 106, 118, 119, 137, 165 |
-| FM9 | 68, 120, 137, 145, 181 |
+| FM5 | 100, 109, 110, 111, 121, 149, 163, 198, 199, 200, 204 |
+| FM6 | 03, 97, 101, 105, 112, 137, 162, 180, 199, 202 |
+| FM7 | 113, 114, 115, 116, 117, 119, 126, 138, 150, 164, 165, 181, 200 |
+| FM8 | 61, 106, 118, 119, 137, 165, 200, 201, 202, 203, 204 |
+| FM9 | 68, 120, 137, 145, 181, 200, 203 |
 | PB1 | 58, 70, 99, 123, 124, 132, 134, 152, 160, 182 |
 | PB2 | 58, 123, 129 |
 | PB3 | 125, 126, 152 |
@@ -1956,29 +2095,29 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | LN1 | 130, 131, 132 |
 | LN2 | 132, 133 |
 | LN3 | 134 |
-| LN4 | 126, 135, 180, 183 |
+| LN4 | 126, 135, 180, 183, 198 |
 | LN5 | 137, 138, 165, 180 |
 | LN6 | 96, 97, 136, 149 |
-| LN7 | 163 |
+| LN7 | 163, 198, 200 |
 | LN8 | 183 |
 | DR1 | 139 |
 | DR2 | 140, 141, 142, 143, 145, 146, 147, 175, 176 |
 | DR3 | 143, 144, 175 |
 | DR4 | 145 |
-| DR5 | 111, 136, 148, 149, 150, 151, 152, 164, 179, 193 |
+| DR5 | 111, 136, 148, 149, 150, 151, 152, 164, 179, 193, 198, 200 |
 | DR6 | 139, 146 |
 | TL1 | 153 |
 | TL2 | 154 |
 | TL3 | 155 |
 | TL4 | 156 |
 | TL5 | 157, 158 |
-| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164, 194 |
-| MX2 | 76, 77, 92, 127 |
-| MX3 | 76, 83, 85, 88, 92 |
+| MX1 | 02, 04, 22, 63, 68, 74, 120, 145, 146, 164, 194, 201 |
+| MX2 | 76, 77, 92, 127, 196, 201 |
+| MX3 | 76, 83, 85, 88, 92, 196 |
 | MX4 | 14, 23, 45, 53, 56, 79, 82, 144, 170, 173, 174, 175, 186, 194 |
 | MX5 | 54, 60 |
 | MX6 | 17, 22, 97, 112, 116, 118, 120, 122, 124, 150, 162, 164, 181 |
-| MX7 | 129, 159, 161 |
+| MX7 | 129, 159, 161, 195 |
 | MX8 | 01 |
 | M5-A1 | 02, 05, 09, 10, 25, 184 |
 | M5-A2 | 11, 12, 13, 15, 16, 18, 19, 20, 21, 34 |
@@ -1987,12 +2126,12 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 | M5-A4 | 76, 77, 78, 80, 81, 83, 84, 85, 86, 87, 89, 90, 190 |
 | M5-A5 | 39, 41, 42, 44, 46, 47 |
 | M5-A6 | 52, 53, 54, 55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 67, 169, 170, 171, 172, 173, 184, 191, 192, 194 |
-| M5-A7 | 25, 28, 69, 70, 71, 73, 74, 98 |
+| M5-A7 | 25, 28, 69, 70, 71, 73, 74, 98, 195, 196, 197 |
 | M5-A8 | 27 |
-| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164, 176, 184 |
+| M5-A9 | 103, 104, 107, 108, 109, 110, 140, 141, 143, 147, 148, 149, 151, 152, 159, 164, 176, 184, 198, 199, 200 |
 | M5-A10 | 123, 124, 125, 126, 128, 129, 152, 159, 182 |
-| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150, 164, 165, 181 |
-| M5-A12 | 21, 22, 112, 122, 162 |
+| M5-A11 | 113, 114, 115, 116, 117, 119, 120, 138, 150, 164, 165, 181, 203 |
+| M5-A12 | 21, 22, 112, 122, 162, 201, 202 |
 | M5-A13 | 130, 131, 133, 134, 135, 136, 163, 183 |
 | M5-A14 | 153, 154, 155, 156, 157, 158 |
 | M5-A15 | 12, 38, 48, 166 |
@@ -2003,6 +2142,19 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 **Not covered here, by design.** What the daemon does behind each method (M4's, M2's and M1's tests), the relay's Rust allow-list itself, and the look of the page beyond the [B] and [R] items. jsdom has no layout, so what depends on it (KB8, LO3, LO4, LO7, LO8) is checked in the browser. Any rule not in the table is a heading or a reason in the spec, not a rule: "The job", "Where it lives" (T-M5-01 and 02 check its limits) and "Not in M5".
 
 ## Spec questions
+
+### Open (24 Dec)
+
+From the rules for issue 302. The cases follow the reading given.
+
+| | Question | Reading tested | Cases |
+| --- | --- | --- | --- |
+| SQ52 | UN-5d has `git clone` in backticks. Are they shown? | No. They are the spec's way to mark a command; the words show without them, as code or plain | 195 |
+| SQ53 | FM-22 "is left out while saving", yet it also stands after LD8's line, and a running write is one of LD8's reasons | "Saving" is this form's own save. While another form's write runs, both lines show | 200 |
+| SQ54 | FM-13b is at the top of the page under Back, and SN-3 and SN-4 are the first line of a project's page | Back, LD-10, FM-13b, then SN-3 or SN-4 and the rest. Whether FM-13b comes before or after the heading isn't tested | 201 |
+| SQ55 | Deleting a memory drops its drafts (FM6). Is such a draft "discarded" for FM-13b? | Yes: a line whose form is gone would lead nowhere | 202 |
+| SQ56 | "While the line is on screen", when the page is scrolled and the line is out of view | On screen means on the page that is open, scrolled or not | 202 |
+| SQ57 | A status that changes only `found` or `path` while the page is open: is UN-1 with the first line announced again? | Not tested either way. The cases hold only that the path and the second line are never said | 197 |
 
 ### Ruled
 

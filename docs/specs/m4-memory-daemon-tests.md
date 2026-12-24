@@ -12,6 +12,8 @@ Contracts read:
 
 No product code was read for behaviour. To name realistic fixtures only, I looked at existing test harness files: the folder listings of `crates/*/tests` and `app/src-tauri/tests`, `crates/daemon/tests/p1_1/support.rs`, `p1_4/support.rs`, `p2_4/h.rs` (the pipe probe), the top of `p2_4/f_caller.rs`, one test in `p1_6/info.rs`, and the function names in `app/src-tauri/tests/relay.rs`. A listing command also printed the opening doc comment of `crates/protocol/src/error.rs`. Nothing was built or run.
 
+**Update for `reason.found` (24 Dec, Paril; issue 302).** T-M4-169 and T-M4-170 are new and follow T-M4-42. Changed: 34 (new fields, and `PROTOCOL_VERSION` 13), 41, 43, 72, 73, 123, and the shared assertion DL. Written from the spec before the code.
+
 "TQn" names an entry in "Spec questions and rulings" at the end. All of them are ruled on, and the cases follow the rulings.
 
 ## Conventions used by every case
@@ -97,7 +99,7 @@ Every [I] case also checks:
 - **NL** (XN4, P-S16): MIXLOG shows no Checkout-mode git call, identity call or key-store read between an acquire of M1's lock, shared or exclusive, and its release.
 - **ONE** (WR1): `live` moves by exactly one commit per successful action and by none otherwise; after a refused write OBJ(H) is unchanged.
 - **PRJ** (CO2, XN8): no file under `projects\` in svapna home changes except by the case's own steps, and SNAP of every fixture checkout is unchanged.
-- **DL** (LG2): diagnostics hold no id from the params, title, path, `NODE-TEXT`, or name from the secret list.
+- **DL** (LG2): diagnostics hold no id from the params, title, path, `NODE-TEXT`, or name from the secret list. The one path is in M1's own line for a guard that found something (M1 D2, T-M1-211).
 - **NM**: Tt records no model request other than the case's own agent calls. M4 makes none.
 - M1's **GM**, **GK**, **OUT**, **TE** and **NS** over every git call.
 
@@ -328,7 +330,8 @@ Every [I] case also checks:
 **T-M4-34 Golden JSON, generated types and versions**
 - Verifies: WT2, WT5, "Every PR", MD5.
 - [U] A golden JSON file per new type and per method's params and answer, with every optional field present and absent: camelCase names, 64-character lowercase hex commits, `...Z` times, numbers for counts. Parsing each back gives the same value.
-- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is 11 in all of V2.4's PRs, since no release has 11 yet. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- [S] The generated TypeScript is fresh. Each closed list holds exactly its spec's names; `MemoryUncheckedCause` holds M2 GR6's eleven causes with ST's `noDefaultBranch` and `commitMissing`, thirteen in all. `PROTOCOL_VERSION` is 13: it was 11 in all of V2.4's PRs, 12 with UI batch 2, and `reason.found` makes it 13. A1's golden verdict files are byte-identical. The PR text lists its new wire names.
+- `reason` in golden JSON: `guardFailed` with `check` alone; with `check`, `path` and `found`; the same with `pathCut: true`; `newerFormat` with `path` alone. An absent field is left out, never `null` or `false`. The generated union for `found` holds exactly `extra`, `link` and `shared`.
 - PR3's new types: `memory.counts` and `memory.chatNotices`, params and answer, a count, and a notice with and without `reasonKind`; the closed lists are a notice's two states and `reasonKind`'s names.
 - Runs: [U] + [S], PR1, PR2, PR3.
 
@@ -374,7 +377,7 @@ Every [I] case also checks:
 
 **T-M4-41 The status in every state**
 - Verifies: ST1, ST4 (the reason's kind reaches the app), M1 S3, M4-15.
-- Rows: `starting`; `ok`; held at a commit with a `last`; held `absent`; held `foreign`; HELD0; `unavailable` for each of M1's reasons, with a check number for `guardFailed`, a path for `newerFormat` and problems for `startCheckFailed`.
+- Rows: `starting`; `ok`; held at a commit with a `last`; held `absent`; held `foreign`; HELD0; `unavailable` for each of M1's reasons, with a check number for `guardFailed`, a path for `newerFormat` and problems for `startCheckFailed`; `guardFailed` once by check 1 and once by check 3 with something found.
 - Expect:
 
   | State | `commit` | `live` | `canRevert` | `canAcknowledge` | `canStartFresh` |
@@ -387,7 +390,7 @@ Every [I] case also checks:
   | `unavailable`, git missing or too old | absent | absent | false | false | false |
   | `unavailable`, any other reason | absent | absent | false | false | true |
 
-  `reason` is there only when `unavailable`, and `reason.kind` is M1's name. `startCheckFailed`'s problems have no `title`.
+  `reason` is there only when `unavailable`, and `reason.kind` is M1's name. `startCheckFailed`'s problems have no `title`. `found` and `pathCut` are in no row but `guardFailed` with something found; which fields that reason has is T-M4-169.
 - Runs: [I], PR1.
 
 **T-M4-42 The data folder is sent only when the dialog can open**
@@ -395,9 +398,48 @@ Every [I] case also checks:
 - Expect: over the rows of T-M4-41, `dataFolder` is svapna home's path exactly where `canStartFresh` is true, and absent elsewhere, in `getStatus` and in the notification.
 - Runs: [I], PR1.
 
+**T-M4-169 What a guard found reaches the app**
+- Verifies: ST1 (`reason.path`, `reason.found`), M1 G5 check 3, WT3.
+- [I] Rows, each planted, then `recheck` from A:
+
+  | Plant in `memory.git` | `reason` |
+  | --- | --- |
+  | a file at `commondir` | `kind`, `check` 3, `found` `extra`, `path` |
+  | a junction at `objects/ab` | `kind`, `check` 3, `found` `link`, `path` |
+  | a loose object with a second hard link | `kind`, `check` 3, `found` `shared`, `path` |
+  | a junction in `memory-tmp`'s place (check 1) | `kind`, `check` 1 |
+  | another branch in `HEAD` (check 4) | `kind`, `check` 4 |
+  | `config` deleted (check 5) | `kind`, `check` 5 |
+  | an access rule that stops svapna listing `objects/ab` | `kind`, `check` 3 |
+
+- Expect: `reason` holds exactly those fields: `path` and `found` come together or not at all, and `pathCut` is in none of these. `path` is the whole path, from the drive to the entry, and opens the planted entry. The answer, STATUS(A), STATUS(B) and the first status of a new connection are equal. `canStartFresh` is true and `dataFolder` is there in every row.
+- For `newerFormat`, `path` is the file and there is no `found`. For every other kind there is neither.
+- A task opened in this state: its record, `memory.chatNotices` and the chat hold `guardFailed` alone, with no path and no word.
+- Runs: [I], the PR for issue 302.
+
+**T-M4-170 A long path, and a name that isn't Unicode**
+- Verifies: ST1 (`pathCut`), DI1, WT3.
+- [U] Rows by the mapping alone, for each of the three words:
+
+  | Path | `path` as sent | `pathCut` |
+  | --- | --- | --- |
+  | exactly 1,024 bytes | whole | absent |
+  | 1,025 bytes in plain letters | its first 1,024 bytes | true |
+  | 1,023 bytes, then a 2-byte, a 3-byte or a 4-byte letter | its first 1,023 bytes | true |
+  | the last letter, of 3 bytes, ends at byte 1,024 exactly | whole | absent |
+  | 500 letters of 3 bytes each | a whole number of letters, at most 1,024 bytes and more than 1,020 | true |
+  | short, with a lone surrogate in one name | U+FFFD in its place, the rest as on disk | true |
+  | short, with a real U+FFFD in its name | as on disk | absent |
+  | a lone surrogate, and over 1,024 bytes once U+FFFD stands in it | at most 1,024 bytes, never inside a character | true |
+  | U+202E, U+200B and a combining accent in a name | as on disk, unescaped | absent |
+
+- [I] A junction deep under `objects` whose whole path is over 1,024 bytes, and one with a lone surrogate in its name: `recheck` answers with `found: "link"`, the path as above and `pathCut: true`, and the line is valid JSON.
+- Expect: `pathCut` is `true` or absent, never `false`. The cut takes the end away, never the start.
+- Runs: [U] + [I], the PR for issue 302.
+
 **T-M4-43 Every change of state reaches every connection**
 - Verifies: ST2 (first bullet), Q20, UP4, M4-A3, "status notifications on every state change".
-- Steps, with A and B connected, one row per change: `starting` to `ok`; `ok` to `held` (seen by A's `getStatus`); `held` to another `live`; `held` back to `ok` when HG puts `live` back; `held` to `ok` by `acknowledge` and by `revert`; `ok` to `unavailable` by a replaced object met in a read; `ok` to `unavailable` by a guard met in a write; `unavailable` to `ok` by `recheck`; `unavailable` to `ok` by `startFresh`; one `unavailable` reason to another by `recheck`.
+- Steps, with A and B connected, one row per change: `starting` to `ok`; `ok` to `held` (seen by A's `getStatus`); `held` to another `live`; `held` back to `ok` when HG puts `live` back; `held` to `ok` by `acknowledge` and by `revert`; `ok` to `unavailable` by a replaced object met in a read; `ok` to `unavailable` by a guard met in a write; `unavailable` to `ok` by `recheck`; `unavailable` to `ok` by `startFresh`; one `unavailable` reason to another by `recheck`; `guardFailed` to `guardFailed` by `recheck`, once with another `found` and once with another `path` alone (M1's tests, Q44).
 - Expect: after each, STATUS(A) and STATUS(B) equal M1's status. In the rows with one change each connection gets one notification, B included, with no request from B.
 - Runs: [I], PR1; rows made by PR2's methods in PR2.
 
@@ -585,14 +627,14 @@ Every [I] case also checks:
 **T-M4-72 One file's change**
 - Verifies: OC3, MD7, A3 S6.
 - Steps: `outsideFile` for an added, a removed and a changed file; a change of two far-apart lines in a 100-line body.
-- Expect: the added file is all `add`, the removed all `del`. The changed one has `same`, `add` and `del` entries with 3 lines of context and a `skip` with its count between the two places. `cut`, `binary` and `lineEndingsOnly` are false. The entries equal those of A3 S6's diff function over the same texts, before its cut.
+- Expect: the added file is all `add`, the removed all `del`. The changed one has `same`, `add` and `del` entries with 3 lines of context and a `skip` with its count between the two places. `cut`, `binary` and `lineEndingsOnly` are false. In each run of changed lines every `del` comes before every `add`. The entries equal those of A3 S6's diff function over the same texts, before its cut, and always in that order: also for a change that A3's view would cut and so show added lines first (T-A3-91).
 - Runs: [I], PR1.
 
 **T-M4-73 Every line can be reached**
 - Verifies: OC3 (`skip`, 400 entries, 32 KiB), M4-4, M4-A5 (1,500 changed lines), XN9.
 - Rows: (a) changes of 400, 401 and 1,500 entries; (b) texts that come to 32,768 bytes and to one more, in ASCII and with a four-byte character across the limit; (c) a 27 KB changed line after 10 KB of other changed lines; (d) a 40 KB line between short changed lines; (e) a file that was short text and is one line of 65,000 bytes in `live`: the checker accepts no file of that size, so `last` can't hold one; (f) a single entry of exactly 32,768 bytes followed by a short one; (g) `skip` past the end.
 - Expect: 400 entries and 32,768 bytes come whole, `cut` false. One past either: `cut` true, and the call stops before the entry that would pass the limit. (c): the first call ends before the long line, and the next starts with it. (d): the 40 KB entry comes alone in its call, whole, and the next call goes on after it. (e): the short lines, then the long one alone in its call, whole. (f): the first call holds that entry only. (g): empty, `cut` false.
-- In every row, `skip` is the number of entries received so far. Following it until `cut` is false gives every line once, in order, each whole; no call is empty before that, so the walk always ends. No call passes 400 entries, and none passes 32 KiB unless it holds one entry.
+- In every row, `skip` is the number of entries received so far. Following it until `cut` is false gives every line once, in order, each whole, and in the joined calls each run of changed lines has all its removed lines before its added ones, also where a run lies across two calls or more (rows (a) and (c)): a call may end with `del` entries and the next begin with `del` or `add`, but after a run's first `add` no `del` of that run comes; no call is empty before that, so the walk always ends. No call passes 400 entries, and none passes 32 KiB unless it holds one entry.
 - [P] The same over random line lengths from 0 to 65,000 bytes in files of at most 64 KiB: the joined calls equal the uncut diff.
 - Runs: [I] + [P], PR1.
 
@@ -914,7 +956,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-123 Start memory fresh**
 - Verifies: OP12, M1-P4 (a), S-6, M1 B1, M4-A17.
-- Rows, with `seen` right: each reason in M1 B1; HELD0 with no `reasonKind`. With `seen` wrong: another state; another reason; `reasonKind` left out while `unavailable`; memory recovered meanwhile. With `seen` right and memory repaired between M4's check and M1's lock (SEAM-GATE).
+- Rows, with `seen` right: each reason in M1 B1; `guardFailed` where the found file changed after the app's status, first `path` alone, then `found` too (another plant and a `recheck` from B); HELD0 with no `reasonKind`. With `seen` wrong: another state; another reason; `reasonKind` left out while `unavailable`; memory recovered meanwhile. With `seen` right and memory repaired between M4's check and M1's lock (SEAM-GATE).
 - Expect: the first rows give `ok` and empty memory, with the old repo in a `memory.broken-*` folder. The wrong ones give ERR(`notAllowed`) with the current `status`, M1's `start_fresh` isn't called, and nothing in svapna home is moved. The last gives ERR(`notAllowed`) from M1's own judgement. After a fresh start, `version` at an old commit is refused with none of the old text, and a write with an old `base` is ERR(`staleBase`).
 - Runs: [I], PR2.
 
@@ -1229,7 +1271,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-168 cases, T-M4-01 to T-M4-168 (168 follows T-M4-162). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+170 cases, T-M4-01 to T-M4-170 (168 follows T-M4-162, 169 and 170 follow T-M4-42). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1253,12 +1295,12 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | SV6 | 31 |
 | WT1 | 32, 33, 38, 53, 139, 146 |
 | WT2 | 34, 35, 33 |
-| WT3 | 36 |
+| WT3 | 36, 169, 170 |
 | WT4 | 37 |
 | WT5 | 22, 34, 39 |
 | WT6 | 40 |
 | WT7 | 38 |
-| ST1 | 03, 05, 41, 42 |
+| ST1 | 03, 05, 41, 42, 169, 170 |
 | ST2 | 03, 39, 43, 44, 45, 46, 87, 160, 08, 92 |
 | ST3 | 47 |
 | ST4 | 41 (the reason's kind), 156 (chats); drawing is M5's |
@@ -1342,7 +1384,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | XN9 | 31, 50, 55, 61, 65, 73, 76, 107, 157, 162, 35 |
 | M4-A1 | 03, 04, 05 |
 | M4-A2 | 07, 20, 22 |
-| M4-A3 | 39, 42, 43, 45, 46, 47 |
+| M4-A3 | 39, 42, 169, 43, 45, 46, 47 |
 | M4-A4 | 33, 48, 52, 54, 57, 58, 59, 60 |
 | M4-A5 | 63, 65, 66, 67, 68, 70, 73, 74, 75, 76, 78 |
 | M4-A6 | 23, 26, 30, 148 |

@@ -38,6 +38,8 @@ No Rust or TypeScript code was read. To name realistic fixtures only, I looked a
 
 **Update for H3, the repair after a failed `gc` (22 Dec), MR35** (M1-P5 (b), Paril). T-M1-194 to T-M1-205 are new. T-M1-187 (a) now damages older trusted history, since a rejected commit that can't be read whole no longer makes `gc` fail for good. T-M1-139 allows H3's drop, and T-M1-07 has a row for a call whose output is thrown away.
 
+**Update for G5 check 3's "What it found" (24 Dec, Paril; issue 302).** T-M1-207 to T-M1-211 are new and follow T-M1-17. Changed: 17, 18, 100 (d), 118 and 157, where `guardFailed { check: 3 }` now also says what was found. T-M1-16 has a line that check 1 names nothing. Written from the spec before the code.
+
 **Update for MR37 (23 Dec).** K6 also removes `gc.pid.lock`: changed rows in 118, 119 and 187 (b).
 
 ## Conventions used by every case
@@ -231,21 +233,88 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
   - `memory.state.json` replaced by a file symbolic link to `V\v.txt` (DM);
   - `memory.state.json` replaced by a junction to a folder under V.
 - Steps: a write; then a fresh `open` on the same home.
-- Expect: no process starts (SG log empty for both); memory is `unavailable { guardFailed { check: 1 } }`; OUT (nothing written through any link: in the K2.1a control the junctioned repo took objects); a diagnostics line.
+- Expect: no process starts (SG log empty for both); memory is `unavailable { guardFailed { check: 1 } }` with no `found`; OUT (nothing written through any link: in the K2.1a control the junctioned repo took objects); a diagnostics line.
 - Runs: [U] needs git (DM for row 4).
 
 **T-M1-17 G5 check 3: every planted item inside `memory.git`**
 - Verifies: G5 check 3, P2.2 G4, P-S1, M1-A2 (third and fourth bullets), K2.1.
 - Setup, one per row on MR-3: `commondir`; `objects/info/alternates` naming `V\repo.git\objects`; `objects/info/http-alternates`; `info/grafts`; `info/attributes` with `* filter=evil`; `shallow`; `config.worktree`; `worktrees/x/HEAD`; `modules/x/config`; a non-empty `hooks/` (one marker hook); a non-empty `refs/replace/` (a replace ref for a node's blob); a junction at `refs/heads/x` to V; a junction at `objects/ab`; a loose object hard-linked to a file in V (link count 2); a pack `.idx` with a second hard link.
 - Steps: for each row, each of: write, acknowledge (on a held copy), revert (on a held copy), `gc`, `recheck()`, a fresh `open`, `history`, a session start.
-- Expect: each is refused before any process, `unavailable { guardFailed { check: 3 } }`, no marker, OUT. An empty `hooks/` and an empty `refs/replace/` pass.
+- Expect: each is refused before any process, `unavailable { guardFailed { check: 3, found } }` with the `found` of T-M1-207, the same from every one of the steps, no marker, OUT. An empty `hooks/` and an empty `refs/replace/` pass.
+- Runs: [U] needs git.
+
+**T-M1-207 G5 check 3: what it found, for one plant at a time**
+- Verifies: G5 check 3 ("What it found"), S3, M1-A2.
+- Conventions: a path is written relative to `memory.git`, with `/`. Every row also checks that the entry `found.path` names is that one on disk. The plants are links and files the test made, with made-up names.
+- Rows on MR-3, each with `recheck()` and a fresh `open`:
+
+  | Plant | `found.path` | `found.what` |
+  | --- | --- | --- |
+  | a file at `commondir`, `objects/info/alternates`, `objects/info/http-alternates`, `info/grafts`, `info/attributes`, `shallow` or `config.worktree` (one row each) | that name | `extra` |
+  | an empty file at `shallow`; a folder at `commondir` | that name | `extra` |
+  | `worktrees/` and `modules/`, each empty, and each with a file inside | the folder | `extra` |
+  | `hooks/` with one file; with only an empty folder inside; with 50 files | `hooks` | `extra` |
+  | `refs/replace/` with one ref | `refs/replace` | `extra` |
+  | a file named `hooks`; a file named `refs/replace` | that name | `extra` |
+  | a junction at `refs/heads/x`; a junction at `objects/ab`; a junction whose target is gone | the junction | `link` |
+  | a file symbolic link at `description` (DM) | `description` | `link` |
+  | a loose object with a second hard link in V; a pack `.idx` with one; `HEAD` with one | that file | `shared` |
+  | a file svapna doesn't know, `notes.txt`, with a second hard link | `notes.txt` | `shared` |
+
+- Expect: exactly that `found`, with `check: 3`. An empty `hooks/`, an empty `refs/replace/`, and a file `notes.txt` with one link pass: `ok`, no `found`.
+- Nothing under `memory.git` or V changes (SNAP), and SEAM-FS shows no listing through a junction.
+- Runs: [U] needs git (DM for the symbolic link).
+
+**T-M1-208 G5 check 3: which of the three, when more than one fits**
+- Verifies: G5 check 3 ("What it found": the fixed names first, `link` before `extra`, a reparse point is always `link`, the folder and not what is in it).
+- Rows:
+
+  | Plant | `found.path` | `found.what` |
+  | --- | --- | --- |
+  | `commondir`, a file symbolic link (DM); `shallow`, a file symbolic link whose target is gone (DM) | that name | `link` |
+  | `worktrees` and `modules`, each a junction to a folder in V | that name | `link` |
+  | `hooks`, a junction to an empty folder in V; to a folder with a file | `hooks` | `link` |
+  | `refs/replace`, a junction to an empty folder; to a folder with a file | `refs/replace` | `link` |
+  | `commondir` with a second hard link in V | `commondir` | `extra` |
+  | `hooks/` holding a junction; holding a file with a second hard link | `hooks` | `extra` |
+  | `refs/replace/` holding a junction | `refs/replace` | `extra` |
+  | `worktrees/x`, a junction inside a real `worktrees/` | `worktrees` | `extra` |
+  | a file symbolic link at `description` that itself has a second hard link (DM) | `description` | `link` |
+  | `info`, a junction to a folder in V that holds `attributes`; `refs`, a junction to a folder that holds `replace/x` (Q43) | `info`, `refs` | `link` |
+  | `config.worktree`, and a junction at `objects/ab` | `config.worktree` | `extra` |
+  | `hooks/` with a file, and a loose object with a second hard link | `hooks` | `extra` |
+
+- Two or more of the same rank: `commondir` and `shallow` give either one, `extra`; a junction at `objects/ab` and a loose object with a second link give either one, with its own word. Exactly one entry is named, never a list, and the word always belongs to the path beside it.
+- Expect: no listing through a link (SEAM-FS), and OUT.
+- Runs: [U] needs git (DM where marked).
+
+**T-M1-209 Everything else names nothing**
+- Verifies: G5 ("Checks 1, 4 and 5, G6 and L5 name nothing"; "couldn't be read"), S3.
+- Rows: each row of T-M1-16 (check 1); each of T-M1-19 (check 4); a missing `config` and T-M1-21's link rows (check 5); a config changed during a call (G6, at the runner); T-M1-34's template folder (`check: "template"`, L5). Check 3, with an access rule that stops svapna listing (a) `objects/ab`, (b) `hooks/`, (c) `refs/heads`, and nothing planted.
+- Expect: `guardFailed` with its check and no `found`. In (a) to (c) `check` is 3 and there is no `found`; with the rule taken away `recheck()` gives `ok`.
+- With (a)'s rule and a file at `commondir`: `commondir`, `extra`, since the fixed names are looked at first.
+- The other reasons (`gitMissing`, `gitTooOld`, `repoMissing`, `newerFormat`, `corruptObject`, `readerFailed`, `startCheckFailed`, `ioFailed`) have no `found`.
+- Runs: [U] needs git.
+
+**T-M1-210 What it found follows the disk**
+- Verifies: S3 (the listener), S7, G5 check 3.
+- Steps: `commondir` planted, `recheck()`; `recheck()` again; `commondir` removed and a junction put at `objects/ab`, `recheck()`; the junction moved to `objects/cd`, `recheck()`; the junction removed, `recheck()`.
+- Expect: `extra` at `commondir`; the same, and the listener doesn't fire; `link` at `objects/ab`, and it fires once; `link` at `objects/cd`, and it fires once, though check and word are the same (Q44); `ok`, with no `found` left. Each status given to the listener equals `status()`.
+- With `held` memory and `commondir` planted: `unavailable` with `found`; without the plant again: `held`.
+- Runs: [U] needs git.
+
+**T-M1-211 The diagnostics line of a guard that found something**
+- Verifies: D2, G5 check 3.
+- Rows: a file at `commondir`; a junction at `objects/ab`; a loose object with a second hard link; a junction under `refs/heads` whose name holds U+202E, U+200B and a letter outside the BMP; one whose name holds a lone surrogate; a junction so deep that its relative path in plain letters is over 1,024 bytes; one over it in three-byte letters; check 1, and check 3 with nothing named.
+- Expect: the state change is one line, and it holds the check, the word and the path relative to `memory.git`, never the path of the svapna home. The marks stand escaped, never raw, and a line is always one line of valid UTF-8. The long paths are cut: no more than 1,024 bytes of path, never inside a character. The lone surrogate neither panics nor loses the line. The last two rows hold no word and no path.
+- `status()` still has the whole path in each row: only the line is cut.
 - Runs: [U] needs git.
 
 **T-M1-18 What a running session survives without check 3**
 - Verifies: G5 ruling 2 ("what check 3 adds between two calls"), G7, E1, E2, `GIT_NO_REPLACE_OBJECTS`.
 - Setup: MR-3, session running, trees of `last` cached.
 - Steps: plant `refs/replace/<blob id of k3m9q2xa.md>` pointing at a forged blob; read the node. Plant `objects/info/alternates` to `V\repo.git\objects`; read another node. Then kill the session (by pid) and read again.
-- Expect: the first two reads return the true bytes (replace objects off, objects read by id and re-hashed). The restart after the kill is a session start, so check 3 runs first and finds both plants: `unavailable { guardFailed { check: 3 } }`, and no forged byte is ever returned.
+- Expect: the first two reads return the true bytes (replace objects off, objects read by id and re-hashed). The restart after the kill is a session start, so check 3 runs first: `unavailable { guardFailed { check: 3 } }` with either plant as its `found` (`refs/replace` or `objects/info/alternates`, `extra`), and no forged byte is ever returned.
 - Runs: [U] needs git.
 
 **T-M1-19 G5 check 4: `HEAD` exactly**
@@ -891,7 +960,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-100 Storing the blobs**
 - Verifies: W4 step 8, A2, V6, M1-A7 ("a fake git that prints a blob id other than svapna's own").
 - Steps: (a) a 3-file write. (b) SG `print-id=hash-object:<another id>`. (c) SEAM-RNG forces the temporary folder name to one the test pre-created as a junction to V. (d) SEAM-GATE before step 8: plant `memory.git\info\attributes` with `* filter=evil` and append `[filter "evil"] clean = <marker>` to `config`.
-- Expect: (a) one new random folder in `memory-tmp`, the blobs written there create-new, exactly one `hash-object -w --no-filters --stdin-paths` with the file list on stdin, and each stored blob id equal to svapna's own. (b) the write fails with a typed error, `live` and the state file are unchanged, TMP. (c) the create fails, the write fails, nothing is written into V. (d) check 5 rewrites the config before `hash-object`; `--no-filters` stores the exact bytes; no marker; the next locked operation fails check 3.
+- Expect: (a) one new random folder in `memory-tmp`, the blobs written there create-new, exactly one `hash-object -w --no-filters --stdin-paths` with the file list on stdin, and each stored blob id equal to svapna's own. (b) the write fails with a typed error, `live` and the state file are unchanged, TMP. (c) the create fails, the write fails, nothing is written into V. (d) check 5 rewrites the config before `hash-object`; `--no-filters` stores the exact bytes; no marker; the next locked operation fails check 3, with `info/attributes`, `extra`, as its `found`.
 - Runs: [U] needs git.
 
 **T-M1-101 Building the tree and the commit**
@@ -1003,7 +1072,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 **T-M1-118 K5 and K6: stale locks**
 - Verifies: K5, K6, A7, P-S3, P-S19, M1-A9 (fifth bullet), M0-K K1.8, K1.9.
 - Steps: controls with HG first: with `refs/heads/live.lock`, `update-ref` fails "File exists"; with `packed-refs.lock`, `pack-refs` fails; with `gc.pid` naming the test's own live pid, `gc` refuses "already running"; with `gc.pid.lock`, `gc` fails "File exists" and leaves the file there (MR37). Then plant all of them plus `refs/svapna/kept/1.lock` and a half-written `packed-refs.new` (MR30), and start. Separately, plant the locks plus `objects/info/alternates`, and start.
-- Expect: after start all of them are gone, and a svapna write, an HG `pack-refs`, an HG `gc` and a svapna `gc` all succeed. With the alternates plant, K5 fails (`guardFailed { check: 3 }`) and the lock files are left in place.
+- Expect: after start all of them are gone, and a svapna write, an HG `pack-refs`, an HG `gc` and a svapna `gc` all succeed. With the alternates plant, K5 fails (`guardFailed { check: 3 }`, `found` `objects/info/alternates`, `extra`) and the lock files are left in place.
 - Runs: [U] needs git.
 
 **T-M1-119 K6 after a killed call**
@@ -1385,7 +1454,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 **T-M1-157 Diagnostics lines and no records**
 - Verifies: D1, D2.
-- [U] Exactly one diagnostics line each for: a write, an acknowledge, a revert, a state change, a config rewrite, a config change during a call, a `gc`, a lock cleanup, a repair outcome and a fresh start; each line names the action, the commit ids, the state and the reason, and the fresh start's names the old state and reason, the new folder and what was moved (a refused one included, T-M1-163); DG holds. No chat or task record file is created anywhere under H.
+- [U] Exactly one diagnostics line each for: a write, an acknowledge, a revert, a state change, a config rewrite, a config change during a call, a `gc`, a lock cleanup, a repair outcome and a fresh start; each line names the action, the commit ids, the state and the reason, and the fresh start's names the old state and reason, the new folder and what was moved (a refused one included, T-M1-163); a state change to `guardFailed` with a `found` gives its word and path too (T-M1-211); DG holds. No chat or task record file is created anywhere under H.
 - Runs: [U] needs git.
 
 **T-M1-158 `live` moves only by compare-and-swap under the exclusive lock**
@@ -1474,7 +1543,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 ## Count
 
-206 cases, T-M1-01 to T-M1-206 (188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+211 cases, T-M1-01 to T-M1-211 (207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1484,10 +1553,11 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | G2 | 04, 23, 24, 101 |
 | G3 | 05, 06, 07, 09, 166, GM, GK |
 | G4 | 08, 09, 10, 11, 12, 13, 14, 146, GM |
-| G5 check 1 | 16, 113 (home may be a link) |
+| G5 check 1 | 16, 209, 113 (home may be a link) |
 | G5 check 2 (deleted) | 11 (no no-hooks folder in Memory mode) |
-| G5 check 3 | 11, 17, 18, 78, 100, 118 |
-| G5 check 4 | 19 |
+| G5 check 3 | 11, 17, 18, 78, 100, 118, 207, 208, 209, 210 |
+| G5 check 3, "What it found" | 207, 208, 209, 210, 211 |
+| G5 check 4 | 19, 209 |
 | G5 check 5 | 20, 21, 100, 146, 12, 22, 164, 165, HC |
 | G5 order, frequency, no re-locking | 15, 34, GM |
 | G6 | 12, 22, 146 |
@@ -1524,7 +1594,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | E8 | 77, 78, 79, 80, 81, 82, 83, 12 |
 | S1 | 84, 105, 167 (in-memory `pending` flag: 145, 167) |
 | S2 | 85 |
-| S3 | 86, 160, 168 |
+| S3 | 86, 160, 168, 207, 209, 210 |
 | S4 | 87, 76, 127, 132, 136 |
 | S5 | 88, 145, 162 |
 | S6 | 89, 103 |
@@ -1579,7 +1649,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | I6 | SH in every write case |
 | I7 | 156, 24 |
 | I8 | 182 |
-| D1, D2 | 157, 143, DG |
+| D1, D2 | 157, 143, 211, DG |
 | N1 | 15, 17, GM |
 | N2 | 98, 99, 102 |
 | N3 | 158, 104, 137 (the foreign-file exception), NS |
@@ -1590,7 +1660,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | N8 | 154, 160, 62, 131, TE |
 | AG7 (parent check withdrawn) | 113 |
 | M1-A1 | 03, 04, 05, 07, 08, 09 |
-| M1-A2 | 16, 17, 19, 20, 21, 22, 11, 01, 164 |
+| M1-A2 | 16, 17, 207, 208, 209, 19, 20, 21, 22, 11, 01, 164 |
 | M1-A3 | 25, 01 |
 | M1-A4 | 27, 112 |
 | M1-A5 | 36 to 47, 52, 54, 55 |
@@ -1849,3 +1919,12 @@ The PR1 coder's questions, ruled on 22 Dec:
 | A failed `gc` | MR29: memory stays `ok`, one line, no retry. | 150, 187 |
 | `packed-refs.new` | MR30: K6 removes it too. | 118, 119, 187 |
 | `gc.pid.lock` | MR37: K6 removes it too. | 118, 119, 187 |
+
+### Questions from "What it found" (24 Dec)
+
+Open. The cases follow the reading given.
+
+| Q | Question | Reading tested | Cases |
+| --- | --- | --- | --- |
+| Q43 | A folder above a fixed name is itself a link (`info` a junction to a folder that holds `attributes`). The fixed names are looked at first, so `info/attributes` could be named `extra`. | The link is named: `info`, `link`. Nothing is looked at through a link, and a reparse point is always `link`. | 208 |
+| Q44 | Is another `found` with the same check a change of state for the listener? | Yes: the reason differs, so it fires once. | 210 |
