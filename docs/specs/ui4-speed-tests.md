@@ -4,6 +4,8 @@ Test agent, 24 Dec 2026, for #252. Source: [ui4-limits-and-checks.md](ui4-limits
 
 Purpose: the page got faster by telling, copying and drawing less. A person must see, hear and find exactly what they did before. None of these cases measures time.
 
+The tests: U4-103 to U4-116 in `app/src/tests/ui4-speed.test.tsx`; U4-117 to U4-119 in `scripts/tests/ui-speed-static.test.mjs`, which `static.ps1` runs.
+
 ## Conventions
 
 - **[M]** a test of the store alone, without a page. **[C]** a test of the page in jsdom, on the fake relay. **[N]** a node test. **[S]** a static check. **[H]** by hand on Paril's PC.
@@ -19,8 +21,8 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 - Two batches one after the other are told twice.
 
 **U4-104 A batch that changes nothing** [M]
-- Rows: an empty one; events the chat already has; events of a chat that isn't open, whose text nothing shows.
-- Expect: the listener is told zero times, or as often as one such event alone tells it, whichever the store did before.
+- Rows: an empty one; events the chat already has; events of a chat that isn't open; a message the app doesn't know.
+- Expect: the listener is told zero times, and the state is the same object.
 
 **U4-105 A batch with an event that fails** [M]
 - Setup: five events, the third of which makes the store throw.
@@ -29,9 +31,9 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 - Row: the first event fails. Expect: told zero times, and the next single change at once.
 
 **U4-106 One batch or many, the same end** [M]
-- Do: the story in one batch; each event in a batch of its own; cut at 20 random places, from a printed seed.
+- Do: the story in one batch; each event in a batch of its own; cut at 20 random places, five times, from a printed seed.
 - Expect: SAME for all three.
-- Rows: a story with a gap in its numbers, so that the store asks again; one in which the chat is deleted half way; one whose permission is asked and answered inside the batch.
+- Rows: a story with a gap in its numbers, so that the store asks again; one in which the chat is deleted half way; one in which the connection is lost and comes back.
 
 **U4-107 A change made while the page is told** [M]
 - Setup: a listener that changes the store when it is told.
@@ -39,7 +41,7 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 
 **U4-108 What a screen reader hears** [C]
 - Rows, each in one batch: an error comes and goes again; an error comes and stays; a permission is asked; one is asked and answered.
-- Expect: what the live region says after the batch is what it says after the same events one by one. An error that is gone at the end isn't spoken as if it were still there.
+- Expect: what the live region says after the batch is what it says after the same events one by one. The one difference is an error that is gone at the end: it isn't spoken, since it was never on the screen. No message of the daemon's makes an error come and go today, so the test puts it there by hand.
 
 ## A new row copies little (SP7b)
 
@@ -53,7 +55,7 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 
 **U4-111 A task that ends far from its start** [M]
 - Setup: a task's own rows, then 70 rows, then its end.
-- Expect: the end is drawn once, with its result. What the end marks as settled further back is marked. Rows: started at row 1; at 63; at 64; at 65.
+- Expect: the end is drawn once, with its result. What the end marks as settled further back is marked. Rows: 1, 62, 63, 64 and 65 rows before it. And a review card 70 answers below its task still shows that task's failed runs.
 
 **U4-112 An earlier view stays as it was** [M]
 - Do: keep the view at 10, 64 and 130 rows. Then add rows, and change old ones.
@@ -65,6 +67,7 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 - Setup: five projects with chats, the first one's chat open.
 - Do: click a chat of the third.
 - Expect: the first and the third group are drawn again, and the other three aren't. A click on another chat of the same project draws that group alone.
+- Rows: the chat clicked has a finished dot, which goes; news of one chat, which draws its own group.
 
 **U4-114 The open mark moves** [C]
 - Expect: exactly one row is marked as open, in the right group, after a click in another group, in the same group, and after Ctrl+J.
@@ -75,7 +78,7 @@ Purpose: the page got faster by telling, copying and drawing less. A person must
 - Expect: only the second is open. Esc closes it, and the focus is on its button.
 
 **U4-116 What must still show without a click** [C]
-- Rows: a minute passes, and the times change in every group; a chat in another group finishes, and its dot shows; it waits for the person, and that shows; the connection is lost, and what it disables is disabled in every group, and enabled once it is back; a chat in a group that isn't open gets a new name; a second group is folded and opened; a chat is added to another group and one is deleted.
+- Rows: a minute passes, and the times change in every group; a chat in another group finishes, and its dot shows; it waits for the person, and that shows; the connection is lost, and what it disables is disabled in every group, and enabled once it is back; a chat in a group that isn't open gets a new name; a second group is folded and opened; a chat is added to another group and one is deleted; Settings and Memory of another project are opened, and their buttons are marked.
 - Expect: each shows in the group it concerns, at once.
 
 ## The script (SP3 to SP5)
