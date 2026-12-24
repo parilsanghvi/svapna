@@ -375,6 +375,21 @@ async fn ao10_preparing() {
     silent(&d, &chat, Some(&clone), &t);
 }
 
+/// T-AO-10b: a clone that failed or is damaged says nothing about changes, so the task stays open.
+#[tokio::test]
+async fn ao10b_failed_or_damaged() {
+    let w = world("ao10b");
+    let d = start(&w, "p25-ao10b", &Opts::default());
+    let mut c = d.client().await;
+    for state in [WorkspaceState::Failed, WorkspaceState::Damaged] {
+        let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
+        force_state(&d, &chat, state);
+        d.tt.push(say(ANSWER));
+        let t = task_of(&go(&d, &mut c, &chat).await);
+        waits(&d, &mut c, &chat, &t, &format!("{state:?}")).await;
+    }
+}
+
 /// T-AO-11: a tree that can't be taken leaves the task open with no error; the next answer closes it.
 #[tokio::test]
 async fn ao11_no_tree() {

@@ -438,8 +438,10 @@ async fn ao26_a_silent_close() {
     }
     let bare = |v: &Value| {
         let mut v = v.clone();
-        for d in v["declared"].as_array_mut().expect("the declared") {
-            d.as_object_mut().expect("one").remove("at");
+        for list in ["declared", "opened"] {
+            for d in v[list].as_array_mut().expect(list) {
+                d.as_object_mut().expect("one").remove("at");
+            }
         }
         v
     };
