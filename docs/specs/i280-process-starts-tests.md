@@ -49,8 +49,10 @@ Test agent, 24 Dec 2026. Written from [i280-process-starts.md](i280-process-star
 
 **PS-T7 A full job refuses the start and nothing runs**
 - Covers: PS4. [U], since only winsys itself can choose the job list of a `JobCommand`.
-- Setup: a job limited to one process that already holds one. The start goes through the same creation call with that job in the list. Rows: a. the command's job is full; b. the agent job is full; c. the full job alone.
-- Expected: the caller gets an error. No new process with the child's unique name exists straight after, nor 1 s later, and its marker file was not written, so the program ran no instruction. Repeating it 50 times leaves this process's handle count about where it was.
+- Setup: a job limited to one process that already holds one. The start goes through the same creation call with that job in the list. Rows: a. the command's job is full, inside an agent job with room; b. the agent job is full; c. the full job alone; d. (added after reading the code) the full job can't go inside the other job of the list, because the process in it isn't in that one.
+- Expected: the caller gets an error: not enough quota in a to c, access denied in d. Straight after it, every process with the child's unique name that is still listed, apart from the one that fills the job, already has an exit code. Within 10 s none of them is listed any more and the job that isn't full is empty; the test looks again every few milliseconds and goes on as soon as that holds. 1 s after the last row none has turned up. Repeating the start 50 times leaves this process's handle count about where it was, and what those starts left ends the same way. The marker file was never written, so the program ran no instruction.
+- A listed process that is gone when the test opens it (error 87) counts as ended.
+- The process that fills the job may have a console host beside it there, so the test checks that this process is in the job, not how many are.
 
 **PS-T8 Nothing is created suspended or resumed**
 - Covers: PS3. [S]

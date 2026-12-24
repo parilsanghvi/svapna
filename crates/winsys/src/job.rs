@@ -256,8 +256,13 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
+    use windows_sys::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_QUOTA, STILL_ACTIVE,
+    };
     use windows_sys::Win32::System::JobObjects::JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetExitCodeProcess, GetProcessHandleCount,
+    };
 
     use super::*;
 
@@ -286,12 +291,60 @@ mod tests {
             cmd
         }
 
-        fn running(&self) -> usize {
+        /// The processes with the child's name that Windows lists, those that are ending included.
+        fn listed(&self) -> Vec<u32> {
             crate::launch::process_exe_names()
                 .expect("snapshot")
-                .iter()
+                .into_iter()
                 .filter(|(_, name)| name.eq_ignore_ascii_case(&self.name))
-                .count()
+                .map(|(pid, _)| pid)
+                .collect()
+        }
+
+        fn listed_besides(&self, waiting: u32) -> Vec<u32> {
+            let mut pids = self.listed();
+            pids.retain(|&pid| pid != waiting);
+            pids
+        }
+
+        /// Whether `pid` is a process with the child's name that has no exit code yet.
+        fn alive(&self, pid: u32) -> bool {
+            // SAFETY: plain call; a null return is checked.
+            let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+            if raw.is_null() {
+                let error = io::Error::last_os_error();
+                let gone = i32::try_from(ERROR_INVALID_PARAMETER).ok();
+                assert_eq!(error.raw_os_error(), gone, "open process {pid}: {error}");
+                return false;
+            }
+            // SAFETY: `raw` is a valid process handle we own.
+            let process = unsafe { OwnedHandle::from_raw_handle(raw) };
+            let mut code = 0u32;
+            // SAFETY: valid handle and out pointer.
+            let ok = unsafe { GetExitCodeProcess(process.as_raw_handle(), &raw mut code) };
+            assert_ne!(ok, 0, "exit code of process {pid}");
+            // Listed again because the pid may have passed to another program before it was opened.
+            i32::try_from(code) == Ok(STILL_ACTIVE) && self.listed().contains(&pid)
+        }
+
+        /// Straight after a refused start: whatever is still listed has ended, and soon nothing is left (PS4).
+        fn assert_refused_ones_end(&self, waiting: u32, free: &KillOnCloseJob, row: &str) {
+            let mut alive = self.listed_besides(waiting);
+            alive.retain(|&pid| self.alive(pid));
+            assert!(alive.is_empty(), "{row}: left alive: {alive:?}");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let listed = self.listed_besides(waiting);
+                let in_job = free.active_processes().expect("count");
+                if listed.is_empty() && in_job == 0 {
+                    return;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "{row}: after 10 s still listed: {listed:?}, {in_job} in the free job"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 
@@ -337,49 +390,67 @@ mod tests {
         count
     }
 
-    /// PS-T7: a job that is full, the command's own or the agent job around it, refuses the start, and the program never runs (PS4).
+    /// PS-T7: a job that is full, the command's own or the agent job around it, or that can't be nested refuses the start, and the program never runs (PS4).
     #[test]
     fn ps_t7_full_job_refuses_the_start() {
         let lab = Lab::new();
+        let agent = KillOnCloseJob::new().expect("job");
         let full = one_process_job();
         // A `set /p` on an open pipe waits until its job ends it.
         let mut occupant = lab.command("set /p x=");
         occupant.stdin(crate::command::Stdio::Piped);
         let occupied = occupant
-            .start(&[&full])
+            .start(&[&agent, &full])
             .expect("the first process fits the job");
-        assert_eq!(full.active_processes().expect("count"), 1);
-        assert_eq!(lab.running(), 1);
+        let waiting = occupied.id();
+        // Its console host may join the job too, so the count can be 1 or 2.
+        assert!(full.contains_live_process(waiting).expect("waiting"));
+        assert_eq!(lab.listed(), [waiting]);
 
         let marker = lab.dir.join("ran.txt");
         let cmd = lab.command("echo ran>ran.txt");
         let free = KillOnCloseJob::new().expect("job");
-        for (row, jobs) in [
-            ("a the command's job is full", [&free, &full]),
-            ("b the agent job is full", [&full, &free]),
-            ("the full job alone", [&full, &full]),
-        ] {
-            let jobs = if row.starts_with("the") {
-                &jobs[..1]
-            } else {
-                &jobs[..]
-            };
-            assert!(cmd.start(jobs).is_err(), "{row}: started");
-            assert_eq!(lab.running(), 1, "{row}: a process is left");
-            assert_eq!(free.active_processes().expect("count"), 0, "{row}");
+        let rows: [(&str, &[&KillOnCloseJob], u32); 4] = [
+            (
+                "a the command's job is full",
+                &[&agent, &full],
+                ERROR_NOT_ENOUGH_QUOTA,
+            ),
+            (
+                "b the agent job is full",
+                &[&full, &free],
+                ERROR_NOT_ENOUGH_QUOTA,
+            ),
+            ("c the full job alone", &[&full], ERROR_NOT_ENOUGH_QUOTA),
+            (
+                "d the second job can't go inside the first",
+                &[&free, &full],
+                ERROR_ACCESS_DENIED,
+            ),
+        ];
+        for (row, jobs, reason) in rows {
+            let error = cmd.start(jobs).expect_err(row);
+            lab.assert_refused_ones_end(waiting, &free, row);
+            assert_eq!(
+                error.raw_os_error(),
+                i32::try_from(reason).ok(),
+                "{row}: {error}"
+            );
         }
         std::thread::sleep(Duration::from_secs(1));
-        assert_eq!(lab.running(), 1, "a process turned up later");
+        assert_eq!(lab.listed(), [waiting], "a process turned up later");
         assert!(!marker.exists(), "the refused program ran");
 
         let steady = (0..5).any(|_| {
             let before = handles();
-            for _ in 0..50 {
-                assert!(cmd.start(&[&free, &full]).is_err());
+            for (row, jobs, _) in rows.iter().cycle().take(50) {
+                assert!(cmd.start(jobs).is_err(), "{row}: started");
             }
             handles() < before + 25
         });
         assert!(steady, "failed starts leave handles open");
+        lab.assert_refused_ones_end(waiting, &free, "many refused starts");
+        assert!(!marker.exists(), "one of many refused programs ran");
 
         drop(full);
         drop(occupied);

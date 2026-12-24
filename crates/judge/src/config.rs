@@ -5,7 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use svapna_provider::gemini::model::{DECISION_MODEL, is_valid_model_name};
 
-/// `models.judgeLight`'s default (R1); provisional until A5.
+/// `models.judgeLight`'s default (R1), measured by A5.
 pub const DEFAULT_JUDGE_LIGHT: &str = DECISION_MODEL;
 /// `models.judgeStrong`'s default (R1, Z5), fixed rather than following `models.wake`.
 pub const DEFAULT_JUDGE_STRONG: &str = "gemini-helium";

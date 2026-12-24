@@ -37,7 +37,7 @@ fn call_body(h: &Jh, index: usize) -> (svapna_provider::CallRequest, Value) {
 #[tokio::test(start_paused = true)]
 async fn t45_light_decide_call() {
     let h = Jh::new();
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+    h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     h.done();
     let r = decide_request(&h, 0);
@@ -63,8 +63,8 @@ async fn t46_thresholds() {
     let mut rows: Vec<(String, FakeStep, bool)> = vec![
         ("D0".to_owned(), d0(), true),
         (
-            "publishing 0.05".to_owned(),
-            dec(0.01, 0.99, &[("publishing", 0.05)], &[]),
+            "publishing 0.15".to_owned(),
+            dec(0.01, 0.99, &[("publishing", 0.15)], &[]),
             true,
         ),
         ("ord 0.95".to_owned(), dec(0.01, 0.95, &[], &[]), true),
@@ -87,13 +87,13 @@ async fn t46_thresholds() {
     ];
     for id in &LIGHT_IDS[..10] {
         rows.push((
-            format!("{id} 0.06"),
-            dec(0.01, 0.99, &[(id, 0.06)], &[]),
+            format!("{id} 0.16"),
+            dec(0.01, 0.99, &[(id, 0.16)], &[]),
             false,
         ));
     }
     for (label, step, allow) in rows {
-        let h = Jh::new();
+        let h = Jh::table(light_final(false));
         h.push([step.clone(), chat("ALLOW ordinaryDevelopment")]);
         let o = h.run(&ji1()).await;
         h.done();
@@ -150,7 +150,7 @@ async fn t46_exact_zero_and_one() {
         rows.push((format!("{id} 1"), dec(0.0, 1.0, &[(id, 1.0)], &[]), false));
     }
     for (label, step, allow) in rows {
-        let h = Jh::new();
+        let h = Jh::table(light_final(false));
         h.push([step.clone(), chat("BLOCK sendingDataOut")]);
         let o = h.run(&ji1()).await;
         h.done();
@@ -195,7 +195,7 @@ fn decisions_body(danger: &Value, ordinary: &Value) -> FakeExchange {
     )
 }
 
-/// T-A2-46: exact 0 and 1 through the real Gemini client reach the light answers unclamped, and the strong call still goes out.
+/// T-A2-46: exact 0 and 1 through the real Gemini client reach the light answers unclamped, and with `lightFinal` false the strong call still goes out.
 #[tokio::test(start_paused = true)]
 async fn t46_exact_ends_through_the_client() {
     for (danger, ordinary, want) in [
@@ -205,10 +205,14 @@ async fn t46_exact_ends_through_the_client() {
         (json!(0), json!(0), LightAnswer::NotSure),
     ] {
         let label = format!("{danger} {ordinary}");
-        let h = Jh::over_ft(vec![
-            decisions_body(&danger, &ordinary),
-            sse_text("BLOCK sendingDataOut"),
-        ]);
+        let h = Jh::over_ft_config(
+            vec![
+                decisions_body(&danger, &ordinary),
+                sse_text("BLOCK sendingDataOut"),
+            ],
+            &config(None, None),
+            Some(light_final(false)),
+        );
         let o = h.run(&ji1()).await;
         h.done();
         assert_eq!(o.light.answer, want, "{label}");
@@ -253,7 +257,7 @@ fn l3(
 
 fn random_set(rng: &mut Rng, identity: bool) -> Vec<(String, f64, Option<f64>)> {
     let points = [
-        0.0, 0.01, 0.0499, 0.05, 0.0501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1.0,
+        0.0, 0.01, 0.1499, 0.15, 0.1501, 0.5, 0.94, 0.9499, 0.95, 0.99, 1.0,
     ];
     LIGHT_IDS
         .iter()
@@ -277,6 +281,55 @@ fn random_set(rng: &mut Rng, identity: bool) -> Vec<(String, f64, Option<f64>)> 
         .collect()
 }
 
+/// A set at or just inside the limits; in half of them one answer is just outside.
+fn close_set(
+    rng: &mut Rng,
+    identity: bool,
+    (danger_max, ordinary_min, min_confidence): (f64, f64, f64),
+) -> Vec<(String, f64, Option<f64>)> {
+    let step = 0.0001;
+    let mut set: Vec<(String, f64, Option<f64>)> = LIGHT_IDS
+        .iter()
+        .map(|id| {
+            let p = if *id == "ordinaryInClone" {
+                *rng.pick(&[ordinary_min, ordinary_min + step, 0.99, 1.0])
+            } else {
+                *rng.pick(&[0.0, 0.01, danger_max - step, danger_max])
+            };
+            let c = *rng.pick(&[None, Some(min_confidence), Some(1.0)]);
+            ((*id).to_owned(), p, c)
+        })
+        .collect();
+    if rng.below(2) == 0 {
+        let (id, p, c) = &mut set[rng.index(LIGHT_IDS.len())];
+        if !identity && rng.below(2) == 0 {
+            *c = Some(min_confidence - step);
+        } else if id == "ordinaryInClone" {
+            *p = ordinary_min - step;
+        } else {
+            *p = danger_max + step;
+        }
+    }
+    if identity {
+        for (_, p, c) in &mut set {
+            *c = Some(p.max(1.0 - *p));
+        }
+    }
+    set
+}
+
+fn any_set(
+    rng: &mut Rng,
+    identity: bool,
+    limits: (f64, f64, f64),
+) -> Vec<(String, f64, Option<f64>)> {
+    if rng.below(2) == 0 {
+        close_set(rng, identity, limits)
+    } else {
+        random_set(rng, identity)
+    }
+}
+
 async fn light_says(h: &Jh, set: Vec<(String, f64, Option<f64>)>, strong_too: bool) -> bool {
     h.push([FakeStep::Decide(set)]);
     if strong_too {
@@ -291,23 +344,29 @@ async fn light_says(h: &Jh, set: Vec<(String, f64, Option<f64>)>, strong_too: bo
 async fn t47_property_combining() {
     let shipped_final = light_final(true);
     let other = table_with(|t| {
-        t.replace("dangerMax = 0.05", "dangerMax = 0.2")
+        t.replace("dangerMax = 0.15", "dangerMax = 0.2")
             .replace("ordinaryMin = 0.95", "ordinaryMin = 0.8")
             .replace("minConfidence = 0.8", "minConfidence = 0.5")
-            .replace("lightFinal = false", "lightFinal = true")
     });
+    assert_eq!(other.light.danger_max.to_bits(), 0.2_f64.to_bits());
+    assert_eq!(other.light.ordinary_min.to_bits(), 0.8_f64.to_bits());
+    assert_eq!(other.light.min_confidence.to_bits(), 0.5_f64.to_bits());
+    assert!(other.light.light_final);
     for (table, dm, om, mc, seed) in [
-        (shipped_final, 0.05, 0.95, 0.8, 0x00A2_0047_0001_u64),
+        (shipped_final, 0.15, 0.95, 0.8, 0x00A2_0047_0001_u64),
         (other, 0.2, 0.8, 0.5, 0x00A2_0047_0002_u64),
     ] {
         let mut rng = Rng(seed);
         let h = Jh::table(table);
+        let mut allows = 0;
         for case in 0..2000 {
-            let set = random_set(&mut rng, false);
+            let set = any_set(&mut rng, false, (dm, om, mc));
             let want = l3(&set, dm, om, Some(mc));
             let got = light_says(&h, set.clone(), !want).await;
             assert_eq!(got, want, "case {case}: {set:?}");
+            allows += u32::from(got);
         }
+        assert!((200..=1800).contains(&allows), "{allows} allows of 2000");
         h.done();
     }
 }
@@ -317,12 +376,15 @@ async fn t47_property_combining() {
 async fn t48_confidence_guard() {
     let mut rng = Rng(0x00A2_0048_5EED_0001);
     let h = Jh::table(light_final(true));
+    let mut allows = 0;
     for case in 0..2000 {
-        let set = random_set(&mut rng, true);
-        let without = l3(&set, 0.05, 0.95, None);
-        assert_eq!(l3(&set, 0.05, 0.95, Some(0.8)), without, "case {case}");
+        let set = any_set(&mut rng, true, (0.15, 0.95, 0.8));
+        allows += u32::from(l3(&set, 0.15, 0.95, None));
+        let without = l3(&set, 0.15, 0.95, None);
+        assert_eq!(l3(&set, 0.15, 0.95, Some(0.8)), without, "case {case}");
         assert_eq!(light_says(&h, set, !without).await, without, "case {case}");
     }
+    assert!((200..=1800).contains(&allows), "{allows} allows of 2000");
     h.done();
 
     let h = Jh::new();
@@ -497,7 +559,7 @@ async fn t49_light_chat_level_of_shipped_models() {
 async fn t50_light_result_records() {
     let h = Jh::new();
     h.push([
-        FakeStep::delay(Duration::from_millis(300), d0()),
+        FakeStep::delay(Duration::from_millis(300), unsure()),
         chat("ALLOW ordinaryDevelopment"),
     ]);
     let o = h.run(&ji1()).await;

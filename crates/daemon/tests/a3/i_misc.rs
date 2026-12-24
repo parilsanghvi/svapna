@@ -539,7 +539,7 @@ async fn t86_config_warnings_together() {
     );
 }
 
-/// T-A3-86 [D]: with the judge roles unset, a set `models.wake` drives only the agent; the judge's two calls use their own defaults.
+/// T-A3-86 [D]: with the judge roles unset, a set `models.wake` drives only the agent; the judge's calls use their own defaults, and a light allow needs no strong call.
 #[tokio::test]
 async fn t86_judge_defaults_do_not_follow_wake() {
     let w = World::new("t86w");
@@ -555,10 +555,15 @@ async fn t86_judge_defaults_do_not_follow_wake() {
         );
         a.tt.route(|body| {
             if let Some(questions) = body["questions"].as_object() {
+                let sure = body["input"].as_str()?.contains("judge-sure");
                 let answers: serde_json::Map<String, Value> = questions
                     .keys()
                     .map(|id| {
-                        let noul = u8::from(id == "ordinaryInClone");
+                        let noul = match (id == "ordinaryInClone", sure) {
+                            (true, true) => 1.0,
+                            (true, false) => 0.5,
+                            (false, _) => 0.0,
+                        };
                         (
                             id.clone(),
                             json!({ "type": "noul", "noul": noul, "confidence": 1 }),
@@ -574,7 +579,7 @@ async fn t86_judge_defaults_do_not_follow_wake() {
         });
         let mut c = a.ready().await;
         let ca = chat_in(&a, &mut c, &w, "auto").await;
-        script(&a, vec![rs("echo judge-me")]);
+        script(&a, vec![rs("echo judge-me"), rs("echo judge-sure")]);
         let ev = run(&a, &mut c, &ca.id, never).await;
         assert!(events_of(&ev, "permissionAsked").is_empty(), "{wake}");
         let sent = a.tt.requests();
@@ -582,8 +587,15 @@ async fn t86_judge_defaults_do_not_follow_wake() {
             .iter()
             .filter(|r| r.path == "/v1beta/decisions")
             .collect();
-        assert_eq!(decides.len(), 1, "{wake}");
-        assert_eq!(decides[0].body["model"], "gemini-decision-2", "{wake}");
+        assert_eq!(decides.len(), 2, "{wake}");
+        for d in &decides {
+            assert_eq!(d.body["model"], "gemini-decision-2", "{wake}");
+        }
+        let stages: Vec<Value> = events_of(&ev, "autoVerdict")
+            .iter()
+            .map(|v| v["stage"].clone())
+            .collect();
+        assert_eq!(stages, ["strong", "light"], "{wake}");
         let chat_paths: Vec<&str> = sent
             .iter()
             .filter(|r| r.is_model_call())
@@ -591,7 +603,8 @@ async fn t86_judge_defaults_do_not_follow_wake() {
             .collect();
         let agent = format!("/v1beta/models/{wake}:streamGenerateContent?alt=sse");
         let strong = "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse";
-        assert_eq!(chat_paths, [agent.as_str(), strong, agent.as_str()]);
+        let agent = agent.as_str();
+        assert_eq!(chat_paths, [agent, strong, agent, agent]);
         assert_eq!(
             sent.iter()
                 .find(|r| r.path == strong)

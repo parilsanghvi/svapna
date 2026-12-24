@@ -86,7 +86,7 @@ fn t01_lab_on_target_drive() {
     }
 }
 
-/// T-A3-04 and T-A3-89 [S]: the notice and release constants, in Rust and the generated TypeScript; `lightFinal` stays false.
+/// T-A3-04 and T-A3-89 [S]: the notice and release constants, in Rust and the generated TypeScript; the shipped `lightFinal` is true.
 #[test]
 fn t04_constants() {
     const _: u32 = svapna_protocol::AUTO_NOTICE_VERSION;
@@ -102,9 +102,9 @@ fn t04_constants() {
         "{ts}"
     );
     assert!(ts.contains("export const AUTO_RELEASED = true;"), "{ts}");
-    assert!(!svapna_judge::ClassTable::shipped().light.light_final);
+    assert!(svapna_judge::ClassTable::shipped().light.light_final);
     let toml = read("crates/judge/data/classes.toml");
-    assert!(toml.contains("lightFinal = false"), "classes.toml");
+    assert!(toml.contains("lightFinal = true"), "classes.toml");
 }
 
 /// T-A3-89 [S]: no A3 test target builds a live transport; every judge is the fake judge or the real one over the fake provider.

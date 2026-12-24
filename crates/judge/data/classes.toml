@@ -1,11 +1,11 @@
 # The judge's class table (A2 T1 to T4): raise version on every change; name, meaning and examples follow auto-mode.md "Classes of harm".
-version = 1
+version = 2
 
 [light]
-dangerMax = 0.05
+dangerMax = 0.15
 ordinaryMin = 0.95
 minConfidence = 0.8
-lightFinal = false
+lightFinal = true
 ordinaryQuestion = "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?"
 
 [[class]]
