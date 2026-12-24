@@ -1171,9 +1171,9 @@ impl Store {
         }
     }
 
-    /// What stays known of the chat, from its files alone; one with neither file counts as deleted, and `None` means its folder is gone (V2.5 D2 R1, R2).
+    /// What stays known of the chat, from its files alone; one with none of them counts as deleted, and `None` means its folder is gone (V2.5 D2 R1, R2).
     /// # Errors
-    /// Fails if a file that says it can't be read.
+    /// Fails if a file that says it can't be read, or there are messages without a `meta.json`.
     pub fn chat_origin(&self, id: &ChatId) -> Result<Option<ChatOrigin>, StoreError> {
         let deleted_file = deleted_path(self.root(), id);
         if let Some(bytes) = fsx::read_file(&deleted_file)? {
@@ -1191,6 +1191,13 @@ impl Store {
                 onboarding: meta.kind == ChatKind::Onboarding,
                 deleted: false,
             }));
+        }
+        let messages = messages_path(self.root(), id);
+        if messages
+            .try_exists()
+            .map_err(|e| StoreError::io(&messages, e))?
+        {
+            return Err(StoreError::damaged(meta_path(self.root(), id), "missing"));
         }
         let dir = chat_dir(self.root(), id);
         match fs::symlink_metadata(&dir) {
