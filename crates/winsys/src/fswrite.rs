@@ -9,10 +9,10 @@ use std::ptr;
 use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Storage::FileSystem::{
     CREATE_NEW, CreateFileW, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS,
-    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_READ_ATTRIBUTES,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo,
-    MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW, OPEN_ALWAYS, OPEN_EXISTING,
-    ReplaceFileW, SetFileInformationByHandle,
+    FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_LIST_DIRECTORY,
+    FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FileDispositionInfo, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    OPEN_ALWAYS, OPEN_EXISTING, ReplaceFileW, SetFileInformationByHandle,
 };
 
 use crate::fsinfo::{self, EntryInfo};
@@ -55,6 +55,9 @@ pub fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Reading the list is what makes Windows check sharing: an open for attributes alone holds nothing.
+const HOLD_ACCESS: u32 = FILE_READ_ATTRIBUTES | FILE_LIST_DIRECTORY;
+
 /// A folder held open without delete sharing, so it can't be renamed, deleted or swapped for a link while held.
 #[derive(Debug)]
 pub struct HeldFolder {
@@ -92,7 +95,7 @@ fn create_here(path: &Path, access: u32, share: u32, disposition: u32) -> io::Re
 pub fn hold_folder_here(path: &Path) -> io::Result<HeldFolder> {
     let handle = create_here(
         path,
-        FILE_READ_ATTRIBUTES,
+        HOLD_ACCESS,
         FILE_SHARE_READ | FILE_SHARE_WRITE,
         OPEN_EXISTING,
     )?;
@@ -213,7 +216,7 @@ pub fn hold_folder(path: &Path) -> io::Result<HeldFolder> {
     let handle: HANDLE = unsafe {
         CreateFileW(
             name.as_ptr(),
-            FILE_READ_ATTRIBUTES,
+            HOLD_ACCESS,
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             ptr::null(),
             OPEN_EXISTING,
