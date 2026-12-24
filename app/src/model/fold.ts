@@ -272,19 +272,15 @@ function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
     row.checks !== "ran" &&
     row.flags.length === 0 &&
     row.bringBack === null &&
-    closingOf(rows, end) === null &&
-    rows.slice(taskStart(rows, end), end).some((r) => r.kind === "text")
+    answerOf(rows, end).answered
   );
 }
 
-function closingOf(
+// TC1: the task's finish_task call, and whether the model wrote text after its last other tool call.
+function answerOf(
   rows: Row[],
   end: number,
-): { text: string; at?: string } | null {
-  const divider = rows[end];
-  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
-    return null;
-  }
+): { finish: ToolRow | null; answered: boolean } {
   const start = taskStart(rows, end);
   let finish: ToolRow | null = null;
   let answered = false;
@@ -300,6 +296,18 @@ function closingOf(
       answered = true;
     }
   }
+  return { finish, answered };
+}
+
+function closingOf(
+  rows: Row[],
+  end: number,
+): { text: string; at?: string } | null {
+  const divider = rows[end];
+  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
+    return null;
+  }
+  const { finish, answered } = answerOf(rows, end);
   const summary = finish?.args.summary;
   return finish !== null && !answered && typeof summary === "string"
     ? { text: summary, ...atOf(finish) }
@@ -342,6 +350,9 @@ export function displayRows(
         }
       }
       out.push(plain(row, false, afterAnswer && row.kind === "user"));
+      if (row.kind === "user" || row.kind === "taskDiscarded") {
+        afterAnswer = false;
+      }
       i += 1;
       continue;
     }
