@@ -25,6 +25,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
 - **BC7 The same command locally.** `node scripts/tests/ui-checks.mjs` runs the same checks, for one state (`--only`) or all.
 - **BC8 Nothing moves by chance.** Checks run with reduced motion, where no animation may run, and with the date fixed while timers go on. For UI-3 IC4, one run has motion on: nothing animates after a 200-turn chat opens or scrolls, a live card's button works in its first frame, and the chat holds still while a fold opens. No rule depends on a text's exact width.
+- **BC9 The feature checks.** `ui-shots.mjs`, about 350 checks of single features, runs in the same daily run and fails it (Paril, 24 Dec). It builds and serves the preview itself. A page that crashed or never loaded is tried once more, alone, and named in the summary; a check that found a fault is not tried again.
 
 ## Accessibility checks (AC): #251
 
