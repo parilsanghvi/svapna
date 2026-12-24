@@ -136,6 +136,8 @@ $noDeps = @('audit', 'licences', 'deny')
 
 Write-Host "==> ci modes harness: cloning $repoRoot into $WorkRoot"
 $c = New-ScratchClone $WorkRoot 'modes'
+# Replayed older trees do not ignore scripts/node_modules, which the branch's pnpm step fills.
+Add-Utf8 (Join-Path $c '.git/info/exclude') "`n/scripts/node_modules/`n"
 # Uncommitted test changes are what static.ps1 runs; product code stays as committed.
 Copy-Item -Path (Join-Path $repoRoot 'scripts/tests/*') -Destination (Join-Path $c 'scripts/tests') -Force
 if ((Invoke-Git $c @('status', '--porcelain')).Text.Trim()) { Save-Seed $c 'tests: working-tree copy of scripts/tests' }
@@ -1212,7 +1214,7 @@ if (Select-Case 'T-P1.0-349') {
 }
 
 if (Select-Case 'T-P1.0-350') {
-    Test-Case 'T-P1.0-350' 'PR 160''s dependency part on 796718e: the root manifest is members only, the lock change selects judge alone, judge runs whole with provider a2 and p1_3, devtools and cargo deny; not everything, no app build (C24.19, C24.18, C24.20, C24.21, Q42)' {
+    Test-Case 'T-P1.0-350' 'PR 160''s dependency part on 796718e: the root manifest is members only, the lock change selects judge alone, judge runs whole with provider a2 and p1_3 and the static scans the tree has, devtools and cargo deny; not everything, no app build (C24.19, C24.18, C24.20, C24.21, Q42)' {
         if (-not $ShimBuilds) { 'needs -ShimBuilds: the 796718e tree is not built for real'; return }
         $miss = @(Test-Commits @('796718e', '25de9c2'))
         if ($miss.Count) { $miss; return }
@@ -1239,8 +1241,11 @@ if (Select-Case 'T-P1.0-350') {
             $pairs = Get-RunList $r
             if ($null -eq $pairs) { "no 'cargo test --no-run (...)' run list in the output: $(Get-Tail $r.Text 12)"; return }
             $pairs = @($pairs)
-            $crates = @($pairs | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique)
-            if (($crates -join ',') -cne 'svapna-judge,svapna-policy,svapna-provider') { "the runs are '$($pairs -join ', ')', expected judge whole, provider a2 and p1_3 and policy a1" }
+            # C24.26: the changed .rs files also run the static scans the replayed tree has.
+            $scanPairs = @((Get-CloneList $c 'staticScans').Keys)
+            foreach ($t in $scanPairs) { if ($pairs -cnotcontains $t) { "the static scan $t does not run" } }
+            $crates = @($pairs | Where-Object { $scanPairs -cnotcontains $_ } | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique)
+            if (($crates -join ',') -cne 'svapna-judge,svapna-policy,svapna-provider') { "the runs are '$($pairs -join ', ')', expected judge whole, provider a2 and p1_3, policy a1 and the static scans" }
             foreach ($t in @('svapna-provider/a2', 'svapna-provider/p1_3', 'svapna-policy/a1')) { if ($pairs -cnotcontains $t) { "$t does not run" } }
             if (@($pairs | Where-Object { $_.StartsWith('svapna-provider/') -and @('svapna-provider/a2', 'svapna-provider/p1_3') -cnotcontains $_ }).Count) { 'provider runs more than its scanners' }
             $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
