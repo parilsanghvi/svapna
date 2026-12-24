@@ -33,7 +33,7 @@ async fn t28_the_next_task() {
         assert_eq!(finished["filesChanged"], json!(1), "{finished}");
         assert!(!finished.to_string().contains(APP), "{finished}");
         assert!(!l.gate_of(&t2).to_string().contains("agentCommitsFolded"));
-        assert!(l.cards().is_empty());
+        assert_eq!(l.cards(), Vec::<Value>::new());
         let event = l.recs("taskBroughtBack").pop().expect("brought back");
         assert_eq!(event["paths"], json!([UTIL]));
         assert_eq!(l.text(APP).as_deref(), Some("mine\n"));
@@ -125,7 +125,7 @@ async fn t33_told_once() {
         taken(&format!("\"{odd}\", \"{APP}\", \"{UTIL}\" (deleted)")),
         unseen(&format!("\"{OWN}\""))
     );
-    assert_eq!(notes(&l), [note.clone()]);
+    assert_eq!(notes(&l), std::slice::from_ref(&note));
     let kinds: Vec<String> = l.messages().iter().map(|r| word(&r["type"])).collect();
     let end = &kinds[kinds.len() - 2..];
     assert_eq!(end, ["taskBroughtBack", "harnessNote"]);

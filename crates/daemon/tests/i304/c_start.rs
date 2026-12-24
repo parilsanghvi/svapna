@@ -168,7 +168,7 @@ async fn t42_an_old_record() {
         .await;
     assert_eq!(l.brought(), [vec![t1]]);
     assert_eq!(l.recs("taskBroughtBack").len(), 1);
-    assert!(notes(&l).is_empty());
+    assert_eq!(notes(&l), Vec::<String>::new());
     assert_eq!(l.snap(), snap);
     l.audit().await;
 }

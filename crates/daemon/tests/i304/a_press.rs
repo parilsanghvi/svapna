@@ -330,7 +330,7 @@ async fn t18_only_the_press_chooses() {
     assert_eq!(press(&l, &stale).await["result"]["reason"], "clash");
     let t4 = l.done(&[a("more.txt")]).await;
     assert_eq!(l.snap(), before);
-    assert!(backups(&l).is_empty());
+    assert_eq!(backups(&l), Vec::new());
     let held = l.recs("taskBringBackHeld");
     assert_eq!(
         held.last().expect("held")["reason"],
