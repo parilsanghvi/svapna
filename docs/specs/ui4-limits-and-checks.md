@@ -64,15 +64,17 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 
 ### SP1's baseline (24 Dec 2026)
 
-`ui-speed.ps1` on Paril's PC, which was about 40% busy with other work. The page is `app/preview/speed.html`: the 200-turn chat and 100 chats of 10 turns, each in a project of its own.
+`ui-speed.ps1` on Paril's PC. The page is `app/preview/speed.html`: the 200-turn chat and 100 chats of 10 turns, each in a project of its own. The first two columns were measured with the PC about 40% busy with other work, the last one with it about 20% busy, on the final code. Three runs each with the fix.
 
-| What | Limit | Before | With SP7's fix (three runs) |
-| --- | --- | --- | --- |
-| A typed character (95th percentile) | 50 ms | 17 ms | 19, 17, 27 ms |
-| Opening a tool line (95th percentile) | 100 ms | 29 ms | 30, 31, 28 ms |
-| Opening a review section (95th percentile) | 100 ms | 30 ms | 39, 40, 28 ms |
-| Going to a 10-turn chat (95th percentile) | 100 ms | **160 ms** | **117, 115, 113 ms** |
-| Opening a 200-turn chat (median) | 1 s | **2.1 s** | 0.23, 0.20, 0.23 s |
+| What | Limit | Before, busy PC | With SP7's fix, busy PC | With SP7's fix, quiet PC |
+| --- | --- | --- | --- | --- |
+| A typed character (95th percentile) | 50 ms | 17 ms | 19, 17, 27 ms | 18, 17, 17 ms |
+| Opening a tool line (95th percentile) | 100 ms | 29 ms | 30, 31, 28 ms | 23, 23, 23 ms |
+| Opening a review section (95th percentile) | 100 ms | 30 ms | 39, 40, 28 ms | 24, 23, 24 ms |
+| Going to a 10-turn chat (95th percentile) | 100 ms | **160 ms** | **117, 115, 113 ms** | 59, 59, 59 ms |
+| Opening a 200-turn chat (median) | 1 s | **2.1 s** | 0.23, 0.20, 0.23 s | 0.20, 0.20, 0.19 s |
+
+The limits hold on a quiet PC. With other work running, going to a 10-turn chat is still about 15 ms over.
 
 ### SP7's fix: what made the two slow ones slow
 
