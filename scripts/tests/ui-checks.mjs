@@ -134,7 +134,7 @@ export async function buildPreview(outDir) {
   });
 }
 
-async function serve(dir, policy) {
+export async function serve(dir, policy) {
   const root = resolve(dir) + sep;
   const server = createServer(async (req, res) => {
     const { pathname } = new URL(req.url, "http://127.0.0.1");

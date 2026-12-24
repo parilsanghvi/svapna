@@ -1,5 +1,6 @@
-// Screenshots of the UI audit's 14 states and O9's from the preview page, driven by ui-shots.ps1; Edge runs them, the engine WebView2 uses.
-import { mkdirSync } from "node:fs";
+// Checks and screenshots of the app's features on the preview page in Edge, the engine WebView2 uses: daily in CI, or through ui-shots.ps1 on demand.
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -16,6 +17,7 @@ import {
   foldStays,
   installSeen,
 } from "./ui-parts.mjs";
+import { appPolicy, buildPreview, serve } from "./ui-checks.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -23,6 +25,7 @@ const { values } = parseArgs({
     url: { type: "string" },
     out: { type: "string" },
     only: { type: "string", default: "" },
+    pages: { type: "string", default: "4" },
   },
 });
 
@@ -6850,85 +6853,129 @@ const SHOTS = [
 
 const only = values.only.split(",").filter((x) => x !== "");
 const { chromium } = await import(
-  pathToFileURL(join(values.playwright, "index.mjs")).href
+  values.playwright === undefined
+    ? "playwright-core"
+    : pathToFileURL(join(values.playwright, "index.mjs")).href
 );
-mkdirSync(values.out, { recursive: true });
+const site = values.url === undefined ? await ownSite() : undefined;
+const url = values.url ?? `http://127.0.0.1:${site.server.address().port}`;
+const out =
+  values.out ??
+  join(process.env.RUNNER_TEMP ?? tmpdir(), "svapna-ui-checks", "features");
+mkdirSync(out, { recursive: true });
 // Headless Edge hides scrollbars unless told not to; the app's window shows them.
 const browser = await chromium.launch({
   channel: "msedge",
   ignoreDefaultArgs: ["--hide-scrollbars"],
 });
-let failed = 0;
-let taken = 0;
-try {
-  for (const shot of SHOTS) {
-    if (only.length > 0 && !only.some((o) => shot.name.includes(o))) {
-      continue;
+async function ownSite() {
+  const dir = mkdtempSync(join(tmpdir(), "svapna-preview-"));
+  await buildPreview(dir);
+  return { dir, server: await serve(dir, await appPolicy()) };
+}
+
+const failures = [];
+
+async function take(shot) {
+  const context = await browser.newContext({
+    viewport: { width: shot.w, height: shot.h },
+    colorScheme: shot.scheme ?? "light",
+    forcedColors: shot.forcedColors ?? "none",
+    reducedMotion: shot.reducedMotion ?? "no-preference",
+    deviceScaleFactor: 1,
+    // Some checks read their own screenshot inside the page; ui-checks.mjs tests the policy.
+    bypassCSP: true,
+    locale: "en-GB",
+    timezoneId: "UTC",
+  });
+  const page = await context.newPage();
+  await page.addInitScript(installSeen);
+  await page.addInitScript(() => {
+    window.tokenColour = (name) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${name})`;
+      document.body.append(probe);
+      const { color } = getComputedStyle(probe);
+      probe.remove();
+      return color;
+    };
+  });
+  const errors = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
+      errors.push(m.text());
     }
-    const context = await browser.newContext({
-      viewport: { width: shot.w, height: shot.h },
-      colorScheme: shot.scheme ?? "light",
-      forcedColors: shot.forcedColors ?? "none",
-      reducedMotion: shot.reducedMotion ?? "no-preference",
-      deviceScaleFactor: 1,
-      locale: "en-GB",
-      timezoneId: "UTC",
-    });
-    const page = await context.newPage();
-    await page.addInitScript(installSeen);
-    await page.addInitScript(() => {
-      window.tokenColour = (name) => {
-        const probe = document.createElement("i");
-        probe.style.color = `var(${name})`;
-        document.body.append(probe);
-        const { color } = getComputedStyle(probe);
-        probe.remove();
-        return color;
-      };
-    });
-    const errors = [];
-    page.on("console", (m) => {
-      if (m.type() === "error" && !m.location().url.endsWith("/favicon.ico")) {
-        errors.push(m.text());
-      }
-    });
-    page.on("pageerror", (e) => errors.push(String(e)));
-    await page.goto(`${values.url}/preview/index.html?s=${shot.s}`);
-    await page.waitForTimeout(900);
-    if (shot.rootFont !== undefined) {
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = size;
-      }, shot.rootFont);
-      await page.waitForTimeout(200);
-    }
-    if (shot.act !== undefined) {
-      await shot.act(page);
-      await page.waitForTimeout(200);
-    }
-    if (shot.steps !== undefined) {
-      errors.push(...(await shot.steps(page)));
-    }
-    if (shot.check !== undefined) {
-      errors.push(...(await page.evaluate(shot.check, shot.arg)));
-    }
-    if (shot.look !== undefined) {
-      errors.push(...(await shot.look(page, shot.arg)));
-    }
-    const file = join(values.out, `${shot.name}.png`);
-    await page.screenshot({ path: file });
-    taken++;
-    if (errors.length > 0) {
-      failed++;
-      console.log(`FAIL ${shot.name}: ${errors.slice(0, 3).join(" | ")}`);
-    } else {
-      console.log(`SHOT ${file}`);
-    }
-    await context.close();
+  });
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(`${url}/preview/index.html?s=${shot.s}`);
+  await page.waitForTimeout(900);
+  if (shot.rootFont !== undefined) {
+    await page.evaluate((size) => {
+      document.documentElement.style.fontSize = size;
+    }, shot.rootFont);
+    await page.waitForTimeout(200);
   }
+  if (shot.act !== undefined) {
+    await shot.act(page);
+    await page.waitForTimeout(200);
+  }
+  if (shot.steps !== undefined) {
+    errors.push(...(await shot.steps(page)));
+  }
+  if (shot.check !== undefined) {
+    errors.push(...(await page.evaluate(shot.check, shot.arg)));
+  }
+  if (shot.look !== undefined) {
+    errors.push(...(await shot.look(page, shot.arg)));
+  }
+  const file = join(out, `${shot.name}.png`);
+  // On its own it keeps only the shots of failed checks.
+  if (errors.length > 0 || values.out !== undefined) {
+    await page.screenshot({ path: file });
+  }
+  if (errors.length > 0) {
+    failures.push(`${shot.name}: ${errors.slice(0, 3).join(" | ")}`);
+    console.log(`FAIL ${failures.at(-1)}`);
+  } else {
+    console.log(
+      values.out === undefined ? `PASS ${shot.name}` : `SHOT ${file}`,
+    );
+  }
+  await context.close();
+}
+
+const queue = SHOTS.filter(
+  (shot) => only.length === 0 || only.some((o) => shot.name.includes(o)),
+);
+const total = queue.length;
+async function work() {
+  for (let shot = queue.shift(); shot !== undefined; shot = queue.shift()) {
+    try {
+      await take(shot);
+    } catch (e) {
+      failures.push(`${shot.name}: ${String(e).split("\n")[0]}`);
+      console.log(`FAIL ${failures.at(-1)}`);
+    }
+  }
+}
+try {
+  await Promise.all(Array.from({ length: Number(values.pages) }, work));
 } finally {
   await browser.close();
+  if (site !== undefined) {
+    site.server.close();
+    rmSync(site.dir, { recursive: true, force: true });
+  }
 }
-if (taken === 0) {
+if (total === 0) {
   console.log(`FAIL no shot matches --only=${values.only}`);
 }
-process.exit(failed > 0 || taken === 0 ? 1 : 0);
+console.log(`${total} checks, ${failures.length} failed`);
+if (process.env.GITHUB_STEP_SUMMARY) {
+  const list = failures.map((f) => `- FAIL ${f}`).join("\n");
+  appendFileSync(
+    process.env.GITHUB_STEP_SUMMARY,
+    `\n### Feature checks\n\n${total} checks, ${failures.length} failed\n${list}\n`,
+  );
+}
+process.exit(failures.length > 0 || total === 0 ? 1 : 0);
