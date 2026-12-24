@@ -19,6 +19,7 @@ mod perf_gold;
 mod perf_probe;
 mod perf_stream;
 mod projects;
+mod recorder_exe;
 mod sidebar;
 mod ui2;
 mod usage;

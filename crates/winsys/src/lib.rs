@@ -4,7 +4,9 @@
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
+pub mod command;
 pub mod console;
+mod create;
 pub mod folders;
 pub mod fsinfo;
 pub mod fswrite;

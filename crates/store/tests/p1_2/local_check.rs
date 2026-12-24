@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use svapna_store::{GitStatus, Project, ProjectId, ProjectResolver, Resolution};
 
+use super::recorder_exe;
 use super::support::{
     Home, TempDir, commit, git, read_str, real_git, repo, resolver, roots, s, toplevel, write,
 };
@@ -48,11 +49,12 @@ impl Recorder {
             s(&real_git())
         );
         write(&dir.join("git.cmd"), script);
+        recorder_exe::beside(&dir.path);
         Self { dir }
     }
 
     fn resolver(&self, home: &Home) -> ProjectResolver {
-        ProjectResolver::new(Arc::clone(&home.store), Some(self.dir.join("git.cmd")))
+        ProjectResolver::new(Arc::clone(&home.store), Some(self.dir.join("git.exe")))
     }
 
     fn change_after(&self, nth: usize, file: &Path, text: &str) {

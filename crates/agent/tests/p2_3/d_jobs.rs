@@ -1,10 +1,12 @@
 //! Jobs, time limits and Stop (J1 to J5, T1, T2, K1, K2; A1, A4, A10, A13): T-P2.3-45 to 57.
 
+use std::io::Read as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use svapna_agent::shell::{AgentJob, INTERRUPTED, Timeout, cut_timeout_note, timeout_message};
 use svapna_policy::ShellKind;
+use svapna_winsys::command::{JobCommand, Stdio};
 
 use crate::h::{self, Lab, Opts};
 
@@ -54,13 +56,10 @@ fn t45_t51_agent_process_check() {
         );
         let git =
             svapna_store::locate_git(&svapna_store::GitLocatorInputs::from_system()).expect("git");
-        let (mut child, git_job) = svapna_winsys::job::spawn_in_job(
-            std::process::Command::new(git)
-                .args(["hash-object", "--stdin"])
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::null()),
-        )
-        .expect("svapna-style git call");
+        let mut cmd = JobCommand::new(git);
+        cmd.args(["hash-object", "--stdin"]).stdin(Stdio::Piped);
+        let (mut child, git_job) =
+            svapna_winsys::job::spawn_in_job(&cmd).expect("svapna-style git call");
         assert!(
             !job.contains(child.id()).expect("git"),
             "svapna's own git call is an agent process (J5)"
@@ -313,22 +312,24 @@ fn t52_daemon_inside_a_job() {
         return;
     }
     let exe = std::env::current_exe().expect("exe");
-    let (child, outer) = svapna_winsys::job::spawn_in_job(
-        std::process::Command::new(exe)
-            .args([
-                "d_jobs::t52_daemon_inside_a_job",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(h::CHILD, "1")
-            .stdout(std::process::Stdio::piped()),
-    )
-    .expect("stand-in daemon in an outer job");
-    let out = child.wait_with_output().expect("child");
+    let mut cmd = JobCommand::new(exe);
+    cmd.args([
+        "d_jobs::t52_daemon_inside_a_job",
+        "--exact",
+        "--nocapture",
+        "--test-threads=1",
+    ])
+    .env(h::CHILD, "1")
+    .stdout(Stdio::Piped);
+    let (mut child, outer) =
+        svapna_winsys::job::spawn_in_job(&cmd).expect("stand-in daemon in an outer job");
+    let mut text = Vec::new();
+    let mut stdout = child.stdout.take().expect("a piped output");
+    stdout.read_to_end(&mut text).expect("read");
+    let status = child.wait().expect("child");
     drop(outer);
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success() && text.contains("1 passed"), "{text}");
+    let text = String::from_utf8_lossy(&text);
+    assert!(status.success() && text.contains("1 passed"), "{text}");
 }
 
 /// T-P2.3-53: the effective timeout (T1, A4; the coder's reading of Q27: a request of 0 becomes 1).

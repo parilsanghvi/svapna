@@ -1,13 +1,14 @@
 //! The runner's long-lived form: one `git cat-file` process that answers object ids until it is closed or fails (M1 G7).
 
 use std::collections::VecDeque;
+use std::fs::File;
 use std::io::{self, BufRead, Read, Write as _};
-use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
+use svapna_winsys::command::{JobChild, JobCommand, Stdio};
 use svapna_winsys::job::KillOnCloseJob;
 
 use super::memory_guard::HeldConfig;
@@ -91,8 +92,8 @@ impl BufRead for Answers {
 }
 
 struct Process {
-    child: Child,
-    stdin: ChildStdin,
+    child: JobChild,
+    stdin: File,
     job: KillOnCloseJob,
 }
 
@@ -105,10 +106,10 @@ pub struct Session {
 }
 
 impl Session {
-    pub(super) fn start(cmd: &mut Command, config: HeldConfig) -> Result<Self, GitError> {
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+    pub(super) fn start(cmd: &mut JobCommand, config: HeldConfig) -> Result<Self, GitError> {
+        cmd.stdin(Stdio::Piped)
+            .stdout(Stdio::Piped)
+            .stderr(Stdio::Piped);
         let (mut child, job) = start(cmd).map_err(Stopped::NotStarted)?;
         let (Some(stdin), Some(mut stdout), Some(mut errors)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
