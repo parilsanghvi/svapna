@@ -1,0 +1,29 @@
+# Temporary: how long the browser checks take on GitHub's machine (#251). Removed before the pull request.
+name: UI time
+on:
+  push:
+    branches: [claude/project-thread-lt20l1-answer]
+permissions:
+  contents: read
+jobs:
+  time:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+      - run: pnpm --dir app install --frozen-lockfile
+      - run: pnpm --dir scripts install --frozen-lockfile
+      - run: node scripts/tests/ui-checks.mjs
