@@ -9,6 +9,7 @@ import {
   type Row,
   isReplayed,
   pendingReview,
+  placeOf,
 } from "../model/chat";
 import {
   CARD_COPY,
@@ -396,7 +397,7 @@ function Pending({
   const diffs = useAppState(store, (s) => s.reviewDiffs[row.cardId]);
   const view = useAppState(store, (s) => s.views[chatId]);
   const endOf = (taskId: string): TaskEndRow | null => {
-    const at = view?.index[`f:${taskId}`];
+    const at = view && placeOf(view, `f:${taskId}`);
     const end = at === undefined ? undefined : view?.rows[at];
     return end?.kind === "taskEnd" ? end : null;
   };

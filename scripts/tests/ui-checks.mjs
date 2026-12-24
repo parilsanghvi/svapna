@@ -137,21 +137,25 @@ export async function themeReaders(app = APP) {
   return readers;
 }
 
-// React's development build, since its warnings are console errors.
-export async function buildPreview(outDir) {
-  process.env.NODE_ENV = "development";
+// React's development build, since its warnings are console errors; the speed check (UI-4 SP) takes the release build.
+export async function buildPreview(
+  outDir,
+  page = "preview/index.html",
+  mode = "development",
+) {
+  process.env.NODE_ENV = mode;
   const vite = createRequire(join(APP, "package.json")).resolve("vite");
   const { build } = await import(pathToFileURL(vite).href);
   await build({
     root: APP,
-    mode: "development",
+    mode,
     logLevel: "warn",
     build: {
       outDir,
       emptyOutDir: true,
-      minify: false,
+      minify: mode === "production",
       modulePreload: false,
-      rollupOptions: { input: join(APP, "preview/index.html") },
+      rollupOptions: { input: join(APP, page) },
     },
   });
 }
