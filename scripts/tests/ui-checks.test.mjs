@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -26,7 +27,8 @@ import { appPolicy, buildPreview, check, themeReaders } from "./ui-checks.mjs";
 const REPO = resolve(import.meta.dirname, "../..");
 const DIR = join(import.meta.dirname, "ui-checks-pages");
 const GOOD = { show: [".composer textarea", "Send"] };
-const LAB = mkdtempSync(join(tmpdir(), "svapna-ui4-"));
+// GitHub's temp folder has a short name (RUNNER~1), from which Vite can't build a copied tree.
+const LAB = realpathSync.native(mkdtempSync(join(tmpdir(), "svapna-ui4-")));
 const LOOKS = {
   "1000x700": "1000x700",
   "1440x900": "1440x900",
@@ -1246,7 +1248,7 @@ test("U4-51 a file that reads the theme", async () => {
   const root = tree({ preview: 'matchMedia("(prefers-color-scheme: dark)");' });
   const r = await cli(["--only", "chat"], { root });
   assert.equal(r.code, 1, r.text);
-  assert.match(r.summary, /FAIL preview\/preview\.tsx reads the theme/);
+  assert.match(r.summary, /FAIL preview\/preview\.tsx reads the theme/, r.text);
 });
 
 // Checks put in ui-shots.mjs's place for its own; each says when it starts and how many run at that moment.
