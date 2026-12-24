@@ -1455,8 +1455,8 @@ impl Loop {
         {
             return Ok(false);
         }
-        let taken = if self.workspace.writable == Writable::Yes {
-            match self.take_tree().await? {
+        let taken = match self.workspace.writable {
+            Writable::Yes => match self.take_tree().await? {
                 Ok(Some(before)) if before.tree.is_start() => Some(before.tree),
                 Ok(_) => return Ok(false),
                 Err(e) => {
@@ -1464,9 +1464,12 @@ impl Loop {
                     tracing::warn!(chat = %self.rec.chat_id, error = %e, "the answered task's tree could not be taken; it stays open");
                     return Ok(false);
                 }
-            }
-        } else {
-            None
+            },
+            Writable::No {
+                reason: Some(_), ..
+            } => None,
+            // A clone that failed, is damaged or is still being made says nothing about changes.
+            Writable::No { reason: None, .. } => return Ok(false),
         };
         if self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id) {
             return Ok(false);
