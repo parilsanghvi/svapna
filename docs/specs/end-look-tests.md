@@ -65,7 +65,7 @@ The agent gets these three lists, the same for every picture, with the ids.
 | Id | What does svapna need from you now? |
 |---|---|
 | N1 | Nothing. I may go on if I like. |
-| N2 | A message in the chat: an answer to its question, or what to do next. |
+| N2 | svapna asks me something in the chat and waits for my answer. |
 | N3 | A yes or no to something it wants to run or change. |
 | N4 | That I look at the changes and decide whether they go into my folder. |
 | N5 | That I choose which version of some files to keep. |
@@ -205,13 +205,14 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 | Plant | Ending | What the driver does | The fixed check must say | A picture for the agent |
 |---|---|---|---|---|
 | P1, one line | E5 | takes out only `This task waits for your review before it goes into hello-app.` | that line is missing, and nothing else is | no |
-| P1, the block | E5 | takes out the review card and `Waiting for your review below` | V-1, V-3, V-10 and V-14 are missing | yes |
+| P1, the block | E5 | takes out the review card, `Waiting for your review below`, the line `A review is waiting for you. Show it` and the sidebar's `waiting on you` | V-1, V-3, V-10 and V-14 are missing | yes |
 | P2, one line | E6 | takes out only `2 of 3 files clash with files in hello-app. Which version do you want?` | that line is missing, and nothing else is | no |
 | P2, the block | E6 | takes out the whole clash block | A1's line, the rows, the buttons and the button's sentence are missing | yes |
 | P3 | E12 | takes out the summary's message | the summary is missing | yes |
 | P4 | E6 | moves the clash block two window heights down | the block's texts are **there but not in view** | yes |
 
 - Expect: six failures, each with the ending, the text and the reason. A plant that lets a check pass fails the run, and so does one that changed nothing on the page or no longer holds when the check ends.
+- Before a plant's picture is taken, the script asserts that nothing in view still carries the answer (EL11): E5, no `review` and no `waiting on you`; E6, no `clash`, `Keep mine`, `Use svapna's` or `Choose a version`; E12, no part of the summary.
 - The one-line plants never become a picture: the rest of the card still tells the story, so the agent would rightly still know, and the run would never count.
 - A run for a change plants one to three of the four picture plants; the daily run plants all six, without pictures.
 

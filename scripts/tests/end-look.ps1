@@ -129,13 +129,16 @@ function Get-Look($Run, [string[]]$See, [string[]]$NotSee) {
 
 $plantJs = @{
     P1line = 'find("This task waits for your review before it goes into")[0]?.remove();'
-    P1 = 'document.querySelector(".review-card")?.remove(); find("Waiting for your review below")[0]?.remove();'
+    P1 = 'document.querySelector(".review-card")?.remove(); find("Waiting for your review below")[0]?.remove(); document.head.append(Object.assign(document.createElement("style"), { textContent: ".chat-row .state.waiting, .waiting-line { display: none !important; }" }));'
     P2line = 'find("files clash with files in")[0]?.remove();'
     P2 = 'document.querySelector(".clash")?.remove();'
     P3 = 'find("greeting.txt holds one word and a line break")[0]?.closest(".row").remove();'
     # Clipped in its row: else a chat that keeps to its end scrolls down to the lines and shows them again.
     P4 = 'const c = document.querySelector(".clash"); c.closest(".row-slot").style.overflow = "clip"; c.style.transform = `translateY(${2 * innerHeight}px)`;'
 }
+
+# EL11: what still tells a reader the answer when a plant stands; none may be in view on a plant's picture.
+$carriers = @{ E5 = @('review', 'Review', 'waiting on you', 'Bring back'); E6 = @('clash', 'Keep mine', "Use svapna's", 'Choose a version', 'Bring back'); E12 = @('greeting.txt holds', 'one word', 'line break') }
 
 function Set-Plant($Run, [string]$Plant) { Exec $Run "$lookJs $($plantJs[$Plant]) return true;" | Out-Null }
 
@@ -478,6 +481,8 @@ function Invoke-Ending($E, [switch]$Away) {
             if (-not $right) { $bad += "the chat's row in the sidebar shows '$mark'" }
             Open-OtherChat $run
             if ((Exec $run 'return document.querySelector(".finished-dot") === null') -ne $true) { $bad += 'the dot is still there' }
+            $mode = if ($E['Edits']) { 'Accept edits' } else { 'Ask' }
+            if ((Exec $run 'return document.querySelector("button.mode").textContent.trim()') -ne $mode) { $bad += "the mode button doesn't say '$mode'" }
             $bad += @(Get-Look $run $see $E.NotSee)
             return
         }
@@ -489,7 +494,11 @@ function Invoke-Ending($E, [switch]$Away) {
                 Reset-Page $run
                 Set-Plant $run $kind
                 if (@(Get-Look $run $see $E.NotSee).Count -eq 0) { $bad += "the plant $kind went unnoticed" }
-                elseif ($kind -eq $p -and $plantsWanted -contains $p) { Add-Shot $run $E.Id $p }
+                elseif ($kind -eq $p) {
+                    Start-Sleep -Milliseconds 700
+                    foreach ($t in $carriers[$E.Id]) { if ((Exec $run "$lookJs return look(arguments[0]);" @($t)) -eq 'ok') { $bad += "SET-UP the plant $p leaves '$t' in view" } }
+                    if ($plantsWanted -contains $p) { Add-Shot $run $E.Id $p }
+                }
                 if (@(Get-Look $run $see $E.NotSee).Count -eq 0) { $bad += "the plant $kind didn't hold" }
             }
         }
