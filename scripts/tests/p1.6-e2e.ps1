@@ -20,6 +20,8 @@ $script:failed = 0
 $script:leftBefore = @(Get-ChildItem -LiteralPath $script:tempRoot -Filter 'svapna-e2e-*' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
 $canaryKey = 'AI' + 'zaE2eCanaryKey-P16-5c1d9e7a3b2f4a6c8e0d1b3f5a7c9e2d'
 
+function Get-CardTitle($Run) { Exec $Run 'return document.querySelector("[role=dialog] h2")?.textContent' }
+
 function Test-E2e([string]$Id, [string]$Title, [object[]]$Script, [hashtable]$Opts, [scriptblock]$Body) {
     if ($Only.Count -gt 0 -and $Only -notcontains $Id) { return }
     $run = New-Run ($Id -replace '[^0-9A-Za-z]', '') -Script $Script -Config ($Opts['Config']) -NoKey:([bool]$Opts['NoKey'])
@@ -53,20 +55,24 @@ Test-E2e 'T-P1.6-01' 'pick a folder, send, stream, tool line expands to the stor
     Send-Message $run 'hi'
     Wait-Until $run 20 'the answer ends' { (Get-Rows $run) -contains 'Done.' -and (Exec $run 'return document.querySelector("button.send") !== null') -eq $true }
     $rows = Get-Rows $run
-    if ($rows[0] -ne 'hi' -or $rows[1] -ne 'Looking.' -or $rows[-1] -ne 'Done.') { "rows: $($rows -join ' | ')" }
+    if (($rows -join '|') -cne 'hi|Looking.|Listed 1 folder|Done.') { "rows: $($rows -join ' | ')" }
+    $side = Exec $run 'return [".group-name", ".chat-row .chat-title", ".chat-row .state"].map(c => [...document.querySelectorAll(c)].map(e => e.textContent).join()).join("|")'
+    if ($side -cne "$(Split-Path -Leaf $run.F)|hi|") { "sidebar group, title and state: $side" }
     if ((Exec $run 'return document.querySelector(".row.model strong")?.textContent') -ne 'Done') { 'Done is not bold' }
     $records = Read-Records $run
     $result = $records | Where-Object { $_.type -eq 'toolResult' } | Select-Object -First 1
     $user = $records | Where-Object { $_.type -eq 'userMessage' } | Select-Object -First 1
     if ($user.author -ne 'user' -or @($user.spans).Count -ne 1 -or $user.spans[0].text -ne 'hi' -or $user.spans[0].origin -ne 'typed') { "userMessage: $(Get-Json $user)" }
-    $line = @($rows | Where-Object { $_ -like "*$($result.display)*" })
-    if ($line.Count -ne 1) { "no single tool line for '$($result.display)'" }
-    Click-El $run 'button.fold'
+    Click-El $run '.tool-group button.fold'
+    Wait-Until $run 10 'the fold shows its tool line' { (Exec $run 'return document.querySelectorAll(".row.tool").length') -eq 1 }
+    $rows = Get-Rows $run
+    if (@($rows | Where-Object { $_ -ceq $result.display }).Count -ne 1) { "no single tool line '$($result.display)': $($rows -join ' | ')" }
+    Click-El $run '.row.tool button.fold'
     Wait-Until $run 10 'the result shows' { (Exec $run 'return document.querySelectorAll(".tool-detail pre").length') -eq 2 -and (Exec $run 'return document.querySelectorAll(".tool-detail pre")[1].textContent !== "Loading\u2026"') -eq $true }
     $shown = Exec $run 'return document.querySelectorAll(".tool-detail pre")[1].textContent'
     $copy = if ($null -ne $result.modelCopy.PSObject.Properties['output']) { "$($result.modelCopy.output)" } else { Get-Json $result.modelCopy }
     if ($shown.Trim() -ne $copy.Trim()) { "expanded result differs from the stored modelCopy" }
-    Click-El $run 'button.fold'; Click-El $run 'button.fold'
+    Click-El $run '.row.tool button.fold'; Click-El $run '.row.tool button.fold'
     Start-Sleep -Milliseconds 500
     $log = Get-Content -LiteralPath (Join-Path $run.H 'logs\app.log') -Raw -ErrorAction SilentlyContinue
     $fetches = ([regex]::Matches("$log", 'chat\.toolResult')).Count
@@ -157,7 +163,7 @@ Test-E2e 'T-P1.6-19' 'a killed daemon shows the died card after the grace; Resta
     [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (Get-Json @((Say 'resumed answer'))))
     try { Wait-Until $run 5 'the banner shows' { (Exec $run 'return (document.querySelector(".main > .notice")?.textContent ?? "") === "Reconnecting\u2026"') -eq $true } }
     catch { throw "no Reconnecting banner; daemons alive: $(@(Get-AppProcesses $run 'svapna-daemon').Count); apps alive: $(@(Get-AppProcesses $run 'svapna-app').Count); text: $(Exec $run 'return document.body.textContent.split(String.fromCharCode(10)).join(" ").slice(0, 500)')" }
-    Wait-Until $run 16 'the died card shows' { (Exec $run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq "svapna's daemon stopped" }
+    Wait-Until $run 16 'the died card shows' { (Get-CardTitle $run) -ceq "svapna's daemon stopped" }
     $after = ((Get-Date) - $killed).TotalSeconds
     if ($after -lt 9.5) { "the died card came after $after s, before the 10 s grace" }
     if (@(Get-AppProcesses $run 'svapna-daemon').Count -ne 0) { 'a daemon was started before Restart' }
@@ -173,12 +179,12 @@ Test-E2e 'T-P1.6-25' 'the key card stores the key; it appears nowhere afterwards
     (Say 'resumed answer')
 ) @{ NoKey = $true } {
     param($run)
-    Wait-Until $run 10 'the key card shows' { (Exec $run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq 'Gemini key' }
+    Wait-Until $run 10 'the key card shows' { (Get-CardTitle $run) -ceq 'Gemini key' }
     Exec $run 'document.querySelector("[role=dialog] button[type=button]").click(); return true' | Out-Null
     New-ChatOnFolder $run
     Send-Message $run 'hi'
-    Wait-Until $run 20 'the key card shows again' { (Exec $run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq 'Gemini key' }
-    Send-Keys $run 'input[aria-label="Gemini API key"]' $canaryKey
+    Wait-Until $run 20 'the key card shows again' { (Get-CardTitle $run) -ceq 'Gemini key' }
+    Send-Keys $run '[role=dialog] input[type=password]' $canaryKey
     Exec $run 'document.querySelector("[role=dialog] button[type=submit]").click(); return true' | Out-Null
     Wait-Until $run 10 'Continue shows' { (Exec $run 'return [...document.querySelectorAll("[role=dialog] button")].some(b => b.textContent === "Continue")') -eq $true }
     Exec $run '[...document.querySelectorAll("[role=dialog] button")].find(b => b.textContent === "Continue").click(); return true' | Out-Null
@@ -211,12 +217,13 @@ Test-E2e 'T-P1.6-42' 'a long chat mounts at most 60 rows; the idle app uses near
     param($run)
     New-ChatOnFolder $run
     Send-Message $run 'hi'
-    Wait-Until $run 180 'the long answer ends' { (Exec $run 'return document.querySelector("button.send") !== null && [...document.querySelectorAll(".row-slot")].some(e => e.textContent.trim() === "end")') -eq $true }
+    Wait-Until $run 180 'the long answer ends' { (Get-Rows $run)[-1] -ceq 'end' -and (Exec $run 'return document.querySelector("button.send") !== null') -eq $true }
     foreach ($top in @(0, 5000, 12000)) {
         $n = Exec $run "const r = document.querySelector('.rows'); r.scrollTop = $top; r.dispatchEvent(new Event('scroll')); return document.querySelectorAll('.row-slot').length"
         Start-Sleep -Milliseconds 300
         $n = Exec $run 'return document.querySelectorAll(".row-slot").length'
         if ($n -gt 60) { "$n rows mounted at scrollTop $top" }
+        if ($top -eq 0) { $first = Get-Rows $run; if (($first[0..1] -join '|') -cne 'hi|t1') { "the first rows are '$($first[0..1] -join "', '")', not 'hi', 't1'" } }
     }
     Start-Sleep -Seconds 5
     $all = @(Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId)
@@ -307,7 +314,7 @@ Test-E2e 'T-P1.6-46' 'with resume set to wait, Enter in an empty composer resume
     Wait-Until $run 20 'a shows' { (Get-Rows $run) -contains 'a' }
     Get-AppProcesses $run 'svapna-daemon' | Stop-Process -Force
     [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (Get-Json @((Say 'resumed'))))
-    Wait-Until $run 20 'the died card shows' { (Exec $run 'return document.querySelector("[role=dialog]")?.getAttribute("aria-label") ?? ""') -eq "svapna's daemon stopped" }
+    Wait-Until $run 20 'the died card shows' { (Get-CardTitle $run) -ceq "svapna's daemon stopped" }
     Exec $run 'document.querySelector("[role=dialog] .actions button").click(); return true' | Out-Null
     Wait-Until $run 20 'the placeholder asks for Enter' { (Exec $run 'return document.querySelector("textarea[aria-label=Message]")?.placeholder') -eq 'Press Enter to resume' }
     Start-Sleep -Seconds 5
@@ -400,8 +407,8 @@ Test-E2e 'T-P1.6-193 (control)' 'a daemon started outside the driver job shows n
     if ("$log" -match 'will close with the app') { 'app.log says the daemon will close with the app' }
 }
 
-Test-E2e 'T-P1.6-202' 'header +, row + and Ctrl+Shift+N each start a chat in the same folder with no picker' @(
-    (Say 'one'), (Say 'two'), (Say 'three'), (Say 'four')
+Test-E2e 'T-P1.6-202' 'header +, group +, row menu and Ctrl+Shift+N each start a chat in the same folder with no picker' @(
+    (Say 'one'), (Say 'two'), (Say 'three'), (Say 'four'), (Say 'five')
 ) @{} {
     param($run)
     New-ChatOnFolder $run
@@ -409,8 +416,9 @@ Test-E2e 'T-P1.6-202' 'header +, row + and Ctrl+Shift+N each start a chat in the
     Wait-Until $run 20 'one shows' { (Get-Rows $run) -contains 'one' }
     $steps = @(
         @('header +', 'document.querySelector(".chat-header button.new-here").click(); return true', 'two'),
-        @('row +', 'document.querySelector(".chat-item:not(:has(.chat-row.open)) button.new-here").click(); return true', 'three'),
-        @('Ctrl+Shift+N', 'window.dispatchEvent(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true, bubbles: true })); return true', 'four')
+        @('group +', 'document.querySelector(".group-head button.new-here").click(); return true', 'three'),
+        @('row menu', 'document.querySelector(".chat-item:not(.open) .row-more").click(); return new Promise(r => setTimeout(() => { [...document.querySelectorAll(".row-menu [role=menuitem]")].find(b => b.textContent === "New chat in this folder").click(); r(true); }, 300))', 'four'),
+        @('Ctrl+Shift+N', 'window.dispatchEvent(new KeyboardEvent("keydown", { key: "N", ctrlKey: true, shiftKey: true, bubbles: true })); return true', 'five')
     )
     $n = 1
     foreach ($s in $steps) {
@@ -424,10 +432,10 @@ Test-E2e 'T-P1.6-202' 'header +, row + and Ctrl+Shift+N each start a chat in the
         Send-Message $run 'next'
         Wait-Until $run 20 "$($s[2]) shows" { (Get-Rows $run) -contains $s[2] }
     }
-    $folders = @(Exec $run 'return [...document.querySelectorAll(".chat-row .chat-folder")].map(e => e.textContent)')
-    if ($folders.Count -ne 4 -or @($folders | Select-Object -Unique).Count -ne 1) { "sidebar folders: $($folders -join ' | ')" }
+    $side = Exec $run 'return [".group-name", ".chat-row .chat-title", ".chat-where"].map(c => [...document.querySelectorAll(c)].map(e => e.textContent).join()).join("|")'
+    if ($side -cne "$(Split-Path -Leaf $run.F)|next,next,next,next,a|") { "sidebar group, titles and other folders: $side" }
     $metas = @(Get-ChildItem -LiteralPath (Join-Path $run.H 'chats') -Directory | ForEach-Object { Get-Content -LiteralPath (Join-Path $_.FullName 'meta.json') -Raw | ConvertFrom-Json })
-    if ($metas.Count -ne 4) { "$($metas.Count) chats in the home, expected 4" }
+    if ($metas.Count -ne 5) { "$($metas.Count) chats in the home, expected 5" }
     if (@($metas | ForEach-Object { $_.folder } | Select-Object -Unique).Count -ne 1) { "chat folders differ: $(($metas | ForEach-Object { $_.folder }) -join ' | ')" }
     if (@($metas | ForEach-Object { $_.projectId } | Select-Object -Unique).Count -ne 1) { 'the chats are in different projects' }
 }
