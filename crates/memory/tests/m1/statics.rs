@@ -125,6 +125,7 @@ fn t182_what_the_reader_offers() {
         "read_blob",
         "history",
         "history_goes_on",
+        "find_run",
         "new_id",
         "read_live",
         "check_live",

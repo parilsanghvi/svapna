@@ -63,6 +63,8 @@ pub(super) struct Job<'a> {
     hold: Option<Hold>,
     /// The process that gave this job's last size retry a second `missing`; what else it says is missing isn't asked for again.
     sure: Cell<Option<u64>>,
+    /// The reader died on an object twice, so what this job calls broken may not be.
+    died: Cell<bool>,
 }
 
 impl<'a> Job<'a> {
@@ -81,6 +83,7 @@ impl<'a> Job<'a> {
             left: (stance == Stance::Outside).then_some(MAX_TOTAL),
             hold: None,
             sure: Cell::new(None),
+            died: Cell::new(false),
         }
     }
 
@@ -91,6 +94,10 @@ impl<'a> Job<'a> {
 
     pub(super) fn reader(&self) -> &'a MemoryReader {
         self.reader
+    }
+
+    pub(super) fn died(&self) -> bool {
+        self.died.get()
     }
 
     pub(super) fn stance(&self) -> Stance {
@@ -195,7 +202,11 @@ impl<'a> Job<'a> {
                 Reply::Missing(number) | Reply::Died(number) if newer_than.is_none() => {
                     newer_than = Some(number);
                 }
-                Reply::Missing(_) | Reply::Died(_) => return Err(Fault::Broken(id)),
+                Reply::Missing(_) => return Err(Fault::Broken(id)),
+                Reply::Died(_) => {
+                    self.died.set(true);
+                    return Err(Fault::Broken(id));
+                }
                 Reply::NeedsHold => {
                     let shared = self.reader.lock.shared(self.deadline);
                     hold = Some(Hold::Shared(shared.ok_or(MemoryError::DEADLINE)?));

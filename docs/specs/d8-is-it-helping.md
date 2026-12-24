@@ -1,6 +1,6 @@
 # Spec D8: is dreaming helping? (recording only)
 
-**Status:** reviewed by an independent reviewer, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** the first half of D8 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) Q11 (b), S22; architecture section 6. **Builds on:** [D1](d1-dream-state.md) (ledger), [D2](d2-task-labels.md) (labels), [D3](d3-memory-changes.md), [D7](d7-scores.md) US (what the user did), M3 PN6 and RC, the usage meter (V2.0).
 

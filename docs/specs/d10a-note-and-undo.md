@@ -1,6 +1,6 @@
 # Spec D10a: the morning note, reject, undo and chat delete (daemon side)
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D10a of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 7, 9 and 17, Q10 (b), Q13, Q16 (a), Q17 (a), Q18 (a), items S16, S26, S32. **Builds on:** [D1](d1-dream-state.md) (`change`, notes, recovery), [D3](d3-memory-changes.md) (operations), [D5](d5-debate.md) (`held`, candidates), [D7](d7-scores.md), [D9](d9-waiting-list.md), P1.2 S41 (chat delete), M4 (methods and their rules SV, WR). The screens are D10b's.
 
@@ -99,7 +99,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | added evidence, changed scores | stays |
 
 - **UD3 Touched since.** A memory the user changed after that commit, pinned or moved included, is left as it is, and listed. "Changed" means a user's commit, or an accepted outside change, to its file or to an `open` link to it. A chat's cleaning (CD) doesn't count.
-- **UD4 One commit of the user's,** with the new action word `undo` and the trailer `Svapna-Undo-Run: <run>`. A second undo of the same run answers `alreadyUndone`. Both are a format change in M1 (C3), and M2 LK9 lets a tombstone return to `bench/` for this action. It carries the preview's commit and answers `staleBase` when memory has moved since. What comes back has the bytes of the version before the run, `protected` as it was: M4 WR7 doesn't apply to this action, else the dream's text would count as the user's and never fade. Links to what is gone are left out. It goes under its old parents, else under its kind's index. Evidence from a deleted chat isn't brought back. It stays deleted, and is listed, when its title is taken, it holds a secret, its code commit is gone, or what is left fails D3 CK2.
+- **UD4 One commit of the user's,** with the new action word `undo` and the trailer `Svapna-Undo-Run: <run>`. A second undo of the same run answers `alreadyUndone`. Both are a format change in M1 (C3), the wire's list of memory actions gets `undo` and `dream` (D1's `write_run` made the word, and the wire leaves it out until now), and M2 LK9 lets a tombstone return to `bench/` for this action. It carries the preview's commit and answers `staleBase` when memory has moved since. What comes back has the bytes of the version before the run, `protected` as it was: M4 WR7 doesn't apply to this action, else the dream's text would count as the user's and never fade. Links to what is gone are left out. It goes under its old parents, else under its kind's index. Evidence from a deleted chat isn't brought back. It stays deleted, and is listed, when its title is taken, it holds a secret, its code commit is gone, or what is left fails D3 CK2.
 - **UD5 First a preview** with the three lists: goes, comes back, stays.
 - **UD6** It doesn't touch what the run read: the chats stay read, so the same evidence isn't learned again the next night.
 

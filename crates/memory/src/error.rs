@@ -201,3 +201,38 @@ impl fmt::Display for MemoryError {
 }
 
 impl std::error::Error for MemoryError {}
+
+/// Whether `live` moved in a dream run's write that failed (V2.5 D1 MA1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moved {
+    /// It didn't.
+    No,
+    /// It couldn't be read again, or holds something else now.
+    Unknown,
+}
+
+/// Why a dream run's write failed.
+#[derive(Debug)]
+pub struct RunWriteError {
+    /// The failure.
+    pub error: MemoryError,
+    /// Whether `live` moved.
+    pub moved: Moved,
+}
+
+impl From<MemoryError> for RunWriteError {
+    fn from(error: MemoryError) -> Self {
+        Self {
+            error,
+            moved: Moved::No,
+        }
+    }
+}
+
+impl fmt::Display for RunWriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.error.fmt(f)
+    }
+}
+
+impl std::error::Error for RunWriteError {}
