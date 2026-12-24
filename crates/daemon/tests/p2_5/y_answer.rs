@@ -28,11 +28,11 @@ fn closes_of(d: &D, chat: &str, task: &str) -> Vec<Value> {
 
 /// SILENT(t); answers the `finished` record.
 fn silent_with(d: &D, chat: &str, clone: Option<&Path>, task: &str, flags: &Value) -> Value {
-    let close = closes_of(d, chat, task);
-    assert_eq!(close.len(), 1, "one close: {:#?}", d.messages(chat));
-    let close = &close[0];
+    let found = closes_of(d, chat, task);
+    assert_eq!(found.len(), 1, "one close: {:#?}", d.messages(chat));
+    let close = &found[0];
     let seq = close["seq"].as_u64().expect("seq");
-    let shown = [
+    let parts = [
         &close["by"],
         &close["closedAs"],
         &close["filesChanged"],
@@ -40,7 +40,7 @@ fn silent_with(d: &D, chat: &str, clone: Option<&Path>, task: &str, flags: &Valu
         &close["flags"],
     ];
     assert_eq!(
-        json!(shown),
+        json!(parts),
         json!(["harness", "done", 0, "noneRan", flags])
     );
     assert!(
@@ -311,7 +311,7 @@ async fn ao08_agent_commits() {
     let revert = sh(&format!("{AS_AGENT} revert --no-edit HEAD"));
     let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
     d.tt.push_all([
-        calls(&[commit.clone()]),
+        calls(std::slice::from_ref(&commit)),
         calls(&[revert]),
         say(ANSWER),
         say(ANSWER),
@@ -716,7 +716,10 @@ async fn ao14b_after_a_branch_is_put_back() {
             let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
             let folded = row == "folded";
             let (before, answers, flag) = if folded {
-                let turns = vec![calls(&[commit.clone()]), calls(&[revert.clone()])];
+                let turns = vec![
+                    calls(std::slice::from_ref(&commit)),
+                    calls(std::slice::from_ref(&revert)),
+                ];
                 (turns, 2, "agentCommitsFolded")
             } else {
                 let away = sh("git checkout -q -b mine");

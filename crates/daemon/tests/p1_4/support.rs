@@ -979,6 +979,25 @@ pub fn store_parity(records: &[Value], events: &[(u64, Value)]) {
     }
 }
 
+/// Checks how a run's events end; answers where its body ends.
+#[track_caller]
+fn run_end(ev: &[&Value]) -> usize {
+    let (last, before) = (ev[ev.len() - 1], ev[ev.len() - 2]);
+    assert_eq!(last["type"], "taskState");
+    if last["state"] == "stopped" {
+        assert_eq!(before["type"], "error", "{ev:#?}");
+        assert_eq!(before["kind"], last["reason"], "H6");
+    } else if last["state"] == "finished" {
+        assert_eq!(before["type"], "taskFinished", "{ev:#?}");
+        assert_eq!(before["by"], "harness", "AO2: {ev:#?}");
+        return ev.len() - 2;
+    } else {
+        assert_eq!(last["state"], "waiting");
+        assert!(last.get("reason").is_none());
+    }
+    ev.len() - 1
+}
+
 /// EG: the G3 grammar over one run's events, with P1.5's `resumed` start, `cancelRequested` and interrupted ends (W1, W4, W21), and svapna's close of a task that only answered (P2.5 AO2).
 #[track_caller]
 pub fn grammar(events: &[(u64, Value)]) {
@@ -996,28 +1015,12 @@ pub fn grammar(events: &[(u64, Value)]) {
     } else {
         2
     };
-    let mut body_end = ev.len() - 1;
-    let last = ev[body_end];
-    assert_eq!(ty(last), "taskState");
-    if last["state"] == "stopped" {
-        let err = ev[ev.len() - 2];
-        assert_eq!(ty(err), "error", "{ev:#?}");
-        assert_eq!(err["kind"], last["reason"], "H6");
-    } else if last["state"] == "finished" {
-        let close = ev[ev.len() - 2];
-        assert_eq!(ty(close), "taskFinished", "{ev:#?}");
-        assert_eq!(close["by"], "harness", "AO2: {ev:#?}");
-        body_end -= 1;
-    } else {
-        assert_eq!(last["state"], "waiting");
-        assert!(last.get("reason").is_none());
-    }
     let mut open: Option<String> = None;
     let mut calls: Vec<String> = Vec::new();
     let mut answered = 0;
     let mut last_part: i64 = -1;
     let mut closed_parts: Vec<i64> = Vec::new();
-    for e in &ev[body_start..body_end] {
+    for e in &ev[body_start..run_end(&ev)] {
         let t = ty(e);
         match t.as_str() {
             "cancelRequested" => {}
