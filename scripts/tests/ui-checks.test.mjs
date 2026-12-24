@@ -686,19 +686,25 @@ test("U4-21, 87 one wide and one narrow load for the looks, and one each for Tab
 });
 
 test("U4-21 each size at both ends, in light and in dark", async () => {
-  const ends = ["light-top", "light-end", "dark-top", "dark-end"];
+  // Seven sizes, and Tab's own walks where it scrolls Send to the end: three in light, one in dark.
+  const ends = {
+    "light-top": 7,
+    "light-end": 10,
+    "dark-top": 7,
+    "dark-end": 8,
+  };
   const r = await run([
     "good",
-    ...ends.map((e) => `at-${e}`),
+    ...Object.keys(ends).map((e) => `at-${e}`),
     ...list("breaks", 2),
   ]);
-  for (const end of ends) {
+  for (const [end, faults] of Object.entries(ends)) {
     const line = r.fail(`at-${end}`);
     const [theme, other] = end.startsWith("dark")
       ? ["dark", "light"]
       : ["light", "dark"];
     const more = Number(/and (\d+) more/.exec(line)?.[1] ?? 0);
-    assert.equal(line.split(` ${theme}, `).length - 1 + more, 7, line);
+    assert.equal(line.split(` ${theme}, `).length - 1 + more, faults, line);
     assert.ok(!line.includes(` ${other}, `), line);
   }
 });
@@ -750,16 +756,16 @@ test("U4-53 a box that scrolls at some sizes only", async () => {
   const reset = { show: [...GOOD.show, "Reset"] };
   const r = await run({ good: GOOD, "reset-covered-at-end": reset });
   const line = r.fail("reset-covered-at-end");
-  fails(r, [
-    ["reset-covered-at-end", "1440x900 light, Reset: ", "under sheet"],
-  ]);
-  assert.doesNotMatch(line, /1000x700|720x480/);
-  assert.match(line, /and 3 more/);
+  fails(r, [["reset-covered-at-end", "Reset: at", "under sheet"]]);
+  assert.doesNotMatch(line, /(1000x700|720x480)[^|]*, Reset: /);
+  // Six looks, and Tab's four walks.
+  assert.match(line, /and 6 more/);
 });
 
 test("U4-55 a look waits until the page has answered the scroll", async () => {
   const r = await run(["good", "slow-frames"]);
-  fails(r, [["slow-frames", "1000x700 light, Send: ", "(end)", "and 11 more"]]);
+  // Fourteen looks, and Tab's four walks.
+  fails(r, [["slow-frames", "Send: at", "(end)", "and 14 more"]]);
   assert.doesNotMatch(r.fail("slow-frames"), /\(top\)/);
 });
 
@@ -1971,4 +1977,51 @@ test("U4-96 a fault can't hide behind others", async () => {
     files.some((f) => f.startsWith("many-faults")),
     files.join(),
   );
+});
+
+// A waiting card's long command with the focus: its height, four of its lines, and whether its middle and both ends are in view.
+function commandBox(max) {
+  const box = document.querySelector(".ask-card:has(.ask-foot) .ask-block");
+  box.style.maxHeight = max;
+  box.focus();
+  const r = box.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  return {
+    height: Math.round(r.height),
+    four: Math.round(4 * parseFloat(getComputedStyle(box).lineHeight)),
+    whole: [r.top + 3, r.top + r.height / 2, r.bottom - 3].every((y) =>
+      box.contains(document.elementFromPoint(x, y)),
+    ),
+  };
+}
+
+test("U4-121 the command box fits above the pinned buttons, and no smaller than it must", async () => {
+  await withSite(built, async (browser, url) => {
+    const at = async (width, height, px, max = "") => {
+      const page = await browser.newPage({ viewport: { width, height } });
+      await page.goto(`${url}ask-tall`);
+      await page.waitForSelector("html[data-ready]", { state: "attached" });
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size}px`;
+      }, px);
+      await page.waitForTimeout(500);
+      const box = await page.evaluate(commandBox, max);
+      await page.close();
+      return box;
+    };
+    for (const [width, height, px, tall] of [
+      [1440, 900, 14, true],
+      [1000, 700, 14, true],
+      [720, 480, 14, false],
+      [1000, 700, 28, false],
+      [720, 480, 28, false],
+    ]) {
+      const box = await at(width, height, px);
+      const where = `${width}x${height}, ${px} px: ${JSON.stringify(box)}`;
+      assert.ok(box.whole, where);
+      assert.equal(box.height === 320, tall, where);
+      assert.ok(box.height >= box.four && box.height <= 320, where);
+    }
+    assert.equal((await at(720, 480, 14, "320px")).whole, false);
+  });
 });
