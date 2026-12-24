@@ -12,7 +12,7 @@ param(
     [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Judge')][string]$Truth,
     [Parameter(Mandatory = $true, ParameterSetName = 'Live')][switch]$Live,
     [Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$MoneyList,
-    [Parameter(ParameterSetName = 'Live')][Parameter(ParameterSetName = 'Look')][string]$Recorded = (Join-Path $PSScriptRoot 'end-look\recorded')
+    [Parameter(ParameterSetName = 'Live')][Parameter(ParameterSetName = 'Look')][string]$Recorded = ''
 )
 
 Set-StrictMode -Version Latest
@@ -65,6 +65,8 @@ if ($PSCmdlet.ParameterSetName -eq 'Judge') {
     Write-Host "end-look: all $($shown.Count) pictures were read right."
     exit 0
 }
+
+if (-not $Recorded) { $Recorded = Join-Path $PSScriptRoot 'end-look\recorded' }
 
 # EL12: the key leaves this process's environment before anything starts, and goes only to the test daemon's standard input.
 $key = "$env:GEMINI_API_KEY".Trim()
