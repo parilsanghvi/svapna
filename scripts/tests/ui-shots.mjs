@@ -6886,6 +6886,7 @@ async function ownSite() {
 }
 
 const failures = [];
+const retried = [];
 
 async function take(shot) {
   const context = await browser.newContext({
@@ -6944,15 +6945,12 @@ async function take(shot) {
   if (errors.length > 0 || values.out !== undefined) {
     await page.screenshot({ path: file });
   }
-  if (errors.length > 0) {
-    failures.push(`${shot.name}: ${errors.slice(0, 3).join(" | ")}`);
-    console.log(`FAIL ${failures.at(-1)}`);
-  } else {
-    console.log(
-      values.out === undefined ? `PASS ${shot.name}` : `SHOT ${file}`,
-    );
-  }
   await context.close();
+  if (errors.length > 0) {
+    return errors.slice(0, 3).join(" | ");
+  }
+  console.log(values.out === undefined ? `PASS ${shot.name}` : `SHOT ${file}`);
+  return null;
 }
 
 const queue = SHOTS.filter(
@@ -6961,16 +6959,28 @@ const queue = SHOTS.filter(
 const total = queue.length;
 async function work() {
   for (let shot = queue.shift(); shot !== undefined; shot = queue.shift()) {
+    let fault;
     try {
-      await take(shot);
+      fault = await take(shot);
     } catch (e) {
-      failures.push(`${shot.name}: ${String(e).split("\n")[0]}`);
+      // Only a page that crashed or never answered is tried again, alone; a check that found a fault is not.
+      if (/Target crashed|Timeout|ERR_ABORTED/.test(String(e)) && !shot.again) {
+        retried.push({ ...shot, again: true });
+        console.log(`AGAIN ${shot.name}: ${String(e).split("\n")[0]}`);
+        continue;
+      }
+      fault = String(e).split("\n")[0];
+    }
+    if (fault !== null) {
+      failures.push(`${shot.name}: ${fault}`);
       console.log(`FAIL ${failures.at(-1)}`);
     }
   }
 }
 try {
   await Promise.all(Array.from({ length: Number(values.pages) }, work));
+  queue.push(...retried);
+  await work();
 } finally {
   await browser.close();
   if (site !== undefined) {
@@ -6981,12 +6991,14 @@ try {
 if (total === 0) {
   console.log(`FAIL no shot matches --only=${values.only}`);
 }
-console.log(`${total} checks, ${failures.length} failed`);
+const again = retried.map((shot) => shot.name).join(", ");
+const summary = `${total} checks, ${failures.length} failed${again === "" ? "" : `, tried again: ${again}`}`;
+console.log(summary);
 if (process.env.GITHUB_STEP_SUMMARY) {
   const list = failures.map((f) => `- FAIL ${f}`).join("\n");
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
-    `\n### Feature checks\n\n${total} checks, ${failures.length} failed\n${list}\n`,
+    `\n### Feature checks\n\n${summary}\n${list}\n`,
   );
 }
 process.exit(failures.length > 0 || total === 0 ? 1 : 0);
