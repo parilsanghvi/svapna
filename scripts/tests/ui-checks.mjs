@@ -1,5 +1,11 @@
 // UI-4 BC (#101): opens every state of the preview page in Edge and fails on a page error, a layout fault or a chance movement; `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`.
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+} from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -168,10 +174,10 @@ const drawn = (page) =>
 
 const SCROLLED = [".rows", ".settings-body", ".settings-scroll"];
 
-// The rules of one look: BC3, BC4 and BC8; `away` holds the controls that scroll and aren't seen from here.
+// The rules of one look: BC3, BC4 and BC8; `controls` says of each named one where it is and why it isn't seen.
 function look({ names, narrow, columns, scrolled }) {
   const wrong = window.fits();
-  const away = {};
+  const controls = {};
   const shown = document.querySelector(".sidebar") !== null;
   if (shown === narrow) {
     wrong.push(`the sidebar is ${shown ? "shown" : "hidden"} at this size`);
@@ -187,11 +193,8 @@ function look({ names, narrow, columns, scrolled }) {
       ? document.querySelector(name)
       : window.byName(name, front);
     const unseen = window.seen(el, name);
-    if (unseen.length > 0 && (!el || el.closest(scrolled.join()))) {
-      away[name] = unseen;
-    } else {
-      wrong.push(...unseen);
-    }
+    const inside = el?.closest(scrolled.join()) ? "scrolls" : "fixed";
+    controls[name] = { place: el ? inside : "absent", unseen };
   }
   for (const { column, parts, bar } of columns) {
     if (document.querySelector(column) !== null) {
@@ -199,7 +202,21 @@ function look({ names, narrow, columns, scrolled }) {
       wrong.push(...window.oneColumn({ column, parts: there, bar }));
     }
   }
-  return { wrong, away };
+  return { wrong, controls };
+}
+
+// BC4: a control that scrolls must be seen from one end, any other from both.
+function unseenOf(top, end) {
+  return Object.keys(top).flatMap((name) => {
+    const ends = [top[name], end[name]];
+    const fixed = ends.some((e) => e.place === "fixed");
+    const enough = !fixed && ends.some((e) => e.unseen.length === 0);
+    return enough
+      ? []
+      : ends.flatMap((e, i) =>
+          e.unseen.map((why) => `${why} (${i === 0 ? "top" : "end"})`),
+        );
+  });
 }
 
 // One worker's browser profile: kept between loads, so that the page's script is parsed once; `wrong` is the list of the load now running.
@@ -230,8 +247,9 @@ async function openWorker({ browser, origin }) {
 }
 
 // Opens one state on a page of its own and hands back what went wrong, page errors and refused requests included.
-async function visit(run, worker, state, size, motion, steps) {
+async function visit(run, worker, state, size, motion, steps, name = state) {
   const wrong = [];
+  const now = { look: "", shot: false };
   worker.wrong = wrong;
   let page;
   try {
@@ -243,10 +261,12 @@ async function visit(run, worker, state, size, motion, steps) {
     });
     page.on("console", (m) => {
       if (m.type() === "error") {
-        wrong.push(`console error: ${m.text().split("\n")[0]}`);
+        wrong.push(`${now.look}console error: ${m.text().split("\n")[0]}`);
       }
     });
-    page.on("pageerror", (e) => wrong.push(`page error: ${e.message}`));
+    page.on("pageerror", (e) =>
+      wrong.push(`${now.look}page error: ${e.message}`),
+    );
     await page.goto(`${run.origin}/preview/index.html?s=${state}`);
     const ready = await page
       .waitForSelector("html[data-ready]", {
@@ -257,21 +277,28 @@ async function visit(run, worker, state, size, motion, steps) {
     if (ready === null) {
       wrong.push(`not ready within ${run.readyMs / 1000} s`);
     } else {
-      await steps(page, wrong);
+      await steps(page, wrong, now);
     }
   } catch (e) {
     wrong.push(`stopped: ${String(e.message ?? e).split("\n")[0]}`);
   } finally {
+    if (page && wrong.length > 0 && !now.shot) {
+      const path = join(run.out, `${name}-FAILED.png`);
+      await page.screenshot({ path, timeout: 5000 }).catch(() => undefined);
+    }
     await page?.close().catch(() => undefined);
   }
   return wrong;
 }
 
 // Light and dark share a page, since the theme is CSS alone (themeReaders).
-const throughLooks = (run, state, load) => async (page, wrong) => {
+const throughLooks = (run, state, load) => async (page, wrong, now) => {
   const { show, wide = [], fill } = run.states[state];
   if (fill !== undefined) {
-    await page.getByLabel(fill, { exact: true }).fill("changed");
+    const field = page.getByLabel(fill, { exact: true });
+    await field.fill("changed", { timeout: run.readyMs }).catch(() => {
+      throw new Error(`no field ${fill} to fill`);
+    });
   }
   const base = await page.evaluate(() =>
     parseFloat(getComputedStyle(document.documentElement).fontSize),
@@ -284,13 +311,14 @@ const throughLooks = (run, state, load) => async (page, wrong) => {
   for (const [width, height, times] of load.looks) {
     const size = `${width}x${height}${times === 1 ? "" : " doubled"}`;
     await page.setViewportSize({ width, height });
-    let before = {};
+    let before;
     for (const [scheme, top, second] of [
       ["light", 0, false],
       ["light", 1e7, true],
       ["dark", 1e7, false],
       ["dark", 0, true],
     ]) {
+      now.look = `${size} ${scheme}, `;
       await page.emulateMedia({ colorScheme: scheme });
       await page.evaluate(
         ([px, to, scrolled]) => {
@@ -302,25 +330,25 @@ const throughLooks = (run, state, load) => async (page, wrong) => {
         [base * times, top, SCROLLED],
       );
       await drawn(page);
-      const { wrong: found, away } = await page.evaluate(look, {
+      const { wrong: found, controls } = await page.evaluate(look, {
         ...names,
         columns,
         scrolled: SCROLLED,
       });
       if (second) {
-        for (const [name, unseen] of Object.entries(away)) {
-          found.push(...(name in before ? unseen : []));
-        }
+        const ends = top > 0 ? [before, controls] : [controls, before];
+        found.push(...unseenOf(...ends));
       }
-      before = away;
+      before = controls;
       const failed = found.length > 0;
       if (failed || (top > 0 && !load.narrow && width === 1000)) {
         const name = failed ? `-${size.replace(" ", "-")}-FAILED` : "";
+        now.shot ||= failed;
         await page.screenshot({
           path: join(run.out, `${state}-${scheme}${name}.png`),
         });
       }
-      wrong.push(...found.map((f) => `${size} ${scheme}, ${f}`));
+      wrong.push(...found.map((f) => now.look + f));
     }
   }
 };
@@ -331,9 +359,17 @@ function loadsOf(run, state) {
   if (motion !== undefined) {
     return [
       (worker) =>
-        visit(run, worker, "table", [1440, 900], true, async (page, wrong) => {
-          wrong.push(...(await motion(page)));
-        }),
+        visit(
+          run,
+          worker,
+          "table",
+          [1440, 900],
+          true,
+          async (page, wrong) => {
+            wrong.push(...(await motion(page)));
+          },
+          state,
+        ),
     ];
   }
   return LOADS.map(
@@ -367,7 +403,19 @@ export async function check({
     return { ok: false, lines: [`FAIL no such state: ${unknown.join(", ")}`] };
   }
   const wanted = only.length > 0 ? all.filter((n) => only.includes(n)) : all;
+  const bare = wanted.filter(
+    (n) =>
+      states[n] && [states[n].show, states[n].wide ?? []].flat().length === 0,
+  );
+  if (bare.length > 0) {
+    return { ok: false, lines: bare.map((n) => `FAIL ${n}: names no control`) };
+  }
   mkdirSync(out, { recursive: true });
+  for (const old of readdirSync(out)) {
+    if (old.endsWith("-FAILED.png")) {
+      rmSync(join(out, old));
+    }
+  }
   const started = Date.now();
   const server = await serve(dir, policy);
   // Headless Edge hides scrollbars unless told not to; the app's window shows them.
@@ -381,16 +429,25 @@ export async function check({
   const left = new Map(wanted.map((name) => [name, loadsOf(run, name)]));
   const todo = new Map([...left].map(([name, loads]) => [name, loads.length]));
   let late = false;
+  let died = false;
   const deadline = setTimeout(() => {
     late = true;
     void browser.close();
   }, deadlineMs);
+  const over = () => late || !browser.isConnected();
   const work = async (jobs) => {
-    const worker = await openWorker(run);
-    for (let job = jobs.shift(); job && !late; job = jobs.shift()) {
+    const worker = await openWorker(run).catch((e) => {
+      if (!over()) {
+        throw e;
+      }
+    });
+    if (worker === undefined) {
+      return;
+    }
+    for (let job = jobs.shift(); job && !over(); job = jobs.shift()) {
       const [name, load] = job;
       const wrong = await load(worker);
-      if (!late) {
+      if (!over()) {
         faults.set(name, [...(faults.get(name) ?? []), ...wrong]);
         todo.set(name, todo.get(name) - 1);
       }
@@ -406,7 +463,7 @@ export async function check({
     await Promise.all(Array.from({ length: pages }, () => work(together)));
     await work(jobsOf(wanted.filter(isMotion)));
     const failed = wanted.filter((name) => faults.get(name)?.length > 0);
-    if (failed.length <= 5 && !late) {
+    if (failed.length <= 5 && !over()) {
       for (const name of failed) {
         const first = faults.get(name);
         faults.set(name, []);
@@ -422,6 +479,7 @@ export async function check({
     }
   } finally {
     clearTimeout(deadline);
+    died = !late && !browser.isConnected();
     await browser.close().catch(() => undefined);
     server.close();
   }
@@ -434,7 +492,8 @@ export async function check({
       lines.push(`FAIL ${name}: ${wrong.slice(0, 3).join(" | ")}${more}`);
     } else if (todo.get(name) > 0) {
       ok = false;
-      lines.push(`FAIL ${name}: not run within ${deadlineMs / 1000} s`);
+      const why = died ? ", Edge stopped" : ` within ${deadlineMs / 1000} s`;
+      lines.push(`FAIL ${name}: not run${why}`);
     }
   }
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -447,7 +506,7 @@ export async function check({
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
-      only: { type: "string", default: "" },
+      only: { type: "string" },
       out: {
         type: "string",
         default: join(process.env.RUNNER_TEMP ?? tmpdir(), "svapna-ui-checks"),
@@ -463,7 +522,7 @@ if (import.meta.main) {
       dir,
       states: STATES,
       out: values.out,
-      only: values.only.split(",").filter((name) => name !== ""),
+      only: values.only?.split(","),
       policy: await appPolicy(),
     });
     for (const path of readers) {
