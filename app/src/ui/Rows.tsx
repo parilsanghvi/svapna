@@ -37,7 +37,7 @@ import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
-import { TaskNotice } from "./memory/Helped";
+import { Helped, TaskNotice } from "./memory/Helped";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
@@ -648,6 +648,18 @@ export function ChatRows({
                   copy={!inRun.has(shown.rowId)}
                   store={store}
                 />
+              );
+            } else if (shown.kind === "helped") {
+              content = (
+                <div className="row task-divider quiet-end">
+                  <Helped
+                    store={store}
+                    chatId={chatId}
+                    row={shown.row.id}
+                    memories={shown.row.memories}
+                    more={shown.row.memoriesMore}
+                  />
+                </div>
               );
             } else {
               const row = shown.row;

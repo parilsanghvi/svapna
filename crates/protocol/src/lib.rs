@@ -111,8 +111,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 12 since UI-2.
-pub const PROTOCOL_VERSION: u32 = 12;
+/// The protocol version, raised on any incompatible wire change: 13 since a task that only answered closes itself.
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

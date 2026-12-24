@@ -480,9 +480,14 @@ enum Ending {
 struct Turn {
     message_id: Option<String>,
     calls: Vec<TurnCall>,
+    /// Whether it wrote any visible text.
+    said: bool,
     ending: Ending,
     usage: Usage,
 }
+
+/// The finish reason of an answer that wasn't cut off (AO1).
+const ANSWERED_REASON: &str = "STOP";
 
 /// The text so far of each part of a model message.
 type TextParts = BTreeMap<usize, String>;
@@ -1006,6 +1011,7 @@ impl Loop {
         let mut open_text = TextParts::new();
         let mut pending: Option<PendingDelta> = None;
         let mut calls = Vec::new();
+        let mut said = false;
         let mut usage: Option<Usage> = None;
         let ending = loop {
             // With no pending delta the window never closes: wait forever.
@@ -1086,6 +1092,7 @@ impl Loop {
                     // An empty part with no provider value is not stored, so no empty turn is replayed (L3).
                     if text.is_some() || provider.is_some() {
                         let text = text.unwrap_or_default();
+                        said |= !text.trim().is_empty();
                         self.part_end(&id, part_index, text, provider).await?;
                     }
                 }
@@ -1148,12 +1155,14 @@ impl Loop {
             self.flush(&id, &mut pending).await?;
             // H4: a part cut off by the end of the stream still gets its `partEnd`.
             for (part_index, text) in std::mem::take(&mut open_text) {
+                said |= !text.trim().is_empty();
                 self.part_end(&id, part_index, text, None).await?;
             }
         }
         Ok(Turn {
             message_id,
             calls,
+            said,
             ending,
             usage: usage.unwrap_or_else(|| handle.get()),
         })
@@ -1417,7 +1426,7 @@ impl Loop {
             Err(e) => return self.close_failed(call, rest, e, &begun).await.map(Some),
         };
         let files = self
-            .store_finished(kind, Some(&summary), &done, pass.as_ref(), call)
+            .store_finished(kind, Some(&summary), &done, pass.as_ref(), Some(call))
             .await?;
         let handoff = task::handoff_note(&self.rec.task_id, &files);
         let text = finish_task::result_text(done.commit.as_deref());
@@ -1436,6 +1445,44 @@ impl Loop {
         self.not_run_finishing(rest).await?;
         self.rec.finished_with_note(handoff).await?;
         Ok(Some(RunOutcome::Finished))
+    }
+
+    /// P2.5 AO1, AO2: closes a task whose last turn only answered; false leaves it open.
+    async fn close_answered(&mut self) -> Result<bool, Fault> {
+        if self.cancel.is_cancelled()
+            || self.rec.history.tail().gate_failed()
+            || self.rec.sink.has_queued(&self.rec.chat_id)
+        {
+            return Ok(false);
+        }
+        let taken = if self.workspace.writable == Writable::Yes {
+            match self.take_tree().await? {
+                Ok(Some(before)) if before.tree.is_start() => Some(before.tree),
+                Ok(_) => return Ok(false),
+                Err(e) => {
+                    tracing::warn!(chat = %self.rec.chat_id, error = %e, "the answered task's tree could not be taken; it stays open");
+                    return Ok(false);
+                }
+            }
+        } else {
+            None
+        };
+        let kind = CloseKind {
+            by: TaskClosedBy::Harness,
+            closed_as: TaskClosedAs::Done,
+        };
+        let done = match self.commit(task::commit_message(kind, None), taken).await? {
+            Ok(done) => done,
+            Err(e) => {
+                tracing::warn!(chat = %self.rec.chat_id, error = %e, "the answered task could not be closed; it stays open");
+                return Ok(false);
+            }
+        };
+        if self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id) {
+            return Ok(false);
+        }
+        self.store_finished(kind, None, &done, None, None).await?;
+        self.rec.task_state(TaskRunState::Finished, None).await
     }
 
     /// P2.2 K1 on the tree the gate took, or on the work tree as it is.
@@ -1473,7 +1520,7 @@ impl Loop {
         &self,
         done: &task::Committed,
         pass: Option<&gates::GatePass>,
-        call: &TurnCall,
+        call: Option<&TurnCall>,
     ) -> Result<Option<gates::CloseReview>, Fault> {
         if done.commit.is_none() {
             return Ok(None);
@@ -1491,7 +1538,7 @@ impl Loop {
         let task_id = self.rec.task_id.clone();
         let history = &self.rec.history;
         let facts = gates::CloseFacts::of(history.gate(), history.auto(), &task_id, pass);
-        let agent = gates::asked_review(&call.args);
+        let agent = call.and_then(|c| gates::asked_review(&c.args));
         let (done, pass) = (done.clone(), pass.cloned());
         blocking(move || {
             gates::close_review(
@@ -1519,7 +1566,7 @@ impl Loop {
         summary: Option<&str>,
         done: &task::Committed,
         pass: Option<&gates::GatePass>,
-        call: &TurnCall,
+        call: Option<&TurnCall>,
     ) -> Result<Value, Fault> {
         let review = self.close_review(done, pass, call).await?;
         let book = self.rec.history.gate();
@@ -1861,7 +1908,7 @@ impl Loop {
                     Some((errors, results, Some(copy::MALFORMED_TOOL_CALL)))
                 }
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
-                Ending::Finished(_) if turn.calls.is_empty() => {
+                Ending::Finished(reason) if turn.calls.is_empty() => {
                     // P2.5 R1: one reminder per task, in the same run, before any `waiting`.
                     if !self.cancel.is_cancelled() && self.reminder_due().await {
                         self.rec
@@ -1876,6 +1923,9 @@ impl Loop {
                             .await?;
                         at_boundary = true;
                         continue;
+                    }
+                    if turn.said && reason == ANSWERED_REASON && self.close_answered().await? {
+                        return Ok(RunOutcome::Finished);
                     }
                     if !self.rec.task_state(TaskRunState::Waiting, None).await? {
                         // B2: a Stop was accepted as the turn ended.

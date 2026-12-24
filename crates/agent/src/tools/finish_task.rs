@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 #[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[schemars(
-    description = "Ends the task once the user's request is done. If they asked a question or for an explanation, write the whole answer as a message in the chat first, in this turn or an earlier one: they never see your thinking, and `summary` doesn't count as the answer. When the task changed files, svapna first runs the project's checks, if it has any; if one fails, you get the reason and the task stays open. Then svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded."
+    description = "Ends the task once the user's request is done. Don't call it for a question or an explanation when you changed no files: write the whole answer as a message instead, and svapna finishes the task itself. When the task changed files, svapna first runs the project's checks, if it has any; if one fails, you get the reason and the task stays open. Then svapna commits the task's changes as one commit. Don't call it to pause or to ask the user something; just reply instead. You can make it the last call of the same turn as your final check; it runs only if every earlier call in that turn succeeded."
 )]
 pub struct FinishTaskArgs {
     /// A short account of what you did, for the user and the commit message: the first line is the commit's title. Never the only place an answer appears.

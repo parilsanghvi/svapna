@@ -409,7 +409,7 @@ fn repair_close(
         }
     }
     r.task_state(&pending.task_id, pending.state, None)?;
-    if !pending.by_agent && !pending.note_stored {
+    if !pending.by_agent && !pending.by_harness && !pending.note_stored {
         r.put(
             crate::task::user_action_note(&pending.task_id, pending.state),
             Map::new(),

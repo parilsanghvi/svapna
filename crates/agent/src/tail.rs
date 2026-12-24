@@ -74,6 +74,8 @@ pub struct PendingClose {
     pub seq: u64,
     /// Whether `finish_task` closed it, so its call still needs a result.
     pub by_agent: bool,
+    /// Closed by svapna after an answer, which stores no note (P2.5 AO2).
+    pub by_harness: bool,
     /// The commit, for `finish_task`'s result.
     pub commit: Option<String>,
     /// How many paths changed, for its display.
@@ -345,6 +347,7 @@ impl Tail {
                     state,
                     seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
                     by_agent: record.get("by").and_then(Value::as_str) == Some("agent"),
+                    by_harness: record.get("by").and_then(Value::as_str) == Some("harness"),
                     commit: text("commit"),
                     files: record
                         .get("filesChanged")
@@ -555,7 +558,7 @@ impl Tail {
                     let closed = self.pending_close.take().filter(|p| !p.note_stored);
                     self.note_due = closed
                         .as_ref()
-                        .filter(|p| !p.by_agent)
+                        .filter(|p| !p.by_agent && !p.by_harness)
                         .map(|p| (p.task_id.clone(), s));
                     self.handoff_due = closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
                 }

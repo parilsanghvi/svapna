@@ -281,6 +281,8 @@ pub enum TaskClosedBy {
     Agent,
     /// The user, with Mark done, Close task or Discard.
     User,
+    /// svapna, after a turn that only answered (P2.5 AO1).
+    Harness,
 }
 
 /// How a task was closed (P2.5 C3).

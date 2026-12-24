@@ -6,6 +6,7 @@ import type { UndoState } from "./store";
 export type Undos = Readonly<Record<string, UndoState>>;
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
+type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
 export interface ToolGroup {
   id: string;
@@ -17,7 +18,8 @@ export interface ToolGroup {
 export type DisplayRow =
   | { kind: "row"; key: string; row: Row; inGroup: boolean }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
-  | { kind: "closing"; key: string; rowId: string; text: string; at?: string };
+  | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
+  | { kind: "helped"; key: string; row: TaskEndRow };
 
 export interface ToolGroupCounts {
   read: number;
@@ -236,14 +238,7 @@ export function closingText(rows: Row[], end: number): string | null {
   return closingOf(rows, end)?.text ?? null;
 }
 
-function closingOf(
-  rows: Row[],
-  end: number,
-): { text: string; at?: string } | null {
-  const divider = rows[end];
-  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
-    return null;
-  }
+function taskStart(rows: Row[], end: number): number {
   let start = end;
   while (start > 0) {
     const prev = rows[start - 1];
@@ -252,6 +247,33 @@ function closingOf(
     }
     start -= 1;
   }
+  return start;
+}
+
+// P2.5 AO4: the end of a task that only answered shows its memories, if any; one that wrote no answer keeps its line.
+function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
+  return (
+    row.by !== "user" &&
+    row.closedAs === "done" &&
+    row.filesChanged === 0 &&
+    row.commit === null &&
+    row.checks !== "ran" &&
+    row.flags.length === 0 &&
+    row.bringBack === null &&
+    closingOf(rows, end) === null &&
+    rows.slice(taskStart(rows, end), end).some((r) => r.kind === "text")
+  );
+}
+
+function closingOf(
+  rows: Row[],
+  end: number,
+): { text: string; at?: string } | null {
+  const divider = rows[end];
+  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
+    return null;
+  }
+  const start = taskStart(rows, end);
   let finish: ToolRow | null = null;
   let answered = false;
   for (let i = start; i < end; i += 1) {
@@ -288,6 +310,13 @@ export function displayRows(
     }
     if (row.kind !== "tool") {
       if (row.kind === "taskEnd") {
+        if (onlyAnswered(rows, i, row)) {
+          if (row.memories.length > 0) {
+            out.push({ kind: "helped", key: row.id, row });
+          }
+          i += 1;
+          continue;
+        }
         const closing = closingOf(rows, i);
         if (closing !== null) {
           out.push({
