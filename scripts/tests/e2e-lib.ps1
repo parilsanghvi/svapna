@@ -64,12 +64,14 @@ function Test-PortTaken([int]$Port) { @([System.Net.NetworkInformation.IPGlobalP
 
 # Every file under the folders that holds the text in UTF-8 or UTF-16; one that can't be read counts too (EL12).
 function Find-Text([string[]]$Folders, [string]$Text) {
+    # Latin-1 keeps one letter for each byte, so the text is found from any byte on.
+    $latin = [System.Text.Encoding]::GetEncoding(28591)
+    $forms = @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode | ForEach-Object { $latin.GetString($_.GetBytes($Text)) })
     foreach ($dir in $Folders) {
         foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue)) {
             try { $bytes = [System.IO.File]::ReadAllBytes($f.FullName) } catch { "couldn't read $($f.FullName)"; continue }
-            foreach ($enc in @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode)) {
-                if ($enc.GetString($bytes).Contains($Text)) { "is in $($f.FullName)"; break }
-            }
+            $all = $latin.GetString($bytes)
+            if (@($forms | Where-Object { $all.Contains($_) }).Count -gt 0) { "is in $($f.FullName)" }
         }
     }
 }
