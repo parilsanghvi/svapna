@@ -49,7 +49,7 @@ fn backup_root(w: &W) -> std::path::PathBuf {
     svapna_store::layout::backups_dir(&w.lab.home)
 }
 
-/// T-P2.8-24 a, b: an edit after the backup but before the write holds with `changedSince` and runs no apply (W1, N1); one row.
+/// T-P2.8-24 a, b: an edit after the backup but before the write holds with `clash` and runs no apply (W1, N1); one row.
 fn t24_row(row: &str, action: Value) {
     let w = world(&format!("t24{row}"));
     w.task(T1, "done", |c| {
@@ -62,11 +62,7 @@ fn t24_row(row: &str, action: Value) {
     let spy = w.lab.spy(&json!({ "hooks": [{ "sub": "hash-object", "arg": "--path=src/b.txt", "after": [action] }] }));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
     let h = held(w.bring_with(&env, BringTrigger::Closed(T1)));
-    assert_eq!(
-        (h.reason, h.paths),
-        (R::ChangedSince, s(&["src/b.txt"])),
-        "{row}"
-    );
+    assert_eq!((h.reason, h.paths), (R::Clash, s(&["src/b.txt"])), "{row}");
     assert!(
         spy.calls().iter().all(|c| c["sub"] != "apply"),
         "{row}: no apply"
@@ -259,7 +255,14 @@ fn t27_locked_file() {
         .expect("lock");
     let h = held(w.bring(BringTrigger::Closed(T1)));
     drop(lock);
-    assert_eq!((h.reason, h.paths), (R::ChangedSince, s(&["src/b.txt"])));
+    assert_eq!(
+        (h.reason, h.paths),
+        (R::CheckoutNotReady, s(&["src/b.txt"]))
+    );
+    assert_eq!(
+        h.detail.as_deref(),
+        Some("svapna can't read src/b.txt, maybe because another program has it open")
+    );
     assert_eq!(w.work_snap(), before);
 }
 
@@ -598,7 +601,7 @@ fn t37_two_chats_one_checkout() {
         (BringOutcome::Held(h), BringOutcome::Brought { .. }) => ("A9", h),
         other => panic!("one brought, one held: {other:?}"),
     };
-    assert_eq!(lost.reason, R::ChangedSince);
+    assert_eq!(lost.reason, R::Clash);
     assert!(
         a.contains(won) && !a.contains(if won == "A2" { "A9" } else { "A2" }),
         "{a}"

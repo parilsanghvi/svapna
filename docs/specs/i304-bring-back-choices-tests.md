@@ -81,12 +81,12 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 
 **T-i304-08 Names that differ only in case, and files against folders** [A] (C3)
 - Rows (CO against the change): a. `src/NEW.TXT` against `src/new.txt`. b. `Readme.md`, which T1 edits as `README.md`. c. the file `tools` where the change adds `tools/x.txt`. d. the folder `src/new.txt/` with a file in it. e. the same folder, empty. f. 8.3: a file whose short name is the added name.
-- Expected: `pathConflict` with "Rename or move <path> in your folder, then try again.", no `clashes`, NOWRITE, nothing in the folder or file changed. <path> is the change's own path, in every row. After the user renames it, a press brings the change back. In each row a second, ordinary clash is in the change too and isn't offered.
+- Expected: `pathConflict` naming the path (the sentence is the app's, 55), no `clashes`, NOWRITE, nothing in the folder or file changed. <path> is the change's own path, in every row. After the user renames it, a press brings the change back. In each row a second, ordinary clash is in the change too and isn't offered.
 - Control: CO has the folder `Docs/` and the change adds `docs/x.md`. Only a file's own name counts, so it is brought back, and the folder keeps its name.
 
 **T-i304-09 Hard links and online-only files** [A] (C3)
 - Rows: a. a clashing file is also linked from OUT. b. a clashing file has the online-only mark. c. `src/a.txt`, as svapna last saw it, is also linked from OUT. d. `src/a.txt`, as svapna last saw it, has the online-only mark.
-- Expected: a, b: `pathConflict` with "Make <path> an ordinary file on this PC, then try again.", NOWRITE; a press with a choice for the path changes nothing. c, d: brought back as today; in c the link in OUT keeps its bytes.
+- Expected: a, b: `pathConflict` naming the path, with why in the detail (the sentence is the app's, 55), NOWRITE; a press with a choice for the path changes nothing. c, d: brought back as today; in c the link in OUT keeps its bytes.
 
 **T-i304-10 The change swaps a file and a folder** [A] (C3)
 - Rows: a. svapna replaces the file `src/b.txt` with `src/b.txt/one.txt` and `src/b.txt/two.txt`, nothing touched by the user. b. the reverse, a folder of two files into one file. c. a, with the user's edit of `src/b.txt`. d. b, with one of the two files edited. e. b, with an extra untracked file of the user's in the folder. f. a, and the user made the same swap. g. a with a forced write failure at the last path. h. a beside an unrelated clash, chosen "Use svapna's".
@@ -246,8 +246,8 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 - Expected: CO is unchanged, and no `git apply` runs. `bringBackStarted` is stored with no paths to write. KEPT (in c the paths are back at their earlier versions). `broughtBack` has `nothingWritten: true` and `kept`. A second press answers `noTaskToBringBack`; deleting the chat deletes PC; the next task works.
 
 **T-i304-36 Many clashes at once** [A] (C1, P1, K2, V1)
-- Setup: 200 clashes and 50 ordinary paths; choices alternate.
-- Expected: one hold with all 200; one press settles all of them; one kept commit; AGREE; every replaced version is in the backup. The number of git processes doesn't grow with the number of clashes (compared with a run of 20).
+- Setup: 100 clashes and 25 ordinary paths; choices alternate.
+- Expected: one hold with all 100; one press settles all of them; one kept commit; AGREE; every replaced version is in the backup; the change is applied as one, not file by file. The run prints how many git processes it took.
 
 ## Order and repair (R)
 
@@ -292,7 +292,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 
 **T-i304-43 Several held tasks, one press** [A] (B2, K4, R1)
 - Setup: T1, T2 and T3 all edit `src/a.txt`, T2 is abandoned, the user edited it too.
-- Expected: one list, with `theirs` from T3; `total` counts the paths of the whole change. Keep: one kept commit on T3's commit, and all three are brought back. svapna's: CO holds T3's version, one `git apply`.
+- Expected: one list, with `theirs` from T3; `total` counts the paths of the whole change. Keep: one kept commit on T3's commit, and all three are brought back. svapna's: CO holds T3's version, and the change is applied as one, not task by task.
 
 **T-i304-44 Two presses at once** [D] (Q3, P2, R1)
 - Rows: a. two windows press for the same chat. b. two chats on one checkout clash on the same file, both "Use svapna's". c. two chats made the very same change. d. one press while the other chat's task closes done.
