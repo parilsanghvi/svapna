@@ -1,0 +1,113 @@
+name: look probe
+on:
+  push:
+    branches: [claude/project-thread-lt20l1-answer]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history, so ci.ps1 can diff against the PR base commit
+          # (C24.1).
+          fetch-depth: 0
+
+      # pnpm version from "packageManager" in app/package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+
+      # Newest Node LTS at its latest patch (C23).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      # Installs the toolchain named in rust-toolchain.toml.
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - name: Find the pnpm store
+        id: pnpm-store
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = "$(pnpm --dir app store path)".Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $path) { throw "pnpm store path failed (exit code $LASTEXITCODE)." }
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "path=$path`n")
+
+      - name: Restore the pnpm store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-${{ github.run_id }}
+          restore-keys: |
+            pnpm-store-windows-2025-vs2026-${{ hashFiles('app/package.json', 'app/pnpm-lock.yaml') }}-
+            pnpm-store-windows-2025-vs2026-
+
+      - name: Restore the cargo registry
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+          key: cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-registry-windows-2025-vs2026-${{ hashFiles('Cargo.lock') }}-
+            cargo-registry-windows-2025-vs2026-
+
+      # C24.4a: same toolchain and cargo config, the same lockfile preferred; cargo rebuilds what changed.
+      - name: Restore the target folder
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/
+          key: cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-
+            cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
+
+      - name: What the machine has
+        shell: powershell
+        run: |
+          foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') { Write-Host "$k : $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)" }
+          Write-Host "driver: $env:EDGEWEBDRIVER"; & "$env:EDGEWEBDRIVER\msedgedriver.exe" --version
+          Write-Host "interactive: $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId)"
+          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
+          exit 0
+      - name: Build
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $out = Join-Path $env:RUNNER_TEMP 'look'; New-Item -ItemType Directory -Force $out | Out-Null
+          $t = Get-Date
+          cargo install tauri-driver --version 2.1.0 --locked --root (Join-Path $out 'driver'); if ($LASTEXITCODE) { exit 1 }
+          Write-Host "driver built: $((Get-Date) - $t)"; $t = Get-Date
+          $lines = cargo test -p svapna-daemon --test crash_stand_in --no-run --locked --message-format=json; if ($LASTEXITCODE) { exit 1 }
+          $exe = @($lines | Where-Object { $_ -match '"executable":"[^"]*crash_stand_in' } | ForEach-Object { ($_ | ConvertFrom-Json).executable })[-1]
+          Copy-Item $exe (Join-Path $out 'stand-in.exe')
+          Write-Host "stand-in built: $((Get-Date) - $t)"; $t = Get-Date
+          pnpm --dir app install --frozen-lockfile; if ($LASTEXITCODE) { exit 1 }
+          pnpm --dir app exec tauri build --debug --no-bundle --features test-seam -- --locked; if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target/debug/svapna-app.exe $out
+          Write-Host "app built: $((Get-Date) - $t)"
+      - name: Look
+        shell: powershell
+        run: |
+          $o = Join-Path $env:RUNNER_TEMP 'look'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/end-look.ps1 -AppExe "$o\svapna-app.exe" -StandIn "$o\stand-in.exe" -TauriDriver "$o\driver\bin\tauri-driver.exe" -EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe" -Pictures "$o\pics" -Truth "$o\truth" -AllPlants
+          exit $LASTEXITCODE
+      - name: Keep the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: look
+          path: |
+            ${{ runner.temp }}/look/pics
+            ${{ runner.temp }}/look/truth
+          if-no-files-found: ignore
+          retention-days: 3
