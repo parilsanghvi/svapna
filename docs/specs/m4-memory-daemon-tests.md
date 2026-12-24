@@ -1434,6 +1434,13 @@ PR1 to PR3 run in `crates/daemon/tests/m4`, one file per group, with the wire's 
 | 31, 34, 156 [U] | `crates/protocol/tests/m4.rs` | golden JSON and the generated types |
 | 22 | `relay.rs`, `cards.test.tsx`, `a4-lines.test.tsx`, `bringback.test.tsx`, T-P1.6-173 | all 28 methods on both lists |
 
+| Issue 302's cases | File | How |
+| --- | --- | --- |
+| 41, 43, 169, 170 | `e_status.rs` | what a guard found, over the pipe, with odd and long names on disk; 169's task opened in this state is `q_counts.rs`'s 156 |
+| 72, 73, DL | `g_outside.rs` | removed lines first, over every part of a long diff |
+| 123 | `p_outside_writes.rs` | a fresh start asked with another file found |
+| 34 | `crates/protocol/tests/m4.rs` | golden JSON and the closed list of words |
+
 Not automated, with the reason:
 
 - **10, a newer git on SEAM-PATH.** Git is looked for in the registry before the path, so a test can't put a newer one in its way. The cases check which git runs after each reason instead.

@@ -2,6 +2,7 @@
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { MemoryGraphResult } from "../src/generated/MemoryGraphResult";
+import type { MemoryGuardFound } from "../src/generated/MemoryGuardFound";
 import type { MemoryItem } from "../src/generated/MemoryItem";
 import type { MemoryLink } from "../src/generated/MemoryLink";
 import type { MemoryDraft } from "../src/generated/MemoryDraft";
@@ -76,8 +77,11 @@ const ALL_MARKS = { pinned: true, protected: true, codeRefCount: 1 };
 
 // The forms and what stands around them; `lists` have links to 20 memories.
 const FORMS =
-  /^memory-(add|edit|restore|links|move|arrange|group|picker|delete|delete-three|drafts|refused|changed|form-held|restore-exists)$/;
+  /^memory-(add|edit|restore|links|move|arrange|group|picker|delete|delete-three|drafts|refused|changed|form-held|restore-exists|restore-blank|failed|failed-form)$/;
 const LISTS = /^memory-(links|arrange|group|picker|move|drafts|delete)$/;
+// What check 3 can name, with a path of 1,024 bytes and no space in it.
+const FOUND = /^memory-broken-(extra|link|shared|cut)$/;
+const FOUND_PATH = `C:\\${"d".repeat(1021)}`;
 const SHORT = [
   "Testing",
   "Snapshot tests need a flag",
@@ -243,11 +247,21 @@ export class MemoryWorld {
           reason:
             s === "memory-broken"
               ? { kind: "ioFailed" }
-              : {
-                  kind: "startCheckFailed",
-                  problems: range(50, (i) => this.problem(i)),
-                  more: 150,
-                },
+              : FOUND.test(s)
+                ? {
+                    kind: "guardFailed",
+                    check: "3",
+                    found: s.endsWith("cut")
+                      ? "link"
+                      : (s.replace("memory-broken-", "") as MemoryGuardFound),
+                    path: FOUND_PATH,
+                    ...(s.endsWith("cut") ? { pathCut: true } : {}),
+                  }
+                : {
+                    kind: "startCheckFailed",
+                    problems: range(50, (i) => this.problem(i)),
+                    more: 150,
+                  },
         }
       : first || nothing || /^memory-(held|undo|diff|chat)/.test(s)
         ? {
@@ -773,6 +787,32 @@ export class MemoryWorld {
         type(TITLE);
         this.changed = true;
         this.tell({ commit: LIVE });
+        break;
+      case "restore-blank":
+        await to("restore", 500);
+        edits.change((d) => ({
+          ...d,
+          now: { ...d.now, title: "", summary: "", openWhen: "" },
+        }));
+        this.changed = true;
+        this.tell({ commit: LIVE });
+        break;
+      // Two saves refused after their forms were left, titled TITLE and WORD.
+      case "failed":
+      case "failed-form":
+        for (const memory of [1, 2]) {
+          await to("edit", memory);
+          edits.change((d) => ({
+            ...d,
+            now: { ...d.now, summary: `Another ${String(memory)}.` },
+          }));
+          void edits.save();
+          store.openMemory(OWN);
+          await later(150);
+        }
+        if (name === "failed-form") {
+          await to("add");
+        }
         break;
       case "links":
       case "picker":

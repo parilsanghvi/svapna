@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Memory isn't working, and starting fresh (m5-memory-view-tests.md T-M5-69 to 75).
-import { describe, expect, test } from "vitest";
+// Memory isn't working, and starting fresh (m5-memory-view-tests.md T-M5-69 to 75, 195 to 197).
+import { describe, expect, test, vi } from "vitest";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryStatus } from "../generated/MemoryStatus";
 import type { RelayFailure } from "./harness";
@@ -13,6 +13,7 @@ import {
   HELD,
   HELD0,
   HOME,
+  HS,
   OK,
   P1,
   POLITE,
@@ -24,9 +25,11 @@ import {
   btn,
   card,
   dlg,
+  esc1,
   failing,
   forget,
   focus,
+  h1,
   hides,
   hold,
   inOrder,
@@ -39,8 +42,10 @@ import {
   nothingSent,
   off,
   open5,
+  openP,
   openUser,
   pathOf,
+  plain,
   press,
   refuse,
   rowTitles,
@@ -73,6 +78,8 @@ const listed = () => {
   hides(memory(), c("UN-1"));
   expect(rowTitles().length).toBeGreaterThan(0);
 };
+
+const FOUND = [c("UN-5a"), c("UN-5b"), c("UN-5c"), c("UN-5d")];
 
 describe("T-M5-69 why (UN1)", () => {
   test.each<[string, object, CopyId, boolean]>([
@@ -107,8 +114,155 @@ describe("T-M5-69 why (UN1)", () => {
     }
     if (kind === "newerFormat") {
       shows(memory(), `${HOME}\\memory`);
-      expect(named(memory(), "Copy")).toHaveLength(1);
     }
+    const copies = kind === "newerFormat" ? 1 : 0;
+    expect(named(memory(), "Copy")).toHaveLength(copies);
+    hides(memory(), ...FOUND);
+  });
+});
+
+const PATH = `${HOME}\\memory.git\\notes-old`;
+const guard = (found: string, extra: object = {}): MemoryStatus =>
+  UNAV("guardFailed", { check: "3", found, path: PATH, ...extra });
+const block = () => memory().querySelector(".memory-found");
+const pathShown = () => must(block()?.querySelector("code.memory-path"));
+const copy = () => btn("Copy");
+
+const KINDS: [string, CopyId, CopyId | null][] = [
+  ["extra", "UN-5", "UN-5a"],
+  ["link", "UN-5", "UN-5b"],
+  ["shared", "UN-5c", "UN-5d"],
+];
+
+describe("T-M5-195 a file svapna can name (UN1)", () => {
+  test.each<[string, CopyId, CopyId | null]>([
+    ...KINDS,
+    ["somethingNew", "UN-5", null],
+    ["toString", "UN-5", null],
+  ])("%s", async (found, id, then) => {
+    const s = await broken(guard(found));
+    const last = then === null ? [] : [c(then)];
+    const all = [c("UN-1"), c("UN-2"), c(id), PATH, "Copy", ...last];
+    inOrder(memory(), all);
+    const said = [c(id), ...last];
+    for (const other of [c("UN-5"), ...FOUND]) {
+      if (!said.includes(other)) {
+        hides(memory(), other);
+      }
+    }
+    expect(text(pathShown())).toBe(PATH);
+    expect(text(block())).toBe(`${PATH}Copy`);
+    for (const p of memory().querySelectorAll("p:not(.memory-found)")) {
+      hides(p, PATH);
+    }
+    for (const el of memory().querySelectorAll("*")) {
+      for (const a of Array.from(el.attributes)) {
+        expect(a.value).not.toMatch(/refsCheck|somethingNew|toString/);
+      }
+    }
+    hides(memory(), "refsCheck", "toString", "`");
+    expect([off(again()), off(fresh())]).toEqual([false, false]);
+    expect(log()).toHaveLength(1);
+    await tap(again());
+    expect(sent(s, "memory.recheck")).toHaveLength(1);
+    inOrder(memory(), [...all, c("UN-15")]);
+    await openP();
+    shows(memory(), c("SN-4").replace(/ · .*/, ""));
+    expect(block()).toBeNull();
+    hides(memory(), PATH, c("UN-5"), ...FOUND);
+  });
+});
+
+describe("T-M5-196 the path a guard found (ES1, ES2, MX2, KB2)", () => {
+  const raw = `${HOME}\\memory.git\\${HS.replaceAll("/", "")}\none\tmore`;
+
+  test("it is shown escaped, and copied as sent", async () => {
+    const s = await broken(guard("extra", { path: raw }));
+    const wrote = vi.fn(() => Promise.resolve());
+    Object.assign(navigator, { clipboard: { writeText: wrote } });
+    expect(pathShown().textContent).toBe(esc1(raw));
+    plain(must(block()));
+    const before = s.fr.calls.length;
+    await tap(pathShown());
+    await tap(copy());
+    expect(wrote.mock.calls).toEqual([[raw]]);
+    expect(s.fr.calls).toHaveLength(before);
+  });
+
+  test.each([
+    ["a long path", `${HOME}\\memory.git\\${"a".repeat(1000)}`],
+    ["a name that isn't text", `${HOME}\\memory.git\\a\uFFFDb`],
+  ])("%s that was cut can't be copied", async (_, path) => {
+    const s = await broken(guard("link", { path }));
+    focus(copy());
+    await stat(s, guard("link", { path, pathCut: true }));
+    expect(pathShown().textContent).toBe(path);
+    expect(named(memory(), "Copy")).toEqual([]);
+    inOrder(memory(), [c("UN-5"), path, c("UN-5b")]);
+    expect(document.activeElement).toBe(h1());
+  });
+});
+
+describe("T-M5-197 what is said about a file a guard found (UN1, KB5)", () => {
+  const nothingOfIt = () => {
+    for (const said of [...POLITE(), ...ASSERT()]) {
+      for (const words of [PATH, "notes-old", c("UN-5"), ...FOUND]) {
+        expect(said).not.toContain(words);
+      }
+    }
+  };
+
+  test.each(KINDS)("%s: UN-1 alone, and once", async (found, first, then) => {
+    const s = await open5();
+    await openUser();
+    forget();
+    await stat(s, guard(found));
+    expect(POLITE()).toEqual([c("UN-1")]);
+    expect(ASSERT()).toEqual([]);
+    forget();
+    const was = memory().innerHTML;
+    await stat(s, guard(found));
+    expect([...POLITE(), ...ASSERT()]).toEqual([]);
+    expect(memory().innerHTML).toBe(was);
+    shows(memory(), c(first), c(must(then)));
+  });
+
+  test("another path, another word, none, and one again", async () => {
+    const s = await broken(guard("extra"));
+    focus(again());
+    forget();
+    const before = s.fr.calls.length;
+    const other = `${HOME}\\memory.git\\other`;
+    await stat(s, guard("extra", { path: other }));
+    expect(text(pathShown())).toBe(other);
+    hides(memory(), PATH);
+    await stat(s, guard("shared", { path: other }));
+    inOrder(memory(), [c("UN-5c"), other, c("UN-5d")]);
+    hides(memory(), c("UN-5"), c("UN-5a"));
+    await stat(s, UNAV("guardFailed", { check: "3" }));
+    expect(block()).toBeNull();
+    shows(memory(), c("UN-5"));
+    hides(memory(), other, ...FOUND);
+    for (const p of memory().querySelectorAll("p")) {
+      expect(text(p)).not.toBe("");
+    }
+    await stat(s, guard("extra"));
+    inOrder(memory(), [c("UN-5"), PATH, c("UN-5a")]);
+    expect(document.activeElement).toBe(again());
+    expect(memoryCalls(s, before)).toEqual([]);
+    nothingOfIt();
+  });
+
+  test("Check again finds another", async () => {
+    const s = await broken(guard("extra"));
+    s.w.status = guard("link");
+    forget();
+    focus(again());
+    await tap(again());
+    inOrder(memory(), [c("UN-5"), PATH, c("UN-5b"), c("UN-15")]);
+    hides(memory(), c("UN-5a"));
+    expect(document.activeElement).toBe(again());
+    nothingOfIt();
   });
 });
 
@@ -390,6 +544,42 @@ describe("T-M5-74 the dialog closes when the state moves (UN4)", () => {
     focus(start());
     await stat(s, UNAV("ioFailed"));
     expect(document.activeElement).toBe(start());
+  });
+
+  test.each([
+    ["Cancel", cancel],
+    ["Start fresh", start],
+  ])("another file found leaves it open, focus on %s", async (_, on) => {
+    const s = await broken(guard("extra"));
+    await tap(fresh());
+    focus(on());
+    const other = `${HOME}\\memory.git\\other`;
+    for (const [status, words] of [
+      [guard("extra", { path: other }), c("UN-5a")],
+      [guard("shared", { path: other }), c("UN-5d")],
+      [UNAV("guardFailed", { check: "3" }), c("UN-5")],
+    ] as const) {
+      await stat(s, status);
+      expect(document.activeElement).toBe(on());
+      shows(memory(), words);
+      nothingSent(s);
+    }
+    await stat(s, guard("shared", { path: other }));
+    shows(memory(), other);
+    const h = hold(s, "memory.startFresh");
+    await tap(start());
+    expect(sent(s, "memory.startFresh")).toEqual([
+      { seen: { state: "unavailable", reasonKind: "guardFailed" } },
+    ]);
+    await h.release();
+  });
+
+  test("from a file found, another reason closes it", async () => {
+    const s = await broken(guard("extra"));
+    await tap(fresh());
+    await stat(s, UNAV("ioFailed"));
+    expect(dlg()).toBeNull();
+    nothingSent(s);
   });
 });
 

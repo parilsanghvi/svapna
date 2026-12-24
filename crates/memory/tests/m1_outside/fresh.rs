@@ -10,7 +10,6 @@ use svapna_memory::{
     Action, CommitId, LiveRef, MemoryError, NotNow, Scope, Seams, StateName, Step,
     UnavailableReason,
 };
-use svapna_store::git::GuardCheck;
 
 use crate::h::*;
 use crate::nodes::*;
@@ -459,7 +458,7 @@ fn t177_an_unfinished_write_is_forgotten() {
     spy.rule("fail", json!(null));
     put(&lab.planted(), "x");
     let got = mem.write(&one("NODE-TEXT-65"), Action::Create);
-    let reason = guard(GuardCheck::Contents);
+    let reason = lab.refused();
     assert_unavailable_error("a planted file", got, &reason);
     mem.repo.start_fresh().expect("fresh");
     assert_new(&lab, &mem, "fresh");
@@ -478,7 +477,7 @@ fn offered(label: &str, held: bool) -> (Lab, Repo) {
         let lab = Lab::trusted(label);
         put(&lab.planted(), "x");
         let mem = lab.begin();
-        mem.assert_unavailable(label, &guard(GuardCheck::Contents));
+        mem.assert_unavailable(label, &lab.refused());
         (lab, mem)
     }
 }

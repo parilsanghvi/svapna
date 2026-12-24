@@ -30,7 +30,7 @@ No M5 code exists. The only code file opened is the existing vitest harness, `ap
 
 TR-17, HC-33, HC-34, LN-8, and any other string added after he was asked, get their look with each PR's screenshots (T-M5-161). He has not reviewed the spec's content or these cases. All strings sit in one copy table in the test files, so a later edit changes that table and no case. DR-1 and DR-2 are Q22's words.
 
-**SQn** names a row in "Spec questions" at the end. SQ52 to SQ57, of 24 Dec, are open; the cases follow the reading given there.
+**SQn** names a row in "Spec questions" at the end. SQ52 to SQ57, of 24 Dec, are settled.
 
 ## Conventions used by every case
 
@@ -835,16 +835,16 @@ Every [A] case also checks, at its end:
 **T-M5-196 The path a guard found**
 - Verifies: UN1, ES1, ES2, MX2, MX3, M4 ST1 (`pathCut`).
 - [A] A path whose last name is HS without its `/`, and one with a line break and a tab: shown escaped, with a line break and a tab as marks too. No link, picture or bold text comes from it, and a click on it sends nothing.
-- [A] Copy puts the path on the clipboard exactly as sent, the raw characters included, once per press, and sends nothing to the daemon. Its name says what it copies, and holds no raw character.
+- [A] Copy puts the path on the clipboard exactly as sent, the raw characters included, once per press, and sends nothing to the daemon. Its name is Copy, as for `newerFormat`, and holds no raw character.
 - [A] `pathCut: true`, once for a long path and once for a name with U+FFFD: the path shows as sent and there is no copy button. The lines above and below are the same.
 - [A] Focus is on Copy when a status with `pathCut: true` comes: the button is gone and focus is on the heading (KB2).
 - Runs: [A]. The PR for issue 302.
 
 **T-M5-197 What is said about a file a guard found**
 - Verifies: UN1, UN2, UN4, KB5.
-- [A] OK, then this status, with the user page open, for each of the three words: POLITE has one announcement with UN-1 and then the first line (UN-5, or UN-5c for `shared`). Neither POLITE nor ASSERT ever holds the path, any part of it, or UN-5a, UN-5b or UN-5d.
+- [A] OK, then this status, with the user page open, for each of the three words: POLITE has one announcement, UN-1 alone. Neither POLITE nor ASSERT ever holds the path, any part of it, or UN-5 to UN-5d.
 - [A] The same status again: nothing is said, and nothing on the page changes.
-- [A] Another `path`, then another `found`, by themselves: the page shows the new ones and nothing of the old, focus and scroll stay, nothing is sent, and the path and the second line aren't said.
+- [A] Another `path`, then another `found`, by themselves: the page shows the new ones and nothing of the old, focus and scroll stay, no write is sent, and none of the block's lines is said. Whether UN-1 is said again isn't tested (SQ57).
 - [A] `found` goes and the check stays: UN-5 alone, with no empty block left. `found` comes back: the whole block again.
 - [A] Check again answered with another `found`: the new lines, UN-15 after them, and focus stays on Check again.
 - Runs: [A]. The PR for issue 302.
@@ -1246,7 +1246,7 @@ Every [A] case also checks, at its end:
 **T-M5-200 Where FM-22 stands, and when it doesn't**
 - Verifies: FM5, FM7, FM8, FM9, LD8, KB5.
 - [A] It stands beside Save, under any other line there. An Edit of A1 with its title cleared, and in turn FM-15's line, FM-18's first sentence and FM-18b; an Add with FM-18's whole line; a restore with DR-15; a refusal (PB-80, PB-81): the other line first, then FM-22, both whole.
-- [A] Under HELD, UNAV(`ioFailed`), a dropped connection, and a write of another form in flight: Save's `aria-describedby` names LD8's line first and FM-22 second, and both elements are on the page. When memory is `ok` again only FM-22 is left there.
+- [A] Under HELD, UNAV(`ioFailed`), a dropped connection, and a write of another form in flight: Save's `aria-describedby` names LD8's line first and FM-22 second, and both elements are on the page. When memory is `ok` again only FM-22 is left there. The same under HELD with FM-15's line between the two.
 - [A] It isn't there: while this form's own save is in flight (SQ53); over 64 KiB with a blank title, where FM-21 stands alone, and it comes back when the text is short enough; after FM-16, whichever boxes are blank.
 - [A] After "Reload" (FM-15) no box is blank and it is gone. After "Keep my text" with a blank title it stays.
 - [A] A restore of a deleted memory with no parent chosen and a blank title: it names the title only. The title filled in: no line, and Restore stays off. Group with a filled title, summary and hint and nothing ticked: no line.
@@ -1300,7 +1300,7 @@ Every [A] case also checks, at its end:
 - Verifies: UN1, FM5, FM8, KB8, LO1, LO2, LO7.
 - [B] At SIZES, in light and in dark:
   - UN's page for each of the three words with a path of 1,024 bytes with no space in it, once with the copy button and once cut: the path wraps in its block, nothing scrolls sideways, the copy button is whole, and Check again is in view before scrolling.
-  - A Restore form with all three boxes blank, under FM-15's line: FM-22 wraps, Save and Discard changes are whole, and T-M5-186's 180 px are left for the content at the sizes where they are today.
+  - A Restore form with all three boxes blank, under DR-15's line, the longer of the two it can have: FM-22 wraps, Save and Discard changes are whole, and T-M5-186's 180 px are left for the content at the sizes where they are today.
   - Two FM-13b lines with titles of 80 characters, one a single word, on p1's list, on the card under HELD and on another form, with LD-10 above them in one run: each on its own line, wrapped, none over another part.
 - [B] FM-13b's left edge is Back's and the content's, within 1 px. Its colour is the page's ordinary text colour, not that of an error or of muted text.
 - [B] At SMALL, scrolled to the end of a long form, each link in FM-22 puts its box in view, not behind the header or the bottom bar, with the cursor in it.
@@ -2143,18 +2143,18 @@ Each state the picture draws, normal and worst, with the cases that fix what is 
 
 ## Spec questions
 
-### Open (24 Dec)
+### Settled for issue 302 (24 Dec)
 
-From the rules for issue 302. The cases follow the reading given.
+The readings of SQ52 to SQ56 stand. For SQ57 the spec's UN1 now has the answer.
 
-| | Question | Reading tested | Cases |
+| | Question | Ruling | Cases |
 | --- | --- | --- | --- |
 | SQ52 | UN-5d has `git clone` in backticks. Are they shown? | No. They are the spec's way to mark a command; the words show without them, as code or plain | 195 |
 | SQ53 | FM-22 "is left out while saving", yet it also stands after LD8's line, and a running write is one of LD8's reasons | "Saving" is this form's own save. While another form's write runs, both lines show | 200 |
 | SQ54 | FM-13b is at the top of the page under Back, and SN-3 and SN-4 are the first line of a project's page | Back, LD-10, FM-13b, then SN-3 or SN-4 and the rest. Whether FM-13b comes before or after the heading isn't tested | 201 |
 | SQ55 | Deleting a memory drops its drafts (FM6). Is such a draft "discarded" for FM-13b? | Yes: a line whose form is gone would lead nowhere | 202 |
 | SQ56 | "While the line is on screen", when the page is scrolled and the line is out of view | On screen means on the page that is open, scrolled or not | 202 |
-| SQ57 | A status that changes only `found` or `path` while the page is open: is UN-1 with the first line announced again? | Not tested either way. The cases hold only that the path and the second line are never said | 197 |
+| SQ57 | A status that changes only `found` or `path` while the page is open: is it announced again? | It needs no new announcement, and that isn't tested. The announcement is UN-1 alone, and none of the block's lines is ever announced | 197 |
 
 ### Ruled
 

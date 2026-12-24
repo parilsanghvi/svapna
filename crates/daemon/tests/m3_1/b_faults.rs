@@ -2,7 +2,7 @@
 
 use svapna_agent::memory::StartMemory;
 use svapna_memory::{RepoState, UnavailableReason};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::{FoundKind, GuardCheck, GuardFound};
 
 use crate::build::Files;
 use crate::d_text::hostile;
@@ -22,6 +22,11 @@ async fn t06_the_nine_names() {
         (
             UnavailableReason::GuardFailed {
                 check: GuardCheck::Contents,
+                found: Some(GuardFound {
+                    path: "C:\\NODE-TEXT\\memory.git\\NODE-TEXT".into(),
+                    inside: "NODE-TEXT".into(),
+                    what: FoundKind::Extra,
+                }),
             },
             "guardFailed",
         ),

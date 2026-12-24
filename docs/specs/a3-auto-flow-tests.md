@@ -12,7 +12,7 @@ Decisions by Paril or the reviewer that are not all in the spec text yet are tes
 - **P-TL** The judge's strong thinking level is `medium` (A2 Z6). A3 checks it only where a real judge runs under FP.
 - **P-CW** A2's judge reads `models.judgeLight` and `models.judgeStrong` with no `models.wake` fallback, and A3 reports the store's and the judge's config warnings together.
 
-**Update for the order of a diff's lines (24 Dec, Paril; issue 302).** T-A3-90 and T-A3-91 are new and follow T-A3-65, which names them. Written from the spec before the code.
+**Update for the order of a diff's lines (24 Dec, Paril; issue 302).** T-A3-90 and T-A3-91 are new and follow T-A3-65, which names them. Written from the spec before the code, and automated in `crates/agent/tests/a3/c_order.rs`, with the wire in daemon a3 `g_scripts.rs`.
 
 Every question in the table at the end is resolved by the reviewer's rulings of 11 Dec (now written into `docs/specs/a3-auto-flow.md`). A case that rests on a ruling names it as "Qn" and the clause.
 

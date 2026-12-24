@@ -1825,6 +1825,8 @@ H3, 22 Dec, on the repair as built. The cases are in a target of their own, `m1_
 
 Not automated: a cancelled test (M1-A12), since `gc()` takes no cancel. T-M1-28 covers a cancelled call at the runner, and T-M1-199 every other call that gives no answer.
 
+Issue 302, 24 Dec: 17 and 207 to 209 are in `m1_git/found.rs`, and 210 and 211 in `m1_write/found.rs`. 211 uses files with a second link for its odd and long names, since the path is made the same way for every word.
+
 M4 PR2, 23 Dec: 206 is in `m1_write/states.rs`, with the view over a cap in `m1/caps.rs`, and 182's list names what MR33 added.
 
 ## Spec questions: rulings
@@ -1922,9 +1924,9 @@ The PR1 coder's questions, ruled on 22 Dec:
 
 ### Questions from "What it found" (24 Dec)
 
-Open. The cases follow the reading given.
+Settled on 24 Dec: both readings stand, and G5 says Q43's.
 
-| Q | Question | Reading tested | Cases |
+| Q | Question | Ruling | Cases |
 | --- | --- | --- | --- |
 | Q43 | A folder above a fixed name is itself a link (`info` a junction to a folder that holds `attributes`). The fixed names are looked at first, so `info/attributes` could be named `extra`. | The link is named: `info`, `link`. Nothing is looked at through a link, and a reparse point is always `link`. | 208 |
 | Q44 | Is another `found` with the same check a change of state for the listener? | Yes: the reason differs, so it fires once. | 210 |
