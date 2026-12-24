@@ -4823,25 +4823,39 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
     }
 }
 
-# L10, LC16: every script that launches the app sets both variables; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.
+# L10, LC16: every script that launches the app sets both variables, itself or through e2e-lib.ps1; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.
 $launcherKinds = [ordered]@{
     'dev-app.ps1' = 'app'; 'tests/window-test.ps1' = 'app'; 'tests/p1.6-e2e.ps1' = 'app'; 'tests/launcher-on-demand.ps1' = 'app'; 'tests/launcher-la2.ps1' = 'app'
+    'tests/e2e-lib.ps1' = 'app'; 'tests/end-look.ps1' = 'app'
     'tests/p1.1-on-demand.ps1' = 'daemon'; 'tests/p1.6-dev-app.ps1' = 'daemon'
     'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'; 'tests/ui-shots.ps1' = 'none'; 'tests/ci-modes-harness.ps1' = 'none'
 }
 Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
     $scripts = Join-Path $root 'scripts'
+    $starts = 'Start-Process|tauri dev|ProcessStartInfo'
+    $lib = Read-Text 'scripts/tests/e2e-lib.ps1'
     foreach ($f in @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -Recurse -File)) {
         $rel = $f.FullName.Substring($scripts.Length + 1).Replace('\', '/')
         if ($rel.StartsWith('node_modules/')) { continue }
         $t = [System.IO.File]::ReadAllText($f.FullName)
-        if ($t -notmatch 'Start-Process|tauri dev|ProcessStartInfo') { continue }
+        if ($t -notmatch "$starts|e2e-lib\.ps1|\bStart-Run\b") { continue }
         if (-not $launcherKinds.Contains($rel)) { "scripts/$rel starts processes but is not classified in T-L-36 (app, daemon or none)"; continue }
         $kind = $launcherKinds[$rel]
+        # A script that starts nothing itself launches through Start-Run, so the library's folders are the ones that count.
+        if ($kind -ne 'none' -and $t -notmatch $starts -and $t -match '(?m)^\. \(Join-Path \$PSScriptRoot ''e2e-lib\.ps1''\)\s*$') {
+            if ($t -match '(SVAPNA_HOME|SVAPNA_TEST_CLONES|WEBVIEW2_USER_DATA_FOLDER)\s*=') { "scripts/$rel launches through e2e-lib.ps1 but sets $($Matches[1]) itself" }
+            $t = $lib
+        }
         if ($kind -ne 'none' -and $t -notmatch 'SVAPNA_HOME\s*=') { "scripts/$rel launches the $kind without setting SVAPNA_HOME" }
         if ($kind -eq 'app' -and $t -notmatch 'WEBVIEW2_USER_DATA_FOLDER\s*=') { "scripts/$rel launches the app without setting WEBVIEW2_USER_DATA_FOLDER" }
     }
     foreach ($rel in $launcherKinds.Keys) { if (-not (Test-Path -LiteralPath (Join-Path $scripts $rel))) { "scripts/$rel is classified but missing" } }
+    $libStart = $lib.IndexOf('Start-Process')
+    foreach ($set in @('$env:SVAPNA_HOME = $Run.H', '$env:SVAPNA_TEST_CLONES = Join-Path $Run.Base ', '$env:WEBVIEW2_USER_DATA_FOLDER = $Run.W')) {
+        $i = $lib.IndexOf($set)
+        if ($i -lt 0 -or $libStart -lt $i) { "e2e-lib.ps1 does not run '$set' before it starts a process" }
+    }
+    foreach ($dir in @("H = Join-Path `$base 'home'", "W = Join-Path `$base 'webview'")) { if (-not $lib.Contains($dir)) { "e2e-lib.ps1's run folder lacks: $dir" } }
     $w = Read-Text 'scripts/tests/window-test.ps1'
     $iHome = $w.IndexOf('$env:SVAPNA_HOME = Join-Path $runDir')
     $iWv = $w.IndexOf('$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $runDir')
