@@ -49,6 +49,7 @@ import { FILTER_KEY, MemoryList } from "./List";
 import { OneMemory } from "./One";
 import { OutsideBar, OutsidePanel, UndoDialog } from "./Outside";
 import {
+  FailedSaves,
   SIGN_ID,
   UnsavedDrafts,
   WRITING_ID,
@@ -460,6 +461,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
                 </p>
               )}
             </div>
+            <FailedSaves store={store} visit={visit} go={go} />
           </div>
         </div>
         {at.kind === "version" && at.at !== null && (

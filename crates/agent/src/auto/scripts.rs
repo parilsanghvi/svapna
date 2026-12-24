@@ -374,7 +374,7 @@ fn line_ops<'t>(old: &[&'t str], new: &[&'t str]) -> Vec<(Op, &'t str)> {
     ops
 }
 
-/// The diff of two texts as S6's entries, with 3 context lines and unchanged runs as `skip`, before the cut.
+/// The diff of two texts as S6's entries, removed lines before added ones in each run, with 3 context lines and unchanged runs as `skip`, before the cut.
 #[must_use]
 pub fn diff_entries(old: &str, new: &str) -> Vec<DiffEntry> {
     let (old, new) = (split_lines(old), split_lines(new));
@@ -407,7 +407,23 @@ pub fn diff_entries(old: &str, new: &str) -> Vec<DiffEntry> {
     if skipped > 0 {
         out.push(DiffEntry::Skip { count: skipped });
     }
+    order_runs(&mut out, |entry| matches!(entry, DiffEntry::Add { .. }));
     out
+}
+
+/// Puts the entries that are `last` after the others in each run of changed lines (S6).
+fn order_runs(entries: &mut [DiffEntry], last: fn(&DiffEntry) -> bool) {
+    let kept = |entry: &DiffEntry| matches!(entry, DiffEntry::Same { .. } | DiffEntry::Skip { .. });
+    for run in entries.split_mut(kept) {
+        run.sort_by_key(last);
+    }
+}
+
+fn text_len(entry: &DiffEntry) -> usize {
+    match entry {
+        DiffEntry::Same { text } | DiffEntry::Add { text } | DiffEntry::Del { text } => text.len(),
+        DiffEntry::Skip { .. } => 0,
+    }
 }
 
 fn cut_text(text: &str, budget: usize) -> (String, bool) {
@@ -421,21 +437,20 @@ fn cut_text(text: &str, budget: usize) -> (String, bool) {
     (text[..end].to_owned(), true)
 }
 
-/// S6's cut of a diff: at most 400 entries and 32 KiB of text; a cut may end inside a line.
+/// S6's cut of a diff: at most 400 entries and 32 KiB of text; a cut may end inside a line, and keeps what will run by putting added lines first.
 #[must_use]
-pub fn cut_diff(entries: Vec<DiffEntry>) -> (Vec<DiffEntry>, bool) {
+pub fn cut_diff(mut entries: Vec<DiffEntry>) -> (Vec<DiffEntry>, bool) {
+    if entries.len() <= VIEW_LINES && entries.iter().map(text_len).sum::<usize>() <= VIEW_BYTES {
+        return (entries, false);
+    }
+    order_runs(&mut entries, |entry| matches!(entry, DiffEntry::Del { .. }));
     let mut out = Vec::new();
     let mut bytes = 0usize;
     for entry in entries {
         if out.len() == VIEW_LINES {
             return (out, true);
         }
-        let len = match &entry {
-            DiffEntry::Same { text } | DiffEntry::Add { text } | DiffEntry::Del { text } => {
-                text.len()
-            }
-            DiffEntry::Skip { .. } => 0,
-        };
+        let len = text_len(&entry);
         if bytes + len > VIEW_BYTES {
             let room = VIEW_BYTES - bytes;
             let shorten = |text: &str| cut_text(text, room).0;
@@ -456,7 +471,7 @@ pub fn cut_diff(entries: Vec<DiffEntry>) -> (Vec<DiffEntry>, bool) {
         bytes += len;
         out.push(entry);
     }
-    (out, false)
+    (out, true)
 }
 
 /// S6's cut of whole text: at most 400 lines and 32 KiB.
