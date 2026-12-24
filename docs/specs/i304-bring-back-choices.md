@@ -66,7 +66,7 @@ On 10 December a task was held because the folder and svapna each had their own 
 
 ## Wire and records
 
-`BringBackHeldReason` gains `clash` and `pathConflict`; the held record and event gain `clashes`, `total` and `others`; `task.bringBack` gains `choices`; `broughtBack` and `taskBroughtBack` gain `kept`, `replaced`, `backupDir`, `backupUntil` and `nothingWritten` (K9), and the record also `base` and `keptHidden` (K6); errors `badChoice` and `keepNeedsAll`; the protocol version goes up by one. An older record without these fields reads as today.
+`BringBackHeldReason` gains `clash` and `pathConflict`; the held record and event gain `clashes`, `total` and `others`; `task.bringBack` gains `choices`; `broughtBack` and `taskBroughtBack` gain `kept`, `replaced`, `backupDir`, `backupUntil` and `nothingWritten` (K9), and the record also `base`, `keptHidden` (K6) and `keptDeleted` (K7); errors `badChoice` and `keepNeedsAll`; the protocol version goes up by one. An older record without these fields reads as today.
 
 ## Must nots
 

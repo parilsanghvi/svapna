@@ -89,14 +89,14 @@ fn listed_paths<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String 
     paths
 }
 
-/// The note after a bring-back where the user kept their own version of files (#304 K7): those the private copy took, then those it never gets.
+/// The note after a bring-back where the user kept their own version of files (#304 K7): those the private copy took, then those it never gets, each with whether the user deleted it.
 #[must_use]
 pub fn kept_note<'a>(
-    taken: impl IntoIterator<Item = &'a str>,
-    hidden: impl IntoIterator<Item = &'a str>,
+    taken: impl IntoIterator<Item = (&'a str, bool)>,
+    hidden: impl IntoIterator<Item = (&'a str, bool)>,
 ) -> String {
     let mut note = HARNESS_NOTE_PREFIX.to_owned();
-    let mut taken = taken.into_iter().map(|p| (p, false)).peekable();
+    let mut taken = taken.into_iter().peekable();
     if taken.peek().is_some() {
         let _ = write!(
             note,
@@ -104,7 +104,7 @@ pub fn kept_note<'a>(
             listed_paths(taken)
         );
     }
-    let mut hidden = hidden.into_iter().map(|p| (p, false)).peekable();
+    let mut hidden = hidden.into_iter().peekable();
     if hidden.peek().is_some() {
         let _ = write!(
             note,

@@ -1457,9 +1457,7 @@ impl Loop {
         }
         let taken = match self.workspace.writable {
             Writable::Yes => match self.take_tree().await? {
-                Ok(Some(before))
-                    if before.tree.is_start() && !before.tree.left_something_out() =>
-                {
+                Ok(Some(before)) if before.tree.is_start() && !before.tree.left_something_out() => {
                     Some(before.tree)
                 }
                 Ok(_) => return Ok(false),
