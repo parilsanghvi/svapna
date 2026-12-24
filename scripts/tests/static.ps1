@@ -3452,7 +3452,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
 # C24.18: problems with a scanner list against the spec's scanners, by what each path selects.
 function Test-ScannerList($Scanners) {
     $keys = @(foreach ($c in @($Scanners.Keys | Sort-Object)) { foreach ($t in @($Scanners[$c].Keys | Sort-Object)) { "$c/$t" } })
-    if (($keys -join ',') -cne 'svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-judge/a2,svapna-judge/o5,svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected daemon p1_3 to p1_6, p1_6_log, p2_5, perf_log and ui2_sent, judge a2 and o5, policy a1, provider a2 and p1_3" }
+    if (($keys -join ',') -cne 'svapna-agent/look,svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-judge/a2,svapna-judge/o5,svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected agent look, daemon p1_3 to p1_6, p1_6_log, p2_5, perf_log and ui2_sent, judge a2 and o5, policy a1, provider a2 and p1_3" }
     $rows = @(
         @('crates/provider/tests/p1_3/x.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/p1_1/support.rs', 'svapna-policy/a1,svapna-provider/p1_3'),
         @('crates/ipc/tests/home.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/fixtures/x.json', 'svapna-provider/p1_3'),
@@ -3461,6 +3461,8 @@ function Test-ScannerList($Scanners) {
         @('crates/judge/tests/a2/flow.rs', 'svapna-policy/a1,svapna-provider/a2'), @('crates/judge/tests/a2/data/x.toml', 'svapna-provider/a2'),
         @('crates/agent/src/lib.rs', 'svapna-policy/a1'), @('crates/agent/README.md', 'svapna-policy/a1'), @('crates/protocol/build_id.rs', 'svapna-policy/a1'),
         @('Cargo.toml', ''), @('app/src-tauri/src/lib.rs', ''), @('app/src-tauri/tests/relay.rs', ''), @('docs/x.md', ''), @('crates/agent/tests/fixtures/x.json', ''), @('crates/judge/src/lib.rs', 'svapna-policy/a1'),
+        @('crates/agent/prompts/system.md', 'svapna-agent/look,svapna-policy/a1'), @('crates/agent/src/tools/list.rs', 'svapna-agent/look,svapna-policy/a1'), @('crates/provider/src/gemini/request.rs', 'svapna-agent/look,svapna-policy/a1'),
+        @('crates/store/src/config.rs', 'svapna-agent/look,svapna-policy/a1'), @('crates/store/src/lib.rs', 'svapna-policy/a1'), @('scripts/tests/end-look/recorded/explain-1.json', 'svapna-agent/look'), @('scripts/tests/end-look.ps1', ''),
         @('crates/provider/tests/a2x/y.json', 'svapna-provider/p1_3'), @('crates/judge/Cargo.lock', ''),
         @('crates/provider/tests/fixtures/x.json', 'svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-provider/p1_3'),
         @('crates/provider/tests/a2/fixtures/x.json', 'svapna-judge/a2,svapna-judge/o5,svapna-provider/a2,svapna-provider/p1_3')
