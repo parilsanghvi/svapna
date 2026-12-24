@@ -194,11 +194,29 @@ export interface AskRow {
   undone: boolean;
 }
 
+// UI-4 SP7b: where each row is, in two parts so that a new row copies only the small one.
+export interface RowIndex {
+  old: Readonly<Record<string, number>>;
+  recent: Readonly<Record<string, number>>;
+  size: number;
+}
+const RECENT = 64;
+
+function indexed({ old, recent, size }: RowIndex, key: string, at: number) {
+  return size < RECENT
+    ? { old, recent: { ...recent, [key]: at }, size: size + 1 }
+    : { old: { ...old, ...recent, [key]: at }, recent: {}, size: 0 };
+}
+
+export function placeOf(view: ChatView, key: string): number | undefined {
+  return view.index.recent[key] ?? view.index.old[key];
+}
+
 export interface ChatView {
   chatId: string;
   lastSeq: number;
   rows: Row[];
-  index: Record<string, number>;
+  index: RowIndex;
   lastStop: StopReason | null;
   resubscribing: boolean;
   resubscribeAgain: boolean;
@@ -222,7 +240,7 @@ export function emptyView(chatId: string): ChatView {
     chatId,
     lastSeq: 0,
     rows: [],
-    index: {},
+    index: { old: {}, recent: {}, size: 0 },
     lastStop: null,
     resubscribing: false,
     resubscribeAgain: false,
@@ -264,12 +282,12 @@ function push(view: ChatView, key: string, row: Row): ChatView {
   return {
     ...view,
     rows: [...view.rows, row],
-    index: { ...view.index, [key]: view.rows.length },
+    index: indexed(view.index, key, view.rows.length),
   };
 }
 
 function update(view: ChatView, key: string, f: (row: Row) => Row): ChatView {
-  const at = view.index[key];
+  const at = placeOf(view, key);
   const row = at === undefined ? undefined : view.rows[at];
   if (at === undefined || row === undefined) {
     return view;
@@ -360,7 +378,7 @@ function applyBody(
       });
     case "textDelta": {
       const key = `t:${event.messageId}:${String(event.partIndex)}`;
-      if (v.index[key] === undefined) {
+      if (placeOf(v, key) === undefined) {
         return push(v, key, {
           kind: "text",
           id,
@@ -412,7 +430,7 @@ function applyBody(
       });
     case "toolResult": {
       const key = `c:${event.callId}`;
-      if (v.index[key] === undefined) {
+      if (placeOf(v, key) === undefined) {
         return push(v, key, {
           kind: "tool",
           id,
@@ -532,7 +550,7 @@ function applyBody(
       );
       return {
         ...pushed,
-        index: { ...pushed.index, [`f:${event.taskId}`]: v.rows.length },
+        index: indexed(pushed.index, `f:${event.taskId}`, v.rows.length),
       };
     }
     case "taskBroughtBack":
@@ -763,7 +781,7 @@ function answerReviewCard(
   cardId: string,
   answer: ReviewAnswer,
 ): ChatView {
-  const at = view.index[`r:${cardId}`];
+  const at = placeOf(view, `r:${cardId}`);
   const card = at === undefined ? undefined : view.rows[at];
   let next = setReviewStatus(
     { ...view, review: view.review === cardId ? null : view.review },
@@ -806,7 +824,7 @@ function callArgs(
   view: ChatView,
   callId: string,
 ): Record<string, JsonValue | undefined> | null {
-  const at = view.index[`c:${callId}`];
+  const at = placeOf(view, `c:${callId}`);
   const row = at === undefined ? undefined : view.rows[at];
   return row?.kind === "tool" ? row.args : null;
 }
@@ -887,7 +905,7 @@ export function pendingReview(
   if (!isReplayed(view) || view.review === null) {
     return null;
   }
-  const at = view.index[`r:${view.review}`];
+  const at = placeOf(view, `r:${view.review}`);
   const row = at === undefined ? undefined : view.rows[at];
   return row?.kind === "reviewCard" ? row : null;
 }

@@ -1,5 +1,13 @@
 // The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
-import { useEffect, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
 import {
   AUTO_COPY,
@@ -46,6 +54,10 @@ export function chatTitle(info: SidebarEntry["info"] | undefined): string {
 }
 
 type MenuFrom = "row" | "button";
+interface OpenMenu {
+  chatId: string;
+  from: MenuFrom;
+}
 
 // X1, U5, UI-1 LY5: a chat row's menu, from right-click or its More button.
 function RowMenu({
@@ -212,6 +224,213 @@ function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
   }
 }
 
+// UI-4 SP7c: a group is drawn again only when something it shows has changed, not at every click.
+const ChatGroup = memo(
+  function ChatGroup({
+    store,
+    group,
+    shut,
+    open,
+    settings,
+    memory,
+    connected,
+    finished,
+    now,
+    menu,
+    setMenu,
+    onToggle,
+    onChosen,
+  }: {
+    store: AppStore;
+    group: Group;
+    shut: boolean;
+    open: string | null;
+    settings: boolean;
+    memory: boolean;
+    connected: boolean;
+    finished: Readonly<Record<string, true>>;
+    now: number;
+    menu: OpenMenu | null;
+    setMenu: (menu: OpenMenu | null) => void;
+    onToggle: (projectId: string) => void;
+    onChosen: () => void;
+  }) {
+    const name = folderName(group.path);
+    const newestFolder = group.entries[0]?.info.folder ?? group.path;
+    return (
+      <li
+        ref={keepFocus}
+        className={open !== null ? "chat-group holds-open" : "chat-group"}
+        data-project={group.projectId}
+      >
+        <div className="group-head">
+          <Button
+            kind="ghost"
+            className="group-toggle"
+            title={escapedText(group.path, true)}
+            aria-expanded={!shut}
+            onClick={() => {
+              onToggle(group.projectId);
+            }}
+          >
+            <Icon name={shut ? "chevron-right" : "chevron-down"} />
+            <span className="group-name">
+              <Escaped text={name} />
+            </span>
+          </Button>
+          <Button
+            kind="ghost"
+            className="group-memory"
+            aria-label={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+            title={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+            aria-current={memory ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openMemory({
+                kind: "project",
+                projectId: group.projectId,
+              });
+            }}
+          >
+            <Icon name="book-open" />
+          </Button>
+          <Button
+            kind="ghost"
+            className="group-settings"
+            aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
+            title={`${SETTINGS_COPY.title}${escapedText(name)}`}
+            aria-current={settings ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openSettings(group.projectId);
+            }}
+          >
+            <Icon name="settings" />
+          </Button>
+          <Button
+            kind="ghost"
+            className="new-here"
+            aria-label={`New chat in ${escapedText(name, true)}`}
+            title={`New chat in ${escapedText(folderName(newestFolder), true)}`}
+            disabled={!connected}
+            onClick={() => {
+              void store.newChatIn(newestFolder);
+            }}
+          >
+            <Icon name="plus" />
+          </Button>
+        </div>
+        {!shut && (
+          <ul className="group-chats">
+            {group.entries.map(({ info }) => {
+              const isOpen = info.chatId === open;
+              const folder = folderName(info.folder);
+              const title = chatTitle(info);
+              const elsewhere = !sameFolder(info.folder, group.path);
+              return (
+                <li
+                  key={info.chatId}
+                  ref={keepFocus}
+                  className={isOpen ? "chat-item open" : "chat-item"}
+                  data-chat={info.chatId}
+                >
+                  <Button
+                    className={isOpen ? "chat-row open" : "chat-row"}
+                    title={escapedText(info.folder, true)}
+                    aria-current={isOpen ? "page" : undefined}
+                    onClick={() => {
+                      onChosen();
+                      store.openChat(info.chatId);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenu({ chatId: info.chatId, from: "row" });
+                    }}
+                  >
+                    <span className="chat-line">
+                      {finished[info.chatId] === true && (
+                        <>
+                          <span className="finished-dot">
+                            <span className="sr-only">
+                              {SIDEBAR_COPY.finished}
+                            </span>
+                          </span>{" "}
+                        </>
+                      )}
+                      <span className="chat-folder chat-title">
+                        <Escaped text={title} />
+                      </span>
+                    </span>
+                    <span className="chat-meta">
+                      <span className="chat-created">
+                        {ago(activityOf(info), now)}
+                        {elsewhere && (
+                          <>
+                            {" · "}
+                            <span className="chat-where">
+                              <Escaped text={folder} />
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      {isWaiting(info) ? (
+                        <span className="state waiting">{CARD_COPY.badge}</span>
+                      ) : (
+                        info.state !== "idle" && (
+                          <span className={`state ${info.state}`}>
+                            {STATE_LABEL[info.state] ?? info.state}
+                          </span>
+                        )
+                      )}
+                    </span>
+                  </Button>
+                  <span className="row-actions">
+                    <Button
+                      kind="ghost"
+                      className="row-more"
+                      aria-label={SIDEBAR_COPY.more(escapedText(title, true))}
+                      aria-haspopup="menu"
+                      aria-expanded={menu?.chatId === info.chatId}
+                      onClick={() => {
+                        setMenu(
+                          menu?.chatId === info.chatId
+                            ? null
+                            : { chatId: info.chatId, from: "button" },
+                        );
+                      }}
+                    >
+                      <Icon name="ellipsis" />
+                    </Button>
+                  </span>
+                  {menu?.chatId === info.chatId && (
+                    <RowMenu
+                      store={store}
+                      chatId={info.chatId}
+                      folder={info.folder}
+                      title={title}
+                      from={menu.from}
+                      onClose={() => {
+                        setMenu(null);
+                      }}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </li>
+    );
+  },
+  ({ group: was, ...before }, { group: is, ...after }) =>
+    was.path === is.path &&
+    was.entries.length === is.entries.length &&
+    was.entries.every((e, i) => e === is.entries[i]) &&
+    Object.entries(after).every(
+      ([key, value]) => before[key as keyof typeof before] === value,
+    ),
+);
+
 export function Sidebar({
   ref,
   store,
@@ -248,9 +467,7 @@ export function Sidebar({
       : null,
   );
   const connected = useAppState(store, (s) => s.connection === "connected");
-  const [menu, setMenu] = useState<{ chatId: string; from: MenuFrom } | null>(
-    null,
-  );
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
   useEffect(() => {
@@ -272,7 +489,21 @@ export function Sidebar({
       window.clearInterval(timer);
     };
   }, []);
-  const groups = groupsOf(sidebar);
+  const groups = useMemo(() => groupsOf(sidebar), [sidebar]);
+  const latest = useRef({ collapsed, setCollapsed, onChosen });
+  useLayoutEffect(() => {
+    latest.current = { collapsed, setCollapsed, onChosen };
+  });
+  const toggle = useCallback((projectId: string) => {
+    const next = new Set(latest.current.collapsed);
+    if (!next.delete(projectId)) {
+      next.add(projectId);
+    }
+    latest.current.setCollapsed(next);
+  }, []);
+  const chosen = useCallback(() => {
+    latest.current.onChosen();
+  }, []);
   return (
     <nav
       ref={ref}
@@ -304,189 +535,25 @@ export function Sidebar({
       </div>
       <ul onKeyDown={moveFocus}>
         {groups.map((group) => {
-          const name = folderName(group.path);
-          const shut = collapsed.has(group.projectId);
-          const newestFolder = group.entries[0]?.info.folder ?? group.path;
+          const holds = (chatId: string | null | undefined) =>
+            group.entries.some((e) => e.info.chatId === chatId);
           return (
-            <li
+            <ChatGroup
               key={group.projectId}
-              ref={keepFocus}
-              className={
-                group.entries.some((e) => e.info.chatId === open)
-                  ? "chat-group holds-open"
-                  : "chat-group"
-              }
-              data-project={group.projectId}
-            >
-              <div className="group-head">
-                <Button
-                  kind="ghost"
-                  className="group-toggle"
-                  title={escapedText(group.path, true)}
-                  aria-expanded={!shut}
-                  onClick={() => {
-                    const next = new Set(collapsed);
-                    if (shut) {
-                      next.delete(group.projectId);
-                    } else {
-                      next.add(group.projectId);
-                    }
-                    setCollapsed(next);
-                  }}
-                >
-                  <Icon name={shut ? "chevron-right" : "chevron-down"} />
-                  <span className="group-name">
-                    <Escaped text={name} />
-                  </span>
-                </Button>
-                <Button
-                  kind="ghost"
-                  className="group-memory"
-                  aria-label={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
-                  title={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
-                  aria-current={memory === group.projectId ? "page" : undefined}
-                  onClick={() => {
-                    onChosen();
-                    store.openMemory({
-                      kind: "project",
-                      projectId: group.projectId,
-                    });
-                  }}
-                >
-                  <Icon name="book-open" />
-                </Button>
-                <Button
-                  kind="ghost"
-                  className="group-settings"
-                  aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
-                  title={`${SETTINGS_COPY.title}${escapedText(name)}`}
-                  aria-current={
-                    settings === group.projectId ? "page" : undefined
-                  }
-                  onClick={() => {
-                    onChosen();
-                    store.openSettings(group.projectId);
-                  }}
-                >
-                  <Icon name="settings" />
-                </Button>
-                <Button
-                  kind="ghost"
-                  className="new-here"
-                  aria-label={`New chat in ${escapedText(name, true)}`}
-                  title={`New chat in ${escapedText(folderName(newestFolder), true)}`}
-                  disabled={!connected}
-                  onClick={() => {
-                    void store.newChatIn(newestFolder);
-                  }}
-                >
-                  <Icon name="plus" />
-                </Button>
-              </div>
-              {!shut && (
-                <ul className="group-chats">
-                  {group.entries.map(({ info }) => {
-                    const isOpen = info.chatId === open;
-                    const folder = folderName(info.folder);
-                    const title = chatTitle(info);
-                    const elsewhere = !sameFolder(info.folder, group.path);
-                    return (
-                      <li
-                        key={info.chatId}
-                        ref={keepFocus}
-                        className={isOpen ? "chat-item open" : "chat-item"}
-                        data-chat={info.chatId}
-                      >
-                        <Button
-                          className={isOpen ? "chat-row open" : "chat-row"}
-                          title={escapedText(info.folder, true)}
-                          aria-current={isOpen ? "page" : undefined}
-                          onClick={() => {
-                            onChosen();
-                            store.openChat(info.chatId);
-                          }}
-                          onContextMenu={(e) => {
-                            e.preventDefault();
-                            setMenu({ chatId: info.chatId, from: "row" });
-                          }}
-                        >
-                          <span className="chat-line">
-                            {finished[info.chatId] === true && (
-                              <>
-                                <span className="finished-dot">
-                                  <span className="sr-only">
-                                    {SIDEBAR_COPY.finished}
-                                  </span>
-                                </span>{" "}
-                              </>
-                            )}
-                            <span className="chat-folder chat-title">
-                              <Escaped text={title} />
-                            </span>
-                          </span>
-                          <span className="chat-meta">
-                            <span className="chat-created">
-                              {ago(activityOf(info), now)}
-                              {elsewhere && (
-                                <>
-                                  {" · "}
-                                  <span className="chat-where">
-                                    <Escaped text={folder} />
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                            {isWaiting(info) ? (
-                              <span className="state waiting">
-                                {CARD_COPY.badge}
-                              </span>
-                            ) : (
-                              info.state !== "idle" && (
-                                <span className={`state ${info.state}`}>
-                                  {STATE_LABEL[info.state] ?? info.state}
-                                </span>
-                              )
-                            )}
-                          </span>
-                        </Button>
-                        <span className="row-actions">
-                          <Button
-                            kind="ghost"
-                            className="row-more"
-                            aria-label={SIDEBAR_COPY.more(
-                              escapedText(title, true),
-                            )}
-                            aria-haspopup="menu"
-                            aria-expanded={menu?.chatId === info.chatId}
-                            onClick={() => {
-                              setMenu(
-                                menu?.chatId === info.chatId
-                                  ? null
-                                  : { chatId: info.chatId, from: "button" },
-                              );
-                            }}
-                          >
-                            <Icon name="ellipsis" />
-                          </Button>
-                        </span>
-                        {menu?.chatId === info.chatId && (
-                          <RowMenu
-                            store={store}
-                            chatId={info.chatId}
-                            folder={info.folder}
-                            title={title}
-                            from={menu.from}
-                            onClose={() => {
-                              setMenu(null);
-                            }}
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </li>
+              store={store}
+              group={group}
+              shut={collapsed.has(group.projectId)}
+              open={holds(open) ? open : null}
+              settings={settings === group.projectId}
+              memory={memory === group.projectId}
+              connected={connected}
+              finished={finished}
+              now={now}
+              menu={holds(menu?.chatId) ? menu : null}
+              setMenu={setMenu}
+              onToggle={toggle}
+              onChosen={chosen}
+            />
           );
         })}
       </ul>

@@ -448,6 +448,8 @@ interface DraftLook {
 export class AppStore {
   private state: AppState = initial;
   private readonly listeners = new Set<() => void>();
+  private inBatch = false;
+  private untold = false;
   private readonly drafts = new Map<string, Draft>();
   private readonly unqueueing = new Set<string>();
   private listInFlight = false;
@@ -514,6 +516,16 @@ export class AppStore {
     if (shown !== null && this.state.finished[shown] === true) {
       this.state.finished = without(this.state.finished, shown);
     }
+    this.tell();
+  }
+
+  // UI-4 SP7a: the parts that show the state hear of a batch once, at its end.
+  private tell(): void {
+    if (this.inBatch) {
+      this.untold = true;
+      return;
+    }
+    this.untold = false;
     for (const l of this.listeners) {
       l();
     }
@@ -568,8 +580,16 @@ export class AppStore {
   }
 
   private applyBatch(batch: EventBatch): void {
-    for (const item of batch.items) {
-      this.applyItem(item);
+    this.inBatch = true;
+    try {
+      for (const item of batch.items) {
+        this.applyItem(item);
+      }
+    } finally {
+      this.inBatch = false;
+      if (this.untold) {
+        this.tell();
+      }
     }
     void this.relay.ackEvents(batch.batchId);
   }
