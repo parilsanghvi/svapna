@@ -7,27 +7,27 @@ use crate::l::*;
 const HOOK: &str = ".husky/pre-commit";
 const APP: &str = "src/app.rs";
 
-/// Tasks held `changedSince` after one answer, then a second card over them, since `src/` became the hooks folder.
+/// Tasks held `clash` after one answer, then a second card over them, since `src/` became the hooks folder.
 async fn held_then_asked_again(name: &str) -> (L, String, Value) {
     let l = L::new(name).await;
     let t = l.done(&[a(HOOK), m(APP)]).await;
     l.user(APP, "mine\n");
-    assert_eq!(l.bring().await["reason"], "changedSince");
+    assert_eq!(l.bring().await["reason"], "clash");
     l.hooks("src");
     let r = l.click().await;
     let second = l.card();
     assert_eq!(r["reviewCardId"], second["cardId"]);
     assert_eq!(second["taskIds"], json!([t]));
     assert_eq!(l.cards().len(), 2);
-    assert_eq!(l.trail(), ["answered broughtBack", "held changedSince"]);
+    assert_eq!(l.trail(), ["answered broughtBack", "held clash"]);
     (l, t, second)
 }
 
 const TWICE: [&str; 4] = [
     "answered broughtBack",
-    "held changedSince",
+    "held clash",
     "answered broughtBack",
-    "held changedSince",
+    "held clash",
 ];
 
 /// The conflict gone, two starts write and store nothing, and only the user's click brings the task back.
@@ -56,13 +56,13 @@ async fn t48_an_answer_held_again_waits_for_a_click() {
     let (l, t, _) = held_then_asked_again("48i").await;
     let before = l.snap();
     let r = l.bring().await;
-    assert_eq!(r["reason"], "changedSince", "{r}");
+    assert_eq!(r["reason"], "clash", "{r}");
     assert_eq!(l.trail(), TWICE);
     let held = l.recs("taskBringBackHeld");
     assert_eq!(held.len(), 2, "the app hears how each answer ended");
     assert_eq!(held[1]["paths"], json!([APP]));
     for _ in 0..2 {
-        assert_eq!(l.click().await["reason"], "changedSince");
+        assert_eq!(l.click().await["reason"], "clash");
     }
     assert_eq!(l.trail(), TWICE, "a refused click repeats no record");
     assert_eq!(l.snap(), before);

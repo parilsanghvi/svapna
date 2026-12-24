@@ -279,7 +279,7 @@ async fn t69_a_begun_bring_back_is_not_started_again() {
     l.user(APP, "mine\n");
     l.bring().await;
     let held = l.trail();
-    assert_eq!(held.last().map(String::as_str), Some("held changedSince"));
+    assert_eq!(held.last().map(String::as_str), Some("held clash"));
     l.user(APP, "v1\n");
     let l = l.restart().await;
     assert_eq!(l.trail(), held, "a held answer waits for the click");

@@ -112,11 +112,11 @@ async fn t01_daemon_close_paths() {
     })
     .await;
     let held = recs(&d, &chat, "taskBringBackHeld").pop().expect("held");
-    assert_eq!(held["reason"], json!("changedSince"));
+    assert_eq!(held["reason"], json!("clash"));
     assert_eq!(held["paths"], json!(["src/a.txt"]));
     let r = act(&mut a, "bringBack", &chat).await;
     assert_eq!(r["result"]["broughtBack"], json!(false), "{r}");
-    assert_eq!(r["result"]["reason"], json!("changedSince"), "{r}");
+    assert_eq!(r["result"]["reason"], json!("clash"), "{r}");
     assert_eq!(file(&w, "src/a.txt").as_deref(), Some("user\n"));
 }
 

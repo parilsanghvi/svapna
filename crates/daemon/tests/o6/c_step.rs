@@ -78,10 +78,7 @@ async fn t37_auto_behind_a_held_task() {
     let before = l.snap();
     let t2 = l.done(&[m(UTIL)]).await;
     assert_eq!(l.floor_of(&t1).0, "auto");
-    assert_eq!(
-        l.trail(),
-        ["held changedSince", "held earlierNotBroughtBack"]
-    );
+    assert_eq!(l.trail(), ["held clash", "held earlierNotBroughtBack"]);
     assert_eq!(l.snap(), before);
     l.user(APP, "v1\n");
     assert_eq!(l.click().await, brought(&[&t1, &t2]));
@@ -455,7 +452,7 @@ async fn t46_never_a_later_task() {
     l.audit().await;
 }
 
-/// T1 on a hook and `src/app.rs`, its card answered Bring back and then held `changedSince`.
+/// T1 on a hook and `src/app.rs`, its card answered Bring back and then held `clash`.
 async fn answered_and_held(label: &str) -> (L, String) {
     let l = L::new(label).await;
     let t1 = l.done(&[a(HOOK), m(APP)]).await;
@@ -463,7 +460,7 @@ async fn answered_and_held(label: &str) -> (L, String) {
     let r = l.bring().await;
     assert_eq!(
         r,
-        json!({ "taskIds": [t1], "broughtBack": false, "reason": "changedSince" })
+        json!({ "taskIds": [t1], "broughtBack": false, "reason": "clash" })
     );
     (l, t1)
 }
@@ -476,7 +473,7 @@ async fn t47_answered() {
         if raised {
             l.config(|c| c.review_minimum = ReviewLevel::Inspect).await;
         }
-        assert_eq!(l.click().await["reason"], "changedSince");
+        assert_eq!(l.click().await["reason"], "clash");
         l.user(APP, "v1\n");
         assert_eq!(l.click().await, brought(&[&t1]));
         assert_eq!((l.cards().len(), l.trecs("reviewAnswered").len()), (1, 1));
@@ -581,7 +578,7 @@ async fn t48_a_shown_card_keeps_the_union_up() {
         let l = L::new(if kept { "48" } else { "48p" }).await;
         l.user(APP, "mine\n");
         let t1 = l.done(&[m(APP)]).await;
-        assert_eq!(l.trail(), ["held changedSince"]);
+        assert_eq!(l.trail(), ["held clash"]);
         l.user(APP, "v1\n");
         l.config(|c| c.critical_paths.push(APP.to_owned())).await;
         l.click().await;
