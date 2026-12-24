@@ -5363,6 +5363,13 @@ Test-Case 'U4 (static)' 'the browser checks: one list of states, fixed limits, o
     if (-not ($r.Out -match '^# pass [1-9]')) { 'no static case of UI-4 passed' }
 }
 
+# UI-4 step 3's cases that need no browser (docs/specs/ui4-speed-tests.md).
+Test-Case 'U4-117 to U4-119' "the speed check's sums, and that neither CI nor the app has it" {
+    $r = Invoke-Native 'node' @('--test', '--test-reporter=tap', 'scripts/tests/ui-speed-static.test.mjs')
+    if ($r.Code -ne 0) { $r.Out | Where-Object { $_ -match '^\s*not ok|^\s+(error|\d+): ' } }
+    if (-not ($r.Out -match '^# pass [1-9]')) { 'no case of the speed check passed' }
+}
+
 function Get-UiRuns([string]$PlanText) {
     . ([scriptblock]::Create($PlanText))
     foreach ($m in @('full', 'changed', 'hook')) {
