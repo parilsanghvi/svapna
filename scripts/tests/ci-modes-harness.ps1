@@ -711,7 +711,7 @@ function New-MergeCommit([string]$First, [string]$Second) {
     if ($mg.Code -ne 0) { throw "git merge $Second failed: $($mg.Text)" }
     Get-Head $c
 }
-# C24.26, C24.27: the branch's static-scan list and time table name targets an older tree lacks; a replay keeps only the ones it has.
+# C24.18, C24.26, C24.27: the branch's target lists and time table name targets an older tree lacks; a replay keeps only the ones it has.
 function Set-ReplayLists {
     $targets = Get-CloneTargets $c
     $have = @{}
@@ -721,6 +721,27 @@ function Set-ReplayLists {
     $block = [regex]::Match($text, '(?ms)^\$staticScans = @\{\r?\n(.*?)^\}')
     if ($block.Success) {
         $kept = @($block.Groups[1].Value -split "(?<=\n)" | Where-Object { $_ -and -not ($_ -match "^\s*'([^']+)' = " -and -not $have.ContainsKey($Matches[1])) })
+        $text = $text.Remove($block.Groups[1].Index, $block.Groups[1].Length).Insert($block.Groups[1].Index, ($kept -join ''))
+        Write-Utf8 $ci $text
+    }
+    $block = [regex]::Match($text, '(?ms)^\$helperTargets = @\{\r?\n(.*?)^\}')
+    if ($block.Success) {
+        $kept = @($block.Groups[1].Value -split "(?<=\n)" | Where-Object { $_ } | ForEach-Object {
+            if ($_ -notmatch "^\s*'([^']+)' = @\(") { return $_ }
+            $crate = $Matches[1]
+            [regex]::Replace($_, '(?<=@\()[^)]*', { param($m) (@([regex]::Matches($m.Value, "'([^']+)'") | Where-Object { $have.ContainsKey("$crate/$($_.Groups[1].Value)") } | ForEach-Object { $_.Value }) -join ', ') })
+        })
+        $text = $text.Remove($block.Groups[1].Index, $block.Groups[1].Length).Insert($block.Groups[1].Index, ($kept -join ''))
+        Write-Utf8 $ci $text
+    }
+    $block = [regex]::Match($text, '(?ms)^\$scannerTargets = @\{\r?\n(.*?)^\}')
+    if ($block.Success) {
+        $crate = ''
+        $kept = @($block.Groups[1].Value -split "(?<=\n)" | Where-Object { $_ } | ForEach-Object {
+            if ($_ -match "^\s*'([^']+)' = @\{") { $crate = $Matches[1] }
+            elseif ($_ -match "^\s*'([^']+)' = @\(" -and -not $have.ContainsKey("$crate/$($Matches[1])")) { return }
+            $_
+        })
         $text = $text.Remove($block.Groups[1].Index, $block.Groups[1].Length).Insert($block.Groups[1].Index, ($kept -join ''))
         Write-Utf8 $ci $text
     }
@@ -900,7 +921,7 @@ function Set-TimeTable([int]$Seconds, [hashtable]$Extra = @{}) {
     Get-Head $c
 }
 # Machines 2 to 4 may run only these steps (C24.27, Q76).
-$shareSteps = '^(pnpm install|vite build$|cargo test --no-run|test \S+/\S+|clean tree$|test-map rules)'
+$shareSteps = '^(tool check$|pnpm install|vite build$|cargo test --no-run|test \S+/\S+|clean tree$|test-map rules)'
 
 if (Select-Case 'T-P1.0-413h') {
     Test-Case 'T-P1.0-413h' 'four machines in changed mode, cargo shim T5: each works out the same assignment and runs exactly its share; together the shares are the selection; machine 1 alone runs the other checks, every machine with tests the clean-tree check; each summary names its machine; select mode answers share; at 900 s or less machines 2 to 4 stop before any build and machine 1 runs every test; above it an empty share stops too; a failing binary stops only its machine (C24.27, C24.5, Q74, Q76)' {
