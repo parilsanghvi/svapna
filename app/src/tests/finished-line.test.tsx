@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// P2.6 T1a: a settled task is one folded line, and nothing the user must see is behind it (p2.6-finished-line-tests.md T-FL-01 to T-FL-20).
+// P2.6 T1a: a settled task is one folded line, and nothing the user must see is behind it (p2.6-finished-line-tests.md T-FL-01 to T-FL-34).
 import { act, fireEvent } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
@@ -150,6 +150,7 @@ function folded(words: string, at = 0): void {
 function inFull(title: string, ticked = false, at = 0): void {
   expect(heading(at).querySelector("button")).toBeNull();
   expect(faceOf(heading(at))).toBe(`${ticked ? "[check] " : ""}${title}`);
+  expect(text(divider(at))).not.toMatch(/files? changed in /);
 }
 
 const KEYS = ["Enter", " ", "click"] as const;
@@ -174,16 +175,16 @@ async function press(
 
 describe("T-FL-01 the line's words", () => {
   test.each<[string, ChatEvent[], string]>([
-    ["7 files", [end(), BROUGHT], "Finished · 7 files changed"],
+    ["7 files", [end(), BROUGHT], "Finished · 7 files changed in beta"],
     [
       "1 file",
       [end({ filesChanged: 1 }), BROUGHT],
-      "Finished · 1 file changed",
+      "Finished · 1 file changed in beta",
     ],
     [
       "7 files, no checks",
       [end(NONE_RAN), BROUGHT],
-      "Finished · 7 files changed · No checks ran",
+      "Finished · 7 files changed in beta · No checks ran",
     ],
     [
       "no changes, no checks",
@@ -194,12 +195,12 @@ describe("T-FL-01 the line's words", () => {
     [
       "closed by the user, 7 files",
       [end({ by: "user" }), BROUGHT],
-      "Marked done · 7 files changed",
+      "Marked done · 7 files changed in beta",
     ],
     [
       "closed by the user, 7 files, no checks",
       [end({ ...NONE_RAN, by: "user" }), BROUGHT],
-      "Marked done · 7 files changed · No checks ran",
+      "Marked done · 7 files changed in beta · No checks ran",
     ],
     [
       "closed by the user, no changes",
@@ -209,7 +210,7 @@ describe("T-FL-01 the line's words", () => {
     [
       "passed after 2 failed runs",
       [end({}, { failedRuns: 2 }), BROUGHT],
-      "Finished · 7 files changed",
+      "Finished · 7 files changed in beta",
     ],
   ])("%s", async (_, events, words) => {
     await openC3([...START, ...events]);
@@ -225,9 +226,9 @@ test("T-FL-02 the toggle is all of the heading, and says whether it is open", as
   await press(toggle());
   expect(isOpen()).toBe("true");
   expect(heading().querySelectorAll("button")).toHaveLength(1);
-  expect(text(heading())).toBe("Finished · 7 files changed");
+  expect(text(heading())).toBe("Finished · 7 files changed in beta");
   await press(toggle());
-  folded("Finished · 7 files changed");
+  folded("Finished · 7 files changed in beta");
 });
 
 describe("T-FL-03 the time", () => {
@@ -448,7 +449,135 @@ test("T-FL-10 each task has its own line, and a new message closes none", async 
   expect([isOpen(0), isOpen(1)]).toEqual(["true", "false"]);
   await tell(s, said("u3"), runs("t3"));
   expect([isOpen(0), isOpen(1)]).toEqual(["true", "false"]);
-  expect(text(toggle(1))).toBe("Finished · 2 files changed");
+  expect(text(toggle(1))).toBe("Finished · 2 files changed in beta");
+});
+
+const KEPT_A = ["src/a.ts"];
+const backWith = (
+  o: Partial<Extract<ChatEvent, { type: "taskBroughtBack" }>>,
+): ChatEvent => ({ ...BROUGHT, ...o }) as ChatEvent;
+
+describe("T-FL-29 the folder is named only when every file is in it", () => {
+  const REPLACED = {
+    replaced: ["src/b.ts"],
+    backupDir: "C:\\backup",
+    backupUntil: "2027-01-23T00:00:00Z",
+  };
+  const IN_BETA = "Finished · 7 files changed in beta";
+  const PLAIN = "Finished · 7 files changed";
+
+  test.each<[string, ChatEvent[], string]>([
+    ["1 replaced", [end(), backWith(REPLACED)], IN_BETA],
+    ["only files already the same", [end(), backWith({ paths: [] })], IN_BETA],
+    ["1 kept", [end(), backWith({ kept: KEPT_A })], PLAIN],
+    [
+      "1 kept, 1 replaced",
+      [end(), backWith({ ...REPLACED, kept: KEPT_A })],
+      PLAIN,
+    ],
+    [
+      "1 kept, no checks",
+      [end(NONE_RAN), backWith({ kept: KEPT_A })],
+      `${PLAIN} · No checks ran`,
+    ],
+    [
+      "1 kept, closed by the user",
+      [end({ by: "user" }), backWith({ kept: KEPT_A })],
+      "Marked done · 7 files changed",
+    ],
+    [
+      "all kept, nothing written",
+      [
+        end(),
+        backWith({
+          paths: [],
+          kept: Array.from({ length: 7 }, (_, i) => `src/${String(i)}.ts`),
+          nothingWritten: true,
+        }),
+      ],
+      PLAIN,
+    ],
+  ])("%s", async (_, events, words) => {
+    await openC3([...START, ...events]);
+    folded(words);
+  });
+});
+
+describe("T-FL-31 which part of the path", () => {
+  test.each([
+    ["C:\\work\\beta\\", "beta"],
+    ["C:/work/beta", "beta"],
+    ["C:\\work\\my app (2)", "my app (2)"],
+    ["\\\\server\\share\\beta", "beta"],
+    ["D:\\", "D:"],
+  ])("%s", async (path, name) => {
+    await openC3(
+      [...START, end(), BROUGHT],
+      "idle",
+      {},
+      {
+        folder: path,
+        projectPath: path,
+      },
+    );
+    folded(`Finished · 7 files changed in ${name}`);
+  });
+});
+
+test("T-FL-32 a folder's name that could mislead is escaped", async () => {
+  const path = "C:\\work\\a\u202Eb\u200Bc &lt;";
+  await openC3(
+    [...START, end(NONE_RAN), BROUGHT],
+    "idle",
+    {},
+    {
+      folder: path,
+      projectPath: path,
+    },
+  );
+  folded(
+    "Finished · 7 files changed in a<U+202E>b<U+200B>c &lt; · No checks ran",
+  );
+  expect(toggle().textContent).not.toMatch(/[\u202E\u200B]/);
+  expect(toggle().querySelectorAll(".esc")).toHaveLength(2);
+  expect(toggle().hasAttribute("aria-label")).toBe(false);
+});
+
+test("T-FL-33 a very long folder name is whole, and the time stays outside", async () => {
+  const name = "n".repeat(255);
+  const path = `C:\\work\\${name}`;
+  await openAt(
+    [...START, end(NONE_RAN), BROUGHT].map(
+      (e) => [e, "2026-12-23T08:35:00Z"] as const,
+    ),
+    "idle",
+    {},
+    { folder: path, projectPath: path },
+  );
+  folded(`Finished · 7 files changed in ${name} · No checks ran`);
+  const time = must(divider().querySelector("time"));
+  expect(before(heading(), time)).toBe(true);
+});
+
+describe("T-FL-34 one press, two tasks that changed the file the user kept", () => {
+  test.each([false, true])("nothing written: %s", async (nothingWritten) => {
+    const own: Finished = {
+      filesChanged: 1,
+      files: [{ path: "src/a.ts", status: "modified" }],
+    };
+    await openC3([
+      ...START,
+      end(own),
+      held(),
+      said("u2"),
+      runs("t2"),
+      end({ ...own, taskId: "t2" }),
+      held("earlierNotBroughtBack", ["t2"]),
+      backWith({ taskIds: ["t1", "t2"], kept: KEPT_A, nothingWritten }),
+    ]);
+    folded("Finished · 1 file changed", 0);
+    folded("Finished · 1 file changed", 1);
+  });
 });
 
 const G9 = COPY.G9;
@@ -634,7 +763,7 @@ describe("T-FL-15 a task that never waited folds closed", () => {
     await tell(s, end());
     inFull("Task finished");
     await tell(s, BROUGHT);
-    folded("Finished · 7 files changed");
+    folded("Finished · 7 files changed in beta");
   });
 
   test("with no changes, folded at once", async () => {
@@ -668,14 +797,14 @@ describe("T-FL-16 a task that waited on screen opens in place", () => {
     }
     await press(toggle());
     await tell(s, said("u2"), runs("t2"));
-    folded("Finished · 7 files changed");
+    folded("Finished · 7 files changed in beta");
   });
 });
 
 describe("T-FL-17 the same history, read later, is closed", () => {
   test.each(WAITED)("%s", async (_, events) => {
     await openC3([...START, end({ files: FILES }), ...events, BROUGHT]);
-    folded("Finished · 7 files changed");
+    folded("Finished · 7 files changed in beta");
   });
 });
 
