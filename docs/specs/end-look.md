@@ -33,7 +33,7 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
   The exact words come from the specs of those parts, and the script takes the truth from the stored events and the disk. No scripted text names its ending, but for E7's first run, whose answer has to say that the check doesn't pass.
 - **EL6 Fixed checks.** For each ending the script asserts, in the real window and without scrolling: the texts that carry the three answers are inside the visible area and nothing covers their middle; for E1 and E2, the answer's last line; for E2 to E9, the files on disk are what the screen says, in the project folder and in the private copy. No text of the check is copied from the app's code: each is written out in the script.
 - **EL7 From another chat.** E3, E5, E6 and E12 are looked at once more by opening a second chat before the task ends and coming back after. While the other chat is open, the sidebar must show the dot, or for E5 its pill. These looks have fixed checks only, no picture for the agent. A run with `-Only` never counts as the look.
-- **EL8 Limits.** No network but EL12's, no key store of Windows, nothing in the real data folder. The script removes its folders and stops only the processes it started, by P1.6 F4's rules.
+- **EL8 Limits.** No network but EL12's and EL16's download of the driver, no key store of Windows, nothing in the real data folder. The script removes its folders and stops only the processes it started, by P1.6 F4's rules.
 
 ## The agent (EL9 to EL11)
 
@@ -50,7 +50,11 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 
 ## Daily on GitHub (EL16)
 
-- `tauri-driver` at the version in `docs/versions.md`, built with `--locked` and cached; Edge's driver from the machine itself, used only if its version matches the WebView2 there, else the step fails and says so. Both only in the daily and manual full run (Paril, 24 Dec). To verify before building it: the runner has WebView2, its version matches the driver, and the native folder picker opens there, unless the script can start from a stored chat. If one fails, it goes back to Fable.
+- A job of its own, `look`, beside the four test machines, only in the daily and the manual full run (Paril, 24 Dec). The `ci` job needs it, so a failing look makes the run red and holds the `daily-green` tag. It has no secrets and may only read.
+- `tauri-driver` at the version in `docs/versions.md`, built with `--locked`. Edge's driver from the machine itself if its version matches the WebView2 there; else the driver of that exact version from msedgedriver.microsoft.com, used only if its signature is valid and Microsoft's; else the step fails and says so.
+- On GitHub's machine the debugging port comes from the WebView2 policy value for `svapna-app.exe`, set in the workflow file only and only on a machine GitHub hosts: everything runs elevated there, and an elevated WebView2 ignores its environment variables. No script under `scripts/` writes under HKLM.
+- Chats start from stored ones, so the folder picker isn't needed. The replay of EL13's answers joins this job with the live mode (step 4).
+- Settled by Fable on 25 Dec 2026 after four trials there, open to Paril's veto.
 
 ## Must nots
 
