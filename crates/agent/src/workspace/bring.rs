@@ -700,6 +700,8 @@ struct Ready {
 /// Why R1's first step made nothing.
 enum NotReady {
     Hold(Hold),
+    /// A file changed under the bring-back; always stored, also when the hold is the same as before (R2).
+    Moved(Hold),
     Failed(WorkspaceError),
 }
 
@@ -753,6 +755,7 @@ impl Attempt<'_, '_> {
                 self.give_up(&backup);
                 return match stop {
                     NotReady::Hold(hold) => self.hold(hold, true),
+                    NotReady::Moved(hold) => self.hold(hold, false),
                     NotReady::Failed(e) => Err(e.into()),
                 };
             }
@@ -804,7 +807,7 @@ impl Attempt<'_, '_> {
         backup: &Path,
     ) -> Result<Ready, NotReady> {
         let again = |moved: Vec<String>| -> NotReady {
-            NotReady::Hold(
+            NotReady::Moved(
                 Look::take(self.op, checked).map_or_else(|hold| hold, |look| look.again(moved)),
             )
         };
@@ -980,6 +983,15 @@ fn unfinished(tasks: &[Map<String, Value>]) -> Option<&Map<String, Value>> {
     (!ended).then_some(started)
 }
 
+/// Whether any task record follows the last `bringBackStarted`.
+fn later_task(tasks: &[Map<String, Value>]) -> bool {
+    tasks
+        .iter()
+        .rev()
+        .take_while(|r| type_of(r) != Some(STARTED_TYPE))
+        .any(|r| !matches!(type_of(r), Some(BROUGHT_TYPE | HELD_TYPE)))
+}
+
 /// W5: finishes a write cut off by a crash: `broughtBack` when every path holds its postimage, else everything put back and the tasks held `interrupted`. Blocking.
 /// # Errors
 /// A store failure.
@@ -1031,7 +1043,9 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
     let plan = Plan { drivers, ..plan };
     let text = |field: &str| started.get(field).and_then(Value::as_str);
     let kept = strings_of(&started, "kept");
-    let mut op = match text(KEPT_COMMIT_FIELD) {
+    // A task that ran since has its commit on the branch, so the private copy is left as it is.
+    let outrun = later_task(&tasks);
+    let mut op = match text(KEPT_COMMIT_FIELD).filter(|_| !outrun) {
         Some(commit) => match open_guarded(env, store, chat, commit) {
             Ok(op) => Some((op, commit)),
             Err(e) => {

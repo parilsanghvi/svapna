@@ -108,6 +108,8 @@ impl Change {
 #[derive(Debug)]
 pub(crate) struct Checked {
     pub(crate) top: PathBuf,
+    /// The checkout's object folder, which a linked worktree shares with its repo.
+    pub(crate) objects: PathBuf,
     /// The tree the change starts from.
     pub(crate) from: String,
     /// The commit it ends at.
@@ -571,6 +573,7 @@ pub(crate) fn check(
     }
     Ok(Ok(Checked {
         top: top.to_path_buf(),
+        objects: info.common_dir.join("objects"),
         from,
         to: to.to_owned(),
         changes,

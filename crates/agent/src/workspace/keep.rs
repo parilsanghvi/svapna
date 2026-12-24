@@ -127,9 +127,17 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
         Ok(_) => return Ok(false),
         Err(_) => return Err(Stop::Hold(hold_not_local())),
     }
+    let theirs = unless_stopped(op.git.run(
+        At::Checkout(&checked.top),
+        Call::new(["cat-file", "-e", mine]).timeout(WRITE_TIMEOUT),
+    ));
+    match theirs {
+        Ok(Some(found)) if found.ok => return copy_blob(op, checked, mine),
+        Ok(_) => {}
+        Err(_) => return Err(Stop::Hold(hold_not_local())),
+    }
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
-    let theirs = checked.top.join(".git").join("objects");
     let out = unless_stopped(
         op.git.run(
             At::Checkout(&checked.top),
@@ -145,7 +153,7 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
                 "GIT_OBJECT_DIRECTORY",
                 op.root.join(".git").join("objects").into_os_string(),
             )
-            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", theirs.into_os_string())
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", checked.objects.as_os_str())
             .timeout(WRITE_TIMEOUT),
         ),
     );
@@ -153,6 +161,26 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
         Ok(out) => Ok(out.filter(|o| o.ok).is_some_and(|o| o.text() == *mine)),
         Err(_) => Err(Stop::Hold(hold_not_local())),
     }
+}
+
+/// Puts a blob the checkout's own repo already has into the private copy; a `hash-object -w` that sees it there would write nothing.
+fn copy_blob(op: &InClone<'_>, checked: &Checked, id: &str) -> Result<bool, Stop> {
+    let read = unless_stopped(op.git.run(
+        At::Checkout(&checked.top),
+        Call::new(["cat-file", "blob", id]).timeout(WRITE_TIMEOUT),
+    ));
+    let bytes = match read {
+        Ok(Some(out)) if out.ok => out.stdout,
+        Ok(_) => return Ok(false),
+        Err(_) => return Err(Stop::Hold(hold_not_local())),
+    };
+    let file = TempFile::new(&op.env.tmp(), &bytes).map_err(|e| Stop::Failed(io_error(&e)))?;
+    let out = op.must(
+        op.at(),
+        Call::new(["hash-object", "-w", "--no-filters", "--stdin"]).stdin(file.path()),
+        "a kept file could not be stored",
+    )?;
+    Ok(out.text() == id)
 }
 
 /// Moves the branch, both indexes and the work tree's `paths` to `commit`; doing it again in full is safe (R1, R3).

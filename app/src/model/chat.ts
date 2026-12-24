@@ -546,10 +546,13 @@ function applyBody(
           memoriesMore: event.memoriesMore ?? 0,
         },
       );
-      return {
+      const next = {
         ...pushed,
         index: { ...pushed.index, [`f:${event.taskId}`]: v.rows.length },
       };
+      return event.closedAs === "abandoned" && commit !== null
+        ? askBelow(next, [event.taskId])
+        : next;
     }
     case "taskBroughtBack":
       return setBringBack(v, event.taskIds, (last) => ({
@@ -779,7 +782,23 @@ function setBringBack(
       row.kind === "taskEnd" ? { ...row, bringBack, kept: false } : row,
     );
   }
-  return next;
+  return askBelow(next, taskIds);
+}
+
+// Issue 304 A7: a press covers every waiting task, so once a later one waits too, an earlier list of clashing files is out of date and points to it.
+function askBelow(view: ChatView, taskIds: string[]): ChatView {
+  const stale = (row: Row): boolean =>
+    row.kind === "taskEnd" &&
+    row.bringBack?.state === "clash" &&
+    !taskIds.includes(row.taskId);
+  return view.rows.some(stale)
+    ? {
+        ...view,
+        rows: view.rows.map((row) =>
+          stale(row) ? { ...row, bringBack: { state: "clashBelow" } } : row,
+        ),
+      }
+    : view;
 }
 
 function setReviewStatus(
