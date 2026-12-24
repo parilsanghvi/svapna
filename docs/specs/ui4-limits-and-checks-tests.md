@@ -1,6 +1,6 @@
 # UI-4, automatic UI checks: test cases for step 1, the browser checks, and step 2, accessibility (written from the spec, before any code)
 
-Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-96, written the same way. SP (#252) is a later step and gets its own cases.
+Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-99, written the same way. SP (#252) is a later step and gets its own cases.
 
 ## Conventions
 
@@ -40,7 +40,7 @@ No fault, switch or test hook goes into the shipped app.
 
 **U4-02 The real page passes** (A2, BC6) [H]
 - Do: three runs in a row on the runner from the "Run workflow" button.
-- Expect: each passes, and the step takes under 4 minutes each time. The pull request links the three.
+- Expect: each passes, and the step takes under 4 minutes each time, 10 from step 2 on (U4-94). The pull request links the three.
 
 **U4-03 Two runs at once** (BC1) [N]
 - Do: start two runs at the same moment.
@@ -303,10 +303,13 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 
 ## Step 2, accessibility (AC)
 
-Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; step 1's checker and the app as they are were read. The tests follow once the code is ready, in the same two files. Purpose: a person who uses only the keyboard, who uses a screen reader or who needs contrast can use every screen, and a fault that would shut them out can't slip in unnoticed.
+Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; step 1's checker and the app as they are were read. Changed the same day, once the code was there, where the spec's "How AC works" and the answers below say otherwise. Purpose: a person who uses only the keyboard, who uses a screen reader or who needs contrast can use every screen, and a fault that would shut them out can't slip in unnoticed.
 
 - **The colour list** is `scripts/tests/ui-colours.json`: `pairs`, each with an `ink`, the grounds it is drawn `on`, the `least` ratio and what it is `for`; and `decoration`, each with a `token` and a `why`. A **colour token** is a custom property of `tokens.css` whose whole value is a colour. `colourFaults(css, list)` in `scripts/tests/ui-access.mjs` gives every fault of AC1.
 - **The exceptions** are in `scripts/tests/ui-exceptions.json`, each with a `state`, a `rule` and a `reason`. `check()` takes them as `exceptions`, by default none.
+- **Automated** in the same two files as step 1, with the planted pages in `scripts/tests/ui-checks-pages/preview/access.js`. The Tab key between the message box and a waiting card, and Esc on the first-run key card, are app tests: T-P2.6-99 to 103 in [p2.6-cards-tests.md](p2.6-cards-tests.md).
+- **The looks of AC2** are the four sizes in light with text at 100%, for all of axe-core's rules, and two tall looks, 1,000 and 720 wide and as tall as the content, in light and in dark, for the contrast alone. A tall one reads "1000 wide, all of it, dark, …".
+- **The looks of AC3** are 1000x700, 2560x1440 and 720x480 in light, and 1440x900 in dark.
 - **A fault** reads "look, rule: what". For AC2 the rule is `axe-core`'s own id. For AC3 it is `tab-order`, `tab-trap`, `tab-view`, `tab-ring`, `tab-dialog` or `tab-index`. FAILS(rule) means FAILS with that rule and the control's name.
 - **The tab walk** is AC3's check: a fresh load of its own per state and layout, and real presses of Tab.
 - From this step GOOD also keeps the AC rules. When narrow it has a sidebar that slides over, with a button that opens it.
@@ -363,11 +366,12 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 **U4-64 Text that is too faint as drawn** (AC2, A1) [N]
 - Rows: a line at 2:1; one just under 4.5:1; a good colour drawn at half opacity; a faint line further down a list that scrolls; faint text in an open dialog.
 - Expect: FAILS(color-contrast).
-- Row: text at 3.4:1 in the normal size. Expect: FAILS at the four sizes with text at 100%. Doubled it is large text, for which 3:1 is enough, so those looks aren't named.
+- Rows: text at 3.4:1 in the normal size. Expect: FAILS. The same colour as large text, for which 3:1 is enough. Expect: passes.
 
 **U4-65 Every look is checked** (AC2) [N]
-- Rows: for each of the seven looks, a line that is faint in that look only; one faint in dark only; one in light only; one that is drawn only at the end of the list.
-- Expect: each FAILS(color-contrast), naming that look or that theme and no other.
+- Rows: for each of the four sizes, a line that is faint at that size only; one faint in dark only; one in light only.
+- Expect: each FAILS(color-contrast), naming that size or that theme and no other. Dark is named by the two tall looks.
+- Row: a faint line far down the list, out of view at every size. Expect: FAILS(color-contrast) in both tall looks and both themes, and at no size.
 
 **U4-66 A control without a name** (AC2, A1) [N]
 - Rows: an empty button; a button with only a hidden icon; a text field, a choice box and a tick box without a label; a link without text; a picture without a text.
@@ -395,7 +399,7 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 
 **U4-71 It only looks** (AC2, AC3) [N]
 - Setup: a page that logs an error when focus moves.
-- Expect: no such error in the loads of the seven looks. The tab walk is on a load of its own.
+- Expect: no such error in the loads of the looks. The tab walk is on a load of its own.
 
 ### From the keyboard (AC3)
 
@@ -428,11 +432,12 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 **U4-78 Focus out of view** (AC3) [N]
 - Rows: a focused button that is off screen; one that its box cuts off; one under a bar pinned at the bottom of the list; one that stays clear on focus.
 - Expect: FAILS(tab-view).
+- Row: a button whose lower half is under such a bar. Expect: FAILS, since its ring can't be whole. (Q23)
 - Row: a button far down a list, which the browser scrolls into view on focus. Expect: passes.
 
 **U4-79 The ring** (AC3) [N]
-- Rows: no outline; a clear outline; an outline in the colour of what is behind it; a ring cut off on one side by its box; one cut off by the window's edge; a ring missing in dark only.
-- Expect: FAILS(tab-ring). The last names dark and not light.
+- Rows: no outline; a clear outline; an outline in the colour of what is behind it; a ring cut off on one side by its box; one cut off on every side by a box of the control's own size; one cut off by the window's edge; an outline that is there without the focus too, on the control or on the box around it; a ring missing in dark only.
+- Expect: FAILS(tab-ring). The last names 1440x900 dark, and no look in light.
 
 **U4-80 Rings the app draws in other ways** (AC3) [N]
 - Rows: a ring inside the control's edge; a tree row that rings its inner part; a message box whose surrounding box changes its edge; a ring that shows only for the keyboard, not for a click.
@@ -465,11 +470,11 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 
 **U4-86 A long chat** (AC3) [N]
 - Setup: a list of 200 rows with a button each, which draws only the rows near the view.
-- Expect: it passes. The page counts the stops, and there are far fewer than 200.
+- Expect: it passes. The rows on screen are walked, and those that scrolling draws may be too.
 - Row: a button in a row on screen that Tab jumps over. Expect: FAILS(tab-order).
 
 **U4-87 Every size, on a fresh load** (AC3) [N]
-- Rows: for each of the seven looks, a trap in that look only. Expect: FAILS(tab-trap), naming that look and no other.
+- Rows: for each of the four sizes, a trap at that size only, and a missing ring at that size only. Expect: FAILS(tab-trap) or FAILS(tab-ring), naming that size with its theme and no other.
 - Expect: with the tab walk each state loads four times, twice for the looks and twice for the walk.
 
 **U4-88 The walk always ends** (AC3, N2) [N]
@@ -507,7 +512,7 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 **U4-94 The real page passes** (A2) [N], and [H] for the time
 - Do: every state of the list on the real preview page, with the real exceptions.
 - Expect: no fault. A state that opens a dialog, a narrow one with its sidebar, the tree of the Memory page, a radio group and the long chat are among those walked.
-- By hand: the three runs of U4-02 again, now with AC in them, each under 4 minutes.
+- By hand: the three runs of U4-02 again, now with AC in them, each under 10 minutes.
 
 **U4-95 AC faults and the second try** (BC6) [N]
 - Rows: a trap that is gone on the second try, which is listed as passed only alone; six states with an unlabelled button, of which none is loaded again.
@@ -516,28 +521,47 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 - Setup: a state with a console error, a faint line, an unlabelled button and a missing ring, each at every look.
 - Expect: the summary names each of the four at least once, with its control. A shot of a failing look is kept.
 
+### Added once the code was there
+
+**U4-97 A scrolling box that Tab can't reach** (AC3) [N]
+- Setup: axe-core's own rule for this is left out, since the walk covers it.
+- Rows: a script that jumps over a code box that scrolls; such a box with `tabindex="-1"`, which takes it out of the order. Nothing in the box can take the focus.
+- Expect: FAILS(tab-order), naming the box.
+
+**U4-98 What is left out is said** (AC2) [N]
+- Expect: every run prints one `LEFT OUT` line for `scrollable-region-focusable` and one for `label-content-name-mismatch` on tree rows, each with its reason, also when all is well.
+- Rows: a tree row whose name lacks the text it shows. Expect: passes. A button with the same fault. Expect: FAILS(label-content-name-mismatch).
+
+**U4-99 A page with many stops** (AC3) [N]
+- Rows: 150 stops; 151; 205. Expect: no word about the first; `CUT <state>: Tab walked 75 of N stops` for the other two.
+- Rows, on 205 stops: a fault at the first stop; at the 59th; the 60th; the 15th from the end; the 14th from the end; the last. Each as a missing ring; those at the seams also as a ring that can't be told from its ground, and as a control that can't be seen. Expect: each FAILS.
+- Row: a fault at the 101st. Expect: passes, with the CUT line that says why.
+
 ### Questions for the coder, step 2
 
-Open. Each has the answer that the cases assume.
+Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with the changes in brackets. Q23 is open.
 
 - **Q8 Where does AC1 run?** In `static.ps1`, so in every CI run, and at the start of the command, so that it fails the `ui` step (A1). (U4-63)
-- **Q9 Which looks does AC2 have?** All seven of BC4, in both themes, at the top and at the end. The spec says "the four sizes"; doubled text is included. (U4-65)
-- **Q10 Does the tab walk look at both themes?** The order once, the ring in both, since a style can take the ring away in dark only. (U4-79)
+- **Q9 Which looks does AC2 have?** All seven of BC4, in both themes, at the top and at the end. The spec says "the four sizes"; doubled text is included. [Changed: the four sizes with text at 100%, in light, and the contrast in both themes in two tall looks.] (U4-65)
+- **Q10 Does the tab walk look at both themes?** The order once, the ring in both, since a style can take the ring away in dark only. [Changed: light at 1000x700, 2560x1440 and 720x480, dark at 1440x900, for the order and the ring alike.] (U4-79)
 - **Q11 What is a ring?** Any change that focus makes to an outline, an edge or a shadow, on the control, on the part that surrounds it or on its inner part. The message box today only changes its box's edge. (U4-80)
 - **Q12 Is the confirmation in the page a dialog?** The alert in the page (`role="alertdialog"`, not modal) is walked as a part of the page. The rule covers modal dialogs, any other `role="dialog"`, and the sidebar. (U4-81)
-- **Q13 Where must focus go after Esc?** For the sidebar, to the button that opened it. For a dialog, to its opener if that is still there and known, otherwise to a control that is in view, never to nothing. (U4-82)
+- **Q13 Where must focus go after Esc?** For the sidebar, to the button that opened it. For a dialog, to its opener if that is still there and known, otherwise to a control that is in view, never to nothing. [It may also be the page's heading.] (U4-82)
 - **Q14 How is a dialog known as one that can't be dismissed?** By `closedby="none"`, as P2.6 U3 sets it. A dialog that ignores Esc without it fails. (U4-83)
 - **Q15 In which states is the sidebar opened?** In every narrow state where nothing modal is open. If its button isn't there, the state fails. (U4-84)
 - **Q16 Is an element with a control's role that takes no focus a stop?** Yes, one that is never reached. A row of a tree or a list that arrows move through is not. (U4-74, U4-76)
 - **Q17 What if a listed colour is another token (`var(--text)`)?** It counts as a colour token, with the value it stands for, so that a second name can't escape the list. The definition above doesn't say. (no row until answered)
 - **Q18 Which `least` may a pair have?** 3 or 4.5 and nothing else. (U4-61)
-- **Q19 Does a wrong entry stop the run before a page opens?** Either way is fine for the cases, as long as the run fails and names it. (U4-90)
+- **Q19 Does a wrong entry stop the run before a page opens?** Either way is fine for the cases, as long as the run fails and names it. [Before a page opens.] (U4-90)
 - **Q20 One exception, how much?** Its rule in its state, at every look and for every control, since AC4 names no control. The summary lists what it excused, so a second fault under it can be seen. (U4-89)
 - **Q21 The summary shows three faults per state today.** With AC it names each broken rule at least once. (U4-96)
 - **Q22 Does AC only report at first?** No. UI-3 is in, so it fails from the start, as the spec's coding order says.
+- **Q23 Is a control that something half covers in view?** No: the spec asks for a ring that isn't cut off, and a covered half has none to see. (U4-78)
 
 ### Not covered in step 2
 
+- **The Tab walk with doubled text,** and the ring in dark at the three sizes that are walked in light.
+- **The middle of a page with more than 150 stops.** Its CUT line says so.
 - **A real screen reader.** The rules check names, roles and states, not whether what is read out makes sense.
 - **Colours on hover and on focus,** other than the ring, and Windows high contrast.
 - **A placeholder's contrast as drawn.** The pair of `--muted` covers the token (UI-1 CO2).
@@ -545,7 +569,7 @@ Open. Each has the answer that the cases assume.
 - **An order that differs from what the eye sees,** when a style moves a control. The rule is document order.
 - **Shift+Tab** backwards through the page, and what the arrow keys do inside a group.
 - **Something that only a click works on** and that has no role. No rule can see it.
-- **Rows of a long chat that aren't on screen.**
+- **Rows of a long chat that aren't drawn.**
 
 ## Not covered
 
@@ -565,6 +589,6 @@ Open. Each has the answer that the cases assume.
 - **Q2 The code when it can't start:** whatever node gives an uncaught error, so "not 0".
 - **Q3 Controls that depend on the look:** `show` names those of every size, `wide` those of the wide layout only.
 - **Q4 Do the motion checks count as states?** Yes, for the five and the retry. They are named `motion-...`, and `--only` takes them.
-- **Q5 The deadline:** 240 s from the start of `check`. The build comes before it and takes about a second.
+- **Q5 The deadline:** 240 s from the start of `check`, 10 minutes from step 2 on. The build comes before it and takes about a second.
 - **Q6 Before or after the dependency checks?** After them, just before the clean tree check.
 - **Q7 When do the [N] cases run?** Before a push that changes the checker, and daily outside the 4 minutes, never on a pull request.

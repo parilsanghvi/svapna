@@ -1,4 +1,4 @@
-// UI-4 step 1 test cases (docs/specs/ui4-limits-and-checks-tests.md): the browser checker on small planted pages, in real Edge; `node --test scripts/tests/ui-checks.test.mjs`.
+// UI-4 test cases, steps 1 and 2 (docs/specs/ui4-limits-and-checks-tests.md): the browser checker on small planted pages, in real Edge; `node --test scripts/tests/ui-checks.test.mjs`.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -22,6 +22,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import { STATES } from "../../app/preview/states.ts";
+import { exceptionList } from "./ui-access.mjs";
 import { appPolicy, buildPreview, check, themeReaders } from "./ui-checks.mjs";
 
 const REPO = resolve(import.meta.dirname, "../..");
@@ -280,6 +281,10 @@ function tree({ preview = "", modules = true } = {}) {
     "scripts/package.json",
     "scripts/tests/ui-checks.mjs",
     "scripts/tests/ui-parts.mjs",
+    "scripts/tests/ui-access.mjs",
+    "scripts/tests/ui-keyboard.mjs",
+    "scripts/tests/ui-colours.json",
+    "scripts/tests/ui-exceptions.json",
     "app/package.json",
     "app/tsconfig.json",
     "app/vite.config.ts",
@@ -371,7 +376,10 @@ test("U4-01 GOOD passes", async () => {
   const r = await run(["good", "good-2", "good-3"]);
   assert.equal(r.ok, true, r.lines.join("\n"));
   assert.match(r.lines.at(-1), /3 states/);
-  assert.equal(r.lines.length, 1);
+  assert.deepEqual(
+    r.lines.slice(0, -1).filter((l) => !l.startsWith("LEFT OUT ")),
+    [],
+  );
   assert.equal(r.loads.length, 3 * tryLoads);
 });
 
@@ -669,13 +677,11 @@ test("U4-21 narrow is loaded afresh", async () => {
   assert.equal(r.ok, true, r.lines.join("\n"));
 });
 
-test("U4-21 one wide and one narrow load for both themes", async () => {
+test("U4-21, 87 one wide and one narrow load for the looks, and one each for Tab", async () => {
   const r = await run(["good", "good-2"]);
   assert.deepEqual(r.loads.map((l) => l.state).sort(), [
-    "good",
-    "good",
-    "good-2",
-    "good-2",
+    ...Array(4).fill("good"),
+    ...Array(4).fill("good-2"),
   ]);
 });
 
@@ -768,16 +774,27 @@ test("U4-23 ready, not a fixed wait", async () => {
 });
 
 test(
-  "U4-24, 31 the real page: every state and the motion checks",
+  "U4-24, 31, 94 the real page: every state and the motion checks",
   { timeout: 1_200_000 },
   async (t) => {
     const r = await run(STATES, {
       dir: built,
       motion: undefined,
+      exceptions: await exceptionList(),
+      pages: 4,
       deadlineMs: 1_100_000,
     });
     t.diagnostic(r.lines.join("\n"));
     assert.equal(r.ok, true, r.lines.join("\n"));
+    for (const name of [
+      "key",
+      "shell",
+      "settings",
+      "long-chat",
+      "memory-list",
+    ]) {
+      assert.equal(triesOf(r, name), 1, name);
+    }
     assert.match(
       r.lines.at(-1),
       new RegExp(`${Object.keys(STATES).length + 4} states`),
@@ -1353,4 +1370,605 @@ test("U4-48, 49 the built app holds nothing of the checks", async () => {
       assert.ok(!text.includes(word), `${f.name} holds ${word}`);
     }
   }
+});
+
+// Step 2 (AC): the planted pages are in ui-checks-pages/preview/access.js.
+const DIALOG = { show: ["OK"] };
+const SIZES = ["1000x700", "1440x900", "2560x1440", "720x480"];
+const LEFT_OUT = /^LEFT OUT /;
+const statesOf = (names) =>
+  Object.fromEntries(
+    names.map((n) => [
+      n,
+      /^(dialog|esc|stays|faint-in-dialog)/.test(n) ? DIALOG : GOOD,
+    ]),
+  );
+// Every wanted row has only faults of its own rules, and every other row passes.
+async function judged(wanted, passing = [], options = {}) {
+  const names = wanted.map(([name]) => name);
+  const r = await run(statesOf(["good", ...names, ...passing]), options);
+  if (wanted.length > 0) {
+    fails(r, wanted);
+  }
+  const alarms = ["good", ...passing].filter((n) => !r.passed(n));
+  assert.deepEqual(
+    alarms.map((n) => r.fail(n) || r.alone(n)),
+    [],
+  );
+  return r;
+}
+// The looks and rules a state's line names.
+const looksIn = (line) => [
+  ...new Set(
+    [
+      ...line.matchAll(
+        /(\d+x\d+(?: doubled)? (?:light|dark)|\d+ wide, all of it, (?:light|dark)), /g,
+      ),
+    ].map((m) => m[1]),
+  ),
+];
+const rulesIn = (line) => [
+  ...new Set([...line.matchAll(/, ([a-z]+(?:-[a-z]+)*): /g)].map((m) => m[1])),
+];
+const only = (r, name, ...rules) =>
+  assert.deepEqual(rulesIn(r.fail(name)).sort(), rules.sort(), r.fail(name));
+
+test("U4-63 a colour that is too faint fails the command", async () => {
+  const root = tree();
+  const file = join(root, "app/src/tokens.css");
+  const css = readFileSync(file, "utf8");
+  assert.ok(css.includes("--muted: #6b6862"));
+  writeFileSync(file, css.replace("--muted: #6b6862", "--muted: #b4b4b4"));
+  const r = await cli(["--only", "chat"], { root });
+  assert.equal(r.code, 1, r.text);
+  assert.match(
+    r.summary,
+    /FAIL colours: --muted on --bg in light is 2\.07:1, not 4\.5:1/,
+  );
+});
+
+test("U4-64 text that is too faint as drawn", async () => {
+  const faint = [
+    "faint",
+    "faint-just",
+    "faint-half",
+    "faint-far",
+    "faint-in-dialog",
+    "large-too-small",
+  ];
+  const r = await judged(
+    faint.map((n) => [n, "color-contrast: p: "]),
+    ["large-enough"],
+  );
+  for (const name of faint) {
+    only(r, name, "color-contrast");
+  }
+  assert.match(r.fail("faint-far"), /^[^,]*: (720|1000) wide, all of it, /);
+});
+
+test("U4-65 every look is checked", async () => {
+  const at = SIZES.map((s) => `faint-look-on-${s}`);
+  const r = await judged([
+    ...at.map((n) => [n, "color-contrast: p: "]),
+    ["faint-dark", "color-contrast: p: "],
+    ["faint-light", "color-contrast: p: "],
+    ["faint-far", "color-contrast: p: "],
+  ]);
+  for (const size of SIZES) {
+    assert.deepEqual(looksIn(r.fail(`faint-look-on-${size}`)), [
+      `${size} light`,
+    ]);
+  }
+  assert.deepEqual(looksIn(r.fail("faint-dark")).sort(), [
+    "1000 wide, all of it, dark",
+    "720 wide, all of it, dark",
+  ]);
+  assert.doesNotMatch(r.fail("faint-light"), / dark, /);
+  const far = r.fail("faint-far");
+  assert.deepEqual(rulesIn(far), ["color-contrast"]);
+  assert.match(far, /and 1 more$/);
+  assert.equal(looksIn(far).length, 3);
+});
+
+test("U4-66 a control without a name", async () => {
+  const rows = {
+    "name-none": "button-name",
+    "name-icon": "button-name",
+    "name-field": "label",
+    "name-choice": "select-name",
+    "name-tick": "label",
+    "name-link": "link-name",
+    "name-picture": "image-alt",
+  };
+  const r = await judged(Object.entries(rows), ["name-label"]);
+  for (const [name, rule] of Object.entries(rows)) {
+    only(r, name, rule);
+  }
+});
+
+test("U4-67 roles and states", async () => {
+  const rows = {
+    "role-none": "aria-roles",
+    "state-none": "aria-valid-attr",
+    "state-wrong": "aria-valid-attr-value",
+    "state-missing": "aria-required-attr",
+    "role-alone": "aria-required-parent",
+    "hidden-button": "aria-hidden-focus",
+  };
+  const r = await judged(Object.entries(rows));
+  for (const [name, rule] of Object.entries(rows)) {
+    only(r, name, rule);
+  }
+});
+
+test("U4-68 only WCAG 2.1 A and AA", async () => {
+  await judged(
+    [],
+    ["advice-heading", "advice-tiny", "advice-disabled", "advice-hidden"],
+  );
+});
+
+test("U4-69 what can't be decided is listed", async () => {
+  const r = await run(["good", "unsure"]);
+  assert.equal(r.ok, true, r.lines.join("\n"));
+  const unsure = (from) => from.lines.filter((l) => l.startsWith("UNSURE"));
+  assert.equal(unsure(r).length, 1, r.lines.join("\n"));
+  assert.match(unsure(r)[0], /^UNSURE unsure, color-contrast: p: /);
+  assert.equal(triesOf(r, "unsure"), 1);
+  const both = await judged([["unsure-and-none", "button-name: "]]);
+  only(both, "unsure-and-none", "button-name");
+  assert.equal(unsure(both).length, 1);
+  const good = await run(["good"]);
+  assert.deepEqual(unsure(good), []);
+});
+
+test("U4-70 the content policy stays as strict", async () => {
+  const r = await judged([
+    ["name-none", "button-name: "],
+    ["no-axe", "stopped: "],
+  ]);
+  assert.match(r.fail("no-axe"), /axe/);
+  const text = readFileSync(join(import.meta.dirname, "ui-checks.mjs"), "utf8");
+  assert.doesNotMatch(text, /bypassCSP|setBypassCSP/);
+});
+
+test("U4-71 a look moves no focus", async () => {
+  const r = await run(["good", "logs-focus"]);
+  fails(r, [["logs-focus", "focus moved in a walk"]]);
+  assert.doesNotMatch(r.fail("logs-focus"), /in a look/);
+  const watched = await run(["logs-looks"]);
+  assert.equal(watched.ok, true, watched.lines.join("\n"));
+});
+
+test("U4-72 a page with one of each raises no alarm", async () => {
+  await judged([], ["all-kinds"]);
+});
+
+test("U4-73 a wrong order", async () => {
+  const r = await judged([
+    ["order-swapped", 'tab-order: button "Three" came, button "Two" was due'],
+    ["order-middle", 'tab-order: button "Two" came, button "New chat" was due'],
+    [
+      "order-wraps-late",
+      'tab-order: button "Two" came again, button "New chat" was due',
+    ],
+  ]);
+  for (const name of ["order-swapped", "order-middle", "order-wraps-late"]) {
+    only(r, name, "tab-order");
+  }
+});
+
+test("U4-74 a stop reached twice or never", async () => {
+  const r = await judged([
+    ["order-skips", 'tab-order: button "Three" came, button "Two" was due'],
+    ["order-back-once", 'tab-order: button "One" came again, pre '],
+    ["order-no-focus", `tab-order: div "Press" can't be reached`],
+    [
+      "order-nothing",
+      'tab-order: the focus went to nothing, button "Two" was due',
+    ],
+  ]);
+  for (const name of ["order-skips", "order-back-once", "order-no-focus"]) {
+    only(r, name, "tab-order");
+  }
+});
+
+test("U4-97 a scrolling box that Tab jumps over", async () => {
+  const r = await judged([
+    ["scroll-box-skipped", 'tab-order: button "Far down" came, pre '],
+  ]);
+  only(r, "scroll-box-skipped", "tab-order");
+});
+
+test("U4-97 a scrolling box taken out of the order", async () => {
+  await judged([["scroll-box-off", /tab-order: .*pre /]]);
+});
+
+test("U4-98 what is left out, and only that", async () => {
+  const r = await judged(
+    [["name-other", "label-content-name-mismatch: "]],
+    ["name-other-row"],
+  );
+  only(r, "name-other", "label-content-name-mismatch");
+  assert.deepEqual(
+    r.lines.filter((l) => LEFT_OUT.test(l)).map((l) => l.split(": ")[0]),
+    [
+      "LEFT OUT scrollable-region-focusable",
+      'LEFT OUT label-content-name-mismatch on [role="treeitem"]',
+    ],
+  );
+  for (const line of r.lines.filter((l) => LEFT_OUT.test(l))) {
+    assert.match(line, /: \S.{10,}$/);
+  }
+});
+
+test("U4-75, 77 a trap", async () => {
+  const r = await judged(
+    [
+      ["trap-field", 'tab-trap: the focus stays on textarea "Message"'],
+      ["trap-two", 'tab-trap: the focus goes round at button "Two"'],
+      ["trap-last", 'tab-trap: the focus stays on button.send "Send"'],
+      ["trap-nothing-after", "tab-order: the focus went to nothing"],
+    ],
+    ["mode-key"],
+  );
+  for (const name of ["trap-field", "trap-two", "trap-last"]) {
+    only(r, name, "tab-trap");
+  }
+});
+
+test("U4-76 one stop for a group", async () => {
+  const r = await judged(
+    [
+      ["tree-all", 'tab-order: ul "Trees" has 3 stops, not one'],
+      ["tree-no-row", 'tab-order: ul "Trees" has 0 stops, not one'],
+      [
+        "group-skipped",
+        'tab-order: button "After" came, input "size yes" was due',
+      ],
+    ],
+    ["group-picked", "group-none", "group-two", "group-disabled", "tree-one"],
+  );
+  for (const name of ["tree-all", "tree-no-row", "group-skipped"]) {
+    only(r, name, "tab-order");
+  }
+});
+
+test("U4-78 focus out of view", async () => {
+  const r = await judged([
+    ["view-off", 'tab-view: button.off-below "Two" is out of view'],
+    ["view-cut", 'tab-view: button "Cut" is '],
+    ["view-under", 'tab-view: button "Two" is under div.bar'],
+    ["view-clear", `tab-view: button "Two" can't be seen`],
+  ]);
+  for (const name of ["view-off", "view-cut", "view-under", "view-clear"]) {
+    only(r, name, "tab-view");
+  }
+});
+
+test("U4-78 a control half under a bar", async () => {
+  await judged([["view-half", /tab-(view|ring): button "Two"/]]);
+});
+
+test("U4-79 the ring", async () => {
+  const r = await judged([
+    ["ring-none", 'tab-ring: button.no-ring "Two" has no ring'],
+    ["ring-same", 'tab-ring: button.same-ring "Two": a ring of 1.0:1'],
+    ["ring-cut", 'tab-ring: button "Cut": its ring is cut off by div'],
+    ["ring-edge", 'tab-ring: button.at-edge "Edge": its ring is cut off by'],
+    ["ring-dark", 'tab-ring: button.no-ring-dark "Two" has no ring'],
+  ]);
+  for (const name of ["ring-none", "ring-same", "ring-cut", "ring-edge"]) {
+    only(r, name, "tab-ring");
+  }
+  assert.deepEqual(looksIn(r.fail("ring-dark")), ["1440x900 dark"]);
+});
+
+test("U4-79 a clear outline is no ring", async () => {
+  await judged([["ring-clear", 'tab-ring: button.clear-ring "Two"']]);
+});
+
+test("U4-79 a ring cut off on every side by a box of the control's size", async () => {
+  await judged([["ring-hugged", 'tab-ring: button "Hugged"']]);
+});
+
+test("U4-79 an outline that is there without the focus too", async () => {
+  await judged([
+    ["ring-always", 'tab-ring: button.always-ringed "Two"'],
+    ["ring-around-always", 'tab-ring: button.no-ring "Inside"'],
+  ]);
+});
+
+test("U4-80 rings drawn in other ways", async () => {
+  await judged(
+    [["ring-box-still", 'tab-ring: button.no-ring "Boxed" has no ring']],
+    ["ring-inside", "ring-row", "ring-box"],
+  );
+});
+
+test("U4-81 an open dialog holds the keyboard", async () => {
+  await judged(
+    [
+      ["dialog-leaks", "tab-dialog: Tab leaves it for "],
+      ["dialog-skips", 'tab-order: button "Cancel" came, button "Later" was'],
+    ],
+    ["dialog-one", "dialog-two", "dialog-three"],
+  );
+});
+
+test("U4-82, 83 Esc and a dialog", async () => {
+  const r = await judged(
+    [
+      ["esc-dead", "tab-dialog: Esc doesn't close it"],
+      ["esc-lost", "tab-dialog: after Esc the focus is on nothing"],
+      ["esc-off", "tab-dialog: after Esc the focus is on button.off-below"],
+      ["esc-both", "tab-dialog: Esc closes the one under it too"],
+      ["stays-closes", "tab-dialog: Esc closes it or takes its focus away"],
+      ["stays-loses", "tab-dialog: Esc closes it or takes its focus away"],
+    ],
+    ["esc-box", "esc-heading", "stays-open"],
+  );
+  for (const name of ["esc-dead", "esc-lost", "esc-off", "stays-closes"]) {
+    only(r, name, "tab-dialog");
+  }
+});
+
+test("U4-84 the slid-over sidebar", async () => {
+  const rows = [
+    ["side-leaks", "tab-dialog: Tab leaves it for "],
+    ["side-status", 'tab-dialog: Tab leaves it for button.inner-ring "Details'],
+    ["side-esc-dead", "tab-dialog: Esc doesn't close it"],
+    ["side-lost", "tab-dialog: after Esc the focus is on nothing"],
+    ["side-other", 'button.send "Send", not on its button'],
+    ["side-none", "tab-dialog: no button shows the sidebar"],
+    ["side-shut", "tab-dialog: the sidebar doesn't open"],
+  ];
+  const r = await judged(rows);
+  for (const [name] of rows) {
+    only(r, name, "tab-dialog");
+    assert.deepEqual(looksIn(r.fail(name)), ["720x480 light"]);
+  }
+});
+
+test("U4-85 a positive tabindex", async () => {
+  const r = await judged([
+    [
+      "index-third",
+      'tab-index: button "Three" has a tabindex of 3',
+      "tab-order: ",
+    ],
+    ["index-first", 'tab-index: button "New chat" has a tabindex of 1'],
+  ]);
+  only(r, "index-first", "tab-index");
+});
+
+test("U4-86 a long chat", async () => {
+  const r = await judged(
+    [
+      [
+        "long-list-skips",
+        'tab-order: button "Row 6" came, button "Row 5" was due',
+      ],
+    ],
+    ["long-list"],
+  );
+  only(r, "long-list-skips", "tab-order");
+});
+
+const cutOf = (r, name) =>
+  r.lines.find((l) => l.startsWith(`CUT ${name}:`)) ?? "";
+const CUT = (all) => `Tab walked 75 of ${all} stops`;
+
+test("U4-99 more than 150 stops are walked in part, and said", async () => {
+  const r = await judged([], ["stops-150", "stops-151", "row-100-no-ring"]);
+  assert.equal(cutOf(r, "good"), "");
+  assert.equal(cutOf(r, "stops-150"), "");
+  assert.equal(cutOf(r, "stops-151"), `CUT stops-151: ${CUT(151)}`);
+  assert.equal(cutOf(r, "row-100-no-ring"), `CUT row-100-no-ring: ${CUT(205)}`);
+});
+
+// New chat is stop 1, so row 59 is stop 60; of 205 stops, row 190 is the 15th from the end.
+test("U4-99 a fault well inside what is walked", async () => {
+  await judged([
+    ["stops-first", "tab-ring: ", "New chat"],
+    ["row-58-no-ring", 'tab-ring: button.no-ring "Row 58"'],
+    ["row-59-no-ring", 'tab-ring: button.no-ring "Row 59"'],
+    ["row-58-same-ring", 'tab-ring: button.same-ring "Row 58"'],
+    ["row-191-no-ring", 'tab-ring: button.no-ring "Row 191"'],
+    ["row-191-see-through", 'tab-view: button.see-through "Row 191"'],
+    ["stops-last", 'tab-ring: button.send.no-ring "Send"'],
+  ]);
+});
+
+test("U4-99 a fault at the 60th stop", async () => {
+  await judged([
+    ["row-59-same-ring", 'tab-ring: button.same-ring "Row 59"'],
+    ["row-59-see-through", 'tab-view: button.see-through "Row 59"'],
+  ]);
+});
+
+test("U4-99 a fault at the 15th stop from the end", async () => {
+  await judged([
+    ["row-190-no-ring", 'tab-ring: button.no-ring "Row 190"'],
+    ["row-190-same-ring", 'tab-ring: button.same-ring "Row 190"'],
+    ["row-190-see-through", 'tab-view: button.see-through "Row 190"'],
+  ]);
+});
+
+test("U4-87 every size, on a fresh load", async () => {
+  const at = (kind) => SIZES.map((s) => `${kind}-look-on-${s}`);
+  const r = await judged([
+    ...at("trap").map((n) => [n, "tab-trap: the focus stays on textarea"]),
+    ...at("ring").map((n) => [n, 'tab-ring: button.send.no-ring "Send"']),
+  ]);
+  for (const size of SIZES) {
+    const look = `${size} ${size === "1440x900" ? "dark" : "light"}`;
+    for (const kind of ["trap", "ring"]) {
+      assert.deepEqual(looksIn(r.fail(`${kind}-look-on-${size}`)), [look]);
+    }
+  }
+});
+
+test("U4-88 the walk always ends", async () => {
+  const start = Date.now();
+  await judged([
+    ["grows", "tab-trap: no end after 600 stops"],
+    ["vanishes", "tab-order: "],
+  ]);
+  assert.ok(Date.now() - start < 120_000);
+});
+
+const except = (state, rule, reason = "24 Dec, planted") => ({
+  state,
+  rule,
+  reason,
+});
+const excusedBy = (r) => r.lines.filter((l) => l.startsWith("EXCUSED"));
+
+test("U4-89 an exception excuses its own fault only", async () => {
+  const one = await run(["good", "name-none"], {
+    exceptions: [except("name-none", "button-name")],
+  });
+  assert.equal(one.ok, true, one.lines.join("\n"));
+  assert.equal(excusedBy(one).length, 1);
+  assert.match(
+    excusedBy(one)[0],
+    /^EXCUSED name-none, button-name, since 24 Dec, planted: .*button/,
+  );
+  assert.equal(triesOf(one, "name-none"), 1);
+  const both = ["many-faults", "many-faults&n=1"];
+  const r = await run(["good", "ring-none", "name-none", ...both], {
+    exceptions: [
+      except("ring-none", "tab-ring"),
+      except("many-faults", "button-name"),
+    ],
+  });
+  fails(r, [
+    ["name-none", "button-name: "],
+    ["many-faults", "color-contrast: ", "tab-ring: ", "console error: "],
+    ["many-faults&n=1", "button-name: "],
+  ]);
+  assert.doesNotMatch(r.fail("many-faults"), /button-name/);
+  assert.ok(r.passed("ring-none"), r.fail("ring-none"));
+  assert.equal(excusedBy(r).length, 2);
+});
+
+test("U4-90 a wrong entry stops the run before a page opens", async () => {
+  seen = undefined;
+  const rows = [
+    [except("good", "button-name", " "), /no reason/],
+    [except("good", ""), /no rule/],
+    [except("nosuch", "button-name"), /"nosuch".*no such state/],
+    [except("*", "button-name"), /no such state/],
+  ];
+  for (const [entry, words] of rows) {
+    const r = await run(["good"], { exceptions: [entry] });
+    assert.equal(r.ok, false);
+    assert.match(r.lines.join("\n"), words);
+  }
+  const elsewhere = await run(["good", "good-2"], {
+    only: ["good"],
+    exceptions: [except("nosuch", "button-name")],
+  });
+  assert.equal(elsewhere.ok, false);
+  assert.equal(seen, undefined, "a page was opened");
+});
+
+const stale = (state, rule) =>
+  `FAIL exception for ${state}, ${rule}: no such fault, so stale`;
+
+test("U4-91 a stale exception", async () => {
+  const states = ["good", "name-none", "faint-dark"];
+  for (const [state, rule] of [
+    ["good", "button-name"],
+    ["good", "buton-name"],
+    ["good", "console error"],
+  ]) {
+    const r = await run(states.slice(0, 1), {
+      exceptions: [except(state, rule)],
+    });
+    assert.equal(r.ok, false);
+    assert.ok(r.lines.includes(stale(state, rule)), r.lines.join("\n"));
+  }
+  const r = await run(states, {
+    exceptions: [
+      except("name-none", "color-contrast"),
+      except("faint-dark", "color-contrast"),
+    ],
+  });
+  assert.ok(r.lines.includes(stale("name-none", "color-contrast")));
+  assert.match(r.fail("name-none"), /button-name: /);
+  assert.ok(r.passed("faint-dark"), r.fail("faint-dark"));
+  assert.equal(r.lines.filter((l) => l.includes("stale")).length, 1);
+});
+
+test("U4-92 an exception for a state that wasn't looked at", async () => {
+  const other = await run(["good", "name-none"], {
+    only: ["good"],
+    exceptions: [except("name-none", "button-name")],
+  });
+  assert.equal(other.ok, true, other.lines.join("\n"));
+  assert.doesNotMatch(other.lines.join("\n"), /name-none/);
+  const own = await run(["good", "name-none"], {
+    only: ["good"],
+    exceptions: [except("good", "button-name")],
+  });
+  assert.equal(own.ok, false);
+  assert.ok(own.lines.includes(stale("good", "button-name")));
+  const never = await run(["good", "never"], {
+    readyMs: 1500,
+    exceptions: [except("never", "button-name")],
+  });
+  assert.match(never.fail("never"), /not ready/);
+  const late = await run(["slow", "slow&n=1"], {
+    deadlineMs: 2000,
+    exceptions: [except("slow&n=1", "button-name")],
+  });
+  assert.match(late.fail("slow&n=1"), /not run/);
+  for (const r of [never, late]) {
+    assert.doesNotMatch(r.lines.join("\n"), /stale/);
+  }
+});
+
+test("U4-93 the command reads the exceptions file", async () => {
+  const root = tree();
+  const file = join(root, "scripts/tests/ui-exceptions.json");
+  writeFileSync(file, JSON.stringify([except("chat", "button-name")]));
+  const r = await cli(["--only", "chat"], { root });
+  assert.equal(r.code, 1, r.text);
+  assert.ok(r.summary.includes(stale("chat", "button-name")), r.text);
+  rmSync(file);
+  const none = await cli(["--only", "chat"], { root });
+  assert.notEqual(none.code, 0);
+  assert.match(none.text, /ui-exceptions\.json/);
+});
+
+test("U4-95 accessibility faults and the second try", async () => {
+  const once = await run(["good", "heals-trap"]);
+  assert.equal(once.ok, true, once.lines.join("\n"));
+  assert.match(once.alone("heals-trap"), /tab-trap: /);
+  assert.equal(triesOf(once, "heals-trap"), 2);
+  const names = list("name-none", 6);
+  const six = await run(["good", ...names]);
+  for (const name of names) {
+    assert.match(six.fail(name), /button-name: /);
+    assert.equal(triesOf(six, name), 1);
+  }
+});
+
+test("U4-96 a fault can't hide behind others", async () => {
+  const r = await judged([
+    [
+      "many-faults",
+      "console error: planted among others",
+      'tab-ring: button.no-ring "Two" has no ring',
+      "color-contrast: p: ",
+      "button-name: ",
+    ],
+  ]);
+  const files = readdirSync(r.out).filter((f) => f.endsWith("-FAILED.png"));
+  assert.ok(
+    files.some((f) => f.startsWith("many-faults")),
+    files.join(),
+  );
 });

@@ -1266,6 +1266,98 @@ describe("P3, N4: keys", () => {
     expect(document.activeElement).toBe(button(/Allow once/));
   });
 
+  // jsdom moves no focus on Tab, so "it goes on" is a press the app leaves to the browser, as a real one would move from the box to the mode button.
+  const tab = async (from: Element, shiftKey = false): Promise<boolean> => {
+    const goesOn = fireEvent.keyDown(from, { key: "Tab", shiftKey });
+    await settle();
+    return goesOn;
+  };
+  const focus = (el: HTMLElement): void => {
+    act(() => {
+      el.focus();
+    });
+  };
+  // Focus as Tab brings it round from the card's last button.
+  const roundFromCard = async (): Promise<HTMLTextAreaElement> => {
+    const c = composer();
+    focus(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+    focus(button(/Deny/));
+    focus(c);
+    return c;
+  };
+
+  test("T-P2.6-99 Tab goes on from the composer when it came there from the card", async () => {
+    await chat(pa());
+    const c = await roundFromCard();
+    expect(await tab(c)).toBe(true);
+    expect(document.activeElement).toBe(c);
+    const after = Array.from(
+      must(c.closest(".composer")).querySelectorAll<HTMLButtonElement>(
+        "button:enabled",
+      ),
+    );
+    expect(after.length).toBeGreaterThan(0);
+    for (const b of after) {
+      expect(b.tabIndex).toBe(0);
+      focus(b);
+      expect(await tab(b)).toBe(true);
+    }
+  });
+
+  test("T-P2.6-99 once round, Tab reaches the card again", async () => {
+    await chat(pa());
+    const c = await roundFromCard();
+    await tab(c);
+    focus(
+      must(
+        must(c.closest(".composer")).querySelector<HTMLElement>(
+          "button:enabled",
+        ),
+      ),
+    );
+    focus(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+  });
+
+  test.each<[string, (s: Setup, c: HTMLTextAreaElement) => Promise<void>]>([
+    [
+      "a click in the box",
+      async (_, c) => {
+        fireEvent.click(c);
+        await settle();
+      },
+    ],
+    ["a letter", (_, c) => key("x", {}, c)],
+    ["an arrow key", (_, c) => key("ArrowLeft", {}, c)],
+    ["Shift+Tab, the mode key", (_, c) => key("Tab", { shiftKey: true }, c)],
+    [
+      "a new card",
+      async (s) => {
+        await push(s, [
+          ev("c1", 9, { type: "permissionCancelled", askId: "a1" }),
+          ev("c1", 10, call("c3", "run_shell", { command: "npm run lint" }, 3)),
+          ev(
+            "c1",
+            11,
+            asked({ askId: "a2", callId: "c3", summary: "npm run lint" }),
+          ),
+        ]);
+        expect(card()?.textContent).toContain("npm run lint");
+      },
+    ],
+  ])("T-P2.6-100 %s ends that", async (_, act2) => {
+    const s = await chat(pa());
+    const c = await roundFromCard();
+    await act2(s, c);
+    expect(document.activeElement).toBe(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+    expect(answers(s)).toEqual([]);
+  });
+
   test("T-P2.6-27 Enter never answers from outside a card button (focused-button Enter is native: T-P2.6-58)", async () => {
     const s = await chat(pa());
     await key("Enter");

@@ -766,6 +766,21 @@ describe("U3: focus", () => {
     },
   );
 
+  test("T-P2.6-103 Esc on the first-run key card, which nothing opened, gives focus to the page's heading", async () => {
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    expect(dialogNamed("Gemini key").contains(document.activeElement)).toBe(
+      true,
+    );
+    fireEvent.keyDown(must(document.activeElement), { key: "Escape" });
+    await settle();
+    expect(openDialogs()).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 1, name: "Start with a folder" }),
+    );
+  });
+
   test("T-UI-U3-08 the key card gives focus back to the control that had it", async () => {
     const s = await chat([], {
       info: { state: "stopped" },

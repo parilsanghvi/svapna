@@ -117,3 +117,147 @@ textarea {
 .slides.gone {
   opacity: 0;
 }
+
+body {
+  background: Canvas;
+  color: CanvasText;
+}
+:focus-visible {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+.chat-header,
+.composer {
+  padding: 8px 20px;
+}
+.sidebar button,
+.tall + button {
+  margin: 8px;
+}
+.sidebar.over {
+  position: fixed;
+  z-index: 4;
+  inset: 0 auto 0 0;
+  background: Canvas;
+}
+.spot {
+  padding: 8px;
+}
+.spot > * {
+  margin: 8px;
+}
+.many > * {
+  margin: 6px;
+}
+.faint {
+  color: light-dark(#b4b4b4, #484848);
+}
+.faint-just {
+  color: #777777;
+}
+.faint-half {
+  opacity: 0.5;
+}
+.faint-dark {
+  color: light-dark(black, #484848);
+}
+.faint-light {
+  color: light-dark(#b4b4b4, white);
+}
+.large {
+  color: light-dark(#8c8c8c, white);
+  font-size: 28px;
+}
+.large.small {
+  font-size: 14px;
+}
+.pictured {
+  background: url("/preview/dot.svg");
+}
+.tiny {
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+.skip:not(:focus) {
+  position: absolute;
+  opacity: 0;
+}
+.hover-only {
+  opacity: 0;
+}
+.hover-only:focus-within {
+  opacity: 1;
+}
+.cutting {
+  width: 100px;
+  height: 30px;
+  overflow: clip;
+}
+.hugging {
+  width: max-content;
+  overflow: hidden;
+}
+.hugging button {
+  display: block;
+}
+.at-edge {
+  position: fixed;
+  left: 0;
+  top: 40%;
+}
+.no-ring:focus-visible {
+  outline: none;
+}
+.clear-ring:focus-visible {
+  outline-color: transparent;
+}
+.same-ring:focus-visible {
+  outline-color: Canvas;
+}
+@media (prefers-color-scheme: dark) {
+  .no-ring-dark:focus-visible {
+    outline: none;
+  }
+}
+.always-ringed {
+  outline: 2px solid CanvasText;
+  outline-offset: 2px;
+}
+.ringed-box {
+  outline: 2px solid CanvasText;
+}
+.inner-ring:focus-visible {
+  outline-offset: -3px;
+}
+.row-ring:focus-visible {
+  outline: none;
+}
+.row-ring:focus-visible > span {
+  outline: 2px solid CanvasText;
+}
+.edge-box {
+  border: 1px solid GrayText;
+}
+.edge-box:not(.still):focus-within {
+  border-color: CanvasText;
+}
+.hugging.left {
+  padding: 8px 8px 8px 0;
+}
+.rows {
+  scroll-padding: 8px 0;
+}
+.see-through {
+  opacity: 0;
+}
+.drawn-late {
+  position: relative;
+}
+.drawn-late button {
+  position: absolute;
+  left: 8px;
+  margin: 0;
+}
