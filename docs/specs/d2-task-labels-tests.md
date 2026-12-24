@@ -768,7 +768,7 @@ export function discount(total: number, code: string): number {
 - Setup: each plant of PLANTS4 in CO, and those that fit in CL, plus `refs/replace` for `U2`, a `.gitattributes` with a `textconv` and a `diff` driver, and hooks. A guard-off control shows for each that plain git does run it (M1's rule).
 - Steps: G1 to G5 on T-D2-26 a and T-D2-28 a, also with `U2` missing, so that a fetch would be tempting.
 - Expect: no marker. The evidence is the same as without the plant. The replace ref is ignored: the real `U2` is read.
-- Row `mailmap.file` (N16): set in CO's own config to a file on this PC, to a UNC path and to a device path. The first changes no result. The other two are refused by the locality guard before git starts: no signal. A fixture first shows whether `git log` with GE3's format reads that file at all; the check stays either way.
+- Row `mailmap.file` (N16): set in CO's own config to a file on this PC, to a UNC path and to a device path. The first changes no result. The other two are refused by the locality guard before git starts: no signal. A control first shows that the setting is live, with a format that needs the mailmap in every version (`%aN`). With GE3's own format it depends on the version: git 2.45.2 opens the file, 2.56.1 doesn't (both for Windows, seen 24 Dec). No test asserts that, and the check stays for the versions that open it.
 - Runs: [I].
 
 **T-D2-44 The user's settings change no result**

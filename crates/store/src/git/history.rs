@@ -16,7 +16,7 @@ pub const MAX_PATH_BYTES: usize = 8 * 1024;
 /// The most commits a look goes through (GE4); git is asked for one more.
 pub const MAX_COMMITS: usize = 500;
 
-/// The path settings these reads use beyond Checkout mode's: `log` reads the mailmap whatever its format.
+/// The path settings these reads use beyond Checkout mode's: `log` in git 2.45.2 reads the mailmap whatever its format.
 const HISTORY_KEYS: [&str; 4] = [
     CHECKOUT_KEYS[0],
     CHECKOUT_KEYS[1],

@@ -493,7 +493,7 @@ fn by_hand(fx: &Fx, repo: &Path, args: &[String], grafts: bool) -> Output {
     cmd.output().expect("git")
 }
 
-/// T-D2-43 (N16): `git log` reads the file `mailmap.file` names, whatever its format; one on this computer changes nothing, and one elsewhere stops the call before git starts.
+/// T-D2-43 (N16): git 2.45.2 opens the file `mailmap.file` names for our `log` format too, 2.56.1 doesn't; one on this computer changes nothing, and one elsewhere stops the call before git starts.
 #[test]
 fn t43_a_mailmap_elsewhere() {
     let lab = Lab::new("h43m");
@@ -509,26 +509,16 @@ fn t43_a_mailmap_elsewhere() {
         );
     };
 
-    let folder = lab.dir.join("a-folder");
-    std::fs::create_dir(&folder).expect("mkdir");
-    set(&slash(&folder));
-    let log = words(&format!(
-        "{LOG} --max-count=1 --format=%x00%H%x20%ct {}",
-        about.commit.as_str()
-    ));
-    let said = by_hand(&fx, &repo, &log, false);
-    let said = String::from_utf8_lossy(&said.stderr).into_owned();
-    assert!(
-        said.contains("mailmap"),
-        "the control: git log opens it: {said:?}"
-    );
-
     let here = lab.dir.join("mailmap");
     put(
         &here,
         "Someone Else <else@example.test> <fixture@example.test>\n",
     );
+    let dir = repo.parent().expect("the checkout");
+    let author = || fx.hg(dir, &["log", "-1", "--format=%aN", about.commit.as_str()]);
+    assert_ne!(author(), "Someone Else");
     set(&slash(&here));
+    assert_eq!(author(), "Someone Else", "the control: the setting is live");
     assert_eq!(answers(&git, &repo, &about), want);
     for elsewhere in [
         "//example.invalid/share/map",
