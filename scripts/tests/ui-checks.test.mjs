@@ -1978,3 +1978,50 @@ test("U4-96 a fault can't hide behind others", async () => {
     files.join(),
   );
 });
+
+// A waiting card's long command with the focus: its height, four of its lines, and whether its middle and both ends are in view.
+function commandBox(max) {
+  const box = document.querySelector(".ask-card:has(.ask-foot) .ask-block");
+  box.style.maxHeight = max;
+  box.focus();
+  const r = box.getBoundingClientRect();
+  const x = r.left + r.width / 2;
+  return {
+    height: Math.round(r.height),
+    four: Math.round(4 * parseFloat(getComputedStyle(box).lineHeight)),
+    whole: [r.top + 3, r.top + r.height / 2, r.bottom - 3].every((y) =>
+      box.contains(document.elementFromPoint(x, y)),
+    ),
+  };
+}
+
+test("U4-121 the command box fits above the pinned buttons, and no smaller than it must", async () => {
+  await withSite(built, async (browser, url) => {
+    const at = async (width, height, px, max = "") => {
+      const page = await browser.newPage({ viewport: { width, height } });
+      await page.goto(`${url}ask-tall`);
+      await page.waitForSelector("html[data-ready]", { state: "attached" });
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = `${size}px`;
+      }, px);
+      await page.waitForTimeout(500);
+      const box = await page.evaluate(commandBox, max);
+      await page.close();
+      return box;
+    };
+    for (const [width, height, px, tall] of [
+      [1440, 900, 14, true],
+      [1000, 700, 14, true],
+      [720, 480, 14, false],
+      [1000, 700, 28, false],
+      [720, 480, 28, false],
+    ]) {
+      const box = await at(width, height, px);
+      const where = `${width}x${height}, ${px} px: ${JSON.stringify(box)}`;
+      assert.ok(box.whole, where);
+      assert.equal(box.height === 320, tall, where);
+      assert.ok(box.height >= box.four && box.height <= 320, where);
+    }
+    assert.equal((await at(720, 480, 14, "320px")).whole, false);
+  });
+});
