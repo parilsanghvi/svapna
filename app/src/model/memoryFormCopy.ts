@@ -75,6 +75,7 @@ export const FORM_COPY = {
     "The memory you chose to put this under isn't there any more. It goes to the top level unless you pick another.",
   lostShort: LOST,
   lost: `${LOST} Look at the list before you do it again.`,
+  failedAway: "Not saved: ",
   notSaved: "The connection dropped before this was saved. Press Save again.",
   savedNow: "Saved now: ",
   refLimit: "A memory can have at most 10 code references.",
@@ -141,6 +142,16 @@ export const LINK_COPY = {
 // LN-8.
 export const underWords = (title: string | null): Words =>
   title === null ? [`Under: ${NODE_COPY.topLevel}`] : ["Under: ", { title }];
+
+// FM-22, in the pieces between its links.
+export const NEEDS_COPY = {
+  starts: (button: string) => `${button} needs `,
+  title: "a title",
+  summary: "a summary",
+  openWhen: "when to open it",
+  before: (at: number, of: number) =>
+    at === 0 ? "" : at === of - 1 ? " and " : ", ",
+};
 
 // FM-1, LN-1: a form's heading, also its draft's name (FM6).
 export function formHeading(

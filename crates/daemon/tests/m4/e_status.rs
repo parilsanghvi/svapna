@@ -1,14 +1,19 @@
 //! Memory's status and who is told of it (ST): T-M4-41 to 43, 45 to 47, 161, 162.
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_memory::{Action, Kind, NodeFile};
+use svapna_winsys::fsinfo::entry_info;
 
 use crate::build::{Files, nth, opens};
 use crate::client::C;
 use crate::fixtures::*;
-use crate::h::{Lab, put, remove_folder};
+use crate::h::{Lab, junction, move_to, put, remove_folder};
 use crate::nodes::{PA, ROOT_USER, Rng, with_line};
 use crate::w::{Moved, Opts, W, until};
 
@@ -83,11 +88,20 @@ async fn t41_t42_ok_and_held() {
 #[tokio::test(flavor = "multi_thread")]
 async fn t41_t42_unavailable() {
     type Break = fn(&Lab);
-    let rows: [(&str, Break, Value); 6] = [
+    let rows: [(&str, Break, Value); 7] = [
         (
             "commondir",
             |lab| put(&lab.repo().join("commondir"), "..\n"),
-            json!({ "kind": "guardFailed", "check": "3" }),
+            json!({ "kind": "guardFailed", "check": "3", "found": "extra" }),
+        ),
+        (
+            "beside",
+            |lab| {
+                let tmp = lab.home.join("memory-tmp");
+                let _ = std::fs::remove_dir_all(&tmp);
+                junction(&tmp, &lab.victim());
+            },
+            json!({ "kind": "guardFailed", "check": "1" }),
         ),
         (
             "head",
@@ -126,14 +140,199 @@ async fn t41_t42_unavailable() {
             json!({ "kind": "newerFormat", "path": "user/root.md" }),
         ),
     ];
-    for (label, change, reason) in rows {
+    for (label, change, mut reason) in rows {
         let lab = trusted(label, &mv());
         change(&lab);
+        if reason.get("found").is_some() {
+            reason["path"] = json!(at(&lab, "commondir"));
+        }
         let w = W::on(lab, &Opts::default()).await;
         let status = status_of(&w).await;
         assert_eq!(status, unavailable(w.lab(), &reason), "{label}");
         w.stop().await;
     }
+}
+
+/// An entry of `memory.git` as a status gives it.
+pub fn at(lab: &Lab, inside: &str) -> String {
+    let path = lab.repo().join(inside.replace('/', "\\"));
+    path.to_str().expect("text").to_owned()
+}
+
+fn second_link(lab: &Lab, file: &Path) {
+    std::fs::create_dir_all(lab.victim()).expect("a folder");
+    std::fs::hard_link(file, lab.victim().join("second")).expect("a hard link");
+}
+
+fn icacls(dir: &Path, args: &[&str]) {
+    let ran = Command::new("icacls").arg(dir).args(args).output();
+    let ran = ran.expect("icacls");
+    assert!(ran.status.success(), "{ran:?}");
+}
+
+/// A file two folders down in `objects`, so that its whole path has `bytes` of text and ends in `end`.
+fn deep(lab: &Lab, bytes: usize, end: &str) -> PathBuf {
+    let mut dir = lab.repo().join("objects");
+    let len = |path: &Path| path.to_str().expect("text").len();
+    while bytes - len(&dir) > 200 + end.len() {
+        dir.push("d".repeat(99));
+    }
+    let left = bytes - len(&dir) - 1 - end.len();
+    let file = dir.join(format!("{}{end}", "f".repeat(left)));
+    assert_eq!(len(&file), bytes);
+    file
+}
+
+/// T-M4-169: what a guard found reaches every connection, with those fields and no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn t169_what_a_guard_found() {
+    type Break = fn(&Lab) -> Option<(&'static str, String)>;
+    let rows: [(&str, &str, Break); 6] = [
+        ("extra", "3", |lab| {
+            put(&lab.repo().join("commondir"), "..\n");
+            Some(("extra", at(lab, "commondir")))
+        }),
+        ("link", "3", |lab| {
+            junction(&lab.repo().join("objects/zz"), &lab.victim());
+            Some(("link", at(lab, "objects/zz")))
+        }),
+        ("shared", "3", |lab| {
+            let object = lab.loose(lab.object("blob", b"other"));
+            second_link(lab, &object);
+            let inside = object.strip_prefix(lab.repo()).expect("inside");
+            Some(("shared", at(lab, inside.to_str().expect("text"))))
+        }),
+        ("check-4", "4", |lab| {
+            put(&lab.repo().join("HEAD"), "ref: refs/heads/other\n");
+            None
+        }),
+        ("check-5", "5", |lab| {
+            std::fs::remove_file(lab.repo().join("config")).expect("config");
+            None
+        }),
+        ("not-listed", "3", |lab| {
+            let dir = lab.repo().join("objects\\zz");
+            std::fs::create_dir(&dir).expect("mkdir");
+            icacls(&dir, &["/deny", "*S-1-1-0:(RD)"]);
+            None
+        }),
+    ];
+    for (label, check, plant) in rows {
+        let w = W::mv(&format!("found-{label}")).await;
+        let (mut a, b) = (w.client().await, w.client().await);
+        b.status_no(1).await;
+        let mut want = json!({ "kind": "guardFailed", "check": check });
+        if let Some((found, path)) = plant(w.lab()) {
+            assert!(entry_info(Path::new(&path)).is_ok(), "{label}: {path}");
+            want["found"] = json!(found);
+            want["path"] = json!(path);
+        }
+        let status = a.ok("recheck", json!({})).await;
+        assert_eq!(status, unavailable(w.lab(), &want), "{label}");
+        assert_eq!(a.status_no(2).await, status, "{label}");
+        assert_eq!(b.status_no(2).await, status, "{label}");
+        let late = w.client().await;
+        assert_eq!(late.status_no(1).await, status, "{label}");
+        let lab = w.stop().await;
+        if label == "not-listed" {
+            icacls(&lab.repo().join("objects\\zz"), &["/remove:d", "*S-1-1-0"]);
+        }
+    }
+}
+
+/// T-M4-170: a path is sent up to 1,024 bytes, and one that isn't text with what stands for it; both say so.
+#[tokio::test(flavor = "multi_thread")]
+async fn t170_long_and_odd_paths() {
+    let w = W::mv("paths").await;
+    let mut a = w.client().await;
+    let lab = w.lab();
+    let short = lab.repo().join("objects");
+    let odd = |name: &[u16]| short.join(OsString::from_wide(name));
+    let three = short
+        .join("\u{3042}".repeat(200))
+        .join("\u{3042}".repeat(200));
+    let not_text = "l".repeat(200);
+    let not_text = (0..5).fold(short.clone(), |dir, _| dir.join(&not_text));
+    let surrogate = OsString::from_wide(&[0x61, 0xd800, 0x62]);
+    let rows: Vec<(&str, PathBuf, Option<usize>)> = vec![
+        ("1,024 bytes", deep(lab, 1_024, ""), None),
+        ("1,025 bytes", deep(lab, 1_025, ""), Some(1_024)),
+        ("two bytes over", deep(lab, 1_025, "\u{e9}"), Some(1_023)),
+        (
+            "three bytes over",
+            deep(lab, 1_026, "\u{3042}"),
+            Some(1_023),
+        ),
+        (
+            "four bytes over",
+            deep(lab, 1_027, "\u{1f600}"),
+            Some(1_023),
+        ),
+        ("three bytes at the end", deep(lab, 1_024, "\u{3042}"), None),
+        ("three-byte letters", three, Some(0)),
+        ("a real U+FFFD", short.join("a\u{fffd}b"), None),
+        ("marks", short.join("a\u{202e}b\u{200b}ce\u{301}"), None),
+        ("a surrogate", odd(&[0x61, 0xd800, 0x62]), Some(0)),
+        ("long, with a surrogate", not_text.join(surrogate), Some(0)),
+    ];
+    for (label, file, cut) in rows {
+        put(&file, "x");
+        second_link(lab, &file);
+        let status = a.ok("recheck", json!({})).await;
+        let reason = &status["reason"];
+        assert_eq!(reason["found"], "shared", "{label}: {status}");
+        let sent = reason["path"].as_str().expect("a path");
+        let whole = file.to_string_lossy();
+        assert_eq!(
+            reason.get("pathCut"),
+            cut.map(|_| &json!(true)),
+            "{label}: {sent}"
+        );
+        match cut {
+            None => assert_eq!(sent, whole, "{label}"),
+            Some(0) => {
+                assert!(whole.starts_with(sent), "{label}: {sent}");
+                let left = whole.len() - sent.len();
+                assert!(
+                    left == 0 || (1_021..=1_024).contains(&sent.len()),
+                    "{label}"
+                );
+            }
+            Some(bytes) => assert_eq!(sent, &whole[..bytes], "{label}"),
+        }
+        std::fs::remove_file(lab.victim().join("second")).expect("the second link");
+        std::fs::remove_file(&file).expect("the file");
+        assert_eq!(a.ok("recheck", json!({})).await["state"], "ok", "{label}");
+    }
+    w.stop().await;
+}
+
+/// T-M4-43: another word or another path alone is a change that every connection is told of.
+#[tokio::test(flavor = "multi_thread")]
+async fn t43_what_was_found_changes() {
+    let w = W::mv("found-changes").await;
+    let (mut a, b) = (w.client().await, w.client().await);
+    b.status_no(1).await;
+    let (first, second) = (at(w.lab(), "commondir"), at(w.lab(), "shallow"));
+    put(Path::new(&first), "x");
+    let mut seen = 2;
+    let mut told = async |found: &str, path: &str| {
+        let status = a.ok("recheck", json!({})).await;
+        assert_eq!(status["reason"]["found"], found, "{status}");
+        assert_eq!(status["reason"]["path"], path, "{status}");
+        assert_eq!(b.status_no(seen).await, status);
+        assert_eq!(a.ok("recheck", json!({})).await, status, "the same again");
+        seen += 1;
+    };
+    told("extra", &first).await;
+    move_to(Path::new(&first), Path::new(&second));
+    told("extra", &second).await;
+    std::fs::remove_file(&second).expect("the plant");
+    junction(Path::new(&second), &w.lab().victim());
+    told("link", &second).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(b.statuses().len(), 4, "one for each change");
+    w.stop().await;
 }
 
 /// The start check's problems on this tree, whole.

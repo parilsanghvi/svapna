@@ -93,10 +93,12 @@ export type Go = (
 
 export function MemoryLinkButton({
   from,
+  label,
   onClick,
   children,
 }: {
   from: string;
+  label?: string;
   onClick: () => void;
   children: ReactNode;
 }) {
@@ -104,6 +106,7 @@ export function MemoryLinkButton({
     <Button
       kind="link"
       className="memory-link"
+      aria-label={label}
       data-from={from}
       onClick={onClick}
     >

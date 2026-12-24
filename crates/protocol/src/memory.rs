@@ -336,6 +336,19 @@ pub enum MemoryGuardCheck {
     Template,
 }
 
+/// What a check found in the memory folder (M1 G5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MemoryGuardFound {
+    /// An entry that may not be there.
+    Extra,
+    /// A link.
+    Link,
+    /// A file with a second hard link.
+    Shared,
+}
+
 /// Why memory can't be used, in full (M4 ST1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -346,9 +359,15 @@ pub struct MemoryReason {
     /// For `guardFailed`: the check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<MemoryGuardCheck>,
-    /// For `newerFormat`: the file.
+    /// For `newerFormat`: the file. For `guardFailed` with `found`: the whole path, as text from outside.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// For `guardFailed`: what is at `path`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found: Option<MemoryGuardFound>,
+    /// Whether `path` isn't the whole name as it is on disk; sent only when true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_cut: Option<bool>,
     /// For `startCheckFailed`: what is wrong, with no titles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problems: Option<Vec<MemoryProblem>>,

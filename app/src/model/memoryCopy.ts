@@ -2,9 +2,11 @@
 import type { MemoryCount } from "../generated/MemoryCount";
 import type { MemoryFileChange } from "../generated/MemoryFileChange";
 import type { MemoryFileKind } from "../generated/MemoryFileKind";
+import type { MemoryGuardFound } from "../generated/MemoryGuardFound";
 import type { MemoryKind } from "../generated/MemoryKind";
 import type { MemoryProblem } from "../generated/MemoryProblem";
 import type { MemoryProblemCode } from "../generated/MemoryProblemCode";
+import type { MemoryReason } from "../generated/MemoryReason";
 import type { MemoryReasonKind } from "../generated/MemoryReasonKind";
 import type { MemorySource } from "../generated/MemorySource";
 import type { MemoryUncheckedCause } from "../generated/MemoryUncheckedCause";
@@ -409,6 +411,50 @@ const NO_LOG: ReadonlySet<string> = new Set([
   "newerFormat",
   "startCheckFailed",
 ]);
+
+const FOUND_COPY: Record<MemoryGuardFound, { first?: string; what: string }> = {
+  extra: {
+    what: "svapna didn't put this here. Don't open it. Move it out of the memory folder, then check again.",
+  },
+  link: {
+    what: "This is a link, not a real file or folder, and svapna doesn't follow links in its memory folder. If you put it there, put the real file or folder back in its place. Otherwise delete the link, which leaves what it points to alone. Then check again.",
+  },
+  shared: {
+    first:
+      "A file in svapna's memory folder is shared with another place on the same disk, so svapna stopped using memory.",
+    what: "Don't delete this file: it is most likely part of svapna's memory. A second copy of the memory folder on this disk shares it. Copying the folder with git clone or some backup tools does that. Delete that copy, or move it to another disk, then check again.",
+  },
+};
+
+// M4 ST1 cuts a path at 1,024 bytes on a character boundary, so a cut one is longer than this.
+const LONG_PATH_BYTES = 1020;
+
+// UN1: what a file svapna can name is, and what to do about it; null when svapna named none.
+export function foundCopy(reason: MemoryReason | null): {
+  first: string;
+  path: string;
+  long: boolean;
+  what: string | null;
+} | null {
+  if (
+    reason?.kind !== "guardFailed" ||
+    reason.found == null ||
+    reason.path == null
+  ) {
+    return null;
+  }
+  const copy = Object.hasOwn(FOUND_COPY, reason.found)
+    ? FOUND_COPY[reason.found]
+    : null;
+  return {
+    first: copy?.first ?? REASON_COPY.guardFailed,
+    path: reason.path,
+    long:
+      reason.pathCut === true &&
+      new TextEncoder().encode(reason.path).length > LONG_PATH_BYTES,
+    what: copy?.what ?? null,
+  };
+}
 
 // UN1: one line per reason, and whether the log button goes with it.
 export function reasonCopy(kind: string | null): {

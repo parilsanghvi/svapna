@@ -1,13 +1,13 @@
 //! Memory mode's calls as git sees them (T-M1-09 to 13).
 
 use serde_json::json;
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 use svapna_store::git::modes::{Access, GC_TIMEOUT, GuardedCall};
 use svapna_store::git::run::WRITE_TIMEOUT;
 use svapna_store::git::session::SessionKind;
 
 use crate::h::{
-    Lab, PROTOCOLS, assert_gm, assert_guard, begin, feed, in_helper, overrides, put, slash,
+    Lab, PROTOCOLS, assert_found, assert_gm, begin, feed, in_helper, overrides, put, slash,
 };
 use crate::session::object;
 
@@ -232,7 +232,8 @@ fn t11_a_hook_that_appears_mid_operation_does_not_run() {
     )
     .expect("the operation goes on");
     assert_eq!(lab.marks(), Vec::<String>::new());
-    assert_guard("the next operation", git.begin(), GuardCheck::Contents);
+    let hooks = [("hooks".to_owned(), FoundKind::Extra)];
+    assert_found("the next operation", git.begin(), &lab, &hooks);
     assert!(!lab.home.join("no-hooks").exists());
 }
 

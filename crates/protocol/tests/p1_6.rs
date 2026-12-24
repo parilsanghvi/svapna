@@ -15,8 +15,8 @@ fn wire<T: serde::Serialize>(v: &T) -> Value {
 fn t88_protocol_three_and_names() {
     // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 12,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12"
+        PROTOCOL_VERSION, 13,
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13"
     );
     let methods = [
         (method::USAGE_TOTALS, "usage.totals"),
@@ -105,7 +105,7 @@ fn t205_t207_sidebar_fields_optional() {
         json!("2026-12-10T11:00:00.000Z")
     );
     assert_eq!(
-        PROTOCOL_VERSION, 12,
-        "optional fields, no protocol bump of their own; 12 since UI-2"
+        PROTOCOL_VERSION, 13,
+        "optional fields, no protocol bump of their own; 13 since issue 302"
     );
 }

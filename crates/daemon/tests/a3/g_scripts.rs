@@ -486,9 +486,9 @@ async fn t65_views() {
         .iter()
         .filter_map(|e| e["op"].as_str())
         .collect();
-    for op in ["same", "del", "add", "skip"] {
-        assert!(ops.contains(&op), "{op}: {ops:?}");
-    }
+    let runs = ops.split(|op| *op == "same" || *op == "skip");
+    let runs: Vec<&[&str]> = runs.filter(|run| !run.is_empty()).collect();
+    assert_eq!(runs, [["del", "add"], ["del", "add"]], "{ops:?}");
     let skip = v[0]["diff"]
         .as_array()
         .expect("d")
@@ -541,6 +541,58 @@ async fn t65_views() {
             .iter()
             .all(|e| e["op"] != "del")
     );
+    a.fj.done();
+}
+
+/// T-A3-90, 91 [L]: removed lines come first against the baseline and against a pin, and added ones when the diff is cut.
+#[tokio::test]
+async fn t90_t91_the_order_on_the_wire() {
+    let old: String = (0..200).map(|i| format!("echo old-{i}\n")).collect();
+    let new: String = (0..201).map(|i| format!("echo new-{i}\n")).collect();
+    let small = "echo 1\necho 2\necho 3\necho 4\n";
+    let (_w, a, mut c, ca) = auto_with(
+        "t90",
+        &[("s.sh", small.as_bytes()), ("l.sh", old.as_bytes())],
+    )
+    .await;
+    let ops = |view: &Value| -> Vec<String> {
+        let diff = view["diff"].as_array().expect("a diff");
+        diff.iter()
+            .map(|e| e["op"].as_str().expect("op").to_owned())
+            .collect()
+    };
+    let order = ["same", "del", "del", "add", "add", "same"];
+    let changed = small.replace("echo 2\necho 3", "echo B\necho C");
+    std::fs::write(ca.clone.join("s.sh"), &changed).expect("w");
+    script(&a, vec![rs("./s.sh")]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    let v = &scripts(&p)[0];
+    assert_eq!(v["diffAgainst"], "baseline");
+    assert_eq!(ops(v), order, "{v}");
+    answered(&mut c, &ca.id, &p, "allowOnce").await;
+    let _ = finish(&a, &mut c, &ca.id).await;
+    a.tt.push_all(vec![finish_task()]);
+    let _ = run(&a, &mut c, &ca.id, never).await;
+    let again = changed.replace("echo B\necho C", "echo D\necho E");
+    std::fs::write(ca.clone.join("s.sh"), &again).expect("w");
+    let v = view(&a, &mut c, &ca.id, "./s.sh").await;
+    assert_eq!(v[0]["diffAgainst"], "pin");
+    assert_eq!(ops(&v[0]), order, "{}", v[0]);
+
+    std::fs::write(ca.clone.join("l.sh"), &new).expect("w");
+    script(&a, vec![rs("./l.sh")]);
+    let p = to_prompt(&a, &mut c, &ca.id).await;
+    let v = &scripts(&p)[0];
+    assert_eq!(v["truncated"], true);
+    let got = ops(v);
+    assert_eq!(got.len(), 400);
+    assert!(got[..201].iter().all(|op| op == "add"));
+    assert!(got[201..].iter().all(|op| op == "del"));
+    let path = v["path"].as_str().expect("path");
+    let whole = text(&mut c, &ca.id, &p["askId"], path).await;
+    assert_eq!(whole["result"]["content"], new.as_str(), "{whole}");
+    answered(&mut c, &ca.id, &p, "deny").await;
+    let _ = finish(&a, &mut c, &ca.id).await;
     a.fj.done();
 }
 

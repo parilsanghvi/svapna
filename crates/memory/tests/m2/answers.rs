@@ -212,7 +212,10 @@ fn t72_a_git_that_cannot_be_used() {
             Some(Err(match error {
                 0 => GitError::NotFound,
                 1 => GitError::TooOld,
-                _ => GitError::Guard { check: local },
+                _ => GitError::Guard {
+                    check: local,
+                    found: None,
+                },
             }))
         });
         let refs = [
