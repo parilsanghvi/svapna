@@ -49,6 +49,7 @@ import { FILTER_KEY, MemoryList } from "./List";
 import { OneMemory } from "./One";
 import { OutsideBar, OutsidePanel, UndoDialog } from "./Outside";
 import {
+  FailedSaves,
   SIGN_ID,
   UnsavedDrafts,
   WRITING_ID,
@@ -477,6 +478,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       <div ref={outer} className="settings-scroll" onKeyUp={showWholeOnTab}>
         <header className="settings-head">
           <div className="settings-head-inner">
+            <FailedSaves store={store} visit={visit} go={go} />
             <div className="memory-title">
               <h1
                 ref={heading}

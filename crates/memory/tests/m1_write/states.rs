@@ -9,7 +9,6 @@ use svapna_memory::{
     Action, CommitId, LiveRef, MemoryError, MemoryPath, MemoryReader, MemoryStatus, Scope, Seams,
     StateName, Step, TreeView, UnavailableReason,
 };
-use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::{GitMode, GlobalConfig, GuardedGit};
 
 use crate::h::*;
@@ -17,9 +16,6 @@ use crate::nodes::*;
 use crate::own::*;
 
 const NODE: &str = "user/nodes/p8d2r7wc.md";
-const PLANTED: UnavailableReason = UnavailableReason::GuardFailed {
-    check: GuardCheck::Contents,
-};
 
 fn names(heard: &[MemoryStatus]) -> Vec<StateName> {
     heard.iter().map(|status| status.state).collect()
@@ -203,7 +199,7 @@ fn t86_t87_states_moves_and_the_listener() {
     put(&lab.planted(), "x");
     let status = mem.repo.recheck(None);
     assert_eq!(status, mem.repo.status());
-    mem.assert_unavailable("held, then a plant", &PLANTED);
+    mem.assert_unavailable("held, then a plant", &lab.refused());
     assert_eq!((status.last, status.can_start_fresh), (None, true));
     std::fs::remove_file(lab.planted()).expect("the plant");
     let status = mem.repo.recheck(None);
@@ -261,13 +257,13 @@ fn t88_while_unavailable() {
     mem.told();
     put(&lab.planted(), "x");
     let got = mem.write(&one("NODE-TEXT-83"), Action::Create);
-    assert_unavailable_error("the plant", got, &PLANTED);
-    mem.assert_unavailable("the plant", &PLANTED);
+    assert_unavailable_error("the plant", got, &lab.refused());
+    mem.assert_unavailable("the plant", &lab.refused());
     mem.heard.take();
     let asked = spy.asks().len();
     spy.forget();
     std::fs::remove_file(lab.planted()).expect("the plant");
-    assert_nothing_works("unavailable", &mem, live, &PLANTED);
+    assert_nothing_works("unavailable", &mem, live, &lab.refused());
     assert_eq!((spy.started().len(), spy.asks().len()), (0, 0), "{asked}");
     assert_eq!(mem.heard.take(), []);
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);
@@ -316,8 +312,8 @@ fn t90_recheck() {
     assert_eq!(mem.heard.take(), [], "ok stays ok");
 
     put(&lab.planted(), "x");
-    assert_eq!(mem.repo.recheck(None).reason, Some(PLANTED));
-    assert_eq!(mem.repo.recheck(None).reason, Some(PLANTED));
+    assert_eq!(mem.repo.recheck(None).reason, Some(lab.refused()));
+    assert_eq!(mem.repo.recheck(None).reason, Some(lab.refused()));
     std::fs::remove_file(lab.planted()).expect("the plant");
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);
     mem.assert_ok("the plant removed", live);
@@ -625,8 +621,8 @@ fn t182_a_reader_beside_the_repo() {
     assert_eq!(status, mem.repo.status());
     assert_eq!(beside.trusted_commit(far()).expect("held"), Some(commit));
     put(&lab.planted(), "x");
-    assert_eq!(mem.repo.recheck(None).reason, Some(PLANTED));
-    assert_unavailable_error("a plant", beside.read_tree(commit, far()), &PLANTED);
+    assert_eq!(mem.repo.recheck(None).reason, Some(lab.refused()));
+    assert_unavailable_error("a plant", beside.read_tree(commit, far()), &lab.refused());
     std::fs::remove_file(lab.planted()).expect("the plant");
     lab.set_live(commit);
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);

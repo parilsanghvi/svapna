@@ -455,8 +455,10 @@ export class MemoryPages {
   // PG2: the store calls this when anything else takes the page's place.
   closed(): MemoryState {
     this.stop();
+    const { m } = this;
+    const drafts = visitOf(m) === null ? m.drafts : this.edits.told(m);
     return {
-      ...this.rested(this.m),
+      ...this.rested({ ...m, drafts }),
       card: null,
       trail: [],
       origin: NO_MEMORY.origin,

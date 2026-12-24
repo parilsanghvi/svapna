@@ -87,7 +87,7 @@ export type DraftNotice =
 
 export type ErrorPlace = "under" | "entries" | "body";
 
-// FM6: `base` and `start` are the commit and values it began from; `pending` waits for Keep my text or Reload; a `late` one may still be saved by a press whose answer was lost.
+// FM6: `base` and `start` are the commit and values it began from; `pending` waits for Keep my text or Reload; a `late` one may still be saved by a press whose answer was lost; `failedAt` orders the saves that failed with their form closed (FM8).
 export interface Draft {
   key: string;
   scope: MemoryScope;
@@ -103,6 +103,8 @@ export interface Draft {
   unsure: boolean;
   notSaved: boolean;
   late: boolean;
+  touched: boolean;
+  failedAt: number | null;
   replaces: boolean;
   underGone: boolean;
   words: Words | null;
@@ -308,6 +310,8 @@ export function newDraft(
     unsure: false,
     notSaved: false,
     late: false,
+    touched: false,
+    failedAt: null,
     replaces: false,
     underGone: false,
     words: null,
@@ -355,7 +359,13 @@ export function isChanged(d: Draft): boolean {
 
 // FM6, FM9: a form that was only looked at leaves no draft behind; one whose save was lost does.
 export function isKept(d: Draft, saving: string | null): boolean {
-  return isChanged(d) || d.lost || d.unsure || d.key === saving;
+  return (
+    isChanged(d) ||
+    d.lost ||
+    d.unsure ||
+    d.failedAt !== null ||
+    d.key === saving
+  );
 }
 
 // FM7, FM9: the fields that show what is stored now.
@@ -653,8 +663,32 @@ function tooLong(d: Draft): boolean {
   );
 }
 
-const isBlank = ({ title, summary, openWhen }: Values): boolean =>
-  [title, summary, openWhen].some((t) => t.trim() === "");
+export const NEEDED = ["title", "summary", "openWhen"] as const;
+
+const blanks = (v: Values): (typeof NEEDED)[number][] =>
+  NEEDED.filter((f) => v[f].trim() === "");
+
+// FM5: the needed boxes FM-22 names beside Save.
+export function missing(d: Draft): readonly (typeof NEEDED)[number][] {
+  const { form } = d.page;
+  return !d.touched ||
+    form === "links" ||
+    form === "move" ||
+    d.notice === "deleted" ||
+    tooLong(d)
+    ? []
+    : blanks(d.now);
+}
+
+// FM8: the drafts FM-13b names, the oldest failure first; never the open form's own.
+export function failedDrafts(
+  drafts: ReadonlyMap<string, Draft>,
+  open: string | null,
+): Draft[] {
+  return [...drafts.values()]
+    .filter((d) => d.failedAt !== null && d.key !== open)
+    .sort((a, b) => (a.failedAt ?? 0) - (b.failedAt ?? 0));
+}
 
 export interface SaveState {
   on: boolean;
@@ -714,7 +748,7 @@ function saveReason(
   return {
     on:
       can &&
-      (lists || !isBlank(d.now)) &&
+      (lists || blanks(d.now).length === 0) &&
       (!(lists || form === "edit") || isChanged(d)) &&
       (form !== "group" || (length >= 1 && length <= GROUP_LIMIT)),
     words: d.words,

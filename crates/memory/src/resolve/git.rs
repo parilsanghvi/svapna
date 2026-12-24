@@ -205,6 +205,7 @@ impl<'a> Look<'a> {
             Err(GitError::Cancelled) => Err(Unchecked::Cancelled),
             Err(GitError::Guard {
                 check: GuardCheck::Local,
+                ..
             }) => Err(Unchecked::NotLocal),
             Err(_) => Err(Unchecked::GitFailed),
         }

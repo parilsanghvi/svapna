@@ -1,7 +1,12 @@
 // Why memory isn't working, and the ways to get it back (M5 UN).
-import { useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { MemoryStatus } from "../../generated/MemoryStatus";
-import { BROKEN_COPY, reasonCopy } from "../../model/memoryCopy";
+import {
+  BROKEN_COPY,
+  OUTSIDE_COPY,
+  foundCopy,
+  reasonCopy,
+} from "../../model/memoryCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
 import { Card } from "../Cards";
@@ -11,6 +16,19 @@ import { CopyButton } from "../Workspace";
 import { Sentence } from "./Bits";
 import { useOffline } from "./Writes";
 import { Problems } from "./Outside";
+
+// UN2: what the press came to, on screen also when the panel is longer than the window.
+function Still() {
+  const line = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    line.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <p ref={line}>
+      <strong>{BROKEN_COPY.still}</strong>
+    </p>
+  );
+}
 
 export function BrokenPanel({
   store,
@@ -25,11 +43,24 @@ export function BrokenPanel({
   );
   const reason = status.reason ?? null;
   const problems = reason?.problems ?? [];
+  const found = foundCopy(reason);
   return (
     <Panel kind="problem">
       <h2>{BROKEN_COPY.title}</h2>
       <p>{BROKEN_COPY.chats}</p>
-      <p>{reasonCopy(reason?.kind ?? null).text}</p>
+      <p>{found?.first ?? reasonCopy(reason?.kind ?? null).text}</p>
+      {found !== null && (
+        <>
+          <p className="memory-found">
+            <code className="memory-path">
+              <Escaped text={found.path} oneLine />
+            </code>
+            {reason?.pathCut !== true && <CopyButton text={found.path} />}
+          </p>
+          {found.long && <p className="memory-note">{OUTSIDE_COPY.pathCut}</p>}
+          {found.what !== null && <p>{found.what}</p>}
+        </>
+      )}
       {reason?.kind === "newerFormat" && reason.path != null && (
         <p>
           <code className="memory-path">
@@ -51,11 +82,7 @@ export function BrokenPanel({
           <Sentence words={refused} />
         </p>
       )}
-      {still && (
-        <p>
-          <strong>{BROKEN_COPY.still}</strong>
-        </p>
-      )}
+      {still && <Still />}
     </Panel>
   );
 }

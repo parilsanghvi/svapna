@@ -6,7 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use svapna_memory::{CommitId, LiveRef, MemoryError, RepoState, UnavailableReason};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 
 use crate::h::*;
 use crate::nodes::*;
@@ -95,9 +95,7 @@ fn t78_what_is_foreign() {
     junction(&lab.live_file(), &lab.victim());
     assert_eq!(live(&mem), LiveRef::Foreign, "a junction");
     let got = mem.reader.history(trusted, &n_min_path(), 5, far());
-    let reason = UnavailableReason::GuardFailed {
-        check: GuardCheck::Contents,
-    };
+    let reason = found_at(&lab, &lab.live_file(), FoundKind::Link);
     assert_unavailable_error("the next process", got, &reason);
     std::fs::remove_dir(lab.live_file()).expect("the junction");
     assert_eq!(snap(&lab.victim()), before);

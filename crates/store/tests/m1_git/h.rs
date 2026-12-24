@@ -9,11 +9,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
-use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::{
     Access, GitError, GlobalConfig, GuardedCall, GuardedGit, Operation,
 };
 use svapna_store::git::run::{At, Call, Cancel, Git, Out, starts};
+use svapna_store::git::{FoundKind, GuardCheck, GuardFound};
 use svapna_store::layout::{MEMORY_CONFIG, MEMORY_HEAD};
 use svapna_store::{Clock, GitLocatorInputs, locate_git};
 use svapna_winsys::fsinfo::entry_info;
@@ -613,16 +613,50 @@ pub fn begin(git: &GuardedGit) -> Operation {
     git.begin().expect("checks 1 and 3 pass")
 }
 
-/// Fails unless `result` is the guard failure `check`.
+/// Fails unless `result` is the guard failure `check`, which names nothing it found.
 pub fn assert_guard<T: std::fmt::Debug>(
     what: &str,
     result: Result<T, GitError>,
     check: GuardCheck,
 ) {
     match result {
-        Err(GitError::Guard { check: got }) => assert_eq!(got, check, "{what}"),
+        Err(GitError::Guard { check: got, found }) => {
+            assert_eq!((got, found), (check, None), "{what}");
+        }
         other => panic!("{what}: expected check {check} to fail, got {other:?}"),
     }
+}
+
+/// Fails unless `result` is check 3's failure over one of these entries of `memory.git`.
+pub fn assert_found<T: std::fmt::Debug>(
+    what: &str,
+    result: Result<T, GitError>,
+    lab: &Lab,
+    any: &[Entry],
+) {
+    let Err(GitError::Guard { check, found }) = result else {
+        panic!("{what}: expected check 3 to fail, got {result:?}");
+    };
+    assert_eq!(check, GuardCheck::Contents, "{what}");
+    let found = found.unwrap_or_else(|| panic!("{what}: nothing is named"));
+    let want = any.iter().map(|(inside, kind)| GuardFound {
+        path: lab.repo().join(inside),
+        inside: inside.into(),
+        what: *kind,
+    });
+    assert!(want.into_iter().any(|w| w == found), "{what}: {found:?}");
+}
+
+/// An entry of `memory.git` and what check 3 calls it.
+pub type Entry = (String, FoundKind);
+
+/// Links to a file, or says on stdout that this machine can't.
+pub fn symlink(link: &Path, target: &Path) -> bool {
+    let made = std::os::windows::fs::symlink_file(target, link);
+    if let Err(e) = &made {
+        println!("skipped: this machine can't make a file symbolic link ({e})");
+    }
+    made.is_ok()
 }
 
 /// Runs `f` and fails if it started a git process.

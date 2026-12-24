@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::{OpenOptionsExt as _, symlink_file};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,7 +10,7 @@ use serde_json::json;
 use svapna_memory::{
     Action, CommitId, LiveRef, MemoryError, Seams, StateName, Step, UnavailableReason,
 };
-use svapna_store::git::GuardCheck;
+use svapna_store::git::{FoundKind, GuardCheck};
 use svapna_store::layout::MEMORY_CONFIG;
 
 use crate::h::*;
@@ -18,10 +18,6 @@ use crate::nodes::*;
 use crate::own::*;
 
 const NODE: &str = "user/nodes/p8d2r7wc.md";
-
-fn failed(check: GuardCheck) -> UnavailableReason {
-    UnavailableReason::GuardFailed { check }
-}
 
 fn newer_config() -> UnavailableReason {
     UnavailableReason::NewerFormat {
@@ -81,39 +77,65 @@ fn beside_repo(lab: &Lab, name: &str) {
     put(&lab.repo().join(name), "x\n");
 }
 
-const CONTENTS: [(&str, Plant); 15] = [
-    ("commondir", |lab| beside_repo(lab, "commondir")),
+/// Plants one thing check 3 refuses, and gives what svapna must say of it.
+type Refused = fn(&Lab) -> UnavailableReason;
+
+fn extra(lab: &Lab, file: &str, named: &str) -> UnavailableReason {
+    beside_repo(lab, file);
+    found(lab, named, FoundKind::Extra)
+}
+
+fn linked_file(lab: &Lab, file: &Path) -> UnavailableReason {
+    std::fs::hard_link(file, lab.dir.join("second")).expect("a link");
+    found_at(lab, file, FoundKind::Shared)
+}
+
+const CONTENTS: [(&str, Refused); 15] = [
+    ("commondir", |lab| extra(lab, "commondir", "commondir")),
     ("alternates", |lab| {
-        beside_repo(lab, "objects/info/alternates");
+        let name = "objects/info/alternates";
+        extra(lab, name, name)
     }),
     ("http-alternates", |lab| {
-        beside_repo(lab, "objects/info/http-alternates");
+        let name = "objects/info/http-alternates";
+        extra(lab, name, name)
     }),
-    ("grafts", |lab| beside_repo(lab, "info/grafts")),
-    ("attributes", |lab| beside_repo(lab, "info/attributes")),
-    ("shallow", |lab| beside_repo(lab, "shallow")),
-    ("config.worktree", |lab| beside_repo(lab, "config.worktree")),
-    ("worktrees", |lab| beside_repo(lab, "worktrees/x/HEAD")),
-    ("modules", |lab| beside_repo(lab, "modules/x/config")),
+    ("grafts", |lab| extra(lab, "info/grafts", "info/grafts")),
+    ("attributes", |lab| {
+        extra(lab, "info/attributes", "info/attributes")
+    }),
+    ("shallow", |lab| extra(lab, "shallow", "shallow")),
+    ("config.worktree", |lab| {
+        extra(lab, "config.worktree", "config.worktree")
+    }),
+    ("worktrees", |lab| {
+        extra(lab, "worktrees/x/HEAD", "worktrees")
+    }),
+    ("modules", |lab| extra(lab, "modules/x/config", "modules")),
     ("a hook", |lab| {
         put_hook(lab, "reference-transaction");
+        found(lab, "hooks", FoundKind::Extra)
     }),
     ("a replace ref", |lab| {
         let ids = lab.ids(lab.mem.commit, &[NODE, "user/root.md"]);
         lab.hg(&["replace", &ids[0].to_string(), &ids[1].to_string()]);
+        found(lab, "refs/replace", FoundKind::Extra)
     }),
     ("a linked ref folder", |lab| {
         junction(&lab.repo().join("refs/heads/x"), &lab.victim());
+        found(lab, "refs/heads/x", FoundKind::Link)
     }),
     ("a linked object folder", |lab| {
         let objects = lab.repo().join("objects");
         let free = (0..256).map(|n| objects.join(format!("{n:02x}")));
         let free = free.into_iter().find(|dir| !dir.exists());
-        junction(&free.expect("a free name"), &lab.victim());
+        let free = free.expect("a free name");
+        junction(&free, &lab.victim());
+        found_at(lab, &free, FoundKind::Link)
     }),
     ("a hard-linked object", |lab| {
         let id = lab.object("blob", b"linked");
-        std::fs::hard_link(lab.loose(id), lab.dir.join("second")).expect("a link");
+        linked_file(lab, &lab.loose(id))
     }),
     ("a hard-linked pack", |lab| {
         lab.hg(&["repack", "-a", "-d", "-q"]);
@@ -122,8 +144,7 @@ const CONTENTS: [(&str, Plant); 15] = [
             .iter()
             .find(|(rel, _)| rel.extension().is_some_and(|e| e == "idx"))
             .expect("a pack");
-        let index = lab.repo().join("objects/pack").join(index);
-        std::fs::hard_link(index, lab.dir.join("second")).expect("a link");
+        linked_file(lab, &lab.repo().join("objects/pack").join(index))
     }),
 ];
 
@@ -181,19 +202,31 @@ fn end_sessions(mem: &OpenRepo) {
     mem.reader.process_ids().into_iter().for_each(end_process);
 }
 
+/// Rows that all give one reason, which names nothing found.
+fn always(reason: &UnavailableReason) -> impl Fn(Plant, &Lab) -> UnavailableReason + Copy + '_ {
+    move |plant, lab| {
+        plant(lab);
+        reason.clone()
+    }
+}
+
 /// Each plant stops a write, then a recheck, then a start, and a history on a home of its own, with no git process and nothing changed.
-fn all_refused(plants: &[(&'static str, Plant)], reason: &UnavailableReason) {
+fn all_refused<P: Copy + Send + Sync>(
+    plants: &[(&'static str, P)],
+    plant: impl Fn(P, &Lab) -> UnavailableReason + Copy + Send + Sync,
+    moves: bool,
+) {
     thread::scope(|s| {
-        for (what, plant) in plants {
+        for (what, row) in plants {
             s.spawn(move || {
                 let lab = Lab::trusted("planted");
                 let spy = lab.spy();
                 let mem = lab.open_on(&spy, Seams::default());
                 let base = mem.at();
-                if *reason == failed(GuardCheck::Folders) {
+                if moves {
                     end_sessions(&mem);
                 }
-                plant(&lab);
+                let reason = &plant(*row, &lab);
                 let before = (snap(&lab.home), snap(&lab.victim()));
                 let same = |step: &str| {
                     let now = (snap(&lab.home), snap(&lab.victim()));
@@ -220,10 +253,10 @@ fn all_refused(plants: &[(&'static str, Plant)], reason: &UnavailableReason) {
                 let spy = lab.spy();
                 let mem = lab.open_on(&spy, Seams::default());
                 let base = mem.at();
-                if *reason == failed(GuardCheck::Folders) {
+                if moves {
                     end_sessions(&mem);
                 }
-                plant(&lab);
+                let reason = &plant(*row, &lab);
                 let read = mem.reader.history(base, &path(NODE), 5, far());
                 assert_unavailable_error(what, read, reason);
                 mem.assert_unavailable(what, reason);
@@ -235,34 +268,34 @@ fn all_refused(plants: &[(&'static str, Plant)], reason: &UnavailableReason) {
 
 #[test]
 fn t16_t154_links_in_place_of_what_is_beside_the_repo() {
-    all_refused(&FOLDERS, &failed(GuardCheck::Folders));
+    all_refused(&FOLDERS, always(&guard(GuardCheck::Folders)), true);
 }
 
 #[test]
 fn t17_t154_plants_inside_the_repo() {
-    all_refused(&CONTENTS[..8], &failed(GuardCheck::Contents));
+    all_refused(&CONTENTS[..8], |plant, lab| plant(lab), false);
 }
 
 #[test]
 fn t17_t154_more_plants_inside_the_repo() {
-    all_refused(&CONTENTS[8..], &failed(GuardCheck::Contents));
+    all_refused(&CONTENTS[8..], |plant, lab| plant(lab), false);
 }
 
 #[test]
 fn t19_t154_another_head() {
-    all_refused(&HEADS, &failed(GuardCheck::Head));
+    all_refused(&HEADS, always(&guard(GuardCheck::Head)), false);
 }
 
 #[test]
 fn t21_t154_a_config_of_a_newer_repo_or_none() {
-    all_refused(&NEWER, &newer_config());
-    all_refused(&NO_CONFIG, &failed(GuardCheck::Config));
+    all_refused(&NEWER, always(&newer_config()), false);
+    all_refused(&NO_CONFIG, always(&guard(GuardCheck::Config)), false);
     let lab = Lab::trusted("config-back");
     let mem = lab.open();
     mem.assert_ok("before", lab.mem.commit);
     std::fs::remove_file(lab.repo().join("config")).expect("config");
     let got = mem.write(&one("NODE-TEXT-A1"), Action::Create);
-    assert_unavailable_error("no config", got, &failed(GuardCheck::Config));
+    assert_unavailable_error("no config", got, &guard(GuardCheck::Config));
     config(&lab, MEMORY_CONFIG);
     assert_eq!(mem.repo.recheck(None).state, StateName::Ok);
     mem.wrote(&one("NODE-TEXT-A1"), Action::Create);
@@ -409,7 +442,7 @@ fn t21_a_config_linked_between_two_calls_of_a_write() {
         let mem = lab.open_on(&spy, seams);
         let base = mem.at();
         let got = mem.write(&one("NODE-TEXT-A5"), Action::Create);
-        let reason = failed(GuardCheck::Config);
+        let reason = guard(GuardCheck::Config);
         assert_unavailable_error("a linked config", got, &reason);
         mem.assert_unavailable("a linked config", &reason);
         assert_eq!(spy.subs(), ["hash-object"]);
@@ -456,7 +489,7 @@ fn t22_t164_the_config_while_a_writes_call_runs() {
         put(&go, "");
         write.join().expect("join")
     });
-    let reason = failed(GuardCheck::ConfigChangedDuringCall);
+    let reason = guard(GuardCheck::ConfigChangedDuringCall);
     assert_unavailable_error("a link made during the call", got, &reason);
     mem.assert_unavailable("a link made during the call", &reason);
     let told = lines
@@ -480,7 +513,7 @@ fn t165_a_config_another_program_holds() {
     let began = Instant::now();
     let got = mem.write(&one("NODE-TEXT-A8"), Action::Create);
     assert!(began.elapsed() >= Duration::from_millis(150));
-    let reason = failed(GuardCheck::Config);
+    let reason = guard(GuardCheck::Config);
     assert_unavailable_error("a busy config", got, &reason);
     assert_eq!(spy.called().len(), 0);
     drop(held);
@@ -553,7 +586,11 @@ fn t11_a_hook_that_appears_during_a_write() {
     assert_nothing_ran(&lab, "a late hook");
     assert_guarded(&lab, &spy, t0());
     let got = mem.write(&one("NODE-TEXT-AB"), Action::Edit);
-    assert_unavailable_error("the next write", got, &failed(GuardCheck::Contents));
+    assert_unavailable_error(
+        "the next write",
+        got,
+        &found(&lab, "hooks", FoundKind::Extra),
+    );
 }
 
 #[test]
@@ -634,8 +671,12 @@ fn t18_a_restarted_session_meets_the_guards() {
         lab.mem.files[other].as_bytes()
     );
     end_sessions(&mem);
-    let reason = failed(GuardCheck::Contents);
-    assert_unavailable_error("a new session", read(NODE), &reason);
+    let named = |what: &str| found(&lab, what, FoundKind::Extra);
+    let either = [named("objects/info/alternates"), named("refs/replace")];
+    let reason = match read(NODE) {
+        Err(MemoryError::Unavailable { reason }) if either.contains(&reason) => reason,
+        got => panic!("a new session: {got:?}"),
+    };
     mem.assert_unavailable("a new session", &reason);
 }
 

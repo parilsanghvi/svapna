@@ -413,10 +413,7 @@ fn t65_views() {
     let v = view(&b, &with_base);
     assert_eq!(v.diff_against, Some(DiffAgainst::Baseline));
     assert!(v.content.is_none());
-    let mut d = v.diff.expect("diff");
-    if d.get(1) == Some(&DiffEntry::Add { text: "L2".into() }) {
-        d.swap(1, 2);
-    }
+    let d = v.diff.expect("diff");
     assert_eq!(
         d,
         vec![
@@ -577,11 +574,10 @@ fn t65_line_endings() {
     let base = "a\nb\nc\nd\ne\nf\ng\nh\n";
     let crlf = "a\r\nb\r\nc\r\nd\r\nE\r\nf\r\ng\r\nh\r\n";
     let d = diff_entries(base, crlf);
-    let mut changes: Vec<&DiffEntry> = d
+    let changes: Vec<&DiffEntry> = d
         .iter()
         .filter(|e| matches!(e, DiffEntry::Add { .. } | DiffEntry::Del { .. }))
         .collect();
-    changes.sort_by_key(|e| matches!(e, DiffEntry::Add { .. }));
     assert_eq!(
         changes,
         [

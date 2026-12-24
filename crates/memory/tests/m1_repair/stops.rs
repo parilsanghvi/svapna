@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use svapna_memory::{LiveRef, MemoryError, NotNow, Seams, StateName, Step};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 use svapna_store::git::modes::GitError;
 
 use crate::h::*;
@@ -95,7 +95,7 @@ fn t198_a_gc_that_is_refused_or_guarded() {
     mem.assert_ok("back", r.last());
 
     put(&r.lab.repo().join("objects/info/alternates"), "x\n");
-    let reason = guard(GuardCheck::Contents);
+    let reason = found(&r.lab, "objects/info/alternates", FoundKind::Extra);
     assert_unavailable_error("a guard", mem.repo.gc(), &reason);
     mem.assert_unavailable("a guard", &reason);
     let unavailable = NotNow::State(StateName::Unavailable);
@@ -290,7 +290,7 @@ fn t199_a_guard_stops_a_test() {
     assert_eq!(collections(&spy), 1);
     assert_eq!(drops(&spy).len(), 0);
     assert_eq!(numbered_beside(&r), r.refs_without(&[]));
-    mem.assert_unavailable("a guard", &guard(GuardCheck::Contents));
+    mem.assert_unavailable("a guard", &r.lab.refused());
 }
 
 /// The refs once the planted file is gone, which would point git elsewhere.

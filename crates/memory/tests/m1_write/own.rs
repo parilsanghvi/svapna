@@ -17,6 +17,7 @@ use svapna_memory::{
     Step, TreeView, UnavailableReason, WriteInputs,
 };
 use svapna_store::Clock;
+use svapna_store::git::FoundKind;
 use svapna_store::git::modes::GuardedGit;
 
 use crate::h::*;
@@ -540,6 +541,11 @@ impl Lab {
     /// A file check 3 refuses.
     pub fn planted(&self) -> PathBuf {
         self.repo().join("commondir")
+    }
+
+    /// Why memory can't be used while that file is there.
+    pub fn refused(&self) -> UnavailableReason {
+        found_at(self, &self.planted(), FoundKind::Extra)
     }
 
     /// The commit on `live`, as git sees it.

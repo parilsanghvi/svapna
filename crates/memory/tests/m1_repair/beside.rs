@@ -6,7 +6,7 @@ use std::thread;
 
 use serde_json::json;
 use svapna_memory::{Action, MemoryError, Seams, Step};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 use svapna_store::layout::MEMORY_CONFIG;
 
 use crate::h::*;
@@ -280,7 +280,9 @@ fn t203_a_config_planted_before_a_call() {
 
 #[test]
 fn t203_a_hook_or_alternates_planted_before_a_call() {
-    for file in ["hooks/reference-transaction", "objects/info/alternates"] {
+    let hooks = ("hooks/reference-transaction", "hooks");
+    let alternates = "objects/info/alternates";
+    for (file, named) in [hooks, (alternates, alternates)] {
         for (at, calls) in [(Step::RepairStarted, 0), (Step::RejectedTested, 2)] {
             let what = format!("{file} after {at:?}");
             let (r, spy) = damaged("rj-planted");
@@ -296,7 +298,7 @@ fn t203_a_hook_or_alternates_planted_before_a_call() {
             assert_eq!(tests(&spy).len(), calls, "{what}");
             assert_eq!(drops(&spy).len(), 0, "{what}");
             assert_eq!(collections(&spy), 1, "{what}");
-            mem.assert_unavailable(&what, &guard(GuardCheck::Contents));
+            mem.assert_unavailable(&what, &found(&r.lab, named, FoundKind::Extra));
             assert!(!r.lab.dir.join("marker").exists(), "{what}: a plant ran");
             std::fs::remove_file(planted).expect("the plant");
             assert_eq!(numbered(&r.lab), r.refs_without(&[]), "{what}");
@@ -315,7 +317,7 @@ fn t203_a_hook_that_appears_before_a_drop() {
         }
     });
     let mem = r.lab.begin_on(&spy, seams);
-    let reason = guard(GuardCheck::Contents);
+    let reason = found(&r.lab, "hooks", FoundKind::Extra);
     assert_unavailable_error("the second gc", mem.repo.gc(), &reason);
     assert!(!r.lab.dir.join("marker").exists(), "a plant ran");
     assert_eq!(drops(&spy), [dropping(1, r.all[&1])]);
