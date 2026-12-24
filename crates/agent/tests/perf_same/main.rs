@@ -250,6 +250,7 @@ fn outcome_value(out: &Result<BringOutcome, BringError>) -> Value {
             task_ids,
             paths,
             branch,
+            ..
         }) => json!({ "brought": task_ids, "paths": paths, "branch": branch }),
         Ok(BringOutcome::Held(h)) => json!({
             "held": h.task_ids,

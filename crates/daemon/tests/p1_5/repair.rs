@@ -388,7 +388,7 @@ async fn t42_store_failure() {
     assert_eq!(state, Some(json!("stopped")), "W19: {list}");
     forget(&mut c, &chat);
     let k = d.messages(&chat).len();
-    d.tt.push(say("later"));
+    d.tt.push(cut_off("later"));
     let r = d.send(&mut c, &chat, "again").await;
     assert!(r.get("result").is_some(), "{r}");
     let recs = d.messages(&chat);

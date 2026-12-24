@@ -3947,6 +3947,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "svapna-dream"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "svapna-dream",
+ "svapna-memory",
+ "svapna-store",
+ "svapna-winsys",
+ "tracing",
+]
+
+[[package]]
 name = "svapna-ipc"
 version = "0.1.0"
 dependencies = [

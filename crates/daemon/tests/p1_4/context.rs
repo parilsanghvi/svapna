@@ -160,7 +160,7 @@ async fn t80_unknown_model_no_cap() {
     let ev = d.run(&mut c, &chat, &"y".repeat(1_000_000)).await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     assert!(
         d.tt.model_requests()[0]

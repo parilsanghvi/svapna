@@ -6,6 +6,7 @@ import type { UndoState } from "./store";
 export type Undos = Readonly<Record<string, UndoState>>;
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
+type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
 export interface ToolGroup {
   id: string;
@@ -15,9 +16,16 @@ export interface ToolGroup {
 }
 
 export type DisplayRow =
-  | { kind: "row"; key: string; row: Row; inGroup: boolean }
+  | {
+      kind: "row";
+      key: string;
+      row: Row;
+      inGroup: boolean;
+      afterAnswer?: true;
+    }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
-  | { kind: "closing"; key: string; rowId: string; text: string; at?: string };
+  | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
+  | { kind: "helped"; key: string; row: TaskEndRow };
 
 export interface ToolGroupCounts {
   read: number;
@@ -163,8 +171,14 @@ function isWaiting(row: Row): row is AskRow {
   return row.kind === "ask" && row.status.state === "waiting";
 }
 
-function plain(row: Row, inGroup: boolean): DisplayRow {
-  return { kind: "row", key: row.id, row, inGroup };
+function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
+  return {
+    kind: "row",
+    key: row.id,
+    row,
+    inGroup,
+    ...(afterAnswer && { afterAnswer }),
+  };
 }
 
 // TF1 to TF6: one run of tool rows and the ask rows among them.
@@ -236,14 +250,7 @@ export function closingText(rows: Row[], end: number): string | null {
   return closingOf(rows, end)?.text ?? null;
 }
 
-function closingOf(
-  rows: Row[],
-  end: number,
-): { text: string; at?: string } | null {
-  const divider = rows[end];
-  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
-    return null;
-  }
+function taskStart(rows: Row[], end: number): number {
   let start = end;
   while (start > 0) {
     const prev = rows[start - 1];
@@ -252,6 +259,29 @@ function closingOf(
     }
     start -= 1;
   }
+  return start;
+}
+
+// P2.5 AO4: the end of a task that only answered shows its memories, if any; one that wrote no answer keeps its line.
+function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
+  return (
+    row.by !== "user" &&
+    row.closedAs === "done" &&
+    row.filesChanged === 0 &&
+    row.commit === null &&
+    row.checks !== "ran" &&
+    row.flags.length === 0 &&
+    row.bringBack === null &&
+    answerOf(rows, end).answered
+  );
+}
+
+// TC1: the task's finish_task call, and whether the model wrote text after its last other tool call.
+function answerOf(
+  rows: Row[],
+  end: number,
+): { finish: ToolRow | null; answered: boolean } {
+  const start = taskStart(rows, end);
   let finish: ToolRow | null = null;
   let answered = false;
   for (let i = start; i < end; i += 1) {
@@ -262,10 +292,22 @@ function closingOf(
       } else if (row.outcome === "ok") {
         finish = row;
       }
-    } else if (row?.kind === "text") {
+    } else if (row?.kind === "text" && row.text.trim() !== "") {
       answered = true;
     }
   }
+  return { finish, answered };
+}
+
+function closingOf(
+  rows: Row[],
+  end: number,
+): { text: string; at?: string } | null {
+  const divider = rows[end];
+  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
+    return null;
+  }
+  const { finish, answered } = answerOf(rows, end);
   const summary = finish?.args.summary;
   return finish !== null && !answered && typeof summary === "string"
     ? { text: summary, ...atOf(finish) }
@@ -280,6 +322,7 @@ export function displayRows(
   undos: Undos = {},
 ): DisplayRow[] {
   const out: DisplayRow[] = [];
+  let afterAnswer = false;
   let i = 0;
   while (i < rows.length) {
     const row = rows[i];
@@ -288,6 +331,14 @@ export function displayRows(
     }
     if (row.kind !== "tool") {
       if (row.kind === "taskEnd") {
+        afterAnswer = onlyAnswered(rows, i, row);
+        if (afterAnswer) {
+          if (row.memories.length > 0) {
+            out.push({ kind: "helped", key: row.id, row });
+          }
+          i += 1;
+          continue;
+        }
         const closing = closingOf(rows, i);
         if (closing !== null) {
           out.push({
@@ -298,7 +349,10 @@ export function displayRows(
           });
         }
       }
-      out.push(plain(row, false));
+      out.push(plain(row, false, afterAnswer && row.kind === "user"));
+      if (row.kind === "user" || row.kind === "taskDiscarded") {
+        afterAnswer = false;
+      }
       i += 1;
       continue;
     }

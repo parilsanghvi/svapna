@@ -37,8 +37,10 @@ function contrast(a = "", b = ""): number {
   return (x + 0.05) / (y + 0.05);
 }
 
-const FIELD_BACKGROUNDS = ["--bg", "--panel", "--surface-raised"];
-const DIFF_BACKGROUND = "--panel";
+// The one list of colour pairs, which the browser checks use too (UI-4 AC1).
+const { pairs } = JSON.parse(
+  await readRepo("scripts/tests/ui-colours.json"),
+) as { pairs: { ink: string; on: string[]; least: number }[] };
 
 describe.each(["light", "dark"] as const)(
   "U1-12 contrast from the tokens, %s (CO1, CO2, CO4)",
@@ -50,11 +52,11 @@ describe.each(["light", "dark"] as const)(
       );
     });
 
-    test.each([
-      ...FIELD_BACKGROUNDS.map((bg) => ["--border-field", bg, 3] as const),
-      ...FIELD_BACKGROUNDS.map((bg) => ["--muted", bg, 4.5] as const),
-      ["--added", DIFF_BACKGROUND, 4.5] as const,
-    ])("%s on %s is at least %d:1", async (ink, bg, least) => {
+    test.each(
+      pairs.flatMap(({ ink, on, least }) =>
+        on.map((bg) => [ink, bg, least] as const),
+      ),
+    )("%s on %s is at least %d:1", async (ink, bg, least) => {
       const t = (await themes())[theme];
       expect(contrast(t[ink], t[bg])).toBeGreaterThanOrEqual(least);
     });

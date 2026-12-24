@@ -1,6 +1,10 @@
+import { access, slideOver } from "./access.js";
+
 // UI-4 tests: GOOD keeps every rule, and `?s=` names the one change a planted page makes to it.
 const query = new URLSearchParams(location.search);
 const state = query.get("s");
+// A name that ends in `-on-1000x700` has its fault at that size only.
+const [, planted, want] = /^(.*?)(?:-on-(\d+x\d+))?$/.exec(state);
 const elsewhere = `127.0.0.1:${query.get("port")}`;
 const root = document.documentElement;
 const $ = (selector) => document.querySelector(selector);
@@ -57,7 +61,7 @@ const START = {
     return later(500);
   },
   "own-image": async () => {
-    const img = add("img", { src: "/preview/dot.svg" });
+    const img = add("img", { src: "/preview/dot.svg", alt: "Dot", width: 4 });
     await img.decode();
   },
   "socket-elsewhere": () => {
@@ -183,6 +187,8 @@ if (state === "slow-frames") {
   window.FRAME(busy);
 }
 
+const more = access({ $, add, again, log: (text) => console.error(text) });
+
 let settled = 0;
 // Run after every layout, with the look's name as the checker writes it.
 const LAID = {
@@ -263,8 +269,9 @@ function lay() {
   const look = `${innerWidth}x${innerHeight}${font > 20 ? "-doubled" : ""}`;
   const own = innerWidth - 18 * font < 40 * font;
   const narrow = LAYOUT[state]?.(look, own) ?? own;
+  $(".show-side")?.toggleAttribute("hidden", !narrow);
   if (narrow) {
-    $(".sidebar")?.remove();
+    $(".sidebar:not(.over)")?.remove();
   } else if ($(".sidebar") === null) {
     const side = document.createElement("div");
     side.className = "sidebar";
@@ -272,6 +279,7 @@ function lay() {
     $(".app").prepend(side);
   }
   LAID[state]?.(look, narrow);
+  more.laid[planted]?.(look, want);
   if (state.startsWith("at-")) {
     const end = `${dark.matches ? "dark" : "light"}-${atTop() ? "top" : "end"}`;
     $(".send").classList.toggle("off-below", state === `at-${end}`);
@@ -291,6 +299,7 @@ if (state === "acts") {
     },
   );
 }
+slideOver({ $, add, fault: state });
 lay();
 addEventListener("resize", lay);
 dark.addEventListener("change", lay);
@@ -303,7 +312,8 @@ if (firstTry || state.startsWith("breaks")) {
     LAID[state] = LAID["dark-only"];
   }
 }
-await START[state]?.();
+await (START[state] ?? more.start[planted])?.();
+lay();
 if (firstTry && state.includes("never")) {
   await START.never();
 }

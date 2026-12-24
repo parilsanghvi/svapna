@@ -481,7 +481,7 @@ Every [C] case also checks, at its end:
 
 **T-A4-48 The Usage toggle**
 - Verifies: U1, P1.2 S40, A4-A11, Q20.
-- [C] `finishedU("t1", USG)`: the divider has a collapsed `Usage` toggle (`aria-expanded="false"`), no figures shown. Opened: `Agent: 7 calls · <c(123456)> in (<c(100000)> cached) · <c(4321)> out` and `Judge: 5 calls · <c(23000)> in (<c(18000)> cached) · <c(120)> out · 2 sent to the second check`, where `c` is the status line's `compact` formatter (the test calls it for the expected text).
+- [C] `finishedU("t1", USG)`, shown in full (a folded task's figures need no toggle, P2.6 T1a, T-FL-05): the divider has a collapsed `Usage` toggle (`aria-expanded="false"`), no figures shown. Opened: `Agent: 7 calls · <c(123456)> in (<c(100000)> cached) · <c(4321)> out` and `Judge: 5 calls · <c(23000)> in (<c(18000)> cached) · <c(120)> out · 2 sent to the second check`, where `c` is the status line's `compact` formatter (the test calls it for the expected text).
 - [C] Judge `cachedInputTokens: null` → `(? cached)`; agent `inputTokens: null` → `? in`; all null → `?` in each place.
 - [C] `judge.calls: 0`: no Judge line. `agent.calls: 1`: `1 call` (Q20).
 - [C] `discardedU("t2", USG)`: the same toggle on the discarded divider.

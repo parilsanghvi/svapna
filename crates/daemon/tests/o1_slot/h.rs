@@ -215,7 +215,7 @@ impl S {
         self.d.tt.push(say("ok"));
         let ev = self.d.run(c, chat, "hi").await;
         let last = &ev.last().expect("events").1;
-        assert_eq!(last["state"], "waiting", "{last}");
+        assert_eq!(last["state"], "finished", "{last}");
         let reqs = self.d.tt.model_requests();
         assert_eq!(reqs.len(), before + 1);
         reqs[before].clone()

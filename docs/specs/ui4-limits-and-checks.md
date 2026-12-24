@@ -22,7 +22,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **BC3 What fails:** a page error or console error, a layout rule (BC4), a motion rule (BC8) or an AC rule.
 - **BC4 Layout rules:** UI-1 LY1, LY2 and NC4, and UI-3 NL4. They run at 720x480, 1000x700, 1440x900 and 2560x1440, then at 720x480, 1000x700 and 2560x1440 with the root text size doubled. Each state loads once and that page is resized, for light and dark together, since the theme is CSS alone; the run fails if any app code reads the theme (Paril, 24 Dec). At each size, both themes are checked at the top and at the end of what scrolls: a control that scrolls must be fully seen from one of the two, any other from both. It loads afresh when a size crosses UI-3 NL1's limit, so a narrow window's hidden sidebar doesn't carry over.
 - **BC5 No pixel comparison.** Shots are kept with the run at 1000x700, and for any failure, for a person to look at, also when the step fails; nothing compares them. An Edge or font update on the runner would otherwise fail pull requests that changed nothing.
-- **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
+- **BC6 Time.** The step ends within 10 minutes on the runner (4 before AC was added), with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
 - **BC7 The same command locally.** `node scripts/tests/ui-checks.mjs` runs the same checks, for one state (`--only`) or all.
 - **BC8 Nothing moves by chance.** Checks run with reduced motion, where no animation may run, and with the date fixed while timers go on. For UI-3 IC4, one run has motion on: nothing animates after a 200-turn chat opens or scrolls, a live card's button works in its first frame, and the chat holds still while a fold opens. No rule depends on a text's exact width.
 - **BC9 The feature checks.** `ui-shots.mjs`, about 350 checks of single features, runs in the same daily run and fails it (Paril, 24 Dec). It builds and serves the preview itself. A page that crashed or never loaded is tried once more, alone, and named in the summary; a check that found a fault is not tried again.
@@ -38,6 +38,17 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
   - No control has a positive `tabindex`. Shift+Tab in the composer is the mode key (P2.6 M1), not a trap.
 - **AC4 No silent exceptions.** An exception names its state, rule and reason in one file. It starts empty, and an entry that no longer matches a fault fails.
 
+### How AC works (24 Dec 2026)
+
+- **Looks.** The four sizes with text at its normal size. At each, axe-core's full rules run in light. Two more looks, 1,000 and 720 wide and as tall as their content (at most 16,000), judge the contrast of every text in both themes, also of those that are otherwise scrolled out of view; a text's colours don't depend on the window's size.
+- **The Tab walk** is on loads of its own: light at 1000x700, 2560x1440 and 720x480, dark at 1440x900; at 720x480 also through the slid-over sidebar.
+- **In view, with a ring.** A control is in view when nothing covers its middle or the middle of any of its sides, so half of it under a bar fails. A ring is a line that wasn't there before the focus came, that can be seen (a clear one can't), and that is whole.
+- **Long lists.** With more than 150 tab stops the walk takes the first 60 and the last 15, and the summary says so (`CUT`; Paril, 24 Dec). Such lists, today in Memory and in the sidebar, should become one stop that arrows move through, which is a task of its own.
+- **Rules left out** (Paril, 24 Dec), in code with their reasons, and printed by each run (`LEFT OUT`): `scrollable-region-focusable`, since Edge makes a scrolling box a tab stop itself and the walk fails when one isn't reached; and `label-content-name-mismatch` on tree rows only, since axe takes the whole open branch for the row's label, and a memory's marks come before its title so that a title can't fake one (KB1, ES9).
+- **Undecided results** are one `UNSURE` line for each state and rule.
+- **Not covered:** the walk with doubled text, and the ring in dark at the other three sizes.
+- **Fixed in the app with it:** Tab goes on from the composer when it came there from the waiting card (P2.6 P3); the "waiting for your permission" line stays while it has the focus; after Esc, focus falls back to the page's heading; and a ring is no longer cut off in the status line, the sidebar's list, the line of a queued message, at the page's edges, and round Back on the Memory pages in a low window. A command box in the permission card is never taller than what fits above the card's buttons, so Tab shows all of it, and the list of held settings changes no longer ends behind Acknowledge.
+
 ## Speed (SP): #252
 
 - **SP1 Baseline first.** Before any limit counts, one run on Paril's PC writes today's numbers into this spec: typing while an answer streams; a click that opens a tool line, that opens a review section, and that goes to a 10-turn chat; and opening a 200-turn chat.
@@ -50,6 +61,29 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **SP5 Not in CI** (SP-P1 (a), Paril, 23 Dec). #252 asks for limits on his PC, and SP4 holds them there.
 - **SP6 What the page can't show.** The mock relay leaves out the daemon and the window's own bridge. One on-demand run against P1.6 C26's test build (a fake model, temporary folders) says what they add. If the real app misses an SP2 limit that the page meets, that goes to SP7.
 - **SP7 Fixes.** If the baseline misses a limit, the fix gets its own short spec, and until it lands no pull request may make that number worse than the baseline by more than A3's margin. This one doesn't guess at causes.
+
+### SP1's baseline (24 Dec 2026)
+
+`ui-speed.ps1` on Paril's PC. The page is `app/preview/speed.html`: the 200-turn chat and 100 chats of 10 turns, each in a project of its own. The first two columns were measured with the PC about 40% busy with other work, the last one with it about 20% busy, on the final code. Three runs each with the fix.
+
+| What | Limit | Before, busy PC | With SP7's fix, busy PC | With SP7's fix, quiet PC |
+| --- | --- | --- | --- | --- |
+| A typed character (95th percentile) | 50 ms | 17 ms | 19, 17, 27 ms | 18, 17, 17 ms |
+| Opening a tool line (95th percentile) | 100 ms | 29 ms | 30, 31, 28 ms | 23, 23, 23 ms |
+| Opening a review section (95th percentile) | 100 ms | 30 ms | 39, 40, 28 ms | 24, 23, 24 ms |
+| Going to a 10-turn chat (95th percentile) | 100 ms | **160 ms** | **117, 115, 113 ms** | 59, 59, 59 ms |
+| Opening a 200-turn chat (median) | 1 s | **2.1 s** | 0.23, 0.20, 0.23 s | 0.20, 0.20, 0.19 s |
+
+The limits hold on a quiet PC. With other work running, going to a 10-turn chat is still about 15 ms over.
+
+### SP7's fix: what made the two slow ones slow
+
+- **SP7a The page hears of a batch once.** The daemon sends a chat's stored events in batches. The store told every part of the page after each event, so a 200-turn chat made them all look thousands of times. Now it tells them once, at the batch's end, also when an event in it fails. The events are applied in the same order as before, and nothing is drawn later than it was: the browser never drew between two events of a batch.
+- **SP7b A new row copies little.** Each new row copied the whole list of where the rows are. The list is now in two parts, and only the small one (64 at most) is copied. Views stay values that never change. It is needed: with SP7a alone, and other work on the PC, the 200-turn chat took 1.6 s, and 0.32 s with both (medians of nine, taken in turn).
+- **SP7c The sidebar draws only what changed.** A click on a chat drew all of the sidebar's groups again. A group is now drawn again only when something it shows has changed.
+- **What is left** of going to a 10-turn chat, on a quiet PC, is about 30 ms of svapna's own script and 30 ms of the browser's layout and painting.
+- **Not changed:** what is on the page, any wording, what the daemon sends, and what is stored.
+- **Found with it and fixed:** a chat always opens at its end. After the reader had scrolled up in one chat, or opened a tool line or a review section, the next chat opened at its beginning.
 
 ## New development packages (DP-P1, approved by Paril, 23 Dec)
 
@@ -87,4 +121,4 @@ Both go in a `package.json` of their own under `scripts/`, never in `app/`, so t
 
 ## Choices Fable settled, for Paril's veto
 
-BC5, shots are kept but never compared; BC6's 4 minutes and one retry; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.
+BC5, shots are kept but never compared; BC6's time (4 minutes, 10 with AC) and one retry; the looks and themes in "How AC works"; the sizes in BC4; AC4's exceptions file; SP3's way of measuring; SP6's one run against the real app.

@@ -1,5 +1,6 @@
 // The app against a mock relay with fixed scenarios, for the on-demand screenshots (scripts/tests/ui-shots.ps1); never built or shipped.
 import { createRoot } from "react-dom/client";
+import type { BringBackClash } from "../src/generated/BringBackClash";
 import type { ChatEvent } from "../src/generated/ChatEvent";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
@@ -144,7 +145,9 @@ const chats: ChatInfo[] = isMemory(scenario)
                 ["chat", "init"].includes(scenario) ||
                 scenario.startsWith("ask-tall"),
               openTask:
-                !scenario.startsWith("review") && scenario !== "new-ready",
+                !scenario.startsWith("review") &&
+                !scenario.startsWith("clash-") &&
+                scenario !== "new-ready",
               pendingReviewId: reviews ? "r1" : null,
               pendingGateCardId: gateCardWaits ? "card1" : null,
             },
@@ -509,6 +512,7 @@ function gateEvents(): ChatEvent[] {
 function stage1(): [string, ChatEvent][] {
   const tall = scenario === "stage1-tall";
   const judge = scenario === "stage1-judge";
+  const settled = scenario === "stage1-settled";
   const call = (
     at: string,
     callId: string,
@@ -560,6 +564,63 @@ function stage1(): [string, ChatEvent][] {
       ? `error[E0308]: mismatched types in backoff::tests::case_${String(i)}`
       : `   --> src/backoff.rs:${String(40 + i)}:9`,
   );
+  // P2.5 AO4: a question answered, closed with no line, and the next one asked right after it.
+  if (scenario === "stage1-answered") {
+    const ask = (
+      at: string,
+      n: string,
+      text: string,
+    ): [string, ChatEvent][] => [
+      [
+        at,
+        {
+          type: "userMessage",
+          messageId: `u${n}`,
+          spans: [{ text, origin: "typed" }],
+        },
+      ],
+      [at, { type: "taskState", taskId: `t${n}`, state: "running" }],
+    ];
+    const closed = (at: string, taskId: string): [string, ChatEvent][] => [
+      [
+        at,
+        {
+          type: "taskFinished",
+          taskId,
+          by: "harness",
+          closedAs: "done",
+          filesChanged: 0,
+          checks: "noneRan",
+          flags: [],
+        },
+      ],
+      [at, { type: "taskState", taskId, state: "finished" }],
+    ];
+    return [
+      ...ask("2026-12-22T11:40:00Z", "1", "How long does the backoff wait?"),
+      ...call(
+        "2026-12-22T11:40:20Z",
+        "a1",
+        "read_file",
+        { path: "src/backoff.rs" },
+        "Reading src/backoff.rs…",
+        "Read src/backoff.rs (220 lines)",
+      ),
+      ...answer(
+        "2026-12-22T11:40:50Z",
+        "m1",
+        "It starts at 1 second and doubles after each failure, up to 60 seconds. A `Retry-After` header wins when it asks for longer.\n\nThe steps are in `next_wait` in `src/backoff.rs`.",
+      ),
+      ...closed("2026-12-22T11:40:51Z", "t1"),
+      ...ask("2026-12-22T11:42:00Z", "2", "And when the header is missing?"),
+      ...answer(
+        "2026-12-22T11:42:20Z",
+        "m2",
+        "Then only the doubling counts: 1, 2, 4, 8 seconds and so on.",
+      ),
+      ...closed("2026-12-22T11:42:21Z", "t2"),
+    ];
+  }
   return [
     [
       "2026-12-22T11:40:00Z",
@@ -608,7 +669,13 @@ function stage1(): [string, ChatEvent][] {
         files,
         ...(tall && { filesMore: 20 }),
         checks: "ran",
-        gate: PASSED_GATE,
+        gate: settled
+          ? {
+              ...PASSED_GATE,
+              surface: null,
+              layers: PASSED_GATE.layers.slice(1, 2),
+            }
+          : PASSED_GATE,
         flags: [],
         usage: {
           agent: {
@@ -634,6 +701,20 @@ function stage1(): [string, ChatEvent][] {
         },
       },
     ],
+    // P2.6 T1a: with its changes back, the task is one folded line.
+    ...(settled
+      ? ([
+          [
+            "2026-12-22T11:44:01Z",
+            {
+              type: "taskBroughtBack",
+              taskIds: ["t1"],
+              branch: "main",
+              paths: files.map((f) => f.path),
+            },
+          ],
+        ] satisfies [string, ChatEvent][])
+      : []),
     [
       "2026-12-23T04:05:00Z",
       {
@@ -1043,7 +1124,104 @@ function longChat(): ChatEvent[] {
   }).flat();
 }
 
+const clashHash = (n: number) => n.toString(16).padStart(40, "0");
+
+function clashOf(
+  path: string,
+  n: number,
+  o: Partial<BringBackClash> = {},
+): BringBackClash {
+  const mine = clashHash(n);
+  return { path, kind: "changed", mine, theirs: clashHash(n + 500), ...o };
+}
+
+const TWO_CLASHES: BringBackClash[] = [
+  clashOf("src/retry.ts", 1),
+  clashOf("src/old/backoff.ts", 2, { theirs: null }),
+];
+
+// Issue 304, T-i304-58: twelve paths of 200 characters, one of them without a place to break.
+const LONG_CLASHES = Array.from({ length: 12 }, (_, i) =>
+  clashOf(
+    `${i === 1 ? "w".repeat(200) : "packages/payments-service/src/".repeat(7).slice(0, 190)}${String(i)}.ts`,
+    i + 10,
+    i % 3 === 0
+      ? { kind: "deleted", mine: null }
+      : i % 3 === 1
+        ? { kind: "exists" }
+        : {},
+  ),
+);
+
+const BROUGHT: ChatEvent = {
+  type: "taskBroughtBack",
+  taskIds: ["t1"],
+  paths: ["src/retry.ts", "src/old/backoff.ts"],
+  branch: `feature/${"retry-after-".repeat(12)}`,
+  kept: ["src/a.ts", "src/b.ts"],
+  replaced: ["src/retry.ts", "src/old/backoff.ts", "src/c.ts"],
+  backupDir: `C:\\Users\\someone\\AppData\\Local\\svapna\\backups\\${clashHash(7)}\\files`,
+  backupUntil: "2027-01-09T12:30:00Z",
+};
+
+// Issue 304, T-i304-58: a finished task whose files clash, and one brought back with both versions in use.
+function clashEvents(): ChatEvent[] {
+  const list: ChatEvent[] = [
+    {
+      type: "userMessage",
+      messageId: "u1",
+      spans: [
+        { text: "Make the backoff honour Retry-After.", origin: "typed" },
+      ],
+    },
+    { type: "taskState", taskId: "t1", state: "running" },
+    { type: "messageStarted", messageId: "m1", role: "model" },
+    {
+      type: "textDelta",
+      messageId: "m1",
+      partIndex: 0,
+      text: "The backoff now honours Retry-After.",
+    },
+    { type: "messageEnded", messageId: "m1", finishReason: "STOP" },
+    {
+      type: "taskFinished",
+      taskId: "t1",
+      by: "agent",
+      closedAs: "done",
+      commit: "9f3c2a1b7e",
+      filesChanged: 14,
+      checks: "noneRan",
+      flags: [],
+    },
+  ];
+  if (scenario === "clash-path") {
+    list.push({
+      type: "taskBringBackHeld",
+      taskIds: ["t1"],
+      reason: "pathConflict",
+      paths: [LONG_CLASHES[0]?.path ?? "", "src/Retry.ts"],
+    });
+  } else {
+    const clashes = ["clash-two", "clash-brought"].includes(scenario)
+      ? TWO_CLASHES
+      : LONG_CLASHES;
+    list.push({
+      type: "taskBringBackHeld",
+      taskIds: ["t1"],
+      reason: "clash",
+      paths: clashes.map((c) => c.path),
+      clashes,
+      total: 14,
+      others: 14 - clashes.length,
+    });
+  }
+  return list;
+}
+
 function events(): ChatEvent[] {
+  if (scenario.startsWith("clash-")) {
+    return clashEvents();
+  }
   if (scenario === "memory-tasks") {
     return memoryTasks();
   }
@@ -2006,6 +2184,16 @@ if (
       "r1",
       scenario === "review-whole" ? "diff" : "criticalPaths",
     );
+  });
+}
+if (scenario === "clash-brought") {
+  soon(400, () => {
+    relay.add([BROUGHT]);
+  });
+}
+if (scenario === "clash-chosen") {
+  soon(400, () => {
+    store.pickVersion("c1", LONG_CLASHES, "svapna");
   });
 }
 if (scenario === "many-notices") {

@@ -1,7 +1,7 @@
 {
   "bring": {
-    "detail": null,
-    "held": [
+    "branch": "main",
+    "brought": [
       "0193a1b2-0000-7000-8000-00000000aaaa"
     ],
     "paths": [
@@ -10,18 +10,16 @@
       "c.txt",
       "c.txt/inner.txt",
       "n.txt"
-    ],
-    "reason": "ApplyFailed",
-    "saved": true
+    ]
   },
   "checkout": {
     "files": {
-      "a.txt": "one\n",
-      "b.txt": "b\n",
-      "c.txt": "c\n"
+      "a.txt": "changed\n",
+      "c.txt/inner.txt": "inner\n",
+      "n.txt": "new\n"
     },
     "head": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
-    "status": ""
+    "status": " M a.txt\n D b.txt\n D c.txt\n?? c.txt/inner.txt\n?? n.txt\n"
   },
   "commit": {
     "changed": [
@@ -137,7 +135,9 @@
         }
       ],
       "checkout": "<base>\\repo",
-      "created": [],
+      "created": [
+        "c.txt"
+      ],
       "paths": [
         "a.txt",
         "b.txt",
@@ -152,6 +152,14 @@
       "v": 1
     },
     {
+      "branch": "main",
+      "hashes": {
+        "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
+        "b.txt": null,
+        "c.txt": null,
+        "c.txt/inner.txt": "f05648e753bc95da97c2b753903c1111061d67af",
+        "n.txt": "3e757656cf36eca53338e520d134963a44f793f8"
+      },
       "paths": [
         "a.txt",
         "b.txt",
@@ -159,11 +167,10 @@
         "c.txt/inner.txt",
         "n.txt"
       ],
-      "reason": "applyFailed",
       "taskIds": [
         "0193a1b2-0000-7000-8000-00000000aaaa"
       ],
-      "type": "bringBackHeld",
+      "type": "broughtBack",
       "v": 1
     }
   ],

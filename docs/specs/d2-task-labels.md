@@ -18,14 +18,14 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
 
 ## What it reads (R)
 
-- **R1** For every chat of every project, and every deleted chat whose task records still exist (P1.2 S41): `tasks.jsonl`, through the store. For chats that still exist also the user messages' times and `seq`, the `seq` of `finish_task` calls and gate starts, and the stored exit codes of `run_shell`. It never reads what a message says.
-- **R2 Left out:** onboarding chats (S19), and tasks whose records are Phase 1's (`ended` with `legacy`).
-- **R3** A chat file that can't be read leaves that chat's tasks for the next night, with one diagnostics line. The other chats go on.
+- **R1** For every chat of every project, and every deleted chat whose task records still exist (P1.2 S41): `tasks.jsonl`, through the store. For chats that still exist also the user messages' times and `seq`, the `seq` of `finish_task` calls and gate starts, and the stored exit codes of `run_shell`. It never reads what a message says. For D2 a chat is deleted as soon as its delete has begun: when `deleted.json` is there, also beside a `meta.json`, or when both are missing and `messages.jsonl` is too. With messages and no `meta.json` it is a chat whose project can't be read (R3). P1.2 S41 finishes such a delete later.
+- **R2 Left out:** onboarding chats (S19), also after their delete (`kind` in `deleted.json`, P1.2 S41), and tasks whose records are Phase 1's (`ended` with `legacy`).
+- **R3** A chat file that can't be read leaves that chat's tasks for the next night, with one diagnostics line. The other chats go on. A line that isn't as svapna writes it counts as a file that can't be read; it is never skipped. A chat whose project can't be read holds the labels of every project, for as long as W4 allows. The tasks of a deleted chat whose record names no project get no event, only a diagnostics line.
 - **R4 First seen.** The day a task ended is worked out once, when a run first sees the task, and is kept with it (E, `seen`).
 
 ## The window (W)
 
-- **W1 Active day** (§3): a local calendar day on which at least one task of the project was closed or discarded. An onboarding task and one ended by deleting its chat don't count. The local day is worked out with the time zone the PC has when the dream first sees the task, and is then kept (R4, W3).
+- **W1 Active day** (§3): a local calendar day on which at least one task of the project was closed or discarded. An onboarding task and one ended by deleting its chat don't count. Nor does one that svapna closed itself after a plain answer (`by: harness`), or a way to end that svapna doesn't know yet (Paril, 24 Dec 2026). The local day is worked out with the time zone the PC has when the dream first sees the task, and is then kept (R4, W3).
 - **W2 A task's window** opens when the task ends. It closes at the end of the third active day of its project after the day it ended, or at the end of the 14th calendar day after it, whichever comes first. The PC's time zone during the run turns that day into a moment.
 - **W3** The run records each active day once the day has ended, as a `day` event (E). D7 uses the same events for decay. A day already recorded is never removed, also when its chats are deleted.
 - **W4 A label is final** when all of this holds:
@@ -50,7 +50,7 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
   | 6 | the same, with one or more failed runs before it | `passedAfterRetry` |
   | 7 | it had a failed run, and the user closed it without a later pass, committed or not | `failed` |
   | 8 | no gate was configured (LA3), the user pressed Bring back on its card at `approve` or `inspect`, and its files were brought back | `reviewedClean` |
-  | 9 | anything else, a task that changed nothing included | `noSignal` |
+  | 9 | anything else, a task that changed nothing and one svapna closed itself after a plain answer included | `noSignal` |
 
 - **LA2 Checked something.** The closing run has at least one layer 3 or layer 4 check that ran and passed. A run whose checks were all denied (O3 U4) checked nothing. The completion judge alone is a model's opinion, not a check.
 - **LA3 No gate was configured** when `finish_task` closed the task and its records name no layer 3 or 4 check at all (O3 B5). Any `tests` or `constraints` layer entry counts as named, so a check that was denied, skipped or not run means a gate was configured. So does a run that was cut off or stopped with no layers, since nobody can tell. The task is then `noSignal` (S34). A task the user closed with Mark done, with no gate run, is `noSignal`: its record doesn't say whether a gate was skipped (S34).
@@ -68,7 +68,7 @@ A correction is recorded for a task only while its label is not final. There are
   - the message belongs to a chat of the same project;
   - it was sent after the task ended, or inside it as CO4 allows;
   - it was sent before the window closed;
-  - the task has a label other than `discarded` or `abandoned`.
+  - the task has a label other than `discarded` or `abandoned`. A task that svapna closed itself after a plain answer can be corrected too (Paril, 24 Dec 2026).
 - **CO4 Inside an open task,** the user's words count only after the agent has said it was done, that is after a `finish_task` call or a gate run in that task. Before that they are steering, and nearly every task that is a conversation would otherwise be `corrected`.
 - **CO5 Not a correction:** a bare "no" (S37, checked by D4), a Discard, a later task in the same file, any other later edit, Keep in the private copy, and silence.
 - **CO6 Sent back at review.** The review card has Bring back and Keep, and no "send back" button. Keep followed by typed words is the same thing with the records that exist: Keep asks Stage A a question (OV3), and the user's words answer it. Keep alone gives no reward either (LA1 line 4).
@@ -117,9 +117,10 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 | `day` | `day:<project>:<YYYY-MM-DD>` | `project`, `day` |
 | `correction` | `correction:<task>:<by>` | `project`, `chat`, `task`, `by` (`undone`, `oldLines`, `words`), `message` or null. For `words`, `chat` is the message's chat, and one is enough for a task |
 | `label` | `label:<task>` | `project`, `chat`, `task`, `label`, `ended` (local day), `failedRuns`, `weakened`, `failedCommands` or null |
+| `gone` | `gone:<task>` | `task` |
 
-- **E1** They are written only as part of a run's commit (D1 C4). In `build`, a `label` whose conditions (W4) no longer hold against the current state is left out.
-- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. After a label, corrections of that task are dropped from the state.
+- **E1** They are written only as part of a run's commit (D1 C4). In `build`, a `label` whose conditions (W4) no longer hold against the current state is left out. The time that counts is the moment the facts were read, also in `build`, which looks again only whether each chat still exists. The order is `seen`, `day`, `gone`, `correction`, `label`.
+- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. `gone` is written for a task without a label when every chat could be listed and its task records read, and the task's records are no longer there. After a label, corrections of that task are dropped from the state.
 
 ## Additions elsewhere (MB), PR2
 
@@ -130,8 +131,9 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 
 - Pure: `label(records, corrections) -> { label, weakened, failedRuns }`, `window(ended, activeDays) -> closesAt or open`, `undoes(taskHunks, commit) -> none | oldLines | undone`, `overlap(earlier, later)`.
 - `look(state, now, deadline, cancel) -> Evidence`: GE and OV for one run.
-- `finalize(state, evidence, corrections, watermarks, now) -> events`, with the watermarks this run sets: the `day`, `correction` and `label` events for `build`.
-- `provisional(task)` and `questions(chat, fromSeq, toSeq)` for D4.
+- `Facts::read(store, state, clock)` and `look_again(store)`: what the records say (R), and which chats are gone since.
+- `finalize(state, facts, evidence, heard, clock) -> events`: E's events for `build`. `heard` holds the watermarks this run sets, the corrections in words and the skipped parts. `evidence` says when each task was looked at, and a look from before the window closed doesn't count (W4).
+- `provisional(state, facts, clock, task)` and `questions(chat, fromSeq, toSeq)` for D4.
 - Numbers are constants in one file: 3 active days, 14 calendar days, 3 and 12 letters or digits, 500 commits, 100 paths, 8 KiB, 20 questions, 10 seconds, 5 minutes.
 - **Diagnostics.** One line per run: tasks looked at, evidence by kind, labels by kind, looks without signal by reason. Never a path, a branch name or a line of code.
 
@@ -178,6 +180,9 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D2-G8** A discarded task makes its day an active day (W1).
 - **D2-G9** Changes the user throws away before the first commit aren't seen (GE11). S17 says git evidence is on the branch.
 
+- **D2-G10** (24 Dec 2026, with PR1's plan) A deleted chat's record keeps what kind of chat it was, so that an onboarding chat stays left out (R2).
+- **D2-G11** (24 Dec 2026) The event `gone` takes a purged task out of the state (E2).
+- **D2-G12** (24 Dec 2026) A task that ended in a way svapna doesn't know is `noSignal` and makes no active day (W1, LA1). The user's words can still correct it.
 ### Findings
 
 - **D2-R1** One stuck chat no longer holds every label of the project for ever (W4).

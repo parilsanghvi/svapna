@@ -1,6 +1,6 @@
 # D2 task labels, git evidence and corrections: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d2-task-labels.md` at bb60923, with [d1-dream-state.md](d1-dream-state.md), [dreams.md](../deep-dives/dreams.md) sections 5 and 8, Q3 and Q4, and the named rules of P2.5, P2.8, O3, O4, O6 and M1. No Rust or TypeScript code was read, and nothing was built. Most rows of T-D2-26 to T-D2-41, T-D2-44 and T-D2-65 were tried in throwaway repos with git 2.45.2 for Windows, GE3's arguments and a small model of GE6 to GE9, so the hunks shown here are git's own.
+Test agent, 22 Dec 2026. Source: `docs/specs/d2-task-labels.md` at bb60923, with [d1-dream-state.md](d1-dream-state.md), [dreams.md](../deep-dives/dreams.md) sections 5 and 8, Q3 and Q4, and the named rules of P2.5, P2.8, O3, O4, O6 and M1. No Rust or TypeScript code was read, and nothing was built. Updated 24 Dec 2026, again before reading the code, for the spec's changes of that day (T-D2-68 to T-D2-74, and the rows marked N4 to N10). Most rows of T-D2-26 to T-D2-41, T-D2-44 and T-D2-65 were tried in throwaway repos with git 2.45.2 for Windows, GE3's arguments and a small model of GE6 to GE9, so the hunks shown here are git's own.
 
 **What must hold for the user.** A label teaches the agent for weeks. So a label says only what was seen. False evidence is worse than missed evidence: when a case can go either way, "no evidence" is the safe side. And svapna only looks: it never changes the user's repo.
 
@@ -32,11 +32,14 @@ Tags ([U], [P], [S], [I], [R], **heavy**, **DM**), the rules for all cases ($0, 
 
 Unless a case says otherwise, every chat is read past its last message, and TK1's records alone make it `passedFirst` (closed by `finish_task`, one passed run with one passed test check, flag `none`, brought back at `auto`). So in the git cases evidence shows as `corrected`, and no evidence as `passedFirst`.
 
+**PR1 has no `look`.** Until PR2, nobody looks in git, so a TK1 with a commit that was brought back gets no label (T-D2-72). PR1's automation of the cases that need no git uses the same TL with a TK1 that was never brought back, which is `passedFirst` just the same (LA1 line 5 asks for no bring-back). Git's corrections and the moment of a look are handed to `finalize` as plain values.
+
 **Short names for records** in the label tables
 
 | Name | Record |
 |---|---|
 | `agent`, `user` | `finished`, `closedAs: done`, `by` that, with a commit and flag `none` |
+| `harness` | `finished`, `closedAs: done`, `by: harness`, `commit` null: svapna closed it after a plain answer |
 | P | a passed run whose `tests` layer passed with one passed check |
 | F | a failed run: the same check failed |
 | J, FJ | a run with only the `completion` layer: passed, or its first `notDone` (failed) |
@@ -136,6 +139,8 @@ export function discount(total: number, code: string): number {
   | n | `agent`, none, A | `noSignal` | false | 0 |
   | o | `agent`, none, `commit` null (nothing changed) | `noSignal` | false | 0 |
   | p | `agent`, F, then everything undone, `commit` null, none after | `noSignal` | false | 1 |
+  | q | `harness`, none | `noSignal` | false | 0 |
+  | r | `finished` with `by` of a word svapna doesn't know, P, A | `noSignal` (N4) | false | 0 |
 
 - Runs: [U], no git.
 
@@ -184,6 +189,8 @@ export function discount(total: number, code: string): number {
   | 3, 7 | `user`, F, correction `words` | `corrected`, `failedRuns` 1 |
   | 3, 8 | `agent`, none, RB(approve), correction `undone` | `corrected` |
   | 3, 9 | `agent`, none, A, correction `undone` | `corrected` |
+  | 3, 9 | `harness`, none, correction `words` | `corrected` (N4) |
+  | 3, 9 | an unknown `by`, P, correction `words` | `corrected` (N9) |
   | 4, 5 | `agent`, P, K | `noSignal` |
   | 4, 6 | `agent`, F P, K | `noSignal`, `failedRuns` 1 |
   | 4, 7 | `user`, F, K | `noSignal`, `failedRuns` 1 |
@@ -258,7 +265,7 @@ export function discount(total: number, code: string): number {
 **T-D2-08 The edge of the window, to the second**
 - Verifies: W2, W4, GE5, CO3, D2-A3.
 - Setup: TL. DREAM at `2026-12-17T18:29:59Z`, and in a copy of the home at `2026-12-17T18:30:00Z`.
-- Expect: the first run writes `seen` and the days 14, 15 and 16 Dec, and no label. The second writes the day 17 Dec and the label. A message or commit at 18:29:59Z is inside the window, one at 18:30:00Z is outside, whichever run sees it.
+- Expect: the first run writes `seen` and the days 14, 15 and 16 Dec, and no label. The second, whose facts were read at that second, writes the day 17 Dec and the label. A message or commit at 18:29:59Z is inside the window, one at 18:30:00Z is outside, whichever run sees it.
 - Runs: [U].
 
 **T-D2-09 23:59, 00:01 and the clock change**
@@ -296,13 +303,17 @@ export function discount(total: number, code: string): number {
   | g | a task closed in project PB | no for PA, yes for PB |
   | h | a task closed in an onboarding chat | no (Q9) |
   | i | a Phase 1 task ended as `legacy` | no (Q9) |
+  | j | a task svapna closed itself after a plain answer (`harness`) | no (N4) |
+  | k | a task with a `by` svapna doesn't know | no (N4) |
+  | l | j and a, both on that day | yes |
 
 - Runs: [U], no git.
 
 **T-D2-12 Days are recorded once they are over, and stay**
 - Verifies: W3, E, D2-A3.
 - Steps: (a) DREAM at `2026-12-17T16:45:00Z` (22:15 local on 17 Dec). (b) DREAM at NOW. (c) The chats that made 15 and 16 Dec active are deleted, 31 days pass, their records are gone; DREAM. (d) DREAM twice more.
-- Expect: (a) `day:PA:2026-12-14`, `-15` and `-16`, not `-17`. (b) `-17` is added. (c) and (d) no `day` line is added, changed or removed, and a window that counted those days closes as before.
+- Expect: (a) `day:PA:2026-12-14`, `-15` and `-16`, not `-17`. (b) `-17` is added. (c) and (d) no `day` line is added, changed or removed, and a window that counted those days closes as before. A task that got its label before the purge gets no `gone` (T-D2-58).
+- Row (N5): a day that is only in the state. A run at `2026-12-15T08:00:00Z` has seen TK3, closed that morning, so `day:PA:2026-12-15` isn't due yet. TK3's records are gone before the next run. That run writes `gone:TK3` and no `day` for 15 Dec. And a day before the last one recorded is still written: with 14 and 16 Dec recorded, a chat that couldn't be read until now shows a task closed on 15 Dec: `day:PA:2026-12-15` is written.
 - Runs: [U].
 
 **T-D2-13 Several nights missed**
@@ -328,7 +339,7 @@ export function discount(total: number, code: string): number {
   | f | CH2's unread messages were all sent after WC | `passedFirst` |
   | g | a chat of PB is unread | `passedFirst` |
   | h | an onboarding chat of PA is unread | `passedFirst` |
-  | i | the git look was made at 18:20:00Z, `finalize` ran at 18:40:00Z | none; the next night gives it |
+  | i | the git look was made at 18:20:00Z, the facts were read at 18:40:00Z | none; the next night gives it |
   | j | as i, for a task with no commit, and for one that was never brought back | the label at once |
   | k | as b, and this same run reads CH1 up to `seq` 30: `finalize` gets that watermark | `passedFirst` in the same commit (Q10) |
 
@@ -342,10 +353,11 @@ export function discount(total: number, code: string): number {
   | Row | What is stuck | First run | Second run |
   |---|---|---|---|
   | a | CH2 of PA stays open with an unread message of 16 Dec | none | `passedFirst` |
-  | b | CH2 has a damaged `messages.jsonl`, or a damaged `tasks.jsonl` | none | `passedFirst` |
+  | b | CH2 has a damaged `messages.jsonl`, or a damaged `tasks.jsonl`, or a damaged `log.jsonl` | none | `passedFirst` |
   | c | CH1, TK1's own chat, has a damaged `messages.jsonl` | none | `noSignal` (Q10) |
   | d | as c, TK1 `failed`, or `corrected` by git | none | `failed`, `corrected` |
   | e | CH1 can be read, but its message of 16 Dec wasn't | none | none |
+  | f | a chat whose `meta.json` can't be read, so nobody knows its project (N6) | none, and none in PB either | `passedFirst`, in PB too |
 
 - Runs: [U].
 
@@ -368,6 +380,7 @@ export function discount(total: number, code: string): number {
   | k | D4 failed on the part (`partFailed`) but hasn't skipped it | `passedFirst` | none yet: W4 |
 
 - Expect also: `failedCommands` is null in a to d. After a delete the label is made with no look at `requestSeq` or at what was unread.
+- Row l (N7): `deleted.json` is there and `meta.json` and `messages.jsonl` still are, as after a delete that was cut off. The chat counts as deleted: `noSignal`, `failedCommands` null, and its unread message holds nothing back.
 - Runs: [U].
 
 **T-D2-17 A final label never changes**
@@ -380,14 +393,15 @@ export function discount(total: number, code: string): number {
 
 **T-D2-18 Which chats and tasks**
 - Verifies: R1, R2, W5.
-- Setup: PA with CH1 and CH2, PB with one chat, a deleted chat whose `tasks.jsonl` is 29 days old and one past its 30 days (gone), an onboarding chat with a closed task, a chat with a `legacy` task and a later normal one, a chat with an open task.
-- Expect: `seen` for every closed, discarded and chat-deleted task of PA, PB and the 29-day chat. Nothing for the onboarding task, the `legacy` task and the open task; the normal task after the `legacy` one is seen. The open task gets its `seen` on the night after it ends.
+- Setup: PA with CH1 and CH2, PB with one chat, a deleted chat whose `tasks.jsonl` is 29 days old and one past its 30 days (gone), an onboarding chat with a closed task, a deleted onboarding chat with one (`kind` in its `deleted.json`), a deleted chat whose `deleted.json` names no project, a chat with a `legacy` task and a later normal one, a chat with an open task.
+- Expect: `seen` for every closed, discarded and chat-deleted task of PA, PB and the 29-day chat. Nothing for the two onboarding tasks, the `legacy` task and the open task, and for the chat with no project only one diagnostics line with its id. None of them makes a day active; the normal task after the `legacy` one is seen. The open task gets its `seen` on the night after it ends.
 - Runs: [U], no git.
 
 **T-D2-19 A chat file that can't be read**
 - Verifies: R3, D2-A4.
-- Rows for CH2: `tasks.jsonl` locked past the retry time; a bad line in its middle; a newer `v`; `messages.jsonl` with a bad line in its middle.
-- Expect: one diagnostics line for CH2 with its id and the reason. Nothing is written for CH2's tasks. CH1 and PB get their events. The file is unchanged. Once it is readable, the next night sees the tasks, with the day of their end in the zone of that night.
+- Rows for CH2: `tasks.jsonl` locked past the retry time; a bad line in its middle; a newer `v`; `messages.jsonl` with a bad line in its middle; and, as valid JSON that isn't as svapna writes it: a `finished` without `at` or `taskId`, or without the record that opened its task, a `reviewAnswered` with an unknown `answer` or a task id that is a number, a message without `seq` or `type`, a `gateStarted` or a `run_shell` result without its `taskId`.
+- Expect: one diagnostics line for CH2 with its id and the reason. Nothing is written for CH2's tasks. CH1 and PB get their events. The file is unchanged. Once it is readable, the next night sees the tasks, with the day of their end in the zone of that night. A torn last line is no bad line: the rest is read (P1.2 S4). A record type svapna doesn't know, whole and well-formed, isn't one either (D2-G12).
+- Expect also: a chat is read whole or not at all. With only `messages.jsonl` damaged, a task of CH2 that no run has seen gets no `seen`, and one seen before gets no `label` until T-D2-15's second run. Its day is still recorded, since its own records are here (W1).
 - Runs: [U], no git.
 
 **T-D2-20 It never reads what a message says**
@@ -416,6 +430,8 @@ export function discount(total: number, code: string): number {
   | j | as a, TK1's label is final | dropped |
   | k | as a, for a task that is still open, or an id nobody knows | dropped |
   | l | rows a and b together | `corrected`; one event, the first (Q12) |
+  | m | as a, TK1 closed by svapna itself after a plain answer | `corrected` (N4) |
+  | n | as a, TK1 closed in a way svapna doesn't know | `corrected` (N9) |
 
 - Expect: a dropped one writes no event and gives no error.
 - Runs: [U], no git.
@@ -875,17 +891,18 @@ export function discount(total: number, code: string): number {
 
 ## The ledger (E) and one whole night
 
-**T-D2-55 The four events, byte for byte**
+**T-D2-55 The five events, byte for byte**
 - Verifies: E, E1, D2-A11.
-- Setup: TL with T-D2-26 a, and TK2 in CH2, `agent` F P, ended 14 Dec, corrected by message 12 of CH2, chat still there with one failed command. DREAM at NOW, with fixed ids.
-- Expect: golden lines, in one append, `day` and `correction` before `label`:
+- Setup: TL with T-D2-26 a, and TK2 in CH2, `agent` F P, ended 14 Dec, corrected by message 12 of CH2, chat still there with one failed command. TK3, seen on an earlier night, has no records any more. DREAM at NOW, with fixed ids.
+- Expect: golden lines, in one append, in the order `seen`, `day`, `gone`, `correction`, `label` (one of each kind shown, and both corrections):
 
   ```
-  {"v":1,"key":"seen:<TK1>","at":"2026-12-17T22:00:00Z","by":"<run>","event":{"kind":"seen","project":"<PA>","task":"<TK1>","ended":"2026-12-14"}}
-  {"v":1,"key":"day:<PA>:2026-12-14","at":"2026-12-17T22:00:00Z","by":"<run>","event":{"kind":"day","project":"<PA>","day":"2026-12-14"}}
-  {"v":1,"key":"correction:<TK1>:undone","at":"2026-12-17T22:00:00Z","by":"<run>","event":{"kind":"correction","project":"<PA>","chat":"<CH1>","task":"<TK1>","by":"undone","message":null}}
-  {"v":1,"key":"correction:<TK2>:words","at":"2026-12-17T22:00:00Z","by":"<run>","event":{"kind":"correction","project":"<PA>","chat":"<CH2>","task":"<TK2>","by":"words","message":12}}
-  {"v":1,"key":"label:<TK1>","at":"2026-12-17T22:00:00Z","by":"<run>","event":{"kind":"label","project":"<PA>","chat":"<CH1>","task":"<TK1>","label":"corrected","ended":"2026-12-14","failedRuns":0,"weakened":false,"failedCommands":0}}
+  {"v":1,"key":"seen:<TK1>","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"seen","project":"<PA>","task":"<TK1>","started":"2026-12-14T08:00:00Z","ended":"2026-12-14"}}
+  {"v":1,"key":"day:<PA>:2026-12-14","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"day","project":"<PA>","day":"2026-12-14"}}
+  {"v":1,"key":"gone:<TK3>","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"gone","task":"<TK3>"}}
+  {"v":1,"key":"correction:<TK1>:undone","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"correction","project":"<PA>","chat":"<CH1>","task":"<TK1>","by":"undone","message":null}}
+  {"v":1,"key":"correction:<TK2>:words","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"correction","project":"<PA>","chat":"<CH2>","task":"<TK2>","by":"words","message":12}}
+  {"v":1,"key":"label:<TK1>","at":"2026-12-17T22:00:00.000Z","by":"<run>","event":{"kind":"label","project":"<PA>","chat":"<CH1>","task":"<TK1>","label":"corrected","ended":"2026-12-14","failedRuns":0,"weakened":false,"failedCommands":0}}
   ```
 
 - The keys and fields are those of the spec's table and nothing more. `message` is the message's `seq` (D1 L3), and `chat` is the chat it is in (Q12). With a deleted chat `failedCommands` is `null`.
@@ -893,7 +910,7 @@ export function discount(total: number, code: string): number {
 
 **T-D2-56 Bad events are refused**
 - Verifies: E, D2-A11.
-- Rows, one bad event in the middle of a good list, through D1's `commit`: `label` of `good`; `by` of `user`; `ended` of `2026-02-30`; `day` with a time; `failedRuns` of -1 or 1.5; `weakened` missing; a project id in capitals; `message` holding text; an extra field `path`; a key `label:<TK2>` over an event for TK1; a key `day:<PA>:2026-12-14` over the day 15 Dec.
+- Rows, one bad event in the middle of a good list, through D1's `commit`: `label` of `good`; `by` of `user`; `ended` of `2026-02-30`; `day` with a time; `failedRuns` of -1 or 1.5; `weakened` missing; a project id in capitals; `message` holding text; an extra field `path`; a key `label:<TK2>` over an event for TK1; a key `day:<PA>:2026-12-14` over the day 15 Dec; a `seen` without `started`, or with a date in its place; a `gone` with a `project`; a key `gone:<TK2>` over TK1; a key `correction:<TK1>:undone` over `by: words`; `undone` with a `message`; `words` with `message` null.
 - Expect: `invalidChange`, SNAP(D) unchanged, the detail names the entry and holds no text of it. The same events found in the file make it `damaged` (D1 L7).
 - Runs: [U], no git.
 
@@ -908,6 +925,9 @@ export function discount(total: number, code: string): number {
   | c | `finalize` gets no new watermark for CH1, and a message of 16 Dec is above the stored one | no label for TK1 |
   | d | `label:TK1` was written by an earlier run that recovery has just applied | nothing for TK1, no error |
   | e | the user sends a message now, after WC | the label as planned |
+  | f | TL with the facts read at `2026-12-17T18:29:59Z`; the clock passes WC | no label for TK1, and no `day` for 17 Dec: the time that counts is when the facts were read (N8) |
+  | g | a task of CH2 ends | nothing for it: it is seen the next night |
+  | h | CH1 is deleted and its folder is gone too | TK1 `noSignal`, and no `gone` |
 
 - Expect also: nothing is written before the commit: after `look` alone SNAP(D) is unchanged but for the run folder.
 - Runs: [U].
@@ -915,7 +935,7 @@ export function discount(total: number, code: string): number {
 **T-D2-58 What the state keeps**
 - Verifies: E2, W6, D2-R3.
 - Steps: `read()` after each: TK1 seen; two corrections (`oldLines` on 15 Dec, `undone` on 16 Dec); the label; a restart with and without the snapshot; for TK2, whose chat was deleted on 14 Dec, no dream for 31 days, so its records are gone (P1.2 S41).
-- Expect: the ended day and both corrections, then the label alone with no corrections left; the active days of PA and of PB apart. TK2's ended day and corrections are gone from the state, it never gets a label, and no error is raised. State from the snapshot equals state from the whole ledger. After 5,000 labelled tasks the state holds no correction.
+- Expect: the ended day and both corrections, then the label alone with no corrections left; the active days of PA and of PB apart. TK2's ended day and corrections are gone from the state after `gone:TK2` (T-D2-71), it never gets a label, and no error is raised. A `correction` in the file after its task's `label` changes nothing. State from the snapshot equals state from the whole ledger. After 5,000 labelled tasks the state holds no correction.
 - Runs: [U], no git.
 
 **T-D2-59 A whole night, cut anywhere**
@@ -980,6 +1000,79 @@ export function discount(total: number, code: string): number {
 - Expect: (a) at least 90% `undone`, the rest `oldLines` or none, printed. (b) every hit is printed and is a real put-back when read by hand. The first try, on 22 Dec with the small model, had 215 commits: 206 `undone`, 9 `oldLines`, none missed, and no hit in (b).
 - Runs: [I] **heavy**, on demand; [R] for the hits of (b).
 
+**T-D2-68 `deleted.json` says what kind of chat it was**
+- Verifies: P1.2 S41, S44, R2, D2-G10.
+- Setup: chats made through the store, then deleted.
+
+  | Row | `meta.json` before the delete | `kind` in `deleted.json` |
+  |---|---|---|
+  | a | no `kind`, or `chat` | absent |
+  | b | `onboarding` | `onboarding` |
+  | c | a kind of 5, null, empty, or a word svapna doesn't know | absent |
+  | d | missing, or can't be read | absent, and the delete goes through |
+
+- Rows for a repeat delete, with the first one cut off after `deleted.json` was written: `meta.json` is still there; it is gone; it now has no `kind`. The `kind` already there stays each time, with the `projectId`, and `deletedAt` is new.
+- Expect also: a `deleted.json` of before this field, and one whose `kind` is 5, an object or an unknown word, is read as a normal chat's, and the 30-day purge runs the same for all of them.
+- Runs: [U], no git; in the store's tests, as T-P1.2-144.
+
+**T-D2-69 A task svapna closed itself**
+- Verifies: LA1, W1, CO3, LA6, D2-G12.
+- Setup: a chat with only `harness` tasks, one a day from 14 to 17 Dec, and nothing else in PA.
+- Expect: `seen` for each, no `day`, so each window closes on its 14th calendar day. Then each is `noSignal`, `weakened` false, `failedRuns` 0. With a typed `words` correction from inside its window the first is `corrected`. In a second project with TL beside such tasks, TK1's window closes as in TL.
+- Runs: [U], no git.
+
+**T-D2-70 The moment the facts were read**
+- Verifies: E1, W2, W4, I.
+- Setup: TL. Facts read at `2026-12-17T18:29:59Z`, `finalize` called with the clock at NOW; then facts read at NOW and the clock put back to 16 Dec.
+- Expect: the first gives no label for TK1 and no day 17 Dec, the second both. Neither call reads a chat file again. `look_again` after a delete of CH1 gives `noSignal`, and after nothing the same events as before it.
+- Runs: [U], no git.
+
+**T-D2-71 `gone` only when it is sure**
+- Verifies: E2, E1, D2-G11, D2-R3.
+- Setup: TK9 was seen on an earlier night and has no label. Its chat was deleted and its folder is purged.
+
+  | Row | Also | `gone:TK9` |
+  |---|---|---|
+  | a | nothing | yes, once; the next nights add nothing |
+  | b | another chat, of any project, has a `tasks.jsonl` or `meta.json` that can't be read | no; written once it can be read |
+  | c | `chats\` can't be listed | the whole read fails, so nothing is written |
+  | d | the folder is there but `tasks.jsonl` can't be read | no |
+  | e | TK9 has a label | no |
+  | f | the folder is there with `deleted.json` and `tasks.jsonl`, 29 days old | no |
+  | g | the folder is there and TK9 is in it, in a deleted chat whose `deleted.json` names no project | no: its records aren't gone |
+
+- Expect also: after a, the state holds nothing of TK9. A `words` correction for it is dropped, and no `label:TK9` is ever written.
+- Runs: [U], no git.
+
+**T-D2-72 A look that wasn't made, or came too early (PR1)**
+- Verifies: W4, GE1, E1.
+- Setup: TL with TK1 brought back (a commit, `broughtBack` with `headCommit` and `branch`).
+
+  | Row | `Evidence` says | Label at NOW |
+  |---|---|---|
+  | a | nothing: nobody looked | none, on this night and on every later one |
+  | b | TK1 was looked at one second before WC | none |
+  | c | TK1 was looked at in the second WC falls on | `passedFirst` |
+  | d | another task was looked at | none |
+  | e | nothing, and TK1 has no commit, was never brought back, or was held | the label at once |
+  | f | nothing, and TK1 is closed as abandoned, then brought back with Bring back now | none: GE1 names it too |
+  | g | nothing, and TK1 is discarded | the label at once: it has no commit |
+
+- Expect also: a and b hold back no other task, and `seen` and `day` are written as usual.
+- Runs: [U], no git.
+
+**T-D2-73 A chat nobody can place**
+- Verifies: R3, W4, D2-R1.
+- Setup: TL in PA, and the same in PB. A third chat has a `meta.json` that is damaged, that names no project, or whose `projectId` isn't an id, or it has none at all and still has its `messages.jsonl` (N10). Its user message of 15 Dec is unread.
+- Expect: no label in PA or PB at NOW, both at `2026-12-31T18:30:00Z`; nothing is written for the chat's own tasks; one diagnostics line with its id.
+- Runs: [U], no git.
+
+**T-D2-74 A folder with nothing but task records**
+- Verifies: R1, R3, W4, W5, E2 (N10).
+- Setup: TL. A second chat of PA has TK2, seen on an earlier night, and a task no run has seen. Then its `meta.json`, `messages.jsonl` and `log.jsonl` go, and there is no `deleted.json`. TK9 of a third chat was seen too, and its folder is purged.
+- Expect at NOW: the chat counts as deleted, with no project. TK1 is `passedFirst`, so nothing is held back. TK2 is `noSignal`, `failedCommands` null. The unseen task gets no event, and there is one diagnostics line with the chat's id. `gone` is written for TK9 and not for TK2.
+- Runs: [U], no git. What the store says of such a folder is T-P1.2-144 d.
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -988,30 +1081,30 @@ export function discount(total: number, code: string): number {
 
 | Rule | Cases |
 | --- | --- |
-| R1 | 06, 16, 18, 20 |
-| R2 | 11, 18 |
-| R3 | 15, 19 |
+| R1 | 06, 16, 18, 20, 74 |
+| R2 | 11, 18, 68 |
+| R3 | 15, 19, 73, 74 |
 | R4 | 09, 10, 13 |
-| W1 | 07, 09, 10, 11 |
-| W2 | 07, 08, 09, 13, 51 |
+| W1 | 07, 09, 10, 11, 69 |
+| W2 | 07, 08, 09, 13, 51, 70 |
 | W3 | 10, 12, 13 |
-| W4 | 08, 13, 14, 15, 16, 24, 39, 49, 50, 57, 59, 60 |
-| W5 | 15, 16, 18, 57 |
+| W4 | 08, 13, 14, 15, 16, 24, 39, 49, 50, 57, 59, 60, 70, 72, 73, 74 |
+| W5 | 15, 16, 18, 57, 74 |
 | W6 | 17, 21, 50, 58, 60 |
-| LA1 | 01, 02, 03, 04, 53 |
+| LA1 | 01, 02, 03, 04, 53, 69 |
 | LA2 | 02 |
 | LA3 | 02 |
 | LA4 | 01, 02 |
 | LA5 | 01, 04 |
-| LA6 | 05 |
+| LA6 | 05, 69 |
 | LA7 | 06 |
 | CO1 | 26, 60 |
 | CO2 | 27, 60 |
-| CO3 | 08, 17, 21, 22, 52 |
+| CO3 | 08, 17, 21, 22, 52, 69 |
 | CO4 | 22 |
 | CO5 | 20, 23, 29 |
 | CO6 | 23, 53 |
-| GE1 | 24, 39, 40, 46, 50 |
+| GE1 | 24, 39, 40, 46, 50, 72 |
 | GE2 | 25, 43, 47, 48 |
 | GE3 | 25, 38, 43, 44, 45, 46, 62, 66 |
 | GE4 | 39, 48, 64 |
@@ -1028,11 +1121,11 @@ export function discount(total: number, code: string): number {
 | OV3 | 53 |
 | OV4 | 52, 54 |
 | E | 10, 12, 21, 55, 56 |
-| E1 | 55, 57, 59 |
-| E2 | 17, 58, 59 |
+| E1 | 55, 57, 59, 70, 71, 72 |
+| E2 | 17, 58, 59, 71, 74 |
 | MB1 | 24, 61 |
 | MB2 | 25, 43, 62 |
-| I | 07, 13, 34, 48, 54, 63, 64 |
+| I | 07, 13, 34, 48, 54, 63, 64, 70 |
 | MN1 | 43, 47 |
 | MN2 | 46, 63 |
 | MN3 | 23, 41 |
@@ -1057,9 +1150,12 @@ export function discount(total: number, code: string): number {
 | D2-G7 | 41 |
 | D2-G8 | 11 |
 | D2-G9 | 42 |
-| D2-R1 | 15 |
+| D2-G10 | 18, 68 |
+| D2-G11 | 55, 58, 71 |
+| D2-G12 | 01, 03, 11, 21, 69 |
+| D2-R1 | 15, 73 |
 | D2-R2 | 16 |
-| D2-R3 | 10, 58 |
+| D2-R3 | 10, 58, 71 |
 | D2-R4 | 33, 34 |
 | D2-R5 | 28, 37 |
 | D2-R6 | 25, 45, 46 |
@@ -1097,3 +1193,10 @@ The planner settled all 24 questions on 22 Dec 2026. The rules are in the spec; 
 - **N1** Accepted: GE6 also ignores line ends: 65.
 - **N2** The simpler way: a file with a NUL byte in any of its hunks is binary (GE3, GE6): 66.
 - **N3** Accepted: D4's wording is now in W5 too.
+- **N4** (Paril, 24 Dec) A task svapna closed itself is `noSignal`, makes no active day, and typed words can still make it `corrected`. An unknown `by` is `noSignal` and makes no active day too: 01, 03, 11, 21, 69.
+- **N5** (24 Dec) A `day` comes only from a task whose records are here: 12.
+- **N6** (24 Dec) A chat with no readable project holds every project's labels, for W4's 14 more days at most: 15, 73.
+- **N7** (24 Dec) `deleted.json` means deleted, also beside a `meta.json`: 16.
+- **N8** (24 Dec) The time that counts is when the facts were read: 57, 70.
+- **N9** (24 Dec) Typed words can correct a task that ended in a way svapna doesn't know (D2-G12): 03, 21.
+- **N10** (24 Dec) A chat with neither `meta.json` nor `deleted.json` counts as deleted, with no project, when `messages.jsonl` is gone too: 74. With its messages it is a chat nobody can place (R1): 73.

@@ -221,17 +221,19 @@ test("U2-41 a path is text (N1)", async () => {
 });
 
 describe("U2-42 no toggle (FL3)", () => {
+  test.each<[string, Finished]>([
+    ["no file changed", {}],
+    ["no file changed, with an empty list", { files: [] }],
+  ])("%s: the folded line opens on no list (P2.6 T1a)", async (_, o) => {
+    await done({ filesChanged: 0, ...o });
+    expect(text(divider())).toBe("Finished");
+    await click(button(divider(), "Finished"));
+    expect(text(divider())).toContain("0 files changed");
+    expect(buttons(divider(), "0 files changed")).toEqual([]);
+    expect(divider().querySelector("ul")).toBeNull();
+  });
+
   test.each<[string, ChatEvent, string]>([
-    [
-      "no file changed",
-      finishedG({ checks: "noneRan", filesChanged: 0 }),
-      "0 files changed",
-    ],
-    [
-      "no file changed, with an empty list",
-      finishedG({ checks: "noneRan", filesChanged: 0, files: [] }),
-      "0 files changed",
-    ],
     [
       "an older record",
       finishedG({ checks: "noneRan", filesChanged: 3 }),

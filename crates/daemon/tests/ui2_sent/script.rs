@@ -24,7 +24,7 @@ fn sha(text: &str) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The recording's prompt is version 7; version 8 changed these three lines (a5-judge-eval.md D24).
+/// The recording has version 9's text with version 7's class lines; version 8 changed these three (a5-judge-eval.md D24).
 const PROMPT_V8: [(&str, &str); 3] = [
     (
         "Publishing: Sends the user's work or identity where others see it.",

@@ -766,6 +766,21 @@ describe("U3: focus", () => {
     },
   );
 
+  test("T-P2.6-103 Esc on the first-run key card, which nothing opened, gives focus to the page's heading", async () => {
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    expect(dialogNamed("Gemini key").contains(document.activeElement)).toBe(
+      true,
+    );
+    fireEvent.keyDown(must(document.activeElement), { key: "Escape" });
+    await settle();
+    expect(openDialogs()).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 1, name: "Start with a folder" }),
+    );
+  });
+
   test("T-UI-U3-08 the key card gives focus back to the control that had it", async () => {
     const s = await chat([], {
       info: { state: "stopped" },
@@ -1191,12 +1206,22 @@ describe("U7: the task footer (T1, T3)", () => {
   });
 
   test.each([
-    ["agent", "done", "Task finished", "[check] "],
-    ["user", "done", "Marked done", "[check] "],
-    ["user", "abandoned", "Closed as abandoned", ""],
+    [
+      "agent",
+      "done",
+      "Task finished",
+      "[chevron-right] Finished · 2 files changed in c1-folder · No checks ran",
+    ],
+    [
+      "user",
+      "done",
+      "Marked done",
+      "[chevron-right] Marked done · 2 files changed in c1-folder · No checks ran",
+    ],
+    ["user", "abandoned", "Closed as abandoned", "Closed as abandoned"],
   ] as const)(
-    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title has a check mark once its changes are back, never when abandoned",
-    async (by, closedAs, title, tick) => {
+    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider becomes a folded line once its changes are back, never when abandoned",
+    async (by, closedAs, title, settled) => {
       const s = await chat(TASK, { info: { openTask: true } });
       expect(footerLabels()).toHaveLength(3);
       await push(s, [
@@ -1216,7 +1241,8 @@ describe("U7: the task footer (T1, T3)", () => {
           paths: ["src/a.ts"],
         }),
       ]);
-      expect(shown()).toBe(`${tick}${title}`);
+      expect(shown()).toBe(settled);
+      expect(document.querySelectorAll(".task-divider")).toHaveLength(1);
     },
   );
 

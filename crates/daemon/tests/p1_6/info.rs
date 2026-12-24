@@ -63,7 +63,7 @@ async fn t74_usage_after_hello() {
         .await;
     assert_eq!(code(&r), Some(-32003), "{r}");
     // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6; P2.8 to 7; the handoff note (CH5) to 8; A3 PR3 to 9; O1 to 10; M4 PR1 to 11; UI-2 to 12; issue 302 to 13.
-    assert_eq!(r["error"]["data"]["protocolVersion"], json!(13), "I9: {r}");
+    assert_eq!(r["error"]["data"]["protocolVersion"], json!(15), "I9: {r}");
     let after = pull(&mut raw, Duration::from_millis(300)).await;
     assert!(usage_of(&after).is_empty(), "{after:?}");
 }
@@ -429,9 +429,10 @@ async fn resume_ok(d: &D, c: &mut Client, chat: &str) {
     assert_eq!(brief(&added[1]), "taskState running");
     assert_eq!(added[2]["type"], "harnessNote");
     assert_eq!(added[2]["text"], json!(PE_NOTE));
-    assert_eq!(brief(recs.last().expect("l")), "taskState waiting");
+    assert_eq!(brief(recs.last().expect("l")), "taskState finished");
     let mirror = d.tasks(chat);
-    let m = mirror.last().expect("mirror");
+    let m = mirror.iter().rfind(|t| t["type"] != "finished");
+    let m = m.expect("mirror");
     assert_eq!(
         (m["type"].as_str(), m["cause"].as_str()),
         (Some("resumed"), Some("providerError")),

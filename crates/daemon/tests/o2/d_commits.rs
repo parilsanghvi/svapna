@@ -218,3 +218,38 @@ async fn t50_snapshot_before_the_install() {
     }
     let _ = wr;
 }
+
+/// T-i304-13 install: a clash over a file the chat's install rewrote is `changed`, and either choice leaves the install's other changes out of the folder.
+#[tokio::test]
+async fn i304_t13_choose_after_an_install() {
+    for keep in ["mine", "svapna"] {
+        let label = format!("i304{keep}");
+        let w = with_lock(&label);
+        let s = Scripts::new(&w.base);
+        let d = daemon(&w, &label, &Opts::default());
+        let mut c = d.ready().await;
+        let first = Chat::new(&mut c, &w.repo).await;
+        let install = installing(&[], &s.script("pass", PASS));
+        accept(&d, &mut c, &first.project, &install).await;
+        let chat = Chat::new(&mut c, &w.repo).await;
+        let edit = ed("package-lock.json", "LOCK2", "LOCK3");
+        let t = task(&d, &mut c, &chat.id, &[edit, finish("lock")]).await;
+        eventually("the hold", || !brought(&d, &chat.id, &t).is_empty()).await;
+        let held = d.messages(&chat.id).pop().expect("held");
+        let clash = held["clashes"][0].clone();
+        assert_eq!(clash["kind"], "changed", "{held}");
+        let choice = json!({ "path": clash["path"], "keep": keep, "mine": clash["mine"], "theirs": clash["theirs"] });
+        let params = json!({ "chatId": chat.id, "choices": [choice] });
+        let r = c.call("task.bringBack", params).await;
+        assert_eq!(
+            r["result"],
+            json!({ "taskIds": [t], "broughtBack": true }),
+            "{r}"
+        );
+        let want = if keep == "mine" { LOCK } else { "LOCK3\n" };
+        assert_eq!(text(&w.repo, "package-lock.json"), want);
+        assert_eq!(text(&chat.clone(), "package-lock.json"), want);
+        assert_eq!(text(&chat.clone(), "gen.txt"), "gen\n");
+        assert!(!w.repo.join("gen.txt").exists());
+    }
+}

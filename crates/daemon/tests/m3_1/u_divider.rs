@@ -411,3 +411,40 @@ async fn t97_older_events() {
     assert_eq!(w.d().messages(&chat), before);
     w.stop().await;
 }
+
+/// T-AO-26 (P2.5 AO2, DV1): a task that only answered names and stores the memories it declared as a `finish_task` close does.
+#[tokio::test(flavor = "multi_thread")]
+async fn ao26_a_silent_close() {
+    let w = W::holding("silent", &mem(), &Opts::default()).await;
+    let mut c = w.client().await;
+    let mut kept = Vec::new();
+    for by in ["harness", "agent"] {
+        let chat = w.chat(&mut c, "pa").await;
+        let turns: [&[Value]; 2] = [&[mo(A1)], &[ma(&[A1, U1])]];
+        if by == "agent" {
+            calls_and_fin(&w, &mut c, &chat, &turns).await;
+        } else {
+            for parts in turns {
+                w.tt.push(turn(parts, "STOP"));
+            }
+            w.tt.push(crate::support::say("Like this."));
+            ended(&w, &mut c, &chat, "finished").await;
+        }
+        let event = served(&w, &chat).await;
+        assert_eq!(event["by"], by);
+        assert_eq!(event["memories"], named(&[A1, U1]));
+        assert_eq!(finished(&w, &chat).len(), 1);
+        kept.push(fm(&w, &chat));
+    }
+    let bare = |v: &Value| {
+        let mut v = v.clone();
+        for list in ["declared", "opened"] {
+            for d in v[list].as_array_mut().expect(list) {
+                d.as_object_mut().expect("one").remove("at");
+            }
+        }
+        v
+    };
+    assert_eq!(bare(&kept[0]), bare(&kept[1]));
+    w.stop().await;
+}

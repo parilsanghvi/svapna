@@ -63,6 +63,17 @@ function dividers(): Element[] {
   return Array.from(document.querySelectorAll(".task-divider"));
 }
 
+// P2.6 T1a: opens the folded line of a settled task.
+async function unfold(d: Element | undefined): Promise<void> {
+  const line = d?.querySelector<HTMLButtonElement>(
+    'h2 button[aria-expanded="false"]',
+  );
+  if (line == null) {
+    throw new Error("no folded line");
+  }
+  await click(line);
+}
+
 function buttons(text: string): HTMLButtonElement[] {
   return Array.from(
     document.querySelectorAll<HTMLButtonElement>("button"),
@@ -84,7 +95,10 @@ async function click(b: HTMLElement): Promise<void> {
   await settle();
 }
 
-const REASONS: BringBackHeldReason[] = [
+// The two reasons of issue 304 have their own words, in i304-clash.test.tsx.
+type Reason = Exclude<BringBackHeldReason, "clash" | "pathConflict">;
+
+const REASONS: Reason[] = [
   "changedSince",
   "addedExists",
   "link",
@@ -111,6 +125,8 @@ describe("P2.8 task divider", () => {
       finished("t3", "abandoned"),
     ]);
     const [d1, d2, d3] = dividers();
+    await unfold(d1);
+    await unfold(d2);
     expect(text(".task-bring-back", d1)).toBe(
       `In ${FOLDER} as uncommitted changes on main`,
     );
@@ -234,7 +250,9 @@ describe("P2.8 task divider", () => {
         branch: "dev",
       },
     ]);
+    expect(dividers()).toHaveLength(2);
     for (const d of dividers()) {
+      await unfold(d);
       expect(text(".task-bring-back", d)).toBe(
         `In ${FOLDER} as uncommitted changes on dev`,
       );
@@ -259,7 +277,7 @@ describe("P2.8 relay", () => {
 const STILL = "Still can't bring these changes back.";
 const MANUAL = "You can also bring them back yourself";
 
-const WHAT: Record<BringBackHeldReason, string> = {
+const WHAT: Record<Reason, string> = {
   addedExists: `Move or rename the files listed above in ${FOLDER}, then press Bring back now again.`,
   changedSince:
     "svapna won't overwrite the files listed above, because they changed since it last saw them. Keep your version and use the commands in the workspace details, or put those files back as they were and press Bring back now again.",

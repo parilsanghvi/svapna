@@ -37,7 +37,7 @@ import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
-import { TaskNotice } from "./memory/Helped";
+import { Helped, TaskNotice } from "./memory/Helped";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
@@ -193,12 +193,14 @@ function BlockedLine({
 const RowView = memo(function RowView({
   row,
   live,
+  afterAnswer,
   copy,
   chatId,
   store,
 }: {
   row: Row;
   live: boolean;
+  afterAnswer: boolean;
   copy: boolean;
   chatId: string;
   store: AppStore;
@@ -207,7 +209,7 @@ const RowView = memo(function RowView({
     case "user":
       return (
         <>
-          {row.startsTask && <hr className="task-start" />}
+          {row.startsTask && !afterAnswer && <hr className="task-start" />}
           <div className="row user">
             <RowTime at={row.at} />
             <div className="bubble">
@@ -445,6 +447,7 @@ export function ChatRows({
     running ? null : review,
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
+  const waitingLine = useRef<HTMLButtonElement>(null);
   const focusCard = useRef<string | null>(null);
   const cardEl = (id: string) =>
     [
@@ -453,7 +456,10 @@ export function ChatRows({
   // UI-1 PL1, PL4: the first waiting card that P2.6 P3's test calls out of view.
   const look = () => {
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
-    setHiddenId(out?.id ?? null);
+    // AC3: the line stays while it has the focus, so that never falls to nothing.
+    if (out !== undefined || document.activeElement !== waitingLine.current) {
+      setHiddenId(out?.id ?? null);
+    }
     const wanted = showTop.current === null ? null : cardEl(showTop.current);
     if (wanted !== null && parent.current !== null) {
       showTop.current = null;
@@ -506,6 +512,11 @@ export function ChatRows({
     });
     look();
   };
+  // UI-4 SP: a chat opens at its end, whatever was done in the one before it.
+  useLayoutEffect(() => {
+    atBottom.current = true;
+    followAfter.current = false;
+  }, [chatId]);
   useLayoutEffect(() => {
     const el = parent.current;
     if (el === null) {
@@ -565,7 +576,8 @@ export function ChatRows({
       return undefined;
     }
     const at = items.findIndex(
-      (d) => d.kind === "row" && d.row.id === place.row,
+      (d) =>
+        (d.kind === "row" || d.kind === "helped") && d.row.id === place.row,
     );
     if (at < 0) {
       store.placed();
@@ -600,7 +612,7 @@ export function ChatRows({
     <div className="rows-pane">
       <div
         ref={parent}
-        className="rows"
+        className={cards.length > 0 ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
@@ -649,6 +661,18 @@ export function ChatRows({
                   store={store}
                 />
               );
+            } else if (shown.kind === "helped") {
+              content = (
+                <div className="row task-divider quiet-end">
+                  <Helped
+                    store={store}
+                    chatId={chatId}
+                    row={shown.row.id}
+                    memories={shown.row.memories}
+                    more={shown.row.memoriesMore}
+                  />
+                </div>
+              );
             } else {
               const row = shown.row;
               const live =
@@ -659,6 +683,7 @@ export function ChatRows({
                 <RowView
                   row={row}
                   live={live}
+                  afterAnswer={shown.afterAnswer === true}
                   copy={!inRun.has(row.id)}
                   chatId={chatId}
                   store={store}
@@ -698,7 +723,13 @@ export function ChatRows({
       {hidden !== undefined && (
         <div className="waiting-slot">
           <Button
+            ref={waitingLine}
             className="waiting-line"
+            onBlur={() => {
+              queueMicrotask(() => {
+                latestLook.current();
+              });
+            }}
             onMouseDown={(e) => {
               e.preventDefault();
             }}

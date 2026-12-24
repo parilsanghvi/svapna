@@ -1,14 +1,25 @@
-// UI-4 step 1's [S] cases (docs/specs/ui4-limits-and-checks-tests.md): what the files say, with no browser; static.ps1 runs it, so every CI run does.
+// UI-4's [S] cases (docs/specs/ui4-limits-and-checks-tests.md): what the files say, with no browser; static.ps1 runs it, so every CI run does.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { STATES } from "../../app/preview/states.ts";
+import {
+  colourFaults,
+  colourList,
+  exceptionFaults,
+  exceptionList,
+  themesOf,
+} from "./ui-access.mjs";
 
 const REPO = resolve(import.meta.dirname, "../..");
 const CHECKER = "scripts/tests/ui-checks.mjs";
 const PARTS = "scripts/tests/ui-parts.mjs";
+const ACCESS = "scripts/tests/ui-access.mjs";
+const KEYBOARD = "scripts/tests/ui-keyboard.mjs";
+const TOKENS = "app/src/tokens.css";
+const COLOUR_TEST = "app/src/tests/ui1-colour.test.tsx";
 const SHOTS = "scripts/tests/ui-shots.mjs";
 const PREVIEW = "app/preview/preview.tsx";
 const MEMORY = "app/preview/memory.ts";
@@ -179,9 +190,9 @@ test("U4-30 nothing outside the checker changes its limits", () => {
     const options = all(main, /^ {6}(\w+): \{/gm);
     const reads = all(text, /process\.env\.?(\w*|\[[^\]]*\])/g);
     return [
-      ...(/^ {2}readyMs = 15_000,\n {2}deadlineMs = 240_000,$/m.test(text)
+      ...(/^ {2}readyMs = 15_000,\n {2}deadlineMs = 600_000,$/m.test(text)
         ? []
-        : ["the limits aren't 15 s and 240 s"]),
+        : ["the limits aren't 15 s and 10 minutes"]),
       ...(options.join() === "only,out" ? [] : [`options: ${options}`]),
       ...(/deadlineMs|readyMs/.test(main) ? ["the command sets a limit"] : []),
       ...reads
@@ -198,7 +209,7 @@ test("U4-30 nothing outside the checker changes its limits", () => {
   holds(rule, [
     [
       "a limit from a variable",
-      plant(CHECKER, "= 240_000", "= Number(process.env.UI_LIMIT)"),
+      plant(CHECKER, "= 600_000", "= Number(process.env.UI_LIMIT)"),
       /variable UI_LIMIT/,
     ],
     [
@@ -551,7 +562,7 @@ test("U4-49 the app's own code knows nothing of the checks", () => {
 
 test("U4-50 the checker touches nothing real", () => {
   const rule = (read) => {
-    const mine = [CHECKER, PARTS];
+    const mine = [CHECKER, PARTS, ACCESS, KEYBOARD];
     const launches = all(read(CHECKER), /\bchromium\s*\.(\w+)\(/g);
     return [
       ...mine.flatMap((f) =>
@@ -564,6 +575,8 @@ test("U4-50 the checker touches nothing real", () => {
               ![
                 "playwright-core",
                 "./ui-parts.mjs",
+                "./ui-access.mjs",
+                "./ui-keyboard.mjs",
                 "../../app/preview/states.ts",
               ].includes(i),
           )
@@ -589,6 +602,11 @@ test("U4-50 the checker touches nothing real", () => {
       /imports node:child_process/,
     ],
     [
+      "a program in the walk",
+      extra(KEYBOARD, 'import { spawn } from "node:child_process";'),
+      /ui-keyboard\.mjs imports node:child_process/,
+    ],
+    [
       "a kept profile",
       plant(CHECKER, ".launch(", ".launchPersistentContext("),
       /starts by launchPersistentContext/,
@@ -603,5 +621,283 @@ test("U4-50 the checker touches nothing real", () => {
       extra(PREVIEW, 'import { invoke } from "@tauri-apps/api/core";'),
       /preview\.tsx reaches the window's bridge/,
     ],
+  ]);
+});
+
+const REAL_LIST = await colourList();
+const listWith = (change) => {
+  const list = structuredClone(REAL_LIST);
+  change(list);
+  return list;
+};
+const pairOf = (list, ink) => list.pairs.find((p) => p.ink === ink);
+
+test("U4-57, 60 the real colours pass, with what UI-1 decided", () => {
+  const rule = (read, list = REAL_LIST) => {
+    const css = read(TOKENS);
+    const covers = (ink, least, ...on) =>
+      list.pairs.some(
+        (p) =>
+          p.ink === ink &&
+          p.least >= least &&
+          on.every((ground) => p.on.includes(ground)),
+      );
+    const fields = ["--bg", "--panel", "--surface-raised"];
+    const ring = /var\((--[\w-]+)\)/.exec(themesOf(css).light["--focus-ring"]);
+    return [
+      ...colourFaults(css, list),
+      ...(covers("--border-field", 3, ...fields) ? [] : ["field edges"]),
+      ...(covers("--muted", 4.5, ...fields) ? [] : ["quiet text"]),
+      ...(covers("--added", 4.5, "--panel") ? [] : ["added lines"]),
+      ...(covers(ring?.[1], 3, ...fields) ? [] : ["the ring has no pair"]),
+      ...(list.decoration.map((d) => d.token).join() === "--border,--scrim"
+        ? []
+        : ["the decoration has changed"]),
+    ];
+  };
+  holds(rule, [
+    [
+      "a ring in a decoration's colour",
+      plant(
+        TOKENS,
+        "--focus-ring: 2px solid var(--text)",
+        "--focus-ring: 2px solid var(--border)",
+      ),
+      /the ring has no pair/,
+    ],
+    [
+      "a faint colour called decoration",
+      readRepo,
+      /quiet text[\s\S]*the decoration has changed/,
+      listWith((list) => {
+        list.pairs = list.pairs.filter((p) => p.ink !== "--muted");
+        list.decoration.push({ token: "--muted", why: "quiet" });
+      }),
+    ],
+    [
+      "an edge that may be fainter",
+      readRepo,
+      /quiet text/,
+      listWith((list) => {
+        pairOf(list, "--muted").least = 3;
+      }),
+    ],
+    [
+      "a faint colour",
+      plant(TOKENS, "--muted: #6b6862", "--muted: #b4b4b4"),
+      /--muted on --bg in light is 2\.07:1, not 4\.5:1/,
+    ],
+  ]);
+});
+
+// A small tokens.css and its list: one ink on one ground, and whatever a row adds.
+const sheet = (light, dark = "") =>
+  `:root { ${light} }\n@media (prefers-color-scheme: dark) { :root { ${dark} } }`;
+const pair = (ink, on, least = 4.5) => ({ ink, on, least, for: "text" });
+const faultsOf = (light, dark, pairs, decoration = []) =>
+  colourFaults(sheet(light, dark), { pairs, decoration });
+
+test("U4-58 a pair that is too faint", () => {
+  const rows = [
+    ["#b4b4b4", "2.07", true, true],
+    ["#777777", "4.47", true, false],
+    ["#767676", "4.54", false, false],
+    ["#959595", "2.99", true, true],
+    ["#949494", "3.03", false, false],
+  ];
+  for (const [ink, ratio, at45, at3] of rows) {
+    const least45 = ["#959595", "#949494"].includes(ink) ? 3 : 4.5;
+    for (const [least, fails] of [
+      [least45, at45],
+      [3, at3],
+    ]) {
+      const found = faultsOf(`--a: ${ink}; --b: #fff;`, "", [
+        pair("--a", ["--b"], least),
+      ]);
+      const said = (theme) =>
+        `--a on --b in ${theme} is ${ratio}:1, not ${least}:1`;
+      assert.deepEqual(
+        found,
+        fails ? [said("light"), said("dark")] : [],
+        `${ink} at ${least}`,
+      );
+    }
+  }
+});
+
+test("U4-58 one theme, one ground, and every fault", () => {
+  const one = [pair("--a", ["--b"])];
+  const themes = (found) => found.map((f) => / in (\w+) is /.exec(f)?.[1]);
+  const faint = "--a: #b4b4b4;";
+  const good = "--a: #000; --b: #fff;";
+  assert.deepEqual(themes(faultsOf(`${faint} --b: #fff;`, "--a: #000;", one)), [
+    "light",
+  ]);
+  assert.deepEqual(themes(faultsOf(good, faint, one)), ["dark"]);
+  assert.deepEqual(themes(faultsOf(good, "--b: #111;", one)), ["dark"]);
+  const grounds = faultsOf(
+    "--a: #595959; --b: #fff; --c: #eee; --d: #777; --e: #f6f6f6;",
+    "",
+    [pair("--a", ["--b", "--c", "--d", "--e"])],
+  );
+  assert.equal(grounds.length, 2, grounds.join("\n"));
+  assert.ok(grounds.every((f) => f.startsWith("--a on --d ")));
+  const two = faultsOf("--a: #b4b4b4; --c: #aaa; --b: #fff;", "", [
+    pair("--a", ["--b"]),
+    pair("--c", ["--b"]),
+  ]);
+  assert.match(two.join("\n"), /--a on --b[\s\S]*--c on --b/);
+});
+
+test("U4-59 every colour token is listed", () => {
+  const base = "--a: #000; --b: #fff;";
+  const one = [pair("--a", ["--b"])];
+  assert.deepEqual(faultsOf(base, "", one), []);
+  for (const value of [
+    "#c96442",
+    "#c96",
+    "rgb(1 2 3)",
+    "rgba(1, 2, 3, 0.5)",
+    "hsl(10 20% 30%)",
+    "rebeccapurple",
+    "oklch(0.5 0.1 20)",
+    "var(--a)",
+  ]) {
+    const unlisted = ["--new is in neither a pair nor decoration"];
+    const both = faultsOf(`${base} --new: ${value};`, "", one);
+    assert.deepEqual(both, unlisted, value);
+    const dark = faultsOf(base, `--new: ${value};`, one);
+    assert.deepEqual(dark, unlisted, `${value} in dark`);
+  }
+  const rest = [
+    "--focus-ring: 2px solid var(--a);",
+    "--shadow-card: 0 8px 24px rgb(0 0 0 / 16%);",
+    "--space: 4px; --time: 120ms; --size: var(--space);",
+    '--font: "Segoe UI", system-ui, sans-serif;',
+    "/* --old: #123456; */",
+  ];
+  assert.deepEqual(faultsOf(`${base} ${rest.join(" ")}`, "", one), []);
+  const gone = (name) => `${name} is listed, but tokens.css has no such colour`;
+  assert.deepEqual(faultsOf(base, "", [...one, pair("--x", ["--b"])]), [
+    gone("--x"),
+  ]);
+  assert.deepEqual(faultsOf(base, "", [pair("--a", ["--b", "--y"])]), [
+    gone("--y"),
+  ]);
+  const drawn = [{ token: "--z", why: "a line" }];
+  assert.deepEqual(faultsOf(base, "", one, drawn), [gone("--z")]);
+});
+
+test("U4-60 decoration needs a reason", () => {
+  const css = "--a: #000; --b: #fff; --c: #ddd;";
+  const one = [pair("--a", ["--b"])];
+  const because = [{ token: "--c", why: "a line between rows" }];
+  assert.deepEqual(faultsOf(css, "", one, because), []);
+  for (const why of [undefined, "", "  "]) {
+    assert.deepEqual(faultsOf(css, "", one, [{ token: "--c", why }]), [
+      "--c is decoration without a reason",
+    ]);
+  }
+  const both = [...because, { token: "--a", why: "a line" }];
+  assert.deepEqual(faultsOf(css, "", one, both), [
+    "--a is both an ink and decoration",
+  ]);
+});
+
+test("U4-61, 62 a list that checks nothing, and colours that can't be read", () => {
+  const css = "--a: #000; --b: #fff;";
+  const rows = [
+    [css, [pair("--a", []), pair("--a", ["--b"])], /--a is on no ground/],
+    [css, [{ ink: "--a", on: ["--b"], for: "text" }], /has a least of undef/],
+    [css, [pair("--a", ["--b"], 2)], /has a least of 2, not 3 or 4\.5/],
+    [css, [pair("--a", ["--b"], "4.5")], /has a least of "4\.5", not/],
+    [css, [{ ...pair("--a", ["--b"]), for: " " }], /doesn't say what it is/],
+    ["--a: 2px;", [pair("--a", ["--b"])], /no colour token/],
+    [
+      "--a: rgb(0 0 0 / 50%); --b: #fff;",
+      [pair("--a", ["--b"])],
+      /is (3\.9\d|4\.0\d):1, not 4\.5:1/,
+    ],
+    [
+      "--a: #000; --b: rgb(255 255 255 / 50%);",
+      [pair("--a", ["--b"])],
+      /--b is see-through in light, so not a ground/,
+    ],
+    [
+      "--a: oklch(0.2 0.1 20); --b: #fff;",
+      [pair("--a", ["--b"])],
+      /--a is oklch\(0\.2 0\.1 20\) in light, which can't be read/,
+    ],
+  ];
+  for (const [light, pairs, words] of rows) {
+    assert.match(faultsOf(light, "", pairs).join("\n"), words);
+  }
+  assert.deepEqual(
+    faultsOf("--a: rgb(0 0 0 / 50%); --b: #fff;", "", [
+      pair("--a", ["--b"], 3),
+    ]),
+    [],
+  );
+});
+
+test("U4-63 UI-1's own colour test uses the same list", () => {
+  const rule = (read) => {
+    const text = read(COLOUR_TEST);
+    return [
+      ...(text.includes("scripts/tests/ui-colours.json")
+        ? []
+        : ["the test has pairs of its own"]),
+      ...importsOf(read(ACCESS))
+        .filter((i) => !i.startsWith("node:"))
+        .map((i) => `the colour rule needs ${i}, which CI may lack`),
+      ...all(text, /\b(4\.5|3(?=\s*(?:\]| as const|:1)))/g).map(
+        (n) => `the test has a ratio of its own, ${n}`,
+      ),
+    ];
+  };
+  holds(rule, [
+    [
+      "pairs of its own",
+      plant(COLOUR_TEST, "scripts/tests/ui-colours.json", "mine.json"),
+      /pairs of its own/,
+    ],
+    [
+      "a ratio of its own",
+      extra(COLOUR_TEST, 'const more = ["--muted", "--bg", 4.5] as const;'),
+      /a ratio of its own, 4\.5/,
+    ],
+    [
+      "a package in the colour rule",
+      extra(ACCESS, 'import axe from "axe-core";'),
+      /needs axe-core/,
+    ],
+  ]);
+});
+
+test("U4-90, 93 the exceptions file, and entries that are wrong", async () => {
+  const real = await exceptionList();
+  assert.deepEqual(exceptionFaults(real, NAMES), []);
+  const entry = { state: "chat", rule: "button-name", reason: "24 Dec, why" };
+  assert.deepEqual(exceptionFaults([entry], NAMES), []);
+  const rows = [
+    [{ reason: undefined }, /no reason$/],
+    [{ reason: "" }, /no reason$/],
+    [{ reason: "  " }, /no reason$/],
+    [{ rule: undefined }, /no rule$/],
+    [{ state: undefined }, /no state$/],
+    [{ state: undefined, rule: "", reason: " " }, /no state, no rule, no rea/],
+    [{ state: "nosuch" }, /"nosuch".*no such state$/],
+    [{ state: "*" }, /no such state$/],
+  ];
+  for (const [change, words] of rows) {
+    const [fault = "", ...more] = exceptionFaults(
+      [{ ...entry, ...change }, entry],
+      NAMES,
+    );
+    assert.match(fault, words);
+    assert.deepEqual(more, []);
+  }
+  assert.deepEqual(exceptionFaults({}, NAMES), [
+    "the exceptions are not a list",
   ]);
 });

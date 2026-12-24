@@ -571,7 +571,7 @@ async fn t38_denied_calls_count_for_the_breaker() {
     let ev = run_with(&d, &mut c, &chat2, always("deny")).await;
     assert_eq!(
         ev.last().expect("end").1["state"],
-        "waiting",
+        "finished",
         "d: reset by an ok result"
     );
 }

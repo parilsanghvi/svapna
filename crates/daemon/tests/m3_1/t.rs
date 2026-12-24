@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::support::{Client, Req, Step, call, gate, say, turn};
+use crate::support::{Client, Req, Step, call, cut_off, gate, turn};
 use crate::w::*;
 
 pub const NONE: &str = "No such memory.";
@@ -101,7 +101,7 @@ pub async fn calls(w: &W, c: &mut Client, chat: &str, turns: &[&[Value]]) -> Vec
     for parts in turns {
         w.tt.push(turn(parts, "STOP"));
     }
-    w.tt.push(say("ok"));
+    w.tt.push(cut_off("ok"));
     ended(w, c, chat, "waiting").await;
     results(w, chat).split_off(before)
 }
@@ -147,7 +147,7 @@ pub async fn staged_to(
         gates.push(open);
     }
     if end == "waiting" {
-        w.tt.push(say("ok"));
+        w.tt.push(cut_off("ok"));
     }
     let sent = w.d().send(c, chat, "go").await;
     assert!(sent.get("result").is_some(), "{sent}");

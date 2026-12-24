@@ -1,4 +1,4 @@
-//! What a chat delete records, and what a delete that failed part way leaves (T-P1.2-138 to 143; S8, S41, S44).
+//! What a chat delete records, and what a delete that failed part way leaves (T-P1.2-138 to 144; S8, S41, S44).
 
 use std::fs::File;
 use std::os::windows::fs::OpenOptionsExt as _;
@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use svapna_store::layout::{chat_dir, deleted_path, log_path, messages_path, meta_path};
-use svapna_store::{ChatId, StoreError};
+use svapna_store::{ChatId, ChatOrigin, StoreError};
 
 use super::chats::full_chat;
 use super::jsonl::{PROJECT, project};
@@ -275,4 +275,187 @@ fn t143_again_in_the_same_run() {
         let e = home.store.load_chat(&id).expect_err(what);
         assert!(matches!(e, StoreError::ChatNotFound(_)), "{what}: {e:?}");
     }
+}
+
+fn kind_of(home: &Home, id: &ChatId) -> Option<Value> {
+    let file = json_file(&deleted_path(home.root(), id));
+    file.get("kind").cloned()
+}
+
+fn is_onboarding(home: &Home, id: &ChatId) -> bool {
+    let origin = home.store.chat_origin(id).expect("read").expect("a chat");
+    assert!(origin.deleted, "{origin:?}");
+    origin.onboarding
+}
+
+/// T-P1.2-144: the record names the chat's kind when it isn't a plain chat, and nothing in `meta.json` blocks the delete (S41).
+#[test]
+fn t144_the_kind_in_the_record() {
+    let rows: [(&str, Change, Option<&str>); 8] = [
+        ("no kind", |_| {}, None),
+        ("chat", |meta| set(meta, "kind", &json!("chat")), None),
+        (
+            "onboarding",
+            |meta| set(meta, "kind", &json!("onboarding")),
+            Some("onboarding"),
+        ),
+        ("a number", |meta| set(meta, "kind", &json!(5)), None),
+        ("null", |meta| set(meta, "kind", &Value::Null), None),
+        (
+            "an unknown word",
+            |meta| set(meta, "kind", &json!("later")),
+            None,
+        ),
+        (
+            "no meta.json",
+            |meta| std::fs::remove_file(meta).expect("remove"),
+            None,
+        ),
+        ("not JSON", |meta| write(meta, "{broken"), None),
+    ];
+    for (what, change, want) in rows {
+        let mut home = Home::new("t144");
+        let id = full_chat(&mut home);
+        change(&meta_path(home.root(), &id));
+        home.reopen();
+        home.store.delete_chat(&id).expect(what);
+        assert_eq!(names(&folder(&home, &id)), KEPT, "{what}");
+        assert_eq!(kind_of(&home, &id), want.map(|kind| json!(kind)), "{what}");
+        assert_eq!(is_onboarding(&home, &id), want.is_some(), "{what}");
+    }
+}
+
+/// T-P1.2-144: a repeat delete keeps the kind already recorded (S41).
+#[test]
+fn t144_a_repeat_keeps_the_kind() {
+    let rows: [(&str, Change); 4] = [
+        ("as it was left", |_| {}),
+        ("meta.json is gone", |meta| {
+            let _ = std::fs::remove_file(meta);
+        }),
+        ("meta.json can't be read", |meta| write(meta, "{broken")),
+        ("meta.json now says chat", |meta| {
+            set(meta, "kind", &json!("chat"));
+        }),
+    ];
+    for (what, change) in rows {
+        let mut home = Home::new("t144b");
+        let id = full_chat(&mut home);
+        set(&meta_path(home.root(), &id), "kind", &json!("onboarding"));
+        home.reopen();
+        home.clock.set(BEGAN);
+        let held = hold(&log_path(home.root(), &id));
+        let e = home.store.delete_chat(&id).expect_err(what);
+        assert!(matches!(e, StoreError::DeleteIncomplete { .. }), "{e:?}");
+        assert_eq!(kind_of(&home, &id), Some(json!("onboarding")), "{what}");
+        drop(held);
+
+        change(&meta_path(home.root(), &id));
+        home.clock.set(LATER);
+        home.reopen();
+        home.store.delete_chat(&id).expect(what);
+        assert_eq!(names(&folder(&home, &id)), KEPT, "{what}");
+        assert_eq!(kind_of(&home, &id), Some(json!("onboarding")), "{what}");
+        assert!(is_onboarding(&home, &id), "{what}");
+        let want = ("2026-12-05".to_owned(), json!(PROJECT));
+        assert_eq!(recorded(&home, &id), want, "{what}");
+    }
+}
+
+/// T-P1.2-144: a `kind` that isn't one is read as absent, and the purge runs the same (S41, S44).
+#[test]
+fn t144_a_bad_kind() {
+    let mut home = Home::new("t144c");
+    let rows = [
+        ("onboarding", Some(json!("onboarding")), true),
+        ("a file from before this field", None, false),
+        ("null", Some(Value::Null), false),
+        ("a number", Some(json!(5)), false),
+        ("an object", Some(json!({ "kind": "onboarding" })), false),
+        ("a list", Some(json!(["onboarding"])), false),
+        ("empty", Some(json!("")), false),
+        ("an unknown word", Some(json!("later")), false),
+    ];
+    home.clock.set(BEGAN);
+    let mut ids = Vec::new();
+    for (what, kind, want) in &rows {
+        let id = full_chat(&mut home);
+        home.store.delete_chat(&id).expect(what);
+        if let Some(kind) = kind {
+            set(&deleted_path(home.root(), &id), "kind", kind);
+        }
+        assert_eq!(is_onboarding(&home, &id), *want, "{what}");
+        let of = home.store.chat_project(&id).expect(what);
+        assert_eq!(of, Some(project()), "{what}");
+        ids.push((what, id));
+    }
+    home.clock.set("2027-01-01T00:00:00Z");
+    home.reopen();
+    assert_eq!(home.store.purge_expired_deleted_chats(), rows.len());
+    for (what, id) in &ids {
+        assert!(!folder(&home, id).exists(), "{what}");
+        assert_eq!(home.store.chat_origin(id).expect(what), None, "{what}");
+    }
+}
+
+/// T-P1.2-144: a chat counts as deleted once its delete has begun, and one with nothing but task records names no project (S41, V2.5 D2 R1).
+#[test]
+fn t144_what_stays_known_of_a_chat() {
+    let rows: [(&str, &[&str], Option<ChatOrigin>); 3] = [
+        (
+            "deleted.json beside its own files",
+            &[],
+            Some(ChatOrigin {
+                project: Some(project()),
+                onboarding: false,
+                deleted: true,
+            }),
+        ),
+        (
+            "only its task records",
+            &["deleted.json", "meta.json", "messages.jsonl", "log.jsonl"],
+            Some(ChatOrigin {
+                project: None,
+                onboarding: false,
+                deleted: true,
+            }),
+        ),
+        ("no folder", &[], None),
+    ];
+    for (what, without, want) in rows {
+        let mut home = Home::new("t144d");
+        let id = full_chat(&mut home);
+        let dir = folder(&home, &id);
+        let record =
+            json!({ "v": 1, "deletedAt": "2026-12-01T00:00:00.000Z", "projectId": PROJECT });
+        write(&deleted_path(home.root(), &id), record.to_string());
+        for name in without {
+            std::fs::remove_file(dir.join(name)).expect(name);
+        }
+        if want.is_none() {
+            std::fs::remove_dir_all(&dir).expect("remove");
+        }
+        home.reopen();
+        let listed = home.store.list_task_chats().expect("list");
+        assert_eq!(listed.contains(&id), want.is_some(), "{what}");
+        assert_eq!(home.store.chat_origin(&id).expect(what), want, "{what}");
+    }
+}
+
+/// T-P1.2-144: messages without a `meta.json` are a damaged chat, not a deleted one, until its delete begins (V2.5 D2 R1).
+#[test]
+fn t144_messages_without_a_meta() {
+    let mut home = Home::new("t144e");
+    let id = full_chat(&mut home);
+    let meta = meta_path(home.root(), &id);
+    std::fs::remove_file(&meta).expect("remove");
+    home.reopen();
+    let listed = home.store.list_task_chats().expect("list");
+    assert_eq!(listed, std::slice::from_ref(&id));
+    let e = home.store.chat_origin(&id).expect_err("no meta");
+    assert!(matches!(e, StoreError::Damaged { .. }), "{e:?}");
+    assert_eq!(e.file(), Some(&*meta));
+    home.store.delete_chat(&id).expect("delete");
+    let origin = home.store.chat_origin(&id).expect("read").expect("a chat");
+    assert!(origin.deleted && origin.project.is_none(), "{origin:?}");
 }

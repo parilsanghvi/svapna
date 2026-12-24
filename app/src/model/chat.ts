@@ -1,6 +1,7 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
 import type { AutoOutcome } from "../generated/AutoOutcome";
 import type { AutoStage } from "../generated/AutoStage";
+import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
@@ -152,9 +153,18 @@ export interface Verdict {
   repeat: boolean;
 }
 
-// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet.
+// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet. Issue 304: of several tasks held on a clash, the last one asks for the versions and the others point to it.
 export type BringBackLine =
-  | { state: "brought"; branch: string | null; paths: string[] }
+  | {
+      state: "brought";
+      branch: string | null;
+      paths: string[];
+      kept: string[];
+      replaced: string[];
+      backup: { dir: string; until: string } | null;
+      nothingWritten: boolean;
+      allWritten: boolean;
+    }
   | {
       state: "held";
       reason: BringBackHeldReason;
@@ -162,6 +172,13 @@ export type BringBackLine =
       detail: string | null;
       savedTo: string | null;
     }
+  | {
+      state: "clash";
+      clashes: BringBackClash[];
+      total: number;
+      others: number;
+    }
+  | { state: "clashBelow" }
   | { state: "notBrought" }
   | { state: "notBroughtYet" };
 
@@ -194,11 +211,29 @@ export interface AskRow {
   undone: boolean;
 }
 
+// UI-4 SP7b: where each row is, in two parts so that a new row copies only the small one.
+export interface RowIndex {
+  old: Readonly<Record<string, number>>;
+  recent: Readonly<Record<string, number>>;
+  size: number;
+}
+const RECENT = 64;
+
+function indexed({ old, recent, size }: RowIndex, key: string, at: number) {
+  return size < RECENT
+    ? { old, recent: { ...recent, [key]: at }, size: size + 1 }
+    : { old: { ...old, ...recent, [key]: at }, recent: {}, size: 0 };
+}
+
+export function placeOf(view: ChatView, key: string): number | undefined {
+  return view.index.recent[key] ?? view.index.old[key];
+}
+
 export interface ChatView {
   chatId: string;
   lastSeq: number;
   rows: Row[];
-  index: Record<string, number>;
+  index: RowIndex;
   lastStop: StopReason | null;
   resubscribing: boolean;
   resubscribeAgain: boolean;
@@ -222,7 +257,7 @@ export function emptyView(chatId: string): ChatView {
     chatId,
     lastSeq: 0,
     rows: [],
-    index: {},
+    index: { old: {}, recent: {}, size: 0 },
     lastStop: null,
     resubscribing: false,
     resubscribeAgain: false,
@@ -264,12 +299,12 @@ function push(view: ChatView, key: string, row: Row): ChatView {
   return {
     ...view,
     rows: [...view.rows, row],
-    index: { ...view.index, [key]: view.rows.length },
+    index: indexed(view.index, key, view.rows.length),
   };
 }
 
 function update(view: ChatView, key: string, f: (row: Row) => Row): ChatView {
-  const at = view.index[key];
+  const at = placeOf(view, key);
   const row = at === undefined ? undefined : view.rows[at];
   if (at === undefined || row === undefined) {
     return view;
@@ -360,7 +395,7 @@ function applyBody(
       });
     case "textDelta": {
       const key = `t:${event.messageId}:${String(event.partIndex)}`;
-      if (v.index[key] === undefined) {
+      if (placeOf(v, key) === undefined) {
         return push(v, key, {
           kind: "text",
           id,
@@ -412,7 +447,7 @@ function applyBody(
       });
     case "toolResult": {
       const key = `c:${event.callId}`;
-      if (v.index[key] === undefined) {
+      if (placeOf(v, key) === undefined) {
         return push(v, key, {
           kind: "tool",
           id,
@@ -453,8 +488,8 @@ function applyBody(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
-      // CH4: the task-end divider and the closing summary already say what the handoff note tells the model.
-      if (event.kind === "handoff") {
+      // CH4, issue 304 K7: the task-end divider already says what these notes tell the model.
+      if (event.kind === "handoff" || event.kind === "kept") {
         return v;
       }
       const line =
@@ -530,24 +565,49 @@ function applyBody(
           memoriesMore: event.memoriesMore ?? 0,
         },
       );
-      return {
+      const next = {
         ...pushed,
-        index: { ...pushed.index, [`f:${event.taskId}`]: v.rows.length },
+        index: indexed(pushed.index, `f:${event.taskId}`, v.rows.length),
       };
+      return event.closedAs === "abandoned" && commit !== null
+        ? askBelow(next, [event.taskId])
+        : next;
     }
     case "taskBroughtBack":
-      return setBringBack(v, event.taskIds, {
+      return setBringBack(v, event.taskIds, (last) => ({
         state: "brought",
         branch: event.branch ?? null,
         paths: event.paths,
-      });
+        kept: last ? (event.kept ?? []) : [],
+        replaced: last ? (event.replaced ?? []) : [],
+        backup:
+          event.backupDir != null && event.backupUntil != null
+            ? { dir: event.backupDir, until: event.backupUntil }
+            : null,
+        nothingWritten: event.nothingWritten === true,
+        allWritten:
+          event.nothingWritten !== true && (event.kept ?? []).length === 0,
+      }));
     case "taskBringBackHeld":
-      return setBringBack(v, event.taskIds, {
-        state: "held",
-        reason: event.reason,
-        paths: event.paths,
-        detail: event.detail ?? null,
-        savedTo: event.savedTo ?? null,
+      return setBringBack(v, event.taskIds, (last) => {
+        const clashes = event.clashes ?? [];
+        if (event.reason === "clash" && clashes.length > 0) {
+          return last
+            ? {
+                state: "clash",
+                clashes,
+                total: event.total ?? clashes.length,
+                others: event.others ?? 0,
+              }
+            : { state: "clashBelow" };
+        }
+        return {
+          state: "held",
+          reason: event.reason,
+          paths: event.paths,
+          detail: event.detail ?? null,
+          savedTo: event.savedTo ?? null,
+        };
       });
     case "taskDiscarded":
       return push(
@@ -734,15 +794,32 @@ function applyBody(
 function setBringBack(
   view: ChatView,
   taskIds: string[],
-  line: BringBackLine,
+  lineFor: (last: boolean) => BringBackLine,
 ): ChatView {
   let next = view;
   for (const taskId of taskIds) {
+    const bringBack = lineFor(taskId === taskIds.at(-1));
     next = update(next, `f:${taskId}`, (row) =>
-      row.kind === "taskEnd" ? { ...row, bringBack: line, kept: false } : row,
+      row.kind === "taskEnd" ? { ...row, bringBack, kept: false } : row,
     );
   }
-  return next;
+  return askBelow(next, taskIds);
+}
+
+// Issue 304 A7: a press covers every waiting task, so once a later one waits too, an earlier list of clashing files is out of date and points to it.
+function askBelow(view: ChatView, taskIds: string[]): ChatView {
+  const stale = (row: Row): boolean =>
+    row.kind === "taskEnd" &&
+    row.bringBack?.state === "clash" &&
+    !taskIds.includes(row.taskId);
+  return view.rows.some(stale)
+    ? {
+        ...view,
+        rows: view.rows.map((row) =>
+          stale(row) ? { ...row, bringBack: { state: "clashBelow" } } : row,
+        ),
+      }
+    : view;
 }
 
 function setReviewStatus(
@@ -763,7 +840,7 @@ function answerReviewCard(
   cardId: string,
   answer: ReviewAnswer,
 ): ChatView {
-  const at = view.index[`r:${cardId}`];
+  const at = placeOf(view, `r:${cardId}`);
   const card = at === undefined ? undefined : view.rows[at];
   let next = setReviewStatus(
     { ...view, review: view.review === cardId ? null : view.review },
@@ -806,7 +883,7 @@ function callArgs(
   view: ChatView,
   callId: string,
 ): Record<string, JsonValue | undefined> | null {
-  const at = view.index[`c:${callId}`];
+  const at = placeOf(view, `c:${callId}`);
   const row = at === undefined ? undefined : view.rows[at];
   return row?.kind === "tool" ? row.args : null;
 }
@@ -887,7 +964,7 @@ export function pendingReview(
   if (!isReplayed(view) || view.review === null) {
     return null;
   }
-  const at = view.index[`r:${view.review}`];
+  const at = placeOf(view, `r:${view.review}`);
   const row = at === undefined ? undefined : view.rows[at];
   return row?.kind === "reviewCard" ? row : null;
 }

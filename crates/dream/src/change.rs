@@ -1,0 +1,430 @@
+//! What can change in dream state: ledger events and items (D1 L2 to L4, N1 to N3).
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use svapna_memory::{CommitId, Date, NodeId, Scope};
+use svapna_store::{ChatId, ProjectId, is_lowercase_uuid, parse_rfc3339};
+
+use crate::text;
+
+/// The most bytes a key may have (L2).
+const MAX_KEY: usize = 200;
+
+/// The highest score, in thousandths of a point (L4).
+pub const MAX_SCORE: u32 = 100_000;
+
+/// Where a node stands besides being live (L3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BenchState {
+    /// On no bench.
+    None,
+    /// New, and being tried out.
+    Probation,
+    /// About to be deleted.
+    Deletion,
+    /// Its code has changed.
+    Stale,
+    /// Work went worse with it.
+    Regression,
+}
+
+/// Who said what a node rests on (D5 CA1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    /// The user, in their own words.
+    Typed,
+    /// The user, answering a question.
+    Reply,
+    /// Text the user pasted.
+    Pasted,
+    /// The agent.
+    Agent,
+    /// svapna's own record.
+    Fact,
+}
+
+/// How a finished task turned out (D2 LA1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Label {
+    /// The user discarded it.
+    Discarded,
+    /// It was given up, or its chat was deleted while it was open.
+    Abandoned,
+    /// Its work was undone, or the user said it was wrong.
+    Corrected,
+    /// Its checks passed the first time.
+    PassedFirst,
+    /// Its checks passed after one or more failed runs.
+    PassedAfterRetry,
+    /// Its checks failed and the user closed it.
+    Failed,
+    /// It had no checks, and the user looked at it and took it.
+    ReviewedClean,
+    /// Nobody can tell.
+    NoSignal,
+}
+
+/// What shows that a task's work was wrong (D2 CO).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CorrectedBy {
+    /// One commit undid all of it.
+    Undone,
+    /// A commit put some of the old lines back.
+    OldLines,
+    /// The user's own words.
+    Words,
+}
+
+impl CorrectedBy {
+    /// Its word in a key.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Undone => "undone",
+            Self::OldLines => "oldLines",
+            Self::Words => "words",
+        }
+    }
+}
+
+/// One thing that happened; ids, dates, numbers and fixed words only (F7, L3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum Event {
+    /// A chat is read up to this message.
+    Watermark {
+        /// The chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The message's `seq`.
+        seq: u64,
+    },
+    /// The score becomes this.
+    ScoreSet {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// Thousandths of a point.
+        value: u32,
+        /// The day it counts for.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// The score changes by this.
+    Score {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// Thousandths of a point.
+        delta: i64,
+        /// The day it counts for.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// The node's bench state.
+    Bench {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The state.
+        state: BenchState,
+        /// When it went on.
+        #[serde(with = "text")]
+        since: Date,
+        /// From when its days count.
+        #[serde(with = "text")]
+        from: Date,
+        /// Its end.
+        #[serde(with = "text::or_null")]
+        until: Option<Date>,
+    },
+    /// A task blamed the node.
+    Strike {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The task's id.
+        task: String,
+        /// The day it counts for.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// Dream state was started fresh (SF3).
+    Fresh {
+        /// The day.
+        #[serde(with = "text")]
+        day: Date,
+        /// Memory's commit then.
+        #[serde(with = "text")]
+        base: CommitId,
+    },
+    /// One source of the node.
+    Source {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task's id.
+        task: String,
+        /// The message's `seq`.
+        message: u64,
+        /// The day it was said.
+        #[serde(with = "text")]
+        day: Date,
+        /// Who said it.
+        origin: Origin,
+    },
+    /// An ended task was seen for the first time (D2 R4).
+    Seen {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The task's id.
+        task: String,
+        /// When it started, RFC 3339 in UTC.
+        started: String,
+        /// The local day it ended.
+        #[serde(with = "text")]
+        ended: Date,
+    },
+    /// A day on which a task of the project was closed or discarded is over (D2 W3).
+    Day {
+        /// The project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The day.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// The task's work was wrong (D2 CO).
+    Correction {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The chat of the task, or for words the chat they are in.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task's id.
+        task: String,
+        /// What shows it.
+        by: CorrectedBy,
+        /// The `seq` of the user's message, for words.
+        #[serde(deserialize_with = "Option::deserialize")]
+        message: Option<u64>,
+    },
+    /// How the task turned out, for good (D2 LA, W4).
+    Label {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// Its chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task's id.
+        task: String,
+        /// The label.
+        label: Label,
+        /// The local day it ended.
+        #[serde(with = "text")]
+        ended: Date,
+        /// Its failed gate runs.
+        failed_runs: u32,
+        /// Whether it may have weakened its own checks.
+        weakened: bool,
+        /// Its commands that ended with another exit code than 0; none when its chat is gone.
+        #[serde(deserialize_with = "Option::deserialize")]
+        failed_commands: Option<u32>,
+    },
+    /// The records of a seen task are gone before it got a label (D2 E2).
+    Gone {
+        /// The task's id.
+        task: String,
+    },
+}
+
+impl Event {
+    /// Its word in the file.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Watermark { .. } => "watermark",
+            Self::ScoreSet { .. } => "scoreSet",
+            Self::Score { .. } => "score",
+            Self::Bench { .. } => "bench",
+            Self::Strike { .. } => "strike",
+            Self::Fresh { .. } => "fresh",
+            Self::Source { .. } => "source",
+            Self::Seen { .. } => "seen",
+            Self::Day { .. } => "day",
+            Self::Correction { .. } => "correction",
+            Self::Label { .. } => "label",
+            Self::Gone { .. } => "gone",
+        }
+    }
+
+    /// The only key it may have, for a kind that has one (D2 E).
+    #[must_use]
+    pub fn own_key(&self) -> Option<String> {
+        match self {
+            Self::Seen { task, .. } => Some(format!("seen:{task}")),
+            Self::Day { project, day } => Some(format!("day:{project}:{}", day.as_str())),
+            Self::Correction { task, by, .. } => Some(format!("correction:{task}:{}", by.as_str())),
+            Self::Label { task, .. } => Some(format!("label:{task}")),
+            Self::Gone { task } => Some(format!("gone:{task}")),
+            _ => None,
+        }
+    }
+
+    /// The task it is about, if any.
+    fn task(&self) -> Option<&str> {
+        match self {
+            Self::Strike { task, .. }
+            | Self::Source { task, .. }
+            | Self::Seen { task, .. }
+            | Self::Correction { task, .. }
+            | Self::Label { task, .. }
+            | Self::Gone { task } => Some(task),
+            _ => None,
+        }
+    }
+
+    /// What is wrong with it under `key`, if anything.
+    pub(crate) fn fault(&self, key: &str) -> Option<&'static str> {
+        if !is_key(key) {
+            return Some("its key isn't in a key's form");
+        }
+        let kind = key.split_once(':').map(|(kind, _)| kind);
+        if kind != Some(self.kind()) {
+            return Some("its key doesn't start with its kind");
+        }
+        if self.task().is_some_and(|task| !is_lowercase_uuid(task)) {
+            return Some("its task isn't an id");
+        }
+        if self.own_key().is_some_and(|own| own != key) {
+            return Some("its key names something else");
+        }
+        match self {
+            Self::ScoreSet { value, .. } if *value > MAX_SCORE => Some("its score is too high"),
+            Self::Seen { started, .. } if parse_rfc3339(started).is_none() => {
+                Some("its start isn't a time")
+            }
+            Self::Correction { by, message, .. }
+                if message.is_some() != (*by == CorrectedBy::Words) =>
+            {
+                Some("words have a message, and nothing else has")
+            }
+            _ => None,
+        }
+    }
+}
+
+/// 1 to 200 bytes of letters, digits, `-`, `_`, `.` and `:` (L2).
+pub(crate) fn is_key(key: &str) -> bool {
+    (1..=MAX_KEY).contains(&key.len())
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
+/// Which files hold an item (F1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemStore {
+    /// `candidates\`: what is still being checked.
+    Candidates,
+    /// `pending\`: what the user asked svapna to remember.
+    Pending,
+}
+
+/// One item as its package wrote it; D1 knows its `id` and `chats` (N2).
+pub type Item = Map<String, Value>;
+
+/// One file's items by id.
+pub type Items = BTreeMap<NodeId, Item>;
+
+/// Whether an item has the two fields D1 needs (N2).
+pub(crate) fn is_item(id: &NodeId, item: &Item) -> bool {
+    let chats = item.get("chats").and_then(Value::as_array);
+    item.get("id").and_then(Value::as_str) == Some(id.as_str())
+        && chats.is_some_and(|chats| {
+            chats
+                .iter()
+                .all(|chat| chat.as_str().is_some_and(is_lowercase_uuid))
+        })
+}
+
+/// One change of dream state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Change {
+    /// An event; one whose key is known does nothing (L2).
+    Event {
+        /// What it is about.
+        key: String,
+        /// The event.
+        event: Event,
+    },
+    /// The whole item, in place of an older one.
+    Put {
+        /// Which files.
+        store: ItemStore,
+        /// Which of them.
+        #[serde(with = "text")]
+        scope: Scope,
+        /// The item's id.
+        #[serde(with = "text")]
+        id: NodeId,
+        /// The item.
+        item: Item,
+    },
+    /// The item goes; one that isn't there is fine.
+    Remove {
+        /// Which files.
+        store: ItemStore,
+        /// Which of them.
+        #[serde(with = "text")]
+        scope: Scope,
+        /// The item's id.
+        #[serde(with = "text")]
+        id: NodeId,
+    },
+}
+
+impl Change {
+    /// An event of a kind that has only one key.
+    pub(crate) fn of(event: Event) -> Self {
+        let key = event.own_key().unwrap_or_default();
+        Self::Event { key, event }
+    }
+}
+
+/// Who changes dream state outside a run (L1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// The user.
+    User,
+    /// svapna itself.
+    Svapna,
+}
+
+impl By {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Svapna => "svapna",
+        }
+    }
+}

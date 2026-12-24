@@ -22,8 +22,9 @@ pub use auto::{
     RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
 };
 pub use chat::{
-    BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
-    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
+    BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
+    ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
+    ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
     ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
@@ -111,8 +112,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 13 since `MemoryReason.found`.
-pub const PROTOCOL_VERSION: u32 = 13;
+/// The protocol version, raised on any incompatible wire change: 15 since a bring-back that clashes asks for a version of each file.
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

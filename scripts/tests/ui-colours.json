@@ -1,0 +1,75 @@
+{
+  "pairs": [
+    {
+      "ink": "--text",
+      "on": [
+        "--bg",
+        "--panel",
+        "--surface-raised",
+        "--user",
+        "--selected",
+        "--current"
+      ],
+      "least": 4.5,
+      "for": "text, and the focus ring and the message box's edge around it"
+    },
+    {
+      "ink": "--muted",
+      "on": ["--bg", "--panel", "--surface-raised", "--user", "--selected"],
+      "least": 4.5,
+      "for": "quiet text and icons"
+    },
+    {
+      "ink": "--danger",
+      "on": ["--bg", "--panel", "--surface-raised", "--selected"],
+      "least": 4.5,
+      "for": "text of a problem and the edge of its card"
+    },
+    {
+      "ink": "--added",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "added lines in a diff"
+    },
+    {
+      "ink": "--on-accent",
+      "on": ["--accent-fill"],
+      "least": 4.5,
+      "for": "the Allow once button"
+    },
+    {
+      "ink": "--on-danger",
+      "on": ["--danger"],
+      "least": 4.5,
+      "for": "the Delete button"
+    },
+    {
+      "ink": "--bg",
+      "on": ["--text"],
+      "least": 4.5,
+      "for": "the main button"
+    },
+    {
+      "ink": "--border-field",
+      "on": ["--bg", "--panel", "--surface-raised"],
+      "least": 3,
+      "for": "edges of fields and buttons"
+    },
+    {
+      "ink": "--accent",
+      "on": ["--bg", "--panel", "--surface-raised"],
+      "least": 3,
+      "for": "the edge of a card that asks"
+    }
+  ],
+  "decoration": [
+    {
+      "token": "--border",
+      "why": "It only divides; nothing is known by it alone."
+    },
+    {
+      "token": "--scrim",
+      "why": "The dimmed layer behind a dialog; nothing is drawn in it."
+    }
+  ]
+}

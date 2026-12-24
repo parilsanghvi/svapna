@@ -49,9 +49,9 @@ pub(super) enum Gated {
 }
 
 /// The task's trees as T0 found them.
-struct Before {
+pub(super) struct Before {
     start: Option<String>,
-    tree: TakenTree,
+    pub(super) tree: TakenTree,
 }
 
 /// One gate run while it goes.
@@ -700,7 +700,8 @@ impl Loop {
                 return outcome;
             }
         };
-        self.store_finished(kind, None, &done, None, call).await?;
+        self.store_finished(kind, None, &done, None, Some(call))
+            .await?;
         let note = task::user_action_note(&self.rec.task_id, TaskRunState::Finished);
         self.rec.finished_with_note(note).await?;
         let _ = mark.reply.send(Ok(TaskActionResult {
@@ -711,7 +712,7 @@ impl Loop {
     }
 
     /// The workspace's failure, a damaged clone announced; a store failure ends the run with no record.
-    fn workspace_error(&self, e: CloseError) -> Result<WorkspaceError, Fault> {
+    pub(super) fn workspace_error(&self, e: CloseError) -> Result<WorkspaceError, Fault> {
         let e = match e {
             CloseError::Workspace(e) => e,
             CloseError::Store(e) => {
@@ -781,7 +782,7 @@ impl Loop {
     }
 
     /// B3, T1: the work tree in svapna's kept index.
-    async fn take_tree(&self) -> Result<Result<Option<Before>, CloseError>, Fault> {
+    pub(super) async fn take_tree(&self) -> Result<Result<Option<Before>, CloseError>, Fault> {
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
         let task_id = self.rec.task_id.clone();

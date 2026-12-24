@@ -555,6 +555,11 @@ input[type="checkbox"] {
   width: 100%;
 }
 
+.quiet-line .fold {
+  width: 100%;
+  font-size: inherit;
+}
+
 .memory-change .fold {
   min-height: 0;
   padding-bottom: 0;
@@ -662,6 +667,18 @@ input[type="checkbox"] {
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+  scroll-margin: var(--space-1);
+}
+
+.statusbar :focus-visible,
+:is(pre, .md-table, .memory-pick, .settings-scroll):focus-visible {
+  outline-offset: -2px;
+}
+
+.flush:focus-visible,
+.flush-end:focus-visible,
+.memory-switch > :focus-visible {
+  outline-offset: 1px;
 }
 
 .mono {
@@ -788,8 +805,9 @@ input[type="checkbox"] {
   border-radius: var(--radius-md);
 }
 
-.chat-row.open {
-  background: var(--selected);
+.chat-row.open,
+.chat-row.open:hover:enabled {
+  background: var(--current);
 }
 
 .row-actions {
@@ -829,8 +847,10 @@ input[type="checkbox"] {
 }
 
 .group-memory[aria-current="page"],
-.memory-open[aria-current="page"] {
-  background: var(--selected);
+.group-memory[aria-current="page"]:hover:enabled,
+.memory-open[aria-current="page"],
+.memory-open[aria-current="page"]:hover:enabled {
+  background: var(--current);
 }
 
 .sidebar-foot {
@@ -885,6 +905,11 @@ input[type="checkbox"] {
   color: var(--muted);
   font-size: var(--text-xs);
   min-height: calc(1lh + 2px);
+}
+
+.chat-item.open .chat-meta,
+.chat-item.open .row-more {
+  color: var(--text);
 }
 
 .chat-created {
@@ -973,8 +998,12 @@ input[type="checkbox"] {
   min-width: 0;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
-  scroll-padding: var(--space-2) 0 calc(var(--waiting-line) + var(--space-2));
+  scroll-padding: var(--space-2) 0;
   padding: 0 var(--space-4);
+}
+
+.rows.with-card {
+  scroll-padding-bottom: calc(var(--waiting-line) + var(--space-2));
 }
 
 .rows-inner {
@@ -1294,6 +1323,7 @@ input[type="checkbox"] {
 
 .before-composer:not(:empty) {
   min-height: 2.25rem;
+  padding-bottom: var(--space-0-5);
 }
 
 .below-rows {
@@ -1725,6 +1755,15 @@ input[type="checkbox"] {
   margin-bottom: var(--space-2);
 }
 
+/* The whole box fits above the pinned buttons, so Tab can show it. The height can't depend on the pinning, which depends on it. */
+.ask-card .ask-block {
+  max-height: min(var(--pre-max-height), max(4lh, 100cqh - 11rem));
+}
+
+.ask-card:has(> .ask-foot.pinned) .ask-block {
+  scroll-margin-bottom: 7rem;
+}
+
 .ask-foot.pinned {
   position: sticky;
   bottom: var(--space-2);
@@ -1841,6 +1880,33 @@ hr.task-start {
   font-size: var(--text-xs);
 }
 
+.row.task-divider.quiet-end {
+  border-top: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.quiet-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.quiet-line > .task-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: inherit;
+}
+
+.quiet-more {
+  padding: 0 0 var(--space-1) var(--space-5);
+}
+
+.quiet-more .task-files {
+  padding-left: 0;
+}
+
 .task-divider > .row-time {
   float: right;
   margin-left: var(--space-2);
@@ -1863,6 +1929,50 @@ hr.task-start {
 .task-bring-back p,
 .task-bring-back ul {
   margin: var(--space-0-5) 0;
+}
+
+.task-bring-back {
+  overflow-wrap: anywhere;
+}
+
+.clash > p:first-child {
+  margin-bottom: var(--space-2);
+}
+
+.clash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.clash-file {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.clash-why {
+  color: var(--muted);
+}
+
+.clash-row .actions {
+  flex: none;
+  margin: 0;
+}
+
+.clash-row [aria-pressed="true"] {
+  font-weight: inherit;
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+@media (forced-colors: active) {
+  .clash-row [aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 
 .task-helped {
@@ -1967,6 +2077,7 @@ hr.task-start {
   padding-left: 1.5em;
   max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
+  scroll-margin-bottom: 3.5rem;
 }
 
 .held-changes li + li {
@@ -2379,6 +2490,7 @@ hr.task-start {
 
 .memory .memory-failed {
   margin: 0 0 var(--space-1);
+  padding-top: var(--space-1);
 }
 
 .memory-found {
@@ -3066,13 +3178,12 @@ hr.task-start {
   .memory-top {
     display: block;
     flex: none;
-    padding: var(--space-1) 0;
     border-bottom: 1px solid var(--border);
   }
 
   .memory-strip,
   .memory-strip.memory-when {
-    padding: 0 var(--space-4);
+    padding: var(--space-1) var(--space-4);
     border-bottom: none;
   }
 

@@ -442,12 +442,6 @@ describe("T: tasks", () => {
         null,
       ],
       [
-        finished("user", "done", { files: 0 }),
-        "Marked done",
-        "0 files changed · No checks ran",
-        null,
-      ],
-      [
         finished("agent", "done", {
           commit: COMMIT,
           flags: ["agentCommitsFolded", "configRestored"],
@@ -487,6 +481,26 @@ describe("T: tasks", () => {
       expect(document.querySelectorAll("hr.task-start")).toHaveLength(1);
       document.body.innerHTML = "";
     }
+  });
+
+  test("T-P2.6-71 d no changes: one folded line, which opens on the count and no commit (T1a)", async () => {
+    await chat([
+      ...TASK,
+      finished("user", "done", { files: 0 }),
+      { type: "taskState", taskId: "t1", state: "finished" },
+    ]);
+    expect(text(".task-divider")).toBe("Marked done");
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>(".task-divider h2 button")
+        ?.click();
+    });
+    await settle();
+    expect(text(".task-divider")).toContain("0 files changed");
+    expect(text(".task-divider")).toContain("No checks ran");
+    expect(document.querySelector(".task-divider code")).toBeNull();
+    expect(document.querySelectorAll(".task-divider")).toHaveLength(1);
+    expect(document.querySelectorAll("hr.task-start")).toHaveLength(1);
   });
 
   test("T-P2.6-71 g a queued message inside a task gets no divider; the next task gets one", async () => {

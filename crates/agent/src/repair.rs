@@ -2,7 +2,8 @@
 
 use serde_json::{Map, Value};
 use svapna_protocol::{
-    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskRunState, ToolResultOutcome,
+    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskClosedBy, TaskRunState,
+    ToolResultOutcome,
 };
 use svapna_provider::ToolOutcome;
 use svapna_store::{Appended, ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
@@ -377,7 +378,7 @@ fn repair_close(
             gate::answered_fields(&at),
         )?;
     }
-    if pending.by_agent {
+    if pending.by == TaskClosedBy::Agent {
         let unanswered = r.target.tail().unanswered.clone();
         let mut answered = false;
         for (call_id, name) in unanswered {
@@ -409,14 +410,14 @@ fn repair_close(
         }
     }
     r.task_state(&pending.task_id, pending.state, None)?;
-    if !pending.by_agent && !pending.note_stored {
+    if pending.by == TaskClosedBy::User && !pending.note_stored {
         r.put(
             crate::task::user_action_note(&pending.task_id, pending.state),
             Map::new(),
         )?;
     }
     // CH3: a crash between `taskFinished` and the handoff note; the note is added once.
-    if pending.by_agent
+    if pending.by == TaskClosedBy::Agent
         && !pending.note_stored
         && !r.target.tail().is_onboarding()
         && let Some(note) = handoff_of(&tasks, pending)

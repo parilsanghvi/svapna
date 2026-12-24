@@ -67,6 +67,9 @@ fn read_records(
     let mut order: Vec<String> = Vec::new();
     let mut last_result: Option<Option<String>> = None;
     for record in tasks {
+        if let Some(base) = super::bring::base_of(record) {
+            last_result = Some(Some(base.to_owned()));
+        }
         let Some(task) = record.get("taskId").and_then(Value::as_str) else {
             continue;
         };

@@ -19,11 +19,11 @@ mod workspace;
 
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
-    Appended, ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
+    Appended, ChatMeta, ChatOrigin, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
     STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE, UserMessageError, title_of,
     user_message_from_wire,
 };
-pub use clock::{Clock, SystemClock, rfc3339_utc};
+pub use clock::{Clock, SystemClock, parse_rfc3339, rfc3339_utc};
 pub use config::{
     BUDGET_TOKENS_RANGE, Config, ConfigValue, ConfigWarning, ContextBudgets,
     DEFAULT_LAYER1_RETRIES, DEFAULT_RESUME_AFTER_RESTART, DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
@@ -32,8 +32,8 @@ pub use config::{
 };
 pub use error::StoreError;
 pub use fsx::{
-    RETRY_WINDOW, read_whole_file, read_whole_file_capped, remove_entry, remove_whole_file,
-    rename_entry, write_file_whole,
+    FsError, Op, RETRY_WINDOW, is_temp_name, read_whole_file, read_whole_file_capped, remove_entry,
+    remove_whole_file, rename_entry, retry, temp_path, write_file_whole,
 };
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
 pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
