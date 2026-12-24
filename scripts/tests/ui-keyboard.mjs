@@ -51,16 +51,16 @@ export function installWalk() {
     return true;
   };
   // Edge makes a scrolling box a stop when nothing in it can take the focus.
+  const scrollsAlone = (el) =>
+    el !== document.body &&
+    el !== document.documentElement &&
+    scrolls(el) &&
+    shown(el) &&
+    ![...el.querySelectorAll("*")].some(
+      (e) => e.tabIndex >= 0 && !e.matches(":disabled") && shown(e),
+    );
   const isStop = (el) =>
-    plainStop(el) ||
-    (!el.hasAttribute("tabindex") &&
-      el !== document.body &&
-      el !== document.documentElement &&
-      scrolls(el) &&
-      shown(el) &&
-      ![...el.querySelectorAll("*")].some(
-        (e) => e.tabIndex >= 0 && !e.matches(":disabled") && shown(e),
-      ));
+    plainStop(el) || (!el.hasAttribute("tabindex") && scrollsAlone(el));
   const root = () => {
     const modals = [...document.querySelectorAll("dialog:modal")];
     return (
@@ -123,14 +123,23 @@ export function installWalk() {
       ...around,
     ];
   };
+  const outlined = (s) =>
+    s.outlineStyle !== "none" &&
+    parseFloat(s.outlineWidth) >= 1 &&
+    rgb(s.outlineColor)[3] > 0;
+  // What can be seen of the lines round a box: clear ones count as none.
   const edges = (el) => {
     const s = getComputedStyle(el);
+    const border =
+      parseFloat(s.borderTopWidth) > 0 && rgb(s.borderTopColor)[3] > 0;
+    const shadow = (s.boxShadow.match(/[a-z]+\([^)]*\)/g) ?? []).some(
+      (c) => rgb(c)[3] > 0,
+    );
     return [
-      s.borderTopColor,
-      s.borderTopWidth,
-      s.boxShadow,
-      s.outlineStyle,
-    ].join(" ");
+      border ? `${s.borderTopColor} ${s.borderTopWidth}` : "",
+      shadow ? s.boxShadow : "",
+      outlined(s) ? `${s.outlineColor} ${s.outlineWidth}` : "",
+    ].join("|");
   };
   // Every box that cuts off what is drawn outside it, as far as the window.
   const pad = (px) => parseFloat(px) || 0;
@@ -165,31 +174,36 @@ export function installWalk() {
   };
   const cutOff = (el, out) => {
     const r = el.getBoundingClientRect();
+    // Only a control that is itself too big for the box is let off.
     return clips(el).find(([left, top, right, bottom, , free]) => {
-      const wide = r.width + 2 * out > right - left;
-      const high = r.height + 2 * out > bottom - top - free;
+      const wide = r.width > right - left + 0.5;
+      const high = r.height > bottom - top - free + 0.5;
       return (
         (!wide && (r.left - out < left - 0.5 || r.right + out > right + 0.5)) ||
         (!high && (r.top - out < top - 0.5 || r.bottom + out > bottom + 0.5))
       );
     });
   };
-  const ringFault = (el) => {
+  // The first outline that wasn't there before the focus came: the box that has it, and what is wrong with it.
+  const ringOf = (el) => {
     for (const at of carriers(el)) {
       const s = getComputedStyle(at);
-      const width = parseFloat(s.outlineWidth);
-      const colour = rgb(s.outlineColor);
-      if (s.outlineStyle === "none" || width < 1 || colour[3] === 0) {
+      if (!outlined(s) || now.was?.get(at) === edges(at)) {
         continue;
       }
+      const width = parseFloat(s.outlineWidth);
+      const colour = rgb(s.outlineColor);
       const out = parseFloat(s.outlineOffset) + width;
       const ground = behind(out > 0 ? (at.parentElement ?? at) : at);
       const seen = ratio(colour, ground);
       if (seen < 3) {
-        return `a ring of ${seen.toFixed(1)}:1`;
+        return { at, fault: `a ring of ${seen.toFixed(1)}:1` };
       }
       const by = cutOff(at, Math.max(out, 0));
-      return by === undefined ? "" : `its ring is cut off by ${by[4]}`;
+      return {
+        at,
+        fault: by === undefined ? "" : `its ring is cut off by ${by[4]}`,
+      };
     }
     return null;
   };
@@ -221,13 +235,18 @@ export function installWalk() {
     if (!whole) {
       return "is only partly in view";
     }
-    const met = document.elementFromPoint(
-      (left + right) / 2,
-      (top + bottom) / 2,
-    );
-    return met !== null && (el.contains(met) || met.contains(el))
-      ? ""
-      : `is under ${naming(met)}`;
+    // Its middle and the middle of each side, so that nothing covers half of it.
+    const [x, y] = [(left + right) / 2, (top + bottom) / 2];
+    const over = [
+      [x, y],
+      [left + 2, y],
+      [right - 2, y],
+      [x, top + 2],
+      [x, bottom - 2],
+    ]
+      .map(([px, py]) => document.elementFromPoint(px, py))
+      .find((met) => met === null || !(el.contains(met) || met.contains(el)));
+    return over === undefined ? "" : `is under ${naming(over)}`;
   };
   let now;
   const note = (rule, what) => {
@@ -268,6 +287,9 @@ export function installWalk() {
       }
     }
     for (const el of top.querySelectorAll("[tabindex]")) {
+      if (el.tabIndex < 0 && scrollsAlone(el)) {
+        note("tab-order", `${naming(el)} scrolls and can't be reached`);
+      }
       if (el.tabIndex > 0) {
         note("tab-index", `${naming(el)} has a tabindex of ${el.tabIndex}`);
       }
@@ -307,7 +329,7 @@ export function installWalk() {
       }
       now.long = count > LONG[0];
     },
-    // Called after each press: "end" ends the walk, "doubt" asks for a second look once the page has drawn.
+    // Called after each press: "end" ends the walk, "doubt" asks for a second look once the page has drawn, "jump" for the skip after it.
     step(most) {
       settle();
       const el = document.activeElement;
@@ -373,8 +395,10 @@ export function installWalk() {
         }
         now.reached.add(el);
         now.first ??= el;
-        const was = el === due ? (now.plain ?? []) : [];
-        now.changed = was.some(([at, w]) => edges(at) !== w);
+        now.was = el === due && now.plain ? new Map(now.plain) : null;
+        now.changed =
+          now.was !== null &&
+          [...now.was].some(([at, w]) => at.isConnected && edges(at) !== w);
         doubt = !window.walk.judge(false);
       }
       now.last = el;
@@ -383,25 +407,24 @@ export function installWalk() {
         note("tab-trap", `no end after ${most} stops`);
         return "end";
       }
-      if (now.long && now.steps === LONG[1]) {
-        window.walk.jump();
-      }
-      return doubt ? "doubt" : "on";
+      const jump = now.long && now.steps === LONG[1];
+      return `${doubt ? "doubt" : "on"}${jump ? " jump" : ""}`;
     },
     // Whether the control that has the focus is in view with a whole ring; `sure` notes what is wrong.
     judge(sure) {
       const el = document.activeElement;
       const unseen = viewFault(el);
-      const ring = unseen === "" ? ringFault(el) : "";
+      const ring = unseen === "" ? ringOf(el) : { fault: "" };
       if (sure && unseen !== "") {
         note("tab-view", `${naming(el)} ${unseen}`);
-      } else if (sure && ring) {
-        note("tab-ring", `${naming(el)}: ${ring}`);
+      } else if (sure && ring?.fault) {
+        note("tab-ring", `${naming(el)}: ${ring.fault}`);
       }
-      if (ring === null && !now.changed) {
-        now.owed = { el, before: carriers(el).map((at) => [at, edges(at)]) };
+      if (ring === null ? !now.changed : now.was === null && ring.at) {
+        const boxes = ring === null ? carriers(el) : [ring.at];
+        now.owed = { el, before: boxes.map((at) => [at, edges(at)]) };
       }
-      return unseen === "" && !ring;
+      return unseen === "" && !ring?.fault;
     },
     // The next stop just before a press, since a list may have drawn more rows since the last.
     aim() {
@@ -410,21 +433,20 @@ export function installWalk() {
       }
       now.plain = now.due && carriers(now.due).map((at) => [at, edges(at)]);
     },
-    // Skips to the last stops of a long page.
+    // Skips to just before the last stops of a long page, once its first ones are walked.
     jump() {
       const stops = [];
       for (let el = now.last; el !== null; el = after(el, now.top)) {
         stops.push(el);
       }
-      if (stops.length > LONG[2]) {
-        settle();
+      if (stops.length > LONG[2] + 1) {
         now.cut = [
           now.reached.size + LONG[2],
           now.reached.size + stops.length - 1,
         ];
-        now.last = stops.at(-LONG[2]);
+        now.last = stops.at(-LONG[2] - 1);
         now.last.focus();
-        now.reached.add(now.last);
+        settle();
         now.due = after(now.last, now.top);
       }
     },
@@ -492,9 +514,12 @@ export async function tabWalk(page) {
   for (let now = "on"; now !== "end";) {
     await page.keyboard.press("Tab");
     now = await page.evaluate((most) => window.walk.step(most), MOST_STOPS);
-    if (now === "doubt") {
+    if (now.startsWith("doubt")) {
       await drawn(page);
       await page.evaluate(() => window.walk.judge(true));
+    }
+    if (now.endsWith("jump")) {
+      await page.evaluate(() => window.walk.jump());
     }
   }
   return page.evaluate(() => window.walk.end());
