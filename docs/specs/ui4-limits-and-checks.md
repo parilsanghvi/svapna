@@ -76,8 +76,9 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 ### SP7's fix: what made the two slow ones slow
 
 - **SP7a The page hears of a batch once.** The daemon sends a chat's stored events in batches. The store told every part of the page after each event, so a 200-turn chat made them all look thousands of times. Now it tells them once, at the batch's end, also when an event in it fails. The events are applied in the same order as before, and nothing is drawn later than it was: the browser never drew between two events of a batch.
-- **SP7b A new row copies little.** Each new row copied the whole list of where the rows are. The list is now in two parts, and only the small one (64 at most) is copied. Views stay values that never change.
+- **SP7b A new row copies little.** Each new row copied the whole list of where the rows are. The list is now in two parts, and only the small one (64 at most) is copied. Views stay values that never change. It is needed: with SP7a alone, and other work on the PC, the 200-turn chat took 1.6 s, and 0.32 s with both (medians of nine, taken in turn).
 - **SP7c The sidebar draws only what changed.** A click on a chat drew all of the sidebar's groups again. A group is now drawn again only when something it shows has changed.
+- **What is left** of going to a 10-turn chat, on a quiet PC, is about 30 ms of svapna's own script and 30 ms of the browser's layout and painting.
 - **Not changed:** what is on the page, any wording, what the daemon sends, and what is stored.
 - **Found with it and fixed:** a chat always opens at its end. After the reader had scrolled up in one chat, or opened a tool line or a review section, the next chat opened at its beginning.
 
