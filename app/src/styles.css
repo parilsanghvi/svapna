@@ -671,7 +671,7 @@ input[type="checkbox"] {
 }
 
 .statusbar :focus-visible,
-:is(pre, .md-table, .memory-pick):focus-visible {
+:is(pre, .md-table, .memory-pick, .settings-scroll):focus-visible {
   outline-offset: -2px;
 }
 
@@ -1755,6 +1755,15 @@ input[type="checkbox"] {
   margin-bottom: var(--space-2);
 }
 
+/* The whole box fits above the pinned buttons, so Tab can show it. The height can't depend on the pinning, which depends on it. */
+.ask-card .ask-block {
+  max-height: min(var(--pre-max-height), max(4lh, 100cqh - 11rem));
+}
+
+.ask-card:has(> .ask-foot.pinned) .ask-block {
+  scroll-margin-bottom: 7rem;
+}
+
 .ask-foot.pinned {
   position: sticky;
   bottom: var(--space-2);
@@ -2024,6 +2033,7 @@ hr.task-start {
   padding-left: 1.5em;
   max-height: min(50vh, max(6rem, 100vh - 26rem));
   overflow-y: auto;
+  scroll-margin-bottom: 3.5rem;
 }
 
 .held-changes li + li {
@@ -3124,13 +3134,12 @@ hr.task-start {
   .memory-top {
     display: block;
     flex: none;
-    padding: var(--space-1) 0;
     border-bottom: 1px solid var(--border);
   }
 
   .memory-strip,
   .memory-strip.memory-when {
-    padding: 0 var(--space-4);
+    padding: var(--space-1) var(--space-4);
     border-bottom: none;
   }
 
