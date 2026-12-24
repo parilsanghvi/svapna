@@ -257,6 +257,51 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 
 **EL-T28 The move to `e2e-lib.ps1`.** Expect: `p1.6-e2e.ps1` keeps its cases, ids and results, and holds no second copy of a helper. A static look; the run itself is on demand.
 
+## On GitHub, every day (EL16)
+
+Added 25 Dec 2026, from [end-look.md](end-look.md), "Daily on GitHub (EL16)". The end of the job named `ci` is T-P1.0-422's.
+
+**EL-T40 When the job `look` runs, and with what.** Static, on `.github/workflows/ci.yml`; its `if` is evaluated for every row.
+
+| Run | The gate | `look` |
+|---|---|---|
+| pull request | not run | doesn't run |
+| the daily full run | says run, or couldn't tell | runs |
+| the daily full run | says skip: `main` passed already | doesn't run |
+| the daily full run | failed | doesn't run; the machines don't either, so `ci` fails |
+| the advisory run | not run | doesn't run |
+| a manual run, on any branch | not run | runs |
+| any run that was cancelled | any | doesn't run |
+
+- In every row it runs exactly when machine 1 runs its full step, so no full run goes without a look.
+- It needs only the gate, runs on the machines' image, has a time limit of at most 60 minutes, sets no permissions, reads no secret and no token, and has no cache step. Its checkout keeps no credentials.
+- Its actions are the same commits as in the other jobs (their rows in `docs/versions.md` are T-P1.0-44's), its Node is the machines' Node, and `tauri-driver` is the version of its row in `docs/versions.md`, built with `--locked`.
+- Its last command, run with `powershell` replaced by a stub, starts `scripts\tests\end-look.ps1` once, with `-AllPlants`, without `-Only` or a short form of it, without `-Judge`, and with the driver that EL-T41's step chose. The step's exit code is the script's: 0 and 1 are both tried. No step of the job has a condition but the one that keeps the pictures, and none continues on an error.
+- Negative samples, each must fail: a look on pull requests; on the advisory run; on a skipped day; after a failed gate; not on a manual run; no time limit; permissions of its own; a secret; a cache; another commit of an action; another `tauri-driver`; no `--locked`; `-Only E1`; `-O E1`; no `-AllPlants`; `-AllPlants:$false`; an exit code that is always 0; a condition on the look's step.
+
+**EL-T41 The driver is Microsoft's and fits (EL16).** The step's own script runs with every command that reads the machine or the network replaced by a stub.
+
+| WebView2 | The machine's driver | Signature | Expect |
+|---|---|---|---|
+| 159.0.4402.78 | the same version | valid, Microsoft Corporation | that one is used; nothing is downloaded |
+| 159.0.4402.78 | another version, or none | valid, Microsoft Corporation | one download, `https://msedgedriver.microsoft.com/159.0.4402.78/edgedriver_win64.zip`; the downloaded one is used |
+| 159.0.4402.78 | the same version | not signed; changed after signing; valid, but of another company; of a company whose name only starts with `Microsoft Corporation`; `Microsoft Corporation` as the certificate's name only | the step fails and names no driver |
+| 159.0.4402.78 | none | each of the same | the step fails and names no driver |
+| empty; `latest`; `159.0.4402.78/x` | none | valid, Microsoft Corporation | the step fails before any download |
+| 159.0.4402.78 | none, and the download fails | valid, Microsoft Corporation | the step fails and names no driver |
+
+- The file whose signature was read is the file that is used. No other step of the job downloads anything by itself or names a driver but by `LOOK_DRIVER`.
+- Negative samples: no signature check; only `Valid`; only the company; the check before the download; another address; plain `http`; a fixed version. Each fails.
+
+**EL-T42 No script writes under HKLM (EL16).** Static. Every PowerShell file under `scripts/` is read as code, so a path in a variable, a loop, a parameter of the file's own function or a pipeline counts. Any other file under `scripts/` may not name HKLM at all.
+
+- A write is: a cmdlet or alias that makes, sets, copies, moves or removes an item or a value; `reg` with anything but `query`, `export` or `compare`, also when a variable names it and the command says `add` or `delete`; a `cmd`, `powershell`, `Start-Process` or `Invoke-Expression` that is given such a path; the writing calls of .NET's registry classes; a drive or a location set there; a variable set for the whole machine (`setx /M`, .NET's `Machine`).
+- Reads pass: `Get-ItemProperty`, `Test-Path`, `reg query`, .NET's `GetValue`, and a write under HKCU beside them.
+- In the workflows one step writes there, in `look`: the value `svapna-app.exe` with `--remote-debugging-port=0` under `SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments`, and nothing else.
+- That step's guard stands before its first write. Run alone, it lets `github-hosted` through and stops with an error for `self-hosted`, for another word and for no value.
+- Negative samples: each kind of write above; the policy in a script under `scripts/`; the workflow's step without its guard, with the guard after the write, with a guard that only prints, and a second write in another job.
+- Not seen: a path put together from pieces, or handed out by a function. A reviewer looks at those.
+
 ## The real model, with no key and no network (EL12 to EL15)
 
 The live mode's counting and saving are tested with a fake sender in the place of the network, a made-up key `CANARY`, a spend list in a temp folder and a clock the test sets. Prices are typed in the test: $1.50 in, $0.075 cached, $7.50 out for 1M tokens (`docs/versions.md`).
