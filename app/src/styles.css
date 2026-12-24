@@ -2378,13 +2378,18 @@ hr.task-start {
 }
 
 .memory .memory-failed {
-  margin: 0;
+  margin: 0 0 var(--space-1);
 }
 
 .memory-found {
   display: grid;
   justify-items: start;
   gap: var(--space-1);
+}
+
+.memory-found > .copy {
+  margin: 0;
+  padding-inline: 0;
 }
 
 .memory .save-bar-inner {
