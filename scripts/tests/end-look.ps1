@@ -133,7 +133,8 @@ $plantJs = @{
     P2line = 'find("files clash with files in")[0]?.remove();'
     P2 = 'document.querySelector(".clash")?.remove();'
     P3 = 'find("greeting.txt holds one word and a line break")[0]?.closest(".row").remove();'
-    P4 = 'document.querySelector(".clash").style.transform = `translateY(${2 * innerHeight}px)`;'
+    # Clipped in its row: else a chat that keeps to its end scrolls down to the lines and shows them again.
+    P4 = 'const c = document.querySelector(".clash"); c.closest(".row-slot").style.overflow = "clip"; c.style.transform = `translateY(${2 * innerHeight}px)`;'
 }
 
 function Set-Plant($Run, [string]$Plant) { Exec $Run "$lookJs $($plantJs[$Plant]) return true;" | Out-Null }
