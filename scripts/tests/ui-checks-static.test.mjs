@@ -335,11 +335,14 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
         .filter(([, i], n) => i < at[n][1])
         .map(([name], n) => `${name} comes before ${at[n][0]}`),
       ...(/^[^}]*\n {4}exit 1\n\}/.test(stop) ? [] : ["Stop-Ci passes"]),
-      ...(/if \(\$code -ne 0\) \{[^}]*Stop-Ci /.test(
+      ...(/if \(\$code -ne 0\) \{(?:(?!\n {4}\})[\s\S])*\n {8}Stop-Ci /.test(
         invoke.slice(0, invoke.indexOf("\n}\n")),
       )
         ? []
         : ["a failed step doesn't stop the run"]),
+      ...(/if \(Select-Step \$plan 'ui'[\s\S]*?\n\}\n/.exec(ci)?.[0].includes("-KeepGoing")
+        ? ["the browser checks keep going after a failure"]
+        : []),
     ];
   };
   const step = /if \(Select-Step \$plan 'ui'[\s\S]*?\n\}\n/.exec(readRepo(CI));
@@ -352,7 +355,7 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
   holds(rule, [
     [
       "a step before the go-ahead",
-      moved("if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT)"),
+      moved("if ($Mode -eq 'full' -and $Machine -le 1 -and $env:GITHUB_OUTPUT)"),
       /comes before/,
     ],
     [
@@ -368,6 +371,24 @@ test("U4-45 the step comes after the caches' go-ahead and stops the run", () => 
         "    Write-Summary\n    exit 0\n}",
       ),
       /Stop-Ci passes/,
+    ],
+    [
+      "a failed step that keeps going",
+      plant(
+        CI,
+        "        Stop-Ci \"step failed (exit code $code): $Name\"",
+        "        Write-Host \"step failed (exit code $code): $Name\"",
+      ),
+      /a failed step doesn't stop the run/,
+    ],
+    [
+      "the browser checks keep going (C24.27 is for test binaries only)",
+      plant(
+        CI,
+        "Invoke-Step 'browser checks (UI-4)' {",
+        "Invoke-Step 'browser checks (UI-4)' -KeepGoing {",
+      ),
+      /keep going after a failure/,
     ],
   ]);
 });

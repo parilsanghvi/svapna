@@ -1,10 +1,12 @@
 # svapna's single CI entry point (P1.0 M9, M9a, M9b, C14, C17, C24); steps, modes and usage are in docs/ci.md.
 [CmdletBinding()]
 param(
-    [ValidateSet('full', 'changed', 'advisories', 'hook', 'launcher')][string]$Mode = 'full',
+    [ValidateSet('full', 'changed', 'advisories', 'hook', 'launcher', 'select')][string]$Mode = 'full',
     [string]$Base = '',
     [string]$Head = '',
-    [ValidateSet('debug', 'release')][string]$AppBuild = 'release'
+    [ValidateSet('debug', 'release')][string]$AppBuild = 'release',
+    [int]$Machine = 0,
+    [int]$Machines = 0
 )
 
 Set-StrictMode -Version Latest
@@ -18,7 +20,8 @@ $readmeHint = 'See "Building svapna" in README.md for the setup steps.'
 # Job summary state (C24.5). Each step that ran or was skipped is logged.
 $script:stepLog = New-Object System.Collections.Generic.List[object]
 $script:stepWhy = ''
-$script:summary = @{ Mode = $Mode; Base = ''; BaseWhy = ''; FailClosed = ''; Records = @(); Result = '' }
+$script:lastStepFailed = $false
+$script:summary = @{ Mode = $Mode; Base = ''; BaseWhy = ''; FailClosed = ''; Machine = ''; Records = @(); Result = '' }
 $script:cargoTargetDir = $null
 
 function Add-StepLog([string]$Name, [string]$Status, $Seconds, [string]$Why) {
@@ -36,15 +39,17 @@ function Write-Summary {
         $md = New-Object System.Text.StringBuilder
         [void]$md.AppendLine('## svapna CI')
         [void]$md.AppendLine('')
-        if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook') {
+        if ($s.Mode -eq 'changed' -or $s.Mode -eq 'hook' -or $s.Mode -eq 'select') {
             [void]$md.AppendLine("- **Mode:** changed files against ``$($s.Base)``")
             if ($s.BaseWhy) { [void]$md.AppendLine("- **Base:** $(ConvertTo-MdCell $s.BaseWhy)") }
         }
         elseif ($s.Mode -eq 'launcher') { [void]$md.AppendLine("- **Mode:** launcher install tests (LA2 to LA5), launcher files against ``$($s.Base)``") }
         elseif ($s.Mode -eq 'advisories') { [void]$md.AppendLine('- **Mode:** advisories only (pnpm audit and the cargo-deny advisory check); every other check was skipped') }
         else { [void]$md.AppendLine('- **Mode:** full (every check)') }
+        if ($s.Mode -eq 'select') { [void]$md.AppendLine('- **Selection only:** this step works out the selection and this machine''s share, and runs no check (C24.27)') }
+        if ($s.Machine) { [void]$md.AppendLine("- **Machine:** $(ConvertTo-MdCell $s.Machine)") }
         if ($s.FailClosed) { [void]$md.AppendLine("- **Fail closed:** $(ConvertTo-MdCell $s.FailClosed), so every check runs") }
-        [void]$md.AppendLine("- **App build:** $AppBuild")
+        if ($s.Mode -ne 'select') { [void]$md.AppendLine("- **App build:** $(if ($Machine -gt 1) { 'none (machine 1 builds the app, C24.27)' } else { $AppBuild })") }
         [void]$md.AppendLine("- **Result:** $(ConvertTo-MdCell $s.Result)")
         $records = @($s.Records)
         $github = @($records | Where-Object { $_.Path -cmatch '^\.github/' })
@@ -98,8 +103,8 @@ function Stop-Ci([string]$Message) {
 
 # Windows PowerShell 5.1 drops a bare -- before it reaches a native tool, so the steps below pass it quoted as '--'.
 
-# Native tools report failure through $LASTEXITCODE; their stderr is never a failure itself.
-function Invoke-Step([string]$Name, [scriptblock]$Command) {
+# Native tools report failure through $LASTEXITCODE; their stderr is never a failure itself. -KeepGoing records a failure in $script:lastStepFailed instead of stopping.
+function Invoke-Step([string]$Name, [scriptblock]$Command, [switch]$KeepGoing) {
     Write-Host ''
     Write-Host "==> $Name"
     $why = $script:stepWhy
@@ -115,8 +120,14 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     if ($code -eq 0 -and @($global:Error | Select-Object -First ([Math]::Max(0, $global:Error.Count - $errorsBefore)) | Where-Object { $_.Exception -is [System.Management.Automation.CommandNotFoundException] }).Count -gt 0) { $code = 1 }
     $ErrorActionPreference = 'Stop'
     $seconds = $clock.Elapsed.TotalSeconds
+    $script:lastStepFailed = $false
     if ($code -ne 0) {
         Add-StepLog $Name 'failed' $seconds $why
+        if ($KeepGoing) {
+            $script:lastStepFailed = $true
+            Write-Host ('    failed (exit code {0}, {1:N1} s); the other binaries still run' -f $code, $seconds)
+            return
+        }
         Stop-Ci "step failed (exit code $code): $Name"
     }
     Add-StepLog $Name 'ran' $seconds $why
@@ -198,6 +209,9 @@ function Get-PathClass([string]$Path) {
     if ($Path -cmatch '^app/' -and $Path -match '\.(ico|png|svg|jpg|jpeg|webp|gif)$') { return 'assets' }
     if ($Path -cmatch '^(crates|app/src-tauri)/') { return 'Rust' }
     if ($Path -cmatch '^app/') { return 'frontend' }
+    # C24.26: the judge's evaluation data, and the root .gitignore, which selects no Rust test.
+    if ($Path -cmatch '^evals/judge/') { return 'judge' }
+    if ($Path -ceq '.gitignore') { return 'gitignore' }
     return 'unclassified'
 }
 
@@ -601,11 +615,43 @@ function Get-RealBase([string]$BaseSha, [string]$HeadSha, [string[]]$Parents) {
     return @{ Sha = $p[0]; Why = "HEAD^1: HEAD is GitHub's merge of the pull request head $(& $short $HeadSha) into $(& $short $p[0]), the base it was merged with (C24.17)" }
 }
 
-# C24.18, C24.21, C24.22: problems with the helper and scanner lists, the ts-rs exports and the daily tests' files, from $Sources (repo-relative .rs path -> text).
-function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners, $Daily = @{}) {
+# C24.18, C24.21, C24.22, C24.26, C24.27: problems with the helper, scanner and static-scan lists, the heavy targets' static modules, the ts-rs exports, the daily tests' files and the test times' keys, from $Sources (repo-relative .rs path -> text); $Times $null skips the times.
+function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners, $Daily = @{}, $Scans = @{}, [string[]]$Heavy = @(), $Times = $null) {
     $problems = New-Object System.Collections.Generic.List[string]
     $testsOf = @{}
-    foreach ($c in @($Crates)) { $testsOf[$c.Name] = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
+    $targetsOf = @{}
+    foreach ($c in @($Crates)) {
+        $testsOf[$c.Name] = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name })
+        # C24.27: a time key names a target cargo test runs: a library, binary or integration test target.
+        $targetsOf[$c.Name] = @(Get-TestableTargets $c | ForEach-Object { $_.Name })
+    }
+    foreach ($pair in @($Scans.Keys | Sort-Object)) {
+        $crate, $target = $pair -split '/', 2
+        if (@($Heavy) -cnotcontains $crate) { $problems.Add("the static scan list names $pair, whose crate is not heavy (C24.26)") }
+        if (-not $testsOf.ContainsKey($crate) -or $testsOf[$crate] -cnotcontains $target) { $problems.Add("the static scan list names $pair, which is no test target (C24.26)") }
+    }
+    foreach ($c in @($Crates | Where-Object { @($Heavy) -ccontains $_.Name })) {
+        $prefix = "$($c.Dir)tests/"
+        foreach ($path in @($Sources.Keys | Where-Object { $_.StartsWith($prefix, [System.StringComparison]::Ordinal) } | Sort-Object)) {
+            $text = [string]$Sources[$path]
+            $rest = $path.Substring($prefix.Length)
+            $target = if ($rest.Contains('/')) { $rest.Substring(0, $rest.IndexOf('/')) } else { $rest -replace '\.rs$', '' }
+            foreach ($m in [regex]::Matches($text, '(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*[;{]')) {
+                $name = $m.Groups[1].Value
+                if ($name -cnotmatch 'static') { continue }
+                $pair = "$($c.Name)/$target"
+                $listed = @()
+                if ($Scans.ContainsKey($pair)) { $listed = @($Scans[$pair] | Where-Object { ([string]$_ -split '::')[-1] -ceq $name }) }
+                if ($listed.Count -eq 0) { $problems.Add("${path} declares the module $name in the heavy target $pair, which the static scan list in scripts/ci.ps1 does not name (C24.26)") }
+            }
+        }
+    }
+    if ($null -ne $Times) {
+        foreach ($key in @($Times.Keys | Sort-Object)) {
+            $crate, $target = ([string]$key) -split '/', 2
+            if (-not $targetsOf.ContainsKey($crate) -or $targetsOf[$crate] -cnotcontains $target) { $problems.Add("scripts/ci-test-times.json names $key, which is no test target (C24.27)") }
+        }
+    }
     foreach ($crate in @($Helpers.Keys | Sort-Object)) {
         foreach ($t in @($Helpers[$crate])) { if (-not $testsOf.ContainsKey($crate) -or $testsOf[$crate] -cnotcontains $t) { $problems.Add("the helper list names $crate/$t, which is no test target") } }
     }
@@ -645,10 +691,15 @@ function Test-TestMapRules {
         $full = Join-Path $root $p
         if (Test-Path -LiteralPath $full -PathType Leaf) { $sources[$p] = [System.IO.File]::ReadAllText($full) }
     }
-    $problems = @(Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets $dailyTests)
+    $times = $null
+    $timesError = ''
+    try { $times = Read-TestTimes (Join-Path $root 'scripts/ci-test-times.json') }
+    catch { $timesError = "scripts/ci-test-times.json cannot be read: $($_.Exception.Message) (C24.27)" }
+    $problems = @(Get-TestMapRuleProblems $all $sources $helperTargets $scannerTargets $dailyTests $staticScans $heavyCrates $times)
+    if ($timesError) { $problems += $timesError }
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "  $_" }
-        Stop-Ci 'the test-map rules failed (C24.18, C24.21, C24.22).'
+        Stop-Ci 'the test-map rules failed (C24.18, C24.21, C24.22, C24.26, C24.27).'
     }
     Write-Host "test-map rules: OK ($($sources.Count) Rust files)."
 }
@@ -905,12 +956,13 @@ function Resolve-TestFile([string]$Path, [string]$Status, $Crate, $Map) {
     return @{ Crates = @(); Pairs = @($hits | ForEach-Object { "$($_.Crate)/$($_.Target)" } | Sort-Object -Unique); Why = 'test file' }
 }
 
-# A value is the first file that needs the group (for the summary), or $null; $Map is Get-TestFileMap's result and $Deps @{ Lock = Get-LockAffected's result; RootManifestMembersOnly }, either $null to fall back to whole crates and running everything.
-function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
-    $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null
-        Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null; TestAll = $null; TestCrates = @(); TestPairs = @(); Devtools = $null; App = $null; Lint = $null }
+# A value is the first file that needs the group (for the summary), or $null; $Map is Get-TestFileMap's result and $Deps @{ Lock = Get-LockAffected's result; RootManifestMembersOnly }, either $null to fall back to whole crates and running everything; $Heavy names the heavy crates (C24.26).
+function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]]$Heavy = @()) {
+    $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null; Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null
+        TestAll = $null; ClippyCrates = @(); TestScopes = @{}; TestPairs = @(); StaticScans = $null; Judge = $null; Devtools = $null; App = $null; Lint = $null }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
+    $whole = @()
     $pairs = @()
     $scanners = if ($null -ne $Map) { $Map['Scanners'] } else { $null }
     foreach ($r in @($Records)) {
@@ -922,6 +974,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
         # C24.3a: the lint policy and static checks read source as text.
         if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
+        # C24.26, Q67: any other changed .rs file anywhere in the repo, deleted ones included, runs the static scans of the heavy targets.
+        if ($p -cmatch '\.rs$') { & $want 'StaticScans' "Rust file change: $p" }
         # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the daily full run covers them.
         $scan = @(Get-ScannerPairs $p $scanners)
         if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
@@ -940,13 +994,36 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
                 if ($null -eq $Crates) { & $want 'TestAll' 'cargo metadata failed, so every crate is tested' }
                 else {
                     $c = Find-Crate $p $Crates
+                    $rel = if ($null -ne $c) { $p.Substring($c.Dir.Length) } else { '' }
                     if ($null -eq $c) { & $want 'TestAll' "Rust-class file outside every workspace crate: $p" }
-                    elseif ($null -ne $Map -and (Test-TestFilePath $p $c)) {
-                        $t = Resolve-TestFile $p $r.Status $c $Map
+                    elseif (Test-TestFilePath $p $c) {
+                        # C24.26: the fail-closed cases of C24.18 select every target of their crate, heavy or not.
+                        $t = if ($null -ne $Map) { Resolve-TestFile $p $r.Status $c $Map } else { @{ Crates = @($c.Name); Pairs = @() } }
                         $direct += @($t.Crates)
+                        $whole += @($t.Crates)
                         $pairs += @($t.Pairs)
                     }
-                    else { $direct += $c.Name }
+                    elseif ($rel -cmatch '^tests/') {
+                        # C24.26, Q66: other files under tests/<name>/, <name> an integration target's name matched case-sensitively, select that target; anywhere else under tests/ every target of the crate.
+                        $own = $null
+                        if ($rel -cmatch '^tests/([^/]+)/') {
+                            $folder = $Matches[1]
+                            $own = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' -and $_.Name -ceq $folder }) | Select-Object -First 1
+                        }
+                        # Q65: one in a helper's folder follows the helper rule of C24.18: its crate counts as changed and runs every target.
+                        $helperMap = if ($null -ne $Map -and $null -ne $Map['Helpers']) { $Map['Helpers'] } else { @{} }
+                        if ($null -ne $own -and $helperMap.ContainsKey($c.Name) -and @($helperMap[$c.Name]) -ccontains $own.Name) {
+                            $direct += $c.Name
+                            $whole += $c.Name
+                        }
+                        elseif ($null -ne $own) { $pairs += "$($c.Name)/$($own.Name)" }
+                        else { $whole += $c.Name }
+                    }
+                    else {
+                        $direct += $c.Name
+                        # C24.26 (Paril, 24 Dec): a member whose own Cargo.toml changed runs all its targets.
+                        if ($rel -ceq 'Cargo.toml') { $whole += $c.Name }
+                    }
                 }
             }
             'frontend' {
@@ -959,7 +1036,16 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
                 if ($p -cmatch '^scripts/(package\.json|pnpm-lock\.yaml)$') { & $want 'NpmDeps' "dependency change: $p" }
                 if ($p -ceq 'scripts/check-fixtures.ps1') { & $want 'Fixtures' "fixture check change: $p" }
                 if ($p -ceq 'scripts/gen-types.ps1') { & $want 'Types' "type generator change: $p" }
+                # Q72: the test-map rules check the time table.
+                if ($p -ceq 'scripts/ci-test-times.json') { & $want 'Lint' "test time table change: $p" }
             }
+            # C24.26: the judge results check and every svapna-judge-eval target.
+            'judge' {
+                & $want 'Judge' "judge evaluation data change: $p"
+                if ($null -eq $Crates) { & $want 'TestAll' 'cargo metadata failed, so every crate is tested' }
+                else { $whole += 'svapna-judge-eval' }
+            }
+            'gitignore' { }
             # C24.19: cargo deny and the lint and purity checks always; tests only for the members the change reaches.
             'dependencies' {
                 & $want 'CargoDeps' "dependency change: $p"
@@ -973,6 +1059,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
                     elseif ($lockCrates.Count -gt 0) {
                         & $want 'Rust' "Cargo.lock changes what $($lockCrates -join ', ') build$(if ($lockCrates.Count -eq 1) { 's' }) with"
                         $direct += $lockCrates
+                        # C24.26 (Paril, 24 Dec): a dependency update can break code nobody edited.
+                        $whole += $lockCrates
                         if ($null -eq $Crates) { & $want 'TestAll' 'cargo metadata failed, so every crate is tested' }
                         else {
                             $users = @(Get-WithDependents @('svapna-protocol') $Crates)
@@ -992,14 +1080,20 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null) {
         & $want 'App' $s.TestAll
         return $s
     }
-    if ($direct.Count -gt 0) {
-        $names = @($direct | Sort-Object -Unique)
-        $s.TestCrates = @(Get-WithDependents $names $Crates)
+    $names = @($direct | Sort-Object -Unique)
+    if ($names.Count -gt 0) {
+        $s.ClippyCrates = @(Get-WithDependents $names $Crates)
         # C24.2a: the devtools clippy pass and the debug app build run only for the crates they build.
-        if ($s.TestCrates -ccontains 'svapna-provider') { & $want 'Devtools' "svapna-provider is changed or depends on a changed crate ($($names -join ', '))" }
+        if ($s.ClippyCrates -ccontains 'svapna-provider') { & $want 'Devtools' "svapna-provider is changed or depends on a changed crate ($($names -join ', '))" }
         if (@(Get-WithDependents $names $Crates 'NormalDeps') -ccontains 'svapna-app') { & $want 'App' "svapna-app is changed or depends on a changed crate through normal or build dependencies ($($names -join ', '))" }
     }
-    $s.TestPairs = @($pairs | Sort-Object -Unique | Where-Object { $s.TestCrates -cnotcontains ($_ -split '/', 2)[0] })
+    # C24.26: 'all' runs every target of the crate, 'unit' its library and binary targets only.
+    foreach ($n in @($s.ClippyCrates)) {
+        $s.TestScopes[$n] = if (($names -ccontains $n) -and (@($Heavy) -cnotcontains $n)) { 'all' } else { 'unit' }
+    }
+    foreach ($n in @($whole | Sort-Object -Unique)) { $s.TestScopes[$n] = 'all' }
+    $s.TestPairs = @($pairs | Sort-Object -Unique)
+    if ($s.TestScopes.ContainsKey('svapna-provider')) { & $want 'Devtools' 'every svapna-provider target is selected' }
     # C24.18: a2_devtools compiles only with the devtools feature.
     $provider = @($s.TestPairs | Where-Object { $_.StartsWith('svapna-provider/', [System.StringComparison]::Ordinal) })
     if ($provider.Count -gt 0) { & $want 'Devtools' "the test target $($provider[0]) is selected" }
@@ -1029,6 +1123,8 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'frontend' @($a, (& $g 'Frontend')) 'no frontend change (other than formatting only)'
     & $pick 'fmt' @($a, (& $g 'Rust'), (& $g 'Fmt')) 'no Rust change'
     & $pick 'rust' @($a, (& $g 'Rust')) 'no Rust change (other than formatting or comments only)'
+    & $pick 'judge' @($a, (& $g 'Rust'), (& $g 'Judge')) 'no Rust change (other than formatting or comments only) and no change under evals/judge/'
+    & $pick 'tests' @($a, (& $g 'Rust'), (& $g 'Judge'), (& $g 'StaticScans')) 'no Rust change (other than formatting or comments only) and no change under evals/judge/'
     & $pick 'types' @($a, (& $g 'Types')) 'no change under crates/protocol/ or app/src/generated/'
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
     if ($Mode -eq 'hook') { $plan['app'] = @{ Run = $false; Why = 'hook mode: no app build, CI builds it' } }
@@ -1037,27 +1133,34 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'devtools' @($a, (& $g 'Devtools')) 'svapna-provider is not changed and depends on no changed crate'
     # UI-4 BC1: not when changed mode fails closed, which would run it on a pull request.
     $plan['ui'] = @{ Run = ($Mode -eq 'full'); Why = 'the browser checks run in full mode only (UI-4 BC1)' }
-    # Both lists empty means the whole workspace; testPairs holds 'crate/target' pairs the test-file map selects (C24.18).
-    $plan['testCrates'] = @()
+    # C24.26: testScopes maps a crate to 'all' or 'unit', testPairs holds 'crate/target' pairs, testScans whether the static scans run; all three empty means the whole workspace.
+    $plan['testScopes'] = @{}
     $plan['testPairs'] = @()
-    $plan['testWhy'] = $plan['rust'].Why
-    if ($plan['rust'].Run -and -not $FullWhy -and -not $a) {
+    $plan['testScans'] = $false
+    $plan['clippyCrates'] = @()
+    $plan['testWhy'] = $plan['tests'].Why
+    if ($plan['tests'].Run -and -not $FullWhy -and -not $a) {
         $testAll = & $g 'TestAll'
-        $crateSel = @(& $g 'TestCrates' | Where-Object { $_ })
+        $scopes = & $g 'TestScopes'
+        if ($null -eq $scopes) { $scopes = @{} }
         $pairSel = @(& $g 'TestPairs' | Where-Object { $_ })
-        if ($testAll) { $plan['testWhy'] = "$($plan['rust'].Why); whole workspace: $testAll" }
-        elseif ($crateSel.Count -gt 0 -or $pairSel.Count -gt 0) {
-            $plan['testCrates'] = $crateSel
+        $scans = & $g 'StaticScans'
+        $plan['clippyCrates'] = @(& $g 'ClippyCrates' | Where-Object { $_ })
+        if ($testAll) { $plan['testWhy'] = "$($plan['tests'].Why); whole workspace: $testAll" }
+        elseif ($scopes.Count -gt 0 -or $pairSel.Count -gt 0 -or $scans) {
+            $plan['testScopes'] = $scopes
             $plan['testPairs'] = $pairSel
+            $plan['testScans'] = [bool]$scans
             $parts = @()
-            if ($crateSel.Count -gt 0) { $parts += 'changed crates and their dependents (cargo metadata)' }
+            if ($scopes.Count -gt 0) { $parts += 'changed crates, all targets of light ones and library and binary targets of heavy ones and of dependents (C24.26)' }
             if ($pairSel.Count -gt 0) { $parts += "test targets the test-file map selects: $($pairSel -join ', ')" }
-            $plan['testWhy'] = "$($plan['rust'].Why); $($parts -join '; ')"
+            if ($scans) { $parts += 'the static scans of the heavy targets' }
+            $plan['testWhy'] = "$($plan['tests'].Why); $($parts -join '; ')"
         }
     }
     # M9b: the Tauri crate needs app/dist before any cargo build.
     if ($plan['frontend'].Run) { $plan['vite'] = $plan['frontend'] }
-    elseif ($plan['rust'].Run -or $plan['app'].Run) { $plan['vite'] = @{ Run = $true; Why = 'prerequisite: the Tauri crate needs app/dist before Rust compiles (M9b)' } }
+    elseif ($plan['rust'].Run -or $plan['app'].Run -or ($Mode -ne 'hook' -and ($plan['tests'].Run -or $plan['judge'].Run))) { $plan['vite'] = @{ Run = $true; Why = 'prerequisite: the Tauri crate needs app/dist before Rust compiles (M9b)' } }
     else { $plan['vite'] = @{ Run = $false; Why = 'no frontend change and nothing that compiles Rust' } }
     if ($Mode -eq 'hook') {
         $plan['pnpm'] = @{ Run = $false; Why = 'hook mode: uses the installed app/node_modules' }
@@ -1071,15 +1174,31 @@ function Get-Plan($Sel, [string]$FullWhy) {
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
-    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'devtools', 'types', 'app', 'ui')) {
+    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'judge', 'tests', 'devtools', 'types', 'app', 'ui')) {
         $plan[$k] = @{ Run = $false; Why = $why }
     }
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
     $plan['deny'] = @{ Run = $true; Why = 'advisories mode: new RustSec advisories surface without a diff' }
-    $plan['testCrates'] = @()
+    $plan['testScopes'] = @{}
     $plan['testPairs'] = @()
+    $plan['testScans'] = $false
+    $plan['clippyCrates'] = @()
     $plan['testWhy'] = $why
     return $plan
+}
+
+# C24.27: a machine after the first runs only its share of the tests, with the npm install and vite build its test build needs.
+function Set-MachinePlan($Plan) {
+    $why = "machine 1 runs it (machine $Machine of $Machines, C24.27)"
+    foreach ($k in @('lint', 'fixtures', 'static', 'npm', 'audit', 'licences', 'prettier', 'frontend', 'fmt', 'rust', 'judge', 'devtools', 'types', 'deny', 'app', 'ui')) { $Plan[$k] = @{ Run = $false; Why = $why } }
+    if ($Plan['tests'].Run) {
+        $Plan['pnpm'] = @{ Run = $true; Why = 'prerequisite: vite build needs app/node_modules (C24.27)' }
+        $Plan['vite'] = @{ Run = $true; Why = 'prerequisite: the Tauri crate needs app/dist before Rust compiles (M9b)' }
+    }
+    else {
+        $Plan['pnpm'] = @{ Run = $false; Why = $why }
+        $Plan['vite'] = @{ Run = $false; Why = $why }
+    }
 }
 
 # Logs a skipped step and returns $false, or sets the reason Invoke-Step logs and returns $true.
@@ -1092,13 +1211,25 @@ function Select-Step($Plan, [string]$Key, [string]$Label) {
     return $false
 }
 
-# ------------------------------------------------------- test runs (C24.12)
+# ------------------------------------------------------- test runs (C24.20, C24.26, C24.27)
 
-# C24.12: test targets that run daily, by crate, and the paths whose change brings them back in changed mode.
-$dailyTier = @{
-    'svapna-agent' = @{ Targets = @('p2_2', 'p2_8'); Covered = @('crates/agent/src/workspace/', 'crates/agent/tests/p2_2/', 'crates/agent/tests/p2_8/', 'crates/agent/tests/p1_4/fixture.rs') }
-    'svapna-daemon' = @{ Targets = @('p2_5'); Covered = @('crates/daemon/', 'crates/agent/tests/p1_4/fixture.rs') }
+# C24.26: a changed heavy crate runs its library and binary targets, its static scans and the targets its changed test files select; every other member is light.
+$heavyCrates = @('svapna-daemon', 'svapna-agent')
+
+# C24.26: the modules inside heavy targets that read source as text, by 'crate/target'; any changed .rs file runs them, filtered by module path.
+$staticScans = @{
+    'svapna-daemon/m3_1' = @('s_static')
+    'svapna-daemon/p2_5' = @('s_static')
+    'svapna-daemon/o6' = @('h_statics')
+    'svapna-daemon/p2_4' = @('s_static')
+    'svapna-daemon/m4' = @('s_static')
+    'svapna-daemon/o5' = @('statics')
+    'svapna-agent/o2' = @('s_static')
+    'svapna-agent/a3' = @('s_static')
 }
+
+# C24.27: a target missing from scripts/ci-test-times.json counts as 60 s; a run of static scans alone counts as ScanSeconds, since the table times whole targets.
+$testShareRules = @{ DefaultSeconds = 60; ScanSeconds = 5; FirstMachineStart = 600; OneMachineAtMost = 900 }
 
 # C24.22: single tests that run only in full mode, by 'crate/target', each with the file that defines it.
 $dailyTests = @{
@@ -1193,28 +1324,20 @@ $scannerTargets = @{
     'svapna-policy' = @{
         'a1' = @('crates/*.rs', 'crates/*.md')
     }
-}
-
-# C24.12: stops the run when a daily-tier name matches no test target of its crate.
-function Test-DailyTierNames($Crates) {
-    foreach ($name in @($dailyTier.Keys | Sort-Object)) {
-        $c = @($Crates | Where-Object { $_.Name -ceq $name }) | Select-Object -First 1
-        $tests = @()
-        if ($null -ne $c -and $c.ContainsKey('Targets')) { $tests = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name }) }
-        $bad = @($dailyTier[$name].Targets | Where-Object { $tests -cnotcontains $_ })
-        if ($null -eq $c -or $bad.Count -gt 0) { Stop-Ci "the daily tier in scripts/ci.ps1 names test targets that $name does not have: $($bad -join ', ') (C24.12)." }
+    'svapna-daemon' = @{
+        'p1_3' = @('crates/provider/tests/fixtures/')
+        'p1_4' = @('crates/provider/tests/fixtures/')
+        'p1_5' = @('crates/provider/tests/fixtures/')
+        'p1_6' = @('crates/provider/tests/fixtures/')
+        'p1_6_log' = @('crates/provider/tests/fixtures/')
+        'p2_5' = @('crates/provider/tests/fixtures/')
+        'ui2_sent' = @('crates/provider/tests/fixtures/')
+        'perf_log' = @('crates/provider/tests/fixtures/')
     }
-}
-
-# C24.12: the daily-tier targets $Name leaves out; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or when a covered path changed.
-function Get-TierOut([string]$Name, $Paths) {
-    if ($Mode -ne 'changed') { return @() }
-    if ($env:SVAPNA_TESTS_FULL -eq '1') { return @() }
-    if ($null -eq $Paths -or -not $dailyTier.ContainsKey($Name)) { return @() }
-    foreach ($p in @($Paths)) {
-        foreach ($d in @($dailyTier[$Name].Covered)) { if ([string]$p -and ([string]$p).StartsWith($d, [System.StringComparison]::OrdinalIgnoreCase)) { return @() } }
+    'svapna-judge' = @{
+        'a2' = @('crates/provider/tests/a2/fixtures/')
+        'o5' = @('crates/provider/tests/a2/fixtures/')
     }
-    return @($dailyTier[$Name].Targets | Sort-Object)
 }
 
 # C24.22: the daily tests $Pair skips; none in full mode, with SVAPNA_TESTS_FULL=1, when the changed paths are unknown, or for a test whose file changed.
@@ -1255,36 +1378,101 @@ function Get-TestableTargets($Crate) {
         })
 }
 
-# C24.20, C24.22: @{ Run = 'crate/target' pairs to run; Out = pairs the daily tier leaves out; Skip = pair -> the daily tests it skips; Args = the one cargo test --no-run; Error }.
-function Get-TestRun($Crates, [string[]]$Whole, [string[]]$Pairs, $Paths, $DailyPaths) {
-    $libKinds = @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro')
+# C24.20, C24.22, C24.26: @{ Run = 'crate/target' pairs to run; Filters = pair -> the module filters of a pair that runs only its static scans; Out = 'crate/target' integration targets of 'unit' crates left to the daily full run; Skip = pair -> the daily tests it skips; Args = the one cargo test --no-run; Error }.
+function Get-TestRun($Crates, $Scopes, [string[]]$Pairs, $Scans, $DailyPaths) {
+    $fail = { param($Why) @{ Run = @(); Filters = @{}; Out = @(); Skip = @{}; Args = @(); Error = $Why } }
     $byName = @{}
     foreach ($c in @($Crates)) { $byName[$c.Name] = $c }
-    $want = New-Object System.Collections.Generic.List[object]
-    foreach ($n in @($Whole | Where-Object { $_ } | Sort-Object -Unique)) {
-        if (-not $byName.ContainsKey($n)) { return @{ Run = @(); Out = @(); Skip = @{}; Args = @(); Error = "the selected crate $n is not a workspace member" } }
-        foreach ($t in @(Get-TestableTargets $byName[$n])) { $want.Add(@{ Crate = $n; Target = $t.Name; Kinds = @($t.Kinds); Whole = $true }) }
+    $integration = { param($Crate, $Target) if (-not $byName.ContainsKey($Crate)) { return $null }; @(Get-TestableTargets $byName[$Crate] | Where-Object { $_.Name -ceq $Target -and $_.Kinds -ccontains 'test' }) | Select-Object -First 1 }
+    $run = New-Object System.Collections.Generic.HashSet[string]
+    if ($null -eq $Scopes) { $Scopes = @{} }
+    foreach ($n in @($Scopes.Keys | Sort-Object)) {
+        if (-not $byName.ContainsKey($n)) { return (& $fail "the selected crate $n is not a workspace member") }
+        foreach ($t in @(Get-TestableTargets $byName[$n])) {
+            if ($Scopes[$n] -ceq 'all' -or $t.Kinds -cnotcontains 'test') { [void]$run.Add("$n/$($t.Name)") }
+        }
     }
     foreach ($pair in @($Pairs | Where-Object { $_ } | Sort-Object -Unique)) {
         $crate, $target = $pair -split '/', 2
-        if (@($Whole) -ccontains $crate) { continue }
-        $t = $null
-        if ($byName.ContainsKey($crate)) { $t = @(Get-TestableTargets $byName[$crate] | Where-Object { $_.Name -ceq $target -and $_.Kinds -ccontains 'test' }) | Select-Object -First 1 }
-        if ($null -eq $t) { return @{ Run = @(); Out = @(); Skip = @{}; Args = @(); Error = "the selected pair $pair is no integration test target that cargo test runs" } }
-        $want.Add(@{ Crate = $crate; Target = $target; Kinds = @($t.Kinds); Whole = $false })
+        if ($null -eq (& $integration $crate $target)) { return (& $fail "the selected pair $pair is no integration test target that cargo test runs") }
+        [void]$run.Add($pair)
     }
-    $run = @()
+    $filters = @{}
+    if ($null -ne $Scans) {
+        foreach ($pair in @($Scans.Keys | Sort-Object)) {
+            $crate, $target = $pair -split '/', 2
+            if ($null -eq (& $integration $crate $target)) { return (& $fail "the static scan list names $pair, which is no integration test target that cargo test runs") }
+            if ($run.Contains($pair)) { continue }
+            $filters[$pair] = @($Scans[$pair] | ForEach-Object { "$_::" })
+            [void]$run.Add($pair)
+        }
+    }
+    # C24.26, Q71: helpers test nothing by themselves, so they are never named as left out.
     $out = @()
-    foreach ($w in $want) {
-        $key = "$($w.Crate)/$($w.Target)"
-        if ($w.Kinds -ccontains 'test' -and @(Get-TierOut $w.Crate $Paths) -ccontains $w.Target) { $out += $key; continue }
-        $run += $key
+    $helperList = Get-Variable helperTargets -ValueOnly -ErrorAction Ignore
+    foreach ($n in @($Scopes.Keys | Sort-Object)) {
+        if ($Scopes[$n] -cne 'unit') { continue }
+        $helpers = if ($null -ne $helperList -and $helperList.ContainsKey($n)) { @($helperList[$n]) } else { @() }
+        $out += @(Get-TestableTargets $byName[$n] | Where-Object { $_.Kinds -ccontains 'test' -and $helpers -cnotcontains $_.Name -and -not $run.Contains("$n/$($_.Name)") } | ForEach-Object { "$n/$($_.Name)" })
     }
+    $sorted = @($run | Sort-Object)
     $skip = @{}
-    foreach ($key in @($run | Sort-Object -Unique)) { if ($dailyTests.ContainsKey($key)) { $skip[$key] = @(Get-DailySkips $key $DailyPaths) } }
+    foreach ($key in $sorted) { if ($dailyTests.ContainsKey($key) -and -not $filters.ContainsKey($key)) { $skip[$key] = @(Get-DailySkips $key $DailyPaths) } }
     # C24.20 (Paril, 11 Dec): the whole workspace, so dependency features match the cache of the full run and every helper binary is current.
     $cargoArgs = @('test', '--no-run', '--workspace', '--locked', '--message-format=json-render-diagnostics')
-    return @{ Run = @($run | Sort-Object -Unique); Out = @($out | Sort-Object -Unique); Skip = $skip; Args = $cargoArgs; Error = '' }
+    return @{ Run = $sorted; Filters = $filters; Out = @($out | Sort-Object -Unique); Skip = $skip; Args = $cargoArgs; Error = '' }
+}
+
+# C24.27, Q72: scripts/ci-test-times.json as 'crate/target' -> seconds, keys matched case-sensitively; throws when it cannot be read, is not a JSON object, repeats a key or holds a value that is not a positive number.
+function Read-TestTimes([string]$Path) {
+    $text = [System.IO.File]::ReadAllText($Path)
+    $o = $text | ConvertFrom-Json
+    if ($o -isnot [System.Management.Automation.PSCustomObject]) { throw 'it is not a JSON object' }
+    $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    foreach ($m in [regex]::Matches($text, '"((?:[^"\\]|\\.)*)"\s*:')) { if (-not $seen.Add($m.Groups[1].Value)) { throw "the key $($m.Groups[1].Value) appears more than once" } }
+    $times = New-Object 'System.Collections.Generic.Dictionary[string,double]' ([System.StringComparer]::Ordinal)
+    foreach ($p in $o.PSObject.Properties) {
+        $v = $p.Value
+        if (-not ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) -or $v -le 0) { throw "the value of $($p.Name) is not a positive number of seconds" }
+        $times[$p.Name] = [double]$v
+    }
+    return , $times
+}
+
+# C24.27: each entry @{ Key; Seconds } goes, longest first, to the machine with the least load so far, the lower number on a tie; @{ Total; Shares = machine -> keys; Loads; Why }.
+function Get-TestShares($Entries, [int]$Machines, [bool]$Full, $Rules) {
+    $shares = @{}
+    $loads = @{}
+    foreach ($m in 1..([Math]::Max(1, $Machines))) { $shares[$m] = New-Object System.Collections.Generic.List[string]; $loads[$m] = [double]0 }
+    $total = [double]0
+    foreach ($e in @($Entries)) { $total += [double]$e.Seconds }
+    # Q73: equal times in 'crate/target' order, ordinal.
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($e in @($Entries)) { $list.Add($e) }
+    $list.Sort([System.Comparison[object]] { param($x, $y) $c = ([double]$y.Seconds).CompareTo([double]$x.Seconds); if ($c -ne 0) { $c } else { [string]::CompareOrdinal([string]$x.Key, [string]$y.Key) } })
+    $ordered = $list.ToArray()
+    if ($Machines -le 1) {
+        foreach ($e in $ordered) { $shares[1].Add($e.Key); $loads[1] += [double]$e.Seconds }
+        $why = ('{0:N0} s of selected tests, and one machine runs them all' -f $total)
+    }
+    elseif (-not $Full -and $total -le $Rules.OneMachineAtMost) {
+        foreach ($e in $ordered) { $shares[1].Add($e.Key); $loads[1] += [double]$e.Seconds }
+        $why = ('{0:N0} s of selected tests, {1} s or less: machine 1 runs every test (C24.27)' -f $total, $Rules.OneMachineAtMost)
+    }
+    else {
+        $from = if ($Full) { 2 } else { 1 }
+        if (-not $Full) { $loads[1] = [double]$Rules.FirstMachineStart }
+        foreach ($e in $ordered) {
+            $best = $from
+            foreach ($m in $from..$Machines) { if ($loads[$m] -lt $loads[$best]) { $best = $m } }
+            $shares[$best].Add($e.Key)
+            $loads[$best] += [double]$e.Seconds
+        }
+        $why = if ($Full) { ('{0:N0} s of tests; full mode: machines 2 to {1} share every test target, longest first (C24.27)' -f $total, $Machines) } else { ('{0:N0} s of selected tests, over {1} s, so the machines share them longest first, machine 1 starting at {2} s for its other checks (C24.27)' -f $total, $Rules.OneMachineAtMost, $Rules.FirstMachineStart) }
+    }
+    $result = @{}
+    foreach ($m in @($shares.Keys)) { $result[$m] = $shares[$m].ToArray() }
+    return @{ Total = $total; Shares = $result; Loads = $loads; Why = $why }
 }
 
 # C24.20: the test executables in cargo's JSON messages, in cargo's order: @{ Crate; Target; Exe } for each workspace crate's test-profile artifact.
@@ -1524,6 +1712,25 @@ Set-Location -LiteralPath $root
 # C13: ordinary test runs never write ts-rs output into the tree.
 $env:TS_RS_EXPORT_DIR = Join-Path $root 'target/ts-rs-scratch'
 
+# C24.27, Q79: -Machine N -Machines M runs machine N's share; without them, or as machine 1 of 1, this run is one machine doing everything.
+$machineArgs = @(@('Machine', 'Machines') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+if ($machineArgs.Count -gt 0) {
+    if (@('full', 'changed', 'select') -notcontains $Mode) {
+        Write-Host "ci.ps1: -Machine and -Machines are ignored in $Mode mode."
+        $Machine = 0
+        $Machines = 0
+    }
+    elseif ($machineArgs.Count -eq 1) { Stop-Ci "-$($machineArgs[0]) was given without -$(if ($machineArgs[0] -ceq 'Machine') { 'Machines' } else { 'Machine' }): give both (C24.27)." }
+    elseif ($Machines -lt 1) { Stop-Ci "-Machines $Machines is not a machine count: give 1 or more (C24.27)." }
+    elseif ($Machine -lt 1 -or $Machine -gt $Machines) { Stop-Ci "-Machine $Machine is outside 1 to $Machines (C24.27)." }
+    elseif ($Machines -eq 1) {
+        $Machine = 0
+        $Machines = 0
+    }
+}
+$shared = $Machines -gt 1
+if ($shared) { $script:summary.Machine = "$Machine of $Machines" }
+
 # Launcher L13, LC3: run after a passing full run; the installer is built and installed for real only when launcher files changed since -Base, the last passing scheduled full run's commit.
 if ($Mode -eq 'launcher') {
     $paths = $null
@@ -1562,13 +1769,16 @@ if ($Mode -eq 'launcher') {
 Write-Host '==> tool check'
 Assert-Tool git 'Install Git for Windows.'
 Assert-Tool cargo 'Install Rust with rustup; rust-toolchain.toml selects the version.'
-Assert-Tool node 'Install Node.js (see app/package.json "engines").'
-Assert-Tool pnpm 'Install pnpm (the version in app/package.json "packageManager").'
-if (-not (Test-Path -LiteralPath 'app/package.json')) {
-    Stop-Ci 'app/package.json is missing, so the frontend checks cannot run.'
+# C24.27: the selection step runs before node and pnpm are set up, and only machine 1 runs cargo deny.
+if ($Mode -ne 'select') {
+    Assert-Tool node 'Install Node.js (see app/package.json "engines").'
+    Assert-Tool pnpm 'Install pnpm (the version in app/package.json "packageManager").'
+    if (-not (Test-Path -LiteralPath 'app/package.json')) {
+        Stop-Ci 'app/package.json is missing, so the frontend checks cannot run.'
+    }
 }
 $global:LASTEXITCODE = 0
-if ($Mode -ne 'hook') {
+if ($Mode -ne 'hook' -and $Mode -ne 'select' -and $Machine -le 1) {
     try { & cargo deny --version *> $null } catch { $global:LASTEXITCODE = 1 }
 }
 if ($LASTEXITCODE -ne 0) {
@@ -1581,10 +1791,10 @@ $records = @()
 $crates = $null
 $baseSha = ''
 $fullWhy = ''
-$changed = $Mode -eq 'changed' -or $Mode -eq 'hook'
-$appNote = if ($Mode -eq 'hook') { 'none (hook mode)' } else { $AppBuild }
+$changed = $Mode -eq 'changed' -or $Mode -eq 'hook' -or $Mode -eq 'select'
+$appNote = if ($Mode -eq 'hook') { 'none (hook mode)' } elseif ($Machine -gt 1) { "none (machine $Machine of $Machines)" } else { $AppBuild }
 $baseLabel = $Base
-if ($Head -and $Mode -ne 'changed') { Write-Host "ci.ps1: -Head $Head is ignored in $Mode mode." }
+if ($Head -and $Mode -ne 'changed' -and $Mode -ne 'select') { Write-Host "ci.ps1: -Head $Head is ignored in $Mode mode." }
 if ($Mode -eq 'full') {
     $fullWhy = 'full mode'
     if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in full mode." }
@@ -1599,7 +1809,7 @@ else {
     else {
         $baseSha = $rev.Out.Trim()
         # C24.17: GitHub's merge commit is diffed against its first parent, the base it really merged with.
-        if ($Mode -eq 'changed') {
+        if ($Mode -eq 'changed' -or $Mode -eq 'select') {
             $headSha = ''
             $parents = @()
             $note = ''
@@ -1668,7 +1878,91 @@ if ($changed -and -not $fullWhy) {
 $script:summary.Records = $records
 $plan = if ($Mode -eq 'advisories') { Get-AdvisoriesPlan }
 elseif ($fullWhy) { Get-Plan $null $fullWhy }
-else { Get-Plan (Get-Selection $records $crates $testMap $deps) '' }
+else { Get-Plan (Get-Selection $records $crates $testMap $deps $heavyCrates) '' }
+
+# C24.20, C24.26, C24.27: the test run, worked out before any step, so every machine knows its share.
+$testRun = $null
+$share = $null
+$shareWhy = ''
+$allCrates = $crates
+$testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
+# C24.22, Q49, Q50: the daily tests skip nothing when the changed paths are unknown, cargo metadata failed or a file is unclassified.
+$dailyPaths = if ($null -eq $testPaths -or $null -eq $crates -or @($records | Where-Object { $_.Class -eq 'unclassified' }).Count -gt 0) { $null } else { $testPaths }
+if ($plan['tests'].Run -and ($Mode -eq 'changed' -or $Mode -eq 'select' -or ($Mode -eq 'full' -and $shared))) {
+    if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
+    if ($null -ne $allCrates) {
+        $scopes = $plan['testScopes']
+        $selPairs = @($plan['testPairs'])
+        $scans = if ($plan['testScans']) { $staticScans } else { $null }
+        if ($Mode -eq 'full' -or ($scopes.Count -eq 0 -and $selPairs.Count -eq 0 -and $null -eq $scans)) {
+            $scopes = @{}
+            foreach ($c in @($allCrates)) { $scopes[$c.Name] = 'all' }
+            $selPairs = @()
+            $scans = $null
+        }
+        $testRun = Get-TestRun $allCrates $scopes $selPairs $scans $dailyPaths
+        if ($testRun.Error) { Stop-Ci "$($testRun.Error) (C24.20)." }
+        if ($shared) {
+            $times = $null
+            try { $times = Read-TestTimes (Join-Path $root 'scripts/ci-test-times.json') }
+            catch {
+                # Q72: an invalid table fails the test-map rules, here on every machine, since no share can be worked out.
+                $problem = "scripts/ci-test-times.json cannot be read: $($_.Exception.Message) (C24.27)"
+                Write-Host "  $problem"
+                Add-StepLog 'test-map rules (C24.18, C24.21)' 'failed' $null $problem
+                Stop-Ci 'the test-map rules failed (C24.18, C24.21, C24.22, C24.26, C24.27).'
+            }
+            $timeNotes = @{}
+            $entries = @($testRun.Run | ForEach-Object {
+                    if ($testRun.Filters.ContainsKey($_)) { $sec = $testShareRules.ScanSeconds; $timeNotes[$_] = 'static scans only' }
+                    elseif ($times.ContainsKey($_)) { $sec = $times[$_] }
+                    else { $sec = $testShareRules.DefaultSeconds; $timeNotes[$_] = 'not in the table' }
+                    @{ Key = $_; Seconds = $sec }
+                })
+            $assign = Get-TestShares $entries $Machines ($Mode -eq 'full') $testShareRules
+            $share = @($assign.Shares[$Machine])
+            $shareWhy = $assign.Why
+            $loads = @(1..$Machines | ForEach-Object { 'machine {0}: {1} target(s), {2:N0} s' -f $_, @($assign.Shares[$_]).Count, $assign.Loads[$_] })
+            $secondsOf = @{}
+            foreach ($e in $entries) { $secondsOf[$e.Key] = $e.Seconds }
+            $shareText = if ($share.Count -gt 0) { @($share | ForEach-Object { '{0} ({1:N0} s{2})' -f $_, $secondsOf[$_], $(if ($timeNotes.ContainsKey($_)) { ", $($timeNotes[$_])" } else { '' }) }) -join ', ' } else { 'no test' }
+            Write-Host "ci.ps1: test shares: $shareWhy; $($loads -join '; ')."
+            Write-Host "ci.ps1: machine $Machine of $Machines runs: $shareText."
+            Add-StepLog "test shares (machine $Machine of $Machines)" "$($share.Count) of $(@($testRun.Run).Count) here" $null "$shareWhy; $($loads -join '; '); this machine: $shareText"
+        }
+    }
+    elseif ($Mode -eq 'full' -and $shared) { Stop-Ci 'cargo metadata failed, so the test targets cannot be shared between the machines (C24.27).' }
+    elseif ($shared -and $Machine -gt 1) {
+        $share = @()
+        $shareWhy = 'cargo metadata failed, so machine 1 runs every test'
+    }
+}
+$hasWork = (-not $shared) -or $Machine -eq 1 -or ($null -ne $share -and $share.Count -gt 0)
+if (-not $hasWork) {
+    $idleWhy = if (-not $plan['tests'].Run) { "no test runs: $($plan['tests'].Why) (C24.27)" } elseif ($shareWhy) { "its share is empty: $shareWhy" } else { 'its share is empty (C24.27)' }
+    $idleWhy = "machine $Machine of $Machines has nothing to do, so it stops before restoring caches or building: $idleWhy"
+}
+# C24.27: the selection step before the caches; machines without a share stop there.
+if ($Mode -eq 'select') {
+    $answer = if ($hasWork) { 'true' } else { 'false' }
+    if ($env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "share=$answer`n") }
+    $why = if ($hasWork) { "machine $(if ($shared) { "$Machine of $Machines" } else { '1 of 1' }) has work, so it goes on" } else { $idleWhy }
+    Add-StepLog 'selection (C24.27)' 'ran' $null $why
+    $script:summary.Result = "passed: $why"
+    Write-Summary
+    Write-Host ''
+    Write-Host "ci.ps1: select mode: $why."
+    exit 0
+}
+if (-not $hasWork) {
+    Add-StepLog 'every check' 'skipped' $null $idleWhy
+    $script:summary.Result = "passed: $idleWhy"
+    Write-Summary
+    Write-Host ''
+    Write-Host "ci.ps1: $idleWhy."
+    exit 0
+}
+if ($shared -and $Machine -gt 1) { Set-MachinePlan $plan }
 
 Write-Host ''
 if ($Mode -eq 'advisories') { Write-Host 'ci.ps1: advisories mode: pnpm audit and the cargo-deny advisory check only.' }
@@ -1709,8 +2003,8 @@ if (Select-Step $plan 'pnpm' 'pnpm install --frozen-lockfile') {
     }
 }
 
-# C24.3 for Prettier files, now that app/node_modules exists.
-if ($changed -and -not $fullWhy) {
+# C24.3 for Prettier files, now that app/node_modules exists; only machine 1 runs the frontend checks it narrows (C24.27).
+if ($changed -and -not $fullWhy -and $Machine -le 1) {
     $candidates = @($records | Where-Object { $_.Status -ceq 'M' -and -not $_.FormatOnly -and (Test-PrettierPath $_.Path) -and -not (Test-FixturePath $_.Path) })
     if ($candidates.Count -gt 0) {
         $same = Get-PrettierFormatOnly @($candidates | ForEach-Object { $_.Path }) $baseSha
@@ -1719,7 +2013,7 @@ if ($changed -and -not $fullWhy) {
         if ($found -gt 0) {
             Write-Host "ci.ps1: $found Prettier file(s) changed in formatting only."
             $lintPlan = $plan['lint']
-            $plan = Get-Plan (Get-Selection $records $crates $testMap $deps) ''
+            $plan = Get-Plan (Get-Selection $records $crates $testMap $deps $heavyCrates) ''
             $plan['lint'] = $lintPlan
         }
     }
@@ -1772,7 +2066,8 @@ if (Select-Step $plan 'vite' 'vite build') { Invoke-Step 'vite build' { & pnpm -
 # 7. Rust; the second clippy pass lints the dev-only tools behind svapna-provider's devtools feature (P1.3 K5, F2).
 if (Select-Step $plan 'fmt' 'cargo fmt --check') { Invoke-Step 'cargo fmt --check' { & cargo fmt --all --check } }
 if (Select-Step $plan 'rust' 'cargo clippy') {
-    $clippyCrates = @(@($plan['testCrates']) + @($plan['testPairs'] | ForEach-Object { ($_ -split '/', 2)[0] }) | Where-Object { $_ } | Sort-Object -Unique)
+    # C24.13, C24.26, Q46: hook mode lints the changed crates, their dependents and the crates of the selected test targets.
+    $clippyCrates = @(@($plan['clippyCrates']) + @($plan['testScopes'].Keys) + @($plan['testPairs'] | ForEach-Object { ($_ -split '/', 2)[0] }) | Where-Object { $_ } | Sort-Object -Unique)
     if ($Mode -eq 'hook' -and $clippyCrates.Count -gt 0) {
         $clippyArgs = @($clippyCrates | ForEach-Object { '-p'; $_ })
         Invoke-Step "cargo clippy ($($clippyCrates -join ', '))" { & cargo clippy @clippyArgs --all-targets --locked -- -D warnings }
@@ -1780,7 +2075,7 @@ if (Select-Step $plan 'rust' 'cargo clippy') {
     else { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
 }
 # A5 K1, K2, K4: it calls no model and holds no key.
-if ($Mode -ne 'hook' -and (Select-Step $plan 'rust' 'judge results check (A5 K1)')) {
+if ($Mode -ne 'hook' -and (Select-Step $plan 'judge' 'judge results check (A5 K1)')) {
     Invoke-Step 'judge results check (A5 K1)' {
         $checkArgs = @('run', '-q', '-p', 'svapna-judge-eval', '--locked', '--', 'check')
         $judgeBase = Get-Variable baseSha -ValueOnly -ErrorAction Ignore
@@ -1789,98 +2084,117 @@ if ($Mode -ne 'hook' -and (Select-Step $plan 'rust' 'judge results check (A5 K1)
     }
 }
 if (Select-Step $plan 'devtools' 'cargo clippy (svapna-provider, devtools)') { Invoke-Step 'cargo clippy (svapna-provider, devtools)' { & cargo clippy -p svapna-provider --features devtools --all-targets --locked -- -D warnings } }
-if ($Mode -eq 'hook' -and $plan['rust'].Run) {
+if ($Mode -eq 'hook' -and $plan['tests'].Run) {
     Write-Host ''
     Write-Host '--- skipped: cargo test (hook mode: tests run in CI, C24.13)'
     Add-StepLog 'cargo test' 'skipped' $null 'hook mode: tests run in CI (C24.13)'
 }
-elseif (Select-Step $plan 'rust' 'cargo test') {
-    $testCrates = @($plan['testCrates'])
-    $testPairs = @($plan['testPairs'])
-    $testPaths = if ($fullWhy) { $null } else { @($records | Where-Object { -not $_.FormatOnly } | ForEach-Object { $_.Path }) }
-    $allCrates = $crates
-    if ($null -eq $allCrates) { $allCrates = Get-WorkspaceCrates }
-    if ($null -ne $allCrates) { Test-DailyTierNames $allCrates }
-    # C24.22, Q49, Q50: the daily tests skip nothing when the changed paths are unknown, cargo metadata failed or a file is unclassified.
-    $dailyPaths = if ($null -eq $testPaths -or $null -eq $crates -or @($records | Where-Object { $_.Class -eq 'unclassified' }).Count -gt 0) { $null } else { $testPaths }
+elseif (Select-Step $plan 'tests' 'cargo test') {
     $script:stepWhy = $plan['testWhy']
-    if ($Mode -eq 'full') {
+    if ($Mode -eq 'full' -and -not $shared) {
         # C24.23: full strength for this step only, then the earlier value back, unset included.
         $savedTestsFull = $env:SVAPNA_TESTS_FULL
         $env:SVAPNA_TESTS_FULL = '1'
         try { Invoke-Step 'cargo test' { & cargo test --workspace --locked --no-fail-fast } }
         finally { $env:SVAPNA_TESTS_FULL = $savedTestsFull }
     }
-    elseif ($Mode -ne 'changed' -or $null -eq $allCrates) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
+    elseif ($Mode -eq 'full' -and $Machine -eq 1) {
+        # C24.27: machine 1 runs no test; it builds them so the cache it saves holds them.
+        Invoke-Step 'cargo test --no-run (machine 1 builds every test target for the cache, C24.27)' { & cargo test --no-run --workspace --locked }
+    }
+    elseif ($null -eq $testRun) { Invoke-Step 'cargo test' { & cargo test --workspace --locked } }
     else {
-        # C24.20: one build, then only the selected test binaries, each from its crate's folder as cargo test runs it.
-        $whole = $testCrates
-        if ($whole.Count -eq 0 -and $testPairs.Count -eq 0) { $whole = @($allCrates | ForEach-Object { $_.Name }) }
-        $testRun = Get-TestRun $allCrates $whole $testPairs $testPaths $dailyPaths
-        if ($testRun.Error) { Stop-Ci "$($testRun.Error) (C24.20)." }
-        foreach ($group in @($testRun.Out | Group-Object { ($_ -split '/', 2)[0] })) {
-            $left = @($group.Group | ForEach-Object { ($_ -split '/', 2)[1] }) -join ', '
-            Write-Host ''
-            Write-Host "--- skipped: cargo test ($($group.Name): $left) (daily tier, C24.12)"
-            Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'daily tier: runs in the daily full run (C24.12)'
+        $full = $Mode -eq 'full'
+        if (-not $full -and $Machine -le 1) {
+            foreach ($group in @($testRun.Out | Group-Object { ($_ -split '/', 2)[0] })) {
+                $left = @($group.Group | ForEach-Object { ($_ -split '/', 2)[1] }) -join ', '
+                Write-Host ''
+                Write-Host "--- skipped: cargo test ($($group.Name): $left) (daily full run, C24.26)"
+                Add-StepLog "cargo test ($($group.Name): $left)" 'skipped' $null 'daily full run (C24.26)'
+            }
         }
-        if (@($testRun.Run).Count -eq 0) {
+        $mine = @(if ($null -ne $share) { $testRun.Run | Where-Object { $share -ccontains $_ } } else { $testRun.Run })
+        if ($mine.Count -eq 0) {
+            $noneWhy = if ($shared) { "machine $Machine's share is empty: $shareWhy" } else { 'no test target is selected' }
             Write-Host ''
-            Write-Host '--- skipped: cargo test (every selected test target is in the daily tier)'
-            Add-StepLog 'cargo test' 'skipped' $null 'every selected test target is in the daily tier (C24.12)'
+            Write-Host "--- skipped: cargo test ($noneWhy)"
+            Add-StepLog 'cargo test' 'skipped' $null $noneWhy
         }
         else {
-            $buildArgs = @($testRun.Args)
-            $script:testBuildOut = ''
-            $script:stepWhy = $plan['testWhy']
-            Invoke-Step "cargo test --no-run ($(@($testRun.Run) -join ', '))" {
-                $built = Invoke-NativeUtf8 'cargo' $buildArgs
-                $script:testBuildOut = $built.Out
-                $global:LASTEXITCODE = $built.Code
-            }
-            try { $exes = @(Get-TestExecutables @($script:testBuildOut -split "`r?`n") $allCrates $root) }
-            catch { Stop-Ci "the cargo test build output could not be read: $($_.Exception.Message) (C24.20)." }
-            $keys = @($exes | ForEach-Object { "$($_.Crate)/$($_.Target)" })
-            $twice = @($keys | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
-            if ($twice.Count -gt 0) { Stop-Ci "cargo built more than one test executable for $($twice -join ', ') (C24.20)." }
-            $missing = @($testRun.Run | Where-Object { $keys -cnotcontains $_ })
-            if ($missing.Count -gt 0) { Stop-Ci "no test executable was built for the selected $($missing -join ', ') (C24.20)." }
-            foreach ($exe in $exes) {
-                $pair = "$($exe.Crate)/$($exe.Target)"
-                if (@($testRun.Run) -cnotcontains $pair) { continue }
-                $crate = @($allCrates | Where-Object { $_.Name -ceq $exe.Crate }) | Select-Object -First 1
-                $crateDir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
-                $exePath = $exe.Exe
-                $env:CARGO_MANIFEST_DIR = $crateDir
-                $env:CARGO_PKG_NAME = $exe.Crate
-                $skipArgs = @()
-                if ($testRun.Skip.ContainsKey($pair)) {
-                    $listed = @(Get-ListedTests $pair $exePath $crateDir)
-                    $daily = @($dailyTests[$pair] | ForEach-Object { $_.Name })
-                    $absent = @($daily | Where-Object { $listed -cnotcontains $_ })
-                    if ($absent.Count -gt 0) { Stop-Ci "$pair does not list the daily tests $($absent -join ', ') that scripts/ci.ps1 names (C24.22)." }
-                    $skipNames = @($testRun.Skip[$pair])
-                    if ($skipNames.Count -gt 0) { $skipArgs = @('--exact') + @($skipNames | ForEach-Object { '--skip'; $_ }) }
-                    $kept = $daily.Count - $skipNames.Count
-                    $why = "$($skipNames.Count) of its $($daily.Count) daily tests skipped; they run in the daily full run (C24.22)"
-                    if ($kept -gt 0) {
-                        $keptWhy = if ($null -eq $dailyPaths) { 'the changed paths are unknown' } elseif (@($dailyTests[$pair] | Where-Object { @($dailyPaths) -contains $_.File }).Count -eq $kept) { 'the change touches their files' } else { 'SVAPNA_TESTS_FULL is 1' }
-                        $why = "$why; $kept run: $keptWhy"
+            # C24.23: full strength in full mode, for the test step only, then the earlier value back.
+            $savedTestsFull = $env:SVAPNA_TESTS_FULL
+            if ($full) { $env:SVAPNA_TESTS_FULL = '1' }
+            $failed = New-Object System.Collections.Generic.List[string]
+            try {
+                $buildArgs = @($testRun.Args)
+                $script:testBuildOut = ''
+                $script:stepWhy = $plan['testWhy']
+                Invoke-Step "cargo test --no-run ($($mine -join ', '))" {
+                    $built = Invoke-NativeUtf8 'cargo' $buildArgs
+                    $script:testBuildOut = $built.Out
+                    $global:LASTEXITCODE = $built.Code
+                }
+                try { $exes = @(Get-TestExecutables @($script:testBuildOut -split "`r?`n") $allCrates $root) }
+                catch { Stop-Ci "the cargo test build output could not be read: $($_.Exception.Message) (C24.20)." }
+                $keys = @($exes | ForEach-Object { "$($_.Crate)/$($_.Target)" })
+                $twice = @($keys | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+                if ($twice.Count -gt 0) { Stop-Ci "cargo built more than one test executable for $($twice -join ', ') (C24.20)." }
+                $missing = @($mine | Where-Object { $keys -cnotcontains $_ })
+                if ($missing.Count -gt 0) { Stop-Ci "no test executable was built for the selected $($missing -join ', ') (C24.20)." }
+                foreach ($exe in $exes) {
+                    $pair = "$($exe.Crate)/$($exe.Target)"
+                    if ($mine -cnotcontains $pair) { continue }
+                    $crate = @($allCrates | Where-Object { $_.Name -ceq $exe.Crate }) | Select-Object -First 1
+                    $crateDir = ([System.IO.Path]::GetFullPath((Join-Path $root $crate.Dir))).TrimEnd('\', '/')
+                    $exePath = $exe.Exe
+                    $env:CARGO_MANIFEST_DIR = $crateDir
+                    $env:CARGO_PKG_NAME = $exe.Crate
+                    $runArgs = @()
+                    $label = "test $pair"
+                    $listed = $null
+                    if ($testRun.Filters.ContainsKey($pair)) {
+                        # C24.26: a static scan alone runs the target's binary filtered by module path; a module that matches no test stops the run.
+                        $listed = @(Get-ListedTests $pair $exePath $crateDir)
+                        foreach ($f in @($testRun.Filters[$pair])) {
+                            if (@($listed | Where-Object { $_.StartsWith($f, [System.StringComparison]::Ordinal) }).Count -eq 0) { Stop-Ci "$pair lists no test in the static scan module $($f.TrimEnd(':')) that scripts/ci.ps1 names (C24.26)." }
+                        }
+                        $runArgs = @($testRun.Filters[$pair])
+                        $label = "test $pair (static scans: $(@($testRun.Filters[$pair] | ForEach-Object { $_.TrimEnd(':') }) -join ', '))"
                     }
-                    if (@($listed | Where-Object { $skipNames -cnotcontains $_ }).Count -eq 0) { $why = "ran none: all its $($listed.Count) tests are daily tests, which run in the daily full run (C24.22)" }
-                    Write-Host ''
-                    Write-Host "--- daily tests ($pair): $why"
-                    Add-StepLog "daily tests ($pair)" "$($skipNames.Count) skipped" $null $why
+                    elseif (-not $full -and $testRun.Skip.ContainsKey($pair)) {
+                        $listed = @(Get-ListedTests $pair $exePath $crateDir)
+                        $daily = @($dailyTests[$pair] | ForEach-Object { $_.Name })
+                        $absent = @($daily | Where-Object { $listed -cnotcontains $_ })
+                        if ($absent.Count -gt 0) { Stop-Ci "$pair does not list the daily tests $($absent -join ', ') that scripts/ci.ps1 names (C24.22)." }
+                        $skipNames = @($testRun.Skip[$pair])
+                        if ($skipNames.Count -gt 0) { $runArgs = @('--exact') + @($skipNames | ForEach-Object { '--skip'; $_ }) }
+                        $kept = $daily.Count - $skipNames.Count
+                        $why = "$($skipNames.Count) of its $($daily.Count) daily tests skipped; they run in the daily full run (C24.22)"
+                        if ($kept -gt 0) {
+                            $keptWhy = if ($null -eq $dailyPaths) { 'the changed paths are unknown' } elseif (@($dailyTests[$pair] | Where-Object { @($dailyPaths) -contains $_.File }).Count -eq $kept) { 'the change touches their files' } else { 'SVAPNA_TESTS_FULL is 1' }
+                            $why = "$why; $kept run: $keptWhy"
+                        }
+                        if (@($listed | Where-Object { $skipNames -cnotcontains $_ }).Count -eq 0) { $why = "ran none: all its $($listed.Count) tests are daily tests, which run in the daily full run (C24.22)" }
+                        Write-Host ''
+                        Write-Host "--- daily tests ($pair): $why"
+                        Add-StepLog "daily tests ($pair)" "$($skipNames.Count) skipped" $null $why
+                    }
+                    $script:stepWhy = if ($full) { "machine $Machine's share of the full run (C24.27)" } else { 'selected test target (C24.20)' }
+                    # C24.24, C24.27: in full mode every binary of the share runs, even after a failure.
+                    Invoke-Step $label {
+                        Set-Location -LiteralPath $crateDir
+                        & $exePath @runArgs
+                    } -KeepGoing:$full
+                    Set-Location -LiteralPath $root
+                    if ($script:lastStepFailed) { $failed.Add($pair) }
                 }
-                $script:stepWhy = "selected test target (C24.20)"
-                Invoke-Step "test $pair" {
-                    Set-Location -LiteralPath $crateDir
-                    & $exePath @skipArgs
-                }
-                Set-Location -LiteralPath $root
             }
-            $env:CARGO_MANIFEST_DIR = $null
-            $env:CARGO_PKG_NAME = $null
+            finally {
+                $env:SVAPNA_TESTS_FULL = $savedTestsFull
+                $env:CARGO_MANIFEST_DIR = $null
+                $env:CARGO_PKG_NAME = $null
+            }
+            if ($failed.Count -gt 0) { Stop-Ci "test binaries failed: $($failed -join ', ') (C24.24, C24.27)." }
         }
     }
 }
@@ -1901,8 +2215,8 @@ elseif (Select-Step $plan 'app' 'tauri build --debug --no-bundle') {
     Invoke-Step 'tauri build --debug --no-bundle' { & pnpm --dir app exec tauri build --debug --no-bundle '--' --locked }
 }
 
-# C24.4b: a full run reports that the builds and tests passed before the dependency checks, so the daily or manual run can still save its caches.
-if ($Mode -eq 'full' -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }
+# C24.4b, C24.27: a full run reports that its own builds (and, on one machine, the tests) passed before the dependency checks, so the daily or manual run can still save its caches; only machine 1 saves them.
+if ($Mode -eq 'full' -and $Machine -le 1 -and $env:GITHUB_OUTPUT) { [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "build_ok=true`n") }
 
 # 10. Dependency checks, after the builds (C24.4b); cargo deny with devtools on so the dev-only tools' dependencies are checked too.
 if (Select-Step $plan 'audit' 'pnpm audit (high and critical)') {
@@ -1932,7 +2246,7 @@ if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
     Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
 }
 
-# 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
+# 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2); every machine that ran tests runs it after them (C24.27, Q76).
 if ($Mode -eq 'hook') {
     Write-Host ''
     Write-Host '--- skipped: clean tree (hook mode: the working tree may hold uncommitted changes)'
@@ -1954,5 +2268,6 @@ Add-StepLog 'clean tree' 'ran' $null 'always runs, last (M9a)'
 $script:summary.Result = 'passed'
 Write-Summary
 Write-Host ''
-Write-Host 'ci.ps1: all checks passed.'
+if ($Machine -gt 1) { Write-Host "ci.ps1: machine $Machine of ${Machines}: its share of the tests passed and the tree is clean." }
+else { Write-Host 'ci.ps1: all checks passed.' }
 exit 0
