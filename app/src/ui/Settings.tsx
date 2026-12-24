@@ -741,8 +741,8 @@ export function SettingsPage({
   );
   return (
     <section className="settings" ref={page}>
-      <div className="settings-scroll" onKeyUp={showWholeOnTab}>
-        <header className="settings-head">
+      <div className="page-top">
+        <div className="page-strip">
           <div className="settings-head-inner">
             <Button
               kind="ghost"
@@ -753,6 +753,12 @@ export function SettingsPage({
             >
               {SETTINGS_COPY.back}
             </Button>
+          </div>
+        </div>
+      </div>
+      <div className="settings-scroll" onKeyUp={showWholeOnTab}>
+        <header className="settings-head">
+          <div className="settings-head-inner">
             <h1 id={titleId} ref={heading} tabIndex={-1}>
               {SETTINGS_COPY.title}
               <Escaped text={name} />

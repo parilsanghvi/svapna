@@ -4782,10 +4782,10 @@ function memoryHolds([names, inside]) {
       [...area.querySelectorAll("button")]
         .filter(
           (b) =>
-            b.closest(".settings-scroll, .save-bar, .memory-top, dialog") ===
+            b.closest(".settings-scroll, .save-bar, .page-top, dialog") ===
             (area.matches(".settings-scroll")
               ? area
-              : b.closest(".save-bar, .memory-top, dialog")),
+              : b.closest(".save-bar, .page-top, dialog")),
         )
         .map((b) => {
           const r = b.getBoundingClientRect();
@@ -4940,7 +4940,7 @@ const memoryBoxes = (page) =>
           wrong.push(`${q} doesn't scroll in its own box`);
           continue;
         }
-        await page.locator(".memory-strip .back").focus();
+        await page.locator(".page-strip .back").focus();
         for (let i = 0; i < 40 && !(await at()).on; i++) {
           await page.keyboard.press("Tab");
         }
@@ -4987,8 +4987,8 @@ const memoryColumn = (page) =>
       await memoryAt(page, state, px);
       const edges = await page.evaluate(() =>
         [
-          ".memory-strip .settings-head-inner",
-          ".memory-strip .back",
+          ".page-strip .settings-head-inner",
+          ".page-strip .back",
           ".memory-title",
           ".settings-inner",
           ".save-bar-inner",
@@ -5019,7 +5019,7 @@ const memoryColumn = (page) =>
           );
         }
       }
-      const fixed = [".memory-strip .back", ".save-bar"];
+      const fixed = [".page-strip .back", ".save-bar"];
       const before = await Promise.all(fixed.map((q) => placeOf(page, q)));
       await scrollMemory(page, 1e7);
       const after = await Promise.all(fixed.map((q) => placeOf(page, q)));
@@ -5476,7 +5476,7 @@ const memoryFailedLow = (page) =>
       const wrong = [];
       for (const state of ["memory-failed", "memory-failed-form"]) {
         await memoryAt(page, state, px);
-        const all = [".memory-strip .back", ".memory-failed", ".memory h1"];
+        const all = [".page-strip .back", ".memory-failed", ".memory h1"];
         const before = await Promise.all(all.map((q) => placeOf(page, q)));
         await scrollMemory(page, 1e7);
         const after = await Promise.all(all.map((q) => placeOf(page, q)));
@@ -5532,13 +5532,13 @@ const memoryFailed = (page) =>
                 el.getBoundingClientRect().left + parseFloat(css.paddingLeft)
               );
             };
-            const back = left(document.querySelector(".memory-strip .back"));
+            const back = left(document.querySelector(".page-strip .back"));
             const content = left(document.querySelector(".settings-inner"));
             const own = getComputedStyle(
               document.querySelector(".memory h1"),
             ).color;
             let above = document
-              .querySelector(".memory-strip .back")
+              .querySelector(".page-strip .back")
               .getBoundingClientRect().bottom;
             for (const line of lines) {
               const r = line.getBoundingClientRect();
@@ -5601,7 +5601,7 @@ const memoryNeeds = (page) =>
               const { top, bottom } = box.getBoundingClientRect();
               const view = window.settingsView().getBoundingClientRect();
               const from = document
-                .querySelector(".memory-strip")
+                .querySelector(".page-strip")
                 .getBoundingClientRect().bottom;
               const to = document
                 .querySelector(".save-bar")
@@ -5672,7 +5672,7 @@ const memoryForm = (page) =>
               const view = window.settingsView().getBoundingClientRect();
               const { top, bottom } = el.getBoundingClientRect();
               const from = document
-                .querySelector(".memory-strip")
+                .querySelector(".page-strip")
                 .getBoundingClientRect().bottom;
               const to = Math.min(
                 view.bottom,
