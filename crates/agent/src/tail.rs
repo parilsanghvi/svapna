@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskRunState};
+use svapna_protocol::{ChatMode, GateResult, ResumeCause, StopReason, TaskClosedBy, TaskRunState};
 
 use crate::gate::{GATE_FIELD, GateBook, GateEnd, MARK_FAILED, MARK_HELD};
 use crate::memory::MemoryBook;
@@ -72,10 +72,8 @@ pub struct PendingClose {
     pub state: TaskRunState,
     /// The commit point's seq.
     pub seq: u64,
-    /// Whether `finish_task` closed it, so its call still needs a result.
-    pub by_agent: bool,
-    /// Closed by svapna after an answer, which stores no note (P2.5 AO2).
-    pub by_harness: bool,
+    /// The agent's `finish_task` call still needs a result; svapna's own close stores no note (P2.5 AO2).
+    pub by: TaskClosedBy,
     /// The commit, for `finish_task`'s result.
     pub commit: Option<String>,
     /// How many paths changed, for its display.
@@ -346,8 +344,11 @@ impl Tail {
                     task_id,
                     state,
                     seq: record.get("seq").and_then(Value::as_u64).unwrap_or(0),
-                    by_agent: record.get("by").and_then(Value::as_str) == Some("agent"),
-                    by_harness: record.get("by").and_then(Value::as_str) == Some("harness"),
+                    by: match record.get("by").and_then(Value::as_str) {
+                        Some("agent") => TaskClosedBy::Agent,
+                        Some("harness") => TaskClosedBy::Harness,
+                        _ => TaskClosedBy::User,
+                    },
                     commit: text("commit"),
                     files: record
                         .get("filesChanged")
@@ -558,9 +559,10 @@ impl Tail {
                     let closed = self.pending_close.take().filter(|p| !p.note_stored);
                     self.note_due = closed
                         .as_ref()
-                        .filter(|p| !p.by_agent && !p.by_harness)
+                        .filter(|p| p.by == TaskClosedBy::User)
                         .map(|p| (p.task_id.clone(), s));
-                    self.handoff_due = closed.filter(|p| p.by_agent && s == TaskRunState::Finished);
+                    self.handoff_due = closed
+                        .filter(|p| p.by == TaskClosedBy::Agent && s == TaskRunState::Finished);
                 }
                 self.terminal = Some((s, reason_of(record, "reason")));
                 self.pending_error = None;
