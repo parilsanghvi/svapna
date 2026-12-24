@@ -363,7 +363,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Verifies: L10, LA7.
 - Runs in: [S].
 - Steps: find every `.ps1` under `scripts/` that starts `svapna.exe`, `svapna-app.exe`, `svapna-daemon.exe` or `pnpm tauri dev` (by `Start-Process`, `&` or a `ProcessStartInfo`).
-- Expected: each sets `$env:SVAPNA_HOME` to a temp or `.svapna-dev` path and `$env:WEBVIEW2_USER_DATA_FOLDER` to a temp or dev folder before the launch; daemon-only scripts set only `SVAPNA_HOME` (LC16); a script that starts processes but isn't classified fails the case; `window-test.ps1` is among them and stops its daemon by full path and removes its temp folders (LC17).
+- Expected: each sets `$env:SVAPNA_HOME` to a temp or `.svapna-dev` path and `$env:WEBVIEW2_USER_DATA_FOLDER` to a temp or dev folder before the launch; daemon-only scripts set only `SVAPNA_HOME` (LC16); a script that starts processes but isn't classified fails the case; `window-test.ps1` is among them and stops its daemon by full path and removes its temp folders (LC17). A script that launches through the shared library `scripts/tests/e2e-lib.ps1` loads it and sets none of these variables itself; the library sets them to the run's own folders before the launch, and the case holds it to that.
 - Auto: yes.
 
 **T-L-37 window-test.ps1 no longer reaches the real home**

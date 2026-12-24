@@ -163,7 +163,8 @@ function Wait-Until($Run, [int]$Seconds, [string]$What, [scriptblock]$Cond) {
     throw "timed out after $Seconds s waiting until $What"
 }
 
-function Get-Rows($Run) { @(Exec $Run 'return Array.from(document.querySelectorAll(".row-slot")).map(e => e.textContent.trim())') }
+# Each row's text without its time, its date and its Copy button (UI-1 CB2, UI-2 TM2).
+function Get-Rows($Run) { @(Exec $Run 'return Array.from(document.querySelectorAll(".row-slot")).map(e => { const c = e.cloneNode(true); c.querySelectorAll("time, button.copy").forEach(x => x.remove()); return c.textContent.trim(); })') }
 
 function Read-Records($Run) {
     $dirs = @(Get-ChildItem -LiteralPath (Join-Path $Run.H 'chats') -Directory -ErrorAction SilentlyContinue)
