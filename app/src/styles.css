@@ -2387,6 +2387,11 @@ hr.task-start {
   gap: var(--space-1);
 }
 
+.memory-found > .memory-path {
+  white-space: pre-wrap;
+  line-height: inherit;
+}
+
 .memory-found > .copy {
   margin: 0;
   padding-inline: 0;
