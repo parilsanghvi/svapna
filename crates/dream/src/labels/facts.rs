@@ -197,6 +197,11 @@ fn unreadable(chat: &ChatId, error: &StoreError) {
     tracing::warn!(%chat, %error, "a chat can't be read for its tasks' labels tonight");
 }
 
+/// R3's line for records of another form.
+fn odd(chat: &ChatId) {
+    tracing::warn!(%chat, "a chat's records aren't as svapna writes them, so its tasks get no label tonight");
+}
+
 /// The chat with its ended tasks; none for an onboarding chat and one that is gone.
 fn read_chat(store: &Store, chat: ChatId) -> Option<ChatFacts> {
     let origin = match store.chat_origin(&chat) {
@@ -222,7 +227,7 @@ fn read_chat(store: &Store, chat: ChatId) -> Option<ChatFacts> {
         Ok(records) => {
             let tasks = ended_tasks(&records);
             if tasks.is_none() {
-                tracing::warn!(%chat, "a chat's task records aren't as svapna writes them, so its tasks get no label tonight");
+                odd(&chat);
             }
             tasks
         }
@@ -253,9 +258,11 @@ fn read_messages(store: &Store, chat: &mut ChatFacts, waits: impl Fn(&TaskFacts)
     let mut said = Vec::new();
     let mut calls = Vec::new();
     let mut starts = Vec::new();
+    let mut is_odd = false;
     let read = store.scan_messages(&chat.chat, |record| {
         let (Some(kind), Some(seq)) = (text(&record, "type"), number(&record, "seq")) else {
-            return ControlFlow::Continue(());
+            is_odd = true;
+            return ControlFlow::Break(());
         };
         match kind {
             USER_MESSAGE_TYPE => said.push(UserMessage {
@@ -263,7 +270,13 @@ fn read_messages(store: &Store, chat: &mut ChatFacts, waits: impl Fn(&TaskFacts)
                 at: text(&record, STORED_AT_FIELD).and_then(parse_rfc3339),
             }),
             "toolCall" if text(&record, "name") == Some("finish_task") => calls.push(seq),
-            "gateStarted" => starts.extend(text(&record, "taskId").map(|t| (t.to_owned(), seq))),
+            "gateStarted" => {
+                let Some(task) = text(&record, "taskId") else {
+                    is_odd = true;
+                    return ControlFlow::Break(());
+                };
+                starts.push((task.to_owned(), seq));
+            }
             _ => {}
         }
         ControlFlow::Continue(())
@@ -271,15 +284,21 @@ fn read_messages(store: &Store, chat: &mut ChatFacts, waits: impl Fn(&TaskFacts)
     let mut failed = BTreeMap::<String, u32>::new();
     let any_waits = chat.tasks.iter().flatten().any(waits);
     let read = read.and_then(|()| {
-        if !any_waits {
+        if !any_waits || is_odd {
             return Ok(());
         }
         store.scan_log(&chat.chat, |record| {
             let shell = text(&record, "type") == Some("toolCall")
                 && text(&record, "name") == Some("run_shell");
+            if !shell {
+                return ControlFlow::Continue(());
+            }
+            let Some(task) = text(&record, "taskId") else {
+                is_odd = true;
+                return ControlFlow::Break(());
+            };
             let code = record.get("exitCode").and_then(Value::as_i64);
-            let task = text(&record, "taskId").filter(|_| shell && code.is_some_and(|c| c != 0));
-            if let Some(task) = task {
+            if code.is_some_and(|code| code != 0) {
                 *failed.entry(task.to_owned()).or_default() += 1;
             }
             ControlFlow::Continue(())
@@ -287,6 +306,11 @@ fn read_messages(store: &Store, chat: &mut ChatFacts, waits: impl Fn(&TaskFacts)
     });
     if let Err(error) = read {
         unreadable(&chat.chat, &error);
+        chat.messages = Reading::Unreadable;
+        return;
+    }
+    if is_odd {
+        odd(&chat.chat);
         chat.messages = Reading::Unreadable;
         return;
     }
@@ -396,10 +420,14 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
         let kind = text(record, "type");
         if let Some(kind @ ("reviewAnswered" | "broughtBack")) = kind {
             let at = at()?;
-            let kept = text(record, "answer") == Some("kept");
-            let tasks = record.get("taskIds")?.as_array()?;
-            for task in tasks.iter().filter_map(Value::as_str) {
-                let draft = drafts.entry(task.to_owned()).or_default();
+            let kept = match text(record, "answer") {
+                _ if kind == "broughtBack" => false,
+                Some("kept") => true,
+                Some("broughtBack") => false,
+                _ => return None,
+            };
+            for task in record.get("taskIds")?.as_array()? {
+                let draft = drafts.entry(task.as_str()?.to_owned()).or_default();
                 if kind == "broughtBack" {
                     draft.brought.push(at);
                 } else {
@@ -408,7 +436,11 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
             }
             continue;
         }
+        let is_end = matches!(kind, Some("finished" | "discarded" | "ended"));
         let Some(task) = text(record, "taskId") else {
+            if is_end || kind.is_none() {
+                return None;
+            }
             continue;
         };
         let draft = drafts.entry(task.to_owned()).or_default();
@@ -420,7 +452,7 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
                     draft.first_seq = Some(number(record, "requestSeq")?);
                 }
             }
-            Some("finished" | "discarded" | "ended") if draft.ended.is_none() => {
+            Some(_) if is_end && draft.ended.is_none() => {
                 draft.legacy = kind == Some("ended") && text(record, "reason") == Some("legacy");
                 draft.ended = Some(Ended {
                     at: at()?,
@@ -453,6 +485,10 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
             said_done: Vec::new(),
             failed_commands: None,
         });
+    }
+    let has_no_opening = |draft: &Draft| draft.ended.is_some() && !draft.legacy;
+    if drafts.values().any(has_no_opening) {
+        return None;
     }
     Some(tasks)
 }

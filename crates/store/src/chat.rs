@@ -632,7 +632,8 @@ impl Store {
     /// # Errors
     /// As for [`Store::list_chats`].
     pub fn list_task_chats(&self) -> Result<Vec<ChatId>, StoreError> {
-        self.chat_folders(|path| path.join(TASKS_FILE).exists())
+        // A folder that can't be looked into may hold them, and must not look like one that is gone.
+        self.chat_folders(|path| path.join(TASKS_FILE).try_exists().unwrap_or(true))
     }
 
     fn chat_folders(&self, wanted: impl Fn(&Path) -> bool) -> Result<Vec<ChatId>, StoreError> {
@@ -1170,9 +1171,9 @@ impl Store {
         }
     }
 
-    /// What stays known of the chat, from its files alone; `None` when its folder is gone (V2.5 D2 R1, R2).
+    /// What stays known of the chat, from its files alone; one with neither file counts as deleted, and `None` means its folder is gone (V2.5 D2 R1, R2).
     /// # Errors
-    /// Fails if a file that says it can't be read, or the chat has neither file.
+    /// Fails if a file that says it can't be read.
     pub fn chat_origin(&self, id: &ChatId) -> Result<Option<ChatOrigin>, StoreError> {
         let deleted_file = deleted_path(self.root(), id);
         if let Some(bytes) = fsx::read_file(&deleted_file)? {
@@ -1193,7 +1194,11 @@ impl Store {
         }
         let dir = chat_dir(self.root(), id);
         match fs::symlink_metadata(&dir) {
-            Ok(_) => Err(StoreError::ChatNotFound(id.clone())),
+            Ok(_) => Ok(Some(ChatOrigin {
+                project: None,
+                onboarding: false,
+                deleted: true,
+            })),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(StoreError::io(&dir, e)),
         }

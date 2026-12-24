@@ -18,7 +18,7 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
 
 ## What it reads (R)
 
-- **R1** For every chat of every project, and every deleted chat whose task records still exist (P1.2 S41): `tasks.jsonl`, through the store. For chats that still exist also the user messages' times and `seq`, the `seq` of `finish_task` calls and gate starts, and the stored exit codes of `run_shell`. It never reads what a message says.
+- **R1** For every chat of every project, and every deleted chat whose task records still exist (P1.2 S41): `tasks.jsonl`, through the store. For chats that still exist also the user messages' times and `seq`, the `seq` of `finish_task` calls and gate starts, and the stored exit codes of `run_shell`. It never reads what a message says. For D2 a chat is deleted as soon as its delete has begun: when `deleted.json` is there, also beside a `meta.json`, or when both are missing. P1.2 S41 finishes such a delete later.
 - **R2 Left out:** onboarding chats (S19), also after their delete (`kind` in `deleted.json`, P1.2 S41), and tasks whose records are Phase 1's (`ended` with `legacy`).
 - **R3** A chat file that can't be read leaves that chat's tasks for the next night, with one diagnostics line. The other chats go on. A line that isn't as svapna writes it counts as a file that can't be read; it is never skipped. A chat whose project can't be read holds the labels of every project, for as long as W4 allows. The tasks of a deleted chat whose record names no project get no event, only a diagnostics line.
 - **R4 First seen.** The day a task ended is worked out once, when a run first sees the task, and is kept with it (E, `seen`).
@@ -120,7 +120,7 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 | `gone` | `gone:<task>` | `task` |
 
 - **E1** They are written only as part of a run's commit (D1 C4). In `build`, a `label` whose conditions (W4) no longer hold against the current state is left out. The time that counts is the moment the facts were read, also in `build`, which looks again only whether each chat still exists. The order is `seen`, `day`, `gone`, `correction`, `label`.
-- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. `gone` is written for a task without a label when every chat could be listed and read, and the task's records are no longer there. After a label, corrections of that task are dropped from the state.
+- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. `gone` is written for a task without a label when every chat could be listed and its task records read, and the task's records are no longer there. After a label, corrections of that task are dropped from the state.
 
 ## Additions elsewhere (MB), PR2
 
@@ -182,7 +182,7 @@ Fable, 22 Dec 2026, open to Paril's veto.
 
 - **D2-G10** (24 Dec 2026, with PR1's plan) A deleted chat's record keeps what kind of chat it was, so that an onboarding chat stays left out (R2).
 - **D2-G11** (24 Dec 2026) The event `gone` takes a purged task out of the state (E2).
-- **D2-G12** (24 Dec 2026) A task that ended in a way svapna doesn't know is `noSignal` and makes no active day (W1, LA1).
+- **D2-G12** (24 Dec 2026) A task that ended in a way svapna doesn't know is `noSignal` and makes no active day (W1, LA1). The user's words can still correct it.
 ### Findings
 
 - **D2-R1** One stuck chat no longer holds every label of the project for ever (W4).
