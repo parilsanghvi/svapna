@@ -169,6 +169,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 - Setup: MIX. The spy's hook makes the edit after the checks and before the files are placed.
 - Rows: a. `src/b.txt`, chosen "Use svapna's", is edited. b. `sub/d.txt`, chosen "Use svapna's", is created. c. `src/new.txt`, chosen "Use svapna's", is deleted. d. `src/b.txt`, chosen "Keep mine", is edited.
 - Expected: a, b: not replaced; every other path is put back. Held on `clash` with a fresh list when nothing had been placed yet, else `applyFailed`; stored either way, after `bringBackStarted`. The user's newest bytes are in place or in `current\`. c: held, and MINE is in the backup. d: the newest bytes stay in place; the kept commit holds the version that was chosen.
+- Row g, during the check: held on version 1 of `src/b.txt`; the user writes version 2, and the press names version 2; right after svapna looked, version 1 is back. The new hold equals the one before it and is stored all the same, with no `bringBackStarted`. A press after that, with nothing changed, repeats the hold and stores nothing. With "Keep mine" and with "Use svapna's".
 
 **T-i304-23 A failed write puts everything back** [A] (V3, R2, Q2, acceptance 6)
 - Setup: MIX with one more ordinary path, last in order, that can't be written. Choices: `src/b.txt`, `src/c.txt` and `sub/d.txt` "Use svapna's", `src/new.txt` "Keep mine". `sub` had been deleted with its file.
@@ -181,6 +182,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 - Setup: MIX, ALL(mine).
 - Expected: the four files in CO keep bytes and last-write time; `src/a.txt` is written. KEPT(base, T1's commit, the four), where `src/c.txt` is there again and `sub/d.txt` is absent. `broughtBack` has `kept` with the four, `base`, and hashes for written and done paths. The backup folder holds the three kept versions. AGREE.
 - Rows: b. an empty file. c. a binary file. d. R-CRLF: the blob is LF and hashes to `mine`, the file in PC is as PC writes it. e. CO's `core.autocrlf` was changed after PC was made: the blob still hashes to `mine`. f. two mine, two svapna's: each as in its own case, in one press.
+- Rows g to l, where the user's own repo already has the blob of one kept file and not of the other: g. staged only. h. committed. i. committed and packed. j. h with CRLF, so that the file's bytes differ from the blob. k. h where the project folder is a linked worktree of that repo. l. k with CRLF. The press works, PC holds both blobs and both files as the user has them, and nothing under the user's `.git` changes, the times of its object files included.
 
 **T-i304-25 The kept commit runs nothing and follows nothing** [A] (K3, P2.2 G1 to G9)
 - Setup: before the press, PC holds what an agent could leave. Rows: a. a hook, an `fsmonitor` command and a filter driver in its config, with `.gitattributes` naming the driver. b. a junction to OUT where the kept file's folder was. c. a folder with its own `.git` at the kept path. d. files staged in PC's own index. e. CO's config defines a filter driver that no file uses.
@@ -279,8 +281,12 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 | h | step 5: `broughtBack` stored, no note, no event, the ref there | note and event added once, ref dropped |
 | i | the note stored, no event | event added, no second note |
 | j | step 2 in a press with nothing to write (all kept) | finished |
+| k | g, and then a later task T2 closed with its own commit before any repair | the folder put back, `interrupted` |
+| l | d, then T2 the same way | the folder put back, `interrupted` |
+| m | step 2 with every file kept, then T2 the same way | `interrupted` |
 
 - Expected: finished rows: `broughtBack` once, KEPT, AGREE, one note, one event. Put-back rows: SNAPWT(\*) as before the press, PC at the task commit, no note, no ref. In all: SAFE for every clashing file, no temporary file, the repair never runs `git apply`, and a second start changes nothing. After `interrupted` a press with none gives CLASH, and one with choices finishes it.
+- In k to m the repair leaves PC's branch, both indexes and its files alone, and T2's commit stays on the branch, also after the next press. That press asks about T1 and T2 together and replaces nothing before the answer; the kept files keep the user's bytes.
 
 **T-i304-41 The user edits between the crash and the start** [A] (R3, Q2)
 - Rows: a. as d of 40, and the file written last is edited. b. as e, and a written file is edited. c. as c, and the "Use svapna's" file is edited. d. as j or e, and the kept file is edited, deleted, or locked against reading.
@@ -337,8 +343,9 @@ Component cases use one chat whose folder is `proj` and the held event of MIX (f
 - Expected: each file is one group, named by its path, with two buttons named Keep mine and Use svapna's, of which at most one is pressed. Tab reaches each, Enter and Space choose; the row for all comes first and the button last. After "Show 14 more" the focus stays in the list. The disabled reason is tied to the button. After a refused press focus isn't thrown to the top of the page. The change announcement is a status, not an alert, and doesn't move focus.
 
 **T-i304-54 Several tasks held together** [C] (A7)
-- Setup: T1, T2 and T3 held by one event; then with a later `earlierNotBroughtBack` for T4 after it.
+- Setup: T1, T2 and T3 held by one event; or T1 held on its clash alone, some choices made, and then T2 waits too: held with `earlierNotBroughtBack`, or closed with Close task and a commit.
 - Expected: only the last task asks and has the button. The earlier ones read "Not brought back yet. Choose a version of the clashing files under the last finished task.", with no list and no button. After the press all of them show the brought-back line. Held one by one first and then together: the same.
+- Once T2 waits, T1 shows that line too and T2 has a plain "Bring back now" that sends no `choices`. The list that comes back stands under T2 with the choices made before, and nothing is announced. A later task with no commit leaves T1's list where it is.
 
 **T-i304-55 The other reasons** [C] (C3, A8, C1)
 - Expected: a locked file shows "the folder isn't ready: svapna can't read src/b.txt, maybe because another program has it open", with the manual route and no choice. `pathConflict` shows its sentence, no choice, a plain Bring back now that sends no `choices`. `link`, `unsupportedChange`, `checkoutNotReady`, `applyFailed` and the rest look as they do today, with the manual route. Stored `changedSince` and `addedExists` look as today; when a press turns one into `clash`, the choices take its place. After choices were made and the block turned to `applyFailed` and back to the same clash, they are selected again.
@@ -401,7 +408,7 @@ By hand, from the pictures or the running app: that the chosen side can be told 
 | V5 | 19, 56 |
 | K1 | 13, 22, 24 |
 | K2 | 24, 29 |
-| K3 | 25, 26 |
+| K3 | 24 to 26 |
 | K4 | 27, 57 |
 | K5 | 28, 29, 30 |
 | K6 | 31, 32 |
@@ -409,11 +416,11 @@ By hand, from the pictures or the running app: that the chosen side can be told 
 | K8 | 56 |
 | K9 | 35, 56 |
 | R1 | 37, 40 |
-| R2 | 23, 38, 39 |
+| R2 | 22, 23, 38, 39 |
 | R3 | 40, 41, 42 |
 | A1 to A8 | 47; 49; 48; 48; 50; 51 to 53; 54; 47, 55 |
 | Wire and records | 07, 42, 46 |
-| Must nots | 20, 23, 34, 45; N2 through SNAPGIT in every [A] case |
+| Must nots | 20, 23, 24, 34, 45; N2 through SNAPGIT in every [A] case |
 
 | Acceptance check | Cases |
 | --- | --- |

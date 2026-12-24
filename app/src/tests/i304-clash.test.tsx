@@ -65,7 +65,9 @@ function many(n: number): BringBackClash[] {
   );
 }
 
-function finished(taskId: string): ChatEvent {
+type Finished = Partial<Extract<ChatEvent, { type: "taskFinished" }>>;
+
+function finished(taskId: string, o: Finished = {}): ChatEvent {
   return {
     type: "taskFinished",
     taskId,
@@ -75,6 +77,7 @@ function finished(taskId: string): ChatEvent {
     filesChanged: 7,
     checks: "noneRan",
     flags: [],
+    ...o,
   };
 }
 
@@ -484,7 +487,7 @@ describe("a new list", () => {
 describe("other lines", () => {
   test("T-i304-54 of several tasks held together only the last one asks", async () => {
     const three = ["t1", "t2", "t3"];
-    const mine = (s: string[]): ChatEvent[] => s.map(finished);
+    const mine = (s: string[]): ChatEvent[] => s.map((id) => finished(id));
     for (const events of [
       [...mine(three), held(MIX, 1, 7, three)],
       [
@@ -504,19 +507,58 @@ describe("other lines", () => {
         expect(words(d.querySelector(".task-bring-back"))).toBe(BELOW);
         expect(d.querySelector(".task-bring-back button")).toBeNull();
       }
-      await tell(s, [
-        finished("t4"),
-        {
-          type: "taskBringBackHeld",
-          taskIds: ["t4"],
-          reason: "earlierNotBroughtBack",
-          paths: [],
-        },
-      ]);
-      expect(block().querySelectorAll('[role="group"]')).toHaveLength(5);
-      await tell(s, [brought({ taskIds: [...three, "t4"] })]);
+      await tell(s, [brought({ taskIds: three })]);
       expect(document.querySelector(".task-bring-back.held")).toBeNull();
     }
+  });
+
+  const waits: ChatEvent = {
+    type: "taskBringBackHeld",
+    taskIds: ["t2"],
+    reason: "earlierNotBroughtBack",
+    paths: [],
+  };
+  test.each<[string, ChatEvent[]]>([
+    ["held behind it", [finished("t2"), waits]],
+    ["closed with Close task", [finished("t2", { closedAs: "abandoned" })]],
+  ])(
+    "T-i304-54 a later task %s takes the list over, with the choices made",
+    async (_, later) => {
+      const s = await clashing();
+      await choose("All 4 files", SVAPNA);
+      await choose("src/b.txt", MINE);
+      await tell(s, later);
+      const parts = (): Element[] =>
+        Array.from(document.querySelectorAll(".task-divider"));
+      const pointer = (): void => {
+        expect(parts()).toHaveLength(2);
+        expect(words(parts()[0]?.querySelector(".task-bring-back"))).toBe(
+          BELOW,
+        );
+        expect(parts()[0]?.querySelector(".task-bring-back button")).toBeNull();
+      };
+      pointer();
+      expect(document.querySelector(".task-bring-back.clash")).toBeNull();
+      refuse(s);
+      await click(named(must(parts()[1]), "Bring back now"));
+      expect(s.fr.requests("task.bringBack")).toEqual([{ chatId: "c1" }]);
+      await tell(s, [held(MIX, 2, 8, ["t1", "t2"])]);
+      pointer();
+      expect(parts()[1]?.contains(block())).toBe(true);
+      expect(chosenAll()).toEqual([MINE, SVAPNA, SVAPNA, SVAPNA]);
+      expect(announced()).toBe("");
+      expect(words(pressButton())).toBe("Bring back 5 files");
+      expect(pressButton().disabled).toBe(false);
+    },
+  );
+
+  test("T-i304-54 a later task that changed nothing leaves the list where it is", async () => {
+    const s = await clashing();
+    await tell(s, [
+      finished("t2", { commit: null, filesChanged: 0 }),
+      finished("t3", { closedAs: "abandoned", commit: null, filesChanged: 0 }),
+    ]);
+    expect(block().querySelectorAll('[role="group"]')).toHaveLength(5);
   });
 
   test("T-i304-55 a path no choice settles says what to do, with a plain button", async () => {
