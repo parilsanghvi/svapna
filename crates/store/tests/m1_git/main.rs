@@ -23,6 +23,7 @@ mod config;
 mod drives;
 mod found;
 mod guards;
+mod history;
 mod limits;
 mod local;
 mod local_text;

@@ -9,7 +9,7 @@ use crate::fx::{Built, Fx, MISSING, Plant};
 use crate::h::{Lab, assert_gk, in_helper, no_start, put, real_git, snap};
 
 /// The K2 case 4 plants, each built by the i187 fixture builder, whose guard-off control is T-I187-03 and 04.
-const PLANTS: [Plant; 11] = [
+pub const PLANTS: [Plant; 11] = [
     Plant::Ssh,
     Plant::Ext,
     Plant::File,
@@ -125,6 +125,10 @@ fn t24_other_calls_are_refused() {
             &["status"][..],
             &["fetch"],
             &["log"],
+            &["diff-tree"],
+            &["merge-base"],
+            &["show"],
+            &["blame"],
             &["config", "--get", "core.pager"],
             &["diff"],
             &["show-ref"],
@@ -223,7 +227,7 @@ fn read_all(git: &GuardedGit, built: &Built) {
 }
 
 /// The fixture's branches that name a missing commit.
-fn ghosts(git_dir: &Path) -> Vec<String> {
+pub fn ghosts(git_dir: &Path) -> Vec<String> {
     std::fs::read_dir(git_dir.join("refs").join("heads"))
         .expect("branches")
         .flatten()

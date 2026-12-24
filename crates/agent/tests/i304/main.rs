@@ -22,6 +22,9 @@ mod rows;
 )]
 #[path = "../p2_2/h.rs"]
 mod h;
+#[expect(dead_code, reason = "the fixtures are shared with P2.2")]
+#[path = "../p2_2/local.rs"]
+mod local;
 mod m;
 #[expect(
     dead_code,
@@ -40,3 +43,4 @@ mod f_secret;
 mod g_order;
 mod i_crash;
 mod j_random;
+mod k_head;

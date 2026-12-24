@@ -289,7 +289,7 @@ fn t28_backups_kept_30_days() {
 }
 
 /// Cuts `tasks.jsonl` back to before its last record (a crash between the write and `broughtBack`).
-fn cut_last_task(w: &W) {
+pub fn cut_last_task(w: &W) {
     let path = svapna_store::layout::tasks_path(&w.lab.home, &w.chat);
     let text = std::fs::read_to_string(&path).expect("tasks");
     let mut lines: Vec<&str> = text.lines().collect();

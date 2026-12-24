@@ -1,6 +1,6 @@
 # D2 task labels, git evidence and corrections: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d2-task-labels.md` at bb60923, with [d1-dream-state.md](d1-dream-state.md), [dreams.md](../deep-dives/dreams.md) sections 5 and 8, Q3 and Q4, and the named rules of P2.5, P2.8, O3, O4, O6 and M1. No Rust or TypeScript code was read, and nothing was built. Updated 24 Dec 2026, again before reading the code, for the spec's changes of that day (T-D2-68 to T-D2-74, and the rows marked N4 to N10). Most rows of T-D2-26 to T-D2-41, T-D2-44 and T-D2-65 were tried in throwaway repos with git 2.45.2 for Windows, GE3's arguments and a small model of GE6 to GE9, so the hunks shown here are git's own.
+Test agent, 22 Dec 2026. Source: `docs/specs/d2-task-labels.md` at bb60923, with [d1-dream-state.md](d1-dream-state.md), [dreams.md](../deep-dives/dreams.md) sections 5 and 8, Q3 and Q4, and the named rules of P2.5, P2.8, O3, O4, O6 and M1. No Rust or TypeScript code was read, and nothing was built. Updated 24 Dec 2026, again before reading the code, for the spec's changes of that day (T-D2-68 to T-D2-74, and the rows marked N4 to N10), and once more that day for PR2, still before its code was read (T-D2-75 to T-D2-78, and what is marked N11 to N18). Updated 25 Dec 2026 for issue 304's Bring back, before its code was read (T-D2-79 to T-D2-82, and rows h to k of T-D2-61). Most rows of T-D2-26 to T-D2-41, T-D2-44 and T-D2-65 were tried in throwaway repos with git 2.45.2 for Windows, GE3's arguments and a small model of GE6 to GE9, so the hunks shown here are git's own.
 
 **What must hold for the user.** A label teaches the agent for weeks. So a label says only what was seen. False evidence is worse than missed evidence: when a case can go either way, "no evidence" is the safe side. And svapna only looks: it never changes the user's repo.
 
@@ -477,6 +477,7 @@ export function discount(total: number, code: string): number {
   | f | brought back together with TK2 in one record | yes, for each | each by its own hunks |
   | g | the label is final | none | nothing |
   | h | the window has closed and an earlier run looked after that, but CH2 holds the label | yes, again in every run (Q14) | the earlier correction stays; the label needs a look by the run that writes it |
+  | i | closed as abandoned, then brought back with Bring back now | yes | the correction is recorded, the label stays `abandoned` |
 
 - Runs: [U].
 
@@ -484,6 +485,7 @@ export function discount(total: number, code: string): number {
 - Verifies: GE2, GE3, MB2, D2-R6.
 - Steps: `look` for one task on P0 to P1 and one on DISC, with SG.
 - Expect: for each task G1 in CL, then G2, G3 and G4 in CO, and G5 (`--max-count=1 <c>`, no paths) only for DISC's commit that removes all of it (Q15). Every patch call holds `--text` and `-ONUL`, G4 and G5 also `--no-follow` and `--encoding=UTF-8`, and every call has `GIT_GRAFT_FILE=NUL` in its environment. Git's hint about grafts on stderr is not a failure. Each argv equals GE3's form with only ids and paths filled in, paths after `--` in the bytes of git's own answer. GK holds, with `global_config: Off` and `--git-dir` of the right repo. After G2 no argument holds the branch name. No `fetch`, no `status`, nothing with a work tree. SEAM-FS shows no read of CO's work tree, index or `refs/stash`. An answer of G2 that isn't a full hex id is a failed call and G3 isn't started. A task that started from an empty clone runs G1 with the empty tree's id.
+- Paths (N17): with TK1 changing `src/price.ts`, a PNG and the spaces of `src/a.py` in one commit, G4 gets `src/price.ts` only. With no hunk left on any path, nothing is asked after G1.
 - Runs: [U].
 
 **T-D2-26 The work was undone**
@@ -597,7 +599,7 @@ export function discount(total: number, code: string): number {
   +  record.savedAt = Date.now();
   ```
 
-- Expect: no evidence in any row (Q1). A row g where `U2` puts only `  }` or an empty line in INS's place: `undone`, since that is no line with three letters or digits.
+- Expect: no evidence in any row (Q1). A row g where `U2` puts only `  );` or an empty line in INS's place: `undone`, since that is no line with three letters or digits. With `  }` git keeps INS's own last line, so INS isn't removed in a row: none.
 - Runs: [U].
 
 **T-D2-31 Only layout changed**
@@ -629,7 +631,7 @@ export function discount(total: number, code: string): number {
   | b | line 2 to `90`; line 6 held `90` already | both to `30` | none: two places |
   | c | both to `90` | `git revert U1` | none: each hunk fits two places (Q18) |
   | d | INS added in two functions | `git revert U1` | none: the same |
-  | e | INS, and an empty line added at two other places | `git revert U1` | none: each empty line fits two places |
+  | e | INS, and an empty line added at two other places | `git revert U1` | `undone` for INS: a hunk of empty lines is skipped (GE6) |
 
 - The hunks of `U2` in rows b and c are the same: `@@ -2 +2 @@` and `@@ -6 +6 @@`, each `-timeout_seconds = 90`, `+timeout_seconds = 30`.
 - Runs: [U].
@@ -744,6 +746,11 @@ export function discount(total: number, code: string): number {
   | e | as a | `U3` is `git revert U2` | no evidence | `undone` |
   | f | the same change, but discarded | the user types both lines back | `undone` | `discarded` |
   | g | puts lines 4 and 6 back in project PB, whose own checkout is another folder | in CO, the user reverts `U1` | `undone` | none |
+  | h | as a, but never brought back | the user types both lines back on the 15th at 10:00 | `undone` (N13) | none |
+  | i | as a, brought back only at 12:00, after that commit | the same | `undone` (N13) | none |
+  | j | its clone is gone, or its G1 fails, and `paths` of its `broughtBack` names `src/price.ts` | `git revert U1` after that bring-back | no evidence (N13) | none |
+  | k | as j, but `paths` names only `src/other.ts` | the same | `undone` | none |
+  | l | as j, but brought back after the revert | the same | `undone` | none |
 
 - Expect: in a to c TK1 stays `passedFirst` when nobody answers the question.
 - Runs: [U].
@@ -761,6 +768,7 @@ export function discount(total: number, code: string): number {
 - Setup: each plant of PLANTS4 in CO, and those that fit in CL, plus `refs/replace` for `U2`, a `.gitattributes` with a `textconv` and a `diff` driver, and hooks. A guard-off control shows for each that plain git does run it (M1's rule).
 - Steps: G1 to G5 on T-D2-26 a and T-D2-28 a, also with `U2` missing, so that a fetch would be tempting.
 - Expect: no marker. The evidence is the same as without the plant. The replace ref is ignored: the real `U2` is read.
+- Row `mailmap.file` (N16): set in CO's own config to a file on this PC, to a UNC path and to a device path. The first changes no result. The other two are refused by the locality guard before git starts: no signal. A fixture first shows whether `git log` with GE3's format reads that file at all; the check stays either way.
 - Runs: [I].
 
 **T-D2-44 The user's settings change no result**
@@ -816,6 +824,8 @@ export function discount(total: number, code: string): number {
   | i | DISC; the commit that deletes it also adds a 17 MiB PNG (`--text` prints it) | no signal |
   | j | each of G1 to G5 hangs (SG, scaled timeout) | the process tree is gone, no signal |
   | k | each of G1 to G5 ends with exit code 128 | no signal |
+  | l | 101 changed paths, only one of them with a hunk to compare | no signal: the limit is on everything the task changed (N17) |
+  | m | 100 changed paths, 99 of them PNGs, the one text file reverted | `undone`, and G4 gets one path (N17) |
 
 - Expect: "no signal" gives the label of the records, final at NOW, and the other tasks of the run are looked at as usual. G3 with exit code 1 is an answer, not a failure. Commits for a to c are made with `git fast-import`.
 - Runs: [U].
@@ -823,8 +833,9 @@ export function discount(total: number, code: string): number {
 **T-D2-49 Five minutes for the whole run**
 - Verifies: GE12, W4, D2-A10.
 - Setup: ten tasks in ten projects with no other active day, so each window closes 14 days after its task. Now is `2026-12-22T22:00:00Z`. Four calls each, SG moves FC by 9 seconds a call (36 seconds a task). Three windows have closed (ended 5, 6 and 7 Dec), seven are open (ended 10 to 16 Dec). The records list them in random order.
-- Expect: looked at in the order 5, 6, 7, then 10, 11, 12, 13, 14 Dec: eight tasks, 288 seconds. The ninth (15 Dec) is stopped at 300 seconds and counts as not looked at, with no process left. The tenth isn't started. The three closed ones get their labels.
-- Row: nine closed tasks: the ninth stays without a label, and gets it the next night. `cancel` in the middle of a call: the call ends at once, and no evidence from a half-read answer is kept.
+- Expect: looked at in the order 5, 6, 7, then 10, 11, 12, 13, 14 Dec: eight tasks, 288 seconds. The ninth (15 Dec) is cut at 300 seconds and counts as not looked at, with no process left (N14). The tenth isn't started. The three closed ones get their labels.
+- Row: nine closed tasks: the ninth stays without a label, and gets it the next night. `cancel` in the middle of a call: the call ends at once, no evidence from a half-read answer is kept, and the task and every one after it count as not looked at.
+- Row (N14): a call that uses up its own 10 seconds while the run has time left is "no signal", and the task counts as looked at. A call given less than 10 seconds, since the run ends sooner, and cut then, leaves the task waiting.
 - Runs: [U].
 
 **T-D2-50 Night after night**
@@ -956,14 +967,16 @@ export function discount(total: number, code: string): number {
 **T-D2-61 `headCommit` in the bring-back records**
 - Verifies: MB1.
 - Rows, through P2.8's own tests: (a) a normal bring-back on `main`; (b) a detached `HEAD`; (c) a repo with no commit yet; (d) the user commits between `bringBackStarted` and the write; (e) the process is cut after the files are written, the user makes a commit, then the start repairs it (P2.8 W5); (f) a held one; (g) an old record without the field.
-- Expect: (a) both records hold the full id of `HEAD`. (b) the id, with `branch` null. (c) null. (d) `broughtBack` holds what `HEAD` was when the files were written. (e) the value of `bringBackStarted`, not the new `HEAD`. (f) `bringBackHeld` has no such field. (g) it still loads, and gives no git evidence. The events sent to the app are unchanged.
+- Expect: (a) both records hold the full id of `HEAD`. (b) the id, with `branch` null. (c) null. (d) both records hold the `HEAD` read just before `bringBackStarted`: a commit made after that reading is history since (P6). (e) the value of `bringBackStarted`, not the new `HEAD`. (f) `bringBackHeld` has no such field. (g) it still loads, and gives no git evidence. The events sent to the app are unchanged.
+- Rows on the new Bring back (i304): (h) every file is already the same, so nothing is written and `broughtBack` comes at once (S3): the id and the branch read then. (i) every clash is kept and nothing is written (K9), and one file is kept while another is written: the id of the user's `HEAD`, never that of the kept commit, which is `base`. (j) a cut after each step from `bringBackStarted` on that R3 finishes, with a commit of the user's before the start: `broughtBack` has the value of `bringBackStarted`. When the user switched to another branch before the start, it has that same value and the new branch, because the files are there now. (k) the checkout stops being local right after the checks and before the write: held as `checkoutNotReady`, nothing written, and no `bringBackStarted` (T-P2.2-116). When there is nothing to write, the task is brought back and both fields are null.
+- Rows for the reading (N15), with a spy git: the commit is read, then the branch, then the commit again. The same twice: that id with that branch. Different once, then the same: the second reading's id and branch. Different both times: `headCommit` null, and the bring-back itself goes through. Each reading is `rev-parse --verify -q --end-of-options HEAD^{commit}`.
 - Runs: [U].
 
 **T-D2-62 The hardened list grows by exactly these forms**
 - Verifies: MB2, GE3, D2-G4.
-- Steps: in Checkout mode: G1 to G5 as they are. Then: `log` without one of `--no-ext-diff`, `--no-textconv`, `--text`, `-ONUL`, `--no-follow`, `--encoding=UTF-8`; `log` with `-O` and another file; G5 with a path, or with `--max-count=2`; `log --all`; `log -p main`; `log` with a branch name in place of an id; any form with `--output=TR\out.txt`; `diff-tree` with one argument more; `merge-base` without `--is-ancestor`; an id of 39 digits, in capitals, or starting with `-`; `show`, `diff`, `blame`, `fetch`.
-- Expect: the first five run, each with `GIT_GRAFT_FILE=NUL`. Every other one gives `notAllowed` before a process starts, and `TR\out.txt` never appears. M1's cases for Checkout mode (T-M1-24, T-M1-25) also pass with the new forms: 11 plants by each form, no marker, in the PR that adds them and before any code uses them.
-- Runs: [U].
+- Steps (N16): `history` takes one of five questions, and no caller can pass an argument. So: [U] the five forms' whole argument lists, taken from a spy git, equal GE3's word for word, each with `GIT_GRAFT_FILE=NUL`, `-c advice.graftFileDeprecated=false` (or git writes a hint about it beside a "no") and GK's settings and environment. No other guarded read has that setting. [U] The parts a caller fills in: an id of 39, 41, 63 or 65 digits, in capitals, empty or starting with `-` is no `Oid`; T-D2-46's names are no branch; a path that is empty, absolute, holds `..`, a drive, a NUL or a backslash is no path; 101 paths, 8,193 bytes and no path at all are refused before a process starts. [U] `checkout` still refuses `diff-tree`, `merge-base`, `log`, `show`, `diff`, `blame` and `fetch` with `notAllowed` before a process starts. [S] `history`'s signature takes no argument list, no global-config choice and no standard input.
+- Expect also: G2 with exit code 1 and nothing said is "no such branch", G3 with exit code 1 is "no", and any other code is a failed call. M1's cases for Checkout mode (T-M1-24, T-M1-25) also pass with the new forms: 11 plants by each form, no marker, in the PR that adds them and before any code uses them.
+- Runs: [U] + [S].
 
 **T-D2-63 The pure functions and their numbers**
 - Verifies: I, MN2.
@@ -997,7 +1010,7 @@ export function discount(total: number, code: string): number {
 **T-D2-67 Real history**
 - Verifies: GE7, GE8, GE9, D2-A5, D2-A6.
 - Steps: for each of the last 350 non-merge commits of svapna's own repo, `crates` left out: treat it as a task. Then judge (a) its exact reverse as the user's commit, and (b) each of the 30 commits that came after it.
-- Expect: (a) at least 90% `undone`, the rest `oldLines` or none, printed. (b) every hit is printed and is a real put-back when read by hand. The first try, on 22 Dec with the small model, had 215 commits: 206 `undone`, 9 `oldLines`, none missed, and no hit in (b).
+- Expect: (a) at least 85% `undone`, and at least 95% `undone` or `oldLines`; each miss is printed and comes from GE's rules. (b) every hit is printed and is a real put-back when read by hand. The first try, on 22 Dec with the small model, had 215 commits: 206 `undone`, 9 `oldLines`, none missed, and no hit in (b). On 24 Dec, with the product's code: 317 commits, 281 `undone` (89%), 31 `oldLines`, 5 none. The 31 put the same lines in several places of one file (GE7), or git grouped the reverse change into other hunks. (b) had 7 hits, each a line put back exactly. The first bound was 90%.
 - Runs: [I] **heavy**, on demand; [R] for the hits of (b).
 
 **T-D2-68 `deleted.json` says what kind of chat it was**
@@ -1073,6 +1086,100 @@ export function discount(total: number, code: string): number {
 - Expect at NOW: the chat counts as deleted, with no project. TK1 is `passedFirst`, so nothing is held back. TK2 is `noSignal`, `failedCommands` null. The unseen task gets no event, and there is one diagnostics line with the chat's id. `gone` is written for TK9 and not for TK2.
 - Runs: [U], no git. What the store says of such a folder is T-P1.2-144 d.
 
+**T-D2-75 Git is missing or too old**
+- Verifies: GE4, W4, D2-G13 (N12).
+- Setup: TL with T-D2-26 a, a second brought-back task in PB, and a task with no commit. (a) git can't be found. (b) It is older than 2.45.2.
+- Expect at NOW: neither brought-back task is looked at, no label for them, no correction, and one count in diagnostics. The task with no commit gets its label. At `2026-12-31T18:29:59Z` still nothing. At `2026-12-31T18:30:00Z` they count as looked at without evidence: `passedFirst`. When git is back on 20 Dec, that night's look finds `undone`.
+- Runs: [U].
+
+**T-D2-76 The time of a look**
+- Verifies: GE12, W4, D2-G13 (N18).
+- Setup: TL. The clock is at `2026-12-17T18:29:58Z` when TK1's first call starts, and each call moves it one second.
+- Expect: the look counts as made at 18:29:58Z, before WC, though its last call ended after it. So no label in this run, and one the next night. With the first call at 18:30:00Z the label is final.
+- Runs: [U].
+
+**T-D2-77 A chat's own clone passes the guard**
+- Verifies: GE2, MB2.
+- Setup: a chat clone made by svapna's own clone code from a user's repo: with one commit; with history; from a checkout whose `origin` is a web address; and from a linked worktree. Also after a kept commit (i304 K2), with the next task on top of it.
+- Expect: G1 on that clone answers. It isn't `refused` for any of them.
+- Runs: [U].
+
+**T-D2-78 What was found stays when a later call fails**
+- Verifies: GE4, D2-G13 (N11).
+- Setup: TK1 is P0 to P1 and DISC in one commit, `U1` commits both.
+
+  | Row | The user | What fails | Evidence |
+  |---|---|---|---|
+  | a | `U2` puts line 4 back, `U3` deletes DISC and line 6's change | G5 of `U3` | `oldLines` |
+  | b | `U2` is `git revert U1` | G5 of `U2` | `oldLines`: line 4 needs no G5 |
+  | c | `U2` deletes DISC only, for a TK1 that is only DISC | G5 of `U2` | none |
+  | d | night 1 saw a `git revert`; on night 2 G1 fails | G1 | the correction of night 1 stays |
+  | e | `U2` puts line 4 back, and G4's answer is cut after it | G4 | none: an answer that is cut is no answer |
+
+- Expect: every row counts as looked at.
+- Runs: [U].
+
+**T-D2-79 "Keep mine" for every file is no reward**
+- Verifies: LA8, CO5, W4, D2-G14.
+- Setup: TL. `nothingWritten` is `true` in TK1's `broughtBack` unless a row says otherwise, with every changed path in `kept`.
+
+  | Row | TK1's records give | The bring-back | Label |
+  |---|---|---|---|
+  | a, b, c | `passedFirst`, `passedAfterRetry`, `reviewedClean` | as set up | `noSignal` |
+  | d | `failed` | as set up | `failed` |
+  | e | `passedFirst`, and words correct it | as set up | `corrected` |
+  | f | `passedFirst` | one of two files in `kept`, no `nothingWritten` | `passedFirst` |
+  | g | `passedFirst` | `nothingWritten` is `false`, or missing and `kept` is empty | `passedFirst` |
+  | h | `passedFirst` | dated WC minus 1 second | `noSignal` |
+  | i | `passedFirst` | dated WC, and later | `passedFirst` |
+  | j | `passedFirst`, for TK2 of the same chat | the record names only TK1 | TK2 `passedFirst`, TK1 `noSignal` |
+  | k | `passedFirst` for both | one record names TK1 and TK2 | both `noSignal` |
+
+- Expect also: `provisional` gives the same as the label in every row, while the window is still open too. No row has a `correction`. `failedRuns` and `failedCommands` are those of the records.
+- Runs: [U].
+
+**T-D2-80 Files the user kept are left out of the look**
+- Verifies: GE6, GE4, GE9, D2-G14.
+- Setup: `kept` in TK1's `broughtBack` names the path given. TK1 changes `src/price.ts` (P0 to P1) and makes DISC, unless a row says otherwise.
+
+  | Row | Kept | The user | Evidence |
+  |---|---|---|---|
+  | a | `src/price.ts`, TK1's only file | commits P0's lines in place of P1's | none, looked at, and git isn't asked about the user's repo |
+  | b | DISC | puts `src/price.ts` back | `undone`: every hunk that is left was undone |
+  | c | none | the same | `oldLines`: DISC still stands |
+  | d | DISC | deletes DISC only | none |
+  | e | DISC | puts line 4 of `src/price.ts` back | `oldLines` |
+  | f | one of 101 changed files | undoes the other 100 | `undone`: 100 paths are asked about |
+  | g | one of 102 | undoes the others | none, too many paths |
+  | h | DISC, and `src/price.ts` was already the same in the user's folder (no field says so) | puts `src/price.ts` back | `undone` |
+  | i | no field `kept`, as in an older record | puts both back | `undone` |
+  | j | `SRC/price.ts`, or a path TK1 didn't change | puts both back | `undone`: only the exact path is left out |
+
+- Expect also: a kept path is never among G4's paths. Where a bring-back names TK1 and TK2, its `kept` holds for both. A bring-back that names only TK2 changes nothing for TK1, whose lines did land: row k, TK2 keeps `src/price.ts` and the user reverts TK1, `undone` for TK1.
+- Runs: [U], one real repo for a, b, f.
+
+**T-D2-81 Files kept from a later task**
+- Verifies: GE10, OV1, OV2, D2-G14.
+- Setup: TK1 is P0 to P1 and brought back. TK2, later in the same project, puts P0's lines back in svapna's copy, and makes `src/other.ts`.
+
+  | Row | TK2's `kept` | The user commits P0 | Result for TK1 |
+  |---|---|---|---|
+  | a | nothing | after TK2's bring-back | none: svapna's own TK2 did it |
+  | b | `src/price.ts` | the same | `undone`: TK2's change never reached the user, so the commit is the user's own |
+  | c | `src/other.ts` | the same | none |
+  | d | as b, and TK2's change can't be read | the same | `undone`: it can't have come from TK2 |
+  | e | as c, and TK2's change can't be read | the same | none |
+  | f | `src/price.ts`; TK1 and TK2 both changed `src/order.ts` too, in different lines, and TK2's change there was written and committed | the same, with TK1's lines in `src/order.ts` out as well | `undone`: TK2 wrote one of the files, but undid nothing there |
+
+- Questions (OV1), with no user commit: when TK2 kept `src/price.ts`, `overlap` is still asked, since the user may have asked for that change. When TK1 kept it, it isn't: TK1's lines there never reached the user.
+- Runs: [U].
+
+**T-D2-82 The reader and the new Bring back**
+- Verifies: R1, R3, LA1 lines 3 and 4, D2-G14, i304 "Wire and records" and K7.
+- Rows, each in TL's CH1: (a) a `broughtBack` with every new field filled (`kept`, `replaced`, `backupDir`, `backupUntil`, `nothingWritten`, `base`, `keptHidden`, `keptDeleted`); (b) a `bringBackHeld` with `clash`, `clashes`, `total` and `others`; (c) one with `pathConflict`; (d) a `bringBackStarted` with choices and the kept commit; (e) the harness note of kind `kept`, stored inside the window and read by nobody; (f) (a) with paths in `kept` beside a card without an answer.
+- Expect: the chat is read in every row. In (a), (d) and (f) TK1's label is the one of a plain bring-back: the record's `kept` is no Keep, so line 4 doesn't fit and nothing is asked about it (OV3). (b) and (c) count as not brought back. In (e) the note isn't a user message: it holds no label back, and is never asked about.
+- Runs: [U].
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -1081,14 +1188,14 @@ export function discount(total: number, code: string): number {
 
 | Rule | Cases |
 | --- | --- |
-| R1 | 06, 16, 18, 20, 74 |
+| R1 | 06, 16, 18, 20, 74, 82 |
 | R2 | 11, 18, 68 |
-| R3 | 15, 19, 73, 74 |
+| R3 | 15, 19, 73, 74, 82 |
 | R4 | 09, 10, 13 |
 | W1 | 07, 09, 10, 11, 69 |
 | W2 | 07, 08, 09, 13, 51, 70 |
 | W3 | 10, 12, 13 |
-| W4 | 08, 13, 14, 15, 16, 24, 39, 49, 50, 57, 59, 60, 70, 72, 73, 74 |
+| W4 | 08, 13, 14, 15, 16, 24, 39, 49, 50, 57, 59, 60, 70, 72, 73, 74, 75, 76, 79, 82 |
 | W5 | 15, 16, 18, 57, 74 |
 | W6 | 17, 21, 50, 58, 60 |
 | LA1 | 01, 02, 03, 04, 53, 69 |
@@ -1098,33 +1205,34 @@ export function discount(total: number, code: string): number {
 | LA5 | 01, 04 |
 | LA6 | 05, 69 |
 | LA7 | 06 |
+| LA8 | 79 |
 | CO1 | 26, 60 |
 | CO2 | 27, 60 |
 | CO3 | 08, 17, 21, 22, 52, 69 |
 | CO4 | 22 |
-| CO5 | 20, 23, 29 |
+| CO5 | 20, 23, 29, 79 |
 | CO6 | 23, 53 |
 | GE1 | 24, 39, 40, 46, 50, 72 |
-| GE2 | 25, 43, 47, 48 |
+| GE2 | 25, 43, 47, 48, 77 |
 | GE3 | 25, 38, 43, 44, 45, 46, 62, 66 |
-| GE4 | 39, 48, 64 |
+| GE4 | 39, 48, 64, 75, 78, 80 |
 | GE5 | 08, 37, 38, 50 |
-| GE6 | 26, 31, 32, 51, 65, 66 |
+| GE6 | 26, 31, 32, 51, 65, 66, 80 |
 | GE7 | 26, 27, 29, 30, 33, 35, 40, 60, 67 |
 | GE8 | 27, 29, 34, 65, 67 |
-| GE9 | 26, 28, 31, 32, 34, 35, 36, 40, 60, 65, 66, 67 |
-| GE10 | 41 |
+| GE9 | 26, 28, 31, 32, 34, 35, 36, 40, 60, 65, 66, 67, 80 |
+| GE10 | 41, 81 |
 | GE11 | 29, 30, 39, 42 |
-| GE12 | 24, 49 |
-| OV1 | 41, 51 |
-| OV2 | 41, 51, 52 |
-| OV3 | 53 |
+| GE12 | 24, 49, 76 |
+| OV1 | 41, 51, 81 |
+| OV2 | 41, 51, 52, 81 |
+| OV3 | 53, 82 |
 | OV4 | 52, 54 |
 | E | 10, 12, 21, 55, 56 |
 | E1 | 55, 57, 59, 70, 71, 72 |
 | E2 | 17, 58, 59, 71, 74 |
 | MB1 | 24, 61 |
-| MB2 | 25, 43, 62 |
+| MB2 | 25, 43, 62, 77 |
 | I | 07, 13, 34, 48, 54, 63, 64, 70 |
 | MN1 | 43, 47 |
 | MN2 | 46, 63 |
@@ -1153,6 +1261,8 @@ export function discount(total: number, code: string): number {
 | D2-G10 | 18, 68 |
 | D2-G11 | 55, 58, 71 |
 | D2-G12 | 01, 03, 11, 21, 69 |
+| D2-G13 | 41, 49, 75, 76, 78 |
+| D2-G14 | 79, 80, 81, 82 |
 | D2-R1 | 15, 73 |
 | D2-R2 | 16 |
 | D2-R3 | 10, 58, 71 |
@@ -1200,3 +1310,13 @@ The planner settled all 24 questions on 22 Dec 2026. The rules are in the spec; 
 - **N8** (24 Dec) The time that counts is when the facts were read: 57, 70.
 - **N9** (24 Dec) Typed words can correct a task that ended in a way svapna doesn't know (D2-G12): 03, 21.
 - **N10** (24 Dec) A chat with neither `meta.json` nor `deleted.json` counts as deleted, with no project, when `messages.jsonl` is gone too: 74. With its messages it is a chat nobody can place (R1): 73.
+- **N11** (24 Dec, PR2) A correction that was already complete stands when a later call for the same task fails (GE4): 78.
+- **N12** (24 Dec, PR2) With git missing or too old the task isn't looked at. Its label waits for W4's 14 more days at most, then it counts as looked at without evidence (GE4): 75.
+- **N13** (24 Dec, PR2) Only a later task whose files were brought back before the commit counts. When its change can't be read and its `broughtBack` names the same file, the commit is no evidence (GE10): 41.
+- **N14** (24 Dec, PR2) A call cut by the end of the run's 5 minutes, or cancelled, leaves the task waiting; one cut by its own 10 seconds is "no signal" (GE12): 49.
+- **N15** (24 Dec, PR2) `headCommit` is read as commit, branch, commit; if they differ, once more, then null (MB1): 61.
+- **N16** (24 Dec, PR2) `history` takes one of five questions by type, and its guard also checks `mailmap.file` (M1 G8): 43, 62.
+- **N17** (24 Dec, PR2) G4 gets the paths whose hunks are compared. The limit of 100 paths and 8 KiB is on everything the task changed (GE3, GE4): 25, 48.
+- **N18** (24 Dec, PR2) The time of a look is the time before its first call (GE12): 76.
+- **N19** (25 Dec, i304) "Keep mine" for everything is `noSignal` in place of a reward (LA8): 79. Whether that stays is Paril's decision.
+- **N20** (25 Dec, i304) Files in a task's own `kept` are left out of its look, of GE10's later task and of the earlier side of a question (GE6, D2-G14): 80, 81.

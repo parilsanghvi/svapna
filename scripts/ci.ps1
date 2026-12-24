@@ -1291,9 +1291,16 @@ $dailyTests = @{
         @{ Name = 'heavy::t70_size'; File = 'crates/dream/tests/d1/heavy.rs' }
         @{ Name = 'heavy::t72_c_a_state_over_the_snapshots_cap'; File = 'crates/dream/tests/d1/heavy.rs' }
     )
+    'svapna-dream/d2' = @(
+        @{ Name = 'limits::heavy_t48_too_much_text'; File = 'crates/dream/tests/d2/limits.rs' }
+        @{ Name = 'random::heavy_t60_random_histories'; File = 'crates/dream/tests/d2/random.rs' }
+    )
     'svapna-ipc/perf_buffer' = @(
         @{ Name = 'perf64_buffer_stays_bounded'; File = 'crates/ipc/tests/perf_buffer.rs' }
         @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }
+    )
+    'svapna-store/m1_git' = @(
+        @{ Name = 'history::heavy_ten_seconds_at_most'; File = 'crates/store/tests/m1_git/history.rs' }
     )
     'svapna-store/p1_2' = @(
         @{ Name = 'perf_probe::perf33_spawns_per_probe'; File = 'crates/store/tests/p1_2/perf_probe.rs' }
