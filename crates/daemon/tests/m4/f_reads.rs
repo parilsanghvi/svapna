@@ -755,7 +755,6 @@ async fn d1_ma1_a_dreams_version_has_no_action_yet() {
         (&json!(false), &json!("present"))
     );
     assert!(version["action"].is_null(), "{version}");
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 11);
     w.stop().await;
 }
 

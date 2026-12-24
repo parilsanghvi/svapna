@@ -746,7 +746,7 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
   ```
 
 - Rows that must not parse: the trailer with actor `user`; with action `edit`; action `dream` without the trailer; two run trailers; a run id that isn't a lowercase UUIDv7; the trailer after `Svapna-Project`.
-- Expect: byte-equal golden messages. `write` with action `dream` gives `invalidChange`, before any process, whatever the actor; `write` with actor `dream` and action `edit` works as before with no run trailer. M1's eight golden messages are unchanged, and M1's list of keys and words gains exactly these two. Until D10a raises the protocol version, `memory.history` gives the commit no `action`, with actor `dream`, own true, and version 11.
+- Expect: byte-equal golden messages. `write` with action `dream` gives `invalidChange`, before any process, whatever the actor; `write` with actor `dream` and action `edit` works as before with no run trailer. M1's eight golden messages are unchanged, and M1's list of keys and words gains exactly these two. Until D10a raises the protocol version, `memory.history` gives the commit no `action`, with actor `dream` and own true. PR1 raises no protocol number (review).
 - Runs: [U] + [I].
 
 **T-D1-62 `write_run` is `write`**
