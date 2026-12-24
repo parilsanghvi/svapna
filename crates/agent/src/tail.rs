@@ -156,6 +156,8 @@ pub struct Tail {
     memory: MemoryBook,
     /// The gate's mark on the run's last `finish_task` result (O3 R7).
     gate_mark: Option<String>,
+    /// The task whose last `finish_task` the gate failed, whichever run called it (P2.5 AO1).
+    finish_failed: Option<String>,
     /// Tasks that already had their one reminder (P2.5 R2).
     reminded: Vec<String>,
     /// Init offers made in this chat, whether one was declined, and the ones answered yes (P2.4 N2, Q33).
@@ -209,6 +211,12 @@ impl Tail {
     #[must_use]
     pub fn gate_failed(&self) -> bool {
         self.gate_mark.as_deref() == Some(MARK_FAILED)
+    }
+
+    /// Whether the gate failed the task's last `finish_task`, in this run or an earlier one (P2.5 AO1).
+    #[must_use]
+    pub fn finish_failed(&self, task_id: &str) -> bool {
+        self.finish_failed.as_deref() == Some(task_id)
     }
 
     /// The task's gate runs and cards from the same records (O3 R5).
@@ -492,6 +500,7 @@ impl Tail {
                 {
                     self.gate_ended_turn = mark.is_some();
                     self.gate_mark.clone_from(&mark);
+                    self.finish_failed = self.task_id.clone().filter(|_| self.gate_failed());
                 }
                 let interrupted = record
                     .get(MODEL_COPY_FIELD)
