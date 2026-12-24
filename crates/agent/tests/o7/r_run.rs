@@ -703,3 +703,17 @@ async fn t40_the_system_budget() {
     assert_eq!(ran.error().1, svapna_agent::copy::ONBOARDING_LIMIT);
     assert!(ran.seen.requests.is_empty());
 }
+
+/// T-AO-16, 16b (P2.5 AO1): text with no call never makes svapna close an onboarding run; it goes on and ends as before.
+#[tokio::test]
+async fn ao16_never_closed_by_svapna() {
+    let w = small("ao16", &[]);
+    for before in [0, 2] {
+        let script = [reads(before), vec![say("All read."), say("Nothing more.")]].concat();
+        let ran = w.ob_with(script, Opts::spare()).await;
+        assert_ne!(ran.outcome, RunOutcome::Finished, "{before}");
+        assert!(scan::of(&ran.seen.messages, "taskFinished").is_empty());
+        assert!(ran.seen.tasks.iter().all(|t| t["type"] != "finished"));
+        assert!(!ran.seen.log.iter().any(|l| l["type"] == "closeFailed"));
+    }
+}

@@ -344,7 +344,7 @@ async fn t27_reset() {
     assert_eq!(attempts, [json!(1), json!(1), json!(2)]);
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 
@@ -406,7 +406,7 @@ async fn t29_runtime_error() {
     assert_eq!(of_type(&ev, "layer1Reask"), [] as [&serde_json::Value; 0]);
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 

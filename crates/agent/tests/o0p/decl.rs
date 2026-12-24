@@ -28,7 +28,7 @@ fn t08_t09_finish_task() {
     let all = declarations();
     let d = all.iter().find(|d| d.name == "finish_task").expect("it");
     assert_eq!(d.description, DESCRIPTION);
-    assert_eq!(DESCRIPTION.len(), 482);
+    assert_eq!(DESCRIPTION.len(), 598);
     assert_eq!(
         d.parameters,
         json!({
@@ -38,7 +38,7 @@ fn t08_t09_finish_task() {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 2000,
-                    "description": "A short account of what you did, for the user and the commit message: the first line is the commit's title."
+                    "description": "A short account of what you did, for the user and the commit message: the first line is the commit's title. Never the only place an answer appears."
                 },
                 "review": review_property()
             },

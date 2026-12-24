@@ -244,3 +244,31 @@ async fn f7_no_reminder_after_a_failure() {
     assert_eq!((reminders(), g.d.tt.remaining()), (1, 0));
     g.audit(&chat, &ev);
 }
+
+/// T-AO-15 (P2.5 AO1): a task whose last `finish_task` the checks failed isn't closed silently, even with its change undone; its next `finish_task` closes it.
+#[tokio::test]
+async fn ao15_failed_finish_stays_open() {
+    let g = G::new("ao15");
+    let mut c = g.d.client().await;
+    let chat = g.chat(&mut c).await;
+    g.set(&mut c, &chat, &cfg(vec![fail("unit")], vec![])).await;
+    g.d.tt.push_all([
+        calls(&[ed("src/a.txt", "a2", "A2")]),
+        fin("x"),
+        calls(&[ed("src/a.txt", "A2", "a2")]),
+        say("I put it back; what now?"),
+    ]);
+    let ev = g.go(&mut c, &chat).await;
+    assert_eq!(end_state(&ev)["state"], "waiting");
+    let t = task_of(&ev);
+    assert_eq!(recs(&g.d, &chat.id, "taskFinished"), Vec::<Value>::new());
+    g.d.tt.push(say("Still waiting for you."));
+    let ev = g.go(&mut c, &chat).await;
+    assert_eq!(
+        (task_of(&ev), &end_state(&ev)["state"]),
+        (t, &json!("waiting"))
+    );
+    g.d.tt.push(fin("Nothing to change."));
+    let _ = g.go(&mut c, &chat).await;
+    assert_eq!(g.task_finished(&chat)["by"], "agent");
+}

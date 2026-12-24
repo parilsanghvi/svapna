@@ -559,6 +559,27 @@ describe("T-M5-155 opening and coming back (TL3)", () => {
     expect(document.activeElement).toBe(linksAt(1)[0]);
   });
 
+  test("a task that only answered has just this line, and its link gets the focus back (P2.5 AO4)", async () => {
+    await c2([
+      ...ONE().slice(0, 2),
+      { type: "messageStarted", messageId: "r1", role: "model" },
+      { type: "textDelta", messageId: "r1", partIndex: 0, text: "Like this." },
+      { type: "partEnd", messageId: "r1", partIndex: 0 },
+      { type: "messageEnded", messageId: "r1", finishReason: "STOP" },
+      FIN("t1", [helped(A1), helped(U1)], {
+        by: "harness",
+        checks: "noneRan",
+        filesChanged: 0,
+      }),
+    ]);
+    expect(document.querySelector(".task-divider h2")).toBeNull();
+    await tap(must(linksAt()[1]));
+    expect(text(h1())).toContain(titleOf(U1));
+    await back();
+    await landed();
+    expect(document.activeElement).toBe(linksAt()[1]);
+  });
+
   test("Enter on the link opens it", async () => {
     await c2(ONE([helped(A1)]));
     const link = must(linksAt()[0]);

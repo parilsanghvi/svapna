@@ -304,8 +304,8 @@ fn t76_golden_fixtures() {
 fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 12,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12"
+        PROTOCOL_VERSION, 13,
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, P2.5 AO3 to 13"
     );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
@@ -317,4 +317,29 @@ fn t_p15_62_protocol_version_and_methods() {
             "{name:?} is left"
         );
     }
+}
+
+/// T-AO-27 (P2.5 AO3, C3): who closed a task is the agent, the user or svapna, in both languages.
+#[test]
+fn ao27_closed_by() {
+    use svapna_protocol::TaskClosedBy;
+    let all = [
+        (TaskClosedBy::Agent, "agent"),
+        (TaskClosedBy::User, "user"),
+        (TaskClosedBy::Harness, "harness"),
+    ];
+    let mut shown = Vec::new();
+    for (by, word) in all {
+        assert_eq!(serde_json::to_value(by).expect("json"), word);
+        let read: TaskClosedBy = serde_json::from_value(word.into()).expect("it");
+        assert_eq!(read, by);
+        shown.push(format!("\"{word}\""));
+    }
+    let ts = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../app/src/generated/TaskClosedBy.ts"
+    );
+    let ts = std::fs::read_to_string(ts).expect("the generated type");
+    let line = format!("export type TaskClosedBy = {};", shown.join(" | "));
+    assert!(ts.contains(&line), "{ts}");
 }

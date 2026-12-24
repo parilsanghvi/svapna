@@ -71,7 +71,10 @@ fn t97_task_finished() {
 /// T-M3-97 (DV4): M3 itself left the version alone, and the TypeScript has the fields as ones that can be absent.
 #[test]
 fn t97_the_version_and_the_types() {
-    assert_eq!(PROTOCOL_VERSION, 12, "M4 WT5 raised it to 11, UI-2 to 12");
+    assert_eq!(
+        PROTOCOL_VERSION, 13,
+        "M4 WT5 raised it to 11, UI-2 to 12, P2.5 AO3 to 13"
+    );
     let krate = Path::new(env!("CARGO_MANIFEST_DIR"));
     for folder in ["bindings", "../../app/src/generated"] {
         let read = |name: &str| {

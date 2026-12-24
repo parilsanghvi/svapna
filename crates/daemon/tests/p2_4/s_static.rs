@@ -61,8 +61,8 @@ fn t93_system_prompt() {
 fn t94_protocol_additions() {
     assert_eq!(
         svapna_protocol::PROTOCOL_VERSION,
-        12,
-        "P2.4 raised it to 5, P2.5 to 6, P2.8 to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12"
+        13,
+        "P2.4 raised it to 5, P2.5 to 6, P2.8 to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, AO3 to 13"
     );
     let generated = repo().join("app").join("src").join("generated");
     for file in [

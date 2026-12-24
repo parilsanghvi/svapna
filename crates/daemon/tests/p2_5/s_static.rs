@@ -16,8 +16,8 @@ fn t49_protocol_additions() {
     use svapna_protocol::method;
     assert_eq!(
         svapna_protocol::PROTOCOL_VERSION,
-        12,
-        "P2.5 PR1 raised it to 6, P2.8 to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12"
+        13,
+        "P2.5 PR1 raised it to 6, P2.8 to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, AO3 to 13"
     );
     assert_eq!(method::TASK_MARK_DONE, "task.markDone");
     assert_eq!(method::TASK_CLOSE, "task.close");

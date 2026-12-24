@@ -53,7 +53,7 @@ async fn continue_after_stop(d: &D, c: &mut Client, chat: &str, label: &str) {
         .and_then(|r| r["taskId"].as_str().map(str::to_owned))
         .expect("task");
     let before = bodies(d);
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let r = d.send(c, chat, "go on").await;
     assert_eq!(
         r["result"]["taskId"],
@@ -637,7 +637,7 @@ async fn t12_stop_does_not_block_others() {
     let ev = d.collect(&mut b, &q).await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     let text: String = of_type(&ev, "textDelta")
         .iter()
@@ -663,7 +663,7 @@ async fn t89_late_cancel_and_quit() {
         while !d
             .messages(&chat)
             .last()
-            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "waiting")
+            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "finished")
         {
             assert!(
                 Instant::now() < deadline,
@@ -691,7 +691,7 @@ async fn t89_late_cancel_and_quit() {
         while !d
             .messages(&chat)
             .last()
-            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "waiting")
+            .is_some_and(|x| x["type"] == "taskState" && x["state"] == "finished")
         {
             assert!(Instant::now() < deadline);
             tokio::time::sleep(Duration::from_millis(1)).await;

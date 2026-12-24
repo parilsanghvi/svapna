@@ -191,9 +191,9 @@ pub async fn settle(d: &D, chat: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let recs = d.messages(chat);
-        let done = recs.last().is_some_and(|r| {
-            r["type"] == "taskState" && (r["state"] == "waiting" || r["state"] == "stopped")
-        });
+        let done = recs
+            .last()
+            .is_some_and(|r| r["type"] == "taskState" && r["state"] != "running");
         let state = d.meta(chat)["state"]
             .as_str()
             .unwrap_or_default()
@@ -369,7 +369,7 @@ pub fn ri_at(home: &Path, chat: &str) {
     }
     let last = recs.last().expect("records");
     assert!(
-        last["type"] == "taskState" && (last["state"] == "waiting" || last["state"] == "stopped"),
+        last["type"] == "taskState" && last["state"] != "running",
         "RI(c): the last run has no terminal taskState: {last}"
     );
     let mut seen = HashSet::new();
@@ -708,7 +708,7 @@ pub fn start_seed(home: Root, r: &Ref, opts: &Opts) -> D {
 /// The gap between RA's two text chunks: well past the 100 ms delta window even when a loaded runner fires timers late.
 const RA_DELTA_GAP: Duration = Duration::from_millis(1_000);
 
-/// RA (two tool calls, then text in two deltas): records 1 to 16.
+/// RA (two tool calls, then text in two deltas, cut off by the length limit so its task stays open, P2.5 AO1): records 1 to 16.
 pub async fn ref_ra(label: &str) -> Ref {
     let f = F0::new(&format!("{label}-ra"));
     let d = start(&format!("{label}-ra"), &Opts::default());
@@ -724,7 +724,7 @@ pub async fn ref_ra(label: &str) -> Ref {
         Reply::sse(&[
             chunk(&[text("It says")], None),
             chunk(&[text(" hi.")], None),
-            chunk(&[], Some("STOP")),
+            chunk(&[], Some("MAX_TOKENS")),
         ])
         .with_step(1, Step::Wait(RA_DELTA_GAP)),
     );
@@ -749,7 +749,7 @@ pub async fn ref_ra(label: &str) -> Ref {
         "textDelta It says",
         "textDelta  hi.",
         "partEnd It says hi.",
-        "messageEnded STOP",
+        "messageEnded MAX_TOKENS",
         "taskState waiting",
     ];
     assert_eq!(got, want, "RA's records");

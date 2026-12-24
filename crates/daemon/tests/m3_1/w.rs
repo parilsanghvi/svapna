@@ -405,7 +405,7 @@ impl W {
     /// One message whose run ends by itself; its request.
     pub async fn run(&self, c: &mut Client, chat: &str) -> Req {
         let before = self.tt.model_requests().len();
-        self.tt.push(crate::support::say("ok"));
+        self.tt.push(crate::support::cut_off("ok"));
         let events = self.d().run(c, chat, "hi").await;
         let last = &events.last().expect("events").1;
         assert_eq!(last["state"], "waiting", "{last}");
