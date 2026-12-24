@@ -16,7 +16,13 @@ export interface ToolGroup {
 }
 
 export type DisplayRow =
-  | { kind: "row"; key: string; row: Row; inGroup: boolean }
+  | {
+      kind: "row";
+      key: string;
+      row: Row;
+      inGroup: boolean;
+      afterAnswer?: true;
+    }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
   | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
   | { kind: "helped"; key: string; row: TaskEndRow };
@@ -165,8 +171,14 @@ function isWaiting(row: Row): row is AskRow {
   return row.kind === "ask" && row.status.state === "waiting";
 }
 
-function plain(row: Row, inGroup: boolean): DisplayRow {
-  return { kind: "row", key: row.id, row, inGroup };
+function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
+  return {
+    kind: "row",
+    key: row.id,
+    row,
+    inGroup,
+    ...(afterAnswer && { afterAnswer }),
+  };
 }
 
 // TF1 to TF6: one run of tool rows and the ask rows among them.
@@ -302,6 +314,7 @@ export function displayRows(
   undos: Undos = {},
 ): DisplayRow[] {
   const out: DisplayRow[] = [];
+  let afterAnswer = false;
   let i = 0;
   while (i < rows.length) {
     const row = rows[i];
@@ -310,7 +323,8 @@ export function displayRows(
     }
     if (row.kind !== "tool") {
       if (row.kind === "taskEnd") {
-        if (onlyAnswered(rows, i, row)) {
+        afterAnswer = onlyAnswered(rows, i, row);
+        if (afterAnswer) {
           if (row.memories.length > 0) {
             out.push({ kind: "helped", key: row.id, row });
           }
@@ -327,7 +341,7 @@ export function displayRows(
           });
         }
       }
-      out.push(plain(row, false));
+      out.push(plain(row, false, afterAnswer && row.kind === "user"));
       i += 1;
       continue;
     }

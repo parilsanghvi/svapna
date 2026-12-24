@@ -556,6 +556,63 @@ function stage1(): [string, ChatEvent][] {
       ? `error[E0308]: mismatched types in backoff::tests::case_${String(i)}`
       : `   --> src/backoff.rs:${String(40 + i)}:9`,
   );
+  // P2.5 AO4: a question answered, closed with no line, and the next one asked right after it.
+  if (scenario === "stage1-answered") {
+    const ask = (
+      at: string,
+      n: string,
+      text: string,
+    ): [string, ChatEvent][] => [
+      [
+        at,
+        {
+          type: "userMessage",
+          messageId: `u${n}`,
+          spans: [{ text, origin: "typed" }],
+        },
+      ],
+      [at, { type: "taskState", taskId: `t${n}`, state: "running" }],
+    ];
+    const closed = (at: string, taskId: string): [string, ChatEvent][] => [
+      [
+        at,
+        {
+          type: "taskFinished",
+          taskId,
+          by: "harness",
+          closedAs: "done",
+          filesChanged: 0,
+          checks: "noneRan",
+          flags: [],
+        },
+      ],
+      [at, { type: "taskState", taskId, state: "finished" }],
+    ];
+    return [
+      ...ask("2026-12-22T11:40:00Z", "1", "How long does the backoff wait?"),
+      ...call(
+        "2026-12-22T11:40:20Z",
+        "a1",
+        "read_file",
+        { path: "src/backoff.rs" },
+        "Reading src/backoff.rs…",
+        "Read src/backoff.rs (220 lines)",
+      ),
+      ...answer(
+        "2026-12-22T11:40:50Z",
+        "m1",
+        "It starts at 1 second and doubles after each failure, up to 60 seconds. A `Retry-After` header wins when it asks for longer.\n\nThe steps are in `next_wait` in `src/backoff.rs`.",
+      ),
+      ...closed("2026-12-22T11:40:51Z", "t1"),
+      ...ask("2026-12-22T11:42:00Z", "2", "And when the header is missing?"),
+      ...answer(
+        "2026-12-22T11:42:20Z",
+        "m2",
+        "Then only the doubling counts: 1, 2, 4, 8 seconds and so on.",
+      ),
+      ...closed("2026-12-22T11:42:21Z", "t2"),
+    ];
+  }
   return [
     [
       "2026-12-22T11:40:00Z",
