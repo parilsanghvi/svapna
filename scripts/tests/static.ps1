@@ -1970,14 +1970,14 @@ Test-Case 'T-P1.0-150 (unit)' 'on the live graph, svapna-app is reached through 
 $notify = if ($ciJobs.Contains('notify')) { $ciJobs['notify'] } else { $null }
 $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' })
 
-Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and the tag job, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and runs always (C24.9, C24.5, C24.27, C24.28, N4)' {
+Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and the tag job, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and the look, and runs always (C24.9, C24.5, C24.27, C24.28, N4, EL16)' {
     if ($null -eq $notify) { 'no notify job'; return }
-    if ((@($ciJobs.Keys) -join ',') -cne 'gate,machine,ci,notify,daily-green') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected gate, machine, ci, notify and daily-green (C24.27, C24.28)" }
+    if ((@($ciJobs.Keys) -join ',') -cne 'gate,machine,look,ci,notify,daily-green') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected gate, machine, look, ci, notify and daily-green (C24.27, C24.28, EL16)" }
     if ((Get-WorkflowRouting).Name) { "the ci job has a name: '$((Get-WorkflowRouting).Name)', so the required check may not be 'ci' (T-P1.0-155)" }
     if ($notify.Needs -notmatch '^\[\s*ci\s*,\s*daily-green\s*\]$') { "the notify job needs '$($notify.Needs)', expected [ci, daily-green] (Q82)" }
     if ($ciJobs.Contains('ci')) {
         $cj = $ciJobs['ci']
-        if ($cj.Needs -notmatch '^\[?\s*machine\s*\]?$') { "the ci job needs '$($cj.Needs)', expected machine (C24.27)" }
+        if ($cj.Needs -notmatch '^\[\s*machine\s*,\s*look\s*\]$') { "the ci job needs '$($cj.Needs)', expected [machine, look] (C24.27, EL16)" }
         if ($cj.IfExpr -cne 'always()') { "the ci job runs on '$($cj.IfExpr)', expected always(), so a skipped or failed machine still gives a ci result (C24.27, T-P1.0-423)" }
         if ($cj.Text -notmatch 'RESULT:\s*\$\{\{\s*needs\.machine\.result\s*\}\}' -or $cj.Text -notmatch "if \(\`$env:RESULT -ne 'success'\)\s*\{[^}]*exit 1") { 'the ci job does not fail unless needs.machine.result is success (C24.27, T-P1.0-423)' }
         if ($cj.Text -match 'ci\.ps1|actions/cache|actions/checkout') { 'the ci job runs checks, caches or checks out code' }
@@ -6030,43 +6030,58 @@ Test-Case 'T-P1.0-421 (static)' 'the gate is a first job the machines need; ever
     }
 }
 
-# C24.27: the ci job needs the machines, runs always, and its step passes only when needs.machine.result is success.
+# C24.27, EL16: the ci job needs the machines and the look, runs always, and its step passes only when the machines succeeded and the look did too, or was skipped in a run that has none.
 function Test-CiJob([string]$Yaml) {
     $jobs = Get-WorkflowJobs $Yaml
     if (-not $jobs.Contains('ci')) { return 'no ci job' }
     $j = $jobs['ci']
-    if ($j.Needs -notmatch '^\[?\s*machine\s*\]?$') { "the ci job needs '$($j.Needs)', expected machine" }
+    if ($j.Needs -notmatch '^\[\s*machine\s*,\s*look\s*\]$') { return "the ci job needs '$($j.Needs)', expected [machine, look]" }
     foreach ($res in @('success', 'failure', 'cancelled', 'skipped')) {
         foreach ($cancel in @($false, $true)) {
-            try { $got = Test-ActionsIf $(if ($j.IfExpr) { $j.IfExpr } else { 'success()' }) @{ 'needs.machine.result' = $res; 'github.event_name' = 'pull_request' } @{ success = ($res -eq 'success' -and -not $cancel); failure = ($res -eq 'failure'); cancelled = $cancel } }
+            try { $got = Test-ActionsIf $(if ($j.IfExpr) { $j.IfExpr } else { 'success()' }) @{ 'needs.machine.result' = $res; 'needs.look.result' = 'skipped'; 'github.event_name' = 'pull_request' } @{ success = ($res -eq 'success' -and -not $cancel); failure = ($res -eq 'failure'); cancelled = $cancel } }
             catch { return "the ci job's if: $($_.Exception.Message)" }
             if (-not $got) { return "the ci job does not run when the machines ended $res$(if ($cancel) { ' in a cancelled run' }), so the required check is missing (C24.27)" }
         }
     }
     $steps = @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -eq 'ci' })
     if ($steps.Count -ne 1) { "the ci job has $($steps.Count) steps, expected one"; return }
-    if ($steps[0].Text -notmatch 'RESULT:\s*\$\{\{\s*needs\.machine\.result\s*\}\}') { 'the ci step does not read needs.machine.result'; return }
+    foreach ($e in @(@('RESULT', 'needs.machine.result'), @('LOOK', 'needs.look.result'), @('EVENT', 'github.event_name'))) {
+        if ($steps[0].Text -notmatch "(?m)^\s+$($e[0]):\s*\`$\{\{\s*$([regex]::Escape($e[1]))\s*\}\}\s*`$") { "the ci step does not read $($e[1])"; return }
+    }
     $script = Get-StepScript $steps[0]
     $exe = (Get-Process -Id $PID).Path
-    foreach ($res in @('success', 'failure', 'cancelled', 'skipped')) {
-        $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes("`$env:RESULT = '$res'`n$script`nexit 0"))
+    $all = @('success', 'failure', 'cancelled', 'skipped')
+    $rows = @(foreach ($res in $all) { , @($res, 'success', 'workflow_dispatch') })
+    $rows += , @('success', 'skipped', 'workflow_dispatch')
+    foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) { foreach ($look in $all) { if ($ev -ne 'workflow_dispatch' -or @('success', 'skipped') -cnotcontains $look) { $rows += , @('success', $look, $ev) } } }
+    $rows += , @('failure', 'skipped', 'pull_request')
+    $rows += , @('failure', 'failure', 'schedule')
+    foreach ($k in $rows) {
+        $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes("`$env:RESULT = '$($k[0])'; `$env:LOOK = '$($k[1])'; `$env:EVENT = '$($k[2])'`n$script`nexit 0"))
         $null = & $exe -NoProfile -NonInteractive -EncodedCommand $enc *>&1 | Out-String
-        if (($LASTEXITCODE -eq 0) -ne ($res -eq 'success')) { return "the ci step exits $LASTEXITCODE when the machines ended $res; only success passes (C24.27)" }
+        $want = $k[0] -eq 'success' -and ($k[1] -eq 'success' -or ($k[1] -eq 'skipped' -and $k[2] -ne 'workflow_dispatch'))
+        if (($LASTEXITCODE -eq 0) -ne $want) { return "the ci step exits $LASTEXITCODE on $($k[2]) when the machines ended $($k[0]) and the look $($k[1]) (C24.27, EL16)" }
     }
     if ($j.Text -match 'ci\.ps1|actions/cache|actions/checkout' -or $null -ne $j.Permissions) { 'the ci job runs checks, caches, checks out code or sets permissions' }
 }
 
-Test-Case 'T-P1.0-422 (static)' 'the ci job needs the machines, runs whatever their result and fails unless all succeeded; no leg reports as ci (C24.27, C24.5)' {
+Test-Case 'T-P1.0-422 (static)' 'the ci job needs the machines and the look, runs whatever their result and fails unless all succeeded; a skipped look passes but on a manual run; no leg reports as ci (C24.27, C24.5, EL16)' {
     Test-CiJob $ciYml
     if ($ciYml -notmatch '(?m)^    name: machine \$\{\{ matrix\.machine \}\}\s*$') { 'the machine legs are not named machine N, so a leg could report as ci' }
-    $head = [regex]::Match($ciYml, '(?m)^  ci:\s*\r?\n    needs: machine\s*\r?\n    if: always\(\)').Value
+    $head = [regex]::Match($ciYml, '(?m)^  ci:\s*\r?\n    needs: \[machine, look\]\s*\r?\n    if: always\(\)').Value
     $cond = [regex]::Match($ciYml, "if \(\`$env:RESULT -ne 'success'\) \{").Value
-    if (-not $head -or -not $cond) { 'self-test: the ci job lines were not found'; return }
+    $lookCond = [regex]::Match($ciYml, "if \(\`$env:LOOK -ne 'success' .*\{").Value
+    if (-not $head -or -not $cond -or -not $lookCond) { 'self-test: the ci job lines were not found'; return }
     foreach ($k in @(
-            @('if: success()', $head, "  ci:`n    needs: machine`n    if: success()"),
-            @('if: !cancelled()', $head, "  ci:`n    needs: machine`n    if: `${{ !cancelled() }}"),
-            @('no if', $head, "  ci:`n    needs: machine"),
+            @('if: success()', $head, "  ci:`n    needs: [machine, look]`n    if: success()"),
+            @('if: !cancelled()', $head, "  ci:`n    needs: [machine, look]`n    if: `${{ !cancelled() }}"),
+            @('no if', $head, "  ci:`n    needs: [machine, look]"),
             @('a ci job that needs only the gate', $head, "  ci:`n    needs: gate`n    if: always()"),
+            @('a ci job that does not need the look', $head, "  ci:`n    needs: [machine]`n    if: always()"),
+            @('a step that passes any skipped look', $lookCond, "if (`$env:LOOK -ne 'success' -and `$env:LOOK -ne 'skipped') {"),
+            @('a step that passes a cancelled look', $lookCond, "if (`$env:LOOK -eq 'failure' -or (`$env:LOOK -eq 'skipped' -and `$env:EVENT -eq 'workflow_dispatch')) {"),
+            @('a step that fails a pull request without a look', $lookCond, "if (`$env:LOOK -ne 'success') {"),
+            @('a step that does not read the look''s result', 'LOOK: ${{ needs.look.result }}', 'LOOK: success'),
             @('a step that passes on skipped', $cond, "if (`$env:RESULT -ne 'success' -and `$env:RESULT -ne 'skipped') {"),
             @('a step that fails only on failure', $cond, "if (`$env:RESULT -eq 'failure') {"))) {
         $y = $ciYml.Replace($k[1], $k[2])
@@ -6178,6 +6193,386 @@ Test-Case 'T-P1.0-431 (unit)' 'the tag step moves daily-green to the tested comm
     }
 }
 
+
+# --- End look on GitHub (EL16): the cases EL-T40 to EL-T42 of docs/specs/end-look-tests.md.
+# Every start the look can meet: event, cron, the gate's result and output, cancelled or not.
+function Get-LookStarts {
+    foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
+        foreach ($cron in $runCrons[$ev]) {
+            foreach ($g in $(if ($ev -eq 'schedule' -and $cron -ceq $dailyCron) { @('success:false', 'success:', 'success:true', 'failure:') } else { @('skipped:') })) {
+                $res, $skip = $g -split ':', 2
+                foreach ($ref in $runRefs[$ev]) {
+                    foreach ($cancel in @($false, $true)) {
+                        @{
+                            Vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'needs.gate.result' = $res; 'needs.gate.outputs.skip' = $skip; 'matrix.machine' = '1'; 'env.IDLE' = 'false' }
+                            Status = @{ success = ($res -eq 'success' -and -not $cancel); failure = ($res -eq 'failure'); cancelled = $cancel }
+                            Want = -not $cancel -and $res -ne 'failure' -and $skip -ne 'true' -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron))
+                            Label = "$ev '$cron' on $ref with the gate $res, skip='$skip'$(if ($cancel) { ', cancelled' })"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+function Test-LookJob([string]$Yaml, [int[]]$ExitCodes = @(0, 1)) {
+    $jobs = Get-WorkflowJobs $Yaml
+    foreach ($n in @('look', 'machine')) { if (-not $jobs.Contains($n)) { return "no $n job" } }
+    $j = $jobs['look']
+    if ($j.Needs -notmatch '^\[?\s*gate\s*\]?$') { "the look job needs '$($j.Needs)', expected gate" }
+    if ($j.RunsOn -cne $jobs['machine'].RunsOn) { "the look job runs on '$($j.RunsOn)', not the machines' image" }
+    $limit = [regex]::Match($j.Head, '(?m)^ {4}timeout-minutes:\s*(\d+)\s*$')
+    if (-not $limit.Success -or [int]$limit.Groups[1].Value -gt 60) { "the look job's time limit is '$($limit.Groups[1].Value)' minutes, expected one of at most 60" }
+    if ($null -ne $j.Permissions) { 'the look job sets its own permissions' }
+    foreach ($m in [regex]::Matches($j.Text, '(?i)\bsecrets\b|github\.token|\bGH_TOKEN\b|\bGITHUB_TOKEN\b')) { "the look job names $($m.Value)" }
+    if ($j.Text -match '(?i)actions/cache|rust-cache|(?m)^\s+cache:|package-manager-cache:\s*true') { 'the look job uses a cache' }
+    $full = @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -eq 'machine' -and $_.Text -match '-Mode full\b' })
+    if ($full.Count -ne 1) { return 'no single full step in the machine job' }
+    foreach ($s in @(Get-LookStarts)) {
+        try {
+            $got = Test-ActionsIf $j.IfExpr $s.Vars $s.Status
+            $runsFull = (Test-ActionsIf $jobs['machine'].IfExpr $s.Vars $s.Status) -and (Test-ActionsIf $full[0].If $s.Vars @{ success = $true; failure = $false; cancelled = $false })
+        }
+        catch { return "the look job's if: $($_.Exception.Message)" }
+        if ($got -ne $s.Want) { "the look runs=$got on $($s.Label), expected $($s.Want)"; break }
+        if ($got -ne $runsFull) { "the look runs=$got where the full step runs=$runsFull, on $($s.Label)"; break }
+    }
+    $steps = @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -eq 'look' })
+    foreach ($s in $steps) {
+        $label = if ($s.Name) { $s.Name } else { $s.Uses }
+        if ($s.Text -match '(?m)^\s+continue-on-error:') { "'$label' continues on an error" }
+        if ($s.If -and -not ($s.Uses -like 'actions/upload-artifact@*' -and $s.IfExpr -ceq '!cancelled()')) { "'$label' runs only if $($s.If)" }
+        if ($s.Uses -like 'actions/checkout@*' -and $s.Text -notmatch '(?m)^\s+persist-credentials:\s*false\s*$') { 'the checkout keeps its credentials' }
+        if (-not $s.Uses) { continue }
+        $name, $sha = $s.Uses -split '@', 2
+        foreach ($o in @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -ne 'look' -and $_.Uses -like "$name@*" })) { if ($o.Uses -cne $s.Uses) { "the look uses $name at $sha, the $($o.Job) job another commit"; break } }
+    }
+    $node = @($j.Text, $jobs['machine'].Text | ForEach-Object { [regex]::Match($_, 'node-version:\s*(\S+)').Groups[1].Value })
+    if (-not $node[0] -or $node[0] -cne $node[1]) { "the look's Node is '$($node[0])', the machines' is '$($node[1])'" }
+    $installs = @([regex]::Matches($j.Text, 'cargo install\b[^;\r\n]*') | ForEach-Object { $_.Value })
+    $version = [regex]::Match("$installs", '--version\s+(\S+)').Groups[1].Value
+    if ($installs.Count -ne 1 -or $installs[0] -notmatch '^cargo install tauri-driver\s' -or $installs[0] -notmatch '\s--locked(\s|$)') { "the look installs '$($installs -join ' | ')', expected tauri-driver alone, with --locked" }
+    elseif (-not (Test-VersionRow (Get-VersionsMd) 'tauri-driver' $version)) { "tauri-driver '$version' is not the version in docs/versions.md" }
+    $look = @($steps | Where-Object { $_.Text -match 'end-look\.ps1' })
+    if ($look.Count -ne 1) { return "$($look.Count) steps run end-look.ps1, expected one" }
+    $saved = $env:LOOK_DRIVER
+    try {
+        $env:LOOK_DRIVER = 'X:\chosen\msedgedriver.exe'
+        foreach ($code in $ExitCodes) {
+            $r = Invoke-LauncherStep (Get-StepScript $look[0]) 'RUNNER_TEMP' ([System.IO.Path]::GetTempPath()) $code
+            if ($r.Code -ne $code) { "the look's step exits $($r.Code) when end-look.ps1 exits $code" }
+        }
+    }
+    finally { [Environment]::SetEnvironmentVariable('LOOK_DRIVER', $saved, 'Process') }
+    $a = @($r.Args)
+    if (($a -join ' ') -notmatch '^-NoProfile -ExecutionPolicy Bypass -File scripts[\\/]tests[\\/]end-look\.ps1 ') { "the look's step runs powershell '$($a -join ' ')'" }
+    if ($a -cnotcontains '-AllPlants') { 'the look runs without -AllPlants' }
+    foreach ($x in $a) { if ($x -match '^-([A-Za-z]+)' -and ('Only'.StartsWith($Matches[1], 'OrdinalIgnoreCase') -or 'Judge'.StartsWith($Matches[1], 'OrdinalIgnoreCase'))) { "the look runs with $x" } }
+    $i = [array]::IndexOf($a, '-EdgeDriver')
+    if ($i -lt 0 -or $a[$i + 1] -cne 'X:\chosen\msedgedriver.exe') { 'the look does not use the driver that was checked (LOOK_DRIVER)' }
+}
+
+Test-Case 'EL-T40 (static)' 'the look runs exactly when the full step runs, in the daily full and the manual run; no secret, permission or cache, a time limit, the versions of the other jobs; -AllPlants and the whole list (EL16, EL2, N2)' {
+    Test-LookJob $ciYml
+    if (-not $ciJobs.Contains('look')) { return }
+    $text = $ciJobs['look'].Text
+    $if = [regex]::Match($text, '(?m)^    if: .*$').Value
+    $daily = "github.event_name == 'schedule' && github.event.schedule == '$dailyCron'"
+    foreach ($k in @(
+            @('a look on pull requests', $if, "    if: `${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.skip != 'true' && github.event.schedule != '$advisoryCron' }}"),
+            @('a look on the advisory run', " && github.event.schedule == '$dailyCron'", ''),
+            @('a look on a skipped day', " && needs.gate.outputs.skip != 'true'", ''),
+            @('a look after a failed gate', " && needs.gate.result != 'failure'", ''),
+            @('no look on a manual run', $if, "    if: `${{ !cancelled() && needs.gate.result != 'failure' && needs.gate.outputs.skip != 'true' && $daily }}"),
+            @('no status function, so none on a manual run', '!cancelled() && ', ''),
+            @('no time limit', '    timeout-minutes: 40', ''),
+            @('permissions of its own', '    timeout-minutes: 40', "    timeout-minutes: 40`n    permissions:`n      contents: read"),
+            @('a secret', '    timeout-minutes: 40', "    timeout-minutes: 40`n    env:`n      KEY: `${{ secrets.GEMINI }}"),
+            @('a cache', 'package-manager-cache: false', 'package-manager-cache: true'),
+            @('another commit of an action', 'actions/checkout@3d3c42e5', 'actions/checkout@00000000'),
+            @('another Node', 'node-version: 2', 'node-version: 1'),
+            @('another tauri-driver', 'tauri-driver --version 2', 'tauri-driver --version 1'),
+            @('a tauri-driver built without --locked', ' --locked --root', ' --root'),
+            @('-Only', '-AllPlants', '-AllPlants -Only E1'),
+            @('-O, a short form of -Only', '-AllPlants', '-AllPlants -O E1'),
+            @('no -AllPlants', ' -AllPlants', ''),
+            @('-AllPlants:$false', '-AllPlants', '-AllPlants:$false'),
+            @('a driver that was not checked', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe"'),
+            @('an exit code that is always 0', 'exit $LASTEXITCODE', 'exit 0'),
+            @('a condition on the look''s step', '- name: Look at every ending', "- name: Look at every ending`n        if: github.ref == 'refs/heads/main'"))) {
+        $bad = $text.Replace($k[1], $k[2])
+        if ($bad -ceq $text) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not (Test-LookJob $ciYml.Replace($text, $bad) @(1))) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+# Runs the step that chooses the driver with everything it reads replaced by $Case; returns the addresses it loaded, the files whose signature it read, what it wrote and its error.
+function Invoke-DriverStep([string]$Script, [hashtable]$Case) {
+    $log = @{ Urls = @(); Checked = @(); Out = @() }
+    $err = ''
+    $saved = @{}
+    foreach ($n in @('EDGEWEBDRIVER', 'RUNNER_TEMP', 'GITHUB_ENV')) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    try {
+        $env:EDGEWEBDRIVER = Join-Path $env:SystemRoot 'look-own'
+        $env:RUNNER_TEMP = Join-Path $env:SystemRoot 'look-temp'
+        $env:GITHUB_ENV = 'look-env'
+        & {
+            Set-StrictMode -Off
+            function Get-ItemProperty { param($Path) if ("$Path" -notlike 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') { throw "the step reads '$Path'" }; [pscustomobject]@{ pv = $Case.WebView2 } }
+            function Test-Path { [bool]$Case.Own }
+            function Get-Item { [pscustomobject]@{ VersionInfo = [pscustomobject]@{ ProductVersion = $Case.Own } } }
+            function New-Item { }
+            function Expand-Archive { }
+            function Write-Host { }
+            function Invoke-WebRequest { param([switch]$UseBasicParsing, $Uri, $OutFile) $log.Urls += "$Uri"; if ($Case['Offline']) { throw 'no network' } }
+            function Get-AuthenticodeSignature { param($LiteralPath, $FilePath) $log.Checked += "$LiteralPath$FilePath"; [pscustomobject]@{ Status = $Case.Status; SignerCertificate = [pscustomobject]@{ Subject = $Case.Signer } } }
+            function Out-File { param([switch]$Append, $Encoding, $FilePath) process { $log.Out += "${FilePath}: $_" } }
+            . ([scriptblock]::Create($Script))
+        } | Out-Null
+    }
+    catch { $err = $_.Exception.Message }
+    finally { foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') } }
+    @{ Urls = @($log.Urls); Checked = @($log.Checked); Out = @($log.Out); Error = $err }
+}
+
+function Test-DriverStep([string]$Script) {
+    $v = '159.0.4402.78'
+    $ms = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US'
+    $own = Join-Path $env:SystemRoot 'look-own\msedgedriver.exe'
+    $loaded = Join-Path $env:SystemRoot 'look-temp\edgedriver\files\msedgedriver.exe'
+    $url = "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip"
+    $rows = @(
+        @('the machine''s driver fits', @{ WebView2 = $v; Own = $v; Status = 'Valid'; Signer = $ms }, '', $own),
+        @('the machine''s driver is older', @{ WebView2 = $v; Own = '158.0.4000.1'; Status = 'Valid'; Signer = $ms }, $url, $loaded),
+        @('the machine has no driver', @{ WebView2 = $v; Own = ''; Status = 'Valid'; Signer = $ms }, $url, $loaded),
+        @('the download fails', @{ WebView2 = $v; Own = ''; Status = 'Valid'; Signer = $ms; Offline = $true }, $url, ''),
+        @('no WebView2 version', @{ WebView2 = ''; Own = ''; Status = 'Valid'; Signer = $ms }, '', ''),
+        @('a word for a version', @{ WebView2 = 'latest'; Own = ''; Status = 'Valid'; Signer = $ms }, '', ''),
+        @('a version with a path', @{ WebView2 = "$v/x"; Own = ''; Status = 'Valid'; Signer = $ms }, '', '')
+    )
+    foreach ($s in @(
+            @('not signed', 'NotSigned', ''), @('changed after signing', 'HashMismatch', $ms), @('not trusted', 'UnknownError', $ms),
+            @('another company''s', 'Valid', 'CN=Evil, O=Evil, C=US'),
+            @('a longer company name''s', 'Valid', 'CN=x, O=Microsoft Corporation Services, C=US'),
+            @('Microsoft''s by the certificate''s name only', 'Valid', 'CN=Microsoft Corporation, O=Evil, C=US'))) {
+        $rows += , @("the machine's driver is $($s[0])", @{ WebView2 = $v; Own = $v; Status = $s[1]; Signer = $s[2] }, '', '')
+        $rows += , @("the downloaded driver is $($s[0])", @{ WebView2 = $v; Own = ''; Status = $s[1]; Signer = $s[2] }, $url, '')
+    }
+    foreach ($k in $rows) {
+        $r = Invoke-DriverStep $Script $k[1]
+        if (($r.Urls -join ', ') -cne $k[2]) { "$($k[0]): it loaded '$($r.Urls -join ', ')', expected '$($k[2])'" }
+        $want = if ($k[3]) { "look-env: LOOK_DRIVER=$($k[3])" } else { '' }
+        if (($r.Out -join ' | ') -cne $want) { "$($k[0]): it wrote '$($r.Out -join ' | ')', expected '$want'" }
+        if ([bool]$r.Error -eq [bool]$k[3]) { "$($k[0]): it ended with the error '$($r.Error)'" }
+        if ($k[3] -and ($r.Checked -join ', ') -cne $k[3]) { "$($k[0]): it read the signature of '$($r.Checked -join ', ')', not of the driver it chose" }
+    }
+}
+
+Test-Case 'EL-T41 (static)' 'the driver is the machine''s own when it fits WebView2, else that version from msedgedriver.microsoft.com, and either only with a valid signature of Microsoft Corporation (EL16)' {
+    $steps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'look' })
+    $find = @($steps | Where-Object { $_.Text -match 'LOOK_DRIVER=' })
+    if ($find.Count -ne 1) { "$($find.Count) steps choose the driver, expected one"; return }
+    $script = Get-StepScript $find[0]
+    Test-DriverStep $script
+    foreach ($s in $steps) {
+        if ($s -eq $find[0]) { continue }
+        if ($s.Text -match '(?i)msedgedriver|EDGEWEBDRIVER|https?://|Invoke-WebRequest|Invoke-RestMethod|Start-BitsTransfer|WebClient|\bcurl\b|\bwget\b') { "the step '$($s.Name)$($s.Uses)' names a driver or downloads something: $($Matches[0])" }
+    }
+    $check = [regex]::Match($script, '(?s)\$signature = .*?\{ throw .*?\}').Value
+    $load = [regex]::Match($script, '(?sm)^\$driver = Join-Path.*?^\}').Value
+    if (-not $check -or -not $load) { 'self-test: the signature check or the download was not found'; return }
+    foreach ($k in @(
+            @('no signature check', $check, ''),
+            @('only Valid', $check, $check.Replace(' -or $signature.SignerCertificate.Subject -notmatch ''O=Microsoft Corporation,''', '')),
+            @('only the company', $check, $check.Replace('$signature.Status -ne ''Valid'' -or ', '')),
+            @('the certificate''s name for the company', $check, $check.Replace('O=Microsoft Corporation,', 'Microsoft Corporation')),
+            @('the check before the download', "$load`n$check", "`$driver = Join-Path `"`$env:EDGEWEBDRIVER`" 'msedgedriver.exe'`n$check`n$load"),
+            @('another address', 'https://msedgedriver.microsoft.com/', 'https://msedgedriver.example.invalid/'),
+            @('plain http', 'https://', 'http://'),
+            @('a fixed version', 'microsoft.com/$version/', 'microsoft.com/158.0.4000.1/'),
+            @('any version text', 'if ($version -notmatch', 'if ($false -and $version -notmatch'),
+            @('the machine''s driver whatever its version', ' -or (Get-Item -LiteralPath $driver).VersionInfo.ProductVersion -ne $version', ''))) {
+        $bad = $script.Replace($k[1], $k[2])
+        if ($bad -ceq $script) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not (Test-DriverStep $bad)) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+$hklmRx = '(?i)\bHKLM(:|[\\/])|HKEY_LOCAL_MACHINE|\bLocalMachine\b'
+$hklmWriters = '^(?i)(((New|Set|Remove|Clear|Rename|Copy|Move)-Item(Property)?)|Set-Acl|New-PSDrive|(Set|Push)-Location|Set-ExecutionPolicy|ni|si|sp|ri|rp|cli|clp|rni|ren|rnp|cpi|cp|copy|cpp|mi|mv|move|mp|del|erase|rd|rm|rmdir|md|mkdir|cd|chdir|sl|pushd|ndr|mount)$'
+$hklmShells = '^(?i)(cmd|powershell|pwsh|regedit|Start-Process|saps|start|Invoke-Expression|iex)$'
+
+# EL16: each place where PowerShell text writes under HKLM, following the path through variables, loops, pipelines and the text's own functions.
+function Get-HklmWrites([string]$Text) {
+    if ($Text -notmatch "$hklmRx|\bsetx\b|SetEnvironmentVariable") { return }
+    $ns = 'System.Management.Automation.Language.'
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
+    $uses = @{}
+    $functions = @{}
+    $queue = New-Object System.Collections.Queue
+    $found = [ordered]@{}
+    $say = { param($n) $found["line $($n.Extent.StartLineNumber): $((($n.Extent.Text -split "`r?`n")[0]).Trim())"] = $true }
+    $nodes = $ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.VariableExpressionAst] -or $a -is [System.Management.Automation.Language.StringConstantExpressionAst] -or $a -is [System.Management.Automation.Language.ExpandableStringExpressionAst] -or $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $a -is [System.Management.Automation.Language.CommandAst] -or $a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)
+    foreach ($n in $nodes) {
+        switch ($n.GetType().FullName) {
+            "${ns}VariableExpressionAst" { $v = $n.VariablePath.UserPath -replace '^\w+:', ''; if (-not $uses.ContainsKey($v)) { $uses[$v] = New-Object System.Collections.Generic.List[object] }; $uses[$v].Add($n) }
+            "${ns}FunctionDefinitionAst" { $functions[$n.Name] = $n }
+            "${ns}CommandAst" { if ("$($n.GetCommandName())" -match '(?i)(^|[\\/])setx(\.exe)?$' -and $n.Extent.Text -match '(?i)\s[/-]m\b') { & $say $n } }
+            "${ns}InvokeMemberExpressionAst" { if ($n.Member.Extent.Text -match 'SetEnvironmentVariable' -and @($n.Arguments).Count -ge 3 -and $n.Arguments[2].Extent.Text -match '(?i)Machine') { & $say $n } }
+            default { if ($n.Extent.Text -match $hklmRx) { $queue.Enqueue($n) } }
+        }
+    }
+    $tainted = @{}
+    $taint = {
+        param([string]$Name, $Scope)
+        $key = "$Name|$($Scope.Extent.StartOffset)|$($Scope.Extent.EndOffset)"
+        if ($tainted.ContainsKey($key) -or -not $uses.ContainsKey($Name)) { return }
+        $tainted[$key] = $true
+        foreach ($u in $uses[$Name]) { if ($u.Extent.StartOffset -ge $Scope.Extent.StartOffset -and $u.Extent.EndOffset -le $Scope.Extent.EndOffset) { $queue.Enqueue($u) } }
+    }
+    $scopeOf = { param($n) $q = $n.Parent; while ($q.Parent -and $q -isnot [System.Management.Automation.Language.ScriptBlockAst]) { $q = $q.Parent }; $q }
+    $command = {
+        param($c)
+        $name = "$($c.GetCommandName())"
+        $leaf = ($name -split '[\\/]')[-1] -replace '(?i)\.exe$', ''
+        if ($leaf -match $hklmWriters -or $leaf -match $hklmShells) { & $say $c }
+        elseif (-not $name -and $c.Extent.Text -match '(?i)\s[''"]?(add|delete|import|restore|load|unload|copy)\b|\b(New|Set|Remove|Clear|Rename|Copy|Move)-Item') { & $say $c }
+        elseif ($leaf -eq 'reg' -and $c.Extent.Text -notmatch '(?i)^\S+\s+(query|export|compare)\s') { & $say $c }
+        if ($functions.ContainsKey($name)) {
+            $f = $functions[$name]
+            $ps = @($f.Parameters) + @(if ($f.Body.ParamBlock) { $f.Body.ParamBlock.Parameters })
+            foreach ($p in $ps) { if ($p) { & $taint $p.Name.VariablePath.UserPath $f.Body } }
+            & $taint 'args' $f.Body
+        }
+    }
+    while ($queue.Count -gt 0) {
+        $n = $queue.Dequeue()
+        $p = $n
+        while ($p.Parent -and $p -isnot [System.Management.Automation.Language.ScriptBlockAst]) {
+            $prev = $p
+            $p = $p.Parent
+            if ($p -is [System.Management.Automation.Language.CommandAst]) { & $command $p }
+            elseif ($p -is [System.Management.Automation.Language.PipelineAst] -and $p.PipelineElements.Count -gt 1) {
+                $after = $false
+                foreach ($e in $p.PipelineElements) {
+                    if ($after -and $e -is [System.Management.Automation.Language.CommandAst]) { & $command $e; & $taint '_' $e; & $taint 'PSItem' $e }
+                    if ($e -eq $prev) { $after = $true }
+                }
+            }
+            elseif ($p -is [System.Management.Automation.Language.InvokeMemberExpressionAst]) {
+                $m = $p.Member.Extent.Text
+                if ($m -match '(?i)^(SetValue|CreateSubKey|DeleteSubKey|DeleteSubKeyTree|DeleteValue|SetAccessControl)$' -or ($m -match '(?i)^OpenSubKey$' -and @($p.Arguments).Count -gt 1 -and $p.Arguments[1].Extent.Text -match '(?i)true|Write')) { & $say $p }
+            }
+            elseif ($p -is [System.Management.Automation.Language.AssignmentStatementAst] -and $prev -eq $p.Right) {
+                foreach ($v in $p.Left.FindAll({ param($a) $a -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) { & $taint ($v.VariablePath.UserPath -replace '^\w+:', '') $(if ($v.VariablePath.UserPath -match '^(script|global):') { $ast } else { & $scopeOf $p }) }
+            }
+            elseif ($p -is [System.Management.Automation.Language.ForEachStatementAst] -and $prev -eq $p.Condition) { & $taint $p.Variable.VariablePath.UserPath (& $scopeOf $p) }
+            elseif ($p -is [System.Management.Automation.Language.ParameterAst]) { & $taint $p.Name.VariablePath.UserPath (& $scopeOf $p) }
+        }
+    }
+    @($found.Keys)
+}
+
+function Test-ScriptHklm([string]$Rel, [string]$Text) {
+    if ($Rel -match '(?i)\.(ps1|psm1|psd1)$') { foreach ($w in @(Get-HklmWrites $Text)) { "$Rel writes under HKLM: $w (EL16)" } }
+    elseif ($Text -match $hklmRx) { "$Rel names HKLM; only a PowerShell file may, to read it (EL16)" }
+}
+
+# The one step that may write there, its guard run alone for each kind of machine, and the value it writes.
+function Test-PolicyStep([string]$Yaml) {
+    $writers = @(foreach ($s in @(Get-WorkflowSteps $Yaml)) {
+            $script = Get-StepScript $s
+            if (-not $script) { $script = [regex]::Match($s.Text, '(?m)^\s+run:\s*(.+)$').Groups[1].Value }
+            if (@(Get-HklmWrites $script).Count -gt 0 -or ($s.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$' -and $s.Text -match $hklmRx)) { , @($s, $script) }
+        })
+    if ($writers.Count -ne 1 -or $writers[0][0].Job -ne 'look') { return "the steps that write under HKLM are '$(@($writers | ForEach-Object { "$($_[0].Job): $($_[0].Name)" }) -join ', ')', expected one, in look" }
+    $script = $writers[0][1]
+    $statements = @([System.Management.Automation.Language.Parser]::ParseInput($script, [ref]$null, [ref]$null).EndBlock.Statements)
+    $first = -1
+    for ($i = 0; $i -lt $statements.Count -and $first -lt 0; $i++) { if (@(Get-HklmWrites (@($statements[0..$i] | ForEach-Object { $_.Extent.Text }) -join "`n")).Count -gt 0) { $first = $i } }
+    $guards = @($statements | Select-Object -First $first | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Extent.Text -match 'RUNNER_ENVIRONMENT' })
+    if ($guards.Count -ne 1) { return 'no single guard on RUNNER_ENVIRONMENT stands before the first write under HKLM' }
+    $saved = $env:RUNNER_ENVIRONMENT
+    try {
+        foreach ($k in @(@('github-hosted', $false), @('self-hosted', $true), @('other', $true), @('', $true))) {
+            $env:RUNNER_ENVIRONMENT = $k[0]
+            $stopped = $false
+            try { & ([scriptblock]::Create($guards[0].Extent.Text)) | Out-Null } catch { $stopped = $true }
+            if ($stopped -ne $k[1]) { "the guard stops=$stopped when RUNNER_ENVIRONMENT is '$($k[0])', expected $($k[1])" }
+        }
+    }
+    finally { [Environment]::SetEnvironmentVariable('RUNNER_ENVIRONMENT', $saved, 'Process') }
+    $paths = @([regex]::Matches($script, 'HKLM:[^''"]*') | ForEach-Object { $_.Value })
+    if (($paths -join ', ') -cne 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments') { "the step names '$($paths -join ', ')'" }
+    $values = @([regex]::Matches($script, 'New-ItemProperty\b.*') | ForEach-Object { $_.Value })
+    if ($values.Count -ne 1 -or $values[0] -notmatch '-Name ''svapna-app\.exe'' -Value ''--remote-debugging-port=0''(\s|$)') { "the step sets '$($values -join ' | ')', expected svapna-app.exe with --remote-debugging-port=0 alone" }
+}
+
+Test-Case 'EL-T42 (static)' 'no script under scripts/ writes under HKLM; the workflow sets the one WebView2 policy value, only on a machine GitHub hosts (EL16)' {
+    $dir = Join-Path $root 'scripts'
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force)) {
+        $rel = $f.FullName.Substring($dir.Length + 1).Replace('\', '/')
+        if ($rel -match '(^|/)node_modules/') { continue }
+        Test-ScriptHklm "scripts/$rel" ([System.IO.File]::ReadAllText($f.FullName))
+    }
+    $h = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+    foreach ($k in @(
+            @('New-Item with the path', "New-Item -Force -Path '$h' | Out-Null"),
+            @('the policy value through a variable', "`$key = '$h'`nNew-ItemProperty -Force -Path `$key -Name 'svapna-app.exe' -Value 'x' | Out-Null"),
+            @('a variable of a variable', "`$a = '$h'`n`$b = `"`$a\x`"`nif (`$true) { Set-ItemProperty -Path `$b -Name x -Value 1 }"),
+            @('a loop', "foreach (`$k in @('HKCU:\x', 'HKLM:\x')) { Remove-Item -LiteralPath `$k }"),
+            @('a pipeline', "'HKLM:\x' | ForEach-Object { New-Item -Path `$_ }"),
+            @('a pipeline straight into the cmdlet', "Get-Item 'HKLM:\x' | Remove-ItemProperty -Name y"),
+            @('a function of the script', "function Set-It([string]`$Where) { New-Item -Path `$Where }`nSet-It 'HKLM:\x'"),
+            @('a default value', "param([string]`$Key = 'HKLM:\x')`nSet-ItemProperty -Path `$Key -Name a -Value b"),
+            @('a member of a table', "`$t = @{ Path = 'HKLM:\x' }`nNew-Item @t"),
+            @('an alias', "sp 'HKLM:\x' a b"),
+            @('the long name', "New-Item 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\x'"),
+            @('a location there', "Set-Location HKLM:\SOFTWARE`nNew-Item x"),
+            @('reg add', 'reg add HKLM\SOFTWARE\x /v a /d b /f'),
+            @('reg.exe by its path', '& "$env:SystemRoot\System32\reg.exe" delete HKLM\SOFTWARE\x /f'),
+            @('reg named by a variable', "& `$reg add 'HKLM\SOFTWARE\x' /f"),
+            @('reg with a list', "`$a = @('add', 'HKLM\x')`nreg @a"),
+            @('cmd', 'cmd /c "reg add HKLM\SOFTWARE\x /f"'),
+            @('an elevated powershell', "Start-Process powershell -Verb RunAs -ArgumentList `"New-Item HKLM:\x`""),
+            @('.NET SetValue', "[Microsoft.Win32.Registry]::SetValue('HKEY_LOCAL_MACHINE\SOFTWARE\x', 'a', 'b')"),
+            @('.NET CreateSubKey', "[Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('x')"),
+            @('.NET through a variable', "`$k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('x', `$true)`n`$k.DeleteValue('a')"),
+            @('a variable for the whole machine', "[Environment]::SetEnvironmentVariable('A', 'b', 'Machine')"),
+            @('setx /M', 'setx A b /M'))) {
+        if (-not (Test-ScriptHklm 'scripts/x.ps1' $k[1])) { "self-test: the check misses $($k[0])" }
+    }
+    foreach ($k in @(
+            @('a read', "`$v = (Get-ItemProperty '$h').pv`nif (`$v) { Set-Content -LiteralPath out.txt -Value 'x' }"),
+            @('Test-Path in a loop', "foreach (`$k in @('HKLM:\x')) { Test-Path -LiteralPath `$k }"),
+            @('reg query', 'reg query HKLM\SOFTWARE\x'),
+            @('.NET GetValue', "[Microsoft.Win32.Registry]::GetValue('HKEY_LOCAL_MACHINE\x', 'a', `$null)"),
+            @('a write under HKCU beside a read', "function Get-It { `$k = 'HKLM:\x'; Test-Path `$k }`nfunction Set-It { `$k = 'HKCU:\x'; New-Item `$k }"),
+            @('a variable for this process', "[Environment]::SetEnvironmentVariable('A', 'b', 'Process')"))) {
+        $e = Test-ScriptHklm 'scripts/x.ps1' $k[1]
+        if ($e) { "self-test: the check refuses $($k[0]): $e" }
+    }
+    if (-not (Test-ScriptHklm 'scripts/x.cmd' 'reg add HKLM\SOFTWARE\x')) { 'self-test: the check misses a .cmd file' }
+
+    Test-PolicyStep $ciYml
+    $guard = [regex]::Match($ciYml, '(?m)^ +if \(\$env:RUNNER_ENVIRONMENT .*\n').Value
+    $write = [regex]::Match($ciYml, '(?m)^ +New-Item -Force -Path \$key .*\n').Value
+    if (-not $guard -or -not $write) { 'self-test: the guard or the write was not found'; return }
+    foreach ($k in @(
+            @('no guard', $guard, ''),
+            @('a guard that only prints', $guard, $guard.Replace('throw', 'Write-Verbose')),
+            @('a guard that also lets a self-hosted machine through', $guard, $guard.Replace("-ne 'github-hosted'", "-notlike '*-hosted'")),
+            @('a write before the guard', $guard, "          New-Item -Force -Path 'HKLM:\SOFTWARE\Policies\x' | Out-Null`n$guard"),
+            @('another value', '--remote-debugging-port=0', '--remote-debugging-port=0 --no-sandbox'),
+            @('every app', "-Name 'svapna-app.exe'", "-Name '*'"),
+            @('a second write in the machine job', "      - name: Find the pnpm store`n", "      - name: Second`n        shell: powershell`n        run: |`n          New-Item 'HKLM:\SOFTWARE\x'`n`n      - name: Find the pnpm store`n"),
+            @('a second write through cmd', "      - name: Find the pnpm store`n", "      - name: Second`n        shell: cmd`n        run: reg add HKLM\SOFTWARE\x /f`n`n      - name: Find the pnpm store`n"))) {
+        $y = $ciYml.Replace($k[1], $k[2])
+        if ($y -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not (Test-PolicyStep $y)) { "self-test: the check misses $($k[0])" }
+    }
+}
 
 # Q64 audit (24 Dec 2026): the tests that read another crate's non-.rs test data, by 'crate/target', with that data's folder; R at run time, C through include_str! at compile time.
 $crossCrateReaders = @(

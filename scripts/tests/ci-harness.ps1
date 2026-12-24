@@ -385,7 +385,7 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-408 (static)', 'three machines (C24.27)', '.github/workflows/ci.yml', 'machine: [1, 2, 3, 4]', 'machine: [1, 2, 3]'),
         @('T-P1.0-82', 'the select step without the count (C24.27)', '.github/workflows/ci.yml', '-Mode select -Base %CI_BASE% -Head %CI_HEAD% -Machine %MACHINE% -Machines 4', '-Mode select -Base %CI_BASE% -Head %CI_HEAD% -Machine %MACHINE%'),
         @('T-P1.0-421 (static)', 'the machine job skipped when the gate is skipped (C24.27, Q78)', '.github/workflows/ci.yml', "    if: `${{ !cancelled() && needs.gate.result != 'failure' }}", "    if: needs.gate.result != 'failure'"),
-        @('T-P1.0-422 (static)', 'the ci job runs only on success (C24.27)', '.github/workflows/ci.yml', "    needs: machine`n    if: always()", "    needs: machine`n    if: success()"),
+        @('T-P1.0-422 (static)', 'the ci job runs only on success (C24.27)', '.github/workflows/ci.yml', "    needs: [machine, look]`n    if: always()", "    needs: [machine, look]`n    if: success()"),
         @('T-P1.0-429 (static)', 'the tag job with issues: write too (C24.28)', '.github/workflows/ci.yml', "    permissions:`n      contents: write`n", "    permissions:`n      contents: write`n      issues: write`n"),
         @('T-P1.0-430 (static)', 'the tag job on any branch (C24.28)', '.github/workflows/ci.yml', " && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch'", " && (github.event_name == 'workflow_dispatch'"),
         @('T-P1.0-431 (unit)', 'the tag created as a branch (C24.28)', '.github/workflows/ci.yml', '-f ref=refs/tags/daily-green', '-f ref=refs/heads/daily-green'),
@@ -398,7 +398,7 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-425/426 (unit)', 'one machine argument accepted (C24.27, Q79)', 'scripts/ci.ps1', 'elseif ($machineArgs.Count -eq 1) { Stop-Ci', 'elseif ($false) { Stop-Ci'),
         @('T-P1.0-286..289 (static)', 'edited back in the pull_request types (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', '    types: [opened, synchronize, reopened]', '    types: [opened, synchronize, reopened, edited]'),
         @('T-P1.0-286..289 (static)', 'an edit in a concurrency group of its own (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', "group: `${{ github.event_name == 'pull_request' && format(", "group: `${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format("),
-        @('T-P1.0-286..289 (static)', 'the ci job named and skipped on an edit (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', '  ci:`n    needs: machine', "  ci:``n    name: `${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}``n    if: `${{ github.event.action != 'edited' || github.event.changes.base != null }}``n    needs: machine"),
+        @('T-P1.0-286..289 (static)', 'the ci job named and skipped on an edit (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', '  ci:`n    needs: [machine, look]', "  ci:``n    name: `${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}``n    if: `${{ github.event.action != 'edited' || github.event.changes.base != null }}``n    needs: [machine, look]"),
         @('T-P1.0-62', 'hook reads a skip variable', '.githooks/pre-push', "set -euo pipefail`n", "set -euo pipefail`n[ -n `"`${SKIP_CHECKS:-}`" ] && exit 0`n")
     )
     foreach ($m in $mutations) {
