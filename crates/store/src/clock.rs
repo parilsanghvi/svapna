@@ -67,7 +67,8 @@ pub fn rfc3339_utc_seconds(at: SystemTime) -> String {
 }
 
 /// Parses an RFC 3339 timestamp.
-pub(crate) fn parse_rfc3339(s: &str) -> Option<SystemTime> {
+#[must_use]
+pub fn parse_rfc3339(s: &str) -> Option<SystemTime> {
     OffsetDateTime::parse(s, &Rfc3339)
         .ok()
         .map(SystemTime::from)

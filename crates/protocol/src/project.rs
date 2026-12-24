@@ -175,6 +175,10 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `task.bringBack`: a choice names a path that isn't in the change, or one twice (#304 P3).
+    BadChoice,
+    /// `task.bringBack`: "keep mine" while a task is open (#304 K4).
+    KeepNeedsAll,
     /// `gate.answer`, `review.answer`: the card is not the chat's pending one (O3 P4, O6 A2).
     UnknownCard,
     /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).

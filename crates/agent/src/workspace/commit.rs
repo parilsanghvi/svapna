@@ -261,7 +261,7 @@ impl<'a> InClone<'a> {
     }
 
     /// Marks the workspace `damaged` and fails the operation (G4, S1); without the chat's claim it only fails.
-    fn damage(&mut self, reason: String) -> WorkspaceError {
+    pub(super) fn damage(&mut self, reason: String) -> WorkspaceError {
         if !self.claimed {
             return WorkspaceError::Unclaimed(reason);
         }
@@ -407,12 +407,11 @@ impl<'a> InClone<'a> {
         Ok(())
     }
 
-    /// The work tree as a tree object in svapna's own index: tracked files as they are, untracked ones not ignored, links, nested repositories, hard links and placeholders left at `start`'s entries (K1, G6 to G9, Y2 to Y5).
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one staging sequence, each step a few lines"
-    )]
-    pub(crate) fn stage(&mut self, start: Option<&str>) -> Result<Staged, WorkspaceError> {
+    /// Puts `start`'s entries in svapna's own index, keeping the stat data of those it already had, and lists them.
+    pub(super) fn read_own_index(
+        &self,
+        start: Option<&str>,
+    ) -> Result<Vec<String>, WorkspaceError> {
         let own_read = match start {
             Some(s) => self.call(self.own(), Call::new(["read-tree", "--reset", s]))?,
             None => self.call(self.own(), Call::new(["read-tree", "--empty"]))?,
@@ -436,13 +435,22 @@ impl<'a> InClone<'a> {
                 "svapna's index could not be read",
             )?;
         }
-        let tracked_paths = self
+        Ok(self
             .must(
                 self.own(),
                 Call::new(["ls-files", "-z"]),
                 "the index could not be listed",
             )?
-            .nul_list();
+            .nul_list())
+    }
+
+    /// The work tree as a tree object in svapna's own index: tracked files as they are, untracked ones not ignored, links, nested repositories, hard links and placeholders left at `start`'s entries (K1, G6 to G9, Y2 to Y5).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one staging sequence, each step a few lines"
+    )]
+    pub(crate) fn stage(&mut self, start: Option<&str>) -> Result<Staged, WorkspaceError> {
+        let tracked_paths = self.read_own_index(start)?;
         let tracked = Tracked::new(&tracked_paths);
         let exclude = self.record.exclude.clone().unwrap_or_default();
         let found = walk(&self.root, &tracked, &exclude, self.deadline)
@@ -922,7 +930,7 @@ impl<'a> InClone<'a> {
     }
 
     /// Points `svapna/<short>` at `commit` (or leaves it unborn), checks it out and sets the clone's index to it, the work tree untouched.
-    fn point_branch(&self, commit: Option<&str>) -> Result<(), WorkspaceError> {
+    pub(super) fn point_branch(&self, commit: Option<&str>) -> Result<(), WorkspaceError> {
         let branch = format!("refs/heads/{}", branch_name(self.chat));
         match commit {
             Some(c) => self.must(
@@ -945,7 +953,7 @@ impl<'a> InClone<'a> {
     }
 
     /// The checkout's identity now, else the recorded one (K3).
-    fn identity(&self) -> GitIdentity {
+    pub(super) fn identity(&self) -> GitIdentity {
         let checkout = self.record.checkout.as_deref().map(Path::new);
         checkout
             .filter(|c| exists(c))
@@ -955,7 +963,7 @@ impl<'a> InClone<'a> {
     }
 
     /// Writes a commit object of `tree` in the clone (K3); the branch doesn't move.
-    fn write_commit(
+    pub(super) fn write_commit(
         &self,
         tree: &str,
         parent: Option<&str>,
@@ -978,7 +986,7 @@ impl<'a> InClone<'a> {
     }
 
     /// Gives the clone's own index svapna's index, which holds the tree just committed or reset to, with its stat data (G9).
-    fn adopt_own_index(&self) -> Result<(), WorkspaceError> {
+    pub(super) fn adopt_own_index(&self) -> Result<(), WorkspaceError> {
         std::fs::copy(&self.own_index, self.root.join(".git").join("index"))
             .map(|_| ())
             .map_err(|e| io_error(&e))
@@ -1347,13 +1355,13 @@ fn remove_locks(root: &Path) -> Result<Vec<String>, WorkspaceError> {
     Ok(removed)
 }
 
-/// Deletes the git locks an install left, after G4's checks; only for when no process of its job is alive (O2 C6).
-pub(super) fn clear_install_locks(op: &mut InClone<'_>) -> Result<(), WorkspaceError> {
+/// Deletes the git locks an install or a crash left, after G4's checks; only for when no process of the clone is alive (O2 C6, #304 R3).
+pub(super) fn clear_dead_locks(op: &mut InClone<'_>) -> Result<(), WorkspaceError> {
     if let Err(reason) = check_git_dir(&op.root) {
         return Err(op.damage(reason));
     }
     for lock in remove_locks(&op.root)? {
-        tracing::info!(chat = %op.chat, lock, "a stale git lock the install left was deleted");
+        tracing::info!(chat = %op.chat, lock, "a stale git lock was deleted");
     }
     Ok(())
 }

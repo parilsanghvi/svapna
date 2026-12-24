@@ -122,6 +122,15 @@ async fn until_asked(d: &D, c: &mut Client, chat: &str, n: usize) {
     }
 }
 
+/// The agent's commit and its revert; the old time makes R1's reminder certain, since git sees no change in a file written again within the same second.
+fn commit_and_revert() -> [Value; 2] {
+    let old = "touch -d 2001-01-01 src/a.txt";
+    [
+        sh(&format!("echo x >> src/a.txt; {AS_AGENT} commit -qam one")),
+        sh(&format!("{AS_AGENT} revert --no-edit HEAD && {old}")),
+    ]
+}
+
 async fn queue(c: &mut Client, chat: &str, words: &str) -> Value {
     let spans = json!([{ "text": words, "origin": "typed" }]);
     let r = c
@@ -307,8 +316,7 @@ async fn ao08_agent_commits() {
     let w = world("ao08");
     let d = start(&w, "p25-ao08", &Opts::default());
     let mut c = d.client().await;
-    let commit = sh(&format!("echo x >> src/a.txt; {AS_AGENT} commit -qam one"));
-    let revert = sh(&format!("{AS_AGENT} revert --no-edit HEAD"));
+    let [commit, revert] = commit_and_revert();
     let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
     d.tt.push_all([
         calls(std::slice::from_ref(&commit)),
@@ -562,8 +570,7 @@ async fn ao12_commit_step_fails() {
     let d = start(&w, "p25-ao12", &Opts::default());
     let mut c = d.client().await;
     let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
-    let commit = sh(&format!("echo x >> src/a.txt; {AS_AGENT} commit -qam one"));
-    let revert = sh(&format!("{AS_AGENT} revert --no-edit HEAD"));
+    let [commit, revert] = commit_and_revert();
     let g = gate();
     d.tt.push_all([
         calls(&[commit]),
@@ -702,8 +709,7 @@ async fn ao14b_after_a_branch_is_put_back() {
     let w = world("ao14b");
     let d = start(&w, "p25-ao14b", &Opts::default());
     let mut c = d.client().await;
-    let commit = sh(&format!("echo x >> src/a.txt; {AS_AGENT} commit -qam one"));
-    let revert = sh(&format!("{AS_AGENT} revert --no-edit HEAD"));
+    let [commit, revert] = commit_and_revert();
     for (row, stop) in [
         ("folded", true),
         ("folded", false),

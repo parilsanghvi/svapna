@@ -510,6 +510,7 @@ const REASONS: BringBackHeldReason[] = [
   "applyFailed",
   "interrupted",
   "earlierNotBroughtBack",
+  "pathConflict",
 ];
 
 describe("T-FL-12 changes that aren't in the folder", () => {
@@ -533,6 +534,25 @@ describe("T-FL-12 changes that aren't in the folder", () => {
         true,
       ],
     ),
+    [
+      "held: clash",
+      [
+        {
+          type: "taskBringBackHeld",
+          taskIds: ["t1"],
+          reason: "clash",
+          paths: ["src/held.ts"],
+          clashes: [
+            { path: "src/held.ts", kind: "changed", mine: "1f", theirs: "2e" },
+          ],
+          total: 1,
+          others: 0,
+        },
+      ],
+      "src/held.ts",
+      false,
+      true,
+    ],
   ])("%s", async (_, events, words, ticked, button9) => {
     await openC3([...START, end(), ...events]);
     inFull("Task finished", ticked);

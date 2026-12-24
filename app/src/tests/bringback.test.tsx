@@ -95,7 +95,10 @@ async function click(b: HTMLElement): Promise<void> {
   await settle();
 }
 
-const REASONS: BringBackHeldReason[] = [
+// The two reasons of issue 304 have their own words, in i304-clash.test.tsx.
+type Reason = Exclude<BringBackHeldReason, "clash" | "pathConflict">;
+
+const REASONS: Reason[] = [
   "changedSince",
   "addedExists",
   "link",
@@ -274,7 +277,7 @@ describe("P2.8 relay", () => {
 const STILL = "Still can't bring these changes back.";
 const MANUAL = "You can also bring them back yourself";
 
-const WHAT: Record<BringBackHeldReason, string> = {
+const WHAT: Record<Reason, string> = {
   addedExists: `Move or rename the files listed above in ${FOLDER}, then press Bring back now again.`,
   changedSince:
     "svapna won't overwrite the files listed above, because they changed since it last saw them. Keep your version and use the commands in the workspace details, or put those files back as they were and press Bring back now again.",

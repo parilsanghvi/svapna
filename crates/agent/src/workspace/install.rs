@@ -11,7 +11,7 @@ use svapna_protocol::{
 };
 use svapna_store::{ChatId, Store, WorkspaceRecord};
 
-use super::commit::{InClone, clear_install_locks, commit_install, discard};
+use super::commit::{InClone, clear_dead_locks, commit_install, discard};
 use super::{ChangedPath, WorkspaceEnv, WorkspaceError};
 use crate::cancel::CancelToken;
 use crate::gate::change_wire;
@@ -298,7 +298,7 @@ fn tidy(
     let mut op = InClone::of(job.env, job.store, job.chat, record)?;
     op.cancel = job.cancel;
     if started {
-        clear_install_locks(&mut op)?;
+        clear_dead_locks(&mut op)?;
     }
     if result.outcome == InstallOutcome::Passed {
         let (commit, changed) = commit_install(&mut op)?;
