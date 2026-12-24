@@ -222,16 +222,19 @@ describe("T-AO-42 the answer isn't in the chat: the summary and the line show", 
     ["an empty one", noSummary("")],
     ["a blank one", noSummary("  ")],
     ["svapna closed it", closes()],
-  ])("T-AO-42b words before the last read and no summary: %s", async (_, end) => {
-    const rows = await bothWays([
-      ...OPENING,
-      ...answer("m1", "I'll look."),
-      ...reads("m2"),
-      ...end,
-    ]);
-    expect(rows.at(-1)).toBe("[chevron-right] Finished");
-    expect(line()).toBe("Finished");
-  });
+  ])(
+    "T-AO-42b words before the last read and no summary: %s",
+    async (_, end) => {
+      const rows = await bothWays([
+        ...OPENING,
+        ...answer("m1", "I'll look."),
+        ...reads("m2"),
+        ...end,
+      ]);
+      expect(rows.at(-1)).toBe("[chevron-right] Finished");
+      expect(line()).toBe("Finished");
+    },
+  );
 
   test.each([
     ["with words before its call", answer("m1", "I'll read the scripts.")],
