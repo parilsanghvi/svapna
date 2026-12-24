@@ -1,5 +1,6 @@
 //! Memory's status on the wire, and the one publisher that sends it (M4 ST).
 
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
@@ -209,21 +210,35 @@ pub(super) fn wire_status(status: &svapna_memory::MemoryStatus, store: &Store) -
     }
 }
 
+/// A path on disk as text, and whether that isn't all of it (ST1).
+fn found_path(path: &Path) -> (String, bool) {
+    let (text, cut) = cut_path(&path.to_string_lossy());
+    (text, cut || path.to_str().is_none())
+}
+
 fn wire_reason(reason: &UnavailableReason, store: &Store) -> MemoryReason {
     let plain = |kind| MemoryReason {
         kind,
         check: None,
         path: None,
+        found: None,
+        path_cut: None,
         problems: None,
         more: None,
     };
     match reason {
         UnavailableReason::GitMissing => plain(MemoryReasonKind::GitMissing),
         UnavailableReason::GitTooOld => plain(MemoryReasonKind::GitTooOld),
-        UnavailableReason::GuardFailed { check } => MemoryReason {
-            check: word(&check.to_string()),
-            ..plain(MemoryReasonKind::GuardFailed)
-        },
+        UnavailableReason::GuardFailed { check, found } => {
+            let path = found.as_ref().map(|f| found_path(&f.path));
+            MemoryReason {
+                check: word(&check.to_string()),
+                found: found.as_ref().and_then(|f| word(f.what.name())),
+                path_cut: path.as_ref().is_some_and(|(_, cut)| *cut).then_some(true),
+                path: path.map(|(path, _)| path),
+                ..plain(MemoryReasonKind::GuardFailed)
+            }
+        }
         UnavailableReason::RepoMissing => plain(MemoryReasonKind::RepoMissing),
         UnavailableReason::NewerFormat { path } => MemoryReason {
             path: Some(cut_path(path).0),

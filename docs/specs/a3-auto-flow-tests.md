@@ -12,6 +12,8 @@ Decisions by Paril or the reviewer that are not all in the spec text yet are tes
 - **P-TL** The judge's strong thinking level is `medium` (A2 Z6). A3 checks it only where a real judge runs under FP.
 - **P-CW** A2's judge reads `models.judgeLight` and `models.judgeStrong` with no `models.wake` fallback, and A3 reports the store's and the judge's config warnings together.
 
+**Update for the order of a diff's lines (24 Dec, Paril; issue 302).** T-A3-90 and T-A3-91 are new and follow T-A3-65, which names them. Written from the spec before the code, and automated in `crates/agent/tests/a3/c_order.rs`, with the wire in daemon a3 `g_scripts.rs`.
+
 Every question in the table at the end is resolved by the reviewer's rulings of 11 Dec (now written into `docs/specs/a3-auto-flow.md`). A case that rests on a ruling names it as "Qn" and the clause.
 
 ## Conventions used by every case
@@ -685,17 +687,59 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 **T-A3-65 What the prompt shows of a script**
 - Verifies: S6, A3-A12.
 - [L] git. A new `n.sh` of 3 lines: view `{ path, size, hash, binary: false, lines: 3, content: <whole text>, truncated: false }`, no `diff`.
-- [L] git. `build.sh` with line 2 changed (BASE has it): `diff` against the BASE blob with `op` entries `same`, `del`, `add`, 3 lines of context, `diffAgainst: "baseline"`, no `content`.
+- [L] git. `build.sh` with line 2 changed (BASE has it): `diff` against the BASE blob with `op` entries `same`, `del`, `add`, the `del` before the `add` (T-A3-90), 3 lines of context, `diffAgainst: "baseline"`, no `content`.
 - [L] git. A pinned `n.sh` then edited: `diffAgainst: "pin"` and the diff is against the newest pin's copy, not BASE; with two pins of `n.sh`, against the newer.
 - [L] git. A diff with more than 3 unchanged lines between changes has a `{ op: "skip", count }` entry with the exact count.
 - [L] git. `long.sh` new (1,000 lines): `content` holds 400 lines, `truncated: true`, `lines: 1000`. A new file of exactly 400 lines and under 32 KiB: `truncated: false`. `wide.sh` (one 40 KiB line): cut at 32 KiB, `truncated: true`.
-- [L] git. The cuts (S6, Q13): a diff cut at 400 entries counts `skip` entries as one each; 32 KiB counts UTF-8 bytes; a cut in multi-byte text keeps whole scalar values and may end inside a line.
+- [L] git. The cuts (S6, Q13): a diff cut at 400 entries counts `skip` entries as one each, and shows added lines first (T-A3-91); 32 KiB counts UTF-8 bytes; a cut in multi-byte text keeps whole scalar values and may end inside a line.
 - [L] git. `bin.dat` run as `./bin.dat`: `{ path, size, hash, binary: true, truncated: false }` and no `lines`, `content` or `diff`. A text file over 10 MiB: binary view. A file with one invalid UTF-8 byte: binary view.
 - [L] git. `ctl.sh`'s RLO, ZWSP and BEL reach the wire unchanged inside `content` (the daemon doesn't escape; the app does, P2.6 P2).
 - [R] A4's review checks the app shows them as `<U+XXXX>`.
 - [L] git. `hash` equals the blob that `permissionAnswered.pins` stores after `allowOnce` (S6: `hash` is S3's filtered blob, Q11).
 - [L] git. A CRLF working copy of a script against an LF baseline blob (`text=auto`): the diff shows only the real changes; a CRLF copy that differs only in line endings gives a diff with no `add` or `del` entry (S6, Q11).
 - Runs: [L] + [R].
+
+**T-A3-90 Removed lines stand before added ones**
+- Verifies: S6 (the order in a run; Paril, 24 Dec).
+- A **run** is a longest row of `add` and `del` entries with no `same` and no `skip` between them.
+- [U] Rows, old text to new, each letter a line of its own, all far below the cut (`truncated: false`):
+
+  | Old | New | `diff` |
+  | --- | --- | --- |
+  | `a b c` | `a X c` | same a, del b, add X, same c |
+  | `a b c d e` | `a X Y Z e` | same a, del b, del c, del d, add X, add Y, add Z, same e |
+  | `a b c` | `X Y Z` | del a, del b, del c, add X, add Y, add Z |
+  | `a b c d e` | `a X c Y e` | same a, del b, add X, same c, del d, add Y, same e |
+  | `a b c d e f` | `a X c d e` | same a, del b, add X, same c, same d, same e, del f |
+  | `a b` | `a X Y b` | same a, add X, add Y, same b |
+  | `a X Y b` | `a b` | same a, del X, del Y, same b |
+  | `a b` | `a b X` | same a, same b, add X |
+  | empty | `a b` | add a, add b |
+  | `a b` | empty | del a, del b |
+
+- [U] Three changed places far apart in 60 lines, the first a change, the second a pure add, the third a pure remove: three runs, with a `skip` with its count between them, and the order holds in each.
+- [U] A changed run whose lines partly match: of old `p q r s` and new `q P r S`, any smallest diff is right, but each of its runs has every `del` before every `add`, and a line in both texts that the diff keeps is `same`, once.
+- [U] CRLF against LF with one changed line: del, then add, and nothing else.
+- [P] Random pairs of texts of at most 60 lines over 5 different lines, so that many match (fixed, printed seed): no run has a `del` after an `add`; `same` and `del` entries with the skipped lines give the old text, `same` and `add` entries the new one.
+- [L] git. `build.sh` with two lines in a row changed, through the prompt: `diff` on the wire has both `del` entries, then both `add` entries, against the baseline and against a pin.
+- Runs: [U] + [P] + [L].
+
+**T-A3-91 A cut diff shows the added lines first**
+- Verifies: S6 (the order when the cut applies; the cut and `truncated` don't depend on the order).
+- [U] Rows:
+  - (a) 200 lines, all changed: 400 entries, `truncated: false`, 200 `del` then 200 `add`.
+  - (b) 200 lines replaced by 201 others: 401 entries, `truncated: true`; 400 entries, the 201 `add` first, then the first 199 `del`.
+  - (c) 300 lines replaced by 500 others: 400 entries, all `add`, the first 400 new lines in order.
+  - (d) a small change near the top, then 30 equal lines, then a change of 300 lines: `truncated: true`, and the first run, which fits whole, has its `add` before its `del` as well. `same` and `skip` entries stand where they stood.
+  - (e) one line of 40 KiB replaced by another: `truncated: true`, and the 32 KiB shown are the new line's; no `del`.
+  - (f) changed lines that come to 32,768 bytes exactly: `truncated: false`, removed first. One byte more: `truncated: true`, added first.
+  - (g) 401 entries that are all `del`, and 401 that are all `add`: `truncated: true`, the first 400 in the file's order.
+  - (h) 399 entries and a `skip` make 400: not cut, removed first. One entry more: cut, added first.
+- [U] In every row the entries shown are the first ones of the whole diff with each run's added lines moved in front, cut at 400 entries or 32 KiB. `truncated` is what the whole diff's count and bytes give, which are the same in either order. `lines`, `size` and `hash` are the whole file's.
+- [P] Random pairs with diffs from 300 to 500 entries (fixed, printed seed): when not `truncated`, no `del` after an `add` in a run; when `truncated`, no `add` after a `del` in a run.
+- [U] M4 OC3 over the texts of (b), (c) and (e) keeps the removed lines first on every page (T-M4-72, 73).
+- [L] git. (b) through a prompt: the wire has `truncated: true` and the added lines first, and `permission.scriptText` still gives the whole new file.
+- Runs: [U] + [P] + [L].
 
 **T-A3-66 Script copies**
 - Verifies: S7.
@@ -889,11 +933,11 @@ Every [D], [DS] and [P] case also checks, over every record in `messages.jsonl`,
 
 ## Count
 
-89 cases, T-A3-01 to T-A3-89. Automatable: all but the [R] parts. [U]: 01, 02, 07, 29, 35, 36, 37, 41, 49, 58, 75, 83, 84 (some with other parts); [D] or [DS]: 03, 05 to 13, 15 to 55, 66, 67, 69, 70, 72 to 79, 82, 85 to 87; [P]: 14, 66, 80 to 82; [L]: 56 to 68, 71; [S]: 01, 04, 75, 83, 88, 89; review only: parts of 04, 65, 75, 88.
+91 cases, T-A3-01 to T-A3-91 (90 and 91, of 24 Dec, follow T-A3-65). Automatable: all but the [R] parts. [U]: 01, 02, 07, 29, 35, 36, 37, 41, 49, 58, 75, 83, 84, 90, 91 (some with other parts); [D] or [DS]: 03, 05 to 13, 15 to 55, 66, 67, 69, 70, 72 to 79, 82, 85 to 87; [P]: 14, 66, 80 to 82; [L]: 56 to 68, 71; [S]: 01, 04, 75, 83, 88, 89; review only: parts of 04, 65, 75, 88.
 
 ## Coverage map (spec clause to cases)
 
-M1: 03, 83. M2: 04. M3: 04 [R] (A4 owns the copy). M4: 05, 09, 87. M5: 06, 16, 84, 87. M6: 07, 89. M7: 08. M8: 09. M9: 10, 11, 12. D1: 13, 15, 16, 17. D2: 13, 14. D3: 15, 17. D4: 13, 18. F1: 19 (step 1), 42, 45 (step 2), 20 (step 3), 24 (step 4), 21, 25, 30 (step 5), 21 to 23, 37 to 40 (step 6). F2: 29, NJ. F3: 26. F4: 27, 28, 45. J1: 30 to 33. J2: 34, 24, 38, 53. J3: 31, 32, 35, 74. J4: 36, 42, 54. C1: 37 to 40. C2: 21 to 23, 41, 47. C3: 42, 45, 46. C4: 44, 45, 46. C5: 43, 42. C6: 18, 44, 45. P1: 48. P2: 20, 22, 48. P3: 49. P4: 50. P5: 12, 27, 28, 51, 68. P6: 52. P7: 53, 46. P8: 54, 36. P9: 12. P10: 55. S1: 56, 59. S2: 57, 60, 61, 62, 63, HC. S3: 57, 58. S4: 56, 58, 59. S5: 58, 64. S6: 63, 65. S7: 66. S8: 67. G1: 18, 27, 69, 71. G2: 70, 71. G3: 72. T1: 48, 73, 74. T2: 75. U1: 76. U2: 77. U3: 78, 27. U4: 79. U5: 86. R1: 80, 81. R2: 82, 53, 66. K1: 57, 60, 62. K2: 71. PR1: 83, 04. PR2: 83, 85. PR3: 83, 66, 05. PR4: 83. N1: 29. N2: 24, 37. N3: 12. N4: 34, 35. N5: 60, 63, 68. N6: 69 to 71. N7: 05, 87. N8: 88. N9: 27, 28, 45. A3-A1: 06 to 09, 16. A3-A2: 13, 15, 17. A3-A3: 20 to 23. A3-A4: 37 to 40. A3-A5: 24. A3-A6: 42, 43, 36. A3-A7: 44, 45, 36. A3-A8: 27, 28. A3-A9: 35, 31, 74. A3-A10: 34. A3-A11: 49, 50, 52. A3-A12: 63, 64, 65, 67. A3-A13: 56, 57, 58. A3-A14: 60, 68. A3-A15: 69 to 72. A3-A16: 11, 12, 25. A3-A17: 80, 82. A3-A18: 76, 77. A3-A19: 29. A3-A20: 55. A3-A21: 73, 75. Z1: 42. Z2: 49. Z3: 56, 64. Z4: 56. Z5: 18, 27, 69. Z6: 06, 16. Z7: process (review only). Z8: 72. Paril's and the reviewer's notes: P-S5 58; P-K1 62 (and its known limit); P-RP 85; P-S2 61; P-A5 89, 04; P-TL 26 (through the real judge; A2 owns the assertion); P-CW 86. Earlier specs cited: P2.4 L6 47; P2.4 A5 80; P2.4 C1 87; P2.4 AU1 49, 52; P2.2 G5 57; P2.3 E2 69; P2.3 E4 71; P1.1 H1 07; P1.6 I2 06, 17; A1 C1 13, Q2; A1 C2 (engine fault in Auto) 40, 49 (Q19).
+M1: 03, 83. M2: 04. M3: 04 [R] (A4 owns the copy). M4: 05, 09, 87. M5: 06, 16, 84, 87. M6: 07, 89. M7: 08. M8: 09. M9: 10, 11, 12. D1: 13, 15, 16, 17. D2: 13, 14. D3: 15, 17. D4: 13, 18. F1: 19 (step 1), 42, 45 (step 2), 20 (step 3), 24 (step 4), 21, 25, 30 (step 5), 21 to 23, 37 to 40 (step 6). F2: 29, NJ. F3: 26. F4: 27, 28, 45. J1: 30 to 33. J2: 34, 24, 38, 53. J3: 31, 32, 35, 74. J4: 36, 42, 54. C1: 37 to 40. C2: 21 to 23, 41, 47. C3: 42, 45, 46. C4: 44, 45, 46. C5: 43, 42. C6: 18, 44, 45. P1: 48. P2: 20, 22, 48. P3: 49. P4: 50. P5: 12, 27, 28, 51, 68. P6: 52. P7: 53, 46. P8: 54, 36. P9: 12. P10: 55. S1: 56, 59. S2: 57, 60, 61, 62, 63, HC. S3: 57, 58. S4: 56, 58, 59. S5: 58, 64. S6: 63, 65, 90, 91. S7: 66. S8: 67. G1: 18, 27, 69, 71. G2: 70, 71. G3: 72. T1: 48, 73, 74. T2: 75. U1: 76. U2: 77. U3: 78, 27. U4: 79. U5: 86. R1: 80, 81. R2: 82, 53, 66. K1: 57, 60, 62. K2: 71. PR1: 83, 04. PR2: 83, 85. PR3: 83, 66, 05. PR4: 83. N1: 29. N2: 24, 37. N3: 12. N4: 34, 35. N5: 60, 63, 68. N6: 69 to 71. N7: 05, 87. N8: 88. N9: 27, 28, 45. A3-A1: 06 to 09, 16. A3-A2: 13, 15, 17. A3-A3: 20 to 23. A3-A4: 37 to 40. A3-A5: 24. A3-A6: 42, 43, 36. A3-A7: 44, 45, 36. A3-A8: 27, 28. A3-A9: 35, 31, 74. A3-A10: 34. A3-A11: 49, 50, 52. A3-A12: 63, 64, 65, 67, 90, 91. A3-A13: 56, 57, 58. A3-A14: 60, 68. A3-A15: 69 to 72. A3-A16: 11, 12, 25. A3-A17: 80, 82. A3-A18: 76, 77. A3-A19: 29. A3-A20: 55. A3-A21: 73, 75. Z1: 42. Z2: 49. Z3: 56, 64. Z4: 56. Z5: 18, 27, 69. Z6: 06, 16. Z7: process (review only). Z8: 72. Paril's and the reviewer's notes: P-S5 58; P-K1 62 (and its known limit); P-RP 85; P-S2 61; P-A5 89, 04; P-TL 26 (through the real judge; A2 owns the assertion); P-CW 86. Earlier specs cited: P2.4 L6 47; P2.4 A5 80; P2.4 C1 87; P2.4 AU1 49, 52; P2.2 G5 57; P2.3 E2 69; P2.3 E4 71; P1.1 H1 07; P1.6 I2 06, 17; A1 C1 13, Q2; A1 C2 (engine fault in Auto) 40, 49 (Q19).
 
 **Coverage gaps (not automatable here, or not covered by design):**
 

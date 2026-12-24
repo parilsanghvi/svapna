@@ -443,6 +443,25 @@ export const errorAt = (label: string, root?: Element): string =>
 export const savedAt = (label: string): string =>
   maybeText(field(label).querySelector(".field-saved"));
 
+// FM-22 for the boxes `blank` names by their place on the form, 0 to 2.
+export function needs(blank: number[], button = T("FM-11")): string {
+  const at1 = ["0", "1", "2", "01", "02", "12", "012"].indexOf(blank.join(""));
+  return T("FM-22", at1).replace(/^Save/, button);
+}
+export const needsLine = (): HTMLElement | null =>
+  Array.from(formBar().querySelectorAll<HTMLElement>("p")).find((p) =>
+    /^(Save|Restore) needs /.test(text(p)),
+  ) ?? null;
+
+// FM-13b's lines on the page, in order.
+export const failed = (): string[] =>
+  Array.from(document.querySelectorAll(".memory-failed")).map(text);
+export const failedLink = (n = 0): HTMLButtonElement =>
+  must(
+    document.querySelectorAll<HTMLButtonElement>(".memory-failed button")[n],
+  );
+export const notSaved = (heading: string): string => c("FM-13b", { heading });
+
 export const back = (): Promise<void> => tap(btn(T("PG-7")));
 
 // The ways into each form.

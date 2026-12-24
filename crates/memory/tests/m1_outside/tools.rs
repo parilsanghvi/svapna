@@ -11,9 +11,8 @@ use std::time::{Duration, SystemTime};
 use serde_json::json;
 use svapna_memory::{
     CommitId, LiveRef, MemoryError, MemoryStatus, NotNow, Problem, RedactionValues, RefResults,
-    Seams, StateName, Step, UnavailableReason, WriteInputs,
+    Seams, StateName, Step, WriteInputs,
 };
-use svapna_store::git::GuardCheck;
 
 use crate::h::*;
 use crate::nodes::*;
@@ -162,10 +161,6 @@ pub fn assert_io<T: Debug>(what: &str, got: &Result<T, MemoryError>, want: &Path
         Err(MemoryError::Io { path }) => assert_eq!(path, want, "{what}"),
         other => panic!("{what}: expected io, got {other:?}"),
     }
-}
-
-pub fn guard(check: GuardCheck) -> UnavailableReason {
-    UnavailableReason::GuardFailed { check }
 }
 
 /// The repo, the state file and memory's temporary folder, byte for byte.
@@ -443,7 +438,7 @@ pub fn break_it(lab: &Lab, mem: &Repo) {
     put(&lab.planted(), "x");
     let status = mem.repo.recheck(None);
     assert_eq!(status.state, StateName::Unavailable);
-    mem.assert_unavailable("a planted file", &guard(GuardCheck::Contents));
+    mem.assert_unavailable("a planted file", &lab.refused());
 }
 
 pub const SOON: Duration = Duration::from_millis(200);

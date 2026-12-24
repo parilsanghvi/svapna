@@ -316,7 +316,7 @@ fn may_have_run(error: &GitError) -> bool {
         | GitError::Cancelled
         | GitError::OutputTooLarge
         | GitError::Exit { .. } => true,
-        GitError::Guard { check } => *check == GuardCheck::ConfigChangedDuringCall,
+        GitError::Guard { check, .. } => *check == GuardCheck::ConfigChangedDuringCall,
         _ => false,
     }
 }

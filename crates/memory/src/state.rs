@@ -2,16 +2,20 @@
 
 use std::collections::VecDeque;
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use svapna_store::git::GuardCheck;
 use svapna_store::git::modes::GitError;
+use svapna_store::git::{GuardCheck, GuardFound};
 use svapna_store::memory_state::Pending;
 
 use crate::check::Problem;
 use crate::error::MemoryError;
 use crate::ids::CommitId;
+
+/// The most of a path one log line holds (D2).
+const LOGGED_PATH_BYTES: usize = 1024;
 
 /// What `refs/heads/live` holds (E8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +49,8 @@ pub enum UnavailableReason {
     GuardFailed {
         /// The check.
         check: GuardCheck,
+        /// What it found, when it could name it.
+        found: Option<GuardFound>,
     },
     /// svapna recorded a commit, but the repo is gone (K3).
     RepoMissing,
@@ -88,7 +94,7 @@ impl fmt::Display for UnavailableReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.name())?;
         match self {
-            Self::GuardFailed { check } => write!(f, " {check}"),
+            Self::GuardFailed { check, .. } => write!(f, " {check}"),
             Self::NewerFormat { path } => write!(f, " {path}"),
             Self::StartCheckFailed { problems } => write!(f, " with {} problems", problems.len()),
             _ => Ok(()),
@@ -227,13 +233,29 @@ impl Inner {
         let status = self.status();
         let last = status.last.map_or_default(|id| id.to_string());
         let (state, live) = (status.state.as_str(), status.live);
-        if let Some(reason) = &status.reason {
+        if let Some(
+            reason @ UnavailableReason::GuardFailed {
+                found: Some(found), ..
+            },
+        ) = &status.reason
+        {
+            let path = logged_path(&found.inside);
+            let found = found.what.name();
+            tracing::warn!(state, %reason, found, path, %live, last, "memory's state changed");
+        } else if let Some(reason) = &status.reason {
             tracing::warn!(state, %reason, %live, last, "memory's state changed");
         } else {
             tracing::info!(state, %live, last, "memory's state changed");
         }
         self.news.push_back((status, self.listeners.clone()));
     }
+}
+
+/// A path as a log line holds it: escaped, and cut at 1,024 bytes (D2).
+fn logged_path(path: &Path) -> String {
+    let mut text = path.to_string_lossy().escape_debug().to_string();
+    text.truncate(text.floor_char_boundary(LOGGED_PATH_BYTES));
+    text
 }
 
 /// The state, shared by everything that works on one repo.
@@ -452,9 +474,10 @@ impl StateCell {
         self.fail(match error {
             GitError::NotFound => UnavailableReason::GitMissing,
             GitError::TooOld => UnavailableReason::GitTooOld,
-            GitError::Guard { check } => UnavailableReason::GuardFailed { check },
+            GitError::Guard { check, found } => UnavailableReason::GuardFailed { check, found },
             GitError::NeedsExclusive => UnavailableReason::GuardFailed {
                 check: GuardCheck::Config,
+                found: None,
             },
             GitError::NewerFormat => UnavailableReason::NewerFormat {
                 path: "config".to_owned(),

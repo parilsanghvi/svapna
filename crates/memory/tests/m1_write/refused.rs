@@ -7,9 +7,9 @@ use std::thread;
 use serde_json::json;
 use svapna_memory::{
     Action, Change as Edit, CommitId, Limit, Link, LiveRef, MemoryError, MemoryPath, NodeFile, Rel,
-    Seams, StateName, Step, UnavailableReason,
+    Seams, StateName, Step,
 };
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 use svapna_store::git::modes::GitError;
 
 use crate::h::*;
@@ -255,9 +255,7 @@ fn t96_state_live_and_base_come_first() {
     let status = mem.repo.recheck(None);
     assert_eq!(status.state, StateName::Unavailable);
     spy.forget();
-    let reason = UnavailableReason::GuardFailed {
-        check: GuardCheck::Contents,
-    };
+    let reason = lab.refused();
     let got = mem.write_on(base, &changes, Action::Edit);
     assert_unavailable_error("unavailable", got, &reason);
     assert_eq!(spy.started().len(), 0);
@@ -387,9 +385,7 @@ fn t100_filters_planted_after_the_checks() {
     );
     assert!(!marker.exists());
     assert!(attributes.exists());
-    let reason = UnavailableReason::GuardFailed {
-        check: GuardCheck::Contents,
-    };
+    let reason = found(&lab, "info/attributes", FoundKind::Extra);
     let got = mem.write(&one("NODE-TEXT-74 again"), Action::Edit);
     assert_unavailable_error("the next write", got, &reason);
     mem.assert_unavailable("the next write", &reason);
