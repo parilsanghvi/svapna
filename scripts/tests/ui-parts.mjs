@@ -17,16 +17,21 @@ export function oneColumn({ column, parts, bar }) {
   if (!near(col.left + col.right, pane.left + pane.right)) {
     wrong.push(`${column} is not centred: ${col.left} to ${col.right}`);
   }
-  const widest = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(
-      "--content-width",
-    ),
-  );
-  if (col.width > widest) {
+  const rule = document.createElement("i");
+  rule.style.cssText =
+    "position:fixed;visibility:hidden;width:var(--content-width)";
+  document.body.append(rule);
+  const widest = rule.getBoundingClientRect().width;
+  rule.remove();
+  if (widest === 0) {
+    wrong.push("--content-width has no width");
+  } else if (col.width > widest) {
     wrong.push(`${column} is ${col.width} wide`);
   }
   const scroller = document.querySelector(bar);
-  if (scroller.offsetWidth === scroller.clientWidth) {
+  if (scroller === null) {
+    wrong.push(`${bar} is not on the page`);
+  } else if (scroller.offsetWidth === scroller.clientWidth) {
     wrong.push(`${bar} has no scrollbar room, so this proves nothing`);
   }
   for (const part of parts) {
@@ -44,11 +49,19 @@ export function oneColumn({ column, parts, bar }) {
   return wrong;
 }
 
+// The preview page says when a state is drawn.
+const ready = (page) =>
+  page.waitForSelector("html[data-ready]", {
+    state: "attached",
+    timeout: 15_000,
+  });
+
 // Opens each state in turn on one page, with the shot's own text size.
 export async function eachState(page, states, look, rootFont) {
   const wrong = [];
   for (const s of states) {
     await page.goto(page.url().replace(/s=.*/, `s=${s}`));
+    await ready(page);
     await page.waitForTimeout(900);
     if (rootFont !== undefined) {
       await page.evaluate((size) => {
@@ -108,6 +121,7 @@ export async function watchMoves(page) {
     };
   });
   await page.reload();
+  await ready(page);
   await page.waitForTimeout(900);
 }
 
@@ -252,8 +266,14 @@ export async function nothingMoves(page) {
     )),
     ...(await movesOf(page, "opening a long chat", 0, async () => {
       await page.goto(page.url().replace(/s=.*/, "s=long-chat"));
+      await ready(page);
       await page.waitForTimeout(1500);
     })),
+    ...(await page.evaluate(() =>
+      document.querySelector(".rows").scrollTop > 0
+        ? []
+        : ["the long chat opened at its top, so scrolling it proves nothing"],
+    )),
     ...(await movesOf(page, "scrolling it", 0, async () => {
       for (let i = 0; i < 400; i++) {
         const top = await page.evaluate(() => {
@@ -269,6 +289,7 @@ export async function nothingMoves(page) {
     })),
     ...(await movesOf(page, "opening a chat with a card", 0, async () => {
       await page.goto(page.url().replace(/s=.*/, "s=chat"));
+      await ready(page);
       await page.waitForTimeout(1200);
     })),
   ];
@@ -281,6 +302,7 @@ export const foldStays = (where, by) => async (page) => {
   await page.goto(
     page.url().replace(/s=.*/, `s=${live ? "long-chat-live" : "long-chat"}`),
   );
+  await ready(page);
   await page.waitForTimeout(1200);
   if (away) {
     await page.evaluate(() => {
@@ -396,18 +418,18 @@ export function installSeen() {
   // FITS: nothing scrolls sideways, and no control passes the window's edge.
   window.fits = () => {
     const wrong = [];
-    for (const el of [
-      document.documentElement,
-      document.body,
-      document.querySelector(".main"),
-    ]) {
+    for (const el of document.querySelectorAll(
+      'html, body, .main, .rows, .settings-body, .settings-scroll, .sidebar, [role="dialog"]',
+    )) {
       if (el.scrollWidth > el.clientWidth) {
         wrong.push(
-          `${el.tagName} scrolls sideways: ${el.scrollWidth} in ${el.clientWidth}`,
+          `${el.tagName} scrolls sideways: ${el.scrollWidth} in ${el.clientWidth} ${el.className}`,
         );
       }
     }
-    for (const el of document.querySelectorAll("button, textarea, input")) {
+    for (const el of document.querySelectorAll(
+      "button, textarea, input, select, a",
+    )) {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || el.closest("pre, table, .tool-detail") !== null) {
         continue;

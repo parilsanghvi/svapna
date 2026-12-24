@@ -137,13 +137,13 @@ export async function buildPreview(outDir) {
 async function serve(dir, policy) {
   const root = resolve(dir) + sep;
   const server = createServer(async (req, res) => {
-    const { pathname } = new URL(req.url, "http://127.0.0.1");
-    if (pathname === "/favicon.ico") {
-      res.writeHead(204).end();
-      return;
-    }
-    const file = resolve(join(root, decodeURIComponent(pathname)));
     try {
+      const { pathname } = new URL(req.url, "http://127.0.0.1");
+      if (pathname === "/favicon.ico") {
+        res.writeHead(204).end();
+        return;
+      }
+      const file = resolve(join(root, decodeURIComponent(pathname)));
       if (!file.startsWith(root)) {
         throw new Error("outside the folder");
       }
@@ -182,9 +182,12 @@ function look({ names, narrow, columns, scrolled }) {
   if (shown === narrow) {
     wrong.push(`the sidebar is ${shown ? "shown" : "hidden"} at this size`);
   }
-  for (const { effect } of document.getAnimations()) {
-    const el = effect?.target;
-    wrong.push(`moves under reduced motion: ${el?.className || el?.tagName}`);
+  for (const what of window.moved.splice(0)) {
+    wrong.push(`moves under reduced motion: ${what}`);
+  }
+  const line = document.querySelector(".statusbar")?.getBoundingClientRect();
+  if (line && (line.left !== 0 || line.right !== window.innerWidth)) {
+    wrong.push(`status line ${line.left} to ${line.right}`);
   }
   // An open dialog can cover a control of the same name behind it.
   const front = document.querySelector('[role="dialog"]') ?? document;
@@ -193,13 +196,27 @@ function look({ names, narrow, columns, scrolled }) {
       ? document.querySelector(name)
       : window.byName(name, front);
     const unseen = window.seen(el, name);
-    const inside = el?.closest(scrolled.join()) ? "scrolls" : "fixed";
+    const inside = scrolled.some((s) => {
+      const box = el?.closest(s);
+      return (
+        box &&
+        box.scrollHeight > box.clientHeight &&
+        /auto|scroll/.test(getComputedStyle(box).overflowY)
+      );
+    })
+      ? "scrolls"
+      : "fixed";
     controls[name] = { place: el ? inside : "absent", unseen };
   }
   for (const { column, parts, bar } of columns) {
     if (document.querySelector(column) !== null) {
-      const there = parts.filter((p) => document.querySelector(p) !== null);
-      wrong.push(...window.oneColumn({ column, parts: there, bar }));
+      const there = parts.filter(
+        (p) => document.querySelector(p)?.getClientRects().length > 0,
+      );
+      const low = bar === ".settings-body" && window.settingsView();
+      const scroller = low && low.matches(".settings-scroll");
+      const at = scroller ? ".settings-scroll" : bar;
+      wrong.push(...window.oneColumn({ column, parts: there, bar: at }));
     }
   }
   return { wrong, controls };
@@ -217,6 +234,29 @@ function unseenOf(top, end) {
           e.unseen.map((why) => `${why} (${i === 0 ? "top" : "end"})`),
         );
   });
+}
+
+// Notes every animation once, also one that ends between two looks.
+function noteMoves() {
+  window.moved = [];
+  const seen = new WeakSet();
+  const note = () => {
+    for (const a of document.getAnimations()) {
+      if (!seen.has(a)) {
+        seen.add(a);
+        const el = a.effect?.target;
+        window.moved.push(el?.className || el?.tagName);
+      }
+    }
+  };
+  const frame = () => {
+    note();
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  for (const event of ["animationstart", "transitionrun"]) {
+    document.addEventListener(event, note, true);
+  }
 }
 
 // One worker's browser profile: kept between loads, so that the page's script is parsed once; `wrong` is the list of the load now running.
@@ -241,13 +281,14 @@ async function openWorker({ browser, origin }) {
   });
   await context.addInitScript(() => localStorage.clear());
   await context.addInitScript(installSeen);
+  await context.addInitScript(noteMoves);
   await context.addInitScript(`window.oneColumn = ${oneColumn};`);
   await context.clock.setFixedTime("2026-12-10T12:30:00Z");
   return worker;
 }
 
 // Opens one state on a page of its own and hands back what went wrong, page errors and refused requests included.
-async function visit(run, worker, state, size, motion, steps, name = state) {
+async function visit(run, worker, state, size, motion, steps, name) {
   const wrong = [];
   const now = { look: "", shot: false };
   worker.wrong = wrong;
@@ -307,7 +348,6 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
     names: load.narrow ? show : [...show, ...wide],
     narrow: load.narrow,
   };
-  const columns = load.narrow ? [] : COLUMNS;
   for (const [width, height, times] of load.looks) {
     const size = `${width}x${height}${times === 1 ? "" : " doubled"}`;
     await page.setViewportSize({ width, height });
@@ -332,7 +372,7 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
       await drawn(page);
       const { wrong: found, controls } = await page.evaluate(look, {
         ...names,
-        columns,
+        columns: COLUMNS,
         scrolled: SCROLLED,
       });
       if (second) {
@@ -342,7 +382,8 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
       before = controls;
       const failed = found.length > 0;
       if (failed || (top > 0 && !load.narrow && width === 1000)) {
-        const name = failed ? `-${size.replace(" ", "-")}-FAILED` : "";
+        const end = top > 0 ? "end" : "top";
+        const name = failed ? `-${size.replace(" ", "-")}-${end}-FAILED` : "";
         now.shot ||= failed;
         await page.screenshot({
           path: join(run.out, `${state}-${scheme}${name}.png`),
@@ -381,6 +422,7 @@ function loadsOf(run, state) {
         load.looks[0],
         false,
         throughLooks(run, state, load),
+        `${state}-${load.narrow ? "narrow" : "wide"}`,
       ),
   );
 }
@@ -403,10 +445,7 @@ export async function check({
     return { ok: false, lines: [`FAIL no such state: ${unknown.join(", ")}`] };
   }
   const wanted = only.length > 0 ? all.filter((n) => only.includes(n)) : all;
-  const bare = wanted.filter(
-    (n) =>
-      states[n] && [states[n].show, states[n].wide ?? []].flat().length === 0,
-  );
+  const bare = wanted.filter((n) => states[n]?.show.length === 0);
   if (bare.length > 0) {
     return { ok: false, lines: bare.map((n) => `FAIL ${n}: names no control`) };
   }
@@ -419,10 +458,15 @@ export async function check({
   const started = Date.now();
   const server = await serve(dir, policy);
   // Headless Edge hides scrollbars unless told not to; the app's window shows them.
-  const browser = await chromium.launch({
-    channel: "msedge",
-    ignoreDefaultArgs: ["--hide-scrollbars"],
-  });
+  const browser = await chromium
+    .launch({
+      channel: "msedge",
+      ignoreDefaultArgs: ["--hide-scrollbars"],
+    })
+    .catch((e) => {
+      server.close();
+      throw e;
+    });
   const origin = `http://127.0.0.1:${server.address().port}`;
   const run = { browser, origin, readyMs, states, motion, out };
   const faults = new Map();
@@ -527,6 +571,9 @@ if (import.meta.main) {
     });
     for (const path of readers) {
       lines.unshift(`FAIL ${path} reads the theme: load light and dark apart`);
+    }
+    if (readers.length > 0) {
+      lines.push("FAILED: see above");
     }
     console.log([...lines, `shots in ${values.out}`].join("\n"));
     if (process.env.GITHUB_STEP_SUMMARY) {
