@@ -87,6 +87,14 @@ impl StoreError {
         }
     }
 
+    /// The same error for a file whose first `skipped` lines weren't read.
+    pub(crate) fn lines_later(mut self, skipped: usize) -> Self {
+        if let Self::CorruptLine { line, .. } | Self::LineTooLong { line, .. } = &mut self {
+            *line += skipped;
+        }
+        self
+    }
+
     pub(crate) fn damaged(file: impl Into<PathBuf>, reason: &'static str) -> Self {
         Self::Damaged {
             file: file.into(),

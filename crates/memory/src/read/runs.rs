@@ -1,12 +1,17 @@
 //! Whether a dream run's commit is on svapna's own line (V2.5 D1 MA3).
 
 use std::fmt;
+use std::fs::{self, File};
+use std::io::ErrorKind;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use svapna_store::RunId;
 use svapna_store::git::modes::GitError;
+use svapna_store::layout::memory_git_dir;
 
 use super::MemoryReader;
+use super::object::Commit;
 use crate::error::MemoryError;
 use crate::ids::CommitId;
 use crate::lock::Hold;
@@ -76,17 +81,7 @@ impl MemoryReader {
     ) -> Result<Option<CommitId>, Unclear> {
         let mut next = Some(self.state.trusted()?.ok_or(Unclear::NoTrusted)?);
         while let Some(id) = next.filter(|id| *id != base) {
-            let mut job = self.job(id, deadline)?.holding(Some(hold.clone()));
-            let commit = job
-                .commit(id)
-                .map_err(|fault| match job.commit_error(id, fault) {
-                    MemoryError::Unreadable { .. } | MemoryError::TooLarge { .. }
-                        if !job.died() =>
-                    {
-                        Unclear::Broken(id)
-                    }
-                    error => Unclear::NotNow(error),
-                })?;
+            let commit = self.line_commit(id, hold, deadline)?;
             if commit.parents.len() > 1 {
                 return Err(Unclear::Merge(id));
             }
@@ -102,5 +97,56 @@ impl MemoryReader {
             };
         }
         Ok(None)
+    }
+    /// One commit of the line; git calls a commit in a locked file missing, so it is broken only when no such file is in the way and a second read fails too.
+    fn line_commit(&self, id: CommitId, hold: &Hold, deadline: Instant) -> Result<Commit, Unclear> {
+        let read = || {
+            let mut job = self.job(id, deadline)?.holding(Some(hold.clone()));
+            job.commit(id)
+                .map_err(|fault| match job.commit_error(id, fault) {
+                    MemoryError::Unreadable { .. } | MemoryError::TooLarge { .. }
+                        if !job.died() =>
+                    {
+                        Unclear::Broken(id)
+                    }
+                    error => Unclear::NotNow(error),
+                })
+        };
+        match read() {
+            Err(Unclear::Broken(_)) => match self.locked_file(id) {
+                Some(path) => Err(Unclear::NotNow(MemoryError::Io { path })),
+                None => read(),
+            },
+            done => done,
+        }
+    }
+
+    /// A file that may hold this commit and can't be opened now.
+    fn locked_file(&self, id: CommitId) -> Option<PathBuf> {
+        let objects = memory_git_dir(&self.home).join("objects");
+        let name = id.to_string();
+        let packs = objects.join("pack");
+        let mut files = vec![objects.join(&name[..2]).join(&name[2..])];
+        match fs::read_dir(&packs) {
+            Ok(entries) => {
+                for entry in entries {
+                    let Ok(entry) = entry else {
+                        return Some(packs);
+                    };
+                    let path = entry.path();
+                    if path
+                        .extension()
+                        .is_some_and(|kind| kind == "pack" || kind == "idx")
+                    {
+                        files.push(path);
+                    }
+                }
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(_) => return Some(packs),
+        }
+        files
+            .into_iter()
+            .find(|file| File::open(file).is_err_and(|error| error.kind() != ErrorKind::NotFound))
     }
 }

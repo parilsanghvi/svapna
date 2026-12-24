@@ -435,12 +435,14 @@ pub fn append_lines<E: From<StoreError>>(
         return Ok(len);
     }
     if !ends_whole(file, len, cap).map_err(io_err)? {
-        file.rewind().map_err(io_err)?;
-        match read_lines(&mut *file, path, cap, |_| {})?.tail {
+        let (before, from) = last_line(file).map_err(io_err)?;
+        file.seek(SeekFrom::Start(from)).map_err(io_err)?;
+        let last = read_lines(&mut *file, path, cap, |_| {});
+        match last.map_err(|error| error.lines_later(before))?.tail {
             Tail::Clean => {}
             Tail::MissingNewline => out.insert(0, b'\n'),
             Tail::Torn { good_len } => {
-                let start = u64::try_from(good_len).unwrap_or(u64::MAX);
+                let start = from + u64::try_from(good_len).unwrap_or(u64::MAX);
                 file.seek(SeekFrom::Start(start)).map_err(io_err)?;
                 let mut cut = Vec::new();
                 file.read_to_end(&mut cut).map_err(io_err)?;
@@ -455,6 +457,29 @@ pub fn append_lines<E: From<StoreError>>(
     file.write_all(&out).map_err(io_err)?;
     file.sync_all().map_err(io_err)?;
     Ok(end + u64::try_from(out.len()).unwrap_or(u64::MAX))
+}
+
+/// How many lines come before the last non-blank one, and the byte it starts at.
+fn last_line(file: &mut File) -> std::io::Result<(usize, u64)> {
+    file.rewind()?;
+    let mut reader = BufReader::with_capacity(STREAM_CHUNK, file);
+    let (mut last, mut line, mut at) = ((0, 0), (0, 0), 0);
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() {
+            return Ok(last);
+        }
+        for &byte in chunk {
+            at += 1;
+            if byte == b'\n' {
+                line = (line.0 + 1, at);
+            } else if !is_blank(&[byte]) {
+                last = line;
+            }
+        }
+        let read = chunk.len();
+        reader.consume(read);
+    }
 }
 
 /// Whether the file ends in a whole record of at most `cap` bytes and its line end.
