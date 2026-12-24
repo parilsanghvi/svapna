@@ -153,7 +153,10 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
                 "GIT_OBJECT_DIRECTORY",
                 op.root.join(".git").join("objects").into_os_string(),
             )
-            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", checked.objects.as_os_str())
+            .env(
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                checked.objects.as_os_str(),
+            )
             .timeout(WRITE_TIMEOUT),
         ),
     );
