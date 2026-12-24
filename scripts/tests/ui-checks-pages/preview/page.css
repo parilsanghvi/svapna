@@ -1,0 +1,101 @@
+:root {
+  --content-width: 600px;
+  font-size: 14px;
+  color-scheme: light dark;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+}
+* {
+  box-sizing: border-box;
+}
+.app {
+  display: flex;
+  height: calc(100% - 24px);
+}
+.sidebar {
+  width: 18em;
+  flex: none;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.chat-header,
+.composer {
+  padding: 0 20px;
+}
+.chat-header-inner,
+.composer-box,
+.rows-inner {
+  position: relative;
+  max-width: var(--content-width);
+  margin: 0 auto;
+}
+.rows {
+  flex: 1;
+  min-height: 0;
+  overflow-y: scroll;
+  scrollbar-gutter: stable both-edges;
+}
+.rows {
+  padding: 0;
+}
+pre {
+  overflow-x: auto;
+}
+.tall {
+  height: 3000px;
+}
+.composer-box {
+  display: flex;
+}
+textarea {
+  flex: 1;
+  min-width: 0;
+}
+.statusbar {
+  height: 24px;
+}
+.off-below {
+  position: fixed;
+  top: 110vh;
+}
+.half-right {
+  position: fixed;
+  right: -20px;
+  width: 40px;
+  bottom: 40px;
+}
+.under {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+}
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+.spins,
+.spins-after::after {
+  animation: spin 1s infinite linear;
+  content: "o";
+}
+@media (prefers-reduced-motion: no-preference) {
+  .spins-politely {
+    animation: spin 1s infinite linear;
+  }
+}
+.slides {
+  transition: opacity 20s;
+}
+.slides.gone {
+  opacity: 0;
+}

@@ -1,0 +1,210 @@
+// UI-4 tests: GOOD keeps every rule, and `?s=` names the one change a planted page makes to it.
+const query = new URLSearchParams(location.search);
+const state = query.get("s");
+const elsewhere = `127.0.0.1:${query.get("port")}`;
+const root = document.documentElement;
+const $ = (selector) => document.querySelector(selector);
+const later = (ms) => new Promise((done) => setTimeout(done, ms));
+const dark = matchMedia("(prefers-color-scheme: dark)");
+const add = (tag, props, to = $(".main")) =>
+  to.appendChild(Object.assign(document.createElement(tag), props));
+
+// LOAD is how often the test's browser had opened this state before, and TRY how many opens one try takes.
+const again = window.LOAD >= window.TRY;
+const firstTry = state.startsWith("mends") && !again;
+const drop = () => $(".send").classList.add("off-below");
+
+// Run once, before ready.
+const START = {
+  "log-early": () => console.error("planted early"),
+  "log-warn": () => console.warn("only a warning"),
+  "log-date": () => console.error(`date ${Date.now()}`),
+  throws: () => {
+    setTimeout(() => {
+      throw new Error("planted throw");
+    });
+    return later(50);
+  },
+  "throws-now": () => {
+    throw new Error("planted at once");
+  },
+  "throws-lines": () => {
+    setTimeout(() => {
+      throw new Error("first | line\n<b>second</b> line");
+    });
+    return later(50);
+  },
+  rejects: () => {
+    void Promise.reject(new Error("planted rejection"));
+    return later(50);
+  },
+  "go-fetch": () => fetch(`http://${elsewhere}/fetch`).catch(() => undefined),
+  "go-ipc": () => fetch("http://ipc.localhost/ipc").catch(() => undefined),
+  "go-image": () => {
+    add("img", { src: `http://${elsewhere}/image` });
+    return later(300);
+  },
+  "go-script": () => {
+    add("script", { src: `http://${elsewhere}/script` });
+    return later(300);
+  },
+  "go-frame": () => {
+    add("iframe", { src: `http://${elsewhere}/frame`, width: 10, height: 10 });
+    return later(300);
+  },
+  "go-window": () => {
+    window.open(`http://${elsewhere}/window`);
+    return later(500);
+  },
+  "own-image": async () => {
+    const img = add("img", { src: "/preview/dot.svg" });
+    await img.decode();
+  },
+  "socket-elsewhere": () => {
+    new WebSocket(`ws://${elsewhere}/socket`);
+    return later(300);
+  },
+  "socket-public": () => {
+    new WebSocket("wss://svapna.invalid/socket");
+    return later(300);
+  },
+  "own-header": async () => {
+    const res = await fetch("/preview/probe.txt");
+    console.error(`policy [${res.headers.get("content-security-policy")}]`);
+  },
+  "send-absent": () => $(".send").remove(),
+  "send-hidden": () => {
+    $(".send").style.display = "none";
+  },
+  "send-no-size": () => {
+    $(".send").style.cssText =
+      "width:0;height:0;padding:0;border:0;min-width:0;align-self:start;overflow:hidden";
+  },
+  "send-covered": () => add("div", { className: "under" }),
+  "send-below": drop,
+  "send-half": () => $(".send").classList.add("half-right"),
+  "other-half": () =>
+    add("button", { className: "half-right", textContent: "Other" }),
+  "wide-page": () => {
+    add("div", {}, document.body).style.cssText =
+      "position:absolute;top:0;height:1px;left:0;width:calc(100vw + 1px)";
+  },
+  "wide-body": () => {
+    add("div", {}, document.body).style.cssText = "width:calc(100% + 1px)";
+  },
+  "wide-main": () => {
+    add("div", {}).style.cssText =
+      "flex:none;height:1px;width:calc(100% + 1px)";
+  },
+  never: () => new Promise(() => undefined),
+  slow: () => later(3000),
+  "late-control": async () => {
+    const send = $(".send");
+    send.remove();
+    await later(2000);
+    $(".composer-box").append(send);
+  },
+  spins: () => add("div", { className: "spins", textContent: "o" }),
+  "spins-after": () => add("div", { className: "spins-after" }),
+  "spins-politely": () => add("div", { className: "spins-politely" }),
+  "spins-script": () => {
+    add("div", { className: "scripted" }).animate({ opacity: [0, 1] }, 60_000);
+  },
+  slides: () => add("div", { className: "slides", textContent: "o" }),
+  "date-still": async () => {
+    const first = Date.now();
+    await later(1100);
+    if (Date.now() !== first) {
+      throw new Error("the date moved");
+    }
+  },
+  worker: async () => {
+    const ready = navigator.serviceWorker
+      .register("/preview/sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(() => later(300));
+    await Promise.race([ready, later(1500)]);
+    const text = await (await fetch("/preview/probe.txt")).text();
+    console.error(`answered ${text.trim()}`);
+  },
+};
+
+let settled = 0;
+// Run after every layout, with the look's name as the checker writes it.
+const LAID = {
+  "log-resize": (look) => {
+    if (look === "1440x900" && settled++ === 0) {
+      console.error("planted on resize");
+    }
+  },
+  "log-dark": () => dark.matches && console.error("planted in dark"),
+  "dark-only": () => $(".send").classList.toggle("off-below", dark.matches),
+  "head-3-at-1000": (look) => shift(look === "1000x700" ? 3 : 0),
+  "head-3-at-1440": (look) => shift(look === "1440x900" ? 3 : 0),
+  "head-1": () => shift(1),
+  slides: (look) => $(".slides")?.classList.toggle("gone", look === "1440x900"),
+  "settles-late": () => {
+    drop();
+    requestAnimationFrame(() => $(".send").classList.remove("off-below"));
+  },
+  "was-wide": (_, narrow) => {
+    settled ||= !narrow;
+    $(".send").classList.toggle("off-below", narrow && settled);
+  },
+  "no-new-chat": () => $(".sidebar")?.replaceChildren(),
+};
+const shift = (px) => {
+  $(".chat-header-inner").style.left = `${px}px`;
+};
+
+const LAYOUT = {
+  "stays-wide": (look, narrow) => narrow && look !== "720x480",
+  "turns-narrow": (look, narrow) => narrow || look === "1000x700",
+  "wide-doubled": (look, narrow) => narrow && look !== "1000x700-doubled",
+};
+
+function lay() {
+  const font = parseFloat(getComputedStyle(root).fontSize);
+  const look = `${innerWidth}x${innerHeight}${font > 20 ? "-doubled" : ""}`;
+  const own = innerWidth - 18 * font < 40 * font;
+  const narrow = LAYOUT[state]?.(look, own) ?? own;
+  if (narrow) {
+    $(".sidebar")?.remove();
+  } else if ($(".sidebar") === null) {
+    const side = document.createElement("div");
+    side.className = "sidebar";
+    add("button", { textContent: "New chat" }, side);
+    $(".app").prepend(side);
+  }
+  LAID[state]?.(look, narrow);
+  if (state.startsWith("look-")) {
+    $(".send").classList.toggle("off-below", state === `look-${look}`);
+  }
+}
+
+if (state === "acts") {
+  add("input", { ariaLabel: "Name" }, $(".composer-box")).addEventListener(
+    "input",
+    () => {
+      requestAnimationFrame(() => {
+        $(".send").textContent = "Save";
+      });
+    },
+  );
+}
+lay();
+addEventListener("resize", lay);
+dark.addEventListener("change", lay);
+new MutationObserver(lay).observe(root, { attributeFilter: ["style"] });
+if (firstTry || state.startsWith("breaks")) {
+  if (!state.includes("dark")) {
+    drop();
+  } else {
+    LAID[state] = LAID["dark-only"];
+  }
+}
+await START[state]?.();
+if (firstTry && state.includes("never")) {
+  await START.never();
+}
+root.dataset.ready = "yes";

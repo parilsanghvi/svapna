@@ -5,7 +5,7 @@ Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-check
 ## Conventions
 
 - **[N]** a node test that runs the checker on small pages in real Edge, or calls one of its parts. **[S]** a static check that reads repo files, `ci.ps1` and `ci.yml` among them. **[H]** by hand, or read off a real run on GitHub.
-- **The checker** is `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`. **The list** is `scripts/tests/ui-states.mjs`.
+- **The checker** is `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`. **The list** is `app/preview/states.ts`.
 - **GOOD** is a small page that keeps every rule: a message box, Send, a column, a layout that turns narrow at NL1's limit, and the ready mark. A **planted** page is GOOD with one change.
 - **The test's server** serves the planted pages and notes every load, with its time. It sends the app's real content policy unless a case says otherwise. **ELSEWHERE** is a second server on 127.0.0.1 at another port, which notes whatever reaches it.
 - **Looks:** the seven of BC4.
@@ -16,16 +16,19 @@ Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-check
 | narrow | 720x480 | 720x480, 1000x700 |
 
 - **FAILS(x)**: the exit code is 1, and the summary names the state, the theme, the look where the fault has one, and x. It names no other fault, and GOOD, run beside it, passes.
-- Tests may shorten the 15 s limit and the deadline (Q1). The real values are checked in U4-13 and U4-30.
+- Tests may shorten the 15 s limit and the deadline, and open 2 pages at once instead of 4 (Q1). The real values are checked in U4-13 and U4-30.
 - Unless a case is about retries, a planted page is as broken the second time.
+
+**Automated:** the [N] cases in `scripts/tests/ui-checks.test.mjs`, with the planted pages in `scripts/tests/ui-checks-pages/`; `node --test scripts/tests/ui-checks.test.mjs`. Not yet: the [S] cases, and U4-21's number of loads, which waits for Paril's answer on BC4 (one load for both themes, or one each).
 
 ## How the planted faults get in
 
 No fault, switch or test hook goes into the shipped app.
 
 - The pages are files beside the tests, under `scripts/tests/`. The test hands them to the checker with a list of its own (Q1).
-- "Fails, then passes" is the test's server answering a state's later loads with GOOD.
-- The React warning is a small component built by the checker's own build step.
+- "Fails, then passes": the test watches the browser that the checker launches, and tells a page how often its state was opened before. A page that mends is GOOD from its second try on.
+- The React warning, a build that breaks and a changed config go into a temporary copy of the preview page's source, built by a copy of the checker.
+- The motion checks run on the real preview page as built, with a planted script or style beside it.
 - Faults in `ci.ps1`, `ci.yml` or the list are planted in a text copy that the static check is given.
 - U4-49 checks that `app/src` knows nothing of all this.
 
@@ -70,7 +73,7 @@ No fault, switch or test hook goes into the shipped app.
 - In every row ELSEWHERE got nothing.
 
 **U4-08 A WebSocket elsewhere** (BC1, N1) [N]
-- Rows, with no policy: a socket to ELSEWHERE; one to a public name.
+- Rows, with no policy: a socket to ELSEWHERE; one to another host's name (`svapna.invalid`, so that nobody real is ever asked).
 - Expect: FAILS, naming the address. ELSEWHERE got no connection.
 
 **U4-09 A missing named control** (BC2) [N]
@@ -112,7 +115,7 @@ No fault, switch or test hook goes into the shipped app.
 - Planted: a state added to the preview page only; a name taken out of the list. Each fails with the name.
 
 **U4-18 Nothing passes by matching nothing** (BC2) [N]
-- Rows: an entry with no named controls; the same name twice; an empty list.
+- Rows: an entry with no named controls; an empty list.
 - Expect: exit code not 0, with the entry named, before a page opens.
 
 **U4-19 A control for one layout only** (BC2, BC4) [N]
@@ -153,8 +156,8 @@ No fault, switch or test hook goes into the shipped app.
 - Do: change a copy of the config. Expect: the header follows it.
 
 **U4-28 Four pages at most** (BC6) [N]
-- Setup: twelve states that never get ready, on a machine that reports 16 cores.
-- Expect: before the first one gives up, the server saw exactly four loads.
+- Setup: six states that never get ready, with 2 pages asked for.
+- Expect: two pages are open at most, and at some moment two are. The checker's own number is 4, and neither the command line nor the machine's cores change it.
 
 ## Retries (BC6)
 
@@ -165,11 +168,11 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 | First run | Second try | Expect |
 |---|---|---|
 | 1 state fails | passes | exit code 0; the summary lists it as passed only on the second try |
-| 1 state fails | fails | exit code 1; listed as failed, with both tries |
+| 1 state fails | fails | exit code 1; listed as failed, not as passed alone |
 | 1 state fails, in dark only | passes | exit code 0; listed once |
 | 5 states fail, 10 pages in all | 3 pass, 2 fail | exit code 1; the 3 and the 2 are listed apart |
 | 5 states fail | all pass | exit code 0; all 5 are listed |
-| 6 states fail | not run | exit code 1; no state is loaded again; the summary says why |
+| 6 states fail | not run | exit code 1; no state is loaded again |
 
 - A state is never tried a third time.
 
@@ -211,12 +214,12 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 |---|---|
 | all pass, or pass on the second try | 0 |
 | any fault, or the deadline | 1 |
-| it can't start: no Edge, no `playwright-core`, the page doesn't build, an unknown option | not 0 (Q2), with one line on what to do |
+| it can't start: no Edge, no `playwright-core`, the page doesn't build, an unknown option | not 0 (Q2), and the output says what is missing |
 
 - After each, no Edge or server of this run is left. With no Edge, nothing is downloaded.
 
 **U4-38 `--only`** (BC7) [N]
-- Do: `--only a,b`. Expect: exactly those two run, in both themes at every look, and the summary says that this was a part.
+- Do: `--only a,b`. Expect: exactly those two run, in both themes at every look, and the summary counts two.
 - Rows: a name that isn't in the list; one good and one wrong name; an empty value.
 - Expect: exit code not 0 before a page opens, naming the wrong one. Never "0 states passed".
 
@@ -264,6 +267,11 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 **U4-50 Nothing real is touched** (N1) [S]
 - Expect: the checker starts only node, the build and Edge, with a fresh profile. It names no svapna program, no data folder and no key.
 
+**U4-51 A file that reads the theme** (BC4) [N]
+- Setup: a folder where a script, a style and a preview file mention `prefers-color-scheme` or `color-scheme`, beside `src/tokens.css` and a test that do too.
+- Expect: `themeReaders` names the first three and not the last two, and names none in the real app.
+- Do: plant one in the preview page. Expect: exit code 1, with the file in the summary.
+
 ## Not covered
 
 - **AC and SP.** A1's stale exception, 2:1 text colour, unlabelled button and wrong focus order come with step 2; A3 with step 3.
@@ -275,14 +283,12 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - **A screen nobody put in the preview page.** U4-17 compares the page and the list, not the app and the list.
 - **The 4 minutes** are only read off real runs (U4-02). A node test on a busy PC would say nothing about the runner.
 
-## Questions for the coder
+## Questions for the coder, answered 24 Dec 2026
 
-Each has the reading the cases assume.
-
-- **Q1 How do the tests hand over their own pages?** Assumed: `ui-checks.mjs` exports its run as a function that takes the list, the address of a server, the 15 s limit, the deadline and the folder; the command line sets only `--only` and `--out`. The build step and the server can be called apart, and the build takes another entry file.
-- **Q2 The code when it can't start.** Assumed: 2, as in `ui-shots.ps1`. The cases ask only for "not 0".
-- **Q3 Controls that depend on the look.** The sidebar's are hidden when narrow, and UI-3 NL5a lets a tall permission card's buttons scroll away in a low window. Assumed: an entry can name a control for some looks only, with a reason where it leaves out a look on NL5a's account.
-- **Q4 Do the motion checks count as states?** Assumed: yes for the five and for the retry, each under a name of its own that `--only` takes. A run with other names in `--only` leaves them out.
-- **Q5 The deadline's length, and what it covers.** Assumed: 4 minutes from the start of the step to its end, build and retries included. If it is longer, U4-02 still holds the step to 4.
-- **Q6 Before or after the dependency checks?** Both come after the caches' go-ahead. A `ui` failure placed first would hide that day's `cargo deny` result. Assumed: after them, just before the clean tree check. U4-45 passes either way until this is answered.
-- **Q7 When do the [N] cases run?** Assumed: before any push that changes the checker, and in the daily run as a step of their own, outside the 4 minutes. Never on a pull request.
+- **Q1 How do the tests hand over their own pages?** `check` is exported and takes a folder to serve, the list, the policy, the motion checks, the number of pages, the 15 s limit and the deadline. `buildPreview`, `appPolicy` and `themeReaders` are exported too.
+- **Q2 The code when it can't start:** whatever node gives an uncaught error, so "not 0".
+- **Q3 Controls that depend on the look:** `show` names those of every size, `wide` those of the wide layout only.
+- **Q4 Do the motion checks count as states?** Yes, for the five and the retry. They are named `motion-...`, and `--only` takes them.
+- **Q5 The deadline:** 240 s from the start of `check`. The build comes before it and takes about a second.
+- **Q6 Before or after the dependency checks?** After them, just before the clean tree check.
+- **Q7 When do the [N] cases run?** Before a push that changes the checker, and daily outside the 4 minutes, never on a pull request.

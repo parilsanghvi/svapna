@@ -4827,6 +4827,7 @@ Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an i
     $scripts = Join-Path $root 'scripts'
     foreach ($f in @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -Recurse -File)) {
         $rel = $f.FullName.Substring($scripts.Length + 1).Replace('\', '/')
+        if ($rel.StartsWith('node_modules/')) { continue }
         $t = [System.IO.File]::ReadAllText($f.FullName)
         if ($t -notmatch 'Start-Process|tauri dev|ProcessStartInfo') { continue }
         if (-not $launcherKinds.Contains($rel)) { "scripts/$rel starts processes but is not classified in T-L-36 (app, daemon or none)"; continue }
