@@ -788,8 +788,9 @@ input[type="checkbox"] {
   border-radius: var(--radius-md);
 }
 
-.chat-row.open {
-  background: var(--selected);
+.chat-row.open,
+.chat-row.open:hover:enabled {
+  background: var(--current);
 }
 
 .row-actions {
@@ -829,8 +830,10 @@ input[type="checkbox"] {
 }
 
 .group-memory[aria-current="page"],
-.memory-open[aria-current="page"] {
-  background: var(--selected);
+.group-memory[aria-current="page"]:hover:enabled,
+.memory-open[aria-current="page"],
+.memory-open[aria-current="page"]:hover:enabled {
+  background: var(--current);
 }
 
 .sidebar-foot {
@@ -885,6 +888,11 @@ input[type="checkbox"] {
   color: var(--muted);
   font-size: var(--text-xs);
   min-height: calc(1lh + 2px);
+}
+
+.chat-item.open .chat-meta,
+.chat-item.open .row-more {
+  color: var(--text);
 }
 
 .chat-created {
@@ -1839,6 +1847,38 @@ hr.task-start {
 .task-flags {
   color: var(--muted);
   font-size: var(--text-xs);
+}
+
+.row.task-divider.quiet-end {
+  border-top: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.quiet-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.quiet-line > .task-title {
+  flex: 1;
+  min-width: 0;
+  font-weight: inherit;
+}
+
+.quiet-line .fold {
+  width: 100%;
+  font-size: inherit;
+}
+
+.quiet-more {
+  padding: 0 0 var(--space-1) var(--space-5);
+}
+
+.quiet-more .task-files {
+  padding-left: 0;
 }
 
 .task-divider > .row-time {

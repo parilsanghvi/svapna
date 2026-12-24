@@ -14,6 +14,7 @@
   --on-danger: #ffffff;
   --user: #f0eee9;
   --selected: #ecebe7;
+  --current: #d9d6ce;
   --surface-raised: #ffffff;
   --scrim: rgb(0 0 0 / 25%);
   --focus-ring: 2px solid var(--text);
@@ -78,6 +79,7 @@
     --on-danger: #1f1e1c;
     --user: #33312d;
     --selected: #34322f;
+    --current: #464440;
     --surface-raised: #2b2a27;
     --scrim: rgb(0 0 0 / 55%);
     --shadow-card: 0 8px 24px rgb(0 0 0 / 45%);

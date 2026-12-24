@@ -648,6 +648,20 @@ export function taskTitle(by: TaskClosedBy, closedAs: TaskClosedAs): string {
   return by === "user" ? "Marked done" : "Task finished";
 }
 
+// The folded line of a task with nothing left to look at (P2.6 T1).
+export function finishedLine(
+  by: TaskClosedBy,
+  files: number,
+  checked: boolean,
+): string {
+  const title = by === "user" ? "Marked done" : "Finished";
+  if (files === 0) {
+    return title;
+  }
+  const unchecked = checked ? [] : [TASK_COPY.noChecks];
+  return [title, filesCopy(files), ...unchecked].join(" · ");
+}
+
 export function filesCopy(n: number): string {
   return `${String(n)} ${n === 1 ? "file" : "files"} changed`;
 }
@@ -679,6 +693,7 @@ export function flagsCopy(flags: TaskFlag[]): string {
 
 export const TASK_COPY = {
   noChecks: "No checks ran",
+  commit: "Commit",
   markDone: "Mark done",
   close: "Close task",
   discard: "Discard",

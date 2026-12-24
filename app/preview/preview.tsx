@@ -504,6 +504,7 @@ function gateEvents(): ChatEvent[] {
 function stage1(): [string, ChatEvent][] {
   const tall = scenario === "stage1-tall";
   const judge = scenario === "stage1-judge";
+  const settled = scenario === "stage1-settled";
   const call = (
     at: string,
     callId: string,
@@ -603,7 +604,13 @@ function stage1(): [string, ChatEvent][] {
         files,
         ...(tall && { filesMore: 20 }),
         checks: "ran",
-        gate: PASSED_GATE,
+        gate: settled
+          ? {
+              ...PASSED_GATE,
+              surface: null,
+              layers: PASSED_GATE.layers.slice(1, 2),
+            }
+          : PASSED_GATE,
         flags: [],
         usage: {
           agent: {
@@ -629,6 +636,20 @@ function stage1(): [string, ChatEvent][] {
         },
       },
     ],
+    // P2.6 T1a: with its changes back, the task is one folded line.
+    ...(settled
+      ? ([
+          [
+            "2026-12-22T11:44:01Z",
+            {
+              type: "taskBroughtBack",
+              taskIds: ["t1"],
+              branch: "main",
+              paths: files.map((f) => f.path),
+            },
+          ],
+        ] satisfies [string, ChatEvent][])
+      : []),
     [
       "2026-12-23T04:05:00Z",
       {
