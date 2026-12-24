@@ -3248,7 +3248,7 @@ hr.task-start {
     border-bottom: none;
   }
 
-  .page-top + .settings-scroll > .settings-head {
+  .settings:not(.memory) > .page-top + .settings-scroll > .settings-head {
     padding-top: var(--space-2);
   }
 }
