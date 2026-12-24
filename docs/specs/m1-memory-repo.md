@@ -74,6 +74,11 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
      - nothing is a reparse point, and no file has a link count above 1;
      - none of these exist: `commondir`, `objects/info/alternates`, `objects/info/http-alternates`, `info/grafts`, `info/attributes`, `shallow`, `config.worktree`, `worktrees/`, `modules/`;
      - `hooks/` and `refs/replace/` are absent or empty.
+     - **What it found** (Paril, 24 Dec). A failed check 3 also says one entry and which of three it is. The fixed names are looked at first, then the walk.
+       - An entry at one of the listed names, or a `hooks/` or `refs/replace/` that isn't absent or empty: `link` if the entry itself is a reparse point (it is never listed through), else `extra`. For `hooks/` and `refs/replace/` the entry named is the folder, not something in it.
+       - Otherwise the first entry the walk meets that is a reparse point (`link`) or a file with more than one link (`shared`). A reparse point is always `link`. Which entry the walk meets first isn't fixed.
+       - When check 3 fails because something couldn't be read, nothing is named.
+       - Checks 1, 4 and 5, G6 and L5 name nothing.
   4. `HEAD` is exactly `ref: refs/heads/live` followed by LF.
   5. `config` equals L4's bytes (A8: compare first, rewrite only on a mismatch).
      - The compare is made through a handle on `config` opened with read sharing only (no write, no delete sharing). svapna keeps that handle open until the process it guards has exited; for a session, until its first answer. Nothing can then change `config` between the compare and git's read. svapna closes the handle before its own rewrite (Z31; confirmed by M0-K follow-up 2). If the handle can't be opened for a sharing violation, svapna tries again up to 3 times, 50 ms apart. If it still fails: `unavailable { guardFailed { check: 5 } }`, and no process starts (Z37).
@@ -347,7 +352,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **`held { live, last }`** (Q20). Each of the two may be absent. `live` is absent when `refs/heads/live` was deleted outside (E8's `Absent`) or is not a readable commit (`Foreign`). `last` is absent when the repo exists but nothing was recorded (K3).
   - **`unavailable { reason }`**, where `reason` is one of:
     - `gitMissing`, `gitTooOld` (G9)
-    - `guardFailed { check }` (G5, G6)
+    - `guardFailed { check, found? { path, what } }` (G5, G6). `found` is check 3's; `what` is `extra`, `link` or `shared`
     - `repoMissing` (K3, A10)
     - `newerFormat { path }` (R12; F1, G5 check 5, K3)
     - `corruptObject` (E2), `readerFailed` (E3)
@@ -668,7 +673,7 @@ The mapping to protocol error codes is M4's.
   - every `unreadable` from a broken object below a commit that isn't trusted: the commit id and the object id, no content (MR23);
   - every `gc`, lock cleanup and repair outcome.
 
-  Each line gives the action, the commit ids, the state and the reason. No line holds node, tombstone, diff or stderr content beyond G10's head of git's own messages.
+  Each line gives the action, the commit ids, the state and the reason. For a `guardFailed` with `found`, it also gives the word and the path relative to `memory.git`, as an escaped string cut at 1,024 bytes. No line holds node, tombstone, diff or stderr content beyond G10's head of git's own messages.
 
 ## Not in M1
 
@@ -701,7 +706,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
   - In Memory and Checkout modes, output past a cap kills the call with `outputTooLarge`. A Clone-mode call that writes more than 64 KiB of stderr, or more than 16 MiB of stdout, returns as it does today.
   - Memory and Checkout calls run with `LC_ALL=C`.
   - Memory mode starts the inner binary (G4) when present, and G9 checks that binary's version.
-- **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named:
+- **M1-A2 Guards.** Each G5 case is planted in turn and detected before any process starts, giving `unavailable { guardFailed }` with the check named, and for check 3 with what it found (G5):
   - `memory.git` as a file and as a junction;
   - `memory-tmp\` and `memory.state.json` each as a junction;
   - every P2.2 G4 item, plus `info/attributes`, `worktrees/` and `modules/`;
