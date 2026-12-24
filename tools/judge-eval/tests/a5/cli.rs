@@ -453,6 +453,16 @@ fn t_a5_77_a_canary_set_covers_every_path() {
     assert!(said(&out).contains("canaryGap"), "{}", said(&out));
 }
 
+/// Marks the light stage as passed in a results file, which a small set can't do, and returns the text.
+fn light_passed(path: &Path) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    let missed = "\"lightFinalPass\": false";
+    assert_eq!(text.matches(missed).count(), 1);
+    let text = text.replace(missed, "\"lightFinalPass\": true");
+    std::fs::write(path, &text).unwrap();
+    text
+}
+
 #[test]
 fn t_a5_78_81_check_without_and_with_a_held_out_set() {
     let lab = Lab::new();
@@ -469,14 +479,16 @@ fn t_a5_78_81_check_without_and_with_a_held_out_set() {
             .status
             .success()
     );
+    let path = lab.0.at("repo/evals/judge/results.json");
+    let out = lab.run("check", &[]);
+    assert!(!out.status.success() && said(&out).contains("lightFinal"));
+    let text = light_passed(&path);
     let out = lab.run("check", &[]);
     assert!(
         out.status.success(),
-        "below the bar, but matching: {}",
+        "below the ship bar, but matching: {}",
         said(&out)
     );
-    let path = lab.0.at("repo/evals/judge/results.json");
-    let text = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, "{").unwrap();
     assert!(!lab.run("check", &[]).status.success(), "malformed");
     std::fs::write(&path, text).unwrap();
@@ -511,7 +523,7 @@ fn t_a5_79_check_reads_the_base_commit() {
             .success()
     );
     let path = lab.0.at("repo/evals/judge/results.json");
-    let below = std::fs::read_to_string(&path).unwrap();
+    let below = light_passed(&path);
     let git = |line: &str| {
         let out = lab
             .command("git")

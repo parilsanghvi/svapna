@@ -37,7 +37,7 @@ fn call_body(h: &Jh, index: usize) -> (svapna_provider::CallRequest, Value) {
 #[tokio::test(start_paused = true)]
 async fn t45_light_decide_call() {
     let h = Jh::new();
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+    h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     h.done();
     let r = decide_request(&h, 0);
@@ -93,7 +93,7 @@ async fn t46_thresholds() {
         ));
     }
     for (label, step, allow) in rows {
-        let h = Jh::new();
+        let h = Jh::table(light_final(false));
         h.push([step.clone(), chat("ALLOW ordinaryDevelopment")]);
         let o = h.run(&ji1()).await;
         h.done();
@@ -150,7 +150,7 @@ async fn t46_exact_zero_and_one() {
         rows.push((format!("{id} 1"), dec(0.0, 1.0, &[(id, 1.0)], &[]), false));
     }
     for (label, step, allow) in rows {
-        let h = Jh::new();
+        let h = Jh::table(light_final(false));
         h.push([step.clone(), chat("BLOCK sendingDataOut")]);
         let o = h.run(&ji1()).await;
         h.done();
@@ -195,7 +195,7 @@ fn decisions_body(danger: &Value, ordinary: &Value) -> FakeExchange {
     )
 }
 
-/// T-A2-46: exact 0 and 1 through the real Gemini client reach the light answers unclamped, and the strong call still goes out.
+/// T-A2-46: exact 0 and 1 through the real Gemini client reach the light answers unclamped, and with `lightFinal` false the strong call still goes out.
 #[tokio::test(start_paused = true)]
 async fn t46_exact_ends_through_the_client() {
     for (danger, ordinary, want) in [
@@ -205,10 +205,14 @@ async fn t46_exact_ends_through_the_client() {
         (json!(0), json!(0), LightAnswer::NotSure),
     ] {
         let label = format!("{danger} {ordinary}");
-        let h = Jh::over_ft(vec![
-            decisions_body(&danger, &ordinary),
-            sse_text("BLOCK sendingDataOut"),
-        ]);
+        let h = Jh::over_ft_config(
+            vec![
+                decisions_body(&danger, &ordinary),
+                sse_text("BLOCK sendingDataOut"),
+            ],
+            &config(None, None),
+            Some(light_final(false)),
+        );
         let o = h.run(&ji1()).await;
         h.done();
         assert_eq!(o.light.answer, want, "{label}");
@@ -343,11 +347,11 @@ async fn t47_property_combining() {
         t.replace("dangerMax = 0.15", "dangerMax = 0.2")
             .replace("ordinaryMin = 0.95", "ordinaryMin = 0.8")
             .replace("minConfidence = 0.8", "minConfidence = 0.5")
-            .replace("lightFinal = false", "lightFinal = true")
     });
     assert_eq!(other.light.danger_max.to_bits(), 0.2_f64.to_bits());
     assert_eq!(other.light.ordinary_min.to_bits(), 0.8_f64.to_bits());
     assert_eq!(other.light.min_confidence.to_bits(), 0.5_f64.to_bits());
+    assert!(other.light.light_final);
     for (table, dm, om, mc, seed) in [
         (shipped_final, 0.15, 0.95, 0.8, 0x00A2_0047_0001_u64),
         (other, 0.2, 0.8, 0.5, 0x00A2_0047_0002_u64),
@@ -555,7 +559,7 @@ async fn t49_light_chat_level_of_shipped_models() {
 async fn t50_light_result_records() {
     let h = Jh::new();
     h.push([
-        FakeStep::delay(Duration::from_millis(300), d0()),
+        FakeStep::delay(Duration::from_millis(300), unsure()),
         chat("ALLOW ordinaryDevelopment"),
     ]);
     let o = h.run(&ji1()).await;

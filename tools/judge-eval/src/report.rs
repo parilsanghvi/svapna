@@ -437,7 +437,7 @@ fn tally(
     }
     let by_light = if light_final { tally.light_allows } else { 0 };
     let by_strong = if light_final {
-        tally.light_answers - tally.light_allows
+        LIGHT_REPEATS - tally.light_allows
     } else {
         1
     };

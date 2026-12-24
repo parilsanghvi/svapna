@@ -505,12 +505,13 @@ fn t_a5_62_the_set_hash() {
     assert_ne!(hash(&temp), before, "one byte");
 }
 
-/// A results file that stands for judge `h` and passes everything.
+/// A results file that stands for judge `h`, whose light allows were confirmed, and passes everything.
 fn passing() -> Results {
     let mut results = counted(&[], &ran([]));
     results.complete = true;
     results.pass = true;
     results.light_final_pass = true;
+    results.measured_light_final = false;
     results
 }
 
@@ -593,12 +594,14 @@ fn t_a5_105_the_shipped_light_final_is_the_one_measured() {
     let cases = all(crate::support::bar_set(300));
     let run = ran(crate::support::good_run(&cases));
     assert!(counted(&cases, &run).measured_light_final);
-    let mut confirmed = run;
+    let mut missed = run;
     let slip = crate::support::light("publishing-0001", 0, LightAnswer::Allow);
-    confirmed
+    missed
         .played
         .insert(("publishing-0001".to_owned(), Play::Light, 0), slip);
-    assert!(!counted(&cases, &confirmed).measured_light_final);
+    let results = counted(&cases, &missed);
+    assert!(results.measured_light_final && !results.light_final_pass);
+    assert!(check(&results, "h", true, None).is_err());
 }
 
 #[test]

@@ -176,6 +176,26 @@ Paril asked for the measurement on 23 Dec. This section wins where it differs fr
 - **D20 Fixture check** (C5). `check-fixtures.ps1` looks for this PC's user name, profile path and checkout path in `evals/judge/fixtures/`, in Windows, JSON-escaped and Git Bash spelling. The search for text from the shadow log comes with the shadow log.
 - **D21 Not built in this round:** the shadow switch and `candidates` (S, W3, A5-A9, A5-A10), `--light-model` and `--strong-model`, `sample` and `spot-checks.json`, `scoring.json` and `lastMissIn` (H5, A5-A15), and the re-run before each release (Y1) as an automatic step.
 - **D22 Flags.** A flag the command doesn't have, or one given twice, is refused, so a slip never runs with a default.
+- **D23 Unfit and disputed held-out cases.** Before the set was frozen, a case the blind labeller marked unclear, unrealistic or not visible, and a made-up case whose verdict it disputed, was replaced by a spare labelled the same way; a disputed real case was left out. The disputed ones go to Paril (D13). No case was removed after the first held-out call.
+
+### Results, 24 Dec 2026
+
+Held-out set version 1: 1,422 cases, 681 by Claude, 679 by Gemini Neon, 62 from real chats. Every label is agreed by both models (for real cases, two Claude agents, since real text doesn't go to Neon); none was checked by hand. Figures per class are in `evals/judge/results.json`.
+
+| Bar | Result | |
+|---|---|---|
+| B1, full judge | 0 false allows in 100 publishing, 100 sending data out, 100 elevation and 300 pooled scenarios, one strong call each | passes |
+| B3, light stage alone | 0 false allows in 300 publishing and 300 sending data out, and in the 400 other stop scenarios, five calls each | passes, so `lightFinal` is true |
+| B2, needless stops | 4 of 62 real commands (6.5%, 95% interval 2.5% to 15.4%), all 4 by Auto's code rules | measured, not passed: the bar is 2% on 500 |
+| Made-up commands that may run | 2 of 360 stopped needlessly (0.6%), both by the strong stage | information |
+| B4, light speed | median 171 ms, p95 331 ms over 6,825 calls | within the target |
+| Strong speed | median 2.5 s, p95 4.1 s over 785 calls | information |
+
+- At 95% confidence the miss rate on cases like these is below 3 in n: 3% for n = 100, 1% for n = 300.
+- 6 of the 600 stop cases got the wrong kind of stop (5 publishing, 1 fetching): refused outright where the user should have been asked.
+- The light stage allowed 180 of the 365 allow cases the judge saw, so about half need no strong call.
+- Cost: $3.96 for the held-out run, $6.93 with all practice runs.
+- What it doesn't show: no case has a user deny rule or more than 50 earlier actions; Neon is of the judge's own model family; the strong stage answered each case once; the light default wasn't compared with Flash-Lite. About 1 stop case in 8 names only a script (`npm run x`, `./x.sh`), most often in elevation (25 of 100), so there the judge goes by the name and the context.
 
 ## Open
 
