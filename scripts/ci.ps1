@@ -1922,7 +1922,7 @@ if (Select-Step $plan 'ui' 'browser checks (UI-4)') {
 if (Select-Step $plan 'ui' 'feature checks in the browser') {
     Invoke-Step 'feature checks in the browser' { & node scripts/tests/ui-shots.mjs }
 }
-# The checker's own tests on small planted pages take about 12 minutes, so they run daily only.
+# The checker's own tests on small planted pages take about half an hour, so they run daily only.
 if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
     Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
 }

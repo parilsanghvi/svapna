@@ -555,7 +555,7 @@ Fixed on 24 Dec 2026 (62a584d9). App tests, in `app/src/tests/ui4-open.test.tsx`
 
 ### Questions for the coder, step 2
 
-Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with the changes in brackets. Q23 is open.
+Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with the changes in brackets. Q23 too.
 
 - **Q8 Where does AC1 run?** In `static.ps1`, so in every CI run, and at the start of the command, so that it fails the `ui` step (A1). (U4-63)
 - **Q9 Which looks does AC2 have?** All seven of BC4, in both themes, at the top and at the end. The spec says "the four sizes"; doubled text is included. [Changed: the four sizes with text at 100%, in light, and the contrast in both themes in two tall looks.] (U4-65)
