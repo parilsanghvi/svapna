@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
+use svapna_store::{Clock as _, SystemClock};
 
 #[path = "../../agent/tests/look/fingerprint.rs"]
 mod fingerprint;
@@ -145,6 +146,25 @@ fn marks() -> live::Marks {
     )
 }
 
+/// This PC's time, since the $2 count for its calendar month (EL14).
+fn local_time() -> String {
+    let now = std::time::SystemTime::now();
+    let offset = i64::from(SystemClock.local_offset_seconds(now));
+    let shift = Duration::from_secs(offset.unsigned_abs());
+    let (sign, here) = if offset < 0 {
+        ('-', now - shift)
+    } else {
+        ('+', now + shift)
+    };
+    let minutes = offset.unsigned_abs() / 60;
+    format!(
+        "{}{sign}{:02}:{:02}",
+        svapna_store::rfc3339_utc(here).trim_end_matches('Z'),
+        minutes / 60,
+        minutes % 60
+    )
+}
+
 /// EL12: the live sender and its key, only when `SVAPNA_TEST_LIVE` names a task's file; the key comes over the standard input, so no environment holds it.
 fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, String)>, String> {
     let Some(file) = std::env::var_os("SVAPNA_TEST_LIVE") else {
@@ -171,12 +191,11 @@ fn live_parts(home: &Path) -> Result<Option<(live::Live<ReqwestTransport>, Strin
             .map(str::to_owned)
             .ok_or(format!("the task's file has no '{name}'"))
     };
-    let now = || svapna_store::rfc3339_utc(std::time::SystemTime::now());
     let ledger = live::Ledger::open(
         Path::new(&text("list")?),
         &text("run")?,
         &text("task")?,
-        Box::new(now),
+        Box::new(local_time),
     )?;
     let of = |name: &str| std::env::var(name).unwrap_or_default();
     let task = live::Task {

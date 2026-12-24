@@ -8,9 +8,11 @@ use svapna_provider::ToolDeclaration;
 pub fn fingerprint(model: &str, system: &str, tools: &[ToolDeclaration]) -> String {
     let tools: Vec<_> = tools
         .iter()
-        .map(|t| json!([t.name, t.description.replace("\r\n", "\n"), t.parameters]))
+        .map(|t| json!([t.name, t.description, t.parameters]))
         .collect();
-    let all = json!([model, system.replace("\r\n", "\n"), tools]).to_string();
+    let all = json!([model, system, tools])
+        .to_string()
+        .replace("\\r\\n", "\\n");
     Sha256::digest(all.as_bytes())
         .iter()
         .fold(String::new(), |hex, b| hex + &format!("{b:02x}"))

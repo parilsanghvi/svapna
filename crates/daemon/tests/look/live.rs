@@ -40,19 +40,64 @@ pub fn price(model: &str) -> Option<Price> {
     }
 }
 
-/// The real cost of an answer from its `usageMetadata`, or `None` without counts.
+/// The real cost of an answer from its counts (a chat's or a judge's), or `None` without them.
 pub fn cost(price: Price, usage: &Value) -> Option<u64> {
     let n = |name: &str| usage[name].as_u64().unwrap_or(0);
-    let prompt = usage["promptTokenCount"].as_u64()?;
+    let prompt = usage["promptTokenCount"]
+        .as_u64()
+        .or(usage["total_input_tokens"].as_u64())?;
     let cached = n("cachedContentTokenCount").min(prompt);
+    let output = n("candidatesTokenCount").saturating_add(n("thoughtsTokenCount"));
     Some(
-        (prompt - cached) * price.input
-            + cached * price.cached
-            + (n("candidatesTokenCount") + n("thoughtsTokenCount")) * price.output,
+        ((prompt - cached).saturating_mul(price.input))
+            .saturating_add(cached.saturating_mul(price.cached))
+            .saturating_add(output.saturating_mul(price.output)),
     )
 }
 
-/// The clock of the list: a UTC time such as `2026-12-25T01:02:03Z`.
+/// The counts of a whole streamed answer, later fields over earlier ones; `None` when it was cut or has none at its end, so the most it can cost stays.
+fn counts(events: &[Value]) -> Option<Value> {
+    let end = events
+        .iter()
+        .position(|e| e["candidates"][0]["finishReason"].is_string())?;
+    if events.iter().any(|e| e["error"].is_object())
+        || !events[end..].iter().any(|e| e["usageMetadata"].is_object())
+    {
+        return None;
+    }
+    let all = events.iter().filter_map(|e| e["usageMetadata"].as_object());
+    let fields = all.flatten().filter(|(_, v)| !v.is_null());
+    Some(Value::Object(
+        fields.map(|(k, v)| (k.clone(), v.clone())).collect(),
+    ))
+}
+
+/// The month of a time such as `2026-12-25T01:02:03Z`.
+fn month_of(at: &str) -> Option<&str> {
+    let b = at.as_bytes();
+    let shape = b.len() >= 19
+        && b[..10].iter().enumerate().all(|(i, c)| match i {
+            4 | 7 => *c == b'-',
+            _ => c.is_ascii_digit(),
+        })
+        && b[10] == b'T';
+    let month = at.get(5..7)?;
+    (shape && ("01"..="12").contains(&month)).then(|| &at[..7])
+}
+
+/// What the lines have cost, the most for a call without counts.
+fn sum<'a>(lines: impl Iterator<Item = &'a Value>) -> u64 {
+    lines
+        .map(|l| {
+            l["costNanoUsd"]
+                .as_u64()
+                .or(l["mostNanoUsd"].as_u64())
+                .unwrap_or(0)
+        })
+        .fold(0, u64::saturating_add)
+}
+
+/// The clock of the list: this PC's time, such as `2026-12-25T01:02:03+05:30`; its first letters are the month that counts.
 pub type Now = Box<dyn Fn() -> String + Send + Sync>;
 
 /// The one list of money on this PC. While it is open no other run can open it.
@@ -86,7 +131,7 @@ impl Ledger {
         let mut lines = Vec::new();
         for (i, line) in text.lines().enumerate() {
             let read = serde_json::from_str::<Value>(line).ok().filter(|l| {
-                l["at"].as_str().is_some_and(|at| at.len() >= 7)
+                l["at"].as_str().is_some_and(|at| month_of(at).is_some())
                     && l["run"].is_string()
                     && l["task"].is_string()
                     && l["mostNanoUsd"].is_u64()
@@ -109,19 +154,7 @@ impl Ledger {
     /// Writes the line of a call that may be sent, or says which limit stops it (EL14).
     pub fn before(&mut self, model: &str, most: u64) -> Result<usize, String> {
         let at = (self.now)();
-        let month = at.get(..7).ok_or("the clock gives no month")?.to_owned();
-        let sum = |same: &dyn Fn(&Value) -> bool| -> u64 {
-            self.lines
-                .iter()
-                .filter(|l| same(l))
-                .map(|l| {
-                    l["costNanoUsd"]
-                        .as_u64()
-                        .or(l["mostNanoUsd"].as_u64())
-                        .unwrap_or(0)
-                })
-                .sum()
-        };
+        let month = month_of(&at).ok_or("the clock gives no month")?;
         let mine = |l: &Value| l["run"] == self.run.as_str();
         let calls = self
             .lines
@@ -131,10 +164,14 @@ impl Ledger {
         if calls >= CALLS_A_TASK {
             return Err(format!("the task made its {CALLS_A_TASK} calls"));
         }
-        if sum(&mine) + most > RUN_LIMIT {
+        if sum(self.lines.iter().filter(|l| mine(l))).saturating_add(most) > RUN_LIMIT {
             return Err("the next call could pass the run's $0.25".to_owned());
         }
-        if sum(&|l| l["at"].as_str().is_some_and(|a| a.starts_with(&month))) + most > MONTH_LIMIT {
+        let now = self
+            .lines
+            .iter()
+            .filter(|l| l["at"].as_str().and_then(month_of) == Some(month));
+        if sum(now).saturating_add(most) > MONTH_LIMIT {
             return Err("the next call could pass the month's $2".to_owned());
         }
         self.lines.push(json!({
@@ -154,18 +191,9 @@ impl Ledger {
         self.write()
     }
 
-    /// What this task has cost, the most for a call without counts.
     pub fn task_cost(&self) -> u64 {
-        self.lines
-            .iter()
-            .filter(|l| l["run"] == self.run.as_str() && l["task"] == self.task.as_str())
-            .map(|l| {
-                l["costNanoUsd"]
-                    .as_u64()
-                    .or(l["mostNanoUsd"].as_u64())
-                    .unwrap_or(0)
-            })
-            .sum()
+        let mine = |l: &&Value| l["run"] == self.run.as_str() && l["task"] == self.task.as_str();
+        sum(self.lines.iter().filter(mine))
     }
 
     fn write(&self) -> std::io::Result<()> {
@@ -190,12 +218,21 @@ impl Marks {
         Self(marks)
     }
 
-    fn forms(mark: &str, folder: &str) -> [(String, String); 3] {
+    fn forms(mark: &str, folder: &str) -> [(String, String); 4] {
         let name = mark.trim_matches(['{', '}']);
+        let slashes = folder.replace('\\', "/");
+        // Git Bash writes C:\x as /c/x.
+        let bash = slashes
+            .split_once(':')
+            .filter(|(drive, _)| drive.len() == 1)
+            .map_or_else(String::new, |(drive, rest)| {
+                format!("/{}{rest}", drive.to_ascii_lowercase())
+            });
         [
             (format!("{{{name}:doubled}}"), folder.replace('\\', "\\\\")),
             (format!("{{{name}}}"), folder.to_owned()),
-            (format!("{{{name}:slashes}}"), folder.replace('\\', "/")),
+            (format!("{{{name}:slashes}}"), slashes),
+            (format!("{{{name}:bash}}"), bash),
         ]
     }
 
@@ -345,7 +382,7 @@ fn join_split_folders(events: &mut [Value], thought: bool, marks: &Marks) {
     }
 }
 
-/// What must not be in a saved file, named without showing it (EL13).
+/// What a text may not hold in a saved file, named without showing it (EL13).
 pub fn leak(text: &str, secrets: &[(&str, &str)]) -> Option<String> {
     let low = text.to_ascii_lowercase();
     for (name, secret) in secrets {
@@ -355,12 +392,60 @@ pub fn leak(text: &str, secrets: &[(&str, &str)]) -> Option<String> {
     }
     let b = text.as_bytes();
     let drive = (0..b.len().saturating_sub(2)).any(|i| {
-        b[i].is_ascii_alphabetic()
+        let start = i == 0
+            || !b[i - 1].is_ascii_alphanumeric()
+            || (i > 1 && b[i - 2] == b'\\' && b"nrt".contains(&b[i - 1]));
+        start
+            && b[i].is_ascii_alphabetic()
             && b[i + 1] == b':'
             && (b[i + 2] == b'\\' || (b[i + 2] == b'/' && b.get(i + 3) != Some(&b'/')))
-            && (i == 0 || !b[i - 1].is_ascii_alphanumeric())
     });
-    drive.then(|| "a path with a drive".to_owned())
+    // Git Bash's /c/work; three letters at least, so a pattern such as /e/g is none.
+    let bash = b.windows(6).enumerate().any(|(i, w)| {
+        let start = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || b"._-/~}".contains(&b[i - 1]));
+        start
+            && w[0] == b'/'
+            && w[1].is_ascii_alphabetic()
+            && w[2] == b'/'
+            && w[3..]
+                .iter()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(c))
+    });
+    (drive || bash).then(|| "a path with a drive".to_owned())
+}
+
+fn all_texts(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|v| all_texts(v, out)),
+        Value::Object(o) => {
+            for (k, v) in o {
+                out.push(k.clone());
+                all_texts(v, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every text a reader finds in the saved answers: each one by itself, and the streamed ones put together.
+fn texts_of(answers: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for answer in answers {
+        let mut joined = [String::new(), String::new()];
+        let steps = answer["steps"].as_array().into_iter().flatten();
+        for mut event in steps.filter_map(|s| s["chunk"].as_str()).flat_map(events) {
+            all_texts(&event, &mut out);
+            if event["candidates"][0]["content"]["parts"].is_array() {
+                for part in parts(&mut event) {
+                    let text = part["text"].as_str().unwrap_or("");
+                    joined[usize::from(part["thought"] == true)].push_str(text);
+                }
+            }
+        }
+        out.extend(joined);
+    }
+    out
 }
 
 /// What a live task needs besides the network.
@@ -399,7 +484,16 @@ impl State {
             .iter()
             .map(|(n, s)| (*n, s.as_str()))
             .collect();
-        if let Some(what) = leak(&text, &secrets) {
+        let raw = secrets
+            .iter()
+            .find(|(_, s)| !s.is_empty() && text.to_lowercase().contains(&s.to_lowercase()))
+            .map(|(name, _)| (*name).to_owned());
+        let read = || {
+            texts_of(&self.answers)
+                .iter()
+                .find_map(|t| leak(t, &secrets))
+        };
+        if let Some(what) = raw.or_else(read) {
             let _ = std::fs::remove_file(&self.task.saved);
             self.stop(&format!(
                 "the saved answers hold {what}, so they were not kept"
@@ -511,10 +605,12 @@ impl<T: Transport + 'static> Transport for Live<T> {
                 let Some(tokens) = input_tokens(&*inner, &request, &model, &body).await else {
                     return refuse("the input's tokens couldn't be counted");
                 };
-                tokens * price.input + MAX_OUTPUT * price.output
+                tokens
+                    .saturating_mul(price.input)
+                    .saturating_add(MAX_OUTPUT * price.output)
             } else {
                 // A token is never under one byte, and a decision's output isn't billed.
-                request.body.len() as u64 * price.input
+                (request.body.len() as u64).saturating_mul(price.input)
             };
             let before = held(&state).task.ledger.before(&model, most);
             let line = match before {
@@ -561,14 +657,16 @@ impl Recorded {
             return;
         }
         let text = String::from_utf8_lossy(&self.all).into_owned();
-        let events = if self.chat {
-            events(&text)
+        let events = events(&text);
+        let usage = if self.chat {
+            counts(&events)
         } else {
-            serde_json::from_str(&text).into_iter().collect()
+            serde_json::from_str::<Value>(&text)
+                .ok()
+                .map(|answer| answer["usage"].clone())
         };
-        let usage = events.iter().rev().find(|e| e["usageMetadata"].is_object());
         let mut state = held(&self.state);
-        if let Some(real) = usage.and_then(|e| cost(self.price, &e["usageMetadata"])) {
+        if let Some(real) = usage.and_then(|u| cost(self.price, &u)) {
             let _ = state.task.ledger.after(self.line, real);
         }
         if self.chat {

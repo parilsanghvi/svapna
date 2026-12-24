@@ -561,13 +561,7 @@ function Set-Marks($Run) {
 function Start-LiveDaemon($Run, [string]$RunId, [string]$Task) {
     $file = Join-Path $Run.H 'live-task.json'
     [System.IO.File]::WriteAllText($file, (Get-Json ([ordered]@{ list = $MoneyList; run = $RunId; task = $Task })))
-    $psi = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $Run.T 'svapna-daemon.exe')
-    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true
-    foreach ($pair in @(@('SVAPNA_HOME', $Run.H), @('SVAPNA_TEST_CLONES', (Join-Path $Run.Base 'svwt')), @('SVAPNA_TEST_DAEMON_ROLE', 'scripted'), @('SVAPNA_TEST_LIVE', $file))) { $psi.EnvironmentVariables[$pair[0]] = $pair[1] }
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.WriteLine($key)
-    $p.StandardInput.Close()
-    Start-Sleep -Seconds 2
+    $p = Start-DaemonWithInput $Run @{ SVAPNA_TEST_LIVE = $file } $key
     if ($p.HasExited) { throw "the live daemon ended: $(Get-Content -LiteralPath (Join-Path $Run.H 'live-stop.txt') -Raw -ErrorAction SilentlyContinue)" }
 }
 
@@ -615,7 +609,7 @@ function Get-Ended($Run) {
 function Get-Money([string]$RunId) {
     $lines = @(Get-Content -LiteralPath $MoneyList -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
     $sum = { param($of) $t = 0; foreach ($l in $of) { $t += $(if ($null -ne $l.costNanoUsd) { $l.costNanoUsd } else { $l.mostNanoUsd }) }; [math]::Round($t / 1e9, 4) }
-    $month = (Get-Date).ToUniversalTime().ToString('yyyy-MM')
+    $month = Get-Date -Format 'yyyy-MM'
     "$(@($lines | Where-Object { $_.run -eq $RunId }).Count) calls, `$$(& $sum @($lines | Where-Object { $_.run -eq $RunId })) in this run, `$$(& $sum @($lines | Where-Object { $_.at.StartsWith($month) })) this month"
 }
 
@@ -700,7 +694,7 @@ function Invoke-Replay($T) {
         Wait-Until $run 60 "$($T.Id) is over" { $null -ne (Get-Ended $run) }
         Wait-Settled $run
         $line = Get-LastLine $saved.replies
-        foreach ($m in @(@('PROJECT', $run.F), @('HOME', $run.H), @('COPIES', (Join-Path $run.Base 'svwt')), @('BASE', $run.Base))) { $line = $line.Replace("{$($m[0])}", $m[1]).Replace("{$($m[0]):slashes}", $m[1].Replace('\', '/')).Replace("{$($m[0]):doubled}", $m[1].Replace('\', '\\')) }
+        foreach ($m in @(@('PROJECT', $run.F), @('HOME', $run.H), @('COPIES', (Join-Path $run.Base 'svwt')), @('BASE', $run.Base))) { $line = $line.Replace("{$($m[0])}", $m[1]).Replace("{$($m[0]):slashes}", $m[1].Replace('\', '/')).Replace("{$($m[0]):doubled}", $m[1].Replace('\', '\\')).Replace("{$($m[0]):bash}", "/$($m[1].Substring(0, 1).ToLowerInvariant())$($m[1].Substring(2).Replace('\', '/'))") }
         $bad = @(Get-Look $run @($line) @())
         if (-not $line) { $bad += 'the saved answer has no text' }
     }

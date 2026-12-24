@@ -221,6 +221,19 @@ function New-ChatOnFolder($Run) {
     catch { throw "the chat did not open; window says: $(Exec $Run 'return document.body.textContent.slice(0, 300) + " || " + document.body.outerHTML.split(String.fromCharCode(10)).join(" ").slice(0, 700) + " || visibility=" + document.visibilityState')" }
 }
 
+# Starts the run's daemon by itself and gives it one line on its standard input, which no environment and no command line holds.
+function Start-DaemonWithInput($Run, [hashtable]$More, [string]$Line) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $Run.T 'svapna-daemon.exe')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true
+    $set = @{ SVAPNA_HOME = $Run.H; SVAPNA_TEST_CLONES = (Join-Path $Run.Base 'svwt'); SVAPNA_TEST_DAEMON_ROLE = 'scripted' } + $More
+    foreach ($name in $set.Keys) { $psi.EnvironmentVariables[$name] = $set[$name] }
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.StandardInput.WriteLine($Line)
+    $p.StandardInput.Close()
+    Start-Sleep -Seconds 2
+    $p
+}
+
 function Send-Message($Run, [string]$Text) {
     Send-Keys $Run 'textarea[aria-label=Message]' $Text
     Send-Keys $Run 'textarea[aria-label=Message]' ([string][char]0xE007)
