@@ -6889,7 +6889,17 @@ const failures = [];
 const retried = [];
 
 async function take(shot) {
-  const context = await browser.newContext({
+  let context;
+  try {
+    context = await openContext(shot);
+    return await check(shot, await context.newPage());
+  } finally {
+    await context?.close().catch(() => undefined);
+  }
+}
+
+function openContext(shot) {
+  return browser.newContext({
     viewport: { width: shot.w, height: shot.h },
     colorScheme: shot.scheme ?? "light",
     forcedColors: shot.forcedColors ?? "none",
@@ -6900,7 +6910,9 @@ async function take(shot) {
     locale: "en-GB",
     timezoneId: "UTC",
   });
-  const page = await context.newPage();
+}
+
+async function check(shot, page) {
   await page.addInitScript(installSeen);
   await page.addInitScript(() => {
     window.tokenColour = (name) => {
@@ -6945,7 +6957,6 @@ async function take(shot) {
   if (errors.length > 0 || values.out !== undefined) {
     await page.screenshot({ path: file });
   }
-  await context.close();
   if (errors.length > 0) {
     return errors.slice(0, 3).join(" | ");
   }
@@ -6963,8 +6974,9 @@ async function work() {
     try {
       fault = await take(shot);
     } catch (e) {
-      // Only a page that crashed or never answered is tried again, alone; a check that found a fault is not.
-      if (/Target crashed|Timeout|ERR_ABORTED/.test(String(e)) && !shot.again) {
+      // Only a page that crashed or never loaded is tried again, alone; a check that found a fault is not.
+      const lost = /Target crashed|ERR_ABORTED|page\.goto: Timeout/;
+      if (lost.test(String(e)) && !shot.again) {
         retried.push({ ...shot, again: true });
         console.log(`AGAIN ${shot.name}: ${String(e).split("\n")[0]}`);
         continue;
