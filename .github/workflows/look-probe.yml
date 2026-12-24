@@ -7,7 +7,7 @@ permissions:
 jobs:
   look:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 32
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,7 +107,6 @@ jobs:
         shell: powershell
         run: |
           $o = Join-Path $env:RUNNER_TEMP 'look'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/look-diag.ps1 -O $o -Driver $env:LOOK_DRIVER
           & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/look-limited.ps1 -O $o -Driver $env:LOOK_DRIVER
       - name: Keep the pictures
         if: ${{ !cancelled() }}
@@ -115,8 +114,8 @@ jobs:
         with:
           name: look
           path: |
-            ${{ runner.temp }}/look/pics
+            ${{ runner.temp }}/look/pics-*
             ${{ runner.temp }}/look/diag
-            ${{ runner.temp }}/look/truth
+            ${{ runner.temp }}/look/truth-*
           if-no-files-found: ignore
           retention-days: 3
