@@ -19,7 +19,7 @@ Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-check
 - Tests may shorten the 15 s limit and the deadline, and open 2 pages at once instead of 4 (Q1). The real values are checked in U4-13 and U4-30.
 - Unless a case is about retries, a planted page is as broken the second time.
 
-**Automated:** the [N] cases in `scripts/tests/ui-checks.test.mjs`, with the planted pages in `scripts/tests/ui-checks-pages/`; `node --test scripts/tests/ui-checks.test.mjs`. Not yet: the [S] cases.
+**Automated:** the [N] cases in `scripts/tests/ui-checks.test.mjs`, with the planted pages in `scripts/tests/ui-checks-pages/`; `node --test scripts/tests/ui-checks.test.mjs`. The [S] cases are in `scripts/tests/ui-checks-static.test.mjs`, which `scripts/tests/static.ps1` runs in every CI run and before a push, with two more there that ask `ci.ps1`'s own plan (U4-43) and `ci.yml`'s own condition (U4-47). Each [S] case also plants its faults, in the text it reads and never in a file. U4-02, 44 and 46 stay by hand: only a real run on GitHub shows them.
 
 ## How the planted faults get in
 
@@ -111,7 +111,7 @@ No fault, switch or test hook goes into the shipped app.
 ## The list
 
 **U4-17 One list, both ways** (BC2, N2) [S]
-- Expect: the preview page and the checker both import the list. Every state name the preview page compares with is in it, and so is every state `ui-shots.mjs` opens.
+- Expect: the preview page and the checker both import the list. Every state name the preview page compares with is in it, and so is every state `ui-shots.mjs` opens by a name written at the call.
 - Planted: a state added to the preview page only; a name taken out of the list. Each fails with the name.
 
 **U4-18 Nothing passes by matching nothing** (BC2) [N]
@@ -181,7 +181,7 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - Do: two states that never get ready, twice.
 - Expect: the second one's second try starts only after the first one's has ended.
 - Do: let the deadline fall during a retry. Expect: exit code 1; the state stays failed, and any not tried again is named.
-- [S] The deadline is a fixed number in the checker, and no option or variable set in `ci.ps1` or `ci.yml` changes it.
+- [S] The 15 s and the deadline are fixed numbers in the checker. It has no option and reads no variable that could change them, and `ci.ps1` gives it nothing.
 
 ## The three motion checks (BC8, UI-3 IC4)
 
@@ -237,7 +237,7 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - An error text with `|`, a line break or HTML in it doesn't break the summary.
 
 **U4-42 No pixel comparison** (BC5) [S]
-- Expect: no picture is committed under `scripts/`, and the checker reads none.
+- Expect: no photo or screenshot file (png, jpg, webp, gif, bmp) is under `scripts/`, and the checker writes its shots without reading or comparing one.
 
 ## CI
 
@@ -291,6 +291,7 @@ The server's loads prove who ran again. "Fails" means in both themes, unless sai
 - **The real window:** WebView2 itself, the policy as Tauri rewrites it at build time, Windows scaling, and the daemon. The mock relay can also be wrong about the daemon.
 - **What the shots look like.** Nobody is told to look at them.
 - **The feature checks in `ui-shots.mjs`** stay on demand. This step doesn't notice when one goes stale.
+- **A state name that `ui-shots.mjs` hands on through a list of its own** isn't read by U4-17. The preview page throws on it when the shot runs.
 - **A screen nobody put in the preview page.** U4-17 compares the page and the list, not the app and the list.
 - **The 4 minutes** are only read off real runs (U4-02). A node test on a busy PC would say nothing about the runner.
 
