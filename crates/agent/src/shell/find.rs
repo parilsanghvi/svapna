@@ -2,12 +2,12 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use svapna_policy::{EnvVars, MountTable, ShellKind};
 use svapna_store::git::{GIT_FOR_WINDOWS_KEY, GIT_FOR_WINDOWS_VALUE, GitLocatorInputs, locate_git};
+use svapna_winsys::command::{JobCommand, Stdio};
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
@@ -222,12 +222,12 @@ fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
 
 /// Runs `git --exec-path` in a kill-on-close job of its own, never the agent job (J5).
 fn exec_path(git: &Path) -> Option<OsString> {
-    let mut cmd = Command::new(git);
+    let mut cmd = JobCommand::new(git);
     cmd.arg("--exec-path")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let (mut child, job) = spawn_in_job(&mut cmd).ok()?;
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Piped)
+        .stderr(Stdio::Null);
+    let (mut child, job) = spawn_in_job(&cmd).ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
@@ -235,7 +235,7 @@ fn exec_path(git: &Path) -> Option<OsString> {
         buf
     });
     let deadline = Instant::now() + EXEC_PATH_TIMEOUT;
-    let status = match wait_for_exit(&mut child, deadline, || false) {
+    let status = match wait_for_exit(&child, deadline, || false) {
         Ok(Waited::Exited(status)) => Some(status),
         Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
     };

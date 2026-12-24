@@ -13,6 +13,7 @@ use svapna_store::ChatId;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub use crate::chats::DeleteStep;
 use crate::{
     ResumeGate, Services, bind, chats, conn, gemini_entry, make_shared, prepare_home,
     provider_options, serve,
@@ -311,14 +312,23 @@ impl TestDaemon {
 
     /// Publishes `event` as stored event `seq` of `chat` with a line that fails to serialize, so nothing is sent while `event` still updates the run state (perf Z5.5, Q9).
     pub fn publish_unserializable(&self, chat: &ChatId, seq: u64, event: &ChatEvent) {
+        let stored = svapna_store::Appended {
+            seq,
+            stored_at: None,
+        };
         self.shared
             .chats
-            .publish_as(chat, seq, event, &Unserializable);
+            .publish_as(chat, &stored, event, &Unserializable);
     }
 
     /// Calls `hook` on the blocking pool each time a new chat's folder exists but its first mode isn't decided yet (O8 F1, F7); only the first hook set counts.
     pub fn on_chat_creating(&self, hook: Arc<dyn Fn(&ChatId) + Send + Sync>) {
         self.shared.chats.set_creating_hook(hook);
+    }
+
+    /// Calls `hook` on the blocking pool at each step of every chat's delete (UI-2 UC4); only the first hook set counts.
+    pub fn on_delete_step(&self, hook: crate::chats::DeleteHook) {
+        self.shared.chats.set_delete_hook(hook);
     }
 
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).

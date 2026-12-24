@@ -88,4 +88,8 @@ pendingReviewId?: string | null,
 /**
  * The chat's mode when that card was stored (O6 W1).
  */
-pendingReviewMode?: ChatMode | null, };
+pendingReviewMode?: ChatMode | null, 
+/**
+ * The pending gate card's id, while one waits (UI-2 GC1).
+ */
+pendingGateCardId?: string | null, };

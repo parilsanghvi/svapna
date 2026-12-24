@@ -35,7 +35,12 @@ fn timeless(v: &Value) -> Value {
     match v {
         Value::Object(m) => m
             .iter()
-            .filter(|(k, _)| !matches!(k.as_str(), "taskId" | "commit" | "startCommit" | "at"))
+            .filter(|(k, _)| {
+                !matches!(
+                    k.as_str(),
+                    "taskId" | "commit" | "startCommit" | "at" | "storedAt"
+                )
+            })
             .map(|(k, v)| (k.clone(), timeless(v)))
             .collect(),
         other => other.clone(),

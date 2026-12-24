@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
+use svapna_winsys::command::JobCommand;
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -28,8 +28,8 @@ impl Lab {
         Self { root, spy }
     }
 
-    fn command(&self, steps: &str) -> Command {
-        let mut cmd = Command::new(&self.spy);
+    fn command(&self, steps: &str) -> JobCommand {
+        let mut cmd = JobCommand::new(&self.spy);
         cmd.arg(steps);
         cmd
     }
@@ -117,7 +117,7 @@ fn perf11_in_job_from_the_start() {
     let lab = Lab::new("perf11");
     for i in 0..20 {
         let (mut child, job) =
-            spawn_in_job(&mut lab.command("grandchild=sleep+200;sleep=200")).expect("spawn");
+            spawn_in_job(&lab.command("grandchild=sleep+200;sleep=200")).expect("spawn");
         assert!(
             job.contains_process(child.id()).expect("job check"),
             "iteration {i}: not in the job"
@@ -150,15 +150,13 @@ fn perf13_returns_at_exit() {
     let mut helper = Vec::new();
     let mut plain = Vec::new();
     for _ in 0..15 {
-        let (mut child, _job) = spawn_in_job(&mut lab.command("sleep=120")).expect("spawn");
+        let (child, _job) = spawn_in_job(&lab.command("sleep=120")).expect("spawn");
         let t = Instant::now();
-        let w = wait_for_exit(&mut child, Instant::now() + Duration::from_secs(10), || {
-            false
-        })
-        .expect("wait");
+        let w = wait_for_exit(&child, Instant::now() + Duration::from_secs(10), || false)
+            .expect("wait");
         helper.push(t.elapsed());
         assert!(matches!(w, Waited::Exited(s) if s.success()), "{w:?}");
-        let (mut child, _job) = spawn_in_job(&mut lab.command("sleep=120")).expect("spawn");
+        let (mut child, _job) = spawn_in_job(&lab.command("sleep=120")).expect("spawn");
         let t = Instant::now();
         assert!(child.wait().expect("wait").success());
         plain.push(t.elapsed());
@@ -171,13 +169,11 @@ fn perf13_returns_at_exit() {
     );
     let mut late = Vec::new();
     for _ in 0..10 {
-        let (mut child, _job) = spawn_in_job(&mut lab.command("exit=0")).expect("spawn");
+        let (child, _job) = spawn_in_job(&lab.command("exit=0")).expect("spawn");
         std::thread::sleep(Duration::from_millis(300));
         let t = Instant::now();
-        let w = wait_for_exit(&mut child, Instant::now() + Duration::from_secs(10), || {
-            false
-        })
-        .expect("wait");
+        let w = wait_for_exit(&child, Instant::now() + Duration::from_secs(10), || false)
+            .expect("wait");
         late.push(t.elapsed());
         assert!(matches!(w, Waited::Exited(_)), "{w:?}");
     }
@@ -191,7 +187,7 @@ fn perf13_cancel_and_deadline() {
     let lab = Lab::new("perf13c");
     let mut latencies = Vec::new();
     for _ in 0..5 {
-        let (mut child, job) = spawn_in_job(&mut lab.command("sleep=10000")).expect("spawn");
+        let (mut child, job) = spawn_in_job(&lab.command("sleep=10000")).expect("spawn");
         let flag = Arc::new(AtomicBool::new(false));
         let setter = {
             let flag = Arc::clone(&flag);
@@ -201,7 +197,7 @@ fn perf13_cancel_and_deadline() {
                 Instant::now()
             })
         };
-        let w = wait_for_exit(&mut child, Instant::now() + Duration::from_secs(10), || {
+        let w = wait_for_exit(&child, Instant::now() + Duration::from_secs(10), || {
             flag.load(Ordering::SeqCst)
         })
         .expect("wait");
@@ -217,9 +213,9 @@ fn perf13_cancel_and_deadline() {
     println!("perf13: cancel seen after median {m:?}, worst {worst:?}");
     assert!(m <= Duration::from_millis(80), "median {m:?}");
     assert!(worst <= Duration::from_millis(300), "worst {worst:?}");
-    let (mut child, job) = spawn_in_job(&mut lab.command("sleep=10000")).expect("spawn");
+    let (mut child, job) = spawn_in_job(&lab.command("sleep=10000")).expect("spawn");
     let t = Instant::now();
-    let w = wait_for_exit(&mut child, t + Duration::from_millis(300), || false).expect("wait");
+    let w = wait_for_exit(&child, t + Duration::from_millis(300), || false).expect("wait");
     let took = t.elapsed();
     assert!(matches!(w, Waited::TimedOut), "{w:?}");
     assert!(

@@ -134,8 +134,8 @@ struct Sink {
 }
 
 impl EventSink for Sink {
-    fn publish(&self, _: &ChatId, seq: u64, event: &ChatEvent) {
-        lock(&self.events).push((seq, serde_json::to_value(event).expect("an event")));
+    fn publish(&self, _: &ChatId, stored: &svapna_store::Appended, event: &ChatEvent) {
+        lock(&self.events).push((stored.seq, serde_json::to_value(event).expect("an event")));
         if let Some(hook) = &self.hook {
             hook(event, &self.cancel, &self.writes);
         }
@@ -535,7 +535,7 @@ impl W {
             services: Arc::new(services),
             memory: svapna_agent::memory::RunMemory::default(),
         };
-        let end = tokio::time::timeout(Duration::from_secs(180), run_task(run))
+        let end = tokio::time::timeout(Duration::from_secs(180), Box::pin(run_task(run)))
             .await
             .expect("the run ends");
         assert!(!fj.0.load(Ordering::SeqCst), "FJ-0");

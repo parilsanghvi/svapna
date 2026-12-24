@@ -2794,7 +2794,110 @@ async function startsHidden(page) {
   );
 }
 
-// NL2, NL2a (U3-56, 60, 61, Q24): it lies over an unmoved page, and a press on the layer meets nothing below.
+// NL2a (U3-105): a real double click on the waiting chat's row, with Allow once under it, allows nothing.
+async function rowOverAllow(page, sent) {
+  const wrong = [];
+  const what = "a row over Allow once";
+  const { width, height } = page.viewportSize();
+  await resize(page, 600, 300);
+  await goTo(page, "chat");
+  const at = await page.evaluate(() => {
+    const allow = window.byName("Allow once Y");
+    const middle = () => {
+      const r = allow.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    };
+    document.querySelector(".rows").scrollTop += middle()[1] - 120;
+    return middle();
+  });
+  await page.waitForTimeout(250);
+  const under = () =>
+    page.evaluate(
+      ([x, y]) =>
+        document.elementFromPoint(x, y)?.closest("button") ===
+        window.byName("Allow once Y"),
+      at,
+    );
+  const before = await under();
+  await slideOver(page);
+  const onRow = await page.evaluate(
+    ([x, y]) =>
+      document
+        .elementFromPoint(x, y)
+        ?.closest(".sidebar .chat-row")
+        ?.querySelector(".state.waiting") != null,
+    at,
+  );
+  if (before && onRow) {
+    const calls = sent("permission.answer");
+    await page.mouse.click(...at, { clickCount: 2, delay: 40 });
+    await page.waitForTimeout(600);
+    wrong.push(...(await isSide(page, `${what}, double click`, "hidden")));
+    if (sent("permission.answer") !== calls) {
+      wrong.push(`${what}, double click: permission.answer was sent`);
+    } else if (!(await under())) {
+      wrong.push(`${what}: it moved from under the row`);
+    } else {
+      await page.mouse.click(...at);
+      await page.waitForTimeout(250);
+      const more = sent("permission.answer") - calls;
+      if (more !== 1) {
+        wrong.push(`${what}: a separate click sent ${more}`);
+      }
+    }
+  } else {
+    wrong.push(`${what}: no overlap, button ${before}, row ${onRow}`);
+  }
+  await resize(page, width, height);
+  return wrong;
+}
+
+// NL2a (U3-107): a real double click on Show sidebar leaves it open, and the sidebar's Memory button, on that spot now, isn't pressed.
+async function opensOnce(page, sent) {
+  const wrong = [];
+  const what = "Show sidebar, double click";
+  await goTo(page, "table");
+  const box = await page
+    .getByRole("button", { name: "Show sidebar (Ctrl+B)" })
+    .boundingBox();
+  const at = [box.x + box.width / 2, box.y + box.height / 2];
+  const top = () =>
+    page.evaluate(([x, y]) => {
+      const el = document.elementFromPoint(x, y)?.closest("button");
+      return el?.getAttribute("aria-label") ?? el?.className;
+    }, at);
+  const heading = () =>
+    page.evaluate(() => document.querySelector(".main h1")?.textContent);
+  const closed = await top();
+  await slideOver(page);
+  const open = await top();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  if (closed !== "Show sidebar (Ctrl+B)" || !/memory-open/.test(open)) {
+    return [`${what}: no overlap, "${closed}" and then "${open}"`];
+  }
+  const was = await heading();
+  const calls = sent("memory.getStatus");
+  await page.mouse.click(...at, { clickCount: 2, delay: 40 });
+  await page.waitForTimeout(600);
+  wrong.push(...(await isSide(page, what, "over")));
+  if ((await heading()) !== was || sent("memory.getStatus") !== calls) {
+    wrong.push(`${what}: Memory was opened`);
+  }
+  if (await focusIn(page, ".memory-open")) {
+    wrong.push(`${what}: Memory has focus`);
+  }
+  if (wrong.length === 0) {
+    await page.mouse.click(...at);
+    await page.waitForTimeout(250);
+    if ((await heading()) === was) {
+      wrong.push(`${what}: a separate click didn't open Memory`);
+    }
+  }
+  return wrong;
+}
+
+// NL2, NL2a (U3-56, 60, 61, 105, 107, Q24): it lies over an unmoved page, and the rest of a double click meets nothing.
 async function liesOver(page) {
   const wrong = [];
   const sent = asks(page);
@@ -2882,12 +2985,22 @@ async function liesOver(page) {
       await slideOver(page);
       if (spot === null) {
         await page.evaluate(() => {
-          document.querySelector(".sidebar").style.width = "8px";
+          const bar = document.querySelector(".sidebar");
+          bar.style.width = "8px";
+          bar.style.overflow = "hidden";
         });
+      }
+      const what = `${name}, ${twice ? "double" : "one"} click`;
+      const top = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.className,
+        at,
+      );
+      if (top !== "under-sidebar") {
+        wrong.push(`${what}: "${top}" is on top, not the layer`);
+        continue;
       }
       await page.mouse.click(...at, twice ? { clickCount: 2 } : {});
       await page.waitForTimeout(250);
-      const what = `${name}, ${twice ? "double" : "one"} click`;
       wrong.push(...(await isSide(page, what, "hidden")));
       if (method !== null && sent(method) !== calls) {
         wrong.push(`${what}: ${method} was sent`);
@@ -2911,6 +3024,8 @@ async function liesOver(page) {
       }
     }
   }
+  wrong.push(...(await rowOverAllow(page, sent)));
+  wrong.push(...(await opensOnce(page, sent)));
   return wrong;
 }
 

@@ -19,4 +19,8 @@ cachedInputTokens: number | null,
 /**
  * Output tokens.
  */
-outputTokens: number | null, };
+outputTokens: number | null, 
+/**
+ * Calls that lack at least one of the three counts; absent when there are none (UI-2 US2).
+ */
+unknownCalls?: number | null, };

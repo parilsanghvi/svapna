@@ -12,6 +12,7 @@ import {
 } from "react";
 import {
   type Row,
+  firstWaiting,
   isWorking,
   liveAsk,
   pendingReview,
@@ -19,6 +20,7 @@ import {
   waitingGate,
 } from "../model/chat";
 import { displayRows } from "../model/fold";
+import { datesAbove } from "../model/times";
 import {
   AUTO_COPY,
   CARD_COPY,
@@ -40,6 +42,7 @@ import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { ReviewCard } from "./Review";
+import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
 import { ToolGroupLine } from "./ToolGroup";
 import { CopyButton, readOnlyLine } from "./Workspace";
@@ -102,7 +105,8 @@ function ToolLine({
       void store.fetchToolResult(chatId, row.resultSeq);
     }
   };
-  const label = refused ?? row.display ?? pendingToolLabel(row.name);
+  const label =
+    refused ?? row.display ?? row.label ?? pendingToolLabel(row.name);
   // O9 G4: its line and result carry check output and the completion judge's reasons.
   const finish = row.name === "finish_task";
   return (
@@ -112,7 +116,7 @@ function ToolLine({
         onToggle={toggle}
         line={
           <>
-            {finish ? <Escaped text={label} oneLine /> : label}
+            <Escaped text={label} oneLine />
             {verdict !== null && (
               <>
                 {" · "}
@@ -144,6 +148,7 @@ function ToolLine({
           )}
         </div>
       </Fold>
+      <RowTime at={row.at} onHover />
     </div>
   );
 }
@@ -180,6 +185,7 @@ function BlockedLine({
           {repeat && <p>{AUTO_COPY.blockedRepeat}</p>}
         </div>
       </Fold>
+      <RowTime at={row.at} onHover />
     </div>
   );
 }
@@ -203,6 +209,7 @@ const RowView = memo(function RowView({
         <>
           {row.startsTask && <hr className="task-start" />}
           <div className="row user">
+            <RowTime at={row.at} />
             <div className="bubble">
               {row.spans.map((s) => s.text).join("")}
             </div>
@@ -224,6 +231,7 @@ const RowView = memo(function RowView({
             <MarkdownText text={row.text} onLink={store.openUrl} />
           </div>
           {copy && <CopyButton text={row.text} />}
+          <RowTime at={row.at} onHover />
         </div>
       );
     case "tool":
@@ -256,10 +264,12 @@ const RowView = memo(function RowView({
 // TC1: the finish summary as the model's closing message, in the text row's style.
 const Closing = memo(function Closing({
   text,
+  at,
   copy,
   store,
 }: {
   text: string;
+  at: string | undefined;
   copy: boolean;
   store: AppStore;
 }) {
@@ -269,6 +279,7 @@ const Closing = memo(function Closing({
         <MarkdownText text={text} onLink={store.openUrl} />
       </div>
       {copy && <CopyButton text={text} />}
+      <RowTime at={at} onHover />
     </div>
   );
 });
@@ -385,6 +396,7 @@ export function ChatRows({
     () => displayRows(rows ?? [], state === "running", openGroups, undos),
     [rows, state, openGroups, undos],
   );
+  const dates = useMemo(() => datesAbove(items), [items]);
   // TF2: opening or closing a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
   const toggleGroup = useCallback(
     (groupId: string) => {
@@ -411,7 +423,7 @@ export function ChatRows({
   const review = pendingReview(view);
   const waitingCard =
     revealReview === null
-      ? (liveAsk(view) ?? review)
+      ? firstWaiting(view)
       : review?.cardId === revealReview
         ? review
         : null;
@@ -618,6 +630,7 @@ export function ChatRows({
             if (shown === undefined) {
               return null;
             }
+            const date = dates.get(shown.key);
             let content: ReactElement;
             if (shown.kind === "toolGroup") {
               content = (
@@ -631,6 +644,7 @@ export function ChatRows({
               content = (
                 <Closing
                   text={shown.text}
+                  at={shown.at}
                   copy={!inRun.has(shown.rowId)}
                   store={store}
                 />
@@ -667,6 +681,7 @@ export function ChatRows({
                     : { transform: `translateY(${String(item.start)}px)` }
                 }
               >
+                {date !== undefined && <DateLine date={date} />}
                 {content}
               </div>
             );

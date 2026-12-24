@@ -27,7 +27,7 @@ use std::io::{BufWriter, Read as _, Write as _};
 use std::ops::ControlFlow;
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use regex::{Regex, RegexBuilder};
@@ -42,6 +42,7 @@ use svapna_policy::RuleSet;
 use svapna_store::{
     ChatId, GitLocatorInputs, ProjectId, Store, WorkspaceRecord, layout, locate_git,
 };
+use svapna_winsys::command::{JobCommand, Stdio as JobStdio};
 use svapna_winsys::fsinfo;
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 
@@ -1678,7 +1679,7 @@ impl TraceSpy {
 
 /// One git call the way `Git::run` makes it (job, piped output read on two threads, waited on its handle); wall ms.
 fn job_call(exe: &Path, cwd: &Path, args: &[&str], trace: Option<&Path>) -> f64 {
-    let mut cmd = Command::new(exe);
+    let mut cmd = JobCommand::new(exe);
     cmd.arg("--no-pager");
     for pair in OVERRIDES {
         cmd.arg("-c").arg(pair);
@@ -1688,11 +1689,10 @@ fn job_call(exe: &Path, cwd: &Path, args: &[&str], trace: Option<&Path>) -> f64 
     }
     cmd.args(args)
         .current_dir(cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdout(JobStdio::Piped)
+        .stderr(JobStdio::Piped);
     let t = Instant::now();
-    let (mut child, job) = spawn_in_job(&mut cmd).expect("spawn in job");
+    let (mut child, job) = spawn_in_job(&cmd).expect("spawn in job");
     let readers: Vec<_> = [
         child
             .stdout
@@ -1712,7 +1712,7 @@ fn job_call(exe: &Path, cwd: &Path, args: &[&str], trace: Option<&Path>) -> f64 
         })
     })
     .collect();
-    let waited = wait_for_exit(&mut child, Instant::now() + Duration::from_secs(30), never);
+    let waited = wait_for_exit(&child, Instant::now() + Duration::from_secs(30), never);
     drop(job);
     for h in readers {
         let _ = h.join();

@@ -201,7 +201,9 @@ fn shell_sources() -> Vec<(String, String)> {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "rs") {
                 let name = p.file_name().expect("name").to_string_lossy().into_owned();
-                if dir.ends_with("shell") || name == "launch.rs" {
+                if dir.ends_with("shell")
+                    || ["launch.rs", "create.rs", "command.rs"].contains(&name.as_str())
+                {
                     out.push((name, std::fs::read_to_string(&p).expect("read")));
                 }
             }

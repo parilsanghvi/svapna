@@ -1,6 +1,7 @@
 //! Output as it streams (O1 to O5): UTF-8 decoding, redaction, the log's bounded copy and the model's cleaned head and tail, never the whole output in memory.
 
 use aho_corasick::AhoCorasick;
+use svapna_protocol::GateOutput;
 
 use super::env::Redaction;
 use crate::tools::text::thousands;
@@ -24,6 +25,10 @@ pub const LOG_PART_BYTES: usize = 512 * 1024;
 
 /// What the model reads for empty output (O2).
 pub const NO_OUTPUT: &str = "(no output)";
+/// The most lines of a failing check's output its card shows (UI-2 GC4).
+const END_LINES: usize = 20;
+/// The most characters of those lines.
+const END_CHARS: usize = 2_000;
 
 /// How much of the stream the model copy's tail buffer keeps, so a carriage return can take back a line and still leave a full tail.
 const TAIL_KEEP_BYTES: usize = 2 * MODEL_PART_BYTES;
@@ -288,6 +293,8 @@ struct ModelCopy {
     line_bytes: usize,
     line_chars: usize,
     pending_cr: bool,
+    /// The kept text's end and where it stood, once only white space was left of the tail (UI-2 GC4).
+    before_blank: Option<(String, usize)>,
 }
 
 impl ModelCopy {
@@ -350,6 +357,15 @@ impl ModelCopy {
             while !self.tail.is_char_boundary(from) {
                 from += 1;
             }
+            if self.tail[from..].trim_end().is_empty() {
+                let text = self.tail.trim_end();
+                if !text.is_empty() {
+                    let stood = self.total_bytes + s.len() - (self.tail.len() - text.len());
+                    self.before_blank = Some((text.to_owned(), stood));
+                }
+            } else {
+                self.before_blank = None;
+            }
             self.tail.drain(..from);
         }
         self.total_bytes += s.len();
@@ -367,6 +383,12 @@ impl ModelCopy {
         let cut = self.line_bytes.min(self.tail.len());
         let keep = self.tail.len() - cut;
         self.tail.truncate(keep);
+        if let Some((text, stood)) = &mut self.before_blank
+            && *stood > start
+        {
+            text.truncate(text.len().saturating_sub(*stood - start));
+            *stood = start;
+        }
         self.total_bytes = start;
         self.total_chars -= self.line_chars;
         self.line_bytes = 0;
@@ -374,9 +396,9 @@ impl ModelCopy {
     }
 
     /// A check's copy: redacted once more before its own cut (O3 gate F2).
-    fn finish_check(self, list: &[Redaction]) -> String {
+    fn finish_check(self, list: &[Redaction]) -> (String, Option<GateOutput>) {
         if self.total_bytes == 0 {
-            return NO_OUTPUT.to_owned();
+            return (NO_OUTPUT.to_owned(), None);
         }
         let whole = self.prefix.len() == self.total_bytes;
         let prefix = redact_all(list, &self.prefix);
@@ -385,21 +407,26 @@ impl ModelCopy {
         } else {
             redact_all(list, &self.tail)
         };
+        let end = end_of(&tail, whole || self.tail.len() == self.total_bytes).or_else(|| {
+            let (text, stood) = self.before_blank.as_ref()?;
+            end_of(&redact_all(list, text), text.len() == *stood)
+        });
         let total = if whole {
             prefix.chars().count()
         } else {
             self.total_chars
         };
         if whole && total <= CHECK_MAX_CHARS {
-            return prefix;
+            return (prefix, end);
         }
         let (head_end, head_chars) = cut_front(&prefix, CHECK_PART_CHARS, usize::MAX);
         let (tail_start, tail_chars) = cut_back(&tail, CHECK_PART_CHARS, usize::MAX);
-        join_cut(
+        let model = join_cut(
             &prefix[..head_end],
             total.saturating_sub(head_chars).saturating_sub(tail_chars),
             &tail[tail_start..],
-        )
+        );
+        (model, end)
     }
 
     fn finish(self) -> String {
@@ -417,6 +444,24 @@ impl ModelCopy {
             .saturating_sub(tail_chars);
         join_cut(&self.prefix[..head_end], left_out, &self.tail[tail_start..])
     }
+}
+
+/// The last lines of a check's redacted output; `whole` is false when `tail` is itself only its end (UI-2 GC4).
+fn end_of(tail: &str, whole: bool) -> Option<GateOutput> {
+    let text = tail.trim_end();
+    if text.is_empty() {
+        return None;
+    }
+    let lines_from = text
+        .rmatch_indices('\n')
+        .nth(END_LINES - 1)
+        .map_or(0, |(i, _)| i + 1);
+    let (chars_from, _) = cut_back(&text[lines_from..], END_CHARS, usize::MAX);
+    let from = lines_from + chars_from;
+    Some(GateOutput {
+        text: text[from..].to_owned(),
+        cut: (from > 0 || !whole).then_some(true),
+    })
 }
 
 fn join_cut(head: &str, left_out: usize, tail: &str) -> String {
@@ -540,6 +585,8 @@ pub(crate) struct Copies {
     pub(crate) log: String,
     /// Whether invalid UTF-8 was replaced.
     pub(crate) lossy: bool,
+    /// A check's last lines for its card, `None` when it printed nothing visible or for any other command (UI-2 GC4).
+    pub(crate) end: Option<GateOutput>,
 }
 
 impl OutputSink {
@@ -579,16 +626,19 @@ impl OutputSink {
             model,
             log: self.log.finish(),
             lossy: self.decoder.lossy,
+            end: None,
         }
     }
 
     /// As [`OutputSink::finish`], with a check's shorter model copy (O3 gate F2).
     pub(crate) fn finish_check(mut self) -> Copies {
         self.drain();
+        let (model, end) = self.model.finish_check(&self.list);
         Copies {
-            model: self.model.finish_check(&self.list),
+            model,
             log: self.log.finish(),
             lossy: self.decoder.lossy,
+            end,
         }
     }
 

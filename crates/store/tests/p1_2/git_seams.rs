@@ -10,6 +10,7 @@ use svapna_store::{
     GitLocatorInputs, GitStatus, ProjectId, ProjectResolver, Resolution, git_candidates, locate_git,
 };
 
+use super::recorder_exe;
 use super::support::{
     Home, TempDir, powershell_out, read_str, real_git, repo, resolver, roots, s, write,
 };
@@ -41,12 +42,13 @@ impl Recorder {
             s(&real_git())
         );
         write(&dir.join("git.cmd"), script);
+        recorder_exe::beside(&dir.path);
         write(&dir.join("mode.txt"), mode);
         Self { dir }
     }
 
     fn exe(&self) -> PathBuf {
-        self.dir.join("git.cmd")
+        self.dir.join("git.exe")
     }
 
     fn log(&self) -> String {

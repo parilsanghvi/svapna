@@ -61,6 +61,7 @@ pub fn event_of_record(record: &Map<String, Value>) -> Option<ChatEvent> {
 pub fn event_of_record_owned(mut record: Map<String, Value>) -> Option<ChatEvent> {
     record.remove("v");
     record.remove("seq");
+    record.remove(svapna_store::STORED_AT_FIELD);
     let stored_only = stored_only_fields(
         record
             .get("type")
@@ -71,6 +72,15 @@ pub fn event_of_record_owned(mut record: Map<String, Value>) -> Option<ChatEvent
         record.remove(*field);
     }
     serde_json::from_value(Value::Object(record)).ok()
+}
+
+/// When the record was stored (UI-2 TM1); `None` in one from before that.
+#[must_use]
+pub fn stored_at_of_record(record: &Map<String, Value>) -> Option<String> {
+    record
+        .get(svapna_store::STORED_AT_FIELD)
+        .and_then(Value::as_str)
+        .map(str::to_owned)
 }
 
 /// The record's `seq`.
