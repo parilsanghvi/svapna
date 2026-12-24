@@ -6,7 +6,9 @@ Test agent, 7 Dec. Source: `docs/specs/tool-fold.md` (revision 2) on `claude/pro
 
 Paril's 7 Dec chat records (`<svapna home>\chats\01a24e2f-de91-7316-a9c9-524b4a1922f6\messages.jsonl`, 171 records) were read to derive TF-A1's fixture and counts; no file content or command text from them is in this document.
 
-Case ids are T-TF-01 to T-TF-36. "Pending Qn" points to the questions at the end.
+**24 Dec 2026: T-TF-37 to T-TF-42 for TC2's last sentences and P2.5 AO4, as amended that day**, written before the changed code was read. They stand with the other closing message cases.
+
+Case ids are T-TF-01 to T-TF-42. "Pending Qn" points to the questions at the end.
 
 ## Conventions
 
@@ -229,6 +231,50 @@ Order: the seven kind segments in the table's order joined with `, `; then `fail
 - Pre: [C].
 - Rows: a. text `I'll start by reading the files.`, tools, `finish_task` ok; b. a model message with text `Checking.` then `run_shell` then `finish_task` in the same message (prompt v4's shared final turn), where the text comes before the check; c. text only, then `finish_task` ok, with no other tool in the task (TC2's new wording).
 - Expected: a, b: the closing message shows (no text row follows the last non-finish tool row). c: no closing message (TC2).
+
+Shapes for T-TF-37 to 42. **ALONE**: a model message that holds only `finish_task { summary: "SUM" }`, ok, then `taskFinished` by the agent. **RESTART**: `messageEnded` with `interruptedByRestart`, `error` of that kind, `taskState stopped`, then `resumed` and the resume note (P1.5 R2, W3, W4). **PROVIDER**: the same with `transient`, and `resumed` with cause `providerError` (P1.6 I8). **USERSTOP**: `error` and `taskState stopped` with `userStopped`. All rows are in one task unless said.
+
+**T-TF-37 Text before a stop is not the answer**
+- Verifies: TC2.
+- Pre: [C]. The task changed 1 file, and each row ends with ALONE.
+- Rows: a. text, RESTART; b. text, PROVIDER; c. text, USERSTOP, the user's message `go on`; d. `edit_file`, text, RESTART; e. text, RESTART, text, RESTART; f. a whole answer (`messageEnded` with a normal end, then a tool-less next call that fails), PROVIDER; g. text, RESTART, a text of only spaces.
+- Expected: `SUM` is shown once, right above the divider. The earlier text stays where it was, once, and so do the stop row and the note.
+
+**T-TF-38 Text before the user's last message is not the answer**
+- Verifies: TC2.
+- Pre: [C]. The task changed 1 file, and each row ends with ALONE.
+- Rows: a. the text `Should it be blue?`, the user's message `yes`; b. a tool, that text, that message; c. text, a message, text, a second message.
+- Expected: `SUM` is shown once, right above the divider, and every text and message stays in its order.
+
+**T-TF-39 Text after both is the answer**
+- Verifies: TC2.
+- Pre: [C]. The task changed 1 file; `NEW` is a model text.
+- Rows: a. text, RESTART, `NEW`, ALONE; b. text, USERSTOP, a message, `NEW`, ALONE; c. text, a message, `NEW`, ALONE; d. text, PROVIDER, a tool, `NEW`, ALONE; e. text, RESTART, `NEW` and `finish_task` in one message; f. text, RESTART, `NEW`, a tool, ALONE.
+- Expected: a to e: no closing message; `NEW` is shown once and `SUM` nowhere outside the tool line. f: `SUM` is shown, since a tool line follows `NEW`.
+
+**T-TF-40 A note between the answer and the finish changes nothing**
+- Verifies: TC2.
+- Pre: [C]. The task changed 1 file. A text answer, then X, then ALONE.
+- Rows (X): a `reminder` note; a note with no kind; a `finish_task` with outcome `error`; a `retrying` event of the next call.
+- Expected: no closing message, as before the change.
+
+**T-TF-41 A task that changed nothing (P2.5 AO4)**
+- Verifies: P2.5 AO4, TC2.
+- Pre: [C]. 0 files, `noneRan`, no flags.
+
+| Order | Expect at the task's end |
+| --- | --- |
+| text, RESTART, ALONE | `SUM` and the folded line `Finished` |
+| text, a message, ALONE | the same |
+| text, USERSTOP, a message, closed by `harness` with no new text | the folded line `Finished`, never nothing |
+| text, RESTART, `NEW`, closed by `harness`; the same with ALONE | nothing |
+| text, a message, `NEW`, closed by `harness` | nothing |
+| an answer, a `reminder` note, ALONE | nothing |
+
+**T-TF-42 Other tasks, and live or replayed**
+- Verifies: TC2, TF-A5.
+- Pre: [C]. Rows: a. task 1: text, RESTART, ALONE; task 2: an answer, ALONE; b. task 1: an answer, ALONE; task 2: text, USERSTOP; c. T-TF-37 a and T-TF-39 a, pushed one event at a time and replayed in one batch.
+- Expected: a: `SUM` above task 1's divider only. b: no closing message for task 1, before and after task 2's stop. c: the same rows both ways.
 
 ## Rendering (TR)
 

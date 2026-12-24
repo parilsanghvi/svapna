@@ -704,6 +704,13 @@ export class AppStore {
       ),
       configAcks: {},
       onboardingDrafts: {},
+      // C21: a daemon that lost its last records lists an older seq, so nothing seen before the reconnect outranks the list.
+      modes: Object.fromEntries(
+        Object.entries(this.state.modes).map(([id, m]) => [
+          id,
+          { ...m, seq: -1 },
+        ]),
+      ),
     });
     void this.loadList(true);
     void this.checkKey();
@@ -803,7 +810,8 @@ export class AppStore {
       const modes = { ...this.state.modes };
       let modePending = { ...this.state.modePending };
       let autoSkip = { ...this.state.autoSkip };
-      for (const { info } of Object.values(sidebar)) {
+      // From the list itself: a note raises a sidebar entry's lastSeq but keeps the mode it had before.
+      for (const info of list.chats) {
         const known = modes[info.chatId];
         if (known === undefined || info.lastSeq >= known.seq) {
           if (known !== undefined && known.mode !== info.mode) {

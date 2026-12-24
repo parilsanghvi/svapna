@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// Tool folds and the closing message (tool-fold-tests.md T-TF-01 to 34, [CM] on the display-row builder and [C] against FR) and the handoff note in the window (task-boundary-context-tests.md T-CB-24).
-import { act, fireEvent } from "@testing-library/react";
+// Tool folds and the closing message (tool-fold-tests.md T-TF-01 to 34 and 37 to 42, [CM] on the display-row builder and [C] against FR) and the handoff note in the window (task-boundary-context-tests.md T-CB-24).
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
@@ -1084,6 +1084,287 @@ describe("TC: the closing message [CM]", () => {
   });
 });
 
+type StopKind = Extract<ChatEvent, { type: "error" }>["kind"];
+
+function cut(kind: StopKind, taskId = "t1"): ChatEvent[] {
+  return [
+    { type: "error", kind, message: `stopped: ${kind}` },
+    { type: "taskState", taskId, state: "stopped", reason: kind },
+  ];
+}
+
+const RESTART: ChatEvent[] = [
+  ...cut("interruptedByRestart"),
+  { type: "resumed", taskId: "t1" },
+  running(),
+  note(null, "[svapna harness note, not from the user] cut off"),
+];
+const PROVIDER: ChatEvent[] = [
+  ...cut("transient"),
+  { type: "resumed", taskId: "t1", cause: "providerError" },
+  running(),
+  note(null, "[svapna harness note, not from the user] provider"),
+];
+const USERSTOP = cut("userStopped");
+const EDIT = call("e", "edit_file", { path: "a" });
+
+function alone(files = 1, taskId = "t1", summary = "SUM"): ChatEvent[] {
+  return [
+    tc(`f-${taskId}`, "finish_task", { summary }),
+    { ...finished("agent", "done", taskId), filesChanged: files } as ChatEvent,
+    tr(`f-${taskId}`, "finish_task"),
+    { type: "taskState", taskId, state: "finished" },
+  ];
+}
+
+const byHarness = (): ChatEvent[] => [
+  { ...finished("harness"), filesChanged: 0 } as ChatEvent,
+  { type: "taskState", taskId: "t1", state: "finished" },
+];
+
+// The words of the chat in order; a stop, a note or a fold by its kind.
+function told(events: ChatEvent[]): string[] {
+  return displayRows(rowsOf(events), false, {}).map((d) => {
+    if (d.kind === "closing") {
+      return `closing ${d.text}`;
+    }
+    if (d.kind !== "row") {
+      return d.kind;
+    }
+    const r = d.row;
+    return r.kind === "text"
+      ? `text ${r.text}`
+      : r.kind === "user"
+        ? `user ${r.spans.map((x) => x.text).join("")}`
+        : r.kind;
+  });
+}
+
+const START: ChatEvent[] = [user(), running()];
+
+describe("TC2, AO4: only text after the last stop and the user's last message is the answer [CM]", () => {
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "a restart",
+      [txt("half"), ...RESTART],
+      ["text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "a provider error",
+      [txt("half"), ...PROVIDER],
+      ["text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "the user's Stop, then a message",
+      [txt("half"), ...USERSTOP, user("go on"), running()],
+      ["text half", "stop", "user go on", "toolGroup"],
+    ],
+    [
+      "a tool, then a restart",
+      [...EDIT, txt("half"), ...RESTART],
+      ["toolGroup", "text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "two restarts",
+      [txt("half"), ...RESTART, txt("again"), ...RESTART],
+      [
+        "text half",
+        "stop",
+        "note",
+        "note",
+        "text again",
+        "stop",
+        "note",
+        "note",
+        "toolGroup",
+      ],
+    ],
+    [
+      "a whole answer, then a provider error",
+      [
+        txt("whole"),
+        { type: "messageEnded", messageId: "m-whole", finishReason: "STOP" },
+        ...PROVIDER,
+      ],
+      ["text whole", "stop", "note", "note", "toolGroup"],
+    ],
+  ])("T-TF-37 text before %s: the summary shows", (_, events, rows) => {
+    const all = told([...START, ...events, ...alone()]);
+    const shown = all.map((r) => (r === "tool" ? "toolGroup" : r));
+    expect(shown).toEqual(["user go", ...rows, "closing SUM", "taskEnd"]);
+  });
+
+  test("T-TF-37 g blank text after a restart is no answer", () => {
+    const all = told([
+      ...START,
+      txt("half"),
+      ...RESTART,
+      txt(" \n "),
+      ...alone(),
+    ]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+  });
+
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "a question and its reply",
+      [txt("Blue?"), user("yes"), running()],
+      ["text Blue?", "user yes"],
+    ],
+    [
+      "a tool, a question and its reply",
+      [...EDIT, txt("Blue?"), user("yes"), running()],
+      ["text Blue?", "user yes"],
+    ],
+    [
+      "two questions and replies",
+      [
+        txt("Blue?"),
+        user("yes"),
+        running(),
+        txt("Dark?"),
+        user("no"),
+        running(),
+      ],
+      ["text Blue?", "user yes", "text Dark?", "user no"],
+    ],
+  ])("T-TF-38 %s: the summary shows", (_, events, words) => {
+    const all = told([...START, ...events, ...alone()]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+    expect(all.filter((r) => /^(text|user) /.test(r))).toEqual([
+      "user go",
+      ...words,
+    ]);
+    expect(all.filter((r) => r.startsWith("closing"))).toHaveLength(1);
+  });
+
+  test.each<[string, ChatEvent[]]>([
+    ["a restart", [txt("half"), ...RESTART, txt("NEW")]],
+    [
+      "the user's Stop and a message",
+      [txt("half"), ...USERSTOP, user("go on"), running(), txt("NEW")],
+    ],
+    ["a message", [txt("Blue?"), user("yes"), running(), txt("NEW")]],
+    [
+      "a provider error and a tool",
+      [txt("half"), ...PROVIDER, ...EDIT, txt("NEW")],
+    ],
+    [
+      "a restart, in finish_task's own message",
+      [
+        txt("half"),
+        ...RESTART,
+        { type: "textDelta", messageId: "m1", partIndex: 0, text: "NEW" },
+      ],
+    ],
+  ])("T-TF-39 new text after %s: the summary stays hidden", (_, events) => {
+    const all = told([...START, ...events, ...alone()]);
+    expect(all.filter((r) => r === "text NEW")).toHaveLength(1);
+    expect(all.join("|")).not.toContain("SUM");
+    expect(all.at(-1)).toBe("taskEnd");
+  });
+
+  test("T-TF-39 f a tool after the new text: the summary shows", () => {
+    const all = told([
+      ...START,
+      txt("half"),
+      ...RESTART,
+      txt("NEW"),
+      ...EDIT,
+      ...alone(),
+    ]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+  });
+
+  test.each<[string, ChatEvent[]]>([
+    ["a reminder", [note("reminder", "still open")]],
+    ["a note with no kind", [note(null, "a note")]],
+    [
+      "a finish_task that failed",
+      call("f0", "finish_task", { summary: "early" }, "error"),
+    ],
+    [
+      "a retry",
+      [{ type: "retrying", attempt: 1, waitSeconds: 5, reason: "transient" }],
+    ],
+  ])("T-TF-40 %s after the answer changes nothing", (_, between) => {
+    const all = told([...START, txt("whole"), ...between, ...alone()]);
+    expect(all.filter((r) => r.startsWith("closing"))).toEqual([]);
+    expect(all).toContain("text whole");
+    expect(all.at(-1)).toBe("taskEnd");
+  });
+
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "cut off, then finish_task alone",
+      [txt("half"), ...RESTART, ...alone(0)],
+      ["closing SUM", "taskEnd"],
+    ],
+    [
+      "a question, a reply, then finish_task alone",
+      [txt("Blue?"), user("yes"), running(), ...alone(0)],
+      ["closing SUM", "taskEnd"],
+    ],
+    [
+      "cut off, a message, closed by svapna",
+      [txt("half"), ...USERSTOP, user("go on"), running(), ...byHarness()],
+      ["taskEnd"],
+    ],
+    [
+      "cut off, then an answer, closed by svapna",
+      [txt("half"), ...RESTART, txt("NEW"), ...byHarness()],
+      [],
+    ],
+    [
+      "cut off, then an answer, then finish_task",
+      [txt("half"), ...RESTART, txt("NEW"), ...alone(0)],
+      [],
+    ],
+    [
+      "a reply, then an answer, closed by svapna",
+      [txt("Blue?"), user("yes"), running(), txt("NEW"), ...byHarness()],
+      [],
+    ],
+    [
+      "an answer, a reminder, then finish_task",
+      [txt("whole"), note("reminder", "still open"), ...alone(0)],
+      [],
+    ],
+  ])("T-TF-41 nothing changed: %s", (_, events, end) => {
+    const all = told([...START, ...events]);
+    expect(all.filter((r) => /^(closing |taskEnd)/.test(r))).toEqual(end);
+  });
+
+  test("T-TF-42 a, b another task's stop and answer don't count", () => {
+    const second: ChatEvent[] = [
+      user("next"),
+      running("t2"),
+      txt("whole"),
+      ...alone(1, "t2", "SUM 2"),
+    ];
+    const a = told([...START, txt("half"), ...RESTART, ...alone(), ...second]);
+    expect(a.filter((r) => /^(closing |taskEnd|user )/.test(r))).toEqual([
+      "user go",
+      "closing SUM",
+      "taskEnd",
+      "user next",
+      "taskEnd",
+    ]);
+    const first = [...START, txt("whole"), ...alone()];
+    const before = told(first);
+    const later = told([
+      ...first,
+      user("next"),
+      running("t2"),
+      txt("half"),
+      ...cut("userStopped", "t2"),
+    ]);
+    expect(before.join("|")).not.toContain("SUM");
+    expect(later.slice(0, before.length)).toEqual(before);
+    expect(later.join("|")).not.toContain("SUM");
+  });
+});
+
 describe("T-CB-24: the handoff note [CM]", () => {
   test("a handoff note adds no row; a kind the app doesn't know still shows", () => {
     const ra = raEvents("c1")
@@ -1371,6 +1652,22 @@ describe("TF2, TR3: the fold in the window [C]", () => {
     expect(document.querySelector(".rows img")).toBeNull();
     expect(shownText().split("Fixed").length - 1).toBe(1);
     expect(slots[3]?.querySelector(".row.model")).toBeNull();
+  });
+
+  test.each<[string, ChatEvent[], number]>([
+    ["cut off, then finish_task alone", [], 1],
+    ["cut off, then a new answer", [txt("NEW")], 0],
+  ])("T-TF-42 c live is replay: %s", async (_, more, shown) => {
+    const events = [...START, txt("half"), ...RESTART, ...more, ...alone()];
+    await chatWith(events);
+    const replayed = rowTexts();
+    expect(replayed.filter((r) => r === "SUM")).toHaveLength(shown);
+    cleanup();
+    const s = await chatWith([]);
+    for (const [i, e] of events.entries()) {
+      await push(s, [ev("c1", i + 1, e)]);
+    }
+    expect(rowTexts()).toEqual(replayed);
   });
 
   test("T-CB-24 a handoff note shows nothing; a later kind still shows and later events apply", async () => {

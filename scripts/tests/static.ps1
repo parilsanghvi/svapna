@@ -4540,21 +4540,25 @@ Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detac
     if ($dev -notmatch 'GetFullPath\(\$env:SVAPNA_HOME\)') { 'the serving check ignores SVAPNA_HOME' }
 }
 
-Test-Case 'T-P1.6-203' 'the e2e script writes only under the folders it creates; nothing names E:\svapna-test (F4, A20)' {
-    $e2e = Read-Text 'scripts/tests/p1.6-e2e.ps1'
-    if ($e2e -match '(?i)svapna-test') { 'p1.6-e2e.ps1 names svapna-test' }
+Test-Case 'T-P1.6-203' 'the e2e script and its helpers write only under the folders they create; nothing names E:\svapna-test (F4, A20)' {
+    $texts = [ordered]@{}
+    foreach ($name in @('p1.6-e2e.ps1', 'e2e-lib.ps1')) { $texts[$name] = Read-Text "scripts/tests/$name" }
+    $e2e = $texts.Values -join "`n"
     $reads = @('C:\\Windows\\win.ini')
-    foreach ($m in [regex]::Matches($e2e, '(?i)(?<![A-Za-z])[A-Z]:\\[^''"\s)]*')) {
-        if ($reads -notcontains $m.Value) { "absolute path literal: $($m.Value)" }
+    foreach ($name in $texts.Keys) {
+        if ($texts[$name] -match '(?i)svapna-test') { "$name names svapna-test" }
+        foreach ($m in [regex]::Matches($texts[$name], '(?i)(?<![A-Za-z])[A-Z]:\\[^''"\s)]*')) {
+            if ($reads -notcontains $m.Value) { "${name}: absolute path literal: $($m.Value)" }
+        }
+        if ($texts[$name] -match '[''"]\\\\[A-Za-z]') { "${name}: a UNC path literal" }
+        foreach ($line in ($texts[$name] -split "`n")) {
+            if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "${name}: writes outside the run: $($line.Trim())" }
+            if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "${name}: removes something other than the run base: $($line.Trim())" }
+        }
     }
-    if ($e2e -match '[''"]\\\\[A-Za-z]') { 'a UNC path literal' }
     if ($e2e -notmatch '\$base\s*=\s*Join-Path\s+\$script:tempRoot\b') { 'the run base is not under the temp root' }
     if ($e2e -notmatch '\$script:tempRoot\s*=\s*\[System\.IO\.Path\]::GetTempPath\(\)') { 'the temp root is not GetTempPath()' }
     if ($e2e -notmatch 'F\s*=\s*Join-Path\s+\$base\b') { 'the chat folder is not under the run base' }
-    foreach ($line in ($e2e -split "`n")) {
-        if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "writes outside the run: $($line.Trim())" }
-        if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "removes something other than the run base: $($line.Trim())" }
-    }
 }
 
 # --- Launcher (#64): the static cases of docs/specs/launcher-tests.md.
@@ -4810,25 +4814,39 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
     }
 }
 
-# L10, LC16: every script that launches the app sets both variables; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.
+# L10, LC16: every script that launches the app sets both variables, itself or through e2e-lib.ps1; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.
 $launcherKinds = [ordered]@{
     'dev-app.ps1' = 'app'; 'tests/window-test.ps1' = 'app'; 'tests/p1.6-e2e.ps1' = 'app'; 'tests/launcher-on-demand.ps1' = 'app'; 'tests/launcher-la2.ps1' = 'app'
+    'tests/e2e-lib.ps1' = 'app'; 'tests/end-look.ps1' = 'app'
     'tests/p1.1-on-demand.ps1' = 'daemon'; 'tests/p1.6-dev-app.ps1' = 'daemon'
     'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'; 'tests/ui-shots.ps1' = 'none'; 'tests/ci-modes-harness.ps1' = 'none'
 }
 Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
     $scripts = Join-Path $root 'scripts'
+    $starts = 'Start-Process|tauri dev|ProcessStartInfo'
+    $lib = Read-Text 'scripts/tests/e2e-lib.ps1'
     foreach ($f in @(Get-ChildItem -LiteralPath $scripts -Filter '*.ps1' -Recurse -File)) {
         $rel = $f.FullName.Substring($scripts.Length + 1).Replace('\', '/')
         if ($rel.StartsWith('node_modules/')) { continue }
         $t = [System.IO.File]::ReadAllText($f.FullName)
-        if ($t -notmatch 'Start-Process|tauri dev|ProcessStartInfo') { continue }
+        if ($t -notmatch "$starts|e2e-lib\.ps1|\bStart-Run\b") { continue }
         if (-not $launcherKinds.Contains($rel)) { "scripts/$rel starts processes but is not classified in T-L-36 (app, daemon or none)"; continue }
         $kind = $launcherKinds[$rel]
+        # A script that starts nothing itself launches through Start-Run, so the library's folders are the ones that count.
+        if ($kind -ne 'none' -and $t -notmatch $starts -and $t -match '(?m)^\. \(Join-Path \$PSScriptRoot ''e2e-lib\.ps1''\)\s*$') {
+            if ($t -match '(SVAPNA_HOME|SVAPNA_TEST_CLONES|WEBVIEW2_USER_DATA_FOLDER)\s*=') { "scripts/$rel launches through e2e-lib.ps1 but sets $($Matches[1]) itself" }
+            $t = $lib
+        }
         if ($kind -ne 'none' -and $t -notmatch 'SVAPNA_HOME\s*=') { "scripts/$rel launches the $kind without setting SVAPNA_HOME" }
         if ($kind -eq 'app' -and $t -notmatch 'WEBVIEW2_USER_DATA_FOLDER\s*=') { "scripts/$rel launches the app without setting WEBVIEW2_USER_DATA_FOLDER" }
     }
     foreach ($rel in $launcherKinds.Keys) { if (-not (Test-Path -LiteralPath (Join-Path $scripts $rel))) { "scripts/$rel is classified but missing" } }
+    $libStart = $lib.IndexOf('Start-Process')
+    foreach ($set in @('$env:SVAPNA_HOME = $Run.H', '$env:SVAPNA_TEST_CLONES = Join-Path $Run.Base ', '$env:WEBVIEW2_USER_DATA_FOLDER = $Run.W')) {
+        $i = $lib.IndexOf($set)
+        if ($i -lt 0 -or $libStart -lt $i) { "e2e-lib.ps1 does not run '$set' before it starts a process" }
+    }
+    foreach ($dir in @("H = Join-Path `$base 'home'", "W = Join-Path `$base 'webview'")) { if (-not $lib.Contains($dir)) { "e2e-lib.ps1's run folder lacks: $dir" } }
     $w = Read-Text 'scripts/tests/window-test.ps1'
     $iHome = $w.IndexOf('$env:SVAPNA_HOME = Join-Path $runDir')
     $iWv = $w.IndexOf('$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $runDir')
