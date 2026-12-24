@@ -4549,21 +4549,25 @@ Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detac
     if ($dev -notmatch 'GetFullPath\(\$env:SVAPNA_HOME\)') { 'the serving check ignores SVAPNA_HOME' }
 }
 
-Test-Case 'T-P1.6-203' 'the e2e script writes only under the folders it creates; nothing names E:\svapna-test (F4, A20)' {
-    $e2e = Read-Text 'scripts/tests/p1.6-e2e.ps1'
-    if ($e2e -match '(?i)svapna-test') { 'p1.6-e2e.ps1 names svapna-test' }
+Test-Case 'T-P1.6-203' 'the e2e script and its helpers write only under the folders they create; nothing names E:\svapna-test (F4, A20)' {
+    $texts = [ordered]@{}
+    foreach ($name in @('p1.6-e2e.ps1', 'e2e-lib.ps1')) { $texts[$name] = Read-Text "scripts/tests/$name" }
+    $e2e = $texts.Values -join "`n"
     $reads = @('C:\\Windows\\win.ini')
-    foreach ($m in [regex]::Matches($e2e, '(?i)(?<![A-Za-z])[A-Z]:\\[^''"\s)]*')) {
-        if ($reads -notcontains $m.Value) { "absolute path literal: $($m.Value)" }
+    foreach ($name in $texts.Keys) {
+        if ($texts[$name] -match '(?i)svapna-test') { "$name names svapna-test" }
+        foreach ($m in [regex]::Matches($texts[$name], '(?i)(?<![A-Za-z])[A-Z]:\\[^''"\s)]*')) {
+            if ($reads -notcontains $m.Value) { "${name}: absolute path literal: $($m.Value)" }
+        }
+        if ($texts[$name] -match '[''"]\\\\[A-Za-z]') { "${name}: a UNC path literal" }
+        foreach ($line in ($texts[$name] -split "`n")) {
+            if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "${name}: writes outside the run: $($line.Trim())" }
+            if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "${name}: removes something other than the run base: $($line.Trim())" }
+        }
     }
-    if ($e2e -match '[''"]\\\\[A-Za-z]') { 'a UNC path literal' }
     if ($e2e -notmatch '\$base\s*=\s*Join-Path\s+\$script:tempRoot\b') { 'the run base is not under the temp root' }
     if ($e2e -notmatch '\$script:tempRoot\s*=\s*\[System\.IO\.Path\]::GetTempPath\(\)') { 'the temp root is not GetTempPath()' }
     if ($e2e -notmatch 'F\s*=\s*Join-Path\s+\$base\b') { 'the chat folder is not under the run base' }
-    foreach ($line in ($e2e -split "`n")) {
-        if ($line -match 'WriteAllText\(|New-Item\b|Copy-Item\b|Set-Content\b|Add-Content\b|Out-File\b|Move-Item\b' -and $line -notmatch '\$run\.') { "writes outside the run: $($line.Trim())" }
-        if ($line -match 'Remove-Item\b' -and $line -notmatch '\$Run\.Base\b') { "removes something other than the run base: $($line.Trim())" }
-    }
 }
 
 # --- Launcher (#64): the static cases of docs/specs/launcher-tests.md.

@@ -143,7 +143,10 @@ fn scripted() -> ! {
             log: home.join("standin-requests.log"),
             control: home.join("control"),
         };
-        let daemon = TestDaemon::start(
+        // End look EL4: copies outside the data folder, as in the real app, or the read tools refuse them.
+        let clones =
+            std::env::var_os("SVAPNA_TEST_CLONES").map_or_else(|| home.join("svwt"), PathBuf::from);
+        let daemon = TestDaemon::start_with_clones(
             &home,
             TestParts {
                 keys: Arc::new(keys),
@@ -154,6 +157,8 @@ fn scripted() -> ! {
                 resume_gate: None,
                 tool_hook: None,
             },
+            None,
+            clones,
         )
         .expect("start");
         while daemon.is_running() {

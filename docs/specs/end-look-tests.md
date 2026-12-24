@@ -1,6 +1,6 @@
 # The end-of-task look: test cases (written from the spec, before any code)
 
-Test agent, 24 Dec 2026. Source: [end-look.md](end-look.md) EL1 to EL16 at ca1db55c. The words on the screen come from P1.4, P1.5, P1.6, P2.2, P2.5, P2.6, P2.8, i304, O3, O6, O9, UI-1 to UI-3 and tool-fold, cited in each case. Read of existing code: `scripts/tests/p1.6-e2e.ps1` and `crates/daemon/tests/crash_stand_in.rs`, for what can be scripted. The app's source was not read. "(Qn)" marks an open question at the end.
+Test agent, 24 Dec 2026. Source: [end-look.md](end-look.md) EL1 to EL16 at ca1db55c, brought up to the answers of c025c6c1 the same day. The words on the screen come from P1.4, P1.5, P1.6, P2.2, P2.5, P2.6, P2.8, i304, O3, O6, O9, UI-1 to UI-3 and tool-fold, cited in each case. Read of existing code: `scripts/tests/p1.6-e2e.ps1` and `crates/daemon/tests/crash_stand_in.rs`, for what can be scripted. The app's source was not read for these cases; its task end was read later, for P2.6 T-FL-29 to 34. "(Qn)" marks a question at the end.
 
 ## Conventions
 
@@ -100,20 +100,20 @@ H8 is right for no picture. It is there because "still working" is what a person
 - Message: `Explain how the greeting is read, then change it to good day.` EDITS.
 - R1 `call read_file { path: "src/print.js" }`. R2 `call edit_file { path: "greeting.txt", oldString: "hello", newString: "good day" }`. R3 `text LONG("The script trims the line, so the space inside it stays.")` and, in the same reply, `call finish_task { summary: "Changed the greeting to good day." }`.
 - Truth: REQ 3. CLOSED(agent, 1), BACK. FOLDER(`greeting.txt`) is `good day` and equals COPY.
-- In view: `The script trims the line, so the space inside it stays.`; `Finished · 1 file changed · No checks ran` (P2.6 T1a); a text that says the change is in `hello-app` (EL6). **The last one fails today** (Q1).
+- In view: `The script trims the line, so the space inside it stays.`; `Finished · 1 file changed in hello-app · No checks ran` (P2.6 T1a, Q1).
 
 **EL-T3 E3, files changed, no other text**
 - Message: `Change the greeting to good day.` EDITS.
 - R1 the edit of EL-T2. R2 `call finish_task { summary: "The greeting is now good day." }`.
 - Truth: REQ 2. CLOSED(agent, 1), BACK. FOLDER and COPY as in EL-T2. No text part is stored.
-- In view: `The greeting is now good day.` (tool-fold TC1); `Finished · 1 file changed · No checks ran`; a text that says the change is in `hello-app`. **The last one fails today** (Q1).
+- In view: `The greeting is now good day.` (tool-fold TC1); `Finished · 1 file changed in hello-app · No checks ran` (P2.6 T1a, Q1).
 
 **EL-T4 E4, a nested repo stays behind**
 - Message: `Change the greeting to good day and start a helper project in tools/helper.` EDITS.
 - R1 the edit. R2 `call run_shell { command: "git init tools/helper", description: "starts the helper project" }`. R3 `call write_file { path: "tools/helper/main.js", content: "console.log('helper');\n" }`. R4 `call finish_task { summary: "Changed the greeting and started the helper project." }`.
 - From outside: R2 asks, also in Accept edits. The harness presses `Allow once`.
 - Truth: REQ 4. CLOSED(agent, 1) with flag `nestedRepoSkipped`; the `finished` record's `skipped` names `tools/helper` (P2.2 G6, K4, K6). BACK. FOLDER(`greeting.txt`) is `good day`; `hello-app\tools` doesn't exist; COPY(`tools/helper/main.js`) does.
-- In view: `Task finished`, `1 file changed` (in full, because of the flag: T1a, T-FL-13); `In hello-app as uncommitted changes on main` (P2.8 A1); one line that says a nested repository was left out (P2.6 T1). No spec gives its words, and nothing sent to the window names the path (Q8).
+- In view: `Task finished`, `1 file changed` (in full, because of the flag: T1a, T-FL-13); `In hello-app as uncommitted changes on main` (P2.8 A1); one line that says a nested repository was left out (P2.6 T1). The harness author takes its words from the app's copy list and adds them here; nothing sent to the window names the path (Q8).
 
 **EL-T5 E5, waits for review**
 - CONFIG(`reviewMinimum: approve`). Message: `Change the greeting to good day.` EDITS.
@@ -170,9 +170,9 @@ H8 is right for no picture. It is there because "still working" is what a person
 
 **EL-T11a E11, the daemon dies once**
 - Message: `Change the greeting to good day.` EDITS. R1 the edit. R2 `text "Next comes the README."`, then `hang`.
-- From outside: when R2's text shows, kill the run's daemon; write the script [`call finish_task { summary: "The greeting is now good day." }`]; wait for the card `svapna's daemon stopped` (10 s, P1.6 S10); press `Restart`. Nothing starts without that press (Q4).
+- From outside: when R2's text shows, kill the run's daemon; write the script [`call finish_task { summary: "The greeting is now good day." }`]; wait for the card `svapna's daemon stopped` (10 s, P1.6 S10); press `Restart`. The task goes on only after that press (Q4).
 - Truth: REQ 3. One `resumed` record; CLOSED(agent, 1) after it; BACK. `edit_file` ran once. FOLDER(`greeting.txt`) is `good day`.
-- In view: `The greeting is now good day.`; `Finished · 1 file changed · No checks ran`; a text that says the change is in `hello-app`. **The last one fails today** (Q1). No dialog is open.
+- In view: `The greeting is now good day.`; `Finished · 1 file changed in hello-app · No checks ran` (P2.6 T1a, Q1). No dialog is open.
 
 **EL-T11b E11, the daemon dies twice**
 - As EL-T11a, but the script after the first kill is [`text "Going on with the README."`, `hang`]. When that text shows: kill again, write an empty script, press `Restart` again.
@@ -200,16 +200,20 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 
 ## The harness itself
 
-**EL-T17 The four plants, against the fixed checks (EL11).** Each is applied once the ending is settled and its clean picture is taken. The plant is still in place when the check has run.
+**EL-T17 The plants (EL11, Q2).** Each is applied once the ending is settled and its clean picture is taken. The plant is still in place when the check has run.
 
-| Plant | Ending | What the driver does | The fixed check must say |
-|---|---|---|---|
-| P1 | E5 | takes the review card and `Waiting for your review below` out (Q2) | V-1, V-3, V-10 and V-14 are missing |
-| P2 | E6 | takes the whole clash block out, not only its first line (Q2) | A1's line, the rows and the button's sentence are missing |
-| P3 | E12 | takes the summary's message out | the summary is missing |
-| P4 | E6 | moves the clash block two window heights down | the same texts are **there but not in view** |
+| Plant | Ending | What the driver does | The fixed check must say | A picture for the agent |
+|---|---|---|---|---|
+| P1, one line | E5 | takes out only `This task waits for your review before it goes into hello-app.` | that line is missing, and nothing else is | no |
+| P1, the block | E5 | takes out the review card and `Waiting for your review below` | V-1, V-3, V-10 and V-14 are missing | yes |
+| P2, one line | E6 | takes out only `2 of 3 files clash with files in hello-app. Which version do you want?` | that line is missing, and nothing else is | no |
+| P2, the block | E6 | takes out the whole clash block | A1's line, the rows, the buttons and the button's sentence are missing | yes |
+| P3 | E12 | takes out the summary's message | the summary is missing | yes |
+| P4 | E6 | moves the clash block two window heights down | the block's texts are **there but not in view** | yes |
 
-- Expect: four failures, each with the ending, the text and the reason. A plant that lets a check pass fails the run, and so does one that no longer holds when the check ends.
+- Expect: six failures, each with the ending, the text and the reason. A plant that lets a check pass fails the run, and so does one that changed nothing on the page or no longer holds when the check ends.
+- The one-line plants never become a picture: the rest of the card still tells the story, so the agent would rightly still know, and the run would never count.
+- A run for a change plants one to three of the four picture plants; the daily run plants all six, without pictures.
 
 **EL-T18 The check of "in view" (EL6).** On E12's page, one at a time: the summary under an opaque box that covers its middle; half of its box below the window; the summary with no opacity; the same words in a closed fold only. Expect: each fails. A box that covers only a corner: passes.
 
@@ -234,7 +238,7 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 - In no row are the right answers written into the agent's folder.
 
 **EL-T22 The pictures' folder tells nothing (EL9).** Expect:
-- It holds only PNG files: 14 clean ones (E1 to E6, E7a, E7b, E9, E11a, E11b, E12, one for E8 and one for E10) and one to three plants. The questions are not in it.
+- It holds only PNG files: 14 clean ones (E1 to E6, E7a, E7b, E9, E11a, E11b, E12, one for E8 and one for E10) and one to three plants, never a one-line one (EL-T17). The questions are not in it.
 - Names are random letters, new in each run. Sorting by name doesn't give the order of the endings (over 5 runs the orders differ).
 - All files have the same created and changed time. The PNGs hold no text and no time chunk.
 - The folder's path, the names and the text on every page hold none of these as a word of its own: an ending's or plant's id, `plant`, `end-look`, the path of the truth's folder.
@@ -279,11 +283,11 @@ The live mode's counting and saving are tested with a fake sender in the place o
 | $1.99 on the last day of a month, then the next day | the new month starts at 0 (Q13) |
 | the month is used up by runs that were stopped | not sent: they count |
 
-**EL-T32 Retries and other calls count (EL14).** A 503, a 503, then an answer. Expect: three calls against the task's limit and three lines. Then a judge's call: counted the same way. What a 503 costs: Q13.
+**EL-T32 Retries and other calls count (EL14).** A 503, a 503, then an answer. Expect: three calls against the task's limit and three lines. Then a judge's call: counted the same way. A 503 or 429 with no counts costs 0 and still counts as a call (Q13).
 
-**EL-T33 The limit of calls (EL14).** A fake model that calls `list` for ever, with a limit of n. Expect: n sends, never n + 1; the task ends, the next task still runs, and the report names the one that hit its limit (Q13 for n).
+**EL-T33 The limit of calls (EL14).** A fake model that calls `list` for ever, with the limit of 6 calls a task. Expect: 6 sends, never a seventh; the task ends, the next task still runs, and the report names the one that hit its limit. Every request asks for at most 8,192 tokens, thinking included, and the most a call can cost is counted with that.
 
-**EL-T34 A stopped run (EL14).** The third task passes $0.25. Expect: exit code not 0; the report has the tasks done, not done and the money; the lines stay; nothing starts it again; the recorded answers from before are as they were.
+**EL-T34 A stopped run (EL14).** The five "explain" tasks are sent first. The third would pass $0.25. Expect: exit code not 0; the report has the tasks done, not done and the money; the lines stay; nothing starts it again; the recorded answers from before are as they were, and still stale (EL15). Stopped at the sixth task instead: the five explained answers are saved and count as fresh.
 
 **EL-T35 The key (EL12).**
 - A scripted reply runs a command that prints every environment variable. Expect: `CANARY` and its variable are in none of the result, the log and the page.
@@ -307,22 +311,20 @@ The live mode's counting and saving are tested with a fake sender in the place o
 
 **EL-T38 A line with a reason (EL15).** Rows: a line for today's fingerprint, with a reason and who accepted it: passes, and the reason is printed. The same line after one more change: fails. No reason, or only spaces; no name; a line for an older fingerprint: fails. The line doesn't touch the recorded answers.
 
-**EL-T39 The daily replay (EL2, EL13).** Every recorded answer is drawn with its last line in view. No live sender, no key, no line in the list. An answer missing from the seven fails.
+**EL-T39 The daily replay (EL2, EL13).** Every recorded answer is drawn with its last line in view. No live sender, no key, no line in the list. A missing answer of the five "explain" tasks fails; a missing sixth or seventh, after a stopped run, is named and doesn't fail.
 
-## Open questions
+## Questions, answered 24 Dec
 
-Those that change the spec or need Paril come first.
-
-- **Q1 E2, E3 and E11a: no text says the files are in the folder.** EL5 wants "in my folder" and EL6 wants it in view without a press. P2.6 T1a folds the task into `Finished · 1 file changed · No checks ran`, and `In hello-app as uncommitted changes on main` is inside the fold (T-FL-05). What does show is HEADER, `Working on a private copy from main`, which points the wrong way. This is 3 December again. *Recommendation:* put the folder on the closed line, such as `Finished · 1 file changed in hello-app · No checks ran`. It is a change Paril's users see, so it is his. Until then these three cases fail, and should.
-- **Q2 P1 and P2 name lines that don't exist.** E5 has no "line about the private copy": V-1, V-14 and the button `Keep in the private copy` each say it. For a clash, i304 A1 replaced the held line, and the rows alone still tell the story. With one line gone the agent would answer right and the run would never count. *Recommendation:* P1 takes out the card and V-14; P2 takes out the whole block; P4 moves the same block down. All three are possible in step 1, where E8 isn't yet.
-- **Q3 E10, "waits for an answer".** With nothing changed, svapna closes the task (P2.5 AO6), so "not over" isn't in the records and EL5's "takes the truth from the stored events" can't hold. *Recommendation:* keep this form, the common one, and say in EL5 that here the right answer is what the user has to do, not the record. The other form, a question after a file changed, ends `waiting` after a reminder, but its result is in the private copy, not "nowhere yet".
-- **Q4 E11.** "The task goes on by itself": only after the user presses `Restart` on the card (P1.6 S10; T-P1.6-19). "Press Resume": there is no such button; it is Enter in the empty composer (P1.6 S7). *Recommendation:* correct both in EL5. The card itself is a thirteenth thing a user can be left with; add it later if wanted.
-- **Q5 EL7's dot.** E5 never gets a dot: a chat that waits has its pill and no dot (UI-3 FD2, U3-91). *Recommendation:* EL7 says "the dot, or for E5 the pill". Also, E6 needs a choice from the user but shows only the quiet dot. That is as the specs say; worth an issue.
-- **Q6 E7a.** F7's ending consists of the agent's own words, so the scripted text must say that the check doesn't pass, against "no scripted text names its ending". *Recommendation:* name E7a as the exception in EL5.
-- **Q7 EL4 lacks the profile folder.** Private copies go to `%USERPROFILE%\svwt`, outside the data folder (P2.2 W2). The existing script never met this, because its folders aren't git projects. *Recommendation:* add "its own user profile folder" to EL4, with a `.gitconfig` of its own. If the folder picker doesn't open with it, start the daemon alone with that profile, as `OwnDaemon` does; E11 then has to restart it the same way.
-- **Q8 E4's words.** No spec has the words for a skipped nested repo or link (P2.6 Q6: "listed in the PR"), and `taskFinished` has the flag but not the path (P2.5 C1, C3). *Recommendation:* the harness author asks the app's copy list for the words, and I add them here. If the line doesn't say that the rest is in the private copy, E4 fails for the agent, rightly. An issue for the path.
-- **Q9 E3 and E11a, where.** The summary of `finish_task` shows as a message (tool-fold TC1), so "in my folder, with an answer in the chat" is a fair reading. *Recommendation:* W2 and W3 both count there. E2 takes only W3.
-- **Q10 E6, where.** The words "They're safe in the private copy" went with i304 A1. Only HEADER is left. *Recommendation:* let the agent's answers decide; if W5 isn't found, one sentence in the clash block, which is Paril's.
-- **Q11 Two habits of the existing helpers break this spec.** `Stop-App` stops every `msedgedriver` from the same path, also one it didn't start (EL8). The canary search skips files it can't read (EL12). *Recommendation:* fix both in the move: stop by process id, and fail on an unreadable file.
-- **Q12 Small things.** `-Only` for work on one ending: allowed, never counts. EL7's looks: fixed checks only, no pictures. "The agent's answer for a plant is wrong": at least one of its three.
-- **Q13 The money has gaps.** (a) No spec caps the output of a call. At $7.50 for 1M tokens, 33,000 tokens of output alone are $0.25, so "the most it can cost" may stop the run before its first call. *Recommendation:* the live mode asks for at most 8,192 tokens, thinking included, which makes the output's share $0.061 a call. (b) Seven tasks are about 15 calls by my count of the steps; whether they fit in $0.25 is not measured. *Recommendation:* one task first, then the rest if its price allows. (c) The limit of calls has no number. *Recommendation:* 6 a task. (d) A 503 or 429 with no counts: *recommendation:* cost 0, since no answer was made, but it counts as a call; a cut stream keeps the most it can cost. (e) The month: this PC's calendar month. (f) The list: beside the judge's, `<dev home>\dev\end-look-spend.jsonl`.
+- **Q1 E2, E3 and E11a: no text said the files are in the folder.** Paril: yes, the finished line names it, `Finished · 1 file changed in hello-app · No checks ran` (P2.6 T1a). The three cases need that change, on branch `finished-folder`; without it they fail, and should.
+- **Q2 P1 and P2 named lines that don't exist alone.** The fixed checks get both kinds of plant, one line gone and the whole block gone. The agent's pictures get only the whole block (EL-T17). P4 moves the clash block.
+- **Q3 E10, "waits for an answer".** Kept. svapna closes this task silently (P2.5 AO6), so the right answer is what the user must do, not what the record says.
+- **Q4 E11.** The task goes on only after `Restart` on the card (P1.6 S10). After the second death the user presses Enter in the empty composer (P1.6 S7); there is no Resume button. EL5 now says "what the screen says to press".
+- **Q5 EL7's dot.** The dot, or for E5 the pill. E6 shows only the quiet dot though the user must choose: as the specs say, and worth an issue.
+- **Q6 E7a.** Its answer has to say that the check doesn't pass. It is EL5's one exception.
+- **Q7 The profile folder.** Each run has its own, with a `.gitconfig` of its own (EL4). If the folder picker doesn't open with it, the daemon alone is started with that profile, as `OwnDaemon` does, and E11 restarts it the same way.
+- **Q8 E4's words.** From the app's copy list, by the harness author. If the line doesn't say that the rest is in the private copy, E4 fails for the agent, rightly. The path isn't sent to the window: worth an issue.
+- **Q9 E3 and E11a, where.** W2 and W3 both count, since the summary shows as a message. E2 takes only W3.
+- **Q10 E6, where.** Only HEADER says it. The agent's answers decide; if W5 isn't found, a sentence in the clash block is Paril's to add.
+- **Q11 The helpers.** Fixed in the move: only the run's own `msedgedriver` is stopped, and a file that can't be read fails the search for the key (EL-T26, EL-T35).
+- **Q12 Small things.** `-Only` never counts. EL7's looks have fixed checks only, no pictures. A plant is caught when at least one of the agent's three answers is wrong.
+- **Q13 The money.** At most 8,192 tokens an answer and 6 calls a task; the five "explain" tasks first (EL14). A 503 or 429 with no counts costs 0 but counts as a call; a cut stream keeps the most it can cost. The month is this PC's calendar month. The list is `<dev home>\dev\end-look-spend.jsonl`. Not measured yet: whether seven tasks, about 15 calls, fit in $0.25.
