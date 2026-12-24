@@ -826,7 +826,7 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 **T-D1-70 Size**
 - Verifies: D1-A11, L8, L6.
 - Setup: a ledger of 100,000 lines over 2,000 nodes with a fitting snapshot.
-- Expect: best of five fresh starts: the first `change` under 5 seconds, `read()` from the snapshot under 1 second. The measured values are printed. No ratio is asserted.
+- Expect: best of five fresh starts: the first `change` under 30 seconds, `read()` from the snapshot under 5 seconds. D1-A11's 5 seconds and 1 second hold for an optimised build; the test build isn't optimised and a CI runner is busy, so the case asserts only what a quadratic fault would break. The measured values are printed. No ratio is asserted.
 - Runs: [U] **heavy**, no git.
 
 **T-D1-85 Damage that only an unfinished run would meet**

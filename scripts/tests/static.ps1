@@ -146,7 +146,7 @@ Test-Case 'T-P1.0-03' 'workspace members, names, publish, targets' {
     $extra = @($dirs | Where-Object { $expected -notcontains $_ })
     if ($missing.Count) { "missing members: $($missing -join ', ')" }
     if ($extra.Count) { "unexpected members: $($extra -join ', ')" }
-    if (@($meta.workspace_members).Count -ne 12) { "expected 12 workspace members, got $(@($meta.workspace_members).Count)" }
+    if (@($meta.workspace_members).Count -ne 13) { "expected 13 workspace members, got $(@($meta.workspace_members).Count)" }
     foreach ($p in $meta.packages) {
         $dir = (Split-Path (Get-RelPath $p.manifest_path) -Parent).Replace('\', '/')
         if ($p.name -notlike 'svapna-*') { "$($p.name): name lacks the svapna- prefix" }
