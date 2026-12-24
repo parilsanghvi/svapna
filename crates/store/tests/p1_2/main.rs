@@ -20,4 +20,5 @@ mod perf_probe;
 mod perf_stream;
 mod projects;
 mod sidebar;
+mod ui2;
 mod usage;

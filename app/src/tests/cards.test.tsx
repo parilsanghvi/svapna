@@ -1704,7 +1704,7 @@ describe("P7: waiting on you and Ctrl+J", () => {
     const s = await setup((fr) => {
       fr.chats = [
         info("c1"),
-        info("c2", { pendingAsk: true, lastSeq: 8, folder: "C:\\work\\two" }),
+        info("c2", { pendingAsk: true, lastSeq: 8, title: "two" }),
         info("c3", { state: "idle" }),
       ];
     });

@@ -6,6 +6,10 @@ import type { KeptReason } from "./KeptReason";
  */
 export type ChatDeleteResult = { 
 /**
+ * True when this call removed the chat (UI-2 UC3).
+ */
+deleted: boolean, 
+/**
  * True when the chat's clone was deleted, or will be at the next daemon start (X3).
  */
 cloneDeleted: boolean, 

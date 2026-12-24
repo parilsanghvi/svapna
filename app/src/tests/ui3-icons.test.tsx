@@ -205,7 +205,12 @@ describe("U3-37 the signs that go, and the ones that stay (IC1)", () => {
 
   test("the user's own signs stay, in every place they can stand", async () => {
     const folder = `C:\\work\\a${SIGNS}`;
-    const mine = { folder, projectPath: folder, pendingAsk: true };
+    const mine = {
+      folder,
+      projectPath: folder,
+      pendingAsk: true,
+      title: null,
+    };
     const s = await openC3(
       [
         {

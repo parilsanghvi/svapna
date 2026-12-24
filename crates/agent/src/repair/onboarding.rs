@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 
 use serde_json::{Map, Value};
 use svapna_protocol::{ChatEvent, ProjectConfigProposal, StopReason, WorkspaceState};
-use svapna_store::{ChatId, ChatState, Store, StoreError, rfc3339_utc};
+use svapna_store::{Appended, ChatId, ChatState, Store, StoreError, rfc3339_utc};
 
 use super::{RESTART_COPY, RepairSettings, Repairer, Target, repair, state_of};
 use crate::run::onboarding::{NOT_RUN_LAST_CALL, NOT_RUN_PROPOSED, close_records};
@@ -19,7 +19,7 @@ pub fn repair_onboarding(
     chat: &ChatId,
     tail: &mut Tail,
     settings: &RepairSettings,
-) -> Result<(Vec<(u64, ChatEvent)>, ChatState), StoreError> {
+) -> Result<(Vec<(Appended, ChatEvent)>, ChatState), StoreError> {
     if store.read_tasks(chat)?.is_empty() {
         return never_started(store, chat, tail);
     }
@@ -48,7 +48,7 @@ fn never_started(
     store: &Store,
     chat: &ChatId,
     tail: &mut Tail,
-) -> Result<(Vec<(u64, ChatEvent)>, ChatState), StoreError> {
+) -> Result<(Vec<(Appended, ChatEvent)>, ChatState), StoreError> {
     let unusable = store.read_workspace(chat)?.is_some_and(|r| {
         matches!(
             r.state,
@@ -105,7 +105,7 @@ fn close_proposed(
     chat: &ChatId,
     tail: &mut Tail,
     proposal: Proposed,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     let task_id = tail.task_id.clone().unwrap_or_default();
     let mut r = Repairer {
         store,
@@ -138,8 +138,11 @@ fn close_proposed(
     for (event, stored_only) in close {
         let finished = matches!(event, ChatEvent::TaskFinished { .. });
         r.put(event, stored_only)?;
-        if finished && let Some((seq, _)) = r.stored.last() {
-            store.append_task(chat, &crate::task::mirror_with_seq(mirror.clone(), *seq))?;
+        if finished && let Some((appended, _)) = r.stored.last() {
+            store.append_task(
+                chat,
+                &crate::task::mirror_with_seq(mirror.clone(), appended.seq),
+            )?;
         }
     }
     Ok(r.stored)

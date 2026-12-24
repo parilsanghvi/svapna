@@ -264,8 +264,19 @@ fn error_of(e: &StoreError, root: &std::path::Path) -> String {
     }
 }
 
+/// The time UI-2 TM1 adds to an appended line, on [`Home`]'s fixed clock.
+const ADDED: &[u8] = b"\"storedAt\":\"2026-11-29T10:00:00Z\",";
+
+/// `bytes` without the one time an append adds, which the recorded table is older than.
+fn without_time(bytes: Vec<u8>) -> Vec<u8> {
+    match bytes.windows(ADDED.len()).position(|w| w == ADDED) {
+        Some(at) => [&bytes[..at], &bytes[at + ADDED.len()..]].concat(),
+        None => bytes,
+    }
+}
+
 fn bytes_of(p: &std::path::Path) -> String {
-    match std::fs::read(p) {
+    match std::fs::read(p).map(without_time) {
         Ok(b) => {
             let tail: Vec<u8> = b.iter().rev().take(24).rev().copied().collect();
             format!(
@@ -328,6 +339,9 @@ fn describe(shape: &Shape) -> String {
         .append_message(&id, &obj(json!({ "type": "note", "n": 0 })))
     {
         Ok(seq) => {
+            let raw = std::fs::read(&file).expect("messages");
+            let times = raw.windows(ADDED.len()).filter(|w| *w == ADDED).count();
+            assert_eq!(times, 1, "{}: TM1", shape.name);
             let _ = write!(out, "seq={seq}");
         }
         Err(e) => {

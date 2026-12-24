@@ -35,8 +35,8 @@ pub use commit::{
     files_at, has_changes, take_tree,
 };
 pub use delete::{
-    DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
-    sweep_pending_deletes, validate_clone_folder,
+    DeleteOutcome, Unbrought, check_unbrought, checkout_opens, delete_clone_folder,
+    drop_pending_delete, recover_at_start, sweep_pending_deletes, validate_clone_folder,
 };
 pub(crate) use fsops::same_path;
 pub use install::InstallServices;

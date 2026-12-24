@@ -19,8 +19,9 @@ mod workspace;
 
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
-    ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD, TITLE_CHARS,
-    USER_MESSAGE_TYPE, UserMessageError, title_of, user_message_from_wire,
+    Appended, ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
+    STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE, UserMessageError, title_of,
+    user_message_from_wire,
 };
 pub use clock::{Clock, SystemClock, rfc3339_utc};
 pub use config::{

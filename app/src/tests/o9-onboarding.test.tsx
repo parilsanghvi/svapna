@@ -109,7 +109,9 @@ function answersWith(fr: FakeRelay, info: ChatInfo): void {
   fr.on("chat.create", answer);
 }
 
+// UI-2 UC2: typed text makes the open chat a used one, so a second chat in its folder is made.
 async function newChat(s: Setup9, chatId: string): Promise<void> {
+  type(composer(), "x");
   answersWith(s.fr, { ...o9Info("c1"), chatId });
   await click(button(chatPane(), "Another chat in this folder"));
   expect(s.store.getSnapshot().openChatId).toBe(chatId);

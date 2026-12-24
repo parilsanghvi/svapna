@@ -1,13 +1,15 @@
 // The checks in the chat: the card after failed runs, and what ran on a task's divider (O9 G).
-import { Fragment } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { TaskGate } from "../generated/TaskGate";
-import { type Row, isReplayed } from "../model/chat";
+import type { GateOutput } from "../generated/GateOutput";
+import { type GateFailure, type Row, isReplayed } from "../model/chat";
 import {
   GATE_COPY,
   type ResultTone,
   gateCheckCopy,
   gateCheckTone,
+  gateFailureCopy,
   gateFoldCopy,
   gateLayerCopy,
   gateLayerTone,
@@ -40,6 +42,7 @@ export function GateCard({
     return null;
   }
   const title = GATE_COPY.title(row.failedRuns);
+  const says = row.failure?.layer?.verdict?.reasons;
   const choice = sent?.choice ?? null;
   return (
     <Panel
@@ -51,7 +54,10 @@ export function GateCard({
       tabIndex={-1}
     >
       <h2 className="panel-title">{title}</h2>
+      <FailingCheck failure={row.failure} />
       {row.plan === "unavailable" && <p>{GATE_COPY.noPlan}</p>}
+      {row.failure?.output != null && <Output output={row.failure.output} />}
+      {says != null && <JudgeSays reasons={[says]} />}
       <div className="actions">
         {ANSWERS.map((answer) => (
           <Button
@@ -77,6 +83,39 @@ export function GateCard({
       </div>
       {sent?.error != null && <div className="ask-error">{sent.error}</div>}
     </Panel>
+  );
+}
+
+// UI-2 GC3: the failing check and how it ended.
+function FailingCheck({ failure }: { failure: GateFailure | null }) {
+  const text = failure === null ? null : gateFailureCopy(failure);
+  return text === null ? null : (
+    <div className="gate-failing">
+      <Result tone="failed" text={text} />
+    </div>
+  );
+}
+
+// UI-2 GC4, GC5: the end of the failing check's output, opened at its last line.
+function Output({ output }: { output: GateOutput }) {
+  const box = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    if (box.current !== null) {
+      box.current.scrollTop = box.current.scrollHeight;
+    }
+  }, []);
+  return (
+    <div className="gate-output">
+      <div className="says-label">{GATE_COPY.output}</div>
+      {output.cut === true && (
+        <div className="says-label">{GATE_COPY.outputCut}</div>
+      )}
+      <div className="gate-box">
+        <pre ref={box} tabIndex={0} aria-label={GATE_COPY.output}>
+          <Escaped text={output.text} />
+        </pre>
+      </div>
+    </div>
   );
 }
 
@@ -157,17 +196,23 @@ export function GateStrip({
 // G11, E2: a judge's reasons, below every line svapna wrote.
 export function GateReasons({ gate }: { gate: TaskGate }) {
   return (
+    <JudgeSays
+      reasons={gate.layers.flatMap((layer) => layer.verdict?.reasons ?? [])}
+    />
+  );
+}
+
+function JudgeSays({ reasons }: { reasons: string[] }) {
+  return (
     <>
-      {gate.layers
-        .flatMap((layer) => layer.verdict?.reasons ?? [])
-        .map((text, i) => (
-          <div key={i} className="gate-detail">
-            <div className="says-label">{GATE_COPY.judgeSays}</div>
-            <div className="gate-reasons">
-              <Escaped text={text} />
-            </div>
+      {reasons.map((text, i) => (
+        <div key={i} className="gate-detail">
+          <div className="says-label">{GATE_COPY.judgeSays}</div>
+          <div className="gate-reasons">
+            <Escaped text={text} />
           </div>
-        ))}
+        </div>
+      ))}
     </>
   );
 }

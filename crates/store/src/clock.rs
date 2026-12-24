@@ -44,6 +44,21 @@ pub fn rfc3339_utc(at: SystemTime) -> String {
     )
 }
 
+/// As [`rfc3339_utc`], to the second (UI-2 TM1).
+#[must_use]
+pub fn rfc3339_utc_seconds(at: SystemTime) -> String {
+    let t = OffsetDateTime::from(at);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        t.year(),
+        u8::from(t.month()),
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second()
+    )
+}
+
 /// Parses an RFC 3339 timestamp.
 pub(crate) fn parse_rfc3339(s: &str) -> Option<SystemTime> {
     OffsetDateTime::parse(s, &Rfc3339)

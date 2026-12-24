@@ -306,6 +306,10 @@ pub struct RoleUsage {
     /// Output tokens.
     #[ts(type = "number | null")]
     pub output_tokens: Option<u64>,
+    /// Calls that lack at least one of the three counts; absent when there are none (UI-2 US2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub unknown_calls: Option<u64>,
 }
 
 /// The judge's usage of a task (A3 U2).
@@ -325,6 +329,10 @@ pub struct JudgeUsage {
     /// Output tokens.
     #[ts(type = "number | null")]
     pub output_tokens: Option<u64>,
+    /// Calls that lack at least one of the three counts; absent when there are none (UI-2 US2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub unknown_calls: Option<u64>,
     /// Judgements whose strong stage ran because the light stage wasn't sure.
     #[ts(type = "number")]
     pub escalations: u64,
@@ -347,6 +355,10 @@ pub struct CompletionJudgeUsage {
     /// Output tokens.
     #[ts(type = "number | null")]
     pub output_tokens: Option<u64>,
+    /// Calls that lack at least one of the three counts; absent when there are none (UI-2 US2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(type = "number | null")]
+    pub unknown_calls: Option<u64>,
 }
 
 impl Default for CompletionJudgeUsage {
@@ -357,6 +369,7 @@ impl Default for CompletionJudgeUsage {
             input_tokens: Some(0),
             cached_input_tokens: Some(0),
             output_tokens: Some(0),
+            unknown_calls: None,
         }
     }
 }

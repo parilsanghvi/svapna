@@ -379,7 +379,11 @@ async fn t92_delete_brought_back() {
     lab.hg(&lab.repo, &["cherry-pick", &c1, &c2]);
     let checkout = crate::h::snap(&lab.repo);
     let r = a.call("chat.delete", json!({ "chatId": chat })).await;
-    assert_eq!(r["result"], json!({ "cloneDeleted": true }), "{r}");
+    assert_eq!(
+        r["result"],
+        json!({ "deleted": true, "cloneDeleted": true }),
+        "{r}"
+    );
     assert!(
         std::fs::symlink_metadata(&clone).is_err(),
         "the clone is still there"
@@ -539,7 +543,11 @@ async fn t102_delete_gone_folder() {
     let clone = PathBuf::from(rec.path.clone().expect("path"));
     std::fs::rename(&clone, lab.base().join("elsewhere")).expect("move the clone away");
     let r = a.call("chat.delete", json!({ "chatId": chat })).await;
-    assert_eq!(r["result"], json!({ "cloneDeleted": false }), "{r}");
+    assert_eq!(
+        r["result"],
+        json!({ "deleted": true, "cloneDeleted": false }),
+        "{r}"
+    );
     let list = a.call("chat.list", json!({})).await;
     assert!(
         list["result"]["chats"]
@@ -647,7 +655,11 @@ async fn t98_delete_read_only() {
     let chat = d.create(&mut a, &plain.path).await;
     let _ = wait_prepared(&d, &chat).await;
     let r = a.call("chat.delete", json!({ "chatId": chat })).await;
-    assert_eq!(r["result"], json!({ "cloneDeleted": false }), "{r}");
+    assert_eq!(
+        r["result"],
+        json!({ "deleted": true, "cloneDeleted": false }),
+        "{r}"
+    );
     assert!(plain.path.join("a.txt").is_file());
 }
 

@@ -25,8 +25,8 @@ use svapna_provider::{
     RetryReason, ToolOutcome, Usage,
 };
 use svapna_store::{
-    ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry, Store,
-    StoreError, WorkspaceRecord, rfc3339_utc,
+    Appended, ChatId, ChatState, ContextBudgets, ModelCall, ProjectId, QUEUE_ID_FIELD, QueueEntry,
+    Store, StoreError, WorkspaceRecord, rfc3339_utc,
 };
 use tokio::sync::oneshot;
 
@@ -64,7 +64,7 @@ pub const REPEAT_LIMIT: u32 = 3;
 /// Where stored events go: the daemon sends them to the chat's subscribers (M4, M5).
 pub trait EventSink: Send + Sync {
     /// Sends one stored event.
-    fn publish(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent);
+    fn publish(&self, chat_id: &ChatId, stored: &Appended, event: &ChatEvent);
 
     /// Called just before the final `taskState` is published, so a reacting client can send at once.
     fn finish(&self, chat_id: &ChatId) {
@@ -581,8 +581,8 @@ impl Recorder {
             if guard && cancel.is_cancelled() {
                 return (Ok(None), body, None);
             }
-            let seq = match store.append_message_quiet(&chat, &body) {
-                Ok(seq) => seq,
+            let stored = match store.append_message_quiet(&chat, &body) {
+                Ok(stored) => stored,
                 Err(e) => return (Err(e), body, None),
             };
             let then = then.and_then(|(b, then_event)| append_after(&store, &chat, b, then_event));
@@ -599,17 +599,17 @@ impl Recorder {
             if let (true, Some(state)) = (terminal, state) {
                 sink.run_ended(&chat, state);
             }
-            sink.publish(&chat, seq, &event);
-            let mut last_seq = seq;
-            let then_body = then.map(|(then_seq, then_event, b)| {
-                sink.publish(&chat, then_seq, &then_event);
-                last_seq = then_seq;
+            sink.publish(&chat, &stored, &event);
+            let mut last_seq = stored.seq;
+            let then_body = then.map(|(then_stored, then_event, b)| {
+                sink.publish(&chat, &then_stored, &then_event);
+                last_seq = then_stored.seq;
                 b
             });
             if let Some(state) = written {
                 sink.state_changed(&chat, state, last_seq);
             }
-            (Ok(Some(seq)), body, then_body)
+            (Ok(Some(stored.seq)), body, then_body)
         })
         .await
         .ok_or(Fault)?;
@@ -646,7 +646,7 @@ impl Recorder {
             let _guard = lock
                 .as_ref()
                 .map(|l| l.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-            let seq = store.record_queued_user_message(
+            let appended = store.record_queued_user_message(
                 &chat,
                 &message_id,
                 Some(&entry.queue_id),
@@ -659,9 +659,9 @@ impl Recorder {
             let mut stored_only = Map::new();
             stored_only.insert(QUEUE_ID_FIELD.to_owned(), Value::String(entry.queue_id));
             let mut body = record_body(&event, stored_only);
-            body.insert("seq".to_owned(), Value::from(seq));
-            sink.publish(&chat, seq, &event);
-            Ok((seq, body))
+            body.insert("seq".to_owned(), Value::from(appended.seq));
+            sink.publish(&chat, &appended, &event);
+            Ok((appended.seq, body))
         })
         .await
         .ok_or(Fault)?;
@@ -1101,6 +1101,7 @@ impl Loop {
                     if let Some(p) = provider {
                         stored.insert(PROVIDER_FIELD.to_owned(), p);
                     }
+                    let label = tools::label(&name, &args, &self.workspace.root);
                     self.rec
                         .put(
                             ChatEvent::ToolCall {
@@ -1109,6 +1110,7 @@ impl Loop {
                                 call_id: call_id.clone(),
                                 name: name.clone(),
                                 args: args.clone(),
+                                label: Some(label),
                             },
                             stored,
                         )
@@ -2052,11 +2054,11 @@ fn append_record(
     store: &Store,
     chat: &ChatId,
     mut body: Map<String, Value>,
-) -> Option<(u64, Map<String, Value>)> {
+) -> Option<(Appended, Map<String, Value>)> {
     match store.append_message_quiet(chat, &body) {
-        Ok(seq) => {
-            body.insert("seq".to_owned(), Value::from(seq));
-            Some((seq, body))
+        Ok(stored) => {
+            body.insert("seq".to_owned(), Value::from(stored.seq));
+            Some((stored, body))
         }
         Err(e) => {
             tracing::error!(chat = %chat, error = %e, "a chat record could not be stored; the run stops");
@@ -2071,11 +2073,11 @@ fn append_after(
     chat: &ChatId,
     mut body: Map<String, Value>,
     event: ChatEvent,
-) -> Option<(u64, ChatEvent, Map<String, Value>)> {
+) -> Option<(Appended, ChatEvent, Map<String, Value>)> {
     match store.append_message_quiet(chat, &body) {
-        Ok(seq) => {
-            body.insert("seq".to_owned(), Value::from(seq));
-            Some((seq, event, body))
+        Ok(stored) => {
+            body.insert("seq".to_owned(), Value::from(stored.seq));
+            Some((stored, event, body))
         }
         Err(e) => {
             tracing::warn!(chat = %chat, error = %e, "a record after the final state could not be stored; repair adds it");

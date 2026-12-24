@@ -5,6 +5,7 @@ pub mod edit;
 pub mod files;
 pub mod finish_task;
 mod ignore_rules;
+mod label;
 mod lines;
 pub mod list;
 pub mod memory_applied;
@@ -25,6 +26,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value};
 use svapna_provider::ToolDeclaration;
 
+pub use label::label;
 pub use paths::{PathError, Resolved, Sandbox};
 pub use walk::WalkSettings;
 
