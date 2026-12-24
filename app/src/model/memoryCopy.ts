@@ -426,10 +426,14 @@ const FOUND_COPY: Record<MemoryGuardFound, { first?: string; what: string }> = {
   },
 };
 
+// M4 ST1 cuts a path at 1,024 bytes on a character boundary, so a cut one is longer than this.
+const LONG_PATH_BYTES = 1020;
+
 // UN1: what a file svapna can name is, and what to do about it; null when svapna named none.
 export function foundCopy(reason: MemoryReason | null): {
   first: string;
   path: string;
+  long: boolean;
   what: string | null;
 } | null {
   if (
@@ -445,6 +449,9 @@ export function foundCopy(reason: MemoryReason | null): {
   return {
     first: copy?.first ?? REASON_COPY.guardFailed,
     path: reason.path,
+    long:
+      reason.pathCut === true &&
+      new TextEncoder().encode(reason.path).length > LONG_PATH_BYTES,
     what: copy?.what ?? null,
   };
 }

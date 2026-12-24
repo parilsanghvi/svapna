@@ -461,7 +461,6 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
                 </p>
               )}
             </div>
-            <FailedSaves store={store} visit={visit} go={go} />
           </div>
         </div>
         {at.kind === "version" && at.at !== null && (
@@ -479,6 +478,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       <div ref={outer} className="settings-scroll" onKeyUp={showWholeOnTab}>
         <header className="settings-head">
           <div className="settings-head-inner">
+            <FailedSaves store={store} visit={visit} go={go} />
             <div className="memory-title">
               <h1
                 ref={heading}
