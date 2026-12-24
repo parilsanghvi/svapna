@@ -5002,7 +5002,7 @@ function powershell { [IO.File]::WriteAllText($Log, ($args -join "`n")); $global
     }
 }
 
-Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and manual full runs, after the full run passed, against the last passing daily or weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15, C24.24)' {
+Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and manual full runs, on machine 1 after its full step passed, against the last passing daily or weekly full run; no NSIS cache (L13, LC2, LC3, LC4, C24.1b, C24.15, C24.24, C24.27)' {
     $p10 = Read-Text 'docs/specs/p1.0-bootstrap.md'
     if ($p10 -notmatch '(?m)^- \*\*C6 \(launcher L13, LC3\):\*\*.*weekly and manual full runs.*only when launcher files changed') { 'P1.0 lacks the C6 addendum for the conditional bundling step in the weekly and manual full runs' }
     $yml = Read-Text '.github/workflows/ci.yml'
@@ -5031,7 +5031,7 @@ Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and man
     $iLau = [array]::IndexOf($ciSteps, $lau)
     if (-not ($iFull -ge 0 -and $iFull -lt $iBase -and $iBase -lt $iLau)) { "steps out of order: full $iFull, baseline $iBase, launcher $iLau; expected full, then the baseline, then the launcher step" }
     foreach ($x in @($bs, $lau)) {
-        if ($x.If -cne "steps.$fullId.outcome == 'success'") { "$($x.Name): if is '$($x.If)', expected only steps.$fullId.outcome == 'success'" }
+        if ($x.If -cne "matrix.machine == 1 && steps.$fullId.outcome == 'success'") { "$($x.Name): if is '$($x.If)', expected only matrix.machine == 1 && steps.$fullId.outcome == 'success' (C24.27)" }
         if ($x.Text -match '(?m)^\s+continue-on-error:') { "$($x.Name): continues on error, so a failure would not fail the run (LC4)" }
     }
     foreach ($o in @($ciSteps | Where-Object { $_ -ne $lau -and $_.Text -match (Get-ModeRx 'launcher') })) { "$($o.Name) also passes -Mode launcher" }
@@ -5040,7 +5040,7 @@ Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and man
     if ($saveTarget.Count -eq 1 -and [array]::IndexOf($ciSteps, $saveTarget[0]) -gt $iLau -and -not ($prune.Count -eq 1 -and $prune[0].Text -match 'target/installer')) { 'the launcher step runs before the target cache is saved and the prune keeps target/installer, so the installer''s release build is saved for pull requests that never use it (C24.4c)' }
     $kinds = @{}
     foreach ($st in (Get-StepStates)) {
-        $want = $st.Status.success -and $st.Vars["steps.$fullId.outcome"] -eq 'success'
+        $want = $st.Vars['matrix.machine'] -eq '1' -and $st.Status.success -and $st.Vars["steps.$fullId.outcome"] -eq 'success'
         foreach ($x in @($bs, $lau)) {
             try { $got = Test-ActionsIf $x.If $st.Vars $st.Status } catch { return "$($x.Name): $($_.Exception.Message)" }
             if ($got -ne $want) { return "$($x.Name): runs=$got for ($($st.Label)), expected $want" }
