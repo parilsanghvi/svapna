@@ -20,25 +20,38 @@ function Choice({
   why,
   chosen,
   disabled,
+  takesFocus = false,
   onPick,
 }: {
   label: React.ReactNode;
   why?: string;
   chosen: BringBackKeep | null;
   disabled: boolean;
+  takesFocus?: boolean;
   onPick: (keep: BringBackKeep) => void;
 }) {
   const id = useId();
+  const whyId = useId();
   return (
-    <div className="clash-row" role="group" aria-labelledby={id}>
+    <div
+      className="clash-row"
+      role="group"
+      aria-labelledby={id}
+      aria-describedby={why === undefined ? undefined : whyId}
+    >
       <div className="clash-file">
         <span id={id}>{label}</span>
-        {why !== undefined && <div className="clash-why">{why}</div>}
+        {why !== undefined && (
+          <div id={whyId} className="clash-why">
+            {why}
+          </div>
+        )}
       </div>
       <div className="actions">
-        {KEEPS.map((keep) => (
+        {KEEPS.map((keep, i) => (
           <Button
             key={keep}
+            autoFocus={takesFocus && i === 0}
             aria-pressed={chosen === keep}
             disabled={disabled}
             onClick={() => {
@@ -111,6 +124,8 @@ export function Clash({
           why={CLASH_COPY.why(c)}
           chosen={keeps[i] ?? null}
           disabled={disabled}
+          // The row that takes the place of "Show more" takes its focus.
+          takesFocus={i === FIRST_ROWS}
           onPick={(keep) => {
             choose([c], keep);
           }}
