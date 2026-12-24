@@ -1,6 +1,6 @@
 # UI-4, automatic UI checks: test cases for step 1, the browser checks, and step 2, accessibility (written from the spec, before any code)
 
-Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-99, written the same way. SP (#252) is a later step and gets its own cases.
+Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-102, written the same way. SP (#252) is a later step and gets its own cases.
 
 ## Conventions
 
@@ -536,6 +536,22 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 - Rows: 150 stops; 151; 205. Expect: no word about the first; `CUT <state>: Tab walked 75 of N stops` for the other two.
 - Rows, on 205 stops: a fault at the first stop; at the 59th; the 60th; the 15th from the end; the 14th from the end; the last. Each as a missing ring; those at the seams also as a ring that can't be told from its ground, and as a control that can't be seen. Expect: each FAILS.
 - Row: a fault at the 101st. Expect: passes, with the CUT line that says why.
+
+### Where a chat opens
+
+Fixed on 24 Dec 2026 (62a584d9). App tests, in `app/src/tests/ui4-open.test.tsx`.
+
+**U4-100 A chat opens at its end** [app test]
+- Setup: two chats of 150 answers. In the first, one of: scroll up; open a tool line; open a section of a review.
+- Do: go to the other chat, whose rows arrive once it is shown.
+- Expect: its last row shows, not its first. Going back to the first chat shows that one's last row too.
+
+**U4-101 Ctrl+J still goes to the card** [app test]
+- Setup: as U4-100, after each of the three, with a permission card waiting at the end of the other chat.
+- Expect: Ctrl+J opens that chat with its card in view.
+
+**U4-102 Back from a memory still goes to the link** (M5 TL3) [app test]
+- Expect: Back returns to the link that opened the memory, with the focus on it, also far above the end of a long chat. T-M5-155 in `m5-tasks.test.tsx` has these rows.
 
 ### Questions for the coder, step 2
 
