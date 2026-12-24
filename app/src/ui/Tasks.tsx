@@ -33,6 +33,7 @@ import {
   taskTitle,
 } from "../model/copy";
 import { Escaped } from "./AskCard";
+import { folderName } from "./Chrome";
 import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
 import { GateReasons, GateStrip } from "./Gate";
@@ -187,6 +188,10 @@ function QuietEnd({
     }
   }, [open]);
   const ran = row.checks === "ran";
+  const folder = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.folder ?? "",
+  );
   return (
     <div className="row task-divider quiet-end">
       <div className="quiet-line">
@@ -196,7 +201,19 @@ function QuietEnd({
             onToggle={() => {
               setOpen(!open);
             }}
-            line={finishedLine(row.by, row.filesChanged, ran)}
+            line={
+              <Escaped
+                text={finishedLine(
+                  row.by,
+                  row.filesChanged,
+                  ran,
+                  row.bringBack?.state === "brought" && row.bringBack.allWritten
+                    ? folderName(folder)
+                    : null,
+                )}
+                oneLine
+              />
+            }
           />
         </h2>
         <RowTime at={row.at} />

@@ -1210,13 +1210,13 @@ describe("U7: the task footer (T1, T3)", () => {
       "agent",
       "done",
       "Task finished",
-      "[chevron-right] Finished · 2 files changed · No checks ran",
+      "[chevron-right] Finished · 2 files changed in c1-folder · No checks ran",
     ],
     [
       "user",
       "done",
       "Marked done",
-      "[chevron-right] Marked done · 2 files changed · No checks ran",
+      "[chevron-right] Marked done · 2 files changed in c1-folder · No checks ran",
     ],
     ["user", "abandoned", "Closed as abandoned", "Closed as abandoned"],
   ] as const)(

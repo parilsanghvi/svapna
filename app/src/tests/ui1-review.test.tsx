@@ -506,7 +506,7 @@ describe("U1-20 the tick (RV3)", () => {
   });
 
   test.each<[string, string, ChatEvent[]]>([
-    ["brought back", "Finished · 2 files changed", [passed, BROUGHT]],
+    ["brought back", "Finished · 2 files changed in beta", [passed, BROUGHT]],
     [
       "no changes, no checks",
       "Finished",
@@ -514,12 +514,12 @@ describe("U1-20 the tick (RV3)", () => {
     ],
     [
       "marked done by the user and brought back",
-      "Marked done · 2 files changed",
+      "Marked done · 2 files changed in beta",
       [finished({}, { by: "user" }), BROUGHT],
     ],
     [
       "passed after 2 failed runs, brought back",
-      "Finished · 2 files changed",
+      "Finished · 2 files changed in beta",
       [finished({ failedRuns: 2 }), BROUGHT],
     ],
   ])(
@@ -594,7 +594,7 @@ describe("U1-21 the tick follows the live state (RV3)", () => {
     [reviewCard(), PLAIN],
     [ANSWERED("bringBack"), PLAIN],
     [HELD("changedSince"), PLAIN],
-    [BROUGHT, `${OPENED} Finished · 2 files changed`],
+    [BROUGHT, `${OPENED} Finished · 2 files changed in beta`],
   ];
 
   async function follow(s: Setup9, list: [ChatEvent, string][]) {
@@ -608,7 +608,7 @@ describe("U1-21 the tick follows the live state (RV3)", () => {
     await follow(await openC3(START), steps);
     next();
     await openC3([...START, ...steps.map(([e]) => e)]);
-    expect(title()).toBe(`${CLOSED} Finished · 2 files changed`);
+    expect(title()).toBe(`${CLOSED} Finished · 2 files changed in beta`);
   });
 
   test("kept, then a Bring back that is held, then brought back", async () => {
@@ -617,7 +617,7 @@ describe("U1-21 the tick follows the live state (RV3)", () => {
       [reviewCard(), PLAIN],
       [ANSWERED("keep"), `${TICK} ${PLAIN}`],
       [HELD("changedSince"), PLAIN],
-      [BROUGHT, `${OPENED} Finished · 2 files changed`],
+      [BROUGHT, `${OPENED} Finished · 2 files changed in beta`],
     ]);
   });
 });

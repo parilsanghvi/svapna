@@ -62,6 +62,29 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **SP6 What the page can't show.** The mock relay leaves out the daemon and the window's own bridge. One on-demand run against P1.6 C26's test build (a fake model, temporary folders) says what they add. If the real app misses an SP2 limit that the page meets, that goes to SP7.
 - **SP7 Fixes.** If the baseline misses a limit, the fix gets its own short spec, and until it lands no pull request may make that number worse than the baseline by more than A3's margin. This one doesn't guess at causes.
 
+### SP1's baseline (24 Dec 2026)
+
+`ui-speed.ps1` on Paril's PC. The page is `app/preview/speed.html`: the 200-turn chat and 100 chats of 10 turns, each in a project of its own. The first two columns were measured with the PC about 40% busy with other work, the last one with it about 20% busy, on the final code. Three runs each with the fix.
+
+| What | Limit | Before, busy PC | With SP7's fix, busy PC | With SP7's fix, quiet PC |
+| --- | --- | --- | --- | --- |
+| A typed character (95th percentile) | 50 ms | 17 ms | 19, 17, 27 ms | 18, 17, 17 ms |
+| Opening a tool line (95th percentile) | 100 ms | 29 ms | 30, 31, 28 ms | 23, 23, 23 ms |
+| Opening a review section (95th percentile) | 100 ms | 30 ms | 39, 40, 28 ms | 24, 23, 24 ms |
+| Going to a 10-turn chat (95th percentile) | 100 ms | **160 ms** | **117, 115, 113 ms** | 59, 59, 59 ms |
+| Opening a 200-turn chat (median) | 1 s | **2.1 s** | 0.23, 0.20, 0.23 s | 0.20, 0.20, 0.19 s |
+
+The limits hold on a quiet PC. With other work running, going to a 10-turn chat is still about 15 ms over.
+
+### SP7's fix: what made the two slow ones slow
+
+- **SP7a The page hears of a batch once.** The daemon sends a chat's stored events in batches. The store told every part of the page after each event, so a 200-turn chat made them all look thousands of times. Now it tells them once, at the batch's end, also when an event in it fails. The events are applied in the same order as before, and nothing is drawn later than it was: the browser never drew between two events of a batch.
+- **SP7b A new row copies little.** Each new row copied the whole list of where the rows are. The list is now in two parts, and only the small one (64 at most) is copied. Views stay values that never change. It is needed: with SP7a alone, and other work on the PC, the 200-turn chat took 1.6 s, and 0.32 s with both (medians of nine, taken in turn).
+- **SP7c The sidebar draws only what changed.** A click on a chat drew all of the sidebar's groups again. A group is now drawn again only when something it shows has changed.
+- **What is left** of going to a 10-turn chat, on a quiet PC, is about 30 ms of svapna's own script and 30 ms of the browser's layout and painting.
+- **Not changed:** what is on the page, any wording, what the daemon sends, and what is stored.
+- **Found with it and fixed:** a chat always opens at its end. After the reader had scrolled up in one chat, or opened a tool line or a review section, the next chat opened at its beginning.
+
 ## New development packages (DP-P1, approved by Paril, 23 Dec)
 
 | Package | For | Notes |

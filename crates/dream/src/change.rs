@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_memory::{CommitId, Date, NodeId, Scope};
-use svapna_store::{ChatId, is_lowercase_uuid};
+use svapna_store::{ChatId, ProjectId, is_lowercase_uuid, parse_rfc3339};
 
 use crate::text;
 
@@ -47,9 +47,60 @@ pub enum Origin {
     Fact,
 }
 
+/// How a finished task turned out (D2 LA1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Label {
+    /// The user discarded it.
+    Discarded,
+    /// It was given up, or its chat was deleted while it was open.
+    Abandoned,
+    /// Its work was undone, or the user said it was wrong.
+    Corrected,
+    /// Its checks passed the first time.
+    PassedFirst,
+    /// Its checks passed after one or more failed runs.
+    PassedAfterRetry,
+    /// Its checks failed and the user closed it.
+    Failed,
+    /// It had no checks, and the user looked at it and took it.
+    ReviewedClean,
+    /// Nobody can tell.
+    NoSignal,
+}
+
+/// What shows that a task's work was wrong (D2 CO).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CorrectedBy {
+    /// One commit undid all of it.
+    Undone,
+    /// A commit put some of the old lines back.
+    OldLines,
+    /// The user's own words.
+    Words,
+}
+
+impl CorrectedBy {
+    /// Its word in a key.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Undone => "undone",
+            Self::OldLines => "oldLines",
+            Self::Words => "words",
+        }
+    }
+}
+
 /// One thing that happened; ids, dates, numbers and fixed words only (F7, L3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
 pub enum Event {
     /// A chat is read up to this message.
     Watermark {
@@ -136,6 +187,72 @@ pub enum Event {
         /// Who said it.
         origin: Origin,
     },
+    /// An ended task was seen for the first time (D2 R4).
+    Seen {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The task's id.
+        task: String,
+        /// When it started, RFC 3339 in UTC.
+        started: String,
+        /// The local day it ended.
+        #[serde(with = "text")]
+        ended: Date,
+    },
+    /// A day on which a task of the project was closed or discarded is over (D2 W3).
+    Day {
+        /// The project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The day.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// The task's work was wrong (D2 CO).
+    Correction {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The chat of the task, or for words the chat they are in.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task's id.
+        task: String,
+        /// What shows it.
+        by: CorrectedBy,
+        /// The `seq` of the user's message, for words.
+        #[serde(deserialize_with = "Option::deserialize")]
+        message: Option<u64>,
+    },
+    /// How the task turned out, for good (D2 LA, W4).
+    Label {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// Its chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task's id.
+        task: String,
+        /// The label.
+        label: Label,
+        /// The local day it ended.
+        #[serde(with = "text")]
+        ended: Date,
+        /// Its failed gate runs.
+        failed_runs: u32,
+        /// Whether it may have weakened its own checks.
+        weakened: bool,
+        /// Its commands that ended with another exit code than 0; none when its chat is gone.
+        #[serde(deserialize_with = "Option::deserialize")]
+        failed_commands: Option<u32>,
+    },
+    /// The records of a seen task are gone before it got a label (D2 E2).
+    Gone {
+        /// The task's id.
+        task: String,
+    },
 }
 
 impl Event {
@@ -150,6 +267,37 @@ impl Event {
             Self::Strike { .. } => "strike",
             Self::Fresh { .. } => "fresh",
             Self::Source { .. } => "source",
+            Self::Seen { .. } => "seen",
+            Self::Day { .. } => "day",
+            Self::Correction { .. } => "correction",
+            Self::Label { .. } => "label",
+            Self::Gone { .. } => "gone",
+        }
+    }
+
+    /// The only key it may have, for a kind that has one (D2 E).
+    #[must_use]
+    pub fn own_key(&self) -> Option<String> {
+        match self {
+            Self::Seen { task, .. } => Some(format!("seen:{task}")),
+            Self::Day { project, day } => Some(format!("day:{project}:{}", day.as_str())),
+            Self::Correction { task, by, .. } => Some(format!("correction:{task}:{}", by.as_str())),
+            Self::Label { task, .. } => Some(format!("label:{task}")),
+            Self::Gone { task } => Some(format!("gone:{task}")),
+            _ => None,
+        }
+    }
+
+    /// The task it is about, if any.
+    fn task(&self) -> Option<&str> {
+        match self {
+            Self::Strike { task, .. }
+            | Self::Source { task, .. }
+            | Self::Seen { task, .. }
+            | Self::Correction { task, .. }
+            | Self::Label { task, .. }
+            | Self::Gone { task } => Some(task),
+            _ => None,
         }
     }
 
@@ -162,10 +310,21 @@ impl Event {
         if kind != Some(self.kind()) {
             return Some("its key doesn't start with its kind");
         }
+        if self.task().is_some_and(|task| !is_lowercase_uuid(task)) {
+            return Some("its task isn't an id");
+        }
+        if self.own_key().is_some_and(|own| own != key) {
+            return Some("its key names something else");
+        }
         match self {
             Self::ScoreSet { value, .. } if *value > MAX_SCORE => Some("its score is too high"),
-            Self::Strike { task, .. } | Self::Source { task, .. } if !is_lowercase_uuid(task) => {
-                Some("its task isn't an id")
+            Self::Seen { started, .. } if parse_rfc3339(started).is_none() => {
+                Some("its start isn't a time")
+            }
+            Self::Correction { by, message, .. }
+                if message.is_some() != (*by == CorrectedBy::Words) =>
+            {
+                Some("words have a message, and nothing else has")
             }
             _ => None,
         }
@@ -242,6 +401,14 @@ pub enum Change {
         #[serde(with = "text")]
         id: NodeId,
     },
+}
+
+impl Change {
+    /// An event of a kind that has only one key.
+    pub(crate) fn of(event: Event) -> Self {
+        let key = event.own_key().unwrap_or_default();
+        Self::Event { key, event }
+    }
 }
 
 /// Who changes dream state outside a run (L1).

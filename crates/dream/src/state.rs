@@ -1,12 +1,12 @@
 //! What dreams remember between nights: the ledger's events added up, and the items (D1 L4, L5, N).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use svapna_memory::{CommitId, Date, NodeId, Scope};
-use svapna_store::ChatId;
+use svapna_store::{ChatId, ProjectId};
 
-use crate::change::{BenchState, Event, ItemStore, Items, MAX_SCORE, Origin};
+use crate::change::{BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin};
 use crate::text;
 
 /// Everything dreams remember, as a copy nobody changes any more.
@@ -50,7 +50,53 @@ pub struct LedgerState {
     pub nodes: BTreeMap<NodeId, NodeState>,
     /// The fresh start this ledger began with, if any (SF3).
     pub fresh: Option<Fresh>,
+    /// Ended tasks without a label yet, by id (D2 E2).
+    pub tasks: BTreeMap<String, SeenTask>,
+    /// The labels, by task id (D2 E2).
+    pub labels: BTreeMap<String, Labelled>,
+    /// The days on which each project was worked on (D2 W3).
+    #[serde(with = "text::keys")]
+    pub days: BTreeMap<ProjectId, Days>,
 }
+
+/// An ended task that waits for its label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeenTask {
+    /// Its project.
+    #[serde(with = "text")]
+    pub project: ProjectId,
+    /// When it started, RFC 3339 in UTC.
+    pub started: String,
+    /// The local day it ended.
+    #[serde(with = "text")]
+    pub ended: Date,
+    /// What shows that its work was wrong.
+    pub corrections: BTreeSet<CorrectedBy>,
+}
+
+/// A task's label.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Labelled {
+    /// Its project.
+    #[serde(with = "text")]
+    pub project: ProjectId,
+    /// The label.
+    pub label: Label,
+    /// The local day it ended.
+    #[serde(with = "text")]
+    pub ended: Date,
+    /// Its failed gate runs.
+    pub failed_runs: u32,
+    /// Whether it may have weakened its own checks.
+    pub weakened: bool,
+}
+
+/// Some days.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Days(#[serde(with = "text::set")] pub BTreeSet<Date>);
 
 /// What the ledger says of one node.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +230,56 @@ impl LedgerState {
                 day,
                 origin,
             }),
+            Event::Seen {
+                project,
+                task,
+                started,
+                ended,
+            } => {
+                if !self.labels.contains_key(&task) {
+                    self.tasks.insert(
+                        task,
+                        SeenTask {
+                            project,
+                            started,
+                            ended,
+                            corrections: BTreeSet::new(),
+                        },
+                    );
+                }
+            }
+            Event::Day { project, day } => {
+                self.days.entry(project).or_default().0.insert(day);
+            }
+            Event::Correction { task, by, .. } => {
+                if let Some(task) = self.tasks.get_mut(&task) {
+                    task.corrections.insert(by);
+                }
+            }
+            Event::Label {
+                project,
+                task,
+                label,
+                ended,
+                failed_runs,
+                weakened,
+                ..
+            } => {
+                self.tasks.remove(&task);
+                self.labels.insert(
+                    task,
+                    Labelled {
+                        project,
+                        label,
+                        ended,
+                        failed_runs,
+                        weakened,
+                    },
+                );
+            }
+            Event::Gone { task } => {
+                self.tasks.remove(&task);
+            }
         }
     }
 
