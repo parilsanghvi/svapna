@@ -31,7 +31,7 @@ use svapna_protocol::{ChatEvent, TaskRunState};
 use svapna_store::ChatId;
 
 use h::Opts;
-use perf_common::{flags, new_chat, obj, seed, stable_messages, start, task_state, user};
+use perf_common::{flags, new_chat, obj, repaired_messages, seed, start, task_state, user};
 
 fn reference_mark(records: &[Value]) -> Option<(String, TaskRunState)> {
     let mut mark = None;
@@ -73,8 +73,8 @@ async fn perf49_quiet_repair_appends_update_the_mark() {
     )
     .expect("ended");
     let d = start(seed_home, &Opts::no_resume());
-    let after_open = stable_messages(&d, open.as_str()).await;
-    let _ = stable_messages(&d, ended.as_str()).await;
+    let after_open = repaired_messages(&d, open.as_str()).await;
+    let _ = repaired_messages(&d, ended.as_str()).await;
     let got = flags(&d).await;
     assert_eq!(got.get(open.as_str()), Some(&true));
     assert_eq!(got.get(ended.as_str()), Some(&false));
@@ -121,7 +121,7 @@ async fn perf50_list_does_not_read_the_transcript() {
     let store = d.daemon.store();
     let mut held = Vec::new();
     for (id, _) in &want {
-        let _ = stable_messages(&d, id.as_str()).await;
+        let _ = repaired_messages(&d, id.as_str()).await;
         store.chat_meta(id).expect("warm");
         let file = d.chat_dir(id.as_str()).join("messages.jsonl");
         held.push(
