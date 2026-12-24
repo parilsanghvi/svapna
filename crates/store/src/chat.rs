@@ -414,6 +414,34 @@ struct DeletedFile {
         skip_serializing_if = "Option::is_none"
     )]
     project_id: Option<String>,
+    /// Written only for a chat that wasn't a plain one, as in `meta.json` (V2.5 D2 R2).
+    #[serde(
+        default,
+        deserialize_with = "kind_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    kind: Option<ChatKind>,
+}
+
+/// Anything but a known kind is read as absent (S44).
+fn kind_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<ChatKind>, D::Error> {
+    Ok(ChatKind::deserialize(Value::deserialize(from)?).ok())
+}
+
+fn origin_of(deleted: DeletedFile) -> (Option<ProjectId>, Option<ChatKind>) {
+    let project = deleted.project_id.and_then(|p| ProjectId::parse(&p).ok());
+    (project, deleted.kind)
+}
+
+/// What stays known of a chat, whether it still exists or not (V2.5 D2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatOrigin {
+    /// Its project; `None` for a deleted chat whose record names none.
+    pub project: Option<ProjectId>,
+    /// Whether it drafts or drafted a project's checks (O7).
+    pub onboarding: bool,
+    /// Whether its delete has begun, finished or not (S8, S41).
+    pub deleted: bool,
 }
 
 /// Anything but text is read as absent, so it never makes the file unreadable (S44).
@@ -682,9 +710,11 @@ impl Store {
         // UI-2 UC4: the meta, then the copy's record, last and only once the rest is gone, so a chat still listed always names its copy.
         let is_named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
         targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
-        let recorded = self.recorded_project(id).ok().flatten();
-        let project = recorded.or_else(|| self.meta_project(id).ok().flatten());
-        self.write_deleted(id, project.as_ref())?;
+        let (project, kind) = self.recorded(id).unwrap_or_default();
+        let meta = self.read_meta(id).ok().flatten();
+        let project = project.or_else(|| meta.as_ref().map(|m| m.project_id.clone()));
+        let kind = kind.or_else(|| meta.map(|m| m.kind).filter(|kind| !is_plain(kind)));
+        self.write_deleted(id, project.as_ref(), kind)?;
         slot.meta = None;
         slot.state_unwritten = false;
         slot.last_task = None;
@@ -716,7 +746,7 @@ impl Store {
             .any(|n| dir.join(n).exists());
         if kept {
             // S41: the file already holds the time this delete began, so the delete is done either way.
-            if let Err(e) = self.write_deleted(id, project.as_ref()) {
+            if let Err(e) = self.write_deleted(id, project.as_ref(), kind) {
                 tracing::warn!(chat = %id, error = %e, "the time the delete finished could not be recorded");
             }
             Ok(())
@@ -730,11 +760,17 @@ impl Store {
     }
 
     /// Writes the chat's `deleted.json` with the time now (S41).
-    fn write_deleted(&self, id: &ChatId, project: Option<&ProjectId>) -> Result<(), StoreError> {
+    fn write_deleted(
+        &self,
+        id: &ChatId,
+        project: Option<&ProjectId>,
+        kind: Option<ChatKind>,
+    ) -> Result<(), StoreError> {
         let deleted = DeletedFile {
             v: SCHEMA_VERSION,
             deleted_at: rfc3339_utc(self.now()),
             project_id: project.map(|p| p.as_str().to_owned()),
+            kind,
         };
         fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
     }
@@ -892,10 +928,29 @@ impl Store {
     pub fn scan_messages(
         &self,
         id: &ChatId,
+        visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_lines(id, &messages_path(self.root(), id), visit)
+    }
+
+    /// As [`Store::scan_messages`], for the chat's product log.
+    /// # Errors
+    /// As for [`Store::scan_messages`].
+    pub fn scan_log(
+        &self,
+        id: &ChatId,
+        visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
+    ) -> Result<(), StoreError> {
+        self.scan_lines(id, &log_path(self.root(), id), visit)
+    }
+
+    fn scan_lines(
+        &self,
+        id: &ChatId,
+        file: &Path,
         mut visit: impl FnMut(Map<String, Value>) -> ControlFlow<()>,
     ) -> Result<(), StoreError> {
-        let file = messages_path(self.root(), id);
-        let handle = match retry(Op::Open, || fs::File::open(&file)) {
+        let handle = match retry(Op::Open, || fs::File::open(file)) {
             Ok(f) => f,
             Err(e) if e.is_not_found() => {
                 return if meta_path(self.root(), id).exists() {
@@ -904,7 +959,7 @@ impl Store {
                     Err(StoreError::ChatNotFound(id.clone()))
                 };
             }
-            Err(e) => return Err(e.into_store(&file)),
+            Err(e) => return Err(e.into_store(file)),
         };
         let mut reader = BufReader::with_capacity(64 * 1024, handle);
         let mut line = Vec::new();
@@ -915,7 +970,7 @@ impl Store {
             line.clear();
             let n = reader
                 .read_until(b'\n', &mut line)
-                .map_err(|e| StoreError::io(&file, e))?;
+                .map_err(|e| StoreError::io(file, e))?;
             if n == 0 {
                 break;
             }
@@ -927,7 +982,7 @@ impl Store {
             }
             if let Some(at) = bad {
                 return Err(StoreError::CorruptLine {
-                    file: file.clone(),
+                    file: file.to_path_buf(),
                     line: at,
                 });
             }
@@ -938,7 +993,7 @@ impl Store {
             match record.get("v").and_then(Value::as_u64) {
                 Some(v) if v > SCHEMA_VERSION => {
                     return Err(StoreError::NewerFormat {
-                        file: file.clone(),
+                        file: file.to_path_buf(),
                         version: v,
                     });
                 }
@@ -1115,21 +1170,56 @@ impl Store {
         }
     }
 
-    /// The project `deleted.json` names (S41, S44).
-    fn recorded_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
+    /// What stays known of the chat, from its files alone; `None` when its folder is gone (V2.5 D2 R1, R2).
+    /// # Errors
+    /// Fails if a file that says it can't be read, or the chat has neither file.
+    pub fn chat_origin(&self, id: &ChatId) -> Result<Option<ChatOrigin>, StoreError> {
+        let deleted_file = deleted_path(self.root(), id);
+        if let Some(bytes) = fsx::read_file(&deleted_file)? {
+            let deleted = serde_json::from_slice::<DeletedFile>(&bytes).ok();
+            let (project, kind) = deleted.map_or_else(Default::default, origin_of);
+            return Ok(Some(ChatOrigin {
+                project,
+                onboarding: kind == Some(ChatKind::Onboarding),
+                deleted: true,
+            }));
+        }
+        if let Some(meta) = self.read_meta(id)? {
+            return Ok(Some(ChatOrigin {
+                project: Some(meta.project_id),
+                onboarding: meta.kind == ChatKind::Onboarding,
+                deleted: false,
+            }));
+        }
+        let dir = chat_dir(self.root(), id);
+        match fs::symlink_metadata(&dir) {
+            Ok(_) => Err(StoreError::ChatNotFound(id.clone())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(StoreError::io(&dir, e)),
+        }
+    }
+
+    /// The project and kind `deleted.json` names (S41, S44).
+    fn recorded(&self, id: &ChatId) -> Result<(Option<ProjectId>, Option<ChatKind>), StoreError> {
         let bytes = fsx::read_file(&deleted_path(self.root(), id))?;
         let deleted = bytes.and_then(|b| serde_json::from_slice::<DeletedFile>(&b).ok());
-        Ok(deleted
-            .and_then(|d| d.project_id)
-            .and_then(|p| ProjectId::parse(&p).ok()))
+        Ok(deleted.map_or_else(Default::default, origin_of))
+    }
+
+    /// The project `deleted.json` names (S41, S44).
+    fn recorded_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
+        Ok(self.recorded(id)?.0)
+    }
+
+    fn read_meta(&self, id: &ChatId) -> Result<Option<ChatMeta>, StoreError> {
+        let file = meta_path(self.root(), id);
+        fsx::read_file(&file)?
+            .map(|bytes| decode_meta(&file, id, &bytes))
+            .transpose()
     }
 
     fn meta_project(&self, id: &ChatId) -> Result<Option<ProjectId>, StoreError> {
-        let file = meta_path(self.root(), id);
-        let Some(bytes) = fsx::read_file(&file)? else {
-            return Ok(None);
-        };
-        Ok(Some(decode_meta(&file, id, &bytes)?.project_id))
+        Ok(self.read_meta(id)?.map(|meta| meta.project_id))
     }
 
     /// The chat's product log records.

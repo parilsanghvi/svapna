@@ -32,6 +32,7 @@ macro_rules! text {
 text! {
     ChatId, |text| Self::parse(text).ok();
     RunId, |text| Self::parse(text).ok();
+    ProjectId, |text| Self::parse(text).ok();
     CommitId, Self::parse;
     NodeId, |text| Self::parse(text).filter(|id| !id.is_root());
 }
@@ -97,6 +98,31 @@ pub(crate) mod or_null {
         Option::<String>::deserialize(from)?
             .map(|text| T::read(&text).ok_or_else(|| D::Error::custom("not in its one form")))
             .transpose()
+    }
+}
+
+/// A set of such values.
+pub(crate) mod set {
+    use std::collections::BTreeSet;
+
+    use super::{Deserializer, Serializer, Text};
+    use serde::Deserialize as _;
+    use serde::de::Error as _;
+
+    pub(crate) fn serialize<T: Text, S: Serializer>(
+        set: &BTreeSet<T>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        to.collect_seq(set.iter().map(Text::text))
+    }
+
+    pub(crate) fn deserialize<'de, T: Text + Ord, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<BTreeSet<T>, D::Error> {
+        Vec::<String>::deserialize(from)?
+            .iter()
+            .map(|text| T::read(text).ok_or_else(|| D::Error::custom("not in its one form")))
+            .collect()
     }
 }
 
