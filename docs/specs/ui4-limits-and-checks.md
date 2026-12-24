@@ -23,7 +23,7 @@ It changes how we build svapna. Nothing here ships in the product, but for fixes
 - **BC4 Layout rules:** UI-1 LY1, LY2 and NC4, and UI-3 NL4. They run at 720x480, 1000x700, 1440x900 and 2560x1440, then at 720x480, 1000x700 and 2560x1440 with the root text size doubled. Each state loads once per theme and that page is resized; it loads afresh when a size crosses UI-3 NL1's limit, so a narrow window's hidden sidebar doesn't carry over.
 - **BC5 No pixel comparison.** Shots are kept with the run at 1000x700, and for any failure, for a person to look at, also when the step fails; nothing compares them. An Edge or font update on the runner would otherwise fail pull requests that changed nothing.
 - **BC6 Time.** The step ends within 4 minutes on the runner, with several pages at once. When five states or fewer fail, each is run once more alone, and the step's summary lists each that passed only then. More than five is a real fault and isn't retried.
-- **BC7 The same command locally.** `ui-shots.ps1` runs the same checks, for one state or all.
+- **BC7 The same command locally.** `node scripts/tests/ui-checks.mjs` runs the same checks, for one state (`--only`) or all.
 - **BC8 Nothing moves by chance.** Checks run with reduced motion, where no animation may run, and with the date fixed while timers go on. For UI-3 IC4, one run has motion on: nothing animates after a 200-turn chat opens or scrolls, a live card's button works in its first frame, and the chat holds still while a fold opens. No rule depends on a text's exact width.
 
 ## Accessibility checks (AC): #251

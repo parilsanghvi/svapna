@@ -3,6 +3,19 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import {
+  oneColumn,
+  eachState,
+  asks,
+  watchMoves,
+  movesOf,
+  ASKED,
+  pushed,
+  firstFrame,
+  nothingMoves,
+  foldStays,
+  installSeen,
+} from "./ui-parts.mjs";
 
 const { values } = parseArgs({
   options: {
@@ -60,50 +73,6 @@ function paneFits({ cut }) {
   const dots = getComputedStyle(path).textOverflow === "ellipsis";
   if (cut !== undefined && (isCut !== cut || (cut && !dots))) {
     wrong.push(`path cut: ${isCut}, ellipsis: ${dots}, expected ${cut}`);
-  }
-  return wrong;
-}
-
-// UI-1 LY2 (U1-03): each of `parts` shares the edges of the page's column, which is centred and no wider than the token.
-function oneColumn({ column, parts, bar }) {
-  const wrong = [];
-  const edges = (selector) => {
-    const el = document.querySelector(selector);
-    if (el === null) {
-      wrong.push(`${selector} is not on the page`);
-      return { left: NaN, right: NaN, width: NaN };
-    }
-    return el.getBoundingClientRect();
-  };
-  const near = (a, b) => Math.abs(a - b) <= 1;
-  const col = edges(column);
-  const pane = edges(".main");
-  if (!near(col.left + col.right, pane.left + pane.right)) {
-    wrong.push(`${column} is not centred: ${col.left} to ${col.right}`);
-  }
-  const widest = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue(
-      "--content-width",
-    ),
-  );
-  if (col.width > widest) {
-    wrong.push(`${column} is ${col.width} wide`);
-  }
-  const scroller = document.querySelector(bar);
-  if (scroller.offsetWidth === scroller.clientWidth) {
-    wrong.push(`${bar} has no scrollbar room, so this proves nothing`);
-  }
-  for (const part of parts) {
-    const box = edges(part);
-    if (!near(box.left, col.left) || !near(box.right, col.right)) {
-      wrong.push(
-        `${part} ${box.left} to ${box.right}, column ${col.left} to ${col.right}`,
-      );
-    }
-  }
-  const line = edges(".statusbar");
-  if (line.left !== 0 || line.right !== document.documentElement.clientWidth) {
-    wrong.push(`status line ${line.left} to ${line.right}`);
   }
   return wrong;
 }
@@ -1486,23 +1455,6 @@ async function headingLooks(page, { rootFont }) {
   return wrong;
 }
 
-// Opens each state in turn on one page, with the shot's own text size.
-async function eachState(page, states, look, rootFont) {
-  const wrong = [];
-  for (const s of states) {
-    await page.goto(page.url().replace(/s=.*/, `s=${s}`));
-    await page.waitForTimeout(900);
-    if (rootFont !== undefined) {
-      await page.evaluate((size) => {
-        document.documentElement.style.fontSize = size;
-      }, rootFont);
-      await page.waitForTimeout(200);
-    }
-    wrong.push(...(await look(s)).map((w) => `${s}: ${w}`));
-  }
-  return wrong;
-}
-
 const pressed = (page, name, at = 0) =>
   page.locator(".main").getByRole("button", { name, exact: true }).nth(at);
 
@@ -1934,18 +1886,6 @@ const allIconLooks = (states, scale) => (page) =>
     scale === 2 ? "28px" : undefined,
   );
 
-// Counts what the page asked of the mock relay.
-function asks(page) {
-  const list = [];
-  page.on("console", (m) => {
-    const [, method] = /^relay (\S+)/.exec(m.text()) ?? [];
-    if (method !== undefined) {
-      list.push(method);
-    }
-  });
-  return (method) => list.filter((m) => m === method).length;
-}
-
 // UI-3 IC2, IC4 (U3-40): a press on the drawing itself does what its button does, once.
 async function iconPresses(page) {
   const wrong = [];
@@ -2008,76 +1948,6 @@ async function iconPresses(page) {
   return wrong;
 }
 
-// MOVES: what animates between two looks, without the working dot and the waiting line's delay, which are older than UI-3.
-async function watchMoves(page) {
-  await page.addInitScript(() => {
-    const seen = new WeakSet();
-    const moves = [];
-    const look = () => {
-      for (const a of document.getAnimations()) {
-        const old = ["working-pulse", "show-late"].includes(a.animationName);
-        if (seen.has(a) || (old && !window.everyMove)) {
-          continue;
-        }
-        seen.add(a);
-        const el = a.effect.target;
-        const props = a.effect.getKeyframes().flatMap((k) => Object.keys(k));
-        moves.push({
-          el: `${el.className} ${el.textContent.slice(0, 40)}`,
-          ms: a.effect.getTiming().duration,
-          props: [...new Set(props)].filter(
-            (p) =>
-              !["offset", "computedOffset", "easing", "composite"].includes(p),
-          ),
-        });
-      }
-    };
-    const frame = () => {
-      look();
-      requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-    window.takeMoves = () => {
-      look();
-      return moves.splice(0);
-    };
-  });
-  await page.reload();
-  await page.waitForTimeout(900);
-}
-
-// What moved during `run`; `want` is how many moves there should be, each of opacity or position over `ms`.
-async function movesOf(page, what, want, run, ms = 120) {
-  await page.evaluate(() => window.takeMoves());
-  await run();
-  await page.waitForTimeout(350);
-  const moves = await page.evaluate(() => window.takeMoves());
-  const wrong = moves
-    .filter(
-      (m) =>
-        m.ms !== ms ||
-        m.props.some((p) => !["opacity", "transform", "translate"].includes(p)),
-    )
-    .map((m) => `${what}: ${m.el} moves ${m.props.join()} for ${m.ms}`);
-  return moves.length === want
-    ? wrong
-    : [
-        ...wrong,
-        `${what}: ${moves.length} moves, not ${want}: ${moves.map((m) => m.el).join("; ")}`,
-      ];
-}
-
-const ASKED = {
-  type: "permissionAsked",
-  askId: "live1",
-  callId: "k4",
-  tool: "edit_file",
-  summary: "src/a.ts",
-  reasons: ["defaultAsk"],
-  alwaysAllow: null,
-  offers: ["allowOnce", "deny"],
-  description: null,
-};
 const NOTED = {
   type: "harnessNote",
   taskId: "t2",
@@ -2127,8 +1997,6 @@ const ANSWERED = {
   askId: "live1",
   answer: "allowOnce",
 };
-const pushed = (page, ...events) =>
-  page.evaluate((list) => window.pushEvent(...list), events);
 const clicked = (selector, at) => (page) =>
   at === "last"
     ? page.locator(selector).last().click()
@@ -2364,281 +2232,6 @@ async function twoAtOnce(page) {
     return least;
   });
   return seen === 1 ? wrong : [...wrong, `the card ends at ${seen}`];
-}
-
-// UI-3 IC4, N3 (U3-46): in the first frame something is drawn, a press on it acts once, and it doesn't move afterwards.
-async function firstFrame(page) {
-  await watchMoves(page);
-  const sent = asks(page);
-  const wrong = [];
-  const PRESSES = [
-    ["running", "[data-ask-live] button", "permission.answer", "push"],
-    ["running", "[data-ask-live] button", "permission.answer", "y"],
-    ["table", '[role="menu"] button', "chat.create", ".sidebar .row-more"],
-    ["review", ".review-card ul .fold", "review.diff", ".review-card .fold"],
-  ];
-  for (const [state, what, method, how] of PRESSES) {
-    wrong.push(
-      ...(await eachState(page, [state], async () => {
-        await page.evaluate(() => document.activeElement?.blur());
-        const before = sent(method);
-        const [first, last, hit] = await page.evaluate(
-          ([selector, by, event]) =>
-            new Promise((done) => {
-              const live = by === "push" || by === "y";
-              const place = (el) => {
-                const r = el.getBoundingClientRect();
-                return [r.left, r.top, r.width, r.height];
-              };
-              let tries = 0;
-              const frame = () => {
-                const el = document.querySelector(selector);
-                if (el === null) {
-                  tries++;
-                  if (tries > 120) {
-                    done([null, null, false]);
-                  } else {
-                    requestAnimationFrame(frame);
-                  }
-                  return;
-                }
-                const at = place(el);
-                const top = document.elementFromPoint(
-                  at[0] + at[2] / 2,
-                  at[1] + at[3] / 2,
-                );
-                const found = top !== null && el.contains(top);
-                if (by === "y") {
-                  document.body.dispatchEvent(
-                    new KeyboardEvent("keydown", { key: "y", bubbles: true }),
-                  );
-                } else if (found) {
-                  top.dispatchEvent(
-                    new MouseEvent("click", { bubbles: true, detail: 1 }),
-                  );
-                }
-                window.setTimeout(() => {
-                  done([at, el.isConnected ? place(el) : null, found]);
-                }, 300);
-              };
-              if (live) {
-                window.pushEvent(event);
-              } else {
-                document.querySelector(by).click();
-              }
-              requestAnimationFrame(frame);
-            }),
-          [what, how, ASKED],
-        );
-        const count = sent(method) - before;
-        const moved =
-          last !== null && [0, 1].some((i) => Math.abs(first[i] - last[i]) > 1);
-        return [
-          ...(hit ? [] : [`${how}: nothing to press in the first frame`]),
-          ...(count === 1 ? [] : [`${how}: ${method} sent ${count} times`]),
-          ...(moved
-            ? [`${how}: the button went from ${first} to ${last}`]
-            : []),
-        ];
-      })),
-    );
-  }
-  return wrong;
-}
-
-// UI-3 IC4, A3 (U3-47): nothing moves while an answer streams, while a long chat opens or scrolls, or when a chat with a card opens.
-async function nothingMoves(page) {
-  await watchMoves(page);
-  const words =
-    "Here is a plan.\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n```ts\nconst a = 1;\nconst b = 2;\n```\n\nThat is all of it, and it goes on for a while so that two hundred pieces are sent.";
-  return [
-    ...(await eachState(page, ["running"], () =>
-      movesOf(page, "streaming", 0, async () => {
-        await pushed(page, {
-          type: "messageStarted",
-          messageId: "m9",
-          role: "model",
-        });
-        for (let i = 0; i < 200; i++) {
-          await pushed(page, {
-            type: "textDelta",
-            messageId: "m9",
-            partIndex: 0,
-            text: words[i % words.length],
-          });
-        }
-      }),
-    )),
-    ...(await movesOf(page, "opening a long chat", 0, async () => {
-      await page.goto(page.url().replace(/s=.*/, "s=long-chat"));
-      await page.waitForTimeout(1500);
-    })),
-    ...(await movesOf(page, "scrolling it", 0, async () => {
-      for (let i = 0; i < 400; i++) {
-        const top = await page.evaluate(() => {
-          const rows = document.querySelector(".rows");
-          rows.scrollBy(0, -rows.clientHeight / 2);
-          return rows.scrollTop;
-        });
-        await page.waitForTimeout(16);
-        if (top <= 0) {
-          break;
-        }
-      }
-    })),
-    ...(await movesOf(page, "opening a chat with a card", 0, async () => {
-      await page.goto(page.url().replace(/s=.*/, "s=chat"));
-      await page.waitForTimeout(1200);
-    })),
-  ];
-}
-
-// UI-3 IC4, N3 (U3-48): the line of a fold with 300 lines under it stays under the pointer in every frame while it opens.
-const foldStays = (where, by) => async (page) => {
-  const live = where === "streaming";
-  const away = where === "middle" || where === "top";
-  await page.goto(
-    page.url().replace(/s=.*/, `s=${live ? "long-chat-live" : "long-chat"}`),
-  );
-  await page.waitForTimeout(1200);
-  if (away) {
-    await page.evaluate(() => {
-      const rows = document.querySelector(".rows");
-      rows.scrollTo(0, rows.scrollHeight / 2);
-    });
-    await page.waitForTimeout(400);
-  }
-  const groups = page.locator(".tool-group .fold");
-  const mid = Math.floor((await groups.count()) / 2);
-  await (away ? groups.nth(mid) : groups.last()).click();
-  await page.waitForTimeout(400);
-  const line = page.locator(".row.tool .fold").last();
-  if ((await line.count()) === 0) {
-    return ["no tool line"];
-  }
-  if (where === "top") {
-    await line.evaluate((el) => {
-      const rows = document.querySelector(".rows");
-      rows.scrollBy(
-        0,
-        el.getBoundingClientRect().top - rows.getBoundingClientRect().top,
-      );
-    });
-    await page.waitForTimeout(300);
-  }
-  const held = await line.elementHandle();
-  const box = await held.boundingBox();
-  const spot = [box.x + 30, box.y + box.height / 2];
-  await page.mouse.move(...spot);
-  await held.evaluate((el) => {
-    window.tops = [];
-    const start = performance.now();
-    const frame = () => {
-      window.tops.push(el.isConnected ? el.getBoundingClientRect().top : 1e6);
-      if (performance.now() - start < 700) {
-        requestAnimationFrame(frame);
-      }
-    };
-    frame();
-  });
-  if (by === "Enter") {
-    await held.evaluate((el) => {
-      el.focus({ preventScroll: true });
-    });
-    await page.keyboard.press("Enter");
-  } else {
-    await page.mouse.down();
-    await page.mouse.up();
-  }
-  await page.waitForTimeout(900);
-  return held.evaluate((el, [x, y]) => {
-    const { tops } = window;
-    const far = Math.max(...tops.map((t) => Math.abs(t - tops[0])));
-    const tall = document.querySelector(".tool-detail")?.scrollHeight ?? 0;
-    return [
-      ...(el.getAttribute("aria-expanded") === "true" ? [] : ["not open"]),
-      ...(tops.length > 20 ? [] : [`only ${tops.length} frames`]),
-      ...(far <= 1 ? [] : [`the line moved by ${far}`]),
-      ...(el.contains(document.elementFromPoint(x, y))
-        ? []
-        : ["the pointer is off the line"]),
-      ...(tall > 200 ? [] : [`the content is ${tall} tall`]),
-    ];
-  }, spot);
-};
-
-// UI-3 step 4. SEEN: has a size, lies wholly in the window, and is what a click at its centre and near each corner meets.
-function installSeen() {
-  window.seen = (el, name) => {
-    if (el === null || el === undefined) {
-      return [`${name}: not on the page`];
-    }
-    const r = el.getBoundingClientRect();
-    const inside =
-      r.width > 0 &&
-      r.height > 0 &&
-      r.left >= -0.5 &&
-      r.top >= -0.5 &&
-      r.right <= window.innerWidth + 0.5 &&
-      r.bottom <= window.innerHeight + 0.5;
-    const spots = [
-      [0.5, 0.5],
-      [0.12, 0.2],
-      [0.88, 0.2],
-      [0.12, 0.8],
-      [0.88, 0.8],
-    ].map(([x, y]) =>
-      document.elementFromPoint(r.left + r.width * x, r.top + r.height * y),
-    );
-    const top = spots.find((t) => t === null || !el.contains(t));
-    if (inside && top === undefined) {
-      return [];
-    }
-    const at = [r.left, r.top, r.right, r.bottom].map(Math.round).join(" ");
-    return [
-      `${name}: at ${at}${top === undefined ? "" : `, under ${top?.className || top?.tagName}`}`,
-    ];
-  };
-  // What scrolls on settings and the form: the body, or in a low window (NL5) the page around it.
-  window.settingsView = () => {
-    const all = document.querySelector(".settings-scroll");
-    return all !== null && getComputedStyle(all).overflowY === "auto"
-      ? all
-      : document.querySelector(".settings-body");
-  };
-  window.byName = (name, root = document) =>
-    [...root.querySelectorAll("button")].find(
-      (b) =>
-        (b.getAttribute("aria-label") ?? b.textContent).trim() === name ||
-        b.textContent.replace(/\s+/g, " ").trim() === name,
-    );
-  // FITS: nothing scrolls sideways, and no control passes the window's edge.
-  window.fits = () => {
-    const wrong = [];
-    for (const el of [
-      document.documentElement,
-      document.body,
-      document.querySelector(".main"),
-    ]) {
-      if (el.scrollWidth > el.clientWidth) {
-        wrong.push(
-          `${el.tagName} scrolls sideways: ${el.scrollWidth} in ${el.clientWidth}`,
-        );
-      }
-    }
-    for (const el of document.querySelectorAll("button, textarea, input")) {
-      const r = el.getBoundingClientRect();
-      if (r.width === 0 || el.closest("pre, table, .tool-detail") !== null) {
-        continue;
-      }
-      if (r.left < -0.5 || r.right > window.innerWidth + 0.5) {
-        wrong.push(
-          `${el.getAttribute("aria-label") ?? el.textContent.slice(0, 30)} is ${r.left} to ${r.right}`,
-        );
-      }
-    }
-    return wrong;
-  };
 }
 
 const say = (what, list) => list.map((w) => `${what}: ${w}`);

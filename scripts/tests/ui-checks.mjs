@@ -1,0 +1,462 @@
+// UI-4 BC (#101): opens every state of the preview page in Edge and fails on a page error, a layout fault or a chance movement; `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`.
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { extname, join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { chromium } from "playwright-core";
+import {
+  firstFrame,
+  foldStays,
+  installSeen,
+  movesOf,
+  nothingMoves,
+  oneColumn,
+  watchMoves,
+} from "./ui-parts.mjs";
+
+const APP = resolve(import.meta.dirname, "../../app");
+const TYPES = {
+  ".html": "text/html",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+};
+
+// BC4: width, height and text size; one page is resized through each list, and loaded afresh for the next, across UI-3 NL1's limit.
+const LOADS = [
+  {
+    narrow: false,
+    looks: [
+      [1000, 700, 1],
+      [1440, 900, 1],
+      [2560, 1440, 1],
+      [2560, 1440, 2],
+    ],
+  },
+  {
+    narrow: true,
+    looks: [
+      [720, 480, 1],
+      [720, 480, 2],
+      [1000, 700, 2],
+    ],
+  },
+];
+const COLUMNS = [
+  {
+    column: ".rows-inner",
+    parts: [".chat-header-inner", ".composer-box"],
+    bar: ".rows",
+  },
+  {
+    column: ".settings-inner",
+    parts: [".settings-head-inner", ".save-bar-inner"],
+    bar: ".settings-body",
+  },
+];
+
+// BC8, UI-3 IC4: these run with motion on, one at a time; the first proves that a movement would be seen.
+const MOTION = {
+  "motion-is-seen": async (page) => {
+    await watchMoves(page);
+    const state = await page.evaluate(() => document.visibilityState);
+    return [
+      ...(state === "visible" ? [] : [`the page is ${state}`]),
+      ...(await movesOf(page, "opening the mode menu", 1, () =>
+        page.locator(".composer button.mode").click(),
+      )),
+    ];
+  },
+  "motion-first-frame": firstFrame,
+  "motion-nothing-moves": nothingMoves,
+  "motion-fold-stays": foldStays("end", "mouse"),
+};
+
+// The app's own content policy, so a page that breaks it fails here too.
+export async function appPolicy() {
+  const conf = JSON.parse(
+    await readFile(join(APP, "src-tauri/tauri.conf.json"), "utf8"),
+  );
+  return Object.entries(conf.app.security.csp)
+    .map(([rule, value]) => `${rule} ${value}`)
+    .join("; ");
+}
+
+// BC4: what reads the theme anywhere but tokens.css; with one, a page switched to dark could differ from one opened in dark.
+export async function themeReaders(app = APP) {
+  const readers = [];
+  for (const folder of ["src", "preview"]) {
+    const files = await readdir(join(app, folder), { recursive: true });
+    for (const file of files) {
+      const path = `${folder}/${file.replaceAll("\\", "/")}`;
+      if (
+        /\.(tsx?|css|html)$/.test(path) &&
+        !path.startsWith("src/tests/") &&
+        path !== "src/tokens.css" &&
+        /prefers-color-scheme|color-?scheme/i.test(
+          await readFile(join(app, path), "utf8"),
+        )
+      ) {
+        readers.push(path);
+      }
+    }
+  }
+  return readers;
+}
+
+// React's development build, since its warnings are console errors.
+export async function buildPreview(outDir) {
+  process.env.NODE_ENV = "development";
+  const vite = createRequire(join(APP, "package.json")).resolve("vite");
+  const { build } = await import(pathToFileURL(vite).href);
+  await build({
+    root: APP,
+    mode: "development",
+    logLevel: "warn",
+    build: {
+      outDir,
+      emptyOutDir: true,
+      minify: false,
+      modulePreload: false,
+      rollupOptions: { input: join(APP, "preview/index.html") },
+    },
+  });
+}
+
+async function serve(dir, policy) {
+  const root = resolve(dir) + sep;
+  const server = createServer(async (req, res) => {
+    const { pathname } = new URL(req.url, "http://127.0.0.1");
+    if (pathname === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
+    const file = resolve(join(root, decodeURIComponent(pathname)));
+    try {
+      if (!file.startsWith(root)) {
+        throw new Error("outside the folder");
+      }
+      const body = await readFile(file);
+      res.writeHead(200, {
+        "content-type": TYPES[extname(file)] ?? "application/octet-stream",
+        "content-security-policy": policy,
+        "cache-control": "max-age=3600",
+      });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise((done) => {
+    server.listen(0, "127.0.0.1", done);
+  });
+  return server;
+}
+
+const drawn = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        requestAnimationFrame(() => requestAnimationFrame(done));
+      }),
+  );
+
+// The rules of one look: BC3, BC4 and BC8.
+function look({ names, narrow, columns }) {
+  const wrong = window.fits();
+  const shown = document.querySelector(".sidebar") !== null;
+  if (shown === narrow) {
+    wrong.push(`the sidebar is ${shown ? "shown" : "hidden"} at this size`);
+  }
+  for (const { effect } of document.getAnimations()) {
+    const el = effect?.target;
+    wrong.push(`moves under reduced motion: ${el?.className || el?.tagName}`);
+  }
+  // An open dialog can cover a control of the same name behind it.
+  const front = document.querySelector('[role="dialog"]') ?? document;
+  for (const name of names) {
+    const el = name.startsWith(".")
+      ? document.querySelector(name)
+      : window.byName(name, front);
+    wrong.push(...window.seen(el, name));
+  }
+  for (const { column, parts, bar } of columns) {
+    if (document.querySelector(column) !== null) {
+      const there = parts.filter((p) => document.querySelector(p) !== null);
+      wrong.push(...window.oneColumn({ column, parts: there, bar }));
+    }
+  }
+  return wrong;
+}
+
+// One worker's browser profile: kept between loads, so that the page's script is parsed once; `wrong` is the list of the load now running.
+async function openWorker({ browser, origin }) {
+  const context = await browser.newContext({
+    deviceScaleFactor: 1,
+    locale: "en-GB",
+    timezoneId: "UTC",
+    serviceWorkers: "block",
+  });
+  const worker = { context, wrong: [] };
+  await context.route(
+    (url) => url.origin !== origin,
+    (route) => {
+      worker.wrong.push(`asked for ${route.request().url()}`);
+      return route.abort();
+    },
+  );
+  await context.routeWebSocket(/.*/, (socket) => {
+    worker.wrong.push(`opened a socket to ${socket.url()}`);
+    return socket.close();
+  });
+  await context.addInitScript(() => localStorage.clear());
+  await context.addInitScript(installSeen);
+  await context.addInitScript(`window.oneColumn = ${oneColumn};`);
+  await context.clock.setFixedTime("2026-12-10T12:30:00Z");
+  return worker;
+}
+
+// Opens one state on a page of its own and hands back what went wrong, page errors and refused requests included.
+async function visit(run, worker, state, size, motion, steps) {
+  const wrong = [];
+  worker.wrong = wrong;
+  let page;
+  try {
+    page = await worker.context.newPage();
+    await page.setViewportSize({ width: size[0], height: size[1] });
+    await page.emulateMedia({
+      colorScheme: "light",
+      reducedMotion: motion ? "no-preference" : "reduce",
+    });
+    page.on("console", (m) => {
+      if (m.type() === "error") {
+        wrong.push(`console error: ${m.text().split("\n")[0]}`);
+      }
+    });
+    page.on("pageerror", (e) => wrong.push(`page error: ${e.message}`));
+    await page.goto(`${run.origin}/preview/index.html?s=${state}`);
+    const ready = await page
+      .waitForSelector("html[data-ready]", {
+        state: "attached",
+        timeout: run.readyMs,
+      })
+      .catch(() => null);
+    if (ready === null) {
+      wrong.push(`not ready within ${run.readyMs / 1000} s`);
+    } else {
+      await steps(page, wrong);
+    }
+  } catch (e) {
+    wrong.push(`stopped: ${String(e.message ?? e).split("\n")[0]}`);
+  } finally {
+    await page?.close().catch(() => undefined);
+  }
+  return wrong;
+}
+
+// Light and dark share a page, since the theme is CSS alone (themeReaders).
+const throughLooks = (run, state, load) => async (page, wrong) => {
+  const { show, wide = [], fill } = run.states[state];
+  if (fill !== undefined) {
+    await page.getByLabel(fill, { exact: true }).fill("changed");
+  }
+  const base = await page.evaluate(() =>
+    parseFloat(getComputedStyle(document.documentElement).fontSize),
+  );
+  const names = {
+    names: load.narrow ? show : [...show, ...wide],
+    narrow: load.narrow,
+  };
+  const columns = load.narrow ? [] : COLUMNS;
+  for (const [width, height, times] of load.looks) {
+    const size = `${width}x${height}${times === 1 ? "" : " doubled"}`;
+    await page.setViewportSize({ width, height });
+    for (const [scheme, top] of [
+      ["light", 0],
+      ["light", 1e7],
+      ["dark", 1e7],
+      ["dark", 0],
+    ]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.evaluate(
+        ([px, to]) => {
+          document.documentElement.style.fontSize = `${px}px`;
+          for (const s of [".rows", ".settings-body", ".settings-scroll"]) {
+            document.querySelector(s)?.scrollTo(0, to);
+          }
+        },
+        [base * times, top],
+      );
+      await drawn(page);
+      const found = await page.evaluate(look, { ...names, columns });
+      const failed = found.length > 0;
+      if (failed || (top > 0 && !load.narrow && width === 1000)) {
+        const name = failed ? `-${size.replace(" ", "-")}-FAILED` : "";
+        await page.screenshot({
+          path: join(run.out, `${state}-${scheme}${name}.png`),
+        });
+      }
+      wrong.push(...found.map((f) => `${size} ${scheme}, ${f}`));
+    }
+  }
+};
+
+// Every page load of one state, as functions still to call; a motion check has one.
+function loadsOf(run, state) {
+  const motion = run.motion[state];
+  if (motion !== undefined) {
+    return [
+      (worker) =>
+        visit(run, worker, "table", [1440, 900], true, async (page, wrong) => {
+          wrong.push(...(await motion(page)));
+        }),
+    ];
+  }
+  return LOADS.map(
+    (load) => (worker) =>
+      visit(
+        run,
+        worker,
+        state,
+        load.looks[0],
+        false,
+        throughLooks(run, state, load),
+      ),
+  );
+}
+
+// Runs every state and hands back { ok, lines }: `lines` names each failure, each state that passed only alone, and each that never ran.
+export async function check({
+  dir,
+  states,
+  out,
+  only = [],
+  policy = "",
+  motion = MOTION,
+  pages = 4,
+  readyMs = 15_000,
+  deadlineMs = 240_000,
+}) {
+  const all = [...Object.keys(states), ...Object.keys(motion)];
+  const unknown = only.filter((name) => !all.includes(name));
+  if (unknown.length > 0 || all.length === 0) {
+    return { ok: false, lines: [`FAIL no such state: ${unknown.join(", ")}`] };
+  }
+  const wanted = only.length > 0 ? all.filter((n) => only.includes(n)) : all;
+  mkdirSync(out, { recursive: true });
+  const started = Date.now();
+  const server = await serve(dir, policy);
+  // Headless Edge hides scrollbars unless told not to; the app's window shows them.
+  const browser = await chromium.launch({
+    channel: "msedge",
+    ignoreDefaultArgs: ["--hide-scrollbars"],
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const run = { browser, origin, readyMs, states, motion, out };
+  const faults = new Map();
+  const left = new Map(wanted.map((name) => [name, loadsOf(run, name)]));
+  const todo = new Map([...left].map(([name, loads]) => [name, loads.length]));
+  let late = false;
+  const deadline = setTimeout(() => {
+    late = true;
+    void browser.close();
+  }, deadlineMs);
+  const work = async (jobs) => {
+    const worker = await openWorker(run);
+    for (let job = jobs.shift(); job && !late; job = jobs.shift()) {
+      const [name, load] = job;
+      const wrong = await load(worker);
+      if (!late) {
+        faults.set(name, [...(faults.get(name) ?? []), ...wrong]);
+        todo.set(name, todo.get(name) - 1);
+      }
+    }
+    await worker.context.close().catch(() => undefined);
+  };
+  const jobsOf = (names) =>
+    names.flatMap((name) => left.get(name).map((load) => [name, load]));
+  const isMotion = (name) => motion[name] !== undefined;
+  const lines = [];
+  try {
+    const together = jobsOf(wanted.filter((name) => !isMotion(name)));
+    await Promise.all(Array.from({ length: pages }, () => work(together)));
+    await work(jobsOf(wanted.filter(isMotion)));
+    const failed = wanted.filter((name) => faults.get(name)?.length > 0);
+    if (failed.length <= 5 && !late) {
+      for (const name of failed) {
+        const first = faults.get(name);
+        faults.set(name, []);
+        todo.set(name, left.get(name).length);
+        await work(jobsOf([name]));
+        const again = faults.get(name);
+        if (todo.get(name) === 0 && again.length === 0) {
+          lines.push(`ALONE ${name}: passed only when run again, ${first[0]}`);
+        } else {
+          faults.set(name, again.length > 0 ? again : first);
+        }
+      }
+    }
+  } finally {
+    clearTimeout(deadline);
+    await browser.close().catch(() => undefined);
+    server.close();
+  }
+  let ok = true;
+  for (const name of wanted) {
+    const wrong = faults.get(name) ?? [];
+    if (wrong.length > 0) {
+      ok = false;
+      const more = wrong.length > 3 ? ` | and ${wrong.length - 3} more` : "";
+      lines.push(`FAIL ${name}: ${wrong.slice(0, 3).join(" | ")}${more}`);
+    } else if (todo.get(name) > 0) {
+      ok = false;
+      lines.push(`FAIL ${name}: not run within ${deadlineMs / 1000} s`);
+    }
+  }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  lines.push(
+    `${ok ? "PASS" : "FAILED"}: ${wanted.length} states in ${seconds} s, Edge ${browser.version()}`,
+  );
+  return { ok, lines };
+}
+
+if (import.meta.main) {
+  const { values } = parseArgs({
+    options: {
+      only: { type: "string", default: "" },
+      out: { type: "string", default: join(tmpdir(), "svapna-ui-checks") },
+    },
+  });
+  const dir = mkdtempSync(join(tmpdir(), "svapna-preview-"));
+  try {
+    const { STATES } = await import("../../app/preview/states.ts");
+    await buildPreview(dir);
+    const readers = await themeReaders();
+    const { ok, lines } = await check({
+      dir,
+      states: STATES,
+      out: values.out,
+      only: values.only.split(",").filter((name) => name !== ""),
+      policy: await appPolicy(),
+    });
+    for (const path of readers) {
+      lines.unshift(`FAIL ${path} reads the theme: load light and dark apart`);
+    }
+    console.log([...lines, `shots in ${values.out}`].join("\n"));
+    if (process.env.GITHUB_STEP_SUMMARY) {
+      const list = lines.map((line) => `- ${line}`).join("\n");
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        `\n### Browser checks\n\n${list}\n`,
+      );
+    }
+    process.exitCode = ok && readers.length === 0 ? 0 : 1;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

@@ -17,6 +17,7 @@ import type { TaskMemory } from "../src/generated/TaskMemory";
 import type { TaskUsage } from "../src/generated/TaskUsage";
 import { formPage } from "../src/model/memory";
 import type { AppStore } from "../src/model/store";
+import { soon } from "./ready";
 
 const id = (n: number) =>
   `0193f2c1-7a10-7c3e-9d52-0c6b1f2a${n.toString(16).padStart(4, "0")}`;
@@ -203,7 +204,7 @@ const refused = (reason: string, more: object = {}): Promise<never> =>
   );
 const later = (ms: number) =>
   new Promise<void>((done) => {
-    window.setTimeout(done, ms);
+    soon(ms, done);
   });
 
 export class MemoryWorld {
