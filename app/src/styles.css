@@ -2377,6 +2377,16 @@ hr.task-start {
   text-align: right;
 }
 
+.memory .memory-failed {
+  margin: 0;
+}
+
+.memory-found {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
 .memory .save-bar-inner {
   container-type: inline-size;
 }

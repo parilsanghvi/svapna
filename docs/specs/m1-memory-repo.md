@@ -75,7 +75,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
      - none of these exist: `commondir`, `objects/info/alternates`, `objects/info/http-alternates`, `info/grafts`, `info/attributes`, `shallow`, `config.worktree`, `worktrees/`, `modules/`;
      - `hooks/` and `refs/replace/` are absent or empty.
      - **What it found** (Paril, 24 Dec). A failed check 3 also says one entry and which of three it is. The fixed names are looked at first, then the walk.
-       - An entry at one of the listed names, or a `hooks/` or `refs/replace/` that isn't absent or empty: `link` if the entry itself is a reparse point (it is never listed through), else `extra`. For `hooks/` and `refs/replace/` the entry named is the folder, not something in it.
+       - An entry at one of the listed names, or a `hooks/` or `refs/replace/` that isn't absent or empty: `link` if the entry itself is a reparse point (it is never listed through), else `extra`. When a folder above it is the reparse point, that folder is named instead, as `link`. For `hooks/` and `refs/replace/` the entry named is the folder, not something in it.
        - Otherwise the first entry the walk meets that is a reparse point (`link`) or a file with more than one link (`shared`). A reparse point is always `link`. Which entry the walk meets first isn't fixed.
        - When check 3 fails because something couldn't be read, nothing is named.
        - Checks 1, 4 and 5, G6 and L5 name nothing.
