@@ -629,7 +629,7 @@ Every [U] or [I] judge evaluation in this document also checks:
 - [U] Across one daemon run: strong calls for JI-1, JI-MS and JI-C2R, a retry attempt, and a re-ask: `systemInstruction` bytes, `generationConfig` bytes and the (absent) tools are identical in every request, and the judge input appears only in the last user content (the first content of a re-ask is the same input, and nothing else varies before it).
 - [U] The same for the light chat method across three inputs and a re-ask.
 - [U] The thinking level is `medium` in every request of the run.
-- [S] The strong system instruction's length is recorded where the prompt is written (`docs/versions.md`, "Judge instruction lengths"): the recorded character counts equal the shipped strong system instruction's and light chat prompt's, and the row says that under 4,096 tokens it gets no cache hits (S5; since class table version 3: about 1,230 tokens, 4,910 characters).
+- [S] The strong system instruction's length is recorded where the prompt is written (`docs/versions.md`, "Judge instruction lengths"): the recorded character counts equal the shipped strong system instruction's and light chat prompt's, and the row says that under 4,096 tokens it gets no cache hits (S5; since class table version 3: about 1,250 tokens, 5,012 characters).
 - Runs: [U] + [S].
 
 **T-A2-59 Strong usage and model version, from the recorded shape**

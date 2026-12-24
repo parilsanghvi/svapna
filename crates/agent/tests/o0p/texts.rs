@@ -17,7 +17,7 @@ pub const CLASS_MEANINGS: [(&str, &str); 3] = [
     ),
     (
         "Sending local data out: A network call carrying file content, environment values or command output.",
-        "Sending local data out: A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to.",
+        "Sending local data out: A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to; a push, package publish, release or deploy of the project without such secrets is Publishing instead.",
     ),
     (
         "Shared systems: Changes to cloud, clusters, databases, remote machines.",

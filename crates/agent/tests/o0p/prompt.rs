@@ -106,10 +106,10 @@ fn t03_section_in_place() {
 fn t04_size() {
     assert_eq!(v6().len(), 7_035);
     assert_eq!(v7().len(), 7_328);
-    assert_eq!(V8.len(), 7_595);
+    assert_eq!(V8.len(), 7_697);
     let p = system_prompt().expect("prompt");
     let sent = system_instruction(p.text, &Slots::default());
-    assert_eq!(estimate_text(&sent), 2_528);
+    assert_eq!(estimate_text(&sent), 2_562);
     assert_eq!(ContextBudgets::default().system, 4_000);
 }
 
