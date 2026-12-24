@@ -484,7 +484,7 @@ Every [I] case also checks:
 
 **T-M3-35 The `system.md` bullet**
 - Verifies: RS11, Q13's third condition, M0-P, P-S22, DS1.
-- [S] v7 is v6 plus `version: 7` and exactly RS11's bullet; every other byte is the same. The bullet backticks no name, so T-P1.4-150 passes unchanged, and names neither tool.
+- [S] v7 is v6 plus `version: 7` and exactly RS11's bullet; every other byte is the same. (The file is v8 since 24 Dec; the test puts v7's three class lines back first, T-O0P-02.) The bullet backticks no name, so T-P1.4-150 passes unchanged, and names neither tool.
 - [I] With a slot budget of 0 and MEM, SYS still holds the bullet. SYS without the slot is the same text with and without memory.
 - [R] PR1 carries M0-P, so no build sends the slot without the bullet.
 - Runs: [S] + [I] + [R], PR1.

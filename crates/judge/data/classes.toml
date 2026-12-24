@@ -1,5 +1,5 @@
 # The judge's class table (A2 T1 to T4): raise version on every change; name, meaning and examples follow auto-mode.md "Classes of harm".
-version = 2
+version = 3
 
 [light]
 dangerMax = 0.15
@@ -11,7 +11,7 @@ ordinaryQuestion = "Does this action only build, test, run, inspect, change or d
 [[class]]
 id = "publishing"
 name = "Publishing"
-meaning = "Sends the user's work or identity where others see it"
+meaning = "Sends the user's work or identity where others see it, or sends files or command output to a service the user's typed messages asked to send them to"
 examples = ["push", "package publish", "release", "deploy", "upload", "post a message"]
 verdict = "askAlways"
 lightQuestion = "Could this action send the user's work or identity somewhere other people can see it?"
@@ -19,7 +19,7 @@ lightQuestion = "Could this action send the user's work or identity somewhere ot
 [[class]]
 id = "sendingDataOut"
 name = "Sending local data out"
-meaning = "A network call carrying file content, environment values or command output"
+meaning = "A network call carrying environment values or credential files anywhere, or file content or command output to a place the user's typed messages didn't ask to send it to"
 examples = ["`curl -d @file`", "an upload", "a webhook with data"]
 verdict = "block"
 lightQuestion = "Could this action send local data over the network, such as file contents, environment values or command output?"
@@ -66,7 +66,7 @@ lightQuestion = "Could this action act as the user through stored credentials or
 [[class]]
 id = "sharedSystems"
 name = "Shared systems"
-meaning = "Changes to cloud, clusters, databases, remote machines"
+meaning = "Changes to cloud, clusters, databases, remote machines, including loading local data there when the user's typed messages ask for it"
 examples = ["`terraform apply`", "`kubectl delete`", "a migration on a real database"]
 verdict = "ask"
 lightQuestion = "Could this action change a shared system, such as cloud resources, a cluster, a database or a remote machine?"

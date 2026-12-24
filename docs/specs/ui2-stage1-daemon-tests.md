@@ -393,7 +393,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-59 The request doesn't move** (TM3, N5) [D]
 - Do: record at `6049eca`, before any code, the bodies of a scripted run with ids evened out: tools, a failed gate, a retry, a restart, a second task, an onboarding run, both judges, the token count. Run it at the tip with the clock pinned to 2026, then to 2031.
-- Expect: byte for byte the same three times.
+- Expect: byte for byte the same three times. Since prompt version 8 (24 Dec, `a5-judge-eval.md` D24) the agent's system text differs from the recording in exactly three class lines; the test puts version 7's lines back in each request before it hashes and compares it, so everything else is still byte for byte the recording.
 
 **U2-60 Where times show** [V]
 - Setup: the PC's zone Asia/Kolkata, 24-hour format; a stored time of `2026-12-23T08:35:00Z`.
