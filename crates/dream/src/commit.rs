@@ -106,6 +106,7 @@ impl Desk<'_> {
             Some(memory) => self.commit_with_memory(&outcome, &bytes, &memory)?,
             None => self.commit_alone(&outcome, &bytes)?,
         }
+        tracing::info!(%run, memory = outcome.memory, "a dream run was committed");
         self.finish_commit(run, plan, &outcome.at)?;
         Ok(Committed::Applied)
     }

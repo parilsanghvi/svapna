@@ -218,7 +218,7 @@ impl Dir {
 /// A file as a read or write left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Stamp {
-    len: u64,
+    pub(crate) len: u64,
     written: SystemTime,
 }
 

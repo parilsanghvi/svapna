@@ -236,6 +236,10 @@ fn read_fields(folders: &Folders<'_>) -> Result<Option<Snapshot<LedgerState>>, D
 /// Whether the ledger has a line that ends at the snapshot's `len` and has its key.
 fn ends_at(folders: &Folders<'_>, snapshot: &Snapshot<LedgerState>) -> Result<bool, DreamError> {
     let most = LINE_CAP as u64 + 3;
+    let ledger = folders.stamp(&Dir::Dreams, LEDGER)?;
+    if ledger.is_none_or(|ledger| ledger.len < snapshot.len) {
+        return Ok(false);
+    }
     let start = snapshot.len.saturating_sub(most);
     let Some((mut file, _)) = folders.open(&Dir::Dreams, LEDGER, start)? else {
         return Ok(false);
