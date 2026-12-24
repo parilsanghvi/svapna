@@ -11,11 +11,13 @@ import { type Words, wordsText } from "../../model/memoryCopy";
 import {
   type Draft,
   draftKey,
+  failedDrafts,
   isKept,
   scopeDrafts,
 } from "../../model/memoryDrafts";
 import { canWrite } from "../../model/memoryEdits";
 import {
+  FORM_COPY,
   WRITE_COPY,
   formHeading,
   underWords,
@@ -197,6 +199,35 @@ export function UnsavedDrafts({
       </ul>
     </section>
   );
+}
+
+// FM8, FM-13b: the saves that failed after the user left their forms.
+export function FailedSaves({
+  store,
+  visit,
+  go,
+}: {
+  store: AppStore;
+  visit: MemoryVisit;
+  go: Go;
+}) {
+  const drafts = useAppState(store, (s) => s.memory.drafts);
+  const { scope, page } = visit;
+  const open = page.kind === "form" ? draftKey(scope, page) : null;
+  return failedDrafts(drafts, open).map((d) => (
+    <p key={d.key} className="memory-failed">
+      {FORM_COPY.failedAway}
+      <MemoryLinkButton
+        from={`failed:${d.key}`}
+        label={FORM_COPY.failedAway + headingText(d)}
+        onClick={() => {
+          go(d.scope, d.page, `failed:${d.key}`, null);
+        }}
+      >
+        <Sentence words={draftHeading(d)} />
+      </MemoryLinkButton>
+    </p>
+  ));
 }
 
 export const headingText = (d: Draft): string => wordsText(draftHeading(d));

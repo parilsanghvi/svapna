@@ -14,6 +14,7 @@ use svapna_memory::{
     UnavailableReason,
 };
 use svapna_store::git::modes::GuardedGit;
+use svapna_store::git::{FoundKind, GuardCheck, GuardFound};
 use svapna_store::layout::{MEMORY_CONFIG, MEMORY_HEAD};
 use svapna_store::{Clock, GitLocatorInputs, locate_git};
 use svapna_winsys::fsinfo::entry_info;
@@ -553,6 +554,30 @@ pub fn assert_unavailable_error<T: std::fmt::Debug>(
         Err(MemoryError::Unavailable { reason }) => assert_eq!(reason, *want, "{what}"),
         other => panic!("{what}: expected unavailable, got {other:?}"),
     }
+}
+
+/// Why memory can't be used once a check fails that names nothing.
+pub const fn guard(check: GuardCheck) -> UnavailableReason {
+    UnavailableReason::GuardFailed { check, found: None }
+}
+
+/// Why memory can't be used once check 3 finds this entry of `memory.git`.
+pub fn found(lab: &Lab, inside: impl AsRef<Path>, what: FoundKind) -> UnavailableReason {
+    let inside = inside.as_ref().to_owned();
+    UnavailableReason::GuardFailed {
+        check: GuardCheck::Contents,
+        found: Some(GuardFound {
+            path: lab.repo().join(&inside),
+            inside,
+            what,
+        }),
+    }
+}
+
+/// `found` for an entry named by its whole path.
+pub fn found_at(lab: &Lab, path: &Path, what: FoundKind) -> UnavailableReason {
+    let inside = path.strip_prefix(lab.repo()).expect("inside the repo");
+    found(lab, inside, what)
 }
 
 /// Fails unless the read gave up at its deadline.
