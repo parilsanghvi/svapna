@@ -196,8 +196,8 @@ async fn t54_daemon_killed_outright() {
         let end = Instant::now() + Duration::from_secs(60);
         let answers = || {
             let records = jsonl(&daemon.chat_file(&chat, "messages.jsonl"));
-            let waiting = |r: &&Value| r["type"] == "taskState" && r["state"] == "waiting";
-            records.iter().filter(waiting).count()
+            let ended = |r: &&Value| r["type"] == "taskState" && r["state"] == "finished";
+            records.iter().filter(ended).count()
         };
         while answers() <= start {
             assert!(Instant::now() < end, "the chat never went on");

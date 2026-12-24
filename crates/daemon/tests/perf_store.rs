@@ -657,7 +657,11 @@ async fn one_run(seed: &Seed, exe: &Root, chats: usize) -> Run {
         file.seek(SeekFrom::Start(floor)).expect("seek");
         file.read_to_end(&mut tail).expect("read");
         let text = String::from_utf8_lossy(&tail);
-        if text.contains("\"state\":\"waiting\"") || text.contains("\"state\":\"stopped\"") {
+        let ends = ["waiting", "stopped", "finished"];
+        if ends
+            .iter()
+            .any(|s| text.contains(&format!("\"state\":\"{s}\"")))
+        {
             run.appended = text
                 .lines()
                 .filter_map(|l| serde_json::from_str::<Value>(l).ok())

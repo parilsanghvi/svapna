@@ -177,6 +177,8 @@ function shape(list: DisplayRow[]): string[] {
         return `${d.open ? "OPEN" : "FOLD"} ${d.group.line}`;
       case "closing":
         return `closing ${d.text}`;
+      case "helped":
+        return "helped";
       case "row": {
         const r = d.row;
         const name =

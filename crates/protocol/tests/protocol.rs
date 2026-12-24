@@ -318,3 +318,28 @@ fn t_p15_62_protocol_version_and_methods() {
         );
     }
 }
+
+/// T-AO-27 (P2.5 AO3, C3): who closed a task is the agent, the user or svapna, in both languages.
+#[test]
+fn ao27_closed_by() {
+    use svapna_protocol::TaskClosedBy;
+    let all = [
+        (TaskClosedBy::Agent, "agent"),
+        (TaskClosedBy::User, "user"),
+        (TaskClosedBy::Harness, "harness"),
+    ];
+    let mut shown = Vec::new();
+    for (by, word) in all {
+        assert_eq!(serde_json::to_value(by).expect("json"), word);
+        let read: TaskClosedBy = serde_json::from_value(word.into()).expect("it");
+        assert_eq!(read, by);
+        shown.push(format!("\"{word}\""));
+    }
+    let ts = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../app/src/generated/TaskClosedBy.ts"
+    );
+    let ts = std::fs::read_to_string(ts).expect("the generated type");
+    let line = format!("export type TaskClosedBy = {};", shown.join(" | "));
+    assert!(ts.contains(&line), "{ts}");
+}

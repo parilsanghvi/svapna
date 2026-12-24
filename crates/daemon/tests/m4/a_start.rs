@@ -153,7 +153,7 @@ async fn t05_no_git_or_an_old_one() {
         let chat = w.d().create(&mut c, &folder).await;
         w.tt.push(say("done"));
         let events = w.d().run(&mut c, &chat, "hello").await;
-        assert_eq!(events.last().expect("an end").1["state"], "waiting");
+        assert_eq!(events.last().expect("an end").1["state"], "finished");
         assert_eq!(spy.calls(), [], "{label}: only the version was asked for");
         w.stop().await;
     }

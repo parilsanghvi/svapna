@@ -86,7 +86,7 @@ fn t01_lab_on_target_drive() {
     }
 }
 
-/// T-A3-04 and T-A3-89 [S]: the notice and release constants, in Rust and the generated TypeScript; `lightFinal` stays false.
+/// T-A3-04 and T-A3-89 [S]: the notice and release constants, in Rust and the generated TypeScript; the shipped `lightFinal` is true.
 #[test]
 fn t04_constants() {
     const _: u32 = svapna_protocol::AUTO_NOTICE_VERSION;
@@ -102,9 +102,9 @@ fn t04_constants() {
         "{ts}"
     );
     assert!(ts.contains("export const AUTO_RELEASED = true;"), "{ts}");
-    assert!(!svapna_judge::ClassTable::shipped().light.light_final);
+    assert!(svapna_judge::ClassTable::shipped().light.light_final);
     let toml = read("crates/judge/data/classes.toml");
-    assert!(toml.contains("lightFinal = false"), "classes.toml");
+    assert!(toml.contains("lightFinal = true"), "classes.toml");
 }
 
 /// T-A3-89 [S]: no A3 test target builds a live transport; every judge is the fake judge or the real one over the fake provider.
@@ -125,12 +125,12 @@ fn t89_no_live_provider() {
     }
 }
 
-/// T-A3-75 [U] (T2, Paril 11 Dec): once `AUTO_RELEASED` is true the shipped prompt is version 7 (M3 RS11), names every class with its meaning, and says a blocked action stays blocked.
+/// T-A3-75 [U] (T2, Paril 11 Dec): once `AUTO_RELEASED` is true the shipped prompt is version 8 (P2.5 AO5), names every class with its meaning, and says a blocked action stays blocked.
 #[test]
 fn t75_prompt_released() {
     let source = svapna_agent::prompt::SYSTEM_PROMPT_SOURCE;
     let prompt = svapna_agent::system_prompt().expect("prompt");
-    assert_eq!(prompt.version, 7);
+    assert_eq!(prompt.version, 8);
     for c in svapna_judge::ClassTable::shipped().classes() {
         assert!(
             source.contains(&format!("{}: {}", c.name, c.meaning)),

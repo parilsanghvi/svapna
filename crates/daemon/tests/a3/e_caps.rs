@@ -753,3 +753,135 @@ async fn t46_state_ends_with_the_task() {
     );
     a.fj.done();
 }
+
+fn closers(a: &A, chat: &str) -> Vec<Value> {
+    let closes = stored(a, chat, "taskFinished");
+    closes.iter().map(|r| r["by"].clone()).collect()
+}
+
+/// A task in which two commands were blocked, one was denied and one allowed for the task; its last turn is `last`.
+async fn task_with_state(a: &A, c: &mut Client, chat: &str, last: Reply) {
+    a.fj.out(block("otherProcesses"));
+    a.fj.out(block("sendingDataOut"));
+    a.fj.out(ask("publishing"));
+    a.fj.out(ask("machineState"));
+    a.tt.push_all([
+        rs("echo b1"),
+        rs("echo b2"),
+        rs("echo d1"),
+        rs("echo t1"),
+        last,
+    ]);
+    let _ = run(a, c, chat, |p| {
+        let four = p["offers"].as_array().is_some_and(|o| o.len() == 4);
+        Some(if four { "allowForTask" } else { "deny" })
+    })
+    .await;
+    idle(a, chat).await;
+}
+
+/// T-AO-23 (P2.5 AO6): what the user denied, what Auto blocked, what was allowed for the task and what the user wrote hold over one or two silent closes, and over a restart, as in a task that stayed open.
+#[tokio::test]
+async fn ao23_state_over_silent_closes() {
+    for (label, between, again) in [
+        ("ao23open", 0, false),
+        ("ao23a", 0, false),
+        ("ao23b", 1, false),
+        ("ao23c", 0, true),
+    ] {
+        let o = Opts::default();
+        let (w, mut a, mut c, ca) = auto(label, &o).await;
+        let stays_open = label == "ao23open";
+        let end = if stays_open { "MAX_TOKENS" } else { "STOP" };
+        let last = turn(&[text("Which one do you mean?")], end);
+        task_with_state(&a, &mut c, &ca.id, last).await;
+        for _ in 0..between {
+            a.tt.push(say("And which folder?"));
+            let _ = run(&a, &mut c, &ca.id, never).await;
+            idle(&a, &ca.id).await;
+        }
+        let silent = between + 1;
+        let closed = if stays_open { 0 } else { silent };
+        assert_eq!(closers(&a, &ca.id), vec![json!("harness"); closed]);
+        if again {
+            drop(c);
+            a = a.restart(&w, &o).await;
+            c = a.ready().await;
+        }
+        let judged = a.fj.calls();
+        a.fj.out(allow_s("machineState"));
+        a.fj.out(block("otherProcesses"));
+        let before = results(&a, &ca.id).len();
+        script(
+            &a,
+            vec![rs("echo b1"), rs("echo d1"), rs("echo t1"), rs("echo b3")],
+        );
+        let ev = run(&a, &mut c, &ca.id, always("deny")).await;
+        let asked = events_of(&ev, "permissionAsked");
+        let kinds: Vec<&Value> = asked.iter().map(|p| &p["stop"]["kind"]).collect();
+        assert_eq!(kinds, ["deniedInTask", "thirdBlock"], "{label}");
+        let got = results(&a, &ca.id).split_off(before);
+        assert_eq!(got[0].1, repeat_text("otherProcesses"), "{label}");
+        assert_eq!(got[2].0, "ok", "{label}: allowed for the task");
+        assert_eq!(a.fj.calls(), judged + 2, "{label}: only t1 and b3");
+        let inputs = a.fj.inputs.lock().expect("inputs").clone();
+        let input = &inputs[judged];
+        assert_eq!(input.evidence.task_allows.len(), 1, "{label}");
+        assert_eq!(input.task_denials.len(), 4, "{label}: b1, b2, d1 twice");
+        assert_eq!(input.user_messages.len(), silent + 1, "{label}");
+        a.fj.done();
+    }
+}
+
+/// T-AO-24 (P2.5 AO6): any other close ends that state, also after a silent one.
+#[tokio::test]
+async fn ao24_other_closes_end_it() {
+    for how in [
+        "finish_task",
+        "task.markDone",
+        "task.close",
+        "task.discard",
+        "silent, then finish_task",
+    ] {
+        let label = format!("ao24-{}", how.len());
+        let (_w, a, mut c, ca) = auto(&label, &Opts::default()).await;
+        let cut = turn(&[text("Which one")], "MAX_TOKENS");
+        let last = match how {
+            "finish_task" => finish_task(),
+            "silent, then finish_task" => say("Which one do you mean?"),
+            _ => cut,
+        };
+        task_with_state(&a, &mut c, &ca.id, last).await;
+        if how.starts_with("task.") {
+            let r = c.call(how, json!({ "chatId": ca.id })).await;
+            assert!(r.get("result").is_some(), "{how}: {r}");
+        } else if how.starts_with("silent") {
+            assert_eq!(closers(&a, &ca.id), ["harness"]);
+            a.tt.push(finish_task());
+            let _ = run(&a, &mut c, &ca.id, never).await;
+        }
+        idle(&a, &ca.id).await;
+        let mut c = a.ready().await;
+        let r = c
+            .call(
+                "chat.subscribe",
+                json!({ "chatId": ca.id, "afterSeq": a.meta(&ca.id)["lastSeq"] }),
+            )
+            .await;
+        assert!(r.get("result").is_some(), "{r}");
+        for _ in 0..3 {
+            a.fj.out(allow_s("machineState"));
+        }
+        script(&a, vec![rs("echo b1"), rs("echo d1"), rs("echo t1")]);
+        let ev = run(&a, &mut c, &ca.id, always("deny")).await;
+        let asked = events_of(&ev, "permissionAsked");
+        let kinds: Vec<&Value> = asked.iter().map(|p| &p["stop"]["kind"]).collect();
+        assert_eq!(kinds, ["judge"; 3], "{how}");
+        let inputs = a.fj.inputs.lock().expect("inputs").clone();
+        let first = &inputs[4];
+        assert_eq!(first.task_denials.len(), 0, "{how}");
+        assert_eq!(first.evidence.task_allows.len(), 0, "{how}");
+        assert_eq!(first.user_messages.len(), 1, "{how}");
+        a.fj.done();
+    }
+}

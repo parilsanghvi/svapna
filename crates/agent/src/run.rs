@@ -42,7 +42,7 @@ use crate::rules::RulesBook;
 use crate::shell::{AgentJob, Shell};
 use crate::task::{self, CloseError, CloseKind};
 use crate::tools::{self, FINISH_TASK, finish_task};
-use crate::workspace::{TakenTree, WorkspaceEnv};
+use crate::workspace::{TakenTree, WorkspaceEnv, WorkspaceError};
 
 use escalate::Escalated;
 use gate::{Begun, Gated};
@@ -75,6 +75,11 @@ pub trait EventSink: Send + Sync {
     fn run_ended(&self, chat_id: &ChatId, state: ChatState) {
         let _ = state;
         self.finish(chat_id);
+    }
+
+    /// svapna's own close is stored, so no Stop is accepted any more (P2.5 AO1).
+    fn closing(&self, chat_id: &ChatId) {
+        let _ = chat_id;
     }
 
     /// Whether a queued message is pending, so the reminder stays unused (P2.5 R1).
@@ -577,6 +582,13 @@ impl Recorder {
             _ => None,
         };
         let terminal = last.is_some();
+        let answered = matches!(
+            event,
+            ChatEvent::TaskFinished {
+                by: TaskClosedBy::Harness,
+                ..
+            }
+        );
         let cancel = Arc::clone(&self.cancel);
         let (seq, mut body, then_body) = blocking(move || {
             let lock = sink.write_lock(&chat);
@@ -590,6 +602,9 @@ impl Recorder {
                 Ok(stored) => stored,
                 Err(e) => return (Err(e), body, None),
             };
+            if answered {
+                sink.closing(&chat);
+            }
             let then = then.and_then(|(b, then_event)| append_after(&store, &chat, b, then_event));
             let mut written = None;
             if let Some(state) = state {
@@ -1351,18 +1366,20 @@ impl Loop {
         let chat = self.rec.chat_id.clone();
         let task_id = self.rec.task_id.clone();
         let env = self.services.workspace_env.clone();
-        let changed = blocking(move || -> Result<bool, String> {
-            let tasks = store.read_tasks(&chat).map_err(|e| e.to_string())?;
+        let changed = blocking(move || -> Result<bool, WorkspaceError> {
+            let tasks = store.read_tasks(&chat)?;
             let Some(start) = task::start_commit_of(&tasks, &task_id) else {
                 return Ok(false);
             };
             crate::workspace::has_changes(&env, &store, &chat, start.as_deref())
-                .map_err(|e| e.to_string())
         })
         .await;
         match changed {
             Some(Ok(changed)) => changed && !self.rec.sink.has_queued(&self.rec.chat_id),
             Some(Err(e)) => {
+                if let WorkspaceError::Damaged { record, .. } = &e {
+                    self.rec.sink.workspace_changed(&self.rec.chat_id, record);
+                }
                 tracing::warn!(chat = %self.rec.chat_id, error = %e, "the reminder's change check failed; no reminder");
                 false
             }
@@ -1427,7 +1444,8 @@ impl Loop {
         };
         let files = self
             .store_finished(kind, Some(&summary), &done, pass.as_ref(), Some(call))
-            .await?;
+            .await?
+            .unwrap_or(Value::Null);
         let handoff = task::handoff_note(&self.rec.task_id, &files);
         let text = finish_task::result_text(done.commit.as_deref());
         self.log_finish(call, ToolResultOutcome::Ok, &text, &begun)
@@ -1450,7 +1468,7 @@ impl Loop {
     /// P2.5 AO1, AO2: closes a task whose last turn only answered; false leaves it open.
     async fn close_answered(&mut self) -> Result<bool, Fault> {
         if self.cancel.is_cancelled()
-            || self.rec.history.tail().gate_failed()
+            || self.rec.history.tail().finish_failed(&self.rec.task_id)
             || self.rec.history.tail().is_onboarding()
         {
             return Ok(false);
@@ -1489,12 +1507,16 @@ impl Loop {
             }
         };
         // C6: a commit that put a moved branch back is always recorded.
-        if done.flags.is_empty()
-            && (self.cancel.is_cancelled() || self.rec.sink.has_queued(&self.rec.chat_id))
+        if done.flags.is_empty() && self.rec.sink.has_queued(&self.rec.chat_id) {
+            return Ok(false);
+        }
+        if self
+            .store_finished(kind, None, &done, None, None)
+            .await?
+            .is_none()
         {
             return Ok(false);
         }
-        self.store_finished(kind, None, &done, None, None).await?;
         self.rec.task_state(TaskRunState::Finished, None).await?;
         Ok(true)
     }
@@ -1581,7 +1603,7 @@ impl Loop {
         done: &task::Committed,
         pass: Option<&gates::GatePass>,
         call: Option<&TurnCall>,
-    ) -> Result<Value, Fault> {
+    ) -> Result<Option<Value>, Fault> {
         let review = self.close_review(done, pass, call).await?;
         let book = self.rec.history.gate();
         let task_gate = gates::task_gate(book, &self.rec.task_id, pass);
@@ -1613,9 +1635,10 @@ impl Loop {
                 .await
                 .flatten()
         };
+        let guard = kind.by == TaskClosedBy::Harness && done.flags.is_empty();
         let seq = self
             .rec
-            .put(
+            .put_inner(
                 task::finished_event(
                     &self.rec.task_id,
                     kind,
@@ -1626,8 +1649,13 @@ impl Loop {
                     memory.as_ref(),
                 ),
                 stored,
+                None,
+                guard,
             )
             .await?;
+        let Some(seq) = seq else {
+            return Ok(None);
+        };
         let store = Arc::clone(&self.rec.store);
         let chat = self.rec.chat_id.clone();
         let record = task::mirror_with_seq(mirror, seq);
@@ -1640,7 +1668,7 @@ impl Loop {
                 return Err(Fault);
             }
         }
-        Ok(files)
+        Ok(Some(files))
     }
 
     /// The context's slots, read once as the run starts; only acknowledged settings enter (O1 X1, X5).

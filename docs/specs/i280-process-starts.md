@@ -11,7 +11,7 @@ svapna started a process suspended, then put it in a kill-on-close job, then res
 - **PS1 In the job from the start.** Both starters, `launch` (the agent's commands) and `spawn_in_job` (svapna's own git calls), give Windows the list of jobs when they create the process. There is no moment when the process exists outside its jobs.
 - **PS2 Order.** For an agent command the list is the agent job, then the command's own job, so the nesting of P2.3 J1 is unchanged. `spawn_in_job` uses one new job.
 - **PS3 No suspended state.** The process is not created suspended, and nothing resumes it.
-- **PS4 A failed start leaves nothing.** If the process can't be put in a job, Windows creates no process and the caller gets the error. The program never runs an instruction.
+- **PS4 A failed start leaves nothing.** If the process can't be put in a job, the caller gets the error and Windows ends the process before the program runs an instruction. When the caller gets the error the process already has its exit code, but Windows may go on listing it for a moment while it goes away (up to 0.4 s in 13,500 measured starts, most of them on a busy PC).
 - **PS5 A killed svapna leaves nothing.** Whenever svapna is killed, at any moment of a start, no process it started is left once its handles are closed.
 - **PS6 What a child inherits.** Exactly its three standard handles, for both starters (P2.3 X10 said so for `launch`; `spawn_in_job` now does the same).
 

@@ -571,7 +571,7 @@ async fn t34_no_commit_no_review() {
     assert!(clone_of(&l.g.d, &ro).await.is_none());
     l.g.d.tt.push_all([calls(&[rd("a.txt"), finish("x")])]);
     run_with(&l.g.d, &mut c, &ro, always("allowOnce")).await;
-    l.g.d.tt.push(say("hi"));
+    l.g.d.tt.push(cut_off("hi"));
     run_with(&l.g.d, &mut c, &ro, always("allowOnce")).await;
     let r = act(&mut c, "markDone", &ro).await;
     assert!(r.get("result").is_some(), "{r}");

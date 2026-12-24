@@ -132,6 +132,35 @@ async fn t07_chat_without_a_record() {
     assert!(names(&old.clone()).contains("config/.env"));
 }
 
+/// T-AO-08c (P2.5 AO1, I12): a copied file that git no longer ignores keeps an answered task open.
+#[tokio::test]
+async fn ao08c_a_copied_file_not_ignored() {
+    let w = world("ao08c");
+    let d = daemon(&w, "ao08c", &Opts::default());
+    let mut c = d.ready().await;
+    let first = Chat::new(&mut c, &w.repo).await;
+    accept(&d, &mut c, &first.project, &copying(&[".env"])).await;
+    let chat = Chat::new(&mut c, &w.repo).await;
+    d.tt.push(say("Like this."));
+    run_with(&d, &mut c, &chat.id, |_| Some("allowOnce")).await;
+    let ends = |d: &D| -> Vec<Value> {
+        let all = d.messages(&chat.id);
+        let states = all.iter().filter(|r| r["type"] == "taskState");
+        let ends = states.filter(|r| r["state"] != "running");
+        ends.map(|r| r["state"].clone()).collect()
+    };
+    assert_eq!(ends(&d), ["finished"], "copied and ignored");
+    let ignore = json!({ "path": ".gitignore", "content": "t-*/\n" });
+    d.tt.push_all([
+        one("write_file", &ignore),
+        one("finish_task", &json!({ "summary": "done" })),
+    ]);
+    run_with(&d, &mut c, &chat.id, |_| Some("allowOnce")).await;
+    d.tt.push(say("Like that."));
+    run_with(&d, &mut c, &chat.id, |_| Some("allowOnce")).await;
+    assert_eq!(ends(&d), ["finished", "finished", "waiting"]);
+}
+
 /// T-O2-14, 25, 66: the agent can't read a copied secret or put one in its task's commit, and no secret reaches a request, record, log or commit; the copy report is in no request (I5, I7, I12, N3).
 #[tokio::test]
 async fn t14_secrets_stay_in_the_clone() {

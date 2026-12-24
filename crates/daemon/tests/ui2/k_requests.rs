@@ -205,7 +205,7 @@ async fn u84_a_home_from_before() {
     assert!(r["result"]["commit"].is_string(), "{r}");
     for chat in [&old.done, &old.stopped, &old.queued] {
         let ev = g.go(&mut c, chat).await;
-        assert_eq!(end_state(&ev)["state"], "waiting", "{ev:#?}");
+        assert_eq!(end_state(&ev)["state"], "finished", "{ev:#?}");
         idle(&mut c, &chat.id).await;
     }
     for (chat, was) in old.all().iter().zip(&was) {

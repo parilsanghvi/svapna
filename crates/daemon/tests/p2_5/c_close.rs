@@ -580,7 +580,7 @@ async fn t20_commit_failure() {
     let mut c = d.client().await;
     let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
     let s = baseline(&d, &chat);
-    d.tt.push(say("hi"));
+    d.tt.push(cut_off("hi"));
     let t = task_of(&go(&d, &mut c, &chat).await);
     let lock = index_lock(&d, &chat);
     std::fs::write(&lock, "").expect("lock");
@@ -766,7 +766,7 @@ async fn t20c_flags_from_failed_attempt() {
 }
 
 /// Writes `n` new files into the clone so K1 has real work to do.
-fn bulk(clone: &Path, n: usize) {
+pub fn bulk(clone: &Path, n: usize) {
     for i in 0..n {
         let p = clone.join("bulk").join(format!("b{i:05}.txt"));
         std::fs::create_dir_all(p.parent().expect("p")).expect("mkdir");
@@ -784,7 +784,7 @@ async fn t21_stop_during_close() {
     let mut completed = 0;
     for attempt in 0..4 {
         let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
-        d.tt.push(say("hi"));
+        d.tt.push(cut_off("hi"));
         let t = task_of(&go(&d, &mut c, &chat).await);
         let s = tip(&clone);
         bulk(&clone, 1000);
@@ -862,7 +862,7 @@ async fn t21g_cancel_during_mark_done() {
     let mut a = d.client().await;
     let mut b = d.client().await;
     let (chat, _, clone) = clone_chat(&d, &mut a, &w).await;
-    d.tt.push(say("hi"));
+    d.tt.push(cut_off("hi"));
     let t = task_of(&go(&d, &mut a, &chat).await);
     bulk(&clone, 1000);
     let (r, cancel) = tokio::join!(act(&mut a, "markDone", &chat), async {
@@ -893,7 +893,7 @@ async fn t25_next_message_new_task() {
     d.tt.push_all([
         calls(&[wr("one.txt", "1")]),
         fin("one").with_step(0, Step::Gate(g.clone())),
-        say("hello"),
+        cut_off("hello"),
     ]);
     let r = d.send(&mut c, &chat, "go").await;
     let t1 = r["result"]["taskId"].as_str().expect("t1").to_owned();

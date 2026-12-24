@@ -185,20 +185,10 @@ impl Raw {
     }
 }
 
-pub async fn stable_messages(d: &D, chat: &str) -> Vec<Value> {
-    let mut last = d.messages(chat);
-    let mut same = 0;
-    while same < 4 {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let now = d.messages(chat);
-        if now == last {
-            same += 1;
-        } else {
-            same = 0;
-            last = now;
-        }
-    }
-    last
+/// The chat's records once the repair at start is over: the daemon answers no connection before that (P1.5 W7).
+pub async fn repaired_messages(d: &D, chat: &str) -> Vec<Value> {
+    drop(Raw::open(d).await);
+    d.messages(chat)
 }
 
 pub async fn replay(d: &D, chat: &ChatId, upto: u64) -> Vec<String> {

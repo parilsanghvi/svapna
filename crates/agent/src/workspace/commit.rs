@@ -109,6 +109,13 @@ pub(super) fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
         .collect()
 }
 
+/// The lock git holds while it writes `index`.
+fn lock_of(index: &Path) -> PathBuf {
+    let mut lock = index.as_os_str().to_owned();
+    lock.push(".lock");
+    PathBuf::from(lock)
+}
+
 fn git_error(e: GitFail, flags: &[TaskFlag]) -> WorkspaceError {
     match e {
         GitFail::Timeout => WorkspaceError::Timeout {
@@ -231,9 +238,7 @@ impl<'a> InClone<'a> {
         let ran = self.git.run(at, call.timeout(limit).cancel(self.cancel));
         if matches!(ran, Err(GitFail::Cancelled)) {
             // A killed git can leave its lock on svapna's index, which would fail every later commit.
-            let mut lock = self.own_index.clone().into_os_string();
-            lock.push(".lock");
-            let _ = std::fs::remove_file(lock);
+            let _ = std::fs::remove_file(lock_of(&self.own_index));
         }
         ran.map_err(|e| git_error(e, &self.flags))
     }
@@ -412,6 +417,13 @@ impl<'a> InClone<'a> {
             None => self.call(self.own(), Call::new(["read-tree", "--empty"]))?,
         };
         if !own_read.ok {
+            // A locked index is another's to finish; only an unreadable one is made anew.
+            if lock_of(&self.own_index).exists() {
+                return Err(WorkspaceError::Git(format!(
+                    "svapna's index is locked: {}",
+                    own_read.first_error()
+                )));
+            }
             let _ = std::fs::remove_file(&self.own_index);
             let args: Vec<&str> = match start {
                 Some(s) => vec!["read-tree", s],

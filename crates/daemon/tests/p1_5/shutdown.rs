@@ -127,7 +127,7 @@ async fn t55_replace_refused_while_running() {
     let ev = d.collect(&mut c, &chat).await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 
@@ -287,7 +287,7 @@ async fn t60_client_sees_busy_daemon() {
     let ev = d.collect(&mut c, &chat).await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 

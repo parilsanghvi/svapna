@@ -4,6 +4,8 @@ Test agent, 19 Dec. Source: `docs/specs/o0p-system-prompt.md` on `claude/project
 
 Case ids are T-O0P-01 to T-O0P-22.
 
+**Since P2.5 AO5 (24 Dec) the prompt is version 8**: the first "Finishing a task" sentence is shorter, a bullet about questions follows it, and `finish_task`'s description and `summary` changed with it. T-O0P-01, 16 and 17 now expect 8, T-O0P-02 and 03 undo those two changes before they compare, T-O0P-04 has the new sizes, and T-O0P-08 and 09 the new texts.
+
 **Since M3 (23 Dec) the prompt is version 7**: v6 plus the Memory bullet of `m3-memory-wake.md` RS11. T-O0P-01, 16 and 17 now expect 7 (a task opened under 6 keeps 6), T-O0P-02 takes that bullet out before it compares, and T-O0P-04 checks 7,328 stored bytes and an estimate of 2,439 as well as v6's own 7,035.
 
 ## Conventions

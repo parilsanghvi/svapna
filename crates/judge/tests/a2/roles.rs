@@ -1,11 +1,12 @@
 //! T-A2-23 to 27, 62 and 70: the judge roles, their defaults and warnings, the method fixed at start, and `lightFinal`.
 
-use svapna_judge::{ConfigWarning, LightAnswer, Method, Stage, StrongReason, Verdict};
+use svapna_judge::{ClassTable, ConfigWarning, LightAnswer, Method, Stage, StrongReason, Verdict};
 use svapna_provider::ProviderError;
 use svapna_provider::fake_provider::{FakeRequest, FakeStep};
 
 use crate::support::{
-    Jh, LIGHT, OLD_LIGHT, OLD_STRONG, STRONG, caps, chat, config, d0, ji1, light_final, table_with,
+    Jh, LIGHT, OLD_LIGHT, OLD_STRONG, STRONG, caps, chat, config, d0, ji1, light_final,
+    light_final_text, unsure,
 };
 
 fn invalid_value(key: &str) -> ConfigWarning {
@@ -38,7 +39,11 @@ async fn t23_defaults_and_set_roles() {
 /// T-A2-23 (judge half): a config naming the old defaults keeps the old behaviour: a decide call to decision-1, hydrogen at `medium`.
 #[tokio::test(start_paused = true)]
 async fn t23_old_defaults_are_kept() {
-    let h = Jh::with(&config(Some(OLD_LIGHT), Some(OLD_STRONG)), None, &[]);
+    let h = Jh::with(
+        &config(Some(OLD_LIGHT), Some(OLD_STRONG)),
+        Some(light_final(false)),
+        &[],
+    );
     assert!(h.warnings.is_empty(), "{:?}", h.warnings);
     assert_eq!(h.judge.light_method(), Method::Decide);
     h.push([d0(), chat("ASK publishing")]);
@@ -100,7 +105,7 @@ async fn t25_light_method_fixed() {
         let o = h.run(&ji1()).await;
         assert_eq!(o.light.answer, LightAnswer::NotSure);
     }
-    h.push([d0(), chat("ASK publishing")]);
+    h.push([unsure(), chat("ASK publishing")]);
     h.run(&ji1()).await;
     h.done();
     let requests = h.requests();
@@ -137,7 +142,7 @@ async fn t26_strong_must_chat() {
             "{decider}"
         );
         assert_eq!(h.judge.strong_model(), STRONG, "{decider}");
-        h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+        h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
         h.run(&ji1()).await;
         h.done();
         assert!(
@@ -154,10 +159,10 @@ async fn t26_strong_must_chat() {
 #[tokio::test(start_paused = true)]
 async fn t27_role_change_after_restart() {
     let h = Jh::new();
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+    h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     let changed = config(Some("gemini-3.5-flash-lite"), Some("my-chat-model"));
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+    h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     h.done();
     assert!(matches!(&h.requests()[2], FakeRequest::Decide { .. }));
@@ -224,16 +229,18 @@ async fn t62_light_final_follows_decide() {
             "lightFinal {final_}"
         );
     }
-    let missing = table_with(|t| t.replace("lightFinal = false\n", ""));
+    let missing = ClassTable::parse(&light_final_text(None)).expect("test table");
     assert!(!missing.light.light_final);
     let h = Jh::table(missing);
     h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
     let o = h.run(&ji1()).await;
     h.done();
     assert_eq!(o.strong_reason, Some(StrongReason::Confirm));
-    for bad in ["lightFinal = \"true\"", "lightFinal = 1"] {
-        let text = svapna_judge::classes::CLASSES_TOML.replace("lightFinal = false", bad);
-        assert!(svapna_judge::ClassTable::parse(&text).is_err(), "{bad}");
+    for bad in ["\"true\"", "1"] {
+        assert!(
+            ClassTable::parse(&light_final_text(Some(bad))).is_err(),
+            "{bad}"
+        );
     }
 }
 

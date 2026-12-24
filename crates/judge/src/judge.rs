@@ -677,6 +677,9 @@ mod flow {
     #[tokio::test(start_paused = true)]
     async fn confirm_then_reask_then_strong_allow() {
         let (judge, fake, rows, meter) = setup();
+        let mut table = ClassTable::shipped().clone();
+        table.light.light_final = false;
+        let judge = judge.with_class_table(table);
         fake.push([
             d0(),
             FakeStep::chat("ALLOW"),

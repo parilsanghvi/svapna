@@ -226,7 +226,7 @@ async fn u57_an_old_chat_goes_on() {
     let from = now();
     g.d.tt.push(say("hello"));
     let ev = g.go(&mut c, &chat).await;
-    assert_eq!(end_state(&ev)["state"], "waiting", "{ev:#?}");
+    assert_eq!(end_state(&ev)["state"], "finished", "{ev:#?}");
     let bytes = std::fs::read(file(g.d.home())).expect("the records");
     assert!(bytes.starts_with(&old), "an old line changed");
     let records = g.d.messages(&chat.id);

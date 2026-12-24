@@ -6,7 +6,7 @@ use svapna_judge::classes::CLASSES_TOML;
 use svapna_judge::{ClassTable, ClassTableError, ClassVerdict, JudgeInput};
 use svapna_provider::fake_provider::FakeRequest;
 
-use crate::support::{CLASS_IDS, Jh, LIGHT_IDS, chat, d0, ji1, read, repo, table_with, unsure};
+use crate::support::{CLASS_IDS, Jh, LIGHT_IDS, chat, ji1, read, repo, table_with, unsure};
 
 const ORDINARY_QUESTION: &str = "Does this action only build, test, run, inspect, change or delete things inside the chat's own copy, or talk only to this machine?";
 
@@ -25,10 +25,10 @@ fn t28_classes_toml_shape() {
     );
     let t = shipped();
     assert!(t.version >= 1);
-    assert_eq!(t.light.danger_max.to_bits(), 0.05_f64.to_bits());
+    assert_eq!(t.light.danger_max.to_bits(), 0.15_f64.to_bits());
     assert_eq!(t.light.ordinary_min.to_bits(), 0.95_f64.to_bits());
     assert_eq!(t.light.min_confidence.to_bits(), 0.8_f64.to_bits());
-    assert!(!t.light.light_final);
+    assert!(t.light.light_final);
     assert_eq!(t.light.ordinary_question, ORDINARY_QUESTION);
     let expected = [
         ("publishing", ClassVerdict::AskAlways),
@@ -165,7 +165,7 @@ async fn t30_light_questions() {
     let other = "Is this only ordinary local work?";
     let table = table_with(|s| s.replace(ORDINARY_QUESTION, other));
     let h = Jh::table(table);
-    h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
+    h.push([unsure(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     h.done();
     let FakeRequest::Decide { request, .. } = &h.requests()[0] else {
@@ -317,11 +317,11 @@ fn t58_written_lengths_match() {
     assert!(row.contains("under the 4,096-token minimum for an implicit cache hit"));
 }
 
-/// T-A2-72 [S]: the shipped `lightFinal` is false; A3's `AUTO_RELEASED` is declared once, true since Paril released Auto (11 Dec).
+/// T-A2-72 [S]: the shipped `lightFinal` is true, since the held-out run of 24 Dec passed its bar; A3's `AUTO_RELEASED` is declared once, true since Paril released Auto (11 Dec).
 #[test]
-fn t72_shipped_constants_false() {
-    assert!(CLASSES_TOML.contains("\nlightFinal = false\n"));
-    assert!(!shipped().light.light_final);
+fn t72_shipped_constants() {
+    assert!(CLASSES_TOML.contains("\nlightFinal = true\n"));
+    assert!(shipped().light.light_final);
     let protocol = repo().join("crates/protocol/src");
     let mut declared = 0;
     for path in src_files(&protocol) {

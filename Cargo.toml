@@ -12,6 +12,7 @@ members = [
     "crates/winsys",
     "crates/daemon",
     "app/src-tauri",
+    "tools/judge-eval",
 ]
 
 [workspace.package]

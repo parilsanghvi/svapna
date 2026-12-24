@@ -146,10 +146,11 @@ async fn t21_fake_provider() {
     assert!(panic_text(&unused.expect_err("an unused step fails")).contains("never used"));
 }
 
-/// T-A2-60: with `lightFinal`, a light allow is the verdict: one call, one light row.
+/// T-A2-60: the shipped default: a light allow is the verdict: one call, one light row, no config warning.
 #[tokio::test(start_paused = true)]
 async fn t60_final_light_allow() {
-    let h = Jh::table(light_final(true));
+    let h = Jh::new();
+    assert_eq!(h.warnings.len(), 0);
     h.push([d0()]);
     let o = h.run(&ji1()).await;
     h.done();
@@ -160,10 +161,10 @@ async fn t60_final_light_allow() {
     assert_eq!(h.rows()[0].owner, crate::support::TASK);
 }
 
-/// T-A2-61: the shipped default: the strong stage confirms every light allow, and its answer is the verdict.
+/// T-A2-61: with `lightFinal` false the strong stage confirms every light allow, and its answer is the verdict.
 #[tokio::test(start_paused = true)]
 async fn t61_strong_confirms() {
-    let h = Jh::new();
+    let h = Jh::table(light_final(false));
     assert_eq!(h.warnings.len(), 0);
     h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
     let o = h.run(&ji1()).await;
@@ -244,7 +245,7 @@ async fn t63_outcome_shape() {
         }
     }
 
-    let h = Jh::new();
+    let h = Jh::table(light_final(false));
     h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
     let o = h.run(&ji1()).await;
     let text = serde_json::to_string(&o).expect("JSON");
@@ -455,7 +456,7 @@ async fn t65_strong_failures() {
     ];
     for light in [unsure(), d0()] {
         for (label, steps, cause, attempts) in &rows {
-            let h = Jh::new();
+            let h = Jh::table(light_final(false));
             h.push([light.clone()]);
             h.push(steps.clone());
             let start = h.now();
@@ -625,11 +626,11 @@ async fn t68_meter_rows() {
     assert_eq!(row.owner, crate::support::TASK);
     assert_eq!(row.chat_id.as_deref(), Some(crate::support::CHAT));
 
-    let h = Jh::new();
+    let h = Jh::table(light_final(false));
     h.push([d0(), chat("ALLOW ordinaryDevelopment")]);
     h.run(&ji1()).await;
     assert_eq!(roles(&h), [L, S]);
-    let h = Jh::new();
+    let h = Jh::table(light_final(false));
     h.push([d0(), chat("ALLOW"), chat("ASK publishing")]);
     h.run(&ji1()).await;
     assert_eq!(roles(&h), [L, S, S]);
@@ -733,7 +734,7 @@ async fn t69_calls() {
     );
 
     let h = Jh::new();
-    h.push([d0(), chat("ASK publishing")]);
+    h.push([unsure(), chat("ASK publishing")]);
     let o = h.run(&ji1()).await;
     assert!(matches!(&o.calls[0].result, CallResult::Answers { answers } if answers.len() == 11));
 }
@@ -742,7 +743,7 @@ async fn t69_calls() {
 #[tokio::test(start_paused = true)]
 async fn t71_no_free_tier_note() {
     let mut texts = Vec::new();
-    let h = Jh::new();
+    let h = Jh::table(light_final(false));
     for steps in [
         vec![d0(), chat("ALLOW ordinaryDevelopment")],
         vec![unsure(), chat("BLOCK sendingDataOut")],

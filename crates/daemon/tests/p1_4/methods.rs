@@ -296,7 +296,7 @@ async fn t119_busy() {
     let evb = d.run(&mut c, &b, "b").await;
     assert_eq!(
         evb.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     g.add_permits(1);
     let eva = d.collect(&mut c, &a).await;

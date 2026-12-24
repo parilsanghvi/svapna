@@ -407,7 +407,7 @@ async fn t16_budget_on_what_is_sent() {
         let _ = go(&d, &mut c, &chat).await;
         let n0 = d.tt.model_requests().len();
         if called {
-            d.tt.push(say("ok"));
+            d.tt.push(cut_off("ok"));
         }
         let ev = go(&d, &mut c, &chat).await;
         assert_eq!(
@@ -548,7 +548,7 @@ async fn t22_repair_adds_the_note_once() {
                 let text = std::fs::read_to_string(&p).expect("tasks");
                 std::fs::write(
                     &p,
-                    text.replace("\"systemPromptVersion\":7", "\"systemPromptVersion\":3"),
+                    text.replace("\"systemPromptVersion\":8", "\"systemPromptVersion\":3"),
                 )
                 .expect("version 3");
             }

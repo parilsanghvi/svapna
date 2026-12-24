@@ -32,7 +32,7 @@ use tokio::io::AsyncWriteExt as _;
 
 use h::Opts;
 use perf_common::{
-    Raw, Seed, flags, new_chat, obj, replay, seed, stable_messages, start, task_state, user,
+    Raw, Seed, flags, new_chat, obj, repaired_messages, replay, seed, start, task_state, user,
 };
 
 // T-PERF-50
@@ -330,7 +330,7 @@ async fn perf55_replay_lines_equal_the_old_serialization_for_every_event_kind() 
         .append_message_quiet(&id, &tail)
         .expect("tail");
     let d = start(seed_home, &Opts::no_resume());
-    let stored = stable_messages(&d, id.as_str()).await;
+    let stored = repaired_messages(&d, id.as_str()).await;
     let want: Vec<(u64, Value)> = stored
         .iter()
         .filter_map(|r| Some((r["seq"].as_u64()?, expected_event(r)?)))

@@ -1026,6 +1026,19 @@ impl ChatHub {
         true
     }
 
+    /// The run stored its task's close, so only Quit stops it from here on (P2.5 AO1).
+    fn closing(&self, chat: &ChatId, claim: u64) {
+        let mut state = self.lock();
+        if let Some(run) = state
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+        {
+            run.close = true;
+        }
+    }
+
     /// Records the task of a claimed run (W1).
     fn set_run_task(&self, chat: &ChatId, claim: u64, task_id: &str) {
         let mut state = self.lock();
@@ -1611,6 +1624,10 @@ impl EventSink for RunSink {
 
     fn run_ended(&self, chat_id: &ChatId, state: ChatState) {
         self.hub.end_run(chat_id, self.claim, state);
+    }
+
+    fn closing(&self, chat_id: &ChatId) {
+        self.hub.closing(chat_id, self.claim);
     }
 
     fn write_lock(&self, chat_id: &ChatId) -> Option<Arc<Mutex<()>>> {

@@ -336,7 +336,7 @@ impl L {
 
     /// A task that makes `parts` and stops short of `finish_task`; answers its id.
     pub async fn leave(&self, parts: &[Value]) -> String {
-        let ev = self.run(vec![calls(parts), say("stopping here")]).await;
+        let ev = self.run(vec![calls(parts), cut_off("stopping here")]).await;
         assert_eq!(end_state(&ev)["state"], "waiting", "{ev:#?}");
         self.g.task_id(self.chat())
     }

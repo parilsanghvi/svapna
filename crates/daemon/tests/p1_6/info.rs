@@ -429,9 +429,10 @@ async fn resume_ok(d: &D, c: &mut Client, chat: &str) {
     assert_eq!(brief(&added[1]), "taskState running");
     assert_eq!(added[2]["type"], "harnessNote");
     assert_eq!(added[2]["text"], json!(PE_NOTE));
-    assert_eq!(brief(recs.last().expect("l")), "taskState waiting");
+    assert_eq!(brief(recs.last().expect("l")), "taskState finished");
     let mirror = d.tasks(chat);
-    let m = mirror.last().expect("mirror");
+    let m = mirror.iter().rfind(|t| t["type"] != "finished");
+    let m = m.expect("mirror");
     assert_eq!(
         (m["type"].as_str(), m["cause"].as_str()),
         (Some("resumed"), Some("providerError")),

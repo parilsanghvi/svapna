@@ -289,3 +289,52 @@ async fn t88_the_same_bytes() {
     assert_eq!(raw.len(), 4);
     assert!(raw.iter().all(|r| *r == raw[0]));
 }
+
+/// T-AO-25 (P2.5 AO6): the judge gets the messages of the tasks just before that only answered, oldest first, and none from before any other close.
+#[tokio::test]
+async fn ao25_messages_over_silent_closes() {
+    let w = J::new("ao25");
+    let mut c = w.d.client().await;
+    for how in [
+        "",
+        "finish_task",
+        "task.markDone",
+        "task.close",
+        "task.discard",
+    ] {
+        let chat = w.chat_with(&mut c, &only_criteria()).await;
+        if !how.is_empty() {
+            w.d.tt.push(if how == "finish_task" {
+                fin("x")
+            } else {
+                turn(&[text("cut")], "MAX_TOKENS")
+            });
+            send(&mut c, &chat, "chat.send", &typed("SENT-old")).await;
+            w.rest(&mut c, &chat).await;
+            w.d.wait_idle(&chat.id).await;
+            if how.starts_with("task.") {
+                let r = c.call(how, json!({ "chatId": chat.id })).await;
+                assert!(r.get("result").is_some(), "{how}: {r}");
+                w.drain(&mut c, &chat).await;
+            }
+        }
+        for (asked, said) in [("Which file?", "a.txt."), ("Is it used?", "Yes.")] {
+            w.d.tt.push(say(said));
+            send(&mut c, &chat, "chat.send", &typed(asked)).await;
+            w.rest(&mut c, &chat).await;
+            w.d.wait_idle(&chat.id).await;
+            assert_eq!(w.task_finished(&chat)["by"], "harness", "{how}");
+        }
+        w.says(&["DONE"]);
+        w.d.tt.push_all([edit(), fin("x")]);
+        send(&mut c, &chat, "chat.send", &typed("Fix it.")).await;
+        w.rest(&mut c, &chat).await;
+        w.settled(&chat).await;
+        w.closes(&chat);
+        assert_eq!(
+            w.last_input()["userMessages"],
+            json!([typed("Which file?"), typed("Is it used?"), typed("Fix it.")]),
+            "{how}"
+        );
+    }
+}

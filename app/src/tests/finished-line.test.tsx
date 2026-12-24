@@ -10,7 +10,7 @@ import type { GateChange } from "../generated/GateChange";
 import type { GateLayer } from "../generated/GateLayer";
 import type { TaskGate } from "../generated/TaskGate";
 import { before, must } from "./a4-fixtures";
-import { composer, edit, faceOf } from "./harness";
+import { composer, edit, faceOf, rpcError } from "./harness";
 import {
   COPY,
   HS,
@@ -709,6 +709,90 @@ test("T-FL-19 with no press here, the focus and the text stay in the composer", 
   expect(isOpen()).toBe("true");
   expect(document.activeElement).toBe(composer());
   expect(composer().value).toBe("half a sent");
+});
+
+const letGo = () => {
+  act(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
+  expect(document.activeElement).toBe(document.body);
+};
+
+test("T-FL-19 a press, then the composer: the focus stays there when the changes come back", async () => {
+  const s = await openC3([...START, end(), held()]);
+  accepts(s, "t1");
+  await press(button(divider(), NOW));
+  act(() => {
+    composer().focus();
+  });
+  edit(composer(), "half a sent", "insertText");
+  await tell(s, BROUGHT);
+  expect(isOpen()).toBe("true");
+  expect(document.activeElement).toBe(composer());
+  expect(composer().value).toBe("half a sent");
+});
+
+describe("T-FL-27 focus lost with the button goes to the toggle, and is taken from nothing else", () => {
+  test("nothing has it", async () => {
+    const s = await openC3([...START, end(), held()]);
+    accepts(s, "t1");
+    await press(button(divider(), NOW));
+    letGo();
+    await tell(s, BROUGHT);
+    expect(document.activeElement).toBe(toggle());
+  });
+
+  test("another button has it", async () => {
+    const s = await openC3([...START, end(), held()]);
+    accepts(s, "t1");
+    await press(button(divider(), NOW));
+    const other = must(document.querySelector<HTMLElement>(".memory-open"));
+    act(() => {
+      other.focus();
+    });
+    await tell(s, BROUGHT);
+    expect(document.activeElement).toBe(other);
+  });
+});
+
+describe("T-FL-28 a press that came to nothing moves no focus later", () => {
+  const refuses = (s: Setup9) => {
+    s.fr.on("task.bringBack", () => ({
+      taskIds: ["t1"],
+      broughtBack: false,
+      reason: "changedSince",
+    }));
+  };
+  const fails = (s: Setup9) => {
+    s.fr.on("task.bringBack", () => {
+      throw rpcError(-32602, "chatBusy");
+    });
+  };
+
+  test.each<[string, (s: Setup9) => void, ChatEvent[]]>([
+    ["refused", refuses, []],
+    ["refused for a new reason", refuses, [held("addedExists")]],
+    ["failed", fails, []],
+  ])("%s", async (_, answers, events) => {
+    const s = await openC3([...START, end(), held()]);
+    answers(s);
+    await press(button(divider(), NOW));
+    await tell(s, ...events);
+    letGo();
+    await tell(s, BROUGHT);
+    expect(isOpen()).toBe("true");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("a second press that works gets the focus again", async () => {
+    const s = await openC3([...START, end(), held()]);
+    refuses(s);
+    await press(button(divider(), NOW));
+    accepts(s, "t1");
+    await press(button(divider(), NOW));
+    await tell(s, BROUGHT);
+    expect(document.activeElement).toBe(toggle());
+  });
 });
 
 test("T-FL-20 one press, two tasks: both open, the focus on the pressed one's", async () => {

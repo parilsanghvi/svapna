@@ -292,7 +292,7 @@ function answerOf(
       } else if (row.outcome === "ok") {
         finish = row;
       }
-    } else if (row?.kind === "text") {
+    } else if (row?.kind === "text" && row.text.trim() !== "") {
       answered = true;
     }
   }

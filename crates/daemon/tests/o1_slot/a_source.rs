@@ -122,7 +122,7 @@ async fn t78_from_the_next_run() {
         };
         g.add_permits(1);
         let ev = s.d.collect(&mut c, &chat).await;
-        assert_eq!(ev.last().expect("events").1["state"], "waiting", "{by}");
+        assert_eq!(ev.last().expect("events").1["state"], "finished", "{by}");
         let reqs = s.d.tt.model_requests();
         assert_eq!(reqs.len(), n + 2, "{by}");
         assert_eq!(slot(&reqs[n]).as_ref(), Some(&before), "{by}: call 1");
