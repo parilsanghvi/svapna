@@ -223,7 +223,7 @@ async fn t11_no_call_cap() {
     assert!(rs.iter().all(|r| r.1 == "ok"), "{rs:?}");
 }
 
-/// T-PV-15 a, b (PR1, H3): a new task records the shipped version (8 since AO5); a task opened under version 3 keeps its record when continued, is sent the new prompt, and the next new task records 8.
+/// T-PV-15 a, b (PR1, H3): a new task records the shipped version (9 since AO5); a task opened under version 3 keeps its record when continued, is sent the new prompt, and the next new task records 8.
 #[tokio::test]
 async fn t15_versions_in_records() {
     let w = world("pv15");
@@ -235,7 +235,7 @@ async fn t15_versions_in_records() {
     let t = task_of(&go(&d, &mut c, &chat).await);
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 1);
-    assert_eq!(open[0]["systemPromptVersion"], 8, "a: 8 since AO5");
+    assert_eq!(open[0]["systemPromptVersion"], 9, "a: 9 since AO5");
     drop(c);
     let id = chat.clone();
     let d = crash_at(&w, d, &opts, |home: &Path| {
@@ -243,7 +243,7 @@ async fn t15_versions_in_records() {
         let text = std::fs::read_to_string(&p).expect("tasks");
         std::fs::write(
             &p,
-            text.replace("\"systemPromptVersion\":8", "\"systemPromptVersion\":3"),
+            text.replace("\"systemPromptVersion\":9", "\"systemPromptVersion\":3"),
         )
         .expect("seed version 3");
     })
@@ -266,5 +266,5 @@ async fn t15_versions_in_records() {
     let _ = go(&d, &mut c, &chat).await;
     let open = trecs(&d, &chat, "");
     assert_eq!(open.len(), 2);
-    assert_eq!(open[1]["systemPromptVersion"], 8, "the next task");
+    assert_eq!(open[1]["systemPromptVersion"], 9, "the next task");
 }

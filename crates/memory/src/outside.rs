@@ -250,7 +250,7 @@ impl Held<'_> {
         let pending = Pending { commit, base: live };
         self.core.record(last, Some(pending))?;
         self.core.step(Step::PendingRecorded);
-        self.move_live(pending)?;
+        self.move_live(pending).map_err(|failed| failed.error)?;
         self.core.reader.keep(commit, judged.tree);
         Ok(commit)
     }

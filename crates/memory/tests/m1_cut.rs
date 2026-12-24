@@ -10,8 +10,8 @@ use serde_json::Value;
 use svapna_memory::{
     Action, Actor, Change, MemoryChecker, MemoryPath, MemoryRepo, Seams, Step, WriteInputs,
 };
-use svapna_store::Clock;
 use svapna_store::git::modes::GuardedGit;
+use svapna_store::{Clock, RunId};
 
 /// Stopped at 2026-12-18T10:00:00Z.
 struct Paused;
@@ -78,8 +78,13 @@ fn main() -> ExitCode {
         _ if changes.is_empty() => return ExitCode::SUCCESS,
         _ => {
             let base = last.expect("a trusted commit");
-            let made = repo.write(&changes, base, &inputs, Actor::User, Action::Edit);
-            format!("{made:?}")
+            if let Some(run) = told["run"].as_str() {
+                let run = RunId::parse(run).expect("a run id");
+                format!("{:?}", repo.write_run(&changes, base, &inputs, &run))
+            } else {
+                let made = repo.write(&changes, base, &inputs, Actor::User, Action::Edit);
+                format!("{made:?}")
+            }
         }
     };
     say(&done);

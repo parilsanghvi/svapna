@@ -6,11 +6,12 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
 
+use svapna_store::RunId;
 use svapna_store::git::modes::GuardedCall;
 use svapna_store::memory_state::Pending;
 
 use crate::check::{View, WriteInputs};
-use crate::error::MemoryError;
+use crate::error::{MemoryError, RunWriteError};
 use crate::ids::{CommitId, Hash};
 use crate::layout::{MemoryPath, PathKind, ZERO_ID};
 use crate::operation::{Held, Step, TempFolder, odd, printed_id};
@@ -71,16 +72,53 @@ impl MemoryRepo {
         actor: Actor,
         action: Action,
     ) -> Result<CommitId, MemoryError> {
-        let written = self
-            .core
-            .alone()
-            .and_then(|held| held.write(changes, base, inputs, Trailers::new(actor, action)));
-        let action = action.as_str();
+        let trailers = Trailers::new(actor, action);
+        self.write_as(changes, base, inputs, trailers)
+            .map_err(|failed| failed.error)
+    }
+
+    /// As [`MemoryRepo::write`], for everything the dream run `run` changes, with the run named in the commit (V2.5 D1 MA1).
+    /// # Errors
+    /// [`RunWriteError`], which says whether `live` can have moved.
+    pub fn write_run(
+        &self,
+        changes: &[Change],
+        base: CommitId,
+        inputs: &WriteInputs,
+        run: &RunId,
+    ) -> Result<CommitId, RunWriteError> {
+        self.write_as(changes, base, inputs, Trailers::of_run(run))
+    }
+
+    fn write_as(
+        &self,
+        changes: &[Change],
+        base: CommitId,
+        inputs: &WriteInputs,
+        trailers: Trailers,
+    ) -> Result<CommitId, RunWriteError> {
+        let action = trailers.action.as_str();
+        let written = if trailers.action == Action::Dream && trailers.dream_run.is_none() {
+            let detail = "only a dream run's write has this action";
+            Err(MemoryError::InvalidChange { detail }.into())
+        } else {
+            let held = self.core.alone().map_err(RunWriteError::from);
+            held.and_then(|held| held.write(changes, base, inputs, trailers))
+        };
         match &written {
             Ok(commit) => tracing::info!(action, %base, %commit, "memory was written"),
             Err(error) => tracing::warn!(action, %base, %error, "a memory write was refused"),
         }
         written
+    }
+
+    /// Runs `f` while nothing can move `live`, which is at `base`, and gives its value (V2.5 D1 MA2); `f` must not call memory, which would wait for itself.
+    /// # Errors
+    /// [`MemoryError`], as [`MemoryRepo::write`] refuses a change made from `base`; `f` wasn't called.
+    pub fn at_live<T>(&self, base: CommitId, f: impl FnOnce() -> T) -> Result<T, MemoryError> {
+        let held = self.core.alone()?;
+        held.at_live(base)?;
+        Ok(f())
     }
 }
 
@@ -91,7 +129,7 @@ impl Held<'_> {
         base: CommitId,
         inputs: &WriteInputs,
         trailers: Trailers,
-    ) -> Result<CommitId, MemoryError> {
+    ) -> Result<CommitId, RunWriteError> {
         let reader = &self.core.reader;
         self.at_live(base)?;
         let before = reader.trusted_tree(base, &self.under())?;
@@ -112,7 +150,7 @@ impl Held<'_> {
             }
         }
         if after.files == *before {
-            return Err(MemoryError::NoChange);
+            return Err(MemoryError::NoChange.into());
         }
         for (path, _) in changes.iter().filter_map(Change::put) {
             after.parse(path)?;
@@ -124,7 +162,7 @@ impl Held<'_> {
                 .check(&after, Some(&old), &inputs.values, inputs.refs.as_ref());
         reader.state.trusted()?;
         if !problems.is_empty() {
-            return Err(MemoryError::CheckFailed { problems });
+            return Err(MemoryError::CheckFailed { problems }.into());
         }
         let folder = TempFolder::new(&reader.home, "write")?;
         self.store_blobs(changes, &after, &folder)?;

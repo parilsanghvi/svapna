@@ -116,7 +116,14 @@ fn t141_the_trailer_keys_and_action_words() {
     };
     let own =
         |words: &[&str]| -> BTreeSet<String> { words.iter().map(|w| (*w).to_owned()).collect() };
-    let written = ["Project", "Node", "Restore", "Acknowledged", "Outside-From"];
+    let written = [
+        "Dream-Run",
+        "Project",
+        "Node",
+        "Restore",
+        "Acknowledged",
+        "Outside-From",
+    ];
     assert_eq!(after("line(\""), own(&written));
     let all = [&written[..], &["Actor", "Action"]].concat();
     assert_eq!(after("Svapna-"), own(&all));
@@ -132,6 +139,7 @@ fn t141_the_trailer_keys_and_action_words() {
         "pin",
         "relink",
         "acknowledge",
+        "dream",
     ];
     assert_eq!(words, want);
 }

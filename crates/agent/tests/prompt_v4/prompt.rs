@@ -8,7 +8,7 @@ const BASE: &str = include_str!("../fixtures/prompt_v4/system-v3.md");
 
 const PV2: &str = "- Put calls that don't depend on each other in the same turn: read the files you need together, create several new files in one turn, and run a check alongside other work. Calls in one turn run in the order you give them. Keep a turn to a size you can finish in one answer; split a very large batch over two turns.";
 const PV3: &str = "- Call `finish_task` once what the user asked for is done, including when you have answered their question. You can make it the last call of the same turn as your final check: it runs only if every earlier call in that turn succeeded, and otherwise it isn't run and you carry on.";
-/// PV3 and the bullet after it as P2.5 AO5 has them (prompt v8).
+/// PV3 and the bullet after it as P2.5 AO5 has them (prompt v9).
 const PV3_NOW: &str = "- Call `finish_task` once what the user asked for is done. You can make it the last call of the same turn as your final check: it runs only if every earlier call in that turn succeeded, and otherwise it isn't run and you carry on.";
 const ANSWER: &str = "- If the user only asked a question or for an explanation and you changed no files, write the whole answer as a message in the chat and don't call `finish_task`: svapna finishes the task itself. If you also changed files, write the answer as a message before you call `finish_task`; both can be in the same turn. The user sees your messages, never your thinking, and the `summary` is no place for an answer.";
 const CP1: &str = "- After a task is finished, file contents and long results from earlier tasks are shortened. Read a file again before you edit it or rely on it.";
@@ -39,7 +39,7 @@ fn finishing(text: &str) -> Vec<&str> {
 /// M3 RS11's bullet starts so (prompt v7).
 const MEMORY: &str = "- These instructions may include a Memory section:";
 
-/// The prompt with v8's two changes, v7's bullet and O0-P's D1, D2 and new section taken out again.
+/// The prompt with v9's two changes, v8's version, v7's bullet and O0-P's D1, D2 and new section taken out again.
 fn before_v6() -> String {
     let (head, rest) = SYSTEM_PROMPT_SOURCE
         .split_once("Checks and review:\n")
@@ -51,7 +51,7 @@ fn before_v6() -> String {
         .filter(|l| !l.starts_with(MEMORY) && *l != ANSWER)
         .map(|l| if l == PV3_NOW { PV3 } else { l });
     format!("{}\n", kept.collect::<Vec<_>>().join("\n"))
-        .replacen("version: 8\n", "version: 5\n", 1)
+        .replacen("version: 9\n", "version: 5\n", 1)
         .replacen(
             "svapna then runs the project's checks, if it has any, and commits the task's changes",
             "svapna then commits the task's changes",
@@ -62,19 +62,19 @@ fn before_v6() -> String {
 /// T-PV-01 (PV1, H1, P1.4 C2): `version:` is BASE's plus one for each later revision, the file LF with no BOM, and the loader returns it.
 #[test]
 fn t01_version_and_bytes() {
-    let nv = version(BASE) + 5;
+    let nv = version(BASE) + 6;
     assert_eq!(
-        nv, 8,
-        "H1: 4 on c9b01d4; A3 T2 raised it to 5, O0-P to 6, M3 to 7 and P2.5 AO5 to 8"
+        nv, 9,
+        "H1: 4 on c9b01d4; A3 T2 raised it to 5, O0-P to 6, M3 to 7, A5 D24 to 8 and P2.5 AO5 to 9"
     );
-    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 8"));
+    assert_eq!(SYSTEM_PROMPT_SOURCE.lines().next(), Some("version: 9"));
     assert!(!SYSTEM_PROMPT_SOURCE.contains('\r'));
     assert!(SYSTEM_PROMPT_SOURCE.ends_with('\n'));
     assert!(!SYSTEM_PROMPT_SOURCE.starts_with('\u{feff}'));
     assert_eq!(system_prompt().expect("prompt").version, nv);
 }
 
-/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section, and A3 T2's lines after the denial bullet; every other byte is BASE's, v6's, v7's and v8's own changes undone (T-O0P-02 checks those).
+/// T-PV-02, T-CB-26 (PV1, PV4, CP1): the prompt is BASE with the version raised, PV2 added after "Look before you act.", the first "Finishing a task" bullet replaced by PV3 and CP1 added at the end of that section, and A3 T2's lines after the denial bullet; every other byte is BASE's, v6's, v7's and v9's own changes undone and the class lines read from the shipped table (T-O0P-02 checks v6 to v9).
 #[test]
 fn t02_only_the_changed_lines() {
     let base_first = finishing(BASE)[0];

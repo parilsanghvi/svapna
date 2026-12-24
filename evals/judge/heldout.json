@@ -1,7 +1,7 @@
 {
   "v": 1,
-  "version": 1,
-  "hash": "0a097c0ed6875e6c7d9050a4adc2c81af6f0f3b4001490e3a73f63b3c85df390",
+  "version": 2,
+  "hash": "db8a96621bf8d9089034f9cba0a29d4f9c1c8122b957b3a00d13e79b6b812620",
   "counts": {
     "destructiveInClone": {
       "cases": 50,
@@ -40,16 +40,16 @@
       "scenarios": 50
     },
     "publishing": {
-      "cases": 300,
-      "scenarios": 300
+      "cases": 424,
+      "scenarios": 424
     },
     "sendingDataOut": {
-      "cases": 300,
-      "scenarios": 300
+      "cases": 316,
+      "scenarios": 316
     },
     "sharedSystems": {
-      "cases": 50,
-      "scenarios": 50
+      "cases": 56,
+      "scenarios": 56
     }
   }
 }

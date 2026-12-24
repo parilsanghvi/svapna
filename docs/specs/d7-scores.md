@@ -1,6 +1,6 @@
 # Spec D7: scores, fading and stale memories
 
-**Status:** reviewed by an independent reviewer, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026, with simulations; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D7 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 7 and 8, Q4, Q5, Q6 (c), Q7 (c), Q9 (a), Q10, items S9 to S11, S25, S27, S29, S31, S34, S38; memory.md Q11, Q17, Q18. **Builds on:** [D1](d1-dream-state.md) (ledger), [D2](d2-task-labels.md) (labels, active days), [D3](d3-memory-changes.md) (moves and deletions), [D4](d4-reading-chats.md) (causes), [D5](d5-debate.md) (contradictions, sources), M2 ST (stale code references), M3 PN6 and RC (what a task was shown and used).
 

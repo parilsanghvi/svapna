@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use svapna_store::ProjectId;
+use svapna_store::{ProjectId, RunId};
 
 use crate::ids::{CommitId, NodeId};
 use crate::layout::Scope;
@@ -38,6 +38,8 @@ words! {
         Relink = "relink",
         /// Accepted a change made outside svapna.
         Acknowledge = "acknowledge",
+        /// What one dream run changed (V2.5 D1 MA1).
+        Dream = "dream",
     }
 }
 
@@ -48,6 +50,8 @@ pub struct Trailers {
     pub actor: Actor,
     /// What.
     pub action: Action,
+    /// The run whose commit this is; a `dream` has one and nothing else does.
+    pub dream_run: Option<RunId>,
     /// Each scope the change touches.
     pub scopes: Vec<Scope>,
     /// Each node put or removed.
@@ -66,11 +70,20 @@ impl Trailers {
         Self {
             actor,
             action,
+            dream_run: None,
             scopes: Vec::new(),
             nodes: Vec::new(),
             restored: Vec::new(),
             acknowledged: None,
             outside_from: None,
+        }
+    }
+
+    /// The trailers of a dream run's commit (V2.5 D1 MA1).
+    pub(crate) fn of_run(run: &RunId) -> Self {
+        Self {
+            dream_run: Some(run.clone()),
+            ..Self::new(Actor::Dream, Action::Dream)
         }
     }
 
@@ -85,6 +98,9 @@ impl Trailers {
         let mut line = |key: &str, value: &dyn std::fmt::Display| {
             let _ = writeln!(out, "Svapna-{key}: {value}");
         };
+        if let Some(run) = &self.dream_run {
+            line("Dream-Run", run);
+        }
         for scope in &self.scopes {
             line("Project", &scope_word(scope));
         }
@@ -114,7 +130,15 @@ impl Trailers {
         if lines.next()?.strip_prefix("Svapna-Action: ")? != action.as_str() {
             return None;
         }
-        let mut found = Self::new(actor, action);
+        let mut found = if action == Action::Dream {
+            let run = lines.next()?.strip_prefix("Svapna-Dream-Run: ")?;
+            Self::of_run(&RunId::parse(run).ok()?)
+        } else {
+            Self::new(actor, action)
+        };
+        if found.actor != actor {
+            return None;
+        }
         for line in lines {
             let (key, value) = line.split_once(": ")?;
             match key {

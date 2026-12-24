@@ -1,6 +1,6 @@
 # Spec D6: when a dream runs, and what it may spend
 
-**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by an independent reviewer, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D6 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4 and 10, Q13 (a), Q14 (b) with the cap, Q15 (a) and (a), Q22 (a), items S7, S12, S13 and S26. **Builds on:** [D1](d1-dream-state.md) (`recover`, `begin`, `trim`), P1.1 (one daemon, shutdown), P1.2 (config C, usage U), P1.3 (provider, errors E, timeouts G7), the launcher spec (L5, L6).
 

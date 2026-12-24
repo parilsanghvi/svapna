@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::chat::whole_file_json;
-use crate::clock::{local_day, parse_rfc3339, rfc3339_utc, utc_month};
+use crate::clock::{parse_rfc3339, rfc3339_utc, utc_month};
 use crate::error::StoreError;
 use crate::fsx;
 use crate::ids::{ChatId, Provider, new_uuid_v7};
@@ -223,7 +223,7 @@ impl Store {
 
     fn day_of(&self, row: &MeterRow) -> String {
         let at = parse_rfc3339(&row.at).unwrap_or(std::time::UNIX_EPOCH);
-        local_day(at, self.clock().local_offset_seconds(at))
+        self.clock().local_day(at)
     }
 
     /// Rebuilds a provider's totals from its meter rows and writes them (U3).
@@ -307,7 +307,7 @@ impl Store {
         };
         let meter = meter_path(self.root(), &utc_month(now));
         jsonl::append(&self.checked, &meter, &row, now)?;
-        totals.add(&row, local_day(now, self.clock().local_offset_seconds(now)));
+        totals.add(&row, self.clock().local_day(now));
         let file = usage_totals_path(self.root(), call.provider);
         let written = fsx::write_whole_file(&file, &whole_file_json(&totals));
         if written.is_ok() {
@@ -344,7 +344,7 @@ impl Store {
         providers: &[Provider],
     ) -> Result<(String, Vec<(Provider, RoleTotals)>), StoreError> {
         let now = self.now();
-        let day = local_day(now, self.clock().local_offset_seconds(now));
+        let day = self.clock().local_day(now);
         let mut out = Vec::new();
         for &provider in providers {
             let totals = self.usage_totals(provider)?;

@@ -670,6 +670,8 @@ Every refusal names the file and its reason, and one bad file doesn't hide anoth
 - 124 to 126 come from faults found while automating 109 to 123. 39 and 120 follow D6's double reserve, and 117 gained its last bullet.
 - 127 to 135 come from the third outside review of 24 Dec and the spec changes after it (D9, D17), and 136 from the fourth.
 
+- D24 (24 Dec, table version 3) adds no case here: a label's `expected` still follows from its class (T-A5-10 to 13), and which class a requested upload or data load gets is a labeller's choice, not code. T-A2-29 checks the new meanings against auto-mode.md, T-A2-31 the raised version, and T-O0P-02 and T-A3-75 the agent's prompt.
+
 ## Count
 
 136 cases, T-A5-01 to T-A5-136.

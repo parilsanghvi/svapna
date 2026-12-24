@@ -1,6 +1,6 @@
 # Spec D1: dream state, the redo log and recovery
 
-**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril hasn't approved it. No code starts before V2.4 is merged and Paril approves this spec.
+**Status:** reviewed by Fable, 22 Dec 2026; every settled fix is applied and listed under "Settled by the reviewer". Paril approved it on 23 Dec 2026, with the merge of PR 282.
 
 **Package:** D1 of V2.5 (issue #141). **Decided design:** [dreams.md](../deep-dives/dreams.md) sections 4, 9, 11 and 14, items S6, S7, S13, S25 and Q21. **Builds on:** M1 (`MemoryRepo`, W2 to W5, X6, K, S3), P1.1 (one daemon per home), P1.2 (ids D4, whole files R5 and R3-2, JSONL R1 to R4, lock retries R6, the injected clock S10), P2.1 R5 (svapna home).
 
@@ -158,15 +158,15 @@ The way out when dream files are damaged or were written by a newer svapna (D1-P
 
 These change M1's spec, so its tests and golden messages change with them (M1 C3). They come after V2.4 is merged.
 
-- **MA1 `write_run(changes, base, inputs, run) -> CommitId`.** As `write` (W2 to W4), with actor `dream` and the new action word `dream`. The message has one more trailer, right after `Svapna-Action`: `Svapna-Dream-Run: <runId>`. `write` refuses the action `dream` with `invalidChange`. A message with that trailer and another actor or action doesn't parse, and neither does one with the action `dream` and no trailer. Messages inside an outside range are still not parsed at all (M1 E6). Its errors carry `moved: no | unknown`. It is `no` whenever M1 read `live` again and found `base`, also at or after W4 step 12, and `unknown` when that read failed or found anything else.
+- **MA1 `write_run(changes, base, inputs, run) -> CommitId`.** As `write` (W2 to W4), with actor `dream` and the new action word `dream`. The message has one more trailer, right after `Svapna-Action`: `Svapna-Dream-Run: <runId>`. `write` refuses the action `dream` with `invalidChange`. A message with that trailer and another actor or action doesn't parse, and neither does one with the action `dream` and no trailer. Messages inside an outside range are still not parsed at all (M1 E6). Its errors carry `moved: no | unknown`. It is `no` whenever M1 read `live` again and found `base`, also at or after W4 step 12, and `unknown` when that read failed or found anything else. Until D10a raises the protocol version, `memory.history` gives such a commit no `action`.
 - **MA2 `at_live(base, f)`.** Runs `f` while holding the repo lock exclusively, only if memory is `ok` and `live` is `base` (W4 steps 1 to 4), and returns the same errors otherwise. `f` gets no access to the repo and must not call it (C2).
-- **MA3 `find_run(run, base) -> found | notFound | unclear`.** Walks svapna's own line, starting at the trusted commit (`live` when `ok`, `last` when `held`), and stops at `base` or at the first commit.
+- **MA3 `find_run(run, base, deadline) -> found { commit } | notFound | unclear`.** Walks svapna's own line, starting at the trusted commit (`live` when `ok`, `last` when `held`), and stops at `base` or at the first commit.
   - It goes from a commit to its only parent. At an acknowledge commit it goes to `Svapna-Outside-From` instead, so trailers written outside svapna are never believed (M1 X6). An acknowledge without that trailer ends the walk.
   - `found`: a commit on the way has this run's trailer, and its only parent is `base`.
-  - `unclear`, with the reason: there is no trusted commit, or a commit on the line has two parents or a message that doesn't parse or can't be read.
+  - `unclear`, with the reason: there is no trusted commit, or a commit on the line has two parents or a message that doesn't parse or can't be read. The reason also tells a damaged commit from a read that may work later (X3).
   - `notFound`: anything else.
   - It reads through M1's reader, so every commit is re-hashed (E2). It takes the lock shared.
-- **MA4 The store** gives `svapna-dream` what is private today: a JSONL append of several lines with a flush, the bounded JSONL read, and the local day of a time. P1.2's behaviour doesn't change.
+- **MA4 The store** gives `svapna-dream` what is private today: a JSONL append of several lines with a flush, the bounded JSONL read, and the local day of a time. The append and the read work on files the caller has opened and checked (F5), the `.torn` file included. The append looks only at the last line. P1.2's behaviour doesn't change.
 - **MA5 `has_pending() -> bool`.** Whether a `pending` entry is still in M1's state file or its in-memory flag is set (M1 S1).
 
 ## Policy (Y)
