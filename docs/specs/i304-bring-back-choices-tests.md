@@ -334,7 +334,7 @@ Component cases use one chat whose folder is `proj` and the held event of MIX (f
 - A choice made on one list is used on the next only when path, `mine` and `theirs` are all the same. Rows: each of the three differs; null against a hash; a list that is empty; a path that comes back later with the old hashes.
 
 **T-i304-53 Keyboard and screen reader** [C] (A6)
-- Expected: each file is one group, named by its path, with two radio choices named Keep mine and Use svapna's; the plain line is tied to the group. Tab goes to a group once, the arrow keys choose, Tab moves on; the row for all comes first and the button last. The disabled reason is tied to the button. After a refused press focus isn't thrown to the top of the page. The change announcement is a status, not an alert, and doesn't move focus.
+- Expected: each file is one group, named by its path, with two buttons named Keep mine and Use svapna's, of which at most one is pressed. Tab reaches each, Enter and Space choose; the row for all comes first and the button last. After "Show 14 more" the focus stays in the list. The disabled reason is tied to the button. After a refused press focus isn't thrown to the top of the page. The change announcement is a status, not an alert, and doesn't move focus.
 
 **T-i304-54 Several tasks held together** [C] (A7)
 - Setup: T1, T2 and T3 held by one event; then with a later `earlierNotBroughtBack` for T4 after it.
@@ -362,10 +362,21 @@ Component cases use one chat whose folder is `proj` and the held event of MIX (f
 - Expected: `keepNeedsAll` reads "Finish or close the open task first." and keeps the choices; `badChoice` reads as a plain sentence; neither word itself is ever on screen. A press that ends in an internal error shows a plain sentence, and the list and the choices stay. All go away at the next press.
 
 **T-i304-58 The browser states** [B] (A1 to A6, the look rules)
-- States for the preview: `clash` (four files, nothing chosen), `clash-chosen` (all chosen, the 30-day line and the count), `clash-many` (24, folded, then opened), `clash-long` (paths of 200 letters with no break, a long folder name, non-ASCII), `clash-earlier` (three tasks held together), `clash-conflict` (`pathConflict` with a long path), `clash-done` (the lines of 56). Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
-- Expected: no page error and no sideways scroll; paths wrap; both choices of a row and their words are whole and in view with their path; the message box, Send and the scroll to the button work with 24 rows open; the chosen side can be told without colour; the focus ring is visible on each choice. Nothing in the chat jumps when a choice adds or removes the 30-day line above the pointer.
+- States for the preview: `clash-two` (two files, nothing chosen), `clash-many` (twelve paths of 200 letters, one with no break, folded at ten), `clash-chosen` (the same, all chosen: the 30-day line and the count), `clash-brought` (kept and replaced files, a long branch and backup folder) and `clash-path` (`pathConflict` with a long path). Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
+- Expected: no page error and no sideways scroll; paths wrap; both choices of a row and their words are whole and in view with their path; the message box, Send and the scroll to the button work with every row open; the chosen side can be told without colour; the focus ring is visible on each choice. Nothing in the chat jumps when a choice adds or removes the 30-day line above the pointer.
 
 ---
+
+## Automation
+
+| Cases | Where |
+| --- | --- |
+| [A] | `crates/agent/tests/i304`; the wire in `crates/protocol/tests/i304.rs` |
+| [D] | `crates/daemon/tests/i304`; 13 after an install in `o2/d_commits.rs` |
+| [C], [T] | `app/src/tests/i304-clash.test.tsx` |
+| [B] | the `clash-` states of `app/preview`, run by `scripts/tests/ui-checks.mjs` |
+
+By hand, from the pictures or the running app: that the chosen side can be told without colour, the focus ring, and that nothing jumps when the 30-day line comes or goes (58).
 
 ## Coverage
 
