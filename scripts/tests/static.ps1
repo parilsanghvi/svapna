@@ -3452,7 +3452,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
 # C24.18: problems with a scanner list against the spec's scanners, by what each path selects.
 function Test-ScannerList($Scanners) {
     $keys = @(foreach ($c in @($Scanners.Keys | Sort-Object)) { foreach ($t in @($Scanners[$c].Keys | Sort-Object)) { "$c/$t" } })
-    if (($keys -join ',') -cne 'svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected policy a1, provider a2 and p1_3" }
+    if (($keys -join ',') -cne 'svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-judge/a2,svapna-judge/o5,svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected daemon p1_3 to p1_6, p1_6_log, p2_5, perf_log and ui2_sent, judge a2 and o5, policy a1, provider a2 and p1_3" }
     $rows = @(
         @('crates/provider/tests/p1_3/x.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/p1_1/support.rs', 'svapna-policy/a1,svapna-provider/p1_3'),
         @('crates/ipc/tests/home.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/fixtures/x.json', 'svapna-provider/p1_3'),
@@ -3461,7 +3461,9 @@ function Test-ScannerList($Scanners) {
         @('crates/judge/tests/a2/flow.rs', 'svapna-policy/a1,svapna-provider/a2'), @('crates/judge/tests/a2/data/x.toml', 'svapna-provider/a2'),
         @('crates/agent/src/lib.rs', 'svapna-policy/a1'), @('crates/agent/README.md', 'svapna-policy/a1'), @('crates/protocol/build_id.rs', 'svapna-policy/a1'),
         @('Cargo.toml', ''), @('app/src-tauri/src/lib.rs', ''), @('app/src-tauri/tests/relay.rs', ''), @('docs/x.md', ''), @('crates/agent/tests/fixtures/x.json', ''), @('crates/judge/src/lib.rs', 'svapna-policy/a1'),
-        @('crates/provider/tests/a2x/y.json', 'svapna-provider/p1_3'), @('crates/judge/Cargo.lock', '')
+        @('crates/provider/tests/a2x/y.json', 'svapna-provider/p1_3'), @('crates/judge/Cargo.lock', ''),
+        @('crates/provider/tests/fixtures/x.json', 'svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-provider/p1_3'),
+        @('crates/provider/tests/a2/fixtures/x.json', 'svapna-judge/a2,svapna-judge/o5,svapna-provider/a2,svapna-provider/p1_3')
     )
     foreach ($r in $rows) {
         $got = (@(Get-ScannerPairs $r[0] $Scanners) | Sort-Object) -join ','
@@ -3477,7 +3479,7 @@ Test-Case 'T-P1.0-316/318/319/345 (static)' 'the helper and scanner lists match 
     if (($got -join ' ') -cne ($exp -join ' ')) { "316: the helper list is '$($got -join ' ')', expected '$($exp -join ' ')'" }
     foreach ($p in @(Test-ScannerList $liveScanners)) { "319: $p" }
     foreach ($c in @($liveScanners.Keys)) { foreach ($t in @($liveScanners[$c].Keys)) { foreach ($d in @($liveScanners[$c][$t])) { if (-not ([string]$d).Contains('*') -and -not (Test-Path -LiteralPath (Join-Path $root $d))) { "319: the scanner path $d of $c/$t is not in the tree" } } } }
-    $noJudge = @{ 'svapna-provider' = @{ 'p1_3' = $liveScanners['svapna-provider']['p1_3']; 'a2' = @($liveScanners['svapna-provider']['a2'] | Where-Object { $_ -cne 'crates/judge/tests/' }) }; 'svapna-policy' = $liveScanners['svapna-policy'] }
+    $noJudge = $liveScanners.Clone(); $noJudge['svapna-provider'] = @{ 'p1_3' = $liveScanners['svapna-provider']['p1_3']; 'a2' = @($liveScanners['svapna-provider']['a2'] | Where-Object { $_ -cne 'crates/judge/tests/' }) }
     if (@(Test-ScannerList $noJudge).Count -eq 0) { '319 self-test: a scanner list without crates/judge/tests/ passes' }
     $crates = Get-LiveCrates
     $sources = @{}
@@ -5605,7 +5607,7 @@ Test-Case 'T-P1.0-392 (unit)' 'a non-.rs file under tests/<target>/ selects that
     $rows = @(
         @('a m1/gold', 'crates/memory/tests/m1/gold/new.json', 'whole= unit= pairs=svapna-memory/m1'),
         @('b m3_1', 'crates/daemon/tests/m3_1/new.txt', 'whole= unit= pairs=svapna-daemon/m3_1,svapna-provider/p1_3'),
-        @('c a2 fixture', 'crates/provider/tests/a2/fixtures/new.json', 'whole= unit= pairs=svapna-provider/a2,svapna-provider/p1_3'),
+        @('c a2 fixture', 'crates/provider/tests/a2/fixtures/new.json', 'whole= unit= pairs=svapna-judge/a2,svapna-judge/o5,svapna-provider/a2,svapna-provider/p1_3'),
         @('d fixtures/o7', 'crates/agent/tests/fixtures/o7/new.json', 'whole=svapna-agent unit= pairs='),
         @('f perf_common', 'crates/daemon/tests/perf_common/notes.txt', 'whole=svapna-daemon unit= pairs=svapna-provider/p1_3'),
         @('g tests/README.md', 'crates/agent/tests/README.md', 'whole=svapna-agent unit= pairs=svapna-policy/a1'),
