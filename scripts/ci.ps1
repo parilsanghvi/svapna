@@ -1335,7 +1335,7 @@ $scannerTargets = @{
         'perf_log' = @('crates/provider/tests/fixtures/')
     }
     'svapna-agent' = @{
-        'look' = @('crates/agent/prompts/', 'crates/agent/src/tools/', 'crates/provider/src/', 'crates/store/src/config.rs', 'scripts/tests/end-look/recorded/*')
+        'look' = @('crates/agent/prompts/', 'crates/agent/src/tools/', 'crates/provider/src/', 'crates/store/src/config.rs', 'scripts/tests/end-look/recorded/')
     }
     'svapna-judge' = @{
         'a2' = @('crates/provider/tests/a2/fixtures/')

@@ -6268,7 +6268,8 @@ function Test-LookJob([string]$Yaml, [int[]]$ExitCodes = @(0, 1)) {
     $a = @($r.Args)
     if (($a -join ' ') -notmatch '^-NoProfile -ExecutionPolicy Bypass -File scripts[\\/]tests[\\/]end-look\.ps1 ') { "the look's step runs powershell '$($a -join ' ')'" }
     if ($a -cnotcontains '-AllPlants') { 'the look runs without -AllPlants' }
-    foreach ($x in $a) { if ($x -match '^-([A-Za-z]+)' -and ('Only'.StartsWith($Matches[1], 'OrdinalIgnoreCase') -or 'Judge'.StartsWith($Matches[1], 'OrdinalIgnoreCase'))) { "the look runs with $x" } }
+    foreach ($x in $a) { if ($x -match '^-([A-Za-z]+)' -and @('Only', 'Judge', 'Live', 'MoneyList', 'Recorded' | Where-Object { $_.StartsWith($Matches[1], 'OrdinalIgnoreCase') }).Count) { "the look runs with $x" } }
+    foreach ($m in [regex]::Matches($Yaml, '(?i)GEMINI_API_KEY')) { "the workflow names $($m.Value)"; break }
     $i = [array]::IndexOf($a, '-EdgeDriver')
     if ($i -lt 0 -or $a[$i + 1] -cne 'X:\chosen\msedgedriver.exe') { 'the look does not use the driver that was checked (LOOK_DRIVER)' }
 }
@@ -6296,6 +6297,10 @@ Test-Case 'EL-T40 (static)' 'the look runs exactly when the full step runs, in t
             @('a tauri-driver built without --locked', ' --locked --root', ' --root'),
             @('-Only', '-AllPlants', '-AllPlants -Only E1'),
             @('-O, a short form of -Only', '-AllPlants', '-AllPlants -O E1'),
+            @('-Live', '-AllPlants', '-AllPlants -Live -MoneyList x'),
+            @('-L, a short form of -Live', '-AllPlants', '-AllPlants -L'),
+            @('answers from another folder', '-AllPlants', '-AllPlants -Recorded x'),
+            @('the key''s variable', '    timeout-minutes: 40', "    timeout-minutes: 40`n    env:`n      GEMINI_API_KEY: x"),
             @('no -AllPlants', ' -AllPlants', ''),
             @('-AllPlants:$false', '-AllPlants', '-AllPlants:$false'),
             @('a driver that was not checked', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe"'),
@@ -6571,6 +6576,293 @@ Test-Case 'EL-T42 (static)' 'no script under scripts/ writes under HKLM; the wor
         $y = $ciYml.Replace($k[1], $k[2])
         if ($y -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing"; continue }
         if (-not (Test-PolicyStep $y)) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+# --- The end look's live mode, the script's half: the cases EL-T29, EL-T34, EL-T35 and EL-T39 of docs/specs/end-look-tests.md. Parts of the scripts run with stand-ins; nothing here starts the live mode.
+$lookText = Read-Text 'scripts/tests/end-look.ps1'
+$lookLib = Read-Text 'scripts/tests/e2e-lib.ps1'
+
+function Get-LookCode([string]$Text) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
+    $functions = @{}
+    $top = @(foreach ($s in $ast.EndBlock.Statements) { if ($s -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $functions[$s.Name] = $s } else { $s } })
+    @{ Ast = $ast; Functions = $functions; Top = $top }
+}
+
+# Runs $Body as a script file of its own with these variables, and puts the environment back; returns its exit code, what it printed and the key's variable as it left it.
+function Invoke-LookPart([string]$Body, [hashtable]$Vars = @{}) {
+    $file = Join-Path ([System.IO.Path]::GetTempPath()) "svapna-look-part-$([guid]::NewGuid().ToString('N')).ps1"
+    $names = @('GEMINI_API_KEY', 'CI', 'SVAPNA_TEST_MARKS')
+    $saved = @{}
+    foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    try {
+        foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $(if ($Vars.ContainsKey($n)) { $Vars[$n] } else { $null }), 'Process') }
+        [System.IO.File]::WriteAllText($file, $Body, (New-Object System.Text.UTF8Encoding $true))
+        $global:LASTEXITCODE = 0
+        $out = @(& $file 6>&1 | ForEach-Object { "$_" })
+        @{ Code = $LASTEXITCODE; Out = $out; Key = [Environment]::GetEnvironmentVariable('GEMINI_API_KEY', 'Process') }
+    }
+    finally {
+        foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+        Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue
+    }
+}
+
+function Test-LookKey([string]$Text) {
+    $variable = [System.Management.Automation.Language.VariableExpressionAst]
+    $command = [System.Management.Automation.Language.CommandAst]
+    $c = Get-LookCode $Text
+    $take = -1; $drop = -1; $lib = -1
+    for ($i = 0; $i -lt $c.Top.Count; $i++) {
+        $t = $c.Top[$i].Extent.Text
+        if ($t -cmatch '^\$key\s*=.*\$env:GEMINI_API_KEY') { $take = $i }
+        if ($t -cmatch '^Remove-Item Env:GEMINI_API_KEY(\s|$)') { $drop = $i }
+        if ($lib -lt 0 -and $t -cmatch '^\. .*e2e-lib\.ps1') { $lib = $i }
+    }
+    if ($take -lt 0 -or $drop -lt $take -or $lib -lt $drop) { return "the key is not read (statement $take), taken out of the environment ($drop) and only then the library loaded ($lib)" }
+    $calm = @('Set-StrictMode', 'Stop-Look', 'Test-Path', 'Get-Content', 'ConvertFrom-Json', 'ForEach-Object', 'Where-Object', 'Write-Host', 'Join-Path', 'Remove-Item')
+    $early = @()
+    foreach ($s in @($c.Top[0..($lib - 1)])) {
+        foreach ($n in @($s.FindAll({ param($a) $a -is $command -or ($a -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and "$($a.Member)" -eq 'Start') }, $true))) {
+            if ($n -isnot $command -or "$($n.InvocationOperator)" -ne 'Unknown' -or $calm -notcontains $n.GetCommandName()) { $early += "line $($n.Extent.StartLineNumber) runs '$($n.Extent.Text)' while the key may still be in the environment" }
+        }
+    }
+    foreach ($n in @($c.Ast.FindAll({ param($a) $a -is $variable -and $a.VariablePath.UserPath -match '(^|:)key$' }, $true))) {
+        $p = $n.Parent
+        $ok = ($c.Top[$take].Extent.StartOffset -eq $n.Extent.StartOffset) -or ($n.Extent.StartOffset -ge $c.Top[$drop].Extent.EndOffset -and $n.Extent.EndOffset -le $c.Top[$lib].Extent.StartOffset -and $p -is [System.Management.Automation.Language.UnaryExpressionAst])
+        if ($p -is $command) {
+            $at = [array]::IndexOf(@($p.CommandElements | ForEach-Object { $_.Extent.StartOffset }), $n.Extent.StartOffset)
+            $ok = ($p.GetCommandName() -ceq 'Start-DaemonWithInput' -and $at -eq 3) -or ($p.GetCommandName() -ceq 'Find-Text' -and $at -eq 2)
+        }
+        if (-not $ok) { "line $($n.Extent.StartLineNumber) uses the key: '$($p.Extent.Text)'" }
+    }
+    foreach ($m in [regex]::Matches($Text, 'GEMINI_API_KEY')) {
+        $in = @(@($take, $drop) | Where-Object { $m.Index -ge $c.Top[$_].Extent.StartOffset -and $m.Index -lt $c.Top[$_].Extent.EndOffset })
+        $said = @($c.Ast.FindAll({ param($a) $a -is $command -and $a.GetCommandName() -ceq 'Stop-Look' }, $true) | Where-Object { $m.Index -ge $_.Extent.StartOffset -and $m.Index -lt $_.Extent.EndOffset })
+        if ($in.Count -eq 0 -and $said.Count -eq 0) { "the key's variable is named again at character $($m.Index)" }
+    }
+    if ($early.Count) { return $early }
+    $part = @($c.Functions['Stop-Look'].Extent.Text) + @($c.Top[$take..($lib - 1)] | ForEach-Object { $_.Extent.Text }) + 'Write-Host "PASSED ON [$key]"'
+    foreach ($k in @(
+            @('-Live with CI set and a key', $true, @{ CI = 'true'; GEMINI_API_KEY = 'CANARY-look' }, 'CI set'),
+            @('-Live with CI set, no key', $true, @{ CI = '1' }, 'CI set'),
+            @('-Live without a key', $true, @{}, 'needs the key'),
+            @('-Live with spaces for a key', $true, @{ GEMINI_API_KEY = '  ' }, 'needs the key'),
+            @('-Live with a key', $true, @{ GEMINI_API_KEY = ' CANARY-look ' }, ''),
+            @('no -Live, a key', $false, @{ GEMINI_API_KEY = 'CANARY-look' }, ''),
+            @('no -Live, a key, CI set', $false, @{ CI = 'true'; GEMINI_API_KEY = 'CANARY-look' }, ''),
+            @('no -Live, no key', $false, @{}, ''))) {
+        $r = Invoke-LookPart ((@("`$ErrorActionPreference = 'Stop'", "`$Live = `$$($k[1])") + $part) -join "`n") $k[2]
+        $out = $r.Out -join "`n"
+        if ($r.Key) { "$($k[0]): the key is still in the environment" }
+        if ($k[3] -and ($r.Code -ne 1 -or -not $out.Contains($k[3]) -or $out.Contains('PASSED ON'))) { "$($k[0]): exit code $($r.Code), '$($out.Replace('CANARY-look', '<the key>'))', expected a refusal that says '$($k[3])'" }
+        if ($k[3] -and $out.Contains('CANARY-look')) { "$($k[0]): the refusal shows the key" }
+        if (-not $k[3]) {
+            $want = if ($k[2].ContainsKey('GEMINI_API_KEY')) { 'PASSED ON [CANARY-look]' } else { 'PASSED ON []' }
+            if ($r.Code -ne 0 -or $out -cne $want) { "$($k[0]): it was refused or lost the key (exit code $($r.Code))" }
+        }
+    }
+}
+
+# The library writes the key to the daemon's standard input and nowhere else.
+function Test-LookInput([string]$Lib) {
+    if ($Lib -match 'GEMINI_API_KEY') { 'e2e-lib.ps1 names the key''s variable' }
+    $f = (Get-LookCode $Lib).Functions['Start-DaemonWithInput']
+    if ($null -eq $f) { return 'e2e-lib.ps1 has no Start-DaemonWithInput' }
+    if ($f.Extent.Text -notmatch '^function Start-DaemonWithInput\(\$Run, \[hashtable\]\$More, \[string\]\$Line\)') { return 'Start-DaemonWithInput takes other parameters' }
+    $uses = @($f.Body.FindAll({ param($a) $a -is [System.Management.Automation.Language.VariableExpressionAst] -and $a.VariablePath.UserPath -match '(^|:)(Line|PSBoundParameters|args)$' }, $true) | ForEach-Object { $_.Parent.Extent.Text })
+    if (($uses -join ' | ') -cne '$p.StandardInput.WriteLine($Line)') { "Start-DaemonWithInput uses its line in '$($uses -join ' | ')', expected the daemon's standard input alone" }
+}
+
+Test-Case 'EL-T29, EL-T35 (static)' 'the key leaves the script''s environment before anything starts and goes only to the live daemon''s standard input; -Live refuses with CI set or without a key (EL12)' {
+    Test-LookKey $lookText
+    Test-LookInput $lookLib
+    foreach ($k in @(
+            @('a key that stays', 'Remove-Item Env:GEMINI_API_KEY', 'Remove-Item Env:GEMINI_API_KEYS'),
+            @('a process before the key is gone', '$key = "$env:GEMINI_API_KEY"', "Start-Process notepad`n`$key = `"`$env:GEMINI_API_KEY`""),
+            @('a call by & before it', '$key = "$env:GEMINI_API_KEY"', "& git status`n`$key = `"`$env:GEMINI_API_KEY`""),
+            @('the key as a variable of the daemon', '@{ SVAPNA_TEST_LIVE = $file }', '@{ SVAPNA_TEST_LIVE = $file; SVAPNA_TEST_KEY = $key }'),
+            @('the key in the environment again', "`$began = Get-Date", "`$began = Get-Date`n`$env:SVAPNA_TEST_KEY = `$key"),
+            @('the key printed', "`$began = Get-Date", "`$began = Get-Date`nWrite-Host `"with `$key`""),
+            @('the variable read again', "`$began = Get-Date", "`$began = Get-Date`n`$again = `$env:GEMINI_API_KEY"),
+            @('-Live on CI', '$Live -and $env:CI)', '$Live -and $env:CI -eq ''yes'')'),
+            @('-Live without a key', '$Live -and -not $key', '$Live -and -not $key -and $env:CI'))) {
+        $bad = $lookText.Replace($k[1], $k[2])
+        if ($bad -ceq $lookText) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (@(Test-LookKey $bad).Count -eq 0) { "self-test: the check misses $($k[0])" }
+    }
+    foreach ($k in @(
+            @('a variable', '$p.StandardInput.WriteLine($Line)', "`$psi.EnvironmentVariables['X'] = `$Line; `$p.StandardInput.WriteLine(`$Line)"),
+            @('an argument', '$p.StandardInput.WriteLine($Line)', "`$psi.Arguments = `$Line; `$p.StandardInput.WriteLine(`$Line)"))) {
+        $bad = $lookLib.Replace($k[1], $k[2])
+        if ($bad -ceq $lookLib -or @(Test-LookInput $bad).Count -eq 0) { "self-test: the check misses the key as $($k[0])" }
+    }
+}
+
+Test-Case 'EL-T35 search (static)' 'the search finds the key in a file as UTF-8, as UTF-16 and inside a longer line, says which file and not the key, and fails on a file it can''t read (EL12, Q11)' {
+    $f = (Get-LookCode $lookLib).Functions['Find-Text']
+    if ($null -eq $f) { return 'e2e-lib.ps1 has no Find-Text' }
+    . ([scriptblock]::Create($f.Extent.Text))
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) "svapna-look-find-$([guid]::NewGuid().ToString('N'))"
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    $canary = 'CANARY-look'
+    $rows = @(
+        @('alone', $utf8.GetBytes($canary)), @('inside a line', $utf8.GetBytes("{`"a`":`"x$canary-y`"}`n")),
+        @('as UTF-16', [System.Text.Encoding]::Unicode.GetBytes("a $canary b")), @('as UTF-16 after a mark', [byte[]](@(0xFF, 0xFE) + [System.Text.Encoding]::Unicode.GetBytes($canary))),
+        @('as UTF-16 after an odd number of bytes', [byte[]](@(0x01) + [System.Text.Encoding]::Unicode.GetBytes($canary))),
+        @('after bytes that are no text', [byte[]](@(0xFF, 0x00, 0xC3) + $utf8.GetBytes($canary)))
+    )
+    try {
+        New-Item -ItemType Directory -Path (Join-Path $dir 'a\.b') | Out-Null
+        $file = Join-Path $dir 'a\.b\file.log'
+        foreach ($k in $rows) {
+            [System.IO.File]::WriteAllBytes($file, $k[1])
+            (Get-Item -LiteralPath $file).Attributes = 'Hidden'
+            $got = @(Find-Text @($dir) $canary)
+            if ($got.Count -ne 1 -or -not $got[0].Contains($file) -or $got[0].Contains($canary)) { "the key $($k[0]): the search says '$(($got -join ' | ').Replace($canary, '<the key>'))'" }
+            Remove-Item -LiteralPath $file -Force
+        }
+        [System.IO.File]::WriteAllText($file, 'CANARY-loo k')
+        if (@(Find-Text @($dir) $canary).Count) { 'the search finds a key that is not there' }
+        $held = [System.IO.File]::Open($file, 'Open', 'Read', 'None')
+        try { if (@(Find-Text @($dir) $canary | Where-Object { $_.Contains($file) }).Count -ne 1) { 'a file that can''t be read is passed over' } } finally { $held.Dispose() }
+    }
+    finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+# Runs Invoke-Live with every task answered by $Plan (id -> why it stopped, cut, how it ended, whether the key turns up); returns what started, what the saved folder holds, and what it printed.
+function Invoke-LookLive($Code, [hashtable]$Plan) {
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) "svapna-look-live-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path (Join-Path $dir 'recorded') | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $dir 'money') | Out-Null
+    $ids = @('explain-1', 'explain-2', 'explain-3', 'explain-4', 'explain-5', 'change', 'question')
+    foreach ($id in $ids) { [System.IO.File]::WriteAllText((Join-Path $dir "recorded\$id.json"), 'old') }
+    $tasks = @($Code.Top | Where-Object { $_.Extent.Text -cmatch '^\$tasks\s*=' })
+    if ($tasks.Count -ne 1) { throw 'end-look.ps1 has no single list of tasks' }
+    $body = @"
+`$ErrorActionPreference = 'Stop'
+`$dir = '$($dir.Replace("'", "''"))'
+`$script:tempRoot = `$dir; `$Recorded = "`$dir\recorded"; `$MoneyList = "`$dir\money\spend.jsonl"; `$key = 'CANARY-look'; `$lookJs = ''
+`$plan = '$((ConvertTo-Json $Plan -Depth 5 -Compress).Replace("'", "''"))' | ConvertFrom-Json
+function Get-Plan([string]`$What) { `$t = `$plan.PSObject.Properties[`$script:now]; if (`$t -and `$t.Value.PSObject.Properties[`$What]) { `$t.Value.`$What } }
+function New-Letters { 'abcd' }
+function New-Run { `$h = "`$dir\run-`$([guid]::NewGuid().ToString('N'))"; New-Item -ItemType Directory -Path `$h | Out-Null; @{ Base = `$h; H = `$h; F = `$h } }
+foreach (`$n in @('New-Project', 'Set-Marks', 'Wait-Settled', 'Stop-App', 'Get-AppProcesses', 'Stop-Process', 'Start-Sleep', 'Stop-Run')) { Set-Item "function:`$n" { } }
+function Start-LiveDaemon(`$Run, [string]`$RunId, [string]`$Task) { `$script:now = `$Task; [System.IO.File]::AppendAllText("`$dir\started.txt", "`$Task ") }
+function Open-Task(`$Run, `$T) {
+    [System.IO.File]::WriteAllText("`$(`$Run.H)\live-answers.json", (@{ cutByLimit = [bool](Get-Plan 'cut'); replies = @(); task = `$T.Id } | ConvertTo-Json -Compress))
+    if (Get-Plan 'why') { [System.IO.File]::WriteAllText("`$(`$Run.H)\live-stop.txt", (Get-Plan 'why')) }
+}
+function Get-Ended { `$e = Get-Plan 'ended'; if (`$e) { `$e } else { 'finished' } }
+function Exec { 'ok' }
+function Get-LastLine { 'the last line' }
+function Get-Money { 'THE MONEY' }
+function Find-Text([string[]]`$Folders, [string]`$Text) { if (`$Text -cne 'CANARY-look') { 'was searched for something else' }; if (Get-Plan 'key') { 'is in a.log' } }
+$($tasks[0].Extent.Text)
+$($Code.Functions['Invoke-Live'].Extent.Text)
+Invoke-Live
+"@
+    try {
+        $r = Invoke-LookPart $body
+        $new = @(foreach ($id in $ids) { $p = Join-Path $dir "recorded\$id.json"; if (Test-Path -LiteralPath $p) { $t = [System.IO.File]::ReadAllText($p); if ($t -ceq 'old') { "$id=old" } elseif (($t | ConvertFrom-Json).task -ceq $id) { "$id=new" } else { "$id=another" } } })
+        $started = if (Test-Path -LiteralPath (Join-Path $dir 'started.txt')) { [System.IO.File]::ReadAllText((Join-Path $dir 'started.txt')).Trim() } else { '' }
+        @{ Code = $r.Code; Out = $r.Out -join "`n"; Started = $started; Saved = $new -join ' ' }
+    }
+    finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Test-LookStops([string]$Text) {
+    $code = Get-LookCode $Text
+    $five = 'explain-1 explain-2 explain-3 explain-4 explain-5'
+    $all = "$five change question"
+    $mark = { param($Ids, $As) (@($Ids -split ' ') | ForEach-Object { "$_=$As" }) -join ' ' }
+    $old = & $mark $all 'old'
+    $run = 'the next call could pass the run''s $0.25'
+    foreach ($k in @(
+            @('all seven done', @{}, 0, $all, (& $mark $all 'new'), $all, ''),
+            @('the money ends in the third', @{ 'explain-3' = @{ why = $run } }, 1, 'explain-1 explain-2 explain-3', $old, 'explain-1 explain-2', $run),
+            @('the month ends in the first', @{ 'explain-1' = @{ why = 'the next call could pass the month''s $2' } }, 1, 'explain-1', $old, '', 'month'),
+            @('the money ends in the sixth', @{ change = @{ why = $run } }, 1, "$five change", (& $mark $five 'new'), $five, $run),
+            @('the fourth makes its 6 calls', @{ 'explain-4' = @{ why = 'the task made its 6 calls' } }, 1, $all, $old, 'explain-1 explain-2 explain-3 explain-5 change question', 'explain-4: the task made its 6 calls'),
+            @('an answer cut by the limit', @{ 'explain-2' = @{ cut = $true } }, 1, $all, $old, 'explain-1 explain-3 explain-4 explain-5 change question', 'explain-2 was cut'),
+            @('a task that asks', @{ change = @{ ended = 'asks' } }, 1, $all, (& $mark "$five question" 'new'), "$five question", 'change'),
+            @('the key turns up in the second', @{ 'explain-2' = @{ key = $true } }, 1, 'explain-1 explain-2', $old, 'explain-1 explain-2', 'THE KEY is in a.log'),
+            @('the key turns up in the last', @{ question = @{ key = $true } }, 1, $all, $old, $all, 'THE KEY is in a.log'))) {
+        $r = Invoke-LookLive $code $k[1]
+        if ($r.Code -ne $k[2]) { "$($k[0]): exit code $($r.Code), expected $($k[2])" }
+        if ($r.Started -cne $k[3]) { "$($k[0]): it started '$($r.Started)', expected '$($k[3])'" }
+        if ($r.Saved -cne $k[4]) { "$($k[0]): the saved folder holds '$($r.Saved)', expected '$($k[4])'" }
+        if (-not $r.Out.Contains("done: $($k[5] -replace ' ', ', ');")) { "$($k[0]): it does not say that '$($k[5])' is done" }
+        if (-not $r.Out.Contains('THE MONEY') -or -not $r.Out.Contains($k[6])) { "$($k[0]): it does not say the money and '$($k[6])'" }
+        if ($r.Out.Contains('CANARY-look') -or $r.Out.Contains('something else')) { "$($k[0]): it shows the key, or doesn't search for it" }
+    }
+}
+
+Test-Case 'EL-T34 (static)' 'a run that meets a limit of money or finds the key starts no further task, exits with 1 and says what is done and the money; the saved answers change only when all five explain tasks ended and the key is nowhere (EL14, EL12)' {
+    Test-LookStops $lookText
+    foreach ($k in @(
+            @('a run that goes on after a limit', 'if ($stop) { break }', ''),
+            @('answers saved after three', '$explained -eq 5', '$explained -ge 2'),
+            @('answers saved with the key found', ' -and -not ($bad -match ''THE KEY'')', ''))) {
+        $bad = $lookText.Replace($k[1], $k[2])
+        if ($bad -ceq $lookText -or @(Test-LookStops $bad).Count -eq 0) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+# Runs the look's own loop over the saved answers with the window and the daemon left out; returns the exit code, what it printed and what it drew.
+function Invoke-LookReplay($Code, [string[]]$Missing, [string]$Only = '') {
+    $dir = Join-Path ([System.IO.Path]::GetTempPath()) "svapna-look-replay-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    foreach ($id in @('explain-1', 'explain-2', 'explain-3', 'explain-4', 'explain-5', 'change', 'question')) { if ($Missing -cnotcontains $id) { [System.IO.File]::WriteAllText((Join-Path $dir "$id.json"), '{"replies":[]}') } }
+    $pick = { param($Pattern) $s = @($Code.Top | Where-Object { $_.Extent.Text -cmatch $Pattern }); if ($s.Count -ne 1) { throw "end-look.ps1 has $($s.Count) statements like $Pattern" }; $s[0].Extent.Text }
+    $list = & $pick '^\$tasks\s*='
+    $loop = & $pick '^foreach \(\$t in \$tasks\)'
+    $end = & $pick '^if \(\$script:problems\.Count'
+    $body = @"
+`$ErrorActionPreference = 'Stop'
+`$Recorded = '$($dir.Replace("'", "''"))'; `$Live = `$false; `$missed = @(); `$Only = @($(if ($Only) { "'$Only'" }))
+`$script:problems = New-Object System.Collections.Generic.List[string]
+foreach (`$n in @('New-Project', 'Set-Marks', 'Wait-Until', 'Wait-Settled', 'Stop-Run', 'Get-Look')) { Set-Item "function:`$n" { } }
+foreach (`$n in @('Start-LiveDaemon', 'Start-DaemonWithInput', 'Invoke-Live')) { Set-Item "function:`$n" { throw 'the live mode' } }
+function New-Letters { 'abcd' }
+function New-Run { @{ Base = 'C:\run'; H = `$Recorded; F = 'C:\run\f' } }
+function Open-Task(`$Run, `$T) { Write-Host "DREW `$(`$T.Id)" }
+function Get-LastLine { 'the last line' }
+$list
+$($Code.Functions['Invoke-Replay'].Extent.Text)
+$loop
+$end
+exit 0
+"@
+    try { $r = Invoke-LookPart $body; @{ Code = $r.Code; Out = $r.Out -join "`n"; Drew = @($r.Out | Where-Object { $_ -clike 'DREW *' } | ForEach-Object { $_.Substring(5) }) -join ' ' } }
+    finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Test-LookReplay([string]$Text) {
+    $code = Get-LookCode $Text
+    $f = $code.Functions['Invoke-Replay'].Extent.Text
+    foreach ($m in [regex]::Matches($f, '\$key\b|\$MoneyList\b|SVAPNA_TEST_LIVE|Start-DaemonWithInput|Start-LiveDaemon')) { "the playback names $($m.Value)" }
+    $all = @('explain-1', 'explain-2', 'explain-3', 'explain-4', 'explain-5', 'change', 'question')
+    $r = Invoke-LookReplay $code @()
+    if ($r.Code -ne 0 -or $r.Drew -cne ($all -join ' ')) { "with all answers it drew '$($r.Drew)' and exits $($r.Code)" }
+    foreach ($id in $all) {
+        $r = Invoke-LookReplay $code @($id)
+        $want = [int]($id -clike 'explain-*')
+        if ($r.Code -ne $want) { "without $id it exits $($r.Code), expected $want" }
+        if ($r.Out -cnotmatch "(?m)^.*\b$id\b.*no saved answer|no saved answer for $id\b") { "without $id it does not name it: '$($r.Out)'" }
+        if ($r.Drew -cne (@($all | Where-Object { $_ -cne $id }) -join ' ')) { "without $id it drew '$($r.Drew)'" }
+    }
+}
+
+Test-Case 'EL-T39 (static)' 'a full run of the look plays every saved answer back without the live sender, the key or the list; a missing explain answer fails, a missing change or question is only named (EL13, EL14)' {
+    Test-LookReplay $lookText
+    foreach ($k in @(
+            @('a missing answer that passes', '$script:problems.Add($T.Id) } else { Write-Host "end-look: no saved answer', '} else { Write-Host "end-look: no saved answer'),
+            @('a missing change that fails', '-like ''explain-*'') { Write-Host "FAIL', '-like ''*'') { Write-Host "FAIL'),
+            @('no playback in a full run', '$Only.Count -eq 0 -or $Only -contains $t.Id', '$Only -contains $t.Id'))) {
+        $bad = $lookText.Replace($k[1], $k[2])
+        if ($bad -ceq $lookText -or @(Test-LookReplay $bad).Count -eq 0) { "self-test: the check misses $($k[0])" }
     }
 }
 

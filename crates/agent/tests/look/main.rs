@@ -1,6 +1,7 @@
 //! End-look tests of the fingerprint (EL-T37), written by the test agent from end-look-tests.md: the function over the model, the system prompt and the tools as sent, never a copy of the repo.
 
 mod fingerprint;
+mod recorded;
 
 use fingerprint::{fingerprint, todays};
 use serde_json::{Value, json};
