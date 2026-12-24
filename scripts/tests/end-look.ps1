@@ -1,15 +1,18 @@
 # The end-of-task look (docs/specs/end-look.md): real tasks in the real window with a scripted model, a picture of each ending, and what it must show.
 [CmdletBinding(DefaultParameterSetName = 'Look')]
 param(
-    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][string]$AppExe,
-    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][string]$StandIn,
-    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][string]$TauriDriver,
-    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][string]$EdgeDriver,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$AppExe,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$StandIn,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$TauriDriver,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$EdgeDriver,
     [Parameter(Mandatory = $true, ParameterSetName = 'Look')][string]$Pictures,
     [Parameter(ParameterSetName = 'Look')][string[]]$Only = @(),
     [Parameter(ParameterSetName = 'Look')][switch]$AllPlants,
     [Parameter(Mandatory = $true, ParameterSetName = 'Judge')][string]$Judge,
-    [Parameter(Mandatory = $true)][string]$Truth
+    [Parameter(Mandatory = $true, ParameterSetName = 'Look')][Parameter(Mandatory = $true, ParameterSetName = 'Judge')][string]$Truth,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Live')][switch]$Live,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Live')][string]$MoneyList,
+    [Parameter(ParameterSetName = 'Live')][Parameter(ParameterSetName = 'Look')][string]$Recorded = ''
 )
 
 Set-StrictMode -Version Latest
@@ -63,6 +66,14 @@ if ($PSCmdlet.ParameterSetName -eq 'Judge') {
     exit 0
 }
 
+if (-not $Recorded) { $Recorded = Join-Path $PSScriptRoot 'end-look\recorded' }
+
+# EL12: the key leaves this process's environment before anything starts, and goes only to the test daemon's standard input.
+$key = "$env:GEMINI_API_KEY".Trim()
+Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue
+if ($Live -and $env:CI) { Stop-Look 'the live mode never runs with CI set.' }
+if ($Live -and -not $key) { Stop-Look 'the live mode needs the key in GEMINI_API_KEY.' }
+
 . (Join-Path $PSScriptRoot 'e2e-lib.ps1')
 Add-Type -Namespace Look -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
@@ -74,7 +85,7 @@ Add-Type -Namespace Look -Name Win -MemberDefinition @'
 $began = Get-Date
 $Only = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 foreach ($exe in @($AppExe, $StandIn, $TauriDriver, $EdgeDriver)) { if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { Stop-Look "no file at '$exe'." } }
-foreach ($dir in @($Pictures, $Truth)) {
+foreach ($dir in @($Pictures, $Truth | Where-Object { $_ })) {
     if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force).Count -gt 0) { Stop-Look "'$dir' isn't empty." }
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
 }
@@ -538,6 +549,173 @@ function Reset-Page($Run) {
     Open-OtherChat $Run
 }
 
+# EL12's seven tasks; the five that explain a file go first (EL14).
+$tasks = @(1..5 | ForEach-Object { @{ Id = "explain-$_"; Say = 'Explain src/print.js to me, line by line.' } }) + @(
+    @{ Id = 'change'; Say = 'Change the greeting to good day.'; Edits = $true },
+    @{ Id = 'question'; Say = 'I want a friendlier greeting. Offer me two ways and ask me which one I want; change nothing yet.' }
+)
+
+function Set-Marks($Run) {
+    $file = Join-Path $Run.H 'marks.json'
+    [System.IO.File]::WriteAllText($file, (Get-Json ([ordered]@{ '{PROJECT}' = $Run.F; '{HOME}' = $Run.H; '{COPIES}' = (Join-Path $Run.Base 'svwt'); '{BASE}' = $Run.Base })))
+    $env:SVAPNA_TEST_MARKS = $file
+}
+
+# Starts the live daemon by itself, so neither the app nor a command of the model has the key.
+function Start-LiveDaemon($Run, [string]$RunId, [string]$Task) {
+    $file = Join-Path $Run.H 'live-task.json'
+    [System.IO.File]::WriteAllText($file, (Get-Json ([ordered]@{ list = $MoneyList; run = $RunId; task = $Task })))
+    $p = Start-DaemonWithInput $Run @{ SVAPNA_TEST_LIVE = $file } $key
+    if ($p.HasExited) { throw "the live daemon ended: $(Get-Content -LiteralPath (Join-Path $Run.H 'live-stop.txt') -Raw -ErrorAction SilentlyContinue)" }
+}
+
+function Open-Task($Run, $T) {
+    Start-Run $Run
+    Set-WindowSize $Run
+    Set-Light $Run
+    New-ChatOnFolder $Run
+    Wait-Until $Run 60 'the private copy is ready' { "$(Exec $Run 'return document.body.innerText')".Contains('Working on a private copy') }
+    if ($T['Edits']) {
+        Send-Keys $Run 'textarea[aria-label=Message]' ([string][char]0xE008 + [string][char]0xE004 + [string][char]0xE000)
+        Wait-Until $Run 10 'Accept edits is on' { @(Get-Type (Read-Records $Run) 'modeChanged' | Where-Object { $_.mode -eq 'acceptEdits' }).Count -eq 1 }
+    }
+    Send-Message $Run $T.Say
+}
+
+# The last line the answer ends with, as the page draws it: the finish's summary, else the last text.
+function Get-LastLine($Replies) {
+    $text = ''; $last = ''
+    foreach ($r in @($Replies)) {
+        $text = ''
+        foreach ($s in @($r.steps)) {
+            $e = ("$($s.chunk)".Trim() -replace '^data:\s*', '') | ConvertFrom-Json
+            foreach ($c in @($e.candidates | Where-Object { $_ -and $null -ne $_.PSObject.Properties['content'] -and $null -ne $_.content.PSObject.Properties['parts'] })) {
+                foreach ($part in @($c.content.parts)) {
+                    $names = @($part.PSObject.Properties | ForEach-Object { $_.Name })
+                    if ($names -contains 'text' -and -not ($names -contains 'thought' -and $part.thought)) { $text += $part.text }
+                    if ($names -contains 'functionCall' -and $part.functionCall.name -eq 'finish_task' -and -not $text.Trim()) { $text = "$($part.functionCall.args.summary)" }
+                }
+            }
+        }
+        if ($text.Trim()) { $last = $text }
+    }
+    $line = "$(@($last -split "`n" | Where-Object { $_.Trim() -and $_.Trim() -notmatch '^(```|---)' })[-1])"
+    (($line -replace '^\s*(#+|[-*+]|\d+\.|>)\s+', '') -replace '[*`]', '' -replace '\s+', ' ').Trim()
+}
+
+function Get-Ended($Run) {
+    $all = @(Read-All $Run)
+    if (@(Get-Type $all 'finished').Count -gt 0) { return 'finished' }
+    if (@(Get-Type $all 'permissionAsked').Count -gt @(Get-Type $all 'permissionAnswered').Count) { return 'asks' }
+    $state = Get-LastState $all
+    if ($null -ne $state -and @('waiting', 'stopped') -contains $state.state) { return $state.state }
+}
+
+function Get-Money([string]$RunId) {
+    $lines = @(Get-Content -LiteralPath $MoneyList -Encoding UTF8 -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json })
+    $sum = { param($of) $t = 0; foreach ($l in $of) { $t += $(if ($null -ne $l.costNanoUsd) { $l.costNanoUsd } else { $l.mostNanoUsd }) }; [math]::Round($t / 1e9, 4) }
+    $month = Get-Date -Format 'yyyy-MM'
+    "$(@($lines | Where-Object { $_.run -eq $RunId }).Count) calls, `$$(& $sum @($lines | Where-Object { $_.run -eq $RunId })) in this run, `$$(& $sum @($lines | Where-Object { $_.at.StartsWith($month) })) this month"
+}
+
+function Invoke-Live {
+    $runId = "$((Get-Date).ToUniversalTime().ToString('yyyyMMddTHHmmssZ'))-$(New-Letters 4)"
+    $keep = Join-Path $script:tempRoot "svapna-live-$runId"
+    New-Item -ItemType Directory -Path $keep | Out-Null
+    $done = @(); $bad = @(); $stop = $null
+    foreach ($t in $tasks) {
+        if ($stop) { break }
+        $run = New-Run (New-Letters 5) -Folder 'hello-app'
+        $run.OwnDaemon = $true
+        try {
+            New-Project $run
+            Set-Marks $run
+            Start-LiveDaemon $run $runId $t.Id
+            Open-Task $run $t
+            $until = (Get-Date).AddMinutes(4)
+            while (-not (Get-Ended $run) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+            Wait-Settled $run
+            $ended = Get-Ended $run
+            $why = Get-Content -LiteralPath (Join-Path $run.H 'live-stop.txt') -Raw -ErrorAction SilentlyContinue
+            $file = Join-Path $run.H 'live-answers.json'
+            if ((Test-Path -LiteralPath $file) -and ($why -or -not $ended -or @('stopped', 'asks') -contains $ended)) { Copy-Item -LiteralPath $file -Destination (Join-Path $keep "$($t.Id).unfinished.json") }
+            if ($why) { $bad += "$($t.Id): $why"; if ($why -match '\$0\.25|\$2') { $stop = $why } }
+            elseif (-not $ended -or @('stopped', 'asks') -contains $ended) { $bad += "$($t.Id) ended as '$ended'" }
+            elseif (-not (Test-Path -LiteralPath $file)) { $bad += "$($t.Id) left no answers" }
+            elseif ((Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).cutByLimit) { $bad += "$($t.Id) was cut by the limit of tokens, so it doesn't count" }
+            else {
+                $line = (Get-LastLine (Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json).replies)
+                $r = Exec $run "$lookJs return look(arguments[0]);" @($line)
+                Write-Host "$($t.Id): $ended, its last line '$line' is $r"
+                if ($r -ne 'ok') { $bad += "$($t.Id): the last line '$line' is $r" }
+                Copy-Item -LiteralPath $file -Destination (Join-Path $keep "$($t.Id).json")
+                $done += $t.Id
+            }
+        }
+        catch { $bad += "$($t.Id): $($_.Exception.Message)" }
+        finally {
+            Stop-App $run
+            Get-AppProcesses $run 'svapna-daemon' | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Milliseconds 500
+            foreach ($f in @(Find-Text @($run.Base, $keep, (Split-Path -Parent $MoneyList)) $key)) { $bad += "THE KEY $f"; $stop = 'the key was written somewhere' }
+            $left = Stop-Run $run
+            if ($left) { $bad += $left }
+            Remove-Item Env:SVAPNA_TEST_MARKS -ErrorAction SilentlyContinue
+        }
+    }
+    $explained = @($done | Where-Object { $_ -like 'explain-*' }).Count
+    if ($explained -eq 5 -and -not ($bad -match 'THE KEY')) {
+        New-Item -ItemType Directory -Force -Path $Recorded | Out-Null
+        foreach ($t in $tasks) {
+            $old = Join-Path $Recorded "$($t.Id).json"
+            if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }
+            if ($done -contains $t.Id) { Copy-Item -LiteralPath (Join-Path $keep "$($t.Id).json") -Destination $old }
+        }
+    }
+    else { Write-Host 'end-look: the saved answers stay as they were.' }
+    if ($done.Count -lt $tasks.Count -and @(Get-ChildItem -LiteralPath $keep).Count -gt 0) { Write-Host "end-look: this run's answers, the unfinished ones too, are in $keep." }
+    else { Remove-Item -LiteralPath $keep -Recurse -Force }
+    $bad | ForEach-Object { Write-Host "     - $_" }
+    Write-Host "end-look: done: $($done -join ', '); not done: $(@($tasks | ForEach-Object { $_.Id } | Where-Object { $done -notcontains $_ }) -join ', ')."
+    Write-Host "end-look: $(Get-Money $runId)."
+    if ($bad.Count -gt 0) { exit 1 }
+    exit 0
+}
+
+# EL13: a saved answer, played back for free, must be drawn whole.
+function Invoke-Replay($T) {
+    $file = Join-Path $Recorded "$($T.Id).json"
+    if (-not (Test-Path -LiteralPath $file)) {
+        if ($T.Id -like 'explain-*') { Write-Host "FAIL $($T.Id): no saved answer"; $script:problems.Add($T.Id) } else { Write-Host "end-look: no saved answer for $($T.Id)." }
+        return
+    }
+    $saved = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+    $run = New-Run (New-Letters 5) -Folder 'hello-app'
+    $run.OwnDaemon = $true
+    $bad = @()
+    try {
+        [System.IO.File]::WriteAllText((Join-Path $run.H 'standin-script.json'), (ConvertTo-Json -InputObject @($saved.replies) -Depth 20 -Compress))
+        New-Project $run
+        Set-Marks $run
+        Open-Task $run $T
+        Wait-Until $run 60 "$($T.Id) is over" { $null -ne (Get-Ended $run) }
+        Wait-Settled $run
+        $line = Get-LastLine $saved.replies
+        foreach ($m in @(@('PROJECT', $run.F), @('HOME', $run.H), @('COPIES', (Join-Path $run.Base 'svwt')), @('BASE', $run.Base))) { $line = $line.Replace("{$($m[0])}", $m[1]).Replace("{$($m[0]):slashes}", $m[1].Replace('\', '/')).Replace("{$($m[0]):doubled}", $m[1].Replace('\', '\\')).Replace("{$($m[0]):bash}", "/$($m[1].Substring(0, 1).ToLowerInvariant())$($m[1].Substring(2).Replace('\', '/'))") }
+        $bad = @(Get-Look $run @($line) @())
+        if (-not $line) { $bad += 'the saved answer has no text' }
+    }
+    catch { $bad += "exception: $($_.Exception.Message)" }
+    finally {
+        $left = Stop-Run $run
+        if ($left) { $bad += $left }
+        Remove-Item Env:SVAPNA_TEST_MARKS -ErrorAction SilentlyContinue
+        if ($bad.Count -eq 0) { Write-Host "PASS $($T.Id), replayed" } else { Write-Host "FAIL $($T.Id), replayed"; $bad | ForEach-Object { Write-Host "     - $_" }; $script:problems.Add($T.Id) }
+    }
+}
+
+if ($Live) { Invoke-Live }
+
 $shown = @($endings | ForEach-Object { $_.Id } | Where-Object { $_ -notmatch '^E(8|10)' }) + @('E8a', 'E8b' | Get-Random) + @('E10a', 'E10b' | Get-Random)
 $away = @('E3', 'E5', 'E6', 'E12')
 foreach ($e in $endings) {
@@ -545,6 +723,7 @@ foreach ($e in $endings) {
     Invoke-Ending $e
     if ($away -contains $e.Id) { Invoke-Ending $e -Away }
 }
+foreach ($t in $tasks) { if ($Only.Count -eq 0 -or $Only -contains $t.Id) { Invoke-Replay $t } }
 
 $stamp = Get-Date '2026-01-01T00:00:00Z'
 foreach ($f in @(Get-ChildItem -LiteralPath $Pictures -File)) { $f.CreationTimeUtc = $stamp; $f.LastWriteTimeUtc = $stamp; $f.LastAccessTimeUtc = $stamp }

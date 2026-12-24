@@ -64,12 +64,14 @@ function Test-PortTaken([int]$Port) { @([System.Net.NetworkInformation.IPGlobalP
 
 # Every file under the folders that holds the text in UTF-8 or UTF-16; one that can't be read counts too (EL12).
 function Find-Text([string[]]$Folders, [string]$Text) {
+    # Latin-1 keeps one letter for each byte, so the text is found from any byte on.
+    $latin = [System.Text.Encoding]::GetEncoding(28591)
+    $forms = @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode | ForEach-Object { $latin.GetString($_.GetBytes($Text)) })
     foreach ($dir in $Folders) {
         foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue)) {
             try { $bytes = [System.IO.File]::ReadAllBytes($f.FullName) } catch { "couldn't read $($f.FullName)"; continue }
-            foreach ($enc in @([System.Text.Encoding]::UTF8, [System.Text.Encoding]::Unicode)) {
-                if ($enc.GetString($bytes).Contains($Text)) { "is in $($f.FullName)"; break }
-            }
+            $all = $latin.GetString($bytes)
+            if (@($forms | Where-Object { $all.Contains($_) }).Count -gt 0) { "is in $($f.FullName)" }
         }
     }
 }
@@ -220,6 +222,19 @@ function New-ChatOnFolder($Run) {
     Select-Folder $Run.F
     try { Wait-Until $Run 20 'the chat opens' { (Exec $Run 'return document.querySelector("textarea[aria-label=Message]") !== null') -eq $true } }
     catch { throw "the chat did not open; window says: $(Exec $Run 'return document.body.textContent.slice(0, 300) + " || " + document.body.outerHTML.split(String.fromCharCode(10)).join(" ").slice(0, 700) + " || visibility=" + document.visibilityState')" }
+}
+
+# Starts the run's daemon by itself and gives it one line on its standard input, which no environment and no command line holds.
+function Start-DaemonWithInput($Run, [hashtable]$More, [string]$Line) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo (Join-Path $Run.T 'svapna-daemon.exe')
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardInput = $true
+    $set = @{ SVAPNA_HOME = $Run.H; SVAPNA_TEST_CLONES = (Join-Path $Run.Base 'svwt'); SVAPNA_TEST_DAEMON_ROLE = 'scripted' } + $More
+    foreach ($name in $set.Keys) { $psi.EnvironmentVariables[$name] = $set[$name] }
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.StandardInput.WriteLine($Line)
+    $p.StandardInput.Close()
+    Start-Sleep -Seconds 2
+    $p
 }
 
 function Send-Message($Run, [string]$Text) {

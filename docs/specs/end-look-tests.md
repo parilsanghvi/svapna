@@ -308,6 +308,8 @@ The live mode's counting and saving are tested with a fake sender in the place o
 
 **EL-T29 Off unless asked.** Without the live switch: no live sender is made, also with a key in the environment. With the switch and no key, or with `CI` set: refused before anything starts, and no line is written.
 
+*25 Dec 2026:* the key comes over the live daemon's standard input, and no environment of the daemon or its commands ever holds it. "No key" is an empty standard input, an empty line or only spaces. A task's file that can't be read refuses too.
+
 **EL-T30 The list (EL14).** One call that costs $0.02. Expect: before the send, a line with the time, the task and the most it can cost; after it, the same line with the real cost. Rows:
 
 | What happens | The line afterwards |
@@ -319,6 +321,8 @@ The live mode's counting and saving are tested with a fake sender in the place o
 | the list has a line that can't be read | nothing is sent; the line is named, not dropped |
 | two runs at once | the second refuses |
 
+*25 Dec 2026:* more rows. A 400 or 500, a body that fails, an error event inside a 200, and a stream that ends without a finish reason are all cut: the most stays, also when an earlier event had counts. Counts in pieces add up as in P1.3 I7. A judge's counts are in `usage.total_input_tokens`. A time that names no month can't be read, since its money would count in no month.
+
 **EL-T31 The stops (EL14).** A sum is what is spent, plus the most the next call can cost.
 
 | Before the call | Expect |
@@ -329,19 +333,26 @@ The live mode's counting and saving are tested with a fake sender in the place o
 | $1.99 on the last day of a month, then the next day | the new month starts at 0 (Q13) |
 | the month is used up by runs that were stopped | not sent: they count |
 
+*25 Dec 2026:* the most a chat call can cost is its input tokens, counted by Gemini's free `countTokens` just before it, and 8,192 tokens of output. When the count fails or has no number, nothing is sent and no line is written. A decision call counts one token for each byte. A model without a price is never sent. Numbers too big to add up send nothing.
+
 **EL-T32 Retries and other calls count (EL14).** A 503, a 503, then an answer. Expect: three calls against the task's limit and three lines. Then a judge's call: counted the same way. A 503 or 429 with no counts costs 0 and still counts as a call (Q13).
 
 **EL-T33 The limit of calls (EL14).** A fake model that calls `list` for ever, with the limit of 6 calls a task. Expect: 6 sends, never a seventh; the task ends, the next task still runs, and the report names the one that hit its limit. Every request asks for at most 8,192 tokens, thinking included, and the most a call can cost is counted with that.
 
 **EL-T34 A stopped run (EL14).** The five "explain" tasks are sent first. The third would pass $0.25. Expect: exit code not 0; the report has the tasks done, not done and the money; the lines stay; nothing starts it again; the recorded answers from before are as they were, and still stale (EL15). Stopped at the sixth task instead: the five explained answers are saved and count as fresh.
 
+*25 Dec 2026:* `static.ps1` runs the script's `Invoke-Live` with everything around it replaced, so no app, daemon or model starts. More rows: the key found in a file, in the second and in the last task; an answer cut by the limit; a task that ends with a question to allow something.
+
 **EL-T35 The key (EL12).**
 - A scripted reply runs a command that prints every environment variable. Expect: `CANARY` and its variable are in none of the result, the log and the page.
 - The search, with `CANARY` put by hand into one place at a time: a log, a record of a chat, the private copy, the WebView2 folder, a recorded answer, the spend list, the script's own output; as UTF-8, UTF-16, and inside a longer line. Expect: each fails, with the file's name and **not** the key.
 - A file that can't be read fails the search (Q11). With nothing planted: passes.
 - The key's variable is gone from the script's own environment afterwards, also when it threw.
+- *25 Dec 2026:* the first case runs in a whole daemon with the live sender over a scripted transport. The search and the script's environment are in `static.ps1`: the start of the script runs with a canary, with and without `CI`, and the search runs over a temp folder; one more row there is UTF-16 text that starts at an odd byte. The key goes to `Start-DaemonWithInput` and to the search, nowhere else, and that function writes it to standard input only. The script's own output isn't searched.
 
 **EL-T36 What is saved (EL13).** Answers that hold the run's folders with `\`, with `/`, with doubled `\` as in JSON, and in another letter case. Expect: marks in all of them; the model, the date, the cost and the fingerprint are there; a header, a key, a drive path or a user name in the file fails the save. Replayed, the marks become the new run's folders and the answer is drawn whole.
+
+*25 Dec 2026:* the sender sees only the body, so "a header" means: no value of a response header is in the file. More rows: a folder, a name, a key or a path the stream cut in two; a path at the start of a line or after a tab; Git Bash's form, `/c/work`; and ordinary text such as `Option A:` before a new line, which must be kept, since a refused file is a paid answer lost. By the letter of the rule a user name that is an ordinary word refuses every file that has the word. The real files in `recorded/` are checked on every run: no drive path, no Git Bash path, no key, no `thoughtSignature`, no `responseId`, `cutByLimit` false and `maxOutputTokens` 8192.
 
 **EL-T37 The fingerprint (EL15).** On a temp copy of the repo's files.
 
@@ -355,9 +366,15 @@ The live mode's counting and saving are tested with a fake sender in the place o
 | a harness note's text, a file of the app | passes: not in the request's instructions |
 | no recorded answers; answers with no fingerprint | fails |
 
+*25 Dec 2026:* the fingerprint is a function over the default model, the system prompt's text and the tool declarations as sent, so the rows run against that function, not on a copied repo. It takes nothing else, so a harness note or a file of the app can't change it. The last row runs on temp folders and then once on the real `recorded/`, where every answer must have today's fingerprint and the five "explain" answers must exist; the failure says that EL12's run is due. One more case, in a whole daemon: what a task sends is exactly the prompt and the tools that the fingerprint covers.
+
 **EL-T38 A line with a reason (EL15).** Rows: a line for today's fingerprint, with a reason and who accepted it: passes, and the reason is printed. The same line after one more change: fails. No reason, or only spaces; no name; a line for an older fingerprint: fails. The line doesn't touch the recorded answers.
 
+*25 Dec 2026:* on temp folders, by the same check as EL-T37's last row. A line stands in only for answers that are older than today's fingerprint; a missing or broken "explain" answer still fails.
+
 **EL-T39 The daily replay (EL2, EL13).** Every recorded answer is drawn with its last line in view. No live sender, no key, no line in the list. A missing answer of the five "explain" tasks fails; a missing sixth or seventh, after a stopped run, is named and doesn't fail.
+
+*25 Dec 2026:* the drawing itself runs in the job `look`. `static.ps1` runs the script's loop over the answers with the window and the daemon left out: each of the seven missing in turn, and nothing of the live mode called. EL-T40 also refuses `-Live`, `-MoneyList`, `-Recorded` and the key's variable in the job.
 
 ## Questions, answered 24 Dec
 
