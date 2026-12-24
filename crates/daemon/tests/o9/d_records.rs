@@ -153,5 +153,5 @@ fn t63_bookkeeping() {
             "{name}"
         );
     }
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 14);
+    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 15);
 }

@@ -519,14 +519,13 @@ fn perf26_one_hash_object() {
             .iter()
             .filter(|c| c["sub"] == "hash-object" && args(c).iter().any(|a| a == "--stdin-paths"))
             .collect();
-        assert_eq!(batch.len(), 1, "{}: {bring:#?}", case.name);
-        let a = args(batch[0]);
-        assert!(
-            a.windows(2)
-                .any(|w| w[0] == "-C" && w[1].contains("staging")),
-            "{}: {a:?}",
-            case.name
-        );
+        let staging = |c: &&&Value| {
+            args(c)
+                .windows(2)
+                .any(|w| w[0] == "-C" && w[1].contains("staging"))
+        };
+        assert_eq!(batch.iter().filter(staging).count(), 1, "{}", case.name);
+        assert_eq!(batch.len(), 2, "{}: one look, one write", case.name);
         let staged_one_by_one = bring
             .iter()
             .filter(|c| c["sub"] == "hash-object")
@@ -829,7 +828,7 @@ fn perf29_calls_per_close() {
         );
         assert_eq!(
             n("bring_back"),
-            16,
+            17,
             "{}: {:#?}",
             case.name,
             r.calls["bring_back"]

@@ -259,6 +259,7 @@ pub fn brought(
             task_ids,
             paths: p,
             branch: b,
+            ..
         } => {
             assert_eq!(task_ids, &ids.to_vec(), "taskIds");
             assert_eq!(p, &paths.to_vec(), "paths");

@@ -1,0 +1,29 @@
+[package]
+name = "svapna-dream"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+# Test-only, never in a shipped build: a call before each file operation, which may fail it, one after each step, and the source of run ids (V2.5 D1).
+test-support = []
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+svapna-memory = { path = "../memory" }
+svapna-store = { path = "../store" }
+svapna-winsys = { path = "../winsys" }
+tracing = "0.1.44"
+
+[dev-dependencies]
+# D1 tests: the seams of this crate and of memory.
+svapna-dream = { path = ".", features = ["test-support"] }
+svapna-memory = { path = "../memory", features = ["test-support"] }
+
+[lints]
+workspace = true

@@ -2,7 +2,9 @@
 import { useSyncExternalStore } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { AutoNoticeStatusParams } from "../generated/AutoNoticeStatusParams";
+import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
+import type { BringBackKeep } from "../generated/BringBackKeep";
 import type { ChatCreateResult } from "../generated/ChatCreateResult";
 import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
 import type { ChatAutoDegradedParams } from "../generated/ChatAutoDegradedParams";
@@ -83,6 +85,7 @@ import {
   settingsErrorCopy,
   taskErrorCopy,
 } from "./copy";
+import { NO_PICKS, type Picks, choicesOf, pick } from "./clash";
 import { Draft } from "./draft";
 import {
   type ChatPlace,
@@ -284,6 +287,7 @@ export interface AppState {
   bringBackBusy: Record<string, true>;
   bringBackErrors: Record<string, string>;
   bringBackRefused: Record<string, BringBackRefused>;
+  bringBackPicks: Record<string, Picks>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteNotice: DeleteNotice | null;
@@ -359,6 +363,7 @@ const initial: AppState = {
   bringBackBusy: {},
   bringBackErrors: {},
   bringBackRefused: {},
+  bringBackPicks: {},
   discardConfirm: null,
   deleteConfirm: null,
   deleteNotice: null,
@@ -2716,7 +2721,10 @@ export class AppStore {
   }
 
   // P2.8 H2, H3: "Bring back now", from a click while connected; the outcome arrives as the chat's event, errors stay by the button.
-  async bringBack(chatId: string): Promise<void> {
+  async bringBack(
+    chatId: string,
+    clashes: readonly BringBackClash[] = [],
+  ): Promise<void> {
     if (
       this.state.connection !== "connected" ||
       this.state.bringBackBusy[chatId] !== undefined
@@ -2724,6 +2732,10 @@ export class AppStore {
       return;
     }
     const heldNow = this.heldTasks(chatId);
+    const choices = choicesOf(
+      this.state.bringBackPicks[chatId] ?? NO_PICKS,
+      clashes,
+    );
     this.set({
       bringBackBusy: { ...this.state.bringBackBusy, [chatId]: true },
       bringBackErrors: without({ ...this.state.bringBackErrors }, chatId),
@@ -2733,6 +2745,7 @@ export class AppStore {
     try {
       const r = await this.req<TaskBringBackResult>("task.bringBack", {
         chatId,
+        ...(choices.length > 0 ? { choices } : {}),
       });
       this.noteBringBack(chatId, r, heldNow);
     } catch (e) {
@@ -2744,6 +2757,21 @@ export class AppStore {
         error === null
           ? this.state.bringBackErrors
           : { ...this.state.bringBackErrors, [chatId]: error },
+    });
+  }
+
+  // Issue 304 P4, A6: a pick lives in the app until its change is brought back.
+  pickVersion(
+    chatId: string,
+    clashes: readonly BringBackClash[],
+    keep: BringBackKeep,
+  ): void {
+    const picks = this.state.bringBackPicks[chatId] ?? NO_PICKS;
+    this.set({
+      bringBackPicks: {
+        ...this.state.bringBackPicks,
+        [chatId]: pick(picks, clashes, keep),
+      },
     });
   }
 
@@ -2764,6 +2792,9 @@ export class AppStore {
     heldNow: ReadonlySet<string>,
   ): void {
     if (r.broughtBack) {
+      this.set({
+        bringBackPicks: without({ ...this.state.bringBackPicks }, chatId),
+      });
       return;
     }
     if (r.reason != null) {

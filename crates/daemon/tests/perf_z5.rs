@@ -283,6 +283,8 @@ fn event_variants() -> Vec<Value> {
         json!({ "type": "taskDiscarded", "taskId": "t2", "filesDiscarded": 1, "flags": [] }),
         json!({ "type": "taskBroughtBack", "taskIds": ["t1"], "paths": ["a.txt"], "branch": "main" }),
         json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "changedSince", "paths": ["a.txt"], "detail": "d", "savedTo": "s" }),
+        json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "clash", "paths": ["a.txt"], "clashes": [{ "path": "a.txt", "kind": "changed", "mine": "1f", "theirs": null }], "total": 2, "others": 1 }),
+        json!({ "type": "taskBroughtBack", "taskIds": ["t1"], "paths": ["a.txt"], "branch": "main", "kept": ["b.txt"], "replaced": ["a.txt"], "backupDir": "d", "backupUntil": "2026-12-10T10:30:00.000Z", "nothingWritten": true }),
         json!({ "type": "textDelta", "messageId": m, "partIndex": 0, "text": "x".repeat(1_000_000) }),
         json!({ "type": "taskState", "taskId": "t1", "state": "waiting" }),
     ]

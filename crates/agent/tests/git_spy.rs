@@ -53,7 +53,7 @@ fn main() -> ExitCode {
     // P2.8: hooks stand in for gates around a call: actions before and after the real git, which can be skipped, and a forced exit code.
     let hook = hook_for(&dir, &config, &args, &sub);
     if let Some(h) = &hook {
-        act(&h["before"]);
+        act(&h["before"], &args);
         if let Some(text) = h["stdout"].as_str() {
             print!("{text}");
         }
@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         }
     };
     if let Some(h) = &hook {
-        act(&h["after"]);
+        act(&h["after"], &args);
         if let Some(forced) = h["exit"].as_i64() {
             return ExitCode::from(u8::try_from(forced).unwrap_or(1));
         }
@@ -145,8 +145,21 @@ fn hook_for(dir: &Path, config: &Value, args: &[String], sub: &str) -> Option<Va
     })
 }
 
-/// Runs hook actions in order: `write`, `append`, `remove`, `rename`, `junction`, `copy`, `mkdir`.
-fn act(actions: &Value) {
+/// Every file under `from` copied under `to`.
+fn copy_tree(from: &Path, to: &Path) {
+    let _ = std::fs::create_dir_all(to);
+    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
+        let dst = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_tree(&e.path(), &dst);
+        } else {
+            let _ = std::fs::copy(e.path(), dst);
+        }
+    }
+}
+
+/// Runs hook actions in order: `write`, `append`, `remove`, `rename`, `junction`, `hardlink`, `symlink`, `copy`, `copyTree`, `mkdir`, `saveTree` (the call's work tree) and `saveArg` (the file its last argument names).
+fn act(actions: &Value, args: &[String]) {
     for a in actions.as_array().into_iter().flatten() {
         let text = a["text"].as_str().unwrap_or("");
         if let Some(p) = a["write"].as_str() {
@@ -159,6 +172,23 @@ fn act(actions: &Value) {
             let _ = std::fs::remove_file(p);
         } else if let Some(p) = a["mkdir"].as_str() {
             let _ = std::fs::create_dir_all(p);
+        } else if let Some(p) = a["saveTree"].as_str() {
+            let tree = args.iter().find_map(|x| x.strip_prefix("--work-tree="));
+            copy_tree(Path::new(tree.unwrap_or("")), Path::new(p));
+        } else if let Some(p) = a["saveArg"].as_str() {
+            let _ = std::fs::copy(args.last().map_or("", String::as_str), p);
+        } else if let (Some(link), Some(target)) =
+            (a["hardlink"][0].as_str(), a["hardlink"][1].as_str())
+        {
+            let _ = std::fs::hard_link(target, link);
+        } else if let (Some(link), Some(target)) =
+            (a["symlink"][0].as_str(), a["symlink"][1].as_str())
+        {
+            let _ = std::os::windows::fs::symlink_file(target, link);
+        } else if let (Some(from), Some(to)) =
+            (a["copyTree"][0].as_str(), a["copyTree"][1].as_str())
+        {
+            copy_tree(Path::new(from), Path::new(to));
         } else if let (Some(from), Some(to)) = (a["rename"][0].as_str(), a["rename"][1].as_str()) {
             let _ = std::fs::rename(from, to);
         } else if let (Some(from), Some(to)) = (a["copy"][0].as_str(), a["copy"][1].as_str()) {

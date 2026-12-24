@@ -37,6 +37,7 @@ mod store;
 #[expect(dead_code, reason = "each section uses part of the harness")]
 mod harness;
 
+mod d1;
 mod deny;
 mod evidence;
 mod fuzz;
