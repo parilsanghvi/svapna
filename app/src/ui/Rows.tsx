@@ -193,12 +193,14 @@ function BlockedLine({
 const RowView = memo(function RowView({
   row,
   live,
+  afterAnswer,
   copy,
   chatId,
   store,
 }: {
   row: Row;
   live: boolean;
+  afterAnswer: boolean;
   copy: boolean;
   chatId: string;
   store: AppStore;
@@ -207,7 +209,7 @@ const RowView = memo(function RowView({
     case "user":
       return (
         <>
-          {row.startsTask && <hr className="task-start" />}
+          {row.startsTask && !afterAnswer && <hr className="task-start" />}
           <div className="row user">
             <RowTime at={row.at} />
             <div className="bubble">
@@ -671,6 +673,7 @@ export function ChatRows({
                 <RowView
                   row={row}
                   live={live}
+                  afterAnswer={shown.afterAnswer === true}
                   copy={!inRun.has(row.id)}
                   chatId={chatId}
                   store={store}
