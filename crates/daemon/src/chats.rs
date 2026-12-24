@@ -12,7 +12,10 @@ use svapna_agent::gate::ReviewServices;
 use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
-use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
+use svapna_agent::workspace::{
+    BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back, bring_back_with,
+    check_choices,
+};
 use svapna_agent::{
     AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
     RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
@@ -20,17 +23,18 @@ use svapna_agent::{
     repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
-    AutoDegraded, ChatCancelResult, ChatDeleteParams, ChatDeleteResult, ChatDeletedParams,
-    ChatEvent, ChatGetResult, ChatInfo, ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams,
-    ChatQueueResult, ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult,
-    ChatStateChangedParams, ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult,
-    ChatUnsubscribeResult, GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason,
-    JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
-    ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    AutoDegraded, BringBackChoice, BringBackHeldReason, ChatCancelResult, ChatDeleteParams,
+    ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo, ChatKind,
+    ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
+    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
+    ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
+    Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer,
+    ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
     RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName,
     StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason,
-    TaskActionResult, TaskBringBackResult, TaskClosedAs, TaskClosedBy, TaskRunState,
-    UserMessageSpan, method,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
+    TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
     Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider,
@@ -2370,10 +2374,18 @@ fn bring_back_stored(
     hub: &ChatHub,
     chat: &ChatId,
     trigger: BringTrigger<'_>,
+    choices: &[BringBackChoice],
 ) -> Result<BringOutcome, BringError> {
-    let outcome = bring_back(env, store, chat, trigger)?;
-    if let Some(event) = outcome.event() {
-        append_and_publish(store, hub, chat, vec![event])?;
+    let outcome = bring_back_with(env, store, chat, trigger, choices)?;
+    let events = outcome.events();
+    if !events.is_empty() {
+        append_and_publish(store, hub, chat, events)?;
+    }
+    if matches!(&outcome, BringOutcome::Held(held) if held.reason == BringBackHeldReason::ApplyFailed)
+        && let Some(record) = store.read_workspace(chat)?
+        && record.state == svapna_protocol::WorkspaceState::Damaged
+    {
+        broadcast_workspace(hub, chat, &record);
     }
     Ok(outcome)
 }
@@ -2405,7 +2417,7 @@ fn review_closed(
             Closed::Nothing => {}
             Closed::Bring => {
                 let trigger = BringTrigger::Closed(task_id);
-                bring_back_stored(&services.env, store, hub, chat, trigger)?;
+                bring_back_stored(&services.env, store, hub, chat, trigger, &[])?;
             }
             Closed::Card(card) => store_card(store, hub, chat, *card, true)?,
         }
@@ -2445,8 +2457,8 @@ fn repair_reviews(
             task_ids: &answer.task_ids,
             consented_risky_paths: &answer.risky_paths,
         };
-        let event = bring_back(env, store, chat, trigger)?.event();
-        append_events(store, hub, chat, event.into_iter().collect(), false)?;
+        let events = bring_back(env, store, chat, trigger)?.events();
+        append_events(store, hub, chat, events, false)?;
     }
     if let Some(card) = review::missing_card(services, store, chat, hub.mode(chat))? {
         store_card(store, hub, chat, *card, false)?;
@@ -4703,12 +4715,19 @@ fn bring_back_now(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
+    choices: &[BringBackChoice],
 ) -> Result<Asked, BringError> {
     let lock = hub.review_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    let bring =
-        |trigger| bring_back_stored(&services.env, store, hub, chat, trigger).map(Asked::Brought);
-    match review::clicked(services, store, chat, hub.mode(chat))? {
+    let bring = |trigger| {
+        bring_back_stored(&services.env, store, hub, chat, trigger, choices).map(Asked::Brought)
+    };
+    let next = review::clicked(services, store, chat, hub.mode(chat))?;
+    if next != Clicked::Nothing && !choices.is_empty() {
+        let task_open = has_open_task(store, chat)?;
+        check_choices(&services.env, store, chat, choices, task_open)?;
+    }
+    match next {
         Clicked::Nothing => Ok(Asked::Brought(BringOutcome::Nothing)),
         Clicked::Bring => bring(BringTrigger::Click),
         Clicked::Answered {
@@ -4769,7 +4788,7 @@ fn answer_review(
         task_ids: &card.task_ids,
         consented_risky_paths: &card.risky_paths,
     };
-    Ok(bring_back_stored(&services.env, store, hub, chat, trigger).map(Asked::Brought))
+    Ok(bring_back_stored(&services.env, store, hub, chat, trigger, &[]).map(Asked::Brought))
 }
 
 /// The answer of `task.bringBack` and `review.answer` (P2.8 H3, O6 P3, P5).
@@ -4802,6 +4821,12 @@ fn asked_result(
             review_card_id: None,
         },
         Err(BringError::ReadOnly) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
+        Err(BringError::BadChoice) => {
+            return Err(ChatError::Reason(InvalidParamsReason::BadChoice));
+        }
+        Err(BringError::KeepNeedsAll) => {
+            return Err(ChatError::Reason(InvalidParamsReason::KeepNeedsAll));
+        }
         Err(BringError::Store(e)) => return Err(e.into()),
         Err(BringError::Workspace(e)) => {
             if let WorkspaceError::Damaged { record, .. } = &e {
@@ -4922,7 +4947,9 @@ pub async fn task_bring_back(
     shared: &Arc<Shared>,
     params: Option<&Value>,
 ) -> Result<Value, ChatError> {
-    let id = chat_id_param(params)?;
+    let p: TaskBringBackParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    let choices = p.choices.unwrap_or_default();
     known_plain(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_bring(&id).map_err(ChatError::Reason)?;
@@ -4935,7 +4962,7 @@ pub async fn task_bring_back(
     let target = id.clone();
     let asked = blocking(move || {
         let services = workspaces::review_services(&shared);
-        bring_back_now(&services, &shared.store, &shared.chats, &target)
+        bring_back_now(&services, &shared.store, &shared.chats, &target, &choices)
     })
     .await?;
     drop(release);

@@ -1,6 +1,7 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
 import type { AutoOutcome } from "../generated/AutoOutcome";
 import type { AutoStage } from "../generated/AutoStage";
+import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
@@ -152,9 +153,17 @@ export interface Verdict {
   repeat: boolean;
 }
 
-// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet.
+// Where a finished task's changes are (P2.8 A1, H2): in the folder, held in the clone, (an abandoned task) not brought back, or answered Bring back with no outcome yet. Issue 304: of several tasks held on a clash, the last one asks for the versions and the others point to it.
 export type BringBackLine =
-  | { state: "brought"; branch: string | null; paths: string[] }
+  | {
+      state: "brought";
+      branch: string | null;
+      paths: string[];
+      kept: string[];
+      replaced: string[];
+      backup: { dir: string; until: string } | null;
+      nothingWritten: boolean;
+    }
   | {
       state: "held";
       reason: BringBackHeldReason;
@@ -162,6 +171,13 @@ export type BringBackLine =
       detail: string | null;
       savedTo: string | null;
     }
+  | {
+      state: "clash";
+      clashes: BringBackClash[];
+      total: number;
+      others: number;
+    }
+  | { state: "clashBelow" }
   | { state: "notBrought" }
   | { state: "notBroughtYet" };
 
@@ -453,8 +469,8 @@ function applyBody(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
-      // CH4: the task-end divider and the closing summary already say what the handoff note tells the model.
-      if (event.kind === "handoff") {
+      // CH4, issue 304 K7: the task-end divider already says what these notes tell the model.
+      if (event.kind === "handoff" || event.kind === "kept") {
         return v;
       }
       const line =
@@ -536,18 +552,38 @@ function applyBody(
       };
     }
     case "taskBroughtBack":
-      return setBringBack(v, event.taskIds, {
+      return setBringBack(v, event.taskIds, (last) => ({
         state: "brought",
         branch: event.branch ?? null,
         paths: event.paths,
-      });
+        kept: last ? (event.kept ?? []) : [],
+        replaced: last ? (event.replaced ?? []) : [],
+        backup:
+          event.backupDir != null && event.backupUntil != null
+            ? { dir: event.backupDir, until: event.backupUntil }
+            : null,
+        nothingWritten: event.nothingWritten === true,
+      }));
     case "taskBringBackHeld":
-      return setBringBack(v, event.taskIds, {
-        state: "held",
-        reason: event.reason,
-        paths: event.paths,
-        detail: event.detail ?? null,
-        savedTo: event.savedTo ?? null,
+      return setBringBack(v, event.taskIds, (last) => {
+        const clashes = event.clashes ?? [];
+        if (event.reason === "clash" && clashes.length > 0) {
+          return last
+            ? {
+                state: "clash",
+                clashes,
+                total: event.total ?? clashes.length,
+                others: event.others ?? 0,
+              }
+            : { state: "clashBelow" };
+        }
+        return {
+          state: "held",
+          reason: event.reason,
+          paths: event.paths,
+          detail: event.detail ?? null,
+          savedTo: event.savedTo ?? null,
+        };
       });
     case "taskDiscarded":
       return push(
@@ -734,12 +770,13 @@ function applyBody(
 function setBringBack(
   view: ChatView,
   taskIds: string[],
-  line: BringBackLine,
+  lineFor: (last: boolean) => BringBackLine,
 ): ChatView {
   let next = view;
   for (const taskId of taskIds) {
+    const bringBack = lineFor(taskId === taskIds.at(-1));
     next = update(next, `f:${taskId}`, (row) =>
-      row.kind === "taskEnd" ? { ...row, bringBack: line, kept: false } : row,
+      row.kind === "taskEnd" ? { ...row, bringBack, kept: false } : row,
     );
   }
   return next;

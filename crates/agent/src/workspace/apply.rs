@@ -1,4 +1,4 @@
-//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, Q4, Q5): the checks, and the backups with their exact-preimage hashes.
+//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, Q4, Q5): the checks that hold it whatever is chosen, the patch, and the backups.
 
 use std::collections::HashSet;
 use std::fs;
@@ -7,7 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
-use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
+use svapna_protocol::{BringBackClash, BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
@@ -44,7 +44,7 @@ pub(crate) struct Stat {
 }
 
 impl Stat {
-    fn of(meta: &fs::Metadata) -> Self {
+    pub(super) fn of(meta: &fs::Metadata) -> Self {
         let mtime = meta
             .modified()
             .ok()
@@ -57,7 +57,7 @@ impl Stat {
     }
 }
 
-/// One touched path: its preimage and postimage blobs, and the checkout file's stat once backed up.
+/// One touched path: its preimage and postimage blobs, and the checkout file's stat once looked at. In a [`Plan`], `kind` and `before` are those of the user's file, which a choice can make differ from the change's own (#304 V1).
 #[derive(Debug, Clone)]
 pub(crate) struct Change {
     pub(crate) path: String,
@@ -65,6 +65,8 @@ pub(crate) struct Change {
     pub(crate) before: Option<String>,
     pub(crate) after: Option<String>,
     pub(crate) stat: Option<Stat>,
+    /// The git mode of the preimage, else of the postimage.
+    pub(crate) mode: String,
 }
 
 impl Change {
@@ -97,18 +99,38 @@ impl Change {
             before: text("before"),
             after: text("after"),
             stat,
+            mode: String::new(),
         })
     }
 }
 
-/// A change that passed G1 to G7, ready to back up and write.
+/// A change that passed every check no choice can settle (#304 S2).
+#[derive(Debug)]
+pub(crate) struct Checked {
+    pub(crate) top: PathBuf,
+    /// The tree the change starts from.
+    pub(crate) from: String,
+    /// The commit it ends at.
+    pub(crate) to: String,
+    /// Every path of the change, in path order, as the change itself has it.
+    pub(crate) changes: Vec<Change>,
+    /// The checkout's filter drivers from this bring-back's config read (I187 H6).
+    pub(crate) drivers: Vec<String>,
+}
+
+/// What to write, ready to back up.
 #[derive(Debug)]
 pub(crate) struct Plan {
     pub(crate) top: PathBuf,
+    /// The paths to write, in path order.
     pub(crate) changes: Vec<Change>,
     /// Folders the write makes for added files, `/`-separated, outermost first; removed again on a restore.
     pub(crate) created: Vec<String>,
     pub(crate) patch: Option<TempFile>,
+    /// A patch that makes the change's own preimages of the overruled files, when any has one (#304 V2).
+    pub(crate) bases: Option<TempFile>,
+    /// The paths where svapna's version goes in place of the user's own (#304 V1).
+    pub(crate) overruled: HashSet<String>,
     /// The checkout's filter drivers from this bring-back's config read (I187 H6).
     pub(crate) drivers: Vec<String>,
 }
@@ -119,13 +141,24 @@ pub(crate) struct Hold {
     pub(crate) reason: BringBackHeldReason,
     pub(crate) paths: Vec<String>,
     pub(crate) detail: Option<String>,
+    /// For `clash` (#304 C2).
+    pub(crate) clash: Option<Clashes>,
 }
 
-fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
+/// The files to choose a version of (#304 C2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Clashes {
+    pub(crate) list: Vec<BringBackClash>,
+    pub(crate) total: u32,
+    pub(crate) others: u32,
+}
+
+pub(super) fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
     Hold {
         reason,
         paths,
         detail: None,
+        clash: None,
     }
 }
 
@@ -135,7 +168,13 @@ fn hold_not_ready(detail: &str) -> Hold {
         reason: BringBackHeldReason::CheckoutNotReady,
         paths: Vec::new(),
         detail: Some(detail.to_owned()),
+        clash: None,
     }
+}
+
+/// The hold for a checkout whose git data turned out not to be all local.
+pub(super) fn hold_not_local() -> Hold {
+    hold_not_ready(not_ready(ReadOnlyReason::NotLocal))
 }
 
 /// G1's reasons as the held line's plain copy.
@@ -383,7 +422,7 @@ fn through_reparse(top: &Path, rel: &str) -> bool {
 }
 
 /// G3: whether a file or folder of the name exists, in any letter case.
-fn added_exists(top: &Path, rel: &str) -> bool {
+pub(super) fn added_exists(top: &Path, rel: &str) -> bool {
     let path = under(top, rel);
     if fs::symlink_metadata(&path).is_ok() {
         return true;
@@ -420,7 +459,7 @@ impl Consent<'_> {
     }
 }
 
-/// G1 to G7 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
+/// G1, G4 to G7 and Q4 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
 #[expect(
     clippy::too_many_lines,
     reason = "the checks in their order, each a few lines"
@@ -431,7 +470,7 @@ pub(crate) fn check(
     from: Option<&str>,
     to: &str,
     consent: Consent<'_>,
-) -> Result<Result<Plan, Hold>, WorkspaceError> {
+) -> Result<Result<Checked, Hold>, WorkspaceError> {
     let info = match checkout_problem(op, top) {
         Ok(info) => info,
         Err(detail) => {
@@ -462,6 +501,7 @@ pub(crate) fn check(
             before: (!is_zero(old)).then(|| old.clone()),
             after: (!is_zero(new)).then(|| new.clone()),
             stat: None,
+            mode: if is_zero(old) { new_mode } else { old_mode }.clone(),
         });
     }
     // G5: a case-only rename, or two paths that differ only in case, can't be written as plain edits on a case-insensitive disk.
@@ -510,7 +550,7 @@ pub(crate) fn check(
     }
     if consent != Consent::All {
         let Ok(hooks) = hooks_prefix(&op.git, top, info.paths.as_ref()) else {
-            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
+            return Ok(Err(hold_not_local()));
         };
         let risky: Vec<String> = changes
             .iter()
@@ -529,42 +569,31 @@ pub(crate) fn check(
     if !links.is_empty() {
         return Ok(Err(hold(BringBackHeldReason::Link, links)));
     }
-    let exists: Vec<String> = changes
-        .iter()
-        .filter(|c| c.kind == Kind::Added && added_exists(top, &c.path))
-        .map(|c| c.path.clone())
-        .collect();
-    if !exists.is_empty() {
-        return Ok(Err(hold(BringBackHeldReason::AddedExists, exists)));
-    }
-    let mut created: Vec<String> = Vec::new();
-    for c in changes.iter().filter(|c| c.kind == Kind::Added) {
-        let parts: Vec<&str> = c.path.split('/').collect();
-        for depth in 1..parts.len() {
-            let folder = parts[..depth].join("/");
-            if !created.contains(&folder) && fs::symlink_metadata(under(top, &folder)).is_err() {
-                created.push(folder);
-            }
-        }
-    }
+    Ok(Ok(Checked {
+        top: top.to_path_buf(),
+        from,
+        to: to.to_owned(),
+        changes,
+        drivers: driver_names(&info),
+    }))
+}
+
+/// The change from one tree to another as a patch, by K7's options.
+pub(super) fn patch_between(
+    op: &InClone<'_>,
+    from: &str,
+    to: &str,
+) -> Result<TempFile, WorkspaceError> {
     let patch = TempFile::new(&op.env.tmp(), b"").map_err(|e| WorkspaceError::Io(e.to_string()))?;
-    let mut args = vec!["diff-tree".to_owned()];
-    args.extend(PATCH_DIFF.iter().map(|a| (*a).to_owned()));
-    args.push("--full-index".to_owned());
-    args.push(from);
-    args.push(to.to_owned());
+    let mut args = vec!["diff-tree"];
+    args.extend(PATCH_DIFF);
+    args.extend(["--full-index", from, to]);
     op.must(
         op.at(),
         Call::new(&args).stdout(patch.path()),
         "the change could not be made",
     )?;
-    Ok(Ok(Plan {
-        top: top.to_path_buf(),
-        changes,
-        created,
-        patch: Some(patch),
-        drivers: driver_names(&info),
-    }))
+    Ok(patch)
 }
 
 pub(crate) fn backup_file(backup: &Path, rel: &str) -> PathBuf {
@@ -627,57 +656,61 @@ pub(crate) fn hash_at(
     Ok(out.filter(|o| o.ok).map(|o| o.text()))
 }
 
-/// G2: each modified or deleted file copied to the backup and its copy hashed against the preimage; a hold on the paths that differ, if any.
+/// G2: each file the write replaces or removes copied to the backup and its copy matched against what was looked at; the paths that differ by now, if any.
 pub(crate) fn back_up(
     op: &InClone<'_>,
-    mut plan: Plan,
+    plan: &mut Plan,
     backup: &Path,
-) -> Result<Result<Plan, Hold>, WorkspaceError> {
+) -> Result<Result<Vec<String>, Hold>, WorkspaceError> {
     fs::create_dir_all(backup.join("files")).map_err(|e| WorkspaceError::Io(e.to_string()))?;
-    let mut changed = Vec::new();
+    let mut moved = Vec::new();
     for c in plan.changes.iter_mut().filter(|c| c.kind != Kind::Added) {
         let copy = backup_file(backup, &c.path);
         let Ok(Some(stat)) = copy_file(&under(&plan.top, &c.path), &copy) else {
-            changed.push(c.path.clone());
+            moved.push(c.path.clone());
             continue;
         };
         let Ok(id) = hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) else {
-            return Ok(Err(hold_not_ready(not_ready(ReadOnlyReason::NotLocal))));
+            return Ok(Err(hold_not_local()));
         };
         if id != c.before {
-            changed.push(c.path.clone());
+            moved.push(c.path.clone());
             continue;
         }
         c.stat = Some(stat);
     }
-    if !changed.is_empty() {
-        return Ok(Err(hold(BringBackHeldReason::ChangedSince, changed)));
-    }
-    Ok(Ok(plan))
+    Ok(Ok(moved))
 }
 
-/// W1's last look: each backed-up file still has its size and last-write time, and each added path is still free.
-pub(crate) fn restat(plan: &Plan) -> Option<(BringBackHeldReason, Vec<String>)> {
-    let mut changed = Vec::new();
-    let mut exists = Vec::new();
-    for c in &plan.changes {
-        if c.kind == Kind::Added {
-            if added_exists(&plan.top, &c.path) {
-                exists.push(c.path.clone());
+/// W1's last look: the paths whose file no longer has its size and last-write time, or whose free name was taken.
+pub(crate) fn restat(plan: &Plan) -> Vec<String> {
+    let removed: Vec<&str> = plan
+        .changes
+        .iter()
+        .filter(|c| c.kind == Kind::Deleted)
+        .map(|c| c.path.as_str())
+        .collect();
+    plan.changes
+        .iter()
+        .filter(|c| {
+            if c.kind == Kind::Added {
+                let becomes_file = removed.iter().any(|p| is_below(p, &c.path));
+                return !becomes_file && added_exists(&plan.top, &c.path);
             }
-            continue;
-        }
-        let now = fs::symlink_metadata(under(&plan.top, &c.path))
-            .ok()
-            .map(|m| Stat::of(&m));
-        if now.is_none() || now != c.stat {
-            changed.push(c.path.clone());
-        }
-    }
-    if !changed.is_empty() {
-        return Some((BringBackHeldReason::ChangedSince, changed));
-    }
-    (!exists.is_empty()).then_some((BringBackHeldReason::AddedExists, exists))
+            let now = fs::symlink_metadata(under(&plan.top, &c.path))
+                .ok()
+                .map(|m| Stat::of(&m));
+            now.is_none() || now != c.stat
+        })
+        .map(|c| c.path.clone())
+        .collect()
+}
+
+/// Whether `path` lies under the folder `folder`, letter case ignored.
+pub(super) fn is_below(path: &str, folder: &str) -> bool {
+    let (path, folder) = (path.to_lowercase(), folder.to_lowercase());
+    path.strip_prefix(&folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// The checkout's current branch; `None` when detached (G6).
