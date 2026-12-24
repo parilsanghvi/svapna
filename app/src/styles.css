@@ -2417,6 +2417,26 @@ hr.task-start {
   text-align: right;
 }
 
+.memory .memory-failed {
+  margin: 0 0 var(--space-1);
+}
+
+.memory-found {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.memory-found > .memory-path {
+  white-space: pre-wrap;
+  line-height: inherit;
+}
+
+.memory-found > .copy {
+  margin: 0;
+  padding-inline: 0;
+}
+
 .memory .save-bar-inner {
   container-type: inline-size;
 }
@@ -3104,9 +3124,19 @@ hr.task-start {
     margin-top: 0;
   }
 
-  .memory-title {
+  .memory-title,
+  .memory .memory-failed {
     padding: var(--space-3)
       max(var(--space-4), (100% - var(--content-width)) / 2) 0;
+  }
+
+  .memory .memory-failed {
+    margin: 0;
+  }
+
+  .memory-failed + .memory-failed,
+  .memory-failed + .memory-title {
+    padding-top: var(--space-1);
   }
 
   .memory-above-undo {

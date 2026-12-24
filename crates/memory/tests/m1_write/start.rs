@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use svapna_memory::{Action, CommitId, LiveRef, Record, Scope, StateName, Step, UnavailableReason};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 use svapna_store::layout::{MEMORY_CONFIG, MEMORY_HEAD};
 
 use crate::h::*;
@@ -16,9 +16,6 @@ use crate::own::*;
 
 const ZERO: &str = "user/nodes/00000000.md";
 const ONE: &str = "user/nodes/11111111.md";
-const CONTENTS: UnavailableReason = UnavailableReason::GuardFailed {
-    check: GuardCheck::Contents,
-};
 const NEWER_STATE: &str = "{\"v\":2,\"last\":null,\"pending\":null,\"at\":\"x\"}\n";
 
 #[test]
@@ -322,7 +319,8 @@ fn t60_t118_stale_locks() {
     put(&repo.join("objects/info/alternates"), "x\n");
     spy.forget();
     let mem = lab.opening().git(spy.located()).open();
-    mem.assert_unavailable("alternates", &CONTENTS);
+    let reason = found(&lab, "objects/info/alternates", FoundKind::Extra);
+    mem.assert_unavailable("alternates", &reason);
     for lock in &locks {
         assert!(lock.exists(), "{lock:?}");
     }

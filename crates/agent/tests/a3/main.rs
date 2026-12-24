@@ -13,4 +13,5 @@ mod fixture;
 
 mod a_pure;
 mod b_scripts;
+mod c_order;
 mod s_static;

@@ -667,6 +667,13 @@ fn diff_values(old: &str, new: &str) -> Vec<Value> {
         .collect()
 }
 
+/// In each run of changed lines the removed ones stand first.
+fn assert_removed_first(what: &str, entries: &[Value]) {
+    for run in entries.split(|e| e["op"] == "same" || e["op"] == "skip") {
+        assert!(run.is_sorted_by_key(|e| e["op"] == "add"), "{what}");
+    }
+}
+
 /// T-M4-72: one file's lines, added, removed and changed.
 #[tokio::test(flavor = "multi_thread")]
 async fn t72_one_file() {
@@ -707,8 +714,9 @@ async fn t72_one_file() {
     let removed = open(&format!("PA/nodes/{A4}")).await;
     assert!(ops(&removed).iter().all(|op| op == "del"));
     let changed = open(&at).await;
+    assert_removed_first("changed", &changed);
     let kinds = ops(&changed);
-    let one = ["same", "same", "same", "add", "del", "same", "same", "same"];
+    let one = ["same", "same", "same", "del", "add", "same", "same", "same"];
     let first = kinds.iter().position(|op| op == "same").expect("a line");
     assert_eq!(kinds[first..first + 8], one);
     assert_eq!(kinds[first + 8], "skip");
@@ -740,6 +748,57 @@ async fn walk(a: &mut C, w: &W, of: &str) -> Vec<Vec<Value>> {
             return calls;
         }
     }
+}
+
+/// T-M4-72, 73: the removed lines of a run come first on every page, also where A3's view would be cut and where a run lies across calls.
+#[tokio::test(flavor = "multi_thread")]
+async fn t72_t73_removed_first_across_calls() {
+    let lines = |word: &str, count: usize, pad: usize| -> String {
+        let pad = "x".repeat(pad);
+        (0..count).map(|k| format!("{word}{k}{pad}\n")).collect()
+    };
+    let rows = [
+        ("201", 200, lines("n", 201, 0), 2),
+        ("a run over three calls", 300, lines("n", 600, 0), 3),
+        ("by its bytes", 30, lines("n", 30, 2_000), 2),
+        (
+            "one long line",
+            1,
+            format!("{}\n", "n".repeat(40 * 1024)),
+            2,
+        ),
+    ];
+    let at = |k: usize| format!("PB/nodes/{}", nth('b', k));
+    let whole = |body: &str| format!("start\n{body}end\n");
+    let old = mv().with(|t| {
+        let ids: Vec<String> = (0..rows.len()).map(|k| nth('b', k)).collect();
+        t.join("PB/root", opens(ids.iter().map(String::as_str)));
+        for (k, (_, count, _, _)) in rows.iter().enumerate() {
+            let body = lines("o", *count, 0);
+            let node = m(&format!("Row {k}"), Kind::ProjectConvention, Vec::new());
+            t.add(&at(k), NodeFile { body, ..node });
+        }
+    });
+    let new = old.with(|t| {
+        for (k, (_, _, text, _)) in rows.iter().enumerate() {
+            t.raw(&at(k), whole(text));
+        }
+    });
+    let w = W::holding("removed-first", &old).await;
+    w.outside(&old, &new);
+    let mut a = w.client().await;
+    for (k, (label, _, _, least)) in rows.iter().enumerate() {
+        let calls = walk(&mut a, &w, &at(k)).await;
+        assert!(calls.len() >= *least, "{label}: {} calls", calls.len());
+        let joined = calls.concat();
+        assert_removed_first(label, &joined);
+        assert_eq!(joined, expected(&old, &new, &at(k)), "{label}");
+        let first = joined
+            .iter()
+            .find(|e| e["op"] != "same" && e["op"] != "skip");
+        assert_eq!(first.expect("a change")["op"], "del", "{label}");
+    }
+    w.stop().await;
 }
 
 /// T-M4-73: a long change comes in whole lines, at most 400 or 32 KiB a call, and following it gives each line once.

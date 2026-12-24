@@ -9,7 +9,7 @@ use svapna_memory::{
     Action, CommitId, LiveRef, MemoryError, MemoryReader, NotNow, Scope, Seams, StateName, Step,
     UnavailableReason, Unreadable,
 };
-use svapna_store::git::GuardCheck;
+use svapna_store::git::{FoundKind, GuardCheck};
 
 use crate::h::*;
 use crate::nodes::*;
@@ -33,59 +33,64 @@ const ACTS: [Act; 3] = [
 ];
 
 type Plant = fn(&Lab);
+type Want = fn(&Lab) -> UnavailableReason;
 
-/// Every kind of planted item, with the check that finds it.
-const PLANTS: [(&str, Plant, GuardCheck); 17] = [
+/// Every kind of planted item, with what svapna says of it.
+const PLANTS: [(&str, Plant, Want); 17] = [
     (
         "commondir",
         |l| put(&l.planted(), "x"),
-        GuardCheck::Contents,
+        |l| found(l, "commondir", FoundKind::Extra),
     ),
     (
         "alternates",
         |l| in_repo(l, "objects/info/alternates"),
-        GuardCheck::Contents,
+        |l| found(l, "objects/info/alternates", FoundKind::Extra),
     ),
     (
         "http-alternates",
         |l| in_repo(l, "objects/info/http-alternates"),
-        GuardCheck::Contents,
+        |l| found(l, "objects/info/http-alternates", FoundKind::Extra),
     ),
     (
         "grafts",
         |l| in_repo(l, "info/grafts"),
-        GuardCheck::Contents,
+        |l| found(l, "info/grafts", FoundKind::Extra),
     ),
     (
         "attributes",
         |l| in_repo(l, "info/attributes"),
-        GuardCheck::Contents,
+        |l| found(l, "info/attributes", FoundKind::Extra),
     ),
-    ("shallow", |l| in_repo(l, "shallow"), GuardCheck::Contents),
+    (
+        "shallow",
+        |l| in_repo(l, "shallow"),
+        |l| found(l, "shallow", FoundKind::Extra),
+    ),
     (
         "config.worktree",
         |l| in_repo(l, "config.worktree"),
-        GuardCheck::Contents,
+        |l| found(l, "config.worktree", FoundKind::Extra),
     ),
     (
         "worktrees",
         |l| in_repo(l, "worktrees/x/HEAD"),
-        GuardCheck::Contents,
+        |l| found(l, "worktrees", FoundKind::Extra),
     ),
     (
         "modules",
         |l| in_repo(l, "modules/x/config"),
-        GuardCheck::Contents,
+        |l| found(l, "modules", FoundKind::Extra),
     ),
     (
         "hooks",
         |l| in_repo(l, "hooks/post-update"),
-        GuardCheck::Contents,
+        |l| found(l, "hooks", FoundKind::Extra),
     ),
     (
         "replace",
         |l| in_repo(l, &format!("refs/replace/{H1}")),
-        GuardCheck::Contents,
+        |l| found(l, "refs/replace", FoundKind::Extra),
     ),
     (
         "a linked folder",
@@ -93,7 +98,7 @@ const PLANTS: [(&str, Plant, GuardCheck); 17] = [
             std::fs::create_dir_all(l.victim()).expect("a folder");
             junction(&l.repo().join("refs/heads/x"), &l.victim());
         },
-        GuardCheck::Contents,
+        |l| found(l, "refs/heads/x", FoundKind::Link),
     ),
     (
         "a hard link",
@@ -102,21 +107,21 @@ const PLANTS: [(&str, Plant, GuardCheck); 17] = [
             std::fs::create_dir_all(l.victim()).expect("a folder");
             std::fs::hard_link(object, l.victim().join("linked")).expect("a hard link");
         },
-        GuardCheck::Contents,
+        |l| found_at(l, &l.loose(l.id_at(l.mem.commit, ZERO)), FoundKind::Shared),
     ),
     (
         "another HEAD",
         |l| {
             std::fs::write(l.repo().join("HEAD"), "ref: refs/heads/other\n").expect("HEAD");
         },
-        GuardCheck::Head,
+        |_| guard(GuardCheck::Head),
     ),
     (
         "no HEAD",
         |l| {
             std::fs::remove_file(l.repo().join("HEAD")).expect("HEAD");
         },
-        GuardCheck::Head,
+        |_| guard(GuardCheck::Head),
     ),
     (
         "memory-tmp a link",
@@ -127,7 +132,7 @@ const PLANTS: [(&str, Plant, GuardCheck); 17] = [
             std::fs::create_dir_all(l.victim()).expect("a folder");
             junction(&l.tmp(), &l.victim());
         },
-        GuardCheck::Folders,
+        |_| guard(GuardCheck::Folders),
     ),
     (
         "memory.git a link",
@@ -139,7 +144,7 @@ const PLANTS: [(&str, Plant, GuardCheck); 17] = [
             });
             junction(&l.repo(), &away);
         },
-        GuardCheck::Folders,
+        |_| guard(GuardCheck::Folders),
     ),
 ];
 
@@ -153,8 +158,8 @@ fn t15_to_t19_every_planted_item_stops_every_operation() {
         for (name, held, act) in ACTS {
             for part in 0..3 {
                 s.spawn(move || {
-                    for (planted, plant, check) in PLANTS.iter().skip(part).step_by(3) {
-                        stopped(&format!("{name}, {planted}"), held, act, *plant, *check);
+                    for (planted, plant, want) in PLANTS.iter().skip(part).step_by(3) {
+                        stopped(&format!("{name}, {planted}"), held, act, *plant, *want);
                     }
                 });
             }
@@ -167,7 +172,7 @@ fn stopped(
     held: bool,
     act: fn(&Repo, Shown) -> Result<(), MemoryError>,
     plant: Plant,
-    check: GuardCheck,
+    want: Want,
 ) {
     let lab = Lab::trusted("planted");
     let last = lab.mem.commit;
@@ -179,15 +184,15 @@ fn stopped(
         mem.sees(what, outside, last);
     }
     let shown = mem.shown();
+    let reason = want(&lab);
     // A session's file must not be open when the repo is moved away.
-    if check == GuardCheck::Folders {
+    if reason == guard(GuardCheck::Folders) {
         mem.reader.stop();
     }
     plant(&lab);
     let victim = snap(&lab.victim());
     let state = lab.state_text();
     spy.forget();
-    let reason = guard(check);
     assert_unavailable_error(what, act(&mem, shown), &reason);
     mem.assert_unavailable(what, &reason);
     assert!(mem.repo.status().can_start_fresh, "{what}");
@@ -341,7 +346,7 @@ fn t86_t87_states_and_the_listener() {
     mem.look();
     once("held again");
     put(&lab.planted(), "x");
-    let reason = guard(GuardCheck::Contents);
+    let reason = lab.refused();
     assert_unavailable_error("held, planted", mem.accept(), &reason);
     once("unavailable");
     std::fs::remove_file(lab.planted()).expect("delete");
@@ -363,7 +368,7 @@ fn t88_while_unavailable() {
     let shown = mem.shown();
     break_it(&lab, &mem);
     std::fs::remove_file(lab.planted()).expect("delete");
-    let reason = guard(GuardCheck::Contents);
+    let reason = lab.refused();
     let before = Before::of(&lab);
     spy.forget();
     mem.heard.take();
@@ -416,7 +421,7 @@ fn t118_mr30_mr37_what_a_killed_gc_leaves_at_the_start() {
     put(&new, "half");
     put(&lab.planted(), "x");
     let mem = lab.begin();
-    mem.assert_unavailable("planted", &guard(GuardCheck::Contents));
+    mem.assert_unavailable("planted", &lab.refused());
     assert_eq!(std::fs::read(&new).expect("left in place"), b"half");
 }
 
@@ -654,7 +659,7 @@ fn t182_one_reader_through_every_operation() {
     assert_eq!(reads("recheck"), files + 1);
     break_it(&lab, &mem);
     let got = reader.read_tree(last, far());
-    assert_unavailable_error("unavailable", got, &guard(GuardCheck::Contents));
+    assert_unavailable_error("unavailable", got, &lab.refused());
     mem.repo.start_fresh().expect("fresh");
     assert_eq!(reads("start_fresh"), 0);
 }

@@ -94,7 +94,7 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   - Closed values go out as M1's names, each a generated string union.
 - **WT3 Raw text.** Every string from memory goes out as stored. M4 never escapes or cuts a title, body or snippet. How the app must show them is DI.
 - **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
-- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. Each PR lists its new wire names.
+- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. It went to 12 with UI batch 2, and to 13 with `reason.found`. Each PR lists its new wire names.
 - **WT6 Limits for the app.** M2's SZ1 and SZ2 limits are exported as generated constants, as O1 P6 does, with a test that they equal `svapna-memory`'s.
 - **WT7 Form first.** A memory id, a commit or a closed value that hasn't its form is a plain -32602, before anything is read. No badly formed value reaches M1.
 
@@ -140,7 +140,8 @@ One notification: `memory.status` (ST2).
   | Field | Value |
   |---|---|
   | `state` | `starting`, `ok`, `held` or `unavailable` |
-  | `reason?` | for `unavailable`: `{ kind, check?, path?, problems?, more? }`. `kind` is M1 S3's reason name. `problems` is `startCheckFailed`'s list, capped by ER5, with no titles (M2, Errors) |
+  | `reason?` | for `unavailable`: `{ kind, check?, path?, found?, pathCut?, problems?, more? }`. `kind` is M1 S3's reason name. `problems` is `startCheckFailed`'s list, capped by ER5, with no titles (M2, Errors) |
+  | `reason.path?`, `reason.found?` | for `guardFailed` with something found (M1 G5; Paril, 24 Dec): the whole path, and `extra`, `link` or `shared`. The path is text from outside svapna (DI1). It is cut at 1,024 bytes on a character boundary, and a name that isn't valid Unicode is sent with U+FFFD; either sets `reason.pathCut: true`. For `newerFormat`, `path` is the file |
   | `commit?` | the commit reads use: `live` when `ok`, `last` when `held` (A5). Absent while `starting` or `unavailable`, and when held with nothing accepted yet |
   | `live?` | for `held`: a `MemoryLive` |
   | `canRevert` | `held` with a `last` (M1 X4) |
@@ -296,7 +297,7 @@ A `parent` is `root` or the id of a memory in the same scope. A parent in anothe
   - Only this one memory comes back. Memories deleted with it are restored one at a time.
 - **OP10 `memory.acknowledge { live, last? }`** (A4, Q20). Accepts the outside change the user was shown (OC6). It follows OC5's order, gathering code-reference results as in WR3 for the references that are new against `last`, and calls M1's `acknowledge`. If the checker finds problems, it is `checkFailed` and memory stays held.
 - **OP11 `memory.revert { live, last? }`** (Q20). Undoes the outside change the user was shown (OC6). Calls M1's `revert`: memory goes back to the last accepted commit, and the rejected one is kept. It needs no check, no secret list and no resolver, so it works however broken the change is. `noLast` when there is nothing to go back to.
-- **OP12 `memory.startFresh { seen: { state, reasonKind? } }`** (M1-P4 (a)). Calls M1's `start_fresh`. The app asks first, saying that all memory will be set aside (M1 B2). `notAllowed` when M1 B1 doesn't offer it. If `seen` isn't the current state and reason, the answer is `notAllowed` with the status, before M1 is called. M1 still judges B1 under its lock.
+- **OP12 `memory.startFresh { seen: { state, reasonKind? } }`** (M1-P4 (a)). Calls M1's `start_fresh`. The app asks first, saying that all memory will be set aside (M1 B2). `notAllowed` when M1 B1 doesn't offer it. If `seen` isn't the current state and reason, the answer is `notAllowed` with the status, before M1 is called. M1 still judges B1 under its lock. State and reason mean `state` and `reasonKind`: another `found` or `path` alone is no difference.
 - **OP13 `memory.recheck {}`** ("Check again"; M1 S7). Looks for git again (UP5), then calls M1's `recheck`. Allowed in any state but `starting`, which is `notReady`.
 - **OP14 Their answers.** OP10 to OP13 answer with the new `MemoryStatus`. While `starting`, accept, undo, start fresh and check again answer `notReady`; the OC reads wait as other reads do (SV4). While `unavailable`, the OC reads, accept and undo answer `notHeld` with the status.
 
@@ -462,7 +463,7 @@ Through the daemon's test harness over the real pipe, with temporary svapna home
 - **M4-A18 Counts** match a hand count over fixtures with 51 tasks, several projects, a task with no `memory` section and a deleted chat's kept records, which count for its project too.
 - **M4-A19 Notices.** Tasks opened while held and while unavailable are listed. Those with git missing or too old, and `notReady` ones, are not. Both PR3 methods answer while memory is held, unavailable and starting.
 
-**Every PR:** golden JSON for each new type, fresh generated TypeScript, `PROTOCOL_VERSION` 11 (WT5), and A1's golden verdict files unchanged.
+**Every PR:** golden JSON for each new type, fresh generated TypeScript, the `PROTOCOL_VERSION` WT5 names, and A1's golden verdict files unchanged.
 
 ## Contradictions and gaps in the sources
 

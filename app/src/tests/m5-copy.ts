@@ -177,6 +177,14 @@ export const M5 = {
   "UN-4": "svapna's memory needs a newer git. Update it, then check again.",
   "UN-5":
     "svapna found something in its memory folder that it didn't put there, so it stopped using memory.",
+  "UN-5a":
+    "svapna didn't put this here. Don't open it. Move it out of the memory folder, then check again.",
+  "UN-5b":
+    "This is a link, not a real file or folder, and svapna doesn't follow links in its memory folder. If you put it there, put the real file or folder back in its place. Otherwise delete the link, which leaves what it points to alone. Then check again.",
+  "UN-5c":
+    "A file in svapna's memory folder is shared with another place on the same disk, so svapna stopped using memory.",
+  "UN-5d":
+    "Don't delete this file: it is most likely part of svapna's memory. A second copy of the memory folder on this disk shares it. Copying the folder with git clone or some backup tools does that. Delete that copy, or move it to another disk, then check again.",
   "UN-6": "The memory folder is missing from svapna's data folder.",
   "UN-7":
     "This memory was written by a newer version of svapna. Update svapna, then check again.",
@@ -217,6 +225,7 @@ export const M5 = {
   "FM-11": "Save · Discard changes · Restore · Cancel",
   "FM-12": "Saving…",
   "FM-13": "Saved.",
+  "FM-13b": "Not saved: <heading>",
   "FM-14":
     "Memory changed somewhere else. Nothing here was affected. Press Save again. / Memory changed somewhere else. Nothing here was affected. Press it again. (for Pin)",
   "FM-15":
@@ -231,6 +240,8 @@ export const M5 = {
   "FM-19": "Saved now: <value> / Pinned / Not pinned",
   "FM-20": "A memory can have at most 10 code references.",
   "FM-21": "This is far too long to save.",
+  "FM-22":
+    "Save needs a title. / Save needs a summary. / Save needs when to open it. / Save needs a title and a summary. / Save needs a title and when to open it. / Save needs a summary and when to open it. / Save needs a title, a summary and when to open it.",
   "FM-23":
     "A memory for all projects can't point to code. Your code references are kept in case you switch back to This project. Otherwise they aren't saved.",
   "PB-1": "This can't be blank.",

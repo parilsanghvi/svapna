@@ -58,20 +58,20 @@ pub use memory::{
     MemoryDeletePreviewParams, MemoryDeletePreviewResult, MemoryDeletedItem, MemoryDeletedParams,
     MemoryDeletedResult, MemoryDraft, MemoryDroppedLink, MemoryEditParams, MemoryEvidence,
     MemoryFileChange, MemoryFileKind, MemoryGetStatusParams, MemoryGraphParams, MemoryGraphResult,
-    MemoryGroupParams, MemoryGuardCheck, MemoryHeadParams, MemoryHeadResult, MemoryHistoryParams,
-    MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom, MemoryLive,
-    MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryNoticeReason, MemoryNoticeState,
-    MemoryOrphans, MemoryOutsideChangeParams, MemoryOutsideChangeResult, MemoryOutsideEntry,
-    MemoryOutsideFault, MemoryOutsideFileParams, MemoryOutsideFileResult, MemoryPinParams,
-    MemoryProblem, MemoryProblemCode, MemoryReadFailed, MemoryReason, MemoryReasonKind,
-    MemoryRecheckParams, MemoryRef, MemoryRefAtCommit, MemoryRefAtTip, MemoryRefResult,
-    MemoryRefState, MemoryRefSymbol, MemoryRefTip, MemoryRefusal, MemoryRefusedData, MemoryRel,
-    MemoryRelink, MemoryRelinkParams, MemoryRestoreParams, MemoryRestorePreviewParams,
-    MemoryRestorePreviewResult, MemoryRevertParams, MemoryScope, MemoryScopeInfo,
-    MemoryScopesParams, MemoryScopesResult, MemorySeen, MemorySource, MemoryStartFreshParams,
-    MemoryState, MemoryStatus, MemoryUncheckedCause, MemoryUnexpected, MemoryVersion,
-    MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten, MemoryWrittenMany,
-    MemoryWrittenOne,
+    MemoryGroupParams, MemoryGuardCheck, MemoryGuardFound, MemoryHeadParams, MemoryHeadResult,
+    MemoryHistoryParams, MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom,
+    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryNoticeReason,
+    MemoryNoticeState, MemoryOrphans, MemoryOutsideChangeParams, MemoryOutsideChangeResult,
+    MemoryOutsideEntry, MemoryOutsideFault, MemoryOutsideFileParams, MemoryOutsideFileResult,
+    MemoryPinParams, MemoryProblem, MemoryProblemCode, MemoryReadFailed, MemoryReason,
+    MemoryReasonKind, MemoryRecheckParams, MemoryRef, MemoryRefAtCommit, MemoryRefAtTip,
+    MemoryRefResult, MemoryRefState, MemoryRefSymbol, MemoryRefTip, MemoryRefusal,
+    MemoryRefusedData, MemoryRel, MemoryRelink, MemoryRelinkParams, MemoryRestoreParams,
+    MemoryRestorePreviewParams, MemoryRestorePreviewResult, MemoryRevertParams, MemoryScope,
+    MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult, MemorySeen, MemorySource,
+    MemoryStartFreshParams, MemoryState, MemoryStatus, MemoryUncheckedCause, MemoryUnexpected,
+    MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
+    MemoryWrittenMany, MemoryWrittenOne,
 };
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
@@ -111,8 +111,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 13 since a task that only answered closes itself.
-pub const PROTOCOL_VERSION: u32 = 13;
+/// The protocol version, raised on any incompatible wire change: 14 since a task that only answered closes itself.
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

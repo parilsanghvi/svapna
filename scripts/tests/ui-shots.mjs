@@ -5105,6 +5105,13 @@ const MEMORY_STATES = [
   ["memory-diff", ["Back", "Undo the change"]],
   ["memory-broken", ["Back", "Check again", "Start memory fresh"]],
   ["memory-broken-problems", ["Back", "Check again", "Start memory fresh"]],
+  ["memory-broken-extra", ["Back", "Check again"]],
+  ["memory-broken-link", ["Back", "Check again"]],
+  ["memory-broken-shared", ["Back", "Check again"]],
+  ["memory-broken-cut", ["Back", "Check again"]],
+  ["memory-restore-blank", ["Back", "Restore", "Discard changes"]],
+  ["memory-failed", ["Back"]],
+  ["memory-failed-form", ["Back", "Save"]],
   ["memory-undo", ["Cancel", "Undo the change"], "dialog[open]"],
   ["memory-fresh", ["Cancel", "Start fresh"], "dialog[open]"],
   ["memory-drafts", ["Back"]],
@@ -5777,6 +5784,236 @@ const memoryEmpty = (page) =>
   });
 
 // FM5, LO6, KB5 (T-M5-179, 182): long texts whole in their boxes, and a refusal brought into view.
+// UN1 (T-M5-204): the path wraps in its block, and Copy is beside it unless it was cut.
+const memoryFound = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    for (const what of ["extra", "link", "shared", "cut"]) {
+      await memoryAt(page, `memory-broken-${what}`, px);
+      wrong.push(
+        ...say(
+          what,
+          await page.evaluate((cut) => {
+            const block = document.querySelector(".memory-found");
+            const path = block?.querySelector(".memory-path") ?? null;
+            if (path === null) {
+              return ["no path"];
+            }
+            const found = [];
+            const box = block.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNodeContents(path);
+            const lines = [...range.getClientRects()];
+            if (path.textContent.length !== 1024) {
+              found.push(`${path.textContent.length} characters of the path`);
+            }
+            if (new Set(lines.map((r) => Math.round(r.top))).size < 2) {
+              found.push("the path is on one line, so this proves nothing");
+            }
+            if (
+              lines.some(
+                (r) => r.left < box.left - 1 || r.right > box.right + 1,
+              )
+            ) {
+              found.push("the path leaves its block");
+            }
+            const long = [...document.querySelectorAll(".memory p")].some(
+              (p) => p.textContent === "This path is longer than svapna shows.",
+            );
+            if (long !== cut) {
+              found.push("the line under a cut path is wrong");
+            }
+            if ((block.querySelector("button") === null) !== cut) {
+              found.push("the copy button is wrong");
+            }
+            const copy = block.querySelector("button");
+            if (copy !== null) {
+              copy.scrollIntoView({ block: "center" });
+              found.push(...window.seen(copy, "Copy"));
+            }
+            return found;
+          }, what === "cut"),
+        ),
+      );
+    }
+    return wrong;
+  });
+
+// UN1 (T-M5-204): four spaces in a row are as wide as four.
+const memorySpaces = async (page) => {
+  await memoryAt(page, "memory-broken-spaces", 14);
+  return page.evaluate(() => {
+    const path = document.querySelector(".memory-found .memory-path");
+    const text = document
+      .createTreeWalker(path, NodeFilter.SHOW_TEXT)
+      .nextNode();
+    const wide = (from, to) => {
+      const range = document.createRange();
+      range.setStart(text, from);
+      range.setEnd(text, to);
+      return range.getBoundingClientRect().width;
+    };
+    const at = text.data.indexOf("    ");
+    const [spaces, letters] = [wide(at, at + 4), wide(at - 3, at)];
+    return at > 0 && Math.abs(spaces - (letters * 4) / 3) <= 1
+      ? []
+      : [`four spaces are ${spaces} wide, three letters ${letters}`];
+  });
+};
+
+// FM8, LO7 (T-M5-204): under 600 px the lines go with the heading and only Back stays; at 600 all stay.
+const memoryFailedLow = (page) =>
+  eachMemorySize(
+    page,
+    async (px, w, h) => {
+      const wrong = [];
+      for (const state of ["memory-failed", "memory-failed-form"]) {
+        await memoryAt(page, state, px);
+        const all = [".memory-strip .back", ".memory-failed", ".memory h1"];
+        const before = await Promise.all(all.map((q) => placeOf(page, q)));
+        await scrollMemory(page, 1e7);
+        const after = await Promise.all(all.map((q) => placeOf(page, q)));
+        const stays = all.map((_, i) => sameSpot(before[i], after[i]));
+        const moved = (i) => before[i][1] - after[i][1];
+        if (
+          !stays[0] ||
+          stays[1] !== h >= 600 ||
+          stays[2] !== stays[1] ||
+          Math.abs(moved(1) - moved(2)) > 1
+        ) {
+          wrong.push(
+            `${state}: Back, the line and the heading stay: ${stays.join(", ")}`,
+          );
+        }
+      }
+      return wrong;
+    },
+    [
+      [1000, 599, 14],
+      [720, 480, 28],
+      [1000, 600, 14],
+    ],
+  );
+
+// FM8 (T-M5-204): two lines, each wrapped under the last, on Back's edge and in the page's own colour.
+const memoryFailed = (page) =>
+  eachMemorySize(page, async (px) => {
+    const wrong = [];
+    for (const state of ["memory-failed", "memory-failed-form", "held"]) {
+      await memoryAt(page, state === "held" ? "memory-failed" : state, px);
+      if (state === "held") {
+        await page.evaluate(() => {
+          window.memoryWorld.tell({
+            state: "held",
+            live: { kind: "at", commit: "b".repeat(40) },
+          });
+        });
+        await page.waitForTimeout(400);
+      }
+      wrong.push(
+        ...say(
+          state,
+          await page.evaluate(() => {
+            const lines = [...document.querySelectorAll(".memory-failed")];
+            if (lines.length !== 2) {
+              return [`${lines.length} lines`];
+            }
+            const found = window.fits();
+            const left = (el) => {
+              const css = getComputedStyle(el);
+              return (
+                el.getBoundingClientRect().left + parseFloat(css.paddingLeft)
+              );
+            };
+            const back = left(document.querySelector(".memory-strip .back"));
+            const content = left(document.querySelector(".settings-inner"));
+            const own = getComputedStyle(
+              document.querySelector(".memory h1"),
+            ).color;
+            let above = document
+              .querySelector(".memory-strip .back")
+              .getBoundingClientRect().bottom;
+            for (const line of lines) {
+              const r = line.getBoundingClientRect();
+              const at = left(line);
+              if (Math.abs(at - back) > 1 || Math.abs(at - content) > 1) {
+                found.push(`at ${at}, Back ${back}, the content ${content}`);
+              }
+              if (r.top < above - 1) {
+                found.push(`starts at ${r.top}, over ${above}`);
+              }
+              if (line.scrollWidth > line.clientWidth + 1) {
+                found.push("is wider than its line");
+              }
+              const { color } = getComputedStyle(line);
+              if (color !== own) {
+                found.push(`${color}, the page ${own}`);
+              }
+              above = r.bottom;
+            }
+            const h1 = document.querySelector(".memory h1");
+            const top = h1.getBoundingClientRect().top;
+            if (h1.getClientRects().length > 0 && top < above - 1) {
+              found.push(`the heading at ${top}, over ${above}`);
+            }
+            return found;
+          }),
+        ),
+      );
+    }
+    return wrong;
+  });
+
+// FM5 (T-M5-204): each link of FM-22 brings its box into view, with the cursor in it.
+const memoryNeeds = (page) =>
+  eachMemorySize(
+    page,
+    async (px) => {
+      const wrong = [];
+      await memoryAt(page, "memory-restore-blank", px);
+      for (const [i, name] of [
+        "a title",
+        "a summary",
+        "when to open it",
+      ].entries()) {
+        await scrollMemory(page, 1e7);
+        await page
+          .locator(".memory-why button", { hasText: name })
+          .click({ timeout: 2000 });
+        await page.waitForTimeout(400);
+        wrong.push(
+          ...say(
+            name,
+            await page.evaluate((key) => {
+              const box = document.activeElement;
+              if (box?.dataset.focus !== key) {
+                return [
+                  `the focus is on ${box?.dataset.focus ?? box?.tagName}`,
+                ];
+              }
+              const { top, bottom } = box.getBoundingClientRect();
+              const view = window.settingsView().getBoundingClientRect();
+              const from = document
+                .querySelector(".memory-strip")
+                .getBoundingClientRect().bottom;
+              const to = document
+                .querySelector(".save-bar")
+                .getBoundingClientRect().top;
+              return top < Math.max(from, view.top) - 1 || bottom > to + 1
+                ? [`at ${top} to ${bottom}, the view ${from} to ${to}`]
+                : [];
+            }, ["memory-title", "memory-summary", "memory-openWhen"][i]),
+          ),
+        );
+      }
+      return wrong;
+    },
+    [
+      [720, 480, 14],
+      [720, 480, 28],
+    ],
+  );
+
 const memoryForm = (page) =>
   eachMemorySize(
     page,
@@ -7241,6 +7478,13 @@ const SHOTS = [
     "169-memory-task-notice": memoryTaskNotice,
     "170-memory-task-back": memoryTaskBack,
     "171-memory-late-counts": memoryLateCounts,
+    "173-memory-found-light": memoryFound,
+    "173-memory-found-dark": memoryFound,
+    "174-memory-failed-light": memoryFailed,
+    "174-memory-failed-dark": memoryFailed,
+    "175-memory-needs": memoryNeeds,
+    "176-memory-spaces": memorySpaces,
+    "177-memory-failed-low": memoryFailedLow,
     "172-memory-count-marks-light": memoryCountMarks,
     "172-memory-count-marks-dark": memoryCountMarks,
     "166-memory-draft-marks-light": memoryDraftMarks,

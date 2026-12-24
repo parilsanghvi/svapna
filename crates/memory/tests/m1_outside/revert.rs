@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::json;
 use svapna_memory::{Action, CommitId, LiveRef, MemoryError, Seams, Step};
-use svapna_store::git::GuardCheck;
+use svapna_store::git::FoundKind;
 
 use crate::h::*;
 use crate::nodes::*;
@@ -209,7 +209,7 @@ fn t137_a_link_at_live() {
     junction(&lab.live_file(), &lab.victim());
     mem.look();
     mem.assert_held("a link", LiveRef::Foreign, Some(last));
-    let reason = guard(GuardCheck::Contents);
+    let reason = found_at(&lab, &lab.live_file(), FoundKind::Link);
     assert_unavailable_error("a link", mem.put_back(), &reason);
     mem.assert_unavailable("a link", &reason);
     assert_eq!(snap(&lab.victim()), victim);

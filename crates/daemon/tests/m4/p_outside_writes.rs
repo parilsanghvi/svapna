@@ -10,7 +10,7 @@ use crate::client::{C, assert_bad, refusal};
 use crate::fake::Fake;
 use crate::fixtures::*;
 use crate::g_outside::capped_commit;
-use crate::h::{Lab, move_to, put, remove_folder, snap};
+use crate::h::{Lab, junction, move_to, put, remove_folder, snap};
 use crate::l_actions::{create_params, tree_at};
 use crate::n_saves::{on, set_key, there, with_fake, world};
 use crate::nodes::{PA, PB, ROOT_USER, with_line};
@@ -689,6 +689,33 @@ async fn t123_start_fresh() {
     w.stop().await;
 }
 
+/// T-M4-123: what was found may change after the app's status; its kind alone must be right.
+#[tokio::test(flavor = "multi_thread")]
+async fn t123_what_was_found_is_not_asked() {
+    for (label, second) in [("path", "shallow"), ("found", "objects/zz")] {
+        let w = W::mv(&format!("fresh-{label}")).await;
+        let (mut a, mut b) = (w.client().await, w.client().await);
+        let first = w.lab().repo().join("commondir");
+        put(&first, "x");
+        let shown = a.ok("recheck", json!({})).await;
+        let seen = json!({ "state": "unavailable", "reasonKind": shown["reason"]["kind"] });
+        std::fs::remove_file(first).expect("the plant");
+        let second = w.lab().repo().join(second);
+        if label == "found" {
+            junction(&second, &w.lab().victim());
+        } else {
+            put(&second, "x");
+        }
+        let now = b.ok("recheck", json!({})).await;
+        assert_ne!(now["reason"]["path"], shown["reason"]["path"], "{label}");
+        let same = now["reason"]["found"] == shown["reason"]["found"];
+        assert_eq!(same, label == "path", "{label}");
+        let fresh = a.ok("startFresh", json!({ "seen": seen })).await;
+        assert_eq!(fresh["state"], "ok", "{label}");
+        w.stop().await;
+    }
+}
+
 /// T-M4-124: checking again finds what has been put right, and says the same as before when nothing was.
 #[tokio::test(flavor = "multi_thread")]
 async fn t124_check_again() {
@@ -701,7 +728,10 @@ async fn t124_check_again() {
     let broken = a.ok("recheck", json!({})).await;
     assert_eq!(
         broken["reason"],
-        json!({ "kind": "guardFailed", "check": "3" })
+        json!({
+            "kind": "guardFailed", "check": "3", "found": "extra",
+            "path": crate::e_status::at(w.lab(), "commondir"),
+        })
     );
     assert_eq!(b.status_no(2).await, broken);
     assert_eq!(

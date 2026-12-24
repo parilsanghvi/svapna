@@ -71,8 +71,42 @@ impl std::fmt::Display for GuardCheck {
     }
 }
 
+/// What check 3 found an entry to be (G5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundKind {
+    /// It may not be there.
+    Extra,
+    /// It is a reparse point.
+    Link,
+    /// It is a file with a second hard link.
+    Shared,
+}
+
+impl FoundKind {
+    /// Its name in statuses and the log.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Extra => "extra",
+            Self::Link => "link",
+            Self::Shared => "shared",
+        }
+    }
+}
+
+/// One entry in `memory.git` that fails check 3 (G5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuardFound {
+    /// Its whole path.
+    pub path: PathBuf,
+    /// Its path inside `memory.git`.
+    pub inside: PathBuf,
+    /// What it is.
+    pub what: FoundKind,
+}
+
 fn fail(check: GuardCheck) -> GitError {
-    GitError::Guard { check }
+    GitError::Guard { check, found: None }
 }
 
 /// The entry's facts, a link not followed; `None` when nothing is there.
@@ -123,26 +157,47 @@ fn is_empty_folder(dir: &Path) -> io::Result<bool> {
 
 /// Check 3.
 pub(super) fn check_contents(home: &Path) -> Result<(), GitError> {
-    match contents_ok(&memory_git_dir(home)) {
-        Ok(true) => Ok(()),
-        Ok(false) | Err(_) => Err(fail(GuardCheck::Contents)),
+    let repo = memory_git_dir(home);
+    match not_allowed(&repo) {
+        Ok(None) => Ok(()),
+        Ok(Some((inside, what))) => Err(GitError::Guard {
+            check: GuardCheck::Contents,
+            found: Some(GuardFound {
+                path: repo.join(&inside),
+                inside,
+                what,
+            }),
+        }),
+        Err(_) => Err(fail(GuardCheck::Contents)),
     }
 }
 
-fn contents_ok(repo: &Path) -> io::Result<bool> {
+/// The first entry of `repo` that fails check 3, with its path inside it: the fixed names before the walk.
+fn not_allowed(repo: &Path) -> io::Result<Option<(PathBuf, FoundKind)>> {
     let repo = fsinfo::verbatim(repo)?;
+    // A name reached through a link is not in this folder: the link is what is wrong.
+    let named = |name: &str| {
+        let mut upward: Vec<&Path> = Path::new(name).ancestors().collect();
+        upward.pop();
+        for above in upward.into_iter().rev() {
+            if entry(&repo.join(above))?.is_some_and(EntryInfo::is_reparse_point) {
+                return Ok(Some((above.to_owned(), FoundKind::Link)));
+            }
+        }
+        Ok(Some((PathBuf::from(name), FoundKind::Extra)))
+    };
     for name in REFUSED {
         if entry(&repo.join(name))?.is_some() {
-            return Ok(false);
+            return named(name);
         }
     }
     for name in EMPTY {
         let dir = repo.join(name);
         if entry(&dir)?.is_some() && !is_empty_folder(&dir)? {
-            return Ok(false);
+            return named(name);
         }
     }
-    let mut folders = vec![repo];
+    let mut folders = vec![repo.clone()];
     while let Some(dir) = folders.pop() {
         for item in fs::read_dir(&dir)? {
             let path = item?.path();
@@ -150,15 +205,21 @@ fn contents_ok(repo: &Path) -> io::Result<bool> {
             let Some(info) = entry(&path)? else {
                 continue;
             };
-            if info.is_reparse_point() || info.is_hard_linked() {
-                return Ok(false);
-            }
-            if info.is_directory() {
-                folders.push(path);
-            }
+            let what = if info.is_reparse_point() {
+                FoundKind::Link
+            } else if info.is_hard_linked() {
+                FoundKind::Shared
+            } else {
+                if info.is_directory() {
+                    folders.push(path);
+                }
+                continue;
+            };
+            let inside = path.strip_prefix(&repo).map_err(io::Error::other)?;
+            return Ok(Some((inside.to_owned(), what)));
         }
     }
-    Ok(true)
+    Ok(None)
 }
 
 /// A file opened with read sharing only, and what it holds up to a cap.
