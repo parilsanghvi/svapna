@@ -211,7 +211,9 @@ function Set-Script($Run, [object[]]$Script) { [System.IO.File]::WriteAllText((J
 function Restart-Daemon($Run, [object[]]$Script) {
     Get-AppProcesses $Run 'svapna-daemon' | Stop-Process -Force
     Set-Script $Run $Script
-    Wait-Until $Run 20 'the card about the daemon shows' { (Exec $Run 'return document.querySelector("[role=dialog]")?.textContent.includes("daemon stopped")') -eq $true }
+    # A dying daemon's pipe can bring "Can't connect to svapna" instead (C23); its first button does the same.
+    Wait-Until $Run 20 'the card about the daemon shows' { (Exec $Run 'return /daemon stopped|connect to svapna/.test(document.querySelector("[role=dialog]")?.textContent)') -eq $true }
+    if ((Exec $Run 'return document.querySelector("[role=dialog]").textContent.includes("daemon stopped")') -ne $true) { Write-Host "NOTE the card says svapna can't be reached, not that its daemon stopped" }
     Exec $Run 'document.querySelector("[role=dialog] .actions button").click(); return true' | Out-Null
 }
 
