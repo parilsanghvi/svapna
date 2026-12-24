@@ -30,6 +30,8 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 **Automated for step 4** (narrow layout, finished dot, permission card in a low window): the cases marked [V] in `ui3-narrow.test.tsx`, with U3-79's focus, and U3-105 to 108 with Q24's double click. The [B] ones as shots 123 to 146 of `ui-shots.mjs`: 123 for U3-51 to 54, 124 for 55, 125 for 56, 60, 61, 105, 107 and Q24, 126 for 57, 62, 63 and 65, 127 for 67 and 68, 128 for 72, 129 for 74, 130 for 75, 131 for 76, 132 for 77, 133 for 78, 134 for 79, 135 for 80, 136 for 81, 137 for 82, 138 for 83, 139 for 84, 140 for 85, 141 for 86 and 87, 142 for 88, 143 for 89, 144 for 90, 145 for 96, and 146 for the sliding sidebar in U3-42, 46 and 49. U3-75 runs in light at every size and in dark at SMALL only. Not automated: U3-91's row with batch 2's gate card, which needs that batch. The Memory rows of U3-57, 58, 59 and 92 are in `m5-narrow.test.tsx`.
 
+**Automated for issue 295** (Back in a low window, 25 Dec 2026): U3-109's [V] part in T-O9-05 (`o9-settings.test.tsx`) and U1-54 (`ui1-settings.test.tsx`); its [B] parts as shots 178 (each state at 720x480, both text sizes) and 179 (window heights 540 to 680), with the links' press in 135, Back's ring in 98 and Back in 130's settings rows.
+
 ### The move changes nothing
 
 **U3-01 The same page to a screen reader** (SP4, N1, A1) [B]
@@ -492,8 +494,8 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 | a stopped chat; a read-only chat; an install running; an install that failed | the message box, Send or Stop |
 | the onboarding chat, running and with a draft | Stop while it runs; O9 B-2's line |
 | a chat deleted elsewhere; the start screen | New chat where the view has it |
-| settings, with an unsaved edit and with each error | Save |
-| settings held; settings unreadable | Save; at the page's top also Acknowledge when held |
+| settings, with an unsaved edit and with each error | Save; in a low window also Back (25 Dec 2026) |
+| settings held; settings unreadable | Save; at the page's top also Acknowledge when held; in a low window also Back (25 Dec 2026) |
 | the draft form, first run and again | Accept |
 | a Memory page: a list; a memory | Back |
 | Memory with a change made outside svapna | Back, Undo |
@@ -522,6 +524,18 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 **U3-80 Settings and the form in a low window** (NL5, NL4) [B]
 - Setup: 720x480 and SMALL, scrolled to the end; then 1000x800.
 - Expect: low: the section links have scrolled away, the save bar is SEEN whole. At the top, a press on each link still brings its heading into view, not under a bar, with focus on it. At 1000x800 the links stay in place, as UI-1 SP5 says (Q17). Focus on a field near the end isn't covered by the save bar. At SMALL at least 180 px is left between the fixed parts (Q19).
+- Amended 25 Dec 2026 (NL5 as amended, issue 295): on settings the fixed parts in a low window are two, Back's strip above and the save bar below, and both count for the 180 px, for "not under a bar" and for "isn't covered". The heading and the folder's path scroll away with the links. The form has no Back, so only its save bar is fixed. U3-109 has the strip itself.
+
+**U3-109 Back stays on settings in a low window** (NL5, NL4; issue 295, 25 Dec 2026) [V] [B]
+- Setup: settings as they are, held with 5 and with 60 changes, unreadable, and with the Auto notice; at 720x480 and SMALL. LINES is every horizontal line drawn between Back's lower edge and the first thing under it, whatever draws it.
+- [V] Back stands before the page's heading and is first in Tab order on the page. It is there once, and a press leaves settings, as before.
+- [B] At the page's top and scrolled to its end: Back is SEEN and in the same place, and so is Save. LINES is exactly one; its left and right edges are the pane's, within half a pixel. What scrolls is never seen above it.
+- [B] At the end the heading, the folder's path and the section links are out of view.
+- [B] Tab from Back to the last control and Shift+Tab back again: each focused control is in view and not under the strip or the save bar, its focus ring included at the strip's side. Back's own ring is whole.
+- [B] A section link pressed at the top brings its heading into view under the strip, with focus on it.
+- [B] The form at the same sizes: no Back and no line above the heading, at the top and at the end. Accept is SEEN.
+- [B] The edge of "low": window heights 540 to 680 in steps of 5, at 100% and 200%, on settings, the form, a Memory list and a Memory page. Settings: at each height either the page scrolls whole, with Back's strip as above, or its heading and links stay with Back. In both LINES under the head is one, never none and never two, and it is the pane's width when the page scrolls whole. Going up gives the same picture at each height as going down. Memory: its line is there once at each height, its edge is where it was (1000x599 and 1000x600, T-M5-204), and its heading stands as far under the line as before.
+- [B] A normal window, 1000x800 and 1440x900 at 100%: every part of settings, the form and the Memory pages has the place, size and look it had at base. The Memory pages also in a low window. Compared once, pixel by pixel, for the pull request.
 
 **U3-81 The status line in a narrow window** (NL5) [B] [V]
 - Setup: usage with seven-digit counts, a data folder of 120 characters with HS in it, three chats waiting; widths 819 down to 720, at 100% and 200%.
@@ -672,7 +686,7 @@ The browser checks written for UI-1 meet the narrow layout. With step 4's code i
 |---|---|
 | U1-01, U1-24, U1-28 and U1-79 at 720 | the sidebar is hidden there now; the expected results stay, and the checks needed no change for it |
 | U1-46, "720x480, sidebar shown" | the sidebar starts hidden (NL2); the setup card must still be wholly in view, and the check needed no change |
-| U1-57 at 720x480, "the row is still in view at the page's end" | the links scroll away in a low window (NL5); it stays true at 1000x700 only if that isn't low (Q17) |
+| U1-57 at 720x480, "the row is still in view at the page's end" | the links scroll away in a low window (NL5); it stays true at 1000x700 only if that isn't low (Q17). Since 25 Dec 2026 Back stays there (U3-109) |
 | U1-66 at 720 | hidden is the starting state there |
 | U1-38 and U1-47 in an onboarding chat | an area for notices now stands above the setup bar (NL5); the line must still come directly before the bar, with no text or button between |
 | U1-50 at 720x480 | the whole page scrolls there, not the body alone (NL5); the expected results stay |
@@ -686,7 +700,7 @@ The browser checks written for UI-1 meet the narrow layout. With step 4's code i
 |---|---|---|---|
 | SP1 | 08 to 14, 23, 25 to 29, 31 to 33, 103 | NL3 | 70 to 72, 101 |
 | SP2 | 20 to 23, 32, 104 | NL4 | 75, 76, 80, 84, 99, 100 |
-| SP3 | 15, 24 | NL5 | 76 to 84 |
+| SP3 | 15, 24 | NL5 | 76 to 84, 109 |
 | SP4 | 01 to 04, 13, 19, 33 | NL5a | 85 to 89 |
 | SP5 | 05 to 07 | NL6 | 12, 26, 27, 90 |
 | SP6 | 08, 18 | FD1 | 91, 92, 95, 96, 103 |

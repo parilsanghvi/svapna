@@ -442,8 +442,8 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
       : null;
   return (
     <section className="settings memory" ref={page} {...kept}>
-      <div className="memory-top">
-        <div className="memory-strip">
+      <div className="page-top">
+        <div className="page-strip">
           <div className="settings-head-inner">
             <div className="memory-back-row">
               <Button
@@ -464,7 +464,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
           </div>
         </div>
         {at.kind === "version" && at.at !== null && (
-          <div className="memory-strip memory-when">
+          <div className="page-strip memory-when">
             <div className="settings-head-inner">
               <p id={when} className="memory-version-line">
                 {NODE_COPY.versionBefore}

@@ -270,8 +270,22 @@ describe("S1 to S4: the page", () => {
     expect(head.querySelectorAll("input, textarea")).toHaveLength(0);
     expect(
       Array.from(head.querySelectorAll("button, a")).map((b) => text(b)),
-    ).toEqual([COPY.SP1, COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
+    ).toEqual([COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
     expect(text(root)).not.toMatch(/rename/i);
+    const stops = Array.from(
+      root.querySelectorAll<HTMLElement>(
+        "button:enabled, a, input, textarea, select, [tabindex]",
+      ),
+    ).filter((el) => el.tabIndex >= 0);
+    expect(stops.every((el) => el.tabIndex === 0)).toBe(true);
+    const back = button(root, COPY.SP1);
+    expect(stops[0]).toBe(back);
+    expect(
+      back.compareDocumentPosition(must(head.querySelector("h1"))) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    await click(back);
+    expect(pages()).toHaveLength(0);
     next();
 
     const folder = `C:\\work\\${HS_NAME}`;

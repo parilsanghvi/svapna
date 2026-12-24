@@ -83,7 +83,11 @@ const COLUMNS = [
   },
   {
     column: ".settings-inner",
-    parts: [".settings-head-inner", ".save-bar-inner"],
+    parts: [
+      ".page-strip .settings-head-inner",
+      ".settings-head .settings-head-inner",
+      ".save-bar-inner",
+    ],
     bar: ".settings-body",
   },
 ];

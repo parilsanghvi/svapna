@@ -398,7 +398,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 | c2, back, then c3 | | c3 |
 | the form, then Accept | the page opened by Accept | no form with old ticks (Q12) |
 
-- Back is the header's first control, named SP-1, and sends no write. Focus: the form's or start screen's level 1 heading; in a chat, the composer, or not the composer while a card waits.
+- Back is the page's first control, before the heading (until 25 Dec 2026 the header's first control; issue 295), named SP-1, and sends no write. Focus: the form's or start screen's level 1 heading; in a chat, the composer, or not the composer while a card waits.
 
 **U1-55 Esc** (SP2, SP3, A6) [V]; the list row [B]
 
@@ -428,7 +428,7 @@ Test agent, 23 Dec 2026. Source: [ui1-app-fixes.md](ui1-app-fixes.md) as approve
 
 **U1-79 Back lines up** (LY2, SP1) [B]
 - Setup: the settings page at 1440x900 and 720x480, Back focused by key.
-- Expect: the left edge of Back's text and of the first link's text is within 1 px of the title's text. Back's focus ring shows and lies wholly inside the header, which hides its overflow.
+- Expect: the left edge of Back's text and of the first link's text is within 1 px of the title's text. Back's focus ring shows and lies wholly inside the header, which hides its overflow. Since 25 Dec 2026 (issue 295) what hides it is Back's own strip above the header, and the ring is whole on all four sides.
 
 ### Draft form
 

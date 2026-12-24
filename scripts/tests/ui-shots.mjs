@@ -664,7 +664,7 @@ function heldCard(count) {
     return [
       ...wrong,
       ...(await page.evaluate(oneColumn, {
-        column: ".settings-head-inner",
+        column: ".settings-head .settings-head-inner",
         parts: [".held-config"],
         bar: (await page.evaluate(() => window.settingsView().className))
           .split(" ")
@@ -734,7 +734,7 @@ async function sectionLinks(page) {
 // UI-1 LY2 (U1-79): Back's text starts where the title and the links do, and its focus ring is whole.
 async function backLinesUp(page) {
   await page.keyboard.press("Shift");
-  await page.locator(".settings-head .back").focus();
+  await page.locator(".settings .back").focus();
   return page.evaluate(() => {
     const wrong = [];
     const textLeft = (selector) => {
@@ -742,14 +742,14 @@ async function backLinesUp(page) {
       range.selectNodeContents(document.querySelector(selector));
       return range.getBoundingClientRect().left;
     };
-    const title = textLeft(".settings-head h1");
+    const title = textLeft(".settings h1");
     for (const part of [".back", ".section-links [role=link]"]) {
-      const left = textLeft(`.settings-head ${part}`);
+      const left = textLeft(`.settings ${part}`);
       if (Math.abs(left - title) > 1) {
         wrong.push(`${part} text at ${left}, title at ${title}`);
       }
     }
-    const back = document.querySelector(".settings-head .back");
+    const back = document.querySelector(".settings .back");
     const style = getComputedStyle(back);
     const ring =
       parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
@@ -763,11 +763,19 @@ async function backLinesUp(page) {
     ) {
       clips = clips.parentElement;
     }
+    if (clips.closest(".settings") === null) {
+      wrong.push("no part of the page clips the ring, so this proves nothing");
+    }
     const edge = clips.getBoundingClientRect();
     const box = back.getBoundingClientRect();
-    if (box.left - ring < edge.left || box.top - ring < edge.top) {
+    if (
+      box.left - ring < edge.left ||
+      box.top - ring < edge.top ||
+      box.right + ring > edge.right ||
+      box.bottom + ring > edge.bottom
+    ) {
       wrong.push(
-        `the ring starts at ${box.left - ring}, ${box.top - ring}, what clips it at ${edge.left}, ${edge.top}`,
+        `the ring is ${ring} around ${box.left} ${box.top} ${box.right} ${box.bottom}, what clips it ${edge.left} ${edge.top} ${edge.right} ${edge.bottom}`,
       );
     }
     return wrong;
@@ -3069,11 +3077,11 @@ const PASS_MARK = [
   ["empty", showing("New chat Ctrl+N")],
   [
     "settings",
-    showing("Save"),
+    showing("Back", "Save"),
     (p) => p.getByLabel("Completion criteria").fill("changed"),
   ],
-  ["settings-held-2", showing("Save"), undefined, "Acknowledge"],
-  ["settings-unreadable", []],
+  ["settings-held-2", showing("Back", "Save"), undefined, "Acknowledge"],
+  ["settings-unreadable", showing("Back")],
   ["form", showing("Accept")],
   ["form-again", showing("Accept")],
   ["memory-list", showing("Back")],
@@ -3521,7 +3529,7 @@ async function oneArea(page) {
   return wrong;
 }
 
-// NL5, look rule 12 (U3-80): in a low window the links scroll away, the save bar stays, and 180 px are left between the fixed parts.
+// NL5, look rule 12 (U3-80): in a low window the heading and the links scroll away, Back and the save bar stay, and 180 px are left between the fixed parts.
 async function lowPages(page) {
   const wrong = [];
   for (const [w, h, px, low] of [
@@ -3558,18 +3566,24 @@ async function lowPages(page) {
           }
         });
         await page.waitForTimeout(150);
-        const linkSeen = await page.evaluate(
-          () =>
-            window.seen(
-              document.querySelector(".section-links [role=link]"),
-              "a link",
-            ).length === 0,
-        );
-        if (linkSeen === low) {
-          wrong.push(
-            `${at}: the links are ${linkSeen ? "still" : "not"} there`,
+        for (const q of [".settings h1", ".section-links [role=link]"]) {
+          const there = await page.evaluate(
+            (part) =>
+              window.seen(document.querySelector(part), part).length === 0,
+            q,
           );
+          if (there === low) {
+            wrong.push(`${at}: ${q} is ${there ? "still" : "not"} there`);
+          }
         }
+        wrong.push(
+          ...say(
+            at,
+            await page.evaluate(() =>
+              window.seen(document.querySelector(".settings .back"), "Back"),
+            ),
+          ),
+        );
       }
       await page.evaluate(() => {
         for (const s of [".settings-body", ".settings-scroll"]) {
@@ -3619,6 +3633,249 @@ async function lowPages(page) {
   }
   return wrong;
 }
+
+// U3-109: every row of pixels, from `top` to `bottom` in the pane, that one colour crosses for at least half its width.
+async function linesIn(page, top, bottom) {
+  if (top < 0 || bottom <= top) {
+    return [];
+  }
+  const { left, right } = await page.evaluate(() => {
+    const r = document.querySelector(".main").getBoundingClientRect();
+    return { left: r.left, right: r.right };
+  });
+  const png = await page.screenshot({
+    clip: { x: left, y: top, width: right - left, height: bottom - top },
+  });
+  return page.evaluate(
+    async ([data, x0, y0]) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const { width, height } = image;
+      const canvas = document.createElement("canvas");
+      [canvas.width, canvas.height] = [width, height];
+      const pen = canvas.getContext("2d");
+      pen.drawImage(image, 0, 0);
+      const dots = new Uint32Array(
+        pen.getImageData(0, 0, width, height).data.buffer,
+      );
+      const plain = dots[0];
+      const lines = [];
+      for (let y = 0; y < height; y++) {
+        const middle = dots[y * width + Math.floor(width / 2)];
+        const row = dots.subarray(y * width, (y + 1) * width);
+        const count = row.reduce((n, dot) => n + (dot === middle ? 1 : 0), 0);
+        if (middle !== plain && count > width / 2) {
+          lines.push({
+            y: y0 + y,
+            left: x0 + row.indexOf(middle),
+            right: x0 + row.lastIndexOf(middle) + 1,
+          });
+        }
+      }
+      return lines;
+    },
+    [png.toString("base64"), Math.round(left), Math.round(top)],
+  );
+}
+
+// U3-109: where the parts of settings, the form or a Memory page stand, and whether the page scrolls whole.
+const stripNow = (page) =>
+  page.evaluate(() => {
+    const box = (el) => {
+      if (el === null || el === undefined) {
+        return null;
+      }
+      const r = el.getBoundingClientRect();
+      return [r.left, r.top, r.right, r.bottom];
+    };
+    const view = window.settingsView();
+    const inner = document.querySelector(".settings-inner");
+    return {
+      low: view.matches(".settings-scroll"),
+      main: box(document.querySelector(".main")),
+      view: box(view),
+      back: box(document.querySelector(".settings .back")),
+      h1: box(document.querySelector(".settings h1")),
+      first: box(
+        [...inner.querySelectorAll("*")].find(
+          (el) => el.getBoundingClientRect().height > 0,
+        ),
+      ),
+      bar: box(document.querySelector(".save-bar")),
+      scrolls: view.scrollHeight > view.clientHeight + 1,
+    };
+  });
+
+// U3-109: one line from edge to edge under Back at the page's top and its end, nothing above it moves, and the form has neither.
+async function stripHolds(page, state) {
+  const wrong = [];
+  const form = state === "form";
+  await scrollMemory(page, 0);
+  const top = await stripNow(page);
+  const [left, , right] = top.main;
+  const from = form ? top.main[1] : top.back?.[3];
+  if (from === undefined) {
+    return { wrong: ["no Back"], top };
+  }
+  const count = (where, lines, wanted) => {
+    const whole = lines.every(
+      (l) => Math.abs(l.left - left) <= 0.5 && Math.abs(l.right - right) <= 0.5,
+    );
+    if (lines.length !== wanted || !whole) {
+      const got = lines.map((l) => `${l.left} to ${l.right} at ${l.y}`);
+      wrong.push(
+        `${where}: ${lines.length} lines, ${got.join(", ")}; ${wanted} wanted from ${left} to ${right}`,
+      );
+    }
+  };
+  if (form && top.back !== null) {
+    wrong.push("the form has a Back");
+  }
+  const wanted = form && top.low ? 0 : 1;
+  count("top", await linesIn(page, from, top.first[1]), wanted);
+  if (!top.scrolls) {
+    return { wrong: [...wrong, "nothing scrolls, so this proves less"], top };
+  }
+  const strip = {
+    x: left,
+    y: top.main[1],
+    width: right - left,
+    height: top.view[1] - top.main[1],
+  };
+  const above = async () =>
+    strip.height > 0 ? await page.screenshot({ clip: strip }) : Buffer.alloc(0);
+  const before = await above();
+  await scrollMemory(page, 1e7);
+  const end = await stripNow(page);
+  if (!before.equals(await above())) {
+    wrong.push("what stands above the page changes as it scrolls");
+  }
+  if (!form) {
+    if (!sameSpot(top.back, end.back)) {
+      wrong.push(`Back went from ${top.back} to ${end.back}`);
+    }
+    wrong.push(
+      ...(await page.evaluate(() =>
+        window.seen(document.querySelector(".settings .back"), "Back"),
+      )),
+    );
+    count("end", await linesIn(page, end.back[3], end.view[1]), 1);
+  }
+  if (top.bar !== null && !sameSpot(top.bar, end.bar)) {
+    wrong.push(`the save bar went from ${top.bar} to ${end.bar}`);
+  }
+  const gone = await page.evaluate(
+    () => window.seen(document.querySelector(".settings h1"), "").length > 0,
+  );
+  if (gone !== end.low) {
+    wrong.push(`the heading is ${gone ? "gone" : "in place"} at the end`);
+  }
+  return { wrong, top };
+}
+
+// U3-109: Tab to the last control and back; each one it reaches is whole, its ring too, between the strip and the save bar.
+async function tabsClear(page) {
+  const wrong = [];
+  let inside = 0;
+  for (const key of ["Tab", "Shift+Tab"]) {
+    if (key === "Tab") {
+      await scrollMemory(page, 0);
+      await page.locator(".settings .back, .settings h1").first().focus();
+    }
+    for (let i = 0; i < 200; i++) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(40);
+      const at = await page.evaluate(() => {
+        const el = document.activeElement;
+        const view = document.querySelector(".settings-scroll");
+        if (el === null || !view.contains(el)) {
+          const left = el === null || el.closest(".settings") === null;
+          return { left: left || el.matches(".back"), bad: [], inside: false };
+        }
+        const name = `focus on ${(el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? el.textContent).slice(0, 25)}`;
+        const css = getComputedStyle(el);
+        const ring =
+          css.outlineStyle === "none"
+            ? 0
+            : parseFloat(css.outlineWidth) + parseFloat(css.outlineOffset);
+        const r = el.getBoundingClientRect();
+        const box = view.getBoundingClientRect();
+        const cut = r.top - ring < box.top - 0.5;
+        const bad = window.seen(el, name);
+        if (r.height < box.height && cut) {
+          bad.push(
+            `${name}: its ring starts at ${r.top - ring}, the page at ${box.top}`,
+          );
+        }
+        return {
+          left: false,
+          bad: r.height < box.height ? bad : [],
+          inside: true,
+        };
+      });
+      wrong.push(...at.bad.map((b) => `${key}, ${b}`));
+      if (at.left) {
+        break;
+      }
+      inside += at.inside ? 1 : 0;
+    }
+  }
+  return inside < 6
+    ? [...wrong, `Tab reached ${inside} controls, so this proves nothing`]
+    : wrong;
+}
+
+// NL5, NL4 (U3-109): at 720x480, with text as it is and doubled, Back stays over what scrolls with one line under it, and Tab goes to nothing hidden.
+const backStays = (state) => async (page) => {
+  const wrong = [];
+  for (const px of [14, 28]) {
+    await goTo(page, state, px);
+    const { wrong: found, top } = await stripHolds(page, state);
+    found.push(...(top.low ? [] : ["the page doesn't scroll whole"]));
+    found.push(...(await tabsClear(page)));
+    wrong.push(...say(`${state} at ${px}`, found));
+  }
+  return wrong;
+};
+
+const EDGE_HEIGHTS = [
+  ...[540, 545, 550, 555, 560, 565, 570, 575, 580, 585],
+  ...Array.from({ length: 17 }, (_, i) => 586 + i),
+  ...[605, 610, 615, 620, 625, 630, 635, 640, 645, 650],
+  ...[655, 660, 665, 670, 675, 680],
+];
+
+// NL5 (U3-109): around the heights where a page starts to scroll whole its line is there once, and the way up is the way down.
+const lineAtEdges = (state, px) => async (page) => {
+  const wrong = [];
+  const down = new Map();
+  await resize(page, 1000, 680);
+  await goTo(page, state, px);
+  const seenLow = new Set();
+  for (const h of [...EDGE_HEIGHTS.toReversed(), ...EDGE_HEIGHTS]) {
+    await page.setViewportSize({ width: 1000, height: h });
+    await page.waitForTimeout(80);
+    const { wrong: found, top } = await stripHolds(page, state);
+    seenLow.add(top.low);
+    const now = JSON.stringify(top);
+    if (down.has(h) && down.get(h) !== now) {
+      found.push(`${now} on the way up, ${down.get(h)} on the way down`);
+    }
+    down.set(h, now);
+    if (state.startsWith("memory") && px === 28 && h >= 600) {
+      const gap = top.h1[1] - top.view[1];
+      if (Math.abs(gap) > 0.5) {
+        found.push(`the heading starts ${gap} under the line, 0 wanted`);
+      }
+    }
+    wrong.push(...say(`${state} ${h} high at ${px}`, found));
+  }
+  if (px === 14 && seenLow.size !== 2) {
+    wrong.push("these heights are all on one side, so this proves nothing");
+  }
+  return wrong;
+};
 
 // NL5 (U3-81): the status line loses the usage first, then the version, then the folder's end, stays one row, and keeps its tooltip.
 async function statusLine(page) {
@@ -3925,7 +4182,8 @@ async function heldLow(page) {
       });
       for (const which of ["first", "last"]) {
         const change = page.locator(".held-changes > *")[which]();
-        await change.scrollIntoViewIfNeeded();
+        // Centred, since the pinned button covers a change that only just came into view.
+        await change.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await page.waitForTimeout(60);
         wrong.push(
           ...say(
@@ -4782,10 +5040,10 @@ function memoryHolds([names, inside]) {
       [...area.querySelectorAll("button")]
         .filter(
           (b) =>
-            b.closest(".settings-scroll, .save-bar, .memory-top, dialog") ===
+            b.closest(".settings-scroll, .save-bar, .page-top, dialog") ===
             (area.matches(".settings-scroll")
               ? area
-              : b.closest(".save-bar, .memory-top, dialog")),
+              : b.closest(".save-bar, .page-top, dialog")),
         )
         .map((b) => {
           const r = b.getBoundingClientRect();
@@ -4940,7 +5198,7 @@ const memoryBoxes = (page) =>
           wrong.push(`${q} doesn't scroll in its own box`);
           continue;
         }
-        await page.locator(".memory-strip .back").focus();
+        await page.locator(".page-strip .back").focus();
         for (let i = 0; i < 40 && !(await at()).on; i++) {
           await page.keyboard.press("Tab");
         }
@@ -4987,8 +5245,8 @@ const memoryColumn = (page) =>
       await memoryAt(page, state, px);
       const edges = await page.evaluate(() =>
         [
-          ".memory-strip .settings-head-inner",
-          ".memory-strip .back",
+          ".page-strip .settings-head-inner",
+          ".page-strip .back",
           ".memory-title",
           ".settings-inner",
           ".save-bar-inner",
@@ -5019,7 +5277,7 @@ const memoryColumn = (page) =>
           );
         }
       }
-      const fixed = [".memory-strip .back", ".save-bar"];
+      const fixed = [".page-strip .back", ".save-bar"];
       const before = await Promise.all(fixed.map((q) => placeOf(page, q)));
       await scrollMemory(page, 1e7);
       const after = await Promise.all(fixed.map((q) => placeOf(page, q)));
@@ -5476,7 +5734,7 @@ const memoryFailedLow = (page) =>
       const wrong = [];
       for (const state of ["memory-failed", "memory-failed-form"]) {
         await memoryAt(page, state, px);
-        const all = [".memory-strip .back", ".memory-failed", ".memory h1"];
+        const all = [".page-strip .back", ".memory-failed", ".memory h1"];
         const before = await Promise.all(all.map((q) => placeOf(page, q)));
         await scrollMemory(page, 1e7);
         const after = await Promise.all(all.map((q) => placeOf(page, q)));
@@ -5532,13 +5790,13 @@ const memoryFailed = (page) =>
                 el.getBoundingClientRect().left + parseFloat(css.paddingLeft)
               );
             };
-            const back = left(document.querySelector(".memory-strip .back"));
+            const back = left(document.querySelector(".page-strip .back"));
             const content = left(document.querySelector(".settings-inner"));
             const own = getComputedStyle(
               document.querySelector(".memory h1"),
             ).color;
             let above = document
-              .querySelector(".memory-strip .back")
+              .querySelector(".page-strip .back")
               .getBoundingClientRect().bottom;
             for (const line of lines) {
               const r = line.getBoundingClientRect();
@@ -5601,7 +5859,7 @@ const memoryNeeds = (page) =>
               const { top, bottom } = box.getBoundingClientRect();
               const view = window.settingsView().getBoundingClientRect();
               const from = document
-                .querySelector(".memory-strip")
+                .querySelector(".page-strip")
                 .getBoundingClientRect().bottom;
               const to = document
                 .querySelector(".save-bar")
@@ -5672,7 +5930,7 @@ const memoryForm = (page) =>
               const view = window.settingsView().getBoundingClientRect();
               const { top, bottom } = el.getBoundingClientRect();
               const from = document
-                .querySelector(".memory-strip")
+                .querySelector(".page-strip")
                 .getBoundingClientRect().bottom;
               const to = Math.min(
                 view.bottom,
@@ -6663,7 +6921,11 @@ const SHOTS = [
       act: (page) => page.getByLabel("Completion criteria").fill("changed"),
       steps: sidebarHidden({
         column: ".settings-inner",
-        parts: [".settings-head-inner", ".save-bar-inner"],
+        parts: [
+          ".page-strip .settings-head-inner",
+          ".settings-head .settings-head-inner",
+          ".save-bar-inner",
+        ],
         bar: ".settings-body",
       }),
     },
@@ -7016,6 +7278,30 @@ const SHOTS = [
     steps,
     ...more,
   })),
+  ...[
+    "settings",
+    "settings-held",
+    "settings-held-2",
+    "settings-held-60",
+    "settings-unreadable",
+    "settings-auto",
+    "form",
+  ].map((s) => ({
+    name: `178-back-stays-${s}`,
+    s,
+    w: 720,
+    h: 480,
+    steps: backStays(s),
+  })),
+  ...["settings", "form", "memory-list", "memory-version"].flatMap((s) =>
+    [14, 28].map((px) => ({
+      name: `179-line-at-edges-${s}-${px}`,
+      s,
+      w: 1000,
+      h: 680,
+      steps: lineAtEdges(s, px),
+    })),
+  ),
   ...["light", "dark", "forced"].flatMap((look) =>
     [
       [1440, 900, 14],

@@ -2118,6 +2118,26 @@ hr.task-start {
   flex: none;
 }
 
+/* Back stands above what scrolls, so a low window keeps it (M5a, #295). */
+.page-top {
+  display: contents;
+}
+
+.page-strip {
+  flex: none;
+  overflow: hidden;
+  scrollbar-gutter: stable both-edges;
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.page-strip .back {
+  margin-bottom: var(--space-1);
+}
+
+.page-top + .settings-scroll > .settings-head {
+  padding-top: 0;
+}
+
 .settings-head-inner {
   max-width: var(--content-width);
   margin: 0 auto;
@@ -2134,10 +2154,6 @@ hr.task-start {
 .empty h1:focus,
 .chat-name:focus {
   outline: none;
-}
-
-.settings-head .back {
-  margin-bottom: var(--space-1);
 }
 
 .section-links {
@@ -2359,32 +2375,13 @@ hr.task-start {
   align-items: flex-start;
 }
 
-.memory-top {
-  display: contents;
-}
-
-.memory-strip {
-  flex: none;
-  overflow: hidden;
-  scrollbar-gutter: stable both-edges;
-  padding: var(--space-2) var(--space-4) 0;
-}
-
-.memory-strip .back {
-  margin-bottom: var(--space-1);
-}
-
-.memory .settings-head {
-  padding-top: 0;
-}
-
-.memory-strip.memory-when {
+.page-strip.memory-when {
   order: 1;
   padding: 0 var(--space-4) var(--space-2);
   border-bottom: 1px solid var(--border);
 }
 
-.memory-top:has(.memory-when) + .settings-scroll > .settings-head {
+.page-top:has(.memory-when) + .settings-scroll > .settings-head {
   padding-bottom: 0;
   border-bottom: none;
 }
@@ -3175,19 +3172,19 @@ hr.task-start {
     scrollbar-gutter: auto;
   }
 
-  .memory-top {
+  .memory .page-top {
     display: block;
     flex: none;
     border-bottom: 1px solid var(--border);
   }
 
-  .memory-strip,
-  .memory-strip.memory-when {
+  .memory .page-strip,
+  .memory .page-strip.memory-when {
     padding: var(--space-1) var(--space-4);
     border-bottom: none;
   }
 
-  .memory-strip .back {
+  .memory .page-strip .back {
     margin-bottom: 0;
   }
 
@@ -3240,15 +3237,19 @@ hr.task-start {
 
 /* With large text a taller window scrolls its heading too, so Back and its line stand above. */
 @container main (height < 40rem) {
-  .memory-top {
+  .page-top {
     display: block;
     flex: none;
     border-bottom: 1px solid var(--border);
   }
 
-  .memory-strip.memory-when,
-  .memory .settings-head {
+  .page-strip.memory-when,
+  .settings-head {
     border-bottom: none;
+  }
+
+  .settings:not(.memory) > .page-top + .settings-scroll > .settings-head {
+    padding-top: var(--space-2);
   }
 }
 

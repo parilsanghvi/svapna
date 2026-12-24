@@ -66,7 +66,7 @@ function title(): string {
 }
 
 function back(): HTMLButtonElement {
-  return button(must(page().querySelector("header")), COPY.SP1);
+  return button(page(), COPY.SP1);
 }
 
 function openChatId(s: Setup9): string | null {
@@ -101,11 +101,11 @@ function focus(el: Element): void {
 }
 
 describe("U1-54 where Back goes (SP1)", () => {
-  test("Back is the header's first control and sends no write", async () => {
+  test("Back is the page's first control, before the heading, and sends no write", async () => {
     const s = await open9({ open: "c2" });
     await openPage("alpha");
-    const head = must(page().querySelector("header"));
-    expect(must(head.querySelector("button, a, input"))).toBe(back());
+    const order = Array.from(page().querySelectorAll("button, a, input, h1"));
+    expect(order.slice(0, 2)).toEqual([back(), page().querySelector("h1")]);
     await click(back());
     expect(pages()).toHaveLength(0);
     expect(openChatId(s)).toBe("c2");
