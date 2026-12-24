@@ -86,7 +86,7 @@ impl Model {
                 };
                 state.nodes.entry(node).or_default().sources.push(source);
             }
-            Event::Fresh { .. } => unreachable!("not drawn"),
+            _ => unreachable!("not drawn"),
         }
     }
 }
