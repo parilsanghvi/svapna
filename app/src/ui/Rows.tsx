@@ -567,7 +567,8 @@ export function ChatRows({
       return undefined;
     }
     const at = items.findIndex(
-      (d) => d.kind === "row" && d.row.id === place.row,
+      (d) =>
+        (d.kind === "row" || d.kind === "helped") && d.row.id === place.row,
     );
     if (at < 0) {
       store.placed();

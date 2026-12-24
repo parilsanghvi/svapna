@@ -1173,6 +1173,17 @@ impl TakenTree {
     pub fn is_start(&self) -> bool {
         self.staged.tree == self.staged.start_tree
     }
+
+    /// Whether the work tree has something no commit takes: a link, a nested repo or a copied file (G6, G7, O2 C2).
+    #[must_use]
+    pub fn left_something_out(&self) -> bool {
+        self.flags.iter().any(|flag| {
+            matches!(
+                flag,
+                TaskFlag::LinkSkipped | TaskFlag::NestedRepoSkipped | TaskFlag::CopiedPathLeftOut
+            )
+        })
+    }
 }
 
 #[expect(
