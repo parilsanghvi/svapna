@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// A4 reaching Auto, the notice and the mode indicator (a4-auto-app-tests.md T-A4-01 to 21; the bumped-version row of T-A4-05 is in a4-bump.test.tsx).
+// A4 reaching Auto, the notice and the mode indicator (a4-auto-app-tests.md T-A4-01 to 21, 58 to 64; the bumped-version row of T-A4-05 is in a4-bump.test.tsx).
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
+import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatMode } from "../generated/ChatMode";
 import type { HelloResult } from "../generated/HelloResult";
@@ -48,10 +49,12 @@ import {
   conn,
   disconnected,
   ev,
+  note,
   openChat,
   push,
   rpcError,
   settle,
+  stateChanged,
 } from "./harness";
 
 useA4Env();
@@ -63,6 +66,88 @@ async function mc(
   mode: ChatMode,
 ): Promise<void> {
   await push(s, [ev(chatId, seq, { type: "modeChanged", mode })]);
+}
+
+const SHOWN = { ask: "Ask", acceptEdits: "Accept edits", auto: "Auto" };
+
+// The daemon's list from now on: `chatId` as `patch` says, every other chat as it was.
+function listed(s: Setup, chatId: string, patch: Partial<ChatInfo>): void {
+  s.fr.chats = s.fr.chats.map((c) =>
+    c.chatId === chatId ? { ...c, ...patch } : c,
+  );
+}
+
+function lists(s: Setup): number {
+  return sent(s.fr, "chat.list").length;
+}
+
+// RELOAD: a state change of a chat this window doesn't know makes it send one chat.list (C21).
+async function reload(s: Setup): Promise<void> {
+  const before = lists(s);
+  const id = `z${String(before)}`;
+  s.fr.chats = [...s.fr.chats, a4Info(id, { lastSeq: 1 })];
+  await push(s, [stateChanged(id, "idle", 1)]);
+  expect(lists(s)).toBe(before + 1);
+}
+
+// TURN: one answer's records at `seq` to `seq + 2`, with the state changes that go with them.
+async function turn(s: Setup, chatId: string, seq: number): Promise<void> {
+  const taskId = `t${String(seq)}`;
+  await push(s, [
+    ev(chatId, seq, {
+      type: "userMessage",
+      messageId: `u${String(seq)}`,
+      spans: [{ text: "go on", origin: "typed" }],
+    }),
+    ev(chatId, seq + 1, { type: "taskState", taskId, state: "running" }),
+    stateChanged(chatId, "running", seq + 1),
+  ]);
+  await push(s, [
+    ev(chatId, seq + 2, { type: "taskState", taskId, state: "waiting" }),
+    stateChanged(chatId, "idle", seq + 2),
+  ]);
+}
+
+// `chatId`, listed as Ask at 0, set to `mode` and then answered three times: its last record is 10, as the daemon's list now says.
+async function setAndAnswered(
+  chatId: "c1" | "c4",
+  mode: "acceptEdits" | "auto",
+): Promise<Setup> {
+  const s = await win({ chats: [a4Info(chatId, { mode: "ask" })] });
+  await mc(s, chatId, 1, "acceptEdits");
+  if (mode === "auto") {
+    await mc(s, chatId, 2, "auto");
+  }
+  const first = mode === "auto" ? 3 : 2;
+  for (const seq of [first, first + 3, first + 6]) {
+    await turn(s, chatId, seq);
+    expect(indText()).toBe(SHOWN[mode]);
+  }
+  listed(s, chatId, { mode, lastSeq: first + 8 });
+  return s;
+}
+
+// Four records of a chat in Ask, so its list entry stands at 4.
+const FOUR: ChatEvent[] = [
+  {
+    type: "userMessage",
+    messageId: "u1",
+    spans: [{ text: "hi", origin: "typed" }],
+  },
+  { type: "taskState", taskId: "t1", state: "running" },
+  { type: "harnessNote", taskId: "t1", text: "a note" },
+  { type: "taskState", taskId: "t1", state: "waiting" },
+];
+
+async function reconnect(s: Setup): Promise<void> {
+  const before = lists(s);
+  await push(s, [conn("reconnecting")]);
+  await push(s, [CONNECTED]);
+  expect(lists(s)).toBeGreaterThan(before);
+}
+
+function chatRow(chatId: string): Element | null {
+  return document.querySelector(`.chat-item[data-chat="${chatId}"]`);
 }
 
 function lastMode(s: Setup): unknown {
@@ -1114,6 +1199,284 @@ describe("I: the mode indicator", () => {
     expect(ind().textContent).toBe("Auto");
     expect(ind().title).toBe("Shift+Tab");
     expect(document.body.textContent).not.toMatch(/unmeasured|weaker/i);
+  });
+});
+
+describe("I: the shown mode is the newest one known", () => {
+  test("T-A4-58 a list reload at the lastSeq of the last state change keeps the chat's mode", async () => {
+    for (const mode of ["acceptEdits", "auto"] as const) {
+      const s = await setAndAnswered("c4", mode);
+      s.fr.on("chat.create", () => {
+        s.fr.chats = [a4Info("n1", { title: null }), ...s.fr.chats];
+        return { chatId: "n1", projectId: "p9" };
+      });
+      const before = lists(s);
+      await click(
+        must(
+          Array.from(document.querySelectorAll("nav.sidebar button")).find(
+            (b) => /^New chat\b/.test(b.textContent.trim()),
+          ),
+        ),
+      );
+      expect(s.store.getSnapshot().openChatId).toBe("n1");
+      expect(lists(s)).toBe(before + 1);
+      expect(indText()).toBe("Ask");
+      await openChat(s, "c4");
+      expect(indText()).toBe(SHOWN[mode]);
+      clear();
+
+      const r = await setAndAnswered("c4", mode);
+      const last = must(r.fr.chats[0]).lastSeq;
+      await reload(r);
+      expect(indText()).toBe(SHOWN[mode]);
+      await reload(r);
+      expect(indText()).toBe(SHOWN[mode]);
+      await turn(r, "c4", last + 1);
+      expect(indText()).toBe(SHOWN[mode]);
+      clear();
+    }
+  });
+
+  test("T-A4-59 the same after a reconnect, when the list is rebuilt", async () => {
+    for (const mode of ["acceptEdits", "auto"] as const) {
+      const s = await setAndAnswered("c4", mode);
+      const last = must(s.fr.chats[0]).lastSeq;
+      await reconnect(s);
+      expect(indText()).toBe(SHOWN[mode]);
+      await turn(s, "c4", last + 1);
+      expect(indText()).toBe(SHOWN[mode]);
+      listed(s, "c4", { lastSeq: last + 3 });
+      await reload(s);
+      expect(indText()).toBe(SHOWN[mode]);
+      clear();
+    }
+
+    const e = await setAndAnswered("c4", "acceptEdits");
+    await push(e, [conn("reconnecting")]);
+    listed(e, "c4", { mode: "auto", lastSeq: 11 });
+    await push(e, [CONNECTED]);
+    expect(indText()).toBe("Auto");
+  });
+
+  test("T-A4-60 a modeChanged that arrives while the list is in flight: the higher seq wins", async () => {
+    const rows: {
+      event: ChatMode;
+      list: { mode: ChatMode; lastSeq: number };
+      turn?: boolean;
+      shown: string;
+    }[] = [
+      {
+        event: "acceptEdits",
+        list: { mode: "ask", lastSeq: 4 },
+        shown: "Accept edits",
+      },
+      { event: "auto", list: { mode: "ask", lastSeq: 4 }, shown: "Auto" },
+      {
+        event: "acceptEdits",
+        list: { mode: "ask", lastSeq: 4 },
+        turn: true,
+        shown: "Accept edits",
+      },
+      {
+        event: "auto",
+        list: { mode: "ask", lastSeq: 4 },
+        turn: true,
+        shown: "Auto",
+      },
+      {
+        event: "acceptEdits",
+        list: { mode: "acceptEdits", lastSeq: 5 },
+        shown: "Accept edits",
+      },
+      {
+        event: "acceptEdits",
+        list: { mode: "auto", lastSeq: 6 },
+        shown: "Auto",
+      },
+    ];
+    for (const row of rows) {
+      const name = JSON.stringify(row);
+      const s = await win({ chats: [a4Info("c4")], events: FOUR });
+      const held = s.fr.hold("chat.list");
+      await reload(s);
+      await mc(s, "c4", 5, row.event);
+      expect(indText(), name).toBe(SHOWN[row.event]);
+      if (row.turn === true) {
+        await turn(s, "c4", 6);
+      }
+      held.resolve({
+        chats: s.fr.chats.map((c) =>
+          c.chatId === "c4" ? { ...c, ...row.list } : c,
+        ),
+        autoAvailability: "on",
+      });
+      await settle();
+      expect(chatRow("z1"), name).not.toBeNull();
+      expect(indText(), name).toBe(row.shown);
+      if (row.list.lastSeq === 6) {
+        await mc(s, "c4", 6, row.list.mode);
+        expect(indText(), name).toBe(row.shown);
+      }
+      clear();
+    }
+  });
+
+  test("T-A4-61 a mode changed elsewhere that only the list knows", async () => {
+    const rows: [ChatMode, ChatMode, number][] = [
+      ["ask", "acceptEdits", 9],
+      ["ask", "auto", 9],
+      ["auto", "ask", 9],
+      ["ask", "acceptEdits", 8],
+      ["ask", "auto", 8],
+      ["auto", "ask", 8],
+    ];
+    for (const [was, now, listSeq] of rows) {
+      const name = `${was} to ${now}, listed at ${String(listSeq)}`;
+      const s = await win({
+        chats: [a4Info("c1"), a4Info("c4", { mode: was })],
+      });
+      await push(s, [
+        stateChanged("c4", "running", 3),
+        stateChanged("c4", "idle", 5),
+        stateChanged("c4", "running", 8),
+        stateChanged("c4", "idle", 9),
+      ]);
+      listed(s, "c4", { mode: now, lastSeq: listSeq });
+      await reload(s);
+      await openChat(s, "c4");
+      expect(indText(), name).toBe(SHOWN[now]);
+      clear();
+    }
+
+    const r = await win({ chats: [a4Info("c1"), a4Info("c4")] });
+    await push(r, [stateChanged("c4", "idle", 9)]);
+    listed(r, "c4", { mode: "auto", lastSeq: 9 });
+    await reload(r);
+    await openChat(r, "c4");
+    await mc(r, "c4", 1, "acceptEdits");
+    expect(indText()).toBe("Auto");
+  });
+
+  test("T-A4-62 a deleted chat in a late list stays away, and the open chat keeps its mode", async () => {
+    const s = await win({
+      chats: [a4Info("c4"), a4Info("c1")],
+    });
+    await mc(s, "c4", 1, "acceptEdits");
+    await turn(s, "c4", 2);
+    listed(s, "c4", { mode: "acceptEdits", lastSeq: 4 });
+    listed(s, "c1", { mode: "auto", lastSeq: 6 });
+    const held = s.fr.hold("chat.list");
+    await reload(s);
+    expect(chatRow("c1")).not.toBeNull();
+    await push(s, [note("chat.deleted", { chatId: "c1" })]);
+    held.resolve({ chats: s.fr.chats, autoAvailability: "on" });
+    await settle();
+    expect(chatRow("z1")).not.toBeNull();
+    expect(chatRow("c1")).toBeNull();
+    expect(indText()).toBe("Accept edits");
+    clear();
+
+    const o = await win({ chats: [a4Info("c4")] });
+    await mc(o, "c4", 1, "auto");
+    await turn(o, "c4", 2);
+    const late = o.fr.hold("chat.list");
+    await reload(o);
+    await push(o, [note("chat.deleted", { chatId: "c4" })]);
+    late.resolve({ chats: o.fr.chats, autoAvailability: "on" });
+    await settle();
+    expect(chatRow("z1")).not.toBeNull();
+    expect(chatRow("c4")).toBeNull();
+    expect(document.body.textContent).toContain("This chat was deleted");
+  });
+
+  test("T-A4-63 after the reload the next Shift+Tab goes on from the shown mode", async () => {
+    for (const [mode, next] of [
+      ["acceptEdits", "auto"],
+      ["auto", "ask"],
+    ] as const) {
+      const s = await setAndAnswered("c4", mode);
+      await reload(s);
+      await stab();
+      expect(sent(s.fr, "chat.setMode")).toEqual([
+        { chatId: "c4", mode: next },
+      ]);
+      expect(notice()).toBeNull();
+      clear();
+    }
+
+    const u = await setAndAnswered("c1", "acceptEdits");
+    await reload(u);
+    await stab();
+    expect(notice()).not.toBeNull();
+    nothingSent(u.fr);
+    clear();
+
+    const e = await win({ chats: [a4Info("c1"), a4Info("c4")] });
+    await push(e, [stateChanged("c4", "idle", 9)]);
+    listed(e, "c4", { mode: "auto", lastSeq: 9 });
+    await reload(e);
+    await openChat(e, "c4");
+    await stab();
+    expect(sent(e.fr, "chat.setMode")).toEqual([{ chatId: "c4", mode: "ask" }]);
+  });
+
+  test("T-A4-64 a restart that lost the last records: the fresh list wins over what was seen before the reconnect", async () => {
+    const lost = (s: Setup): void => {
+      s.fr.on("chat.subscribe", (p) => {
+        if (p.afterSeq !== 0) {
+          throw rpcError(-32602, "seqAhead", { lastSeq: 0 });
+        }
+        return { lastSeq: 0 };
+      });
+    };
+    for (const mode of ["auto", "acceptEdits"] as const) {
+      const s = await win({ chats: [a4Info("c4", { mode })] });
+      await mc(s, "c4", 1, "ask");
+      expect(indText()).toBe("Ask");
+      lost(s);
+      await reconnect(s);
+      expect(indText()).toBe(SHOWN[mode]);
+      clear();
+    }
+
+    const c = await win({ chats: [a4Info("c4", { mode: "auto" })] });
+    await turn(c, "c4", 1);
+    await mc(c, "c4", 4, "ask");
+    expect(indText()).toBe("Ask");
+    lost(c);
+    const late = c.fr.hold("chat.list");
+    await reconnect(c);
+    await mc(c, "c4", 1, "acceptEdits");
+    expect(indText()).toBe("Accept edits");
+    late.resolve({ chats: c.fr.chats, autoAvailability: "on" });
+    await settle();
+    expect(indText()).toBe("Accept edits");
+    clear();
+
+    for (const [mode, next] of [
+      ["acceptEdits", "auto"],
+      ["auto", "ask"],
+    ] as const) {
+      for (const fails of [false, true]) {
+        const name = `${mode}, the list ${fails ? "fails" : "answers"}`;
+        const s = await win({ chats: [a4Info("c4", { mode: "ask" })] });
+        await mc(s, "c4", 1, mode);
+        listed(s, "c4", { mode, lastSeq: 1 });
+        const held = s.fr.hold("chat.list");
+        await reconnect(s);
+        expect(indText(), name).toBe(SHOWN[mode]);
+        await stab();
+        expect(modes(s.fr), name).toEqual([next]);
+        if (fails) {
+          held.reject(rpcError(-32603));
+        } else {
+          held.resolve({ chats: s.fr.chats, autoAvailability: "on" });
+        }
+        await settle();
+        expect(indText(), name).toBe(SHOWN[mode]);
+        clear();
+      }
+    }
   });
 });
 
