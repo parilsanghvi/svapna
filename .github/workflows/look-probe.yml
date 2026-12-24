@@ -7,7 +7,7 @@ permissions:
 jobs:
   look:
     runs-on: windows-2025-vs2026
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,14 +71,22 @@ jobs:
             cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-${{ hashFiles('Cargo.lock') }}-
             cargo-target-windows-2025-vs2026-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('.cargo/config.toml', '.cargo/config') }}-
 
-      - name: What the machine has
+      - name: The driver that fits WebView2
         shell: powershell
         run: |
-          foreach ($k in 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') { Write-Host "$k : $((Get-ItemProperty $k -ErrorAction SilentlyContinue).pv)" }
-          Write-Host "driver: $env:EDGEWEBDRIVER"; & "$env:EDGEWEBDRIVER\msedgedriver.exe" --version
-          Write-Host "interactive: $([Environment]::UserInteractive), session $((Get-Process -Id $PID).SessionId)"
-          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host $_.Bounds }
-          exit 0
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $v = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          if ($v -notmatch '^\d+(\.\d+){3}$') { throw "WebView2's version is '$v'" }
+          $d = Join-Path $env:RUNNER_TEMP 'edgedriver'; New-Item -ItemType Directory $d | Out-Null
+          Invoke-WebRequest -UseBasicParsing "https://msedgedriver.microsoft.com/$v/edgedriver_win64.zip" -OutFile "$d\d.zip"
+          Expand-Archive "$d\d.zip" "$d\x"
+          $sig = Get-AuthenticodeSignature "$d\x\msedgedriver.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "signature: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+          & "$d\x\msedgedriver.exe" --version
+          "LOOK_DRIVER=$d\x\msedgedriver.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue | Out-String | Write-Host
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { Write-Host "resolution: $_" }
+          Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Screen]::AllScreens | ForEach-Object { Write-Host "screen $($_.Bounds)" }
       - name: Build
         shell: powershell
         run: |
@@ -99,7 +107,7 @@ jobs:
         shell: powershell
         run: |
           $o = Join-Path $env:RUNNER_TEMP 'look'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/end-look.ps1 -AppExe "$o\svapna-app.exe" -StandIn "$o\stand-in.exe" -TauriDriver "$o\driver\bin\tauri-driver.exe" -EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe" -Pictures "$o\pics" -Truth "$o\truth" -AllPlants
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/end-look.ps1 -AppExe "$o\svapna-app.exe" -StandIn "$o\stand-in.exe" -TauriDriver "$o\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER -Pictures "$o\pics" -Truth "$o\truth" -AllPlants
           exit $LASTEXITCODE
       - name: Keep the pictures
         if: ${{ !cancelled() }}
