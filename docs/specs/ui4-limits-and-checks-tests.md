@@ -1,6 +1,6 @@
 # UI-4, automatic UI checks: test cases for step 1, the browser checks, and step 2, accessibility (written from the spec, before any code)
 
-Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-102 and U4-121, written the same way. SP (#252) is a later step and gets its own cases.
+Test agent, 24 Dec 2026. Source: [ui4-limits-and-checks.md](ui4-limits-and-checks.md), BC1 to BC8, N1 to N3, A1, A2 and A4, with the reviewed coding plan for step 1 (#101). Also read: the rules it cites in [UI-1](ui1-app-fixes.md) and [UI-3](ui3-shared-parts.md), `ci.ps1`, `ci.yml`, the test harnesses, `ui-shots` and the preview page as they are on main. None of step 1's code was opened. Step 2, accessibility (AC1 to AC4, #251), has [its own section](#step-2-accessibility-ac), U4-57 to U4-102, U4-121 and U4-122, written the same way. SP (#252) is a later step and gets its own cases.
 
 ## Conventions
 
@@ -561,6 +561,16 @@ Fixed on 24 Dec 2026 (a97db481). U4-103 to U4-120 are the speed cases, in `ui4-s
 - Setup: the real page's `ask-tall`, with the focus on the command. Sizes: 1440x900 and 1000x700; 720x480; 1000x700 and 720x480 with doubled text, which the Tab walk doesn't have.
 - Expect: the box's middle and both its ends are in view at every size. It is 320 px high at the first two, as before, and lower at the others, but never lower than four lines.
 - Planted: 320 px at 720x480. Expect: it is partly under the buttons.
+
+### Held changes on the Memory page
+
+Fixed on 24 Dec 2026 (69e91a99). App tests, in `app/src/tests/ui4-held.test.tsx`.
+
+**U4-122 A diff that arrives draws only its own change again** [app test]
+- Setup: 25 held changes, of which the first 20 are read by themselves, in turn.
+- Do: open the 23rd, and let its diff arrive later. Expect: only that row is drawn again, both times, and it shows its diff.
+- Do: let the first diffs arrive one by one. Expect: each draws its own row and the next one, whose reading starts.
+- Do: with a row whose diff failed, lose the connection and get it back. Expect: the row's Try again is off and names why, then is on again and reads the diff.
 
 ### Questions for the coder, step 2
 
