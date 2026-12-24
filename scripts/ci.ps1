@@ -622,7 +622,8 @@ function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners, $Daily 
     $targetsOf = @{}
     foreach ($c in @($Crates)) {
         $testsOf[$c.Name] = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' } | ForEach-Object { $_.Name })
-        $targetsOf[$c.Name] = @($c.Targets | ForEach-Object { $_.Name })
+        # C24.27: a time key names a target cargo test runs: a library, binary or integration test target.
+        $targetsOf[$c.Name] = @(Get-TestableTargets $c | ForEach-Object { $_.Name })
     }
     foreach ($pair in @($Scans.Keys | Sort-Object)) {
         $crate, $target = $pair -split '/', 2
@@ -633,14 +634,11 @@ function Get-TestMapRuleProblems($Crates, $Sources, $Helpers, $Scanners, $Daily 
         $prefix = "$($c.Dir)tests/"
         foreach ($path in @($Sources.Keys | Where-Object { $_.StartsWith($prefix, [System.StringComparison]::Ordinal) } | Sort-Object)) {
             $text = [string]$Sources[$path]
-            $code = $null
-            try { Import-RustScan; $code = [SvapnaRustScan]::Mask($text) } catch { $code = $null }
-            if ($null -eq $code) { $code = $text }
             $rest = $path.Substring($prefix.Length)
             $target = if ($rest.Contains('/')) { $rest.Substring(0, $rest.IndexOf('/')) } else { $rest -replace '\.rs$', '' }
-            foreach ($m in [regex]::Matches($code, '(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*[;{]')) {
+            foreach ($m in [regex]::Matches($text, '(?<![A-Za-z0-9_])mod\s+(?:r#)?([A-Za-z_][A-Za-z0-9_]*)\s*[;{]')) {
                 $name = $m.Groups[1].Value
-                if ($name -notmatch 'static') { continue }
+                if ($name -cnotmatch 'static') { continue }
                 $pair = "$($c.Name)/$target"
                 $listed = @()
                 if ($Scans.ContainsKey($pair)) { $listed = @($Scans[$pair] | Where-Object { ([string]$_ -split '::')[-1] -ceq $name }) }
@@ -976,6 +974,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
         # C24.3a: the lint policy and static checks read source as text.
         if ($r.FormatOnly -eq 'comments') { & $want 'Fmt' "comment-only change: $p"; & $want 'Lint' "comment-only change: $p"; continue }
         if ($r.FormatOnly -eq 'prettier') { & $want 'Prettier' "formatting-only change: $p"; continue }
+        # C24.26, Q67: any other changed .rs file anywhere in the repo, deleted ones included, runs the static scans of the heavy targets.
+        if ($p -cmatch '\.rs$') { & $want 'StaticScans' "Rust file change: $p" }
         # C24.18 (Paril, 11 Dec): formatting-only and comment-only changes select no scanner; the daily full run covers them.
         $scan = @(Get-ScannerPairs $p $scanners)
         if ($scan.Count -gt 0) { $pairs += $scan; & $want 'Rust' "file a scanner test reads: $p" }
@@ -985,8 +985,6 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
             'assets' { if ($p -cmatch '^app/(src|public)/') { & $want 'Frontend' "frontend asset change: $p" } }
             'Rust' {
                 & $want 'Rust' "Rust change: $p"
-                # C24.26: any changed .rs file runs the static scans of the heavy targets.
-                if ($p -cmatch '\.rs$') { & $want 'StaticScans' "Rust file change: $p" }
                 if ($p -cmatch '^crates/protocol/') { & $want 'Types' "cross-language change: $p"; & $want 'Frontend' "cross-language change: $p" }
                 if ($p -cmatch '(^|/)Cargo\.toml$') { & $want 'CargoDeps' "dependency change: $p" }
                 if (Test-PrettierPath $p) {
@@ -1006,13 +1004,20 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
                         $pairs += @($t.Pairs)
                     }
                     elseif ($rel -cmatch '^tests/') {
-                        # C24.26: other files under tests/<target>/ select that target, anywhere else under tests/ every target of the crate.
+                        # C24.26, Q66: other files under tests/<name>/, <name> an integration target's name matched case-sensitively, select that target; anywhere else under tests/ every target of the crate.
                         $own = $null
                         if ($rel -cmatch '^tests/([^/]+)/') {
                             $folder = $Matches[1]
                             $own = @($c.Targets | Where-Object { $_.Kinds -ccontains 'test' -and $_.Name -ceq $folder }) | Select-Object -First 1
                         }
-                        if ($null -ne $own) { $pairs += "$($c.Name)/$($own.Name)" } else { $whole += $c.Name }
+                        # Q65: one in a helper's folder follows the helper rule of C24.18: its crate counts as changed and runs every target.
+                        $helperMap = if ($null -ne $Map -and $null -ne $Map['Helpers']) { $Map['Helpers'] } else { @{} }
+                        if ($null -ne $own -and $helperMap.ContainsKey($c.Name) -and @($helperMap[$c.Name]) -ccontains $own.Name) {
+                            $direct += $c.Name
+                            $whole += $c.Name
+                        }
+                        elseif ($null -ne $own) { $pairs += "$($c.Name)/$($own.Name)" }
+                        else { $whole += $c.Name }
                     }
                     else {
                         $direct += $c.Name
@@ -1031,6 +1036,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
                 if ($p -cmatch '^scripts/(package\.json|pnpm-lock\.yaml)$') { & $want 'NpmDeps' "dependency change: $p" }
                 if ($p -ceq 'scripts/check-fixtures.ps1') { & $want 'Fixtures' "fixture check change: $p" }
                 if ($p -ceq 'scripts/gen-types.ps1') { & $want 'Types' "type generator change: $p" }
+                # Q72: the test-map rules check the time table.
+                if ($p -ceq 'scripts/ci-test-times.json') { & $want 'Lint' "test time table change: $p" }
             }
             # C24.26: the judge results check and every svapna-judge-eval target.
             'judge' {
@@ -1117,7 +1124,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'fmt' @($a, (& $g 'Rust'), (& $g 'Fmt')) 'no Rust change'
     & $pick 'rust' @($a, (& $g 'Rust')) 'no Rust change (other than formatting or comments only)'
     & $pick 'judge' @($a, (& $g 'Rust'), (& $g 'Judge')) 'no Rust change (other than formatting or comments only) and no change under evals/judge/'
-    & $pick 'tests' @($a, (& $g 'Rust'), (& $g 'Judge')) 'no Rust change (other than formatting or comments only) and no change under evals/judge/'
+    & $pick 'tests' @($a, (& $g 'Rust'), (& $g 'Judge'), (& $g 'StaticScans')) 'no Rust change (other than formatting or comments only) and no change under evals/judge/'
     & $pick 'types' @($a, (& $g 'Types')) 'no change under crates/protocol/ or app/src/generated/'
     & $pick 'deny' @($a, (& $g 'CargoDeps')) 'no change to a Cargo.toml, Cargo.lock or deny.toml'
     if ($Mode -eq 'hook') { $plan['app'] = @{ Run = $false; Why = 'hook mode: no app build, CI builds it' } }
@@ -1381,10 +1388,13 @@ function Get-TestRun($Crates, $Scopes, [string[]]$Pairs, $Scans, $DailyPaths) {
             [void]$run.Add($pair)
         }
     }
+    # C24.26, Q71: helpers test nothing by themselves, so they are never named as left out.
     $out = @()
+    $helperList = Get-Variable helperTargets -ValueOnly -ErrorAction Ignore
     foreach ($n in @($Scopes.Keys | Sort-Object)) {
         if ($Scopes[$n] -cne 'unit') { continue }
-        $out += @(Get-TestableTargets $byName[$n] | Where-Object { $_.Kinds -ccontains 'test' -and -not $run.Contains("$n/$($_.Name)") } | ForEach-Object { "$n/$($_.Name)" })
+        $helpers = if ($null -ne $helperList -and $helperList.ContainsKey($n)) { @($helperList[$n]) } else { @() }
+        $out += @(Get-TestableTargets $byName[$n] | Where-Object { $_.Kinds -ccontains 'test' -and $helpers -cnotcontains $_.Name -and -not $run.Contains("$n/$($_.Name)") } | ForEach-Object { "$n/$($_.Name)" })
     }
     $sorted = @($run | Sort-Object)
     $skip = @{}
@@ -1394,17 +1404,20 @@ function Get-TestRun($Crates, $Scopes, [string[]]$Pairs, $Scans, $DailyPaths) {
     return @{ Run = $sorted; Filters = $filters; Out = @($out | Sort-Object -Unique); Skip = $skip; Args = $cargoArgs; Error = '' }
 }
 
-# C24.27: scripts/ci-test-times.json as 'crate/target' -> seconds; throws when it cannot be read or a value is no number of 0 or more.
+# C24.27, Q72: scripts/ci-test-times.json as 'crate/target' -> seconds, keys matched case-sensitively; throws when it cannot be read, is not a JSON object, repeats a key or holds a value that is not a positive number.
 function Read-TestTimes([string]$Path) {
-    $o = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    $text = [System.IO.File]::ReadAllText($Path)
+    $o = $text | ConvertFrom-Json
     if ($o -isnot [System.Management.Automation.PSCustomObject]) { throw 'it is not a JSON object' }
-    $times = @{}
+    $seen = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    foreach ($m in [regex]::Matches($text, '"((?:[^"\\]|\\.)*)"\s*:')) { if (-not $seen.Add($m.Groups[1].Value)) { throw "the key $($m.Groups[1].Value) appears more than once" } }
+    $times = New-Object 'System.Collections.Generic.Dictionary[string,double]' ([System.StringComparer]::Ordinal)
     foreach ($p in $o.PSObject.Properties) {
         $v = $p.Value
-        if (-not ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) -or $v -lt 0) { throw "the value of $($p.Name) is no number of seconds" }
+        if (-not ($v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal]) -or $v -le 0) { throw "the value of $($p.Name) is not a positive number of seconds" }
         $times[$p.Name] = [double]$v
     }
-    return $times
+    return , $times
 }
 
 # C24.27: each entry @{ Key; Seconds } goes, longest first, to the machine with the least load so far, the lower number on a tie; @{ Total; Shares = machine -> keys; Loads; Why }.
@@ -1414,14 +1427,18 @@ function Get-TestShares($Entries, [int]$Machines, [bool]$Full, $Rules) {
     foreach ($m in 1..([Math]::Max(1, $Machines))) { $shares[$m] = New-Object System.Collections.Generic.List[string]; $loads[$m] = [double]0 }
     $total = [double]0
     foreach ($e in @($Entries)) { $total += [double]$e.Seconds }
-    $ordered = @(@($Entries) | Sort-Object -CaseSensitive -Property @{ Expression = { [double]$_.Seconds }; Descending = $true }, @{ Expression = { [string]$_.Key }; Descending = $false })
+    # Q73: equal times in 'crate/target' order, ordinal.
+    $list = New-Object System.Collections.Generic.List[object]
+    foreach ($e in @($Entries)) { $list.Add($e) }
+    $list.Sort([System.Comparison[object]] { param($x, $y) $c = ([double]$y.Seconds).CompareTo([double]$x.Seconds); if ($c -ne 0) { $c } else { [string]::CompareOrdinal([string]$x.Key, [string]$y.Key) } })
+    $ordered = $list.ToArray()
     if ($Machines -le 1) {
         foreach ($e in $ordered) { $shares[1].Add($e.Key); $loads[1] += [double]$e.Seconds }
-        $why = 'one machine runs every selected test'
+        $why = ('{0:N0} s of selected tests, and one machine runs them all' -f $total)
     }
     elseif (-not $Full -and $total -le $Rules.OneMachineAtMost) {
         foreach ($e in $ordered) { $shares[1].Add($e.Key); $loads[1] += [double]$e.Seconds }
-        $why = ('{0:N0} s of selected tests, at most {1} s, so machine 1 runs them all (C24.27)' -f $total, $Rules.OneMachineAtMost)
+        $why = ('{0:N0} s of selected tests, {1} s or less: machine 1 runs every test (C24.27)' -f $total, $Rules.OneMachineAtMost)
     }
     else {
         $from = if ($Full) { 2 } else { 1 }
@@ -1432,7 +1449,7 @@ function Get-TestShares($Entries, [int]$Machines, [bool]$Full, $Rules) {
             $shares[$best].Add($e.Key)
             $loads[$best] += [double]$e.Seconds
         }
-        $why = if ($Full) { "full mode: machines 2 to $Machines share every test target, longest first (C24.27)" } else { ('{0:N0} s of selected tests, over {1} s, so the machines share them longest first, machine 1 starting at {2} s for its other checks (C24.27)' -f $total, $Rules.OneMachineAtMost, $Rules.FirstMachineStart) }
+        $why = if ($Full) { ('{0:N0} s of tests; full mode: machines 2 to {1} share every test target, longest first (C24.27)' -f $total, $Machines) } else { ('{0:N0} s of selected tests, over {1} s, so the machines share them longest first, machine 1 starting at {2} s for its other checks (C24.27)' -f $total, $Rules.OneMachineAtMost, $Rules.FirstMachineStart) }
     }
     $result = @{}
     foreach ($m in @($shares.Keys)) { $result[$m] = $shares[$m].ToArray() }
@@ -1676,14 +1693,17 @@ Set-Location -LiteralPath $root
 # C13: ordinary test runs never write ts-rs output into the tree.
 $env:TS_RS_EXPORT_DIR = Join-Path $root 'target/ts-rs-scratch'
 
-# C24.27: -Machine N -Machines M runs machine N's share; without them (or with one machine) this run is one machine doing everything.
-if ($Machine -ne 0 -or $Machines -ne 0) {
-    if ($Machines -lt 1 -or $Machine -lt 1 -or $Machine -gt $Machines) { Stop-Ci "-Machine $Machine -Machines ${Machines}: give both, with Machine from 1 to Machines (C24.27)." }
+# C24.27, Q79: -Machine N -Machines M runs machine N's share; without them, or as machine 1 of 1, this run is one machine doing everything.
+$machineArgs = @(@('Machine', 'Machines') | Where-Object { $PSBoundParameters.ContainsKey($_) })
+if ($machineArgs.Count -gt 0) {
     if (@('full', 'changed', 'select') -notcontains $Mode) {
         Write-Host "ci.ps1: -Machine and -Machines are ignored in $Mode mode."
         $Machine = 0
         $Machines = 0
     }
+    elseif ($machineArgs.Count -eq 1) { Stop-Ci "-$($machineArgs[0]) was given without -$(if ($machineArgs[0] -ceq 'Machine') { 'Machines' } else { 'Machine' }): give both (C24.27)." }
+    elseif ($Machines -lt 1) { Stop-Ci "-Machines $Machines is not a machine count: give 1 or more (C24.27)." }
+    elseif ($Machine -lt 1 -or $Machine -gt $Machines) { Stop-Ci "-Machine $Machine is outside 1 to $Machines (C24.27)." }
     elseif ($Machines -eq 1) {
         $Machine = 0
         $Machines = 0
@@ -1866,18 +1886,30 @@ if ($plan['tests'].Run -and ($Mode -eq 'changed' -or $Mode -eq 'select' -or ($Mo
         if ($shared) {
             $times = $null
             try { $times = Read-TestTimes (Join-Path $root 'scripts/ci-test-times.json') }
-            catch { Stop-Ci "scripts/ci-test-times.json cannot be read, so the tests cannot be shared out: $($_.Exception.Message) (C24.27)." }
+            catch {
+                # Q72: an invalid table fails the test-map rules, here on every machine, since no share can be worked out.
+                $problem = "scripts/ci-test-times.json cannot be read: $($_.Exception.Message) (C24.27)"
+                Write-Host "  $problem"
+                Add-StepLog 'test-map rules (C24.18, C24.21)' 'failed' $null $problem
+                Stop-Ci 'the test-map rules failed (C24.18, C24.21, C24.22, C24.26, C24.27).'
+            }
+            $timeNotes = @{}
             $entries = @($testRun.Run | ForEach-Object {
-                    $sec = if ($testRun.Filters.ContainsKey($_)) { $testShareRules.ScanSeconds } elseif ($times.ContainsKey($_)) { $times[$_] } else { $testShareRules.DefaultSeconds }
+                    if ($testRun.Filters.ContainsKey($_)) { $sec = $testShareRules.ScanSeconds; $timeNotes[$_] = 'static scans only' }
+                    elseif ($times.ContainsKey($_)) { $sec = $times[$_] }
+                    else { $sec = $testShareRules.DefaultSeconds; $timeNotes[$_] = 'not in the table' }
                     @{ Key = $_; Seconds = $sec }
                 })
             $assign = Get-TestShares $entries $Machines ($Mode -eq 'full') $testShareRules
             $share = @($assign.Shares[$Machine])
             $shareWhy = $assign.Why
             $loads = @(1..$Machines | ForEach-Object { 'machine {0}: {1} target(s), {2:N0} s' -f $_, @($assign.Shares[$_]).Count, $assign.Loads[$_] })
+            $secondsOf = @{}
+            foreach ($e in $entries) { $secondsOf[$e.Key] = $e.Seconds }
+            $shareText = if ($share.Count -gt 0) { @($share | ForEach-Object { '{0} ({1:N0} s{2})' -f $_, $secondsOf[$_], $(if ($timeNotes.ContainsKey($_)) { ", $($timeNotes[$_])" } else { '' }) }) -join ', ' } else { 'no test' }
             Write-Host "ci.ps1: test shares: $shareWhy; $($loads -join '; ')."
-            Write-Host "ci.ps1: machine $Machine of $Machines runs: $(if ($share.Count -gt 0) { $share -join ', ' } else { 'no test' })."
-            Add-StepLog "test shares (machine $Machine of $Machines)" "$($share.Count) of $(@($testRun.Run).Count) here" $null "$shareWhy; $($loads -join '; ')"
+            Write-Host "ci.ps1: machine $Machine of $Machines runs: $shareText."
+            Add-StepLog "test shares (machine $Machine of $Machines)" "$($share.Count) of $(@($testRun.Run).Count) here" $null "$shareWhy; $($loads -join '; '); this machine: $shareText"
         }
     }
     elseif ($Mode -eq 'full' -and $shared) { Stop-Ci 'cargo metadata failed, so the test targets cannot be shared between the machines (C24.27).' }
@@ -2110,7 +2142,7 @@ elseif (Select-Step $plan 'tests' 'cargo test') {
                         $runArgs = @($testRun.Filters[$pair])
                         $label = "test $pair (static scans: $(@($testRun.Filters[$pair] | ForEach-Object { $_.TrimEnd(':') }) -join ', '))"
                     }
-                    elseif ($testRun.Skip.ContainsKey($pair)) {
+                    elseif (-not $full -and $testRun.Skip.ContainsKey($pair)) {
                         $listed = @(Get-ListedTests $pair $exePath $crateDir)
                         $daily = @($dailyTests[$pair] | ForEach-Object { $_.Name })
                         $absent = @($daily | Where-Object { $listed -cnotcontains $_ })
@@ -2195,19 +2227,7 @@ if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
     Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
 }
 
-# C24.27: only machine 1 runs the clean-tree check.
-if ($Machine -gt 1) {
-    Write-Host ''
-    Write-Host "--- skipped: clean tree (machine 1 runs it, C24.27)"
-    Add-StepLog 'clean tree' 'skipped' $null "machine 1 runs it (machine $Machine of $Machines, C24.27)"
-    $script:summary.Result = 'passed'
-    Write-Summary
-    Write-Host ''
-    Write-Host "ci.ps1: machine $Machine of ${Machines}: its share of the tests passed."
-    exit 0
-}
-
-# 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
+# 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2); every machine that ran tests runs it after them (C24.27, Q76).
 if ($Mode -eq 'hook') {
     Write-Host ''
     Write-Host '--- skipped: clean tree (hook mode: the working tree may hold uncommitted changes)'
@@ -2229,5 +2249,6 @@ Add-StepLog 'clean tree' 'ran' $null 'always runs, last (M9a)'
 $script:summary.Result = 'passed'
 Write-Summary
 Write-Host ''
-Write-Host 'ci.ps1: all checks passed.'
+if ($Machine -gt 1) { Write-Host "ci.ps1: machine $Machine of ${Machines}: its share of the tests passed and the tree is clean." }
+else { Write-Host 'ci.ps1: all checks passed.' }
 exit 0

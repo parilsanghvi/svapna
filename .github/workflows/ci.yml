@@ -324,10 +324,10 @@ jobs:
           }
           Write-Host 'All 4 machines succeeded.'
 
-  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token.
+  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token. Q82: it reports a failed ci job or a failed tag move.
   notify:
-    needs: ci
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success' }}
+    needs: [ci, daily-green]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (needs.ci.result != 'success' || needs.daily-green.result == 'failure') }}
     runs-on: windows-2025-vs2026
     # Read access finds the last successful daily or weekly full run and the pull requests merged since (C24.9, C24.24).
     permissions:
@@ -342,13 +342,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ needs.ci.result }}
+          TAG_RESULT: ${{ needs.daily-green.result }}
           HEAD_SHA: ${{ github.sha }}
           WORKFLOW: ${{ github.workflow }}
           RUN_KIND: ${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
-          $body = "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL"
+          $body = if ($env:RESULT -eq 'success') { "The $env:RUN_KIND on main passed, but moving the daily-green tag to ``$env:HEAD_SHA`` ended with ``$env:TAG_RESULT``: $env:RUN_URL" } else { "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL" }
           $merged = 'unknown: the last successful daily or weekly full run or the commits since it could not be read'
           try {
             # Filtered here, not in --jq: Windows PowerShell 5.1 splits a native argument at its inner double quotes.
@@ -377,7 +378,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "gh issue create failed (exit code $LASTEXITCODE)." }
           }
 
-  # C24.28: only after a daily or manual full run on main succeeded, this job, whose only write permission is contents: write, moves the tag daily-green to the commit that run tested.
+  # C24.28: only after a daily or manual full run on main succeeded, this job, whose only write permission is contents: write, moves the tag daily-green to the commit that run tested, with github.token alone; a failed move fails it, and the notify job reports that (Q82).
   daily-green:
     needs: [gate, ci]
     if: ${{ !cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *' && needs.gate.outputs.skip != 'true')) }}

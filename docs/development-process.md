@@ -29,7 +29,7 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 
 ## A red daily run (Paril, 24 Dec 2026)
 
-- **Paril's own install of svapna is built from the `daily-green` tag,** which CI moves to a commit only after its daily or manual full run on main passed.
+- **Paril's own install of svapna is built from the `daily-green` tag,** which CI moves to a commit only after its daily or manual full run on main passed. A failed tag move makes the run red and is reported like a failed run.
 - The coordinator checks the scheduled runs every day. When the daily run is red, it posts the run to Paril with the failed tests and the pull requests merged since the last green run.
 - The thread that merged the likely cause fixes it first, in one pull request. That pull request gets a manual full run on its own branch ("Run workflow" on the branch) before it merges.
 - Until the daily run is green again, no pull request with Rust changes merges. Docs-only and frontend-only pull requests still merge.
