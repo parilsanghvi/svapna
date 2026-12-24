@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // What a chat says of memory at its tasks (m5-memory-view-tests.md T-M5-29, 30, 153 to 158).
 import { act, cleanup, render } from "@testing-library/react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, onTestFinished } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { MemoryChatNotice } from "../generated/MemoryChatNotice";
 import type { MemoryStatus } from "../generated/MemoryStatus";
@@ -578,6 +578,60 @@ describe("T-M5-155 opening and coming back (TL3)", () => {
     await back();
     await landed();
     expect(document.activeElement).toBe(linksAt()[1]);
+  });
+
+  test("an answer's line far above the end of a long chat is scrolled to (P2.5 AO4)", async () => {
+    const box = () => must(document.querySelector<HTMLElement>(".rows"));
+    const scrollTo = (top: number) => {
+      box().scrollTop = top;
+      box().dispatchEvent(new Event("scroll"));
+    };
+    Element.prototype.scrollTo = function (this: Element, to?: unknown) {
+      this.scrollTop = (to as ScrollToOptions).top ?? 0;
+      this.dispatchEvent(new Event("scroll"));
+    };
+    onTestFinished(() => {
+      Reflect.deleteProperty(Element.prototype, "scrollTo");
+    });
+    const talk = (n: number): ChatEvent[] => {
+      const messageId = `r${String(n)}`;
+      return [
+        { type: "messageStarted", messageId, role: "model" },
+        { type: "textDelta", messageId, partIndex: 0, text: messageId },
+        { type: "partEnd", messageId, partIndex: 0 },
+        { type: "messageEnded", messageId, finishReason: "STOP" },
+      ];
+    };
+    const later = Array.from({ length: 200 }, (_, i) => talk(i + 2)).flat();
+    await c2([
+      ...ONE().slice(0, 2),
+      ...talk(1),
+      FIN("t1", [helped(A1), helped(U1)], {
+        by: "harness",
+        checks: "noneRan",
+        filesChanged: 0,
+      }),
+      said("m2", "More"),
+      runs("t2"),
+      ...later,
+    ]);
+    act(() => {
+      scrollTo(100_000);
+    });
+    expect(lines()).toHaveLength(0);
+    act(() => {
+      scrollTo(0);
+    });
+    await tap(must(linksAt()[1]));
+    expect(text(h1())).toContain(titleOf(U1));
+    await back();
+    await landed();
+    await landed();
+    expect(document.activeElement).toBe(linksAt()[1]);
+    act(() => {
+      box().dispatchEvent(new Event("scroll"));
+    });
+    expect(lines()).toHaveLength(1);
   });
 
   test("Enter on the link opens it", async () => {

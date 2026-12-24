@@ -326,6 +326,62 @@ async fn ao08_agent_commits() {
     assert_eq!(reminders(&d, &chat), 1);
 }
 
+/// T-AO-08b: what no commit takes keeps the task open until it is discarded; a switched branch alone doesn't.
+#[tokio::test]
+async fn ao08b_what_no_commit_takes() {
+    let w = world("ao08b");
+    let d = start(&w, "p25-ao08b", &Opts::default());
+    let mut c = d.client().await;
+    let outside = w.base.join("outside");
+    std::fs::create_dir_all(&outside).expect("outside");
+    std::fs::write(outside.join("o.txt"), "outside").expect("o");
+    let nested = "git init -q sub; echo x > sub/f.txt";
+    let hard = "mkdir -p build; echo h > build/h.o; ln build/h.o hard.txt";
+    for (what, made, command) in [
+        ("a nested repo", "sub", Some(nested)),
+        ("a hard link", "hard.txt", Some(hard)),
+        ("a junction", "jn", None),
+    ] {
+        let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
+        let path = clone.join(made);
+        let g = gate();
+        let held = say(ANSWER).with_step(0, Step::Gate(g.clone()));
+        let n = d.tt.model_requests().len() + 2;
+        d.tt.push_all([calls(&[command.map_or_else(|| rd("src/a.txt"), sh)]), held]);
+        let r = d.send(&mut c, &chat, "go").await;
+        let t = r["result"]["taskId"].as_str().expect("task").to_owned();
+        until_asked(&d, &mut c, &chat, n).await;
+        if command.is_none() {
+            let link = path.display().to_string();
+            let to = outside.display().to_string();
+            let out = std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J", &link, &to])
+                .output()
+                .expect("mklink");
+            assert!(out.status.success(), "{out:?}");
+        }
+        assert!(std::fs::symlink_metadata(&path).is_ok(), "{what}: made");
+        g.add_permits(1);
+        d.wait_idle(&chat).await;
+        waits(&d, &mut c, &chat, &t, what).await;
+        assert_eq!(reminders(&d, &chat), 0, "{what}");
+        let r = c.call("task.discard", json!({ "chatId": chat })).await;
+        assert!(r.get("result").is_some(), "{what}: {r}");
+        let gone = recs(&d, &chat, "taskDiscarded");
+        assert_eq!((gone.len(), &gone[0]["taskId"]), (1, &json!(t)), "{what}");
+        assert!(std::fs::symlink_metadata(&path).is_err(), "{what}: left");
+        let kept = std::fs::read_to_string(outside.join("o.txt"));
+        assert_eq!(kept.expect("the outside file"), "outside");
+        d.tt.push(say(ANSWER));
+        let t = task_of(&go(&d, &mut c, &chat).await);
+        silent(&d, &chat, Some(&clone), &t);
+    }
+    let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
+    d.tt.push_all([calls(&[sh("git checkout -q -b mine")]), say(ANSWER)]);
+    let t = task_of(&go(&d, &mut c, &chat).await);
+    silent_with(&d, &chat, Some(&clone), &t, &json!(["branchSwitched"]));
+}
+
 /// T-AO-09: a read-only chat's answer closes with no commit, its folder untouched.
 #[tokio::test]
 async fn ao09_read_only() {
