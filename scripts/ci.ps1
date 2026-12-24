@@ -1909,6 +1909,10 @@ elseif (Select-Step $plan 'deny' 'cargo deny') { Invoke-Step 'cargo deny' { & ca
 if (Select-Step $plan 'ui' 'browser checks (UI-4)') {
     Invoke-Step 'browser checks (UI-4)' { & node scripts/tests/ui-checks.mjs }
 }
+# The checker's own tests on small planted pages take about 12 minutes, so they run daily only.
+if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
+    Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
+}
 
 # 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2).
 if ($Mode -eq 'hook') {
