@@ -5357,8 +5357,8 @@ Test-Case 'T-A2-31' 'the class table check fails a changed classes.toml whose ve
     if ($ci -notmatch [regex]::Escape("check-class-table: the base commit '`$Base' is not available.")) { 'ci.ps1 does not fail a changed-mode run whose base is not available' }
 }
 
-# UI-4 step 1's [S] cases (docs/specs/ui4-limits-and-checks-tests.md).
-Test-Case 'U4 (static)' 'the browser checks: one list of states, fixed limits, one CI step, nothing in the app and nothing real (U4-17, 30, 42, 43, 45, 47 to 50)' {
+# UI-4's [S] cases (docs/specs/ui4-limits-and-checks-tests.md).
+Test-Case 'U4 (static)' 'the browser checks: one list of states, fixed limits, one CI step, nothing in the app, nothing real, readable colours and sound exceptions (U4-17, 30, 42, 43, 45, 47 to 50, 57 to 63, 90, 93)' {
     $r = Invoke-Native 'node' @('--test', '--test-reporter=tap', 'scripts/tests/ui-checks-static.test.mjs')
     if ($r.Code -ne 0) { $r.Out | Where-Object { $_ -match '^\s*not ok|^\s+(error|\d+): ' } }
     if (-not ($r.Out -match '^# pass [1-9]')) { 'no static case of UI-4 passed' }

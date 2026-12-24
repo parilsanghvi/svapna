@@ -1,4 +1,4 @@
-// UI-4 BC (#101): opens every state of the preview page in Edge and fails on a page error, a layout fault or a chance movement; `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`.
+// UI-4 BC (#101): opens every state of the preview page in Edge and fails on a page error, a layout fault, a chance movement or an accessibility fault (AC, #251); `node scripts/tests/ui-checks.mjs [--only a,b] [--out folder]`.
 import {
   appendFileSync,
   mkdirSync,
@@ -14,6 +14,16 @@ import { extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
+import {
+  axeLook,
+  axeSource,
+  colourFaults,
+  colourList,
+  exceptionFaults,
+  exceptionList,
+  LEFT_OUT,
+} from "./ui-access.mjs";
+import { installWalk, keyboardFaults } from "./ui-keyboard.mjs";
 import {
   firstFrame,
   foldStays,
@@ -52,6 +62,18 @@ const LOADS = [
       [1000, 700, 2],
     ],
   },
+];
+// AC3: the same sizes for the Tab key, on loads of their own; the theme can only change the ring.
+const WALKS = [
+  {
+    narrow: false,
+    looks: [
+      [1000, 700, "light"],
+      [1440, 900, "dark"],
+      [2560, 1440, "light"],
+    ],
+  },
+  { narrow: true, looks: [[720, 480, "light"]] },
 ];
 const COLUMNS = [
   {
@@ -173,6 +195,7 @@ const drawn = (page) =>
   );
 
 const SCROLLED = [".rows", ".settings-body", ".settings-scroll"];
+const SCROLLERS = [...SCROLLED, ".sidebar ul", '[role="dialog"]'];
 
 // The rules of one look: BC3, BC4 and BC8; `controls` says of each named one where it is and why it isn't seen.
 function look({ names, narrow, columns, scrolled }) {
@@ -281,6 +304,7 @@ async function openWorker({ browser, origin }) {
   });
   await context.addInitScript(() => localStorage.clear());
   await context.addInitScript(installSeen);
+  await context.addInitScript(installWalk);
   await context.addInitScript(noteMoves);
   await context.addInitScript(`window.oneColumn = ${oneColumn};`);
   // The fixed date brings its own timers; the page keeps the browser's real frames.
@@ -324,11 +348,13 @@ async function visit(run, worker, state, size, motion, steps, name) {
       })
       .catch(() => null);
     if (ready === null) {
+      run.unread.add(state);
       wrong.push(`not ready within ${run.readyMs / 1000} s`);
     } else {
       await steps(page, wrong, now);
     }
   } catch (e) {
+    run.unread.add(state);
     wrong.push(`stopped: ${String(e.message ?? e).split("\n")[0]}`);
   } finally {
     if (page && wrong.length > 0 && !now.shot) {
@@ -339,6 +365,70 @@ async function visit(run, worker, state, size, motion, steps, name) {
   }
   return wrong;
 }
+
+// AC4: a fault of an AC rule, unless the state has an exception for that rule.
+function access(run, state, wrong, look, { rule, what }) {
+  const excused = run.exceptions.find(
+    (e) => e.state === state && e.rule === rule,
+  );
+  if (excused !== undefined) {
+    run.excused.set(excused, [...(run.excused.get(excused) ?? []), what]);
+    return false;
+  }
+  wrong.push({ rule, text: `${look}${rule}: ${what}` });
+  return true;
+}
+
+// AC2 for what the page shows now, a tall look for the contrast alone; says whether anything was wrong.
+async function rules(run, state, page, wrong, look, tall) {
+  const { faults, unsure } = await axeLook(page, tall);
+  for (const { rule, what, hidden } of unsure) {
+    if (tall || !hidden) {
+      const key = `${state}, ${rule}`;
+      run.unsure.set(key, (run.unsure.get(key) ?? new Set()).add(what));
+    }
+  }
+  return (
+    faults.filter((fault) => access(run, state, wrong, look, fault)).length > 0
+  );
+}
+
+// AC2: one more look as tall as all that scrolls, since axe-core can't judge the contrast of a text out of view.
+async function tallLook(run, state, page, wrong, now, width) {
+  const height = await page.evaluate((scrolled) => {
+    const more = [...document.querySelectorAll(scrolled.join(","))].map(
+      (el) => el.scrollHeight - el.clientHeight,
+    );
+    return Math.min(window.innerHeight + Math.max(0, ...more), 16_000);
+  }, SCROLLERS);
+  await page.setViewportSize({ width, height });
+  for (const scheme of ["light", "dark"]) {
+    now.look = `${width} wide, all of it, ${scheme}, `;
+    await page.emulateMedia({ colorScheme: scheme });
+    await drawn(page);
+    await rules(run, state, page, wrong, now.look, true);
+  }
+}
+
+const throughStops = (run, state, walk) => async (page, wrong, now) => {
+  for (const [i, [width, height, scheme]] of walk.looks.entries()) {
+    now.look = `${width}x${height} ${scheme}, `;
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme: scheme });
+    await drawn(page);
+    const last = i === walk.looks.length - 1;
+    const { faults, cut } = await keyboardFaults(page, {
+      narrow: walk.narrow,
+      last,
+    });
+    if (cut !== null) {
+      run.cut.set(state, cut);
+    }
+    for (const fault of faults) {
+      access(run, state, wrong, now.look, fault);
+    }
+  }
+};
 
 // Light and dark share a page, since the theme is CSS alone (themeReaders).
 const throughLooks = (run, state, load) => async (page, wrong, now) => {
@@ -352,6 +442,7 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
   const base = await page.evaluate(() =>
     parseFloat(getComputedStyle(document.documentElement).fontSize),
   );
+  await page.evaluate(run.axe);
   const names = {
     names: load.narrow ? show : [...show, ...wide],
     narrow: load.narrow,
@@ -391,7 +482,12 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
       const unseen = Object.values(controls).some(
         (at) => at.place === "fixed" && at.unseen.length > 0,
       );
-      const failed = found.length > 0 || unseen;
+      const broken =
+        times === 1 &&
+        scheme === "light" &&
+        top === 0 &&
+        (await rules(run, state, page, wrong, now.look, false));
+      const failed = found.length > 0 || unseen || broken;
       if (failed || (top > 0 && !load.narrow && width === 1000)) {
         const end = top > 0 ? "end" : "top";
         const name = failed ? `-${size.replace(" ", "-")}-${end}-FAILED` : "";
@@ -403,6 +499,10 @@ const throughLooks = (run, state, load) => async (page, wrong, now) => {
       wrong.push(...found.map((f) => now.look + f));
     }
   }
+  await page.evaluate((px) => {
+    document.documentElement.style.fontSize = `${px}px`;
+  }, base);
+  await tallLook(run, state, page, wrong, now, load.looks[0][0]);
 };
 
 // Every page load of one state, as functions still to call; a motion check has one.
@@ -424,7 +524,19 @@ function loadsOf(run, state) {
         ),
     ];
   }
-  return LOADS.map(
+  const walks = WALKS.map(
+    (walk) => (worker) =>
+      visit(
+        run,
+        worker,
+        state,
+        walk.looks[0],
+        false,
+        throughStops(run, state, walk),
+        `${state}-tab-${walk.narrow ? "narrow" : "wide"}`,
+      ),
+  );
+  const looks = LOADS.map(
     (load) => (worker) =>
       visit(
         run,
@@ -436,6 +548,17 @@ function loadsOf(run, state) {
         `${state}-${load.narrow ? "narrow" : "wide"}`,
       ),
   );
+  return [...looks, ...walks];
+}
+
+// The first three faults, and one of each rule that has none among them.
+function shortened(wrong) {
+  const text = (w) => (typeof w === "string" ? w : w.text);
+  const some = wrong.filter(
+    (w, i) => i < 3 || wrong.findIndex((o) => o.rule === w.rule) === i,
+  );
+  const more = wrong.length - some.length;
+  return some.map(text).join(" | ") + (more > 0 ? ` | and ${more} more` : "");
 }
 
 // Runs every state and hands back { ok, lines }: `lines` names each failure, each state that passed only alone, and each that never ran.
@@ -446,9 +569,10 @@ export async function check({
   only = [],
   policy = "",
   motion = MOTION,
+  exceptions = [],
   pages = 4,
   readyMs = 15_000,
-  deadlineMs = 240_000,
+  deadlineMs = 600_000,
 }) {
   const all = [...Object.keys(states), ...Object.keys(motion)];
   const unknown = only.filter((name) => !all.includes(name));
@@ -460,6 +584,11 @@ export async function check({
   if (bare.length > 0) {
     return { ok: false, lines: bare.map((n) => `FAIL ${n}: names no control`) };
   }
+  const entries = exceptionFaults(exceptions, Object.keys(states));
+  if (entries.length > 0) {
+    return { ok: false, lines: entries.map((e) => `FAIL ${e}`) };
+  }
+  const axe = await axeSource();
   mkdirSync(out, { recursive: true });
   for (const old of readdirSync(out)) {
     if (old.endsWith("-FAILED.png")) {
@@ -479,7 +608,20 @@ export async function check({
       throw e;
     });
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const run = { browser, origin, readyMs, states, motion, out };
+  const run = {
+    browser,
+    origin,
+    readyMs,
+    states,
+    motion,
+    out,
+    axe,
+    exceptions,
+    excused: new Map(),
+    cut: new Map(),
+    unsure: new Map(),
+    unread: new Set(),
+  };
   const faults = new Map();
   const left = new Map(wanted.map((name) => [name, loadsOf(run, name)]));
   const todo = new Map([...left].map(([name, loads]) => [name, loads.length]));
@@ -526,7 +668,9 @@ export async function check({
         await work(jobsOf([name]));
         const again = faults.get(name);
         if (todo.get(name) === 0 && again.length === 0) {
-          lines.push(`ALONE ${name}: passed only when run again, ${first[0]}`);
+          lines.push(
+            `ALONE ${name}: passed only when run again, ${shortened(first.slice(0, 1))}`,
+          );
         } else {
           faults.set(name, again.length > 0 ? again : first);
         }
@@ -543,13 +687,41 @@ export async function check({
     const wrong = faults.get(name) ?? [];
     if (wrong.length > 0) {
       ok = false;
-      const more = wrong.length > 3 ? ` | and ${wrong.length - 3} more` : "";
-      lines.push(`FAIL ${name}: ${wrong.slice(0, 3).join(" | ")}${more}`);
+      lines.push(`FAIL ${name}: ${shortened(wrong)}`);
     } else if (todo.get(name) > 0) {
       ok = false;
       const why = died ? ", Edge stopped" : ` within ${deadlineMs / 1000} s`;
       lines.push(`FAIL ${name}: not run${why}`);
     }
+  }
+  for (const entry of exceptions) {
+    const { state, rule, reason } = entry;
+    const excused = [...new Set(run.excused.get(entry))];
+    if (excused.length > 0) {
+      lines.push(
+        `EXCUSED ${state}, ${rule}, since ${reason}: ${excused.join(" | ")}`,
+      );
+    } else if (
+      wanted.includes(state) &&
+      todo.get(state) === 0 &&
+      !run.unread.has(state)
+    ) {
+      ok = false;
+      lines.push(
+        `FAIL exception for ${state}, ${rule}: no such fault, so stale`,
+      );
+    }
+  }
+  for (const [where, what] of run.unsure) {
+    const [first] = what;
+    const more = what.size > 1 ? ` | and ${what.size - 1} more` : "";
+    lines.push(`UNSURE ${where}: ${first}${more}`);
+  }
+  for (const [state, [walked, all]] of run.cut) {
+    lines.push(`CUT ${state}: Tab walked ${walked} of ${all} stops`);
+  }
+  for (const { rule, on, reason } of LEFT_OUT) {
+    lines.push(`LEFT OUT ${rule}${on === null ? "" : ` on ${on}`}: ${reason}`);
   }
   const seconds = Math.round((Date.now() - started) / 1000);
   lines.push(
@@ -573,17 +745,24 @@ if (import.meta.main) {
     const { STATES } = await import("../../app/preview/states.ts");
     await buildPreview(dir);
     const readers = await themeReaders();
+    const colours = colourFaults(
+      await readFile(join(APP, "src/tokens.css"), "utf8"),
+      await colourList(),
+    );
     const { ok, lines } = await check({
       dir,
       states: STATES,
       out: values.out,
       only: values.only?.split(","),
       policy: await appPolicy(),
+      exceptions: await exceptionList(),
     });
+    lines.unshift(...colours.map((c) => `FAIL colours: ${c}`));
     for (const path of readers) {
       lines.unshift(`FAIL ${path} reads the theme: load light and dark apart`);
     }
-    if (readers.length > 0) {
+    const passed = ok && readers.length === 0 && colours.length === 0;
+    if (ok && !passed) {
       lines.push("FAILED: see above");
     }
     console.log([...lines, `shots in ${values.out}`].join("\n"));
@@ -594,7 +773,7 @@ if (import.meta.main) {
         `\n### Browser checks\n\n${list}\n`,
       );
     }
-    process.exitCode = ok && readers.length === 0 ? 0 : 1;
+    process.exitCode = passed ? 0 : 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

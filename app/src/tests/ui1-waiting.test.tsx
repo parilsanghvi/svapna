@@ -360,3 +360,50 @@ describe("U1-41 a key (PL3, N1)", () => {
     },
   );
 });
+
+describe("P2.6 P3 the line and the keyboard", () => {
+  const focus = (el: HTMLElement): void => {
+    act(() => {
+      el.focus();
+    });
+  };
+  const tab = async (from: Element): Promise<boolean> => {
+    const goesOn = fireEvent.keyDown(from, { key: "Tab" });
+    await settle();
+    return goesOn;
+  };
+
+  test("T-P2.6-101 Tab goes on from the composer when it came there from the line", async () => {
+    await waiting("ask");
+    const box = composer();
+    focus(must(line()));
+    focus(box);
+    expect(await tab(box)).toBe(true);
+    expect(document.activeElement).toBe(box);
+  });
+
+  test("T-P2.6-101 from anywhere else Tab still reaches the card", async () => {
+    await waiting("ask");
+    const box = composer();
+    focus(chatRow("c1") as HTMLElement);
+    focus(box);
+    expect(await tab(box)).toBe(false);
+    expect(document.activeElement?.closest("[data-ask-live]")).not.toBeNull();
+  });
+
+  test.each(KINDS)(
+    "T-P2.6-102 %s: the line stays while it has the focus, and goes once it hasn't",
+    async (kind) => {
+      await waiting(kind);
+      const at = must(line());
+      focus(at);
+      await move([kind, IN]);
+      expect(shown()).toBe(PL[kind]);
+      expect(document.activeElement).toBe(at);
+      focus(composer());
+      await settle();
+      expect(shown()).toBeNull();
+      expect(document.activeElement).toBe(composer());
+    },
+  );
+});
