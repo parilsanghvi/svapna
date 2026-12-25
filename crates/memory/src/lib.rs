@@ -41,11 +41,12 @@ pub use node::{Author, CodeRef, Evidence, Kind, Link, MAX_FILE, NodeFile, Rel, S
 #[cfg(feature = "test-support")]
 pub use operation::{Seams, Step};
 pub use read::{
-    EntryState, FileEntry, History, HistoryEntry, MAX_HISTORY, MemoryReader, Oddity, Outline, Tree,
-    Unclear, Unexpected,
+    EntryState, FileEntry, History, HistoryEntry, Line, LineCommit, MAX_HISTORY, MemoryReader,
+    Oddity, Outline, Tree, Unclear, Unexpected,
 };
 pub use render::{
-    Header, Lengths, MemoryView, estimate_tokens, render_entries, render_entry, render_open,
+    Conflicts, Header, Lengths, MemoryView, estimate_tokens, render_entries, render_entry,
+    render_open,
 };
 pub use repo::MemoryRepo;
 pub use resolve::{

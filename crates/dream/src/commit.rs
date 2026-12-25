@@ -53,10 +53,22 @@ struct Note<'a> {
 }
 
 impl Run {
+    /// As a night's commit, with a test's own `build` (test-only).
+    /// # Errors
+    /// As for [`Run::commit_night`].
+    #[cfg(feature = "test-support")]
+    pub fn commit(
+        &self,
+        base: CommitId,
+        build: impl FnOnce(&State) -> Result<Night, MemoryError>,
+    ) -> Result<Committed, DreamError> {
+        self.commit_with(base, build)
+    }
+
     /// Makes the run happen as one step: `build` sees the state as it is now, calls no model, and its memory changes count from `base` (C4).
     /// # Errors
     /// Any [`DreamError`] but `Busy` and `NotAllowed`; after every one but `Unapplied` and `Ended` nothing has happened and the run is still open.
-    pub fn commit(
+    pub(crate) fn commit_with(
         &self,
         base: CommitId,
         build: impl FnOnce(&State) -> Result<Night, MemoryError>,

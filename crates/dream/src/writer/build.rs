@@ -49,6 +49,8 @@ pub struct Given<'a> {
     pub without_memory: bool,
     /// Whether the run has written memory already.
     pub earlier: Earlier,
+    /// The files on the bench that a fresh start knows nothing of, and whether each was ever live (D1 SF5).
+    pub before_fresh: &'a BTreeMap<(Scope, NodeId), bool>,
 }
 
 /// What a night becomes.
@@ -129,6 +131,7 @@ pub fn build(
     };
     let events = night.events();
     let mut ready = night.sort_out();
+    night.clear_old(&mut ready);
     order(&mut ready);
     for decision in ready {
         night.apply(decision);
@@ -188,6 +191,44 @@ impl Night<'_> {
             self.settle(decision, fate, &mut ready);
         }
         ready
+    }
+
+    /// Brings back or drops what a fresh start left on the bench (WR11, D1 SF5).
+    fn clear_old(&mut self, ready: &mut Vec<Decision>) {
+        if matches!(self.given.earlier, Earlier::Made(_)) {
+            return;
+        }
+        for ((scope, id), was_live) in self.given.before_fresh {
+            let known = self.ledger.nodes.get(id);
+            let is_known = known.is_some_and(|n| n.approved.is_some() || n.bench.is_some());
+            let Some(node) = self.base.benched(scope, id) else {
+                continue;
+            };
+            if is_known || (!was_live && is_users(node)) {
+                continue;
+            }
+            let (scope, id) = (scope.clone(), id.clone());
+            let op = if *was_live {
+                Op::Unbench { scope, id }
+            } else {
+                let reason = DeleteReason::Dropped;
+                Op::Delete { scope, id, reason }
+            };
+            let decision = Decision {
+                op,
+                made_on: None,
+                matched: BTreeMap::new(),
+                own: Vec::new(),
+                back: Vec::new(),
+                keep: None,
+                refusals: 0,
+            };
+            let fate = match self.given.refused.get(&decision.op.key()) {
+                Some(code) => Fate::Wait(WaitsFor::Refused(code.clone())),
+                None => self.checked(&decision),
+            };
+            self.settle(&decision, fate, ready);
+        }
     }
 
     fn settle(&mut self, decision: &Decision, fate: Fate, ready: &mut Vec<Decision>) {
@@ -444,7 +485,8 @@ impl Night<'_> {
             Op::AddEvidence { items, .. } => {
                 if let Some(node) = draft.live(scope, id) {
                     let node = with_evidence(node, items);
-                    draft.put_live(scope, node);
+                    draft.put_live(scope, node.clone());
+                    touched.extend(near_conflicts(draft, scope, &node)?);
                 } else if let Some(node) = draft.benched(scope, id) {
                     let node = with_evidence(node, items);
                     draft.put_bench(scope, node);
@@ -582,7 +624,10 @@ impl Night<'_> {
                     continue;
                 }
                 let known = self.ledger.nodes.get(&node.id);
-                if known.is_some_and(|node| node.bench.is_some()) {
+                let place = (scope.clone(), node.id.clone());
+                let was_live = self.given.before_fresh.get(&place);
+                let is_cleared = was_live.is_some_and(|was_live| *was_live || !is_users(node));
+                if is_cleared || known.is_some_and(|node| node.bench.is_some()) {
                     continue;
                 }
                 if known.is_some_and(|node| node.approved.is_some()) {
@@ -725,15 +770,22 @@ fn is_kept(node: &NodeFile) -> bool {
     node.pinned || is_users(node)
 }
 
-/// The memories a new live one conflicts with; each shows the new link too, so each must still fit (M2 SZ5).
+/// The memories that a changed live one is in conflict with, whichever of the two holds the link; each shows the other, so each must still fit (M2 SZ5, WK5).
 fn near_conflicts(draft: &Draft, scope: &Scope, node: &NodeFile) -> Result<Vec<Place>, WaitsFor> {
-    let near = |id: &NodeId| {
+    let mut near = draft.linkers(scope, &node.id);
+    near.retain(|(scope, id)| {
+        let from = draft.live(scope, id);
+        from.is_some_and(|from| from.targets(Rel::Conflicts).any(|to| *to == node.id))
+    });
+    near.extend(node.targets(Rel::Conflicts).map(|id| {
         let own = draft.live(scope, id).is_some();
         let near = if own { scope } else { &Scope::User };
-        let fits = draft.fits(near, id, None);
-        fits.then(|| (near.clone(), PathKind::Node, id.clone()))
-    };
-    let places = node.targets(Rel::Conflicts).map(near);
+        (near.clone(), id.clone())
+    }));
+    let places = near.into_iter().map(|(scope, id)| {
+        let fits = draft.fits(&scope, &id, None);
+        fits.then_some((scope, PathKind::Node, id))
+    });
     places.collect::<Option<_>>().ok_or(WaitsFor::TooLong)
 }
 

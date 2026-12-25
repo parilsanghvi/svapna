@@ -1,8 +1,8 @@
 //! The fixed text of a dream's index, and the sizes the writer and the checker share (T-D3-82, 83).
 
 use svapna_memory::{
-    CodeRef, IndexText, Kind, Lengths, MemoryView, NodeFile, Rel, ScopeKind, Source, render_entry,
-    render_open,
+    Author, CodeRef, Conflicts, Format, IndexText, Kind, Lengths, MemoryView, NodeFile, Rel,
+    ScopeKind, Source, render_entry, render_open,
 };
 
 use crate::build::*;
@@ -190,29 +190,53 @@ fn any_node(rng: &mut Rng) -> NodeFile {
     }
 }
 
+/// The same as V2.4 would have it.
+fn older(node: NodeFile) -> NodeFile {
+    NodeFile {
+        format: Format::One,
+        kind: Kind::UserPreference,
+        author: Author::User,
+        evidence: Vec::new(),
+        ..node
+    }
+}
+
 #[test]
 fn t83_the_sizes_are_those_of_the_text() {
     let mut rng = Rng::new(83);
     let ids: Vec<String> = (0..8).map(|n| nth('k', n)).collect();
+    let users = ["v0000000", "v0000001", "v0000002"];
     let mut seen = [0; 4];
+    let mut longer = 0;
     for case in 0..1_000 {
         let mut t = Files::default();
-        for id in &ids {
-            t.add(&format!("PA/nodes/{id}"), any_node(&mut rng));
+        let places = ids.iter().map(|id| format!("PA/nodes/{id}"));
+        for at in places.chain(users.map(|id| format!("user/nodes/{id}"))) {
+            let node = any_node(&mut rng);
+            t.add(&at, if rng.flag() { older(node) } else { node });
         }
         let some = |rng: &mut Rng| -> Vec<&str> {
             let picked = ids[1..].iter().filter(|_| rng.below(6) == 0);
             picked.map(String::as_str).collect()
         };
-        let links = [opens(some(&mut rng)), conflicts(some(&mut rng))].concat();
+        let mut links = [opens(some(&mut rng)), conflicts(some(&mut rng))].concat();
+        let across = users.iter().filter(|_| rng.below(6) == 0);
+        links.extend(conflicts(across.copied()));
         t.edit("PA/nodes/k0000000", |node| node.links.clone_from(&links));
         let node = t.node("PA/nodes/k0000000");
-        let sizes = |rel: Rel| -> usize {
-            let to = links.iter().filter(|link| link.rel == rel);
-            let to = to.map(|link| t.node(&format!("PA/nodes/{}", link.to)));
-            to.map(|node| Lengths::of(&node).entry).sum()
+        let targets = |rel: Rel| {
+            let to = links.iter().filter(move |link| link.rel == rel);
+            to.map(|link| {
+                let id = link.to.as_str();
+                let scope = if id.starts_with('v') { "user" } else { "PA" };
+                t.node(&format!("{scope}/nodes/{id}"))
+            })
         };
-        let (open, against) = (sizes(Rel::Open), sizes(Rel::Conflicts));
+        let opened = targets(Rel::Open).map(|node| Lengths::of(&node).entry);
+        let open: usize = opened.sum();
+        let each = targets(Rel::Conflicts);
+        let each = each.map(|to| Conflicts::between(&node, &to, Lengths::of(&to).entry));
+        let against = each.fold(Conflicts::default(), Conflicts::and);
         let len = Lengths::of(&node);
         assert_eq!(len.entry, render_entry(&node).len(), "case {case}");
         assert_eq!(len.entry, oracle::entry(&node).len(), "case {case}");
@@ -226,7 +250,9 @@ fn t83_the_sizes_are_those_of_the_text() {
             ..node
         };
         assert_eq!(Lengths::of(&bare), len, "case {case}: links change no size");
-        seen[usize::from(open > 0) * 2 + usize::from(against > 0)] += 1;
+        seen[usize::from(open > 0) * 2 + usize::from(!against.is_empty())] += 1;
+        longer += usize::from(text.contains("\nMay conflict with (for this project,"));
     }
+    assert!(longer > 100, "{longer} with the longer heading");
     assert!(seen.iter().all(|count| *count > 20), "{seen:?}");
 }

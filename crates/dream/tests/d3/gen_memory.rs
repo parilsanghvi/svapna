@@ -1,7 +1,7 @@
 //! The generator (GEN): random memory in three scopes, random nights, and what a user does in between.
 
 use svapna_dream::{Bench, BenchState, Decision, Op};
-use svapna_memory::{DeleteReason, Kind, NodeFile, Tombstone};
+use svapna_memory::{Action, DeleteReason, Kind, NodeFile, Tombstone};
 
 use crate::build::*;
 use crate::lab::*;
@@ -385,16 +385,17 @@ pub fn some_night(rng: &mut Rng, mem: &Mem) -> Night {
     night
 }
 
-/// One thing a user does while the night is on.
-fn the_user(rng: &mut Rng, mem: &mut Mem) {
+/// One thing a user does while the night is on, if memory takes it.
+pub fn the_user(rng: &mut Rng, mem: &mut Mem) -> Option<Action> {
     let scope = *rng.pick(&SCOPES);
     let all = live(mem, scope);
     if all.is_empty() {
-        return;
+        return None;
     }
     let id = rng.pick(&all).clone();
     let at = format!("{scope}/nodes/{id}");
-    let next = mem.with(|mem| match rng.below(4) {
+    let act = rng.below(4);
+    let next = mem.with(|mem| match act {
         0 => mem.files.edit(&at, |node| node.pinned = !node.pinned),
         1 => mem.files.edit(&at, |node| {
             node.title.push_str(" mine");
@@ -413,9 +414,12 @@ fn the_user(rng: &mut Rng, mem: &mut Mem) {
             mem.placed(&id);
         }
     });
-    if is_valid(&next) {
-        *mem = next;
+    if next.files == mem.files || !is_valid(&next) {
+        return None;
     }
+    *mem = next;
+    let acts = [Action::Pin, Action::Edit, Action::Delete, Action::Relink];
+    Some(acts[act])
 }
 
 /// The bench state the ledger has for this memory.

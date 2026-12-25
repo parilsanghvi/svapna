@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::build::Files;
+use crate::build::{Files, full};
 
 /// A memory's file, taken apart line by line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +70,14 @@ impl Raw {
 
 /// A file's scope and id.
 pub type Name = (String, String);
+
+/// The name of `PA/pc000004`.
+pub fn raw_name(at: &str) -> Name {
+    let (scope, id) = at.split_once('/').expect("a scope");
+    let folder = full(&format!("{scope}/root")).to_string();
+    let (folder, _) = folder.rsplit_once('/').expect("a folder");
+    (folder.to_owned(), id.to_owned())
+}
 
 /// A tree, by what each file is.
 #[derive(Debug, Default)]

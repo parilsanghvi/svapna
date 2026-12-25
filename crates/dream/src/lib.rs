@@ -38,6 +38,7 @@ pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
     Origin,
 };
+#[cfg(feature = "test-support")]
 pub use commit::{Committed, MemoryChanges, Night};
 pub use error::{DreamError, Reason};
 #[cfg(feature = "test-support")]
@@ -64,8 +65,8 @@ pub use state::{
     Bench, Days, Fresh, Labelled, LedgerState, NodeState, SeenTask, Source, State, Strike,
 };
 pub use writer::{
-    Built, Decision, Decisions, Earlier, Given, Keep, Op, OpKey, OpKind, Seen, Told, WaitsFor,
-    applied, approved_hash, build, kept, seen_in,
+    Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey, OpKind, Seen,
+    Told, WaitsFor, applied, approved_hash, build, kept, seen_in,
 };
 
 use desk::{Desk, Shared};

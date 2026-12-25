@@ -97,6 +97,10 @@ fn t32_the_writer_reaches_nothing() {
     let mut seen = 0;
     for entry in std::fs::read_dir(dir).expect("the writer") {
         let path = entry.expect("a file").path();
+        // The commit of what `build` made; d3_night's `door` watches it.
+        if path.ends_with("commit.rs") {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).expect("utf-8");
         seen += 1;
         for never in [

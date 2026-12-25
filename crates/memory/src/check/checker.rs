@@ -18,7 +18,7 @@ use crate::layout::{MemoryPath, PathKind, Scope};
 use crate::limits;
 use crate::limits::OPEN_OUTPUT_BYTES;
 use crate::node::{CodeRef, NodeFile, Rel};
-use crate::render::{Header, Layer, MemoryView, OpenLen};
+use crate::render::{Conflicts, Header, Layer, MemoryView, OpenLen};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
 use crate::trailers::Action;
@@ -398,12 +398,12 @@ impl<'a> Run<'a> {
         let alone = MemoryView::of(Arc::clone(&user), None);
         let user_folder = self.names.folder(&Scope::User);
         let user_whole = !self.broken.contains(&Scope::User);
-        let mut worst: BTreeMap<&'a MemoryPath, (OpenLen, usize, Option<&ProjectId>)> =
+        let mut worst: BTreeMap<&'a MemoryPath, (OpenLen, Conflicts, Option<&ProjectId>)> =
             BTreeMap::new();
         if user_changed && user_whole {
             for path in user_folder.nodes() {
                 if let Some(header) = self.headers.get(path) {
-                    worst.insert(path, (alone.open_len(header), 0, None));
+                    worst.insert(path, (alone.open_len(header), Conflicts::default(), None));
                 }
             }
             self.check_root(&Scope::User, &alone, limits::USER_ROOT_BYTES);
@@ -416,15 +416,16 @@ impl<'a> Run<'a> {
                 continue;
             }
             let layer = self.layer(scope);
-            for (id, more) in layer.named().filter(|_| user_whole) {
+            for id in layer.named().filter(|_| user_whole) {
                 let path = self.names.folder(&Scope::User).find(PathKind::Node, id);
                 if let Some(path) = path
                     && let Some(header) = self.headers.get(path)
                 {
                     let most = worst
                         .entry(path)
-                        .or_insert_with(|| (alone.open_len(header), 0, None));
-                    if more > most.1 {
+                        .or_insert_with(|| (alone.open_len(header), Conflicts::default(), None));
+                    let more = layer.namers(&header.node);
+                    if more.len() > most.1.len() {
                         (most.1, most.2) = (more, Some(project));
                     }
                 }
@@ -432,7 +433,9 @@ impl<'a> Run<'a> {
             let view = MemoryView::of(Arc::clone(&user), Some(layer));
             for path in self.names.folder(scope).nodes() {
                 if let Some(header) = self.headers.get(path) {
-                    let actual = view.open_len(header).with_more_conflicts(0);
+                    let actual = view
+                        .open_len(header)
+                        .with_more_conflicts(Conflicts::default());
                     self.found.add_open_output(path, Some(project), actual);
                 }
             }

@@ -1,10 +1,10 @@
-//! Whether a dream run's commit is on svapna's own line (V2.5 D1 MA3).
+//! Svapna's own line of commits: whether a dream run's is on it, and what came after another (V2.5 D1 MA3, D3 WR6).
 
 use std::fmt;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use svapna_store::RunId;
 use svapna_store::git::modes::GitError;
@@ -52,7 +52,65 @@ impl fmt::Display for Unclear {
 
 impl std::error::Error for Unclear {}
 
+/// One commit of svapna's own line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineCommit {
+    /// The commit.
+    pub id: CommitId,
+    /// The one before it on the line; for an accepted outside change, the one that change started from.
+    pub before: Option<CommitId>,
+    /// When it was made.
+    pub time: Option<SystemTime>,
+    /// What its message says.
+    pub trailers: Trailers,
+}
+
+/// The commits after another one.
+#[derive(Debug)]
+pub struct Line {
+    /// Newest first.
+    pub commits: Vec<LineCommit>,
+    /// Why the line can't be followed any further, when a commit on it isn't one svapna writes.
+    pub odd: Option<Unclear>,
+}
+
 impl MemoryReader {
+    /// svapna's commits from `head` back to `base`, without `base`; to the first one when `base` isn't on the line, as after memory was started fresh.
+    /// # Errors
+    /// [`MemoryError`], when a read failed that may work later.
+    pub fn commits_since(
+        &self,
+        base: CommitId,
+        head: CommitId,
+        deadline: Instant,
+    ) -> Result<Line, MemoryError> {
+        self.ready(deadline)?;
+        self.under_shared(deadline, |hold| {
+            let mut line = Line {
+                commits: Vec::new(),
+                odd: None,
+            };
+            let mut next = Some(head);
+            while let Some(id) = next.filter(|id| *id != base) {
+                match self.on_line(id, hold, deadline) {
+                    Ok(commit) => {
+                        next = commit.before;
+                        line.commits.push(commit);
+                    }
+                    Err(Unclear::NotNow(MemoryError::Git(GitError::NeedsExclusive))) => {
+                        return Ok(None);
+                    }
+                    Err(Unclear::NotNow(error)) => return Err(error),
+                    Err(odd) => {
+                        line.odd = Some(odd);
+                        break;
+                    }
+                }
+            }
+            Ok(Some(line))
+        })
+    }
+
     /// The commit that `run` made on `base`, looked for from the trusted commit back to `base`, past every acknowledged outside range (X6); `None` when it isn't there.
     /// # Errors
     /// [`Unclear`].
@@ -81,23 +139,34 @@ impl MemoryReader {
     ) -> Result<Option<CommitId>, Unclear> {
         let mut next = Some(self.state.trusted()?.ok_or(Unclear::NoTrusted)?);
         while let Some(id) = next.filter(|id| *id != base) {
-            let commit = self.line_commit(id, hold, deadline)?;
-            if commit.parents.len() > 1 {
-                return Err(Unclear::Merge(id));
-            }
-            let trailers = Trailers::parse(&commit.message).ok_or(Unclear::Unparsed(id))?;
-            let parent = commit.parents.first().copied();
-            if trailers.dream_run.as_ref() == Some(run) && parent == Some(base) {
+            let commit = self.on_line(id, hold, deadline)?;
+            if commit.trailers.dream_run.as_ref() == Some(run) && commit.before == Some(base) {
                 return Ok(Some(id));
             }
-            next = if trailers.action == Action::Acknowledge {
-                trailers.outside_from
-            } else {
-                parent
-            };
+            next = commit.before;
         }
         Ok(None)
     }
+
+    fn on_line(&self, id: CommitId, hold: &Hold, deadline: Instant) -> Result<LineCommit, Unclear> {
+        let commit = self.line_commit(id, hold, deadline)?;
+        if commit.parents.len() > 1 {
+            return Err(Unclear::Merge(id));
+        }
+        let trailers = Trailers::parse(&commit.message).ok_or(Unclear::Unparsed(id))?;
+        let before = if trailers.action == Action::Acknowledge {
+            trailers.outside_from
+        } else {
+            commit.parents.first().copied()
+        };
+        Ok(LineCommit {
+            id,
+            before,
+            time: commit.time,
+            trailers,
+        })
+    }
+
     /// One commit of the line; git calls a commit in a locked file missing, so it is broken only when no such file is in the way and a second read fails too.
     fn line_commit(&self, id: CommitId, hold: &Hold, deadline: Instant) -> Result<Commit, Unclear> {
         let read = || {

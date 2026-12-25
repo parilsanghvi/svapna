@@ -112,7 +112,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 - **WR8 On hold or unavailable:** the run stops, keeps its folder and goes on after the user has answered (S7).
 - **WR9 Secrets.** The list is M4 SL's. If it can't be built, nothing is written tonight.
 - **WR10 Events.** Every operation carries its ledger events: `scoreSet` 50 at promotion, `bench` with its day, `source` lines. They are in the same `result.json`, so memory and ledger never disagree for longer than a restart.
-- **WR11 The bench without its ledger line.** A file in `bench/` whose approval hash (D5) is in the ledger but whose bench state isn't starts its probation again that day. A bench file with no approval hash and no bench state came from outside. It is named in the note and never promoted. After a fresh start (D1 SF5) those from before it are cleared instead.
+- **WR11 The bench without its ledger line.** A file in `bench/` whose approval hash (D5) is in the ledger but whose bench state isn't starts its probation again that day. A bench file with no approval hash and no bench state came from outside. It is named in the note and never promoted. After a fresh start (D1 SF5) one from before it that was live once comes back, and any other is deleted, unless the user wrote or edited it.
 - **WR12 Nothing paid for is lost.** An operation that isn't applied tonight goes back to its candidate with its decision, inside the same `result.json`. The next night applies it with no model call. Three exceptions: a decision left out because a matched memory changed goes back without its verdict, so what the user rejected can't come back unasked, and evidence for a memory whose text the user changed goes back to be grouped again; D7's operations aren't kept, since D7 finds them again; and evidence for a live memory is kept in the scope's candidates under the memory's id.
 - **WR13 Already there.** When this run has written memory already, it never does so again: the operations its commit applied get their events, and the rest waits. When it has not, a result that is already there is the user's doing, and the operation is left out with its events. When nobody can tell, a result that is there counts as this run's, but a promotion of a memory that has a score doesn't. An operation on a memory that has a tombstone now is left out for good. Events about a memory that isn't there are ignored. D1's recovery rests on this.
 
@@ -133,7 +133,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 ## Interfaces (I)
 
 - In `svapna-memory`: format 2, CK1 to CK9, `CheckHook::check` with one more input (the action).
-- In `svapna-dream`: `Op`, `Decisions`, `build`, `commit_night(run, decisions)`.
+- In `svapna-dream`: `Op`, `Decisions`, `build`, `commit_night(run, decisions, lent)`, the only public call that changes memory. `lent` is what the daemon gives a night: the values no memory may hold, the lookup of code references, and the note's text.
 - **Diagnostics:** counts per operation, rounds, and the names of refusals. Never a title or a text.
 
 ## Acceptance checks

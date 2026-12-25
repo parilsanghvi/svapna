@@ -5,6 +5,7 @@ use svapna_dream::{Decision, Item, ItemStore, Keep, Op, kept};
 use svapna_memory::{Kind, NodeFile, RefResult, Source};
 
 use crate::build::*;
+use crate::gold::CH2;
 use crate::lab::*;
 use crate::mem::NONE;
 

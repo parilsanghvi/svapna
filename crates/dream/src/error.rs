@@ -79,6 +79,8 @@ pub enum DreamError {
     },
     /// Memory refused.
     Memory(MemoryError),
+    /// The values no memory may hold aren't known now, so nothing was written (D3 WR9).
+    SecretsUnavailable,
     /// Not in this state (SF1).
     NotAllowed,
     /// A file could not be read or written.
@@ -168,6 +170,9 @@ impl fmt::Display for DreamError {
             Self::InvalidChange { detail } => write!(f, "not a change svapna makes: {detail}"),
             Self::TooLarge { path } => write!(f, "{} would be too large", path.display()),
             Self::Memory(error) => error.fmt(f),
+            Self::SecretsUnavailable => {
+                f.write_str("the values no memory may hold can't be read now")
+            }
             Self::NotAllowed => f.write_str("not in this state"),
             Self::Io { path } => write!(f, "{} can't be read or written", path.display()),
         }

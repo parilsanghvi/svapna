@@ -126,6 +126,7 @@ fn t182_what_the_reader_offers() {
         "history",
         "history_goes_on",
         "find_run",
+        "commits_since",
         "new_id",
         "read_live",
         "check_live",

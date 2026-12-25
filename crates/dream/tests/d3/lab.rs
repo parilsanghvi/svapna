@@ -20,7 +20,7 @@ use crate::mem::{dreamt, heading, mem_d};
 use crate::must;
 use crate::nodes::{id, sha256, stamp};
 
-pub use crate::gold::{CH1, CH2, TK1};
+pub use crate::gold::{CH1, TK1};
 
 /// The clock's time tonight, and its day.
 pub const NIGHT: &str = "2026-12-22T22:00:00Z";
@@ -206,6 +206,7 @@ impl Mem {
             refused: BTreeMap::new(),
             without_memory: false,
             earlier: Earlier::None,
+            before_fresh: BTreeMap::new(),
         }
     }
 
@@ -550,6 +551,8 @@ pub struct Night {
     pub refused: BTreeMap<OpKey, String>,
     pub without_memory: bool,
     pub earlier: Earlier,
+    /// The bench from before a fresh start, and what of it was ever live.
+    pub before_fresh: BTreeMap<(Scope, NodeId), bool>,
 }
 
 /// What a night became, and memory after it.
@@ -597,6 +600,7 @@ impl Night {
             refused: &self.refused,
             without_memory: self.without_memory,
             earlier: self.earlier.clone(),
+            before_fresh: &self.before_fresh,
         };
         let made = |decisions: &Decisions| {
             build(&self.mem.state, &view, decisions, &given).expect("a night")
