@@ -3,4 +3,4 @@
 /**
  * Why a finished task's changes were held in the clone (P2.8 H1, B2, Q1).
  */
-export type BringBackHeldReason = "changedSince" | "addedExists" | "link" | "unsupportedChange" | "riskyPath" | "checkoutNotReady" | "applyFailed" | "interrupted" | "earlierNotBroughtBack" | "clash" | "pathConflict";
+export type BringBackHeldReason = "changedSince" | "addedExists" | "link" | "unsupportedChange" | "riskyPath" | "checkoutNotReady" | "applyFailed" | "interrupted" | "earlierNotBroughtBack" | "clash" | "pathConflict" | "otherBranch";

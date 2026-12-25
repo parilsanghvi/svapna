@@ -1931,8 +1931,56 @@ hr.task-start {
   margin: var(--space-0-5) 0;
 }
 
-.task-bring-back {
+.task-bring-back,
+.catch-up,
+.picked-up,
+.ws-line code {
   overflow-wrap: anywhere;
+}
+
+.catch-up p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.catch-up code {
+  font-family: var(--font-mono);
+}
+
+.catch-up .actions {
+  margin-top: var(--space-2);
+}
+
+:is(.catch-up, .task-bring-back) .actions .help {
+  align-self: center;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.actions .wraps {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+
+.picked-files {
+  padding-left: 1.25rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.picked-files .link {
+  padding: 0;
+  font-size: inherit;
+}
+
+.picked-files p {
+  margin: var(--space-1) 0;
+}
+
+.picked-files .task-files {
+  padding-left: 0;
 }
 
 .clash > p:first-child {

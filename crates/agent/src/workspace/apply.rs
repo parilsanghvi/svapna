@@ -151,6 +151,8 @@ pub(crate) struct Hold {
     pub(crate) clash: Option<Clashes>,
     /// For `otherBranch`: where the folder is, and the chat's branch (catch-up B5).
     pub(crate) branches: Option<Box<(BranchAt, BranchAt)>>,
+    /// For `otherBranch`: the folder's repo has no such chat's branch any more.
+    pub(crate) branch_gone: bool,
 }
 
 /// The files to choose a version of (#304 C2).
@@ -168,29 +170,33 @@ pub(super) fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
         detail: None,
         clash: None,
         branches: None,
+        branch_gone: false,
     }
 }
 
 /// The hold for work of another branch than the folder's (catch-up B5).
-fn hold_other_branch(folder: BranchAt, chat: &ChatBranch) -> Hold {
+fn hold_other_branch(git: &Git, top: &Path, folder: BranchAt, chat: &ChatBranch) -> Hold {
     Hold {
         branches: Some(Box::new((folder, chat.at.clone()))),
+        branch_gone: chat.is_gone(git, top).unwrap_or(false),
         ..hold(BringBackHeldReason::OtherBranch, Vec::new())
     }
 }
 
 /// Where the folder is, or the hold when that isn't the chat's branch or can't be told (catch-up B5).
 pub(super) fn on_branch(git: &Git, top: &Path, chat: &ChatBranch) -> Result<BranchAt, Hold> {
-    if_on_branch(branch::read(git, top), chat)
+    if_on_branch(git, top, branch::read(git, top), chat)
 }
 
 fn if_on_branch(
+    git: &Git,
+    top: &Path,
     place: Result<Option<BranchAt>, GitFail>,
     chat: &ChatBranch,
 ) -> Result<BranchAt, Hold> {
     match place {
         Ok(Some(folder)) if chat.is(&folder) => Ok(folder),
-        Ok(Some(folder)) => Err(hold_other_branch(folder, chat)),
+        Ok(Some(folder)) => Err(hold_other_branch(git, top, folder, chat)),
         Ok(None) => Err(hold_not_ready("git couldn't say which branch it is on")),
         Err(_) => Err(hold_not_local()),
     }
@@ -565,7 +571,7 @@ pub(crate) fn check(
             return Ok(Err(hold_not_ready(problem.detail)));
         }
     };
-    let folder = match if_on_branch(branch::read_or(&op.git, &info), chat) {
+    let folder = match if_on_branch(&op.git, top, branch::read_or(&op.git, &info), chat) {
         Ok(folder) => folder,
         Err(hold) => return Ok(Err(hold)),
     };

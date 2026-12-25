@@ -32,7 +32,9 @@ import {
   refusedCopy,
   taskTitle,
 } from "../model/copy";
+import { heldAwayParts } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
+import { MoveChat, Words, useOnOwnBranch } from "./CatchUp";
 import { folderName } from "./Chrome";
 import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
@@ -142,7 +144,8 @@ export function TaskEnd(props: TaskEndProps) {
     covered ||
     row.bringBack?.state === "held" ||
     row.bringBack?.state === "clash" ||
-    row.bringBack?.state === "clashBelow";
+    row.bringBack?.state === "clashBelow" ||
+    row.bringBack?.state === "otherBranch";
   const quiet =
     isSettled(row, covered) &&
     !waits &&
@@ -243,7 +246,7 @@ function QuietEnd({
               kept={false}
               store={store}
               chatId={chatId}
-              taskId={row.taskId}
+              row={row}
               pressed={pressed}
             />
           )}
@@ -288,7 +291,7 @@ function FullEnd({
       TASK_COPY.noChecks
     );
   return (
-    <div className="row task-divider">
+    <div className="row task-divider" data-row={row.id} tabIndex={-1}>
       <RowTime at={row.at} />
       <h2 className="task-title">
         {isSettled(row, covered) && (
@@ -341,7 +344,7 @@ function FullEnd({
           kept={row.kept}
           store={store}
           chatId={chatId}
-          taskId={row.taskId}
+          row={row}
           pressed={pressed}
         />
       )}
@@ -397,14 +400,14 @@ function BringBack({
   kept,
   store,
   chatId,
-  taskId,
+  row,
   pressed,
 }: {
   line: BringBackLine;
   kept: boolean;
   store: AppStore;
   chatId: string;
-  taskId: string;
+  row: TaskEndRow;
   pressed: RefObject<boolean>;
 }) {
   const folder = useAppState(
@@ -420,7 +423,26 @@ function BringBack({
       pressed.current = false;
     }
   }, [refused, error, pressed]);
-  const line: BringBackLine = kept ? { state: "notBrought" } : shown;
+  const moved = useAppState(store, (s) => s.views[chatId]?.moveSpot === null);
+  const onOwn = useOnOwnBranch(store, chatId);
+  const { taskId } = row;
+  if (!kept && shown.state === "otherBranch" && !moved && !onOwn) {
+    return (
+      <div className="task-bring-back held">
+        <p>
+          <Words
+            parts={heldAwayParts(shown, folder, row.closedAs === "abandoned")}
+          />
+        </p>
+        <MoveChat row={row.id} store={store} chatId={chatId} />
+      </div>
+    );
+  }
+  const line: Exclude<BringBackLine, { state: "otherBranch" }> = kept
+    ? { state: "notBrought" }
+    : shown.state === "otherBranch"
+      ? { state: "notBroughtYet" }
+      : shown;
   if (line.state === "brought") {
     return <Brought line={line} folder={folder} />;
   }
@@ -497,6 +519,9 @@ function BringBack({
           {BRING_BACK_COPY.bringBackNow}
         </Button>
       </div>
+      {!kept && shown.state === "otherBranch" && (
+        <MoveChat row={row.id} store={store} chatId={chatId} />
+      )}
       {refusal !== null && <p role="status">{refusal}</p>}
       {line.state === "held" &&
         !(refusal !== null && manualHidden(line.reason)) && (

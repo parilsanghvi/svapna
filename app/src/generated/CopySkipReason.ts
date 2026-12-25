@@ -3,4 +3,4 @@
 /**
  * Why copy-in or the ignored copy left an entry out (P2.2 C2, C3, Y3, Y5; O2 I4, I6, I9, I10).
  */
-export type CopySkipReason = "secret" | "link" | "hardLink" | "nestedRepo" | "submodule" | "locked" | "onlineOnly" | "sizeCap" | "countCap" | "notIgnored" | "copyStopped" | "ioError";
+export type CopySkipReason = "secret" | "link" | "hardLink" | "nestedRepo" | "submodule" | "locked" | "onlineOnly" | "sizeCap" | "countCap" | "notIgnored" | "copyStopped" | "ioError" | "copiedItem";

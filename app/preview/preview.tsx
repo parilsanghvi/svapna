@@ -21,6 +21,12 @@ import type {
 } from "../src/relay/types";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
+import {
+  FOLDER_PATH,
+  FOLDER_PATH_LONG,
+  folderEvents,
+  folderWorkspace,
+} from "./folder";
 import { soon, tellWhenReady } from "./ready";
 import { STATES } from "./states";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
@@ -72,6 +78,10 @@ const longText = ["long", "long-text"].includes(scenario);
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
 const manyChats = scenario === "many-chats";
+const inFolder = scenario.startsWith("folder-");
+const openInFolder = ["folder-picked", "folder-away", "folder-cannot"].includes(
+  scenario,
+);
 // UI-3 U3-90: one word of 300 characters, for each place a long word can stand.
 const LONG_WORD = "unbroken".repeat(38).slice(0, 300);
 const LONG_COMMAND = Array.from(
@@ -137,7 +147,13 @@ const chats: ChatInfo[] = isMemory(scenario)
       : [
           info(
             "c1",
-            longPath ? LONG_PATH : "E:\\svapna",
+            longPath
+              ? LONG_PATH
+              : scenario === "folder-long"
+                ? FOLDER_PATH_LONG
+                : inFolder
+                  ? FOLDER_PATH
+                  : "E:\\svapna",
             busy ? "running" : "idle",
             "2026-12-06T17:40:00Z",
             {
@@ -147,6 +163,7 @@ const chats: ChatInfo[] = isMemory(scenario)
               openTask:
                 !scenario.startsWith("review") &&
                 !scenario.startsWith("clash-") &&
+                (!inFolder || openInFolder) &&
                 scenario !== "new-ready",
               pendingReviewId: reviews ? "r1" : null,
               pendingGateCardId: gateCardWaits ? "card1" : null,
@@ -1219,6 +1236,9 @@ function clashEvents(): ChatEvent[] {
 }
 
 function events(): ChatEvent[] {
+  if (inFolder) {
+    return folderEvents(scenario);
+  }
   if (scenario.startsWith("clash-")) {
     return clashEvents();
   }
@@ -1900,6 +1920,7 @@ class MockRelay implements Relay {
                 : null,
           },
           ...installWorkspace(),
+          ...(inFolder ? folderWorkspace(scenario) : {}),
         }),
         ...list.slice(afterSeq).map((event, i) =>
           note("chat.event", {

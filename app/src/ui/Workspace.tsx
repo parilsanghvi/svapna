@@ -17,7 +17,9 @@ import {
   reportCopy,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
+import { placeParts, samePlace } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
+import { Words } from "./CatchUp";
 import { announce } from "./Live";
 import { Button } from "./parts/Button";
 
@@ -213,6 +215,8 @@ function Details({
   const path = w.path ?? null;
   const branch = w.branch ?? null;
   const skipped = w.report?.skipped ?? [];
+  const first = w.baseCommit?.slice(0, 7) ?? null;
+  const report = copiedAtStart(w);
   const fetch =
     path !== null && branch !== null
       ? `git fetch ${quote(path)} ${quote(branch)}`
@@ -235,6 +239,16 @@ function Details({
             <Escaped text={path} />
           </code>
           <CopyButton text={path} />
+        </div>
+      )}
+      {first !== null && (
+        <div className="ws-field">
+          {WORKSPACE_COPY.firstCommit}: <code>{first}</code>
+        </div>
+      )}
+      {report !== null && (
+        <div className="ws-field">
+          {WORKSPACE_COPY.copiedAtStart}: {report}
         </div>
       )}
       {skipped.length > 0 && (
@@ -270,6 +284,58 @@ function Details({
   );
 }
 
+function copiedAtStart(w: ChatWorkspaceParams): string | null {
+  return w.report == null
+    ? null
+    : reportCopy(w.report.copied, w.report.deleted, w.report.bytes);
+}
+
+// Catch-up A6: the chat's branch, the folder's while it is another one, and the first commit only while it says where the copy is.
+function CopyWords({
+  w,
+  pickedUp,
+  justMoved,
+}: {
+  w: ChatWorkspaceParams;
+  pickedUp: boolean;
+  justMoved: boolean;
+}) {
+  const own = w.chatBranch ?? null;
+  const folder = w.folderBranch ?? null;
+  if (own !== null && justMoved) {
+    return <Words parts={[WORKSPACE_COPY.onBranch, ...placeParts(own)]} />;
+  }
+  const start = {
+    branch: w.sourceBranch ?? null,
+    headCommit: w.baseCommit ?? null,
+  };
+  const at = own ?? start;
+  const away = own !== null && folder !== null && !samePlace(own, folder);
+  const short = start.headCommit?.slice(0, 7) ?? null;
+  const first = !away && !pickedUp && short !== null && samePlace(at, start);
+  const from =
+    at.branch !== null || (own !== null && !first) ? placeParts(at) : null;
+  const report = away || pickedUp ? null : copiedAtStart(w);
+  return (
+    <>
+      {"Working on a private copy"}
+      {from !== null && <Words parts={[" from ", ...from]} />}
+      {away && (
+        <Words
+          parts={[WORKSPACE_COPY.yourFolder, ...placeParts(folder), ")"]}
+        />
+      )}
+      {first && (
+        <>
+          {" at "}
+          <code>{short}</code>
+        </>
+      )}
+      {report !== null && ` · ${report}`}
+    </>
+  );
+}
+
 export function WorkspaceLine({
   store,
   chatId,
@@ -286,6 +352,14 @@ export function WorkspaceLine({
   const commits = useAppState(
     store,
     (s) => s.views[chatId]?.taskCommits ?? EMPTY,
+  );
+  const pickedUp = useAppState(
+    store,
+    (s) => s.views[chatId]?.pickedUp ?? false,
+  );
+  const justMoved = useAppState(
+    store,
+    (s) => s.views[chatId]?.justMoved ?? false,
   );
   const state = w?.state ?? listed;
   const toggle = (className: string) => (
@@ -329,33 +403,10 @@ export function WorkspaceLine({
   if (w?.kind !== "clone") {
     return null;
   }
-  const short =
-    w.baseCommit === undefined || w.baseCommit === null
-      ? null
-      : w.baseCommit.slice(0, 7);
-  const report =
-    w.report === undefined || w.report === null
-      ? null
-      : reportCopy(w.report.copied, w.report.deleted, w.report.bytes);
   return (
     <div className={open ? "ws-line copy-line open" : "ws-line copy-line"}>
       <span>
-        {"Working on a private copy"}
-        {w.sourceBranch !== undefined && w.sourceBranch !== null && (
-          <>
-            {" from "}
-            <code>
-              <Escaped text={w.sourceBranch} />
-            </code>
-          </>
-        )}
-        {short !== null && (
-          <>
-            {" at "}
-            <code>{short}</code>
-          </>
-        )}
-        {report !== null && ` · ${report}`}
+        <CopyWords w={w} pickedUp={pickedUp} justMoved={justMoved} />
       </span>{" "}
       {toggle("ws-toggle")}
       {w.install != null && <InstallOutcome r={w.install} readOnly={false} />}
