@@ -139,7 +139,7 @@ fn a_stored_chat_reads_like_a_plain_one() {
 
 // T-D4-59
 
-const WORDS: [&str; 34] = [
+const WORDS: [&str; 44] = [
     "never",
     "always",
     "push",
@@ -164,6 +164,16 @@ const WORDS: [&str; 34] = [
     "ready.",
     "make x",
     "`make x`",
+    "`a?.b`",
+    "``a?.b``",
+    "`",
+    "https://a.b/c?d",
+    "https://a.b/c?",
+    "(https://a.b/c?)",
+    "\n```\n",
+    "\n````\n",
+    "\n~~~\n",
+    "\n```cd.e```",
     "make x --fast",
     "just ci",
     "unlock",
@@ -581,7 +591,10 @@ fn sound(rng: &mut Rng, at: usize) -> (usize, usize) {
         let want = n < 20 && is_supported && is_line && may;
         if want && own.is_none() {
             // Only an equal one before it may take its place.
-            let mut alone = case.one(given.clone()).expect("kept by itself");
+            let alone = case.one(given.clone());
+            let mut alone = alone.unwrap_or_else(|reason| {
+                panic!("{at}: {reason:?}: {given}\n{:?}", case.script.turns)
+            });
             let is_equal = checked.observations.iter().any(|one| {
                 alone.id.clone_from(&one.id);
                 alone == *one

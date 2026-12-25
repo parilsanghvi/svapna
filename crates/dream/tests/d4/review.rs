@@ -1,4 +1,4 @@
-//! The rules N1 to N5 of the second review: a bare yes, hidden values, whose task a citation is about, and what is counted (T-D4-66 to 69).
+//! The rules N1 to N5 of the second review: a bare yes, hidden values, whose task a citation is about, and what is counted (T-D4-66 to 69), and what isn't a question (T-D4-71).
 
 use std::collections::BTreeMap;
 
@@ -381,37 +381,23 @@ fn short(case: &Case) -> Value {
 
 #[test]
 fn t69_why_a_short_message_was_a_reply() {
-    let in_code = json!({ "inCode": 1 });
+    let none = json!({});
+    let earlier = json!({ "askedEarlier": 1 });
     let rows = [
-        ("Shall I go on?", json!({})),
-        ("Shall I go on\u{FF1F}", json!({})),
-        ("I changed it.", json!({})),
-        ("I changed this:\n\n```\nlet a = b?;\n```", in_code.clone()),
-        ("I changed this:\n\n~~~\nlet a = b?;\n~~~", in_code.clone()),
-        (
-            "I changed this:\n```\nlet a = b?;\n```\nAll fine?",
-            json!({}),
-        ),
-        ("I changed `a?.b` in there.", in_code.clone()),
-        ("I changed `a?.b` in there, all fine?", json!({})),
-        (AU, in_code.clone()),
-        ("See https://example.com/a?b=1 for it, all fine?", json!({})),
-        ("The ` sign is gone. Shall I go on?", json!({})),
-        ("I changed `a.b` and the ` sign. Go on?", json!({})),
-        (AE, json!({ "askedEarlier": 1 })),
-        (
-            "I changed `a?.b` in there.\n\nAll done.",
-            json!({ "inCode": 1, "askedEarlier": 1 }),
-        ),
+        ("Shall I go on?", &none),
+        ("I changed it.", &none),
+        ("I changed `a?.b` in there.", &none),
+        ("I changed `a?.b` in there.\n\nAll done.", &none),
+        (AU, &none),
+        ("All done.\n\nI changed `a?.b` in there, all fine?", &none),
+        (AE, &earlier),
+        ("Shall I go on?\n\nI changed `a?.b` in there.", &earlier),
+        ("Shall I go on?\n\n```\nlet a = b?;\n```", &earlier),
     ];
     for (agent, want) in rows {
-        let case = Case::from(
-            Script::new()
-                .typed("Go.")
-                .agent(agent)
-                .typed("use pnpm here"),
-        );
-        assert_eq!(short(&case), want, "{agent}");
+        let script = Script::new().typed("Go.").agent(agent);
+        let case = Case::from(script.typed("use pnpm here"));
+        assert_eq!(short(&case), *want, "{agent}");
     }
 }
 
@@ -427,15 +413,15 @@ fn t69_only_the_rule_of_eight_words_is_counted() {
         ("No thanks.", true),
         ("> use pnpm here", false),
     ] {
-        let case = Case::from(Script::new().typed("Go.").agent(AU).typed(typed));
+        let case = Case::from(Script::new().typed("Go.").agent(AE).typed(typed));
         let want = if want {
-            json!({ "inCode": 1 })
+            json!({ "askedEarlier": 1 })
         } else {
             json!({})
         };
         assert_eq!(short(&case), want, "{typed}");
     }
-    let pasted = Case::from(Script::new().typed("Go.").agent(AU).pasted("use pnpm here"));
+    let pasted = Case::from(Script::new().typed("Go.").agent(AE).pasted("use pnpm here"));
     assert_eq!(short(&pasted), json!({}), "nothing was typed");
 }
 
@@ -449,14 +435,17 @@ fn t69_the_agents_text_in_an_earlier_task_and_in_other_parts() {
         .close()
         .typed("use tabs here")
         .typed("and never spaces")
-        .agent(AU)
+        .agent(AE)
         .typed("use this list");
     let counted = |part| short(&Case::from(script.clone()).part(part));
     let earlier = json!({ "earlierTask": 2 });
-    assert_eq!(counted(1..=8), json!({ "inCode": 1, "earlierTask": 2 }));
+    assert_eq!(
+        counted(1..=8),
+        json!({ "askedEarlier": 1, "earlierTask": 2 })
+    );
     assert_eq!(counted(1..=4), json!({}));
     assert_eq!(counted(5..=6), earlier, "asked in the part before");
-    assert_eq!(counted(7..=8), json!({ "inCode": 1 }));
+    assert_eq!(counted(7..=8), json!({ "askedEarlier": 1 }));
 }
 
 #[test]
@@ -482,4 +471,111 @@ fn t69_other_quotation_marks() {
     let dash = Case::from(Script::new().typed("Use tabs \u{2013} never spaces."));
     let got = dash.one(wish(&[("m1", "Use tabs - never spaces.")]));
     assert_eq!(got, Err(Reason::NotFound), "only quotation marks");
+}
+
+// T-D4-71
+
+/// What three typed words are after this text of the agent, and the question kept with them.
+fn answers(agent: &str) -> (Origin, String) {
+    let (origin, question) = heard(Some(agent), "use pnpm here");
+    (origin, question.expect("a short message keeps it"))
+}
+
+#[test]
+fn t71_a_question_mark_in_code_or_a_link_asks_nothing() {
+    for agent in [
+        "I changed `a?.b` in there.",
+        "I changed `a?.b` and `c?.d` in there.",
+        AU,
+        "The list is [here](https://example.com/a?b=1).",
+        "```\nlet a = b?;\n```",
+        "```rust\nlet a = b?;\n```",
+        "  ~~~\nlet a = b?;\n  ~~~",
+        "I changed `a\u{FF1F}b` in there.",
+    ] {
+        assert_eq!(answers(agent), (Typed, agent.to_owned()), "{agent}");
+        assert_eq!(heard(Some(agent), "yes, use pnpm").0, Reply, "{agent}");
+    }
+    for (agent, last) in [
+        ("I changed `a?.b` in there.\n\nAll done.", "All done."),
+        ("```\nlet a = b?;\n\nlet c = d?;\n```", "let c = d?;\n```"),
+    ] {
+        assert_eq!(answers(agent), (Typed, last.to_owned()), "{agent}");
+    }
+}
+
+#[test]
+fn t71_a_real_question_beside_code_or_a_link() {
+    for agent in [
+        "I changed `a?.b` in there. All fine?",
+        "All fine? I changed `a?.b` in there.",
+        "See https://example.com/a?b=1 for it, all fine?",
+        "```\nlet a = b?;\n```\nAll fine?",
+        "All fine\u{FF1F} I changed `a?.b` in there.",
+        "The ` sign is gone. Shall I go on?",
+        "I changed `a.b` and the ` sign. Go on?",
+        "Shall I use `a.b`?",
+    ] {
+        assert_eq!(answers(agent), (Reply, agent.to_owned()), "{agent}");
+    }
+}
+
+#[test]
+fn t71_the_question_kept_is_the_real_one() {
+    let ask = "Shall I go on?";
+    for later in [
+        "I changed `a?.b` in there.",
+        AU,
+        "```\nlet a = b?;\n```",
+        "```\nlet a = b?;\n\nlet c = d?;\n```\n\nAll done.",
+    ] {
+        for end in ["\n", "\r\n"] {
+            let agent = format!("I read it.\n\n{ask}\n\n{later}").replace('\n', end);
+            assert_eq!(answers(&agent), (Reply, ask.to_owned()), "{agent}");
+        }
+    }
+    let agent = format!("```\nlet a = b?;\n```\n\n{ask}\n\nOr `a?.b`.");
+    assert_eq!(answers(&agent), (Reply, ask.to_owned()));
+}
+
+#[test]
+fn t71_code_in_two_backticks() {
+    let agent = "I changed ``a?.b`` in there.";
+    assert_eq!(answers(agent).0, Typed);
+}
+
+#[test]
+fn t71_where_a_fence_ends() {
+    for (open, inner) in [("````", "```"), ("~~~", "```"), ("```", "~~~")] {
+        let agent = format!("{open}\n{inner}\nlet a = b?;\n{inner}\n{open}");
+        assert_eq!(answers(&agent).0, Typed, "{agent}");
+    }
+    let more = "```\n``` is not the end\nlet a = b?;\n```";
+    assert_eq!(answers(more).0, Typed);
+    for (open, close) in [("```", "````"), ("~~~ `a`", "~~~")] {
+        let agent = format!("{open}\nlet a = b?;\n{close}\n\nShall I go on?");
+        let want = (Reply, "Shall I go on?".to_owned());
+        assert_eq!(answers(&agent), want, "{agent}");
+    }
+}
+
+#[test]
+fn t71_a_line_that_starts_with_code_in_three_backticks() {
+    let agent = "```a.b``` is changed.\n\nShall I go on?";
+    assert_eq!(answers(agent), (Reply, "Shall I go on?".to_owned()));
+}
+
+#[test]
+fn t71_a_question_that_ends_with_a_link() {
+    for agent in [
+        "Shall I use https://example.com/list?",
+        "(Shall I use https://example.com/list?)",
+        "Shall I use **https://example.com/list?** It is new.",
+        "Shall I use [the list](https://example.com/a?b=1)?",
+        "Shall I use https://example.com/list\u{FF1F}",
+    ] {
+        assert_eq!(answers(agent), (Reply, agent.to_owned()), "{agent}");
+    }
+    let marks = "I used (https://example.com/a?b=1).";
+    assert_eq!(answers(marks).0, Typed);
 }

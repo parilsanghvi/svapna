@@ -84,14 +84,14 @@ Built by code from stored records. Nothing is summarised by a model.
 - **OUT3 The quote is found** in the original text of the cited span, and inside the part of it that was sent. White space is compared as one space, everything else exactly. It must lie inside one span, start and end at the edge of a word, and may not include a line that starts with `>` or any of a facts line's command. A quote that isn't there drops its citation, and an observation with no citation left is dropped.
 - **OUT4 The origin** comes from the span the daemon stored when the message arrived (P1.2 R7). The model is never asked.
 - **OUT5 A reply** is a typed message that follows an agent's text, in either case:
-  - it has at most 8 words, and that text has a question mark anywhere;
+  - it has at most 8 words, and that text has a question mark anywhere outside code (backticks and fenced blocks) and links (Paril, 25 Dec 2026);
   - it has at most 25 words and starts with a word of assent or the label of an option (yes, yeah, yep, ok, okay, sure, fine, agreed, go ahead, do it, a number, a single letter).
 
   A message made only of assent and polite words (the closed list `POLITE` in `reply.rs`), or only of assent and bare no words, is a reply too, whatever its length, and is dropped when no agent text came before it; polite words next to a no are a complaint and stay `typed` (Fable, 25 Dec 2026, open to Paril's veto).
 
-  Lines that start with `>` are left out before the words are counted. A letter or number is a label only when it stands alone or `.`, `)`, `:` or `,` follows. "The agent's text" is its last visible one before the message, also in an earlier part or with another user message between.
+  Lines that start with `>` are left out before the words are counted. A letter or number is a label only when it stands alone or `.`, `)`, `:` or `,` follows and ends the word. "The agent's text" is its last visible one before the message, also in an earlier part or with another user message between.
 
-  It is stored with its question: that text's last paragraph with a question mark, else its last paragraph, at most 1,000 characters. Any other typed text is `typed`. When it has at most 25 words it keeps that question too, as context for the debate, so "sounds good, always do that" can be understood. A reply that was really a full instruction loses little: it still counts as one source.
+  It is stored with its question: that text's last paragraph with such a question mark, else its last paragraph, at most 1,000 characters. Any other typed text is `typed`. When it has at most 25 words it keeps that question too, as context for the debate, so "sounds good, always do that" can be understood. A reply that was really a full instruction loses little: it still counts as one source.
 - **OUT6 What each kind needs,** after OUT3 to OUT5:
 
   | Kind | Needs |
@@ -154,7 +154,7 @@ The text for R5 is the first two paragraphs, then: "One question only: what caus
 
 - `parts(chat, watermark, now) -> [Part]`, `render(part, memories, facts, questions) -> Input` with the id list, `check(answer, input, records) -> Checked`. All three are pure, given the records.
 - `read(run, budget, caller) -> Observations`: the step D6 calls.
-- **Diagnostics:** per part, tokens, counts kept and counts dropped by reason. Also how many replies are replies only by OUT5's 8 words and had their question mark only in code or a link, not in the last paragraph, or in an earlier task, and how many quotes differ only in curly and straight quotation marks (Fable, 25 Dec 2026, open to Paril's veto). Never any text.
+- **Diagnostics:** per part, tokens, counts kept and counts dropped by reason. Also how many replies are replies only by OUT5's 8 words and had their question not in the last paragraph, or in an earlier task, and how many quotes differ only in curly and straight quotation marks (Fable, 25 Dec 2026, open to Paril's veto). Never any text.
 
 ## Acceptance checks
 

@@ -581,7 +581,7 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | b | AQ | `use pnpm here and never npm in scripts please` | 9 | typed |
   | c | AS | as a | 8 | typed, no question mark |
   | d | AE | as a | 8 | reply, the question mark is earlier in the text |
-  | e | AU | `use this list` | 3 | reply, a question mark anywhere counts |
+  | e | AU | `use this list` | 3 | typed, a question mark in a link asks nothing (T-D4-71) |
   | f | AS | `Yes, keep the old name for now, and write the change in the log file, so that the next reader knows why we did it.` | 25 | reply |
   | g | AS | `Yes, keep the old name for now, and write the change in the log file, so that the next reader always knows why we did it.` | 26 | typed |
   | h | AQ | `yes, always do that from now on in every project` | 10 | reply |
@@ -598,6 +598,8 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | s | AS | `no, use tabs` | 3 | typed |
   | t | nothing, first message of the chat | `yes, use pnpm in this repo` | 6 | typed |
   | u | AS with `\uff1f` or `\u061f` in place of its full stop | `use this list` | 3 | reply, the full-width and the Arabic question mark count |
+  | v | AS | `e.g. use tabs in this repo`, `C:/code holds the tests from now on`, `a.md is the file to keep` | 6 to 7 | typed, the word goes on after the sign, so it is no label |
+  | w | AS | `a. use tabs in this repo`, `C: the tests from now on` | 6 | reply |
 
 - Expect: the origin of each row as given, on the stored message. The model isn't asked, and an answer that says otherwise changes nothing.
 - Runs: [U].
@@ -1083,13 +1085,11 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 
   | Row | Where | Counted |
   |---|---|---|
-  | a | in the prose of its last paragraph, `?` or `\uff1f`; or there is none | nothing |
-  | b | in a code fence of backticks or `~~~`, in inline code, in a link | `inCode` |
-  | c | as b, and another one in prose | nothing |
-  | d | in prose after a backtick without a partner | nothing |
-  | e | in an earlier paragraph (AE) | `askedEarlier` |
-  | f | in inline code of an earlier paragraph | both |
-  | g | in prose, in an earlier task, for two messages | `earlierTask` 2 |
+  | a | in the prose of its last paragraph; or there is none | nothing |
+  | b | in inline code or a link, of the last or an earlier paragraph | nothing, the message is `typed` (T-D4-71) |
+  | c | in an earlier paragraph (AE) | `askedEarlier` |
+  | d | in an earlier paragraph, and another one in code of the last one | `askedEarlier` |
+  | e | in prose, in an earlier task, for two messages | `earlierTask` 2 |
 
 - Expect also: only the messages of the part are counted, once each. A reply by assent, by a label or by T-D4-66, a typed message of 9 words, a paste and a message of `>` lines aren't counted.
 - Expect also: a quote that differs only in curly or straight quotation marks is dropped with the reason `otherMarks`, in both directions. With another word changed, with a dash changed, or outside of what was sent it is `notFound`.
@@ -1099,6 +1099,25 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 - Verifies: RD3, IN4.
 - Setup: U, A "Here it is. Better?", read as a tail up to there. Then TK1 closes, (a) and nothing more, (b) and TK2 has one user message and closes. (c) As a, but the tail ended with one more user message after the agent's text.
 - Expect: the next part starts after the watermark, and holds that agent text once, as `m1`, then `f1`. The user's first message isn't there again. In c it holds `f1` alone, since the text went out with that message.
+- Runs: [U].
+
+**T-D4-71 A question mark in code or a link asks nothing**
+- Verifies: OUT5 (Paril, 25 Dec 2026).
+- Rows, the user typed `use pnpm here` after:
+
+  | Row | The agent's text | Result | Question kept |
+  |---|---|---|---|
+  | a | "I changed `a?.b` in there.", AU, a link in Markdown, a fenced block of backticks or `~~~`, also with an empty line in it | typed | its last paragraph |
+  | b | the same text with "All fine?" beside it, before or after | reply | that paragraph |
+  | c | a question after a backtick without a partner | reply | that paragraph |
+  | d | "Shall I go on?", and a later paragraph with a `?` in inline code, a link or a fenced block, with LF and with CR LF | reply | "Shall I go on?" |
+  | e | a `?` in code between two backticks on each side | typed | |
+  | f | a `?` in a fence that holds a shorter fence, one of the other sign, or its own signs with words after them | typed | |
+  | g | a line that starts with code between three backticks on each side, then "Shall I go on?" | reply | "Shall I go on?" |
+  | h | "Shall I use https://example.com/list?", the sign ends the sentence, not the link; also with `)` or `**` after it | reply | the text |
+  | i | a fence that a longer one of its sign closes, or a `~~~` fence with backticks beside it, then "Shall I go on?" | reply | "Shall I go on?" |
+
+- Expect also: in each row of a, `yes, use pnpm` is a reply, by its first word.
 - Runs: [U].
 
 ---
@@ -1131,7 +1150,7 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | OUT2 | 26, 29, 59 |
 | OUT3 | 30, 31, 32, 58, 59, 61, 65, 69 |
 | OUT4 | 19, 28, 33, 49, 58, 59 |
-| OUT5 | 32, 34, 35, 36, 38, 58, 59, 62, 65, 66, 69 |
+| OUT5 | 32, 34, 35, 36, 38, 58, 59, 62, 65, 66, 69, 71 |
 | OUT6 | 33, 35, 37, 38, 39, 40, 41, 58, 59, 60, 63, 66 |
 | OUT7 | 32, 42, 43, 44, 58, 59, 60, 63 |
 | OUT8 | 45, 59, 65, 66 |
@@ -1156,7 +1175,7 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | D4-A2 | 17, 18, 44, 58, 61 |
 | D4-A3 | 30, 31, 32 |
 | D4-A4 | 33, 37, 58 |
-| D4-A5 | 34, 35, 38, 45 |
+| D4-A5 | 34, 35, 38, 45, 71 |
 | D4-A6 | 42, 43 |
 | D4-A7 | 28, 29 |
 | D4-A8 | 23, 47, 67 |

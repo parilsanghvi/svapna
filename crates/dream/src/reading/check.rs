@@ -194,8 +194,6 @@ pub struct Answered {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Short {
-    /// The agent's only question marks stood in code or in a link.
-    InCode,
     /// Its last paragraph asked nothing.
     AskedEarlier,
     /// Its text stands in an earlier task.
@@ -556,13 +554,12 @@ impl<'a> Check<'a> {
             };
             let typed = spans.iter().filter(|span| span.typed);
             let typed: Vec<&str> = typed.map(|span| &*span.text).collect();
-            let Some((in_prose, at_the_end)) = reply::is_only_short(&typed, text) else {
+            let Some(at_the_end) = reply::is_only_short(&typed, text) else {
                 continue;
             };
             let own = self.chat.task_at(message.seq);
             let is_earlier = own.is_some_and(|own| self.chat.messages[agent].seq < own.first);
             for (key, is_so) in [
-                (Short::InCode, !in_prose),
                 (Short::AskedEarlier, !at_the_end),
                 (Short::EarlierTask, is_earlier),
             ] {

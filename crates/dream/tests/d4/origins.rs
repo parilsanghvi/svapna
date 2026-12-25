@@ -115,7 +115,7 @@ fn t34_reply_or_typed() {
         ),
         ("c", Some(AS), eight, 8, Typed),
         ("d", Some(AE), eight, 8, Reply),
-        ("e", Some(AU), "use this list", 3, Reply),
+        ("e", Some(AU), "use this list", 3, Typed),
         ("f", Some(AS), yes_25, 25, Reply),
         ("g", Some(AS), yes_26, 26, Typed),
         (
@@ -194,6 +194,20 @@ fn t34_reply_or_typed() {
     ] {
         let typed = format!("{word}, and squash all of the commits before you merge");
         assert_eq!(heard(Some(AS), &typed).0, Reply, "{typed}");
+    }
+}
+
+#[test]
+fn t34_a_word_that_goes_on_is_no_label() {
+    for typed in [
+        "e.g. use tabs in this repo",
+        "C:/code holds the tests from now on",
+        "a.md is the file to keep",
+    ] {
+        assert_eq!(heard(Some(AS), typed).0, Typed, "{typed}");
+    }
+    for typed in ["a. use tabs in this repo", "C: the tests from now on"] {
+        assert_eq!(heard(Some(AS), typed).0, Reply, "{typed}");
     }
 }
 

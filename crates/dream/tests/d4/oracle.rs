@@ -90,7 +90,7 @@ fn starts_with_assent(typed: &[&str]) -> bool {
 pub fn reply_or_typed(typed: &[&str], agent: Option<&str>) -> Origin {
     let words = count(typed);
     let is_reply = agent.is_some_and(|agent| {
-        (words <= 8 && agent.contains(QUESTION))
+        (words <= 8 && paragraphs(agent).iter().any(|(_, asks)| *asks))
             || (words <= 25 && starts_with_assent(typed))
             || is_bare_yes(typed)
     });
@@ -123,28 +123,90 @@ pub fn is_about(script: &Script, task: usize, source: &Source) -> bool {
         && limit.is_none_or(|(limit, ..)| source.seq < *limit)
 }
 
+/// A line without its code in backticks; a run of them is closed by the next one of the same length.
+fn without_code(line: &str) -> String {
+    let (mut rest, mut prose) = (line, String::new());
+    while let Some(at) = rest.find('`') {
+        prose.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let sign = &rest[..rest.len() - rest.trim_start_matches('`').len()];
+        rest = &rest[sign.len()..];
+        let is_end = |(at, _): &(usize, &str)| {
+            !rest[..*at].ends_with('`') && !rest[at + sign.len()..].starts_with('`')
+        };
+        if let Some((end, _)) = rest.match_indices(sign).find(is_end) {
+            rest = &rest[end + sign.len()..];
+            prose.push('x');
+        }
+    }
+    prose + rest
+}
+
+/// Whether a line outside a fence asks; the last sign of a link belongs to the sentence, also before closing marks.
+fn asks(line: &str) -> bool {
+    let prose = without_code(line);
+    let mut words = prose.split_whitespace();
+    words.any(|word| {
+        if word.contains("://") {
+            let is_mark = |c: char| !c.is_alphanumeric() && !QUESTION.contains(&c);
+            word.trim_end_matches(is_mark).ends_with(QUESTION)
+        } else {
+            word.contains(QUESTION)
+        }
+    })
+}
+
+/// The paragraphs of an agent's text, each with whether it asks outside code and links (OUT5).
+fn paragraphs(agent: &str) -> Vec<(String, bool)> {
+    // One sign stands for a CR LF while the lines are cut, so that both of its characters come back.
+    let text = agent.replace("\r\n", "\u{E000}");
+    let is_end = |c: char| matches!(c, '\n' | '\u{E000}') || LINE_ENDS.contains(&c);
+    let mut texts = vec![(String::new(), false)];
+    let mut fence: Option<String> = None;
+    for whole in text.split_inclusive(is_end) {
+        let line = whole.trim_end_matches(is_end).trim();
+        let sign = |c: char| line[..line.len() - line.trim_start_matches(c).len()].to_owned();
+        let own = if line.starts_with('~') {
+            sign('~')
+        } else {
+            sign('`')
+        };
+        let is_inline = own.starts_with('`') && line[own.len()..].contains('`');
+        let is_fence = own.len() >= 3 && !is_inline;
+        let mut is_code = true;
+        match &fence {
+            Some(open) => {
+                if own.starts_with(open.as_str()) && own.len() == line.len() {
+                    fence = None;
+                }
+            }
+            None if is_fence => fence = Some(own),
+            None => is_code = false,
+        }
+        if line.is_empty() {
+            texts.push((String::new(), false));
+        } else if let Some((open, does_ask)) = texts.last_mut() {
+            open.push_str(whole);
+            *does_ask |= !is_code && asks(line);
+        }
+    }
+    texts.retain(|(text, _)| !text.is_empty());
+    let whole = |text: String| text.trim_end_matches(is_end).replace('\u{E000}', "\r\n");
+    texts
+        .into_iter()
+        .map(|(text, asks)| (whole(text), asks))
+        .collect()
+}
+
 /// The question kept beside typed words (OUT5).
 pub fn question(typed: &[&str], agent: Option<&str>) -> Option<String> {
     let agent = agent?;
     if count(typed) > 25 {
         return None;
     }
-    // One sign stands for a CR LF while the lines are cut, so that both of its characters come back.
-    let text = agent.replace("\r\n", "\u{E000}");
-    let is_end = |c: char| matches!(c, '\n' | '\u{E000}') || LINE_ENDS.contains(&c);
-    let mut texts = vec![String::new()];
-    for line in text.split_inclusive(is_end) {
-        if line.trim_end_matches(is_end).trim().is_empty() {
-            texts.push(String::new());
-        } else if let Some(open) = texts.last_mut() {
-            open.push_str(line);
-        }
-    }
-    texts.retain(|text| !text.is_empty());
-    let whole = |text: String| text.trim_end_matches(is_end).replace('\u{E000}', "\r\n");
-    let texts: Vec<String> = texts.into_iter().map(whole).collect();
-    let asking = texts.iter().rfind(|text| text.contains(QUESTION));
-    let text = asking.or(texts.last())?;
+    let texts = paragraphs(agent);
+    let asking = texts.iter().rfind(|(_, asks)| *asks);
+    let (text, _) = asking.or(texts.last())?;
     let left = text.chars().count().saturating_sub(1_000);
     Some(text.chars().skip(left).collect())
 }

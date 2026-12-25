@@ -1,4 +1,4 @@
-//! D4 tests of what a dream reads of a chat and of the checks on the answer (T-D4-02 to 05, 07, 10 to 23, 28 to 49, 57, 59 to 70), written by the test agent from d4-reading-chats-tests.md: scripted answers, no network and no model call.
+//! D4 tests of what a dream reads of a chat and of the checks on the answer (T-D4-02 to 05, 07, 10 to 23, 28 to 49, 57, 59 to 71), written by the test agent from d4-reading-chats-tests.md: scripted answers, no network and no model call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
