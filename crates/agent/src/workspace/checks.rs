@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use regex::Regex;
-use svapna_protocol::ReadOnlyReason;
+use svapna_protocol::{BranchAt, ReadOnlyReason};
 use svapna_store::GitIdentity;
 use svapna_store::git::nested::check_nested;
 use svapna_store::git::run::Cancel;
@@ -14,7 +14,7 @@ use svapna_winsys::fsinfo;
 
 use super::WorkspaceEnv;
 use super::fsops::{is_within, read_named, same_path};
-use super::git::{At, Git, GitFail, parse_version};
+use super::git::{At, Git, GitFail, beside, parse_version};
 use crate::cancel::CancelToken;
 
 pub use svapna_store::git::run::MIN_GIT_VERSION;
@@ -195,6 +195,8 @@ pub(crate) struct CheckoutInfo {
     pub(crate) common_dir: PathBuf,
     pub(crate) start_folder: String,
     pub(crate) source_branch: Option<String>,
+    /// The full branch name's place, when one call gave it with the commit (catch-up B7).
+    pub(crate) place: Option<BranchAt>,
     pub(crate) base: Option<String>,
     pub(crate) object_format: Option<String>,
     pub(crate) version: String,
@@ -267,6 +269,7 @@ struct Head {
     format: String,
     commit: Option<String>,
     branch: Option<String>,
+    place: Option<BranchAt>,
 }
 
 /// The joined answer, or `None` when it isn't exactly the shape Z7.2 trusts.
@@ -294,6 +297,10 @@ fn joined_head(text: &str) -> Option<Head> {
         format: format.to_owned(),
         commit: Some(commit.to_owned()),
         branch,
+        place: Some(BranchAt {
+            branch: full.strip_prefix("refs/heads/").map(str::to_owned),
+            head_commit: Some(commit.to_owned()),
+        }),
     })
 }
 
@@ -399,13 +406,24 @@ fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     })
 }
 
+/// The working tree's untracked files, the nested repos checked before this first call that lists it.
+fn untracked_files(
+    git: &Git,
+    top: &Path,
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
+) -> Result<Vec<String>, GitFail> {
+    check_nested(top, cancel.map(|c| c as &(dyn Cancel + Sync)), deadline)?;
+    let args = ["ls-files", "-z", "--others", "--exclude-standard"];
+    Ok(git.read(At::Checkout(top), &args)?.nul_list())
+}
+
 /// The `filters` check over the base commit's and the working tree's attributes files (N1), the nested repos checked before the first call that lists the working tree.
 fn uses_filters(
     git: &Git,
     info: &CheckoutInfo,
     attribute_paths: &[String],
-    cancel: Option<&CancelToken>,
-    deadline: Instant,
+    untracked: impl FnOnce() -> Result<Vec<String>, GitFail>,
 ) -> Result<bool, GitFail> {
     let top = &info.top_path;
     let drivers = filter_drivers(&info.config);
@@ -420,13 +438,8 @@ fn uses_filters(
             }
         }
     }
-    check_nested(top, cancel.map(|c| c as &(dyn Cancel + Sync)), deadline)?;
-    let untracked = git.read(
-        At::Checkout(top),
-        &["ls-files", "-z", "--others", "--exclude-standard"],
-    )?;
+    let untracked = untracked()?;
     let global = global_attributes(git, top, info.paths.as_ref())?;
-    let untracked = untracked.nul_list();
     let texts = attribute_paths
         .iter()
         .chain(untracked.iter().filter(|p| is_attributes_file(p)))
@@ -577,10 +590,11 @@ fn read_head(git: &Git, top: &Path) -> Result<Head, GitFail> {
         format,
         commit,
         branch: (branch.ok && !branch.text().is_empty()).then(|| branch.text()),
+        place: None,
     })
 }
 
-/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk.
+/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk; `together` runs reads that don't need each other's answer side by side.
 #[expect(
     clippy::too_many_lines,
     reason = "N1's checks in their order, each one short"
@@ -592,6 +606,7 @@ pub(crate) fn check_folder(
     version: Option<&str>,
     cancel: Option<&CancelToken>,
     deadline: Instant,
+    together: bool,
 ) -> Result<CheckoutInfo, ReadOnly> {
     if let (Ok(picked), Ok(root)) = (
         fsinfo::final_path(folder),
@@ -673,25 +688,42 @@ pub(crate) fn check_folder(
     {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
-    let unmerged = git
-        .read(At::Checkout(&top_path), &["ls-files", "-u", "-z"])
-        .map_err(|e| refused(&e, v))?;
+    let list_unmerged = || git.read(At::Checkout(&top_path), &["ls-files", "-u", "-z"]);
+    let (unmerged, ahead) = if together {
+        let head_and_paths =
+            || beside(|| read_head(git, &top_path), || path_config(git, &top_path));
+        let (unmerged, ahead) = beside(list_unmerged, head_and_paths);
+        (unmerged, Some(ahead))
+    } else {
+        (list_unmerged(), None)
+    };
+    let unmerged = unmerged.map_err(|e| refused(&e, v))?;
     if !unmerged.ok {
         return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
     }
     if !unmerged.stdout.is_empty() {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
-    let head = read_head(git, &top_path).map_err(|e| refused(&e, v))?;
+    let (head, paths) = match ahead {
+        Some((head, paths)) => (head, Some(paths)),
+        None => (read_head(git, &top_path), None),
+    };
+    let head = head.map_err(|e| refused(&e, v))?;
+    let list_untracked = || untracked_files(git, &top_path, cancel, deadline);
+    let mut untracked = None;
     let mut attribute_paths = Vec::new();
     let mut files = Vec::new();
     if let Some(base) = &head.commit {
-        let tree = git
-            .read(
-                At::Checkout(&top_path),
-                &["ls-tree", "-r", "-z", "--full-tree", base],
-            )
-            .map_err(|e| refused(&e, v))?;
+        let args = ["ls-tree", "-r", "-z", "--full-tree", base];
+        let list_tree = || git.read(At::Checkout(&top_path), &args);
+        let tree = if together {
+            let (tree, listed) = beside(list_tree, list_untracked);
+            untracked = Some(listed);
+            tree
+        } else {
+            list_tree()
+        };
+        let tree = tree.map_err(|e| refused(&e, v))?;
         if !tree.ok {
             return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
         }
@@ -710,13 +742,16 @@ pub(crate) fn check_folder(
     }
     let identity = identity(&config);
     let (autocrlf, eol) = line_endings(&config);
-    let paths = path_config(git, &top_path).map_err(|e| refused(&e, v))?;
+    let paths = paths
+        .unwrap_or_else(|| path_config(git, &top_path))
+        .map_err(|e| refused(&e, v))?;
     let info = CheckoutInfo {
         start_folder: start_folder(folder, &top_path),
         top,
         top_path,
         common_dir,
         source_branch: head.branch,
+        place: head.place,
         base: head.commit,
         object_format: (head.format == "sha256").then_some(head.format),
         version: version.clone(),
@@ -728,7 +763,9 @@ pub(crate) fn check_folder(
         case_twins: has_case_twins(&files),
         files,
     };
-    match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
+    let listed =
+        || untracked.unwrap_or_else(|| untracked_files(git, &info.top_path, cancel, deadline));
+    match uses_filters(git, &info, &attribute_paths, listed) {
         Ok(false) => Ok(info),
         Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
         Err(e) => Err(refused(&e, &version)),

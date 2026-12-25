@@ -4,13 +4,12 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use svapna_protocol::{BranchAt, BringBackClash, BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
-use super::WorkspaceError;
 use super::branch::{self, ChatBranch};
 use super::checks::{
     CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value, unless_stopped,
@@ -18,6 +17,8 @@ use super::checks::{
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
 use super::git::{At, Call, Git, GitFail, WRITE_TIMEOUT};
+use super::{WorkspaceEnv, WorkspaceError};
+use crate::cancel::CancelToken;
 
 /// How a path changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +181,14 @@ fn hold_other_branch(folder: BranchAt, chat: &ChatBranch) -> Hold {
 
 /// Where the folder is, or the hold when that isn't the chat's branch or can't be told (catch-up B5).
 pub(super) fn on_branch(git: &Git, top: &Path, chat: &ChatBranch) -> Result<BranchAt, Hold> {
-    match branch::read(git, top) {
+    if_on_branch(branch::read(git, top), chat)
+}
+
+fn if_on_branch(
+    place: Result<Option<BranchAt>, GitFail>,
+    chat: &ChatBranch,
+) -> Result<BranchAt, Hold> {
+    match place {
         Ok(Some(folder)) if chat.is(&folder) => Ok(folder),
         Ok(Some(folder)) => Err(hold_other_branch(folder, chat)),
         Ok(None) => Err(hold_not_ready("git couldn't say which branch it is on")),
@@ -238,41 +246,74 @@ impl From<&'static str> for Problem {
     }
 }
 
-/// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
-pub(super) fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, Problem> {
-    let checked = check_folder(
-        op.env,
-        Some(&op.git),
-        top,
-        Some(&op.version),
-        op.cancel,
-        op.deadline,
-    );
-    let info = match checked {
-        Ok(info) => info,
-        Err(ro) => {
-            return Err(Problem {
-                reason: Some(ro.reason),
-                detail: not_ready(ro.reason),
-            });
+/// What the folder's checks need from an operation, so they can run beside one that changes it.
+#[derive(Debug)]
+pub(super) struct Asker<'a> {
+    env: &'a WorkspaceEnv,
+    git: Git,
+    version: String,
+    cancel: Option<&'a CancelToken>,
+    deadline: Instant,
+    /// Whether the checks may run reads side by side.
+    together: bool,
+}
+
+impl<'a> Asker<'a> {
+    pub(super) fn of(op: &InClone<'a>, together: bool) -> Self {
+        Self {
+            env: op.env,
+            git: op.git.clone(),
+            version: op.version.clone(),
+            cancel: op.cancel,
+            deadline: op.deadline,
+            together,
         }
-    };
-    let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
-        (Ok(a), Ok(b)) => same_path(&a, &b),
-        _ => false,
-    };
-    if !same_top {
-        return Err("it is no longer the top folder of its repo".into());
     }
-    let dot_git = top.join(".git");
-    match fsinfo::entry_info(&dot_git) {
-        Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
-        _ => return Err("its .git folder is a link or points elsewhere".into()),
+}
+
+/// [`Asker::problem`] for an operation that does nothing meanwhile.
+pub(super) fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, Problem> {
+    Asker::of(op, false).problem(top)
+}
+
+impl Asker<'_> {
+    /// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
+    pub(super) fn problem(&self, top: &Path) -> Result<CheckoutInfo, Problem> {
+        let checked = check_folder(
+            self.env,
+            Some(&self.git),
+            top,
+            Some(&self.version),
+            self.cancel,
+            self.deadline,
+            self.together,
+        );
+        let info = match checked {
+            Ok(info) => info,
+            Err(ro) => {
+                return Err(Problem {
+                    reason: Some(ro.reason),
+                    detail: not_ready(ro.reason),
+                });
+            }
+        };
+        let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
+            (Ok(a), Ok(b)) => same_path(&a, &b),
+            _ => false,
+        };
+        if !same_top {
+            return Err("it is no longer the top folder of its repo".into());
+        }
+        let dot_git = top.join(".git");
+        match fsinfo::entry_info(&dot_git) {
+            Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
+            _ => return Err("its .git folder is a link or points elsewhere".into()),
+        }
+        if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
+            return Err("a bisect is in progress there".into());
+        }
+        Ok(info)
     }
-    if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
-        return Err("a bisect is in progress there".into());
-    }
-    Ok(info)
 }
 
 /// One raw entry of the change: old mode, new mode, old blob, new blob, path.
@@ -524,7 +565,7 @@ pub(crate) fn check(
             return Ok(Err(hold_not_ready(problem.detail)));
         }
     };
-    let folder = match on_branch(&op.git, top, chat) {
+    let folder = match if_on_branch(branch::read_or(&op.git, &info), chat) {
         Ok(folder) => folder,
         Err(hold) => return Ok(Err(hold)),
     };

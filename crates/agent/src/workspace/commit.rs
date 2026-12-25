@@ -256,7 +256,7 @@ impl<'a> InClone<'a> {
         }
     }
 
-    fn left(&self) -> Duration {
+    pub(super) fn left(&self) -> Duration {
         self.deadline
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1))
@@ -278,7 +278,19 @@ impl<'a> InClone<'a> {
         call: Call<'_>,
         what: &str,
     ) -> Result<Out, WorkspaceError> {
-        let out = self.call(at, call)?;
+        Self::ok(self.call(at, call)?, what)
+    }
+
+    /// As [`Self::must`], for a call that ran beside another.
+    pub(super) fn answer(
+        &self,
+        ran: Result<Out, GitFail>,
+        what: &str,
+    ) -> Result<Out, WorkspaceError> {
+        Self::ok(ran.map_err(|e| git_error(e, &self.flags))?, what)
+    }
+
+    fn ok(out: Out, what: &str) -> Result<Out, WorkspaceError> {
         if out.ok {
             Ok(out)
         } else {

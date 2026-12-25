@@ -1,5 +1,6 @@
 //! The private copy taking in what changed in the user's folder, between two tasks, and moving a chat to another branch (catch-up W, B, M, T, R, K, F).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
@@ -9,19 +10,20 @@ use svapna_protocol::{
     BranchAt, CatchUpSkipReason, CatchUpTotals, ChatEvent, ChatMove, HarnessNoteKind, LeftOut,
     ReadOnlyReason,
 };
-use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
+use svapna_store::{ChatId, GitIdentity, Store, StoreError, WorkspaceRecord};
 
-use super::apply::{Problem, checkout_problem};
+use super::apply::{Asker, Problem, checkout_problem};
 use super::branch::{self, ChatBranch, branch_at};
 use super::bring::{
     BROUGHT_TYPE, BringError, checkout_lock, ids_of, latest_base, now_text, strings_of, type_of,
     waiting,
 };
 use super::catch_look::{self, End, Folder, Looked, SUBMODULES, files_in, go_on};
+use super::checks::TreeFile;
 use super::choose::{TreeEntry, tree_with};
 use super::commit::{ChangedPaths, InClone, clear_dead_locks};
 use super::fsops::{exists, under};
-use super::git::{Call, WRITE_TIMEOUT};
+use super::git::{Call, WRITE_TIMEOUT, beside};
 use super::guard::restore_owned;
 use super::{ChangeStatus, WorkspaceEnv, WorkspaceError, keep};
 use crate::cancel::CancelToken;
@@ -389,7 +391,6 @@ fn catch_up_inner(req: &Request<'_>, note: &mut StoreNote<'_>) -> Result<CatchUp
     let mut op = InClone::open(req.env, req.store, req.chat)?;
     op.cancel = req.cancel;
     op.deadline = deadline;
-    let guarded = op.guard(&chat.base.iter().map(String::as_str).collect::<Vec<_>>());
     let mut attempt = Attempt {
         req,
         chat,
@@ -398,12 +399,9 @@ fn catch_up_inner(req: &Request<'_>, note: &mut StoreNote<'_>) -> Result<CatchUp
         folder: None,
         note,
     };
-    let ended = match guarded {
-        Ok(()) => match attempt.run() {
-            Err(Ended::End(End::Moved)) => attempt.run(),
-            other => other,
-        },
-        Err(e) => Err(Ended::End(e.into())),
+    let ended = match attempt.run() {
+        Err(Ended::End(End::Moved)) => attempt.run(),
+        other => other,
     };
     attempt.end(ended)
 }
@@ -453,14 +451,17 @@ impl Attempt<'_, '_, '_> {
         let checkout = self.checkout;
         let lock = checkout_lock(checkout);
         let guard = self.wait_for(&lock)?;
-        let info = match checkout_problem(&self.op, checkout) {
+        let asker = Asker::of(&self.op, true);
+        let (files, checked) = beside(|| self.base_files(), || asker.problem(checkout));
+        let files = files?;
+        let info = match checked {
             Ok(info) => info,
             Err(problem) => {
                 go_on(&self.op)?;
                 return Err(Skip::from(problem).into());
             }
         };
-        let Ok(Some(folder)) = branch::read(&self.op.git, checkout) else {
+        let Ok(Some(folder)) = branch::read_or(&self.op.git, &info) else {
             return Err(Skip::not_ready("git couldn't say which branch it is on").into());
         };
         go_on(&self.op)?;
@@ -474,7 +475,7 @@ impl Attempt<'_, '_, '_> {
             op: &self.op,
             info: &info,
             at: &folder,
-            base: self.chat.base.as_deref(),
+            base: &files,
             limits: &self.req.limits,
         };
         if self.chat.waits {
@@ -516,7 +517,7 @@ impl Attempt<'_, '_, '_> {
             op: &self.op,
             info: &info,
             at: &folder,
-            base: self.chat.base.as_deref(),
+            base: &files,
             limits: &self.req.limits,
         }
         .store(&looked)?;
@@ -524,7 +525,15 @@ impl Attempt<'_, '_, '_> {
             return Err(End::Moved.into());
         }
         go_on(&self.op)?;
-        self.take(&looked)
+        self.take(&looked, &info.identity)
+    }
+
+    /// Guards the copy, then lists the files of what svapna last saw in the folder.
+    fn base_files(&mut self) -> Result<HashMap<String, TreeFile>, WorkspaceError> {
+        let base = self.chat.base.as_deref();
+        self.op.guard(&base.into_iter().collect::<Vec<_>>())?;
+        let files = files_in(&self.op, base)?;
+        Ok(files.into_iter().map(|f| (f.path.clone(), f)).collect())
     }
 
     /// The folder's lock, waited for no longer than the look may take (P2.8 Q3).
@@ -620,9 +629,9 @@ impl Attempt<'_, '_, '_> {
     }
 
     /// R1 from its second step: the commit, its ref, the record, then the rest.
-    fn take(&mut self, looked: &Looked) -> Result<Vec<ChatEvent>, Ended> {
+    fn take(&mut self, looked: &Looked, identity: &GitIdentity) -> Result<Vec<ChatEvent>, Ended> {
         let start = self.chat.start();
-        let commit = self.commit(looked, start.as_deref())?;
+        let commit = self.commit(looked, identity, start.as_deref())?;
         #[cfg(feature = "test-support")]
         crate::seams::catch_up(&crate::seams::CatchUpStep::Committed);
         go_on(&self.op)?;
@@ -657,10 +666,15 @@ impl Attempt<'_, '_, '_> {
     }
 
     /// T3, T4: the commit on the next task's start, held by svapna's ref.
-    fn commit(&self, looked: &Looked, start: Option<&str>) -> Result<String, WorkspaceError> {
+    fn commit(
+        &self,
+        looked: &Looked,
+        identity: &GitIdentity,
+        start: Option<&str>,
+    ) -> Result<String, WorkspaceError> {
         let op = &self.op;
-        let base = op.tree_of(self.chat.base.as_deref())?;
-        if op.tree_of(start)? != base {
+        let base = self.chat.base.as_deref();
+        if start != base && op.tree_of(start)? != op.tree_of(base)? {
             return Err(WorkspaceError::Git(
                 "the next task would not start from what the folder was compared with".to_owned(),
             ));
@@ -671,12 +685,12 @@ impl Attempt<'_, '_, '_> {
             .iter()
             .map(|p| (p.path.as_str(), Some((p.mode.as_str(), p.id.as_str()))));
         let entries: Vec<TreeEntry<'_>> = gone.chain(put).collect();
-        let tree = tree_with(op, self.chat.base.as_deref(), &entries)?;
+        let tree = tree_with(op, base, &entries)?;
         let message = format!(
             "svapna caught up\n\nsvapna-caught-up: true\nsvapna-chat: {}\n",
             op.chat.as_str()
         );
-        let made = op.write_commit(&tree, start, &message, &op.identity())?;
+        let made = op.write_commit(&tree, start, &message, identity)?;
         op.must(
             op.at(),
             Call::new(["update-ref", "--no-deref", TAKEN_REF, &made]),
@@ -796,9 +810,9 @@ impl Finish<'_> {
             .and_then(Value::as_str)
             .unwrap_or_default();
         let start = self.chat.start();
-        let changes = op
-            .tree_of(start.as_deref())
-            .and_then(|tree| op.raw_diff(&tree, commit, "the change could not be listed"))
+        let from = start.clone().map_or_else(|| op.tree_of(None), Ok);
+        let changes = from
+            .and_then(|from| op.raw_diff(&from, commit, "the change could not be listed"))
             .map(|raw| ChangedPaths::of(&raw));
         let changes = match changes {
             Ok(changes) => changes,
@@ -941,7 +955,7 @@ impl Finish<'_> {
         if brought.is_empty() {
             return Ok(Vec::new());
         }
-        let now: std::collections::HashMap<String, String> = files_in(op, Some(commit))?
+        let now: HashMap<String, String> = files_in(op, Some(commit))?
             .into_iter()
             .map(|f| (f.path, f.id))
             .collect();

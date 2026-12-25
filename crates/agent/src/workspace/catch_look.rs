@@ -16,7 +16,7 @@ use super::catch_up::{Limits, Skip};
 use super::checks::{self, CheckoutInfo, TreeFile, driver_names, folded, tree_file};
 use super::commit::{InClone, io_error, is_or_is_below};
 use super::fsops::{LOCK_RETRY, TempFile, is_link, is_locked, remove_entry, retry, under};
-use super::git::{At, Call};
+use super::git::{At, Call, beside};
 use super::keep::{self, Source};
 use super::place::{self, Blocked};
 use super::prepare::{Entry, names_in, parse_status};
@@ -264,7 +264,7 @@ pub(super) struct Folder<'a, 'e> {
     /// The branch and commit read right before (B7).
     pub(super) at: &'a BranchAt,
     /// What svapna last saw in the folder.
-    pub(super) base: Option<&'a str>,
+    pub(super) base: &'a HashMap<String, TreeFile>,
     pub(super) limits: &'a Limits,
 }
 
@@ -338,17 +338,14 @@ impl Folder<'_, '_> {
         }
         let index = self.top().join(".git").join("index");
         let index_before = stat_of(&index);
-        let base: HashMap<String, TreeFile> = files_in(op, self.base)?
-            .into_iter()
-            .map(|f| (f.path.clone(), f))
-            .collect();
+        let base = self.base;
         let head: HashMap<&str, &TreeFile> = self
             .info
             .files
             .iter()
             .map(|f| (f.path.as_str(), f))
             .collect();
-        let listed = self.list(&base, &head)?;
+        let listed = self.list(&head)?;
         if listed.candidates.len() > self.limits.files {
             return Err(End::Skip(Skip::of(CatchUpSkipReason::TooMuch)));
         }
@@ -357,7 +354,7 @@ impl Folder<'_, '_> {
             .iter()
             .map(|dir| left_out(dir, CopySkipReason::NestedRepo))
             .collect();
-        let (present, absent) = self.sort_out(&listed, &base, &head, &mut left)?;
+        let (present, absent) = self.sort_out(&listed, &head, &mut left)?;
         let before: Vec<Option<Stat>> = present
             .iter()
             .map(|p| stat_of(&under(self.top(), &p.path)))
@@ -428,18 +425,34 @@ impl Folder<'_, '_> {
     }
 
     /// The folder's index and status, and the paths worth a look (L4).
-    fn list(
-        &self,
-        base: &HashMap<String, TreeFile>,
-        head: &HashMap<&str, &TreeFile>,
-    ) -> Result<Listed, End> {
+    fn list(&self, head: &HashMap<&str, &TreeFile>) -> Result<Listed, End> {
         let op = self.op;
+        let base = self.base;
+        let drivers = driver_names(self.info);
         let at = At::Checkout(self.top());
-        let staged = op.must(
-            at,
-            Call::new(["ls-files", "-z", "-t", "--stage"]),
-            "the folder's index could not be listed",
-        )?;
+        let (git, cancel, limit) = (&op.git, op.cancel, op.left());
+        let read_status = || {
+            let status = Call::new([
+                "status",
+                "--porcelain=v2",
+                "-z",
+                "--untracked-files=all",
+                "--ignore-submodules=all",
+                "--no-renames",
+            ])
+            .filter_drivers(&drivers);
+            git.run(at, status.timeout(limit).cancel(cancel))
+        };
+        let read_index = || {
+            op.must(
+                at,
+                Call::new(["ls-files", "-z", "-t", "--stage"]),
+                "the folder's index could not be listed",
+            )
+        };
+        let (staged, status) = beside(read_index, read_status);
+        let staged = staged?;
+        let status = op.answer(status, "the folder's status could not be read")?;
         let mut index = HashMap::new();
         for entry in staged.nul_list() {
             let Some((meta, path)) = entry.split_once('\t') else {
@@ -455,20 +468,6 @@ impl Folder<'_, '_> {
             };
             index.insert(path.to_owned(), entry);
         }
-        go_on(op)?;
-        let status = op.must(
-            at,
-            Call::new([
-                "status",
-                "--porcelain=v2",
-                "-z",
-                "--untracked-files=all",
-                "--ignore-submodules=all",
-                "--no-renames",
-            ])
-            .filter_drivers(&driver_names(self.info)),
-            "the folder's status could not be read",
-        )?;
         let entries = parse_status(&status.stdout, self.top()).map_err(|_| End::Moved)?;
         let mut candidates: BTreeSet<String> = self
             .info
@@ -514,10 +513,10 @@ impl Folder<'_, '_> {
     fn sort_out(
         &self,
         listed: &Listed,
-        base: &HashMap<String, TreeFile>,
         head: &HashMap<&str, &TreeFile>,
         left: &mut Vec<LeftOut>,
     ) -> Result<(Vec<Present>, Vec<Absent>), End> {
+        let base = self.base;
         let mut ways = Ways {
             top: self.top(),
             known: HashMap::new(),

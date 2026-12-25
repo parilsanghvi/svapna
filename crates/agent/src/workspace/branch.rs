@@ -9,7 +9,7 @@ use svapna_store::git::history::Oid;
 
 use super::bring::{BROUGHT_TYPE, HELD_TYPE, type_of};
 use super::catch_up::{CAUGHT_UP_TYPE, FOLDER_BRANCH_TYPE, MOVED_TYPE};
-use super::checks::unless_stopped;
+use super::checks::{CheckoutInfo, unless_stopped};
 use super::git::{At, Git, GitFail};
 
 const BRANCHES: &str = "refs/heads/";
@@ -113,6 +113,16 @@ pub(crate) fn read(git: &Git, top: &Path) -> Result<Option<BranchAt>, GitFail> {
         branch: Some(unqualified(&name)),
         head_commit: None,
     }))
+}
+
+/// The place the checks already read, else [`read`]'s.
+/// # Errors
+/// As for [`read`].
+pub(crate) fn read_or(git: &Git, info: &CheckoutInfo) -> Result<Option<BranchAt>, GitFail> {
+    match &info.place {
+        Some(place) => Ok(Some(place.clone())),
+        None => read(git, &info.top_path),
+    }
 }
 
 fn unqualified(full: &str) -> String {

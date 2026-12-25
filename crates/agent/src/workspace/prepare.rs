@@ -1150,9 +1150,17 @@ pub fn prepare(
 /// The reason it would be read-only.
 pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
     let deadline = Instant::now() + WRITE_TIMEOUT;
-    check_folder(env, env.runner().as_ref(), folder, None, None, deadline)
-        .map(|_| ())
-        .map_err(|ro| ro.reason)
+    check_folder(
+        env,
+        env.runner().as_ref(),
+        folder,
+        None,
+        None,
+        deadline,
+        false,
+    )
+    .map(|_| ())
+    .map_err(|ro| ro.reason)
 }
 
 /// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in and the project's install run; `on_path` sees the `preparing` record once the clone's path is chosen, and again when the install starts (W1, Y9; O2 F, I, J). Blocking.
@@ -1202,7 +1210,15 @@ fn prepare_inner(
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
     let checks_end = Instant::now() + WRITE_TIMEOUT;
-    let info = match check_folder(env, git.as_ref(), folder, None, Some(cancel), checks_end) {
+    let info = match check_folder(
+        env,
+        git.as_ref(),
+        folder,
+        None,
+        Some(cancel),
+        checks_end,
+        false,
+    ) {
         Ok(info) => info,
         Err(_) if cancel.is_cancelled() => return Prepared::Cancelled,
         Err(ro) => {
