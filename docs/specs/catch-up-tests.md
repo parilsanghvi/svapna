@@ -1,8 +1,8 @@
 # Catch-up, the private copy takes in what changed in the folder: test cases (written from the spec, before any code)
 
-Test agent, 25 Dec 2026. Source: [catch-up.md](catch-up.md) at 35dfc21e. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
+Test agent, 25 Dec 2026. Revision 2, the same day: the spec took in the readings of Q1 to Q23, and a second review changed K2, L5, L6, L8, T2, R3, B4, B6, B7 and N4; the new rows were written before any code was read. Source: [catch-up.md](catch-up.md), first at 35dfc21e, now at 5bbdb8d8. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
 
-A case that rests on an open question says **(Q1)** and tests the reading written under "Questions". The last sections list the planted mistakes, the existing cases and tests that change, and the coverage.
+A case that rests on a reading says **(Q1)**; the readings are under "Questions" and are part of the spec now. The last sections list the planted mistakes, the existing cases and tests that change, and the coverage.
 
 ## Where a case runs
 
@@ -149,6 +149,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 **T-CU-10 The branch note's words** [D] (B4)
 - Expected, exact text: "[svapna harness note, not from the user] The user's folder is on feature-x now. Your copy still holds main as it was at <time>. If the task seems meant for feature-x, tell the user they can press 'Move this chat to feature-x'. You can't move it."
 - Rows: a. nothing brought back or taken in yet: `main` and `createdAt`. b. a base stored by a bring-back, by a catch-up, by a kept commit: that record's branch and time. c. after a move to Y and a catch-up there: "holds Y". d. the folder on no branch: named "commit 1a2b3c4" **(Q12)**. e. a branch name with quotes, `<b>` and non-ASCII letters.
+- Row f: moved to X, where nothing differed, so there is no `caughtUp`; then the folder goes to Y: "Your copy still holds feature-x". Row g: moved to X, the next look skipped, then Y: still the branch of the latest base, `main` **(Q24)**.
 - The note comes before the user's message, isn't counted as typed by the user, and draws no row of its own.
 
 **T-CU-11 Finished work on another branch is held** [D] and [A] (B5, acceptance 7)
@@ -167,8 +168,8 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 
 **T-CU-12 A branch switch between the check and the write** [A] PM (B5, B7, acceptance 11)
 - Setup: T1 with an edit, a new file and a deletion. X has the same files as `main`, so only the branch check can stop it. The spy switches CO to X at the row's moment.
-- Rows: a. after the review and the first check. b. while the backups are made. c. after `bringBackStarted` is stored, before the first file is placed. d. b and c for a press with choices, one "Keep mine", one "Use svapna's". e. a commit on `main` at b.
-- Expected: a to d: HELD-B([T1], X), CO holds X's files byte for byte, no temporary file, no kept commit or ref. In c the hold is stored after `bringBackStarted`. e: BROUGHT.
+- Rows: a. after the review and the first check. b. while the backups are made. c. after `bringBackStarted` is stored, before the first file is placed. d. b and c for a press with choices, one "Keep mine", one "Use svapna's". e. a new commit on `main` at a, b and c, one that touches none of T1's paths. f. a commit on X, for a chat on no branch at c1: HEAD goes from c1 to c2.
+- Expected: a to d: HELD-B([T1], X), CO holds X's files byte for byte, no temporary file, no kept commit or ref. In c the hold is stored after `bringBackStarted`. e: BROUGHT, nothing held. f: held, since that branch is its commit.
 
 **T-CU-13 A branch switch in the middle of the look** [A] PM (B7, L10, acceptance 11)
 - Setup: USER; X differs from `main` in twenty files. Rows, the switch happens: a. while git lists the changes. b. between two files being read. c. after the last read, before the commit. d. to X and back to `main` between two reads. e. to X in the first look, to Y in the second.
@@ -188,6 +189,8 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | g | `main` is in the middle of a merge | `checkoutNotReady`, T1 not tried; the message after the merge does row a |
 | h | the message continues an open T2 | nothing, not even the try |
 | i | the last hold is `clash`, never `otherBranch` | not tried |
+| j | held `otherBranch`, then brought in by its press on `main`; later T2 is closed with Close task | not tried: that hold is over |
+| k | held `otherBranch` on X, brought in there after a move; T2 then waits on a clash | not tried again |
 
 **T-CU-15 Several tasks finished away from the branch** [D] (B6, P2.8 B2)
 - Setup: T1, T2 and T3 all close done while the folder is on X; T2 was discarded in one row.
@@ -266,6 +269,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | m | a file that was locked at the chat's start and so is missing in the copy | added |
 | n | a sparse checkout; a pull changed a file outside it | not gone; stays as the copy has it **(Q13)** |
 | o | 0 bytes; binary with NUL and lone CR | byte for byte |
+| p | a link in HEAD's tree, an ordinary file on disk that git calls changed | taken, mode 100644, never 120000 **(Q25)** |
 
 **T-CU-24 Line endings** [A] (L3, L5, acceptance 1)
 
@@ -327,12 +331,12 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | g | untracked, not ignored | stays, and an edit is taken in |
 | h | in a folder svapna isn't allowed to list | stays: SKIP(`locked`) with the folder **(Q14)** |
 
-- Expected: "gone" is in `deleted`; NOLEAK(MARK, all) in b, c and e; CO's file is untouched and never opened (locked against reading, and still no `locked`).
+- Expected: "gone" is in `deleted`; NOLEAK(MARK, all) in b, c and e; CO's file is untouched and never opened (locked against reading, and still no `locked`; the spy shows no hash of it).
 
 **T-CU-28 Files the project's setup copied** [A] PM (L8, acceptance 10)
 - Setup: `.env` and `tools/cache/` were copied by O2 and are in `copiedItems`; the folder's versions now hold MARK.
-- Rows: a. edited. b. deleted. c. no longer ignored. d. tracked by git now. e. `.ENV` in other letter case. f. a new file inside `tools/cache/`, no longer ignored.
-- Expected: PC's files keep their bytes in every row, NOLEAK(MARK, all). In d they are left out with `copiedItem`. `src/a.txt`, edited too, is taken in.
+- Rows: a. edited. b. deleted. c. no longer ignored. d. tracked by git now. e. `.ENV` in other letter case. f. a new file inside `tools/cache/`, no longer ignored; one tracked by git now, `Tools/Cache/x` in other letter case. g. every one of them locked against reading, in a run of its own.
+- Expected: PC's files keep their bytes in every row, NOLEAK(MARK, all), and no hash of one of them is asked for (spy), so g gives no `locked`. In d and in f's second half they are left out with `copiedItem`. `src/a.txt`, edited too, is taken in.
 
 **T-CU-29 Letter case** [A] (L9)
 - Rows: a. `git mv README.md readme.md`, committed. b. a, with an edit. c. the user renames only on disk (`core.ignorecase` true). d. the same for the folder `src`.
@@ -384,8 +388,8 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 
 **T-CU-36 A link put in place of a file** [A] PM (T2, L6)
 - Setup: `sub/d.txt` is edited; `OUT\sub\d.txt` holds MARK.
-- Rows, between the look and the read: a. `sub` becomes a junction to `OUT\sub`. b. `sub/d.txt` becomes a symbolic link to it. c. a hard link to it. d. a, after the last read. e. PC's folder `sub` is a junction to OUT, left by the agent.
-- Expected: NOLEAK(MARK, all). a to c: the second look leaves the path out, or `changing`. d: the bytes read before the swap, or `changing`. e: TAKEN; the junction is removed as itself. OUT unchanged throughout.
+- Rows, between the look and the read: a. `sub` becomes a junction to `OUT\sub`. b. `sub/d.txt` becomes a symbolic link to it. c. a hard link to it, just before the file is opened; and a second name in OUT for the user's own file. d. a, after the last read. e. PC's folder `sub` is a junction to OUT, left by the agent.
+- Expected: NOLEAK(MARK, all). a to c: the look starts once more and leaves the path out; when the swap is made again in the second look, `changing`. d: the bytes read before the swap, or `changing`. e: TAKEN; the junction is removed as itself. OUT unchanged throughout.
 
 **T-CU-37 The commit runs nothing and starts at svapna's own record** [A] PM (T3, P2.2 G3 to G9)
 - Setup: before OPEN, PC holds what an agent could leave. Rows: a. a hook, an `fsmonitor` command, a filter driver with a `.gitattributes` naming it. b. a nested repo at a taken path. c. files staged in PC's own index. d. commits of its own on the branch; `HEAD` on another branch. e. the user has signing on and hooks set globally. f. `.git` in PC replaced by a junction. g. a stale `refs/svapna/caught-up` pointing at the agent's commit.
@@ -449,7 +453,12 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 
 **T-CU-45 The repair never looks at the folder** [A] PM (R3)
 - Setup: cut as c and as f of 44. Rows: a. CO renamed away. b. every taken file edited again. c. CO on X. d. CO in the middle of a merge. e. a new secret beside it. f. the commit's object is gone. g. step 4 fails again (a file in PC is locked). h. a second open record from an older chat state names another ref.
-- Expected: a to e: "new", with the bytes read before the crash, and the spy shows no call in CO; a later message then takes the newer edits. f: `catchUpSkipped` `interrupted`, PC at the start. g: put back, `failed`; when that fails, `damaged`. h: only a ref no open record names is dropped.
+- Expected: a to e: "new", with the bytes read before the crash, and the spy shows no call in CO; a later message then takes the newer edits. f: `catchUpSkipped` `interrupted`, PC at the start; when the note is stored already, the copy is `damaged` and nothing is stored. g: put back, `failed`; when that fails, `damaged`. h: only a ref no open record names is dropped.
+
+**T-CU-69 A take whose note is stored is never rolled back** [A] PM (R3, R2)
+- Setup: cut as h of 44, after step 5, with PC's branch or a file moved away again, and step 4 made to fail (a file in PC locked).
+- Expected: the repair answers with an error, so the message is refused. `catchUpStarted` stays open: no `catchUpSkipped`, no `caughtUp`. PC isn't put back to the old start, the ref stays, and no second note comes. The next repair, with the cause gone, ends as "new" with one note. The same after three failed repairs.
+- Control: the same without the note is put back with `failed` (45 g).
 
 **T-CU-46 When the repair runs** [D] (R3, W1)
 - Setup: cut as d of 44. Rows: a. the daemon starts, and a message is sent as soon as the pipe answers. b. a take whose repair at the start failed, then a message. c. `chat.delete`. d. `chat.moveBranch`. e. an i304 bring-back cut off as well.
@@ -477,6 +486,20 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | i | a to f after a restart | the same |
 
 - Row j, a pull with 200 changed files in 25 folders: TAKEN with 200; the note names folders, not files; T2 edits one of them: BROUGHT with that one path.
+
+**T-CU-68 Where the next task and a Discard start** [A] PM (K2, P2.2 T6)
+
+| Row | Stored, in this order | The next task starts at | The next bring-back's change starts at |
+| --- | --- | --- | --- |
+| a | T1 brought back, catch-up | the catch-up | the catch-up |
+| b | T1 brought back, catch-up, T2 finished and waiting | T2's commit | the catch-up |
+| c | b, then T3 finished and waiting too | T3's commit | the catch-up |
+| d | b, then T3 discarded | T2's commit | the catch-up |
+| e | a, then T2 discarded; or T2 with no change | the catch-up | the catch-up |
+| f | T1 finished and waiting; T1 brought back later | T1's commit both times | the start of T1; T1's commit |
+| g | "Keep mine" for T1, then a catch-up | the catch-up | the catch-up |
+
+- A Discard of the task opened next puts PC back to that same start: in b and c the waiting work is still there, in a the user's files are. No task's commit holds a path only the user touched.
 
 **T-CU-49 Which base counts** [A] PM (words, K2, K3)
 - Rows: a. bring-back, catch-up, bring-back, catch-up: always the last one stored. b. the records' times run backwards or are equal: the order counts. c. "Keep mine" and then a catch-up; a catch-up and then "Keep mine": KEPT on T2's commit. d. PC holds a commit by the agent with the title and both trailers: never a base. e. a chat with nothing brought back: the install commit, else the baseline. f. a `catchUpStarted` with a `catchUpSkipped` after it: not a base.
@@ -519,6 +542,8 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | f | T1 and T2 both edited `src/a.txt`; put back as before T1; as before T2 | T1 only; T2 only |
 | g | T1 closed with Close task and later brought back; then a | yes |
 | h | moved to Y, which has none of it | no, as written **(Q15)** |
+| i | T1's paths are back since the task T2 undid them itself; the user edits another file | no: this catch-up touched none of them |
+| j | T2 undid `src/a.txt`, the user puts `src/new.txt` back | yes |
 
 **T-CU-53 No content where it doesn't belong** [D] (N5, third must-not)
 - Setup: USER where every file holds its own MARK, one `.env`, one ignored file, one file now ignored.
@@ -647,11 +672,13 @@ For the library part. Each is put in once, the named case must fail, then it is 
 | `catchUpStarted` stored after the copy moved | 42, 44 |
 | A failed move of the copy isn't put back | 43 |
 | The repair stores a second note, or reads the folder again | 44, 45 |
+| The repair rolls back a take whose note is stored | 69 |
+| A task starts at the latest base although a finished task waits | 68 |
 | A git call in the folder that refreshes its index or writes an object | 22 |
 
 ## Questions
 
-Each with the reading the cases test. Q1 to Q4 change what a user gets; the rest are gaps or wording.
+Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came with revision 2.
 
 | | Rule | Question | Reading I would choose |
 | --- | --- | --- | --- |
@@ -677,6 +704,8 @@ Each with the reading the cases test. Q1 to Q4 change what a user gets; the rest
 | Q20 | A6 | What the header says after a restart, before anything was read | The chat's branch alone |
 | Q21 | W3, F1 | A folder G1 always refuses, such as a linked worktree, gets a line although nothing may have changed | As written, once |
 | Q22 | A, development process | The spec names no worst cases for the screen | The states of 66; Move, the message box and Send always in view |
+| Q24 | B4 | After a move the next look couldn't finish. Which branch does the copy hold? "A move that changed nothing" is known only after a look | The branch stored with the latest base, until a look on the new branch ended |
+| Q25 | L5, L2 | L5 gives a mode to a file that is a link in HEAD and an ordinary file on disk; L2 says a tree entry of mode 120000 is only left out | Left out when git itself writes links as small files (`core.symlinks` false); taken when git calls the file changed in type |
 | Q23 | B5, P2.8 W5 | A bring-back was cut off in the middle, then the user switched branches. Today's repair finishes it or puts the user's own backups back, on whatever branch the folder is | Unchanged: it ends a write already begun and saves newer bytes first. If the branch rule should cover it too, the spec has to say what happens to half-written files |
 
 ## Existing cases and tests that change
@@ -735,9 +764,9 @@ Other daemon tests that edit the folder between two tasks are found when the aut
 | T8 | 41 |
 | R1 | 42, 44 |
 | R2 | 03, 43 |
-| R3 | 44 to 46 |
+| R3 | 44 to 46, 69 |
 | K1 | 47, 19 |
-| K2 | 48, 49 |
+| K2 | 48, 49, 68 |
 | K3 | 49 |
 | N1 to N3 | 01, 51 |
 | N4 | 52 |
