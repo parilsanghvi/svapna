@@ -863,7 +863,7 @@ impl Relay {
         let _ = done.send(());
     }
 
-    /// S9, S10, C23: `connect_existing` with back-off; an absent pipe past the grace is the died card, anything else S11's card.
+    /// S9, S10, C23: `connect_existing` with back-off; no daemon or a plain pipe error past the grace is the died card, anything else S11's card.
     async fn reconnect(&self) -> Phase {
         self.set_connection("reconnecting", &Value::Null);
         let dropped = self.parts.clock.now();
@@ -871,7 +871,14 @@ impl Relay {
         loop {
             match self.parts.connector.connect_existing().await {
                 Ok(c) => return Phase::Serve(c),
-                Err(ConnectError::NotRunning) => {
+                Err(
+                    e @ (ConnectError::NotRunning
+                    | ConnectError::Io(_)
+                    | ConnectError::Disconnected),
+                ) => {
+                    if !matches!(e, ConnectError::NotRunning) {
+                        tracing::warn!(error = %e, "reconnect attempt failed");
+                    }
                     if self.parts.clock.now().saturating_sub(dropped) >= DIED_GRACE {
                         self.set_connection("died", &Value::Null);
                         return Phase::Wait;
