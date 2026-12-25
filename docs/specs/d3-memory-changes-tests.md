@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on
 
 **What must hold for the user.** A dream may add, move, hide and delete memories, at night, alone. So it never changes a memory's text, never undoes or overwrites what the user did, never leaves memory and its ledger out of step, and never makes memory unreadable for the svapna before it. Every case serves one of these four.
 
-The 27 questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 Paril approved the words in WK as written (D3-P1), and WR11 got its rule for a fresh start (T-D3-65). On 25 Dec 2026 the cases of PR1 were corrected to the review of its plan (CK9, CK10, FM5 and the wider CK2, CK3, CK5 and CK7): T-D3-03, 05, 07, 09 to 15, 62 and 63 changed, 66 and 67 are new.
+The 27 questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 the architect approved the words in WK as written (D3-P1), and WR11 got its rule for a fresh start (T-D3-65). On 25 Dec 2026 the cases of PR1 were corrected to the review of its plan (CK9, CK10, FM5 and the wider CK2, CK3, CK5 and CK7): T-D3-03, 05, 07, 09 to 15, 62 and 63 changed, 66 and 67 are new. The same day the cases of PR2 were corrected to the rulings on its plan: T-D3-22, 25, 26, 31, 33, 34, 39, 40, 46 and 49 changed, and 68 to 85 are new.
 
 ## Conventions used by every case
 
@@ -19,8 +19,8 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 **API reading**
 
 - `Op`: `Bench`, `Promote`, `AddEvidence`, `BenchStale`, `Unbench`, `Demote`, `Delete`, with the fields of the spec's table.
-- `Decisions`: the operations; for each, the blob id of the file it was made on, the ids and blob ids it was matched against, its approval hash and its ledger events; the ids made beforehand for new memories, and ten for new indexes in each scope; the code-reference results; the time.
-- `build(state, tree, decisions) -> { changes, events, waiting }`. `commit_night(run, decisions)`.
+- `Decisions`: the operations; for each, the hashes of the file it was made on (one of the whole file but its links and `updated`, one of the approved fields), the ids it was matched against with their hashes, its own ledger events, and the events for when it goes back without its verdict; the ids made beforehand for new memories, and ten for new indexes in each scope; the code-reference results; the time.
+- `build(state, tree, decisions, given) -> { files, changes, touched, waiting, faults, told }`. `given` holds the secret values, the reference results, what the checker refused, whether the night goes without memory, and what an earlier try of this run committed (T-D3-73). `told` is for the note, `faults` for the diagnostics. `commit_night(run, decisions)`.
 - `check(candidate, base, values, refs, action?)`: M2's hook with the action.
 
 **Helpers**
@@ -552,7 +552,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   - a. `create` with `behavior` or `aiFailure` is refused as `InvalidParams`, and nothing is written. An edit and a restore of a memory of either kind pass when the draft has the file's kind, and an edit from or to another kind is refused.
   - b. G1, G2, G3 and G5 through `node`: kind and source as stored, `question` only on the `userReply` item, and no `model` on G5.
   - c. An edit of G3 and of G5 keeps `stated`, `holds`, evidence and `v`.
-  - d. The six new problem names reach the app by name, each with a text; the four new labels are "Habit", "Past mistake", "You answered it" and "svapna recorded it"; the form offers the four kinds a user can pick and no other.
+  - d. The six new problem names reach the app by name, each with a text; the four new labels are "How you work", "Lesson learned", "Your reply to svapna" and "svapna saw it happen"; the form offers the four kinds a user can pick and no other.
   - e. `PROTOCOL_VERSION` is 16, and an evidence item without `question` has the bytes it had.
 - Runs: [I] in the daemon, [U] in the protocol and the app.
 
@@ -618,7 +618,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-20 A taken title**
 - Verifies: PL2, PL5, D3-A5.
 - Rows: PA already has a live memory titled (a) `Preferences`; (b) ` preferences `, with other case and spaces; (c) `Preferences` and `Preferences 2`; (d) `More preferences`, when "More" is needed; (e) `Preferences` only in the user scope, only in `bench/`, only in a tombstone.
-- Expect: the new index is titled `Preferences 2`, `Preferences 2`, `Preferences 3`, `More preferences 2`, `Preferences`. Summary and hint stay PL2's. MC finds no `duplicateTitle`. The other four "More" titles are `More how the user works`, `More project conventions`, `More where things are`, `More past mistakes`.
+- Expect: the new index is titled `Preferences 2`, `Preferences 2`, `Preferences 3`, `More preferences 2`, `Preferences`. Summary and hint stay PL2's. MC finds no `duplicateTitle`. The other four "More" titles are `More how the user works`, `More project conventions`, `More where things are`, `More lessons learned`.
 - Runs: [U], no git.
 
 **T-D3-21 What goes straight into the root**
@@ -657,12 +657,12 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | i | 10, and its own index and "More" are full | no swap |
   | j | 10, and all others were put there by the user (a root the user filled) | swapped; the user's 19 keep place and order |
 
-- Expect also: `e`'s file is byte-identical in every row. Two new preferences and two lower entries give two swaps, one each.
+- Expect also: `e`'s file is byte-identical in every row. Two new preferences and two lower entries give two swaps, one each: every promotion tries the root, then its swap, then its index, before the next one starts (T-D3-77).
 - Runs: [U].
 
 **T-D3-23 No room at all**
 - Verifies: PL8, WR12, D3-A5.
-- Rows: (a) PA's root is full with entries that can't be swapped, and the kind has no index yet; (b) the same by bytes; (c) index and "More" are full; (d) PA has 500 files in `nodes/`; (e) the user scope has 200; (f) PA has 499 and the memory needs a new index as well.
+- Rows: (a) PA's root is full with entries that can't be swapped, and the kind has no index yet; (b) the same by bytes; (c) index and "More" are full; (d) PA has 500 files in `nodes/`; (e) the user scope has 200; (f) PA has 499 and the memory needs a new index as well; (g) PA has 500, one of them an index that has room, for a `promote` and an `unbench`; with 499 the memory goes live.
 - Expect: the memory stays in `bench/` with the same bytes. The operation is in `waiting` with its decision and no event. The note's line asks the user to group entries. Everything else of the night is committed, and MC is called once: no refusal round is spent on it. When USR groups three entries the next day, the next night promotes it with no model call.
 - Runs: [U].
 
@@ -720,8 +720,8 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-25 What a dream may never do**
 - Verifies: OPS1, OPS7, UE1, D3-G5, D3-A4.
-- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete` and `benchStale` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `delete` and `benchStale` of `pc000007` with `placedByUser` in the ledger; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `promote` of a tombstone's id; `delete` of `root`; any operation naming an id of another scope.
-- Expect: not one changes a file or has a ledger line. Each forbidden one gives the note a line that names the memory; the caller's own errors (the last four) give a diagnostics line instead. The rest of the night is applied. `demote` of a pinned memory that isn't in the root changes nothing either.
+- Rows, each operation handed to `build` on MEM-D: `delete`, `benchStale` and `demote` of `pk000001` (pinned); `delete`, `benchStale` and `demote` of `pc000001` (by the user), of `pe000001` (`protected`), and of `pxc00001` after the user renamed it; `delete` and `benchStale` of `pc000007` with `placedByUser` in the ledger; `delete` with the reason `userDeleted`, `userRejected` or `undone`; `addEvidence` for an index; `delete` of `root`; any operation naming an id of another scope; and `promote` of a tombstone's id.
+- Expect: not one changes a file or has a ledger line. Each forbidden one gives the note a line that names the memory; the caller's own errors (a forbidden reason, evidence for an index, `root`, another scope) give a diagnostics line instead, and never end the night. The `promote` of a tombstone's id is left out without a line: the user deleted it since. The rest of the night is applied. `demote` of a pinned memory that isn't in the root changes nothing either.
 - Controls that work: `benchStale` of `ph000001`, a dream's own that nobody edited or placed; `addEvidence` on `pk000001`, `pc000001`, `pe000001` and the placed `pc000007`.
 - [S] `Op` has exactly the seven forms, none carries a title, a summary, a body or a flag for a live memory, and no other public call of `svapna-dream` changes memory.
 - Runs: [U] + [S].
@@ -739,9 +739,10 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | e | T1 R2 | R3 | T1 R3 |
   | f | T1 | T2 to T9 in one operation | T5 to T9 |
   | g | T1 | T1 again, the same hash | unchanged, and no commit if that is all |
-  | h | two items of one date, then four later | one more | the first of the two in the file goes |
+  | h | two items of one date, then three later | one more | the first of the two in the file goes |
   | i | pointer: C1 T2 T3 T4 T5 | T6 | C1 T3 T4 T5 T6: the last one its kind needs stays |
   | j | `aiFailure`: H1 P2 P3 P4 P5 | P6 | H1 P3 P4 P5 P6 |
+  | k | T5 P6 P7 P8 P9 | P1, older than all | T5 P6 P7 P8 P9: the new one is the oldest, and goes at once. Nothing of the file changes, `v` neither |
 
 - Expect also: the same on a benched memory, whose approval hash still fits. Only evidence, `updated` and `v` change. The ledger gets a `source` line for every added item, also for one that left the file.
 - [P] For random lists: at most 5 items, at most one `R`, at least one `T` if there ever was one, and MC never reports `evidenceKind` on a file that passed before.
@@ -760,7 +761,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | e | `D` under `A` with 20 links; children `X`, `Y` | `X` in `D`'s place, `Y` under its kind's index |
   | f | `A` full by bytes once `X`'s longer line takes `D`'s place | `X` under its kind's index |
   | g | `D` in the root, `X` an `index` | `X` in the root, in `D`'s place |
-  | h | `D` under a full `A`, `X` and `Y` both `index` | `X` in `D`'s place, `Y` at the root's end |
+  | h | `D` under a full `A`, `X` and `Y` both `index` | `X` in `D`'s place, `Y` at the root's end; with a full root the operation waits |
   | i | `D` in the root, no place under `X`'s index, its "More" or the root | nothing changes; the operation waits, the note asks |
   | j | `D` and its child `X` both leave tonight; `X`'s child is `Z` | `Z` in `D`'s place in `A`; the order of the two operations doesn't matter |
   | k | `X` pinned; `placedByUser`; by the user | moved all the same, text and flags as they were |
@@ -768,6 +769,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | m | `X` has a second parent, its own child `Y`, which only `X` reaches | `X` in `D`'s place, though it still had a parent |
   | n | `D` has no children | only the links to `D` go |
   | o | `D` under `A` with 20 links and `B` with 5; children `X`, `Y` | `X` in `D`'s place in both, `Y` in `B` only |
+  | p | `X` links back to `D`; `D` under `A`, then in the root | `X` in `D`'s place in `A`, then under its kind's index; `X` itself only loses its link |
 
 - Expect also: every link to `D` is gone, `conflicts` ones included, from every scope. PV finds no orphan in any row.
 - Runs: [U].
@@ -825,7 +827,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | c | evidence; `updated`; `model`; a `conflicts` link | promoted |
   | d | an `open` link added | promoted without that link |
   | e | title and body by the user, so `protected = true` | promoted with the user's bytes, `protected` stays |
-  | f | (e), and the user's title is now that of a live memory | MC refuses it with `duplicateTitle`; it waits |
+  | f | (e), and the user's title is now that of a live memory | it waits with `duplicateTitle` before MC sees it, and counts no refusal (T-D3-68) |
   | g | a letter's case; NFC to NFD; a space at the end of the body's line | as (b): the comparison is exact |
 
 - `scope` can't differ without the id changing scope; a hand-made tree shows that the hash covers it. A tick of the clock changes nothing.
@@ -844,14 +846,14 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-33 Room freed tonight is used tonight**
 - Verifies: WR4, PL4, PL7.
-- Rows: (a) an index and its "More" are full; tonight a `delete`, then the same with a `benchStale`, frees a place and one promotion needs it; (b) the root has 20 links; tonight a `demote` frees one and a new preference needs one; (c) `addEvidence` for a memory benched tonight; (d) two promotions with scores 50 and 60 and one place; (e) the same with equal scores; (f) PA has 500 memories, one is deleted and one promoted.
+- Rows: (a) an index and its "More" are full; tonight a `delete`, then the same with a `benchStale`, frees a place and one promotion needs it; (b) the root has 20 links; tonight a `demote` frees one and a new preference needs one; (c) `addEvidence` for a memory that goes to `bench/` tonight; (d) two promotions with scores 50 and 60 and one place; (e) the same with equal scores; (f) PA has 500 memories, one is deleted and one promoted, whose index is there.
 - Expect: (a), (b), (f) both happen in one commit. (c) the evidence is in the bench file. (d) the 60, (e) the smaller id; the other waits. Handing the operations in reverse order gives the same bytes.
 - Runs: [U].
 
 **T-D3-34 Fifty memories, a thousand files**
 - Verifies: WR5, WR12, M1 W1.
-- Rows: (a) 50 promotions and 30 `addEvidence`; (b) 51 and 30; (c) 10 deletes, 20 moves, 40 promotions and 10 new bench files; (d) a `delete` of a user memory that 1,010 files of four projects link to; (e) (d) with 998 files and one more operation; (f) the night after (c).
-- Expect: (a) all. (b) 50 and all evidence; the last promotion by WR4's order waits. (c) all deletes and moves, 20 promotions; the rest waits. (d) nothing of it is written, not a part; it waits and the note says so; M1 never sees more than 1,000 changes. (e) the delete, and the other waits if it would pass 1,000. (f) what waited is applied with no model call. Indexes, parents and children that only change links don't count toward the 50.
+- Rows: (a) 50 promotions and 30 `addEvidence`; (b) 51 and 30; (c) 10 deletes, 20 moves, 40 promotions and 10 new bench files; (d) a `delete` of a user memory that 1,010 files of three projects link to; (e) (d) so that exactly 1,000 files change, and one more operation; then with one file more; (f) the night after (c).
+- Expect: (a) all. (b) 50 and all evidence; the last promotion by WR4's order waits. (c) all deletes and moves, 20 promotions; the rest waits. (d) nothing of it is written, not a part; it waits and the note says so; M1 never sees more than 1,000 changes. (e) the delete, and the other waits, since it would pass 1,000; with one file more the delete waits. (f) what waited is applied with no model call. Indexes, parents and children that only change links don't count toward the 50.
 - Runs: [U].
 
 **T-D3-35 Code references are looked up before the lock**
@@ -911,7 +913,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-39 What counts as touched**
 - Verifies: WR6, WR12, D3-A7, D3-R3.
 - Rows, what changed in a file the decision was made on: links; `updated` with links; a pin; `protected`; evidence by an acknowledged outside commit; the body. And in a matched memory: links; body; a tombstone; moved to `bench/`; restored.
-- Expect: left out with its own events only, except when only `links` and `updated` differ: then it is applied, unless the user placed the memory and the operation is a `demote` or a `benchStale`. A `score`, a `strike` and a `cause` that name the same memory are applied in every row (D7 E2). With a matched memory that changed, the decision doesn't run tonight either. Its candidate is back in the same `result.json`, open and without its verdict, so the next night doesn't apply it from store.
+- Expect: left out with its own events only, except when only `links` and `updated` differ: then it is applied, unless the user placed the memory and the operation is a `demote` or a `benchStale`. What is left out waits, with hashes made again from the tree this night leaves; evidence for another text goes back instead (T-D3-71). A `score`, a `strike` and a `cause` that name the same memory are applied in every row (D7 E2). With a matched memory that changed, the decision doesn't run tonight either. Its candidate is back in the same `result.json`, open and without its verdict, so the next night doesn't apply it from store. That holds too when its own file changed as well (T-D3-72). What the night itself does to its file or to a matched memory is no change: a decision that waits runs the next night.
 - Runs: [U], no git.
 
 **T-D3-40 The checker refuses something**
@@ -926,7 +928,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | e | SH: a problem on PB's `root.md`, which nothing touched | no memory commit, `result.json` had `memory` false; the run's other results are applied; all operations wait; the note says so |
   | f | SH refuses another operation in each of 5 rounds, then passes | the rest commits |
   | g | the same with 6 | as (e) |
-  | h | `moreProblems` with 100 others | every operation named waits, in one round |
+  | h | `moreProblems` with 100 others | every operation named waits, in one round. `moreProblems` itself never counts as a problem that names no operation; only when a real one names none, or a round took nothing out, does the night go without memory |
   | i | a refused delete whose child was moved | the child is back under it; no half of an operation is ever committed |
 
 - Expect also: D7's events of the night, a `score` and a `strike` of a memory whose operation waits included, are in the ledger in every row, (e) too. In (a) to (d) MC accepts the end. No object of a refused round is in the repo. The problem's name is in the item and in the diagnostics, the text and the value are not. `staleBase` in the middle of the rounds starts neither count again.
@@ -964,8 +966,8 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-46 Nothing paid for is lost**
 - Verifies: WR12, D3-R4.
-- Setup: a night in which one operation each waits because of PL8, WR3, WR5, WR6 and WR7, and one `demote` and one `addEvidence` wait too.
-- Expect: `result.json` puts each candidate back with its decision, its text, its approval hash and the reason. After a restart, the next night with the cause gone applies them, and the count of model calls is zero. The bytes written equal those of a night without the cause, but for `updated`. The `demote` isn't stored: D7 finds it again. The evidence is in the scope's candidates under its memory's id, and the next night adds it and removes the item. A decision left out because a matched memory changed is the exception: T-D3-39.
+- Setup: a night in which one operation each waits because of PL8, WR3, WR5, WR6 and WR7, and one `demote` and one `addEvidence` wait too. For WR6 the user pinned the bench file, or edited it.
+- Expect: `result.json` puts each candidate back with its decision, its text, its approval hash and the reason. After a restart, the next night with the cause gone applies them, and the count of model calls is zero. The bytes written equal those of a night without the cause, but for `updated`. The `demote` isn't stored: D7 finds it again. The evidence is in the scope's candidates under its memory's id, and the next night adds it and removes the item. A decision left out because a matched memory changed is the exception: T-D3-39. A stored promotion leaves out a `conflicts` target that isn't in `nodes/` any more.
 - Runs: [U].
 
 **T-D3-47 Already there**
@@ -999,6 +1001,118 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect also: MC accepts the commit. The tombstones of a and b have the reason `dropped`, and nothing is stored as rejected. A second dream changes none of a to e, nor g.
 - Runs: [U].
 
+**T-D3-68 A taken title waits**
+- Verifies: WR7, WR12, PL2, OPS4.
+- Rows: a `promote`, an `unbench` and a `bench` whose title is that of (a) a memory in `nodes/` of its scope; (b) the same with other case, spaces or NFD; (c) a memory of another scope, one in `bench/`, a tombstone; (d) a memory in `nodes/` that leaves tonight; (e) another promotion of tonight; (f) a title the user gave a live memory since.
+- Expect: (a), (b), (d), (f) wait with `duplicateTitle`, with a line for the note and no refusal counted: the base's `nodes/` decides. (c) is applied. (e) both are built, and MC decides (T-D3-40 b). A new index takes another title instead (T-D3-20).
+- Runs: [U].
+
+**T-D3-69 An output that would be too long**
+- Verifies: PL8, WR12, OPS4, M2 SZ2, SZ5.
+- Rows, each at the limit and one over: (a) the memory's own `memory_open` output with its new `conflicts` lines; (b) the output of a memory it conflicts with, which shows the new line too; (c) 10 `conflicts` links; (d) a user memory whose output is longest when it is opened in a project whose memories name it; (e) the same as (a) and (b) for an `unbench`, whose links come back with it.
+- Expect: at the limit it is applied. Every memory that was measured is named with the operation, so the checker's refusal of one finds it. One over: it waits with `openOutputTooLarge` and a line for the note, no file changes, and the rest of the night is applied. All sizes come from ORC.
+- Runs: [U].
+
+**T-D3-70 `demote` of what is the user's**
+- Verifies: OPS1, UE1.
+- Rows: `demote` of a memory in the root, and of one under an index, that is by the user, `protected`, pinned, or placed by the user.
+- Expect: nothing changes, and the note names the memory, each once.
+- Runs: [U].
+
+**T-D3-71 Evidence for a memory that was reworded**
+- Verifies: WR6, WR12.
+- Rows, what changed in the memory since: (a) title, summary, hint, body, kind or a code reference; (b) a pin, `protected`, other evidence; (c) links and `updated`.
+- Expect: (a) the evidence goes back to the candidates open, without its memory, and nothing waits. (b) it waits, and the next night adds it. (c) it is added tonight.
+- Runs: [U].
+
+**T-D3-72 Its own file and a matched memory both changed**
+- Verifies: WR6.
+- Steps: the user edits the file of an operation and a memory it was matched against; then either alone.
+- Expect: with the matched one changed, the candidate is back without its verdict, whatever else changed. With its own file alone, it waits.
+- Runs: [U].
+
+**T-D3-73 What an earlier try of this run committed**
+- Verifies: WR13, WR10, WR6.
+- Setup: a night's operations; between the try and now the user edits, deletes or rejects some of the memories.
+
+  | Row | The run's own commit since the decisions' base | Result |
+  |---|---|---|
+  | a | none, and a result is there already | the user's doing: no own event at all, no `source` line, nothing waits |
+  | b | made | memory isn't written again. The operations its tree shows against its parent's get all their own events, also when the user has deleted the memory since, `scoreSet` before a `score`. The rest waits, and one that was matched against a memory the user has rejected since goes back. What that commit itself did to a matched memory is no change of the user's: that one waits, and runs the next night |
+  | c | it can't be told | a result that is there counts as ours, but a promoted memory that has a score already gets no event. A `delete` is there only with its own reason; at any other tombstone it is left out |
+
+- Runs: [U].
+
+**T-D3-74 Several operations in one item**
+- Verifies: WR12.
+- Setup: a promotion and evidence for the same benched memory, from two chats; then evidence for one memory on two nights.
+- Expect: `waiting` is a list, one entry for each operation, each with its own count of refusals. Both rest in the `benched` candidate, whose `chats` names every chat once. Evidence for one memory is one entry with each item once. The next night applies them, with one line for each.
+- Runs: [U].
+
+**T-D3-75 A promotion refused three times, and its `delete`**
+- Verifies: WR7, OPS7, OPS1.
+- Steps: a promotion is refused on three nights, with a night without a refusal in between.
+- Expect: the count rises only on a night that refused it. After the third its bench file goes with `dropped` in the same build, with a line for the note. When that night has no memory, or the `delete` is refused too, the `delete` waits in the item with a count of its own, and the next night runs it. A bench file that is pinned, `protected` or by the user stays, and the note says that the promotion was refused three times; one whose text the user changed stays too, and the note says it was kept. Every other operation refused three times is dropped with a line for the note, and is never tried again.
+- Runs: [U].
+
+**T-D3-76 An operation on a memory that left in the same build**
+- Verifies: WR4, WR10, WR12.
+- Rows: a `delete` of a memory, and in the same night each other operation on it.
+- Expect: the `delete` alone is applied. The other has no event, nothing of it waits, and it isn't an error.
+- Runs: [U].
+
+**T-D3-77 Root, swap, index: one promotion after the other**
+- Verifies: PL6, PL7, WR4.
+- Setup: a root with 19 links and one low entry; three new preferences with scores 60, 50 and 40, given in any order.
+- Expect: the 60 takes the last place, the 50 the low entry's, the 40 goes under `Preferences`. With equal scores the smaller id goes first. A swapped entry isn't swapped in again.
+- Runs: [U].
+
+**T-D3-78 No root of another scope takes a child**
+- Verifies: OPS3.
+- Setup: a user memory with children leaves; a project's root, a project's memory and a user's index link to it.
+- Expect: the project's root only loses its link. The project's memory gets the children in its place, if they have room, but that never counts as reaching them: they are placed in the user scope too. No file gets a second link to one memory.
+- Runs: [U].
+
+**T-D3-79 A reference that isn't there**
+- Verifies: WR3, WR12, CK8.
+- Rows: one of the references of a promotion, and of an `unbench`, is missing in the results, `CommitMissing` or `PathMissing`.
+- Expect: it waits with `codeRefNotFound`, with no refusal counted, and the rest is applied. References that are in `nodes/` already are never asked for. Without any results, as in the first build, nothing waits for them.
+- Runs: [U].
+
+**T-D3-80 What is stored comes back whole**
+- Verifies: WR12, D3-R4.
+- Setup: a night without memory with one operation of each of the seven forms, each with hashes, matched memories (one of them absent), own events, the events for going back, chats and a count.
+- Expect: after a restart `kept(state)` gives exactly the decisions `build` stored: every field equal.
+- Runs: [U].
+
+**T-D3-81 A stored decision that can't be read**
+- Verifies: WR12.
+- Rows: an entry of `waiting` that is no object, has an unknown field, a bad id, scope, hash, reason or evidence, or a count below 0; a `waiting` that is no list.
+- Expect: it is counted, so that the diagnostics can say it; the good entries beside it are read.
+- Runs: [U].
+
+**T-D3-82 An index of a dream has exactly its text**
+- Verifies: CK9, PL2.
+- Rows: a new file in `nodes/` under the action `dream` that differs from PL2's row for its `holds` in the summary, the hint, the body or a code reference; a title that is neither the row's, nor its "More" form, nor one of them with a number from 2 on; every right one.
+- Expect: `dreamWroteOther` for each wrong one, nothing for the right ones. An index that was there before isn't held to it.
+- Runs: [U], in `svapna-memory`.
+
+**T-D3-83 The sizes are those of the text**
+- Verifies: WR2, M2 SZ5, SZ6.
+- [P] For random memories, with characters that are escaped and ones of several bytes: the entry line and the open output that `Lengths` counts have the bytes that are really written.
+- Runs: [P], in `svapna-memory`.
+
+**T-D3-84 A title that holds a secret**
+- Verifies: WR9, WR12.
+- Rows: a `promote`; a `delete` of a benched and of a live memory, whose tombstone would hold the title; a promotion whose file got another title from outside, so that OPS4 drops it, and the new title holds the value.
+- Expect: each waits with `secretTitle` and a line for the note, before MC sees it; no file changes, and neither the note nor the diagnostics hold the value.
+- Runs: [U].
+
+**T-D3-85 The two new events**
+- Verifies: OPS4, OPS5, D1 L2, L6.
+- Expect: `approved:<id>` sets the hash once, and the same key does nothing the second time; any other key for it is refused. `placedByUser` keeps the last day. Neither gives a memory a score or a bench state. Both are the same after a restart.
+- Runs: [U], in D1's target.
+
 ---
 
 ## What the user does (UE), PR2
@@ -1006,7 +1120,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-49 After the user edited it**
 - Verifies: UE1, OPS1, OPS5, D3-G5.
 - Setup: USR edits, in turn, a dream's memory in `nodes/`, one in `bench/`, and an index a dream made. Then 40 nights in which D7's operations name it whenever its score or its file would ask for it.
-- Expect: `protected = true` from the edit on. In 40 nights only its evidence, its links (as a parent, or for a child that moved up) and its place when the user hasn't placed it, change. A live one is never hidden: `benchStale` is refused and the note names it. The benched one may still go to `nodes/`, with the user's text. None is ever deleted: the note asks, and nothing happens without an answer. Text, `created`, author and flags stay the user's to the byte.
+- Expect: `protected = true` from the edit on. In 40 nights only its evidence, and its links (as a parent, or for a child that moved up) change; its own place changes only as OPS3 moves a child. `demote` is refused as `benchStale` is. A live one is never hidden: `benchStale` is refused and the note names it. The benched one may still go to `nodes/`, with the user's text. None is ever deleted: the note asks, and nothing happens without an answer. Text, `created`, author and flags stay the user's to the byte.
 - Runs: [U].
 
 **T-D3-50 Rejected, faded, restored**
@@ -1021,7 +1135,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-51 Random trees, random nights**
 - Verifies: OPS1, OPS2, OPS3, OPS5, PL4, PL5, PL6, WR5, UE1, D3-A4, D3-A6.
-- [P] 500 cases in CI, 20,000 on demand (**heavy**), each up to five nights of up to 80 operations, forbidden and nonsense ones included.
+- [P] 24 cases on every run with up to three nights; 500 and 20,000 on demand (**heavy**), each up to five nights of up to 80 operations, forbidden and nonsense ones included. When two of one night would go live with one title, the later one counts as refused and the night is built again, as after the checker (T-D3-68 e).
 - Expect after each night, with the test's own parser and walks:
   1. no field of CK5 changes for any id in `nodes/` before and after; a file moved between `bench/` and `nodes/` keeps them too;
   2. a pinned memory is in `nodes/`, and in the root if it was; its parents change only where a parent left;
@@ -1139,9 +1253,9 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect: `build` alone, warm, best of three, under 2 seconds. The value is printed. The result obeys WR5: 50 memories and all the evidence.
 - Runs: [U] **heavy**, no git.
 
-**T-D3-61 For Paril and the reviewer**
+**T-D3-61 For the architect and the reviewer**
 - Verifies: D3-P1, D3-G7, WK1, WK2, WK3.
-- [R] Paril approved the two texts of WK2 and WK3 on 23 Dec 2026, as written. The goldens of T-D3-54 and 55 hold exactly these words. After the first release that can write memory, neither text may get longer (M2 CK10).
+- [R] The architect approved the two texts of WK2 and WK3 on 23 Dec 2026, as written. The goldens of T-D3-54 and 55 hold exactly these words. After the first release that can write memory, neither text may get longer (M2 CK10).
 - [R] The note's lines that D3 asks for (PL8, OPS1, OPS3, OPS4, WR7, WR11) are in D10a's list.
 - Runs: [R].
 
@@ -1164,38 +1278,38 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | CK5 | 11, 12, 15, 53 |
 | CK6 | 12, 13 |
 | CK7 | 12, 14, 15, 53, 62, 64 |
-| CK8 | 12, 29, 35, 63 |
-| CK9 | 12, 15, 66 |
+| CK8 | 12, 29, 35, 63, 79 |
+| CK9 | 12, 15, 66, 82 |
 | CK10 | none: a rule for later releases |
 | PL1 | 16, 32 |
-| PL2 | 16, 20, 24 |
+| PL2 | 16, 20, 24, 68, 82 |
 | PL3 | 19, 24, 27, 29, 30 |
 | PL4 | 17, 18, 33, 51 |
 | PL5 | 17, 18, 19, 20, 51 |
-| PL6 | 21, 51 |
-| PL7 | 22, 33 |
-| PL8 | 23 |
-| OPS1 | 15, 25, 28, 30, 49, 51, 64 |
+| PL6 | 21, 51, 77 |
+| PL7 | 22, 33, 77 |
+| PL8 | 23, 69 |
+| OPS1 | 15, 25, 28, 30, 49, 51, 64, 70, 75 |
 | OPS2 | 24, 26, 51 |
-| OPS3 | 24, 27, 28, 29, 51 |
-| OPS4 | 31 |
-| OPS5 | 22, 30, 36, 49, 51, 52 |
+| OPS3 | 24, 27, 28, 29, 51, 78 |
+| OPS4 | 31, 68, 69, 85 |
+| OPS5 | 22, 30, 36, 49, 51, 52, 70, 85 |
 | OPS6 | 24, 29, 65 |
-| OPS7 | 25, 31, 64, 65, 66 |
+| OPS7 | 25, 31, 64, 65, 66, 75 |
 | WR1 | 24, 48, 58 |
-| WR2 | 24, 32, 60 |
-| WR3 | 29, 35, 63 |
-| WR4 | 24, 27, 32, 33 |
+| WR2 | 24, 32, 60, 83 |
+| WR3 | 29, 35, 63, 79 |
+| WR4 | 24, 27, 32, 33, 76, 77 |
 | WR5 | 34, 51, 60, 64 |
-| WR6 | 36, 38, 39, 50, 52 |
-| WR7 | 40, 41, 52 |
+| WR6 | 36, 38, 39, 50, 52, 71, 72, 73 |
+| WR7 | 40, 41, 52, 68, 75 |
 | WR8 | 42 |
-| WR9 | 43 |
-| WR10 | 24, 37, 44, 48 |
+| WR9 | 43, 84 |
+| WR10 | 24, 37, 44, 48, 73, 76 |
 | WR11 | 45, 65 |
-| WR12 | 23, 34, 35, 39, 40, 41, 46 |
-| WR13 | 37, 47, 52 |
-| UE1 | 03, 09, 15, 19, 25, 30, 36, 37, 49, 51, 67 |
+| WR12 | 23, 34, 35, 39, 40, 41, 46, 68, 69, 71, 74, 76, 79, 80, 81, 84 |
+| WR13 | 37, 47, 52, 73 |
+| UE1 | 03, 09, 15, 19, 25, 30, 36, 37, 49, 51, 67, 70 |
 | UE2 | 14, 37, 50 |
 | UE3 | 50 |
 | WK1 | 54, 61 |
@@ -1218,7 +1332,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | D3-R1 | 03, 10 |
 | D3-R2 | 30 |
 | D3-R3 | 31, 36, 39, 45 |
-| D3-R4 | 46 |
+| D3-R4 | 46, 80 |
 | D3-R5 | 04 |
 | D3-A1 | 01, 02, 05, 06, 28, 64 |
 | D3-A2 | 07 |

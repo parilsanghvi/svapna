@@ -99,8 +99,8 @@ export const KIND_LABEL: Record<MemoryKind, string> = {
   userPreference: "Preference",
   projectConvention: "Convention",
   projectPointer: "Pointer",
-  behavior: "Habit",
-  aiFailure: "Past mistake",
+  behavior: "How you work",
+  aiFailure: "Lesson learned",
 };
 
 export const LIST_COPY = {
@@ -283,8 +283,8 @@ const SOURCE_LABEL: Record<MemorySource, string> = {
   userPasted: "You pasted it",
   repo: "From the project's files",
   toolOutput: "From a tool's output",
-  userReply: "You answered it",
-  harnessFact: "svapna recorded it",
+  userReply: "Your reply to svapna",
+  harnessFact: "svapna saw it happen",
 };
 
 export function sourceCopy(source: string): string {

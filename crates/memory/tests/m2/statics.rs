@@ -44,16 +44,19 @@ fn dependencies(name: &str) -> Vec<String> {
 
 #[test]
 fn t13_the_root_caps_are_byte_figures() {
-    let (_, checker) = memory()
-        .into_iter()
-        .find(|(path, _)| path == "check/checker.rs")
-        .expect("the checker");
+    let source = |name: &str| {
+        let mut files = memory().into_iter();
+        files.find(|(path, _)| path == name).expect("a file").1
+    };
+    let (limits, checker) = (source("limits.rs"), source("check/checker.rs"));
     for line in [
-        "const MAX_USER_ROOT: usize = 1_800;",
-        "const MAX_PROJECT_ROOT: usize = 3_600;",
+        "const USER_ROOT_BYTES: usize = 1_800;",
+        "const PROJECT_ROOT_BYTES: usize = 3_600;",
     ] {
-        assert!(checker.contains(line), "{line}");
+        assert!(limits.contains(line), "{line}");
     }
+    assert!(checker.contains("limits::USER_ROOT_BYTES"));
+    assert!(checker.contains("limits::PROJECT_ROOT_BYTES"));
     assert!(!checker.contains("estimate_tokens"));
 }
 

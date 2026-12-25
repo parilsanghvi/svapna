@@ -24,21 +24,43 @@ pub struct Header {
     pub node: NodeFile,
     /// How many bytes its body has.
     pub body_len: usize,
-    pub(crate) entry_len: usize,
-    /// The length of its open output without the two lists.
-    bare_len: usize,
+    lengths: Lengths,
+}
+
+/// The sizes a node's own text gives; its links don't change them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Lengths {
+    /// Its entry line.
+    pub entry: usize,
+    /// Its open output without the two lists.
+    bare: usize,
+}
+
+impl Lengths {
+    /// The sizes of a node with its body.
+    #[must_use]
+    pub fn of(node: &NodeFile) -> Self {
+        Self {
+            entry: render_entry(node).len(),
+            bare: open_text(node, "", "").len(),
+        }
+    }
+
+    /// The length of [`render_open`] with entry lines of these sizes in its two lists.
+    #[must_use]
+    pub fn open(self, opens: usize, conflicts: usize) -> usize {
+        self.bare + section_len(OPEN_NEXT, opens) + section_len(CONFLICTS, conflicts)
+    }
 }
 
 impl Header {
     pub(crate) fn of(mut node: NodeFile) -> Self {
-        let entry_len = render_entry(&node).len();
-        let bare_len = open_text(&node, "", "").len();
+        let lengths = Lengths::of(&node);
         let body_len = std::mem::take(&mut node.body).len();
         Self {
             node,
             body_len,
-            entry_len,
-            bare_len,
+            lengths,
         }
     }
 }
@@ -68,7 +90,7 @@ impl Layer {
     pub(crate) fn named(&self) -> impl Iterator<Item = (&NodeId, usize)> {
         self.named_by.iter().map(|(id, namers)| {
             let lines = namers.iter().filter_map(|namer| self.get(namer));
-            (id, lines.map(|header| header.entry_len).sum())
+            (id, lines.map(|header| header.lengths.entry).sum())
         })
     }
 }
@@ -137,15 +159,15 @@ impl MemoryView {
 
     /// The length of [`render_entries`] for these ids.
     pub(crate) fn entries_len<'a>(&'a self, ids: impl IntoIterator<Item = &'a NodeId>) -> usize {
-        self.visible(ids).map(|header| header.entry_len).sum()
+        self.visible(ids).map(|header| header.lengths.entry).sum()
     }
 
     /// The length of [`render_open`] for a node whose body isn't at hand.
     pub(crate) fn open_len(&self, header: &Header) -> OpenLen {
-        let opens = self.opens(&header.node).map(|h| h.entry_len).sum();
+        let opens = self.opens(&header.node).map(|h| h.lengths.entry).sum();
         OpenLen {
-            rest: header.bare_len + section_len(OPEN_NEXT, opens),
-            conflicts: self.conflicts(&header.node).map(|h| h.entry_len).sum(),
+            rest: header.lengths.open(opens, 0),
+            conflicts: self.conflicts(&header.node).map(|h| h.lengths.entry).sum(),
         }
     }
 }

@@ -762,21 +762,29 @@ pub fn night_changes() -> Vec<Change> {
     ]
 }
 
-/// The night's node, with a title of its own: a heading, which a dream may add to `nodes/` (V2.5 D3 CK9).
+/// The night's node: the heading of a kind with its fixed text, the only memory a dream may add to `nodes/` (V2.5 D3 CK9).
 pub fn night_node() -> String {
     let text = crate::nodes::N_DREAM.replace("zzzzzzzz", NEW);
-    let text = text.replace("NODE-TEXT-13", "NODE-TEXT-NIGHT");
-    let (head, rest) = text.split_once("[[evidence]]").expect("evidence");
-    let (_, body) = rest.split_once("+++\n").expect("the closing line");
-    let head = with_line(head, "v", "v = 2\n");
-    let head = with_line(&head, "kind", "kind = \"index\"\n");
-    let head = with_line(&head, "model", "");
-    let head = with_line(
-        &head,
-        "author",
-        "holds = \"projectConvention\"\nauthor = \"dream\"\n",
-    );
-    format!("{head}+++\n{body}")
+    let (head, _) = text.split_once("[[evidence]]").expect("evidence");
+    let holds = "holds = \"projectConvention\"\nauthor = \"dream\"\n";
+    let lines = [
+        ("v", "v = 2\n"),
+        ("title", "title = \"Project conventions\"\n"),
+        ("kind", "kind = \"index\"\n"),
+        (
+            "summary",
+            "summary = \"Rules and habits of this project.\"\n",
+        ),
+        ("openWhen", "openWhen = \"adding or changing code here\"\n"),
+        ("model", ""),
+        ("author", holds),
+    ];
+    let head = lines
+        .into_iter()
+        .fold(head.to_owned(), |head, (key, line)| {
+            with_line(&head, key, line)
+        });
+    format!("{head}+++\n")
 }
 
 /// A new benched memory of a dream's in the user scope.

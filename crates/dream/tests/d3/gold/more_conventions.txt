@@ -1,0 +1,19 @@
++++
+v = 2
+id = "nx000001"
+title = "More project conventions"
+kind = "index"
+scope = "project"
+summary = "Rules and habits of this project."
+openWhen = "adding or changing code here"
+links = [{ to = "zz000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "projectConvention"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-22T22:00:00Z"
+updated = "2026-12-22T22:00:00Z"
++++

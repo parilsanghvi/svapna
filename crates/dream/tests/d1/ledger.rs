@@ -8,6 +8,7 @@ use svapna_dream::{
 use svapna_memory::{Date, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
+use crate::h::hash_of;
 use crate::lab::*;
 use crate::nodes::PA;
 
@@ -108,6 +109,53 @@ fn t20_each_events_effect() {
             },
         );
     }
+}
+
+/// T-D3-85: the two events of D3's build step.
+#[test]
+fn t85_an_approved_text_and_a_place() {
+    let home = Home::bare("approved");
+    let w = home.open_no_git();
+    let (one, two) = (hash_of(&"1".repeat(64)), hash_of(&"2".repeat(64)));
+    let approved = |key: &str, hash| {
+        let node = node_id(K3);
+        event(key.to_owned(), Event::Approved { node, hash })
+    };
+    let key = format!("approved:{K3}");
+    assert_step(&home, &w, approved(&key, one), "approved", |ledger| {
+        let known = &ledger.nodes[&node_id(K3)];
+        assert_eq!((known.approved, known.placed.clone()), (Some(one), None));
+        assert_eq!((known.score, known.bench.is_none()), (None, true));
+    });
+    assert_step(&home, &w, approved(&key, two), "the same key", |ledger| {
+        assert_eq!(ledger.nodes[&node_id(K3)].approved, Some(one));
+    });
+    for bad in ["approved:zz000001", "approved", "approved:pc000004:1"] {
+        let refused = w.change(By::User, |_| vec![approved(bad, two)]);
+        assert!(refused.is_err(), "{bad}");
+    }
+    for text in ["2026-12-20", "2026-12-23"] {
+        let day = Date::parse(text).expect("a day");
+        let node = node_id(K3);
+        let change = event(
+            format!("placedByUser:{K3}:{text}"),
+            Event::PlacedByUser {
+                node,
+                day: day.clone(),
+            },
+        );
+        assert_step(&home, &w, change, text, |ledger| {
+            let known = &ledger.nodes[&node_id(K3)];
+            assert_eq!(known.placed, Some(day.clone()));
+            assert_eq!(known.approved, Some(one));
+        });
+    }
+    let lines = std::fs::read_to_string(home.file("ledger.jsonl")).expect("the ledger");
+    let last = lines.lines().last().expect("a line");
+    let line: serde_json::Value = serde_json::from_str(last).expect("JSON");
+    assert_eq!(line["key"], format!("placedByUser:{K3}:2026-12-23"));
+    assert_eq!(line["event"]["node"], K3);
+    assert_eq!(line["event"]["day"], "2026-12-23");
 }
 
 #[test]

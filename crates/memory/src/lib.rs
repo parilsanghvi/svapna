@@ -7,6 +7,7 @@ mod gc;
 mod header;
 mod check;
 mod ids;
+mod index;
 pub mod layout;
 pub mod limits;
 mod lock;
@@ -28,11 +29,12 @@ mod write;
 pub use check::StubHook;
 pub use check::{
     CheckHook, Detail, MemoryChecker, Problem, Record, RedactionValues, RefResult, RefResults,
-    TreeView, Unchecked, WriteInputs, new_refs,
+    TreeView, Unchecked, WriteInputs, new_refs, title_key,
 };
 pub use error::{Limit, MemoryError, Moved, NotNow, RunWriteError, Unreadable};
 pub use header::{Date, Format, Timestamp};
 pub use ids::{CommitId, Hash, NodeId};
+pub use index::IndexText;
 pub use layout::{MemoryPath, PathKind, Scope, ScopeKind};
 pub use lock::{Exclusive, RepoLock, Shared};
 pub use node::{Author, CodeRef, Evidence, Kind, Link, MAX_FILE, NodeFile, Rel, Source, new_root};
@@ -42,7 +44,9 @@ pub use read::{
     EntryState, FileEntry, History, HistoryEntry, MAX_HISTORY, MemoryReader, Oddity, Outline, Tree,
     Unclear, Unexpected,
 };
-pub use render::{Header, MemoryView, estimate_tokens, render_entries, render_entry, render_open};
+pub use render::{
+    Header, Lengths, MemoryView, estimate_tokens, render_entries, render_entry, render_open,
+};
 pub use repo::MemoryRepo;
 pub use resolve::{
     AtCommit, AtTip, Checkout, CheckoutGit, CheckoutRead, Head, NoHead, RefState, Resolver,
