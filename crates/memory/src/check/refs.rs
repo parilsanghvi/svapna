@@ -99,11 +99,15 @@ pub(crate) fn is_sound(code_ref: &CodeRef) -> bool {
     } = code_ref;
     let symbol_ok =
         |symbol: &str| !symbol.trim().is_empty() && fits_line(symbol, limits::REF_SYMBOL);
-    path_ok(path)
-        && fits_line(path, limits::REF_PATH)
+    is_path(path)
         && commit_ok(commit)
         && symbol.as_deref().is_none_or(symbol_ok)
         && branch.as_deref().is_none_or(is_branch)
+}
+
+/// Whether a path may be named so in a code ref (CR2, SZ1, TX).
+pub(crate) fn is_path(path: &str) -> bool {
+    path_ok(path) && fits_line(path, limits::REF_PATH)
 }
 
 /// Whether a branch may be named so in a code ref (CR3, SZ1, TX).

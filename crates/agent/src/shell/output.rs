@@ -1,5 +1,7 @@
 //! Output as it streams (O1 to O5): UTF-8 decoding, redaction, the log's bounded copy and the model's cleaned head and tail, never the whole output in memory.
 
+use std::ops::Range;
+
 use aho_corasick::AhoCorasick;
 use svapna_protocol::GateOutput;
 
@@ -149,20 +151,7 @@ impl Redactor {
                 pattern,
             });
         }
-        found.sort_unstable_by_key(|r| r.start);
-        let mut runs: Vec<Run> = Vec::new();
-        for m in found {
-            match runs.last_mut() {
-                Some(last) if m.start < last.end => {
-                    last.end = last.end.max(m.end);
-                    if self.better(m.pattern, last.pattern) {
-                        last.pattern = m.pattern;
-                    }
-                }
-                _ => runs.push(m),
-            }
-        }
-        runs
+        joined(found, |a, b| self.better(a, b))
     }
 
     /// Releases the held-back text that no later read can change; all of it when `all`.
@@ -206,6 +195,58 @@ impl Redactor {
         self.continued = split.map(|r| (r.end - cut, r.pattern));
         out
     }
+}
+
+/// Finds what the redaction list would hide in whole texts (V2.5 D4 IN8).
+#[derive(Debug, Clone)]
+pub struct Hides {
+    finder: AhoCorasick,
+    /// Each value's length and marker.
+    values: Vec<(usize, String)>,
+}
+
+impl Hides {
+    /// For these names and values; none when they can't be searched for, and then no text may be sent.
+    #[must_use]
+    pub fn new(values: &[(String, String)]) -> Option<Self> {
+        let finder = AhoCorasick::new(values.iter().map(|(_, value)| value)).ok()?;
+        let marked = |(name, value): &(String, String)| (value.len(), format!("[redacted:{name}]"));
+        let values = values.iter().map(marked).collect();
+        Some(Self { finder, values })
+    }
+
+    /// Where a value stands in `text`, and the marker for it, in order and apart.
+    #[must_use]
+    pub fn find(&self, text: &str) -> Vec<(Range<usize>, String)> {
+        let found = self.finder.find_overlapping_iter(text).map(|one| Run {
+            start: one.start(),
+            end: one.end(),
+            pattern: one.pattern().as_usize(),
+        });
+        let len = |pattern: usize| self.values[pattern].0;
+        let better = |a, b| len(a) > len(b) || (len(a) == len(b) && a < b);
+        let runs = joined(found.collect(), better).into_iter();
+        let marked = runs.map(|run| (run.start..run.end, self.values[run.pattern].1.clone()));
+        marked.collect()
+    }
+}
+
+/// The runs of overlapping matches, in order; touching ones stay apart, and the `better` pattern names a run.
+fn joined(mut found: Vec<Run>, better: impl Fn(usize, usize) -> bool) -> Vec<Run> {
+    found.sort_unstable_by_key(|r| r.start);
+    let mut runs: Vec<Run> = Vec::new();
+    for m in found {
+        match runs.last_mut() {
+            Some(last) if m.start < last.end => {
+                last.end = last.end.max(m.end);
+                if better(m.pattern, last.pattern) {
+                    last.pattern = m.pattern;
+                }
+            }
+            _ => runs.push(m),
+        }
+    }
+    runs
 }
 
 /// Redacts a whole text at once, by the same one-pass rule (O4's second pass).

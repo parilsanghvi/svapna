@@ -12,7 +12,7 @@ pub use env::{HeldKeys, redaction_values};
 pub use find::{GitBash, Shell, ShellLocatorInputs, git_bash_install};
 pub use mounts::{Mount, Mounts, parse_fstab, read_mounts};
 pub use output::{
-    CHECK_MAX_CHARS, CHECK_PART_CHARS, LOG_MAX_BYTES, LOG_PART_BYTES, MODEL_MAX_BYTES,
+    CHECK_MAX_CHARS, CHECK_PART_CHARS, Hides, LOG_MAX_BYTES, LOG_PART_BYTES, MODEL_MAX_BYTES,
     MODEL_MAX_CHARS, MODEL_PART_BYTES, MODEL_PART_CHARS, NO_OUTPUT, cut_marker,
 };
 pub use run::{

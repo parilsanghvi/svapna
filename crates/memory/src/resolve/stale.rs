@@ -239,6 +239,27 @@ impl Look<'_> {
         found.iter().map(|(b, own)| (*b, checked_at(own))).collect()
     }
 
+    /// Whether the default branch has a file or folder at `path` (ST2, V2.5 D4 OUT6).
+    pub(super) fn is_on_default(&self, path: &str) -> Result<bool, Unchecked> {
+        let origin = self.origin_head()?;
+        let defaults = origin.as_deref().into_iter().chain(DEFAULT_BRANCHES);
+        let defaults: Vec<&str> = defaults.collect();
+        let mut names = BTreeSet::new();
+        for name in &defaults {
+            add_ref(&mut names, name);
+        }
+        let mut answers = self.look_up(names)?;
+        self.confirm(&mut answers, &defaults.iter().copied().collect());
+        let tip = first_tip(&answers, &defaults)?.ok_or(Unchecked::NoDefaultBranch)?;
+        let mut names = BTreeSet::new();
+        add_place(&mut names, &tip.commit, path);
+        match self.place(&self.look_up(names)?, &tip.commit, path) {
+            Place::File(_) | Place::Folder => Ok(true),
+            Place::Missing | Place::NoCommit => Ok(false),
+            Place::Unchecked(cause) => Err(cause),
+        }
+    }
+
     fn state(
         &self,
         project: &ProjectId,
