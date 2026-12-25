@@ -149,31 +149,6 @@ async fn t02_f_a_read_only_chat() {
     assert_eq!(reason(&r), Some("readOnly"), "{r}");
 }
 
-const MANY: usize = 15_000;
-
-/// So many new files that a look at them takes a while.
-fn many(l: &L) {
-    let dir = l.g.w.repo.join("many");
-    for n in 0..MANY {
-        let dir = dir.join(format!("{}", n / 500));
-        if n % 500 == 0 {
-            std::fs::create_dir_all(&dir).expect("mkdir");
-        }
-        std::fs::write(dir.join(format!("{n}.txt")), format!("{n}\n")).expect("write");
-    }
-}
-
-/// Waits until a look that is under way was announced (A2).
-async fn announced(c: &mut Client, id: &str) {
-    loop {
-        let note = c.next_note(Duration::from_secs(60)).await.expect("a look");
-        let ours = note["method"] == "chat.workspace" && note["params"]["chatId"] == id;
-        if ours && note["params"]["catchingUp"] == true {
-            return;
-        }
-    }
-}
-
 /// T-CU-03 a, b, 17 a: during the look the chat is busy; a Stop ends it with nothing stored and the message refused, and the next one takes everything in.
 #[tokio::test]
 async fn t03_busy_and_stopped() {
@@ -197,7 +172,7 @@ async fn t03_busy_and_stopped() {
         named["chatId"] = json!(l.id());
         let r = other.call("chat.moveBranch", named).await;
         assert_eq!(reason(&r), Some("chatBusy"), "{r}");
-        other.call("chat.stop", one).await
+        other.call("chat.cancel", one).await
     };
     let (sent, stopped) = tokio::join!(sent, stop);
     assert!(stopped.get("result").is_some(), "{stopped}");
@@ -229,7 +204,7 @@ async fn t03_b_a_queued_message_stays() {
     let sent = sender.call("chat.queue", queued);
     let stop = async {
         announced(&mut other, l.id()).await;
-        other.call("chat.stop", json!({ "chatId": l.id() })).await
+        other.call("chat.cancel", json!({ "chatId": l.id() })).await
     };
     let (sent, stopped) = tokio::join!(sent, stop);
     assert!(stopped.get("result").is_some(), "{stopped}");
@@ -357,8 +332,8 @@ async fn t50_two_chats_on_one_folder() {
     );
     assert!(ra.get("result").is_some(), "{ra}");
     assert!(rb.get("result").is_some(), "{rb}");
-    l.g.d.wait_idle(&a.1).await;
-    l.g.d.wait_idle(&b.1).await;
+    idle(&l, &a.1).await;
+    idle(&l, &b.1).await;
     l.at(0);
     taken(&l, &a.2, &[], &[DOC], &[]);
     l.at(1);

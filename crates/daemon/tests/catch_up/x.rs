@@ -84,6 +84,14 @@ pub fn state(l: &L) -> State {
     (l.snap(), l.tasks(), l.messages(), copy.join("\n"))
 }
 
+/// Waits for the end of the chat's run, however busy the PC is.
+pub async fn idle(l: &L, chat: &str) {
+    eventually_within(120, "the run's end", || {
+        matches!(l.g.d.meta(chat)["state"].as_str(), Some("idle" | "stopped"))
+    })
+    .await;
+}
+
 /// The message that opens the next task, which changes nothing.
 pub async fn open(l: &L) -> String {
     l.done(&[]).await
@@ -229,12 +237,27 @@ pub fn texts(req: &Req) -> String {
     req.body["contents"].to_string()
 }
 
-/// The last request to the model that opened `n` calls ago.
-pub fn first_request_after(l: &L, n: usize) -> Req {
-    l.g.d
-        .tt
-        .model_requests()
-        .into_iter()
-        .nth(n)
-        .expect("a request")
+pub const MANY: usize = 15_000;
+
+/// So many new files that a look at them takes a while.
+pub fn many(l: &L) {
+    let dir = l.g.w.repo.join("many");
+    for n in 0..MANY {
+        let dir = dir.join(format!("{}", n / 500));
+        if n % 500 == 0 {
+            std::fs::create_dir_all(&dir).expect("mkdir");
+        }
+        std::fs::write(dir.join(format!("{n}.txt")), format!("{n}\n")).expect("write");
+    }
+}
+
+/// Waits until a look that is under way was announced (A2).
+pub async fn announced(c: &mut Client, id: &str) {
+    loop {
+        let note = c.next_note(Duration::from_secs(60)).await.expect("a look");
+        let ours = note["method"] == "chat.workspace" && note["params"]["chatId"] == id;
+        if ours && note["params"]["catchingUp"] == true {
+            return;
+        }
+    }
 }
