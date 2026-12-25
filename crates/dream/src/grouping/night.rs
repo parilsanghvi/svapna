@@ -90,6 +90,8 @@ pub struct Night {
     waiting: Vec<Change>,
     /// The items that are no longer `ungrouped`.
     settled: Vec<(ProjectId, NodeId)>,
+    /// The instructions that the agent may no longer see (D9 SL8).
+    hidden: BTreeSet<NodeId>,
     /// The projects in which something still waits to be grouped (BE3).
     pub unfinished: BTreeSet<ProjectId>,
 }
@@ -722,12 +724,46 @@ impl Night {
         for (item, (project, moved)) in self.moves(state) {
             match moved {
                 Moved::To(candidate) => {
-                    changes.extend(to_candidate(state, &project, &item, &candidate));
+                    let hides = self.hidden.contains(&item);
+                    changes.extend(to_candidate(state, (&project, &item), &candidate, hides));
                 }
                 Moved::Left(why) => changes.extend(off_the_list(&item, &project, why)),
             }
         }
         changes
+    }
+
+    /// The instructions that stand behind a candidate.
+    fn items_of(&self, state: &State, candidate: &Candidate) -> BTreeSet<NodeId> {
+        let id = &candidate.id;
+        let moves = self.moves(state);
+        let kept = waiting(state, &candidate.project).into_iter();
+        let kept = kept.filter(|item| item.candidate.as_ref() == Some(id));
+        let kept = kept
+            .map(|item| item.id)
+            .filter(|item| !moves.contains_key(item));
+        let kept: Vec<NodeId> = kept.collect();
+        let tonight = moves.into_iter();
+        let tonight = tonight.filter(|(_, (_, place))| matches!(place, Moved::To(to) if to == id));
+        tonight.map(|(item, _)| item).chain(kept).collect()
+    }
+
+    /// Takes the instructions of a candidate that is done off the list (D9 E2).
+    pub(crate) fn let_go(&mut self, state: &State, candidate: &Candidate, why: Left) {
+        for item in self.items_of(state, candidate) {
+            let left = (candidate.project.clone(), Moved::Left(why));
+            self.grouped.items.insert(item, left);
+        }
+    }
+
+    /// Hides the instructions of a candidate from the agent until the user says yes (D9 SL8).
+    pub(crate) fn hide(&mut self, state: &State, candidate: &Candidate) {
+        for item in self.items_of(state, candidate) {
+            let place = Moved::To(candidate.id.clone());
+            let moved = (candidate.project.clone(), place);
+            self.grouped.items.insert(item.clone(), moved);
+            self.hidden.insert(item);
+        }
     }
 
     /// Every instruction that moves, also those whose candidate went into another.
@@ -983,7 +1019,7 @@ pub(super) fn source(node: &NodeId, proof: &Proof) -> Option<Change> {
 }
 
 /// Bytes as lowercase hex digits.
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut text = String::new();
     for byte in bytes {
         let _ = write!(text, "{byte:02x}");

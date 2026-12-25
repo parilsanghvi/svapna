@@ -16,7 +16,7 @@ const SNIPPET: usize = 1_000;
 const START: usize = 200;
 
 /// Whether a quote has a length that is looked at; a shorter one must be the whole span.
-pub(super) fn has_length(quote: &str, span: &str) -> bool {
+pub(crate) fn has_length(quote: &str, span: &str) -> bool {
     let words: Vec<&str> = quote.split_whitespace().collect();
     if words.is_empty() || words.len() > *WORDS.end() || quote.chars().count() > CHARS {
         return false;
@@ -25,7 +25,7 @@ pub(super) fn has_length(quote: &str, span: &str) -> bool {
 }
 
 /// Where `quote` stands in `text`: inside one of the parts that were sent, from the edge of a word to the edge of a word, and in no line that starts with `>`.
-pub(super) fn find(text: &str, sent: &[Range<usize>], quote: &str) -> Option<Range<usize>> {
+pub(crate) fn find(text: &str, sent: &[Range<usize>], quote: &str) -> Option<Range<usize>> {
     let quoted = quoted(text);
     places(text, quote).into_iter().find(|place| {
         let inside = |part: &Range<usize>| part.start <= place.start && place.end <= part.end;

@@ -28,7 +28,7 @@ fn binding(name: &str) -> String {
 
 #[test]
 fn t46_press() {
-    assert_eq!(PROTOCOL_VERSION, 18);
+    assert_eq!(PROTOCOL_VERSION, 19);
     let bare: TaskBringBackParams = same(&json!({ "chatId": CHAT }));
     assert!(bare.choices.is_none());
     let chosen: TaskBringBackParams = same(&json!({ "chatId": CHAT, "choices": [

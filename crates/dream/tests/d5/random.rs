@@ -15,10 +15,10 @@ const STATES: usize = 120;
 const NIGHT: usize = 9;
 
 /// Numbers that are the same on every run (a linear congruential generator).
-struct Dice(u64);
+pub struct Dice(pub u64);
 
 impl Dice {
-    fn roll(&mut self, below: usize) -> usize {
+    pub fn roll(&mut self, below: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)

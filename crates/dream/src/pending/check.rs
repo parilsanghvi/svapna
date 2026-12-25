@@ -479,6 +479,7 @@ impl OneProject<'_> {
             .map_or_else(String::new, |kept| kept.at.clone());
         let mut new = Kept::new(id.clone(), self.project.clone(), String::new(), at);
         new.candidate = kept.as_ref().and_then(|kept| kept.candidate.clone());
+        new.acts = kept.as_ref().is_some_and(|kept| kept.acts);
         for source in stay {
             new.take(source);
         }

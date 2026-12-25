@@ -104,7 +104,7 @@ fn span(proofs: &[&Proof], days: &BTreeSet<Date>) -> usize {
         .len()
 }
 
-/// Whether the best verdict could store it, something is new since the last one, and it was compared with what is known (SO4, SO5, GR6); `paired` when another project says the same (US2).
+/// Whether the best verdict could store it, something is new since the last one or its text gets another try, and it was compared with what is known (SO4, SO5, GR6); `paired` when another project says the same (US2).
 #[must_use]
 pub fn is_debatable(candidate: &Candidate, days: &BTreeSet<Date>, paired: bool) -> bool {
     let best = Flags {
@@ -114,7 +114,7 @@ pub fn is_debatable(candidate: &Candidate, days: &BTreeSet<Date>, paired: bool) 
     let could_be = || count(candidate, candidate.kind, days, best).enough;
     candidate.state == Standing::Open
         && !candidate.unseen
-        && candidate.has_news()
+        && (candidate.has_news() || candidate.again)
         && ((paired && candidate.rejected_before.is_none()) || could_be())
 }
 

@@ -1,11 +1,13 @@
-//! The steps of a real dream; so far the first four (V2.5 D4 I, D5 GR, D6 I).
+//! The steps of a real dream; so far the first five (V2.5 D4 I, D5, D6 I).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use svapna_agent::shell::{Hides, redaction_values};
-use svapna_dream::grouping::{Corrections, Grouping, SaidAt, Seen};
+use svapna_dream::debate::Debating;
+use svapna_dream::grouping::{self, Corrections, Grouping, Library, SaidAt, Seen};
 use svapna_dream::reading::{Night, Read};
 use svapna_dream::{
     Caller, Change, Committed, DreamError, EndReason, Facts, Heard, Looked, Run, State, StepResult,
@@ -37,6 +39,8 @@ struct Tonight {
     read: Option<(Read, Heard)>,
     /// What the labels change.
     labels: Vec<Change>,
+    /// What the grouping made, with memory as it was then.
+    grouped: Option<(grouping::Night, Library)>,
 }
 
 /// Given up once the daemon stops.
@@ -90,6 +94,7 @@ impl Dreaming {
             looked,
             read: None,
             labels: Vec::new(),
+            grouped: None,
         });
         Ok(None)
     }
@@ -163,7 +168,7 @@ impl Dreaming {
         None
     }
 
-    async fn group_read(&self, caller: &mut Caller<'_>) -> StepResult {
+    async fn group_read(&mut self, caller: &mut Caller<'_>) -> StepResult {
         let shared = &self.shared;
         let clock = shared.store.clock();
         let began = caller.run().started_at();
@@ -220,6 +225,48 @@ impl Dreaming {
             gone = night.grouped.gone.len(),
             "a dream grouped what it read"
         );
+        if let Some(tonight) = &mut self.tonight {
+            tonight.grouped = Some((night, library));
+        }
+        Ok(stop)
+    }
+
+    async fn debate_grouped(&mut self, caller: &mut Caller<'_>) -> StepResult {
+        let shared = &self.shared;
+        let clock = shared.store.clock();
+        let day = night_of(clock, caller.run().started_at());
+        let Some((tonight, day)) = self.tonight.as_mut().zip(day) else {
+            return Ok(Some(Stop::Retry));
+        };
+        let Some((night, library)) = &mut tonight.grouped else {
+            return Ok(Some(Stop::Retry));
+        };
+        let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
+        let values = RedactionValues::new(redaction_values(&held));
+        let state = &tonight.state.ledger;
+        let name = |project: &ProjectId| {
+            let record = shared.store.load_project(project);
+            let path = record.map(|record| record.last_known_path);
+            let path = path.unwrap_or_default();
+            let name = Path::new(&path).file_name();
+            name.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+        };
+        let debating = Debating {
+            clock,
+            day: &day,
+            state: &tonight.state,
+            days: &active_days(state, &tonight.facts, clock),
+            library,
+            texts: &|scope, id| shared.memory.texts_of(scope, id),
+            name: &name,
+            values: &values,
+        };
+        let (debated, stop) = debating.debate(caller, night).await?;
+        tracing::info!(
+            verdicts = debated.outcomes.len(),
+            given_up = debated.given_up.len(),
+            "a dream debated its candidates"
+        );
         Ok(stop)
     }
 }
@@ -241,8 +288,8 @@ impl Steps for Dreaming {
         Box::pin(self.group_read(caller))
     }
 
-    fn debate<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
+    fn debate<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
+        Box::pin(self.debate_grouped(caller))
     }
 
     fn promotions<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {

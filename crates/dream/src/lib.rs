@@ -4,6 +4,7 @@ mod budget;
 mod caller;
 mod change;
 mod commit;
+pub mod debate;
 mod desk;
 mod error;
 mod files;

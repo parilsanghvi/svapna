@@ -176,7 +176,7 @@ impl<'a> Known<'a> {
 }
 
 /// The title that code gives a pointer (AF3).
-pub(super) fn pointer_title(path: &str) -> String {
+pub(crate) fn pointer_title(path: &str) -> String {
     let path = path.replace('\\', "/");
     let length = path.chars().count();
     if length <= POINTER_TITLE {

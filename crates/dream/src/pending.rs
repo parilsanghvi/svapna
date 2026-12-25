@@ -106,6 +106,8 @@ pub enum Hidden {
     NoRoom,
     /// No dream has looked at it for too long.
     NotLookedAt,
+    /// It makes the agent merge, push or publish, and the user hasn't said yes.
+    NeedsYou,
 }
 
 /// One item as the user's list shows it (M3).
@@ -163,6 +165,9 @@ struct Kept {
     at: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     candidate: Option<String>,
+    /// Whether it makes the agent merge, push or publish, which waits for the user's yes (SL8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    acts: bool,
 }
 
 impl Kept {
@@ -175,6 +180,7 @@ impl Kept {
             project,
             at,
             candidate: None,
+            acts: false,
         }
     }
 
@@ -291,15 +297,16 @@ pub(crate) fn waiting(state: &State, project: &ProjectId) -> Vec<Waiting> {
     all.collect()
 }
 
-/// The change that says which candidate an item is, if it is still on the list (W1).
+/// The change that says which candidate an item is, and hides it when it `acts` (SL8), if it is still on the list (W1).
 pub(crate) fn to_candidate(
     state: &State,
-    project: &ProjectId,
-    id: &NodeId,
+    (project, id): (&ProjectId, &NodeId),
     candidate: &NodeId,
+    acts: bool,
 ) -> Option<Change> {
     let mut kept = kept_in(state, project).find(|kept| kept.id == *id)?;
     kept.candidate = Some(candidate.to_string());
+    kept.acts |= acts;
     Some(kept.put())
 }
 
@@ -579,6 +586,9 @@ impl PendingList {
             .rev()
             .map(|kept| {
                 let said = parse_rfc3339(&kept.at).unwrap_or(now);
+                if kept.acts {
+                    return Some(Hidden::NeedsYou);
+                }
                 if days_between(clock, said, now) >= UNSEEN_DAYS {
                     return Some(Hidden::NotLookedAt);
                 }

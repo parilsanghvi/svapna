@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use svapna_dream::DreamError;
-use svapna_dream::grouping::{Learned, Library, Rejection};
+use svapna_dream::grouping::{Learned, Library, Rejection, Texts};
 use svapna_dream::reading::{Kind, Known, Memories};
 use svapna_memory::{Checkout, Kind as MemoryKind, MemoryError, NodeFile, NodeId, PathKind, Scope};
 use svapna_store::ProjectId;
@@ -131,6 +131,22 @@ impl MemoryHub {
             }
         }
         Ok(Some(library))
+    }
+
+    /// A live memory's texts, as they are now; none for one that is gone or can't be read. Blocking.
+    pub fn texts_of(&self, scope: &Scope, id: &NodeId) -> Option<Texts> {
+        let memory = self.memory()?;
+        let soon = || Instant::now() + READ_LIMIT;
+        let reader = &memory.reader;
+        let commit = reader.trusted_commit(soon()).ok()??;
+        let node = reader.read_node(commit, scope.clone(), id.clone(), soon());
+        let node = node.ok()?;
+        Some(Texts {
+            title: node.title,
+            summary: node.summary,
+            open_when: node.open_when,
+            body: node.body,
+        })
     }
 
     /// Whether the project's default branch has something at `path`; not when that can't be told. Blocking.

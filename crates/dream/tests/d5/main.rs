@@ -1,4 +1,4 @@
-//! D5 tests of how a night's observations become candidates, and of how code counts what the user said (T-D5-01 to 19), written by the test agent from d5-debate-tests.md: scripted answers, no network and no paid call.
+//! D5 tests of how a night's observations become candidates, and of how code counts what the user said (T-D5-01 to 19), and of the three roles that argue about them (T-D5-20 to 41), written by the test agent from d5-debate-tests.md: scripted answers, no network and no paid call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::too_many_lines,
@@ -22,18 +22,25 @@ mod own;
 #[expect(dead_code, reason = "D2's target uses the rest")]
 mod rec;
 
+mod cast;
 mod rig;
 mod say;
 
+mod advice;
+mod answers;
+mod any;
+mod cites;
 mod corrections;
 mod counting;
 mod expiry;
 mod failing;
+mod frame;
 mod golden;
 mod groups;
 mod keys;
 mod lies;
 mod news;
+mod order;
 mod pointers;
 mod random;
 mod related;
@@ -41,3 +48,6 @@ mod split;
 mod statics;
 mod stored;
 mod there;
+mod tries;
+mod verdicts;
+mod waits;

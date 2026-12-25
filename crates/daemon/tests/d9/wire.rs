@@ -250,5 +250,5 @@ fn t14_d_t45_the_sources() {
     for name in names {
         assert!(relay.contains(&format!("method::{name},")), "{name}");
     }
-    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 18);
+    assert_eq!(svapna_protocol::PROTOCOL_VERSION, 19);
 }

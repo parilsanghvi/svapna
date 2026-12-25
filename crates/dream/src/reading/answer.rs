@@ -111,7 +111,7 @@ pub(super) struct Blamed {
 }
 
 /// The whole answer, or nothing of it.
-pub(super) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Unusable> {
+pub(crate) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Unusable> {
     if text.len() > MAX_BYTES {
         return Err(Unusable);
     }

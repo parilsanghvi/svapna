@@ -9,6 +9,7 @@ use svapna_memory::{Date, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
 use crate::change::{Change, Item, ItemStore, Origin};
+use crate::debate::{Came, Ready};
 use crate::reading::{Excerpt, Kind, Observation, UNGROUPED};
 use crate::state::Days;
 use crate::text::{self, Text as _};
@@ -190,7 +191,7 @@ impl Proof {
     }
 
     /// What sources are put in order by.
-    pub(super) fn when(&self) -> (&str, Option<&str>) {
+    pub(crate) fn when(&self) -> (&str, Option<&str>) {
         (self.day.as_str(), self.sent.as_deref())
     }
 }
@@ -250,6 +251,36 @@ pub struct Texts {
     pub body: String,
 }
 
+impl Texts {
+    /// The four, in this order.
+    #[must_use]
+    pub fn each(&self) -> [&str; 4] {
+        [&self.title, &self.summary, &self.open_when, &self.body]
+    }
+}
+
+/// A text a debate accepted, as the candidate keeps it until it has its sources (AF5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Accepted {
+    /// Its texts.
+    pub texts: Texts,
+    /// What it is about, which may be another kind than the candidate's.
+    pub kind: Kind,
+    /// Whether only the user can let it go live (AF7).
+    pub held: bool,
+}
+
+impl Accepted {
+    fn of(ready: &Ready) -> Self {
+        Self {
+            texts: ready.texts.clone(),
+            kind: ready.kind,
+            held: ready.held,
+        }
+    }
+}
+
 /// What the user rejected before (SO6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -302,8 +333,14 @@ pub struct Candidate {
     pub against: Vec<Proof>,
     /// Its last debate.
     pub debated: Option<Debated>,
-    /// The text that was accepted.
-    pub text: Option<Texts>,
+    /// The nights since the last verdict or news in which its debate failed (DB7).
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub nights: Days,
+    /// Whether its text gets the one other try that needs no news (AF3).
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub again: bool,
+    /// What was accepted.
+    pub text: Option<Accepted>,
     /// What the user rejected before.
     pub rejected_before: Option<RejectedBefore>,
     /// When the user rejected the candidate itself.
@@ -346,6 +383,8 @@ impl Candidate {
             contradicts: BTreeSet::new(),
             against: Vec::new(),
             debated: None,
+            nights: Days::default(),
+            again: false,
             text: None,
             rejected_before: None,
             rejected: None,
@@ -361,7 +400,7 @@ impl Candidate {
     }
 
     /// The sources that can count.
-    pub(super) fn counted(&self) -> impl Iterator<Item = &Proof> {
+    pub(crate) fn counted(&self) -> impl Iterator<Item = &Proof> {
         let kind = self.kind;
         self.proofs
             .iter()
@@ -394,8 +433,12 @@ impl Candidate {
                 new.push(proof);
             }
         }
-        if *day > self.fresh && !self.evidence().is_subset(&before) {
-            self.fresh = day.clone();
+        if !self.evidence().is_subset(&before) {
+            if *day > self.fresh {
+                self.fresh = day.clone();
+            }
+            self.nights = Days::default();
+            self.again = false;
         }
         if self.state == Standing::Refused && self.has_news() {
             self.state = Standing::Open;
@@ -406,6 +449,46 @@ impl Candidate {
     /// What its newest source is put in order by.
     pub(super) fn last(&self) -> Option<(&str, Option<&str>)> {
         self.proofs.iter().map(Proof::when).max()
+    }
+
+    /// The day and time of its first source.
+    pub(crate) fn first(&self) -> Option<(String, Option<String>)> {
+        let first = self.proofs.iter().map(Proof::when).min()?;
+        Some((first.0.to_owned(), first.1.map(ToOwned::to_owned)))
+    }
+
+    /// The chats its words are from.
+    pub(crate) fn chats(&self) -> Vec<ChatId> {
+        let proofs = self.proofs.iter().chain(&self.against);
+        let mut chats: Vec<ChatId> = proofs.filter_map(Proof::chat).cloned().collect();
+        chats.sort_by_key(ToString::to_string);
+        chats.dedup();
+        chats
+    }
+
+    /// Notes a night whose debate failed; gives how many there are now.
+    pub(crate) fn failed_on(&mut self, day: &Date) -> usize {
+        self.nights.0.insert(day.clone());
+        self.nights.0.len()
+    }
+
+    /// Writes down how a debate ended on `day`, with its verdict's word and reason.
+    pub(crate) fn close(&mut self, day: &Date, came: &Came, (verdict, reason): (&str, &str)) {
+        self.nights = Days::default();
+        self.debated = Some(Debated {
+            day: day.clone(),
+            verdict: verdict.to_owned(),
+            reason: reason.to_owned(),
+            evidence: self.evidence(),
+        });
+        let has_tried = std::mem::replace(&mut self.again, false);
+        self.text = None;
+        match came {
+            Came::Ready(ready) | Came::Short(ready) => self.text = Some(Accepted::of(ready)),
+            Came::NotYet(_) => {}
+            Came::Again if !has_tried => self.again = true,
+            Came::Rejected(_) | Came::Failed | Came::Again => self.state = Standing::Refused,
+        }
     }
 
     /// Lets go of what the user no longer asks to remember: `is_there` says which places still do (D9 E2).
@@ -483,6 +566,14 @@ pub(super) struct Ungrouped {
     /// The nights in which its bucket failed (GR6).
     #[serde(default, skip_serializing_if = "is_none")]
     pub(super) failed: Days,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn is_no(yes: &bool) -> bool {
+    !*yes
 }
 
 fn is_none(days: &Days) -> bool {

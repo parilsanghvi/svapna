@@ -289,6 +289,7 @@ fn items(
         hidden_why: item.hidden.map(|why| match why {
             Hidden::NoRoom => PendingHiddenWhy::NoRoom,
             Hidden::NotLookedAt => PendingHiddenWhy::NotLookedAt,
+            Hidden::NeedsYou => PendingHiddenWhy::NeedsYou,
         }),
     });
     Ok(PendingListResult {
