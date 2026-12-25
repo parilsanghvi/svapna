@@ -26,6 +26,7 @@ import {
 import { installWalk, keyboardFaults } from "./ui-keyboard.mjs";
 import {
   firstFrame,
+  folderStays,
   foldStays,
   installSeen,
   movesOf,
@@ -107,6 +108,7 @@ const MOTION = {
   "motion-first-frame": firstFrame,
   "motion-nothing-moves": nothingMoves,
   "motion-fold-stays": foldStays("end", "mouse"),
+  "motion-folder-stays": folderStays,
 };
 
 // The app's own content policy, so a page that breaks it fails here too.

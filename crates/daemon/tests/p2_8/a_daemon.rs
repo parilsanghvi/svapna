@@ -44,6 +44,14 @@ async fn waiting_task(d: &D, c: &mut Client, chat: &str, rel: &str, text: &str) 
     task_of(&ev)
 }
 
+/// A turn that makes one edit and leaves its task open, since the user's edits before a task are in its copy.
+pub async fn open_edit(d: &D, c: &mut Client, chat: &str, edit: Value) -> String {
+    drain(c, chat).await;
+    d.tt.push_all([calls(&[edit]), say("done editing")]);
+    let ev = go(d, c, chat).await;
+    task_of(&ev)
+}
+
 /// T-P2.8-01 a, b, 03, 07 a, W3: `finish_task` and Mark done bring the task back on their own; Close task waits for `task.bringBack`, whose answer and events follow H3; a second click has nothing to do.
 #[tokio::test]
 async fn t01_daemon_close_paths() {
@@ -100,11 +108,10 @@ async fn t01_daemon_close_paths() {
     let r = act(&mut a, "bringBack", &chat).await;
     assert_eq!(reason(&r), Some("noTaskToBringBack"), "{r}");
     // A held task's click answers broughtBack false with the reason.
-    drain(&mut a, &chat).await;
+    let t4 = open_edit(&d, &mut a, &chat, ed("src/a.txt", "a2", "A2")).await;
     std::fs::write(w.repo.join("src").join("a.txt"), "user\n").expect("user edit");
-    d.tt.push(calls(&[ed("src/a.txt", "a2", "A2"), finish("a")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t4 = task_of(&ev);
+    d.tt.push(calls(&[finish("a")]));
+    let _ = go(&d, &mut a, &chat).await;
     eventually("the hold", || {
         bb_events(&d, &chat)
             .iter()
@@ -253,8 +260,9 @@ async fn t33_delete_after_bring_back() {
     assert!(!clone.exists());
 
     let (kept, _, kept_clone) = clone_chat(&d, &mut a, &w).await;
+    open_edit(&d, &mut a, &kept, ed("src/b.txt", "b2", "B2")).await;
     std::fs::write(w.repo.join("src").join("b.txt"), "user\n").expect("user edit");
-    d.tt.push(calls(&[ed("src/b.txt", "b2", "B2"), finish("b")]));
+    d.tt.push(calls(&[finish("b")]));
     let _ = go(&d, &mut a, &kept).await;
     eventually("the hold", || {
         !recs(&d, &kept, "taskBringBackHeld").is_empty()

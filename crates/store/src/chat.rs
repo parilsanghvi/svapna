@@ -1132,6 +1132,21 @@ impl Store {
         self.append_plain(id, &tasks_path(self.root(), id), body)
     }
 
+    /// As [`Store::append_task`], and on disk before it returns.
+    /// # Errors
+    /// As for [`Store::append_message`].
+    pub fn append_task_flushed(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        self.append_task(id, body)?;
+        let file = tasks_path(self.root(), id);
+        let open = std::fs::OpenOptions::new().append(true).open(&file);
+        open.and_then(|f| f.sync_data())
+            .map_err(|e| StoreError::io(&file, e))
+    }
+
     /// Appends a record to the chat's product log, `log.jsonl` (no `seq`, S9).
     /// # Errors
     /// As for [`Store::append_message`].

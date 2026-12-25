@@ -583,31 +583,30 @@ fn t19_e() {
     );
 }
 
-/// T-P2.8-20 a: the checkout's branch is not compared; content decides, and the branch the changes went onto is named (G6, W3).
+/// T-P2.8-20 a: the branch the changes went onto is named (G6, W3).
 #[test]
 fn t20_a() {
     let w = world("t20a");
     w.lab.hg(&w.lab.repo, &["checkout", "-q", "-b", "other"]);
+    let w = again(w);
     let tip = w.task(T1, "done", edit_a3).expect("commit");
     let o = w.bring(BringTrigger::Closed(T1));
     brought(&w, &o, &[T1], &["src/a.txt"], Some("other"), &tip);
 }
 
-/// T-P2.8-20 b: on another branch whose content differs, the changed path holds with `clash` (G6, W3).
+/// T-P2.8-20 b: on another branch than the chat's nothing is written, whatever the content (catch-up B5).
 #[test]
 fn t20_b() {
     let w = world("t20b");
     w.lab.hg(&w.lab.repo, &["checkout", "-q", "-b", "other"]);
-    put(&w.lab.repo, "src/b.txt", "other b\n");
-    w.lab.hg(&w.lab.repo, &["commit", "-q", "-am", "o"]);
-    w.task(T1, "done", |c| {
-        put(c, "src/b.txt", "task b\n");
-    });
+    let folder = w.work_snap();
+    w.task(T1, "done", edit_a3);
     let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!(
-        (h.reason, h.paths),
-        (R::Clash, vec!["src/b.txt".to_owned()])
-    );
+    assert_eq!((h.reason, h.paths), (R::OtherBranch, Vec::new()));
+    let (now, chat) = h.branches.expect("both branches");
+    assert_eq!(now.branch.as_deref(), Some("other"));
+    assert_eq!(chat.branch.as_deref(), Some("main"));
+    assert_eq!(w.work_snap(), folder);
 }
 
 /// T-P2.8-20 c: a detached checkout is brought back with no branch named (G6, W3).
@@ -615,6 +614,7 @@ fn t20_b() {
 fn t20_c() {
     let w = world("t20c");
     w.lab.hg(&w.lab.repo, &["checkout", "-q", "--detach"]);
+    let w = again(w);
     let tip = w.task(T1, "done", edit_a3).expect("commit");
     let o = w.bring(BringTrigger::Closed(T1));
     brought(&w, &o, &[T1], &["src/a.txt"], None, &tip);
@@ -626,6 +626,7 @@ fn t20_d() {
     let w = world("t20d");
     w.lab
         .hg(&w.lab.repo, &["checkout", "-q", "-b", "feature/ünï"]);
+    let w = again(w);
     let tip = w.task(T1, "done", edit_a3).expect("commit");
     let o = w.bring(BringTrigger::Closed(T1));
     brought(&w, &o, &[T1], &["src/a.txt"], Some("feature/ünï"), &tip);

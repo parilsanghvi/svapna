@@ -115,6 +115,146 @@ pub fn kept_note<'a>(
     note
 }
 
+/// How many folders the catch-up note names (catch-up N2).
+const NOTE_FOLDERS: usize = 20;
+
+/// What the catch-up note tells the agent (catch-up N, M4).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaughtUpNote {
+    /// The files the copy now has as they are in the folder.
+    pub taken: Vec<String>,
+    /// The files that are gone.
+    pub gone: Vec<String>,
+    /// HEAD's commit moved since svapna last saw the folder.
+    pub head_moved: bool,
+    /// The first files that were left out.
+    pub left_out: Vec<String>,
+    /// How many were left out in all.
+    pub left_out_count: usize,
+    /// The names of the chat's old and new branch, after a move.
+    pub moved: Option<(String, String)>,
+    /// The folder's branch, and the titles of the tasks whose changes aren't in it any more.
+    pub undone: (String, Vec<String>),
+}
+
+/// The folders `paths` are in, the first [`NOTE_FOLDERS`] of them.
+fn listed_folders(paths: &[String]) -> String {
+    let mut folders: Vec<&str> = Vec::new();
+    for path in paths {
+        let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    let mut text = folders
+        .iter()
+        .take(NOTE_FOLDERS)
+        .map(|folder| match *folder {
+            "" => "the top folder".to_owned(),
+            folder => serde_json::to_string(folder).unwrap_or_default(),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    if folders.len() > NOTE_FOLDERS {
+        let _ = write!(text, ", and {} more", folders.len() - NOTE_FOLDERS);
+    }
+    text
+}
+
+/// The note after the copy took in what changed in the folder, or after a move alone (catch-up N, M4).
+#[must_use]
+pub fn caught_up_note(told: &CaughtUpNote) -> String {
+    let mut note = HARNESS_NOTE_PREFIX.to_owned();
+    let (taken, gone) = (&told.taken, &told.gone);
+    let changed = !taken.is_empty() || !gone.is_empty();
+    let by_folder = taken.len() + gone.len() > HANDOFF_PATHS;
+    if changed {
+        note.push_str(" The user's folder changed since your last task.");
+    }
+    let plain = |paths: &[String]| listed_paths(paths.iter().map(|p| (p.as_str(), false)));
+    match taken.len() {
+        0 => {}
+        1 if by_folder => {
+            let _ = write!(
+                note,
+                " Your copy now has 1 file as it is there, in this folder: {}.",
+                listed_folders(taken)
+            );
+        }
+        n if by_folder => {
+            let _ = write!(
+                note,
+                " Your copy now has {n} files as they are there, in these folders: {}.",
+                listed_folders(taken)
+            );
+        }
+        _ => {
+            let _ = write!(
+                note,
+                " Your copy now has these files as they are there: {}.",
+                plain(taken)
+            );
+        }
+    }
+    match gone.len() {
+        0 => {}
+        1 if by_folder => {
+            let _ = write!(
+                note,
+                " 1 file is gone, from this folder: {}.",
+                listed_folders(gone)
+            );
+        }
+        n if by_folder => {
+            let _ = write!(
+                note,
+                " {n} files are gone, from these folders: {}.",
+                listed_folders(gone)
+            );
+        }
+        _ => {
+            let _ = write!(note, " These are gone: {}.", plain(gone));
+        }
+    }
+    if changed {
+        note.push_str(" Read them before you rely on what you remember.");
+    }
+    if changed && told.head_moved {
+        note.push_str(" git log in your copy still ends where this chat began.");
+    }
+    if !told.left_out.is_empty() {
+        let _ = write!(
+            note,
+            " These changed too, but you can't see them: {}",
+            plain(&told.left_out)
+        );
+        let more = told.left_out_count.saturating_sub(told.left_out.len());
+        if more > 0 {
+            let _ = write!(note, ", and {more} more");
+        }
+        note.push('.');
+    }
+    let (branch, titles) = &told.undone;
+    for title in titles {
+        let _ = write!(
+            note,
+            " {branch} doesn't have the changes from the task '{title}'."
+        );
+    }
+    if let Some((from, to)) = &told.moved {
+        let _ = write!(note, " This chat moved from {from} to {to}.");
+    }
+    note
+}
+
+/// The note for the first task that starts while the folder is on another branch (catch-up B4): its place, and what the copy holds from when.
+#[must_use]
+pub fn folder_branch_note(folder: &str, copy: &str, time: &str) -> String {
+    format!(
+        "{HARNESS_NOTE_PREFIX} The user's folder is on {folder} now. Your copy still holds {copy} as it was at {time}. If the task seems meant for {folder}, tell the user they can press 'Move this chat to {folder}'. You can't move it."
+    )
+}
+
 /// The handoff note after a `finish_task` close (CH1): each changed path and whether it was deleted, in record order.
 #[must_use]
 pub fn handoff_note<'a>(files: impl IntoIterator<Item = (&'a str, bool)>) -> String {

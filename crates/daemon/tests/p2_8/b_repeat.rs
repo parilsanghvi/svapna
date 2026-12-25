@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::a_daemon::{bb_events, drain, file, go, ids, world8};
+use crate::a_daemon::{bb_events, drain, file, go, ids, open_edit, world8};
 use crate::h::*;
 
 fn user_a(w: &World, text: &str) {
@@ -17,12 +17,12 @@ fn original_a(w: &World) -> String {
     format!("{}\n", text.trim_end())
 }
 
-/// REF-CS over the pipe: the user changed `src/a.txt`, then a task edits it and finishes; the automatic bring-back is refused.
+/// REF-CS over the pipe: a task edits `src/a.txt`, the user changes it, then the task finishes; the automatic bring-back is refused.
 async fn ref_cs(d: &D, a: &mut Client, w: &World, chat: &str) -> String {
+    let t = open_edit(d, a, chat, ed("src/a.txt", "a2", "A2")).await;
     user_a(w, "user\n");
-    d.tt.push(calls(&[ed("src/a.txt", "a2", "A2"), finish("a")]));
-    let ev = go(d, a, chat).await;
-    let t = task_of(&ev);
+    d.tt.push(calls(&[finish("a")]));
+    let _ = go(d, a, chat).await;
     eventually("the first refusal", || {
         recs(d, chat, "taskBringBackHeld")
             .iter()

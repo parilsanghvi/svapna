@@ -806,7 +806,7 @@ test(
     }
     assert.match(
       r.lines.at(-1),
-      new RegExp(`${Object.keys(STATES).length + 4} states`),
+      new RegExp(`${Object.keys(STATES).length + 5} states`),
     );
   },
 );
@@ -1104,6 +1104,34 @@ test("U4-36 a fold's line that moves", { timeout: 300_000 }, async () => {
     assert.match(await motion("motion-fold-stays", js), words);
   }
 });
+
+test(
+  "T-CU-66 a list that jumps, a list that stays shut and a line that stays",
+  { timeout: 300_000 },
+  async () => {
+    const name = "motion-folder-stays";
+    const onLine = (act) =>
+      `addEventListener("click", (e) => { const line = e.target.closest?.(".picked-up .fold"); if (line) { ${act} } }, true);`;
+    assert.match(
+      await motion(
+        name,
+        onLine(`setTimeout(() => { line.style.translate = "0 9px"; }, 100);`),
+      ),
+      /the list by Enter: .+ moved by 9/,
+    );
+    assert.match(
+      await motion(name, onLine("e.stopPropagation(); e.preventDefault();")),
+      /Enter left the list shut/,
+    );
+    assert.match(
+      await motion(
+        name,
+        `addEventListener("DOMContentLoaded", () => setInterval(() => { const box = document.querySelector(".composer"); if (box) { box.style.translate = document.querySelector(".rows .working") ? "" : "0 9px"; } }, 20));`,
+      ),
+      /the line for looking goes: .+ moved by 9/,
+    );
+  },
+);
 
 test("U4-36 few frames", { timeout: 300_000 }, async () => {
   const slow = (ms) =>

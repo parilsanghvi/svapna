@@ -86,6 +86,28 @@ pub type IgnoredCopyFault = Box<dyn FnMut(&Path) -> Option<io::Error>>;
 /// Called before each file of a rolled-back ignored item is removed from the clone, with its path; an error fails the removal (O2 L2).
 pub type ItemRemoveFault = Box<dyn FnMut(&Path) -> Option<io::Error>>;
 
+/// A point of a catch-up a test can stop, fail or copy at (catch-up R1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CatchUpStep {
+    /// About to read this file of the folder.
+    Reading(String),
+    /// The look is over and the folder's lock is free.
+    Looked,
+    /// The commit is made and held by svapna's ref.
+    Committed,
+    /// `catchUpStarted` is stored.
+    Started,
+    /// The copy's branch, indexes and files are at the commit.
+    Moved,
+    /// The note is stored.
+    Noted,
+    /// `caughtUp` is stored.
+    Stored,
+}
+
+/// Called at each step of a catch-up; may panic or cancel.
+pub type CatchUpHook = Box<dyn FnMut(&CatchUpStep)>;
+
 #[derive(Default)]
 struct CopyHooks {
     chunk: Option<ChunkHook>,
@@ -125,6 +147,7 @@ thread_local! {
     static INSTALL_JOB_STUCK: Cell<bool> = const { Cell::new(false) };
     static INSTALL_RESET_FAILS: Cell<bool> = const { Cell::new(false) };
     static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
+    static CATCH_UP: RefCell<Option<CatchUpHook>> = const { RefCell::new(None) };
 }
 
 /// Workspace-relative paths `search` built since the last call, the count then reset (Z6.3).
@@ -316,6 +339,19 @@ pub fn set_ignored_copy_fault(hook: Option<IgnoredCopyFault>) {
 /// Sets the fault hook called before each file of a rolled-back ignored item is removed from the clone (O2 L2).
 pub fn set_item_remove_fault(hook: Option<ItemRemoveFault>) {
     COPY_HOOKS.with(|h| h.borrow_mut().item_remove = hook);
+}
+
+/// Sets the hook called at each step of a catch-up on this thread.
+pub fn set_catch_up_hook(hook: Option<CatchUpHook>) {
+    CATCH_UP.with(|h| *h.borrow_mut() = hook);
+}
+
+pub(crate) fn catch_up(step: &CatchUpStep) {
+    CATCH_UP.with(|h| {
+        if let Some(hook) = h.borrow_mut().as_mut() {
+            hook(step);
+        }
+    });
 }
 
 /// Sets the hook called before each 64 KB read of a copy.

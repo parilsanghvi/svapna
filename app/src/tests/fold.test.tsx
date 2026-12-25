@@ -385,6 +385,57 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "pickedUp",
+        [
+          {
+            type: "caughtUp",
+            branch: "main",
+            headCommit: "c".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+            added: [],
+            changed: ["a"],
+            deleted: [],
+            totals: { added: 0, changed: 1, deleted: 0, leftOut: 0 },
+            leftOut: [],
+          },
+        ],
+      ],
+      [
+        "notPickedUp",
+        [
+          {
+            type: "catchUpSkipped",
+            reason: "failed",
+            since: "2026-12-25T10:42:00Z",
+            at: "2026-12-25T11:42:00Z",
+          },
+        ],
+      ],
+      [
+        "otherBranch",
+        [
+          {
+            type: "folderBranch",
+            branch: "feature-x",
+            headCommit: "d".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+            chatBranch: { branch: "main", headCommit: "c".repeat(40) },
+            chatBranchGone: false,
+          },
+        ],
+      ],
+      [
+        "chatMoved",
+        [
+          {
+            type: "chatMoved",
+            branch: "feature-x",
+            headCommit: "d".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -414,6 +465,10 @@ describe("TF1: what folds [CM]", () => {
       gateCard: true,
       reviewCard: true,
       ask: true,
+      pickedUp: true,
+      notPickedUp: true,
+      otherBranch: true,
+      chatMoved: true,
     };
     const rowKinds = Object.keys(every);
     expect(rowKinds.filter((k) => k !== "tool" && k !== "ask")).toEqual(

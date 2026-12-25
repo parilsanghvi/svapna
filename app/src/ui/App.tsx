@@ -63,6 +63,11 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     () => onboarding && store.isPreparing(chatId),
   );
 
+  const checking = useAppState(
+    store,
+    (s) => s.workspaces[chatId]?.catchingUp === true,
+  );
+
   // M5 SN4: a plain chat with no task yet.
   const fresh = useAppState(store, () => store.isNewChat(chatId));
 
@@ -77,7 +82,12 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
       }
       if (installing) {
         void store.stopInstall(chatId);
-      } else if (state === "running" || state === "interrupted" || starting) {
+      } else if (
+        state === "running" ||
+        state === "interrupted" ||
+        starting ||
+        checking
+      ) {
         void store.cancel(chatId);
       }
     };
@@ -85,7 +95,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
     return () => {
       window.removeEventListener("keydown", onKey);
     };
-  }, [store, chatId, state, deleted, installing, starting]);
+  }, [store, chatId, state, deleted, installing, starting, checking]);
 
   if (deleted) {
     return (

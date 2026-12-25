@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use svapna_agent::CancelToken;
+use svapna_agent::seams::CatchUpStep;
 use svapna_agent::workspace::{self, BringTrigger, Prepared, WorkspaceEnv};
 use svapna_winsys::command::JobCommand;
 
@@ -216,4 +217,165 @@ fn probe_c_spawns() {
         job.len(),
         plain.len()
     );
+}
+
+/// (d) What a look at the user's folder costs before a task: N1's checks with their walk, git's status, and hashing ten changed files.
+#[test]
+#[ignore = "perf probe: run on demand with --ignored --nocapture"]
+fn probe_d_look_at_the_folder() {
+    for (files, ignored) in [(2_000, 0), (20_000, 0), (20_000, 50_000), (100_000, 0)] {
+        let lab = repo(&format!("probe-d-{files}-{ignored}"), files);
+        if ignored > 0 {
+            h::put(&lab.repo, ".gitignore", "node_modules/\n");
+            for i in 0..ignored {
+                h::put(
+                    &lab.repo,
+                    &format!("node_modules/p{:04}/f{i:05}.js", i / 50),
+                    "x\n",
+                );
+            }
+        }
+        let changed: Vec<String> = (0..10).map(|i| format!("d000/f{i:05}.txt")).collect();
+        for path in &changed {
+            h::put(&lab.repo, path, "changed\n");
+        }
+        let mut hash = vec!["hash-object", "--"];
+        hash.extend(changed.iter().map(String::as_str));
+        let (mut checks, mut status, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..=RUNS {
+            let t = Instant::now();
+            let ok = workspace::clone_check(&lab.env, &lab.repo).is_ok();
+            checks.push(t.elapsed());
+            assert!(ok, "the folder would get a clone");
+            let t = Instant::now();
+            lab.hg(
+                &lab.repo,
+                &[
+                    "--no-optional-locks",
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--untracked-files=all",
+                    "--ignore-submodules=all",
+                    "--no-renames",
+                ],
+            );
+            status.push(t.elapsed());
+            let t = Instant::now();
+            lab.hg(&lab.repo, &hash);
+            hashes.push(t.elapsed());
+        }
+        let first = ms(checks[0] + status[0] + hashes[0]);
+        let (c, s, o) = (
+            stats(&mut checks[1..]).0,
+            stats(&mut status[1..]).0,
+            stats(&mut hashes[1..]).0,
+        );
+        println!(
+            "probe d: {files} files, {ignored} ignored: checks {c:.0} ms, status {s:.0} ms, ten hashes {o:.0} ms, together {:.0} ms (first look {first:.0} ms)",
+            c + s + o
+        );
+    }
+}
+
+/// (e) What a whole catch-up costs before a task: with nothing changed and with ten changed files. `PROBE_FILES` picks one size.
+#[test]
+#[ignore = "perf probe: run on demand with --ignored --nocapture"]
+fn probe_e_catch_up() {
+    let only = std::env::var("PROBE_FILES")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    for files in only.map_or_else(|| vec![200, 2_000, 20_000], |n| vec![n]) {
+        let lab = repo(&format!("probe-e-{files}"), files);
+        let chat = lab.chat();
+        lab.prepare(&chat, &lab.repo);
+        let once = |env: &WorkspaceEnv| {
+            let request = workspace::CatchUpRequest {
+                env,
+                store: &lab.store,
+                chat: &chat,
+                task_id: TASK,
+                cancel: None,
+                limits: workspace::CatchUpLimits::default(),
+            };
+            let t = Instant::now();
+            let got = workspace::catch_up(&request, &mut |_, _| Ok(())).expect("a catch-up");
+            (ms(t.elapsed()), got.events)
+        };
+        let nothing: Vec<f64> = (0..=RUNS)
+            .map(|_| {
+                let (time, events) = once(&lab.env);
+                assert!(events.is_empty(), "{events:?}");
+                time
+            })
+            .collect();
+        let ten: Vec<f64> = (0..=RUNS)
+            .map(|run| {
+                for i in 0..10 {
+                    let path = format!("d000/f{i:05}.txt");
+                    h::put(&lab.repo, &path, format!("changed {run}\n"));
+                }
+                let (time, events) = once(&lab.env);
+                assert_eq!(events.len(), 1, "{events:?}");
+                time
+            })
+            .collect();
+        println!(
+            "probe e: {files} files: nothing changed {nothing:.0?} ms, ten changed {ten:.0?} ms"
+        );
+    }
+}
+
+#[test]
+#[ignore = "a measurement, not a check"]
+fn probe_f_many_new_files() {
+    for new in [10, 500, 6_000, 19_000] {
+        let lab = repo(&format!("probe-f-{new}"), 200);
+        let chat = lab.chat();
+        lab.prepare(&chat, &lab.repo);
+        for i in 0..new {
+            h::put(
+                &lab.repo,
+                &format!("new{:02}/f{i:05}.txt", i % 40),
+                format!("new {i}\n"),
+            );
+        }
+        let steps = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let t = Instant::now();
+        let seen = steps.clone();
+        let mut last_read = String::new();
+        svapna_agent::seams::set_catch_up_hook(Some(Box::new(move |step| {
+            let at = format!("{:.0}", ms(t.elapsed()));
+            let mut seen = seen.lock().expect("steps");
+            if let CatchUpStep::Reading(_) = step {
+                if last_read.is_empty() {
+                    seen.push(format!("first read {at}"));
+                }
+                last_read = at;
+            } else {
+                if *step == CatchUpStep::Looked {
+                    seen.push(format!("last read {last_read}"));
+                }
+                seen.push(format!("{step:?} {at}"));
+            }
+        })));
+        let request = workspace::CatchUpRequest {
+            env: &lab.env,
+            store: &lab.store,
+            chat: &chat,
+            task_id: TASK,
+            cancel: None,
+            limits: workspace::CatchUpLimits {
+                time: std::time::Duration::from_secs(300),
+                ..workspace::CatchUpLimits::default()
+            },
+        };
+        workspace::catch_up(&request, &mut |_, _| Ok(())).expect("a catch-up");
+        svapna_agent::seams::set_catch_up_hook(None);
+        println!(
+            "probe f: {new} new files: {:.0} ms, {:?}",
+            ms(t.elapsed()),
+            steps.lock().expect("steps")
+        );
+    }
 }

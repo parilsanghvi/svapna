@@ -36,11 +36,10 @@ fn old_hold(home: &Path, chat: &str, reason: &str) {
 #[tokio::test]
 async fn t07_old_holds() {
     let l = L::new("i07").await.and_chat().await;
-    l.user(APP, "mine\n");
-    l.user("notes.txt", "by the user\n");
-    l.done(&[m(APP)]).await;
+    l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
     l.at(1);
-    l.done(&[a("notes.txt")]).await;
+    let user = |l: &L| l.user("notes.txt", "by the user\n");
+    l.done_over(&[a("notes.txt")], user).await;
     l.at(0);
     let first = l.id().to_owned();
     let l = l
@@ -108,8 +107,8 @@ async fn t13_the_lock_file() {
         )
         .await;
         let user = eol("{\n  \"by\": \"user\",\n  \"n\": 1\n}\n");
-        l.user(LOCK, &user);
-        let t1 = through(&l, &[wr(LOCK, "{\n  \"by\": \"svapna\",\n  \"n\": 1\n}\n")]).await;
+        let work = [wr(LOCK, "{\n  \"by\": \"svapna\",\n  \"n\": 1\n}\n")];
+        let t1 = through_over(&l, &work, |l| l.user(LOCK, &user)).await;
         let held = l.recs("taskBringBackHeld").pop().expect("held");
         assert_eq!(held["reason"], "clash", "{row}: {held}");
         assert_eq!(held["clashes"][0]["kind"], "exists", "{row}: {held}");
@@ -467,12 +466,14 @@ async fn t44_two_chats() {
     for same in [false, true] {
         let name = if same { "i44c" } else { "i44b" };
         let l = L::new(name).await.and_chat().await;
-        l.user(APP, "mine\n");
-        l.done(&[m(APP)]).await;
+        l.at(1);
+        l.leave(&[ed(APP, "v1", if same { "v2" } else { "w2" })])
+            .await;
+        l.at(0);
+        l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
         let (first, list0) = (l.id().to_owned(), svapnas(&l));
         l.at(1);
-        l.done(&[ed(APP, "v1", if same { "v2" } else { "w2" })])
-            .await;
+        l.closing(vec![calls(&[finish("did it")])]).await;
         let (second, list1) = (l.id().to_owned(), svapnas(&l));
         let (r0, r1) = tokio::join!(press_as(&l, &first, &list0), press_as(&l, &second, &list1));
         let worked = |r: &Value| r["result"]["broughtBack"] == true;
@@ -498,12 +499,14 @@ async fn t44_two_chats() {
 #[tokio::test]
 async fn t44_press_while_another_closes() {
     let l = L::new("i44d").await.and_chat().await;
-    l.user(APP, "mine\n");
-    let t1 = l.done(&[m(APP)]).await;
+    l.at(1);
+    l.leave(&[ed(APP, "v1", "w2"), m(UTIL)]).await;
+    l.at(0);
+    let t1 = l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
     let (first, list) = (l.id().to_owned(), svapnas(&l));
     l.at(1);
-    let work = [ed(APP, "v1", "w2"), m(UTIL)];
-    let (r, t2) = tokio::join!(press_as(&l, &first, &list), l.done(&work));
+    let close = l.closing(vec![calls(&[finish("did it")])]);
+    let (r, t2) = tokio::join!(press_as(&l, &first, &list), close);
     assert_eq!(
         r["result"],
         json!({ "taskIds": [t1], "broughtBack": true }),

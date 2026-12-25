@@ -8,9 +8,10 @@ use svapna_protocol::{
 
 /// T-P2.2-42: the new wire names, their camelCase shapes and the protocol version (PR1).
 #[test]
+#[expect(clippy::too_many_lines, reason = "one case for everything P2.2 added")]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 16, "V2.5 D3 raised it to 16");
+    assert_eq!(PROTOCOL_VERSION, 17, "the catch-up raised it to 17");
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");
@@ -35,6 +36,9 @@ fn t42_protocol_additions() {
         stage: None,
         install_commit: None,
         install: None,
+        chat_branch: None,
+        folder_branch: None,
+        catching_up: false,
     };
     assert_eq!(
         serde_json::to_value(&params).expect("json"),

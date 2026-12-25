@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import { AUTO_NOTICE_VERSION } from "../generated/AutoConstants";
 import type { AutoNoticeStatusParams } from "../generated/AutoNoticeStatusParams";
+import type { BranchAt } from "../generated/BranchAt";
 import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { BringBackKeep } from "../generated/BringBackKeep";
@@ -10,6 +11,7 @@ import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
 import type { ChatAutoDegradedParams } from "../generated/ChatAutoDegradedParams";
 import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
 import type { ChatMode } from "../generated/ChatMode";
+import type { ChatMoveBranchResult } from "../generated/ChatMoveBranchResult";
 import type { ChatEventParams } from "../generated/ChatEventParams";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatListResult } from "../generated/ChatListResult";
@@ -58,6 +60,7 @@ import type {
 import { reasonOf } from "../relay/types";
 import {
   type ChatView,
+  type MoveSpot,
   applyEvent,
   choicesFor,
   emptyView,
@@ -65,6 +68,12 @@ import {
   modeAt,
   pendingReview,
 } from "./chat";
+import {
+  type Part,
+  backOnBranchParts,
+  changedPlaceOf,
+  moveErrorParts,
+} from "./catchUpCopy";
 import {
   type ConfigDraft,
   configProblems,
@@ -155,6 +164,14 @@ export interface BringBackRefused {
   reason: BringBackHeldReason;
   taskIds: string[];
   heldBefore: ReadonlySet<string>;
+}
+
+// Catch-up A4b: the press on the button of `spot`, the branch a refusal found the folder on, and what became of it.
+export interface ChatMoving {
+  spot: MoveSpot;
+  busy: boolean;
+  place: BranchAt | null;
+  said: Part[] | null;
 }
 
 export type TaskAction = "markDone" | "close" | "discard";
@@ -288,6 +305,8 @@ export interface AppState {
   bringBackErrors: Record<string, string>;
   bringBackRefused: Record<string, BringBackRefused>;
   bringBackPicks: Record<string, Picks>;
+  moves: Record<string, ChatMoving>;
+  rowWanted: Record<string, string>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteNotice: DeleteNotice | null;
@@ -364,6 +383,8 @@ const initial: AppState = {
   bringBackErrors: {},
   bringBackRefused: {},
   bringBackPicks: {},
+  moves: {},
+  rowWanted: {},
   discardConfirm: null,
   deleteConfirm: null,
   deleteNotice: null,
@@ -472,6 +493,7 @@ export class AppStore {
   private readonly rulesLoads = new Map<string, number>();
   private readonly configReplacing = new Set<string>();
   private cardConfigFor: string | null = null;
+  private movePressed: string | null = null;
   private draftLook: DraftLook | null = null;
   private draftLookFailed = false;
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
@@ -1052,7 +1074,14 @@ export class AppStore {
     ) {
       this.readTaskNotices(p.chatId);
     }
+    if (this.state.views[p.chatId]?.taskIds !== view.taskIds) {
+      this.set({ moves: without({ ...this.state.moves }, p.chatId) });
+    }
     this.loadReviewParts();
+    if (p.event.type === "chatMoved" && this.movePressed === p.chatId) {
+      this.movePressed = null;
+      this.goToRow(p.chatId, `s${String(p.seq)}`);
+    }
     if (p.event.type === "modeChanged") {
       this.noteMode(p.chatId, p.event.mode, p.seq);
     }
@@ -1192,6 +1221,7 @@ export class AppStore {
     }
     this.hideReviewSecrets();
     this.cardConfigFor = null;
+    this.movePressed = null;
     this.clearCallError(this.state.sidebar[chatId]?.info.projectId);
     if (previous !== null) {
       if (this.draftLook?.chatId === previous) {
@@ -1962,7 +1992,8 @@ export class AppStore {
   async submit(chatId: string): Promise<void> {
     if (
       this.state.connection !== "connected" ||
-      this.state.leaving[chatId] === true
+      this.state.leaving[chatId] === true ||
+      this.sending.has(chatId)
     ) {
       return;
     }
@@ -2001,7 +2032,8 @@ export class AppStore {
       }
       this.set({ composerError: null });
     } catch (e) {
-      this.set({ composerError: requestErrorCopy(e) });
+      const stopped = reasonOf(e) === "stopped";
+      this.set({ composerError: stopped ? null : requestErrorCopy(e) });
     } finally {
       this.sending.delete(chatId);
       this.checkHeld(chatId);
@@ -2768,6 +2800,70 @@ export class AppStore {
     });
   }
 
+  // Catch-up M1, A4b: moves the chat, from a click while connected, to the branch the button named.
+  async moveBranch(
+    chatId: string,
+    spot: MoveSpot,
+    place: BranchAt,
+  ): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.moves[chatId]?.busy === true
+    ) {
+      return;
+    }
+    const folder = this.state.sidebar[chatId]?.info.folder ?? "";
+    const own = this.state.workspaces[chatId]?.chatBranch ?? null;
+    const set = (patch: Partial<ChatMoving>) => {
+      const was = this.state.moves[chatId];
+      this.set({
+        moves: {
+          ...this.state.moves,
+          [chatId]: {
+            spot,
+            busy: false,
+            place: was?.spot === spot ? was.place : null,
+            said: null,
+            ...patch,
+          },
+        },
+      });
+    };
+    set({ busy: true });
+    this.movePressed = chatId;
+    try {
+      const { moved } = await this.req<ChatMoveBranchResult>(
+        "chat.moveBranch",
+        { chatId, branch: place.branch, headCommit: place.headCommit },
+      );
+      if (!moved) {
+        this.movePressed = null;
+      }
+      set({
+        said: moved || own === null ? null : backOnBranchParts(folder, own),
+      });
+      if (!moved) {
+        this.goToRow(chatId, spot.row);
+      }
+    } catch (e) {
+      this.movePressed = null;
+      const changed = changedPlaceOf(e);
+      set({
+        said: moveErrorParts(e, folder),
+        ...(changed !== null && { place: changed }),
+      });
+    }
+  }
+
+  // Catch-up A4b, A5: a row to bring into view with the focus.
+  goToRow(chatId: string, row: string): void {
+    this.set({ rowWanted: { [chatId]: row } });
+  }
+
+  wentToRow(): void {
+    this.set({ rowWanted: {} });
+  }
+
   // Issue 304 P4, A6: a pick lives in the app until its change is brought back.
   pickVersion(
     chatId: string,
@@ -2793,6 +2889,16 @@ export class AppStore {
     return held;
   }
 
+  private taskRowWanted(
+    chatId: string,
+    { taskIds }: TaskBringBackResult,
+  ): Partial<AppState> {
+    const row = this.state.views[chatId]?.rows.findLast(
+      (r) => r.kind === "taskEnd" && r.taskId === taskIds.at(-1),
+    );
+    return row === undefined ? {} : { rowWanted: { [chatId]: row.id } };
+  }
+
   // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
   private noteBringBack(
     chatId: string,
@@ -2815,6 +2921,7 @@ export class AppStore {
             heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
           },
         },
+        ...(r.reason === "otherBranch" && this.taskRowWanted(chatId, r)),
       });
     }
     if (r.reviewCardId != null && this.state.openChatId === chatId) {

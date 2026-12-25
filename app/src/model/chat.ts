@@ -1,8 +1,10 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
 import type { AutoOutcome } from "../generated/AutoOutcome";
 import type { AutoStage } from "../generated/AutoStage";
+import type { BranchAt } from "../generated/BranchAt";
 import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
+import type { CatchUpSkipReason } from "../generated/CatchUpSkipReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
@@ -11,6 +13,7 @@ import type { GateCheck } from "../generated/GateCheck";
 import type { GateLayer } from "../generated/GateLayer";
 import type { GateOutput } from "../generated/GateOutput";
 import type { GatePlan } from "../generated/GatePlan";
+import type { LeftOut } from "../generated/LeftOut";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
 import type { PromptGateCheck } from "../generated/PromptGateCheck";
@@ -120,8 +123,55 @@ type RowBody =
       flags: TaskFlag[];
       usage: TaskUsage | null;
     }
+  | {
+      kind: "pickedUp";
+      id: string;
+      files: PickedFile[];
+      total: number;
+      leftOut: LeftOut[];
+      leftOutTotal: number;
+      movedTo: BranchAt | null;
+    }
+  | {
+      kind: "notPickedUp";
+      id: string;
+      reason: CatchUpSkipReason;
+      detail: string | null;
+      path: string | null;
+      since: string;
+      triedAt: string;
+      waitsFor: WaitsFor | null;
+    }
+  | {
+      kind: "otherBranch";
+      id: string;
+      folder: BranchAt;
+      chat: BranchAt;
+      gone: boolean;
+    }
+  | { kind: "chatMoved"; id: string; to: BranchAt }
   | ReviewCardRow
   | AskRow;
+
+export type FileStatus = "added" | "changed" | "deleted";
+
+export interface PickedFile {
+  path: string;
+  status: FileStatus;
+}
+
+// What keeps the folder's changes out, and the row it is on (catch-up A5).
+export interface WaitsFor {
+  what: "press" | "review" | "clash";
+  row: string;
+}
+
+// The one row that offers to move the chat, and where to (catch-up A3).
+export interface MoveSpot {
+  row: string;
+  place: BranchAt;
+  home?: true;
+}
 
 // UI-2 GC3, GC4: what failed in a task's latest failed run; `layer` and `check` are null when the run's layers don't have them.
 export interface GateFailure {
@@ -179,6 +229,7 @@ export type BringBackLine =
       others: number;
     }
   | { state: "clashBelow" }
+  | { state: "otherBranch"; folder: BranchAt; chat: BranchAt; gone: boolean }
   | { state: "notBrought" }
   | { state: "notBroughtYet" };
 
@@ -250,6 +301,10 @@ export interface ChatView {
   failure: GateFailure | null;
   answerBegan: { messageId: string; at: string } | null;
   review: string | null;
+  moveSpot: MoveSpot | null;
+  folderLine: string | null;
+  pickedUp: boolean;
+  justMoved: boolean;
 }
 
 export function emptyView(chatId: string): ChatView {
@@ -274,6 +329,10 @@ export function emptyView(chatId: string): ChatView {
     failure: null,
     answerBegan: null,
     review: null,
+    moveSpot: null,
+    folderLine: null,
+    pickedUp: false,
+    justMoved: false,
   };
 }
 
@@ -287,6 +346,14 @@ const NOTE_LINES: Record<string, string> = {
   onboardingListing: ONBOARDING_COPY.listing,
   onboardingLastCall: ONBOARDING_COPY.lastCall,
 };
+
+// CH4, issue 304 K7, catch-up N1 and B4: a divider or a line of the chat already says what these notes tell the model.
+const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
+  "handoff",
+  "kept",
+  "caughtUp",
+  "folderBranch",
+]);
 
 // O3 E6: the notes that start a run, or that follow one that has ended.
 const NOTE_RUNS: Record<string, "starts" | "ended"> = {
@@ -488,8 +555,7 @@ function applyBody(
         text: `The model's tool call was invalid, so svapna asked again: ${event.error}`,
       });
     case "harnessNote": {
-      // CH4, issue 304 K7: the task-end divider already says what these notes tell the model.
-      if (event.kind === "handoff" || event.kind === "kept") {
+      if (SHOWN_ELSEWHERE.has(event.kind ?? "")) {
         return v;
       }
       const line =
@@ -523,7 +589,12 @@ function applyBody(
       if (event.state !== "running") {
         return { ...v, gate: null };
       }
-      const running = { ...v, lastStop: null, taskOpen: true };
+      const running = {
+        ...v,
+        lastStop: null,
+        taskOpen: true,
+        justMoved: v.taskIds[event.taskId] === true && v.justMoved,
+      };
       return v.taskIds[event.taskId] === true
         ? running
         : markTaskStart(
@@ -574,7 +645,7 @@ function applyBody(
         : next;
     }
     case "taskBroughtBack":
-      return setBringBack(v, event.taskIds, (last) => ({
+      return setBringBack({ ...v, moveSpot: null }, event.taskIds, (last) => ({
         state: "brought",
         branch: event.branch ?? null,
         paths: event.paths,
@@ -588,8 +659,23 @@ function applyBody(
         allWritten:
           event.nothingWritten !== true && (event.kept ?? []).length === 0,
       }));
-    case "taskBringBackHeld":
-      return setBringBack(v, event.taskIds, (last) => {
+    case "taskBringBackHeld": {
+      if (event.folderBranch != null && event.chatBranch != null) {
+        const line: BringBackLine = {
+          state: "otherBranch",
+          folder: event.folderBranch,
+          chat: event.chatBranch,
+          gone: event.chatBranchGone === true,
+        };
+        const held = setBringBack(v, event.taskIds, () => line);
+        const at = placeOf(held, `f:${event.taskIds.at(-1) ?? ""}`);
+        const row = at === undefined ? undefined : held.rows[at];
+        return row === undefined
+          ? held
+          : { ...held, moveSpot: { row: row.id, place: event.folderBranch } };
+      }
+      const seen = HELD_ANYWHERE.has(event.reason) ? v : seenAtHome(v);
+      return setBringBack(seen, event.taskIds, (last) => {
         const clashes = event.clashes ?? [];
         if (event.reason === "clash" && clashes.length > 0) {
           return last
@@ -609,6 +695,7 @@ function applyBody(
           savedTo: event.savedTo ?? null,
         };
       });
+    }
     case "taskDiscarded":
       return push(
         { ...endCards(v, event.taskId), gate: null, taskOpen: false },
@@ -721,6 +808,65 @@ function applyBody(
             }
           : row,
       );
+    case "caughtUp":
+      return push(
+        {
+          ...v,
+          moveSpot: null,
+          folderLine: id,
+          pickedUp: true,
+          justMoved: false,
+        },
+        id,
+        {
+          kind: "pickedUp",
+          id,
+          files: pickedFiles(event),
+          total:
+            event.totals.added + event.totals.changed + event.totals.deleted,
+          leftOut: event.leftOut,
+          leftOutTotal: event.totals.leftOut,
+          movedTo: event.moved?.to ?? null,
+        },
+      );
+    case "catchUpSkipped":
+      return push(
+        {
+          ...(SKIPPED_ANYWHERE.has(event.reason) ? v : seenAtHome(v)),
+          folderLine: id,
+        },
+        id,
+        {
+          kind: "notPickedUp",
+          id,
+          reason: event.reason,
+          detail: event.detail ?? null,
+          path: event.paths?.[0] ?? null,
+          since: event.since,
+          triedAt: event.at,
+          waitsFor: event.reason === "waiting" ? waitsFor(v) : null,
+        },
+      );
+    case "folderBranch": {
+      const folder = { branch: event.branch, headCommit: event.headCommit };
+      return push(
+        { ...v, moveSpot: { row: id, place: folder }, folderLine: id },
+        id,
+        {
+          kind: "otherBranch",
+          id,
+          folder,
+          chat: event.chatBranch,
+          gone: event.chatBranchGone,
+        },
+      );
+    }
+    case "chatMoved":
+      return push({ ...heldBeforeMove(v), justMoved: true }, id, {
+        kind: "chatMoved",
+        id,
+        to: { branch: event.branch, headCommit: event.headCommit },
+      });
     case "messageStarted":
     case "cancelRequested":
       return v;
@@ -787,6 +933,72 @@ function applyBody(
         row.kind === "gateCard" ? { ...row, status: event.answer } : row,
       );
   }
+}
+
+// The folder was read on the chat's branch; svapna won't send the same other branch again (catch-up B3), so its spot is kept.
+function seenAtHome(view: ChatView): ChatView {
+  return view.moveSpot === null
+    ? view
+    : { ...view, moveSpot: { ...view.moveSpot, home: true } };
+}
+
+// Work held for the chat's old branch only waits for its press once the chat has moved (catch-up A4).
+function heldBeforeMove(view: ChatView): ChatView {
+  const held = view.rows.flatMap((row) =>
+    row.kind === "taskEnd" && row.bringBack?.state === "otherBranch"
+      ? [row.taskId]
+      : [],
+  );
+  return setBringBack({ ...view, moveSpot: null }, held, () => ({
+    state: "notBroughtYet",
+  }));
+}
+
+// The reasons that don't say the folder is on the chat's branch.
+const HELD_ANYWHERE: ReadonlySet<BringBackHeldReason> = new Set([
+  "checkoutNotReady",
+  "earlierNotBroughtBack",
+  "interrupted",
+  "riskyPath",
+]);
+const SKIPPED_ANYWHERE: ReadonlySet<CatchUpSkipReason> = new Set([
+  "checkoutNotReady",
+  "changing",
+  "tooSlow",
+  "failed",
+  "interrupted",
+]);
+
+function pickedFiles(
+  event: Extract<ChatEvent, { type: "caughtUp" }>,
+): PickedFile[] {
+  const all = (["added", "changed", "deleted"] as const).flatMap((status) =>
+    event[status].map((path) => ({ path, status })),
+  );
+  return all.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+// Catch-up A5: the review card, the clash or the finished task that waits, the newest first.
+function waitsFor(view: ChatView): WaitsFor | null {
+  const at =
+    view.review === null ? undefined : placeOf(view, `r:${view.review}`);
+  const card = at === undefined ? undefined : view.rows[at];
+  if (card !== undefined) {
+    return { what: "review", row: card.id };
+  }
+  const task = view.rows.findLast(
+    (row) =>
+      row.kind === "taskEnd" &&
+      row.bringBack !== null &&
+      row.bringBack.state !== "brought",
+  );
+  if (task?.kind !== "taskEnd") {
+    return null;
+  }
+  return {
+    what: task.bringBack?.state === "clash" ? "clash" : "press",
+    row: task.id,
+  };
 }
 
 // P2.6 T1: a task starts at the user message before its first taskState running.
@@ -967,6 +1179,15 @@ export function pendingReview(
   const at = placeOf(view, `r:${view.review}`);
   const row = at === undefined ? undefined : view.rows[at];
   return row?.kind === "reviewCard" ? row : null;
+}
+
+// Catch-up A7: the newest line about the user's folder, once the chat's events are applied up to the subscribe answer's lastSeq.
+export function folderLine(view: ChatView | undefined): Row | null {
+  if (!isReplayed(view) || view.folderLine === null) {
+    return null;
+  }
+  const at = placeOf(view, view.folderLine);
+  return at === undefined ? null : (view.rows[at] ?? null);
 }
 
 // The newest prompt still waiting, once the chat's events are applied up to the subscribe answer's lastSeq (P2.6 P1).
