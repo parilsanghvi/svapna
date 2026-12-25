@@ -285,6 +285,11 @@ fn event_variants() -> Vec<Value> {
         json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "changedSince", "paths": ["a.txt"], "detail": "d", "savedTo": "s" }),
         json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "clash", "paths": ["a.txt"], "clashes": [{ "path": "a.txt", "kind": "changed", "mine": "1f", "theirs": null }], "total": 2, "others": 1 }),
         json!({ "type": "taskBroughtBack", "taskIds": ["t1"], "paths": ["a.txt"], "branch": "main", "kept": ["b.txt"], "replaced": ["a.txt"], "backupDir": "d", "backupUntil": "2026-12-10T10:30:00.000Z", "nothingWritten": true }),
+        json!({ "type": "caughtUp", "branch": "x", "headCommit": "2e", "at": "2026-12-25T10:42:00.000Z", "base": "3d", "added": [], "changed": ["a.txt"], "deleted": [], "totals": { "added": 0, "changed": 1, "deleted": 0, "leftOut": 1 }, "leftOut": [{ "path": ".env", "reason": "secret" }], "moved": { "from": { "branch": "main", "headCommit": "1f" }, "to": { "branch": "x", "headCommit": "2e" } } }),
+        json!({ "type": "catchUpSkipped", "reason": "locked", "since": "2026-12-25T10:00:00.000Z", "at": "2026-12-25T10:42:00.000Z", "paths": ["a.txt"] }),
+        json!({ "type": "folderBranch", "branch": null, "headCommit": "2e", "at": "2026-12-25T10:42:00.000Z", "chatBranch": { "branch": "main", "headCommit": "1f" }, "chatBranchGone": false }),
+        json!({ "type": "chatMoved", "branch": "x", "headCommit": "2e", "at": "2026-12-25T10:42:00.000Z" }),
+        json!({ "type": "taskBringBackHeld", "taskIds": ["t1"], "reason": "otherBranch", "paths": [], "folderBranch": { "branch": "x", "headCommit": "2e" }, "chatBranch": { "branch": "main", "headCommit": "1f" }, "chatBranchGone": true }),
         json!({ "type": "textDelta", "messageId": m, "partIndex": 0, "text": "x".repeat(1_000_000) }),
         json!({ "type": "taskState", "taskId": "t1", "state": "waiting" }),
     ]

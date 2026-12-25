@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_agent::workspace::{self, BringOutcome, BringTrigger};
+use svapna_protocol::BringBackHeldReason;
 use svapna_store::SystemClock;
 use svapna_store::git::history::{History, Oid};
 use svapna_store::git::modes::GuardedGit;
@@ -52,6 +53,7 @@ fn t61_a_branch_and_a_detached_head() {
     w.lab.hg(&w.lab.repo, &["checkout", "-q", "--detach"]);
     w.lab.hg(&w.lab.repo, &["commit", "-qam", "u1"]);
     let detached = head(&w);
+    let w = again(w);
     w.task(T2, "done", |c| {
         put(c, "src/c.txt", "c\n");
     });
@@ -63,9 +65,10 @@ fn t61_a_branch_and_a_detached_head() {
 #[test]
 fn t61_c_no_commit_yet() {
     let w = world("d61c");
-    w.task(T1, "done", edit).expect("commit");
     w.lab
         .hg(&w.lab.repo, &["symbolic-ref", "HEAD", "refs/heads/new"]);
+    let w = again(w);
+    w.task(T1, "done", edit).expect("commit");
     let o = w.bring(BringTrigger::Closed(T1));
     landed(&w, &o, Some("new"), None);
 }
@@ -131,50 +134,39 @@ fn t61_f_held() {
     assert_eq!(last(&w, "bringBackHeld").get("headCommit"), None);
 }
 
-/// T-D2-61 (N15): the commit is read before and after the branch, so the two belong together; if they keep moving there is no id, and the files are still brought back.
+/// T-D2-61 (N15, catch-up B7): the branch and its commit come from one call, so the two belong together, and a switch before the write holds the task.
 #[test]
 fn t61_the_reading() {
-    for (row, moves) in [("still", 0), ("once", 1), ("twice", 2)] {
+    for (row, switched) in [("still", None), ("before", Some(2)), ("after", Some(3))] {
         let w = world(&format!("d61r{row}"));
         w.task(T1, "done", edit).expect("commit");
         let (first, second) = (head(&w), next(&w, "side"));
         w.lab.hg(&w.lab.repo, &["branch", "side", &second]);
+        let folder = w.work_snap();
         let file = w.co(".git/HEAD").display().to_string();
-        let to = |nth: usize, name: &str| {
-            json!({ "sub": "rev-parse", "arg": "--end-of-options", "nth": nth,
-                "before": [{ "write": file, "text": format!("ref: refs/heads/{name}\n") }] })
-        };
-        let hooks = [to(2, "side"), to(3, "main")];
-        let spy = w.lab.spy(&json!({ "hooks": hooks[..moves] }));
+        let hooks: Vec<Value> = switched
+            .iter()
+            .map(|nth| {
+                json!({ "sub": "rev-parse", "arg": "--symbolic-full-name", "nth": nth,
+                    "before": [{ "write": file, "text": "ref: refs/heads/side\n" }] })
+            })
+            .collect();
+        let spy = w.lab.spy(&json!({ "hooks": hooks }));
         let env = w.lab.env_with_git(Some(spy.exe.clone()));
         let o = w.bring_with(&env, BringTrigger::Closed(T1));
-        let (branch, commit) = match moves {
-            0 => ("main", Some(first.as_str())),
-            1 => ("side", Some(second.as_str())),
-            _ => ("main", None),
-        };
-        landed(&w, &o, Some(branch), commit);
         let calls = spy.calls();
-        let has = |c: &Value, arg: &str| {
-            let args = c["args"].as_array().expect("args");
-            args.iter().any(|a| a == arg)
-        };
-        let reads: Vec<&Value> = calls
-            .iter()
-            .filter(|c| has(c, "--end-of-options") && has(c, "HEAD^{commit}"))
-            .collect();
-        assert_eq!(reads.len(), [2, 3, 3][moves], "{row}");
-        for call in reads {
-            let args = call["args"].as_array().expect("args");
-            let want = json!([
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--end-of-options",
-                "HEAD^{commit}"
-            ]);
-            assert_eq!(json!(args[args.len() - 5..]), want, "{row}");
+        let alone = calls.iter().any(|c| c["sub"] == "symbolic-ref");
+        assert!(!alone, "{row}: a branch read without its commit");
+        if switched.is_none() {
+            landed(&w, &o, Some("main"), Some(&first));
+            continue;
         }
+        let h = held(o);
+        assert_eq!(h.reason, BringBackHeldReason::OtherBranch, "{row}");
+        let (now, _) = h.branches.expect("both branches");
+        let now = (now.branch.as_deref(), now.head_commit.as_deref());
+        assert_eq!(now, (Some("side"), Some(second.as_str())), "{row}");
+        assert_eq!(w.work_snap(), folder, "{row}: nothing is written");
     }
 }
 

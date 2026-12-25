@@ -1746,8 +1746,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(window.len(), relay.len());
     assert_eq!(
         relay.len(),
-        61,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 28 memory methods"
+        62,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 28 memory methods"
     );
     for m in [
         "permission.answer",
@@ -1756,6 +1756,7 @@ fn t_p26_50_lists_agree() {
         "rules.remove",
         "chat.delete",
         "chat.setMode",
+        "chat.moveBranch",
         "rules.acknowledge",
         "task.markDone",
         "task.close",

@@ -924,6 +924,7 @@ const STORED_ONLY: &[(&str, &[&str])] = &[
     ("taskFinished", &["taskRecord"]),
     ("taskDiscarded", &["taskRecord"]),
     ("reviewCard", &["riskyPaths"]),
+    ("harnessNote", &["base", "after", "folder"]),
 ];
 
 /// A stored record as its event: `v`, `seq`, `storedAt` and stored-only fields removed.

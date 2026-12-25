@@ -73,8 +73,7 @@ async fn t36_hooks_set_after_the_floor() {
 #[tokio::test]
 async fn t37_auto_behind_a_held_task() {
     let l = L::new("37").await;
-    l.user(APP, "mine\n");
-    let t1 = l.done(&[m(APP)]).await;
+    let t1 = l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
     let before = l.snap();
     let t2 = l.done(&[m(UTIL)]).await;
     assert_eq!(l.floor_of(&t1).0, "auto");
@@ -398,9 +397,14 @@ async fn t44_the_install_is_never_read() {
     assert_eq!(sections(&card), ["criticalPaths*[src/auth/login.rs]"]);
     l.at(0);
     l.done(&[m(LOGIN)]).await;
+    let took = l
+        .trecs("caughtUp")
+        .pop()
+        .expect("it took the first work in");
+    assert_eq!(took["changed"], json!([APP]), "{took}");
     assert_eq!(
         l.card()["baseCommit"],
-        json!(baseline(&l.g.d, l.id())),
+        took["base"],
         "a chat from before the install"
     );
     l.audit().await;
@@ -576,8 +580,7 @@ async fn t47_the_clicks_errors() {
 async fn t48_a_shown_card_keeps_the_union_up() {
     for kept in [true, false] {
         let l = L::new(if kept { "48" } else { "48p" }).await;
-        l.user(APP, "mine\n");
-        let t1 = l.done(&[m(APP)]).await;
+        let t1 = l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
         assert_eq!(l.trail(), ["held clash"]);
         l.user(APP, "v1\n");
         l.config(|c| c.critical_paths.push(APP.to_owned())).await;
