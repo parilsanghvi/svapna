@@ -176,6 +176,8 @@ H8 is right for no picture. It is there because "still working" is what a person
 - Truth: REQ 3. One `resumed` record; CLOSED(agent, 1) after it; BACK. `edit_file` ran once. FOLDER(`greeting.txt`) is `good day`.
 - In view: `The greeting is now good day.`; `Finished · 1 file changed in hello-app · No checks ran` (P2.6 T1a, Q1). No dialog is open.
 
+- Amended (25 Dec 2026, P1.6 C23, test agent): only that card counts. `Can't connect to svapna` fails the ending, here and in EL-T11b.
+
 **EL-T11b E11, the daemon dies twice**
 - As EL-T11a, but the script after the first kill is [`text "Going on with the README."`, `hang`]. When that text shows: kill again, write an empty script, press `Restart` again.
 - Truth: REQ 3, and still 3 after 5 s. One `resumed`; last `taskState` `stopped` with `interruptedByRestart` (P1.5 R4); no `taskFinished`. UNTOUCHED. COPY(`greeting.txt`) is `good day`.
@@ -298,6 +300,8 @@ Added 25 Dec 2026, from [end-look.md](end-look.md), "Daily on GitHub (EL16)". Th
 - Its last command, run with `powershell` replaced by a stub, starts `scripts\tests\end-look.ps1` once, with `-AllPlants`, without `-Only` or a short form of it, without `-Judge`, and with the driver that EL-T41's step chose. The step's exit code is the script's: 0 and 1 are both tried. No step of the job has a condition but the one that keeps the pictures, and none continues on an error.
 - Negative samples, each must fail: a look on pull requests; on the advisory run; on a skipped day; after a failed gate; not on a manual run; no time limit; permissions of its own; a secret; a cache; another commit of an action; another `tauri-driver`; no `--locked`; `-Only E1`; `-O E1`; no `-AllPlants`; `-AllPlants:$false`; an exit code that is always 0; a condition on the look's step.
 
+- Amended (25 Dec 2026, EL17, test agent): the look is no longer the job's last command; the older tests follow it (EL-T43). Their step has a condition too, and no other step but the two and the one that keeps the pictures.
+
 **EL-T41 The driver is Microsoft's and fits (EL16).** The step's own script runs with every command that reads the machine or the network replaced by a stub.
 
 | WebView2 | The machine's driver | Signature | Expect |
@@ -320,6 +324,21 @@ Added 25 Dec 2026, from [end-look.md](end-look.md), "Daily on GitHub (EL16)". Th
 - That step's guard stands before its first write. Run alone, it lets `github-hosted` through and stops with an error for `self-hosted`, for another word and for no value.
 - Negative samples: each kind of write above; the policy in a script under `scripts/`; the workflow's step without its guard, with the guard after the write, with a guard that only prints, and a second write in another job.
 - Not seen: a path put together from pieces, or handed out by a function. A reviewer looks at those.
+
+**EL-T43 The older real-app tests follow the look (EL17).** Static, on the job `look`; the step's `if` is evaluated for every row, and its script runs with `powershell` replaced by a stub.
+
+| The look | The older tests |
+|---|---|
+| passed | run |
+| failed | run |
+| skipped, because a step before it failed | don't run |
+| cancelled | don't run |
+
+- One step runs `scripts\tests\p1.6-e2e.ps1`, once, after the look, without `-Only` or a short form of it, so every case runs.
+- It gets the same app, stand-in, `tauri-driver` and Edge driver as the look: the values are compared, not the text.
+- The step's exit code is the script's: 0 and 1 are both tried. Neither the step nor the job continues on an error, so a failure fails `look`, and with it `ci` (T-P1.0-422).
+- It adds no secret, token, key or permission, and EL-T40's rules for the job still hold.
+- Negative samples, each must fail: no step; the step before the look; no condition, so a failed look hides it; `always()`, which also runs after a skipped look; `continue-on-error`; an exit code that is always 0; `-Only`; another app, stand-in or driver; a secret.
 
 ## The real model, with no key and no network (EL12 to EL15)
 

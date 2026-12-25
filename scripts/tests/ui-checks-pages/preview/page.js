@@ -109,15 +109,15 @@ const START = {
   },
   "no-width": () => root.style.setProperty("--content-width", "initial"),
   "line-short": () => {
-    $(".rows-inner").className = "";
+    $(".rows-inner").className = "no-column";
     $(".statusbar").style.width = "calc(100% - 10px)";
   },
   "line-late": () => {
-    $(".rows-inner").className = "";
+    $(".rows-inner").className = "no-column";
     $(".statusbar").style.marginLeft = "10px";
   },
   "no-column": () => {
-    $(".rows-inner").className = "";
+    $(".rows-inner").className = "no-column";
   },
   never: () => new Promise(() => undefined),
   slow: () => later(3000),

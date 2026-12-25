@@ -1,4 +1,4 @@
-# On-demand P1.6 E2E tests (p1.6-app-tests.md; P1.0 C16, C17, C20): test-seam app with the crash stand-in daemon, so nothing touches the network, Credential Manager or real home.
+# P1.6 E2E tests, on demand and daily on GitHub (p1.6-app-tests.md; P1.0 C16, C17, C20; end look EL17): test-seam app with the crash stand-in daemon, so nothing touches the network, Credential Manager or real home.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$AppExe,

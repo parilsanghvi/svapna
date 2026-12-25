@@ -664,11 +664,14 @@ test("U4-19 a control for the wide layout only", async () => {
 test("U4-20 every look happens", async () => {
   const r = await run(["good", ...Object.keys(LOOKS).map((l) => `look-${l}`)]);
   for (const [look, text] of Object.entries(LOOKS)) {
-    const found = r
-      .fail(`look-${look}`)
-      .matchAll(/(\d+x\d+(?: doubled)?) (?:light|dark),/g);
-    assert.deepEqual([...new Set([...found].map((m) => m[1]))], [text]);
-    assert.doesNotMatch(r.fail(`look-${look}`), /and ([2-9]|\d\d+) more/);
+    const line = r.fail(`look-${look}`);
+    const found = [
+      ...line.matchAll(/(\d+x\d+(?: doubled)?) (?:light|dark),/g),
+    ].map((m) => m[1]);
+    assert.deepEqual([...new Set(found)], [text]);
+    // Both themes at both ends, and Tab's one walk at the sizes it takes; which come first in the line varies.
+    const more = Number(/and (\d+) more/.exec(line)?.[1] ?? 0);
+    assert.equal(found.length + more, look.endsWith("doubled") ? 4 : 5, line);
   }
 });
 
