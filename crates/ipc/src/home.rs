@@ -38,6 +38,12 @@ pub fn current_home() -> io::Result<PathBuf> {
     Ok(home)
 }
 
+/// Whether `SVAPNA_HOME` gives this process a home of its own (V2.5 D6 L3).
+#[must_use]
+pub fn has_own_home() -> bool {
+    std::env::var_os(HOME_ENV).is_some_and(|home| !home.is_empty())
+}
+
 /// `.svapna` in the profile, ignoring `SVAPNA_HOME` (K15); logs go here when it's invalid (P1.2 S42).
 /// # Errors
 /// Fails if the profile folder cannot be found.

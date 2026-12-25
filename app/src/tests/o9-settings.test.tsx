@@ -178,8 +178,10 @@ describe("Hygiene", () => {
       consts.matchAll(/method::(\w+),/g),
       (m) => m[1],
     );
-    // V2.5 D9: the relay's five that no window sends until D10b.
+    // V2.5 D6 PV4 and D9: what the relay lets through and no window sends until D10b.
     const later = [
+      "DREAM_NOW",
+      "DREAM_STATUS",
       "PENDING_ADD",
       "PENDING_DROP",
       "PENDING_LIST",

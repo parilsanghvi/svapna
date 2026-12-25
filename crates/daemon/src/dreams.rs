@@ -110,7 +110,8 @@ struct Known {
     doing: Doing,
     counted: Option<(Date, u64)>,
     awake: Option<Held>,
-    told: Option<DreamStatus>,
+    /// What the windows know; a new one starts from idle.
+    told: DreamStatus,
 }
 
 /// Everything the worker, the connections and Windows' own threads share.
@@ -173,7 +174,7 @@ impl Dreams {
             doing: Doing::Nothing,
             counted: None,
             awake: None,
-            told: None,
+            told: idle(cap),
         };
         let board = Arc::new(Board {
             clock,
@@ -321,6 +322,18 @@ pub fn window_open(shared: &Shared, conn: u64, params: Option<&Value>) -> Result
     serde_json::to_value(WindowOpenResult {}).map_err(|_| ChatError::Internal)
 }
 
+/// The status of a dream that nobody waits for.
+const fn idle(cap: u64) -> DreamStatus {
+    DreamStatus {
+        state: DreamActivity::Idle,
+        why: None,
+        step: None,
+        next: None,
+        tokens: 0,
+        cap,
+    }
+}
+
 /// `dream.status` (N5).
 pub fn status(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let DreamStatusParams {} = params_as(params)?;
@@ -439,40 +452,27 @@ impl Board {
         let Some(status) = self.status_of(known) else {
             return;
         };
-        if known.told.as_ref() == Some(&status) {
+        if known.told == status {
             return;
         }
         let name = method::DREAM_STATUS;
         let line = notification_line(name, serde_json::to_value(&status).ok());
-        known.told = Some(status);
+        known.told = status;
         self.chats.broadcast(name, name, &line);
     }
 
     fn status(&self) -> DreamStatus {
         let mut known = self.known();
         let told = known.told.clone();
-        self.status_of(&mut known).or(told).unwrap_or(DreamStatus {
-            state: DreamActivity::Idle,
-            why: None,
-            step: None,
-            next: None,
-            tokens: 0,
-            cap: self.cap,
-        })
+        self.status_of(&mut known).unwrap_or(told)
     }
 
     /// The status now; none in the moment before a run that may start does.
     fn status_of(&self, known: &mut Known) -> Option<DreamStatus> {
         let facts = self.facts(known, &self.models.dream);
         let tonight = night_of(self.wall(), facts.now);
-        let mut status = DreamStatus {
-            state: DreamActivity::Idle,
-            why: None,
-            step: None,
-            next: None,
-            tokens: tonight.map_or(0, |night| self.tokens(known, &night)),
-            cap: self.cap,
-        };
+        let mut status = idle(self.cap);
+        status.tokens = tonight.map_or(0, |night| self.tokens(known, &night));
         if let Doing::Working(step) = known.doing {
             status.state = DreamActivity::Running;
             status.step = Some(wire_step(step?));

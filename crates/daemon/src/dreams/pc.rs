@@ -6,7 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use svapna_ipc::home::HOME_ENV;
+use svapna_ipc::home::has_own_home;
 use svapna_winsys::input::since_last_input;
 use svapna_winsys::power::{AwakeRequest, PowerNotice, PowerNotices, on_mains, time_asleep};
 use svapna_winsys::registry::{RegistryHive, delete_user_value, read_string, write_user_string};
@@ -78,9 +78,8 @@ impl Pc for ThisPc {
     fn installed(&self) -> Option<PathBuf> {
         let program = env::current_exe().ok()?;
         let location = read_string(RegistryHive::CurrentUser, UNINSTALL_KEY, "InstallLocation");
-        let own_home = env::var_os(HOME_ENV).is_some_and(|home| !home.is_empty());
         let location = location.ok().flatten()?;
-        (!own_home && is_installed(&program, &location)).then_some(program)
+        (!has_own_home() && is_installed(&program, &location)).then_some(program)
     }
 
     fn at_login(&self) -> io::Result<Option<OsString>> {
