@@ -99,6 +99,13 @@ pub fn world(label: &str) -> W {
     ready_world(lab)
 }
 
+/// A new chat on the folder as it is now, in place of the old one.
+pub fn again(mut w: W) -> W {
+    let (chat, _, clone) = w.lab.ready();
+    (w.chat, w.clone) = (chat, clone);
+    w
+}
+
 impl W {
     pub fn co(&self, rel: &str) -> PathBuf {
         self.lab.repo.join(rel)
