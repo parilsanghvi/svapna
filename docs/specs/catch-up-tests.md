@@ -1,6 +1,6 @@
 # Catch-up, the private copy takes in what changed in the folder: test cases (written from the spec, before any code)
 
-Test agent, 25 Dec 2026. Revision 2, the same day: the spec took in the readings of Q1 to Q23, and a second review changed K2, L5, L6, L8, T2, R3, B4, B6, B7 and N4; the new rows were written before any code was read. Source: [catch-up.md](catch-up.md), first at 35dfc21e, now at 5bbdb8d8. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
+Test agent, 25 Dec 2026. Revision 2, the same day: the spec took in the readings of Q1 to Q23, and a second review changed K2, L5, L6, L8, T2, R3, B4, B6, B7 and N4; the new rows were written before any code was read. Revision 3, the same day: Q23 was settled the other way (70), and a move repairs first (17 i). Source: [catch-up.md](catch-up.md), first at 35dfc21e, now at 5bbdb8d8. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
 
 A case that rests on a reading says **(Q1)**; the readings are under "Questions" and are part of the spec now. The last sections list the planted mistakes, the existing cases and tests that change, and the coverage.
 
@@ -216,6 +216,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | e | the button named X, the folder is on Y | `branchChanged`, naming Y |
 | f | `branch` null, `headCommit` c1, the folder on no branch at c2 | `branchChanged` with c2 |
 | g | X was named, the folder is on no branch, and the reverse | `branchChanged` |
+| i | a bring-back was cut off, and its repair can't be done yet | `checkoutNotReady`; no `chatMoved`. When it can, the repair ends first, then the move |
 | h | c and d and e together | the first of them in this table's order **(Q10)** |
 
 - Expected: nothing stored or sent, NOWRITE, PC unchanged. Control: X named with an old `headCommit`: accepted, and `chatMoved` holds the commit read now.
@@ -460,6 +461,19 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 - Expected: the repair answers with an error, so the message is refused. `catchUpStarted` stays open: no `catchUpSkipped`, no `caughtUp`. PC isn't put back to the old start, the ref stays, and no second note comes. The next repair, with the cause gone, ends as "new" with one note. The same after three failed repairs.
 - Control: the same without the note is put back with `failed` (45 g).
 
+**T-CU-70 A cut-off bring-back, and the folder is elsewhere by now** [A] PM (Q23, P2.8 W5)
+- Setup: T1 changes `src/a.txt`, adds `src/new.txt`, deletes `src/c.txt`; the bring-back is cut after some files were placed. The user goes to X, then the repair runs, twice.
+
+| Row | A file in the folder now | After the repair |
+| --- | --- | --- |
+| a | holds exactly what svapna wrote | the user's version from before the write; an added one is gone |
+| b | holds anything else: X's version, a later edit, the user's old version | untouched, byte for byte |
+| c | is missing, where svapna changed the user's file | stays missing |
+| d | svapna deleted it, and it is missing | read with the code: put back or left, never another content |
+| e | every file is as svapna wrote it | brought back, `broughtBack` with the branch the chat belonged to when the write began |
+
+- `savedTo` names the backups' folder whenever a file was left alone, and the user's bytes are in it. The chat's branch counts as it was at `bringBackStarted`: a `chatMoved` before it counts. Control: back on that branch the repair is as before.
+
 **T-CU-46 When the repair runs** [D] (R3, W1)
 - Setup: cut as d of 44. Rows: a. the daemon starts, and a message is sent as soon as the pipe answers. b. a take whose repair at the start failed, then a message. c. `chat.delete`. d. `chat.moveBranch`. e. an i304 bring-back cut off as well.
 - Expected: a, b: the repair ends first, the task starts at the new base, the note is before the message, `lastActivityAt` isn't moved by the repair. c: PC is deleted, nothing counts as uncommitted. d: repaired, then moved. e: the bring-back's repair first, then this one.
@@ -673,6 +687,7 @@ For the library part. Each is put in once, the named case must fail, then it is 
 | A failed move of the copy isn't put back | 43 |
 | The repair stores a second note, or reads the folder again | 44, 45 |
 | The repair rolls back a take whose note is stored | 69 |
+| The repair of a bring-back writes over a file of another branch | 70 |
 | A task starts at the latest base although a finished task waits | 68 |
 | A git call in the folder that refreshes its index or writes an object | 22 |
 
@@ -706,7 +721,7 @@ Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came wit
 | Q22 | A, development process | The spec names no worst cases for the screen | The states of 66; Move, the message box and Send always in view |
 | Q24 | B4 | After a move the next look couldn't finish. Which branch does the copy hold? "A move that changed nothing" is known only after a look | The branch stored with the latest base, until a look on the new branch ended |
 | Q25 | L5, L2 | L5 gives a mode to a file that is a link in HEAD and an ordinary file on disk; L2 says a tree entry of mode 120000 is only left out | Left out when git itself writes links as small files (`core.symlinks` false); taken when git calls the file changed in type |
-| Q23 | B5, P2.8 W5 | A bring-back was cut off in the middle, then the user switched branches. Today's repair finishes it or puts the user's own backups back, on whatever branch the folder is | Unchanged: it ends a write already begun and saves newer bytes first. If the branch rule should cover it too, the spec has to say what happens to half-written files |
+| Q23 | B5, P2.8 W5 | A bring-back was cut off in the middle, then the user switched branches. Which files may the repair touch? | Settled: away from the branch the chat belonged to when the write began, it puts back only files that hold exactly what svapna wrote (70) |
 
 ## Existing cases and tests that change
 
@@ -715,7 +730,7 @@ Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came wit
 | T-P2.8-20 | a, b: `otherBranch`. c: `otherBranch` for a chat made on `main`; brought back with `branch` null only when the chat's own branch is that commit. d: the chat is made on that branch |
 | T-P2.8-13, 15, 23, 41 to 53 where an edit comes before the task opens | the edit has to be made while the task runs, or it is taken in and nothing clashes |
 | `crates/daemon/tests/p2_8/a_daemon.rs`: `t01_daemon_close_paths`, `t33_delete_after_bring_back`; `b_repeat.rs`: `ref_cs` and all that use it | the same: `src/a.txt` or `src/b.txt` is edited before the message today |
-| `crates/agent/tests/i304/k_head.rs`: `t61_j_on_another_branch` | stays (Q23) |
+| `crates/agent/tests/i304/k_head.rs`: `t61_j_on_another_branch` | the record names the chat's branch of that time (Q23, 70) |
 | `crates/daemon/tests/o9/d_records.rs`, T-i304-46, and other fixed protocol numbers | one up |
 | `app/src/tests/bringback.test.tsx` (`REASONS`, `WHAT`), `finished-line.test.tsx` (`REASONS`) | gain `otherBranch`, whose button is A4's |
 | `app/src/tests/o9-fixtures.tsx`, the words never shown | gains the new reasons and errors |
@@ -764,7 +779,7 @@ Other daemon tests that edit the folder between two tasks are found when the aut
 | T8 | 41 |
 | R1 | 42, 44 |
 | R2 | 03, 43 |
-| R3 | 44 to 46, 69 |
+| R3 | 44 to 46, 69; the bring-back's repair 70 |
 | K1 | 47, 19 |
 | K2 | 48, 49, 68 |
 | K3 | 49 |
