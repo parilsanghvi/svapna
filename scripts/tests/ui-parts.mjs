@@ -370,6 +370,103 @@ export const foldStays = (where, by) => async (page) => {
   }, spot);
 };
 
+// The tops of what `watched` names, in every frame while `act` runs, as how far each went.
+async function farthest(page, watched, act) {
+  await page.evaluate((all) => {
+    window.watchedTops = [];
+    const start = performance.now();
+    const frame = () => {
+      window.watchedTops.push(
+        all.map(([selector, nth]) => {
+          const el = [...document.querySelectorAll(selector)].at(nth);
+          return el === undefined ? null : el.getBoundingClientRect().top;
+        }),
+      );
+      if (performance.now() - start < 700) {
+        requestAnimationFrame(frame);
+      }
+    };
+    frame();
+  }, watched);
+  await act();
+  await page.waitForTimeout(900);
+  const tops = await page.evaluate(() => window.watchedTops);
+  return watched.map(([name], i) => {
+    const seen = tops.map((t) => t[i]);
+    const far = seen.includes(null)
+      ? Infinity
+      : Math.max(...seen.map((t) => Math.abs(t - seen[0])));
+    return { name, far };
+  });
+}
+
+// T-CU-66: nothing jumps when the list of picked up files opens and shuts by keyboard, or when the line for looking goes.
+export async function folderStays(page) {
+  const wrong = [];
+  const still = (what, moved) => {
+    for (const { name, far } of moved) {
+      if (far > 1) {
+        wrong.push(`${what}: ${name} moved by ${far}`);
+      }
+    }
+  };
+  const open = async (state) => {
+    await page.goto(page.url().replace(/s=.*/, `s=${state}`));
+    await ready(page);
+    await page.waitForTimeout(900);
+  };
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await open("folder-picked");
+  const line = page.locator(".picked-up .fold").last();
+  await line.evaluate((el) => {
+    el.focus({ preventScroll: true });
+  });
+  for (const [key, is] of [
+    ["Enter", "true"],
+    ["Space", "false"],
+  ]) {
+    still(
+      `the list by ${key}`,
+      await farthest(page, [[".picked-up .fold", -1]], () =>
+        page.keyboard.press(key),
+      ),
+    );
+    if ((await line.getAttribute("aria-expanded")) !== is) {
+      wrong.push(`${key} left the list ${is === "true" ? "shut" : "open"}`);
+    }
+  }
+  await open("folder-checking");
+  if ((await page.locator(".rows .working").count()) !== 1) {
+    wrong.push("no line for looking");
+  }
+  still(
+    "the line for looking goes",
+    await farthest(
+      page,
+      [
+        [".row-slot", -1],
+        [".composer textarea", 0],
+      ],
+      () =>
+        page.evaluate(() => {
+          const main = { branch: "main", headCommit: "e0b0976c1f" };
+          window.pushToApp("chat.workspace", {
+            chatId: "c1",
+            state: "ready",
+            kind: "clone",
+            chatBranch: main,
+            folderBranch: main,
+            catchingUp: false,
+          });
+        }),
+    ),
+  );
+  if ((await page.locator(".rows .working").count()) !== 0) {
+    wrong.push("the line for looking is still there");
+  }
+  return wrong;
+}
+
 // UI-3 step 4. SEEN: has a size, lies wholly in the window, and is what a click at its centre and near each corner meets.
 export function installSeen() {
   window.seen = (el, name) => {

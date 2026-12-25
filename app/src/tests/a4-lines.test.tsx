@@ -709,6 +709,7 @@ describe("Protocol and must-nots", () => {
       [...ALLOWED_METHODS].filter((m) => !beforeA3.includes(m)).sort(),
     ).toEqual([
       "autoNotice.acknowledge",
+      "chat.moveBranch",
       "gate.answer",
       "memory.acknowledge",
       "memory.cancelCheck",
@@ -747,7 +748,7 @@ describe("Protocol and must-nots", () => {
       "review.diff",
       "rules.add",
       "rules.list",
-    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28
+    ]); // O1 P7 added its three after A4, O3 P8 gate.answer, O6 P8 the review's two, O7 P6 onboarding.start, O9 L3 and RW4 the rules list's two, M4 WT5 memory's 28, catch-up M1 chat.moveBranch
     expect(
       beforeA3.filter(
         (m) => !(ALLOWED_METHODS as readonly string[]).includes(m),
