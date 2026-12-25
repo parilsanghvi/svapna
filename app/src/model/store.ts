@@ -2889,7 +2889,6 @@ export class AppStore {
     return held;
   }
 
-  // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
   private taskRowWanted(
     chatId: string,
     { taskIds }: TaskBringBackResult,
@@ -2900,6 +2899,7 @@ export class AppStore {
     return row === undefined ? {} : { rowWanted: { [chatId]: row.id } };
   }
 
+  // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
   private noteBringBack(
     chatId: string,
     r: TaskBringBackResult,

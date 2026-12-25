@@ -862,7 +862,7 @@ function applyBody(
       );
     }
     case "chatMoved":
-      return push({ ...v, moveSpot: null, justMoved: true }, id, {
+      return push({ ...heldBeforeMove(v), justMoved: true }, id, {
         kind: "chatMoved",
         id,
         to: { branch: event.branch, headCommit: event.headCommit },
@@ -940,6 +940,18 @@ function seenAtHome(view: ChatView): ChatView {
   return view.moveSpot === null
     ? view
     : { ...view, moveSpot: { ...view.moveSpot, home: true } };
+}
+
+// Work held for the chat's old branch only waits for its press once the chat has moved (catch-up A4).
+function heldBeforeMove(view: ChatView): ChatView {
+  const held = view.rows.flatMap((row) =>
+    row.kind === "taskEnd" && row.bringBack?.state === "otherBranch"
+      ? [row.taskId]
+      : [],
+  );
+  return setBringBack({ ...view, moveSpot: null }, held, () => ({
+    state: "notBroughtYet",
+  }));
 }
 
 // The reasons that don't say the folder is on the chat's branch.
