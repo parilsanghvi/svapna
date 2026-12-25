@@ -113,7 +113,7 @@ fn crlf() -> String {
 }
 
 fn newer() -> String {
-    with_line(&node("66666666", "NODE-TEXT-86"), "v", "v = 2\n")
+    with_line(&node("66666666", "NODE-TEXT-86"), "v", "v = 3\n")
 }
 
 fn unreadable(path: &str) -> MemoryError {

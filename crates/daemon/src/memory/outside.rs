@@ -351,7 +351,7 @@ fn inputs(call: &Call, shown: Shown) -> Result<WriteInputs, Refusal> {
     if let Some(last) = last {
         let base = call.reader()?.tree_view(last, call.deadline);
         let base = base.map_err(|error| refused(call, error))?;
-        let new = new_refs(&added, &base, &values);
+        let new = new_refs(&added, &base, &values, None);
         let deadline = call.deadline.min(Instant::now() + GATHER_LIMIT);
         refs = gathered(call, new, deadline)?;
     }

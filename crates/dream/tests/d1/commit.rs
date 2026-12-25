@@ -852,7 +852,7 @@ fn t41_a_three_threads_never_lock_each_other_out() {
                 let run = w.begin(Trigger::Now).expect("begin");
                 let build = Night {
                     changes: vec![watermark(CH3, n + 1)],
-                    memory: (n % 2 == 0).then(|| edits(one(&format!("dream {n}")))),
+                    memory: (n % 2 == 0).then(|| edits(vec![benched(&format!("d{n:07}"))])),
                     note: None,
                 };
                 let build = &Mutex::new(Some(build));

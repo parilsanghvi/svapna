@@ -458,7 +458,7 @@ fn t157_a_change_to_unavailable_is_one_line_with_no_node_text() {
     for bad in [
         N_FULL.replace("kind = ", "kind  = "),
         N_FULL.replace("projectConvention", "NODE-TEXT-99"),
-        N_FULL.replace("v = 1", "v = 2"),
+        N_FULL.replace("v = 1", "v = 3"),
     ] {
         let error = parse_any(&n_full_path(), bad.as_bytes()).expect_err("refused");
         let text = format!("{error} {error:?}");

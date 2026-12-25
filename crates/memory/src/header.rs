@@ -35,6 +35,24 @@ macro_rules! words {
     };
 }
 
+/// The version of a file's format, its `v` (V2.5 D3 FM1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Format {
+    /// What V2.4 writes and reads.
+    One,
+    /// What a dream's kinds, sources and keys need.
+    Two,
+}
+
+impl Format {
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::One => "1",
+            Self::Two => "2",
+        }
+    }
+}
+
 /// A real UTC date, `YYYY-MM-DD` (F5).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Date(String);
@@ -108,7 +126,7 @@ impl Timestamp {
     }
 }
 
-/// Whether a header line `v = <digits>` names a version above 1, whatever else is wrong with the file (F1, R12).
+/// Whether a header line `v = <digits>` names a version above 2, whatever else is wrong with the file (F1, R12).
 pub(crate) fn is_newer(file: &[u8]) -> bool {
     let mut opened = false;
     for line in file.split(|b| *b == b'\n') {
@@ -121,7 +139,7 @@ pub(crate) fn is_newer(file: &[u8]) -> bool {
         }
         if let Some(version) = line.strip_prefix(b"v = ")
             && version.iter().all(u8::is_ascii_digit)
-            && above_one(version)
+            && above_two(version)
         {
             return true;
         }
@@ -129,10 +147,10 @@ pub(crate) fn is_newer(file: &[u8]) -> bool {
     false
 }
 
-/// Whether a decimal of any length is above 1.
-fn above_one(digits: &[u8]) -> bool {
+/// Whether a decimal of any length is above 2.
+fn above_two(digits: &[u8]) -> bool {
     let zeros = digits.iter().take_while(|b| **b == b'0').count();
-    !matches!(&digits[zeros..], b"" | b"1")
+    !matches!(&digits[zeros..], b"" | b"1" | b"2")
 }
 
 /// The first byte at which two texts differ; `None` when they are equal.
@@ -209,9 +227,13 @@ impl Fields {
         }
     }
 
-    /// Takes `v`, which must be 1.
-    pub(crate) fn version(&mut self) -> Option<()> {
-        matches!(self.take("v")?, Value::Integer(1)).then_some(())
+    /// Takes `v`, which must be 1 or 2.
+    pub(crate) fn version(&mut self) -> Option<Format> {
+        match self.take("v")? {
+            Value::Integer(1) => Some(Format::One),
+            Value::Integer(2) => Some(Format::Two),
+            _ => None,
+        }
     }
 
     pub(crate) fn texts<T>(

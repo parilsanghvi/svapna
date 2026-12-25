@@ -31,7 +31,7 @@ pub use check::{
     TreeView, Unchecked, WriteInputs, new_refs,
 };
 pub use error::{Limit, MemoryError, Moved, NotNow, RunWriteError, Unreadable};
-pub use header::{Date, Timestamp};
+pub use header::{Date, Format, Timestamp};
 pub use ids::{CommitId, Hash, NodeId};
 pub use layout::{MemoryPath, PathKind, Scope, ScopeKind};
 pub use lock::{Exclusive, RepoLock, Shared};

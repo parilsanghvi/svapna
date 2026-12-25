@@ -211,7 +211,7 @@ fn t185_each_entry_s_state() {
         NewCommit::new(
             From::Last,
             "a newer format",
-            vec![put_file(NODE, file.replace("v = 1", "v = 2"))],
+            vec![put_file(NODE, file.replace("v = 1", "v = 3"))],
         ),
         NewCommit::new(From::Last, "removed", gone()),
     ]);

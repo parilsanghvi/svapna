@@ -178,7 +178,7 @@ fn t61_messages_that_do_not_parse() {
 fn t61_a_dream_in_a_history() {
     let lab = Lab::trusted("in-history");
     let mem = lab.open();
-    let made = mem.ran(&one("NODE-TEXT-D1 run"));
+    let made = mem.ran(&one_dreamt("NODE-TEXT-D1 run"));
     let change = |text: &str| vec![put_file(ADDED, node("33333333", text))];
     let forged = ONE_PROJECT.replace(R, R2);
     let (_, bad) = nearly().swap_remove(0);

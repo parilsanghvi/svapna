@@ -1,0 +1,7 @@
+v = 2
+id = "pc000003"
+title = "Commit message prefix"
+digest = "a702a9f6ad8e91b9e801a549bd125b3c91a4618df81fb63614f49e5677a6f246"
+evidence = ["7d0b4cf80f048c4da7c926b9a69ad6f39e0e6a882d9cbf6062260cb96583bb74"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["faded"]

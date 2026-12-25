@@ -306,7 +306,8 @@ fn t18_the_plain_walk_agrees() {
             links.retain(|link| link.to.as_str() != id);
             t.add(&format!("PA/nodes/{id}"), NodeFile { links, ..n(id) });
         }
-        let got = MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None);
+        let got =
+            MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None, None);
         let want: Vec<_> = oracle::orphans(&t, "PA")
             .iter()
             .map(|id| format!("PA/nodes/{id} orphan"))

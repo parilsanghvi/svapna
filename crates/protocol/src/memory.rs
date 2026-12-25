@@ -63,6 +63,10 @@ pub enum MemoryKind {
     ProjectConvention,
     /// Where something is in a project.
     ProjectPointer,
+    /// How the user works; only a dream makes one (V2.5 D3 FM2).
+    Behavior,
+    /// Something the agent got wrong; only a dream makes one (V2.5 D3 FM2).
+    AiFailure,
 }
 
 /// How a memory relates to one it links (M1 F4).
@@ -89,6 +93,10 @@ pub enum MemorySource {
     Repo,
     /// A tool's output.
     ToolOutput,
+    /// The user's short answer to the agent (V2.5 D3 FM3).
+    UserReply,
+    /// Something svapna recorded (V2.5 D3 FM3).
+    HarnessFact,
 }
 
 /// Who wrote a memory (M1 F4).
@@ -145,6 +153,10 @@ pub struct MemoryEvidence {
     pub project_id: String,
     /// A short quote.
     pub snippet: String,
+    /// What the agent had asked, for a `userReply` (V2.5 D3 FM3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub question: Option<String>,
 }
 
 /// One memory as a line of the graph (M4 WT2).
@@ -474,6 +486,18 @@ pub enum MemoryProblemCode {
     UserScopeNeedsUser,
     /// A dream's memory with no evidence.
     EvidenceMissing,
+    /// A dream's memory without the evidence its kind needs.
+    EvidenceKind,
+    /// A dream's standing rule that the user never typed.
+    StatedNeedsUser,
+    /// A key only a dream's index may have.
+    HoldsNotAllowed,
+    /// A dream that changed a memory's text.
+    DreamChangedText,
+    /// A dream that moved or deleted what the user wrote or pinned.
+    DreamTouchedKept,
+    /// A dream that wrote something in the user's name.
+    DreamWroteOther,
     /// A field no memory may set yet.
     ReservedField,
     /// It holds a secret.

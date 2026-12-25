@@ -80,7 +80,7 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   |---|---|
   | `MemoryLink` | `to`, `rel` (`open`, `conflicts`) |
   | `MemoryCodeRef` | `path`, `symbol?`, `branch?`, `commit` |
-  | `MemoryEvidence` | `date`, `hash`, `source`, `projectId`, `snippet` |
+  | `MemoryEvidence` | `date`, `hash`, `source`, `projectId`, `snippet`, `question?` (V2.5 D3 FM3) |
   | `MemoryItem` (one line of the graph) | `id`, `scope`, `title`, `kind`, `links`, `pinned`, `protected`, `codeRefCount` |
   | `MemoryNode` (one memory in full) | `id`, `scope`, `title`, `kind`, `summary`, `openWhen`, `links`, `codeRefs`, `pinned`, `protected`, `author`, `model?`, `dreamLogic?`, `created`, `updated`, `evidence`, `body` |
   | `MemoryDraft` (what the user types) | `title`, `kind`, `summary`, `openWhen`, `links`, `codeRefs`, `pinned`, `body` |
@@ -88,13 +88,13 @@ Names are camelCase. Commits are full lowercase hex. Times are RFC 3339 in UTC. 
   | `MemoryLive` | `{ kind: "at", commit }`, `{ kind: "absent" }` or `{ kind: "foreign" }` (M1 `LiveRef`) |
   | `MemoryProblem` | ER4 |
 
-  `kind` is one of M1 F4's four. `immune` isn't sent: V2.4 never sets it (Q11 (d)). In a `MemoryRef` for a root, `id` is `root`.
+  `kind` is one of M1 F4's four, or one of the two only a dream makes (V2.5 D3 FM2); a new memory from the user with one of those is refused. `immune` isn't sent: V2.4 never sets it (Q11 (d)). In a `MemoryRef` for a root, `id` is `root`.
   - `to` is the target's id alone. Ids are unique across the repo (M2 LK1), and RD3's two lists give each target's scope.
   - A `MemoryRef` for a root has no `title`; the app shows its own words. `projectPath` is the record's `lastKnownPath`, absent with no readable record.
   - Closed values go out as M1's names, each a generated string union.
 - **WT3 Raw text.** Every string from memory goes out as stored. M4 never escapes or cuts a title, body or snippet. How the app must show them is DI.
 - **WT4 Request size.** A draft is at most 64 KiB of text in all. A longer one is a plain -32602. The 64 KiB is the UTF-8 bytes, as sent, of the title, summary, hint, body, every link id and every code-reference string. OP5's three text fields count the same way. In OP4 a list holds at most 30 links; more, no items, over 50 items or a memory named twice is a plain -32602. The exact limits, and which field broke one, are M2's.
-- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. It went to 12 with UI batch 2, and to 13 with `reason.found`. Each PR lists its new wire names.
+- **WT5 Bookkeeping** (as O1 P7). The methods join the relay's allow-list. `memory.status` joins the latest-only set in the daemon's outbox and the client's queue (P1.6 I2), and the relay gives a newly attached window the latest one, as it does for `usage.totals`. `PROTOCOL_VERSION` went to 11 with PR1. No release comes before M5c, so V2.4's other PRs share 11. It went to 12 with UI batch 2, and to 13 with `reason.found`. It went to 16 with V2.5 D3: the kinds, sources, `question` and problem names of a dream's files. Each PR lists its new wire names.
 - **WT6 Limits for the app.** M2's SZ1 and SZ2 limits are exported as generated constants, as O1 P6 does, with a test that they equal `svapna-memory`'s.
 - **WT7 Form first.** A memory id, a commit or a closed value that hasn't its form is a plain -32602, before anything is read. No badly formed value reaches M1.
 

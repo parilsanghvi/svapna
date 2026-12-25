@@ -33,6 +33,9 @@ pub(super) enum Rule {
     EvidenceHome,
     UserScope,
     DreamEvidence,
+    EvidenceKind,
+    Stated,
+    Holds,
     Reserved,
     Secrets,
     RefsAllowed,
@@ -40,6 +43,9 @@ pub(super) enum Rule {
     RefCommit,
     SameRef,
     RefFound,
+    DreamText,
+    DreamKept,
+    DreamOwn,
 }
 
 /// A problem before its node's title is put in.

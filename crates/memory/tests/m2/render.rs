@@ -274,7 +274,8 @@ fn t102_a_roots_entries_are_what_is_measured() {
         }
         let targets: Vec<_> = ids.iter().map(|text| id(text)).collect();
         let size = render_entries(&view_of(&t, Some("PA")), &targets).len();
-        let got = MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None);
+        let got =
+            MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None, None);
         let mut got = briefs(&got);
         got.retain(|line| line.contains("rootTooLarge"));
         if size > 3_600 {
@@ -437,7 +438,7 @@ fn t104_no_line_has_a_hidden_character() {
 fn t105_what_never_appears() {
     let node = NodeFile {
         author: svapna_memory::Author::Dream {
-            model: "MARK-model".to_owned(),
+            model: Some("MARK-model".to_owned()),
             dream_logic: "MARK-logic".to_owned(),
         },
         evidence: (0..5)

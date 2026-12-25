@@ -1,0 +1,26 @@
++++
+v = 2
+id = "pf000001"
+title = "Snapshot run failed without the flag"
+kind = "aiFailure"
+scope = "project"
+summary = "The snapshot suite fails when UPDATE isn't set."
+openWhen = "running the snapshot suite"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-12"
+hash = "eb547e29186ed86e658dd98656753b0ef889f253442db77d83436a034b809f7c"
+source = "harnessFact"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "pnpm snap ended with exit code 1"
++++
+What went wrong: the snapshot suite was run without UPDATE=0.

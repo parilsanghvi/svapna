@@ -193,7 +193,8 @@ impl<'a> Run<'a> {
             let changed = if now.has(PathKind::Tombstone, path.id()) {
                 self.is_changed(path)
             } else {
-                self.is_in(scope, path.id()) && !now.has(PathKind::Node, path.id())
+                let restored = !self.by_dream && now.has(PathKind::Node, path.id());
+                self.is_in(scope, path.id()) && !restored
             };
             if changed {
                 self.found
@@ -247,6 +248,9 @@ impl<'a> Run<'a> {
         let Some(Record::Node(node)) = base.tree.record(node).map_err(|_| CantRead(node))? else {
             return Ok(true);
         };
-        Ok(*tombstone == Tombstone::for_node(&node, tombstone.deleted.clone()))
+        let Tombstone {
+            deleted, reason, ..
+        } = tombstone;
+        Ok(*tombstone == Tombstone::because(&node, deleted.clone(), reason.clone()))
     }
 }

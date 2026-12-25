@@ -38,6 +38,7 @@ pub struct Call {
     pub has_base: bool,
     pub values: usize,
     pub has_refs: bool,
+    pub action: Option<Action>,
     pub found: Vec<Problem>,
     pub took: Duration,
 }
@@ -74,11 +75,12 @@ impl CheckHook for Switch {
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
     ) -> Vec<Problem> {
         let checker = self.checker.lock().expect("hook").clone();
         let start = Instant::now();
         let found = checker.map_or_else(Vec::new, |checker| {
-            checker.check(candidate, base, values, refs)
+            checker.check(candidate, base, values, refs, action)
         });
         let took = start.elapsed();
         let paths = candidate.files().keys();
@@ -98,6 +100,7 @@ impl CheckHook for Switch {
             has_base: base.is_some(),
             values: values.iter().count(),
             has_refs: refs.is_some(),
+            action,
             found: found.clone(),
             took,
         });

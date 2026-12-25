@@ -148,7 +148,7 @@ fn t47_an_evidence_project() {
 fn t47_a_project_folders_id() {
     // The problem's own path holds PA's id here, so `check`'s leak assertion can't run.
     let raw = |t: &Files, name: &str, id: &str| {
-        briefs(&MemoryChecker::new().check(&t.view(), None, &values(&[(name, id)]), None))
+        briefs(&MemoryChecker::new().check(&t.view(), None, &values(&[(name, id)]), None, None))
     };
     let seen = |at: &str| base().with(|t| t.edit(at, |n| n.evidence = vec![evidence("PA", "a")]));
     for at in [
@@ -169,7 +169,7 @@ fn t47_a_project_folders_id() {
     assert_eq!(raw(&titled, "TOKEN", PA), want);
     let beside = seen_in(&["PA", RV6]);
     let known = values(&[("TOKEN", PA), ("TENANT_TOKEN", RV6)]);
-    let got = MemoryChecker::new().check(&beside.view(), None, &known, None);
+    let got = MemoryChecker::new().check(&beside.view(), None, &known, None, None);
     let want = ["user/nodes/vvvvvvv2 secret project #1 TENANT_TOKEN"];
     assert_eq!(briefs(&got), want);
 }
@@ -261,7 +261,8 @@ fn t48_what_is_not_searched() {
         A1,
     ] {
         assert!(bytes.contains(value), "the file holds {value}");
-        let got = MemoryChecker::new().check(&t.view(), None, &values(&[("NAME", value)]), None);
+        let got =
+            MemoryChecker::new().check(&t.view(), None, &values(&[("NAME", value)]), None, None);
         assert_eq!(briefs(&got), NONE, "{value}");
     }
 }
@@ -285,7 +286,7 @@ fn searched(node: &NodeFile) -> Vec<(String, String)> {
         all.push((format!("commit #{n}"), code_ref.commit.clone()));
     }
     if let svapna_memory::Author::Dream { model, dream_logic } = &node.author {
-        all.push(("model".to_owned(), model.clone()));
+        all.push(("model".to_owned(), model.clone().expect("a model")));
         all.push(("dreamLogic".to_owned(), dream_logic.clone()));
     }
     for (n, item) in node.evidence.iter().enumerate() {
@@ -311,7 +312,7 @@ fn t48_found_exactly_when_a_searched_string_holds_it() {
             open_when: text(&mut rng),
             code_refs: vec![named_ref(&text(&mut rng), &text(&mut rng), &text(&mut rng))],
             author: svapna_memory::Author::Dream {
-                model: text(&mut rng),
+                model: Some(text(&mut rng)),
                 dream_logic: text(&mut rng),
             },
             evidence: vec![
@@ -344,7 +345,7 @@ fn t48_found_exactly_when_a_searched_string_holds_it() {
             }
         }
         let known = values(&[("ONE", &known[0]), ("TWO", &known[1])]);
-        let got = MemoryChecker::new().check(&t.view(), None, &known, None);
+        let got = MemoryChecker::new().check(&t.view(), None, &known, None, None);
         let mut got = briefs(&got);
         got.retain(|line| line.starts_with("PA/nodes/k3m9q2xa secret "));
         assert_eq!(got, want, "case {case}");
@@ -524,7 +525,7 @@ fn t53_the_list_shows_names_only() {
     }
     let t = a2(|node| node.body = format!("{RV1}\n"));
     let known = values(&[("GITHUB_TOKEN", RV1)]);
-    let (_, lines) = log_lines(|| MemoryChecker::new().check(&t.view(), None, &known, None));
+    let (_, lines) = log_lines(|| MemoryChecker::new().check(&t.view(), None, &known, None, None));
     let [line] = &lines[..] else {
         panic!("one line: {lines:?}");
     };
@@ -553,7 +554,7 @@ fn t54_no_shapes_and_nothing_redacted() {
     let t = a2(|node| node.evidence = vec![evidence("PA", &format!("saw {RV1}"))]);
     let (tree, known) = (t.view(), values(&[("GITHUB_TOKEN", RV1)]));
     let checker = MemoryChecker::new();
-    let got = checker.check(&tree, None, &known, None);
+    let got = checker.check(&tree, None, &known, None, None);
     assert_eq!(
         briefs(&got),
         ["PA/nodes/aaaaaaa2 secret snippet #0 GITHUB_TOKEN"]

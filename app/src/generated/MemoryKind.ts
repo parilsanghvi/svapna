@@ -3,4 +3,4 @@
 /**
  * What a memory is about (M1 F4).
  */
-export type MemoryKind = "index" | "userPreference" | "projectConvention" | "projectPointer";
+export type MemoryKind = "index" | "userPreference" | "projectConvention" | "projectPointer" | "behavior" | "aiFailure";

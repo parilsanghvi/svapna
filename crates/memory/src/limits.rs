@@ -10,6 +10,8 @@ pub const OPEN_WHEN: usize = 160;
 pub const BODY_BYTES: usize = 3_000;
 /// An evidence item's `snippet`.
 pub const SNIPPET: usize = 300;
+/// An evidence item's `question`.
+pub const QUESTION: usize = 300;
 /// A code ref's `path`.
 pub const REF_PATH: usize = 300;
 /// A code ref's `symbol`.

@@ -60,7 +60,7 @@ fn t08_the_callers() {
 fn reads(base: &Files, next: &Files) -> (Vec<String>, Vec<String>) {
     let (tree, before) = (next.view(), base.view());
     let none = RedactionValues::default();
-    let got = MemoryChecker::new().check(&tree, Some(&before), &none, None);
+    let got = MemoryChecker::new().check(&tree, Some(&before), &none, None, None);
     let mut read = tree.take();
     read.extend(before.take());
     (briefs(&got), read)

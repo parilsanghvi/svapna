@@ -179,6 +179,8 @@ pub fn kind_word(kind: Kind) -> &'static str {
         Kind::UserPreference => "userPreference",
         Kind::ProjectConvention => "projectConvention",
         Kind::ProjectPointer => "projectPointer",
+        Kind::Behavior => "behavior",
+        Kind::AiFailure => "aiFailure",
     }
 }
 
@@ -188,6 +190,8 @@ fn kind_of(value: &Value) -> Kind {
         Kind::UserPreference,
         Kind::ProjectConvention,
         Kind::ProjectPointer,
+        Kind::Behavior,
+        Kind::AiFailure,
     ];
     let mut kinds = kinds.into_iter();
     kinds
@@ -408,7 +412,8 @@ fn by_the_rules(files: &Files, method: &str, params: &Value) -> Got {
 /// What memory's checker finds in a change, by code and path.
 pub fn problems(before: &Files, after: &Files) -> Vec<(&'static str, String)> {
     let values = RedactionValues::default();
-    let found = MemoryChecker::new().check(&after.view(), Some(&before.view()), &values, None);
+    let found =
+        MemoryChecker::new().check(&after.view(), Some(&before.view()), &values, None, None);
     found.into_iter().map(|p| (p.code, p.path)).collect()
 }
 

@@ -1,0 +1,25 @@
++++
+v = 2
+id = "ph000001"
+title = "Where settings are loaded"
+kind = "projectPointer"
+scope = "project"
+summary = "The settings file is read in one place."
+openWhen = "changing a setting"
+links = []
+codeRefs = [{ path = "src/config/load.rs", symbol = "load_config", branch = "main", commit = "3f9a1c0b77de4a5b6c7d8e9f0a1b2c3d4e5f6071" }]
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-12"
+hash = "7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"
+source = "repo"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "pub fn load_config(path: &Path) -> Config"
++++

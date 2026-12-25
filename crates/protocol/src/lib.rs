@@ -112,8 +112,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 15 since a bring-back that clashes asks for a version of each file.
-pub const PROTOCOL_VERSION: u32 = 15;
+/// The protocol version, raised on any incompatible wire change: 16 since memories have the kinds and evidence a dream writes.
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

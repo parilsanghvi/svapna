@@ -263,7 +263,7 @@ test("T-M5-123 every problem code has its words in a case (PB2)", () => {
     }),
   ) as [[string, string]];
   const codes = Array.from(union.matchAll(/"([a-zA-Z]+)"/g), (m) => m[1]);
-  expect(codes).toHaveLength(42);
+  expect(codes).toHaveLength(48);
   for (const where of ["m5-outside", "m5-problems"]) {
     const cases = suites.find(([name]) => name.includes(where))?.[1] ?? "";
     expect(codes.filter((x) => !cases.includes(`"${String(x)}"`))).toEqual([]);

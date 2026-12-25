@@ -1,8 +1,8 @@
 //! Runs the checker the way every case must hold (PU, NT), and writes each problem in one short line.
 
 use svapna_memory::{
-    CheckHook, Detail, MemoryChecker, MemoryPath, NodeFile, PathKind, Problem, RedactionValues,
-    RefResult, RefResults, Scope, TreeView,
+    Action, CheckHook, Detail, MemoryChecker, MemoryPath, NodeFile, PathKind, Problem,
+    RedactionValues, RefResult, RefResults, Scope, TreeView,
 };
 
 use crate::build::{Files, short};
@@ -49,13 +49,28 @@ pub fn check_with(
     known: Values<'_>,
     refs: Option<&RefResults>,
 ) -> Vec<Problem> {
+    check_as(next, base, known, refs, None)
+}
+
+/// [`check_with`] what svapna's own write says it does.
+pub fn check_as(
+    next: &Files,
+    base: Option<&Files>,
+    known: Values<'_>,
+    refs: Option<&RefResults>,
+    action: Option<Action>,
+) -> Vec<Problem> {
     let checker = MemoryChecker::new();
     let (tree, before) = (next.view(), base.map(Files::view));
     let before = before.as_ref().map(|tree| tree as &dyn TreeView);
     let secrets = values(known);
-    let found = checker.check(&tree, before, &secrets, refs);
-    assert_eq!(found, checker.check(&tree, before, &secrets, refs), "twice");
-    let whole = MemoryChecker::new().check_whole(&tree, before, &secrets, refs);
+    let found = checker.check(&tree, before, &secrets, refs, action);
+    assert_eq!(
+        found,
+        checker.check(&tree, before, &secrets, refs, action),
+        "twice"
+    );
+    let whole = MemoryChecker::new().check_whole(&tree, before, &secrets, refs, action);
     assert_eq!(found, whole, "the whole tree");
     for problem in &found {
         assert_leaks_nothing(problem, known);
