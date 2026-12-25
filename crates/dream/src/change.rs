@@ -83,6 +83,23 @@ pub enum Label {
     NoSignal,
 }
 
+impl Label {
+    /// Its word in a file and in a text for a model.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Discarded => "discarded",
+            Self::Abandoned => "abandoned",
+            Self::Corrected => "corrected",
+            Self::PassedFirst => "passedFirst",
+            Self::PassedAfterRetry => "passedAfterRetry",
+            Self::Failed => "failed",
+            Self::ReviewedClean => "reviewedClean",
+            Self::NoSignal => "noSignal",
+        }
+    }
+}
+
 /// What shows that a task's work was wrong (D2 CO).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

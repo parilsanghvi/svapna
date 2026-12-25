@@ -25,7 +25,7 @@ pub fn closes_on(ended: &Date, active: &BTreeSet<Date>) -> Date {
 }
 
 /// The date `days` after `day`; `day` itself past the year 9999.
-pub(super) fn after(day: &Date, days: u32) -> Date {
+pub(crate) fn after(day: &Date, days: u32) -> Date {
     midnight(day)
         .and_then(|at| at.checked_add(DAY * days))
         .and_then(|at| Date::parse(rfc3339_utc(at).get(..10)?))
@@ -33,7 +33,7 @@ pub(super) fn after(day: &Date, days: u32) -> Date {
 }
 
 /// The local day of `at` in the zone the PC has now (R4).
-pub(super) fn day_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
+pub(crate) fn day_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
     Date::parse(&clock.local_day(at))
 }
 
@@ -57,7 +57,7 @@ pub(super) fn end_of(clock: &dyn Clock, day: &Date) -> Option<SystemTime> {
 }
 
 /// Whether `day` is over at `now`.
-pub(super) fn is_over(clock: &dyn Clock, day: &Date, now: SystemTime) -> bool {
+pub(crate) fn is_over(clock: &dyn Clock, day: &Date, now: SystemTime) -> bool {
     end_of(clock, day).is_some_and(|end| end <= now)
 }
 

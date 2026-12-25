@@ -12,3 +12,4 @@ pub use finalize::{Evidence, Heard, Provisional, Skipped, Words, finalize, provi
 pub use git::{HistoryGit, Looked, Question, Questions, Why, look};
 pub use label::{Outcome, label};
 pub use window::closes_on;
+pub(crate) use window::{after, day_of, is_over};

@@ -15,6 +15,7 @@ mod ledger;
 mod night;
 mod pending;
 mod prefs;
+pub mod reading;
 mod recover;
 mod run;
 mod runner;
