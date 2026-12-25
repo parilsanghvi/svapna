@@ -231,15 +231,14 @@ async fn t20_a_crash_during_a_move() {
         let task = l.leave(&[m(APP)]).await;
         goes_to_new(&l, X);
         l.act_ok("markDone").await;
-        let hooks = NoBackups::new(&l);
-        moves(&l).await;
-        drop(hooks);
+        let broken = NoBackups::new(&l);
+        let r = press(&l, &here(&l)).await;
+        assert_eq!(code(&r), Some(-32603), "an I/O error: {r}");
+        drop(broken);
+        assert_eq!(l.trecs("chatMoved").len(), 1, "it moved all the same");
         let l = l
             .cut(|home, chat| {
-                only_tasks(home, chat, |r| r["reason"] != "applyFailed");
-                keep_messages(home, chat, |r| {
-                    r["reason"] != "applyFailed" && (event || r["type"] != "chatMoved")
-                });
+                keep_messages(home, chat, |r| event || r["type"] != "chatMoved");
             })
             .await;
         assert_eq!(l.recs("chatMoved").len(), 1, "event {event}");

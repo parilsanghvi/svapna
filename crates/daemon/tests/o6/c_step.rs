@@ -397,9 +397,14 @@ async fn t44_the_install_is_never_read() {
     assert_eq!(sections(&card), ["criticalPaths*[src/auth/login.rs]"]);
     l.at(0);
     l.done(&[m(LOGIN)]).await;
+    let took = l
+        .trecs("caughtUp")
+        .pop()
+        .expect("it took the first work in");
+    assert_eq!(took["changed"], json!([APP]), "{took}");
     assert_eq!(
         l.card()["baseCommit"],
-        json!(baseline(&l.g.d, l.id())),
+        took["base"],
         "a chat from before the install"
     );
     l.audit().await;

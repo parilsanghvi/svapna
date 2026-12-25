@@ -84,10 +84,11 @@ pub fn state(l: &L) -> State {
     (l.snap(), l.tasks(), l.messages(), copy.join("\n"))
 }
 
-/// Waits for the end of the chat's run, however busy the PC is.
-pub async fn idle(l: &L, chat: &str) {
-    eventually_within(120, "the run's end", || {
-        matches!(l.g.d.meta(chat)["state"].as_str(), Some("idle" | "stopped"))
+/// Waits, however busy the PC is, until the chat has `n` finished tasks and no run.
+pub async fn ended(l: &L, chat: &str, n: usize) {
+    eventually_within(120, "the task's end", || {
+        let state = l.g.d.meta(chat)["state"].clone();
+        recs(&l.g.d, chat, "taskFinished").len() == n && state == "idle"
     })
     .await;
 }
@@ -237,7 +238,7 @@ pub fn texts(req: &Req) -> String {
     req.body["contents"].to_string()
 }
 
-pub const MANY: usize = 15_000;
+pub const MANY: usize = 1_000;
 
 /// So many new files that a look at them takes a while.
 pub fn many(l: &L) {

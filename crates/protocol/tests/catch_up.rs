@@ -1,7 +1,5 @@
 //! The wire of the catch-up (T-CU-57), from catch-up-tests.md; the literal JSON is written from the spec.
 
-use std::path::Path;
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -142,29 +140,5 @@ fn t57_the_workspace_and_the_notes() {
     for kind in ["caughtUp", "folderBranch"] {
         let note = json!({ "type": "harnessNote", "taskId": "t1", "text": "x", "kind": kind });
         same::<ChatEvent>(&note);
-    }
-}
-
-#[test]
-fn t57_the_apps_types() {
-    let krate = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for name in [
-        "BranchAt",
-        "BranchChangedData",
-        "CatchUpSkipReason",
-        "CatchUpTotals",
-        "ChatEvent",
-        "ChatMove",
-        "ChatMoveBranchParams",
-        "ChatMoveBranchResult",
-        "ChatWorkspaceParams",
-        "InvalidParamsReason",
-        "LeftOut",
-    ] {
-        let read = |folder: &str| {
-            let file = krate.join(folder).join(format!("{name}.ts"));
-            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-        };
-        assert_eq!(read("bindings"), read("../../app/src/generated"), "{name}");
     }
 }

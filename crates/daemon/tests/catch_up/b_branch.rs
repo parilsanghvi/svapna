@@ -1,15 +1,15 @@
 //! The folder on another branch than the chat's: the line and the note, finished work that is held, and what goes in once the folder is back: T-CU-09 to 11, 14 and 15.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::x::*;
 
 /// A chat whose first task was brought back, and the branch it belongs to.
 async fn done1(label: &str) -> (L, Value) {
     let l = L::new(label).await;
+    let chat = here(&l);
     l.done(&[m(UTIL)]).await;
     commit(&l, "svapna's work");
-    let chat = json!({ "branch": here(&l)["branch"], "headCommit": here(&l)["headCommit"] });
     (l, chat)
 }
 

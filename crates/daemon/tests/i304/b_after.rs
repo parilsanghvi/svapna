@@ -87,7 +87,7 @@ fn unseen(paths: &str) -> String {
     )
 }
 
-/// How many text parts of the last model request are exactly `note`, and whether the one before the last user message is.
+/// How many text parts of the last model request are exactly `note`, and whether the one before the last user message is, a catch-up's note aside.
 fn told(l: &L, note: &str) -> (usize, bool) {
     let requests = l.g.d.tt.model_requests();
     let contents = requests.last().expect("a request").body["contents"].clone();
@@ -97,6 +97,7 @@ fn told(l: &L, note: &str) -> (usize, bool) {
         .iter()
         .flat_map(|c| c["parts"].as_array().cloned().unwrap_or_default())
         .filter_map(|p| p["text"].as_str().map(str::to_owned))
+        .filter(|t| !t.contains("The user's folder changed since"))
         .collect();
     let last = texts.iter().rposition(|t| t == "go").expect("the message");
     (

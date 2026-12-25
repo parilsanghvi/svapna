@@ -135,8 +135,9 @@ async fn t46_b_a_repair_that_fails() {
 async fn t46_c_deleted() {
     let (l, _) = cut("cu46c", false, false).await;
     let before = l.snap();
+    let took = l.trecs("caughtUp").pop().expect("taken")["base"].clone();
     let r = l.call("chat.delete", json!({ "chatId": l.id() })).await;
-    assert_eq!(r["result"]["cloneDeleted"], json!(true), "{r}");
+    assert_eq!(r["result"]["cloneDeleted"], json!(true), "took {took}: {r}");
     assert!(!l.chat().clone.exists());
     assert_eq!(l.snap(), before);
 }

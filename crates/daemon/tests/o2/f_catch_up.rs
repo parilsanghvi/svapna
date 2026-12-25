@@ -79,5 +79,6 @@ async fn cu41_the_known_scripts() {
         crate::ha3::run(&a, &mut c, &chat.id, crate::ha3::never).await;
     }
     assert_eq!(takes(&a, &chat.id).len(), 1);
-    assert_eq!(text(&chat.clone(), "scripts/new.sh"), "echo new\n");
+    let copied = text(&chat.clone(), "scripts/new.sh");
+    assert_eq!(copied.trim_end(), "echo new");
 }

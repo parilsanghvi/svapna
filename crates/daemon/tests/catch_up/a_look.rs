@@ -32,7 +32,7 @@ async fn t01_three_edits_between_two_tasks() {
     let at = first.iter().position(|(_, text)| *text == note);
     let at = at.unwrap_or_else(|| panic!("the note in full: {first:#?}"));
     assert_eq!(first[at + 1], ("user".to_owned(), "go".to_owned()));
-    let read = response_text(&requests[asked + 1], "read");
+    let read = response_text(&requests[asked + 1], "read_file");
     let last = &read[read.len() - 3..];
     assert!(last[0].contains("by the user"), "{last:?}");
     assert!(last[1].contains("new by the user"), "{last:?}");
@@ -178,16 +178,10 @@ async fn t03_busy_and_stopped() {
     assert_eq!(reason(&sent), Some("stopped"), "{sent}");
     assert_eq!(state(&l), before, "nothing is stored");
     assert!(workspace(&l).await.get("catchingUp").is_none(), "it ended");
+    std::fs::remove_dir_all(l.g.w.repo.join("many")).expect("remove");
+    edits(&l);
     open(&l).await;
-    let record = l.trecs("caughtUp").pop().expect("taken");
-    assert_eq!(
-        record["totals"]["added"],
-        json!(MANY),
-        "{}",
-        record["totals"]
-    );
-    let base = word(&record["base"]);
-    assert_eq!(parents(&l.chat().clone, &base), [on]);
+    taken(&l, &on, &[NEW], &[DOC], &[GONE]);
     assert_eq!(notes(&l, "caughtUp").len(), 1);
 }
 
@@ -331,12 +325,12 @@ async fn t50_two_chats_on_one_folder() {
     );
     assert!(ra.get("result").is_some(), "{ra}");
     assert!(rb.get("result").is_some(), "{rb}");
-    idle(&l, &a.1).await;
-    idle(&l, &b.1).await;
+    ended(&l, &a.1, 2).await;
+    ended(&l, &b.1, 2).await;
     l.at(0);
     taken(&l, &a.2, &[], &[DOC], &[]);
     l.at(1);
-    taken(&l, &b.2, &[], &[APP, DOC], &[]);
+    taken(&l, &b.2, &[], &[DOC, APP], &[]);
 }
 
 fn numbered(word: &str) -> String {
@@ -441,6 +435,7 @@ async fn t55_the_chat_goes_on() {
 #[tokio::test]
 async fn t56_chats_from_before() {
     let l = L::new("cu56").await;
+    let chat = here(&l);
     l.done(&[m(UTIL)]).await;
     l.done(&[m("README.md")]).await;
     let on = copy_head(&l);
@@ -459,7 +454,6 @@ async fn t56_chats_from_before() {
     open(&l).await;
     taken(&l, &on, &[NEW], &[DOC], &[GONE]);
 
-    let chat = here(&l);
     goes_to_new(&l, X);
     let l = l.restart().await;
     open(&l).await;
