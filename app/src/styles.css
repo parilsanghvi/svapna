@@ -1965,9 +1965,14 @@ hr.task-start {
 }
 
 .picked-files {
-  padding-left: var(--space-4);
+  padding-left: 1.25rem;
   color: var(--muted);
   font-size: var(--text-xs);
+}
+
+.picked-files .link {
+  padding: 0;
+  font-size: inherit;
 }
 
 .picked-files p {

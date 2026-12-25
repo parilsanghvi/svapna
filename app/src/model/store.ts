@@ -306,7 +306,7 @@ export interface AppState {
   bringBackRefused: Record<string, BringBackRefused>;
   bringBackPicks: Record<string, Picks>;
   moves: Record<string, ChatMoving>;
-  rowWanted: { chatId: string; row: string } | null;
+  rowWanted: Record<string, string>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
   deleteNotice: DeleteNotice | null;
@@ -384,7 +384,7 @@ const initial: AppState = {
   bringBackRefused: {},
   bringBackPicks: {},
   moves: {},
-  rowWanted: null,
+  rowWanted: {},
   discardConfirm: null,
   deleteConfirm: null,
   deleteNotice: null,
@@ -2850,11 +2850,11 @@ export class AppStore {
 
   // Catch-up A4b, A5: a row to bring into view with the focus.
   goToRow(chatId: string, row: string): void {
-    this.set({ rowWanted: { chatId, row } });
+    this.set({ rowWanted: { [chatId]: row } });
   }
 
   wentToRow(): void {
-    this.set({ rowWanted: null });
+    this.set({ rowWanted: {} });
   }
 
   // Issue 304 P4, A6: a pick lives in the app until its change is brought back.

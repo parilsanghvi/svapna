@@ -627,11 +627,7 @@ export function ChatRows({
     };
   }, [place, items, store, virtualizer]);
   // Catch-up A4b, A5: the line of a move and the card a line names come into view with the focus.
-  const wanted = useAppState(store, (s) =>
-    s.rowWanted !== null && s.rowWanted.chatId === chatId
-      ? s.rowWanted.row
-      : null,
-  );
+  const wanted = useAppState(store, (s) => s.rowWanted[chatId] ?? null);
   useEffect(() => {
     if (wanted === null) {
       return undefined;

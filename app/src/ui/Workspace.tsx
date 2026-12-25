@@ -315,7 +315,7 @@ function CopyWords({
   const first = !away && !pickedUp && short !== null && samePlace(at, start);
   const from =
     at.branch !== null || (own !== null && !first) ? placeParts(at) : null;
-  const report = away ? null : copiedAtStart(w);
+  const report = away || pickedUp ? null : copiedAtStart(w);
   return (
     <>
       {"Working on a private copy"}
