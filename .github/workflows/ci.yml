@@ -374,10 +374,20 @@ jobs:
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
       - name: Look at every ending
+        id: look
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'look'
           & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\end-look.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER -Pictures "$out\pictures" -Truth "$out\truth" -AllPlants
+          exit $LASTEXITCODE
+
+      # EL17: P1.6's end-to-end tests with the same programs, also when the look failed.
+      - name: Run the older real-app tests
+        if: ${{ !cancelled() && steps.look.conclusion != 'skipped' }}
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\p1.6-e2e.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER
           exit $LASTEXITCODE
 
       - name: Keep the pictures
