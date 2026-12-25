@@ -37,6 +37,7 @@ export const STATES: Record<string, State> = {
   "clash-path": { show: [".composer textarea", "Send"] },
   "folder-picked": { show: [".composer textarea", "Send"] },
   "folder-away": { show: [".composer textarea", "Send"] },
+  "folder-ready": { show: [".composer textarea", "Send"] },
   "folder-held": {
     show: [".composer textarea", "Send", "Move this chat to feature-x"],
   },

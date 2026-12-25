@@ -1,4 +1,5 @@
 // What the window says (P1.6 S3, S8, S11, S12, C6, C28; P2.6 P2, P5, P8).
+import { escapedText } from "./escape";
 import type { AutoDegraded } from "../generated/AutoDegraded";
 import type { BringBackClash } from "../generated/BringBackClash";
 import type { BringBackClashKind } from "../generated/BringBackClashKind";
@@ -86,7 +87,7 @@ export function relayTag(e: unknown): string | null {
 }
 
 const CATCH_UP_FAILED =
-  "Your message wasn't sent, because svapna couldn't bring this chat's private copy up to date. Send it again.";
+  "Your message wasn't sent, because svapna couldn't bring this chat's private copy up to date";
 
 export function requestErrorCopy(e: unknown): string {
   if (!isRelayError(e)) {
@@ -129,8 +130,12 @@ export function requestErrorCopy(e: unknown): string {
       return "There is nothing to resume.";
     case "notRunning":
       return "Nothing is running.";
-    case "catchUpFailed":
-      return CATCH_UP_FAILED;
+    case "catchUpFailed": {
+      const what = (e.data as { message?: unknown } | undefined)?.message;
+      return typeof what === "string" && what !== ""
+        ? `${CATCH_UP_FAILED}: ${escapedText(what, true).replace(/\.$/, "")}. Send it again.`
+        : `${CATCH_UP_FAILED}. Send it again.`;
+    }
     case "notOffered":
       return "That choice isn't offered for this.";
     case "staleNotice":
@@ -1314,12 +1319,13 @@ export function reportCopy(
   copied: number,
   deleted: number,
   bytes: number,
+  copiedIn = true,
 ): string {
   const n = copied + deleted;
   if (n === 0) {
-    return "nothing to copy in";
+    return copiedIn ? "nothing to copy in" : "nothing";
   }
-  return `${String(n)} changed ${n === 1 ? "file" : "files"} copied in, ${sizeCopy(bytes)}`;
+  return `${String(n)} changed ${n === 1 ? "file" : "files"}${copiedIn ? " copied in" : ""}, ${sizeCopy(bytes)}`;
 }
 
 export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {

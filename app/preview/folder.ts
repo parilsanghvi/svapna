@@ -44,14 +44,14 @@ function turn(n: number, ask: string, answer: string): ChatEvent[] {
   ];
 }
 
-function finished(n: number): ChatEvent {
+function finished(n: number, files = 2): ChatEvent {
   return {
     type: "taskFinished",
     taskId: `t${String(n)}`,
     by: "agent",
     closedAs: "done",
-    commit: "9f3c2a1b7e",
-    filesChanged: 2,
+    commit: files === 0 ? null : "9f3c2a1b7e",
+    filesChanged: files,
     checks: "noneRan",
     flags: [],
   };
@@ -157,6 +157,18 @@ export function folderEvents(scenario: string): ChatEvent[] {
         },
         ...turn(1, "What does the cart do with an empty list?", "It is zero."),
       ];
+    case "folder-ready":
+      return [
+        {
+          type: "folderBranch",
+          ...FEATURE,
+          at: AT,
+          chatBranch: MAIN,
+          chatBranchGone: false,
+        },
+        ...turn(1, "What does the cart do with an empty list?", "It is zero."),
+        finished(1, 0),
+      ];
     case "folder-moved":
       return [
         ...turn(1, TOTAL, ROUNDED),
@@ -236,6 +248,7 @@ export function folderWorkspace(
 ): Partial<ChatWorkspaceParams> {
   switch (scenario) {
     case "folder-away":
+    case "folder-ready":
     case "folder-held":
       return { chatBranch: MAIN, folderBranch: FEATURE };
     case "folder-long":
