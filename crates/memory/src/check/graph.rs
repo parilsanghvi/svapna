@@ -9,11 +9,9 @@ use crate::check::names::Folder;
 use crate::check::{Detail, Record};
 use crate::ids::NodeId;
 use crate::layout::{MemoryPath, PathKind, Scope};
+use crate::limits;
 use crate::node::Rel;
 use crate::tombstone::Tombstone;
-
-const MAX_USER_NODES: usize = 200;
-const MAX_PROJECT_NODES: usize = 500;
 
 impl<'a> Run<'a> {
     /// LK1, over the whole tree.
@@ -109,7 +107,7 @@ impl<'a> Run<'a> {
         let mut titles: BTreeMap<String, Vec<&'a MemoryPath>> = BTreeMap::new();
         for path in self.names.folder(scope).nodes() {
             if let Some(header) = self.headers.get(path) {
-                let title = header.node.title.trim().to_lowercase();
+                let title = title_key(&header.node.title);
                 titles.entry(title).or_default().push(path);
             }
         }
@@ -125,8 +123,8 @@ impl<'a> Run<'a> {
     /// SZ4.
     pub(super) fn check_scope_count(&mut self, scope: &Scope) {
         let limit = match scope {
-            Scope::User => MAX_USER_NODES,
-            Scope::Project(_) => MAX_PROJECT_NODES,
+            Scope::User => limits::USER_NODES,
+            Scope::Project(_) => limits::PROJECT_NODES,
         };
         let actual = self.names.folder(scope).nodes().count();
         if actual > limit {
@@ -253,4 +251,10 @@ impl<'a> Run<'a> {
         } = tombstone;
         Ok(*tombstone == Tombstone::because(&node, deleted.clone(), reason.clone()))
     }
+}
+
+/// What two titles of one scope may not share (LK6).
+#[must_use]
+pub fn title_key(title: &str) -> String {
+    title.trim().to_lowercase()
 }

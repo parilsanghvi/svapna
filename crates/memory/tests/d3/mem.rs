@@ -56,6 +56,66 @@ pub fn index(title: &str, holds: Kind, links: Vec<Link>) -> NodeFile {
     }
 }
 
+/// PL2's table: a kind, the title of its index and of the one that follows it, their summary and when to open them.
+pub const PL2: [(Kind, [&str; 4]); 5] = [
+    (
+        Kind::UserPreference,
+        [
+            "Preferences",
+            "More preferences",
+            "How the user wants things done.",
+            "choosing how to do something the user may have a view on",
+        ],
+    ),
+    (
+        Kind::Behavior,
+        [
+            "How the user works",
+            "More how the user works",
+            "Habits seen over time, each with its situation.",
+            "planning a longer task",
+        ],
+    ),
+    (
+        Kind::ProjectConvention,
+        [
+            "Project conventions",
+            "More project conventions",
+            "Rules and habits of this project.",
+            "adding or changing code here",
+        ],
+    ),
+    (
+        Kind::ProjectPointer,
+        [
+            "Where things are",
+            "More where things are",
+            "Places in this project and when to look there.",
+            "looking for something in this project",
+        ],
+    ),
+    (
+        Kind::AiFailure,
+        [
+            "Lessons learned",
+            "More lessons learned",
+            "Things that went wrong here before.",
+            "starting work like something done before",
+        ],
+    ),
+];
+
+/// The index a dream makes for a kind, or the one that follows it when `more`.
+pub fn heading(holds: Kind, more: bool, links: Vec<Link>) -> NodeFile {
+    let row = PL2.iter().find(|(kind, _)| *kind == holds);
+    let [first, second, summary, open_when] = row.expect("a kind with an index").1;
+    NodeFile {
+        summary: summary.to_owned(),
+        open_when: open_when.to_owned(),
+        ..index(if more { second } else { first }, holds, links)
+    }
+}
+
 fn convention(title: &str) -> NodeFile {
     dreamt(title, Kind::ProjectConvention, Source::UserTyped)
 }

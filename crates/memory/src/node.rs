@@ -208,7 +208,7 @@ impl NodeFile {
     }
 
     /// The nodes it links this way, in order.
-    pub(crate) fn targets(&self, rel: Rel) -> impl Iterator<Item = &NodeId> {
+    pub fn targets(&self, rel: Rel) -> impl Iterator<Item = &NodeId> {
         let links = self.links.iter().filter(move |link| link.rel == rel);
         links.map(|link| &link.to)
     }
@@ -248,7 +248,9 @@ impl NodeFile {
         }
     }
 
-    fn root(scope: ScopeKind, at: Timestamp) -> Self {
+    /// A scope's first root, with no links yet (F10).
+    #[must_use]
+    pub fn root(scope: ScopeKind, at: Timestamp) -> Self {
         let (title, summary) = match scope {
             ScopeKind::User => ("User memory", "What svapna remembers about you."),
             ScopeKind::Project => (

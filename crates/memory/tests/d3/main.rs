@@ -1,4 +1,4 @@
-//! D3 PR1 tests (T-D3-01 to 15, 62, 63, 66), written by the test agent from d3-memory-changes-tests.md: memory file format 2 and the checks on a dream's write, on trees in memory, and with real git on temp homes.
+//! D3 tests of memory (T-D3-01 to 15, 62, 63, 66, 82, 83), written by the test agent from d3-memory-changes-tests.md: memory file format 2 and the checks on a dream's write, on trees in memory, and with real git on temp homes.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::many_single_char_names,
@@ -32,6 +32,7 @@ mod content;
 mod dream;
 mod format;
 mod hashes;
+mod heading;
 mod kept;
 mod limits;
 mod random;

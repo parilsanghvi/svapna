@@ -8,6 +8,7 @@ use crate::check::found::{Finding, Rule};
 use crate::error::MemoryError;
 use crate::header::Format;
 use crate::ids::NodeId;
+use crate::index::is_own_index;
 use crate::layout::{MemoryPath, PathKind, Scope};
 use crate::node::{Author, NodeFile, Rel};
 use crate::tombstone::DeleteReason;
@@ -131,7 +132,7 @@ impl<'a> Run<'a> {
             PathKind::Node | PathKind::Bench => {
                 read(self.tree.record(path), path)?.is_none_or(|node| {
                     let by_dream = matches!(node.author, Author::Dream { .. });
-                    let placed = path.kind() == PathKind::Bench || node.holds.is_some();
+                    let placed = path.kind() == PathKind::Bench || is_own_index(&node);
                     let marked = node.pinned || node.protected;
                     by_dream && node.format == Format::Two && placed && !marked
                 })

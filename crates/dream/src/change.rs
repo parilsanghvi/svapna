@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_memory::{CommitId, Date, NodeId, Scope};
+use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId, is_lowercase_uuid, parse_rfc3339};
 
 use crate::text;
@@ -29,6 +29,20 @@ pub enum BenchState {
     Stale,
     /// Work went worse with it.
     Regression,
+}
+
+impl BenchState {
+    /// Its word in the file.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Probation => "probation",
+            Self::Deletion => "deletion",
+            Self::Stale => "stale",
+            Self::Regression => "regression",
+        }
+    }
 }
 
 /// Who said what a node rests on (D5 CA1).
@@ -248,6 +262,24 @@ pub enum Event {
         #[serde(deserialize_with = "Option::deserialize")]
         failed_commands: Option<u32>,
     },
+    /// The approved fields of a benched memory (D5 BE1).
+    Approved {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// Their hash.
+        #[serde(with = "text")]
+        hash: Hash,
+    },
+    /// The user gave the node its place (D3 OPS5).
+    PlacedByUser {
+        /// The node.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The day.
+        #[serde(with = "text")]
+        day: Date,
+    },
     /// The records of a seen task are gone before it got a label (D2 E2).
     Gone {
         /// The task's id.
@@ -271,6 +303,8 @@ impl Event {
             Self::Day { .. } => "day",
             Self::Correction { .. } => "correction",
             Self::Label { .. } => "label",
+            Self::Approved { .. } => "approved",
+            Self::PlacedByUser { .. } => "placedByUser",
             Self::Gone { .. } => "gone",
         }
     }
@@ -284,6 +318,22 @@ impl Event {
             Self::Correction { task, by, .. } => Some(format!("correction:{task}:{}", by.as_str())),
             Self::Label { task, .. } => Some(format!("label:{task}")),
             Self::Gone { task } => Some(format!("gone:{task}")),
+            Self::Approved { node, .. } => Some(format!("approved:{node}")),
+            _ => None,
+        }
+    }
+
+    /// The node it is about, if any.
+    #[must_use]
+    pub const fn node(&self) -> Option<&NodeId> {
+        match self {
+            Self::ScoreSet { node, .. }
+            | Self::Score { node, .. }
+            | Self::Bench { node, .. }
+            | Self::Strike { node, .. }
+            | Self::Source { node, .. }
+            | Self::Approved { node, .. }
+            | Self::PlacedByUser { node, .. } => Some(node),
             _ => None,
         }
     }

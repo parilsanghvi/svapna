@@ -15,6 +15,7 @@ mod recover;
 mod run;
 mod state;
 mod text;
+mod writer;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -41,6 +42,10 @@ pub use recover::{Recovery, Wait};
 pub use run::{Run, Trace};
 pub use state::{
     Bench, Days, Fresh, Labelled, LedgerState, NodeState, SeenTask, Source, State, Strike,
+};
+pub use writer::{
+    Built, Decision, Decisions, Earlier, Given, Keep, Op, OpKey, OpKind, Seen, Told, WaitsFor,
+    applied, approved_hash, build, kept, seen_in,
 };
 
 use desk::Shared;

@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 
 use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize as _, Deserializer, Serializer};
-use svapna_memory::{CommitId, Date, NodeId, Scope};
+use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId, RunId};
 
 /// A value with one text form.
@@ -34,6 +34,7 @@ text! {
     RunId, |text| Self::parse(text).ok();
     ProjectId, |text| Self::parse(text).ok();
     CommitId, Self::parse;
+    Hash, Self::parse;
     NodeId, |text| Self::parse(text).filter(|id| !id.is_root());
 }
 

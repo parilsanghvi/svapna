@@ -191,7 +191,7 @@ fn t11_what_a_dream_may_change() {
         promote(t, "pc000004");
         t.join("PA/nodes/pc000004", conflicts(["pc000001"]));
         let links = opens(["pc000007"]);
-        t.add("PA/nodes/nx000001", index("nx1", Kind::Behavior, links));
+        t.add("PA/nodes/nx000001", heading(Kind::Behavior, false, links));
         t.join("PA/root", opens(["nx000001"]));
     });
     assert_eq!(night(&next), NONE);
@@ -380,7 +380,7 @@ fn t66_a_new_memory_is_the_dreams_own() {
 fn t66_only_an_index_is_new_in_nodes() {
     let holding = || {
         let links = opens(["pc000007"]);
-        index("nx1", Kind::ProjectConvention, links)
+        heading(Kind::AiFailure, false, links)
     };
     assert_eq!(night(&in_nodes(holding())), NONE, "a");
     let want = ["PA/nodes/nx000001 dreamWroteOther"];
@@ -416,7 +416,7 @@ fn t66_only_an_index_is_new_in_nodes() {
 fn t66_a_first_root_and_a_move() {
     let next = mem_d().with(|t| {
         t.root("PC", ["cx000001"]);
-        t.add("PC/nodes/cx000001", index("cx1", Kind::Behavior, vec![]));
+        t.add("PC/nodes/cx000001", heading(Kind::Behavior, false, vec![]));
         let mut node = dreamt("cc1", Kind::ProjectConvention, Source::UserTyped);
         node.evidence = vec![evidence("PC", "NODE-TEXT seen")];
         t.add("PC/bench/cc000001", node);

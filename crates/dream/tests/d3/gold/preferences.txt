@@ -1,0 +1,19 @@
++++
+v = 2
+id = "nx000005"
+title = "Preferences"
+kind = "index"
+scope = "project"
+summary = "How the user wants things done."
+openWhen = "choosing how to do something the user may have a view on"
+links = [{ to = "a0000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "userPreference"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-22T22:00:00Z"
+updated = "2026-12-22T22:00:00Z"
++++

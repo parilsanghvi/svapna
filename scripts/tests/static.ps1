@@ -6958,7 +6958,7 @@ $crossCrateReaders = @(
     @('svapna-daemon/ui2_sent', 'crates/provider/tests/fixtures/', 'R'), @('svapna-daemon/perf_log', 'crates/provider/tests/fixtures/', 'R'),
     @('svapna-judge/a2', 'crates/provider/tests/a2/fixtures/', 'R'), @('svapna-judge/o5', 'crates/provider/tests/a2/fixtures/', 'R'),
     @('svapna-daemon/m3_1', 'crates/memory/tests/golden/', 'C'), @('svapna-daemon/p2_5', 'crates/agent/tests/fixtures/o0p/', 'C'),
-    @('svapna-daemon/m4', 'crates/memory/tests/d3/gold/', 'C')
+    @('svapna-daemon/m4', 'crates/memory/tests/d3/gold/', 'C'), @('svapna-dream/d3', 'crates/memory/tests/d3/gold/', 'C')
 )
 # The other crates' tests/ folders a test file names as data: include_str!/include_bytes! of a non-.rs file, a join chain ..-<crate>-tests, or a literal crates/<crate>/tests/... path to fixtures or a non-.rs file.
 function Get-CrossCrateDataRefs([string]$Path, [string]$Text) {

@@ -1,0 +1,17 @@
++++
+v = 1
+id = "root"
+title = "Project memory"
+kind = "index"
+scope = "project"
+summary = "What svapna remembers about this project."
+openWhen = "Always in context."
+links = [{ to = "a0000001", rel = "open" }, { to = "nx000001", rel = "open" }, { to = "nx000002", rel = "open" }, { to = "nx000003", rel = "open" }, { to = "nx000004", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "user"
+created = "2026-12-22T22:00:00Z"
+updated = "2026-12-22T22:00:00Z"
++++

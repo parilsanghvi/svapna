@@ -28,5 +28,13 @@ pub const CONFLICT_LINKS: usize = 10;
 pub const EVIDENCE: usize = 5;
 /// A node's code refs.
 pub const CODE_REFS: usize = 10;
+/// The nodes of the user scope (SZ4).
+pub const USER_NODES: usize = 200;
+/// The nodes of a project.
+pub const PROJECT_NODES: usize = 500;
+/// The entry lines of the user scope's root (SZ6).
+pub const USER_ROOT_BYTES: usize = 1_800;
+/// The entry lines of a project's root.
+pub const PROJECT_ROOT_BYTES: usize = 3_600;
 /// What `memory_open` gives for a node, whole (M2 R19).
 pub const OPEN_OUTPUT_BYTES: usize = 6_000;

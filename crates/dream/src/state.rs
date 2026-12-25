@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use svapna_memory::{CommitId, Date, NodeId, Scope};
+use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
 use crate::change::{BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin};
@@ -110,6 +110,12 @@ pub struct NodeState {
     pub strikes: Vec<Strike>,
     /// What it rests on, in file order.
     pub sources: Vec<Source>,
+    /// The hash of the fields a debate approved.
+    #[serde(with = "text::or_null")]
+    pub approved: Option<Hash>,
+    /// When the user last gave it its place.
+    #[serde(with = "text::or_null")]
+    pub placed: Option<Date>,
 }
 
 /// A node's bench.
@@ -277,6 +283,8 @@ impl LedgerState {
                     },
                 );
             }
+            Event::Approved { node, hash } => self.node(node).approved = Some(hash),
+            Event::PlacedByUser { node, day } => self.node(node).placed = Some(day),
             Event::Gone { task } => {
                 self.tasks.remove(&task);
             }

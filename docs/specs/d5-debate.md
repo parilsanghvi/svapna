@@ -116,7 +116,7 @@ Code, in this order. The first that applies decides.
 - **BE4 Contradicted on the bench.** One validator call when promotion is due, with the memory, its evidence and all contradictions so far: `keep`, `drop` or `unclear`. `drop` must cite typed words. After `unclear` it is asked once more, 3 active days later; `unclear` again means drop. With no budget it waits.
 - **BE5 New evidence** on the bench is added and changes no day.
 - **BE6 In the note:** what went on the bench and for how many active days, what was promoted, what was dropped and why.
-- **BE7 The bench ends.** After 30 calendar days on the bench, a memory that is still `held`, blocked by a taken title or without a place (D3 PL8) is dropped as `expired`. That isn't a rejection. The note names it on the first morning and in its last week.
+- **BE7 The bench ends.** After 30 calendar days on the bench, a memory that is still `held`, or that waits for any reason D3 gives (a taken title, no place, missing code: D3 PL8, WR3), is dropped as `expired`. That isn't a rejection. The note names it on the first morning and in its last week.
 
 ## User memories (US)
 

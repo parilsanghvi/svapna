@@ -37,7 +37,8 @@ export const M5 = {
     "Memory had been changed outside svapna, so this task didn't use the change. · Open Memory",
   "SN-8":
     "svapna's memory wasn't working, so this task ran without it. · Open Memory",
-  "TR-1": "Heading · Preference · Convention · Pointer · Habit · Past mistake",
+  "TR-1":
+    "Heading · Preference · Convention · Pointer · How you work · Lesson learned",
   "TR-2": "All projects",
   "TR-3": "Pinned",
   "TR-4": "Protected",
@@ -112,7 +113,7 @@ export const M5 = {
     "Edit · Pin / Unpin · Move · Change links · Add a memory under this · Group under a new heading · Delete · Restore this version",
   "ND-54": "Date · Source · Project · Snippet · Fingerprint",
   "ND-55":
-    "You typed it · You pasted it · From the project's files · From a tool's output · Other · You answered it · svapna recorded it",
+    "You typed it · You pasted it · From the project's files · From a tool's output · Other · Your reply to svapna · svapna saw it happen",
   "ND-56": "Not protected",
   "ND-57": "leads here · may conflict",
   "ND-58": "You changed it",

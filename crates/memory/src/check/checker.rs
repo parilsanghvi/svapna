@@ -15,15 +15,13 @@ use crate::check::{
 };
 use crate::ids::{Hash, NodeId};
 use crate::layout::{MemoryPath, PathKind, Scope};
+use crate::limits;
 use crate::limits::OPEN_OUTPUT_BYTES;
 use crate::node::{CodeRef, NodeFile, Rel};
 use crate::render::{Header, Layer, MemoryView, OpenLen};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
 use crate::trailers::Action;
-
-const MAX_USER_ROOT: usize = 1_800;
-const MAX_PROJECT_ROOT: usize = 3_600;
 
 /// The checker memory uses (I1). It keeps what a blob alone decides, for the blobs of the last accepted tree and the last one checked.
 #[derive(Default)]
@@ -408,7 +406,7 @@ impl<'a> Run<'a> {
                     worst.insert(path, (alone.open_len(header), 0, None));
                 }
             }
-            self.check_root(&Scope::User, &alone, MAX_USER_ROOT);
+            self.check_root(&Scope::User, &alone, limits::USER_ROOT_BYTES);
         }
         for scope in projects {
             let Scope::Project(project) = scope else {
@@ -438,7 +436,7 @@ impl<'a> Run<'a> {
                     self.found.add_open_output(path, Some(project), actual);
                 }
             }
-            self.check_root(scope, &view, MAX_PROJECT_ROOT);
+            self.check_root(scope, &view, limits::PROJECT_ROOT_BYTES);
         }
         for (path, (alone, more, project)) in worst {
             let actual = alone.with_more_conflicts(more);
