@@ -425,7 +425,7 @@ fn source(node: &NodeId, item: &Evidence) -> Change {
     let source = Event::Source {
         node: node.clone(),
         chat: ChatId::parse(CH1).expect("a chat"),
-        task: TK1.to_owned(),
+        task: Some(TK1.to_owned()),
         message: 1,
         day: item.date.clone(),
         origin: Origin::Typed,

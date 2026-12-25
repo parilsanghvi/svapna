@@ -1,9 +1,12 @@
 //! The ledger's events, keys, bad lines and torn ends, and what is refused before it is written (T-D1-20 to 24, 28).
 
+use std::collections::BTreeSet;
+
 use serde_json::json;
+use svapna_dream::reading::Cause;
 use svapna_dream::{
-    BenchState, By, Change, DreamError, Event, ItemStore, LedgerState, Night, Reason, State,
-    Trigger,
+    BenchState, By, Change, DreamError, Event, ItemStore, LedgerState, Night, Origin, Reason,
+    State, Trigger,
 };
 use svapna_memory::{Date, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
@@ -104,8 +107,8 @@ fn t20_each_events_effect() {
                 let sources = &ledger.nodes[&node_id(K3)].sources;
                 assert_eq!(sources.len(), n + 1);
                 let last = &sources[n];
-                let got = (&last.chat, last.task.as_str(), last.message, &last.day);
-                assert_eq!(got, (&chat(from), task, message, &day(TODAY)));
+                let got = (&last.chat, last.task.as_deref(), last.message, &last.day);
+                assert_eq!(got, (&chat(from), Some(task), message, &day(TODAY)));
             },
         );
     }
@@ -764,4 +767,416 @@ fn t24_a_state_after_damage_is_never_silently_empty() {
     assert_unavailable("recover", w.recover(), &want);
     assert_unavailable("read", w.read(), &want);
     assert_unavailable("runs", w.runs(), &want);
+}
+
+// T-D4-74
+
+pub fn part_failed(of: &str, from: u64, to: Option<u64>, on: &str) -> Change {
+    let failed = Event::PartFailed {
+        chat: chat(of),
+        from,
+        to,
+        day: day(on),
+    };
+    event(format!("partFailed:{of}:{from}:{on}"), failed)
+}
+
+pub fn part_skipped(of: &str, from: u64, to: Option<u64>) -> Change {
+    let chat = chat(of);
+    event(
+        format!("partSkipped:{of}:{from}"),
+        Event::PartSkipped { chat, from, to },
+    )
+}
+
+/// The memory is to blame, or the model when none is named.
+pub fn cause(task: &str, node: Option<&str>) -> Change {
+    let blamed = Event::Cause {
+        task: task.to_owned(),
+        cause: node.map_or(Cause::Model, |_| Cause::Memory),
+        node: node.map(node_id),
+    };
+    event(format!("cause:{task}"), blamed)
+}
+
+/// A source from a `/remember` that was sent before the chat's first task.
+pub fn source_of_no_task(node: &str, of: &str, message: u64) -> Change {
+    let from = Event::Source {
+        node: node_id(node),
+        chat: chat(of),
+        task: None,
+        message,
+        day: day(TODAY),
+        origin: Origin::Typed,
+    };
+    event(format!("source:{node}:{of}:{message}"), from)
+}
+
+pub fn not_working(node: &str, task: &str) -> Change {
+    let there = Event::NotWorking {
+        node: node_id(node),
+        task: task.to_owned(),
+    };
+    event(format!("notWorking:{node}:{task}"), there)
+}
+
+fn no_task_json(task: &str) -> String {
+    format!(
+        "{{\"kind\":\"source\",\"node\":\"{K3}\",\"chat\":\"{CH1}\"{task},\"message\":12,\"day\":\"{TODAY}\",\"origin\":\"typed\"}}"
+    )
+}
+
+fn not_working_json(node: &str, task: &str) -> String {
+    format!("{{\"kind\":\"notWorking\"{node}{task}}}")
+}
+
+fn in_tk1() -> String {
+    format!(",\"task\":\"{TK1}\"")
+}
+
+fn failed_json(from: &str, to: &str) -> String {
+    format!(
+        "{{\"kind\":\"partFailed\",\"chat\":\"{CH1}\",\"from\":{from}{to},\"day\":\"{TODAY}\"}}"
+    )
+}
+
+fn skipped_json(from: &str, to: &str) -> String {
+    format!("{{\"kind\":\"partSkipped\",\"chat\":\"{CH1}\",\"from\":{from}{to}}}")
+}
+
+fn cause_json(cause: &str, node: &str) -> String {
+    format!("{{\"kind\":\"cause\",\"task\":\"{TK1}\",\"cause\":\"{cause}\"{node}}}")
+}
+
+const TO: &str = ",\"to\":20";
+const NO_END: &str = ",\"to\":null";
+const NO_NODE: &str = ",\"node\":null";
+
+fn by_k3() -> String {
+    format!(",\"node\":\"{K3}\"")
+}
+
+#[test]
+fn d4_t74_the_bytes_of_the_new_lines() {
+    let failed = format!("partFailed:{CH1}:11:{TODAY}");
+    let skipped = format!("partSkipped:{CH1}:11");
+    let blamed = format!("cause:{TK1}");
+    let there = format!("notWorking:{K3}:{TK1}");
+    let said = format!("source:{K3}:{CH1}:12");
+    let rows = [
+        (
+            part_failed(CH1, 11, Some(20), TODAY),
+            &failed,
+            failed_json("11", TO),
+        ),
+        (
+            part_failed(CH1, 11, None, TODAY),
+            &failed,
+            failed_json("11", NO_END),
+        ),
+        (
+            part_skipped(CH1, 11, Some(20)),
+            &skipped,
+            skipped_json("11", TO),
+        ),
+        (
+            part_skipped(CH1, 11, None),
+            &skipped,
+            skipped_json("11", NO_END),
+        ),
+        (
+            cause(TK1, Some(K3)),
+            &blamed,
+            cause_json("memory", &by_k3()),
+        ),
+        (cause(TK1, None), &blamed, cause_json("model", NO_NODE)),
+        (
+            not_working(K3, TK1),
+            &there,
+            not_working_json(&by_k3(), &in_tk1()),
+        ),
+        (
+            source_of_no_task(K3, CH1, 12),
+            &said,
+            no_task_json(",\"task\":null"),
+        ),
+    ];
+    for (change, key, json) in rows {
+        let home = Home::bare("d4-lines");
+        let w = home.open_no_git();
+        for _ in 0..2 {
+            let same = change.clone();
+            w.change(By::Svapna, |_| vec![same]).expect(key);
+        }
+        let want = line(key, T0, "svapna", &json);
+        assert_eq!(home.text("ledger.jsonl"), want, "once");
+    }
+}
+
+#[test]
+fn d4_t74_what_the_new_events_do() {
+    let home = Home::bare("d4-effects");
+    let w = home.open_no_git();
+    let (one, two, three) = ("2026-12-22", "2026-12-23", "2026-12-24");
+    let (four, five) = ("2026-12-25", "2026-12-26");
+    let nights = |ledger: &LedgerState| {
+        let part = ledger.failed.get(&chat(CH1));
+        part.map(|part| (part.from, part.to, part.nights.0.len()))
+    };
+    let rows = [
+        (part_failed(CH1, 11, Some(20), one), Some((11, Some(20), 1))),
+        (part_failed(CH1, 11, Some(20), two), Some((11, Some(20), 2))),
+        (watermark(CH1, 10), Some((11, Some(20), 2))),
+        (part_failed(CH1, 9, None, one), Some((9, None, 1))),
+        (watermark(CH1, 20), None),
+        (part_failed(CH1, 21, None, one), Some((21, None, 1))),
+        // The nights of a file and of a part of it are counted apart (RD6).
+        (part_failed(CH1, 21, None, two), Some((21, None, 2))),
+        (
+            part_failed(CH1, 21, Some(30), three),
+            Some((21, Some(30), 1)),
+        ),
+        (
+            part_failed(CH1, 21, Some(30), four),
+            Some((21, Some(30), 2)),
+        ),
+        (part_failed(CH1, 21, None, five), Some((21, None, 1))),
+        (part_skipped(CH1, 21, Some(30)), None),
+    ];
+    for (n, (change, want)) in rows.into_iter().enumerate() {
+        assert_step(&home, &w, change, &format!("row {n}"), |ledger| {
+            assert_eq!(nights(ledger), want, "row {n}");
+            assert!(!ledger.is_given_up(&chat(CH1)), "row {n}");
+        });
+    }
+    assert_step(
+        &home,
+        &w,
+        part_skipped(CH1, 31, None),
+        "given up",
+        |ledger| {
+            let parts = &ledger.skipped[&chat(CH1)];
+            let parts: Vec<_> = parts.iter().map(|part| (part.from, part.to)).collect();
+            assert_eq!(parts, [(21, Some(30)), (31, None)]);
+            assert!(ledger.is_given_up(&chat(CH1)));
+            assert!(!ledger.is_given_up(&chat(CH2)));
+        },
+    );
+    for change in [cause(TK1, Some(K3)), cause(TK1, None)] {
+        assert_step(&home, &w, change, "the first cause", |ledger| {
+            let blame = &ledger.causes[TK1];
+            assert_eq!(
+                (blame.cause, &blame.node),
+                (Cause::Memory, &Some(node_id(K3)))
+            );
+        });
+    }
+}
+
+#[test]
+fn d4_t74_a_source_of_no_task_and_a_memory_that_did_not_help() {
+    let home = Home::bare("d4-no-task");
+    let w = home.open_no_git();
+    let of_none = source_of_no_task(K3, CH1, 12);
+    assert_step(&home, &w, of_none, "a source of no task", |ledger| {
+        let sources = &ledger.nodes[&node_id(K3)].sources;
+        assert_eq!((sources.len(), &sources[0].task), (1, &None));
+        assert_eq!((&sources[0].chat, sources[0].message), (&chat(CH1), 12));
+    });
+    // Two tasks count twice, and the same one again doesn't.
+    for (node, task, want) in [
+        (K3, TK1, vec![TK1]),
+        (K3, TK2, vec![TK1, TK2]),
+        (K3, TK1, vec![TK1, TK2]),
+        (P8, TK1, vec![TK1]),
+    ] {
+        assert_step(&home, &w, not_working(node, task), "notWorking", |ledger| {
+            let known = &ledger.nodes[&node_id(node)];
+            let want: BTreeSet<String> = want.iter().map(|task| (*task).to_owned()).collect();
+            assert_eq!(known.not_working, want, "{node} {task}");
+            assert_eq!((known.score, known.strikes.len()), (None, 0), "no more");
+        });
+    }
+}
+
+#[test]
+fn d4_t74_events_that_are_refused() {
+    let home = Home::begun("d4-refused");
+    let w = home.open();
+    let _ = w.read().expect("read");
+    let before = home.snap_home();
+    let under = |key: String, change: Change| {
+        let Change::Event { event, .. } = change else {
+            unreachable!("an event");
+        };
+        Change::Event { key, event }
+    };
+    let blame = |cause, node: Option<&str>| {
+        let blamed = Event::Cause {
+            task: TK1.to_owned(),
+            cause,
+            node: node.map(node_id),
+        };
+        event(format!("cause:{TK1}"), blamed)
+    };
+    let task = |task: &str| {
+        let blamed = Event::Cause {
+            task: task.to_owned(),
+            cause: Cause::Model,
+            node: None,
+        };
+        event(format!("cause:{TK1}"), blamed)
+    };
+    let failed = || part_failed(CH1, 11, Some(20), TODAY);
+    let rows = [
+        (
+            "another chat",
+            under(format!("partFailed:{CH2}:11:{TODAY}"), failed()),
+        ),
+        (
+            "another part",
+            under(format!("partFailed:{CH1}:12:{TODAY}"), failed()),
+        ),
+        (
+            "another day",
+            under(format!("partFailed:{CH1}:11:2026-12-24"), failed()),
+        ),
+        ("no day", under(format!("partFailed:{CH1}:11"), failed())),
+        (
+            "another part skipped",
+            under(format!("partSkipped:{CH1}:12"), part_skipped(CH1, 11, None)),
+        ),
+        (
+            "another task",
+            under(format!("cause:{TK2}"), cause(TK1, None)),
+        ),
+        (
+            "failed, `to` before `from`",
+            part_failed(CH1, 11, Some(10), TODAY),
+        ),
+        (
+            "skipped, `to` before `from`",
+            part_skipped(CH1, 11, Some(10)),
+        ),
+        ("the model and a memory", blame(Cause::Model, Some(K3))),
+        ("nobody and a memory", blame(Cause::Unclear, Some(K3))),
+        ("a memory without its id", blame(Cause::Memory, None)),
+        ("a task's form", task(&format!("{MARK} did it"))),
+        (
+            "not working, another task",
+            under(format!("notWorking:{K3}:{TK2}"), not_working(K3, TK1)),
+        ),
+        (
+            "not working, another memory",
+            under(format!("notWorking:{P8}:{TK1}"), not_working(K3, TK1)),
+        ),
+        ("not working, a task's form", not_working(K3, "TK1")),
+        ("a source, a task's form", source(K3, CH1, "TK1", 12)),
+    ];
+    for (what, bad) in rows {
+        let list = vec![watermark(CH1, 90), bad];
+        assert_invalid(what, w.change(By::User, |_| list), 2);
+        assert_eq!(home.snap_home(), before, "{what}");
+    }
+    // A part of one message is a part.
+    w.change(By::User, |_| vec![part_failed(CH1, 11, Some(11), TODAY)])
+        .expect("the control");
+}
+
+#[test]
+fn d4_t74_new_lines_that_no_ledger_may_hold() {
+    let failed = format!("partFailed:{CH1}:11:{TODAY}");
+    let skipped = format!("partSkipped:{CH1}:11");
+    let blamed = format!("cause:{TK1}");
+    let there = format!("notWorking:{K3}:{TK1}");
+    let said = format!("source:{K3}:{CH1}:12");
+    let good = failed_json("11", TO);
+    let rows = [
+        ("failed, no `to`", &failed, failed_json("11", "")),
+        (
+            "failed, an end before its start",
+            &failed,
+            failed_json("11", ",\"to\":10"),
+        ),
+        (
+            "failed, a start below zero",
+            &failed,
+            failed_json("-11", TO),
+        ),
+        (
+            "failed, a day's form",
+            &failed,
+            good.replace(TODAY, "2026-13-23"),
+        ),
+        (
+            "failed, a chat's form",
+            &failed,
+            good.replace(CH1, &CH1.to_uppercase()),
+        ),
+        ("failed, under another key", &skipped, good.clone()),
+        ("skipped, no `to`", &skipped, skipped_json("11", "")),
+        (
+            "skipped, an end before its start",
+            &skipped,
+            skipped_json("11", ",\"to\":10"),
+        ),
+        (
+            "skipped, with a day",
+            &skipped,
+            skipped_json("11", ",\"to\":20,\"day\":\"2026-12-23\""),
+        ),
+        ("a source, no `task`", &said, no_task_json("")),
+        (
+            "a source, a task's form",
+            &said,
+            no_task_json(",\"task\":\"none\""),
+        ),
+        (
+            "not working, no `task`",
+            &there,
+            not_working_json(&by_k3(), ""),
+        ),
+        (
+            "not working, a null task",
+            &there,
+            not_working_json(&by_k3(), ",\"task\":null"),
+        ),
+        (
+            "not working, no `node`",
+            &there,
+            not_working_json("", &in_tk1()),
+        ),
+        ("no node", &blamed, cause_json("model", "")),
+        ("an unknown cause", &blamed, cause_json("luck", NO_NODE)),
+        (
+            "a memory without its id",
+            &blamed,
+            cause_json("memory", NO_NODE),
+        ),
+        (
+            "the model and a memory",
+            &blamed,
+            cause_json("model", &by_k3()),
+        ),
+        (
+            "a node's form",
+            &blamed,
+            cause_json("memory", ",\"node\":\"K3M9Q2XA\""),
+        ),
+    ];
+    for (what, key, json) in rows {
+        assert_damaged_line(what, &with_second(&as_line(key, "svapna", &json)), 2);
+    }
+    for (key, json) in [
+        (&failed, good),
+        (&failed, failed_json("11", NO_END)),
+        (&skipped, skipped_json("11", NO_END)),
+        (&blamed, cause_json("memory", &by_k3())),
+        (&there, not_working_json(&by_k3(), &in_tk1())),
+        (&said, no_task_json(",\"task\":null")),
+    ] {
+        let home = Home::bare("d4-good-line");
+        home.write("ledger.jsonl", with_second(&as_line(key, "svapna", &json)));
+        home.open_no_git().read().expect(key);
+    }
 }

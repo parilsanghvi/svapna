@@ -12,6 +12,7 @@ use svapna_dream::reading::{
 };
 use svapna_dream::{Label, Origin, Question, Why};
 use svapna_memory::{NodeId, RedactionValues};
+use svapna_store::rfc3339_utc;
 
 use crate::h::log_lines;
 use crate::lab::{CH1, K3, P8, TK1, TK2, chat, node_id, time};
@@ -451,6 +452,11 @@ impl Case {
             for cited in &one.citations {
                 let want = oracle::origin_of(&self.script, cited);
                 assert_eq!(cited.origin, want, "{cited:?}");
+                assert!(oracle::is_in_its_span(&self.script, cited), "{cited:?}");
+                let mut before = self.chat.messages.iter();
+                let sent = before.rfind(|message| message.seq <= cited.message);
+                let sent = sent.and_then(|message| message.at);
+                assert_eq!(cited.sent, sent.map(rfc3339_utc), "{cited:?}");
             }
         }
         Ok(checked)

@@ -40,6 +40,14 @@ mod nodes;
 #[path = "../../../memory/tests/m1_write/own.rs"]
 mod own;
 
+#[expect(
+    dead_code,
+    clippy::type_complexity,
+    reason = "D2's target uses the rest, and allows it"
+)]
+#[path = "../../../dream/tests/d2/rec.rs"]
+mod rec;
+
 #[expect(dead_code, reason = "M3's target uses the rest")]
 #[path = "../m3_1/c.rs"]
 mod c;
@@ -54,7 +62,9 @@ mod consent;
 mod ends;
 mod facts;
 mod login;
+mod matches;
 mod now;
+mod reads;
 mod starts;
 mod steps_aside;
 mod wire;

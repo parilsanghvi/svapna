@@ -40,14 +40,61 @@ fn end_of(ended: &Ended) -> (&'static str, String) {
     }
 }
 
+/// Where a script is written, when there is more than one on a PC.
+#[derive(Debug, Clone, Copy)]
+pub struct Place {
+    pub project: &'static str,
+    /// The number of its first task, from 0.
+    pub first: usize,
+    /// How many seconds later than usual it was said.
+    pub late: u64,
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Self {
+            project: PA,
+            first: 0,
+            late: 0,
+        }
+    }
+}
+
+/// Stands in a raw record for the id of the task it is in.
+pub const THIS: &str = "this task";
+
 impl Script {
+    /// The agent says it is done, with a `finish_task` call.
+    pub fn done(self) -> Self {
+        self.raw(json!({ "type": "toolCall", "messageId": tk(8_001), "partIndex": 0, "callId": tk(8_002), "name": "finish_task", "args": { "summary": MARK } }))
+    }
+
+    /// The task's checks begin to run.
+    pub fn gate(self) -> Self {
+        self.raw(json!({ "type": "gateStarted", "taskId": THIS, "run": 1, "startedAt": STARTED }))
+    }
+
     /// Writes the turns to a new chat of PA.
     pub fn write(&self, pc: &Pc) -> ChatId {
-        let chat = pc.chat(PA);
+        self.write_at(pc, Place::default())
+    }
+
+    pub fn write_at(&self, pc: &Pc, place: Place) -> ChatId {
+        let chat = pc.chat(place.project);
+        self.go_on(pc, &chat, 0, place);
+        chat
+    }
+
+    /// Writes the turns after `known` to a chat that holds those up to it.
+    pub fn go_on(&self, pc: &Pc, chat: &ChatId, known: u64, place: Place) {
         let mut opened = 0;
         for (seq, task, turn) in self.walk() {
-            let now = rfc3339_utc(at(seq));
-            let id = task.map_or_default(task_id);
+            if seq <= known {
+                opened = task.map_or(opened, |task| task + 1);
+                continue;
+            }
+            let now = rfc3339_utc(at(seq + place.late));
+            let id = task.map_or_default(|task| task_id(place.first + task));
             let seen = task.and_then(|task| self.seen.get(&task)).copied();
             let record = match turn {
                 Turn::User(spans) => {
@@ -61,19 +108,24 @@ impl Script {
                     json!({ "type": "taskState", "taskId": id, "state": "stopped", "reason": "repeatedToolFailure" })
                 }
                 Turn::Close(_) => json!({ "type": "taskFinished", "taskId": id }),
-                Turn::Raw(record) => record.clone(),
+                Turn::Raw(record) => {
+                    let mut record = record.clone();
+                    if record["taskId"] == THIS {
+                        record["taskId"] = json!(id);
+                    }
+                    record
+                }
             };
-            assert_eq!(pc.append(&chat, &now, record), seq, "one record a turn");
+            assert_eq!(pc.append(chat, &now, record), seq, "one record a turn");
             if task.is_some_and(|task| task == opened) {
                 opened += 1;
                 let start = shown(seen.unwrap_or_default());
-                pc.record(&chat, json!({ "taskId": id, "startedAt": now, "requestSeq": seq, "systemPromptVersion": 4, "model": "a-model", "memory": start }));
+                pc.record(chat, json!({ "taskId": id, "startedAt": now, "requestSeq": seq, "systemPromptVersion": 4, "model": "a-model", "memory": start }));
             }
             if let Turn::Close(ended) = turn {
-                close(pc, &chat, &id, &now, seq, ended, seen.unwrap_or_default());
+                close(pc, chat, &id, &now, seq, ended, seen.unwrap_or_default());
             }
         }
-        chat
     }
 
     /// The chat as the code under test reads it, with D2's labels and tonight's look into git.

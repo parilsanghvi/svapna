@@ -573,6 +573,9 @@ fn sound(rng: &mut Rng, at: usize) -> (usize, usize) {
                     _ => None,
                 };
                 assert_eq!(cited.question, want, "{at}: {given}");
+                if let Turn::User(spans) = all.expect("a record").2 {
+                    assert_eq!(spans[cited.span].1, source.text, "{at}: {given}");
+                }
             }
         }
         let by = |origin: Origin| good.iter().any(|(_, own)| *own == origin);

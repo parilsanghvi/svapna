@@ -473,6 +473,7 @@ pub async fn try_ask(caller: &mut Caller<'_>, q: &Q) -> Result<Asked, DreamError
         messages: &messages,
         thinking: Some("medium"),
         output_limit: q.limit,
+        schema: None,
     };
     caller.ask(&ask, &keep).await
 }
