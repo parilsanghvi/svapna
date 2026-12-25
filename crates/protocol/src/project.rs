@@ -211,6 +211,16 @@ pub enum InvalidParamsReason {
     SectionsNotOpened,
     /// `review.diff`: the path is not one the card's change lists (O6 P4).
     UnknownPath,
+    /// `chat.moveBranch`: a task is open (catch-up M2).
+    TaskOpen,
+    /// `chat.moveBranch`: the folder failed P2.2 N1's checks; `message` says which.
+    CheckoutNotReady,
+    /// `chat.moveBranch`: the folder is on a third branch by now, see [`crate::BranchChangedData`].
+    BranchChanged,
+    /// `chat.send` and `chat.queue`: a Stop ended the wait before the task opened, so nothing was stored (catch-up R2).
+    Stopped,
+    /// `chat.send` and `chat.queue`: taking in the folder's changes could not be finished; nothing was stored, and the next message tries again (catch-up R2).
+    CatchUpFailed,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).

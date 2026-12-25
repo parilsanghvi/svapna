@@ -703,6 +703,33 @@ pub fn clicked(
     Ok(Clicked::Card(union.into_card(mode)))
 }
 
+/// B6 and M3 of the catch-up: what held work leads to without a press. A task closed with Close task keeps everything waiting unless its card was answered, and risky paths go only when a card showed them. Blocking.
+/// # Errors
+/// As for `bring_back`; nothing may be written then.
+pub fn held_again(
+    services: &ReviewServices,
+    store: &Store,
+    chat: &ChatId,
+    mode: ChatMode,
+) -> Result<Clicked, BringError> {
+    let waiting = Waiting::read(services, store, chat)?;
+    let book = ReviewBook::read(store, chat)?;
+    let needs_press = waiting
+        .list
+        .iter()
+        .any(|f| f.closed_as != TaskClosedAs::Done && book.covered(&f.task_id).is_none());
+    if needs_press {
+        return Ok(Clicked::Nothing);
+    }
+    Ok(match clicked(services, store, chat, mode)? {
+        Clicked::Bring => Clicked::Answered {
+            task_ids: waiting.list.iter().map(|f| f.task_id.clone()).collect(),
+            consented_risky_paths: Vec::new(),
+        },
+        other => other,
+    })
+}
+
 /// A3a, before a Bring back on `card` is stored: `None` when it showed every path that is risky now, else the card that replaces it. Blocking.
 /// # Errors
 /// As for `bring_back`; nothing may be stored then.

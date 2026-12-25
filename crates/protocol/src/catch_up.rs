@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::chat::TaskBringBackResult;
+use crate::project::InvalidParamsReason;
 use crate::workspace::CopySkipReason;
 
 /// Where a folder or a chat is: on a branch, or at a commit on none (B1, B2).
@@ -80,4 +82,42 @@ pub struct ChatMove {
     pub from: BranchAt,
     /// Where it is.
     pub to: BranchAt,
+}
+
+/// Params of `chat.moveBranch`: the place the button named (M1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatMoveBranchParams {
+    /// The chat.
+    pub chat_id: String,
+    /// The branch; null for a folder on no branch.
+    #[serde(default)]
+    pub branch: Option<String>,
+    /// The commit, which counts only when `branch` is null.
+    #[serde(default)]
+    pub head_commit: Option<String>,
+}
+
+/// Result of `chat.moveBranch` (M2, M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChatMoveBranchResult {
+    /// Whether the chat moved; false when the folder is back on its branch.
+    pub moved: bool,
+    /// What became of finished work that waited; absent when nothing was brought in or held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bring_back: Option<TaskBringBackResult>,
+}
+
+/// The `data` of a -32602 `branchChanged` answer (M2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BranchChangedData {
+    /// Always `branchChanged`.
+    pub reason: InvalidParamsReason,
+    /// Where the folder is now.
+    pub folder_branch: BranchAt,
 }

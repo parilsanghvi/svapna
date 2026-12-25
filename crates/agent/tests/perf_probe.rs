@@ -281,7 +281,9 @@ fn probe_d_look_at_the_folder() {
 #[test]
 #[ignore = "perf probe: run on demand with --ignored --nocapture"]
 fn probe_e_catch_up() {
-    let only = std::env::var("PROBE_FILES").ok().and_then(|n| n.parse().ok());
+    let only = std::env::var("PROBE_FILES")
+        .ok()
+        .and_then(|n| n.parse().ok());
     for files in only.map_or_else(|| vec![200, 2_000, 20_000], |n| vec![n]) {
         let lab = repo(&format!("probe-e-{files}"), files);
         let chat = lab.chat();
