@@ -233,6 +233,9 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | e | done, the folder is back on `main` when the press arrives | no `chatMoved`, BROUGHT on `main` |
 | f | nothing waits, the folder is back on `main` | nothing stored, no error |
 | g | a, and the folder changes to Y after `chatMoved` | the chat is on X, HELD-B([T1], Y) |
+| h | a, and the bring-back fails | `moved: true` and no `bringBack`, no error; the chat is on X, T1 still waits, and Bring back now works once the cause is gone |
+| i | h, because PC turns out to be damaged | the same answer; the app is told that the copy is damaged |
+| j | e, and the bring-back fails | an error, no `chatMoved`; T1 still waits |
 
 **T-CU-19 The first look after a move** [A], a and b also [D] (M4, K1, L11)
 - Rows: a. X has changes: `caughtUp.moved`, the sentence in the note. b. nothing differs: no `caughtUp`, one note of kind `caughtUp` with only that sentence, no event, and no second one at the next task. c. two moves with no catch-up between: one sentence, from the first branch to the last. d. moved to X and back again: no sentence, no `moved` **(Q15)**. e. X differs in 20,001 files: `tooMuch`, and the chat stays on X. f. waiting work after the move: `waiting`; the sentence comes with the first catch-up after it.
@@ -396,6 +399,22 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 **T-CU-37 The commit runs nothing and starts at svapna's own record** [A] PM (T3, P2.2 G3 to G9)
 - Setup: before OPEN, PC holds what an agent could leave. Rows: a. a hook, an `fsmonitor` command, a filter driver with a `.gitattributes` naming it. b. a nested repo at a taken path. c. files staged in PC's own index. d. commits of its own on the branch; `HEAD` on another branch. e. the user has signing on and hooks set globally. f. `.git` in PC replaced by a junction. g. a stale `refs/svapna/caught-up` pointing at the agent's commit.
 - Expected: a to e, g: TAKEN on the recorded start, never on the agent's commit; no planted program ran; the author is as for a task commit; not signed. f: no call is made there, the copy is `damaged`, NOWRITE in CO.
+
+**T-CU-73 Storing the files** [A] PM (L5, T2, T3, R2)
+- Judged by the result only: each blob of the commit holds the bytes in the table, which is what git in the folder makes of that path; PC's file holds what git writes for that blob there (FORM); TAKEN.
+
+| Row | Files | Settings |
+| --- | --- | --- |
+| a | new and changed: an empty file; bytes with NUL; content that reads like git's own stream ("blob", "mark :1", "data 5", "done"), with and without a last newline; 3 MB of lines; 3 MB of bytes that don't compress; two and more with the same content | `autocrlf` false |
+| b | 140 files at once, two with the same content; then 60 | the same |
+| c | CRLF, LF, mixed, CRLF with a NUL, a lone CR beside CRLF; each new and changed | `autocrlf` true, input, and set nowhere |
+| d | the same contents under `text`, `text eol=crlf`, `text eol=lf`, `text=auto` and `-text`; and with a `.gitattributes` that comes in with the same take | `autocrlf` false and true |
+| e | `ident`; `working-tree-encoding=UTF-16LE`; both beside plain files | the same |
+| f | files of a, c and e whose blob the folder's own git has already: staged, committed, and packed | `autocrlf` true |
+| g | the call that stores them fails, by itself and by git's own error; a Stop before, between and after the reads; a Stop while git writes | `autocrlf` false |
+
+- Expected in a to f: svapna's temp folder is empty afterwards. g: SKIP(`failed`), or nothing for a Stop; PC is as before, its `.git` holds no half-written pack and no crash report of git's; the temp folder is empty; TAKEN at the next task.
+- A known limit: PC gets each file as git in the folder would check it out. With `autocrlf` true a new file with LF endings arrives with CRLF, and one with mixed endings with CRLF throughout. The blob is the same, so it is never a change.
 
 **T-CU-38 The ignore rules follow** [A] (T5)
 - Rows: the user a. adds a line to `.git/info/exclude`. b. changes the global excludes. c. moves the global excludes to another file. d. a, with nothing else changed. e. a, with waiting work. f. a, but the look ends in `locked` or on X.
@@ -746,6 +765,8 @@ For the library part. Each is put in once, the named case must fail, then it is 
 | A secret is hashed before it is left out | 26 |
 | A file that is ignored now is read before it is taken out | 27 |
 | A file or folder that can't be read counts as deleted | 27 i |
+| A file's LF version is never stored | 73 |
+| A blob that isn't the one compared, by a rule svapna can't follow itself, counts as fine | 73 |
 | Copied items not left out | 28 |
 | Files opened by path instead of through held folders | 36 |
 | The commit isn't compared with the hash of the look | 31 e |
@@ -841,15 +862,15 @@ Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came wit
 | L11 | 19, 33 |
 | L12 | 34 |
 | T1 | 35 |
-| T2 | 36, 40 |
-| T3 | 31, 37 |
+| T2 | 36, 40, 73 |
+| T3 | 31, 37, 73 |
 | T4 | 35 |
 | T5 | 38 |
 | T6 | 35, 39 |
 | T7 | 40 |
 | T8 | 41 |
 | R1 | 42, 44 |
-| R2 | 03, 43 |
+| R2 | 03, 43, 73 |
 | R3 | 44 to 46, 69; the bring-back's repair 70 |
 | K1 | 47, 19 |
 | K2 | 48, 49, 68 |
