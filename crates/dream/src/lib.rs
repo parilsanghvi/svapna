@@ -17,6 +17,8 @@ mod pending;
 mod prefs;
 mod recover;
 mod run;
+mod runner;
+mod schedule;
 mod state;
 mod text;
 mod writer;
@@ -53,6 +55,11 @@ pub use pending::{
 };
 pub use recover::{Recovery, Wait};
 pub use run::{Run, Trace};
+pub use runner::{Ending, Step as DreamStep, StepResult, Steps, Watch, work};
+pub use schedule::{
+    Due, Facts as DreamFacts, Failures, MemoryIs, NowAnswer, Way, Why as WaitingFor, answer_now,
+    due, go_on, is_too_old, stay_awake, timer,
+};
 pub use state::{
     Bench, Days, Fresh, Labelled, LedgerState, NodeState, SeenTask, Source, State, Strike,
 };

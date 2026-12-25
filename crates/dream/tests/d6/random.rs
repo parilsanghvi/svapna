@@ -16,21 +16,21 @@ const DAY_LONG: Duration = Duration::from_hours(24);
 
 /// A xorshift generator with a fixed seed.
 #[derive(Clone)]
-struct Draw(u64);
+pub struct Draw(pub u64);
 
 impl Draw {
-    fn below(&mut self, limit: u64) -> u64 {
+    pub fn below(&mut self, limit: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         self.0 % limit
     }
 
-    fn one_in(&mut self, times: u64) -> bool {
+    pub fn one_in(&mut self, times: u64) -> bool {
         self.below(times) == 0
     }
 
-    fn of<T: Copy>(&mut self, all: &[T]) -> T {
+    pub fn of<T: Copy>(&mut self, all: &[T]) -> T {
         let count = u64::try_from(all.len()).expect("small");
         all[usize::try_from(self.below(count)).expect("small")]
     }

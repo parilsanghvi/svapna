@@ -3,10 +3,11 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_store::{ChatId, RunId, rfc3339_utc};
+use svapna_store::{ChatId, RunId, parse_rfc3339, rfc3339_utc};
 
 use crate::DreamState;
 use crate::change::is_key;
@@ -63,6 +64,7 @@ type Answers = HashMap<String, Map<String, Value>>;
 pub struct Run {
     pub(crate) permit: Permit,
     pub(crate) id: RunId,
+    started_at: SystemTime,
     resumed: bool,
     answers: Mutex<HashMap<Trace, Answers>>,
 }
@@ -73,7 +75,7 @@ impl DreamState {
     /// `Busy` while another caller has the run, `Unapplied`, `Memory` unless memory is `ok`, `Unavailable` or `Io`.
     pub fn begin(&self, trigger: Trigger) -> Result<Run, DreamError> {
         let permit = Permit::take(&self.shared)?;
-        let (id, resumed) = self.shared.call("begin", |desk| {
+        let (id, started_at, resumed) = self.shared.call("begin", |desk| {
             desk.settled()?;
             desk.memory_ok()?;
             let held = desk.held()?;
@@ -87,12 +89,17 @@ impl DreamState {
                 Some(id) => id,
                 None => desk.make_run(trigger)?,
             };
+            let meta = desk.held()?.runs.get(&id);
+            let meta = meta.and_then(|folder| folder.meta.as_ref());
+            let started_at = meta.and_then(|meta| parse_rfc3339(&meta.started_at));
+            let started_at = started_at.unwrap_or_else(|| desk.time());
             tracing::info!(run = %id, resumed, "a dream run began");
-            Ok((id, resumed))
+            Ok((id, started_at, resumed))
         })?;
         Ok(Run {
             permit,
             id,
+            started_at,
             resumed,
             answers: Mutex::default(),
         })
@@ -202,6 +209,12 @@ impl Run {
     #[must_use]
     pub fn id(&self) -> &RunId {
         &self.id
+    }
+
+    /// When it began (D6 S5).
+    #[must_use]
+    pub fn started_at(&self) -> SystemTime {
+        self.started_at
     }
 
     /// Whether it began earlier, so that some of its answers may be stored already (R1).

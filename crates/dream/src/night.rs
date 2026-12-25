@@ -1,7 +1,7 @@
 //! What one night has spent, and what old runs may forget (D1 R5, SF4, I).
 
 use std::collections::BTreeMap;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use svapna_memory::Date;
@@ -19,7 +19,12 @@ use crate::run::{Trace, read_answers};
 const TRACE_DAYS: i32 = 90;
 
 /// The local hour a night begins at (D6 S1).
-const NIGHT_BEGINS: u64 = 22;
+pub(crate) const NIGHT_BEGINS: u64 = 22;
+
+/// The local hour from which a dream may work by day, and a note is shown (D6 S8, D10a NO7).
+pub(crate) const DAY_BEGINS: u64 = 5;
+
+const HOUR: u64 = 3600;
 
 /// What a night has used of its budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,12 +56,50 @@ pub(crate) const SPEND: &str = "spend:";
 /// The local day on which the night of `at` began: a night lasts from 22:00 to 22:00 (D6 S1).
 #[must_use]
 pub fn night_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
-    let offset = clock.local_offset_seconds(at);
-    let shift = Duration::from_secs(offset.unsigned_abs().into());
-    let local = if offset < 0 { at - shift } else { at + shift };
-    let mut day = rfc3339_utc(local - Duration::from_secs(NIGHT_BEGINS * 3600));
+    let mut day = rfc3339_utc(local(clock, at) - Duration::from_secs(NIGHT_BEGINS * HOUR));
     day.truncate(10);
     Date::parse(&day)
+}
+
+/// `at` moved by the zone's offset, so that its UTC reading is the local one.
+fn local(clock: &dyn Clock, at: SystemTime) -> SystemTime {
+    let offset = clock.local_offset_seconds(at);
+    let shift = Duration::from_secs(offset.unsigned_abs().into());
+    if offset < 0 { at - shift } else { at + shift }
+}
+
+/// How long after local midnight `at` is.
+fn since_midnight(clock: &dyn Clock, at: SystemTime) -> Duration {
+    let local = local(clock, at).duration_since(UNIX_EPOCH);
+    let local = local.unwrap_or_default();
+    Duration::new(local.as_secs() % (24 * HOUR), local.subsec_nanos())
+}
+
+/// Whether `at` lies between 05:00 and 22:00 local time (D6 S8).
+pub(crate) fn is_day(clock: &dyn Clock, at: SystemTime) -> bool {
+    let hour = since_midnight(clock, at).as_secs() / HOUR;
+    (DAY_BEGINS..NIGHT_BEGINS).contains(&hour)
+}
+
+/// The next time after `from` at which the local clock shows `hour`, also across a change of the offset.
+pub(crate) fn next_local(clock: &dyn Clock, from: SystemTime, hour: u64) -> SystemTime {
+    let (now, wanted) = (
+        since_midnight(clock, from),
+        Duration::from_secs(hour * HOUR),
+    );
+    let day = Duration::from_secs(24 * HOUR);
+    let ahead = if wanted > now { wanted } else { wanted + day };
+    let near = from + ahead.saturating_sub(now);
+    let (before, after) = (
+        i64::from(clock.local_offset_seconds(from)),
+        i64::from(clock.local_offset_seconds(near)),
+    );
+    let moved = Duration::from_secs(before.abs_diff(after));
+    if after > before {
+        near - moved
+    } else {
+        near + moved
+    }
 }
 
 /// A calendar day's number in one unbroken count.

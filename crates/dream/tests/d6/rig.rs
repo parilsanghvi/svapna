@@ -323,13 +323,18 @@ impl Rig {
         self.state = Arc::new(state);
     }
 
+    /// What the pause check says now.
+    pub fn checks_say(&self) -> Result<(), Pause> {
+        self.checks.check(DREAM)
+    }
+
     /// The open run, or a new one.
     pub fn begin(&self) -> Run {
         self.state.begin(Trigger::Schedule).expect("begin")
     }
 
-    pub fn caller<'a>(&self, run: &'a Run) -> Caller<'a> {
-        let parts = Parts {
+    pub fn parts(&self) -> Parts {
+        Parts {
             state: Arc::clone(&self.state),
             store: Arc::clone(&self.store),
             provider: self.provider.clone(),
@@ -338,8 +343,11 @@ impl Rig {
             jitter: Arc::clone(&self.jitter),
             pause: self.checks.clone(),
             standing: Arc::clone(&self.standing),
-        };
-        Caller::new(parts, run, self.models.clone(), self.cap)
+        }
+    }
+
+    pub fn caller<'a>(&self, run: &'a Run) -> Caller<'a> {
+        Caller::new(self.parts(), run, self.models.clone(), self.cap)
     }
 
     /// SPENT.

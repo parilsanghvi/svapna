@@ -87,7 +87,7 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 ## `/dream now` (N)
 
 - **N1** `dream.now {}` starts a run at once. It skips the hour, the idle time and the battery rule. It keeps consent, memory's state and the cap.
-- **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends. The wish doesn't survive a restart: the open run then follows S2 and S3.
+- **N2** A run working for `/dream now` pauses only for a task or for memory, and goes on as soon as that ends. The wish doesn't survive a restart: the open run then follows S2 and S3. Nor does it survive an error: the run that failed follows S7, or a new `/dream now`.
 - **N3** It carries on a paused run if there is one. It answers `{ started: true }`, or one of: `notAnswered` (the app then shows the consent card), `off`, `alreadyRunning` (only when one is working; it then goes on as a `/dream now` run and doesn't pause for the user's input), `providerNotAgreed` (D10a CO5), `purgeWaiting` (D10a CD4), `memoryHeld`, `memoryUnavailable`, `capUsed`, `dreamStateUnavailable`. The first that fits counts. `capUsed` is given once tonight's model steps ended for the budget, when nothing is left, and always with a cap of 0. While a task runs it answers `started`, and waits.
 - **N4** It doesn't use up the night's automatic run.
 - **N5** `dream.status {}` answers `idle`, `waiting { why }`, `running { step }` or `paused { why }` (`input`, `task`, `battery`, `memory`, `retry`, `off`, `provider`, `purge`; with `retry` also `next`, the time of the next try), with the tokens used tonight and the cap. Changes are sent to every window. The screens are D10b's.
@@ -121,8 +121,8 @@ D6 builds the frame. The steps inside it (reading, debating, scoring, building) 
 
 ## Interfaces (I)
 
-- Pure, in `svapna-dream`: `due(facts) -> start | wait { until, why } | no { why }`, `Budget` (`reserve`, `settle`, `left(phase)`), `night_of(time)`.
-- `Steps`: one trait with a method for each step of dreams.md section 4, filled by D2, D4, D5, D7 and D10a. The runner in `svapna-dream` calls them in order, and gives each the budget and the pause check.
+- Pure, in `svapna-dream`: `due(facts) -> start { way } | wait { until, why } | done { until } | off`, `timer(facts)`, `go_on(facts, way) -> way | pause`, `stay_awake(facts, working)`, the answer of `/dream now`, `Budget` (`reserve`, `settle`, `left(phase)`), `night_of(time)`.
+- `Steps`: one trait with a method for each step of dreams.md section 4, filled by D2, D4, D5, D7 and D10a. Steps 7 to 9 are one method, since D1 makes them happen as one (C4). The runner in `svapna-dream` calls them in order, and gives each the budget and the pause check.
 - `Caller`: makes one budgeted call. Tests give scripted answers.
 - The timer, the facts and the wiring live in `svapna-daemon`.
 - **Diagnostics.** One line for each start, pause, resume and end of a run with the reason, and one per call with role, tier, tokens and time. Never any text from a prompt or an answer.
