@@ -814,7 +814,7 @@ PR2 brings `start_fresh`. T-D1-80 to T-D1-83 also need D3, D6, D7, D9, D10a or D
 
 **T-D1-68 Dependencies and callers**
 - Verifies: Y3, C10, "What this package delivers", must not 1.
-- [S] `cargo metadata`: `svapna-dream` depends on `svapna-memory`, `svapna-store` and `svapna-winsys`, and never, directly or through another crate, on `svapna-agent` or a provider. No shipped crate depends on it yet. Outside `svapna-dream` and tests, no source builds a path under `dreams` or calls `write_run`, `at_live` or `find_run`; inside it, memory is changed through `write_run` only. `deny.toml` covers the crate.
+- [S] `cargo metadata`: `svapna-dream` depends on `svapna-memory`, `svapna-store`, `svapna-winsys` and, from D6 on, `svapna-provider` (it asks the paid questions itself), and never, directly or through another crate, on `svapna-agent` or `svapna-judge`. No shipped crate depends on it yet. Outside `svapna-dream` and tests, no source builds a path under `dreams` or calls `write_run`, `at_live` or `find_run`; inside it, memory is changed through `write_run` only. `deny.toml` covers the crate.
 - Runs: [S].
 
 **T-D1-69 `status()` and `read()` through a day**

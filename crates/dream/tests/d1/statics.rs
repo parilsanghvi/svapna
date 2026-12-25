@@ -57,7 +57,13 @@ fn t68_dependencies() {
         .filter(|name| ours(name))
         .map(String::as_str)
         .collect();
-    let want = [US, "svapna-memory", "svapna-store", "svapna-winsys"];
+    let want = [
+        US,
+        "svapna-memory",
+        "svapna-provider",
+        "svapna-store",
+        "svapna-winsys",
+    ];
     assert_eq!(direct, BTreeSet::from(want));
     let (mut seen, mut next) = (BTreeSet::new(), vec![US.to_owned()]);
     while let Some(name) = next.pop() {
@@ -65,13 +71,7 @@ fn t68_dependencies() {
             next.extend(all[&name].clone());
         }
     }
-    for never in [
-        "svapna-agent",
-        "svapna-provider",
-        "svapna-judge",
-        "reqwest",
-        "hyper",
-    ] {
+    for never in ["svapna-agent", "svapna-judge"] {
         assert!(!seen.contains(never), "{never}: {seen:?}");
     }
     // Its tests turn its own `test-support` on, so the lock file has it under itself.

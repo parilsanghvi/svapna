@@ -40,6 +40,7 @@ async fn sent(messages: Vec<Message>, system: &str, tools: Vec<ToolDeclaration>)
             deadline: None,
             thinking_level: None,
             no_tool_calls: false,
+            options: svapna_provider::CallOptions::default(),
         })
         .await;
     body_json(&h.requests()[0])
@@ -116,6 +117,7 @@ async fn o3_t29_no_tool_calls() {
                 deadline: None,
                 thinking_level: None,
                 no_tool_calls,
+                options: svapna_provider::CallOptions::default(),
             })
             .await;
         bodies.push(body_json(&h.requests()[0]).to_string());

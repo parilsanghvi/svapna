@@ -23,7 +23,7 @@ use self::errors::{Classified, RetryClass};
 use self::response::{Assembler, ChunkResult, Ending};
 use self::retry::{Next, give_up};
 use self::timing::CallTiming;
-use crate::call::{Call, EventStream, Provider, UsageHandle};
+use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::{Clock, Jitter, RandomJitter, TokioClock};
 use crate::decide::{Decide, DecideRequest};
 use crate::keychain::{KeyEntry, KeyStore};
@@ -31,7 +31,7 @@ use crate::sse::SseReader;
 use crate::transport::{HttpRequest, ReqwestTransport, ResponseBody, Transport, TransportError};
 use crate::types::{
     AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, ModelCapabilities,
-    ProviderError, TooLargeLimit,
+    ProviderError, RetryPolicy, Tier, TooLargeLimit,
 };
 
 /// Time from sending a request to its first body byte (G7, V15).
@@ -141,6 +141,27 @@ impl GeminiProvider {
         Self::new(parts)
     }
 
+    fn driver(
+        &self,
+        request: CallRequest,
+        tx: mpsc::UnboundedSender<Event>,
+        usage: UsageHandle,
+    ) -> CallDriver {
+        let timing = CallTiming::new(
+            Arc::clone(&self.inner.clock),
+            usage.clone(),
+            request.model.clone(),
+        );
+        CallDriver {
+            parts: Arc::clone(&self.inner),
+            request,
+            tx,
+            usage,
+            stream_status: 0,
+            timing,
+        }
+    }
+
     /// The key store this provider reads from.
     #[must_use]
     pub fn key_store(&self) -> &Arc<dyn KeyStore> {
@@ -176,19 +197,7 @@ impl Provider for GeminiProvider {
     fn call(&self, request: CallRequest) -> Call {
         let usage = UsageHandle::new();
         let (tx, rx) = mpsc::unbounded_channel();
-        let timing = CallTiming::new(
-            Arc::clone(&self.inner.clock),
-            usage.clone(),
-            request.model.clone(),
-        );
-        let driver = CallDriver {
-            parts: Arc::clone(&self.inner),
-            request,
-            tx,
-            usage: usage.clone(),
-            stream_status: 0,
-            timing,
-        };
+        let driver = self.driver(request, tx, usage.clone());
         Call {
             events: EventStream::new(rx, Box::pin(driver.run())),
             usage,
@@ -197,6 +206,12 @@ impl Provider for GeminiProvider {
 
     fn decide(&self, request: DecideRequest) -> Decide {
         decision::start(Arc::clone(&self.inner), request)
+    }
+
+    fn count(&self, request: CallRequest) -> Counted {
+        let (tx, _) = mpsc::unbounded_channel();
+        let driver = self.driver(request, tx, UsageHandle::new());
+        Box::pin(async move { driver.count().await })
     }
 }
 
@@ -287,6 +302,7 @@ const fn failure(
         error_kind,
         gemini_status: None,
         gemini_message: None,
+        retry_after_ms: None,
     }
 }
 
@@ -339,31 +355,54 @@ impl CallDriver {
         read_key(&self.parts)
     }
 
+    /// What is checked before anything is sent: the model's capabilities and the request's body.
+    fn prepare(&self) -> Result<(ModelCapabilities, Value, Vec<u8>), ProviderError> {
+        let invalid = |message: &str| ProviderError::InvalidRequest {
+            message: message.to_owned(),
+        };
+        let name = &self.request.model;
+        if !model::is_valid_model_name(name) {
+            return Err(invalid("invalid model name"));
+        }
+        let caps = capabilities_of(&self.parts, name);
+        if !self.request.tools.is_empty() && !caps.tools {
+            return Err(invalid("the model does not support tools"));
+        }
+        self.read_key()?;
+        let body_value = request::request_body(&self.request);
+        let body = serde_json::to_vec(&body_value)
+            .map_err(|_| invalid("the request could not be encoded"))?;
+        Ok((caps, body_value, body))
+    }
+
+    /// The request's input, counted or else estimated (D6 B2).
+    async fn count(self) -> Result<u64, ProviderError> {
+        let (caps, body_value, body) = self.prepare()?;
+        let input = match self.count_tokens(&self.request.model, &body_value).await {
+            Ok(count) => count,
+            Err(CountFailure::End(e)) => return Err(e),
+            Err(CountFailure::Failed) => estimate_tokens(body.len()),
+        };
+        match caps.input_tpm {
+            Some(max) if input > max => Err(ProviderError::RequestTooLarge {
+                limit: TooLargeLimit::AccountTokensPerMinute,
+                input_tokens: input,
+                max,
+            }),
+            _ => Ok(input),
+        }
+    }
+
     async fn execute(&mut self) -> Ending {
         let name = self.request.model.clone();
-        if !model::is_valid_model_name(&name) {
-            return Ending::Error(ProviderError::InvalidRequest {
-                message: "invalid model name".to_owned(),
-            });
-        }
-        let caps = capabilities_of(&self.parts, &name);
-        if !self.request.tools.is_empty() && !caps.tools {
-            return Ending::Error(ProviderError::InvalidRequest {
-                message: "the model does not support tools".to_owned(),
-            });
-        }
-        if let Err(e) = self.read_key() {
-            return Ending::Error(e);
-        }
-        let body_value = request::request_body(&self.request);
-        let Ok(body) = serde_json::to_vec(&body_value) else {
-            return Ending::Error(ProviderError::InvalidRequest {
-                message: "the request could not be encoded".to_owned(),
-            });
+        let (caps, body_value, body) = match self.prepare() {
+            Ok(ready) => ready,
+            Err(e) => return Ending::Error(e),
         };
         let estimate = estimate_tokens(body.len());
-        let mut counted = None;
-        if let Some(tpm) = caps.input_tpm
+        let mut counted = self.request.options.counted_input;
+        if counted.is_none()
+            && let Some(tpm) = caps.input_tpm
             && needs_count(estimate, tpm)
         {
             match self.count_tokens(&name, &body_value).await {
@@ -434,7 +473,16 @@ impl CallDriver {
                 self.parts.jitter.as_ref(),
             );
             let (wait, reason) = match step {
-                Next::GiveUp(e) => return Ending::Error(e),
+                Next::GiveUp(e) => {
+                    if self.request.retry == RetryPolicy::None && class == RetryClass::Transient {
+                        self.usage.update(|u| {
+                            if let Some(last) = u.failures.last_mut() {
+                                last.retry_after_ms = delay.and_then(whole_millis);
+                            }
+                        });
+                    }
+                    return Ending::Error(e);
+                }
                 Next::Wait(wait, reason) => (wait, reason),
             };
             let wait_ms = seconds_to_millis(wait);
@@ -487,6 +535,9 @@ impl CallDriver {
         };
         match classified {
             Classified::Final(e) => Attempted::Ended(Ending::Error(e)),
+            Classified::Retry { class, .. } if self.refused_for_load(class) => {
+                Attempted::Ended(Ending::Error(ProviderError::Overloaded))
+            }
             Classified::InputTokenLimit {
                 limit,
                 server_delay,
@@ -505,9 +556,21 @@ impl CallDriver {
         }
     }
 
+    /// Whether the attempt that just failed as `class` was turned away because flex is full: a 503, or a 429 that names no quota (D6 C4).
+    fn refused_for_load(&self, class: RetryClass) -> bool {
+        let status = || self.usage.get().failures.last()?.http_status;
+        self.request.options.tier == Tier::Flex
+            && match class {
+                RetryClass::Unclear => true,
+                RetryClass::PerMinute => false,
+                RetryClass::Transient => status() == Some(503),
+            }
+    }
+
     /// Sends one request and waits for its first body byte (2xx) or whole error body (G7, V9, V15).
     async fn send_once(&mut self, request: HttpRequest, key: &Secret, attempt: u32) -> Sent {
-        let deadline = self.clock().now() + FIRST_BYTE_TIMEOUT;
+        let limit = self.request.options.first_byte;
+        let deadline = self.clock().now() + limit.unwrap_or(FIRST_BYTE_TIMEOUT);
         let remaining = |clock: &dyn Clock| deadline.saturating_sub(clock.now());
         let send = self.parts.transport.send(request);
         let response = match within(self.clock(), remaining(self.clock()), send).await {
@@ -570,6 +633,7 @@ impl CallDriver {
                         error_kind: None,
                         gemini_status,
                         gemini_message,
+                        retry_after_ms: None,
                     },
                 )
             }
@@ -752,6 +816,7 @@ impl CallDriver {
                 error_kind: Some(AttemptErrorKind::StreamError),
                 gemini_status,
                 gemini_message,
+                retry_after_ms: None,
             });
             errors::classify_stream_error(error, key)
         };
@@ -787,6 +852,7 @@ impl CallDriver {
         let cached = assembler.usage().cached_input_tokens();
         let version = assembler.model_version().map(str::to_owned);
         let complete = assembler.ending().is_some();
+        let tier = assembler.usage().service_tier();
         self.usage.update(|u| {
             u.input_tokens = input;
             u.output_tokens = output;
@@ -796,6 +862,7 @@ impl CallDriver {
                 u.model_version = version;
             }
             u.complete = complete;
+            u.service_tier = tier;
         });
     }
 }
@@ -844,6 +911,12 @@ fn too_large(input_tokens: u64, max: u64) -> Ending {
         input_tokens,
         max,
     })
+}
+
+/// The server's delay in milliseconds, however long it is.
+fn whole_millis(seconds: f64) -> Option<u64> {
+    let wait = Duration::try_from_secs_f64(seconds).ok()?;
+    u64::try_from(wait.as_millis()).ok()
 }
 
 /// Seconds to whole milliseconds, rounded; negative or invalid is 0.

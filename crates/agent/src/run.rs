@@ -1226,6 +1226,7 @@ impl Loop {
                 role: "wake".to_owned(),
                 owner: self.rec.task_id.clone(),
                 chat_id: Some(self.rec.chat_id.clone()),
+                tier: None,
             };
             let store = Arc::clone(&self.rec.store);
             if let Some(Err(e)) = blocking(move || store.record_model_call(&row)).await {
@@ -1317,6 +1318,7 @@ impl Loop {
             deadline: None,
             thinking_level: None,
             no_tool_calls: false,
+            options: svapna_provider::CallOptions::default(),
         }
     }
 

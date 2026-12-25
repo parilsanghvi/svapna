@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use svapna_provider::clock::BoxFuture;
 use svapna_provider::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use svapna_provider::{
-    Call, CallRequest, Decide, DecideRequest, EventStream, ModelCapabilities, Provider,
+    Call, CallRequest, Counted, Decide, DecideRequest, EventStream, ModelCapabilities, Provider,
     ProviderError, UsageHandle,
 };
 
@@ -68,6 +68,10 @@ impl Provider for Gate {
             };
         }
         self.inner.decide(request)
+    }
+
+    fn count(&self, request: CallRequest) -> Counted {
+        self.inner.count(request)
     }
 }
 

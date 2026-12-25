@@ -213,6 +213,7 @@ impl Driver {
             error_kind: None,
             gemini_status,
             gemini_message,
+            retry_after_ms: None,
         });
         from_classified(errors::classify_decide_http(
             status,

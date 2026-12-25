@@ -42,6 +42,8 @@ pub struct ModelCall {
     pub owner: String,
     /// The chat, absent for a dream run (S11).
     pub chat_id: Option<ChatId>,
+    /// The price tier that served it, for a dream's calls only (D6 C9).
+    pub tier: Option<String>,
 }
 
 /// One meter row as stored (U1, S11, S40).
@@ -78,6 +80,9 @@ pub struct MeterRow {
     /// The chat id; absent for a dream run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+    /// Null for all but a dream's calls, and for older rows (D6 PV2).
+    #[serde(default)]
+    pub tier: Option<String>,
 }
 
 /// Totals for one role on one day (U1, S10, S40).
@@ -304,6 +309,7 @@ impl Store {
             role: call.role.clone(),
             owner: call.owner.clone(),
             chat_id: call.chat_id.as_ref().map(|c| c.as_str().to_owned()),
+            tier: call.tier.clone(),
         };
         let meter = meter_path(self.root(), &utc_month(now));
         jsonl::append(&self.checked, &meter, &row, now)?;

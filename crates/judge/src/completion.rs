@@ -105,7 +105,7 @@ impl CompletionCause {
             ProviderError::RateLimited { .. } => Self::RateLimited,
             ProviderError::QuotaExhausted => Self::QuotaExhausted,
             ProviderError::RequestTooLarge { .. } => Self::RequestTooLarge,
-            ProviderError::Transient => Self::Transient,
+            ProviderError::Transient | ProviderError::Overloaded => Self::Transient,
             ProviderError::InvalidRequest { .. } => Self::InvalidRequest,
             ProviderError::AuthFailed { .. } => Self::AuthFailed,
             ProviderError::Blocked { .. } => Self::Blocked,
@@ -490,6 +490,7 @@ impl CompletionJudge {
             deadline: Some(COMPLETION_DEADLINE),
             thinking_level: self.thinking_level.clone(),
             no_tool_calls: false,
+            options: svapna_provider::CallOptions::default(),
         });
         let metered = Metered {
             handle: meter,

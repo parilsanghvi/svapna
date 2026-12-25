@@ -14,7 +14,7 @@ pub mod sse;
 pub mod transport;
 pub mod types;
 
-pub use call::{Call, EventStream, Provider, UsageHandle};
+pub use call::{Call, Counted, EventStream, Provider, UsageHandle};
 pub use clock::{Clock, Jitter, RandomJitter, TokioClock};
 pub use decide::{Decide, DecideAnswer, DecideQuestion, DecideRequest, DecideResponse};
 pub use fake::{BodyStep, FakeExchange, FakeResponse, FakeTransport, RecordedRequest};
@@ -25,7 +25,7 @@ pub use transport::{
     HttpRequest, HttpResponse, ReqwestTransport, ResponseBody, Transport, TransportError,
 };
 pub use types::{
-    AttemptErrorKind, AttemptFailure, AuthCause, CallRequest, Event, Message, ModelCapabilities,
-    Part, ProviderError, RetryPolicy, RetryReason, Role, TooLargeLimit, ToolDeclaration,
-    ToolOutcome, Usage,
+    AttemptErrorKind, AttemptFailure, AuthCause, CallOptions, CallRequest, Event, Message,
+    ModelCapabilities, Part, ProviderError, RetryPolicy, RetryReason, Role, Tier, TooLargeLimit,
+    ToolDeclaration, ToolOutcome, Usage,
 };

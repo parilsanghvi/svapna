@@ -3955,8 +3955,10 @@ dependencies = [
  "sha2",
  "svapna-dream",
  "svapna-memory",
+ "svapna-provider",
  "svapna-store",
  "svapna-winsys",
+ "tokio",
  "tracing",
 ]
 

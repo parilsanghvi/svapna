@@ -643,6 +643,7 @@ fn cut_call_row(
             role: "wake".to_owned(),
             owner: task_id.to_owned(),
             chat_id: Some(chat.clone()),
+            tier: None,
         };
         if let Err(e) = store.record_model_call(&row) {
             tracing::warn!(chat = %chat, error = %e, "the repair meter row could not be written");

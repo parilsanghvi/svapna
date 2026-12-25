@@ -8,7 +8,10 @@ use std::task::{Context, Poll};
 use tokio::sync::mpsc;
 
 use crate::decide::{Decide, DecideRequest};
-use crate::types::{CallRequest, Event, ModelCapabilities, Usage};
+use crate::types::{CallRequest, Event, ModelCapabilities, ProviderError, Usage};
+
+/// A request's input tokens, once counted (D6 PV1).
+pub type Counted = Pin<Box<dyn Future<Output = Result<u64, ProviderError>> + Send>>;
 
 /// One provider (I1). Every provider implements this trait.
 pub trait Provider: Send + Sync {
@@ -20,6 +23,9 @@ pub trait Provider: Send + Sync {
 
     /// Starts one `decide` call (A2 C1); nothing runs until polled, and dropping the future aborts it at once.
     fn decide(&self, request: DecideRequest) -> Decide;
+
+    /// Counts a request's input, or estimates it when counting fails (D6 B2); an error means the call itself couldn't work either.
+    fn count(&self, request: CallRequest) -> Counted;
 }
 
 /// A started call: its events and its usage.

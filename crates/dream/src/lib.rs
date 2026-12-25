@@ -1,5 +1,7 @@
 //! What dreams remember between nights, and the one commit point that makes a dream happen completely or not at all (V2.5 D1).
 
+mod budget;
+mod caller;
 mod change;
 mod commit;
 mod desk;
@@ -24,6 +26,10 @@ use serde_json::{Map, Value};
 use svapna_memory::MemoryRepo;
 use svapna_store::{Clock, RunId};
 
+pub use budget::{Budget, Phase, Room};
+pub use caller::{
+    Ask, Asked, Caller, Models, Over, Parts, Pause, PauseCheck, Reply, Role, Standing, Stop,
+};
 pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, MAX_SCORE, Origin,
 };

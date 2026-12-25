@@ -119,6 +119,9 @@ impl Provider for Sized {
     fn decide(&self, request: DecideRequest) -> Decide {
         self.0.decide(request)
     }
+    fn count(&self, request: CallRequest) -> svapna_provider::Counted {
+        self.0.count(request)
+    }
 }
 
 pub type Hook = Arc<dyn Fn(&ChatEvent, &Arc<CancelToken>, &Arc<Mutex<()>>) + Send + Sync>;

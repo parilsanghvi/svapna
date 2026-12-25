@@ -63,6 +63,20 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 ---
 
+## Which cases are automated where
+
+PR1 (the budget and the calls paid from it) covers T-D6-29 to 43, 58 and 60 as far as `Budget`, `Caller`, the provider and the meter decide them. A test's name begins with its case number.
+
+| Where | Cases |
+|---|---|
+| `crates/dream/tests/d6` | T-D6-29 to 43, 58 and 60, on the real provider client over TF |
+| `crates/provider/tests/p1_3/dream.rs` | T-D6-29 n and o, 33, 36 (no key), 38 to 41, 58 b: the bodies, time limits and errors |
+| `crates/store/tests/p1_2/usage.rs` | T-D6-41: the tier in the meter file |
+
+Left for PR2, since they need the scheduler, the steps or the daemon: every answer of `/dream now` (T-D6-32, 35, 36, 60); S7's new tries and their clock times, and "the next night" by its timer (T-D6-36, 42, 43, 58); steps 6 to 9 and `applied`; the note input's reasons and counts (T-D6-32, 36, 37 h, 41, 43); the ten idle minutes after a pause (T-D6-39 a); the defaults of T-D6-37 a to g from the settings; the whole-daemon restart of T-D6-31; YES and AWAKE.
+
+---
+
 ## Start-up (ST)
 
 **T-D6-01 Start-up doesn't wait for dreams, and nothing overtakes the repair**

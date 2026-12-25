@@ -68,6 +68,7 @@ fn chat_request(model: &str) -> CallRequest {
         deadline: Some(Duration::from_secs(60)),
         thinking_level: Some("medium".to_owned()),
         no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     }
 }
 

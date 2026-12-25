@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::types::{Event, ProviderError};
+use crate::types::{Event, ProviderError, Tier};
 
 /// How a call ends (the final event).
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +126,7 @@ pub struct UsageFields {
     thoughts: Option<u64>,
     total: Option<u64>,
     cached: Option<u64>,
+    tier: Option<Tier>,
 }
 
 impl UsageFields {
@@ -140,6 +141,14 @@ impl UsageFields {
         self.thoughts = read("thoughtsTokenCount").or(self.thoughts);
         self.total = read("totalTokenCount").or(self.total);
         self.cached = read("cachedContentTokenCount").or(self.cached);
+        let tier = meta.get("serviceTier").and_then(Value::as_str);
+        self.tier = tier.and_then(Tier::named).or(self.tier);
+    }
+
+    /// The tier that served the call, if the answer named one svapna knows (D6 C6).
+    #[must_use]
+    pub const fn service_tier(&self) -> Option<Tier> {
+        self.tier
     }
 
     /// `cachedInputTokens` (P1.5 C1): 0 when `usageMetadata` lacks it, null when none arrived.

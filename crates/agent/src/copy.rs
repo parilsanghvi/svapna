@@ -16,7 +16,9 @@ pub fn provider_reason(error: &ProviderError) -> StopReason {
         ProviderError::InvalidRequest { .. }
         | ProviderError::MalformedToolCall
         | ProviderError::MalformedDecision => StopReason::InvalidRequest,
-        ProviderError::Transient | ProviderError::Timeout => StopReason::Transient,
+        ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
+            StopReason::Transient
+        }
     }
 }
 
@@ -49,7 +51,7 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
         ProviderError::MalformedDecision => {
             "Gemini rejected the request: malformed decision.".to_owned()
         }
-        ProviderError::Transient | ProviderError::Timeout => {
+        ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
             "Gemini had a problem or the connection dropped. Send your message again.".to_owned()
         }
     }
@@ -135,7 +137,7 @@ pub fn onboarding_provider_copy(error: &ProviderError, model: &str) -> String {
         } => format!(
             "The setup run's request was too big for your account's per-minute token limit ({input_tokens} tokens over {max}). You can run it again from this project's settings."
         ),
-        ProviderError::Transient | ProviderError::Timeout => {
+        ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
             "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from this project's settings.".to_owned()
         }
         _ => provider_copy(error, model),

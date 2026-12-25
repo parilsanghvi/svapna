@@ -14,6 +14,7 @@ use crate::desk::{Desk, Permit};
 use crate::error::DreamError;
 use crate::files::{Dir, Folders};
 use crate::folder::{EndReason, Ended, META, Meta, RunFolder, Stage, Trigger, write_meta};
+use crate::night::SPEND;
 use crate::text::Text;
 
 /// How often a new id is drawn before giving up.
@@ -266,6 +267,17 @@ impl Run {
         key: &str,
     ) -> Result<Option<Map<String, Value>>, DreamError> {
         self.with_answers("stored", trace, |_, answers| Ok(answers.get(key).cloned()))
+    }
+
+    /// The next free number for a line of spending in this run (D6 B5).
+    pub(crate) fn next_spend(&self) -> Result<u64, DreamError> {
+        self.with_answers("stored", Trace::Debates, |_, answers| {
+            let used = answers.keys().filter_map(|key| {
+                let number = key.strip_prefix(SPEND)?;
+                number.trim_end_matches(":done").parse::<u64>().ok()
+            });
+            Ok(used.max().map_or(1, |last| last.saturating_add(1)))
+        })
     }
 
     fn with_answers<T>(

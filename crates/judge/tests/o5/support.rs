@@ -542,6 +542,7 @@ pub fn usage(attempts: u32) -> Usage {
         attempts,
         model_version: None,
         complete: true,
+        service_tier: None,
         failures: Vec::new(),
     }
 }

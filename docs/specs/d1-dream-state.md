@@ -175,7 +175,7 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 
 - **Y1** Everything in F1 is under svapna home, so agent reads are denied, and writes always ask and are a hard stop in Auto (P2.1 R5, A1 O3). No policy code changes. Tests in `crates/policy` cover `read_file`, `write_file`, `edit_file` and one shell command on `dreams\ledger.jsonl` and `dreams\pending\user.json`.
 - **Y2** Code that a project check runs could still forge these files. Paril accepted that risk (Q21). F5 stops links, not forged content.
-- **Y3** `svapna-dream` depends on `svapna-memory`, `svapna-store` and `svapna-winsys`, never on `svapna-agent` or a provider. A static test checks it.
+- **Y3** `svapna-dream` depends on `svapna-memory`, `svapna-store`, `svapna-winsys` and, from D6 on, `svapna-provider`, never on `svapna-agent` or `svapna-judge`. A static test checks it.
 
 ## Interfaces (I)
 
