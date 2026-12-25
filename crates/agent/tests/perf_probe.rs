@@ -217,3 +217,62 @@ fn probe_c_spawns() {
         plain.len()
     );
 }
+
+/// (d) What a look at the user's folder costs before a task: N1's checks with their walk, git's status, and hashing ten changed files.
+#[test]
+#[ignore = "perf probe: run on demand with --ignored --nocapture"]
+fn probe_d_look_at_the_folder() {
+    for (files, ignored) in [(2_000, 0), (20_000, 0), (20_000, 50_000), (100_000, 0)] {
+        let lab = repo(&format!("probe-d-{files}-{ignored}"), files);
+        if ignored > 0 {
+            h::put(&lab.repo, ".gitignore", "node_modules/\n");
+            for i in 0..ignored {
+                h::put(
+                    &lab.repo,
+                    &format!("node_modules/p{:04}/f{i:05}.js", i / 50),
+                    "x\n",
+                );
+            }
+        }
+        let changed: Vec<String> = (0..10).map(|i| format!("d000/f{i:05}.txt")).collect();
+        for path in &changed {
+            h::put(&lab.repo, path, "changed\n");
+        }
+        let mut hash = vec!["hash-object", "--"];
+        hash.extend(changed.iter().map(String::as_str));
+        let (mut checks, mut status, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
+        for _ in 0..=RUNS {
+            let t = Instant::now();
+            let ok = workspace::clone_check(&lab.env, &lab.repo).is_ok();
+            checks.push(t.elapsed());
+            assert!(ok, "the folder would get a clone");
+            let t = Instant::now();
+            lab.hg(
+                &lab.repo,
+                &[
+                    "--no-optional-locks",
+                    "status",
+                    "--porcelain=v2",
+                    "-z",
+                    "--untracked-files=all",
+                    "--ignore-submodules=all",
+                    "--no-renames",
+                ],
+            );
+            status.push(t.elapsed());
+            let t = Instant::now();
+            lab.hg(&lab.repo, &hash);
+            hashes.push(t.elapsed());
+        }
+        let first = ms(checks[0] + status[0] + hashes[0]);
+        let (c, s, o) = (
+            stats(&mut checks[1..]).0,
+            stats(&mut status[1..]).0,
+            stats(&mut hashes[1..]).0,
+        );
+        println!(
+            "probe d: {files} files, {ignored} ignored: checks {c:.0} ms, status {s:.0} ms, ten hashes {o:.0} ms, together {:.0} ms (first look {first:.0} ms)",
+            c + s + o
+        );
+    }
+}
