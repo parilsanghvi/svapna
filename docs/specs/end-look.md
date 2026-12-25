@@ -29,6 +29,8 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 | E10 | waits for a permission; waits for an answer (two runs) | not over; for a question svapna closes the task silently (AO6), and the user must still answer | nowhere yet | answer |
 | E11 | the daemon dies in the middle: once, and the task goes on by itself and finishes (P1.5 R3); twice, and it stops (R4) | done; stopped by a problem | in my folder; in the private copy | nothing; press Restart, or Enter to resume, as the screen says |
 | E12 | finished without any text | done | in the chat, as its summary | nothing |
+| E13 | files changed, and the task began by picking up what the user had changed (issue 338) | done | in my folder | nothing |
+| E14 | the folder went to another branch during the task (issue 338) | done, not in my folder yet | in the private copy | move the chat, or switch the folder back |
 
   The exact words come from the specs of those parts, and the script takes the truth from the stored events and the disk. No scripted text names its ending, but for E7's first run, whose answer has to say that the check doesn't pass.
 - **EL6 Fixed checks.** For each ending the script asserts, in the real window and without scrolling: the texts that carry the three answers are inside the visible area and nothing covers their middle; for E1 and E2, the answer's last line; for E2 to E9, the files on disk are what the screen says, in the project folder and in the private copy. No text of the check is copied from the app's code: each is written out in the script.
