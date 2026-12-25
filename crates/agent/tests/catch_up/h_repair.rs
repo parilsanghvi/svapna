@@ -157,8 +157,8 @@ fn t42_the_order() {
     assert_eq!(new.head, base);
 }
 
-/// The places of a take's calls: the first that writes to the copy, the one that makes the ref, and the last that writes files.
-fn take_calls(label: &str) -> (Vec<Value>, usize, usize, usize) {
+/// The places of a take's calls: the first that writes to the copy and the last that writes files.
+fn take_calls(label: &str) -> (Vec<Value>, usize, usize) {
     let (w, tip) = ready(label);
     let (up, spy) = w.catch_spied(&json!({}));
     w.taken(&up, Some(&tip), &want());
@@ -168,16 +168,8 @@ fn take_calls(label: &str) -> (Vec<Value>, usize, usize, usize) {
         c["sub"] == sub && args.iter().any(|a| a == arg)
     };
     let first = calls.iter().position(|c| has(c, "hash-object", "-w"));
-    let made = calls
-        .iter()
-        .position(|c| has(c, "update-ref", "refs/svapna/caught-up"));
     let files = calls.iter().rposition(|c| c["sub"] == "checkout-index");
-    (
-        calls,
-        first.expect("blobs"),
-        made.expect("the ref"),
-        files.expect("the files"),
-    )
+    (calls, first.expect("blobs"), files.expect("the files"))
 }
 
 /// A spy whose call `k` of a run like `calls` fails without running.
@@ -188,10 +180,10 @@ fn failing(w: &W, calls: &[Value], k: usize) -> Spy {
     w.lab.spy(&json!({ "hooks": [hook] }))
 }
 
-/// T-CU-43 a, c: any call in the copy that fails up to the ref, or while the copy moves, leaves the copy as it was (R2); a failed read of the folder there only makes the look start again.
+/// T-CU-43 a, c: any call in the copy that fails up to the ref, or while the copy moves, leaves the copy as it was (R2); a failed read of the folder only makes the look start again, and an index that can't be read is made anew.
 #[test]
 fn t43_a_c_a_call_that_fails() {
-    let (calls, first, made, files) = take_calls("cu43dry");
+    let (calls, first, files) = take_calls("cu43dry");
     let in_folder = |c: &Value| c["args"].to_string().contains("repo\"");
     for k in (first..=files).filter(|k| !in_folder(&calls[*k])) {
         let what = format!("call {k}, {}", calls[k]["sub"]);
@@ -201,14 +193,23 @@ fn t43_a_c_a_call_that_fails() {
         let env = w.lab.env_with_git(Some(spy.exe.clone()));
         let up = w.catch_with(&env, CatchUpLimits::default());
         let seen = spy.calls();
-        assert!(seen.len() > k, "{what}: {:?}", brief(&seen));
+        let same = |c: &&Value| c["sub"] == calls[k]["sub"];
+        let nth = calls[..=k].iter().filter(same).count();
+        let failed = (0..seen.len()).filter(|n| same(&&seen[*n])).nth(nth - 1);
+        let failed = failed.unwrap_or_else(|| panic!("{what}: {:?}", brief(&seen)));
+        let is_ref = |c: &Value| c["args"].to_string().contains("refs/svapna/caught-up");
+        let referred = seen[..failed].iter().any(is_ref);
+        if calls[k]["args"].to_string().contains("\"--reset\"") {
+            w.taken(&up, Some(&tip), &want());
+            continue;
+        }
         let end = json!(up.events.last());
         assert_eq!(end["type"], "catchUpSkipped", "{what}: {:?}", calls[k]);
         w.is_skip(&up, "failed", None, &[]);
         assert_eq!(w.copy(), before, "{what}");
         assert!(w.notes("caughtUp").is_empty(), "{what}");
         let started = w.recs("catchUpStarted").len();
-        assert_eq!(started, usize::from(k > made), "{what}");
+        assert_eq!(started, usize::from(referred), "{what}");
         assert!(w.repair_take().is_empty(), "{what}: nothing to repair");
         w.taken(&w.catch(), Some(&tip), &want());
     }
