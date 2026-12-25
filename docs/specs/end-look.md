@@ -55,6 +55,7 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 - On GitHub's machine the debugging port comes from the WebView2 policy value for `svapna-app.exe`, set in the workflow file only and only on a machine GitHub hosts: everything runs elevated there, and an elevated WebView2 ignores its environment variables. No script under `scripts/` writes under HKLM.
 - Chats start from stored ones, so the folder picker isn't needed. The replay of EL13's answers joins this job with the live mode (step 4).
 - Settled by Fable on 25 Dec 2026 after four trials there, open to Paril's veto.
+- **EL17 The older real-app tests.** After the look, also when it failed, the job runs P1.6's end-to-end tests (`scripts/tests/p1.6-e2e.ps1`) with the same app, stand-in and driver. A failure makes the daily run red (Paril, 25 Dec 2026). They make no paid calls.
 
 ## Must nots
 
