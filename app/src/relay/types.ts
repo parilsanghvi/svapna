@@ -27,6 +27,7 @@ export const ALLOWED_METHODS = [
   "task.close",
   "task.discard",
   "task.bringBack",
+  "chat.moveBranch",
   "gate.answer",
   "review.answer",
   "review.diff",

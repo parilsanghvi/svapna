@@ -22,6 +22,7 @@ export type DisplayRow =
       row: Row;
       inGroup: boolean;
       afterAnswer?: true;
+      taskAbove?: true;
     }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
   | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
@@ -316,6 +317,25 @@ function closingOf(
     : null;
 }
 
+const BEFORE_TASK: ReadonlySet<Row["kind"]> = new Set([
+  "pickedUp",
+  "notPickedUp",
+  "otherBranch",
+]);
+
+// Catch-up A1: what svapna found in the folder belongs to the task it comes before, so the task's line is above it.
+function ruleAbove(rows: Row[], user: number): number {
+  let at = user;
+  while (at > 0) {
+    const kind = rows[at - 1]?.kind;
+    if (kind === undefined || !BEFORE_TASK.has(kind)) {
+      break;
+    }
+    at -= 1;
+  }
+  return at;
+}
+
 // TR1: the virtualiser's rows; a closed group is one row, an open one its line and then its rows.
 export function displayRows(
   rows: Row[],
@@ -324,6 +344,16 @@ export function displayRows(
   undos: Undos = {},
 ): DisplayRow[] {
   const out: DisplayRow[] = [];
+  const ruled = new Set<Row>();
+  rows.forEach((row, at) => {
+    const above =
+      row.kind === "user" && row.startsTask
+        ? rows[ruleAbove(rows, at)]
+        : undefined;
+    if (above !== undefined && above !== row) {
+      ruled.add(above).add(row);
+    }
+  });
   let afterAnswer = false;
   let i = 0;
   while (i < rows.length) {
@@ -351,7 +381,13 @@ export function displayRows(
           });
         }
       }
-      out.push(plain(row, false, afterAnswer && row.kind === "user"));
+      const isUser = row.kind === "user";
+      out.push({
+        ...plain(row, false, isUser && (afterAnswer || ruled.has(row))),
+        ...(!isUser &&
+          !afterAnswer &&
+          ruled.has(row) && { taskAbove: true as const }),
+      });
       if (row.kind === "user" || row.kind === "taskDiscarded") {
         afterAnswer = false;
       }

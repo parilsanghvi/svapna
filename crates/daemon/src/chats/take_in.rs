@@ -12,7 +12,9 @@ use svapna_agent::workspace::{
     self, BringError, BringOutcome, BringTrigger, CatchUpLimits, CatchUpRequest, MoveRefused,
     WorkspaceEnv, WorkspaceError,
 };
-use svapna_protocol::{BranchAt, ChatMoveBranchParams, ChatMoveBranchResult, InvalidParamsReason};
+use svapna_protocol::{
+    BranchAt, BringBackHeldReason, ChatMoveBranchParams, ChatMoveBranchResult, InvalidParamsReason,
+};
 use svapna_store::{ChatId, Store};
 
 use super::{
@@ -135,6 +137,31 @@ fn seen(
         }
     });
     Ok(())
+}
+
+/// The branch a bring-back read the folder on (A6). Blocking.
+pub(super) fn seen_by_bring_back(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    outcome: &BringOutcome,
+) -> Result<(), BringError> {
+    let own = match outcome {
+        BringOutcome::Nothing => return Ok(()),
+        BringOutcome::Held(held) => match (&held.branches, held.reason) {
+            (Some((folder, _)), _) => return seen(store, hub, chat, Some(folder.clone())),
+            (
+                None,
+                BringBackHeldReason::CheckoutNotReady
+                | BringBackHeldReason::EarlierNotBroughtBack
+                | BringBackHeldReason::Interrupted
+                | BringBackHeldReason::RiskyPath,
+            ) => return Ok(()),
+            (None, _) => workspace::chat_branch(store, chat)?,
+        },
+        BringOutcome::Brought { .. } => workspace::chat_branch(store, chat)?,
+    };
+    seen(store, hub, chat, own)
 }
 
 /// Finishes what a crash cut off: a bring-back (P2.8 W5), then a catch-up (R3). Blocking.

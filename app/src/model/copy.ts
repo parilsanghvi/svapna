@@ -85,6 +85,9 @@ export function relayTag(e: unknown): string | null {
   return typeof tag === "string" ? tag : null;
 }
 
+const CATCH_UP_FAILED =
+  "Your message wasn't sent, because svapna couldn't bring this chat's private copy up to date. Send it again.";
+
 export function requestErrorCopy(e: unknown): string {
   if (!isRelayError(e)) {
     return "Something went wrong.";
@@ -126,6 +129,8 @@ export function requestErrorCopy(e: unknown): string {
       return "There is nothing to resume.";
     case "notRunning":
       return "Nothing is running.";
+    case "catchUpFailed":
+      return CATCH_UP_FAILED;
     case "notOffered":
       return "That choice isn't offered for this.";
     case "staleNotice":
@@ -1048,7 +1053,7 @@ export const BRING_BACK_COPY = {
     "You can also bring them back yourself with the commands in the workspace details.",
 };
 
-function countedFiles(n: number): string {
+export function countedFiles(n: number): string {
   return `${String(n)} ${n === 1 ? "file" : "files"}`;
 }
 
@@ -1106,6 +1111,7 @@ const HELD_REASON_COPY: Record<BringBackHeldReason, string> = {
   interrupted:
     "svapna was stopped while writing them, so it put every file back as it was",
   earlierNotBroughtBack: "an earlier task's changes aren't brought back yet",
+  otherBranch: "the folder is on another branch",
 };
 
 const MANUAL_HIDDEN: ReadonlySet<BringBackHeldReason> = new Set([
@@ -1164,6 +1170,7 @@ const REFUSED_WHAT: Record<
   riskyPath: () => TRY_AGAIN,
   interrupted: () => TRY_AGAIN,
   earlierNotBroughtBack: () => TRY_AGAIN,
+  otherBranch: () => null,
 };
 
 export function heldReasonCopy(
@@ -1264,6 +1271,10 @@ export const WORKSPACE_COPY = {
   failed: "svapna couldn't make this chat's private copy, so it can only read.",
   damaged:
     "This chat's private copy can't be trusted any more, so it can only read. Start a new chat to keep working.",
+  onBranch: "This chat is on ",
+  yourFolder: " (your folder is on ",
+  firstCommit: "First commit",
+  copiedAtStart: "Copied at the start",
   details: "Details",
   hide: "Hide details",
   branch: "Branch",
@@ -1324,6 +1335,7 @@ export const SKIP_COPY: Partial<Record<CopySkipReason, string>> = {
   notIgnored: "not ignored in the private copy",
   copyStopped: "copying stopped",
   ioError: "couldn't be copied",
+  copiedItem: "part of a folder svapna copies on its own",
 };
 
 // I-6a: a skip reason this window doesn't know.

@@ -46,7 +46,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 mod take_in;
 
 pub use take_in::move_branch;
-use take_in::take_in;
+use take_in::{seen_by_bring_back, take_in};
 
 use crate::auto::{self, DefaultNotTaken, FirstMode, NewChatKind};
 use crate::conn::Shared;
@@ -2423,6 +2423,7 @@ fn bring_back_stored(
     if !events.is_empty() {
         append_and_publish(store, hub, chat, events)?;
     }
+    seen_by_bring_back(store, hub, chat, &outcome)?;
     if matches!(&outcome, BringOutcome::Held(held) if held.reason == BringBackHeldReason::ApplyFailed)
         && let Some(record) = store.read_workspace(chat)?
         && record.state == svapna_protocol::WorkspaceState::Damaged

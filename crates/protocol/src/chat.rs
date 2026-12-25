@@ -1025,6 +1025,9 @@ pub enum ChatEvent {
         /// For `otherBranch`: the branch the chat belongs to.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         chat_branch: Option<BranchAt>,
+        /// For `otherBranch`: the folder's repo has no such branch any more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        chat_branch_gone: bool,
     },
     /// The copy took in what changed in the folder (catch-up K1).
     CaughtUp {

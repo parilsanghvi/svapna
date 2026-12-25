@@ -42,6 +42,7 @@ const HEAD_FIELD: &str = "headCommit";
 /// The `bringBackHeld` fields for `otherBranch` (catch-up B5).
 const FOLDER_BRANCH_FIELD: &str = "folderBranch";
 const CHAT_BRANCH_FIELD: &str = "chatBranch";
+const BRANCH_GONE_FIELD: &str = "chatBranchGone";
 /// How long backups are kept (W4).
 pub const BACKUP_DAYS: u64 = 30;
 
@@ -82,6 +83,8 @@ pub struct Held {
     pub others: Option<u32>,
     /// For `otherBranch`: where the folder is, and the chat's branch (catch-up B5).
     pub branches: Option<(BranchAt, BranchAt)>,
+    /// For `otherBranch`: the folder's repo has no such chat's branch any more.
+    pub branch_gone: bool,
     /// R1.1: the chat's last bring-back record already says this, so nothing was stored and no event goes out.
     pub repeat: bool,
 }
@@ -184,6 +187,7 @@ impl Outcome {
                 others: h.others,
                 folder_branch: h.branches.as_ref().map(|(folder, _)| folder.clone()),
                 chat_branch: h.branches.as_ref().map(|(_, chat)| chat.clone()),
+                chat_branch_gone: h.branch_gone,
             }),
         }
     }
@@ -411,6 +415,7 @@ fn held_record(store: &Store, held: &Held) -> Map<String, Value> {
     if let Some((folder, chat)) = &held.branches {
         record.insert(FOLDER_BRANCH_FIELD.to_owned(), json!(folder));
         record.insert(CHAT_BRANCH_FIELD.to_owned(), json!(chat));
+        record.insert(BRANCH_GONE_FIELD.to_owned(), json!(held.branch_gone));
     }
     record
 }
@@ -429,6 +434,10 @@ fn count_of(record: &Map<String, Value>, field: &str) -> Option<u32> {
 
 fn non_empty(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty())
+}
+
+fn is_gone(record: &Map<String, Value>) -> bool {
+    record.get(BRANCH_GONE_FIELD).and_then(Value::as_bool) == Some(true)
 }
 
 /// Whether a hold names the same two branches as the record.
@@ -466,6 +475,7 @@ fn repeats_last(tasks: &[Map<String, Value>], held: &Held) -> bool {
         && count_of(last, "total") == held.total
         && count_of(last, "others") == held.others
         && same_branches(last, held.branches.as_ref())
+        && is_gone(last) == held.branch_gone
         && last.get("savedTo").is_none_or(Value::is_null)
         && held.saved_to.is_none()
 }
@@ -576,6 +586,7 @@ fn held(task_ids: Vec<String>, reason: BringBackHeldReason, paths: Vec<String>) 
         total: None,
         others: None,
         branches: None,
+        branch_gone: false,
         repeat: false,
     }
 }
@@ -589,6 +600,7 @@ fn held_by(task_ids: Vec<String>, hold: Hold) -> Held {
         others: clash.as_ref().map(|c| c.others),
         clashes: clash.map(|c| c.list),
         branches: hold.branches.map(|b| *b),
+        branch_gone: hold.branch_gone,
         ..held(task_ids, hold.reason, hold.paths)
     }
 }
@@ -1279,6 +1291,7 @@ fn event_of_task_record(record: &Map<String, Value>) -> Option<ChatEvent> {
             others: count_of(record, "others"),
             folder_branch: held_branch(record, FOLDER_BRANCH_FIELD),
             chat_branch: held_branch(record, CHAT_BRANCH_FIELD),
+            chat_branch_gone: is_gone(record),
         }),
         _ => None,
     }
