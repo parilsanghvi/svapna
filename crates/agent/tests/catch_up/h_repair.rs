@@ -15,6 +15,7 @@ use crate::b_branch::X;
 use crate::c::*;
 use crate::g_take::remove_object;
 use crate::local::{brief, reads};
+use crate::m_store::in_tmp;
 
 const LEFT: &[(&str, &str)] = &[(".env", "secret")];
 
@@ -163,11 +164,7 @@ fn take_calls(label: &str) -> (Vec<Value>, usize, usize) {
     let (up, spy) = w.catch_spied(&json!({}));
     w.taken(&up, Some(&tip), &want());
     let calls = spy.calls();
-    let has = |c: &Value, sub: &str, arg: &str| {
-        let args = c["args"].as_array().expect("args");
-        c["sub"] == sub && args.iter().any(|a| a == arg)
-    };
-    let first = calls.iter().position(|c| has(c, "hash-object", "-w"));
+    let first = calls.iter().position(|c| c["sub"] == "fast-import");
     let files = calls.iter().rposition(|c| c["sub"] == "checkout-index");
     (calls, first.expect("blobs"), files.expect("the files"))
 }
@@ -207,6 +204,7 @@ fn t43_a_c_a_call_that_fails() {
         assert_eq!(end["type"], "catchUpSkipped", "{what}: {:?}", calls[k]);
         w.is_skip(&up, "failed", None, &[]);
         assert_eq!(w.copy(), before, "{what}");
+        assert_eq!(in_tmp(&w), [""; 0], "{what}: svapna's temp folder");
         assert!(w.notes("caughtUp").is_empty(), "{what}");
         let started = w.recs("catchUpStarted").len();
         assert_eq!(started, usize::from(referred), "{what}");

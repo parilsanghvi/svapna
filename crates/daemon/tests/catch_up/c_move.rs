@@ -1,5 +1,7 @@
 //! `chat.moveBranch`: the move and the first look after it, every refusal, what the press brings in, and a crash in between: T-CU-16 to 21.
 
+use std::time::Duration;
+
 use serde_json::{Value, json};
 
 use crate::x::*;
@@ -223,6 +225,82 @@ async fn t18_e_f_back_already() {
     assert_eq!(l.trecs("chatMoved"), Vec::<Value>::new());
 }
 
+/// A chat of `main` with a finished task held on X, where the folder is; answers the task.
+async fn held_on_x(label: &str) -> (L, String) {
+    let l = L::new(label).await;
+    let task = l.leave(&[m(APP)]).await;
+    goes_to_new(&l, X);
+    l.act_ok("markDone").await;
+    assert_eq!(l.trail(), ["held otherBranch"]);
+    (l, task)
+}
+
+/// T-CU-18 h: a bring-back that fails after the move is no error: the chat is moved, and its work waits for its own button.
+#[tokio::test]
+async fn t18_h_the_bring_back_fails() {
+    let (l, task) = held_on_x("cu18h").await;
+    let before = l.snap();
+    let broken = NoBackups::new(&l);
+    let r = press(&l, &here(&l)).await;
+    drop(broken);
+    assert_eq!(r["result"], json!({ "moved": true }), "{r}");
+    for list in [l.trecs("chatMoved"), l.recs("chatMoved")] {
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0]["branch"], X);
+    }
+    assert_eq!(workspace(&l).await["chatBranch"], here(&l));
+    assert_eq!(l.snap(), before, "the folder");
+    assert!(l.brought().is_empty(), "the work waits");
+    let r = l.click().await;
+    assert_eq!(r, json!({ "taskIds": [task], "broughtBack": true }));
+    assert_eq!(l.text(APP).as_deref(), Some("v2\n"));
+}
+
+/// T-CU-18 i: the same when the copy turns out to be damaged, which the app is told.
+#[tokio::test]
+async fn t18_i_the_copy_is_damaged() {
+    let (l, _) = held_on_x("cu18i").await;
+    let before = l.snap();
+    let git = l.chat().clone.join(".git");
+    std::fs::rename(&git, git.with_file_name("git-away")).expect("away");
+    let mut c = l.listen().await;
+    while c.next_note(Duration::from_millis(500)).await.is_some() {}
+    let r = press(&l, &here(&l)).await;
+    assert_eq!(r["result"], json!({ "moved": true }), "{r}");
+    assert_eq!(l.trecs("chatMoved").len(), 1);
+    loop {
+        let note = c.next_note(Duration::from_secs(60)).await;
+        let note = note.expect("the damaged copy is announced");
+        let ours = note["method"] == "chat.workspace" && note["params"]["chatId"] == l.id();
+        if ours && note["params"]["state"] == "damaged" {
+            break;
+        }
+    }
+    assert_eq!(l.snap(), before, "the folder");
+}
+
+/// T-CU-18 j: with the folder back on the chat's branch nothing is moved, so a bring-back that fails is an error.
+#[tokio::test]
+async fn t18_j_nothing_moved_and_it_fails() {
+    let l = L::new("cu18j").await;
+    let main = name(&here(&l));
+    let task = l.leave(&[m(APP)]).await;
+    goes_to_new(&l, X);
+    let x = here(&l);
+    l.act_ok("markDone").await;
+    goes_to(&l, &main);
+    let before = l.snap();
+    let broken = NoBackups::new(&l);
+    let r = press(&l, &x).await;
+    drop(broken);
+    assert_eq!(code(&r), Some(-32603), "{r}");
+    assert_eq!(l.trecs("chatMoved"), Vec::<Value>::new());
+    assert_eq!(l.snap(), before, "the folder");
+    let r = press(&l, &x).await;
+    let brought = json!({ "taskIds": [task], "broughtBack": true });
+    assert_eq!(r["result"], json!({ "moved": false, "bringBack": brought }));
+}
+
 /// T-CU-20 b, c: a move whose event or whose bring-back a crash cut off is there after the start, once, and the next message brings the work in.
 #[tokio::test]
 async fn t20_a_crash_during_a_move() {
@@ -233,7 +311,7 @@ async fn t20_a_crash_during_a_move() {
         l.act_ok("markDone").await;
         let broken = NoBackups::new(&l);
         let r = press(&l, &here(&l)).await;
-        assert_eq!(code(&r), Some(-32603), "an I/O error: {r}");
+        assert_eq!(r["result"], json!({ "moved": true }), "{r}");
         drop(broken);
         assert_eq!(l.trecs("chatMoved").len(), 1, "it moved all the same");
         let l = l

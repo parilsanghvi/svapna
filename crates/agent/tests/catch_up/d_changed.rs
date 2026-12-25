@@ -364,12 +364,12 @@ fn t24_e_f_other_settings() {
     w.taken(&w.catch(), Some(&tip), &A);
 }
 
-/// T-CU-24 g: neither setting anywhere, at the start and now.
-#[test]
-fn t24_g_no_setting() {
-    let mut lab = Lab::new("p28-cu24g");
+/// A folder and its chat with `autocrlf` and `eol` set nowhere.
+pub fn no_settings_world(label: &str, setup: impl FnOnce(&Lab)) -> W {
+    let mut lab = Lab::new(&format!("p28-{label}"));
     lab.hg(&lab.repo, &["init", "-q"]);
     lab.put("src/a.txt", "a\n");
+    setup(&lab);
     lab.hg(&lab.repo, &["add", "-A"]);
     lab.hg(&lab.repo, &["commit", "-q", "-m", "c1"]);
     let empty = lab.base().join("empty.gitconfig");
@@ -380,12 +380,18 @@ fn t24_g_no_setting() {
     lab.env = lab.env_with_git(Some(spy.exe));
     let (chat, _, clone) = lab.ready();
     let out = lab.victim.clone();
-    let w = W {
+    W {
         lab,
         chat,
         clone,
         out,
-    };
+    }
+}
+
+/// T-CU-24 g: neither setting anywhere, at the start and now.
+#[test]
+fn t24_g_no_setting() {
+    let w = no_settings_world("cu24g", |_| {});
     let on = w.next_start().expect("a start");
     put(&w.lab.repo, "src/a.txt", "u\n");
     w.taken(&w.catch(), Some(&on), &A);

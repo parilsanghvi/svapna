@@ -412,8 +412,9 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | e | `ident`; `working-tree-encoding=UTF-16LE`; both beside plain files | the same |
 | f | files of a, c and e whose blob the folder's own git has already: staged, committed, and packed | `autocrlf` true |
 | g | the call that stores them fails, by itself and by git's own error; a Stop before, between and after the reads; a Stop while git writes | `autocrlf` false |
+| h | 2 files with CRLF, and 30 | `autocrlf` true |
 
-- Expected in a to f: svapna's temp folder is empty afterwards. g: SKIP(`failed`), or nothing for a Stop; PC is as before, its `.git` holds no half-written pack and no crash report of git's; the temp folder is empty; TAKEN at the next task.
+- Expected in a to f: svapna's temp folder is empty afterwards. g: SKIP(`failed`), or nothing for a Stop; PC is as before, its `.git` holds no half-written pack and no crash report of git's; the temp folder is empty; TAKEN at the next task. h: the same number of git calls for both, since Windows scans each file and each start of git.
 - A known limit: PC gets each file as git in the folder would check it out. With `autocrlf` true a new file with LF endings arrives with CRLF, and one with mixed endings with CRLF throughout. The blob is the same, so it is never a change.
 
 **T-CU-38 The ignore rules follow** [A] (T5)
@@ -765,8 +766,8 @@ For the library part. Each is put in once, the named case must fail, then it is 
 | A secret is hashed before it is left out | 26 |
 | A file that is ignored now is read before it is taken out | 27 |
 | A file or folder that can't be read counts as deleted | 27 i |
-| A file's LF version is never stored | 73 |
-| A blob that isn't the one compared, by a rule svapna can't follow itself, counts as fine | 73 |
+| Each file git stores with LF endings asks git by itself | 73 h |
+| A blob that isn't the one compared, by a rule svapna can't follow itself, counts as fine | 73 e, f |
 | Copied items not left out | 28 |
 | Files opened by path instead of through held folders | 36 |
 | The commit isn't compared with the hash of the look | 31 e |
