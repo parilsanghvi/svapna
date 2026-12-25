@@ -16,6 +16,11 @@ const LONG: BranchAt = {
   ),
   headCommit: "77aa01b2c3",
 };
+// T-CU-66: a name with no place to break.
+const UNBROKEN: BranchAt = {
+  branch: "b".repeat(200),
+  headCommit: "77aa01b2c3",
+};
 const AT = "2026-12-06T17:40:00";
 
 function turn(n: number, ask: string, answer: string): ChatEvent[] {
@@ -101,6 +106,30 @@ function pickedUp(many: boolean): ChatEvent {
   };
 }
 
+const longPath = (n: number) =>
+  `src/${String(n).padStart(2, "0")}-${"deeply-nested-component-folder/".repeat(7)}`
+    .slice(0, 195)
+    .concat(".tsx");
+
+// T-CU-66: 24 paths of about 200 letters listed of 236, and 5 left out.
+const LONG_LIST: ChatEvent = {
+  type: "caughtUp",
+  ...MAIN,
+  at: AT,
+  added: [0, 1, 2].map(longPath),
+  changed: Array.from({ length: 19 }, (_, i) => longPath(i + 3)),
+  deleted: [22, 23].map(longPath),
+  totals: { added: 3, changed: 231, deleted: 2, leftOut: 5 },
+  leftOut: (
+    ["secret", "link", "nestedRepo", "sizeCap", "copiedItem"] as const
+  ).map((reason, i) => ({ path: longPath(i + 30), reason })),
+};
+
+const LONG_ANSWER =
+  "I put the rounding in one place, so the cart, the invoice and the receipt all show the same total. ".repeat(
+    12,
+  );
+
 const TOTAL = "Round the total to two decimals.";
 const ROUNDED = "The total is rounded in one place now.";
 const TESTS = "Add a test for the discount rules.";
@@ -177,6 +206,34 @@ export function folderEvents(scenario: string): ChatEvent[] {
       ];
     case "folder-long":
       return [...turn(1, TOTAL, ROUNDED), finished(1), held(LONG)];
+    case "folder-list":
+    case "folder-list-all":
+      return [LONG_LIST, ...turn(1, TOTAL, ROUNDED)];
+    case "folder-branch":
+      return [
+        {
+          type: "folderBranch",
+          ...UNBROKEN,
+          at: AT,
+          chatBranch: MAIN,
+          chatBranchGone: false,
+        },
+        ...turn(1, TOTAL, ROUNDED),
+        { ...finished(1), commit: null, filesChanged: 0 } as ChatEvent,
+      ];
+    case "folder-held-long":
+      return [...turn(1, TOTAL, LONG_ANSWER), finished(1), held(UNBROKEN)];
+    case "folder-in-the-way":
+      return [
+        {
+          type: "catchUpSkipped",
+          reason: "inTheWay",
+          paths: [longPath(1)],
+          since: "2026-12-06T10:42:00",
+          at: AT,
+        },
+        ...turn(1, TOTAL, ROUNDED),
+      ];
     default:
       return [
         ...turn(1, TOTAL, ROUNDED),
@@ -196,6 +253,9 @@ export function folderWorkspace(
       return { chatBranch: MAIN, folderBranch: FEATURE };
     case "folder-long":
       return { chatBranch: MAIN, folderBranch: LONG };
+    case "folder-branch":
+    case "folder-held-long":
+      return { chatBranch: MAIN, folderBranch: UNBROKEN };
     case "folder-moved":
       return { chatBranch: FEATURE, folderBranch: FEATURE };
     case "folder-checking":
