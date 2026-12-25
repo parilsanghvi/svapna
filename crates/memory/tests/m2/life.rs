@@ -43,6 +43,7 @@ fn assert_start_checks(calls: &[Call], tree: &Files, count: usize) {
             !call.has_base && !call.has_refs && call.values == 0,
             "{call:?}"
         );
+        assert_eq!(call.action, None, "a start check says no action");
         assert_eq!(call.found, []);
     }
 }

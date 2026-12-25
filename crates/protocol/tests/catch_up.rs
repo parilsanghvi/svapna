@@ -107,7 +107,7 @@ fn t57_held_on_another_branch() {
 
 #[test]
 fn t57_the_move() {
-    assert_eq!(PROTOCOL_VERSION, 16);
+    assert_eq!(PROTOCOL_VERSION, 17);
     assert_eq!(method::CHAT_MOVE_BRANCH, "chat.moveBranch");
     same::<ChatMoveBranchParams>(
         &json!({ "chatId": CHAT, "branch": "feature-x", "headCommit": null }),

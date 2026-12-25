@@ -266,6 +266,15 @@ describe("T-M5-105 The kind that is chosen", () => {
     await where(0);
     expect(chosen(LABEL.kind)).toEqual([T("FM-6", 3)]);
   });
+
+  it("offers the four a user can pick, and none of a dream's (T-D3-67)", async () => {
+    await openB();
+    await toAdd();
+    const radios = field(LABEL.kind).querySelectorAll('input[type="radio"]');
+    expect(radios).toHaveLength(4);
+    shows(field(LABEL.kind), ...[0, 1, 2, 3].map((at) => T("FM-6", at)));
+    hides(field(LABEL.kind), T("TR-1", 4), T("TR-1", 5));
+  });
 });
 
 describe("T-M5-106 After Add", () => {

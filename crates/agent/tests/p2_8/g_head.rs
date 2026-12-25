@@ -170,6 +170,82 @@ fn t61_the_reading() {
     }
 }
 
+const READ: [&str; 4] = ["rev-parse", "HEAD^{commit}", "--symbolic-full-name", "HEAD"];
+
+/// T-D2-61 (N15, catch-up B7): one call gives the commit and the branch's own name, before `bringBackStarted` and again right before the write; `symbolic-ref` is asked only when that call names no branch.
+fn t61_reading_row(row: &str) {
+    let commands: &[&[&str]] = match row {
+        "slash" => &[&["checkout", "-q", "-b", "feat/x"]],
+        "detached" => &[&["checkout", "-q", "--detach"]],
+        "unborn" => &[&["symbolic-ref", "HEAD", "refs/heads/new"]],
+        "tag-head" => &[&["update-ref", "refs/tags/HEAD", "HEAD"]],
+        "branch-head" => &[&["update-ref", "refs/heads/HEAD", "HEAD"]],
+        "on-branch-head" => &[
+            &["update-ref", "refs/heads/HEAD", "HEAD"],
+            &["symbolic-ref", "HEAD", "refs/heads/HEAD"],
+        ],
+        "tag-main" | "tag-main-later" => &[&["tag", "main"]],
+        _ => &[],
+    };
+    let (branch, asks_again) = match row {
+        "slash" => (Some("feat/x"), 0),
+        "detached" => (None, 0),
+        "unborn" => (Some("new"), 1),
+        "tag-head" | "branch-head" => (Some("main"), 1),
+        "on-branch-head" => (Some("HEAD"), 1),
+        _ => (Some("main"), 0),
+    };
+    let mut w = world(&format!("d61n{row}"));
+    let commit = head(&w);
+    for command in commands {
+        w.lab.hg(&w.lab.repo, command);
+    }
+    if row != "tag-main-later" {
+        w = again(w);
+    }
+    w.task(T1, "done", edit).expect("commit");
+    let tasks = svapna_store::layout::tasks_path(&w.lab.home, &w.chat);
+    let at_write = w.lab.base().join("at-write");
+    let spy = w.lab.spy(&json!({ "hooks": [
+        { "sub": "apply", "before": [{ "copy": [&tasks, &at_write] }] },
+    ] }));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = w.bring_with(&env, BringTrigger::Closed(T1));
+    landed(&w, &o, branch, (row != "unborn").then_some(commit.as_str()));
+    let text = std::fs::read_to_string(&at_write).expect("the tasks then");
+    assert!(text.contains("bringBackStarted"), "{row}");
+    let calls = spy.calls();
+    let is_read = |call: &Value| {
+        let args = call["args"].as_array().expect("args");
+        args.ends_with(&READ.map(Value::from))
+    };
+    let reads: Vec<usize> = (0..calls.len()).filter(|n| is_read(&calls[*n])).collect();
+    let subs: Vec<&str> = calls.iter().filter_map(|c| c["sub"].as_str()).collect();
+    assert!(!reads.is_empty(), "{row}: {subs:?}");
+    for read in &reads {
+        let after = &subs[read + 1..];
+        let asked = after
+            .iter()
+            .take_while(|sub| **sub == "symbolic-ref")
+            .count();
+        assert_eq!(asked, asks_again, "{row}: {subs:?}");
+    }
+    let last = reads[reads.len() - 1];
+    assert_eq!(subs[last + 1 + asks_again], "apply", "{row}: {subs:?}");
+}
+
+rows! { t61_reading_row:
+    t61_reads_main("main");
+    t61_reads_a_slash("slash");
+    t61_reads_a_detached_head("detached");
+    t61_reads_no_commit_yet("unborn");
+    t61_reads_beside_a_tag_head("tag-head");
+    t61_reads_beside_a_branch_head("branch-head");
+    t61_reads_a_branch_called_head("on-branch-head");
+    t61_reads_beside_a_tag_main("tag-main");
+    t61_reads_beside_a_later_tag_main("tag-main-later");
+}
+
 /// A task on the clone's own start commit, and its change asked as the nightly look asks it.
 fn change(w: &W) -> String {
     let start = w.lab.hg(&w.clone, &["rev-parse", "HEAD"]);

@@ -126,7 +126,7 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 
 ## Additions elsewhere (MB), PR2
 
-- **MB1 P2.8 W3.** `broughtBack` gains `headCommit`: the commit the checkout's `HEAD` pointed to right before the files were written, read together with the branch, or null when there is none or it kept moving. W5's repair writes the value read when `bringBackStarted` was stored, so that record gains it too. An older record without it gives no git evidence.
+- **MB1 P2.8 W3.** `broughtBack` gains `headCommit`: the commit the checkout's `HEAD` pointed to right before the files were written, read together with the branch by one git call, or null when there is none. W5's repair writes the value read when `bringBackStarted` was stored, so that record gains it too. An older record without it gives no git evidence.
 - **MB2 M1 G8.** This widens a hardened list. The allowed calls gain `diff-tree`, `merge-base` and `log`, only in GE3's exact forms. The store builds them itself (`GuardedGit::history`), so no caller passes an argument of its own. They are run against M0-K K2's fixture before anything uses them, and none may leave a marker.
 
 ## Interfaces (I)

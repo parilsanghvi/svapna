@@ -117,8 +117,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 16 since a chat takes in what changed in its folder.
-pub const PROTOCOL_VERSION: u32 = 16;
+/// The protocol version, raised on any incompatible wire change: 17 since a chat takes in what changed in its folder.
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

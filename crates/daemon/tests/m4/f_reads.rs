@@ -736,7 +736,8 @@ async fn d1_ma1_a_dreams_version_has_no_action_yet() {
         tree.with(|t| t.edit(&at, |n| n.body = text))
     };
     let run = RunId::parse("019b4a5c-7e00-7a31-8f0e-2d4c6b8a9e01").expect("a run id");
-    let (old, dreamt) = (mv(), edit(&mv(), "dreamt"));
+    let old = mv();
+    let dreamt = old.with(|t| t.join(&at, opens([A3])));
     let by_run = w.dreamt(&old, &dreamt, &run);
     let by_user = w.write(&dreamt, &edit(&dreamt, "edited"), Action::Edit);
     let mut a = w.client().await;

@@ -82,6 +82,7 @@ impl CheckHook for Hook {
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
     ) -> Vec<Problem> {
         let own = |(name, value): (&str, &str)| (name.to_owned(), value.to_owned());
         self.calls.lock().expect("hook").push(Checked {
@@ -97,7 +98,7 @@ impl CheckHook for Hook {
         let mut found = if self.stub.load(Ordering::SeqCst) {
             Vec::new()
         } else {
-            self.checker.check(candidate, base, values, refs)
+            self.checker.check(candidate, base, values, refs, action)
         };
         found.extend(self.problems.lock().expect("hook").clone());
         found

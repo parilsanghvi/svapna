@@ -136,7 +136,7 @@ impl<'c> Write<'c> {
             return Ok((base.to_string(), ids));
         }
         let values = secret_values(call).ok_or(MemoryRefusal::SecretsUnavailable)?;
-        let new = new_refs(&changes, &tree, &values);
+        let new = new_refs(&changes, &tree, &values, Some(action));
         let refs = Some(gathered(call, new, Instant::now() + GATHER_LIMIT)?);
         let inputs = WriteInputs { values, refs };
         let write = |repo: &svapna_memory::MemoryRepo| {

@@ -156,10 +156,10 @@ impl Held<'_> {
             after.parse(path)?;
         }
         let old = View::new(before.clone(), self.trusted(base));
-        let problems =
-            self.core
-                .hook
-                .check(&after, Some(&old), &inputs.values, inputs.refs.as_ref());
+        let WriteInputs { values, refs } = inputs;
+        let action = Some(trailers.action);
+        let hook = &self.core.hook;
+        let problems = hook.check(&after, Some(&old), values, refs.as_ref(), action);
         reader.state.trusted()?;
         if !problems.is_empty() {
             return Err(MemoryError::CheckFailed { problems }.into());

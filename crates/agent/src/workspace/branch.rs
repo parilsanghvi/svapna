@@ -89,29 +89,38 @@ pub(crate) fn branch_at(record: &Map<String, Value>) -> BranchAt {
     }
 }
 
-/// The folder's branch and commit from one call (B7); `None` when git can't say.
+/// The folder's branch and commit from one call (B7); a second one only before the first commit, or when a tag or branch is called `HEAD`. `None` when git can't say.
 /// # Errors
 /// Only a checkout that isn't all local any more.
 pub(crate) fn read(git: &Git, top: &Path) -> Result<Option<BranchAt>, GitFail> {
     let args = ["rev-parse", "HEAD^{commit}", "--symbolic-full-name", "HEAD"];
     let read = unless_stopped(git.read(At::Checkout(top), &args))?;
+    let mut head_commit = None;
     if let Some(out) = read.filter(|out| out.ok) {
         let text = out.text();
-        let lines: Vec<&str> = text.lines().map(str::trim).collect();
-        let [commit, name] = lines[..] else {
+        let mut lines = text.lines().map(str::trim);
+        let Some(commit) = lines.next().filter(|id| Oid::parse(id).is_some()) else {
             return Ok(None);
         };
-        return Ok(Oid::parse(commit).map(|_| BranchAt {
-            branch: (name != "HEAD").then(|| unqualified(name)),
-            head_commit: Some(commit.to_owned()),
-        }));
+        head_commit = Some(commit.to_owned());
+        if let Some(name) = lines.next() {
+            return Ok(Some(BranchAt {
+                branch: (name != "HEAD").then(|| unqualified(name)),
+                head_commit,
+            }));
+        }
     }
     let args = ["symbolic-ref", "-q", "HEAD"];
-    let unborn = unless_stopped(git.read(At::Checkout(top), &args))?;
-    let name = unborn.filter(|out| out.ok).map(|out| out.text());
-    Ok(name.filter(|name| !name.is_empty()).map(|name| BranchAt {
-        branch: Some(unqualified(&name)),
-        head_commit: None,
+    let Some(named) = unless_stopped(git.read(At::Checkout(top), &args))? else {
+        return Ok(None);
+    };
+    let name = Some(named.text()).filter(|name| named.ok && !name.is_empty());
+    if name.is_none() && head_commit.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(BranchAt {
+        branch: name.map(|name| unqualified(&name)),
+        head_commit,
     }))
 }
 

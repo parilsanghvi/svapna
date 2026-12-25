@@ -914,8 +914,18 @@ Every [A] case also checks, at its end:
 
 **T-O9-134 A long diff can be read to its end**
 - Verifies: V4, V5.
-- [A] A flagged file whose diff has 5,000 lines, with the browser's on-screen observer stubbed: after unfolding the section and scrolling to the end, its last line is in the document, and at each place scrolled to, the lines in view are there, none missing or doubled. A diff that is off the screen counts as arrived, and is drawn when it comes near.
+- [A] A flagged file whose diff has 5,000 lines, with the browser's on-screen observer stubbed: after unfolding the section and scrolling to the end, its last line is in the document, and at each place scrolled to, the lines in view are there, none missing or doubled. A diff that is off the screen counts as arrived, and is drawn when it comes near. Until then its box holds only empty lines, at most 30.
 - Runs: [A].
+
+**T-O9-135 A diff off the screen takes the space it has when drawn** (added 25 Dec)
+- Verifies: V5. Someone goes through a review by wheel or by Tab: the text doesn't jump, and the button with the focus stays in view.
+- Rows: a diff with git's header lines; one with no hunk; one over 30 lines; one with a line wide enough for a horizontal scrollbar; one with a line that needs the scrollbar at 720 px and none at 1440; one with a wide line and over 30 lines; one-line diffs, each a character longer than the last, so that the scrollbar starts among them, with and without escaped characters.
+- [A] Before its first drawing and after it, the empty box has as many lines as the drawn diff shows, at most 30.
+- In the browser (`ui-shots.mjs`, 178, at 720x480): the empty box is as tall as the drawn diff, to 1 px, before its first drawing and after it.
+- The accepted limit: a diff with a horizontal scrollbar is off by at most that scrollbar's height, once, if it was never drawn or if the width changed while it wasn't drawn (1440 wide and back). Drawn once and at the same width, it is exact.
+- Neither the card's height nor which diffs are drawn changes in 300 ms, at its first drawing and later: 5 px to both sides of where a diff starts to be drawn (its top 1,200 px above the view, or one view's height below it), and with its end 5 px past one view's height above. The lines on both sides of where the scrollbar starts count too.
+- After jumps through a card of over 100 diffs, also in a window whose chat is under 200 px high, no diff in view stays an empty box (3 seconds at most), and at most a quarter are drawn.
+- Runs: [A], and the feature checks in the browser.
 
 **T-O9-115 Answers and folding**
 - Verifies: V6, O6 A1, A2, P3, O9-A15.
@@ -1059,7 +1069,7 @@ Every [A] case also checks, at its end:
 
 ## Count
 
-133 cases (T-O9-130 is withdrawn): 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 16 review card, 4 install line, 6 escaping and copy.
+134 cases (T-O9-130 is withdrawn): 4 fixture and hygiene, 28 settings page, 9 held card, 12 rules list, 10 rules wire, 8 onboarding card, 5 onboarding chat, 17 form, 14 gate, 17 review card, 4 install line, 6 escaping and copy.
 
 ## Coverage map (spec clause to cases)
 

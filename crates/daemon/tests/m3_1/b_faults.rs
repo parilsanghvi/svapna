@@ -66,7 +66,7 @@ async fn t06_t07_a_real_fault() {
         (
             "newerFormat",
             |lab| {
-                let root = with_line(ROOT_USER, "v", "v = 2\n");
+                let root = with_line(ROOT_USER, "v", "v = 3\n");
                 let files = [("user/root.md", root.as_bytes())];
                 let newer = lab.commit(&[lab.mem.commit], "newer", &files);
                 lab.set_live(newer);

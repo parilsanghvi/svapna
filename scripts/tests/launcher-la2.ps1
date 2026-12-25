@@ -187,9 +187,18 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     [bool](& $Condition)
 }
 
+# The app's window. Process.MainWindowHandle can't tell: it takes the topmost visible window, and the window library keeps a visible helper without a title.
 function Wait-Window($Proc, [int]$Seconds) {
-    Wait-Until { $Proc.Refresh(); $Proc.HasExited -or $Proc.MainWindowHandle -ne [IntPtr]::Zero } $Seconds | Out-Null
-    -not $Proc.HasExited -and $Proc.MainWindowHandle -ne [IntPtr]::Zero
+    $since = [Diagnostics.Stopwatch]::StartNew()
+    $seen = ''
+    while ($true) {
+        $all = @([SvapnaLa2Env]::WindowsOf($Proc.Id))
+        $now = $all -join '; '
+        if ($now -ne $seen) { Write-Host "     windows after $($since.ElapsedMilliseconds) ms, topmost first: $(if ($now) { $now } else { 'none' })"; $seen = $now }
+        $own = $all | Where-Object { $_.Visible -and -not $_.Owned -and $_.Title } | Select-Object -First 1
+        if ($own -or $Proc.HasExited -or $since.Elapsed.TotalSeconds -ge $Seconds) { return $own }
+        Start-Sleep -Milliseconds 100
+    }
 }
 
 # Runs the installer or uninstaller; returns @{ Code; Out }.
@@ -268,9 +277,39 @@ Assert-GitHubHostedRunner
 
 Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
+public sealed class SvapnaLa2Window {
+    public IntPtr Handle; public string Class; public string Title; public bool Visible; public bool Owned;
+    public override string ToString() { return "'" + Title + "' (" + Class + (Visible ? "" : ", hidden") + (Owned ? ", owned" : "") + ")"; }
+}
 public static class SvapnaLa2Env {
+    delegate bool EnumWindowsProc(IntPtr window, IntPtr context);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr context);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr window, uint relation);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int length);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder text, int length);
+    [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessageW(IntPtr window, uint message, IntPtr wparam, IntPtr lparam);
+    public static SvapnaLa2Window[] WindowsOf(int pid) {
+        var found = new List<SvapnaLa2Window>();
+        EnumWindows(delegate(IntPtr window, IntPtr context) {
+            int owner;
+            GetWindowThreadProcessId(window, out owner);
+            if (owner != pid) return true;
+            var title = new StringBuilder(256);
+            var name = new StringBuilder(256);
+            GetWindowTextW(window, title, title.Capacity);
+            GetClassNameW(window, name, name.Capacity);
+            found.Add(new SvapnaLa2Window { Handle = window, Class = name.ToString(), Title = title.ToString(), Visible = IsWindowVisible(window), Owned = GetWindow(window, 4) != IntPtr.Zero });
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+    public static void Close(IntPtr window) { if (!PostMessageW(window, 0x0010, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception(); }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SetEnvironmentVariableW(string name, string value);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool result);
@@ -390,14 +429,16 @@ try {
         $run = Start-Isolated (Join-Path $defaultDir 'svapna.exe') -OutsideJob
         try {
             if ([SvapnaLa2Env]::InOurJob($run.Process.Id)) { 'the app started inside the test''s job object, not outside it as a user''s would'; return }
-            if (-not (Wait-Window $run.Process 30)) { 'no window within 30 s'; return }
-            if ($run.Process.MainWindowTitle -ne 'svapna') { "the window title is '$($run.Process.MainWindowTitle)'" }
+            $window = Wait-Window $run.Process 30
+            if (-not $window) { 'no window within 30 s'; return }
+            if ($window.Title -ne 'svapna') { "the window title is '$($window.Title)'" }
             $pipe = Get-PipeName $run.Home
             if (-not (Wait-Until { Test-PipeServing $pipe } 15)) { 'no daemon serves the temp home' }
             if (@(Get-ProcsAt $daemonExe).Count -ne 1) { "$(@(Get-ProcsAt $daemonExe).Count) daemons run from the install folder" }
             if (-not (Test-Path -LiteralPath (Join-Path $run.Home 'daemon\token'))) { 'no token file in the temp home' }
-            [void]$run.Process.CloseMainWindow()
-            if (-not $run.Process.WaitForExit(15000)) { 'the app did not exit within 15 s of closing' }
+            Write-Host "     windows before the close, topmost first: $([SvapnaLa2Env]::WindowsOf($run.Process.Id) -join '; ')"
+            [SvapnaLa2Env]::Close($window.Handle)
+            if (-not $run.Process.WaitForExit(15000)) { "the app did not exit within 15 s of closing; its windows: $([SvapnaLa2Env]::WindowsOf($run.Process.Id) -join '; ')" }
             elseif ((Get-ExitCode $run.Process) -ne 0) { "the app exited $($run.Process.ExitCode)" }
             Start-Sleep -Seconds 5
             if (@(Get-ProcsAt $daemonExe).Count -ne 1 -or -not (Test-PipeServing $pipe)) { 'the daemon did not outlive the window' }

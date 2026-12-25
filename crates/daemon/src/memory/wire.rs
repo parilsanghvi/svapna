@@ -106,6 +106,8 @@ pub(super) fn kind_out(kind: Kind) -> MemoryKind {
         Kind::UserPreference => MemoryKind::UserPreference,
         Kind::ProjectConvention => MemoryKind::ProjectConvention,
         Kind::ProjectPointer => MemoryKind::ProjectPointer,
+        Kind::Behavior => MemoryKind::Behavior,
+        Kind::AiFailure => MemoryKind::AiFailure,
     }
 }
 
@@ -115,6 +117,8 @@ fn source_out(source: Source) -> MemorySource {
         Source::UserPasted => MemorySource::UserPasted,
         Source::Repo => MemorySource::Repo,
         Source::ToolOutput => MemorySource::ToolOutput,
+        Source::UserReply => MemorySource::UserReply,
+        Source::HarnessFact => MemorySource::HarnessFact,
     }
 }
 
@@ -187,9 +191,7 @@ pub(super) fn item_out(scope: &Scope, node: &NodeFile) -> MemoryItem {
 pub(super) fn node_out(scope: &Scope, node: NodeFile) -> MemoryNode {
     let (author, model, dream_logic) = match node.author {
         Author::User => (MemoryAuthor::User, None, None),
-        Author::Dream { model, dream_logic } => {
-            (MemoryAuthor::Dream, Some(model), Some(dream_logic))
-        }
+        Author::Dream { model, dream_logic } => (MemoryAuthor::Dream, model, Some(dream_logic)),
     };
     MemoryNode {
         id: node.id.to_string(),
@@ -216,6 +218,7 @@ pub(super) fn node_out(scope: &Scope, node: NodeFile) -> MemoryNode {
                 source: source_out(item.source),
                 project_id: item.project.as_str().to_owned(),
                 snippet: item.snippet,
+                question: item.question,
             })
             .collect(),
         body: node.body,

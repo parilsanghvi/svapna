@@ -1,0 +1,9 @@
+v = 2
+id = "vg000001"
+title = "Reads the plan twice"
+summary = "Reads the plan again before starting."
+kind = "behavior"
+digest = "a2d7bc1329ff9b2d5588c207d64d507371e8a98c639dc4664ba33b2622f502d3"
+evidence = ["3ba35deac5d2992b4450259a1ef5dee32bef62616649aa8a09d06d6dc6210f29"]
+deleted = "2026-12-20T09:00:00Z"
+reason = ["undone"]

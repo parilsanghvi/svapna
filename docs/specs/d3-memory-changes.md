@@ -28,7 +28,7 @@ D3 decides nothing about what is true or useful. D5 and D7 decide; D3 writes.
 - **FM4 Header keys,** after `immune`:
   - `stated = true`: the user said this outright as a standing rule. Left out when it isn't so.
   - `holds = "<kind>"`: only on an `index` a dream made. It says which kind of memory it collects.
-- **FM5 An index made by a dream** has `author = "dream"`, `dreamLogic` and no `model`, because its text is fixed (PL2) and no model wrote it. It has no evidence.
+- **FM5 An index made by a dream** has `author = "dream"`, `dreamLogic` and no `model`, because its text is fixed (PL2) and no model wrote it. It has no evidence; a file with `holds` and evidence is `notCanonical`.
 - **FM6 Tombstones** of `v = 2`:
   - `reason` gains `userRejected`, `faded` (it stayed below the line for 30 days), `stale`, `dropped` (it left the bench without becoming a memory) and `undone`;
   - with `userRejected` or `undone` they also have `summary` and `kind`, after `title`, so the skeptic can be told what the user rejected (Q10). M2's text and secret rules cover that summary too.
@@ -47,12 +47,16 @@ M2's rules stay. CK1 to CK3 are new, and apply to `v = 2` files with `author = "
   | `projectPointer` | `repo`, and at least one code reference |
   | `index` with `holds` | none |
 
-- **CK3 `stated = true`** needs a `userTyped` evidence, else `statedNeedsUser`. `holds` is allowed only on an `index`, else `holdsNotAllowed`.
+  A `protected` pointer needs no code reference: a user may always take the last one out (M2 CR7).
+
+- **CK3 `stated = true`** needs a `userTyped` evidence, else `statedNeedsUser`. `holds` is allowed only on an `index` by `dream`, else `holdsNotAllowed`, also in a file by the user. In the user scope it is `userPreference` or `behavior`.
 - **CK4 `immune`** stays refused (M2 SC5). S21 says that check changes; Q7 then decided that a dream sets no immunity, so there is nothing to allow.
-- **CK5 A dream never changes a live text.** `dreamChangedText { id }` when a commit with the action `dream` holds a file that is in the base's `nodes/` and in the candidate's `nodes/` with another title, summary, hint, body, kind, code reference, `pinned`, `protected`, `stated`, `holds`, `author`, `model`, `dreamLogic` or `created`. The same goes for a file that moves between `nodes/` and `bench/`. Links, evidence and `updated` may differ. The writer knows this rule too; the checker makes sure. For this the hook is told the action. At an acknowledge, the start check and M1's probe there is none, and CK5, CK7 and CK8 are skipped.
+- **CK5 A dream never changes a live text.** `dreamChangedText { id }` when a commit with the action `dream` holds a file that is in the base's `nodes/` and in the candidate's `nodes/` with another title, summary, hint, body, kind, code reference, `pinned`, `protected`, `stated`, `holds`, `author`, `model`, `dreamLogic` or `created`. The same goes for a file that moves between `nodes/` and `bench/`, and for one that stays in `bench/`. `open` links, evidence and `updated` may differ, and `v` may only rise. A file that stays in `nodes/` gains no `conflicts` link, and loses one only when its target left `nodes/`. The writer knows this rule too; the checker makes sure. For this the hook is told the action. At an acknowledge, the start check and M1's probe there is none, and CK5, CK7, CK8 and CK9 are skipped.
 - **CK6 The bench** (M2 LK10) also gets CK1 to CK3.
-- **CK7 A dream never touches what is kept.** `dreamTouchedKept { id }` when, with the action `dream`, a pinned memory left `nodes/` or its scope's root, or a memory with `author = "user"` or `protected` left `nodes/` or is gone.
+- **CK7 A dream never touches what is kept.** `dreamTouchedKept { id }` when, with the action `dream`, a memory that is pinned, `protected` or has `author = "user"` left `nodes/` or its scope's root, or one of the last two is gone. The same for a `protected` or user's file that stays in `nodes/` and loses an `open` link to a memory that is still there, and for one with `author = "user"` that goes from `bench/` to `nodes/`. A tombstone of the base may not go either, also when its memory is back in `nodes/`: `tombstoneChanged`.
 - **CK8 A dream's code references are checked.** With the action `dream`, every reference of a file that moves from `bench/` to `nodes/` counts as new (M2 CR5, CR6). Without this it would count as untouched, since the same id had it in `bench/`.
+- **CK9 What a dream writes says so.** `dreamWroteOther { id }` when, with the action `dream`, a memory whose id isn't in the base isn't by `dream` with `v = 2`, is `pinned` or `protected`, or is in `nodes/` without being an `index` with `holds`, or a new tombstone has a reason other than `faded`, `stale` and `dropped`. A new root is left out.
+- **CK10 A `v = 2` rule can only be loosened** once a release has dreams on, as M2 CK10 says for `v = 1`.
 
 ## Where a new memory goes (PL)
 
@@ -128,7 +132,7 @@ Each is one operation the caller hands to D3. Nothing else exists.
 
 ## Interfaces (I)
 
-- In `svapna-memory`: format 2, CK1 to CK8, `CheckHook::check` with one more input (the action).
+- In `svapna-memory`: format 2, CK1 to CK9, `CheckHook::check` with one more input (the action).
 - In `svapna-dream`: `Op`, `Decisions`, `build`, `commit_night(run, decisions)`.
 - **Diagnostics:** counts per operation, rounds, and the names of refusals. Never a title or a text.
 
@@ -183,5 +187,7 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D3-R3** Only what a debate approved can be promoted from the bench (WR11), and a rejection during the run counts (WR6).
 - **D3-R4** Decisions that can't be written tonight are kept (WR12).
 - **D3-R5** Evidence hashes hold nothing of the text (FM3).
+
+Fable, 25 Dec 2026, with the plan of PR1, open to Paril's veto: a user may take the last code reference out of a pointer (CK2); `holds` in a user's file is refused (CK3); a bench file's text can't change (CK5); a dream can't bring back what was deleted (CK7); CK9 and CK10 are new. After a second review: `v` never goes down and `conflicts` links stay (CK5), the user's memories keep their place in the root and their own entries (CK7), and a new memory of a dream starts on the bench (CK9). An old svapna is tried on a `v = 2` home once by hand, and a copy of its rule for `v` stays in the tests (D3-A2).
 
 The test author's 26 questions were settled by the planner the same day, each on the stricter side. The ones that matter most: a dream's code references are really checked now (CK8), the checker also stops a faulty writer from touching what the user pinned or wrote (CK7), and a rejection or a move by the user during the run counts at once (WR6, WR12).

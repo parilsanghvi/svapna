@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 use svapna_memory::{
-    Action, Author, Change, Kind, Link, MAX_CHANGES, MemoryError, MemoryPath, NodeFile, NodeId,
-    Rel, Scope, Timestamp, Tombstone, new_root,
+    Action, Author, Change, Format, Kind, Link, MAX_CHANGES, MemoryError, MemoryPath, NodeFile,
+    NodeId, Rel, Scope, Timestamp, Tombstone, new_root,
 };
 use svapna_protocol::MemoryRefusal;
 
@@ -185,6 +185,7 @@ fn linker(graph: &Graph<'_>, scope: &Scope, id: &NodeId) -> Result<MemoryPath, N
 /// A new memory of the user's (WR6, WR7).
 fn written_by_user(scope: &Scope, id: NodeId, draft: Draft, at: SystemTime) -> NodeFile {
     NodeFile {
+        format: Format::One,
         id,
         title: draft.title,
         kind: draft.kind,
@@ -196,6 +197,8 @@ fn written_by_user(scope: &Scope, id: NodeId, draft: Draft, at: SystemTime) -> N
         pinned: draft.pinned,
         protected: true,
         immune: false,
+        stated: false,
+        holds: None,
         author: Author::User,
         created: Timestamp::at(at),
         updated: Timestamp::at(at),
@@ -215,6 +218,9 @@ pub fn create(
     draft: Draft,
     at: SystemTime,
 ) -> Result<Plan, NoPlan> {
+    if matches!(draft.kind, Kind::Behavior | Kind::AiFailure) {
+        return Err(NoPlan::InvalidParams);
+    }
     let mut edits = Edits::new(graph, at);
     edits.hang(scope, parent, &id)?;
     let path = MemoryPath::node(scope.clone(), id.clone());

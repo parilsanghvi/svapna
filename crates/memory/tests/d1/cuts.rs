@@ -24,7 +24,7 @@ fn assert_restarts(lab: &Lab, what: &str, base: CommitId, want: CommitId) {
 #[test]
 fn t62_a_cut_after_each_step() {
     let whole = Lab::trusted("run-cut-none");
-    let commit = whole.open().ran(&three("NODE-TEXT-E0"));
+    let commit = whole.open().ran(&three_dreamt("NODE-TEXT-E0"));
     let steps = [
         (Step::BlobsStored, false),
         (Step::CommitBuilt, false),
@@ -39,7 +39,7 @@ fn t62_a_cut_after_each_step() {
                 let what = format!("{step:?}");
                 let lab = Lab::trusted("run-cut");
                 let base = lab.mem.commit;
-                let changes = three("NODE-TEXT-E0");
+                let changes = three_dreamt("NODE-TEXT-E0");
                 Cut::start_as(&lab, &real_git(), Some(step), &changes, Some(R)).end_there();
                 let moved = [Step::RefMoved, Step::LastRecorded].contains(&step);
                 assert_eq!(lab.live(), if moved { commit } else { base }, "{what}");
@@ -55,7 +55,7 @@ fn t62_a_cut_before_the_blobs_are_stored() {
     let base = lab.mem.commit;
     let spy = lab.spy();
     spy.rule("hang", json!("hash-object"));
-    let changes = three("NODE-TEXT-E1");
+    let changes = three_dreamt("NODE-TEXT-E1");
     let mut cut = Cut::start_as(&lab, &spy.located(), None, &changes, Some(R));
     assert_eq!(cut.next(), "opened");
     wait_until("git is asked to store the blobs", || {
@@ -69,7 +69,7 @@ fn t62_a_cut_before_the_blobs_are_stored() {
 fn t62_a_lost_ref_update_is_made_again() {
     let lab = Lab::trusted("run-cut-lost");
     let base = lab.mem.commit;
-    let changes = three("NODE-TEXT-E2");
+    let changes = three_dreamt("NODE-TEXT-E2");
     Cut::start_as(&lab, &real_git(), Some(Step::RefMoved), &changes, Some(R)).end_there();
     let commit = lab.live();
     assert_ne!(commit, base);

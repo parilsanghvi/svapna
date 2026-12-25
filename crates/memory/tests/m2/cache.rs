@@ -13,7 +13,7 @@ const NONE: [&str; 0] = [];
 
 fn run(checker: &MemoryChecker, tree: &Tv, base: Option<&Tv>) -> Vec<String> {
     let base = base.map(|tree| tree as &dyn svapna_memory::TreeView);
-    briefs(&checker.check(tree, base, &RedactionValues::default(), None))
+    briefs(&checker.check(tree, base, &RedactionValues::default(), None, None))
 }
 
 #[test]

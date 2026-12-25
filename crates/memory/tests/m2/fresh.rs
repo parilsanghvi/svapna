@@ -47,7 +47,7 @@ fn stored() -> Files {
 
 /// What `new_refs` names for a change, by the project's short name.
 fn named(old: &Files, new: &Files, known: Values<'_>) -> Vec<(String, CodeRef)> {
-    let refs = svapna_memory::new_refs(&diff(old, new), &old.view(), &values(known));
+    let refs = svapna_memory::new_refs(&diff(old, new), &old.view(), &values(known), None);
     let name = |project: String| {
         let names = ["PA", "PB", "PC"];
         let name = names.iter().find(|n| project_id(n).as_str() == project);
@@ -320,7 +320,8 @@ fn t63_a_secret_never_reaches_git() {
     for (bad, want) in secret_refs() {
         for refs in [vec![bad.clone()], vec![bad.clone(), good.clone()]] {
             let new = having(A2_AT, refs.clone());
-            let named = svapna_memory::new_refs(&diff(&old, &new), &old.view(), &values(&known));
+            let named =
+                svapna_memory::new_refs(&diff(&old, &new), &old.view(), &values(&known), None);
             let named: Vec<_> = named.into_iter().map(|(_, code_ref)| code_ref).collect();
             assert_eq!(named, refs[1..], "{want}");
             let mut world = World::default();

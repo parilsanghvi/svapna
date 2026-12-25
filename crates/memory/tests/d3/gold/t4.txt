@@ -1,0 +1,7 @@
+v = 2
+id = "ph000009"
+title = "Old settings loader"
+digest = "7a96a9c4c0efc742f8fbb6667381a7f3576f7212033713b5b0ba6ad05bb3f85c"
+evidence = ["7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["stale"]

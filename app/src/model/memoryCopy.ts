@@ -99,6 +99,8 @@ export const KIND_LABEL: Record<MemoryKind, string> = {
   userPreference: "Preference",
   projectConvention: "Convention",
   projectPointer: "Pointer",
+  behavior: "Habit",
+  aiFailure: "Past mistake",
 };
 
 export const LIST_COPY = {
@@ -281,6 +283,8 @@ const SOURCE_LABEL: Record<MemorySource, string> = {
   userPasted: "You pasted it",
   repo: "From the project's files",
   toolOutput: "From a tool's output",
+  userReply: "You answered it",
+  harnessFact: "svapna recorded it",
 };
 
 export function sourceCopy(source: string): string {
@@ -658,6 +662,12 @@ const LINE: Partial<
   wrongScope: (_, who) => [who, DETAILS],
   foreignEvidence: (_, who) => [who, DETAILS],
   evidenceMissing: (_, who) => [who, DETAILS],
+  evidenceKind: (_, who) => [who, DETAILS],
+  statedNeedsUser: (_, who) => [who, DETAILS],
+  holdsNotAllowed: (_, who) => [who, DETAILS],
+  dreamChangedText: (_, who) => [who, BY_HAND],
+  dreamTouchedKept: (_, who) => [who, BY_HAND],
+  dreamWroteOther: (_, who) => [who, BY_HAND],
   userScopeNeedsUser: (_, who) => [who, DETAILS],
   reservedField: (_, who) => [who, DETAILS],
   notCanonical: (_, who) => [who, NOT_MEMORY],

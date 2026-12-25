@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use svapna_memory::{
-    Author, CodeRef, Date, DeleteReason, Evidence, Hash, Kind, Limit, Link, MemoryError,
+    Author, CodeRef, Date, DeleteReason, Evidence, Format, Hash, Kind, Limit, Link, MemoryError,
     MemoryPath, NodeFile, NodeId, PathKind, Rel, ScopeKind, Source, Timestamp, Tombstone, new_root,
 };
 use svapna_store::ProjectId;
@@ -90,6 +90,7 @@ fn any_body(rng: &mut Rng) -> String {
 fn any_node(rng: &mut Rng) -> NodeFile {
     let project = |rng: &mut Rng| ProjectId::parse(rng.pick(&[PA, PB])).expect("project id");
     NodeFile {
+        format: Format::One,
         id: any_id(rng),
         title: any_text(rng),
         kind: *rng.pick(&[
@@ -114,11 +115,13 @@ fn any_node(rng: &mut Rng) -> NodeFile {
         pinned: rng.flag(),
         protected: rng.flag(),
         immune: rng.flag(),
+        stated: false,
+        holds: None,
         author: if rng.flag() {
             Author::User
         } else {
             Author::Dream {
-                model: any_text(rng),
+                model: Some(any_text(rng)),
                 dream_logic: any_text(rng),
             }
         },
@@ -135,6 +138,7 @@ fn any_node(rng: &mut Rng) -> NodeFile {
             ]),
             project: project(rng),
             snippet: any_text(rng),
+            question: None,
         }),
         body: any_body(rng),
     }
@@ -171,6 +175,7 @@ fn t37_round_trip_is_identity() {
         let tombstone = Tombstone {
             id: any_id(&mut rng),
             title: any_text(&mut rng),
+            told: None,
             digest: any_hash(&mut rng),
             evidence: rng.list(4, any_hash),
             deleted: any_time(&mut rng),

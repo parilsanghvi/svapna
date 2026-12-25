@@ -395,7 +395,7 @@ fn t64_after_real_writes_and_outside_changes() {
         let found = mem.reader.find_run(&run_id(run), base, far());
         found.expect("an answer")
     };
-    let made = mem.ran(&one("NODE-TEXT-H0"));
+    let made = mem.ran(&one_dreamt("NODE-TEXT-H0"));
     assert_eq!(found(R, base), Some(made));
     mem.wrote(&one("NODE-TEXT-H1"), Action::Edit);
     assert_eq!(found(R, base), Some(made), "below a user's write");

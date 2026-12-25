@@ -4,7 +4,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d3-memory-changes.md` as updated on
 
 **What must hold for the user.** A dream may add, move, hide and delete memories, at night, alone. So it never changes a memory's text, never undoes or overwrites what the user did, never leaves memory and its ledger out of step, and never makes memory unreadable for the svapna before it. Every case serves one of these four.
 
-The 27 questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 Paril approved the words in WK as written (D3-P1), and WR11 got its rule for a fresh start (T-D3-65).
+The 27 questions and their rulings are listed under [Answered](#answered). On 23 Dec 2026 Paril approved the words in WK as written (D3-P1), and WR11 got its rule for a fresh start (T-D3-65). On 25 Dec 2026 the cases of PR1 were corrected to the review of its plan (CK9, CK10, FM5 and the wider CK2, CK3, CK5 and CK7): T-D3-03, 05, 07, 09 to 15, 62 and 63 changed, 66 and 67 are new.
 
 ## Conventions used by every case
 
@@ -13,6 +13,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\d3\<test name>-<n>` on the E: Dev Drive. The guard, the cleanup and the ban on the real svapna home are D1's.
 - Model answers, verdicts and scores are fixed values in the fixtures. No case asks a model.
 - Every case needs git unless it says otherwise. **PR1**, **PR2** or **PR3** after a section title says which D3 PR it ships with.
+- **In PR1 there is no writer yet.** A night is a change set made by hand and sent through M1's `write_run`, and a refusal is its `checkFailed`. That the refused operation then waits belongs to PR2 (WR7, WR12).
 - Names of calls are placeholders; automation maps them without changing a case.
 
 **API reading**
@@ -24,7 +25,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 **Helpers**
 
-- **MC**, the real checker: M2's with CK1 to CK8. Every [U] and [I] case uses it, unless it names SH.
+- **MC**, the real checker: M2's with CK1 to CK9. Every [U] and [I] case uses it, unless it names SH.
 - **USR**, the user. It writes through M1's `write` with actor `user` and exactly the change sets M4's OP actions make, `protected` and `updated` included.
 - **ORC** and **PV**, from M2's tests: the test's own renderer, for byte counts, and its own walk over `open` links, for reachability. Neither shares code with svapna.
 - **GEN**, the random generator of the property cases: three scopes, up to 60 memories, `v = 1` and `v = 2` mixed, cycles, several parents, indexes and roots near their limits, benched and stale files, tombstones, and the flags pinned, `protected`, `author = "user"` and `placedByUser`. It gives up to 80 operations, forbidden ones included. The seed is fixed and printed.
@@ -323,7 +324,7 @@ What the hashes are made of, so the test computes them itself:
 **T-D3-01 Golden files**
 - Verifies: FM2, FM3, FM4, FM5, FM6, D3-A1.
 - Setup: the typed values behind G1 to G5 and T1 to T5.
-- Steps: serialise each; parse each golden file and serialise it again; `Tombstone::for_node` with the reason and time for T1 to T5, from memories with the texts in the table above.
+- Steps: serialise each; parse each golden file and serialise it again; `Tombstone::because` with the reason and time for T1 to T5, from memories with the texts in the table above.
 - Expect: byte-equal to the golden files, and parsing gives the values back. `stated`, then `holds`, come right after `immune`. In evidence `question` comes after `snippet`. In a tombstone `summary`, then `kind`, come after `title`.
 - Runs: [U], no git.
 
@@ -338,7 +339,7 @@ What the hashes are made of, so the test computes them itself:
   | c | `question` on `userTyped`, `userPasted`, `repo`, `toolOutput` and `harnessFact`; `userReply` without `question`; `question` before `snippet` |
   | d | `source = "reply"`; `kind = "habit"`; `reason = ["rejected"]` |
   | e | `stated = false`; `stated = "true"`; `stated` before `immune`; `holds` before `stated` |
-  | f | `holds = "index"`; `holds = "habit"` |
+  | f | `holds = "index"`; `holds = "habit"`; `holds` in a file with evidence |
   | g | G5 with a `model`; G1 without a `model`; G5 without `dreamLogic` |
   | h | T1 without `summary`; without `kind`; with `kind` before `summary`; T3 and T5 with `summary` and `kind` |
   | i | a V2.4 file with `reason = ["userDeleted"]`, `v = 1`, plus a `summary` |
@@ -356,15 +357,17 @@ What the hashes are made of, so the test computes them itself:
   | a | USR creates a preference | 1 |
   | b | USR edits G1's title | 2, and only title, `protected` and `updated` differ |
   | c | USR edits G4, which has nothing new but its hash | 2 |
-  | d | `addEvidence` with a `userTyped` item on `pc000001`, a `v = 1` file by the user | 2 |
+  | d | a dream adds a `userTyped` item to `pc000001`, a `v = 1` file by the user | 2 |
   | e | a dream only relinks a user's `v = 1` index | 1 |
   | f | a dream changes a `root.md` | 1 |
   | g | USR deletes G1 with `userDeleted` | tombstone 1 |
   | h | USR edits the accepted weak `v = 1` file of T-D3-10 | 1 |
+  | i | USR restores a `v = 2` version of a memory whose live file is `v = 1` without evidence, then the `v = 1` version again | 2, then 1: `v`, `stated` and `holds` come from the restored version, never from the live file |
 
+- d to f are change sets by hand through `write_run`.
 - Expect: also that no other file of the tree changes a byte. In particular no `v = 1` file is rewritten to 2 at a start, a night or an acknowledge.
 - [P] For random valid values: `parse(to_bytes(x)) == x`, and changing only `v` in the bytes is refused, except for a memory with evidence and nothing else new.
-- Runs: [U] + [P].
+- Runs: [U] + [P]; a, b, c, g, h and i through M4's actions, in the daemon.
 
 **T-D3-04 The evidence hash holds nothing of the text**
 - Verifies: FM3, D3-R5.
@@ -374,7 +377,7 @@ What the hashes are made of, so the test computes them itself:
 
 **T-D3-05 Limits and text rules reach the new fields**
 - Verifies: FM3, FM6, D3-A1.
-- Rows: `question` of 300 and 301 characters, in ASCII and in four-byte emoji; `question` of spaces only; with U+202E; with a redaction value; with a private-key marker. The same six on a tombstone's `summary`, with 200 and 201.
+- Rows: `question` of 300 and 301 characters, in ASCII and in four-byte emoji; `question` of spaces only; with U+202E; with a redaction value; with a private-key marker. The same on a tombstone's `summary`, with 200 and 201.
 - Expect: at the limit no problem. Over it `tooLong { path, field, limit, actual }`, then `empty`, `badCharacter`, `secret { name }`, each naming the field. The value is in no problem, no `Debug` text and no log line.
 - Runs: [U], no git.
 
@@ -386,11 +389,12 @@ What the hashes are made of, so the test computes them itself:
 
 **T-D3-07 An older svapna**
 - Verifies: FM1, D3-A2.
-- Setup: the daemon and `svapna-memory` built from the V2.4 release tag. A home whose `live` has, by this package: (a) one `v = 2` memory in `nodes/`; (b) one in `bench/`; (c) one `v = 2` tombstone only; (d) one `userDeleted` tombstone of a dream's memory only.
+- Setup: the daemon and `svapna-memory` built from main c5529c93, the last svapna before format 2 (there is no V2.4 tag). A home whose `live` has, by this package: (a) one `v = 2` memory in `nodes/`; (b) one in `bench/`; (c) one `v = 2` tombstone only; (d) one `userDeleted` tombstone of a dream's memory only.
 - Steps: start the older svapna on it; open memory, call its `write` and its `check_live()`; stop it; start the new one.
 - Expect: (a) to (c) `unavailable { newerFormat { path } }`, naming that file. `write` is refused, `can_start_fresh` is true, and SNAP(`memory.git`) and `memory.state.json` are byte-identical after the older one ran. (d) opens as `ok`. The new svapna then opens all four as `ok`.
+- [S] In the suite a frozen copy of the old rule for `v` (a header line `v = <digits>` above 1 is newer) says newer for G1 to G5, T1 to T5 and every `v = 2` file T-D3-03's property case makes, and not for any V2.4 golden file or `v = 1` file.
 - [R] The release note warns before a downgrade.
-- Runs: [I] **heavy** + [R].
+- Runs: [I] once by hand, with PR1, the commit, the homes and the outputs in the pull request; [S] in every run; [R].
 
 ---
 
@@ -404,11 +408,12 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | Row | A dream's `v = 2` file in the user scope | Problems |
   |---|---|---|
   | a | `userPreference` and `behavior`, each with one `userTyped` item | none |
-  | b | `index` with `holds` `behavior` | none |
+  | b | `index` with `holds` `behavior`, and `userPreference` | none |
   | c | `behavior` with only a `userReply` item, then only `userPasted` | `userScopeNeedsUser`, `evidenceKind` |
   | d | `projectConvention`, `projectPointer` with its reference, `aiFailure`, each with `userTyped` | `userScopeNeedsUser`; the pointer also `evidenceKind` and `codeRefOnUserNode` |
   | e | (c) with `author = "user"`, `v = 2` through its `userReply` | none |
   | f | a `v = 1` file by `dream`, any kind | `userScopeNeedsUser`, V2.4's SC3 |
+  | g | `index` with `holds` `projectConvention`, `projectPointer`, `aiFailure` | `holdsNotAllowed` |
 
 - Runs: [U], no git.
 
@@ -421,36 +426,43 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   |---|---|---|
   | a | `projectPointer` with `repo` and no code reference | `evidenceKind` |
   | b | a `behavior` with no evidence at all | `evidenceMissing` only |
-  | c | an `index` with `holds` and no evidence | none |
+  | c | an `index` with `holds`, each of the five kinds, and no evidence | none |
   | d | an `index` by `dream` without `holds`, `v = 2` through a `harnessFact` item | none; with no evidence `evidenceMissing` |
   | e | `stated = true` on a preference with `userTyped` | none |
   | f | `stated = true` on an `aiFailure` with only `harnessFact` | `statedNeedsUser` |
-  | g | `holds` on a `projectConvention` | `holdsNotAllowed` |
+  | g | `holds` on a `projectConvention`, which then has no evidence (FM5) | `evidenceMissing`, `holdsNotAllowed` |
   | h | `immune = true` on a `v = 2` file by `dream`, and on one by `user` | `reservedField` |
+  | i | `holds` in a file by the user: on an `index`, and on a `userPreference` | `holdsNotAllowed` |
+  | j | `stated = true` in a file by the user, with no `userTyped` item | none |
+  | k | (a) and `protected` | none |
+  | l | (k) with a `userTyped` item and no `repo` | `evidenceKind`: only the reference isn't asked for |
 
+- Also as writes, from a tree with G4 in it: USR's edit that takes the last reference out of G4 sets `protected`, and passes. The same change with `protected` left `false` is `evidenceKind`. With the action `dream`, both also give `dreamChangedText`.
 - Runs: [U], no git.
 
 **T-D3-10 V2.4's memory keeps V2.4's rules**
 - Verifies: CK2, D3-A14, D3-R1.
-- Setup: through V2.4's code, an outside commit that adds `v = 1` files by `dream` to PA: a `projectConvention` with one `toolOutput` item, a `projectPointer` with `userPasted` and no reference, and a `userPreference` with `repo`. The user acknowledged it.
-- Steps: start this svapna; open each memory; USR edits another memory, then one of these; a dream relinks one, then tries `addEvidence` with a `toolOutput` item on one.
-- Expect: `ok` at the start, the same open output as V2.4, both edits and the relink succeed with `v` still 1. `addEvidence` would make the file `v = 2`, so MC answers `evidenceKind`; the operation waits, and the file keeps its bytes.
-- Runs: [I].
+- Setup: an outside commit that adds `v = 1` files by `dream` to PA: a `projectConvention` with one `toolOutput` item, a `projectPointer` with `userPasted` and no reference, and a `userPreference` with `repo`. The user acknowledged it.
+- Steps: start this svapna; open each memory; USR edits another memory, then one of these; a dream relinks one, then adds a `toolOutput` item to one, `v = 2` as FM1 says.
+- Expect: `ok` at the start, the same open output as V2.4, both edits and the relink succeed with `v` still 1. The added item makes the file `v = 2`, so the write ends in `checkFailed` with `evidenceKind`, and the file keeps its bytes.
+- Runs: [I], the dream's writes by hand through `write_run`; USR's edits also through M4's actions (T-D3-03 h).
 
 **T-D3-11 A dream never changes a live text**
 - Verifies: CK5, D3-A3, D3-A4, D3-G4.
 - Setup: candidate trees made by hand, base MEM-D, all other rules satisfied.
-- Rows, one field of `pc000002` changed: title, summary, `openWhen`, body, `kind`; a code reference added, removed, reordered, and with one of its four fields changed; `pinned`; `protected`; `stated`; `author`; `model`; `dreamLogic`; `created`; and `holds` on `pxc00001`.
+- Rows, one field of `pc000002` changed: `v` from 2 to 1; title, summary, `openWhen`, body, `kind`; a code reference added, removed, reordered, and with one of its four fields changed; `pinned`; `protected`; `stated`; `author`; `model`; `dreamLogic`; `created`; and `holds` on `pxc00001`.
 - Expect: with the action `dream`, `dreamChangedText { id }` once a file, also with three fields changed. With the action `edit`, or with none, not that problem. The same row on a `v = 1` file by the user gives it too.
-- Rows that pass with `dream`: `links`, evidence and `updated` changed, `v` from 1 to 2 through evidence; a file removed with its tombstone; a file new in `nodes/`.
+- Rows for a file that stays in `nodes/`, by a dream and by the user: a `conflicts` link gained; one lost while its target is still in `nodes/`, in the same scope and in the user scope. All give `dreamChangedText`. One lost because its target was deleted or benched passes, and a memory promoted tonight may get one.
+- Rows that pass with `dream`: an `open` link gained, the links in another order, evidence and `updated` changed, `v` from 1 to 2 through evidence on a user's file; a file removed with its tombstone; an index with `holds` new in `nodes/`.
 - Rows for a text changed on the way: `ph000001` moved to `bench/` with another body; `pc000004` moved to `nodes/` with another title; `pe000001` (`protected`) moved to `bench/` with another body. All give `dreamChangedText`, and the last one `dreamTouchedKept` too. `pc000004` made `protected` by the user and moved with its own bytes passes.
+- Rows for a file that stays in `bench/`: the same fields of `pc000004`, one by one, `protected` and `pinned` among them, give `dreamChangedText`. Its links, evidence and `updated` may change.
 - Runs: [U], no git.
 
 **T-D3-12 When the hook has no action**
-- Verifies: CK5, CK6, CK7, CK8, I.
+- Verifies: CK5, CK6, CK7, CK8, CK9, I.
 - Setup: MEM-D, and an outside commit that changes the title of `pc000002` by hand in canonical form.
-- Steps: `check_outside` and `acknowledge`; a restart; a restart with a `pending` entry whose commit is a dream's (cut `W4.11`); then a user's `edit` and a night. Log each hook call's action.
-- Expect: no action at the acknowledge, the start check and the probe, and CK5, CK7 and CK8 are silent there: the outside change can be accepted. The same with an outside change that deletes `pk000001`, unlinks it from the root, moves `pc000001` to `bench/`, or moves a bench file with a gone commit to `nodes/`. `edit` and `dream` reach the hook from the two writes, equal to the commit's trailer. The probe of a dream's commit passes.
+- Steps: `check_outside` and `acknowledge`; a restart; a restart with a `pending` entry whose commit is a dream's (cut `W4.11`); then a user's `edit` and a night. Log each hook call's action. The night is a change set by hand through `write_run`.
+- Expect: no action at the acknowledge, the start check and the probe, and CK5, CK7, CK8 and CK9 are silent there: the outside change can be accepted. The same with an outside change that deletes `pk000001`, unlinks it from the root, moves `pc000001` to `bench/`, moves a bench file with a gone commit to `nodes/`, or takes `pg000001`'s tombstone away with the memory back. `edit` and `dream` reach the hook from the two writes, equal to the commit's trailer. The probe of a dream's commit passes.
 - Runs: [I].
 
 **T-D3-13 The bench**
@@ -461,8 +473,9 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 
 **T-D3-14 Tombstones of format 2 in the checker**
 - Verifies: FM6, UE2.
-- Rows, a memory leaves `nodes/`, then `bench/`, with a tombstone (a) for each reason, as `Tombstone::for_node` makes it; (b) `userRejected` with a summary that isn't the memory's; (c) with another `kind`; (d) `faded` in the base and `userDeleted` in the candidate; (e) removed together with a restore of the memory.
-- Expect: (a) and (e) no problem. (b) and (c) `tombstoneMismatch { id }`. (d) `tombstoneChanged { id }`.
+- Rows, a memory leaves `nodes/`, then `bench/`, with a tombstone (a) for each reason, as `Tombstone::because` makes it; (b) `userRejected` with a summary that isn't the memory's; (c) with another `kind`; (d) `faded` in the base and `userDeleted` in the candidate; (e) removed together with a restore of the memory; (f) (e) with the memory back in `bench/`.
+- (a) to (d) and (f) run with a user's action and with none, (e) with a user's action. The three reasons a dream may give also run with the action `dream` (the other three are T-D3-66).
+- Expect: (a) and (e) no problem. (b) and (c) `tombstoneMismatch { id }`. (d) and (f) `tombstoneChanged { id }`. (e) with the action `dream` is `tombstoneChanged` too (T-D3-15).
 - Runs: [U], no git.
 
 **T-D3-62 What the user kept**
@@ -479,24 +492,69 @@ Each table row is the smallest tree that breaks only that rule, and without the 
   | f | `pc000001` moved to `bench/`; `pe000001` moved to `bench/`, both with their own bytes | `dreamTouchedKept`, one each: they left `nodes/` |
   | g | an unpinned memory by dream deleted, benched, unlinked from the root | none |
   | h | a memory pinned in the base and unpinned and deleted in the candidate | `dreamTouchedKept`: the base decides |
-  | i | a `protected` file moved from `bench/` to `nodes/` | none |
+  | i | a `protected` file by a dream moved from `bench/` to `nodes/`; one by the user | none; `dreamTouchedKept` |
+  | k | `pc000001` and `pe000001`, both in the root, taken out of it and kept under an index | `dreamTouchedKept`, one each |
+  | l | either of them loses an `open` link to a memory that is still in `nodes/`, in its scope or the user's | `dreamTouchedKept` |
+  | m | either gets one more child, its links in another order, or loses a link whose target was deleted or benched; a dream's own unprotected memory loses a link | none |
+  | n | an unprotected, pinned memory by dream deleted from `bench/` | none: a pin keeps what is in `nodes/` |
   | j | (g) for a memory with `placedByUser` in the ledger | none: the checker doesn't read the ledger, so the writer stops this one (T-D3-25) |
 
-- Expect also: rows a, d, e, f and h with the action `delete` or `relink`, and with none, give no such problem.
+- The tombstones of a dream's rows have the reason `faded`, so CK9 is silent.
+- Expect also: rows a, d, e, f, h, i, k and l with the action `delete` or `relink`, and with none, give no such problem.
 - Runs: [U], no git.
 
 **T-D3-63 References that leave the bench**
 - Verifies: CK8, WR3, D3-A3.
 - Setup: `ph000003` in `bench/` with one reference, `pc000004` with two.
-- Rows, with the action `dream`: (a) both moved to `nodes/`, all results `Present`; (b) one `CommitMissing`; (c) no results at all; (d) a path that names `.env`; (e) `ph000001` moved to `bench/`, its commit gone; (f) `ph000001` stays and gets evidence, its commit gone; (g) a new bench file with a reference to a gone commit; (h) (b) with no action.
-- Expect: (a) no problem. (b) and (c) `codeRefNotFound { path, index, result }` for each reference not `Present`. (d) `secretRefPath` only. (e) to (h) none. `new_refs`, told the action, lists exactly the references of the files in (a), and none for (e) to (g).
+- Rows, with the action `dream`: (a) both moved to `nodes/`, all results `Present`; (b) one `CommitMissing`; (c) no results at all; (d) a path that names `.env`; (e) `ph000001` moved to `bench/`, its commit gone; (f) `ph000001` stays and gets evidence, its commit gone; (g) a new bench file with a reference to a gone commit; (h) (b) with no action; (i) `pc000004` moved with a third reference its bench file didn't have.
+- Expect: (a) no problem. (b) and (c) `codeRefNotFound { path, index, result }` for each reference not `Present`. (d) `secretRefPath` only. (e) to (h) none. (i) `dreamChangedText` too, and all three references count as new. `new_refs`, told the action, lists exactly the references of the files in (a), and none for (e) to (g).
 - Runs: [U], no git.
 
 **T-D3-15 A writer that tries**
-- Verifies: OPS1, UE1, CK5, CK7, D3-A4, D3-G4, D3-G5.
-- Setup: MC stays, and `build` is replaced by one that hands in, one a row, a change set the real one would never make: a new title on a live memory; `pc000001` (by the user) deleted, and benched; `pe000001` (`protected`) deleted, and benched; `pk000001` (pinned) deleted, benched, and unlinked from the root but kept under an index; a tombstone removed with no restore; a second link to a file in `bench/`; a user memory's body emptied.
-- Expect: every row is refused with `checkFailed` before an object is stored, and memory stays at `C0`. The problems are `dreamChangedText`, `dreamTouchedKept` for the user's, the `protected` and the pinned memory, deleted or benched, `tombstoneChanged` and `linkToBench`.
-- Runs: [U].
+- Verifies: OPS1, UE1, CK5, CK7, CK9, D3-A4, D3-G4, D3-G5.
+- Setup: MC on a real repo that holds MEM-D, and through `write_run`, one a row, a change set made by hand that the real writer would never make: a new title on a live memory, by a dream and by the user; `v` lowered; `pc000001` (by the user) deleted, and benched; `pe000001` (`protected`) deleted, and benched; `pk000001` (pinned) deleted, benched, and unlinked from the root but kept under an index; a tombstone removed with no restore; a tombstone removed with its memory back in `nodes/`, and back in `bench/`; a bench file with another body; a new memory in the user's name; a new convention straight into `nodes/`; a tombstone with `userDeleted`; a second link to a file in `bench/`; a memory's body emptied.
+- Expect: every row is refused with `checkFailed` before an object is stored, and memory stays at `C0`. The problems:
+
+  | Row | Problem |
+  |---|---|
+  | a new title, a lower `v`, an emptied body, another body in `bench/` | `dreamChangedText` |
+  | the user's, the `protected` and the pinned memory, deleted or benched; the pinned one unlinked | `dreamTouchedKept` |
+  | a tombstone removed with no restore | `idVanished` (M2 LK8) |
+  | a tombstone removed with its memory back | `tombstoneChanged` |
+  | a new memory in the user's name, or straight into `nodes/`; a tombstone with `userDeleted` | `dreamWroteOther` |
+  | a second link to a file in `bench/` | `linkToBench` |
+
+- Runs: [I].
+
+**T-D3-66 What a dream writes says so**
+- Verifies: CK9, OPS7, D3-A3.
+- Setup: candidate trees made by hand, base MEM-D, all other rules satisfied.
+
+  | Row | Change, with the action `dream` | Problem |
+  |---|---|---|
+  | a | a new memory by dream, `v = 2`, in `bench/`; a new index with `holds` in `nodes/` | none |
+  | b | (a)'s memory with `author = "user"` | `dreamWroteOther { id }` |
+  | c | (a)'s memory as `v = 1`, with weak evidence | `dreamWroteOther { id }` |
+  | d | (a)'s memory, and its index, `pinned`; `protected` | `dreamWroteOther { id }`, one each |
+  | e | all of b to d in one file | `dreamWroteOther { id }`, once |
+  | f | the first `root.md` of a scope that had none, an index in it and a memory in its `bench/` | none |
+  | g | `pc000003` deleted with `faded`, `stale`, `dropped`, and with all three | none |
+  | h | `pc000003` deleted with `userDeleted`, `userRejected`, `undone`, and with `faded` and `userDeleted` together | `dreamWroteOther { id }` |
+  | i | `pc000003` moved to `bench/`, `pc000004` moved to `nodes/`: their ids are in the base | none |
+  | j | a new memory in `nodes/` that isn't an index with `holds`: a convention, a preference, an `index` with evidence instead | `dreamWroteOther { id }` |
+
+- Expect also: rows b to e, h and j with a user's action, and with none, give no such problem.
+- Runs: [U], no git.
+
+**T-D3-67 The daemon and the app know the new words**
+- Verifies: FM2, FM3, UE1, CK3.
+- Rows:
+  - a. `create` with `behavior` or `aiFailure` is refused as `InvalidParams`, and nothing is written. An edit and a restore of a memory of either kind pass when the draft has the file's kind, and an edit from or to another kind is refused.
+  - b. G1, G2, G3 and G5 through `node`: kind and source as stored, `question` only on the `userReply` item, and no `model` on G5.
+  - c. An edit of G3 and of G5 keeps `stated`, `holds`, evidence and `v`.
+  - d. The six new problem names reach the app by name, each with a text; the four new labels are "Habit", "Past mistake", "You answered it" and "svapna recorded it"; the form offers the four kinds a user can pick and no other.
+  - e. `PROTOCOL_VERSION` is 16, and an evidence item without `question` has the bytes it had.
+- Runs: [I] in the daemon, [U] in the protocol and the app.
 
 ---
 
@@ -1094,19 +1152,21 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | Rule | Cases |
 | --- | --- |
 | FM1 | 02, 03, 06, 07 |
-| FM2 | 01, 02 |
-| FM3 | 01, 02, 04, 05, 26 |
-| FM4 | 01, 02 |
+| FM2 | 01, 02, 67 |
+| FM3 | 01, 02, 04, 05, 26, 67 |
+| FM4 | 01, 02, 03 |
 | FM5 | 01, 02, 16 |
 | FM6 | 01, 02, 05, 14, 28, 50, 64 |
 | CK1 | 08 |
 | CK2 | 09, 10 |
-| CK3 | 09 |
+| CK3 | 09, 67 |
 | CK4 | 09 |
 | CK5 | 11, 12, 15, 53 |
 | CK6 | 12, 13 |
-| CK7 | 12, 15, 53, 62, 64 |
+| CK7 | 12, 14, 15, 53, 62, 64 |
 | CK8 | 12, 29, 35, 63 |
+| CK9 | 12, 15, 66 |
+| CK10 | none: a rule for later releases |
 | PL1 | 16, 32 |
 | PL2 | 16, 20, 24 |
 | PL3 | 19, 24, 27, 29, 30 |
@@ -1121,7 +1181,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | OPS4 | 31 |
 | OPS5 | 22, 30, 36, 49, 51, 52 |
 | OPS6 | 24, 29, 65 |
-| OPS7 | 25, 31, 64, 65 |
+| OPS7 | 25, 31, 64, 65, 66 |
 | WR1 | 24, 48, 58 |
 | WR2 | 24, 32, 60 |
 | WR3 | 29, 35, 63 |
@@ -1135,7 +1195,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | WR11 | 45, 65 |
 | WR12 | 23, 34, 35, 39, 40, 41, 46 |
 | WR13 | 37, 47, 52 |
-| UE1 | 15, 19, 25, 30, 36, 37, 49, 51 |
+| UE1 | 03, 09, 15, 19, 25, 30, 36, 37, 49, 51, 67 |
 | UE2 | 14, 37, 50 |
 | UE3 | 50 |
 | WK1 | 54, 61 |
@@ -1162,7 +1222,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | D3-R5 | 04 |
 | D3-A1 | 01, 02, 05, 06, 28, 64 |
 | D3-A2 | 07 |
-| D3-A3 | 08, 09, 11, 13, 62, 63 |
+| D3-A3 | 08, 09, 11, 13, 62, 63, 66 |
 | D3-A4 | 11, 15, 25, 26, 32, 51, 52, 53, 62 |
 | D3-A5 | 16, 17, 18, 19, 20, 21, 22, 23 |
 | D3-A6 | 27, 29, 51 |
