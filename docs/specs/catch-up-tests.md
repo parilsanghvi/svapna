@@ -806,8 +806,9 @@ Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came wit
 | `app/src/tests/o9-fixtures.tsx`, the words never shown | gains the new reasons and errors |
 | `crates/daemon/tests/perf_z5.rs`, `event_variants`; `crates/protocol/tests/p2_2.rs`; `app/src/tests/rest.test.tsx`, `ui-fix.test.tsx` | the new events and the two new fields of `chat.workspace` |
 | T-EL's list of endings and `scripts/tests/end-look.ps1` | E13 and E14 |
-
-Other daemon tests that edit the folder between two tasks are found when the automation is written.
+| T-i304's MIX and 13, 33, 34, 44 in `crates/daemon/tests/i304/`; T-O6-36, 48, 80 in `crates/daemon/tests/o6/` | the user's side is made while T1 is open |
+| T-O6-44, a chat from before the install that starts after another chat's work went in | its card's base is the catch-up's commit |
+| `STORED_ONLY` in `crates/daemon/tests/p1_4/support.rs` | a note's `base`, `after` and `folder` are stored and never sent |
 
 ## Coverage
 
