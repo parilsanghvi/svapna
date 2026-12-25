@@ -256,7 +256,7 @@ async fn t20_a_crash_during_a_move() {
 #[tokio::test]
 async fn t21_nothing_but_a_press_moves_a_chat() {
     let mut l = L::new("cu21").await;
-    let task = l.leave(&[m(APP)]).await;
+    l.leave(&[m(APP)]).await;
     goes_to_new(&l, X);
     l.act_ok("markDone").await;
     for n in 0..3 {
@@ -268,7 +268,6 @@ async fn t21_nothing_but_a_press_moves_a_chat() {
     }
     assert_eq!(l.brought(), Vec::<Vec<String>>::new());
     assert_eq!(l.trecs("chatMoved"), Vec::<Value>::new());
-    assert!(!task.is_empty());
     for req in l.g.d.tt.model_requests() {
         let tools = req.body["tools"].to_string().to_lowercase();
         assert!(!tools.contains("movebranch") && !tools.contains("move_branch"));

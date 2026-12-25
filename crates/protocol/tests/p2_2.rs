@@ -8,6 +8,7 @@ use svapna_protocol::{
 
 /// T-P2.2-42: the new wire names, their camelCase shapes and the protocol version (PR1).
 #[test]
+#[expect(clippy::too_many_lines, reason = "one case for everything P2.2 added")]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
     assert_eq!(PROTOCOL_VERSION, 16, "the catch-up raised it to 16");

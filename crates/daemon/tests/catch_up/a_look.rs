@@ -1,7 +1,6 @@
 //! Which messages look, what the model is told, a Stop, waiting work and two chats: T-CU-01, 02, 03, 06 a and c, 34, 50, 51, 53, 55 and 56.
 
 use std::os::windows::fs::OpenOptionsExt;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -27,7 +26,7 @@ async fn t01_three_edits_between_two_tasks() {
     let note = format!(
         "{MARK}The user's folder changed since your last task. Your copy now has these files as they are there: \"{DOC}\", \"{NEW}\". These are gone: \"{GONE}\". Read them before you rely on what you remember."
     );
-    assert_eq!(notes(&l, "caughtUp"), [note.clone()]);
+    assert_eq!(notes(&l, "caughtUp"), [note.as_str()]);
     let requests = l.g.d.tt.model_requests();
     let first = contents(&requests[asked]);
     let at = first.iter().position(|(_, text)| *text == note);

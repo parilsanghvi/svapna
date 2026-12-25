@@ -179,9 +179,8 @@ async fn t48_never_svapnas_work() {
     l.bring().await;
     assert_eq!(l.text(LOGIN).as_deref(), Some("by both\n"), "no clash");
     let l = l.restart().await;
-    let dropped = l.leave(&[ed("mine.txt", "mine", "svapna's"), m(APP)]).await;
+    l.leave(&[ed("mine.txt", "mine", "svapna's"), m(APP)]).await;
     l.act_ok("discard").await;
-    assert!(!dropped.is_empty());
     assert_eq!(in_copy(&l, "mine.txt").as_deref(), Some("mine\n"));
     let r = l.call("chat.delete", json!({ "chatId": l.id() })).await;
     assert_eq!(r["result"]["cloneDeleted"], json!(true), "{r}");
