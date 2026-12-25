@@ -23,9 +23,9 @@ use svapna_agent::{
     repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
 };
 use svapna_protocol::{
-    AutoDegraded, BringBackChoice, BringBackHeldReason, ChatCancelResult, ChatDeleteParams,
-    ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo, ChatKind,
-    ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
+    AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
+    ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
+    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
     ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
     GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
@@ -42,6 +42,11 @@ use svapna_store::{
     user_message_from_wire,
 };
 use tokio::sync::{Notify, mpsc, oneshot, watch};
+
+mod take_in;
+
+pub use take_in::move_branch;
+use take_in::take_in;
 
 use crate::auto::{self, DefaultNotTaken, FirstMode, NewChatKind};
 use crate::conn::Shared;
@@ -138,6 +143,8 @@ struct ChatRt {
     open_task: Option<bool>,
     /// An onboarding run waiting for its clone; a Stop or delete drops it (O7 G4).
     launch: Option<Arc<CancelToken>>,
+    /// Where the chat and its folder are, as last read (catch-up A6).
+    places: workspaces::Places,
 }
 
 #[derive(Debug, Default)]
@@ -897,6 +904,22 @@ impl ChatHub {
     /// Called whenever a chat's workspace record is sent, so Auto's causes follow it (A3 D3).
     pub fn set_workspace_hook(&self, hook: WorkspaceHook) {
         let _ = self.workspace_hook.set(hook);
+    }
+
+    /// Where the chat and its folder are, as last read (catch-up A6).
+    fn places(&self, chat: &ChatId) -> workspaces::Places {
+        let state = self.lock();
+        let rt = state.chats.get(chat);
+        rt.map_or_else(workspaces::Places::default, |rt| rt.places.clone())
+    }
+
+    /// Whether `change` changed what is known of the chat's and its folder's places.
+    fn change_places(&self, chat: &ChatId, change: impl FnOnce(&mut workspaces::Places)) -> bool {
+        let mut state = self.lock();
+        let places = &mut state.chats.entry(chat.clone()).or_default().places;
+        let before = places.clone();
+        change(places);
+        *places != before
     }
 
     /// Runs the workspace hook for the chat.
@@ -1912,6 +1935,8 @@ pub enum ChatError {
     Store(StoreError),
     /// -32602 with a reason and `data.message` (P2.5 C5, X5).
     Failed(InvalidParamsReason, String),
+    /// -32602 `branchChanged`, with where the folder is now (catch-up M2).
+    BranchChanged(BranchAt),
     /// -32602 `invalidConfig`, with `data.field` when one field is at fault (O1 W5).
     InvalidConfig(Option<String>),
     /// -32603.
@@ -2497,6 +2522,9 @@ pub fn repair_bring_backs(
         if let Err(e) = svapna_agent::workspace::repair_bring_back(env, store, &chat) {
             tracing::warn!(chat = %chat, error = %e, "an interrupted bring-back could not be repaired");
         }
+        if let Err(e) = take_in::repair(env, store, hub, &chat, false) {
+            tracing::warn!(chat = %chat, error = %e, "changes from the folder could not be finished being taken in");
+        }
         if let Err(e) = repair_reviews(env, &services, store, hub, &chat) {
             tracing::warn!(chat = %chat, error = %e, "the chat's reviews could not be repaired");
         }
@@ -2604,15 +2632,11 @@ async fn store_turn(
     cancel: Arc<CancelToken>,
     queued: Vec<String>,
     own: Option<Outgoing>,
-    memory: Option<OpenedMemory>,
+    opening: Opening,
 ) -> Result<Option<(Stored, RunPlan)>, ChatError> {
     let hub = Arc::clone(&shared.chats);
     let fail = |e: ChatError| {
-        hub.release(chat, claim);
-        let store = Arc::clone(&shared.store);
-        let persist_hub = Arc::clone(&hub);
-        let target = chat.clone();
-        tokio::task::spawn_blocking(move || persist_queue(&store, &persist_hub, &target));
+        give_up(shared, chat, claim);
         e
     };
     let prompt = system_prompt().map_err(|e| {
@@ -2633,7 +2657,7 @@ async fn store_turn(
             own,
             stop,
             config_fields: gate::start_fields(config.hash.as_deref(), config.state),
-            memory,
+            opening,
         };
         store_send(&store, &send_hub, &target, claim, &sending, &settings)
     })
@@ -2657,6 +2681,15 @@ async fn store_turn(
     Ok(Some((stored, plan)))
 }
 
+/// Ends a turn that stored nothing: its claim released, and the entries still pending returned.
+fn give_up(shared: &Shared, chat: &ChatId, claim: u64) {
+    let hub = Arc::clone(&shared.chats);
+    hub.release(chat, claim);
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    tokio::task::spawn_blocking(move || persist_queue(&store, &hub, &target));
+}
+
 /// What `chat.send` and `chat.queue` came to.
 pub enum Sent {
     /// Its answer.
@@ -2676,7 +2709,11 @@ pub struct Turn {
     own: Option<Outgoing>,
     /// The project of the task it opens.
     opens_in: Option<ProjectId>,
+    /// The id of the task it opens.
+    task_id: String,
     memory: Option<OpenedMemory>,
+    /// Why it stores nothing: a Stop, or a private copy or record that failed (catch-up R2).
+    refused: Option<ChatError>,
 }
 
 impl Turn {
@@ -2694,7 +2731,9 @@ impl Turn {
             queued,
             own,
             opens_in: None,
+            task_id: new_task_id(),
             memory: None,
+            refused: None,
         }
     }
 
@@ -2715,12 +2754,17 @@ impl Turn {
         }
     }
 
-    /// Reads what the task it opens starts with; a Stop or the time limit ends the wait (M3 PN4).
-    pub async fn read_memory(mut self: Box<Self>, shared: &Shared) -> Box<Self> {
+    /// Reads what the task it opens starts with, and takes in what changed in the folder meanwhile (catch-up W1); a Stop or a time limit ends both waits (M3 PN4, catch-up W2).
+    pub async fn prepare(mut self: Box<Self>, shared: &Arc<Shared>) -> Box<Self> {
         if let Some(project) = self.opens_in.take() {
             let budget = shared.config.context_budgets().root_profile;
             let lent = shared.memory.lend();
-            self.memory = Some(memory::open_task(lent, project, budget, &self.cancel).await);
+            let (memory, taken) = tokio::join!(
+                memory::open_task(lent, project, budget, &self.cancel),
+                take_in(shared, &self.chat, &self.task_id, &self.cancel),
+            );
+            self.memory = Some(memory);
+            self.refused = taken.err();
         }
         self
     }
@@ -2734,10 +2778,17 @@ impl Turn {
             queued,
             own,
             memory,
+            task_id,
+            refused,
             ..
         } = self;
+        if let Some(e) = refused {
+            give_up(shared, &chat, claim);
+            return Err(e);
+        }
         let queue_id = own.as_ref().and_then(|m| m.queue_id.clone());
-        let stored = store_turn(shared, &chat, claim, cancel, queued, own, memory).await?;
+        let opening = Opening { task_id, memory };
+        let stored = store_turn(shared, &chat, claim, cancel, queued, own, opening).await?;
         let Some((stored, plan)) = stored else {
             return Ok(Accepted {
                 result: Value::Null,
@@ -2776,7 +2827,7 @@ async fn start_send(
     let turn = Turn::new(chat, claim, cancel, queued, None);
     let accepted = match turn.begin(shared).await? {
         Sent::Accepted(accepted) => *accepted,
-        Sent::Opens(turn) => turn.read_memory(shared).await.store(shared).await?,
+        Sent::Opens(turn) => turn.prepare(shared).await.store(shared).await?,
     };
     accepted.launch(shared);
     Ok(())
@@ -2934,7 +2985,14 @@ struct Sending {
     stop: Arc<CancelToken>,
     /// The config as a task it opens starts with it (O3 W3).
     config_fields: Map<String, Value>,
-    /// What a task it opens starts with of memory; `None` when no answer was asked for (M3 PN1).
+    /// The task it opens, if it opens one.
+    opening: Opening,
+}
+
+/// The task a turn may open.
+struct Opening {
+    task_id: String,
+    /// What it starts with of memory; `None` when no answer was asked for (M3 PN1).
     memory: Option<OpenedMemory>,
 }
 
@@ -2988,18 +3046,8 @@ fn store_send_held(
     let tasks = store.read_tasks(chat)?;
     let workspace = store.read_workspace(chat)?;
     let ready = task::ready_clone(workspace.as_ref()).cloned();
-    // O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
     if ready.is_none() {
-        let legacy = task::legacy_open_tasks(&tasks);
-        if !legacy.is_empty() {
-            let last = store.last_seq(chat)?;
-            for (ended, last_seq) in task::legacy_last_seqs(&tasks, &legacy, last) {
-                store.append_task(
-                    chat,
-                    &task::ended_record(&ended, &now, task::ENDED_LEGACY, last_seq),
-                )?;
-            }
-        }
+        end_legacy_tasks(store, chat, &tasks, &now)?;
     }
     // P2.5 O1: while a task is open, every new message continues it.
     let continued = task::open_task(history.last_task(), &tasks, ready.is_some());
@@ -3009,7 +3057,9 @@ fn store_send_held(
         // Q16: an open task with no start commit in a ready clone gets one first and stays open.
         task::ensure_start_commit(store, chat, open)?;
     }
-    let task_id = continued.clone().unwrap_or_else(new_task_id);
+    let task_id = continued
+        .clone()
+        .unwrap_or_else(|| sending.opening.task_id.clone());
     hub.set_run_task(chat, claim, &task_id);
     if let Some(card) = pending_card(&history) {
         // O3 E9: a message answers the card.
@@ -3088,6 +3138,27 @@ fn store_send_held(
     })
 }
 
+/// O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
+fn end_legacy_tasks(
+    store: &Store,
+    chat: &ChatId,
+    tasks: &[Map<String, Value>],
+    now: &str,
+) -> Result<(), StoreError> {
+    let legacy = task::legacy_open_tasks(tasks);
+    if legacy.is_empty() {
+        return Ok(());
+    }
+    let last = store.last_seq(chat)?;
+    for (ended, last_seq) in task::legacy_last_seqs(tasks, &legacy, last) {
+        store.append_task(
+            chat,
+            &task::ended_record(&ended, now, task::ENDED_LEGACY, last_seq),
+        )?;
+    }
+    Ok(())
+}
+
 /// Stores a new task's open record with its memory, and gives its Memory section (M3 PN1, PN6).
 fn append_opened(
     store: &Store,
@@ -3098,7 +3169,7 @@ fn append_opened(
     history: &ChatHistory,
     earlier: &[Map<String, Value>],
 ) -> Result<String, StoreError> {
-    let opened = sending.memory.clone();
+    let opened = sending.opening.memory.clone();
     let mut opened = opened.unwrap_or_else(|| StartMemory::not_ready().into());
     // M3 TD1: a chat whose earlier task was offered the memory tools and called one keeps them.
     opened.start.offered |= history.memory().called_when_offered(earlier);
@@ -3404,8 +3475,9 @@ pub async fn subscribe(
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);
     let line_chat = id.clone();
+    let places = hub.places(&id);
     let workspace_line =
-        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat))
+        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat, places))
             .await
             .ok()
             .flatten();
@@ -3921,6 +3993,9 @@ pub async fn delete(
     let (steps, target) = (Arc::clone(&hub), id.clone());
     let result = blocking(move || -> Result<ChatDeleteResult, StoreError> {
         steps.delete_step(&target, DeleteStep::Claimed);
+        if let Err(e) = take_in::repair(&env, &store, &steps, &target, true) {
+            tracing::warn!(chat = %target, error = %e, "the chat is deleted with a catch-up unfinished");
+        }
         let plan = plan_copy(&env, &store, &target)?;
         steps.delete_step(&target, DeleteStep::Checked);
         remove_record(&store, &steps, &target, &plan)?;
@@ -4112,7 +4187,7 @@ async fn delete_unused(
 
 /// `chat.workspace` to every connection for a record changed by a close or discard (P2.2 S2).
 fn broadcast_workspace(hub: &ChatHub, chat: &ChatId, record: &WorkspaceRecord) {
-    let line = workspaces::line(&workspaces::params_of(chat, record));
+    let line = workspaces::line(&workspaces::params_of(chat, record, hub.places(chat)));
     hub.broadcast(
         &workspaces::workspace_key(chat),
         method::CHAT_WORKSPACE,
@@ -4808,6 +4883,22 @@ fn answer_review(
     Ok(bring_back_stored(&services.env, store, hub, chat, trigger, &[]).map(Asked::Brought))
 }
 
+/// What became of the waiting tasks; `None` when there were none.
+fn brought_result(asked: Asked) -> Option<TaskBringBackResult> {
+    let (task_ids, brought_back, reason, review_card_id) = match asked {
+        Asked::Kept | Asked::Brought(BringOutcome::Nothing) => return None,
+        Asked::Review { task_ids, card_id } => (task_ids, false, None, Some(card_id)),
+        Asked::Brought(BringOutcome::Brought { task_ids, .. }) => (task_ids, true, None, None),
+        Asked::Brought(BringOutcome::Held(held)) => (held.task_ids, false, Some(held.reason), None),
+    };
+    Some(TaskBringBackResult {
+        task_ids,
+        brought_back,
+        reason,
+        review_card_id,
+    })
+}
+
 /// The answer of `task.bringBack` and `review.answer` (P2.8 H3, O6 P3, P5).
 fn asked_result(
     hub: &ChatHub,
@@ -4816,27 +4907,8 @@ fn asked_result(
 ) -> Result<Value, ChatError> {
     let result = match asked {
         Ok(Asked::Kept) => return Ok(Value::Object(Map::new())),
-        Ok(Asked::Review { task_ids, card_id }) => TaskBringBackResult {
-            task_ids,
-            brought_back: false,
-            reason: None,
-            review_card_id: Some(card_id),
-        },
-        Ok(Asked::Brought(BringOutcome::Nothing)) => {
-            return Err(ChatError::Reason(InvalidParamsReason::NoTaskToBringBack));
-        }
-        Ok(Asked::Brought(BringOutcome::Brought { task_ids, .. })) => TaskBringBackResult {
-            task_ids,
-            brought_back: true,
-            reason: None,
-            review_card_id: None,
-        },
-        Ok(Asked::Brought(BringOutcome::Held(held))) => TaskBringBackResult {
-            task_ids: held.task_ids,
-            brought_back: false,
-            reason: Some(held.reason),
-            review_card_id: None,
-        },
+        Ok(asked) => brought_result(asked)
+            .ok_or(ChatError::Reason(InvalidParamsReason::NoTaskToBringBack))?,
         Err(BringError::ReadOnly) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
         Err(BringError::BadChoice) => {
             return Err(ChatError::Reason(InvalidParamsReason::BadChoice));

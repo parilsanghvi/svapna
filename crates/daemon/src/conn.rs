@@ -7,14 +7,14 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use svapna_ipc::framing::{FrameError, LineReader, write_message};
 use svapna_protocol::{
-    BuildVersion, ChatCreateParams, ChatCreateResult, ConfigWarningParams, DaemonAge, ErrorCode,
-    ErrorObject, FolderGitState, HelloParams, HelloResult, InvalidParamsData, InvalidParamsReason,
-    JsonRpcVersion, Notification, OnboardingStartParams, OnboardingStartResult, PROTOCOL_VERSION,
-    ProjectAnswerParams, ProjectAnswerResult, ProjectAskParams, ProjectCandidate,
-    ProjectResolveParams, ProjectResolveResult, ProjectWarningParams, ProjectWarningReason,
-    ProviderHasKeyParams, ProviderHasKeyResult, ProviderSetKeyParams, ProviderSetKeyResult,
-    RequestId, Response, Secret, ShutdownParams, ShutdownReason, ShutdownResult, StoreDamagedData,
-    StoreDamagedReason, daemon_age, method,
+    BranchChangedData, BuildVersion, ChatCreateParams, ChatCreateResult, ConfigWarningParams,
+    DaemonAge, ErrorCode, ErrorObject, FolderGitState, HelloParams, HelloResult, InvalidParamsData,
+    InvalidParamsReason, JsonRpcVersion, Notification, OnboardingStartParams,
+    OnboardingStartResult, PROTOCOL_VERSION, ProjectAnswerParams, ProjectAnswerResult,
+    ProjectAskParams, ProjectCandidate, ProjectResolveParams, ProjectResolveResult,
+    ProjectWarningParams, ProjectWarningReason, ProviderHasKeyParams, ProviderHasKeyResult,
+    ProviderSetKeyParams, ProviderSetKeyResult, RequestId, Response, Secret, ShutdownParams,
+    ShutdownReason, ShutdownResult, StoreDamagedData, StoreDamagedReason, daemon_age, method,
 };
 use svapna_provider::keychain::validate_key;
 use svapna_store::{
@@ -491,13 +491,18 @@ impl Connection {
         Flow::Continue
     }
 
-    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
+    /// `autoNotice.acknowledge` and `permission.scriptText` (A3 M5, S8), `chat.moveBranch` (catch-up M1), `review.answer` and `review.diff` (O6 P3, P4), then the project's methods.
     async fn auto_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         match method {
             method::AUTO_NOTICE_ACKNOWLEDGE => {
                 let outcome = crate::auto::acknowledge(&self.shared, params.as_ref()).await;
                 self.reply_chat(id, method::AUTO_NOTICE_ACKNOWLEDGE, outcome)
                     .await;
+            }
+            method::CHAT_MOVE_BRANCH => {
+                let outcome = chats::move_branch(&self.shared, params.as_ref()).await;
+                self.drain_outbox().await;
+                self.reply_chat(id, method::CHAT_MOVE_BRANCH, outcome).await;
             }
             method::REVIEW_ANSWER => {
                 let outcome = chats::review_answer(&self.shared, params.as_ref()).await;
@@ -582,7 +587,7 @@ impl Connection {
             Ok(Sent::Opens(turn)) => {
                 let shared = Arc::clone(&self.shared);
                 self.opening
-                    .spawn(async move { (id, name, turn.read_memory(&shared).await) });
+                    .spawn(async move { (id, name, turn.prepare(&shared).await) });
             }
             Ok(Sent::Accepted(accepted)) => self.accepted(id, name, Ok(*accepted)).await,
             Err(e) => self.accepted(id, name, Err(e)).await,
@@ -777,6 +782,19 @@ impl Connection {
                     last_seq: None,
                     message: Some(message),
                     field: None,
+                })
+                .unwrap_or(Value::Null);
+                self.reply(
+                    Some(id),
+                    m,
+                    Err(ErrorObject::with_data(ErrorCode::InvalidParams, data)),
+                )
+                .await;
+            }
+            Err(ChatError::BranchChanged(folder_branch)) => {
+                let data = serde_json::to_value(BranchChangedData {
+                    reason: InvalidParamsReason::BranchChanged,
+                    folder_branch,
                 })
                 .unwrap_or(Value::Null);
                 self.reply(

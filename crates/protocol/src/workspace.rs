@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::catch_up::BranchAt;
 use crate::gate::GateChange;
 
 /// A chat's workspace state (P2.2 S1).
@@ -327,6 +328,15 @@ pub struct ChatWorkspaceParams {
     /// How the project's install ended, or why it didn't run (O2 P3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install: Option<InstallResult>,
+    /// The branch the chat belongs to, once its clone is ready (catch-up A6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_branch: Option<BranchAt>,
+    /// The branch the folder was on when svapna last read it; absent before the first read (catch-up A6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_branch: Option<BranchAt>,
+    /// Whether changes from the folder are being taken in for more than a second (catch-up A2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub catching_up: bool,
 }
 
 /// Params of `chat.delete` (P2.2 X1).

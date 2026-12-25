@@ -277,11 +277,14 @@ fn probe_d_look_at_the_folder() {
     }
 }
 
-/// (e) What a whole catch-up costs before a task: with nothing changed and with ten changed files.
+/// (e) What a whole catch-up costs before a task: with nothing changed and with ten changed files. `PROBE_FILES` picks one size.
 #[test]
 #[ignore = "perf probe: run on demand with --ignored --nocapture"]
 fn probe_e_catch_up() {
-    for files in [200, 2_000, 20_000] {
+    let only = std::env::var("PROBE_FILES")
+        .ok()
+        .and_then(|n| n.parse().ok());
+    for files in only.map_or_else(|| vec![200, 2_000, 20_000], |n| vec![n]) {
         let lab = repo(&format!("probe-e-{files}"), files);
         let chat = lab.chat();
         lab.prepare(&chat, &lab.repo);

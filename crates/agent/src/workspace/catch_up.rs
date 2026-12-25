@@ -653,7 +653,7 @@ impl Attempt<'_, '_, '_> {
             "leftOutCount": looked.left_out.len(),
             "moved": self.chat.moved(),
         }));
-        if let Err(e) = self.req.store.append_task(self.req.chat, &started) {
+        if let Err(e) = self.req.store.append_task_flushed(self.req.chat, &started) {
             keep::drop_ref(&self.op, TAKEN_REF);
             return Err(End::Failed(WorkspaceError::Io(e.to_string())).into());
         }
@@ -1139,6 +1139,14 @@ pub fn move_chat(
         .clone()
         .map(PathBuf::from)
         .ok_or(MoveRefused::ReadOnly)?;
+    if super::bring::unfinished(&store.read_tasks(chat)?).is_some() {
+        super::bring::repair(env, store, chat)?;
+        if super::bring::unfinished(&store.read_tasks(chat)?).is_some() {
+            return Err(MoveRefused::NotReady(
+                "an earlier bring-back was cut off and can't be repaired yet".to_owned(),
+            ));
+        }
+    }
     let op = InClone::open(env, store, chat)?;
     let lock = checkout_lock(&checkout);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
