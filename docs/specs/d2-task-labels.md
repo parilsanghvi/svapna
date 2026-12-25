@@ -59,6 +59,8 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
 - **LA6 Weakened.** Beside the label, `weakened` is true when O4's flag is `weakening`, or when the task made a commit and the flag is missing. D7 gives no reward then, whatever the label (Q4). Adding tests doesn't set it.
 - **LA7 Failed commands.** `failedCommands` is the number of `run_shell` calls in the task whose record holds an exit code other than 0. The text of the output is never used, and a timeout or a stop isn't counted. It changes no label. It is there to judge "passed first time" after the trial nights (Q4), and is left out when the chat is gone.
 
+- **LA8 Nothing written.** When the user answered every clash with "Keep mine" and nothing was written to their folder (`broughtBack` with `nothingWritten`, i304 K9), `passedFirst`, `passedAfterRetry` and `reviewedClean` become `noSignal`. The other labels stay. When only some files were kept, nothing changes: a clash means that both sides changed a file, not that svapna's work was wrong.
+
 ## Corrections (CO)
 
 A correction is recorded for a task only while its label is not final. There are three kinds.
@@ -70,7 +72,7 @@ A correction is recorded for a task only while its label is not final. There are
   - it was sent before the window closed;
   - the task has a label other than `discarded` or `abandoned`. A task that svapna closed itself after a plain answer can be corrected too (Paril, 24 Dec 2026).
 - **CO4 Inside an open task,** the user's words count only after the agent has said it was done, that is after a `finish_task` call or a gate run in that task. Before that they are steering, and nearly every task that is a conversation would otherwise be `corrected`.
-- **CO5 Not a correction:** a bare "no" (S37, checked by D4), a Discard, a later task in the same file, any other later edit, Keep in the private copy, and silence.
+- **CO5 Not a correction:** a bare "no" (S37, checked by D4), a Discard, a later task in the same file, any other later edit, Keep in the private copy, "Keep mine" for a clashing file (i304), and silence.
 - **CO6 Sent back at review.** The review card has Bring back and Keep, and no "send back" button. Keep followed by typed words is the same thing with the records that exist: Keep asks Stage A a question (OV3), and the user's words answer it. Keep alone gives no reward either (LA1 line 4).
 
 ## Git evidence (GE), PR2
@@ -87,18 +89,18 @@ A correction is recorded for a task only while its label is not final. There are
   | G4 | checkout | `log --first-parent --diff-merges=first-parent --no-show-signature --max-count=501 --format=%x00%H%x20%ct` + PATCH + `<headCommit>..<tip> -- <paths>` |
   | G5 | checkout | G4 with `--max-count=1 <c>` in place of the range, and no paths |
 
-  PATCH is `-p -U0 --inter-hunk-context=0 --full-index --no-renames --no-ext-diff --no-textconv --no-color --diff-algorithm=myers --no-indent-heuristic --ignore-submodules=all --text -ONUL --src-prefix=a/ --dst-prefix=b/`. G4 and G5 also get `--no-follow --encoding=UTF-8`, and every call `GIT_GRAFT_FILE=NUL`. So the user's settings change nothing. With `--text`, a file with a NUL byte in any of its hunks counts as binary. A task that started from an empty clone is compared with the empty tree. M1's mode already refuses fetches, replace refs and special path patterns (G3, G8).
+  PATCH is `-p -U0 --inter-hunk-context=0 --full-index --no-renames --no-ext-diff --no-textconv --no-color --diff-algorithm=myers --no-indent-heuristic --ignore-submodules=all --text -ONUL --src-prefix=a/ --dst-prefix=b/`. G4 and G5 also get `--no-follow --encoding=UTF-8`, and every call `GIT_GRAFT_FILE=NUL` (with `-c advice.graftFileDeprecated=false`, since git would otherwise print a hint about it on every error stream, and an error stream with text in it is never a "no"). So the user's settings change nothing. With `--text`, a file with a NUL byte in any of its hunks counts as binary. A task that started from an empty clone is compared with the empty tree. M1's mode already refuses fetches, replace refs and special path patterns (G3, G8).
 
   **Reading the answer.** File content can look like anything. A commit's first line counts only at the start of a line and outside a hunk, and the length of a hunk is taken from its `@@` line. Anything that doesn't fit is a failed call.
-- **GE4 No signal.** The task gets no git evidence, and that is not an error, when: the clone or the checkout is gone or refused by M1's guard; the branch is gone; `headCommit` is not behind the branch's tip any more (a rebase or a reset); G4 lists more than 500 commits; the task changed more than 100 paths, or more than 8 KiB of path names in UTF-8; an object is missing; or a call fails, times out or passes its output cap.
+- **GE4 No signal.** The task gets no git evidence, and that is not an error, when: the clone or the checkout is gone or refused by M1's guard; the branch is gone; `headCommit` is not behind the branch's tip any more (a rebase or a reset); G4 lists more than 500 commits; the task changed more than 100 paths, or more than 8 KiB of path names in UTF-8; an object is missing; or a call fails, times out or passes its output cap. A correction that was already complete stands when a later call for the same task fails. When git is missing or too old, the task isn't looked at and its label waits, for W4's 14 more days at most.
 - **GE5 The commits looked at** are those on the branch's own line since the bring-back, with a commit time between the `broughtBack` record and the end of the window. A merge is one change, compared with its first parent.
-- **GE6 A hunk of the task** is the lines it removed (R) and the lines it put there (A). Lines are compared without a trailing CR and without spaces and tabs at the end. A hunk where R and A are the same once all spaces, tabs and line ends are taken out is skipped, and so is one of a binary file.
+- **GE6 A hunk of the task** is the lines it removed (R) and the lines it put there (A). Lines are compared without a trailing CR and without spaces and tabs at the end. A hunk where R and A are the same once all spaces, tabs and line ends are taken out is skipped, and so is one of a binary file. So are the hunks in files of which the user kept their own version (`kept` in the task's own `broughtBack`, i304 K1), because they never reached the folder; those files don't count for GE4's 100 paths either. A file that was already the same (i304 S1) counts as any other.
 - **GE7 A commit undoes a hunk** when, in one hunk of the commit on the same path, the removed lines hold all of A in a row and the added lines hold all of R in a row. If more than one place in the commit's changes to that path fits, none counts. An empty R or A is no place. For a hunk with no R (new lines or a new file), the commit's hunk may add no line with three or more letters or digits, else the user rewrote the lines. Unless the task made the whole file, that hunk may also remove at most as many other such lines as A has, else the user dropped more than svapna's work.
 - **GE8 `oldLines`:** a commit undoes a hunk that has both R and A, and each holds at least 12 letters or digits. So `return null;` put back somewhere in the file isn't evidence.
 - **GE9 `undone`:** one commit undoes every hunk of the task. Over all its hunks, each side of the task that has lines must hold 12 letters or digits. A task with no hunk left after GE6 gets no evidence. For a hunk with no R (new lines or a new file), G5 also looks at everything the commit adds. If at least half of A's lines with three or more letters or digits are among it, they were moved, renamed or split up, and the hunk isn't undone. Lines are compared here without spaces and tabs at either end, and lines that put back R of another hunk of the same task don't count as moved.
-- **GE10 svapna's own later task.** If a later task of the same project itself undid the hunk, by GE7 on that task's change, the whole commit is not evidence for the earlier one. The user may have asked for it, or may have changed their mind. It becomes a question (OV2).
+- **GE10 svapna's own later task.** If a later task of the same project itself undid the hunk, by GE7 on that task's change, the whole commit is not evidence for the earlier one. The user may have asked for it, or may have changed their mind. It becomes a question (OV2). Only later tasks whose files were brought back before the commit count. If the later task's change can't be read and it wrote the same file, the commit is no evidence either.
 - **GE11 What can't be seen:** the same change made in two places of a file and reverted, a second task on the same lines before the commit, changes thrown away before they were ever committed (svapna writes files and never commits for the user, so this is a real gap), a squash that already holds the undoing, a revert on another branch, and a fix by hand in new code (Q3's accepted cost).
-- **GE12 Time.** All git looks of one run share 5 minutes. Tasks whose window has closed go first, then the oldest. A task that isn't reached waits for the next night (W4).
+- **GE12 Time.** All git looks of one run share 5 minutes. Tasks whose window has closed go first, then the oldest. A task that isn't reached waits for the next night (W4), and so does one whose call was cut by the end of these 5 minutes. The time of a look is taken before its first call.
 
 ## Questions for Stage A (OV), PR2
 
@@ -124,17 +126,17 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 
 ## Additions elsewhere (MB), PR2
 
-- **MB1 P2.8 W3.** `broughtBack` gains `headCommit`: the commit the checkout's `HEAD` pointed to when the files were written, read next to the branch, or null when there is none. W5's repair writes the value read when `bringBackStarted` was stored, so that record gains it too. An older record without it gives no git evidence.
-- **MB2 M1 G8.** This widens a hardened list. The allowed calls gain `diff-tree`, `merge-base` and `log`, only in GE3's exact forms. They are run against M0-K K2's fixture before anything uses them, and none may leave a marker.
+- **MB1 P2.8 W3.** `broughtBack` gains `headCommit`: the commit the checkout's `HEAD` pointed to right before the files were written, read together with the branch, or null when there is none or it kept moving. W5's repair writes the value read when `bringBackStarted` was stored, so that record gains it too. An older record without it gives no git evidence.
+- **MB2 M1 G8.** This widens a hardened list. The allowed calls gain `diff-tree`, `merge-base` and `log`, only in GE3's exact forms. The store builds them itself (`GuardedGit::history`), so no caller passes an argument of its own. They are run against M0-K K2's fixture before anything uses them, and none may leave a marker.
 
 ## Interfaces (I)
 
 - Pure: `label(records, corrections) -> { label, weakened, failedRuns }`, `window(ended, activeDays) -> closesAt or open`, `undoes(taskHunks, commit) -> none | oldLines | undone`, `overlap(earlier, later)`.
-- `look(state, now, deadline, cancel) -> Evidence`: GE and OV for one run.
+- `look(store, state, facts, git, clock, cancel) -> Looked`: GE and OV for one run, the evidence for `finalize` and the questions for D4.
 - `Facts::read(store, state, clock)` and `look_again(store)`: what the records say (R), and which chats are gone since.
 - `finalize(state, facts, evidence, heard, clock) -> events`: E's events for `build`. `heard` holds the watermarks this run sets, the corrections in words and the skipped parts. `evidence` says when each task was looked at, and a look from before the window closed doesn't count (W4).
-- `provisional(state, facts, clock, task)` and `questions(chat, fromSeq, toSeq)` for D4.
-- Numbers are constants in one file: 3 active days, 14 calendar days, 3 and 12 letters or digits, 500 commits, 100 paths, 8 KiB, 20 questions, 10 seconds, 5 minutes.
+- `provisional(state, facts, clock, task)` and `Questions::of(chat, fromSeq, toSeq)` for D4.
+- Numbers are constants in one file for each crate: 3 active days, 14 calendar days, 3 and 12 letters or digits, 500 commits, 100 paths, 8 KiB, 20 questions, 10 seconds, 5 minutes.
 - **Diagnostics.** One line per run: tasks looked at, evidence by kind, labels by kind, looks without signal by reason. Never a path, a branch name or a line of code.
 
 ## Acceptance checks
@@ -183,6 +185,8 @@ Fable, 22 Dec 2026, open to Paril's veto.
 - **D2-G10** (24 Dec 2026, with PR1's plan) A deleted chat's record keeps what kind of chat it was, so that an onboarding chat stays left out (R2).
 - **D2-G11** (24 Dec 2026) The event `gone` takes a purged task out of the state (E2).
 - **D2-G12** (24 Dec 2026) A task that ended in a way svapna doesn't know is `noSignal` and makes no active day (W1, LA1). The user's words can still correct it.
+- **D2-G14** (25 Dec 2026, i304) Hunks in kept files are left out of the git look and of the earlier task's side of a question (GE6, OV1), and "Keep mine" isn't a correction (CO5).
+- **D2-G13** (24 Dec 2026, with PR2's plan) What the later lines of GE4, GE10 and GE12 add: a complete correction stands, a missing git makes labels wait, svapna's own later task that can't be read is no evidence, and a call cut by the run waits.
 ### Findings
 
 - **D2-R1** One stuck chat no longer holds every label of the project for ever (W4).

@@ -227,6 +227,7 @@ pub fn task(id: &str, ended: &str) -> TaskFacts {
         },
         reviews: Vec::new(),
         brought: Vec::new(),
+        all_kept: None,
         first_seq: 10,
         last_seq: Some(20),
         said_done: vec![19],
@@ -692,7 +693,7 @@ impl Pc {
         made.expect("a chat").chat_id
     }
 
-    fn append(&self, chat: &ChatId, at: &str, body: Value) -> u64 {
+    pub fn append(&self, chat: &ChatId, at: &str, body: Value) -> u64 {
         self.clock.set(at);
         let stored = self.store.append_message(chat, &object(body));
         stored.expect("a message")
@@ -753,6 +754,19 @@ impl Pc {
 
     /// A whole task: the user's message, its end in the chat, and its records.
     pub fn task(&self, chat: &ChatId, id: &str, start: &str, end: &str, how: &str, runs: &str) {
+        self.task_with(chat, id, [start, end], how, runs, |_| ());
+    }
+
+    /// The same, with its last record changed.
+    pub fn task_with(
+        &self,
+        chat: &ChatId,
+        id: &str,
+        [start, end]: [&str; 2],
+        how: &str,
+        runs: &str,
+        change: impl FnOnce(&mut Value),
+    ) {
         let first = self.say(chat, start);
         self.open(chat, id, start, first);
         if how.starts_with("agent") {
@@ -762,7 +776,9 @@ impl Pc {
             self.gate_started(chat, end, id);
         }
         let last = self.append(chat, end, json!({ "type": "taskFinished", "taskId": id }));
-        self.record(chat, end_record(id, end, how, runs, last));
+        let mut record = end_record(id, end, how, runs, last);
+        change(&mut record);
+        self.record(chat, record);
     }
 
     /// One `run_shell` call in the product log.

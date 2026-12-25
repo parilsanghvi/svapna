@@ -79,6 +79,8 @@ pub struct TaskFacts {
     pub reviews: Vec<Review>,
     /// When its files were brought back, in order.
     pub brought: Vec<SystemTime>,
+    /// When a bring-back wrote nothing, because the user kept their own version of every file (i304 K9).
+    pub all_kept: Option<SystemTime>,
     /// The `seq` of the user's message that opened it.
     pub first_seq: u64,
     /// The `seq` it ended at, when the record says so.
@@ -401,6 +403,7 @@ struct Draft {
     legacy: bool,
     reviews: Vec<Review>,
     brought: Vec<SystemTime>,
+    all_kept: Option<SystemTime>,
 }
 
 struct Ended {
@@ -430,6 +433,8 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
                 let draft = drafts.entry(task.as_str()?.to_owned()).or_default();
                 if kind == "broughtBack" {
                     draft.brought.push(at);
+                    let nothing = record.get("nothingWritten").and_then(Value::as_bool);
+                    draft.all_kept = nothing.unwrap_or(false).then_some(at);
                 } else {
                     draft.reviews.push(Review { at, kept });
                 }
@@ -480,6 +485,7 @@ fn ended_tasks(records: &[Map<String, Value>]) -> Option<Vec<TaskFacts>> {
             gate: ended.gate,
             reviews: draft.reviews,
             brought: draft.brought,
+            all_kept: draft.all_kept,
             first_seq: draft.first_seq?,
             last_seq: ended.last_seq,
             said_done: Vec::new(),

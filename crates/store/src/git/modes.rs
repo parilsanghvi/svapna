@@ -473,9 +473,27 @@ impl GuardedGit {
         else {
             return Err(GitError::NotAllowed);
         };
+        let mut cmd = self.checkout_command(git_dir, global_config, &local_data::CHECKOUT_KEYS)?;
+        cmd.arg(subcommand);
+        if subcommand == "grep" {
+            cmd.args(["--no-recurse-submodules", "--no-textconv"]);
+        }
+        cmd.args(rest);
+        let limit = call.timeout.min(READ_TIMEOUT);
+        let stdout = call.stdout();
+        run_guarded(&mut cmd, call.stdin, stdout, limit, call.cancel)
+    }
+
+    /// Git with every guard of Checkout mode and without a subcommand, once the repo's data is known to be local (G8).
+    pub(super) fn checkout_command(
+        &self,
+        git_dir: &Path,
+        global_config: GlobalConfig,
+        path_keys: &[&str],
+    ) -> Result<JobCommand, GitError> {
         let run_in = git_empty_dir(&self.home);
         let given = local_data::for_git(git_dir)
-            .filter(|_| local_data::is_local(git_dir, &run_in, &local_data::CHECKOUT_KEYS));
+            .filter(|_| local_data::is_local(git_dir, &run_in, path_keys));
         let Some(given) = given else {
             local_data::log_stop();
             return Err(GitError::Guard {
@@ -486,19 +504,13 @@ impl GuardedGit {
         let exe = self.binary(GitMode::Checkout { global_config })?;
         let mut cmd = clean_command(&exe);
         checkout_guard::apply(&mut cmd, false);
-        cmd.arg(git_dir_arg(&given)).arg(subcommand);
-        if subcommand == "grep" {
-            cmd.args(["--no-recurse-submodules", "--no-textconv"]);
-        }
-        cmd.args(rest)
+        cmd.arg(git_dir_arg(&given))
             .current_dir(self.empty_folder().map_err(GitError::Io)?);
         common_env(&mut cmd);
         if global_config == GlobalConfig::Off {
             no_outside_config(&mut cmd);
         }
-        let limit = call.timeout.min(READ_TIMEOUT);
-        let stdout = call.stdout();
-        finished(run_capped(&mut cmd, call.stdin, stdout, limit, call.cancel))
+        Ok(cmd)
     }
 
     /// The empty folder checkout reads run in, made when missing (G8).
@@ -584,6 +596,17 @@ fn run_capped(
             caps,
         },
     )
+}
+
+/// As [`run_capped`]; a non-zero exit is an error too.
+pub(super) fn run_guarded(
+    cmd: &mut JobCommand,
+    stdin: Option<Vec<u8>>,
+    stdout: Stdio,
+    timeout: Duration,
+    cancel: Option<&dyn Cancel>,
+) -> Result<Out, GitError> {
+    finished(run_capped(cmd, stdin, stdout, timeout, cancel))
 }
 
 fn finished(ran: Result<Out, Stopped>) -> Result<Out, GitError> {

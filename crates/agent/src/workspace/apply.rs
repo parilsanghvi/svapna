@@ -8,6 +8,7 @@ use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
 use svapna_protocol::{BringBackClash, BringBackHeldReason, ReadOnlyReason};
+use svapna_store::git::history::Oid;
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
@@ -716,13 +717,47 @@ pub(super) fn is_below(path: &str, folder: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+/// The commit the checkout's `HEAD` points to; `None` before its first commit (V2.5 D2 MB1).
+fn head_with(git: &Git, top: &Path) -> Result<Option<String>, GitFail> {
+    let args = [
+        "rev-parse",
+        "--verify",
+        "-q",
+        "--end-of-options",
+        "HEAD^{commit}",
+    ];
+    let head = unless_stopped(git.read(At::Checkout(top), &args))?;
+    let id = head.filter(|head| head.ok).map(|head| head.text());
+    Ok(id.filter(|id| Oid::parse(id).is_some()))
+}
+
+/// The checkout's branch and `HEAD` commit as one pair; no commit when they keep moving (V2.5 D2 MB1).
+/// # Errors
+/// Only a checkout that isn't all local any more.
+pub(crate) fn place_with(
+    git: &Git,
+    top: &Path,
+) -> Result<(Option<String>, Option<String>), GitFail> {
+    let mut head = head_with(git, top)?;
+    for _ in 0..2 {
+        let branch = named_branch(git, top)?;
+        let again = head_with(git, top)?;
+        if again == head {
+            return Ok((branch, head));
+        }
+        head = again;
+    }
+    Ok((named_branch(git, top)?, None))
+}
+
 /// The checkout's current branch; `None` when detached (G6).
 pub(crate) fn branch_with(git: &Git, top: &Path) -> Option<String> {
-    git.read(
-        At::Checkout(top),
-        &["symbolic-ref", "-q", "--short", "HEAD"],
-    )
-    .ok()
-    .filter(|o| o.ok && !o.text().is_empty())
-    .map(|o| o.text())
+    named_branch(git, top).ok().flatten()
+}
+
+fn named_branch(git: &Git, top: &Path) -> Result<Option<String>, GitFail> {
+    let args = ["symbolic-ref", "-q", "--short", "HEAD"];
+    let named = unless_stopped(git.read(At::Checkout(top), &args))?;
+    let name = named.filter(|named| named.ok).map(|named| named.text());
+    Ok(name.filter(|name| !name.is_empty()))
 }

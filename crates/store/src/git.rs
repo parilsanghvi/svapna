@@ -15,6 +15,7 @@ use svapna_winsys::registry::{RegistryHive, read_string};
 
 pub mod checkout_guard;
 mod config_text;
+pub mod history;
 pub mod local_data;
 mod memory_guard;
 pub mod modes;
