@@ -1,0 +1,536 @@
+//! What waits to be debated, as its item keeps it (V2.5 D5 CA).
+
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use svapna_memory::{Date, NodeId, Scope};
+use svapna_store::{ChatId, ProjectId};
+
+use crate::change::{Change, Item, ItemStore, Origin};
+use crate::reading::{Excerpt, Kind, Observation, UNGROUPED};
+use crate::state::Days;
+use crate::text::{self, Text as _};
+
+/// The most sources that keep their words (CA3).
+const WITH_WORDS: usize = 20;
+
+/// The most contradictions a candidate keeps (CA1).
+const AGAINST: usize = 3;
+
+/// Where a source stands; a line of the preferences box is in no chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Place {
+    /// A message.
+    Chat {
+        /// The chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The task it belongs to.
+        task: Option<String>,
+        /// Its `seq`.
+        message: u64,
+        /// The span in it.
+        span: usize,
+    },
+    /// A line of the project's preferences box.
+    Line {
+        /// Its item on the waiting list.
+        #[serde(with = "text")]
+        item: NodeId,
+    },
+}
+
+/// The words of a source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Quoted {
+    /// Around the quote.
+    pub snippet: Excerpt,
+    /// What the agent had asked.
+    pub question: Option<String>,
+}
+
+/// One source of a candidate (SO1).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a reading of its own that the counting asks for"
+)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Proof {
+    /// Where it is.
+    pub place: Place,
+    /// When it was sent, RFC 3339 in UTC; none when nobody wrote that down.
+    pub sent: Option<String>,
+    /// When its task first said it in typed words, which is what a rejection is compared with (SO6).
+    pub first: Option<String>,
+    /// The local day it counts for.
+    #[serde(with = "text")]
+    pub day: Date,
+    /// Whose words.
+    pub origin: Origin,
+    /// Its words; none once enough newer sources have theirs.
+    pub words: Option<Quoted>,
+    /// The user stated a rule, as the reader took it, or asked svapna to remember it.
+    pub rule: bool,
+    /// The user meant every project.
+    pub everywhere: bool,
+    /// It corrected the agent (SO8).
+    pub corrects: bool,
+    /// The user asked svapna to remember it.
+    pub remembered: bool,
+}
+
+/// What makes two sources one (S33).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Key {
+    Task(String),
+    Message(String, u64),
+    Line(String),
+}
+
+impl Proof {
+    pub(super) fn key(&self) -> Key {
+        match &self.place {
+            Place::Chat {
+                task: Some(task), ..
+            } => Key::Task(task.clone()),
+            Place::Chat { chat, message, .. } => Key::Message(chat.to_string(), *message),
+            Place::Line { item } => Key::Line(item.to_string()),
+        }
+    }
+
+    pub(super) const fn chat(&self) -> Option<&ChatId> {
+        match &self.place {
+            Place::Chat { chat, .. } => Some(chat),
+            Place::Line { .. } => None,
+        }
+    }
+
+    /// Whether the two are one source (SO1).
+    fn is_one_with(&self, other: &Self) -> bool {
+        let message = |proof: &Self| match &proof.place {
+            Place::Chat { chat, message, .. } => Some((chat.clone(), *message)),
+            Place::Line { .. } => None,
+        };
+        self.key() == other.key() || message(self).is_some_and(|own| message(other) == Some(own))
+    }
+
+    /// Whether such a source can count for a `kind` at all (SO2, SO3); the others are only shown.
+    #[must_use]
+    pub const fn counts_for(&self, kind: Kind) -> bool {
+        match self.origin {
+            Origin::Typed => true,
+            Origin::Reply => matches!(kind, Kind::Preference),
+            Origin::Fact => matches!(kind, Kind::AiFailure | Kind::Pointer),
+            Origin::Pasted => matches!(kind, Kind::Pointer),
+            Origin::Agent => false,
+        }
+    }
+
+    /// What a debate remembers of it: another quote of the same task is the same, a first typed one or a new `/remember` isn't (SO5).
+    fn mark(&self) -> String {
+        let key = match self.key() {
+            Key::Task(task) => format!("t:{task}"),
+            Key::Message(chat, message) => format!("m:{chat}:{message}"),
+            Key::Line(item) => format!("l:{item}"),
+        };
+        match (&self.place, self.origin) {
+            (Place::Chat { message, .. }, _) if self.remembered => {
+                format!("{key}:remembered:{message}")
+            }
+            (_, Origin::Typed) => format!("{key}:typed"),
+            _ => key,
+        }
+    }
+
+    /// Which of two that are one stays: one that counts for the `kind`, then the user's own words, then what helps it most; hints are never put together.
+    fn strength(&self, kind: Kind) -> (bool, u8, [bool; 4]) {
+        let origin = match self.origin {
+            Origin::Typed => 4,
+            Origin::Reply => 3,
+            Origin::Fact => 2,
+            Origin::Pasted => 1,
+            Origin::Agent => 0,
+        };
+        let (first, second) = if matches!(kind, Kind::Behavior) {
+            (self.rule, self.corrects)
+        } else {
+            (self.corrects, self.rule)
+        };
+        let hints = [self.remembered, first, second, self.everywhere];
+        (self.counts_for(kind), origin, hints)
+    }
+
+    /// One source of two that are one: the better quote stays, with what either knew of the task.
+    fn join(self, other: Self, kind: Kind) -> Self {
+        let first = [&self.first, &other.first].into_iter().flatten().min();
+        let first = first.cloned();
+        let task = |one: &Self| match &one.place {
+            Place::Chat { task, .. } => task.clone(),
+            Place::Line { .. } => None,
+        };
+        let known = task(&self).or_else(|| task(&other));
+        let is_older = other.when() < self.when();
+        let is_better = match other.strength(kind).cmp(&self.strength(kind)) {
+            Ordering::Greater => true,
+            // Of two `/remember`s the later one is what the user says now.
+            Ordering::Equal => is_older != other.remembered,
+            Ordering::Less => false,
+        };
+        let mut best = if is_better { other } else { self };
+        if let Place::Chat { task, .. } = &mut best.place {
+            *task = known;
+        }
+        best.first = first;
+        best
+    }
+
+    /// What sources are put in order by.
+    pub(super) fn when(&self) -> (&str, Option<&str>) {
+        (self.day.as_str(), self.sent.as_deref())
+    }
+}
+
+/// Adds a source for a `kind`; whether its task, message or line wasn't there (SO1).
+pub(super) fn add(proofs: &mut Vec<Proof>, mut proof: Proof, kind: Kind) -> bool {
+    let mut place = None;
+    // A message whose task is known can tie two that looked like different ones.
+    while let Some(at) = proofs.iter().position(|known| known.is_one_with(&proof)) {
+        proof = proofs.remove(at).join(proof, kind);
+        place = Some(at);
+    }
+    proofs.insert(place.unwrap_or(proofs.len()), proof);
+    place.is_none()
+}
+
+/// Where a candidate stands (CA2); one without a grouping yet is an [`Ungrouped`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Standing {
+    /// It waits for a debate or for more sources.
+    Open,
+    /// Its memory is on the bench.
+    Benched,
+    /// The debate rejected it.
+    Refused,
+    /// The user rejected it.
+    RejectedByUser,
+}
+
+/// What the last debate said.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Debated {
+    /// The night.
+    #[serde(with = "text")]
+    pub day: Date,
+    /// The verdict's word.
+    pub verdict: String,
+    /// Its reason.
+    pub reason: String,
+    /// The sources it rested on.
+    pub evidence: BTreeSet<String>,
+}
+
+/// The text a debate accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Texts {
+    /// The title.
+    pub title: String,
+    /// The summary.
+    pub summary: String,
+    /// When to open it.
+    pub open_when: String,
+    /// The body.
+    pub body: String,
+}
+
+/// What the user rejected before (SO6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RejectedBefore {
+    /// The memory or candidate.
+    #[serde(with = "text")]
+    pub id: NodeId,
+    /// When, RFC 3339 in UTC.
+    pub at: String,
+}
+
+/// One claim on its way to a memory (CA1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Candidate {
+    /// Its id, which its memory keeps.
+    #[serde(with = "text")]
+    pub id: NodeId,
+    /// Every chat its words are from.
+    chats: BTreeSet<String>,
+    /// Where it stands.
+    pub state: Standing,
+    /// Its project.
+    #[serde(with = "text")]
+    pub project: ProjectId,
+    /// What it is about.
+    pub kind: Kind,
+    /// What it says; a pointer says nothing but its place.
+    pub claim: Option<String>,
+    /// A pointer's place.
+    pub path: Option<String>,
+    /// When it matters.
+    pub applies_when: String,
+    /// When it became a candidate, RFC 3339 in UTC.
+    pub made: String,
+    /// The night in which it last got a source that counts; another quote of a known one isn't new (SO7).
+    #[serde(with = "text")]
+    pub fresh: Date,
+    /// Whether it still has to be compared with all that is known (GR6).
+    pub unseen: bool,
+    /// The hash of the last call about it alone that got no good answer; empty before there is one.
+    pub failed: Option<String>,
+    /// When it was last compared, RFC 3339 in UTC; what was rejected since hasn't been looked at.
+    pub compared: String,
+    /// Its sources, in the order they were sent.
+    pub proofs: Vec<Proof>,
+    /// The memories it speaks against, as the reader said (GR2).
+    pub contradicts: BTreeSet<String>,
+    /// What speaks against it, the newest first.
+    pub against: Vec<Proof>,
+    /// Its last debate.
+    pub debated: Option<Debated>,
+    /// The text that was accepted.
+    pub text: Option<Texts>,
+    /// What the user rejected before.
+    pub rejected_before: Option<RejectedBefore>,
+    /// When the user rejected the candidate itself.
+    pub rejected: Option<String>,
+    /// The item of the waiting list it came from.
+    #[serde(with = "text::or_null")]
+    pub item: Option<NodeId>,
+}
+
+/// What a new candidate begins with.
+pub(super) struct Claim {
+    pub(super) kind: Kind,
+    pub(super) text: Option<String>,
+    pub(super) path: Option<String>,
+    pub(super) applies_when: String,
+}
+
+impl Candidate {
+    pub(super) fn new(
+        id: NodeId,
+        project: ProjectId,
+        claim: Claim,
+        (made, day): (&str, &Date),
+    ) -> Self {
+        Self {
+            id,
+            chats: BTreeSet::new(),
+            state: Standing::Open,
+            project,
+            kind: claim.kind,
+            claim: claim.text,
+            path: claim.path,
+            applies_when: claim.applies_when,
+            made: made.to_owned(),
+            fresh: day.clone(),
+            unseen: false,
+            failed: None,
+            compared: made.to_owned(),
+            proofs: Vec::new(),
+            contradicts: BTreeSet::new(),
+            against: Vec::new(),
+            debated: None,
+            text: None,
+            rejected_before: None,
+            rejected: None,
+            item: None,
+        }
+    }
+
+    /// The candidate an item holds; none for one without a grouping, and for one that isn't as svapna writes it.
+    #[must_use]
+    pub fn read(id: &NodeId, item: &Item) -> Option<Self> {
+        let kept: Self = serde_json::from_value(Value::Object(item.clone())).ok()?;
+        (kept.id == *id).then_some(kept)
+    }
+
+    /// The sources that can count.
+    pub(super) fn counted(&self) -> impl Iterator<Item = &Proof> {
+        let kind = self.kind;
+        self.proofs
+            .iter()
+            .filter(move |proof| proof.counts_for(kind))
+    }
+
+    /// What a debate of it rests on now (SO5).
+    #[must_use]
+    pub fn evidence(&self) -> BTreeSet<String> {
+        self.counted().map(Proof::mark).collect()
+    }
+
+    /// Whether something counts now that the last debate didn't have; what is gone is no news.
+    #[must_use]
+    pub fn has_news(&self) -> bool {
+        let known = self.debated.as_ref().map(|debated| &debated.evidence);
+        known.is_none_or(|known| !self.evidence().is_subset(known))
+    }
+
+    /// Takes these sources in on `day`; gives the ones whose task, message or line it hadn't got (SO1).
+    pub(super) fn take(
+        &mut self,
+        proofs: impl IntoIterator<Item = Proof>,
+        day: &Date,
+    ) -> Vec<Proof> {
+        let before = self.evidence();
+        let mut new = Vec::new();
+        for proof in proofs {
+            if add(&mut self.proofs, proof.clone(), self.kind) {
+                new.push(proof);
+            }
+        }
+        if *day > self.fresh && !self.evidence().is_subset(&before) {
+            self.fresh = day.clone();
+        }
+        if self.state == Standing::Refused && self.has_news() {
+            self.state = Standing::Open;
+        }
+        new
+    }
+
+    /// What its newest source is put in order by.
+    pub(super) fn last(&self) -> Option<(&str, Option<&str>)> {
+        self.proofs.iter().map(Proof::when).max()
+    }
+
+    /// Lets go of what the user no longer asks to remember: `is_there` says which places still do (D9 E2).
+    pub(super) fn forget(&mut self, is_there: impl Fn(&Place) -> bool) -> bool {
+        let before = self.proofs.len();
+        self.proofs
+            .retain(|proof| !proof.remembered || is_there(&proof.place));
+        self.proofs.len() < before
+    }
+
+    /// Notes what speaks against it; the oldest go when there are too many.
+    pub(super) fn oppose(&mut self, proofs: impl IntoIterator<Item = Proof>) {
+        for proof in proofs {
+            if !self.against.iter().any(|known| known.place == proof.place) {
+                self.against.push(proof);
+            }
+        }
+        self.against.sort_by(|a, b| b.when().cmp(&a.when()));
+        self.against.truncate(AGAINST);
+    }
+
+    /// Keeps the later of two rejections.
+    pub(super) fn reject_before(&mut self, before: RejectedBefore) {
+        let is_later = |known: &RejectedBefore| known.at < before.at;
+        if self.rejected_before.as_ref().is_none_or(is_later) {
+            self.rejected_before = Some(before);
+        }
+    }
+
+    /// The change that stores it, with the words of its newest sources only, those that count before the others (CA3).
+    #[must_use]
+    pub fn put(mut self) -> Option<Change> {
+        let kind = self.kind;
+        let order = |proof: &Proof| proof.counts_for(kind);
+        self.proofs
+            .sort_by(|a, b| (order(a), a.when()).cmp(&(order(b), b.when())));
+        let old = self.proofs.len().saturating_sub(WITH_WORDS);
+        for proof in &mut self.proofs[..old] {
+            proof.words = None;
+        }
+        self.proofs.sort_by(|a, b| a.when().cmp(&b.when()));
+        let proofs = self.proofs.iter().chain(&self.against);
+        self.chats = proofs
+            .filter_map(Proof::chat)
+            .map(ToString::to_string)
+            .collect();
+        let (id, scope) = (self.id.clone(), Scope::Project(self.project.clone()));
+        let Ok(Value::Object(item)) = serde_json::to_value(self) else {
+            return None;
+        };
+        Some(Change::Put {
+            store: ItemStore::Candidates,
+            scope,
+            id,
+            item,
+        })
+    }
+}
+
+/// What no good answer has grouped yet (D4 R2); the words of one from the waiting list stay there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Ungrouped {
+    #[serde(with = "text")]
+    pub(super) id: NodeId,
+    pub(super) chats: BTreeSet<String>,
+    state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) observation: Option<Observation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) item: Option<String>,
+    /// Which of its messages were recorded as corrections when it was read (SO8).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) corrections: BTreeSet<u64>,
+    /// The nights in which its bucket failed (GR6).
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub(super) failed: Days,
+}
+
+fn is_none(days: &Days) -> bool {
+    days.0.is_empty()
+}
+
+impl Ungrouped {
+    pub(super) fn of(id: NodeId, observation: Observation, corrections: BTreeSet<u64>) -> Self {
+        let cited = observation.citations.iter();
+        Self {
+            id,
+            chats: cited.map(|cited| cited.chat.to_string()).collect(),
+            state: UNGROUPED.to_owned(),
+            observation: Some(observation),
+            item: None,
+            corrections,
+            failed: Days::default(),
+        }
+    }
+
+    pub(super) fn of_item(id: NodeId, item: &NodeId, chats: BTreeSet<String>) -> Self {
+        Self {
+            id,
+            chats,
+            state: UNGROUPED.to_owned(),
+            observation: None,
+            item: Some(item.text()),
+            corrections: BTreeSet::new(),
+            failed: Days::default(),
+        }
+    }
+
+    pub(super) fn read(id: &NodeId, item: &Item) -> Option<Self> {
+        let kept: Self = serde_json::from_value(Value::Object(item.clone())).ok()?;
+        let is_one = kept.observation.is_some() != kept.item.is_some();
+        (kept.id == *id && kept.state == UNGROUPED && is_one).then_some(kept)
+    }
+
+    pub(super) fn put(&self, project: &ProjectId) -> Change {
+        let item = match serde_json::to_value(self) {
+            Ok(Value::Object(item)) => item,
+            _ => Map::new(),
+        };
+        Change::Put {
+            store: ItemStore::Candidates,
+            scope: Scope::Project(project.clone()),
+            id: self.id.clone(),
+            item,
+        }
+    }
+}

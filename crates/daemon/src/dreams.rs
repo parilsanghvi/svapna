@@ -1,6 +1,7 @@
 //! Dreams in the daemon: the facts as they happen, the one worker that acts on them, `dream.now` and `dream.status` (V2.5 D6).
 
 mod pc;
+mod steps;
 mod worker;
 
 use std::collections::HashSet;

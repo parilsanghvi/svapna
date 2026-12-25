@@ -245,7 +245,7 @@ impl Kept {
 }
 
 /// The changes that take an item off the list.
-fn off_the_list(id: &NodeId, project: &ProjectId, why: Left) -> [Change; 2] {
+pub(crate) fn off_the_list(id: &NodeId, project: &ProjectId, why: Left) -> [Change; 2] {
     let left = Event::PendingLeft {
         item: id.clone(),
         project: project.clone(),
@@ -257,6 +257,50 @@ fn off_the_list(id: &NodeId, project: &ProjectId, why: Left) -> [Change; 2] {
         id: id.clone(),
     };
     [Change::of(left), remove]
+}
+
+/// An item as a night's grouping takes it in (E1).
+pub(crate) struct Waiting {
+    pub(crate) id: NodeId,
+    pub(crate) text: String,
+    /// When it was last said.
+    pub(crate) at: String,
+    pub(crate) candidate: Option<NodeId>,
+    /// The spans that said it.
+    pub(crate) said: Vec<(ChatId, u64, usize)>,
+    /// Whether a line of the preferences box says it.
+    pub(crate) is_line: bool,
+}
+
+/// The project's list, for the grouping.
+pub(crate) fn waiting(state: &State, project: &ProjectId) -> Vec<Waiting> {
+    let all = kept_in(state, project).map(|kept| {
+        let said = kept.source.iter().filter_map(|source| match source {
+            Source::Said { chat, seq, span } => Some((chat.clone(), *seq, *span)),
+            Source::Form { .. } => None,
+        });
+        Waiting {
+            said: said.collect(),
+            is_line: kept.source.contains(&BOX),
+            candidate: kept.candidate.as_deref().and_then(NodeId::parse),
+            id: kept.id,
+            text: kept.text,
+            at: kept.at,
+        }
+    });
+    all.collect()
+}
+
+/// The change that says which candidate an item is, if it is still on the list (W1).
+pub(crate) fn to_candidate(
+    state: &State,
+    project: &ProjectId,
+    id: &NodeId,
+    candidate: &NodeId,
+) -> Option<Change> {
+    let mut kept = kept_in(state, project).find(|kept| kept.id == *id)?;
+    kept.candidate = Some(candidate.to_string());
+    Some(kept.put())
 }
 
 /// What only this process knows; nothing is called and no file is touched while it is locked.

@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId, is_lowercase_uuid, parse_rfc3339};
 
+use crate::reading::Cause;
 use crate::text;
 
 /// The most bytes a key may have (L2).
@@ -234,8 +235,9 @@ pub enum Event {
         /// The chat.
         #[serde(with = "text")]
         chat: ChatId,
-        /// The task's id.
-        task: String,
+        /// The task's id; none for a message sent before the chat's first.
+        #[serde(deserialize_with = "Option::deserialize")]
+        task: Option<String>,
         /// The message's `seq`.
         message: u64,
         /// The day it was said.
@@ -328,6 +330,49 @@ pub enum Event {
         /// The task's id.
         task: String,
     },
+    /// A part of a chat couldn't be read in a night (D4 RD6).
+    PartFailed {
+        /// The chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The part's first `seq`.
+        from: u64,
+        /// Its last; none when the chat's file can't be read.
+        #[serde(deserialize_with = "Option::deserialize")]
+        to: Option<u64>,
+        /// The day the night began.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// A part of a chat is given up on (D4 RD6).
+    PartSkipped {
+        /// The chat.
+        #[serde(with = "text")]
+        chat: ChatId,
+        /// The part's first `seq`.
+        from: u64,
+        /// Its last; none for everything after it, when the chat's file can't be read.
+        #[serde(deserialize_with = "Option::deserialize")]
+        to: Option<u64>,
+    },
+    /// Why the task went wrong (D4 R4).
+    Cause {
+        /// The task's id.
+        task: String,
+        /// The cause.
+        cause: Cause,
+        /// The memory, if one is to blame.
+        #[serde(with = "text::or_null")]
+        node: Option<NodeId>,
+    },
+    /// The memory was in front of a task that was corrected in what it says (D5 GR9).
+    NotWorking {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The task's id.
+        task: String,
+    },
     /// The user asked svapna to remember something (D9 E4).
     PendingAdded {
         /// The item's id.
@@ -369,6 +414,10 @@ impl Event {
             Self::Approved { .. } => "approved",
             Self::PlacedByUser { .. } => "placedByUser",
             Self::Gone { .. } => "gone",
+            Self::PartFailed { .. } => "partFailed",
+            Self::PartSkipped { .. } => "partSkipped",
+            Self::Cause { .. } => "cause",
+            Self::NotWorking { .. } => "notWorking",
             Self::PendingAdded { .. } => "pendingAdded",
             Self::PendingLeft { .. } => "pendingLeft",
         }
@@ -384,6 +433,12 @@ impl Event {
             Self::Label { task, .. } => Some(format!("label:{task}")),
             Self::Gone { task } => Some(format!("gone:{task}")),
             Self::Approved { node, .. } => Some(format!("approved:{node}")),
+            Self::PartFailed {
+                chat, from, day, ..
+            } => Some(format!("partFailed:{chat}:{from}:{}", day.as_str())),
+            Self::PartSkipped { chat, from, .. } => Some(format!("partSkipped:{chat}:{from}")),
+            Self::Cause { task, .. } => Some(format!("cause:{task}")),
+            Self::NotWorking { node, task } => Some(format!("notWorking:{node}:{task}")),
             Self::PendingAdded { item, .. } => Some(added_key(item)),
             Self::PendingLeft { item, .. } => Some(left_key(item)),
             _ => None,
@@ -400,7 +455,9 @@ impl Event {
             | Self::Strike { node, .. }
             | Self::Source { node, .. }
             | Self::Approved { node, .. }
+            | Self::NotWorking { node, .. }
             | Self::PlacedByUser { node, .. } => Some(node),
+            Self::Cause { node, .. } => node.as_ref(),
             _ => None,
         }
     }
@@ -408,11 +465,13 @@ impl Event {
     /// The task it is about, if any.
     fn task(&self) -> Option<&str> {
         match self {
+            Self::Source { task, .. } => task.as_deref(),
             Self::Strike { task, .. }
-            | Self::Source { task, .. }
+            | Self::NotWorking { task, .. }
             | Self::Seen { task, .. }
             | Self::Correction { task, .. }
             | Self::Label { task, .. }
+            | Self::Cause { task, .. }
             | Self::Gone { task } => Some(task),
             _ => None,
         }
@@ -442,6 +501,14 @@ impl Event {
                 if message.is_some() != (*by == CorrectedBy::Words) =>
             {
                 Some("words have a message, and nothing else has")
+            }
+            Self::PartFailed { from, to, .. } | Self::PartSkipped { from, to, .. }
+                if to.is_some_and(|to| to < *from) =>
+            {
+                Some("its part ends before it starts")
+            }
+            Self::Cause { cause, node, .. } if node.is_some() != (*cause == Cause::Memory) => {
+                Some("a memory is blamed, and nothing else names one")
             }
             _ => None,
         }

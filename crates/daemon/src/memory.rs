@@ -3,6 +3,7 @@
 pub mod actions;
 mod checkout;
 mod draft;
+pub mod dream;
 pub mod graph;
 mod outside;
 mod problems;
@@ -99,6 +100,7 @@ struct Memory {
     repo: Arc<MemoryRepo>,
     reader: Arc<MemoryReader>,
     resolver: Arc<Resolver>,
+    git: Arc<GuardedGit>,
     publisher: status::Publisher,
     _in_use: Sender<Infallible>,
 }
@@ -130,6 +132,7 @@ impl MemoryHub {
         let times = Arc::new(SystemClock);
         let runner = Arc::new(GuardedGit::new(git, home.clone(), times.clone()));
         let resolver = Resolver::new(runner.clone());
+        let git = Arc::clone(&runner);
         let checker = Arc::new(MemoryChecker::new());
         let started = Arc::new(AtomicBool::new(false));
         let (publisher, asks) = status::Publisher::new();
@@ -162,6 +165,7 @@ impl MemoryHub {
                 reader: repo.reader(),
                 repo,
                 resolver: Arc::new(resolver),
+                git,
                 publisher,
                 _in_use: in_use,
             })),
@@ -242,6 +246,7 @@ impl MemoryHub {
                 repo,
                 reader,
                 resolver,
+                git,
                 publisher,
                 _in_use: in_use,
             } = memory;
@@ -249,7 +254,7 @@ impl MemoryHub {
             if let Some(all_gone) = all_gone {
                 let _ = all_gone.recv();
             }
-            drop((reader, resolver, repo));
+            drop((reader, resolver, git, repo));
             let _ = closed.send(());
         });
         *locked(&self.closing) = Some(closing);

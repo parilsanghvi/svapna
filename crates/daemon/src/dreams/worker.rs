@@ -6,19 +6,18 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use svapna_dream::{
-    Caller, Committed, DreamError, DreamState, DreamStep, Due, EndReason, Ending, Failures,
-    MemoryIs, Parts, Pause, PauseCheck, Run, StepResult, Steps, Trigger, Watch, Way, due, go_on,
-    night_of, timer, work,
+    DreamState, DreamStep, Due, Ending, Failures, MemoryIs, Parts, Pause, PauseCheck, Steps,
+    Trigger, Watch, Way, due, go_on, night_of, timer, work,
 };
 use svapna_memory::MemoryStatus;
-use svapna_provider::clock::BoxFuture;
 use svapna_provider::{Provider, RandomJitter};
 use svapna_store::RunId;
 use svapna_winsys::priority::work_behind;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
-use super::{Board, Doing, StepsMaker, locked, memory_is, with};
+use super::steps::Dreaming;
+use super::{Board, Doing, locked, memory_is, with};
 use crate::conn::Shared;
 
 /// Starts the worker, which ends with [`super::Dreams::stop`].
@@ -140,8 +139,10 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         Way::Wish => Trigger::Now,
         Way::Idle | Way::Window => Trigger::Schedule,
     };
-    let nothing: StepsMaker = Arc::new(|| Box::new(Nothing));
-    let mut steps = shared.dreams.seams.steps.as_ref().unwrap_or(&nothing)();
+    let mut steps: Box<dyn Steps> = match &shared.dreams.seams.steps {
+        Some(steps) => steps(),
+        None => Box::new(Dreaming::new(Arc::clone(shared))),
+    };
     let given = (trigger, board.models.clone(), board.cap);
     board.known().doing = Doing::Working(None);
     board.refresh();
@@ -224,39 +225,5 @@ impl Watch for Board {
         }
         self.known().doing = Doing::Working(Some(step));
         self.refresh();
-    }
-}
-
-/// A dream of a svapna whose steps aren't written yet: it finds nothing to do.
-struct Nothing;
-
-impl Steps for Nothing {
-    fn late_facts<'a>(&'a mut self, _: &'a Run) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn read<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn labels<'a>(&'a mut self, _: &'a Run) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn group<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn debate<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn promotions<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
-    }
-
-    fn build(&mut self, run: &Run) -> Result<Committed, DreamError> {
-        run.drop_run(EndReason::Empty)?;
-        Ok(Committed::Empty)
     }
 }

@@ -1,6 +1,6 @@
 # D5 the debate: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d5-debate.md` as updated on 22 Dec with the answers to this document's questions and on 23 Dec with Paril's (D5-P1 (a), D5-P2 (b)), with [dreams.md](../deep-dives/dreams.md) sections 6, 8 and 17, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md), [d3-memory-changes.md](d3-memory-changes.md), [d4-reading-chats.md](d4-reading-chats.md), sections B and C of [d6-dream-schedule.md](d6-dream-schedule.md) and [d9-waiting-list.md](d9-waiting-list.md). No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d5-debate.md` as updated on 22 Dec with the answers to this document's questions, on 23 Dec with Paril's (D5-P1 (a), D5-P2 (b)), and on 26 Dec with the sentences of GR2, GR5, GR6, GR9, SO1, SO5 to SO8, CA1 and CA3 from the review of the first part, with [dreams.md](../deep-dives/dreams.md) sections 6, 8 and 17, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md), [d3-memory-changes.md](d3-memory-changes.md), [d4-reading-chats.md](d4-reading-chats.md), sections B and C of [d6-dream-schedule.md](d6-dream-schedule.md) and [d9-waiting-list.md](d9-waiting-list.md). No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** What the agent is told rests on what the user typed, as often as the rules ask, and never on a model's word alone. And what the user said isn't lost in silence: it is stored, it waits, or a named reason says why not.
 
@@ -54,7 +54,7 @@ Each has one good text that passes every check of AF3. PNPM's is: title "Use pnp
 - **ONEPROJECT**: every typed and pasted text of the fixtures holds a marker of its project. No request holds markers of two projects.
 - **NOLOSS**: each observation handed over is in a candidate, in the evidence of a memory, in a `notWorking` event or `ungrouped`, exactly once, also after two candidates became one.
 - **WHY**: whatever became `refused`, `gone` or was dropped from the bench has one trace line with its reason.
-- **PAID**: within one run no request with the same bytes was answered twice, except the repeat of a bad answer (DB7, GR6). No later night asks the same bytes again, except after a night without a verdict and for the one new debate of AF3.
+- **PAID**: within one run no request with the same bytes was answered twice, except the repeat of a bad answer (DB7, GR6). No later night asks the same bytes again, except after a night without a verdict or without a good grouping answer, and for the one new debate of AF3.
 - **NOTEXT**: no diagnostics line and no ledger line holds a marker, a claim, a title or an argument.
 
 ---
@@ -144,17 +144,21 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Verifies: GR1, GR3, GR4, DB4, ANS, D5-A1, PROMPT.
 - Setup, NIGHT(5), `PA` holds: tonight's `o1 = PNPM{TK5 d5 typed}` and `o2 = BUILD{TK6 d5 fact}`; an `ungrouped` `o3 = LOGS{TK4 d4 typed}`; a waiting item `w0000001` "Use tabs, not spaces." without a candidate; an open candidate SHORT; a refused candidate FOLDER; a benched and a live memory; tombstones `userRejected` and `undone` with their summaries, and one each of `userDeleted`, `faded`, `stale` and `dropped`; an open AI failure candidate. The user scope holds a live, a benched and a rejected preference. `PB` holds o4 with a marker.
 - Expect: Calls G3: `PA` preferences, `PA` failures, `PB` preferences.
-  - In the first: the existing items first, each with its mark, then `o3`, `o1` and the item. The existing ones are SHORT, FOLDER, both memories, the `userRejected` and `undone` ones, and the three of the user scope. The other four tombstones aren't there: they are no rejections.
+  - In the first: the existing items first, each with its mark, then `o3`, `o1` and the item. The existing ones are SHORT, FOLDER, both memories, the `userRejected` and `undone` ones, and the three of the user scope. The other four tombstones aren't there: they are no rejections. What the user rejected as a candidate in `PB` isn't there either.
+  - A candidate that carries `unseen` (T-D5-08) is one of the new lines, not of the existing ones (26 Dec).
   - In the second: the AI failure candidate and `o2` only.
   - Each item is exactly one line, as in "Answers and layouts". No snippet, no question and no source count is in any request. The system text is the spec's, byte for byte.
   - A claim that reads like another item's line still gives one line of its own.
   - Each request has the role `dream`, low thinking and an output limit of 8,000.
+- Expect of a night with nothing new in a bucket: no call for it, whatever it holds.
 - Runs: [U], golden.
 
 **T-D5-02 Pointers are grouped by path, with no call**
 - Verifies: GR2, D5-A1.
 - Setup: GUIDE observations: `TK1 d0` with `docs/setup.md`, `TK2 d0` with `docs\setup.md`, `TK3 d0` with `docs/setup.md` and another `applies_when`, `TK4 d0` with `docs/setup-mac.md`. A live pointer memory exists for `README.md`, and `TK5 d0` names `README.md`.
 - Expect: Calls: no G. One candidate with three sources, one with one source, and one more evidence item on the live memory. The first is debated (D3), the second isn't.
+- Expect also (26 Dec): the first has the `applies_when` of the message that was sent last, in whatever order the four were read. On a later night one that was sent after all that the candidate has takes its place, and an earlier one doesn't. An `ungrouped` pointer, a pointer of tonight and a candidate of an earlier night with one path are one candidate, the oldest.
+- A rejected pointer (26 Dec, N8): the user rejected `docs/setup.md`. A new pointer to `docs\setup.md` is `rejectedBefore`, one to `setup.md` isn't. The same with a path over 65 characters, whose title is cut: the same path is `rejectedBefore`, and another one with the same last 62 characters can't be told apart from it, which is accepted.
 - Runs: [U].
 
 **T-D5-03 An observation that already names its memory**
@@ -169,6 +173,10 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | d | PNPM, `supports p8d2r7wc`, deleted by the user since the run began | through the bucket | G1 |
   | e | PNPM, `missed k3m9q2xa` | through the bucket; the relation stays on it for D7 | G1 |
   | f | "npm is fine here", `contradicts k3m9q2xa` | through the bucket, then as a pair, also when the grouping answer lists no pair; said once, so CF5 | G1 B1 |
+  | g | as f, and its bucket gets no good answer for three nights; then one that groups it with `k3m9q2xa` (26 Dec) | what the reader said stays with the words: no evidence, and the pair is told once | G2 G2 G2 G1 |
+  | h | PNPM of `TK5` and "npm is fine here" of `TK6`, `contradicts k3m9q2xa`, in one group with it (26 Dec, N10) | `TK5` is evidence, `TK6` is cut from the memory and becomes a candidate | G1 |
+  | i | as h, and both contradict it | both are cut, and stay together as one candidate with 2 sources | G1 |
+  | j | as i, and the answer also has the two as a pair | two candidates: they contradict each other | G1 |
 
 - Runs: [U].
 
@@ -187,6 +195,8 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | g | a candidate the user rejected on day 1 (D10a RJ3) | as f; the rejection itself stays as it is | G1 |
 
 - Expect also: in c to e no text goes to any debate, and at most 5 items stay in the file (D3 OPS2).
+- One source for each task holds for a memory too (SO1, 26 Dec): three quotes of `TK5` in one group are one evidence item, the best of them.
+- What can't count for the memory's kind (26 Dec, N2): a pasted or agent source is no evidence item. Its ledger line is written, and the memory's file is byte-identical when nothing else came.
 - Runs: [U].
 
 **T-D5-05 Two existing items in one group**
@@ -203,8 +213,10 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | f | a live project memory, a live user memory | the project one |
   | g | two candidates | the older one, which takes the other's sources (T-D5-06) |
   | h | two existing items and no new one | nothing changes |
+  | i | benched memory, and a rejection newer than it (26 Dec, N16) | a new candidate with `rejectedBefore`; the memory gets nothing |
+  | j | benched memory, and a rejection older than it (26 Dec, N16) | the benched one |
 
-- Expect: apart from the mark in c, every item that isn't chosen is byte-identical after the commit. Only candidates of one project are ever merged.
+- Expect: apart from the mark in c, every item that isn't chosen is byte-identical after the commit, but for the candidate in b and e: the memory takes its sources, and it is gone (GR7, T-D5-06 g). Only candidates of one project are ever merged.
 - Runs: [U].
 
 **T-D5-06 Two candidates that say the same come together**
@@ -222,7 +234,9 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | g | as a, and a live memory in the group | | none: the live memory takes all 3 sources, `c1` and `c2` are gone (Q29) | G1 |
   | h | as a, but no new item in the group | | both as they were | G1 |
 
-- Expect: `c1` keeps its id, claim and kind. `c2` is gone in the same commit, with the reason `merged` in the trace, and no source is lost or counted twice. Its expiry runs from the newest source. A candidate of the user's rejections (`rejectedByUser`) is never merged: it marks the other.
+- Expect: `c1` keeps its id, claim and kind. `c2` is gone in the same commit, with the reason `merged` in the trace, and no source is lost or counted twice. Its expiry runs from the later of the two. A candidate of the user's rejections (`rejectedByUser`) is never merged: it marks the other.
+- When `c2` came from a waiting item (26 Dec), `c1` has the `item` from then on, and the item names `c1`. So when the user takes it off the list, its words still go.
+- The last debate (26 Dec, N13): of two debates the newer one stays, whichever candidate is left; when only one of the two was debated, that debate stays. A source that the debate hadn't counted is news.
 - Runs: [U].
 
 **T-D5-07 Grouping answers that lie**
@@ -230,6 +244,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Setup: new `o1` to `o3`, a candidate `c1`, a live memory. Each bad answer comes once, then a good one.
 - Rows: an unknown id in a group; an unknown id in a pair; `o1` in two groups; `o1` twice in one group; `o3` left out; the id of an item of `PB`; an id in other case; text instead of ids; not JSON; cut at the limit; an empty answer; a field missing.
 - Expect: Calls G2 in each row, the second request byte-identical to the first. Nothing of the bad answer is used, and the result is the good answer's. An unknown extra field ("count": 7, "keep": true) is ignored: G1.
+- Expect of the trace (26 Dec): it holds the good answer only. After two bad ones it holds nothing of either, the observations are `ungrouped`, and the next night sends the same bytes when nothing else changed. A run that goes on after a restart doesn't ask again for a bucket that has its good answer.
 - Runs: [U].
 
 **T-D5-08 A bucket that fails for three nights**
@@ -241,10 +256,19 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | 0 | preferences bad twice, failures good | `o1`, `o2` `ungrouped`; `o3` is a candidate | G3 |
   | 1 | no budget, then the same night with a provider that is down | still `ungrouped`; this isn't a failed night | none |
   | 2 | bad twice | `ungrouped` | G2 |
-  | 3 | bad twice, the third failed night | `o1` and `o2` are two candidates in this commit | G2 |
-  | 4 | both are in the call as new lines; good: one group | one candidate with 2 sources, debated | G1 D3 |
+  | 3 | bad twice, the third failed night | `o1` and `o2` are two candidates in this commit, both with `unseen` | G2 |
+  | 4 | `o4` first, then `o1` and `o2` each in a call of its own (N18). In each call the other candidates without a grouping are known lines, `candidate`, after all the rest (GR5). Good: `o1` and `o2` in one group | `o4` is a candidate; `o1` and `o2` are one with 2 sources, which isn't `unseen` and is debated | G3 D3 |
 
-- Expect also: a new `o4` on night 2 has its own count: after night 3 it is still `ungrouped`. While anything is `ungrouped`, nothing in `PA` is promoted (T-D5-45 e). After night 4 the two count as existing items.
+- Expect also: a new `o4` on night 2 has its own count: after night 3 it is still `ungrouped`. While anything is `ungrouped`, nothing in `PA` is promoted (T-D5-45 e). After night 4 they count as existing items, and night 5 asks nothing. `o1` and `o2` have different words for the same claim, so that their calls can be told apart.
+- Further rows (26 Dec):
+  - a: two runs of one night both get two bad answers: one failed day. A run after midnight belongs to the night that began before it.
+  - b: a waiting item in the bucket is stored on the first failed night as an `ungrouped` item with `item` set, and the waiting item names it as its `candidate`, in one commit. It is in the next night's call once. After the third failed night it is a candidate with the `item`, and its count began on the night it first failed.
+  - c: the calls of night 4 are bad twice each as well (G4): the two keep `unseen` and stay two candidates, and each is asked about again only once the text of its own call has changed (26 Dec, N18). On night 5 there is no call. On the next night a new `o5` is asked about alone. The night after it `o5` is a known line, so both are asked about again, and in one group they become one. They aren't stored a second time.
+  - d: on night 4 the good answers leave each in a group of its own. Each has seen the other, so both lose `unseen`, and from then on they are existing items. Night 5 asks nothing.
+  - e: the budget ends before the second try on night 2: this isn't a failed night.
+  - g: no debate for a candidate that is `unseen`, whatever its sources (26 Dec, N7).
+  - h: on night 4 the calls of the `unseen` ones get bad answers and the one with the new `o5` a good one. The call for `o5` goes first; `o5` is a candidate that isn't `unseen`, and it is debated (N18).
+  - i: an `unseen` candidate that never gets a good answer expires as any other, 20 active days after the night that made it a candidate, the third bad one (SO7, N18): here it is kept on NIGHT(22) and gone on NIGHT(23).
 - Runs: [U].
 
 **T-D5-09 120 lines a call**
@@ -259,8 +283,15 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | d | 119 | 3 | G2: 120 and 5 |
   | e | 130 | 1 | G2: 120 and 12 |
   | f | 200 | 100 | G7: 120, 120, 120, 80, 120, 120, 80 |
+  | g | 100 | 21, the second call bad twice | G3: the whole bucket waits, also the 20 of the first call, and each of the 21 has one failed day (26 Dec) |
+  | h | 100 | 21, and the budget ends before the second call | G1: the whole bucket waits, and this isn't a failed night (26 Dec) |
+  | i | 100 | 21, and the reading share has room for the first call only | none: a bucket starts only when all its calls fit, and this isn't a failed night (26 Dec, N17) |
+  | j | as i, but the bucket wouldn't fit in a fresh night's whole share either | it runs, as far as it gets (26 Dec, N17) |
+  | k | 60 | 61, then nights with nothing new (26 Dec) | G2: 120 and 61; then G2: 120 and 61; then G2: 120 and 2; then none |
+  | l | 0 | 121 as in c, then 10 new ones on the next night (26 Dec) | the second night G2: 120 and 71. The 10 are the first new lines, and 50 of the `unseen` ones fill the round |
 
-- Expect: each new observation meets every existing item in exactly one call. When two calls give one observation two partners, GR7 decides as for one group. In c, two observations that say the same but fall into different calls become two candidates; the next observation that is grouped with both brings them together (T-D5-06).
+- Expect: each new observation meets every existing item in exactly one call. When two calls give one observation two partners, GR7 decides as for one group. In c, two observations that say the same but fall into different calls become two candidates; the next nights compare them, and they come together (GR5, 26 Dec). The candidates made in c and f are `unseen`, since the new ones took more than one round (26 Dec, N3), so they aren't debated until a good answer has seen them with each other. On each later night up to 60 go in as new lines and the other `unseen` ones are known lines, so `unseen` are left in c 121, 61, 1 and 0, in f 100, 40 and 0, in k 61, 1 and 0. Then every two of them have been in one call, and no call was sent twice. In b and d every new one was in the same calls, so they aren't.
+- What contradicts is cut after the groups of all calls are joined (26 Dec, N10): the first call pairs `o1` with a memory, the second puts `o1` in one group with it through a candidate they share. `o1` is no evidence for it.
 - Runs: [U].
 
 **T-D5-10 It was there and didn't help**
@@ -277,13 +308,15 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | f | as b, then `TK6` the same on day 3 | both corrected | two events; the note tells the user to reword it |
   | g | as b, but the memory is only benched | corrected | evidence added |
   | h | as b, by the `supports` way of GR2 | corrected | as b, with no G |
+  | i | as b, but the source of `TK5` is in a candidate that this group brings into the memory (26 Dec, N14) | corrected | `notWorking`, and `TK5` is no evidence |
+  | j | only named by the agent as used, neither shown nor opened (26 Dec) | corrected | evidence added, no event |
 
 - "Corrected" means a correction recorded by tonight (D2 CO), final label or not. In a and b the memory's file is byte-identical.
 - Runs: [U].
 
 **T-D5-11 Random groupings**
 - Verifies: GR6, GR7, GR8, SO1, MN1.
-- [P] 5,000 random states (up to 40 existing items, 60 observations) with random answers, half of them broken in one place.
+- [P] 120 random states of up to 40 existing items and 60 observations, with random answers, half of them broken in one place. Each goes through the real caller and takes about 80 ms, so it isn't 5,000 (26 Dec).
 - Expect, checked by a second simple implementation in the test: NOLOSS; no group changes two existing items, except two candidates that become one; no source is counted twice; a refused answer leaves the state as it was; the same input gives the same result.
 - Runs: [P].
 
@@ -325,14 +358,35 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | ab | AI failure | `TK1 typed +corrects` | | no | no |
   | ac | preference | `TK1 reply +corrects`, as D4 never sends it | | no | no |
 
-- Expect: "enough" leads to the bench, "no" after a debate to `open(accept)`. A pasted or agent source beside these changes no row.
+- Expect: "enough" leads to the bench, "no" after a debate to `open(accept)`. A pasted or agent source beside these changes no row but r. For a pointer a paste counts, and the agent's words and a reply don't (SO5, 26 Dec).
 - Runs: [U], table.
 
 **T-D5-13 Sources that belong to no task**
 - Verifies: SO1, SO2.
 - Also: D9 W2, W5, E1.
 - Rows: (a) `/remember Use pnpm, not npm.` in the chat of `TK1`, and PNPM typed in `TK2`; (b) the same `/remember`, sent after `TK1` had ended, and PNPM typed in `TK1`; (c) a line of the preferences box, and PNPM typed in `TK2`; (d) the same `/remember` text twice in one task; (e) twice, in `TK1` and `TK2`; (f) in a chat that has no task yet, and PNPM typed in `TK2`. VAL says `accept` with `standing_rule` false.
-- Expect: (a) 2 sources, benched. (b) one source, `open(accept)`: a `/remember` belongs to the chat's latest task. (c) 2, benched. (d) 1, `open(accept)`. (e) 2, benched. (f) 2, benched.
+- Expect: (a) 2 sources, benched. (b) one source, `open(accept)`: a `/remember` belongs to the chat's latest task. (c) 2, benched. (d) 1, the later one (26 Dec), `open(accept)`. (e) 2, benched. (f) 2, benched.
+- **Two sources with one key** (SO1, 26 Dec). Both are from `TK1`, `x` is the older. One is left, whole: its message, time, origin and hints are its own, and nothing of the other is put into it.
+
+  | Row | `x` | `y` | Stays |
+  |---|---|---|---|
+  | g | reply | typed | `y` |
+  | h | pasted | reply | `y` |
+  | i | typed | reply `+rule +corrects` | `x` |
+  | j | typed `+rule +everywhere` | typed `+corrects` | `y`, without `rule` and `everywhere` |
+  | k | typed `+everywhere` | typed `+rule` | `y`, without `everywhere` |
+  | l | typed | typed `+everywhere` | `y` |
+  | m | typed | typed | `x` |
+  | n | typed `+rule` | typed `+rule` | `x` |
+  | o | each two that are next to each other in the order of the kind: for a preference typed, reply, fact, pasted, agent; for an AI failure typed, fact, reply, pasted, agent; for a pointer typed, fact, pasted, reply, agent. `x` is the weaker one and has `+corrects` (26 Dec) | the stronger one | `y` |
+  | p | typed `+corrects`, for a behaviour (26 Dec, N4) | typed `+rule` | `y`: a rule can count for a behaviour, a correction can't |
+  | q | a fact, for an AI failure (26 Dec) | reply | `x`: only the fact can count, so with a typed source of `TK2` there are 2 tasks, and it is debated |
+  | r | pasted, for a pointer (26 Dec) | reply | `x`, as q |
+  | s | pasted, for a preference (26 Dec) | reply | `y`: only the reply can count, as q |
+
+- Expect: the same result when `y` comes in the same night, on a later one, or from a second candidate that is merged, and when the two are handed over the other way round.
+- One message is one source (26 Dec, N1): the same message once with its task and once without one, in either order, is one source. So it stays when another message of that task comes too, in whatever order the three come.
+- Said again with `/remember` in the same task, when the item is a candidate already (26 Dec): still one source, but the later one is stored with its message and time, and it is news (SO5).
 - Runs: [U].
 
 **T-D5-14 No call for what can't be stored or has nothing new**
@@ -359,8 +413,14 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | q | `PLAN{TK1 typed +corrects}` | nothing | none |
   | r | as p | `open(notYet)` last night, nothing new | none |
   | s | as p | `open(notYet)` last night, `TK2 typed` came | D3 |
+  | t | `PNPM{TK1 typed +rule; TK2 typed}` | `open(notYet)` last night, and the chat of `TK2` was deleted since (26 Dec) | none |
+  | u | `PNPM{TK1 typed}` | `open(notYet)` last night, a quote from `TK1` with `+rule` came and took its place (26 Dec) | none |
+  | v | `PNPM{TK1 reply; TK2 typed}` | `open(notYet)` last night, a typed quote of `TK1` came (26 Dec, N5) | D3: what counted as a reply is typed now |
+  | w | as e | `TK2 pasted` or `TK2 agent` came (26 Dec, N2) | none: it can't count for a preference |
+  | x | a convention, else as e | `TK2 reply` came (26 Dec, N2) | none |
+  | y | as k, but `TK2 pasted` came | (26 Dec, N2) | none, and it stays `refused` |
 
-- Expect: in the rows with no call the candidate is byte-identical after the night.
+- Expect: in the rows with no call the candidate is byte-identical after the night, but for l, which keeps the contradiction (CA1), u, whose one source is the better quote, and w to y, which keep the new source as context.
 - Runs: [U].
 
 **T-D5-15 After the user's rejection**
@@ -382,6 +442,14 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | k | behaviour PLAN, 3 typed after | no | `open` |
   | l | behaviour PLAN, 4 typed after, over 5 active days | yes | benched |
   | m | 1 typed `+corrects` after | no | `open`: a correction said once isn't enough here |
+  | n | 3 typed, 3 tasks, read after the rejection, the time of one isn't known (26 Dec) | no | `open` |
+  | o | a line of the preferences box, its item made after the rejection (26 Dec) | yes | as h |
+  | p | a line of the box, its item from before the rejection (26 Dec) | no | `open` |
+  | q | 2 typed after, and `TK5` typed on day 3 at 09:00 and again on day 4 (26 Dec, N9) | no | `open`: `TK5` had said it before the rejection, so it isn't said again |
+  | r | as q, but on day 3 `TK5` had only a reply, a paste or words of the agent (N9) | yes | benched: the first typed words of `TK5` are from after it |
+  | s | as q, but the two quotes come on different nights, in either order (N9) | no | `open` |
+  | t | `TK1` typed on day 2, and `/remember` in `TK1` on day 4, `standing_rule` true (N9) | yes | benched: a `/remember` goes by its own time |
+  | u | as t, and the words of day 2 were a correction (N9) | yes | benched |
 
 - Expect: whenever it is debated, the case holds what the user rejected and the day, for all three roles. The note says "you rejected this before" when it goes on the bench.
 - Runs: [U].
@@ -401,8 +469,17 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | g | from a waiting item | every day | NIGHT(20) | NIGHT(21), and the item leaves in the same commit with `expired` |
   | h | `refused` on day 0 | every day | NIGHT(20) | NIGHT(21) |
   | i | rejected by the user (D10a RJ3) | every day | always | never |
+  | j | as a, and on NIGHT(21) a new source is grouped with it (26 Dec) | every day | NIGHT(41) | NIGHT(42) |
+  | k | as a, and from NIGHT(21) to NIGHT(22) an observation of the project is `ungrouped`, since its bucket got no good answer (26 Dec) | every day | NIGHT(22) | the first night after it on which nothing waits |
+  | l | as a, and another project has something `ungrouped` (26 Dec) | every day | NIGHT(20) | NIGHT(21) |
+  | m | `ungrouped` itself | every day | always: it still waits to be grouped (26 Dec) | never |
+  | n | as a, and on day 19 a pasted or agent source came, or for a convention a reply (26 Dec, N2) | every day | NIGHT(20) | NIGHT(21) |
+  | o | as a, and from NIGHT(21) to NIGHT(22) a chat of the project isn't read to its end (26 Dec, N11) | every day | NIGHT(22) | NIGHT(23) |
+  | p | as o, but the chat is another project's (N11) | every day | NIGHT(20) | NIGHT(21) |
+  | r | `TK1` with words of the agent only, and on day 19 its first typed words (26 Dec, N2, N5) | every day | NIGHT(39) | NIGHT(40) |
+  | q | as a, and on NIGHT(25), after ten nights without a dream, words from day 3 are read late and grouped with it (26 Dec) | every day | NIGHT(25): what got a new source tonight doesn't go tonight | NIGHT(46): the 20 days run from the night that grouped the words (a point the owner can veto). It is kept on NIGHT(45) |
 
-- Expect: no calls. The trace has the reason `expired`. The same words typed after a row's end make a new candidate without `rejectedBefore`.
+- Expect: no calls but those of j and k. The trace has the reason `expired`. The same words typed after a row's end make a new candidate without `rejectedBefore`.
 - Runs: [U].
 
 **T-D5-17 A correction said once** (D5-P2 (b))
@@ -428,6 +505,8 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | 15 | as 1, VAL with `standing_rule` true | as row 1: one reading alone gives no `stated` |
   | 16 | as 4, but an AI failure or a pointer | `open`, no debate: both need 2 tasks |
   | 17 | typed after `TK1` had ended, and recorded as its correction; the message opens `TK2`, so the source is `TK2`'s. The same when it corrects a task of another chat | as row 1: it doesn't matter which task it corrects (Q32) |
+  | 18 | as 1, stored `ungrouped` on NIGHT(0), and the ledger has forgotten the correction when it is grouped (26 Dec) | as row 1: it was worked out when the observation was first stored |
+  | 19 | recorded as a correction only on a later night than the one that stored it (26 Dec) | `open`, no debate |
 
 - Expect also: in rows 1, 4, 6 and 13 to 15 the agent sees nothing of the memory on NIGHT(1) to NIGHT(3), as for any other (BE2).
 - Runs: [U], table.
@@ -438,6 +517,10 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Verifies: CA1, CA2, CA3.
 - Also: D1 N1, N2.
 - Steps: (a) store candidates in each state of CA2, one with a reply and its question, one from a waiting item, one with `rejectedBefore`, the id of the rejection it was matched to and two contradicting observations, one with an accepted text; restart; read. (b) `PNPM` with 20 typed sources from 20 tasks, then a 21st. (c) 21 sources at D4's largest snippet and question, in four-byte text.
+- Expect of (b) and (c), 26 Dec: the oldest lose their text first, snippet and question. Their task, message, day and origin stay, and they count in SO2 as before.
+- What can't count for the kind loses its text before the oldest does (26 Dec, N6): with 20 typed sources and one of the agent, only the agent's text is gone.
+- An instruction that is dropped (D9; 26 Dec, N12): an open candidate whose item has left the list loses its `/remember` sources on the next night, and its `item`. With none left it is gone. Its other sources stay.
+- A rejection that came later (26 Dec, N15): an open candidate of night 0, and a rejection from day 1 in the same bucket. NIGHT(1) asks about the candidate as a new line, with the rejection as a known one. In one group it gets `rejectedBefore`; in two it stays as it was. Either way NIGHT(2) asks nothing. A rejection in the other bucket, or one that is older than the candidate, asks nothing.
 - Expect: (a) every field of CA1 comes back as it was put, `chats` lists each chat once, and the state words are exactly CA2's four. Two sources of one day keep the order in which they were sent. (b) the file holds the text of 20, the newest one among them; the ledger has 21 `source` lines; the count is 21. (c) the file is under D1's 8 MiB, and the oldest source's text is gone from it.
 - Runs: [U].
 

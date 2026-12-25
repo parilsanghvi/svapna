@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 use svapna_memory::{NodeId, RedactionValues, TextKind, check_text};
-use svapna_store::{ChatId, ProjectId};
+use svapna_store::{ChatId, ProjectId, rfc3339_utc};
 
 use super::answer::{self, BadTask, Cause, Cited, Claimed, Kind, Relation, Unusable};
 use super::chat::{Chat, Said, Task, tasks_in};
@@ -14,6 +14,7 @@ use super::excerpt::Excerpt;
 use super::render::{Input, Stands};
 use super::{paths, quote, reply};
 use crate::change::Origin;
+use crate::state::Blame;
 use crate::text;
 
 /// The most observations of an answer that are looked at (OUT2).
@@ -84,6 +85,10 @@ pub struct Citation {
     pub task: Option<String>,
     /// The message's `seq`; for facts, that of the task's end.
     pub message: u64,
+    /// The place of the span in its message, for the hash of a memory's evidence (D3 FM3); 0 for anything but the user's words.
+    pub span: usize,
+    /// When that message was sent, RFC 3339 in UTC; none when nobody wrote it down (D5 SO1).
+    pub sent: Option<String>,
     /// Whose words they are.
     pub origin: Origin,
     /// The words around the quote.
@@ -159,6 +164,20 @@ pub struct Heard {
     pub origin: Origin,
     /// They are three words or more, and not only a yes or a no (R3).
     pub says_something: bool,
+}
+
+impl Heard {
+    /// Whether the user typed them of their own accord.
+    #[must_use]
+    pub fn is_typed(self) -> bool {
+        self.origin == Origin::Typed
+    }
+
+    /// Whether they are the user's words at all, an answer to the agent included.
+    #[must_use]
+    pub fn is_users(self) -> bool {
+        matches!(self.origin, Origin::Typed | Origin::Reply)
+    }
 }
 
 /// What the model says of a task that went badly (R3, R4).
@@ -250,12 +269,13 @@ pub fn check(
     exists: &dyn Fn(&str) -> bool,
     logic: &str,
 ) -> Result<Checked, Unusable> {
-    let answer = answer::parse(answer)?;
+    let answer: answer::Answer = answer::parse(answer)?;
     let check = Check {
         input,
         chat,
         values,
         exists,
+        later: None,
     };
     let mut kept = Checked {
         short: check.short(),
@@ -324,6 +344,33 @@ pub fn check(
     Ok(kept)
 }
 
+/// What caused `task` to go wrong, from an answer to the text of [`Reading::render_with`](super::render::Reading::render_with) with the same `later`; none when it can't be used or blames a memory that wasn't there (R5).
+#[must_use]
+pub fn check_blame(
+    answer: &str,
+    input: &Input,
+    chat: &Chat,
+    task: &Task,
+    later: Option<u64>,
+) -> Option<Blame> {
+    let answered: answer::Blamed = answer::parse(answer).ok()?;
+    let values = RedactionValues::new(Vec::new());
+    let check = Check {
+        input,
+        chat,
+        values: &values,
+        exists: &|_| false,
+        later,
+    };
+    let heard = heard(&check.cite(&answered.citation).ok()?);
+    let memory = answered.memory.as_deref();
+    let node = check.blamed((answered.cause, memory), task, heard).ok()?;
+    Some(Blame {
+        cause: answered.cause,
+        node,
+    })
+}
+
 fn count<K: Ord>(counts: &mut BTreeMap<K, u32>, key: K) {
     *counts.entry(key).or_default() += 1;
 }
@@ -333,11 +380,14 @@ struct Check<'a> {
     chat: &'a Chat,
     values: &'a RedactionValues,
     exists: &'a dyn Fn(&str) -> bool,
+    /// The message that a blame call's text ends with.
+    later: Option<u64>,
 }
 
 /// Whose words a block holds.
 struct Source<'a> {
     seq: u64,
+    span: usize,
     origin: Origin,
     /// The whole text, as stored.
     text: &'a str,
@@ -349,6 +399,7 @@ struct Source<'a> {
 /// A quote that is where it should be.
 struct Found<'a> {
     seq: u64,
+    span: usize,
     origin: Origin,
     /// The whole text it stands in, as stored.
     text: &'a str,
@@ -481,6 +532,7 @@ impl<'a> Check<'a> {
         };
         Ok(Found {
             seq: source.seq,
+            span: source.span,
             origin: source.origin,
             text,
             place,
@@ -494,6 +546,7 @@ impl<'a> Check<'a> {
     fn source(&self, stands: &'a Stands) -> Result<Source<'a>, Reason> {
         let source = |seq, origin, text, hides| Source {
             seq,
+            span: 0,
             origin,
             text,
             question: None,
@@ -515,7 +568,10 @@ impl<'a> Check<'a> {
         };
         let own = &spans[span];
         if !own.typed {
-            return Ok(source(message.seq, Origin::Pasted, &own.text, hides));
+            return Ok(Source {
+                span,
+                ..source(message.seq, Origin::Pasted, &own.text, hides)
+            });
         }
         let typed = spans.iter().filter(|span| span.typed);
         let typed: Vec<&str> = typed.map(|span| &*span.text).collect();
@@ -535,6 +591,7 @@ impl<'a> Check<'a> {
         let question = reply::question(&typed, agent);
         let is_hidden = |(agent, _)| self.input.hidden.contains(&(agent, 0));
         Ok(Source {
+            span,
             question,
             hides: hides || (question.is_some() && before.is_some_and(is_hidden)),
             ..source(message.seq, origin, &own.text, hides)
@@ -584,10 +641,14 @@ impl<'a> Check<'a> {
         };
         let place = found.place.start - part.start..found.place.end - part.start;
         let task = self.chat.task_at(found.seq);
+        let mut messages = self.chat.messages.iter();
+        let message = messages.rfind(|message| message.seq <= found.seq);
         Citation {
             chat: self.chat.id.clone(),
             task: task.map(|task| task.id.clone()),
             message: found.seq,
+            span: found.span,
+            sent: message.and_then(|message| message.at).map(rfc3339_utc),
             origin: found.origin,
             snippet: quote::snippet(&found.text[part], &place),
             question: found.question.map(reply::cut_question),
@@ -615,7 +676,7 @@ impl<'a> Check<'a> {
     fn is_about(&self, task: &Task, origin: Origin, seq: u64) -> bool {
         match origin {
             Origin::Fact => task.last == Some(seq),
-            _ => self.chat.is_about(task, seq),
+            _ => self.later == Some(seq) || self.chat.is_about(task, seq),
         }
     }
 
@@ -635,7 +696,7 @@ impl<'a> Check<'a> {
         };
         let task = &self.chat.tasks[*task];
         let heard = heard(&self.cite(&bad.citation)?);
-        let (cause, memory) = match self.blamed(bad, task, heard) {
+        let (cause, memory) = match self.blamed((bad.cause, bad.memory.as_deref()), task, heard) {
             Ok(memory) => (Some(bad.cause), memory),
             Err(reason) if bad.user_said_wrong => {
                 count(trimmed, reason);
@@ -653,14 +714,19 @@ impl<'a> Check<'a> {
     }
 
     /// The memory a cause blames, none for another cause; the words must be about that task (R4).
-    fn blamed(&self, bad: &BadTask, task: &Task, heard: Heard) -> Result<Option<NodeId>, Reason> {
+    fn blamed(
+        &self,
+        (cause, memory): (Cause, Option<&str>),
+        task: &Task,
+        heard: Heard,
+    ) -> Result<Option<NodeId>, Reason> {
         if !self.is_about(task, heard.origin, heard.message) {
             return Err(Reason::OtherTask);
         }
-        if bad.cause != Cause::Memory {
+        if cause != Cause::Memory {
             return Ok(None);
         }
-        let id = bad.memory.as_deref().and_then(|id| self.sent_memory(id));
+        let id = memory.and_then(|id| self.sent_memory(id));
         let id = id.filter(|id| {
             matches!(heard.origin, Origin::Typed | Origin::Fact)
                 && task.memories().any(|own| own == id)
