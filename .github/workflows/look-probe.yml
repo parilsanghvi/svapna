@@ -1,0 +1,81 @@
+name: look probe
+on:
+  push:
+    branches: [claude/project-thread-lt20l1-answer]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+          package-manager-cache: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      # EL16: the machine's own driver when it fits WebView2, else the one of the same version from Microsoft, signature checked.
+      - name: Find the driver that fits WebView2
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $version = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}').pv
+          if ($version -notmatch '^\d+(\.\d+){3}$') { throw "WebView2's version reads '$version'." }
+          $driver = Join-Path "$env:EDGEWEBDRIVER" 'msedgedriver.exe'
+          if (-not (Test-Path -LiteralPath $driver) -or (Get-Item -LiteralPath $driver).VersionInfo.ProductVersion -ne $version) {
+            $dir = Join-Path $env:RUNNER_TEMP 'edgedriver'
+            New-Item -ItemType Directory -Path $dir | Out-Null
+            Invoke-WebRequest -UseBasicParsing -Uri "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile "$dir\driver.zip"
+            Expand-Archive -LiteralPath "$dir\driver.zip" -DestinationPath "$dir\files"
+            $driver = "$dir\files\msedgedriver.exe"
+          }
+          $signature = Get-AuthenticodeSignature -LiteralPath $driver
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw "The driver's signature is $($signature.Status), signed by '$($signature.SignerCertificate.Subject)'." }
+          Write-Host "WebView2 $version, driver $driver"
+          "LOOK_DRIVER=$driver" | Out-File -Append -Encoding utf8 -FilePath $env:GITHUB_ENV
+
+      - name: Build the driver, the stand-in and the app
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'; New-Item -ItemType Directory -Path $out | Out-Null
+          cargo install tauri-driver --version 2.1.0 --locked --root "$out\driver"; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $lines = cargo test -p svapna-daemon --test crash_stand_in --no-run --locked --message-format=json; if ($LASTEXITCODE -ne 0) { exit 1 }
+          $exe = @($lines | Where-Object { $_ -match '"executable":"[^"]*crash_stand_in' } | ForEach-Object { ($_ | ConvertFrom-Json).executable })[-1]
+          Copy-Item -LiteralPath $exe -Destination "$out\stand-in.exe" -ErrorAction Stop
+          pnpm --dir app install --frozen-lockfile; if ($LASTEXITCODE -ne 0) { exit 1 }
+          pnpm --dir app exec tauri build --debug --no-bundle --features test-seam -- --locked; if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item -LiteralPath target\debug\svapna-app.exe -Destination $out -ErrorAction Stop
+
+      # This machine runs everything as administrator, and there WebView2 takes the driver's port only from a machine-wide policy (EL16).
+      - name: Let the driver reach the app on this machine
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Only for a machine GitHub hosts.' }
+          $key = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force -Path $key | Out-Null
+          New-ItemProperty -Force -Path $key -Name 'svapna-app.exe' -Value '--remote-debugging-port=0' | Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Run the older real-app tests
+        shell: powershell
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'look'; $bad = 0
+          foreach ($n in 1..3) {
+            Write-Host "== round $n"
+            & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\p1.6-e2e.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER
+            if ($LASTEXITCODE -ne 0) { $bad += 1 }
+          }
+          Write-Host "rounds that failed: $bad"
+          if ($bad) { exit 1 }
