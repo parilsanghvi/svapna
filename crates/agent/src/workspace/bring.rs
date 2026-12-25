@@ -34,6 +34,8 @@ pub const HELD_TYPE: &str = "bringBackHeld";
 const BASE_FIELD: &str = "base";
 /// The `bringBackStarted` field naming it before the branch moves (#304 R1).
 const KEPT_COMMIT_FIELD: &str = "keptCommit";
+/// The checkout's commit right before the write, in both records (V2.5 D2 MB1).
+const HEAD_FIELD: &str = "headCommit";
 /// How long backups are kept (W4).
 pub const BACKUP_DAYS: u64 = 30;
 
@@ -438,6 +440,8 @@ struct Finish<'a> {
     /// The paths that already held the change.
     done: &'a [Change],
     branch: Option<String>,
+    /// The checkout's commit right before the write (V2.5 D2 MB1).
+    head: Option<String>,
     chosen: Chosen,
     /// The kept commit, when one was made.
     base: Option<String>,
@@ -460,6 +464,7 @@ fn store_brought(store: &Store, chat: &ChatId, end: Finish<'_>) -> Result<Outcom
         "type": BROUGHT_TYPE,
         "taskIds": end.task_ids,
         "branch": end.branch,
+        (HEAD_FIELD): end.head,
         "paths": paths,
         "hashes": hashes,
         "at": now_text(store),
@@ -738,11 +743,13 @@ impl Attempt<'_, '_> {
             Err(hold) => return self.hold(hold, true),
         };
         if decided.write.is_empty() && decided.kept.is_empty() {
+            let (branch, head) = apply::place_with(&self.op.git, &checked.top).unwrap_or_default();
             let end = Finish {
                 task_ids: self.task_ids,
                 written: &[],
                 done: &decided.done,
-                branch: apply::branch_with(&self.op.git, &checked.top),
+                branch,
+                head,
                 chosen: Chosen::default(),
                 base: None,
             };
@@ -760,7 +767,12 @@ impl Attempt<'_, '_> {
                 };
             }
         };
-        let started = self.started_record(&ready, choices, to, &backup);
+        let Ok((branch, head)) = apply::place_with(&self.op.git, &ready.plan.top) else {
+            self.give_up(&backup);
+            return self.hold(apply::hold_not_local(), true);
+        };
+        let mut started = self.started_record(&ready, choices, to, &backup);
+        started.insert(HEAD_FIELD.to_owned(), json!(head));
         if let Err(e) = self.store.append_task(self.chat, &started) {
             self.give_up(&backup);
             return Err(e.into());
@@ -787,7 +799,8 @@ impl Attempt<'_, '_> {
             task_ids: self.task_ids,
             written: &ready.plan.changes,
             done: &ready.done,
-            branch: apply::branch_with(&self.op.git, &ready.plan.top),
+            branch,
+            head,
             chosen: ready.chosen,
             base: ready.kept_commit,
         };
@@ -992,6 +1005,13 @@ fn later_task(tasks: &[Map<String, Value>]) -> bool {
         .any(|r| !matches!(type_of(r), Some(BROUGHT_TYPE | HELD_TYPE)))
 }
 
+/// The changes a `bringBackStarted` record lists in `field`.
+fn changes_of(started: &Map<String, Value>, field: &str) -> Vec<Change> {
+    let list = started.get(field).and_then(Value::as_array);
+    let list = list.into_iter().flatten();
+    list.filter_map(Change::from_json).collect()
+}
+
 /// W5: finishes a write cut off by a crash: `broughtBack` when every path holds its postimage, else everything put back and the tasks held `interrupted`. Blocking.
 /// # Errors
 /// A store failure.
@@ -1013,17 +1033,9 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         .get("backup")
         .and_then(Value::as_str)
         .map_or_else(PathBuf::new, PathBuf::from);
-    let changes = |field: &str| -> Vec<Change> {
-        started
-            .get(field)
-            .and_then(Value::as_array)
-            .map_or_else(Vec::new, |a| {
-                a.iter().filter_map(Change::from_json).collect()
-            })
-    };
     let plan = Plan {
         top: top.clone(),
-        changes: changes("changes"),
+        changes: changes_of(&started, "changes"),
         created: strings_of(&started, "created"),
         patch: None,
         bases: None,
@@ -1068,8 +1080,9 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
                 let end = Finish {
                     task_ids,
                     written: &plan.changes,
-                    done: &changes("done"),
+                    done: &changes_of(&started, "done"),
                     branch: apply::branch_with(&git, &top),
+                    head: text(HEAD_FIELD).map(str::to_owned),
                     chosen: chosen_of(&started),
                     base: text(KEPT_COMMIT_FIELD).map(str::to_owned),
                 };

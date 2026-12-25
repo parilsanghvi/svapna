@@ -31,10 +31,10 @@ struct Img {
     files: BTreeMap<String, Vec<u8>>,
 }
 
-struct Run {
-    w: W,
-    tip: String,
-    kept: String,
+pub struct Run {
+    pub w: W,
+    pub tip: String,
+    pub kept: String,
     secret: String,
     choices: Vec<BringBackChoice>,
     /// The folder before the press and after it.
@@ -56,7 +56,7 @@ fn img(w: &W) -> Img {
 }
 
 /// One press run to its end: an ordinary file, a done one, Use svapna's over an edited and a deleted file, Keep mine on a file and on `.env`; with `all_kept`, only the last two.
-fn run(label: &str, all_kept: bool) -> Run {
+pub fn run(label: &str, all_kept: bool) -> Run {
     let w = world(label);
     let secret = mark("secret");
     let tip = w.next(T1, "done", |c| {
@@ -139,7 +139,7 @@ impl Run {
     }
 
     /// The image of one step's end (T-i304-40's rows).
-    fn at(&self, row: &str) {
+    pub fn at(&self, row: &str) {
         let (pre, post) = (&self.copy_pre, &self.copy_post);
         let started = self.records + 1;
         match row {

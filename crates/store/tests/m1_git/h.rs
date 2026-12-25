@@ -741,6 +741,26 @@ pub fn assert_gm(lab: &Lab, call: &Logged, index: Option<&Path>) {
 
 /// GK: what every Checkout-mode call carries (G3, G8).
 pub fn assert_gk(lab: &Lab, call: &Logged, repo: &Path, global: GlobalConfig) {
+    assert_guarded(lab, call, repo, global, &[], &[]);
+    let allowed = [
+        "cat-file",
+        "grep",
+        "rev-parse",
+        "symbolic-ref",
+        "for-each-ref",
+    ];
+    assert!(allowed.contains(&call.sub.as_str()), "{call:?}");
+}
+
+/// Checkout mode's guards on a call, with these settings and variables more.
+pub fn assert_guarded(
+    lab: &Lab,
+    call: &Logged,
+    repo: &Path,
+    global: GlobalConfig,
+    settings: &[&str],
+    more: &[(&'static str, &str)],
+) {
     let mut pairs = overrides(call);
     pairs.sort();
     let mut want: Vec<String> = [
@@ -753,6 +773,7 @@ pub fn assert_gk(lab: &Lab, call: &Logged, repo: &Path, global: GlobalConfig) {
     ]
     .iter()
     .chain(&PROTOCOLS)
+    .chain(settings)
     .map(|s| (*s).to_owned())
     .collect();
     want.sort();
@@ -769,23 +790,13 @@ pub fn assert_gk(lab: &Lab, call: &Logged, repo: &Path, global: GlobalConfig) {
     if global == GlobalConfig::Off {
         env.extend(no_outside_config());
     }
+    env.extend(more.iter().map(|(k, v)| (*k, (*v).to_owned())));
     assert_env(call, &env);
     let cwd = PathBuf::from(&call.cwd);
     assert!(cwd.starts_with(&lab.home), "{call:?}");
     assert_eq!(
         std::fs::read_dir(&cwd).expect("list").count(),
         0,
-        "{call:?}"
-    );
-    assert!(
-        [
-            "cat-file",
-            "grep",
-            "rev-parse",
-            "symbolic-ref",
-            "for-each-ref"
-        ]
-        .contains(&call.sub.as_str()),
         "{call:?}"
     );
 }

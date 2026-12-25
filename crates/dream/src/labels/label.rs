@@ -21,10 +21,24 @@ pub struct Outcome {
 #[must_use]
 pub fn label(task: &TaskFacts, corrections: &BTreeSet<CorrectedBy>, closes: SystemTime) -> Outcome {
     let has_gate = !matches!(task.end, End::Discarded | End::ChatDeleted);
+    let label = line(task, corrections, closes);
+    let all_kept = task.all_kept.is_some_and(|at| at < closes);
     Outcome {
-        label: line(task, corrections, closes),
+        label: if all_kept {
+            without_reward(label)
+        } else {
+            label
+        },
         failed_runs: if has_gate { task.gate.failed_runs } else { 0 },
         weakened: has_gate && task.gate.weakening.unwrap_or(task.commit),
+    }
+}
+
+/// The label when nothing may be earned; the others stay (LA8, W5).
+pub(super) fn without_reward(label: Label) -> Label {
+    match label {
+        Label::PassedFirst | Label::PassedAfterRetry | Label::ReviewedClean => Label::NoSignal,
+        _ => label,
     }
 }
 
