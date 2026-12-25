@@ -248,6 +248,13 @@ export function installWalk() {
       .find((met) => met === null || !(el.contains(met) || met.contains(el)));
     return over === undefined ? "" : `is under ${naming(over)}`;
   };
+  const places = (el) => {
+    const list = [];
+    for (let at = el.parentElement; at !== null; at = at.parentElement) {
+      list.push(at.scrollTop, at.scrollLeft);
+    }
+    return list.join();
+  };
   let now;
   const note = (rule, what) => {
     now.faults.push({ rule, what });
@@ -399,7 +406,9 @@ export function installWalk() {
         now.changed =
           now.was !== null &&
           [...now.was].some(([at, w]) => at.isConnected && edges(at) !== w);
-        doubt = !window.walk.judge(false);
+        // A page can answer a scroll a frame later, so a stop that scrolled is judged once that is drawn.
+        doubt =
+          !window.walk.judge(false) || el !== due || places(el) !== now.at;
       }
       now.last = el;
       now.due = after(el, top);
@@ -432,6 +441,7 @@ export function installWalk() {
         now.due = after(now.last, now.top);
       }
       now.plain = now.due && carriers(now.due).map((at) => [at, edges(at)]);
+      now.at = now.due && places(now.due);
     },
     // Skips to just before the last stops of a long page, once its first ones are walked.
     jump() {
