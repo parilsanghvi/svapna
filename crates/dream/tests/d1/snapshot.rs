@@ -5,13 +5,14 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use svapna_dream::{
-    Bench, BenchState, By, Change, Committed, DreamState, Event, LedgerState, MAX_SCORE, Source,
-    State, Strike,
+    Bench, BenchState, Blame, By, Change, Committed, DreamState, Event, FailedPart, LedgerState,
+    MAX_SCORE, SkippedPart, Source, State, Strike,
 };
 use svapna_store::Clock;
 
 use crate::h::*;
 use crate::lab::*;
+use crate::ledger::{cause, not_working, part_failed, part_skipped, source_of_no_task};
 use crate::quiet::Draw;
 
 const SNAPSHOT: &str = "ledger.snapshot.json";
@@ -32,6 +33,9 @@ impl Model {
         match event.clone() {
             Event::Watermark { chat, seq } => {
                 let old = state.watermarks.get(&chat).copied().unwrap_or(0);
+                if state.failed.get(&chat).is_some_and(|part| part.from <= seq) {
+                    state.failed.remove(&chat);
+                }
                 state
                     .watermarks
                     .insert(chat, if seq > old { seq } else { old });
@@ -86,6 +90,31 @@ impl Model {
                 };
                 state.nodes.entry(node).or_default().sources.push(source);
             }
+            Event::PartFailed {
+                chat,
+                from,
+                to,
+                day,
+            } => {
+                let known = state.failed.remove(&chat);
+                let known =
+                    known.filter(|part| (part.from, part.to.is_none()) == (from, to.is_none()));
+                let mut nights = known.map_or_default(|part| part.nights);
+                nights.0.insert(day);
+                state.failed.insert(chat, FailedPart { from, to, nights });
+            }
+            Event::PartSkipped { chat, from, to } => {
+                state.failed.remove(&chat);
+                let parts = state.skipped.entry(chat).or_default();
+                parts.push(SkippedPart { from, to });
+            }
+            Event::Cause { task, cause, node } => {
+                state.causes.insert(task, Blame { cause, node });
+            }
+            Event::NotWorking { node, task } => {
+                let node = state.nodes.entry(node).or_default();
+                node.not_working.insert(task);
+            }
             _ => unreachable!("not drawn"),
         }
     }
@@ -107,7 +136,7 @@ fn random_event(draw: &mut Draw, model: &Model, scored: &mut BTreeSet<String>, n
     };
     let delta = i64::try_from(draw.below(400_000)).expect("small") - 200_000;
     let wanted = score(&key, node, delta);
-    match draw.below(7) {
+    match draw.below(12) {
         0 => watermark(draw.of(&[CH1, CH2, CH3]), draw.below(60)),
         1 => {
             let states = [
@@ -126,6 +155,20 @@ fn random_event(draw: &mut Draw, model: &Model, scored: &mut BTreeSet<String>, n
         }
         2 => strike(node, draw.of(&[TK1, TK2])),
         3 => source(node, draw.of(&[CH1, CH2]), TK1, draw.below(30)),
+        6 => part_failed(
+            draw.of(&[CH1, CH2]),
+            draw.of(&[1, 11, 21]),
+            draw.of(&[None, Some(40)]),
+            draw.of(&["2026-12-22", "2026-12-23", "2026-12-24"]),
+        ),
+        7 => part_skipped(
+            draw.of(&[CH1, CH2]),
+            draw.of(&[1, 11, 21]),
+            draw.of(&[None, Some(40)]),
+        ),
+        8 => cause(draw.of(&[TK1, TK2]), draw.of(&[Some(node), None])),
+        9 => not_working(node, draw.of(&[TK1, TK2])),
+        10 => source_of_no_task(node, draw.of(&[CH1, CH2]), draw.below(30)),
         4 | 5 if scored.contains(node) || known(&wanted) => wanted,
         _ => {
             scored.insert(node.to_owned());

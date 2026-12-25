@@ -23,6 +23,7 @@ fn dream(tier: Tier) -> CallRequest {
             max_output_tokens: Some(8_000),
             first_byte: (tier == Tier::Flex).then_some(Duration::from_mins(15)),
             counted_input: Some(3_000),
+            answer_schema: None,
         },
         ..simple()
     }
@@ -101,6 +102,31 @@ async fn d6_t38_a_dreams_body() {
         body["generationConfig"],
         json!({ "maxOutputTokens": 8_000 })
     );
+}
+
+/// T-D4-24: a dream's question names the form of its answer beside its other settings, and one without a form is as before.
+#[tokio::test(start_paused = true)]
+async fn d4_t24_the_form_of_an_answer() {
+    let schema =
+        r#"{"type":"object","properties":{"cause":{"type":"string"}},"required":["cause"]}"#;
+    let mut asked = dream(Tier::Flex);
+    asked.options.answer_schema = Some(schema);
+    let with: Value = serde_json::from_str(&sent(asked.clone()).await).expect("json");
+    let config = json!({
+        "maxOutputTokens": 8_000,
+        "responseJsonSchema": serde_json::from_str::<Value>(schema).expect("json"),
+        "responseMimeType": "application/json",
+        "thinkingConfig": { "thinkingLevel": "medium" },
+    });
+    assert_eq!(with["generationConfig"], config);
+    let plain: Value = serde_json::from_str(&sent(dream(Tier::Flex)).await).expect("json");
+    let mut without = with;
+    let config = without["generationConfig"]
+        .as_object_mut()
+        .expect("a config");
+    config.remove("responseJsonSchema");
+    config.remove("responseMimeType");
+    assert_eq!(without, plain, "nothing else changes");
 }
 
 /// T-D6-38: 15 minutes for flex and 5 for the standard tier until the first byte, then 120 seconds between bytes, and no second attempt.

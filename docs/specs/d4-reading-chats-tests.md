@@ -1,6 +1,6 @@
 # D4 reading the chats: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d4-reading-chats.md` as updated on 22 Dec with the answers to this document's questions and on 23 Dec with Paril's (D4-P1 (a), and the hint `corrects_agent` from D5-P2 (b)), with [dreams.md](../deep-dives/dreams.md) sections 5 and 11, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md) and section C of [d6-dream-schedule.md](d6-dream-schedule.md). No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d4-reading-chats.md` as updated on 22 Dec with the answers to this document's questions and on 23 Dec with Paril's (D4-P1 (a), and the hint `corrects_agent` from D5-P2 (b)), and on 26 Dec with the rules of the reviews and Paril's answers of 25 Dec, with [dreams.md](../deep-dives/dreams.md) sections 5 and 11, [d1-dream-state.md](d1-dream-state.md), [d2-task-labels.md](d2-task-labels.md) and section C of [d6-dream-schedule.md](d6-dream-schedule.md). No Rust or TypeScript code was read, and nothing was built or run.
 
 **What must hold for the user.** A memory rests on words the user really typed. Text from a paste, a web page, a repo or the agent never passes as the user's rule, whatever the model claims. And no message is skipped in silence.
 
@@ -18,7 +18,7 @@ Tags, the clock **FC**, `T0`, **HG**, **DSI**, **Restart**, **SEAM-FS**, **SNAP*
 **Helpers**
 
 - **REC** builds chats, tasks and spans through the store's own functions. Notation: `U typed "..."` is a user message with one typed span. `U [typed "...", pasted "..."]` has several. `A "..."` is the agent's visible text. `close TK1` ends the task, with the records that give the named label. `\n`, `\r` and `\u....` are the real characters.
-- **SC**, the scripted caller, stands in for D6's `Caller`. It gives the next scripted result: `ok(text)`, `cut` (the output limit was hit), `blocked`, `down`, `badKey` or `noBudget`. It keeps every request: role, thinking, output limit and the exact input bytes. It can hold a call open at a gate.
+- **SC**, the scripted caller, stands in for D6's `Caller`. It gives the next scripted result: `ok(text)`, `cut` (the output limit was hit), `blocked`, `refused` (HTTP 400), `down`, `badKey` or `noBudget`. All but the last four are answers: HTTP 200. It keeps every request: role, thinking, output limit, answer schema and the exact input bytes. It can hold a call open at a gate.
 - **ANS** builds a valid answer from the parts a case names. Fields a case doesn't name are: `applies_when` "When working in this project.", `standing_rule`, `everywhere` and `corrects_agent` false, no `path`, no `memory`, empty `bad_tasks` and `answers`.
 - **The three hints** are `standing_rule`, `everywhere` and `corrects_agent`.
 - **CHK(records, answer)** is `render`, then `check` of that answer. "Kept" means that the observation is in `Checked`. "Dropped" means that it isn't, and that exactly one count of one reason went up.
@@ -81,10 +81,11 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | d | an onboarding chat with a closed task | never |
   | e | a child chat of a, with a closed task | never |
   | f | one open task, last message yesterday | no |
-  | g | a chat whose file can't be read | no, one diagnostics line, the others go on |
+  | g | a chat whose messages file can't be read, with a closed task nobody has read | no, it counts as a failed part (T-D4-73), and the others go on |
+  | h | the same, with the watermark at the end of its last closed task | no, and that is no failure |
 
 - Steps: `read` with SC giving empty answers.
-- Expect: two calls, for c and then for a. The marker texts of b, d, e and f are in no request.
+- Expect: two calls, for c and then for a. The marker texts of b, d, e and f are in no request. `partFailed` is written for g alone.
 - Runs: [U].
 
 **T-D4-02 How far a chat is read**
@@ -171,24 +172,24 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 
 **T-D4-08 Three nights, then skipped**
 - Verifies: RD6, D4-P1, D4-A9.
-- Setup: CH1's second part, from seq 11, always fails. TK2 has a message in it.
+- Setup: CH1's second part, from seq 11 to 20, always fails. TK2 has a message in it.
 
   | Row | Nights | Expect |
   |---|---|---|
-  | a | fails on NIGHT(0), (1) and (2) | events `partFailed:CH1:11:2026-12-22`, `-23` and `-24`. The commit of NIGHT(2) also holds `partSkipped:CH1:11` with `to` 20, moves the watermark to 20, and gives the note one line with the chat and the range. On NIGHT(3) the third part is read |
-  | b | fails, no budget, fails, fails | skipped on the fourth night: only failures count |
-  | c | fails, fails, ok | read and learned from on the third night. No skip |
-  | d | the night's own run and two `/dream now` runs all fail in one night, one of them after midnight | one event, day `2026-12-22` |
-  | e | fails twice, and the third night's run is cut before its commit, then resumed | one event for that night, one skip |
-  | f | the chat got new messages after the first night | the key keeps `from`, so the count goes on |
+  | a | fails on NIGHT(0), (1) and (2) | events `partFailed:CH1:11:2026-12-22`, `-23` and `-24`, each with `to` 20. The commit of NIGHT(2) also holds `partSkipped:CH1:11` with `to` 20, moves the watermark to 20, and gives the note one line with the chat and the range. On NIGHT(3) the third part is read |
+  | b | fails, no budget, fails, fails | skipped on the fourth night: only failures count, and a gap between them changes nothing |
+  | c | fails, fails, ok | read and learned from on the third night. No skip, and once the watermark has passed, the state holds no failure of it |
+  | d | the night's own run and two `/dream now` runs all fail in one night, one of them after midnight | one event, day `2026-12-22`. The second and third run don't ask for the part again |
+  | e | fails twice, and the third night's run is cut before its commit, then resumed | one event for that night, one skip, no second call |
+  | f | the chat got new messages and closed tasks after the first night | the part still goes from 11 to 20 on each night, the count goes on, and the skip has `to` 20 |
 
-- Expect in a: D2 gives TK2 `noSignal`, also when its gate passed first. A later correction found in the third part doesn't change this. The skipped text is in no request after NIGHT(2). Both kinds pass D1's checks (ids, a day and numbers only), and applying them twice changes nothing.
+- Expect in a: D2 gives TK2 `noSignal`, also when its gate passed first, once the chat's third part is read (D2 W4), so on NIGHT(3). A later correction found in the third part doesn't change this. The skipped text is in no request after NIGHT(2). `partFailed`, `partSkipped` and the watermark of the third night stand in one commit. Both kinds pass D1's checks (ids, a day and numbers only), and applying them twice changes nothing.
 - Runs: [U].
 
 **T-D4-09 What isn't a failure of the part**
 - Verifies: RD6, RD5, D4-A9.
-- Rows: SC gives (a) `noBudget` before the call, (b) `down` until the caller gives up, (c) `badKey`, (d) `noBudget` for the second call after an invalid first answer, (e) the redaction list can't be built.
-- Expect: no `partFailed` event and no watermark change for that part, on four nights in a row. The part is read on the fifth night when the cause is gone. In (e) no request leaves at all.
+- Rows: SC gives (a) `noBudget` before the call, (b) `down` until the caller gives up, (c) `badKey`, (d) `noBudget` for the second call after an invalid first answer, (e) the redaction list can't be built, (f) `refused` for the full form and `noBudget` for the short one.
+- Expect: no `partFailed` event, no `f:` line and no watermark change for that part, on four nights in a row. The part is read on the fifth night when the cause is gone. In (e) no request leaves at all, not even to count tokens, and the run fails and is tried again.
 - Runs: [U].
 
 ## The text the model gets (IN)
@@ -418,6 +419,8 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 **T-D4-24 The shape of a call**
 - Verifies: CA1, IN1.
 - Expect: per part exactly one request with role `dream`, low thinking, an output limit of 16,000 and OUT1's schema. No tools. One request at a time. All requests go through `Caller`: with SC removed, `svapna-dream` has no other way out [S].
+- Expect of the schema: it is JSON, names each field and each fixed word of OUT1 and no other, and marks as required what OUT1 shows without `?`. The provider's request has it under `generationConfig` as `responseJsonSchema`, with `responseMimeType` `application/json`. A call without a schema has neither field, and its body is the same as before.
+- Expect of the budget: half the schema's bytes are reserved beside the counted input and the output limit. With a budget that fits all but those tokens no request leaves, and the night ends as out of budget.
 - Runs: [U] + [S].
 
 **T-D4-25 Answers that can't be used**
@@ -439,23 +442,32 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | k | not JSON, blocked, cut | F F T | failed |
   | l | an empty answer text, ok | F F | read |
   | m | whole JSON followed by more text, ok | F F | read |
+  | n | refused, ok | F T | read |
+  | o | refused, not JSON, ok | F T T | read |
+  | p | refused, not JSON, cut | F T T | failed |
+  | q | not JSON, refused, ok | F F T | read |
+  | r | not JSON, refused, refused | F F T | failed, without a probe: the first answer was an HTTP 200 |
+  | s | blocked, refused | F T | failed, for the same reason |
+  | t | a cut answer whose text is whole and valid, ok | F F | read, and the first answer isn't used |
 
-- Expect: never more than three calls for a part in one night. Nothing from an unusable answer is used, also when its first half is valid. An answer with three empty lists is a good one, and the part is read.
+  `refused` twice with no answer before it is T-D4-72.
+
+- Expect: never more than three calls for a part in one night. Nothing from an unusable answer is used, also when its first half is valid. A blocked prompt and a blocked answer count alike. An answer with three empty lists is a good one, and the part is read.
 - Runs: [U].
 
 **T-D4-26 What the trace holds**
 - Verifies: CA3, OUT2, MN2, D4-G4.
 - Setup: an answer with two good observations, a cause, an answer to a question, and one entry for each drop reason, each with its own marker in the claim and the quote.
-- Expect: one line in `observations.jsonl`, key `a:<CH1>:1:<logic>` and the field `to` 12, with the kept entries, and the number for each reason. No marker of a dropped entry is anywhere below svapna home. SEAM-FS shows that nothing from the answer was written before this line. The line is flushed before the next call goes out. A cause and an answer are stored with ids and fixed words, without the quoted words.
-- Expect also: the largest answer, 20 observations of 3 citations with every text, snippet and question at its limit in four-byte characters, would pass D1's 256 KiB for one line. That doesn't end the night or fail the part: observations are left out from the end until the line fits, with a count, and the part isn't asked again.
+- Expect: one line in `observations.jsonl`, key `a:<CH1>:1:<logic>` and the field `to` 12, with the kept entries, and the number for each reason. No marker of a dropped entry is anywhere below svapna home. SEAM-FS shows that nothing from the answer was written before this line. The line is flushed before the next call goes out. A cause and an answer are stored with ids and fixed words, without the quoted words. A failed part has one line, `f:<CH1>:1:<logic>` with `day` and `to` and nothing else, written after the last try. An answer that can't be used writes nothing of its own.
+- Expect also: the largest answer, 20 observations of 3 citations with every text, snippet and question at its limit in four-byte characters, would pass D1's 256 KiB for one line. That doesn't end the night or fail the part: observations are left out from the end until the line fits, counted once, and the part isn't asked again.
 - Runs: [U].
 
 **T-D4-27 Nothing is paid for twice**
 - Verifies: CA3, D4-A10.
-- Setup: CH1 in three parts. DSI ends the process (a) after part 1 was stored, (b) while part 2's call is out, (c) after part 2 failed for tonight, (d) after all three, before the commit; and (e) as a, and before the restart CH1 gets one more closed task.
-- Expect after Restart: (a) parts 2 and 3 are asked. (b) the same. (c) part 2 isn't asked again tonight, and part 3 isn't read. (d) no call. (e) the stored part 1 is found by its `from` and used as it is, up to its own `to`, and the next part starts right after it. In each row the result equals that of a night without the cut, and no observation is there twice.
+- Setup: CH1 in three parts. DSI ends the process (a) after part 1 was stored, (b) while part 2's call is out, (c) after part 2 failed for tonight, (d) after all three, before the commit; (e) as a, and before the restart CH1 gets one more closed task; (f) after a blame call was stored; (g) after the probe of T-D4-72 was answered; (h) the commit itself fails, and the run is tried again.
+- Expect after Restart: (a) parts 2 and 3 are asked. (b) the same. (c) part 2 isn't asked again tonight, and part 3 isn't read. (d) and (h) no call. (e) the stored part 1 is found by its `from` and used as it is, up to its own `to`, and the next part starts right after it. (f) the blame call isn't sent again, and its cause is in the commit. (g) the probe isn't sent again. In each row the result equals that of a night without the cut, and no observation is there twice.
 - With `<logic>` raised between the cut and the restart, every part is asked anew, and only the new answers count.
-- Runs: [I].
+- Runs: [U] with a trace that is opened again, and D1's own seams for the commit.
 
 ## The answer (OUT)
 
@@ -863,7 +875,8 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 **T-D4-49 What Stage B gets**
 - Verifies: R1, OUT1, OUT4, OUT11.
 - Setup: CH1 in PA: AQ, a reply "yes please do", a typed span and a paste. One answer with a preference that cites the reply and the typed span, `corrects_agent` true and the other hints false, relation `supports k3m9q2xa`.
-- Expect: exactly these fields: an id, project PA, kind, claim, `applies_when`, the three hints as given, the relation, the `noTypedSupport` mark, and per citation: chat, task, message `seq`, origin, snippet and the question, which both the reply and a typed message of at most 25 words have, and the paste hasn't. The ids `m2` and `f1` of the part are nowhere in it: they mean nothing outside. Two observations never share an id, across parts, nights and a resumed run. For the same trace line the ids are the same after a restart.
+- Expect: exactly these fields: an id, project PA, kind, claim, `applies_when`, the three hints as given, the relation, the `noTypedSupport` mark, and per citation: chat, task, message `seq`, the span in it, the time it was sent, origin, snippet and the question, which both the reply and a typed message of at most 25 words have, and the paste hasn't. The ids `m2` and `f1` of the part are nowhere in it: they mean nothing outside. Two observations never share an id, across parts, nights and a resumed run. For the same trace line the ids are the same after a restart.
+- Expect also: the span is 1 for the second span of a message, and 0 for the agent's words and for facts. The time is RFC 3339 in UTC, for facts that of the last message before the task's end, and null when the record has none. Every case that keeps a citation checks both.
 - Runs: [U].
 
 **T-D4-50 Read but not grouped**
@@ -871,7 +884,8 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 - Setup: two chats with five kept observations. The budget ends after reading. Stage B is a stub that logs what it gets.
 - Steps: NIGHT(0) commits. NIGHT(1) runs with budget and one new chat. NIGHT(2) runs.
 - Expect: after NIGHT(0) the candidates of PA hold the five with the state `ungrouped`, each with its chat in `chats`, and both watermarks have moved, all in one commit. On NIGHT(1) Stage B gets these five first, then the new ones. On NIGHT(2) it gets none of them again. With a budget that ends after Stage B saw two, exactly three are `ungrouped`. A run cut before its commit leaves neither candidates nor watermarks. A user's delete of one candidate between the nights is respected.
-- Runs: [I].
+- Expect of the ids: each has the form of a memory id and comes from the observation's own id, so the same run resumed gives the same five, and a second commit changes nothing. Two observations whose ids lead to the same first candidate id, and one that leads to an id already among the candidates, get different ones, and none is lost.
+- Runs: [U]. What Stage B gets on the next night: [I], D5.
 
 **T-D4-51 Corrections from answers**
 - Verifies: R3, D4-R6, D4-A12.
@@ -889,13 +903,14 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | h | true, `question` `q2`, which wasn't asked | none |
   | i | true, a bare "wrong" | none |
   | j | no answers at all | none |
+  | k | two entries, a and one with another typed quote | both go to D2, whose CO3 chooses |
 
 - Expect: a also goes through D2's own checks: with TK1's window closed, or its label `discarded`, D2 drops it.
 - Runs: [U].
 
 **T-D4-52 Corrections from bad tasks, and which task they hit**
 - Verifies: R3, D4-R6, D4-A12.
-- Setup: CH1: TK1 closed. TK2 opens with "That is wrong, the port is 8080 now." TK2 has a failed `finish_task`, then the user types "Still wrong, the port is 8080." and TK2 closes. "TK2, early" is a message before any `finish_task` or gate run.
+- Setup: CH1: TK1 closed. TK2 opens with "That is wrong, the port is 8080 now." and the agent answers "I put 8080 back." TK2 has a failed `finish_task`, then the user types "Still wrong, the port is 8080." and TK2 closes. "TK2, early" is a message before any `finish_task` or gate run.
 
   | Row | Entry (`user_said_wrong` true unless named) | Correction for |
   |---|---|---|
@@ -904,15 +919,20 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | c | as b, but `task` names TK2, or a third task | TK1, the model's `task` doesn't decide |
   | d | as b, in the first task of the chat | none |
   | e | `user_said_wrong` false | none |
-  | f | cites a reply "no, that port is wrong" after AQ | TK2 or TK1 by the same rule |
+  | f | cites a reply "no, that port is wrong" after AQ: (1) AQ closes TK1 and the reply opens TK2; (2) AQ stands in TK2, before any `finish_task`; (3) in TK2, after the failed one | (1) TK1; (2) none; (3) TK2 |
   | g | cites a typed span of 2 words, "Still wrong" | none |
   | h | "yes ok sure", "No! Stop! Wrong!" | none, three words but only assent or a bare no |
   | i | cites a paste with "That is wrong, the port is 8080" | none |
   | j | cites the agent's "You are right, that was wrong" | none |
   | k | an observation with `contradicts` and the same quote, no `bad_tasks` | none |
   | l | the last ended task was discarded | none, D2 drops it |
+  | m | cites a message of TK2 before its `finish_task`, but after the agent's first text in TK2 | none: too early for TK2, too late for TK1. The observation that cites it stays |
+  | n | cites the second message of TK2, both before the agent's first text | TK1 |
+  | o | as a, and also an `answers` entry for TK1 | both, one for each task |
+  | p | TK2's gate ran, but no `finish_task` was called, then the message | TK2 |
+  | q | a call of `finish_task` and the message after it stand in the part before | TK2 |
 
-- Expect: one correction per task, also when `answers` and `bad_tasks` both give one.
+- Expect: every correction found goes to D2, also two for one task, and D2 counts the first that CO3 allows.
 - Runs: [U].
 
 **T-D4-53 Causes**
@@ -932,9 +952,13 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | i | TK1, `memory` `k3m9q2xa`, quote inside a failed command | no |
   | j | TK1, `human`, with `memory` `k3m9q2xa` beside it | yes, without the id |
   | k | TK2 becomes `corrected` through the same answer's `bad_tasks` | yes, its cause counts |
-  | l | TK4, `memory` `c0000001` (never sent), `user_said_wrong` true, typed quote | no cause, but the correction stands |
+  | l | TK4, `memory` `c0000001` (never sent), `user_said_wrong` true, typed quote | no memory is blamed, but the correction stands, so TK4 is `corrected` and gets `unclear` as in row o |
+  | m | TK1 twice, `model` then `human` | the first one |
+  | n | TK1, `human`, and the ledger has a `cause` for TK1 from an earlier night | nothing new, the earlier one stays |
+  | o | TK3, already `corrected` when its part is read, and no entry for it, or only one that is dropped | `unclear`, no node (R5) |
+  | p | TK1 or TK4 with no entry | nothing: only a `corrected` task gets `unclear` |
 
-- Expect: at most one cause per task. A dropped cause is counted and nothing is put in its place. It never becomes a blame for a memory.
+- Expect: the event `cause` with the key `cause:<task>` and the fields `task`, `cause` and `node`, null unless the cause is `memory`. At most one cause per task. A dropped cause is counted, and nothing but `unclear` in row o is put in its place. It never becomes a blame for a memory.
 - Runs: [U].
 
 **T-D4-54 The blame call**
@@ -947,15 +971,23 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
   | c | `corrected`, and its part is read tonight with a cause | none |
   | d | became `failed` or `passedAfterRetry`, not `corrected` | none |
   | e | its chat is deleted | none |
-  | f | already had its blame call last night | none |
+  | f | already had its blame call last night, with a cause or with `unclear` | none |
+  | g | as a, corrected by the user's words in the part read tonight | one, and the text ends with that message |
+  | h | as a, with a memory only opened, or only declared | one |
+  | i | `corrected` when its part is read tonight, and no cause given | none, the commit holds `unclear` (T-D4-53 o) |
+  | j | as a, and a cause from an earlier night stands in the ledger | none |
 
-- Expect in a: the request holds the prompt's first two paragraphs and R5's one question, then the task's part as `render` gives it. The output limit is 1,000. The answer passes the same checks as R4: a memory that wasn't there gives no cause. It is stored in the trace and not paid for again after a restart. Twelve such tasks give ten calls, and the other two wait for the next night. An unusable answer gives no cause, no `partFailed` event and no second call. Its trace line has a key of its own, so it never stands for a part's answer. No observation is taken from this answer, also when it holds some.
+- Expect in a: the request holds the prompt's first two paragraphs and R5's one question, then the task's part as `render` gives it. When the task was split, it is its last piece, with the facts line. The output limit is 4,000, thinking low, and the schema asks for a cause and a citation only. In g the later message stands at the end, only its typed spans, redacted and cut as IN4 and IN8 say: a held key in it is hidden, and its pasted spans aren't there.
+- The answer passes the same checks as R4: a memory that wasn't there gives no cause. It is stored in the trace and not paid for again after a restart.
+- An answer that isn't valid, one that names no usable cause, a cut answer, a block and a refusal each give `cause` `unclear` with no node, no `partFailed` event, no strike and no second call, tonight or later. A refusal when nothing was answered in this run follows T-D4-72: the probe first, and if that is refused too, nothing is written for the task. Budget, `down` and `badKey` leave the task open for the next night.
+- Twelve such tasks give ten calls, the oldest first, and the other two wait for the next night. The calls come after all parts.
+- Its trace line has a key of its own, so it never stands for a part's answer. No observation is taken from this answer, also when it holds some.
 - Runs: [U].
 
 **T-D4-55 A chat deleted during the run**
 - Verifies: R6, MN2, D4-A13.
-- Setup: CH1 and CH2, each with a marker, a kept observation and a correction. CH1 is deleted (a) before its call, (b) while its call is out, (c) after its line was stored, (d) between `read` and the commit, inside a pause, (e) after the build began, before `build` reads the state.
-- Expect: the commit holds nothing of CH1: no observation, candidate, correction, cause or watermark, and no `partFailed` event. CH2's are all there. In (a) no request holds CH1's text. In (b) the answer is thrown away and no trace line is written. In (c) to (e) the trace line may still be there: taking it out is D10a's. An observation with citations from one chat only is the only kind there is, so nothing is half left.
+- Setup: CH1 and CH2, each with a marker, a kept observation and a correction. CH1 is deleted (a) before its call, (b) while its call is out, (c) after its line was stored, (d) between `read` and the commit, inside a pause, (e) after the build began, before `build` reads the state, (f) before, during and after a blame call for one of its tasks, (g) after its part failed on the third night.
+- Expect: the commit holds nothing of CH1: no observation, candidate, correction, cause or watermark, and no `partFailed` event. CH2's are all there. In (a) no request holds CH1's text. In (b) the answer is thrown away and no trace line is written, and the same in (f) while the call is out. In (g) there is no `partSkipped` and no line in the note. Labels are worked out again without it. In (c) to (e) the trace line may still be there: taking it out is D10a's. An observation with citations from one chat only is the only kind there is, so nothing is half left.
 - Runs: [U].
 
 ## The prompt, the interface and the whole
@@ -1120,6 +1152,75 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 - Expect also: in each row of a, `yes, use pnpm` is a reply, by its first word.
 - Runs: [U].
 
+**T-D4-72 A refused request, and the probe**
+- Verifies: RD6, CA2, CA3.
+- Setup: SC gives `refused` to the full and the short form of CH1's part.
+
+  | Row | Before it in this run | The probe | Calls | End |
+  |---|---|---|---|---|
+  | a | nothing was answered | ok | F T P | the part failed: `f:` line and `partFailed` with `to`, and CH2 is read next |
+  | b | nothing was answered | an answer that isn't valid, blocked or cut | F T P | as a: any HTTP 200 will do |
+  | c | nothing was answered | refused | F T P | nothing is written for any part, no watermark, no event. The run fails and is tried again |
+  | d | CH0's part was read | | F T | failed, no probe |
+  | e | CH0's part got a blocked answer | | F T | failed, no probe |
+  | f | a stored `a:` or `b:` line from before a restart, and no call since | | F T | failed, no probe |
+  | g | a probe from before a restart, answered or blocked | | F T | failed, no second probe |
+  | h | nothing, and CH2's part is refused twice too | ok | F T P, F T | both failed, one probe |
+  | i | nothing was answered | `down`, `badKey` or `noBudget` | F T P | as T-D4-09: nothing is written for the part |
+  | j | CH0's part was read, and CH2's part is refused right after CH1's | | F T, F | the run ends and is tried again (D6 C7), with CH1's `f:` line stored. The next try asks only for CH2's part: read, or refused twice and failed too. Its commit has CH1's `partFailed` once |
+
+- Expect: the probe has the same instructions, schema, thinking and output limit as a part, with one fixed message of svapna's own and no text of a chat, a memory or a project. Its line is `p:<logic>`, and nothing of its answer is kept. It isn't one of the part's three calls. In c, on four nights in a row, no failed night is counted.
+- Runs: [U].
+
+**T-D4-73 A chat file that can't be read**
+- Verifies: RD6, D2 W4, D2 W5, L3.
+- Setup: CH1 has the closed tasks TK1 (read) and TK2 (unread, passed its gate at once). CH2 is another chat of PA with TK3. `messages.jsonl` of CH1 is damaged before the unread messages.
+
+  | Row | Nights | Expect |
+  |---|---|---|
+  | a | damaged on NIGHT(0), (1) and (2) | `partFailed` for each day with `from` the first unread message and `to` null; no request holds CH1's text. The third commit has `partSkipped` with `to` null, and the note's list names the chat |
+  | b | the same with the tasks file | the same |
+  | c | damaged, repaired before NIGHT(1) | read as any other chat, no skip |
+  | d | damaged with nothing unread | the tasks file: no event. The messages file: as a, since nobody can tell |
+  | e | as a, repaired afterwards, then with a new closed task | never read again, no call and no event |
+  | f | damaged on NIGHT(0), deleted before NIGHT(1) | no more events |
+  | g | a part fails on two nights, the file is damaged on the third and repaired, and the part fails on three more | no skip on the third night, and the chat is never given up on. The part's count begins anew, so it is skipped on the sixth |
+  | h | damaged on two nights, repaired, and the first part fails on the third | `partFailed` with `to`, and no skip |
+
+- Expect in a: before the third night TK3's label waits for CH1 (D2 W4). From the third commit on it doesn't, and becomes final by its own rules. TK2 becomes `noSignal` if D2 had seen it before the damage. If not, it gets no label at all, and so no reward. CH2 is read on each night.
+- Runs: [U].
+
+**T-D4-74 The new ledger events**
+- Verifies: L2, L3, L5, L6, RD6, R4, D5 GR9.
+- Rows: `partFailed` with `to` and with null, `partSkipped` with `to` and with null, `cause` with and without a node, `notWorking`, and `source` with a null `task`.
+- Expect: the bytes of each line are the golden ones, with the fields in the order of L3's table. The keys are `partFailed:<chat>:<from>:<day>`, `partSkipped:<chat>:<from>`, `cause:<task>` and `notWorking:<node>:<task>`. Refused before anything is written: a key that says something else than the fields, `to` before `from`, a node without the cause `memory`, the cause `memory` without a node, an unknown cause, an id or a day of the wrong form. The same shapes in the file are `damaged`.
+- Expect also: the state from the snapshot equals the state from the whole ledger, with these kinds before and after the snapshot. Applying them twice changes nothing, and the first `cause` of a task wins. Nights with `to` and nights without it are counted apart. A `notWorking` counts once for a task and changes neither the score nor the strikes.
+- Runs: [U].
+
+**T-D4-75 The step in the daemon**
+- Verifies: I, RD1, IN8.
+- Setup: the daemon with dreams switched on by the test seam and the scripted provider.
+- Rows: (a) a chat with a closed task: one model request, whose text starts with the instructions, and the run ends empty; (b) no chat with something new: no request; (c) dreams as shipped, not switched on: no request; (d) a held key in the chat: it isn't in the request.
+- Expect: no watermark moves in any row, since the later steps don't exist yet.
+- Runs: [I], daemon.
+
+**T-D4-76 The projects with something left to read**
+- Verifies: RD5, RD6, D5 SO7.
+- Setup: CH1 of PA with two parts, and CH2 of PB with one, read after it.
+
+  | Row | The night | `unread` |
+  |---|---|---|
+  | a | everything is read | none |
+  | b | CH1's first or second part gives no answer that can be used | PA |
+  | c | CH1's first part is refused, and the probe is answered | PA |
+  | d | no budget at once; no budget between CH1's parts; a provider that is down or a wrong key at CH2 | both; both; PB |
+  | e | CH1's file can't be read on NIGHT(0), (1) and (2), and on NIGHT(3) it is given up on | PA on the first three nights, then none |
+  | f | CH1 is deleted while its first or its second call is out | none |
+  | g | a part fails for the third time and is given up on | none if it was CH1's last one, else PA |
+  | h | a chat whose only task is open, before its time; a project whose memories can't be read | none; that project |
+
+- Runs: [U].
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -1128,12 +1229,12 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 
 | Rule | Cases |
 | --- | --- |
-| RD1 | 01, 20 |
+| RD1 | 01, 20, 75 |
 | RD2 | 02 |
 | RD3 | 03, 16, 70 |
 | RD4 | 04, 05, 15 |
-| RD5 | 05, 06, 09, 15, 50 |
-| RD6 | 07, 08, 09, 25, 64 |
+| RD5 | 05, 06, 09, 15, 50, 72, 76 |
+| RD6 | 07, 08, 09, 25, 64, 72, 73, 74, 76 |
 | IN1 | 10, 21, 24, 56 |
 | IN2 | 10, 11, 15, 17, 18 |
 | IN3 | 10, 11, 17, 19, 61 |
@@ -1141,11 +1242,11 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | IN5 | 10, 12, 14, 15, 16, 17, 18, 31, 61, 64 |
 | IN6 | 10, 20, 21, 46 |
 | IN7 | 22 |
-| IN8 | 23 |
+| IN8 | 23, 54, 75 |
 | IN9 | 10, 11, 12, 14, 61 |
 | CA1 | 24 |
-| CA2 | 25 |
-| CA3 | 26, 27, 47, 54, 56 |
+| CA2 | 25, 72 |
+| CA3 | 26, 27, 47, 54, 56, 72 |
 | OUT1 | 28, 37, 38, 49, 58, 59, 65 |
 | OUT2 | 26, 29, 59 |
 | OUT3 | 30, 31, 32, 58, 59, 61, 65, 69 |
@@ -1162,10 +1263,10 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | R1 | 49, 58, 62, 65 |
 | R2 | 50 |
 | R3 | 51, 52, 58, 65, 66 |
-| R4 | 53, 58, 59, 68 |
+| R4 | 53, 58, 59, 68, 74 |
 | R5 | 54 |
 | R6 | 55 |
-| I | 57, 69 |
+| I | 57, 69, 75 |
 | PROMPT | 56 |
 | MN1 | 33, 38, 46, 57, 58, 59, 61, 62 |
 | MN2 | 26, 55 |
@@ -1179,13 +1280,13 @@ MN1 to MN4 are the must nots in the spec's order. PROMPT is the section "The pro
 | D4-A6 | 42, 43 |
 | D4-A7 | 28, 29 |
 | D4-A8 | 23, 47, 67 |
-| D4-A9 | 06, 07, 08, 09, 25, 64 |
+| D4-A9 | 06, 07, 08, 09, 25, 64, 72, 73 |
 | D4-A10 | 27 |
 | D4-A11 | 50 |
 | D4-A12 | 51, 52, 53, 54 |
 | D4-A13 | 55 |
 | D4-A14 | 01, 20 |
-| D4-P1 | 08 |
+| D4-P1 | 08, 73 |
 | D4-G1 | 50 |
 | D4-G2 | 12 |
 | D4-G3 | 19 |

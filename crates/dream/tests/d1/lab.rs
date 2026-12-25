@@ -685,7 +685,7 @@ pub fn source(node: &str, chat_id: &str, task: &str, message: u64) -> Change {
     let from = Event::Source {
         node: node_id(node),
         chat: chat(chat_id),
-        task: task.to_owned(),
+        task: Some(task.to_owned()),
         message,
         day: day(TODAY),
         origin: Origin::Typed,

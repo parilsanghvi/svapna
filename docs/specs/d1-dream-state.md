@@ -73,7 +73,11 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
   | `bench` | `node`, `state`, `since`, `from`, `until` or null | the node's bench state: `none`, `probation`, `deletion`, `stale` or `regression`. All three are days: when it went on, from when its days count (D7 E1), and its end |
   | `strike` | `node`, `task`, `day` | a task blamed the node |
   | `fresh` | `day`, `base` | the state was started fresh (SF3) |
-  | `source` | `node`, `chat`, `task`, `message`, `day`, `origin` | one source of the node (S25); `day` and `origin` are for D7 RP3 |
+  | `source` | `node`, `chat`, `task`, `message`, `day`, `origin` | one source of the node (S25), a memory or a candidate; `day` and `origin` are for D7 RP3. `task` is null for a `/remember` sent before the chat's first task. A line of the preferences box is in no chat, so it has no such event |
+  | `partFailed` | `chat`, `from`, `to` or null, `day` | a part of the chat couldn't be read in that night (D4 RD6); `to` is null when the chat's file can't be read |
+  | `partSkipped` | `chat`, `from`, `to` or null | the part is given up on; null stands for all that follows |
+  | `cause` | `task`, `cause`, `node` or null | why the task went wrong (D4 R4); a node only with the cause `memory` |
+  | `notWorking` | `node`, `task` | the memory was in front of a corrected task that needed it (D5 GR9) |
 
 - **L4 Numbers.** Scores and deltas are whole thousandths of a point, so 0.125 points is `125`. There is no floating point. A score is kept between 0 and 100,000 after every event.
 - **L5 The state** is the events applied in file order. A watermark only moves forward: a lower `seq` changes nothing. `score` on a node with no score yet is refused before it is written, with `invalidChange`; found in the file, it is ignored.

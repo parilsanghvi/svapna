@@ -224,7 +224,7 @@ fn both() -> Value {
 fn t49_what_stage_b_gets() {
     let case = asked();
     let kept = case.one(both()).expect("kept");
-    let cited = |message: u64, origin: &str, text: &str, question: Option<&str>| json!({ "chat": CH1, "task": TK1, "message": message, "origin": origin, "snippet": [text], "question": question });
+    let cited = |message: u64, span: usize, origin: &str, text: &str, question: Option<&str>| json!({ "chat": CH1, "task": TK1, "message": message, "span": span, "sent": format!("2026-12-14T08:00:0{message}.000Z"), "origin": origin, "snippet": [text], "question": question });
     let typed = "Always use tabs in this repo, please, and never spaces, anywhere.";
     let mut stored = serde_json::to_value(&kept).expect("JSON");
     let id = stored["id"].take();
@@ -241,9 +241,9 @@ fn t49_what_stage_b_gets() {
         "memory": { "id": K3, "relation": "supports" },
         "noTypedSupport": false,
         "citations": [
-            cited(2, "reply", "yes please do", Some(AQ)),
-            cited(3, "typed", typed, Some(AQ)),
-            cited(3, "pasted", "Use spaces in this repo.", None),
+            cited(2, 0, "reply", "yes please do", Some(AQ)),
+            cited(3, 0, "typed", typed, Some(AQ)),
+            cited(3, 1, "pasted", "Use spaces in this repo.", None),
         ],
     });
     assert_eq!(stored, want);
@@ -255,6 +255,29 @@ fn t49_what_stage_b_gets() {
     let line = serde_json::to_string(&kept).expect("JSON");
     let back: Observation = serde_json::from_str(&line).expect("the same type");
     assert_eq!(back, kept);
+}
+
+/// T-D4-49: the span and the time of a citation, also of a record without its time.
+#[test]
+fn t49_where_and_when_it_was_said() {
+    let script = Script::new()
+        .says(&[
+            ("pasted", "The team keeps a long log."),
+            ("typed", "Keep the log short from now on."),
+        ])
+        .agent("I made the log short.")
+        .close();
+    let mut case = Case::from(script);
+    let cites = [("f1", "gate runs: 1;"), ("m1b", "Keep the log short")];
+    let read = |case: &Case| -> Vec<(u64, usize, Option<String>)> {
+        let kept = case.one(obs("aiFailure", "Failed.", &cites));
+        let kept = kept.expect("kept").citations.into_iter();
+        kept.map(|c| (c.message, c.span, c.sent)).collect()
+    };
+    let at = |second: u32| Some(format!("2026-12-14T08:00:0{second}.000Z"));
+    assert_eq!(read(&case), [(3, 0, at(2)), (1, 1, at(1))]);
+    case.chat.messages[0].at = None;
+    assert_eq!(read(&case), [(3, 0, at(2)), (1, 1, None)]);
 }
 
 #[test]

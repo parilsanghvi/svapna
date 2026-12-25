@@ -206,6 +206,21 @@ impl<'a> Reading<'a> {
         self.chat
     }
 
+    /// The text of the messages in `part`, and after it what the user typed in the message `later`, if that isn't among them (R5).
+    #[must_use]
+    pub fn render_with(&self, part: &RangeInclusive<u64>, later: Option<u64>) -> Input {
+        let mut input = self.render(part, Form::Whole);
+        let messages = &self.chat.messages;
+        let later = later.filter(|seq| !part.contains(seq));
+        let at = later.and_then(|seq| messages.iter().position(|message| message.seq == seq));
+        if let Some(at) = at.filter(|at| matches!(messages[*at].said, Said::User(_))) {
+            let items = self.items(part).into_iter();
+            let before = items.filter(|item| matches!(item, Item::Message(_)));
+            self.put_message(&mut input, at, before.count() + 1, Form::Typed);
+        }
+        input
+    }
+
     /// The text of the messages in `part`.
     #[must_use]
     pub fn render(&self, part: &RangeInclusive<u64>, form: Form) -> Input {

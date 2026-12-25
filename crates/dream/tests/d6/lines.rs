@@ -254,6 +254,7 @@ async fn t33_an_answer_that_cant_be_stored_counts_in_full() {
         messages: &messages,
         thinking: None,
         output_limit: q.limit,
+        schema: None,
     };
     let asked = caller.ask(&one, &|_| Some(serde_json::Map::new())).await;
     assert!(

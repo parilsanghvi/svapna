@@ -24,7 +24,7 @@ pub fn count_tokens_path(model: &str) -> String {
 /// The Decisions API path (A2 G1), pinned to v1beta.
 pub const DECISIONS_PATH: &str = "/v1beta/decisions";
 
-/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level or an output limit (TH1, D6 B3), `serviceTier` only for flex (D6 C3).
+/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level, an output limit or an answer's schema (TH1, D6 B3, D4 CA1), `serviceTier` only for flex (D6 C3).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -56,6 +56,11 @@ pub fn request_body(request: &CallRequest) -> Value {
     }
     if let Some(max) = request.options.max_output_tokens {
         config.insert("maxOutputTokens".to_owned(), json!(max));
+    }
+    let schema = request.options.answer_schema;
+    if let Some(schema) = schema.and_then(|schema| serde_json::from_str::<Value>(schema).ok()) {
+        config.insert("responseMimeType".to_owned(), json!("application/json"));
+        config.insert("responseJsonSchema".to_owned(), schema);
     }
     if !config.is_empty() {
         body.insert("generationConfig".to_owned(), Value::Object(config));

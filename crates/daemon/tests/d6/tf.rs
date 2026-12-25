@@ -39,6 +39,8 @@ pub struct Seen {
 
 struct State {
     seen: Vec<Seen>,
+    /// The body of each of them.
+    bodies: Vec<String>,
     answers: HashMap<String, VecDeque<A>>,
     /// Every request without an answer of its own.
     all: A,
@@ -91,6 +93,7 @@ pub fn standard(key: &str) -> (u64, u64, u64) {
         "r3" => (19_000, 5_000, 16_000),
         "r4" => (5_000, 2_000, 16_000),
         "g1" => (4_000, 1_000, 8_000),
+        "n1" => (500, 100, 16_000),
         _ if key.starts_with('a') => (3_000, 4_000, 8_000),
         _ if key.starts_with('s') => (4_500, 3_500, 8_000),
         _ if key.starts_with('v') => (6_000, 5_000, 8_000),
@@ -114,9 +117,15 @@ fn respond(status: u16, body: String) -> HttpResponse {
 
 fn answer(key: &str, tier: &str) -> String {
     let (input, output, _) = standard(key);
+    // The question of a real dream, whose answer finds nothing.
+    let text = if key == "n1" {
+        json!({ "observations": [], "bad_tasks": [], "answers": [] }).to_string()
+    } else {
+        format!("{MARK} answer")
+    };
     let chunk = json!({
         "candidates": [{
-            "content": { "parts": [{ "text": format!("{MARK} answer") }], "role": "model" },
+            "content": { "parts": [{ "text": text }], "role": "model" },
             "finishReason": "STOP", "index": 0,
         }],
         "usageMetadata": {
@@ -131,6 +140,7 @@ impl Tf {
     pub fn new(fc: &Fc) -> Self {
         let state = State {
             seen: Vec::new(),
+            bodies: Vec::new(),
             answers: HashMap::new(),
             all: A::Good(120),
             count_takes: 0,
@@ -177,6 +187,11 @@ impl Tf {
     /// Everything a dream sent, counts included.
     pub fn all(&self) -> Vec<Seen> {
         self.state().seen.clone()
+    }
+
+    /// The bodies of all of that, one after the other.
+    pub fn bodies(&self) -> Vec<String> {
+        self.state().bodies.clone()
     }
 
     pub fn requests(&self) -> Vec<Seen> {
@@ -262,6 +277,7 @@ impl Tf {
             };
         }
         state.seen.push(seen.clone());
+        state.bodies.push(text);
         (seen, how)
     }
 }

@@ -1,5 +1,6 @@
 //! What the model answers, before any of it is believed (D4 OUT1, OUT12).
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The longest answer that is read at all; twenty whole observations take a tenth of it.
@@ -101,8 +102,16 @@ pub(super) struct Answered {
     pub(super) citation: Option<Cited>,
 }
 
+/// The answer to the one question about a task that went wrong (R5).
+#[derive(Debug, Deserialize)]
+pub(super) struct Blamed {
+    pub(super) cause: Cause,
+    pub(super) memory: Option<String>,
+    pub(super) citation: Cited,
+}
+
 /// The whole answer, or nothing of it.
-pub(super) fn parse(text: &str) -> Result<Answer, Unusable> {
+pub(super) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Unusable> {
     if text.len() > MAX_BYTES {
         return Err(Unusable);
     }

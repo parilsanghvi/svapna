@@ -173,6 +173,7 @@ async fn ask(caller: &mut Caller<'_>, key: &str, role: Role, phase: Phase) -> St
         messages: &messages,
         thinking: Some("medium"),
         output_limit: u32::try_from(limit).expect("small"),
+        schema: None,
     };
     let keep = |reply: &svapna_dream::Reply| Some(answer(&reply.text));
     Ok(match caller.ask(&ask, &keep).await? {

@@ -9,6 +9,7 @@ mod error;
 mod files;
 mod folder;
 mod fresh;
+pub mod grouping;
 mod items;
 mod labels;
 mod ledger;
@@ -39,8 +40,9 @@ pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
     Origin,
 };
+pub use commit::Committed;
 #[cfg(feature = "test-support")]
-pub use commit::{Committed, MemoryChanges, Night};
+pub use commit::{MemoryChanges, Night};
 pub use error::{DreamError, Reason};
 #[cfg(feature = "test-support")]
 pub use files::{AfterStep, BeforeFile, DrawItemId, DrawRunId, Fault, FileOp, Seams, Step};
@@ -48,7 +50,7 @@ pub use folder::{EndReason, Trigger};
 pub use labels::{
     ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, HistoryGit, Looked, Outcome,
     Provisional, Question, Questions, Reading, Review, Skipped, TaskFacts, UserMessage, Why, Words,
-    closes_on, finalize, label, look, provisional,
+    active_days, closes_on, finalize, label, look, provisional,
 };
 pub use night::{Spent, night_of};
 pub use pending::{
@@ -63,7 +65,8 @@ pub use schedule::{
     due, go_on, is_too_old, stay_awake, timer,
 };
 pub use state::{
-    Bench, Days, Fresh, Labelled, LedgerState, NodeState, SeenTask, Source, State, Strike,
+    Bench, Blame, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, SeenTask, SkippedPart,
+    Source, State, Strike,
 };
 pub use writer::{
     Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey, OpKind, Seen,

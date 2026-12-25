@@ -5,7 +5,7 @@ use svapna_dream::Label::{
     self, Abandoned, Corrected, Discarded, Failed, NoSignal, PassedAfterRetry, PassedFirst,
     ReviewedClean,
 };
-use svapna_dream::{CorrectedBy, Evidence};
+use svapna_dream::{ChatFacts, CorrectedBy, Evidence, Reading};
 
 use crate::h::{log_lines, put};
 use crate::lab::*;
@@ -150,6 +150,42 @@ fn t16_k_a_part_that_failed_but_is_not_skipped() {
     tl.said(30, "2026-12-15T07:00:00Z");
     tl.read_to(CH1, 24);
     assert_eq!(tl.label(), None);
+}
+
+/// How the reading of a chat fails.
+type Spoil = fn(&mut ChatFacts);
+
+/// D2 W4 and W5: a chat whose file was unreadable for three nights holds up no label, and its own tasks get no reward.
+#[test]
+fn t16_a_chat_that_is_given_up() {
+    let unreadable = |tl: &mut Tl| tl.facts.chats[0].messages = Reading::Unreadable;
+    for wanted in REWARDS.into_iter().chain(OTHERS) {
+        let mut tl = giving(wanted);
+        unreadable(&mut tl);
+        assert_eq!(tl.label(), None, "{wanted:?}, not given up yet");
+        tl.heard.given_up.insert(chat(CH1));
+        let want = if REWARDS.contains(&wanted) {
+            NoSignal
+        } else {
+            wanted
+        };
+        assert_eq!(tl.label(), Some(want), "{wanted:?}");
+    }
+    // Another chat of the project, by its messages and by its tasks.
+    let rows: [(&str, Spoil); 2] = [
+        ("messages", |chat| chat.messages = Reading::Unreadable),
+        ("tasks", |chat| chat.tasks = None),
+    ];
+    for (row, spoil) in rows {
+        let mut tl = Tl::new();
+        tl.ch2(PA, &[(5, "2026-12-16T06:00:00Z")]);
+        spoil(&mut tl.facts.chats[2]);
+        assert_eq!(tl.label(), None, "{row}");
+        tl.heard.given_up.insert(chat(CH3));
+        assert_eq!(tl.label(), None, "{row}: another one was given up");
+        tl.heard.given_up = [chat(CH2)].into();
+        assert_eq!(tl.label(), Some(PassedFirst), "{row}");
+    }
 }
 
 #[test]

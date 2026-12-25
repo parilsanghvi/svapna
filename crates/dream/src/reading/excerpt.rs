@@ -21,6 +21,11 @@ pub enum Piece {
 pub struct Excerpt(pub Vec<Piece>);
 
 impl Excerpt {
+    /// All of `text`.
+    pub(crate) fn whole(text: &str) -> Self {
+        Self(vec![Piece::Text(text.to_owned())])
+    }
+
     /// The characters `keep` of `text`, given as ranges in order.
     pub(crate) fn of(text: &str, keep: &[Range<usize>]) -> Self {
         let chars = text.chars().count();

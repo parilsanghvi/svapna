@@ -227,21 +227,38 @@ pub fn typed_of(spans: &[(String, String)]) -> Vec<&str> {
     typed.map(|(_, text)| text.as_str()).collect()
 }
 
+fn turn_of<'a>(script: &'a Script, cited: &Citation) -> &'a Turn {
+    let found = script.walk().find(|(seq, ..)| *seq == cited.message);
+    found.expect("a record of this chat").2
+}
+
+/// Whether every piece of the snippet stands in `text`.
+fn holds(text: &str, cited: &Citation) -> bool {
+    let mut texts = cited.snippet.0.iter().filter_map(|piece| match piece {
+        Piece::Text(text) => Some(text.as_str()),
+        Piece::LeftOut(_) => None,
+    });
+    texts.all(|piece| text.contains(piece))
+}
+
+/// R1: whether a citation names the span its words are in; 0 for anything but the user's own words.
+pub fn is_in_its_span(script: &Script, cited: &Citation) -> bool {
+    match turn_of(script, cited) {
+        Turn::User(spans) => spans.get(cited.span).is_some_and(|(origin, text)| {
+            let is_typed = matches!(cited.origin, Origin::Typed | Origin::Reply);
+            holds(text, cited) && is_typed == (origin == "typed")
+        }),
+        _ => cited.span == 0,
+    }
+}
+
 /// SPAN: the origin of a citation, from what was stored for the span its snippet is in.
 pub fn origin_of(script: &Script, cited: &Citation) -> Origin {
-    let holds = |text: &str| {
-        let mut texts = cited.snippet.0.iter().filter_map(|piece| match piece {
-            Piece::Text(text) => Some(text.as_str()),
-            Piece::LeftOut(_) => None,
-        });
-        texts.all(|piece| text.contains(piece))
-    };
-    let found = script.walk().find(|(seq, ..)| *seq == cited.message);
-    match found.expect("a record of this chat").2 {
+    match turn_of(script, cited) {
         Turn::Agent(_) => Origin::Agent,
         Turn::Close(_) => Origin::Fact,
         Turn::User(spans) => {
-            let own = spans.iter().filter(|(_, text)| holds(text));
+            let own = spans.iter().filter(|(_, text)| holds(text, cited));
             let mut stored: Vec<&str> = own.map(|(origin, _)| origin.as_str()).collect();
             stored.dedup();
             // A text that was typed and pasted in one message can't tell which was cited.

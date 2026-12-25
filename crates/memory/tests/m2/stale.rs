@@ -137,6 +137,63 @@ fn t85_the_default_branch() {
     }
 }
 
+/// V2.5 D4 OUT6: what a pointer may name is a file or folder of the default branch, as it is there and not in the folder.
+#[test]
+fn d4_a_path_on_the_default_branch() {
+    let co = Co::empty("m2-on-default");
+    let files = [
+        put_text("src/a.ts", "run\n"),
+        put_text("README.md", "read\n"),
+    ];
+    let c1 = co.commit(MAIN, &[], &files);
+    co.commit(
+        "refs/heads/other",
+        &[&c1],
+        &[put_text("only-there.md", "x\n")],
+    );
+    std::fs::write(co.dir.join("not-committed.md"), "x\n").expect("a file");
+    let desk = co.desk();
+    let (here, go) = (co.checkout(), Flag::default());
+    let is_there = |path: &str| desk.resolver.is_on_default_branch(&here, path, &go);
+    co.read_only(|| {
+        for path in ["README.md", "src/a.ts", "src"] {
+            assert!(is_there(path), "{path}");
+        }
+        for path in [
+            "",
+            ".",
+            "..",
+            "../README.md",
+            "src/../README.md",
+            "/README.md",
+            "C:/README.md",
+            "src\\a.ts",
+            "readme.md",
+            "src/b.ts",
+            "only-there.md",
+            "not-committed.md",
+            "main:README.md",
+            "--help",
+            ".git/config",
+        ] {
+            assert!(!is_there(path), "{path}");
+        }
+    });
+    let none = Checkout::None;
+    assert!(!desk.resolver.is_on_default_branch(&none, "README.md", &go));
+    let stop = Flag::default();
+    stop.set();
+    let stopped = desk
+        .resolver
+        .is_on_default_branch(&here, "README.md", &stop);
+    assert!(!stopped, "given up");
+
+    let co = Co::empty("m2-no-default");
+    co.commit("refs/heads/lone", &[], &[put_text("README.md", "read\n")]);
+    let (desk, here) = (co.desk(), co.checkout());
+    assert!(!desk.resolver.is_on_default_branch(&here, "README.md", &go));
+}
+
 #[test]
 fn t86_which_tip_a_ref_is_checked_at() {
     let main = Main::new("m2-tips");

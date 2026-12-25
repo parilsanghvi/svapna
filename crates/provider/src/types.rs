@@ -160,6 +160,8 @@ pub struct CallOptions {
     pub first_byte: Option<Duration>,
     /// The input as the caller counted it, so that it isn't counted again.
     pub counted_input: Option<u64>,
+    /// The JSON schema the whole answer must follow (V2.5 D4 CA1).
+    pub answer_schema: Option<&'static str>,
 }
 
 /// How a call's failed attempts are retried (A2 C5).

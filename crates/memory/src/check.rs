@@ -36,7 +36,7 @@ pub use checker::MemoryChecker;
 pub use graph::title_key;
 pub use new_refs::new_refs;
 pub use refs::{RefResult, RefResults, Unchecked};
-pub(crate) use refs::{commit_ok, is_branch, is_sound};
+pub(crate) use refs::{commit_ok, is_branch, is_path, is_sound};
 
 /// One thing wrong with a tree.
 #[derive(Clone, PartialEq, Eq)]

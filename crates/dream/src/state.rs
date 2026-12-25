@@ -7,6 +7,7 @@ use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
 use crate::change::{BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin};
+use crate::reading::Cause;
 use crate::text;
 
 /// Everything dreams remember, as a copy nobody changes any more.
@@ -57,6 +58,54 @@ pub struct LedgerState {
     /// The days on which each project was worked on (D2 W3).
     #[serde(with = "text::keys")]
     pub days: BTreeMap<ProjectId, Days>,
+    /// The part that each chat's reading stopped at, while it is tried again (D4 RD6).
+    #[serde(with = "text::keys")]
+    pub failed: BTreeMap<ChatId, FailedPart>,
+    /// What was given up on, in file order (D4 RD6).
+    #[serde(with = "text::keys")]
+    pub skipped: BTreeMap<ChatId, Vec<SkippedPart>>,
+    /// Why tasks went wrong, by id (D4 R4).
+    pub causes: BTreeMap<String, Blame>,
+}
+
+/// A part of a chat that couldn't be read, and in which nights.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FailedPart {
+    /// Its first `seq`.
+    pub from: u64,
+    /// Its last; none when the chat's file couldn't be read.
+    pub to: Option<u64>,
+    /// The days those nights began.
+    pub nights: Days,
+}
+
+impl FailedPart {
+    /// Whether these nights count for that part too; a file that can't be read is something else than a part of it.
+    pub(crate) fn is_same(&self, from: u64, to: Option<u64>) -> bool {
+        self.from == from && self.to.is_some() == to.is_some()
+    }
+}
+
+/// A part of a chat that nobody will read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SkippedPart {
+    /// Its first `seq`.
+    pub from: u64,
+    /// Its last; none for all that follows.
+    pub to: Option<u64>,
+}
+
+/// Why a task went wrong (D4 R4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Blame {
+    /// The cause.
+    pub cause: Cause,
+    /// The memory, if one is to blame.
+    #[serde(with = "text::or_null")]
+    pub node: Option<NodeId>,
 }
 
 /// An ended task that waits for its label.
@@ -110,6 +159,8 @@ pub struct NodeState {
     pub strikes: Vec<Strike>,
     /// What it rests on, in file order.
     pub sources: Vec<Source>,
+    /// The tasks it was in front of and didn't help (D5 GR9).
+    pub not_working: BTreeSet<String>,
     /// The hash of the fields a debate approved.
     #[serde(with = "text::or_null")]
     pub approved: Option<Hash>,
@@ -153,8 +204,8 @@ pub struct Source {
     /// The chat.
     #[serde(with = "text")]
     pub chat: ChatId,
-    /// The task's id.
-    pub task: String,
+    /// The task's id, if it was sent in one.
+    pub task: Option<String>,
     /// The message's `seq`.
     pub message: u64,
     /// The day it was said.
@@ -179,6 +230,13 @@ pub struct Fresh {
 }
 
 impl LedgerState {
+    /// Whether nobody will read the chat any more, since its file couldn't be read (D4 RD6).
+    #[must_use]
+    pub fn is_given_up(&self, chat: &ChatId) -> bool {
+        let mut parts = self.skipped.get(chat).into_iter().flatten();
+        parts.any(|part| part.to.is_none())
+    }
+
     /// Whether `event` can be added: a score changes only once it is set (L5).
     pub(crate) fn takes(&self, event: &Event) -> bool {
         match event {
@@ -191,46 +249,16 @@ impl LedgerState {
     pub(crate) fn add(&mut self, event: Event, at: &str) {
         match event {
             Event::Watermark { chat, seq } => {
+                if self.failed.get(&chat).is_some_and(|part| part.from <= seq) {
+                    self.failed.remove(&chat);
+                }
                 let mark = self.watermarks.entry(chat).or_default();
                 *mark = seq.max(*mark);
             }
-            Event::ScoreSet { node, value, .. } => {
-                self.node(node).score = Some(value.min(MAX_SCORE));
-            }
-            Event::Score { node, delta, .. } => self.move_score(&node, delta),
-            Event::Bench {
-                node,
-                state,
-                since,
-                from,
-                until,
-            } => {
-                self.node(node).bench = (state != BenchState::None).then_some(Bench {
-                    state,
-                    since,
-                    from,
-                    until,
-                });
-            }
-            Event::Strike { node, task, day } => self.node(node).strikes.push(Strike { task, day }),
             Event::Fresh { day, base } => {
                 let at = at.to_owned();
                 self.fresh = Some(Fresh { at, day, base });
             }
-            Event::Source {
-                node,
-                chat,
-                task,
-                message,
-                day,
-                origin,
-            } => self.node(node).sources.push(Source {
-                chat,
-                task,
-                message,
-                day,
-                origin,
-            }),
             Event::Seen {
                 project,
                 task,
@@ -278,13 +306,92 @@ impl LedgerState {
                     },
                 );
             }
-            Event::Approved { node, hash } => self.node(node).approved = Some(hash),
-            Event::PlacedByUser { node, day } => self.node(node).placed = Some(day),
             Event::Gone { task } => {
                 self.tasks.remove(&task);
             }
+            Event::PartFailed {
+                chat,
+                from,
+                to,
+                day,
+            } => self.part_failed(chat, (from, to), day),
+            Event::PartSkipped { chat, from, to } => {
+                self.failed.remove(&chat);
+                let parts = self.skipped.entry(chat).or_default();
+                parts.push(SkippedPart { from, to });
+            }
+            Event::Cause { task, cause, node } => {
+                self.causes.insert(task, Blame { cause, node });
+            }
             Event::PendingAdded { .. } | Event::PendingLeft { .. } => {}
+            of_node @ (Event::ScoreSet { .. }
+            | Event::Score { .. }
+            | Event::Bench { .. }
+            | Event::Strike { .. }
+            | Event::Source { .. }
+            | Event::NotWorking { .. }
+            | Event::Approved { .. }
+            | Event::PlacedByUser { .. }) => self.add_to_node(of_node),
         }
+    }
+
+    /// The events about one memory or candidate.
+    fn add_to_node(&mut self, event: Event) {
+        match event {
+            Event::ScoreSet { node, value, .. } => {
+                self.node(node).score = Some(value.min(MAX_SCORE));
+            }
+            Event::Score { node, delta, .. } => self.move_score(&node, delta),
+            Event::Bench {
+                node,
+                state,
+                since,
+                from,
+                until,
+            } => {
+                self.node(node).bench = (state != BenchState::None).then_some(Bench {
+                    state,
+                    since,
+                    from,
+                    until,
+                });
+            }
+            Event::Strike { node, task, day } => self.node(node).strikes.push(Strike { task, day }),
+            Event::Source {
+                node,
+                chat,
+                task,
+                message,
+                day,
+                origin,
+            } => self.node(node).sources.push(Source {
+                chat,
+                task,
+                message,
+                day,
+                origin,
+            }),
+            Event::NotWorking { node, task } => {
+                self.node(node).not_working.insert(task);
+            }
+            Event::Approved { node, hash } => self.node(node).approved = Some(hash),
+            Event::PlacedByUser { node, day } => self.node(node).placed = Some(day),
+            _ => {}
+        }
+    }
+
+    /// The nights of one part are counted; another one begins anew.
+    fn part_failed(&mut self, chat: ChatId, (from, to): (u64, Option<u64>), day: Date) {
+        let part = self.failed.entry(chat).or_insert_with(|| FailedPart {
+            from,
+            to,
+            nights: Days::default(),
+        });
+        if !part.is_same(from, to) {
+            (part.from, part.nights) = (from, Days::default());
+        }
+        part.to = to;
+        part.nights.0.insert(day);
     }
 
     fn move_score(&mut self, node: &NodeId, delta: i64) {

@@ -12,6 +12,7 @@ use svapna_store::git::run::Cancel;
 use svapna_store::{Owner, Project, ProjectId};
 
 use super::serve::{Call, Refusal};
+use crate::conn::Shared;
 
 /// How long one write may look up its references, all projects together (WR3).
 pub(super) const GATHER_LIMIT: Duration = Duration::from_secs(30);
@@ -27,10 +28,19 @@ pub(super) fn checkout_of(call: &Call, project: &ProjectId, deadline: Instant) -
 
 /// As [`checkout_of`], for a record that needn't be a git project's (CC6).
 pub(super) fn folder_of(call: &Call, record: Project, deadline: Instant) -> Option<Checkout> {
-    let resolver = Arc::clone(&call.shared.resolver);
-    let cancel: Arc<dyn Cancel + Send + Sync> = call.given_up.clone();
+    let given_up: Arc<dyn Cancel + Send + Sync> = call.given_up.clone();
+    folder_by(&call.shared, record, deadline, &given_up)
+}
+
+/// As [`folder_of`], without a call.
+pub(super) fn folder_by(
+    shared: &Shared,
+    record: Project,
+    deadline: Instant,
+    given_up: &Arc<dyn Cancel + Send + Sync>,
+) -> Option<Checkout> {
+    let (resolver, cancel) = (Arc::clone(&shared.resolver), Arc::clone(given_up));
     let (done, found) = channel();
-    let given_up = Arc::clone(&cancel);
     thread::spawn(move || {
         let folder = Path::new(&record.last_known_path);
         let found = if folder.is_dir() {

@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use svapna_store::ProjectId;
 use svapna_store::git::run::Cancel;
 
-use crate::check::{RefResult, RefResults, Unchecked, is_sound};
+use crate::check::{RefResult, RefResults, Unchecked, is_path, is_sound};
 use crate::ids::CommitId;
 use crate::node::{CodeRef, NodeFile};
 use crate::resolve::git::{Look, Place};
@@ -142,6 +142,33 @@ impl Resolver {
     pub fn head(&self, checkout: &Checkout) -> Result<Head, NoHead> {
         self.until(Instant::now() + HEAD_READ, &Never)
             .head(checkout)
+    }
+
+    /// Whether the default branch has a file or folder at `path`; not when that can't be told (ST2, V2.5 D4 OUT6).
+    #[must_use]
+    pub fn is_on_default_branch(
+        &self,
+        checkout: &Checkout,
+        path: &str,
+        cancel: &dyn Cancel,
+    ) -> bool {
+        let deadline = Instant::now() + HEAD_READ;
+        let found = checkout.folder().and_then(|folder| {
+            if !is_path(path) {
+                return Err(Unchecked::Invalid);
+            }
+            let (git, path) = (Arc::clone(&self.git), path.to_owned());
+            on_a_thread(deadline, cancel, move |cancel| {
+                Look::new(&*git, &folder, deadline, cancel)?.is_on_default(&path)
+            })?
+        });
+        found.unwrap_or_else(|cause| {
+            tracing::info!(
+                cause = cause.as_str(),
+                "a path couldn't be looked up on the default branch"
+            );
+            false
+        })
     }
 
     /// How a project's refs stand, one state for each in order, with no search for a symbol (ST4). `commit` is the memory commit they came from.

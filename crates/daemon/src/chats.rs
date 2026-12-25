@@ -2035,6 +2035,19 @@ fn remembered_in(
     })
 }
 
+/// Every `/remember` of a chat, in order. Blocking.
+/// # Errors
+/// The chat can't be read.
+pub fn all_remembered(store: &Store, chat: &ChatId) -> Result<Vec<Remembered>, StoreError> {
+    let project = store.chat_meta(chat)?.project_id;
+    let mut said = Vec::new();
+    store.scan_messages(chat, |record| {
+        said.extend(remembered_in(chat, &project, &record));
+        ControlFlow::Continue(())
+    })?;
+    Ok(said)
+}
+
 /// Releases a chat's claim when dropped, a panic included.
 struct Release {
     hub: Arc<ChatHub>,

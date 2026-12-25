@@ -3,15 +3,18 @@
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use svapna_daemon_lib::provider::{GeminiOptions, MemoryKeyStore};
+use svapna_daemon_lib::provider::{
+    GeminiOptions, KeyEntry, KeyStore, KeyStoreError, MemoryKeyStore,
+};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_daemon_lib::{DreamChoice, DreamSeams, MemorySeams, ResumeGate, StepsMaker};
 use svapna_dream::DreamState;
 use svapna_memory::{CommitId, MemoryRepo};
+use svapna_protocol::Secret;
 use svapna_store::layout::meter_dir;
 use svapna_winsys::power::PowerNotice;
 use tokio::sync::Semaphore;
@@ -69,6 +72,12 @@ pub struct How {
     pub resume: Option<ResumeGate>,
     /// Whether to wait until the dream's thread listens.
     pub waits: bool,
+    /// Whether the steps are svapna's own in place of the script's.
+    pub real_steps: bool,
+    /// The key the user stores; a new one when none is given.
+    pub key: Option<String>,
+    /// Whether the keychain gives an error while a dream runs.
+    pub locked: Arc<AtomicBool>,
 }
 
 impl Default for How {
@@ -78,6 +87,9 @@ impl Default for How {
             switched_on: Some(true),
             resume: None,
             waits: true,
+            real_steps: false,
+            key: None,
+            locked: Arc::default(),
         }
     }
 }
@@ -100,6 +112,29 @@ pub fn again() -> How {
     How {
         config: None,
         ..How::default()
+    }
+}
+
+/// A keychain the test can lock.
+struct Keys {
+    inner: MemoryKeyStore,
+    locked: Arc<AtomicBool>,
+}
+
+impl KeyStore for Keys {
+    fn get(&self, entry: &KeyEntry) -> Result<Option<Secret>, KeyStoreError> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(KeyStoreError::Unavailable);
+        }
+        self.inner.get(entry)
+    }
+
+    fn set(&self, entry: &KeyEntry, key: &Secret) -> Result<(), KeyStoreError> {
+        self.inner.set(entry, key)
+    }
+
+    fn delete(&self, entry: &KeyEntry) -> Result<(), KeyStoreError> {
+        self.inner.delete(entry)
     }
 }
 
@@ -169,7 +204,7 @@ impl Off {
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
             pc: Some(Arc::new(self.pc.clone())),
-            steps: Some(steps),
+            steps: (!how.real_steps).then_some(steps),
             exit: Some(Arc::new(move || {
                 exits.fetch_add(1, Ordering::SeqCst);
                 let since = Instant::now();
@@ -189,7 +224,10 @@ impl Off {
         TestDaemon::start_with_dreams(
             &self.home.lab.home,
             TestParts {
-                keys: Arc::new(self.keys.clone()),
+                keys: Arc::new(Keys {
+                    inner: self.keys.clone(),
+                    locked: Arc::clone(&how.locked),
+                }),
                 transport: Arc::new(self.tf.clone()),
                 clock: Arc::new(self.fc.clone()),
                 jitter: Arc::new(NoJitter),
@@ -222,7 +260,7 @@ impl Off {
 
     async fn with(self, daemon: TestDaemon, exits: Arc<AtomicUsize>, how: &How) -> Dd {
         let mut a = C::new(&self.home.lab.home).await;
-        let key = canary_key();
+        let key = how.key.clone().unwrap_or_else(canary_key);
         let set = json!({ "provider": "gemini", "key": key });
         let r = a.call("provider.setKey", set).await;
         assert_eq!(r["result"], json!({}), "{r}");

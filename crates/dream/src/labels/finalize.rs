@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 use svapna_memory::Date;
-use svapna_store::{ChatId, Clock, ProjectId};
+use svapna_store::{ChatId, Clock, ProjectId, rfc3339_utc};
 
 use super::facts::{ChatFacts, End, Facts, Reading, TaskFacts, UserMessage};
 use super::label::{Outcome, label, without_reward};
@@ -53,6 +53,8 @@ pub struct Heard {
     pub words: Vec<Words>,
     /// The parts nobody could read, of this night and earlier ones.
     pub skipped: Vec<Skipped>,
+    /// The chats whose files couldn't be read and that nobody will read any more, of this night and earlier ones (D4 RD6).
+    pub given_up: BTreeSet<ChatId>,
 }
 
 /// A label as it stands.
@@ -73,6 +75,45 @@ pub fn finalize(
     heard: &Heard,
     clock: &dyn Clock,
 ) -> Vec<Change> {
+    let work = worked_out(state, facts, evidence, heard, clock);
+    work.report();
+    work.events.into_iter().map(Change::of).collect()
+}
+
+/// The ledger as it will stand once this night's labels are in it, for steps before the commit.
+pub(crate) fn after_tonight(
+    state: &LedgerState,
+    facts: &Facts,
+    evidence: &Evidence,
+    heard: &Heard,
+    clock: &dyn Clock,
+) -> LedgerState {
+    let work = worked_out(state, facts, evidence, heard, clock);
+    let at = rfc3339_utc(facts.read_at);
+    let mut after = state.clone();
+    for event in work.events {
+        after.add(event, &at);
+    }
+    after
+}
+
+/// The days on which each project was worked on, with those that this night's facts add (W3).
+#[must_use]
+pub fn active_days(
+    state: &LedgerState,
+    facts: &Facts,
+    clock: &dyn Clock,
+) -> BTreeMap<ProjectId, Days> {
+    Standing::new(state, facts, clock).days
+}
+
+fn worked_out<'a>(
+    state: &'a LedgerState,
+    facts: &'a Facts,
+    evidence: &'a Evidence,
+    heard: &'a Heard,
+    clock: &'a dyn Clock,
+) -> Work<'a> {
     let mut events = Vec::new();
     let standing = Standing::with(state, facts, clock, &mut events);
     let mut work = Work {
@@ -87,8 +128,7 @@ pub fn finalize(
     work.forget();
     work.correct();
     work.settle();
-    work.report();
-    work.events.into_iter().map(Change::of).collect()
+    work
 }
 
 /// The task's label as it stands; none for a task nobody knows (W6).
@@ -124,11 +164,11 @@ pub fn provisional(
 
 impl Facts {
     /// An ended task and its chat.
-    fn find(&self, task: &str) -> Option<(&ChatFacts, &TaskFacts)> {
+    pub(crate) fn find(&self, task: &str) -> Option<(&ChatFacts, &TaskFacts)> {
         self.tasks().find(|(_, facts)| facts.task == task)
     }
 
-    pub(super) fn tasks(&self) -> impl Iterator<Item = (&ChatFacts, &TaskFacts)> {
+    pub(crate) fn tasks(&self) -> impl Iterator<Item = (&ChatFacts, &TaskFacts)> {
         self.chats.iter().flat_map(|chat| {
             let tasks = chat.tasks.iter().flatten();
             tasks.map(move |task| (chat, task))
@@ -360,13 +400,14 @@ impl Work<'_> {
         let closes = end_of(self.clock, &day).filter(|closes| *closes <= now)?;
         let waited = has_waited(self.clock, &day, now);
         let unheard = match &chat.messages {
-            _ if chat.deleted => true,
+            _ if chat.deleted || self.heard.given_up.contains(&chat.chat) => true,
             Reading::Read(_) if self.is_heard(chat, closes) => false,
             Reading::NotRead | Reading::Unreadable if waited => true,
             _ => return None,
         };
         let others_heard = self
             .others(chat, seen)
+            .filter(|other| !self.heard.given_up.contains(&other.chat))
             .all(|other| other.whole() && self.is_heard(other, closes));
         if !others_heard && !waited {
             return None;

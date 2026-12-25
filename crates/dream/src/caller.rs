@@ -144,6 +144,17 @@ pub struct Ask<'a> {
     pub thinking: Option<&'a str>,
     /// The most tokens the answer may take, thinking included (B3).
     pub output_limit: u32,
+    /// The JSON schema the answer must follow (D4 CA1).
+    pub schema: Option<&'static str>,
+}
+
+impl Ask<'_> {
+    /// What is set aside beside the counted input: the whole answer, and the schema, which is paid for but not counted (B3, D4 CA1).
+    fn beside_input(&self) -> u64 {
+        let schema = self.schema.map_or(0, |schema| schema.len().div_ceil(2));
+        let schema = u64::try_from(schema).unwrap_or(u64::MAX);
+        schema.saturating_add(self.output_limit.into())
+    }
 }
 
 /// Which models a run asks (C1).
@@ -284,6 +295,12 @@ impl<'a> Caller<'a> {
         Ok(self.over.is_none() && room == Room::Yes)
     }
 
+    /// What a night with nothing used yet has for a phase.
+    #[must_use]
+    pub const fn share(&self, phase: Phase) -> u64 {
+        Budget::new(self.cap, 0, 0).left(phase)
+    }
+
     /// Ends the night's model steps because what is left is too little (B7).
     /// # Errors
     /// `Unavailable` or `Io`.
@@ -291,6 +308,12 @@ impl<'a> Caller<'a> {
         self.tonight()?;
         self.budget_ended();
         Ok(())
+    }
+
+    /// The run it asks for.
+    #[must_use]
+    pub const fn run(&self) -> &Run {
+        self.run
     }
 
     /// Asks one question, unless its answer is stored; `keep` says what to store of an answer, or that it can't be used.
@@ -310,7 +333,7 @@ impl<'a> Caller<'a> {
                 Ok(model) => model,
                 Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
             };
-            if let Some(stop) = self.no_room(ask.phase, u64::from(ask.output_limit) + 1)? {
+            if let Some(stop) = self.no_room(ask.phase, ask.beside_input().saturating_add(1))? {
                 return Ok(Asked::Stop(stop));
             }
             let refused = no_flex.as_ref() == Some(&model);
@@ -328,7 +351,7 @@ impl<'a> Caller<'a> {
                         Ok(_) => continue,
                         Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
                     }
-                    let tokens = input.saturating_add(ask.output_limit.into());
+                    let tokens = input.saturating_add(ask.beside_input());
                     if let Some(stop) = self.no_room(ask.phase, tokens)? {
                         return Ok(Asked::Stop(stop));
                     }
@@ -709,6 +732,7 @@ fn request(ask: &Ask<'_>, model: &str, tier: Tier) -> CallRequest {
             max_output_tokens: Some(ask.output_limit),
             first_byte: (tier == Tier::Flex).then_some(FLEX_FIRST_BYTE),
             counted_input: None,
+            answer_schema: ask.schema,
         },
     }
 }

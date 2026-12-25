@@ -33,7 +33,7 @@ D2 is a module of `svapna-dream`. It has no caller in shipped code: D6 calls it 
   2. the task's own chat, if it still exists, is read up to its last user message sent before the window closed, this same run's reading included. If its file can't be read, W5 applies after 14 more days;
   3. every other chat of the project is read that far too (S8), or 14 more calendar days have ended since the window closed. Onboarding chats don't count;
   4. this run made the git look (GE) for this task after the window closed, whether or not it could see anything. For a task outside GE1 this holds at once.
-- **W5 Unread words.** An unread "that's wrong" must not turn into a reward. So `passedFirst`, `passedAfterRetry` and `reviewedClean` become `noSignal` when the task's chat was deleted before the label was final, or when a message inside the task or its window lies in a part that D4 skipped (D4 RD6, its event `partSkipped`). The other labels stay.
+- **W5 Unread words.** An unread "that's wrong" must not turn into a reward. So `passedFirst`, `passedAfterRetry` and `reviewedClean` become `noSignal` when the task's chat was deleted before the label was final, or when a message inside the task or its window lies in a part that D4 skipped (D4 RD6, its event `partSkipped`). A chat given up on as a whole counts as unread for its own tasks, and no longer holds the labels of other chats' tasks (Paril, 25 Dec 2026, three nights and then skipped). The other labels stay.
 - **W6** A final label never changes. Anything found later is ignored. Until then the label is worked out from the records each time it is asked for, and is called provisional.
 
 ## Labels (LA)
