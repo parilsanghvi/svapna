@@ -95,6 +95,7 @@
       ],
       "checkout": "<base>\\repo",
       "created": [],
+      "headCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
       "paths": [
         "a.txt"
       ],
@@ -109,6 +110,7 @@
       "hashes": {
         "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6"
       },
+      "headCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
       "paths": [
         "a.txt"
       ],

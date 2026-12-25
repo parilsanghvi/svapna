@@ -102,6 +102,7 @@
       "created": [
         "hooks"
       ],
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "hooks/x"
@@ -118,6 +119,7 @@
         "a.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
         "hooks/x": "587be6b4c3f93f93c489c0111bba5596147a26cb"
       },
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "hooks/x"
