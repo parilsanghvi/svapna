@@ -140,13 +140,7 @@ impl Refusal {
 }
 
 fn invalid_params(reason: InvalidParamsReason) -> ErrorObject {
-    let data = InvalidParamsData {
-        reason,
-        ask_id: None,
-        last_seq: None,
-        message: None,
-        field: None,
-    };
+    let data = InvalidParamsData::of(reason);
     ErrorObject::with_data(
         ErrorCode::InvalidParams,
         serde_json::to_value(data).unwrap_or(Value::Null),

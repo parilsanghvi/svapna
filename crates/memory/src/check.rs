@@ -171,6 +171,12 @@ impl RedactionValues {
         self.0.iter().map(|(name, value)| (&**name, &**value))
     }
 
+    /// The names of the values that `text` holds, each once; `private key` for the start of one (SE).
+    #[must_use]
+    pub fn names_in(&self, text: &str) -> Vec<&str> {
+        Secrets::new(self).names_in(text)
+    }
+
     /// Whether `title` may be shown outside its own memory: one clean line within its limit that holds none of these values (M4 OC1).
     #[must_use]
     pub fn allow_title(&self, title: &str) -> bool {

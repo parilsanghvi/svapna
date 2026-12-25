@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use svapna_agent::gate::ReviewServices;
 use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
@@ -22,15 +22,17 @@ use svapna_agent::{
     continued_record, gate, new_message_id, new_task_id, onboarding_prompt, records,
     repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
 };
+use svapna_dream::{Records, Remembered};
+use svapna_memory::NodeId;
 use svapna_protocol::{
     AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
     ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
     ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
-    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsReason, JsonRpcVersion,
-    Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause, ReviewAnswer,
-    ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsData, InvalidParamsReason,
+    JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
+    ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
     RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName,
     StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason,
     TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
@@ -1909,6 +1911,53 @@ fn append_records(
     Ok(())
 }
 
+/// Stores a `/remember` in its chat, on the disk itself before it returns, sends it out, and gives the chat's latest task (V2.5 D9 M1). Blocking.
+/// # Errors
+/// As for [`Store::append_message`]; then the chat hasn't got it.
+pub fn store_remembered(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    item: &NodeId,
+    spans: &[UserMessageSpan],
+) -> Result<(Appended, Option<String>), StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let task = store.last_task_mark(chat)?.map(|(task, _)| task);
+    let event = ChatEvent::Remembered {
+        item_id: item.to_string(),
+        spans: spans.to_vec(),
+    };
+    let task_field = task
+        .iter()
+        .map(|task| (records::REMEMBERED_TASK_FIELD.to_owned(), json!(task)));
+    let body = records::record_body(&event, task_field.collect());
+    let stored = store.append_message_flushed(chat, &body)?;
+    hub.publish_event(chat, &stored, &event);
+    Ok((stored, task))
+}
+
+/// The `/remember` a record holds; `None` for one svapna didn't write.
+fn remembered_in(
+    chat: &ChatId,
+    project: &ProjectId,
+    record: &Map<String, Value>,
+) -> Option<Remembered> {
+    let Some(ChatEvent::Remembered { item_id, spans }) = records::event_of_record(record) else {
+        return None;
+    };
+    let task = record.get(records::REMEMBERED_TASK_FIELD);
+    Some(Remembered {
+        chat: chat.clone(),
+        project: project.clone(),
+        seq: records::seq_of_record(record)?,
+        at: records::stored_at_of_record(record)?,
+        task: task.and_then(Value::as_str).map(str::to_owned),
+        item: NodeId::parse(&item_id)?,
+        spans,
+    })
+}
+
 /// Releases a chat's claim when dropped, a panic included.
 struct Release {
     hub: Arc<ChatHub>,
@@ -1933,6 +1982,8 @@ pub enum ChatError {
     SeqAhead(u64),
     /// A store failure: -32010 or -32603.
     Store(StoreError),
+    /// -32602 with a reason and more of its data (V2.5 D9 M5).
+    Data(Box<InvalidParamsData>),
     /// -32602 with a reason and `data.message` (P2.5 C5, X5).
     Failed(InvalidParamsReason, String),
     /// -32602 `branchChanged`, with where the folder is now (catch-up M2).
@@ -1961,7 +2012,7 @@ pub async fn blocking<T: Send + 'static>(
 }
 
 /// The `chatId` of a request (H33, H40).
-fn chat_id_param(params: Option<&Value>) -> Result<ChatId, ChatError> {
+pub fn chat_id_param(params: Option<&Value>) -> Result<ChatId, ChatError> {
     let id = params
         .filter(|p| p.is_object())
         .and_then(|p| p.get("chatId"))
@@ -2758,6 +2809,10 @@ impl Turn {
     /// Reads what the task it opens starts with, and takes in what changed in the folder meanwhile (catch-up W1); a Stop or a time limit ends both waits (M3 PN4, catch-up W2).
     pub async fn prepare(mut self: Box<Self>, shared: &Arc<Shared>) -> Box<Self> {
         if let Some(project) = self.opens_in.take() {
+            tokio::select! {
+                () = shared.pending.compared() => {}
+                () = self.cancel.cancelled() => {}
+            }
             let budget = shared.config.context_budgets().root_profile;
             let lent = shared.memory.lend();
             let (memory, taken) = tokio::join!(
@@ -3676,14 +3731,18 @@ struct Repaired {
     gate_card: Option<String>,
 }
 
-/// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8): records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
+/// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8), and gives `found` its `/remember`s: records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
 fn repair_at_start(
     store: &Store,
     chat: &ChatId,
     settings: &RepairSettings,
     queue_resume: bool,
+    found: &mut Records,
 ) -> Result<Repaired, StoreError> {
     let meta = store.chat_meta(chat)?;
+    // O7 H6, H10: an onboarding chat is repaired by its own rule and never resumed.
+    let onboarding = meta.kind == ChatKind::Onboarding;
+    let mut said = Vec::new();
     let mut queue = read_queue_or_set_aside(store, chat);
     let ids = queue
         .as_ref()
@@ -3693,6 +3752,15 @@ fn repair_at_start(
     let mut reviews = ReviewBook::default();
     store.scan_messages(chat, |record| {
         reviews.apply(&record);
+        if !onboarding
+            && record.get("type").and_then(Value::as_str) == Some(records::REMEMBERED_TYPE)
+        {
+            if let Some(one) = remembered_in(chat, &meta.project_id, &record) {
+                said.push(one);
+            } else {
+                tracing::warn!(chat = %chat, "a remembered record can't be read");
+            }
+        }
         if !ids.is_empty()
             && let Some(id) = recorded_queue_id(&record, &ids)
         {
@@ -3701,8 +3769,8 @@ fn repair_at_start(
         tail.apply(&record);
         ControlFlow::Continue(())
     })?;
-    // O7 H6, H10: an onboarding chat is repaired by its own rule and never resumed.
-    let onboarding = meta.kind == ChatKind::Onboarding;
+    found.said.append(&mut said);
+    found.read.insert(chat.clone());
     let (repaired, state) = if onboarding {
         repair_onboarding(store, chat, &mut tail, settings)?
     } else {
@@ -3740,11 +3808,19 @@ fn repair_at_start(
     })
 }
 
-/// At daemon start, before the pipe accepts connections (R2, R3, M3, W7): repairs every chat, loads its queue, and queues the automatic resumes, so the first `daemon.hello`'s `runningTasks` already counts them. Blocking.
-pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -> Vec<ChatId> {
+/// At daemon start, before the pipe accepts connections (R2, R3, M3, W7): repairs every chat, loads its queue, and queues the automatic resumes, so the first `daemon.hello`'s `runningTasks` already counts them. Gives the resumes and every `/remember` it met (V2.5 D9 C1). Blocking.
+pub fn repair_all(
+    store: &Store,
+    hub: &ChatHub,
+    config: &svapna_store::Config,
+) -> (Vec<ChatId>, Records) {
+    let unread = Records {
+        unread: true,
+        ..Records::default()
+    };
     let queue = config.resume_after_restart();
     let Ok(prompt) = system_prompt() else {
-        return Vec::new();
+        return (Vec::new(), unread);
     };
     let settings = RepairSettings {
         model: config.wake_model().to_owned(),
@@ -3755,12 +3831,20 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
         Ok(ids) => ids,
         Err(e) => {
             tracing::warn!(error = %e, "the chats could not be listed for repair");
-            return Vec::new();
+            return (Vec::new(), unread);
         }
     };
     let mut resumes = Vec::new();
+    let mut found = Records::default();
     for chat in ids {
-        match repair_at_start(store, &chat, &settings, queue) {
+        let mut records = Records::default();
+        let repaired = repair_at_start(store, &chat, &settings, queue, &mut records);
+        if !store.is_being_deleted(&chat) {
+            found.unread |= records.read.is_empty();
+            found.said.append(&mut records.said);
+            found.read.append(&mut records.read);
+        }
+        match repaired {
             Ok(repaired) => {
                 hub.set_mode(&chat, repaired.mode);
                 hub.set_pending_review(&chat, repaired.review_card);
@@ -3777,7 +3861,7 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
         }
     }
     tracing::info!(resumes = resumes.len(), "start-up repair done");
-    resumes
+    (resumes, found)
 }
 
 /// Starts the queued resumes once the pipe listens (R3); a test may gate them (W6).
@@ -3785,6 +3869,8 @@ pub async fn start_resumes(shared: Arc<Shared>, resumes: Vec<ChatId>) {
     if let Some(gate) = &shared.services.resume_gate {
         gate.wait().await;
     }
+    // V2.5 D9 C1: a resume may open the next task.
+    shared.pending.compared().await;
     for chat in resumes {
         if let Err(e) = start_resume(&shared, &chat, true).await {
             tracing::info!(chat = %chat, error = ?e, "a queued resume did not start");

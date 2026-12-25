@@ -1445,6 +1445,19 @@ describe("T-CB-24: the handoff note [CM]", () => {
   });
 });
 
+describe("T-D9-45: a /remember [CM]", () => {
+  test("it is one line in the chat, and none of its words", () => {
+    const said = {
+      type: "remembered",
+      itemId: "w0000001",
+      spans: [{ text: "/remember Use pnpm, not npm.", origin: "typed" }],
+    } as ChatEvent;
+    expect(rowsOf([said])).toEqual([
+      { kind: "note", id: "s1", text: "Noted for the next task." },
+    ]);
+  });
+});
+
 // [C] against FR.
 
 async function chatWith(

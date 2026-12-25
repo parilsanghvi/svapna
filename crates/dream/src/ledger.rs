@@ -2,13 +2,14 @@
 
 use std::collections::HashSet;
 use std::io::{Read as _, Seek as _, SeekFrom};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 use svapna_store::{JsonlLine, RunId, Tail, parse_rfc3339};
 
-use crate::change::Event;
+use crate::change::{Event, Left};
 use crate::error::{DreamError, Reason};
 use crate::files::{Dir, Folders, LINE_CAP, object, versioned};
 use crate::state::LedgerState;
@@ -129,6 +130,27 @@ impl Ledger {
         Ok(())
     }
 
+    /// How many items left the waiting list after `since` because their source was gone (D9 C2).
+    pub(crate) fn sources_gone(
+        folders: &Folders<'_>,
+        since: Option<SystemTime>,
+    ) -> Result<usize, DreamError> {
+        let path = folders.path(&Dir::Dreams, LEDGER);
+        let mut gone = 0;
+        folders.lines(&Dir::Dreams, LEDGER, (0, 0), |line: JsonlLine| {
+            let (_, at, event) = read_line(line.record)
+                .ok_or_else(|| DreamError::damaged_at(&path, Some(line.number)))?;
+            let why = Left::SourceGone;
+            if matches!(event, Event::PendingLeft { why: found, .. } if found == why)
+                && parse_rfc3339(&at) > since
+            {
+                gone += 1;
+            }
+            Ok(())
+        })?;
+        Ok(gone)
+    }
+
     /// Whether the file has a line with this key; only once the keys are known.
     pub(crate) fn has(&self, key: &str) -> bool {
         self.keys
@@ -143,7 +165,7 @@ impl Ledger {
         events: &[(String, Event)],
         by: &str,
         at: &str,
-        now: std::time::SystemTime,
+        now: SystemTime,
     ) -> Result<(), DreamError> {
         let Some((last, _)) = events.last() else {
             return Ok(());

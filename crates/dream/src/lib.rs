@@ -13,6 +13,8 @@ mod items;
 mod labels;
 mod ledger;
 mod night;
+mod pending;
+mod prefs;
 mod recover;
 mod run;
 mod state;
@@ -31,12 +33,13 @@ pub use caller::{
     Ask, Asked, Caller, Models, Over, Parts, Pause, PauseCheck, Reply, Role, Standing, Stop,
 };
 pub use change::{
-    BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, MAX_SCORE, Origin,
+    BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
+    Origin,
 };
 pub use commit::{Committed, MemoryChanges, Night};
 pub use error::{DreamError, Reason};
 #[cfg(feature = "test-support")]
-pub use files::{AfterStep, BeforeFile, DrawRunId, Fault, FileOp, Seams, Step};
+pub use files::{AfterStep, BeforeFile, DrawItemId, DrawRunId, Fault, FileOp, Seams, Step};
 pub use folder::{EndReason, Trigger};
 pub use labels::{
     ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, HistoryGit, Looked, Outcome,
@@ -44,6 +47,10 @@ pub use labels::{
     closes_on, finalize, label, look, provisional,
 };
 pub use night::{Spent, night_of};
+pub use pending::{
+    Added, Hidden, ListError, Listed, MAX_ITEMS, MAX_TEXT, PendingList, Records, Refusal,
+    Remembered, Said, Saved,
+};
 pub use recover::{Recovery, Wait};
 pub use run::{Run, Trace};
 pub use state::{
@@ -54,9 +61,10 @@ pub use writer::{
     applied, approved_hash, build, kept, seen_in,
 };
 
-use desk::Shared;
+use desk::{Desk, Shared};
 use files::{Dir, Disk, Folders};
 use folder::{NOTE, NOTE_CAP};
+use ledger::Ledger;
 
 /// Whether dream state can be used (I).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,6 +105,20 @@ pub struct RunSummary {
     pub ended_at: String,
     /// How it ended.
     pub end: RunEnd,
+}
+
+/// Dream state as one call sees it, with every key of the ledger known.
+pub(crate) struct Current<'a> {
+    pub(crate) state: &'a State,
+    pub(crate) folders: &'a Folders<'a>,
+    ledger: &'a Ledger,
+}
+
+impl Current<'_> {
+    /// Whether the ledger has a line with this key.
+    pub(crate) fn knows(&self, key: &str) -> bool {
+        self.ledger.has(key)
+    }
 }
 
 /// The one handle on dream state. No caller may hold memory's lock, and none of memory's callbacks may call it (C2).
@@ -179,12 +201,52 @@ impl DreamState {
         self.shared.call("change", |desk| {
             desk.settled()?;
             let changes = f(&desk.held()?.state);
-            let at = desk.now();
-            let plan = desk.plan(changes, &at)?;
-            if plan.events.is_empty() && plan.files.is_empty() {
-                return Ok(());
-            }
-            desk.carry_out(plan, by.as_str(), &at, None)
+            desk.make(changes, by)
         })
+    }
+
+    /// As [`DreamState::change`], for an `f` that knows the ledger's keys, gives a value and may refuse; it runs under the state lock.
+    pub(crate) fn change_with<T, E: From<DreamError>>(
+        &self,
+        by: By,
+        f: impl FnOnce(&Current<'_>) -> Result<(Vec<Change>, T), E>,
+    ) -> Result<T, E> {
+        self.shared.call("change", |desk| {
+            desk.settled()?;
+            let (changes, value) = match desk.seen(f)? {
+                Ok(wanted) => wanted,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            desk.make(changes, by)?;
+            Ok(Ok(value))
+        })?
+    }
+
+    /// Shows `f` what is held, also while a run is in doubt, and changes nothing.
+    pub(crate) fn look<T>(&self, f: impl FnOnce(&Current<'_>) -> T) -> Result<T, DreamError> {
+        self.shared.call("look", |desk| desk.seen(f))
+    }
+}
+
+impl Desk<'_> {
+    fn seen<T>(&mut self, f: impl FnOnce(&Current<'_>) -> T) -> Result<T, DreamError> {
+        self.held()?;
+        let (folders, held) = (&self.folders, self.held.get_or_insert_default());
+        held.ledger.know_keys(folders)?;
+        Ok(f(&Current {
+            state: &held.state,
+            folders,
+            ledger: &held.ledger,
+        }))
+    }
+
+    /// Makes the changes, if they make any.
+    fn make(&mut self, changes: Vec<Change>, by: By) -> Result<(), DreamError> {
+        let at = self.now();
+        let plan = self.plan(changes, &at)?;
+        if plan.events.is_empty() && plan.files.is_empty() {
+            return Ok(());
+        }
+        self.carry_out(plan, by.as_str(), &at, None)
     }
 }

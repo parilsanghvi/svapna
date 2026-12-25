@@ -760,6 +760,12 @@ impl Store {
         }
     }
 
+    /// Whether a delete of the chat has begun; what is left of it doesn't count any more (S41).
+    #[must_use]
+    pub fn is_being_deleted(&self, id: &ChatId) -> bool {
+        deleted_path(self.root(), id).try_exists().unwrap_or(true)
+    }
+
     /// Writes the chat's `deleted.json` with the time now (S41).
     fn write_deleted(
         &self,
@@ -842,6 +848,17 @@ impl Store {
             .map(|stored| stored.seq)
     }
 
+    /// As [`Store::append_message`], with the record on the disk itself before it returns (V2.5 D9 M1).
+    /// # Errors
+    /// As for [`Store::append_message`]; then the record isn't in the chat.
+    pub fn append_message_flushed(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+    ) -> Result<Appended, StoreError> {
+        self.append_message_with(id, body, false, true, true)
+    }
+
     /// As [`Store::append_message_quiet`], for a start-up repair: the record is not activity, so the chat keeps its place in the sidebar (sidebar T2).
     /// # Errors
     /// As for [`Store::append_message`].
@@ -883,6 +900,17 @@ impl Store {
         quiet: bool,
         activity: bool,
     ) -> Result<Appended, StoreError> {
+        self.append_message_with(id, body, quiet, activity, false)
+    }
+
+    fn append_message_with(
+        &self,
+        id: &ChatId,
+        body: &Map<String, Value>,
+        quiet: bool,
+        activity: bool,
+        flushed: bool,
+    ) -> Result<Appended, StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let meta = self.ensure_loaded(&mut slot, id)?;
@@ -900,7 +928,8 @@ impl Store {
             stored_at: stored_at.as_deref(),
             body: &body,
         };
-        jsonl::append(&self.checked, &messages_path(self.root(), id), &line, now)?;
+        let file = messages_path(self.root(), id);
+        jsonl::append_with(&self.checked, &file, &line, now, flushed)?;
         meta.last_seq = seq;
         if meta.title.is_none() {
             meta.title = title_of(&body);

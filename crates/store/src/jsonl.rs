@@ -356,6 +356,17 @@ pub(crate) fn append(
     record: &impl serde::Serialize,
     now: SystemTime,
 ) -> Result<(), StoreError> {
+    append_with(checked, file, record, now, false)
+}
+
+/// As [`append`], with the line on the disk itself when `flushed`; a line that can't be flushed is taken back (V2.5 D9 M1).
+pub(crate) fn append_with(
+    checked: &Checked,
+    file: &Path,
+    record: &impl serde::Serialize,
+    now: SystemTime,
+    flushed: bool,
+) -> Result<(), StoreError> {
     let mut line =
         serde_json::to_vec(record).map_err(|e| StoreError::io(file, std::io::Error::other(e)))?;
     line.push(b'\n');
@@ -396,11 +407,16 @@ pub(crate) fn append(
             }
         }
     }
-    handle.seek(SeekFrom::End(0)).map_err(io_err)?;
+    let end = handle.seek(SeekFrom::End(0)).map_err(io_err)?;
     let mut out = Vec::with_capacity(prefix.len() + line.len());
     out.extend_from_slice(prefix);
     out.extend_from_slice(&line);
     handle.write_all(&out).map_err(io_err)?;
+    if flushed && let Err(e) = handle.sync_data() {
+        checked.forget(file);
+        handle.set_len(end).map_err(io_err)?;
+        return Err(io_err(e));
+    }
     let new_len = handle.stream_position().map_err(io_err)?;
     checked.set(file, Some(new_len));
     Ok(())

@@ -630,6 +630,27 @@ fn t_o1_66_project_config_latest_only() {
     assert_eq!(out.len(), 6);
 }
 
+/// T-D9-45 (V2.5 D9, P1.6 I2): `pending.changed` is kept once per project, and it drops no chat's events.
+#[test]
+fn t_d9_45_pending_changed_latest_only() {
+    let mut q = NotificationQueue::new(4);
+    for s in 1..=4 {
+        q.push(event("x", s));
+    }
+    for project in ["p", "p2", "p", "p"] {
+        q.push(note("pending.changed", json!({ "projectId": project })));
+    }
+    let out = drain(&mut q);
+    let told: Vec<&Value> = out
+        .iter()
+        .filter(|n| n.method == "pending.changed")
+        .filter_map(|n| n.params.as_ref())
+        .map(|p| &p["projectId"])
+        .collect();
+    assert_eq!(told, [&json!("p2"), &json!("p")]);
+    assert_eq!(out.len(), 6);
+}
+
 /// T-M4-39 (M4 WT5, P1.6 I2): `memory.status` is latest-only: fifty of them keep one, the newest, and no other note is dropped or moved.
 #[test]
 fn t_m4_39_memory_status_latest_only() {

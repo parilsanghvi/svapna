@@ -85,6 +85,8 @@ pub struct Shared {
     pub completion: Arc<svapna_judge::CompletionJudge>,
     /// Project memory (M4 UP2).
     pub memory: crate::memory::MemoryHub,
+    /// The waiting list and the preferences boxes (V2.5 D9).
+    pub pending: crate::pending::PendingHub,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -166,6 +168,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
         close_by: None,
         memory_calls: crate::memory::MemoryCalls::default(),
         opening: JoinSet::new(),
+        waiting: JoinSet::new(),
     };
     let reason = if *shutdown.borrow_and_update() {
         "daemon shutting down"
@@ -239,7 +242,12 @@ struct Connection {
     memory_calls: crate::memory::MemoryCalls,
     /// The sends whose new task waits for memory (M3 PN4).
     opening: JoinSet<Opening>,
+    /// The waiting list's methods running for this connection, which may wait for a dream (V2.5 D9).
+    waiting: JoinSet<Waiting>,
 }
+
+/// A method that ran beside the connection's loop: its request's id, its name and what came of it.
+type Waiting = (RequestId, &'static str, Result<Value, ChatError>);
 
 /// A send that waited: its request's id, its method and its turn.
 type Opening = (RequestId, &'static str, Box<Turn>);
@@ -263,6 +271,14 @@ impl Connection {
                 line = self.reader.next_line() => line,
                 Some(waited) = self.opening.join_next() => {
                     self.opened(waited).await;
+                    if self.write_failed {
+                        return "pipe error";
+                    }
+                    continue;
+                }
+                Some(Ok((id, name, outcome))) = self.waiting.join_next() => {
+                    self.drain_outbox().await;
+                    self.reply_chat(id, name, outcome).await;
                     if self.write_failed {
                         return "pipe error";
                     }
@@ -522,7 +538,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), then `memory.*`, answered later (M4 SV2); any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -533,6 +549,11 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            _ if let Some(name) = crate::pending::method_of(method) => {
+                let run = crate::pending::run(Arc::clone(&self.shared), name, params.cloned());
+                self.waiting.spawn(async move { (id, name, run.await) });
+                return;
+            }
             _ if crate::memory::start(
                 &self.shared,
                 &self.memory_calls,
@@ -761,11 +782,8 @@ impl Connection {
             Err(ChatError::Reason(reason)) => self.reply_invalid(id, m, reason).await,
             Err(ChatError::SeqAhead(last)) => {
                 let data = serde_json::to_value(InvalidParamsData {
-                    reason: InvalidParamsReason::SeqAhead,
-                    ask_id: None,
                     last_seq: Some(last),
-                    message: None,
-                    field: None,
+                    ..InvalidParamsData::of(InvalidParamsReason::SeqAhead)
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -775,13 +793,15 @@ impl Connection {
                 )
                 .await;
             }
+            Err(ChatError::Data(data)) => {
+                let data = serde_json::to_value(data).unwrap_or(Value::Null);
+                let error = ErrorObject::with_data(ErrorCode::InvalidParams, data);
+                self.reply(Some(id), m, Err(error)).await;
+            }
             Err(ChatError::Failed(reason, message)) => {
                 let data = serde_json::to_value(InvalidParamsData {
-                    reason,
-                    ask_id: None,
-                    last_seq: None,
                     message: Some(message),
-                    field: None,
+                    ..InvalidParamsData::of(reason)
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -806,11 +826,8 @@ impl Connection {
             }
             Err(ChatError::InvalidConfig(field)) => {
                 let data = serde_json::to_value(InvalidParamsData {
-                    reason: InvalidParamsReason::InvalidConfig,
-                    ask_id: None,
-                    last_seq: None,
-                    message: None,
                     field,
+                    ..InvalidParamsData::of(InvalidParamsReason::InvalidConfig)
                 })
                 .unwrap_or(Value::Null);
                 self.reply(
@@ -1030,11 +1047,8 @@ impl Connection {
     /// Answers -32602 `projectAskPending` with the ask's id (P1.4 M1).
     async fn reply_ask_pending(&mut self, id: RequestId, m: Option<&str>, ask: &Ask) {
         let data = InvalidParamsData {
-            reason: InvalidParamsReason::ProjectAskPending,
             ask_id: Some(ask.ask_id.clone()),
-            last_seq: None,
-            message: None,
-            field: None,
+            ..InvalidParamsData::of(InvalidParamsReason::ProjectAskPending)
         };
         let data = serde_json::to_value(data).unwrap_or(Value::Null);
         self.reply(
@@ -1144,14 +1158,7 @@ impl Connection {
         method: Option<&str>,
         reason: InvalidParamsReason,
     ) {
-        let data = serde_json::to_value(InvalidParamsData {
-            reason,
-            ask_id: None,
-            last_seq: None,
-            message: None,
-            field: None,
-        })
-        .unwrap_or(Value::Null);
+        let data = serde_json::to_value(InvalidParamsData::of(reason)).unwrap_or(Value::Null);
         self.reply(
             Some(id),
             method,

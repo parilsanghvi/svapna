@@ -98,6 +98,7 @@ pub struct Config {
     shell_max_timeout_seconds: u32,
     budgets: ContextBudgets,
     gemini_input_tpm: BTreeMap<String, u64>,
+    dreams_enabled: Option<bool>,
 }
 
 impl Default for Config {
@@ -110,6 +111,7 @@ impl Default for Config {
             shell_max_timeout_seconds: DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
             budgets: ContextBudgets::default(),
             gemini_input_tpm: BTreeMap::new(),
+            dreams_enabled: None,
         }
     }
 }
@@ -171,6 +173,12 @@ impl Config {
     #[must_use]
     pub fn gemini_input_tpm(&self) -> &BTreeMap<String, u64> {
         &self.gemini_input_tpm
+    }
+
+    /// `dreams.enabled`, `None` while the user hasn't answered (V2.5 D6 O1).
+    #[must_use]
+    pub fn dreams_enabled(&self) -> Option<bool> {
+        self.dreams_enabled
     }
 }
 
@@ -332,6 +340,15 @@ fn load_inner(path: &Path) -> LoadedConfig {
                 }
                 _ => warn(format!("providers.gemini.input_tpm.\"{model}\"")),
             }
+        }
+    }
+    // V2.5 D6 O1.
+    if let Some(dreams) = table(root, "dreams", &mut warn)
+        && let Some(item) = dreams.get("enabled")
+    {
+        config.dreams_enabled = item.as_bool();
+        if config.dreams_enabled.is_none() {
+            warn("dreams.enabled".to_owned());
         }
     }
     if config.shell_timeout_seconds > config.shell_max_timeout_seconds {

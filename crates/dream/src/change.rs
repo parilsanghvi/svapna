@@ -107,6 +107,32 @@ impl CorrectedBy {
     }
 }
 
+/// Why an item left the waiting list (D9 E4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Left {
+    /// The user dropped it.
+    Dropped,
+    /// Its line left the preferences box.
+    LineGone,
+    /// Nothing it came from is there any more.
+    SourceGone,
+    /// It is a memory now.
+    Promoted,
+    /// A live memory took it in.
+    Merged,
+    /// The debate rejected it.
+    DebateRejected,
+    /// The user rejected it.
+    UserRejected,
+    /// The user undid it.
+    Undone,
+    /// It was dropped at promotion.
+    NotPromoted,
+    /// It had its time.
+    Expired,
+}
+
 /// One thing that happened; ids, dates, numbers and fixed words only (F7, L3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
@@ -285,6 +311,26 @@ pub enum Event {
         /// The task's id.
         task: String,
     },
+    /// The user asked svapna to remember something (D9 E4).
+    PendingAdded {
+        /// The item's id.
+        #[serde(with = "text")]
+        item: NodeId,
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+    },
+    /// An item left the waiting list, for good (D9 E4).
+    PendingLeft {
+        /// The item's id.
+        #[serde(with = "text")]
+        item: NodeId,
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// Why.
+        why: Left,
+    },
 }
 
 impl Event {
@@ -306,6 +352,8 @@ impl Event {
             Self::Approved { .. } => "approved",
             Self::PlacedByUser { .. } => "placedByUser",
             Self::Gone { .. } => "gone",
+            Self::PendingAdded { .. } => "pendingAdded",
+            Self::PendingLeft { .. } => "pendingLeft",
         }
     }
 
@@ -319,6 +367,8 @@ impl Event {
             Self::Label { task, .. } => Some(format!("label:{task}")),
             Self::Gone { task } => Some(format!("gone:{task}")),
             Self::Approved { node, .. } => Some(format!("approved:{node}")),
+            Self::PendingAdded { item, .. } => Some(added_key(item)),
+            Self::PendingLeft { item, .. } => Some(left_key(item)),
             _ => None,
         }
     }
@@ -379,6 +429,16 @@ impl Event {
             _ => None,
         }
     }
+}
+
+/// The key of the line that says `item` came onto the waiting list.
+pub(crate) fn added_key(item: &NodeId) -> String {
+    format!("pendingAdded:{item}")
+}
+
+/// The key of the line that says `item` left the waiting list.
+pub(crate) fn left_key(item: &NodeId) -> String {
+    format!("pendingLeft:{item}")
 }
 
 /// 1 to 200 bytes of letters, digits, `-`, `_`, `.` and `:` (L2).

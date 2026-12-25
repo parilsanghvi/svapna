@@ -11,6 +11,10 @@ pub const TEXT_FIELD: &str = "text";
 pub const MODEL_COPY_FIELD: &str = "modelCopy";
 /// The stored-only field of a `userMessage` record (P1.2 R7).
 pub const AUTHOR_FIELD: &str = "author";
+/// The `type` of a `/remember`'s record; nothing that builds a context may read one (V2.5 D9 M1).
+pub const REMEMBERED_TYPE: &str = "remembered";
+/// The stored-only field of a `remembered` record: the chat's latest task then (V2.5 D9 W5).
+pub const REMEMBERED_TASK_FIELD: &str = "taskId";
 
 /// The stored-only fields of a record type (G1, H13).
 #[must_use]
@@ -36,6 +40,7 @@ pub fn stored_only_fields(record_type: &str) -> &'static [&'static str] {
         "taskFinished" | "taskDiscarded" => &[crate::task::MIRROR_FIELD],
         "reviewCard" => &[crate::workspace::review::RISKY_PATHS_FIELD],
         "harnessNote" => &crate::workspace::NOTE_FIELDS,
+        REMEMBERED_TYPE => &[REMEMBERED_TASK_FIELD],
         _ => &[],
     }
 }

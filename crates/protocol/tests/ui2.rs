@@ -42,7 +42,7 @@ fn binding(name: &str) -> String {
 /// U2-82: one step for the whole package, on main's 11.
 #[test]
 fn u82_one_step() {
-    assert_eq!(PROTOCOL_VERSION, 17);
+    assert_eq!(PROTOCOL_VERSION, 18);
 }
 
 /// U2-83 (GC4, FL1, TL1): the changed events load without the new fields, and hold no key for one that is missing.

@@ -25,6 +25,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use svapna_agent::memory::{LentReader, ReadHook};
+use svapna_dream::DreamState;
 #[cfg(feature = "test-support")]
 use svapna_memory::CheckoutGit;
 use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, Resolver};
@@ -79,6 +80,9 @@ pub struct MemorySeams {
     /// The repo's own hooks.
     #[cfg(feature = "test-support")]
     pub repo: svapna_memory::Seams,
+    /// Dream state's own hooks.
+    #[cfg(feature = "test-support")]
+    pub dreams: svapna_dream::Seams,
 }
 
 impl MemorySeams {
@@ -188,6 +192,18 @@ impl MemoryHub {
             held: Box::new(memory),
             before_read: locked(&self.before_read).clone(),
         })
+    }
+
+    /// Dream state on this memory, and what keeps memory open until it is dropped; `None` once the daemon is stopping.
+    pub fn dreams(&self, store: &Store) -> Option<(DreamState, Box<dyn Send + Sync>)> {
+        let memory = self.memory()?;
+        let (home, clock) = (store.root().to_owned(), Arc::new(SystemClock));
+        let repo = Arc::clone(&memory.repo);
+        #[cfg(feature = "test-support")]
+        let dreams = DreamState::open_with(home, clock, repo, self.seams.dreams.clone());
+        #[cfg(not(feature = "test-support"))]
+        let dreams = DreamState::open(home, clock, repo);
+        Some((dreams, Box::new(memory)))
     }
 
     fn has_started(&self) -> bool {

@@ -189,6 +189,7 @@ impl Seam {
                 assert!(steps.hear(line).is_none(), "a step can't fail");
             })),
             run_id: None,
+            item_id: None,
         }
     }
 

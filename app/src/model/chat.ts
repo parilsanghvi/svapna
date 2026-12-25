@@ -355,6 +355,9 @@ const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
   "folderBranch",
 ]);
 
+// V2.5 D9 M1: a /remember is a line in the chat, not a message.
+const REMEMBERED_LINE = "Noted for the next task.";
+
 // O3 E6: the notes that start a run, or that follow one that has ended.
 const NOTE_RUNS: Record<string, "starts" | "ended"> = {
   gateRetry: "starts",
@@ -576,6 +579,8 @@ function applyBody(
         : event.text;
       return push(v, id, { kind: "note", id, text });
     }
+    case "remembered":
+      return push(v, id, { kind: "note", id, text: REMEMBERED_LINE });
     case "resumed":
       return push(v, id, {
         kind: "note",

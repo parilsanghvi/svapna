@@ -155,7 +155,10 @@ impl NodeId {
         }
     }
 
-    pub(crate) fn random(in_use: impl Fn(&Self) -> bool) -> io::Result<Self> {
+    /// As [`NodeId::draw`], from the system's random source.
+    /// # Errors
+    /// The random source's failure.
+    pub fn random(in_use: impl Fn(&Self) -> bool) -> io::Result<Self> {
         Self::draw(in_use, || {
             let mut bytes = [0; 5];
             getrandom::fill(&mut bytes)

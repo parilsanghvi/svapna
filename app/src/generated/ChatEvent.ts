@@ -311,7 +311,15 @@ callId: string,
 /**
  * The folder git would be initialised in.
  */
-folder: string, } | { "type": "modeChanged", 
+folder: string, } | { "type": "remembered", 
+/**
+ * The item it is on the project's waiting list as.
+ */
+itemId: string, 
+/**
+ * The words exactly as sent, `/remember` included.
+ */
+spans: Array<UserMessageSpan>, } | { "type": "modeChanged", 
 /**
  * The new mode.
  */

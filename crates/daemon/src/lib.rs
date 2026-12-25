@@ -7,6 +7,7 @@ pub mod log;
 mod memory;
 mod onboarding;
 mod outbox;
+mod pending;
 mod project_config;
 mod rules;
 mod token;
@@ -403,6 +404,7 @@ fn make_shared(
         Arc::clone(&services.clock),
         services.memory.clone(),
     );
+    let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -425,6 +427,7 @@ fn make_shared(
         onboarding: onboarding::OnboardingHub::default(),
         completion: Arc::new(completion),
         memory,
+        pending,
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -439,9 +442,9 @@ fn make_shared(
 async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared>) -> ExitCode {
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
-    let resumes = tokio::task::spawn_blocking(move || {
+    let (resumes, remembered) = tokio::task::spawn_blocking(move || {
         // O7 H10: before a cut-off clone is marked failed, so its onboarding chat still counts as never started.
-        let resumes = chats::repair_all(
+        let (resumes, remembered) = chats::repair_all(
             &repair_shared.store,
             &repair_shared.chats,
             &repair_shared.config,
@@ -461,10 +464,17 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
             &repair_shared.store,
             &repair_shared.chats,
         );
-        resumes
+        (resumes, Some(remembered))
     })
     .await
     .unwrap_or_default();
+    // V2.5 D9 C1: beside the pipe, since settling an old dream may take long; tasks wait for its first step alone.
+    let check_shared = Arc::clone(&shared);
+    let remembered = remembered.unwrap_or_else(|| svapna_dream::Records {
+        unread: true,
+        ..svapna_dream::Records::default()
+    });
+    tokio::task::spawn_blocking(move || check_shared.pending.check(remembered));
     // P2.3 B3: the shell is found once when the daemon starts.
     let shell_shared = Arc::clone(&shared);
     tokio::task::spawn_blocking(move || {
@@ -526,6 +536,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
     // L3, K5: once the pipe name is gone another daemon may start, so the token goes first or this would delete that daemon's.
     token::remove(home);
     drop(listener);
+    shared.pending.close();
     let _ = tokio::join!(
         tokio::time::timeout(CLOSE_WAIT, async {
             while connections.join_next().await.is_some() {}

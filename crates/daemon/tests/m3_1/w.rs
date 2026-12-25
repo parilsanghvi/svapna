@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use svapna_agent::auto::AutoSeams;
 use svapna_agent::cancel::CancelToken;
 use svapna_agent::memory::{LentReader, MemoryRead, OpenedMemory, ReadHook, open_task};
-use svapna_daemon_lib::provider::{GeminiOptions, MemoryKeyStore, TokioClock};
+use svapna_daemon_lib::provider::{GeminiOptions, KeyStore, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_daemon_lib::{AutoSetup, MemorySeams, ResumeGate};
 use svapna_memory::{
@@ -47,7 +47,7 @@ struct StepState {
 pub struct Steps(Arc<(Mutex<StepState>, Condvar)>);
 
 impl Steps {
-    fn pass(&self, name: &str) {
+    pub fn pass(&self, name: &str) {
         let (state, moved) = &*self.0;
         let mut state = state.lock().expect("steps");
         state.log.push(name.to_owned());
@@ -70,7 +70,20 @@ impl Steps {
     }
 
     pub fn release(&self) {
-        self.0.0.lock().expect("steps").held.clear();
+        let held = self.0.0.lock().expect("steps").held.clone();
+        for name in held {
+            self.release_one(&name);
+        }
+    }
+
+    /// Steps of this name go on, and others still wait.
+    pub fn release_one(&self, name: &str) {
+        self.0
+            .0
+            .lock()
+            .expect("steps")
+            .held
+            .retain(|held| held != name);
         self.0.1.notify_all();
     }
 
@@ -143,6 +156,10 @@ pub struct Opts {
     pub repo_steps: Steps,
     /// Auto's judge.
     pub auto: Option<Arc<Fj>>,
+    /// Dream state's own steps.
+    pub dreams: svapna_dream::Seams,
+    /// The keychain, in place of the lab's own.
+    pub key_store: Option<Arc<dyn KeyStore>>,
 }
 
 impl Default for Opts {
@@ -153,6 +170,8 @@ impl Default for Opts {
             gate: None,
             repo_steps: Steps::default(),
             auto: None,
+            dreams: svapna_dream::Seams::default(),
+            key_store: None,
         }
     }
 }
@@ -239,11 +258,13 @@ impl Stopped {
                 after_step: Some(Arc::new(move |step| on.pass(&format!("repo {step:?}")))),
                 write_timeout: None,
             },
+            dreams: opts.dreams.clone(),
         };
+        let own_keys: Arc<dyn KeyStore> = Arc::new(keys.clone());
         let daemon = TestDaemon::start_with_memory(
             &lab.home,
             TestParts {
-                keys: Arc::new(keys.clone()),
+                keys: opts.key_store.clone().unwrap_or(own_keys),
                 transport: Arc::new(tt.clone()),
                 clock: Arc::new(TokioClock::new()),
                 jitter: Arc::new(NoJitter),

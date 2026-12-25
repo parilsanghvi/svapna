@@ -244,6 +244,12 @@ pub fn project_config_state_path(root: &Path, project: &ProjectId) -> PathBuf {
     projects_dir(root).join(format!("{}{CONFIG_STATE_SUFFIX}", project.as_str()))
 }
 
+/// `projects\<projectId>.preferences.json`: the project's preferences box (V2.5 D9 M2).
+#[must_use]
+pub fn project_preferences_path(root: &Path, project: &ProjectId) -> PathBuf {
+    projects_dir(root).join(format!("{}{PREFERENCES_SUFFIX}", project.as_str()))
+}
+
 /// `projects\folders.json`, the remembered answers to asks (S25).
 #[must_use]
 pub fn folders_path(root: &Path) -> PathBuf {
@@ -303,6 +309,9 @@ pub(crate) const TASKS_FILE: &str = "tasks.jsonl";
 pub(crate) const LOG_FILE: &str = "log.jsonl";
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const CONFIG_STATE_SUFFIX: &str = ".config.state.json";
+
+/// How the name of a project's preferences box ends (V2.5 D9 M2).
+pub const PREFERENCES_SUFFIX: &str = ".preferences.json";
 pub(crate) const FOLDERS_FILE: &str = "folders.json";
 pub(crate) const DELETED_FILE: &str = "deleted.json";
 pub(crate) const QUEUE_FILE: &str = "queue.json";

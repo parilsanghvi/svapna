@@ -293,6 +293,7 @@ impl W {
                 after_step: Some(Arc::new(move |step| repo.pass(&format!("repo {step:?}")))),
                 write_timeout: opts.write_timeout,
             },
+            dreams: svapna_dream::Seams::default(),
         };
         let clock: Arc<dyn Clock> = match &opts.clock {
             Some(clock) => Arc::new(clock.clone()),
