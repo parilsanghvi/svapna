@@ -197,7 +197,7 @@ function QuietEnd({
     (s) => s.sidebar[chatId]?.info.folder ?? "",
   );
   return (
-    <div className="row task-divider quiet-end">
+    <div className="row task-divider quiet-end" data-row={row.id} tabIndex={-1}>
       <div className="quiet-line">
         <h2 ref={head} className="task-title">
           <Fold
