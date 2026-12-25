@@ -382,7 +382,7 @@ fn t27_h_a_folder_that_cannot_be_listed() {
     stays(&w, &tip, vec![folder], &want);
 }
 
-/// T-CU-27 i: nor does one svapna may not even look at.
+/// T-CU-27 i: nor does one svapna may not even look at. The folder is freed first, or nobody can free the file.
 #[test]
 fn t27_i_a_file_that_cannot_be_looked_at() {
     let (w, tip) = done1("cu27i");
@@ -399,7 +399,7 @@ fn t27_i_a_file_that_cannot_be_looked_at() {
         changed: &["sub/d.txt"],
         ..Want::default()
     };
-    stays(&w, &tip, vec![file, folder], &want);
+    stays(&w, &tip, vec![folder, file], &want);
 }
 
 /// A chat whose setup copied `.env` and `tools/cache/`, with their files in the copy.

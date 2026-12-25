@@ -745,7 +745,7 @@ For the library part. Each is put in once, the named case must fail, then it is 
 | The rule for install changes left out, or asked after L7 | 25 |
 | A secret is hashed before it is left out | 26 |
 | A file that is ignored now is read before it is taken out | 27 |
-| A file or folder that can't be read counts as deleted | 27 h, 32 |
+| A file or folder that can't be read counts as deleted | 27 i |
 | Copied items not left out | 28 |
 | Files opened by path instead of through held folders | 36 |
 | The commit isn't compared with the hash of the look | 31 e |
