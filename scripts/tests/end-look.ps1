@@ -218,13 +218,11 @@ function Click-Text($Run, [string]$Text) {
 
 function Set-Script($Run, [object[]]$Script) { [System.IO.File]::WriteAllText((Join-Path $Run.H 'standin-script.json'), (Get-Json @($Script))) }
 
-# Kills the run's daemon in the middle of an answer and presses Restart on the card, as the user would (P1.6 S10).
+# Kills the run's daemon in the middle of an answer and presses Restart on the card, as the user would; no other card counts (P1.6 S10, C23).
 function Restart-Daemon($Run, [object[]]$Script) {
     Get-AppProcesses $Run 'svapna-daemon' | Stop-Process -Force
     Set-Script $Run $Script
-    # A dying daemon's pipe can bring "Can't connect to svapna" instead (C23); its first button does the same.
-    Wait-Until $Run 20 'the card about the daemon shows' { (Exec $Run 'return /daemon stopped|connect to svapna/.test(document.querySelector("[role=dialog]")?.textContent)') -eq $true }
-    if ((Exec $Run 'return document.querySelector("[role=dialog]").textContent.includes("daemon stopped")') -ne $true) { Write-Host "NOTE the card says svapna can't be reached, not that its daemon stopped" }
+    Wait-Until $Run 20 "the card svapna's daemon stopped shows" { (Exec $Run 'return document.querySelector("[role=dialog] h2")?.textContent') -ceq "svapna's daemon stopped" }
     Exec $Run 'document.querySelector("[role=dialog] .actions button").click(); return true' | Out-Null
 }
 

@@ -400,12 +400,12 @@ function Get-WorkflowJobs([string]$Yaml) {
     return $jobs
 }
 
-# Evaluates a GitHub Actions if: expression for one state; $Vars maps context names (github.*, matrix.machine, env.IDLE, steps.x.outputs.y, steps.x.outcome, needs.x.outputs.y, needs.x.result) to values, $Status holds success, failure and cancelled. Throws on anything else.
+# Evaluates a GitHub Actions if: expression for one state; $Vars maps context names (github.*, matrix.machine, env.IDLE, steps.x.outputs.y, steps.x.outcome, steps.x.conclusion, needs.x.outputs.y, needs.x.result) to values, $Status holds success, failure and cancelled. Throws on anything else.
 function Test-ActionsIf([string]$Expr, [hashtable]$Vars, [hashtable]$Status) {
     $e = Get-IfExpr $Expr
     if ($e -notmatch '\b(success|failure|cancelled|always)\(\)') { $e = "success() && ($e)" }
     $e = $e -replace '\balways\(\)', '$true' -replace '\bsuccess\(\)', '$s.success' -replace '\bfailure\(\)', '$s.failure' -replace '\bcancelled\(\)', '$s.cancelled'
-    $e = [regex]::Replace($e, '\b(github\.[\w.]+|matrix\.[\w-]+|env\.\w+|steps\.[\w-]+\.outputs\.[\w-]+|steps\.[\w-]+\.outcome|needs\.[\w-]+\.outputs\.[\w-]+|needs\.[\w-]+\.result)\b', {
+    $e = [regex]::Replace($e, '\b(github\.[\w.]+|matrix\.[\w-]+|env\.\w+|steps\.[\w-]+\.outputs\.[\w-]+|steps\.[\w-]+\.(?:outcome|conclusion)|needs\.[\w-]+\.outputs\.[\w-]+|needs\.[\w-]+\.result)\b', {
             param($m)
             if (-not $Vars.ContainsKey($m.Value)) { throw "unknown context '$($m.Value)'" }
             "'" + $Vars[$m.Value] + "'"
@@ -418,7 +418,7 @@ function Test-ActionsIf([string]$Expr, [hashtable]$Vars, [hashtable]$Status) {
 }
 
 # The contexts and functions an if: may read (T-P1.0-28, C24.27); anything else, a bare true or false included, is named.
-$allowedIfContexts = @('github.event_name', 'github.event.schedule', 'github.ref', 'matrix.machine', 'env.IDLE', 'needs.gate.outputs.skip', 'needs.gate.result', 'needs.ci.result', 'needs.daily-green.result', 'steps.select.outputs.share', 'steps.full.outputs.build_ok', 'steps.full.outcome', 'cancelled', 'always')
+$allowedIfContexts = @('github.event_name', 'github.event.schedule', 'github.ref', 'matrix.machine', 'env.IDLE', 'needs.gate.outputs.skip', 'needs.gate.result', 'needs.ci.result', 'needs.daily-green.result', 'steps.select.outputs.share', 'steps.full.outputs.build_ok', 'steps.full.outcome', 'steps.look.conclusion', 'cancelled', 'always')
 function Get-IfContextProblems([string]$Expr) {
     $noStrings = [regex]::Replace($Expr, "'(?:[^']|'')*'", "''")
     foreach ($t in [regex]::Matches($noStrings, '[A-Za-z_][\w.\-]*|\S')) {
@@ -6196,7 +6196,7 @@ Test-Case 'T-P1.0-431 (unit)' 'the tag step moves daily-green to the tested comm
 }
 
 
-# --- End look on GitHub (EL16): the cases EL-T40 to EL-T42 of docs/specs/end-look-tests.md.
+# --- End look on GitHub (EL16, EL17): the cases EL-T40 to EL-T43 of docs/specs/end-look-tests.md.
 # Every start the look can meet: event, cron, the gate's result and output, cancelled or not.
 function Get-LookStarts {
     foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
@@ -6244,7 +6244,8 @@ function Test-LookJob([string]$Yaml, [int[]]$ExitCodes = @(0, 1)) {
     foreach ($s in $steps) {
         $label = if ($s.Name) { $s.Name } else { $s.Uses }
         if ($s.Text -match '(?m)^\s+continue-on-error:') { "'$label' continues on an error" }
-        if ($s.If -and -not ($s.Uses -like 'actions/upload-artifact@*' -and $s.IfExpr -ceq '!cancelled()')) { "'$label' runs only if $($s.If)" }
+        # The condition of the older tests' step is EL-T43's.
+        if ($s.If -and $s.Text -notmatch 'p1\.6-e2e\.ps1' -and -not ($s.Uses -like 'actions/upload-artifact@*' -and $s.IfExpr -ceq '!cancelled()')) { "'$label' runs only if $($s.If)" }
         if ($s.Uses -like 'actions/checkout@*' -and $s.Text -notmatch '(?m)^\s+persist-credentials:\s*false\s*$') { 'the checkout keeps its credentials' }
         if (-not $s.Uses) { continue }
         $name, $sha = $s.Uses -split '@', 2
@@ -6312,6 +6313,87 @@ Test-Case 'EL-T40 (static)' 'the look runs exactly when the full step runs, in t
         if ($bad -ceq $text) { "self-test: the sample '$($k[0])' changed nothing"; continue }
         if (-not (Test-LookJob $ciYml.Replace($text, $bad) @(1))) { "self-test: the check misses $($k[0])" }
     }
+}
+
+# EL17: the older real-app tests after the look, with the look's programs; $ExitCodes are the script's results to try.
+function Test-OlderTests([string]$Yaml, [int[]]$ExitCodes = @(0, 1)) {
+    $all = @(Get-WorkflowSteps $Yaml)
+    $old = @($all | Where-Object { $_.Text -match '(?m)^(?!\s*#).*p1\.6-e2e\.ps1' })
+    if ($old.Count -ne 1 -or $old[0].Job -cne 'look') { return "the steps that run p1.6-e2e.ps1 are in '$(@($old | ForEach-Object { $_.Job }) -join ', ')', expected one in the look job" }
+    $old = $old[0]
+    $steps = @($all | Where-Object { $_.Job -eq 'look' })
+    $look = @($steps | Where-Object { $_.Text -match 'end-look\.ps1' })
+    if ($look.Count -ne 1) { return "$($look.Count) steps run end-look.ps1, expected one" }
+    $look = $look[0]
+    if ([array]::IndexOf($steps, $old) -le [array]::IndexOf($steps, $look)) { 'the older tests do not come after the look' }
+    if ("$($old.Text)`n$((Get-WorkflowJobs $Yaml)['look'].Head)" -match '(?m)^\s+(- )?continue-on-error:') { 'the older tests or their job continue on an error' }
+    foreach ($m in [regex]::Matches($old.Text, '(?i)\bsecrets\b|github\.token|\w*(TOKEN|API_?KEY)\b|(?m)^\s+(env|permissions):')) { "the older tests' step names $($m.Value.Trim())" }
+    foreach ($k in @(@('success', $false, $true), @('failure', $false, $true), @('skipped', $false, $false), @('success', $true, $false), @('failure', $true, $false), @('cancelled', $true, $false), @('skipped', $true, $false))) {
+        $vars = @{}
+        if ($look.Id) { foreach ($n in @('outcome', 'conclusion')) { $vars["steps.$($look.Id).$n"] = $k[0] } }
+        $label = "the look ended $($k[0])$(if ($k[1]) { ' in a cancelled run' })"
+        try { $got = Test-ActionsIf $(if ($old.IfExpr) { $old.IfExpr } else { 'success()' }) $vars @{ success = ($k[0] -eq 'success' -and -not $k[1]); failure = (@('failure', 'skipped') -ccontains $k[0]); cancelled = $k[1] } }
+        catch { return "the older tests' if: $($_.Exception.Message)" }
+        if ($got -ne $k[2]) { "the older tests run=$got when $label, expected $($k[2])" }
+    }
+    $script = Get-StepScript $old
+    if ([regex]::Matches($script, 'powershell\b').Count -ne 1) { "the older tests' step does not start powershell once" }
+    $saved = $env:LOOK_DRIVER
+    try {
+        $env:LOOK_DRIVER = 'X:\chosen\msedgedriver.exe'
+        foreach ($code in $ExitCodes) {
+            $r = Invoke-LauncherStep $script 'RUNNER_TEMP' ([System.IO.Path]::GetTempPath()) $code
+            if ($r.Code -ne $code) { "the older tests' step exits $($r.Code) when p1.6-e2e.ps1 exits $code" }
+        }
+        $want = @((Invoke-LauncherStep (Get-StepScript $look) 'RUNNER_TEMP' ([System.IO.Path]::GetTempPath()) 0).Args)
+    }
+    finally { [Environment]::SetEnvironmentVariable('LOOK_DRIVER', $saved, 'Process') }
+    $a = @($r.Args)
+    if (($a -join ' ') -notmatch '^-NoProfile -ExecutionPolicy Bypass -File scripts[\\/]tests[\\/]p1\.6-e2e\.ps1 ') { "the older tests' step runs powershell '$($a -join ' ')'" }
+    $programs = @('-AppExe', '-StandIn', '-TauriDriver', '-EdgeDriver')
+    foreach ($p in $programs) {
+        $i = [array]::IndexOf($a, $p); $w = [array]::IndexOf($want, $p)
+        if ($i -lt 0 -or $w -lt 0 -or $a[$i + 1] -cne $want[$w + 1]) { "the older tests' $p is not the look's" }
+    }
+    if ($a.Count -ne 5 + 2 * $programs.Count) { "the older tests run with more or less than the four programs: '$($a -join ' ')'" }
+}
+
+Test-Case 'EL-T43 (static)' 'the older real-app tests run after the look, also when it failed but not when it was skipped or cancelled; the look''s own programs, every case, and a failure fails the job (EL17)' {
+    Test-OlderTests $ciYml
+    $old = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Text -match '(?m)^(?!\s*#).*p1\.6-e2e\.ps1' })
+    if ($old.Count -ne 1) { return }
+    $text = ($old[0].Text -split "`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+    $if = [regex]::Match($text, '(?m)^        if: .*$').Value
+    $name = '- name: Run the older real-app tests'
+    $first = '      - name: Look at every ending'
+    $yaml = $ciYml.Replace("`r`n", "`n")
+    foreach ($k in @(
+            @('no step', $text, ''),
+            @('no condition, so a failed look hides it', "$if`n", ''),
+            @('always()', $if, '        if: always()'),
+            @('!cancelled() alone', $if, '        if: ${{ !cancelled() }}'),
+            @('only after a failed look', $if, '        if: failure()'),
+            @('only after a look that passed', "!= 'skipped'", "== 'success'"),
+            @('no !cancelled()', '!cancelled() && ', 'always() && '),
+            @('a step that continues on an error', $name, "$name`n        continue-on-error: true"),
+            @('a job that continues on an error', '    timeout-minutes: 40', "    timeout-minutes: 40`n    continue-on-error: true"),
+            @('a look without its id', "        id: look`n", ''),
+            @('an exit code that is always 0', 'exit $LASTEXITCODE', 'exit 0'),
+            @('-Only', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver $env:LOOK_DRIVER -Only T-P1.6-01'),
+            @('-O, a short form of -Only', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver $env:LOOK_DRIVER -O T-P1.6-01'),
+            @('another app', '$out\svapna-app.exe', 'target\debug\svapna-app.exe'),
+            @('another stand-in', '$out\stand-in.exe', '$out\other.exe'),
+            @('another tauri-driver', '$out\driver\bin\tauri-driver.exe', 'tauri-driver.exe'),
+            @('a driver that was not checked', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe"'),
+            @('a secret', $name, "$name`n        env:`n          KEY: `${{ secrets.GEMINI }}"))) {
+        $at = if ($text.Contains($k[1])) { $text } else { $ciJobs['look'].Text.Replace("`r`n", "`n") }
+        $bad = $yaml.Replace($at, $at.Replace($k[1], $k[2]))
+        if ($bad -ceq $yaml) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not (Test-OlderTests $bad @(1))) { "self-test: the check misses $($k[0])" }
+    }
+    $bad = $yaml.Replace($text, '').Replace($first, "$($text.TrimEnd())`n`n$first")
+    $order = @(Test-OlderTests $bad @(1))
+    if ($order.Count -ne 1 -or $order[0] -notmatch 'after the look') { "self-test: the older tests before the look give '$($order -join '; ')'" }
 }
 
 # Runs the step that chooses the driver with everything it reads replaced by $Case; returns the addresses it loaded, the files whose signature it read, what it wrote and its error.

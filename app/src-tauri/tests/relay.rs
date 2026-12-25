@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -30,8 +30,8 @@ use svapna_app_lib::relay::{
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_daemon_lib::{MemorySeams, MemoryStep};
-use svapna_ipc::{ClientConfig, ConnectError, Connection};
-use svapna_protocol::{BuildVersion, HelloResult, Secret};
+use svapna_ipc::{ClientConfig, ConnectError, Connection, OwnerCheckError};
+use svapna_protocol::{BuildVersion, ErrorObject, HelloResult, Secret};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::watch;
@@ -118,28 +118,41 @@ impl Connector for TestConnector {
     }
 }
 
-/// A clock that moves only when the test advances it.
+/// A clock that moves only when the test advances it; it keeps when each sleep began and how long it is.
 #[derive(Clone)]
-struct TestClock(Arc<watch::Sender<Duration>>);
+struct TestClock {
+    time: Arc<watch::Sender<Duration>>,
+    sleeps: Arc<Mutex<Vec<(Duration, Duration)>>>,
+}
 
 impl TestClock {
     fn new() -> Self {
-        Self(Arc::new(watch::channel(Duration::ZERO).0))
+        Self {
+            time: Arc::new(watch::channel(Duration::ZERO).0),
+            sleeps: Arc::default(),
+        }
     }
 
     fn advance(&self, by: Duration) {
-        self.0.send_modify(|t| *t += by);
+        self.time.send_modify(|t| *t += by);
+    }
+
+    fn sleeping(&self) -> bool {
+        let last = lock(&self.sleeps).last().copied();
+        last.is_some_and(|(at, long)| at + long > self.now())
     }
 }
 
 impl Clock for TestClock {
     fn now(&self) -> Duration {
-        *self.0.borrow()
+        *self.time.borrow()
     }
 
     fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
-        let mut rx = self.0.subscribe();
-        let deadline = *rx.borrow() + duration;
+        let mut rx = self.time.subscribe();
+        let now = *rx.borrow();
+        let deadline = now + duration;
+        lock(&self.sleeps).push((now, duration));
         Box::pin(async move {
             loop {
                 if *rx.borrow_and_update() >= deadline {
@@ -959,7 +972,7 @@ async fn t100_restart_while_connected() {
     until("run ended", || ended(&r.sink, &chat)).await;
 }
 
-/// T-P1.6-166 (S9, S11, C1, C23): a reconnect failure other than `NotRunning` stops retrying and shows that error's state at once; never `connect_or_start`.
+/// T-P1.6-166 (S9, S11, C1, C23): a reconnect failure outside C23's three stops retrying and shows that error's state at once; never `connect_or_start`.
 #[tokio::test]
 async fn t166_reconnect_errors() {
     for (i, e) in [
@@ -1000,6 +1013,322 @@ async fn t166_reconnect_errors() {
 
 fn hello(semver: &str, running: u32) -> HelloResult {
     serde_json::from_value(json!({ "protocolVersion": 2, "daemonVersion": { "semver": semver, "buildId": "x" }, "runningTasks": running })).expect("hello")
+}
+
+/// Each error's name on the card; a new kind breaks the build here, so T-P1.6-229 gets its row.
+fn kind(e: &ConnectError) -> &'static str {
+    match e {
+        ConnectError::Home(_) => "home",
+        ConnectError::PipeOwnerRefused(_) => "pipeOwnerRefused",
+        ConnectError::DaemonBinaryMissing(_) => "daemonBinaryMissing",
+        ConnectError::SpawnFailed(_) => "spawnFailed",
+        ConnectError::ConnectTimedOut => "connectTimedOut",
+        ConnectError::TokenUnreadable(_) => "tokenUnreadable",
+        ConnectError::HandshakeRejected => "handshakeRejected",
+        ConnectError::HandshakeTimedOut => "handshakeTimedOut",
+        ConnectError::NewerDaemonIncompatible { .. } => "newerDaemonIncompatible",
+        ConnectError::OlderDaemonBusyIncompatible { .. } => "olderDaemonBusyIncompatible",
+        ConnectError::IncompatibleDaemon { .. } => "incompatibleDaemon",
+        ConnectError::ReplaceTimedOut => "replaceTimedOut",
+        ConnectError::VersionMismatchAfterReplace { .. } => "versionMismatchAfterReplace",
+        ConnectError::InvalidVersion => "invalidVersion",
+        ConnectError::Rpc(_) => "rpc",
+        ConnectError::Protocol(_) => "protocol",
+        ConnectError::Disconnected => "disconnected",
+        ConnectError::Io(_) => "io",
+        ConnectError::NotRunning => "notRunning",
+        ConnectError::ReplaceNeeded { .. } => "replaceNeeded",
+        ConnectError::CallerRefused => "callerRefused",
+    }
+}
+
+/// The 18 kinds that stop a reconnect at once (C23).
+fn hard_errors() -> Vec<ConnectError> {
+    let io = || std::io::Error::other("x");
+    vec![
+        ConnectError::Home(io()),
+        ConnectError::PipeOwnerRefused(OwnerCheckError::NotCurrentUser),
+        ConnectError::PipeOwnerRefused(OwnerCheckError::Lookup(io())),
+        ConnectError::DaemonBinaryMissing(PathBuf::from("x")),
+        ConnectError::SpawnFailed(io()),
+        ConnectError::ConnectTimedOut,
+        ConnectError::TokenUnreadable(io()),
+        ConnectError::HandshakeRejected,
+        ConnectError::HandshakeTimedOut,
+        ConnectError::NewerDaemonIncompatible {
+            daemon: hello("99.0.0", 0),
+        },
+        ConnectError::OlderDaemonBusyIncompatible {
+            daemon: hello("0.0.0-alpha", 3),
+        },
+        ConnectError::IncompatibleDaemon {
+            daemon: hello("0.0.0", 0),
+        },
+        ConnectError::ReplaceTimedOut,
+        ConnectError::VersionMismatchAfterReplace {
+            daemon: hello("0.0.0-alpha", 0),
+        },
+        ConnectError::InvalidVersion,
+        ConnectError::Rpc(ErrorObject {
+            code: -32603,
+            message: "x".to_owned(),
+            data: None,
+        }),
+        ConnectError::Protocol("x"),
+        ConnectError::ReplaceNeeded {
+            daemon: hello("0.0.0-alpha", 0),
+        },
+        ConnectError::CallerRefused,
+    ]
+}
+
+fn pipe_error() -> ConnectError {
+    ConnectError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+}
+
+const PLAIN: [fn() -> ConnectError; 2] = [pipe_error, || ConnectError::Disconnected];
+
+fn state(r: &Rig) -> String {
+    r.relay.status()["connection"]["state"]
+        .as_str()
+        .expect("state")
+        .to_owned()
+}
+
+/// Drops the connection with these answers scripted for the next attempts, and waits for the first one to end.
+async fn drop_with(d: &D, r: &Rig, clock: &TestClock, errors: Vec<ConnectError>) {
+    let before = r.sink.states().len();
+    lock(&r.connector.existing_errors).extend(errors);
+    d.daemon.drop_all_connections();
+    until("the drop is seen", || r.sink.states().len() > before).await;
+    settled(r, clock).await;
+}
+
+async fn settled(r: &Rig, clock: &TestClock) {
+    until("the attempt ended", || {
+        state(r) != "reconnecting" || clock.sleeping()
+    })
+    .await;
+}
+
+/// Moves the clock in steps of 100 ms and lets the relay finish its attempt after each.
+async fn pass(r: &Rig, clock: &TestClock, millis: u64) {
+    for _ in 0..millis / 100 {
+        clock.advance(Duration::from_millis(100));
+        settled(r, clock).await;
+    }
+}
+
+async fn clocked(d: &D) -> (Rig, TestClock) {
+    let clock = TestClock::new();
+    let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+    run(&r);
+    connected(&r).await;
+    until("the first states", || {
+        r.sink.states().last().is_some_and(|s| s == "connected")
+    })
+    .await;
+    (r, clock)
+}
+
+fn count(r: &Rig, call: &str) -> usize {
+    r.connector.calls().iter().filter(|c| **c == call).count()
+}
+
+/// The states since `from`, once the last one is `last`.
+async fn states_since(r: &Rig, from: usize, last: &str) -> Vec<String> {
+    until(last, || {
+        let s = r.sink.states();
+        s.len() > from && s.last().is_some_and(|s| s == last)
+    })
+    .await;
+    r.sink.states()[from..].to_vec()
+}
+
+/// T-P1.6-225 (S9, C23): after a pipe error or a pipe closed in the handshake the retrying goes on and reconnects, with no state between; a second drop has its own 10 s.
+#[tokio::test]
+async fn t225_plain_error_then_reconnects() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let d = D::start(&format!("p16r225-{i}"));
+        let (r, clock) = clocked(&d).await;
+        let from = r.sink.states().len();
+        drop_with(&d, &r, &clock, vec![plain(), plain()]).await;
+        assert_eq!(
+            state(&r),
+            "reconnecting",
+            "after the first {}",
+            kind(&plain())
+        );
+        pass(&r, &clock, 300).await;
+        assert_eq!(
+            states_since(&r, from, "connected").await,
+            ["reconnecting", "connected"]
+        );
+        assert_eq!(count(&r, "existing"), 3);
+        clock.advance(Duration::from_secs(60));
+        let from = r.sink.states().len();
+        drop_with(&d, &r, &clock, (0..7).map(|_| plain()).collect()).await;
+        pass(&r, &clock, 9_000).await;
+        assert_eq!(state(&r), "reconnecting", "9 s after the second drop");
+        pass(&r, &clock, 3_000).await;
+        assert_eq!(
+            states_since(&r, from, "connected").await,
+            ["reconnecting", "connected"]
+        );
+        assert!(lock(&r.connector.existing_errors).is_empty());
+        assert_eq!(count(&r, "start"), 1, "{:?}", r.connector.calls());
+    }
+}
+
+/// Drops into errors that never end: reconnecting until 10 s, then died, no attempt after it, and `connect_or_start` only on Restart.
+async fn dies(root: &str, errors: Vec<ConnectError>) {
+    let d = D::start(root);
+    let (r, clock) = clocked(&d).await;
+    let from = r.sink.states().len();
+    drop_with(&d, &r, &clock, errors).await;
+    pass(&r, &clock, 9_900).await;
+    assert_eq!(state(&r), "reconnecting", "at 9.9 s");
+    pass(&r, &clock, 2_100).await;
+    assert_eq!(
+        states_since(&r, from, "died").await,
+        ["reconnecting", "died"]
+    );
+    let tries = count(&r, "existing");
+    assert!((4..=12).contains(&tries), "{tries} attempts");
+    let waits: Vec<Duration> = lock(&clock.sleeps).iter().map(|(_, long)| *long).collect();
+    assert!(waits.is_sorted(), "the back-off grows: {waits:?}");
+    assert!(waits.iter().all(|w| *w <= Duration::from_secs(5)));
+    pass(&r, &clock, 30_000).await;
+    assert_eq!(count(&r, "existing"), tries, "retries stop once died");
+    assert_eq!(state(&r), "died");
+    assert_eq!(count(&r, "start"), 1, "nothing starts before Restart");
+    assert!(
+        !lock(&r.connector.existing_errors).is_empty(),
+        "every attempt failed"
+    );
+    lock(&r.connector.existing_errors).clear();
+    let _ = r.relay.restart();
+    connected(&r).await;
+    assert_eq!(count(&r, "start"), 2);
+    assert_eq!(count(&r, "existing"), tries);
+}
+
+/// T-P1.6-226 (S10, C23, A6): a plain error that keeps coming ends in the died state, never in an error state.
+#[tokio::test]
+async fn t226_plain_error_past_the_grace_dies() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let errors = (0..60).map(|_| plain()).collect();
+        dies(&format!("p16r226-{i}"), errors).await;
+    }
+}
+
+/// T-P1.6-227 (S9, S10, C23): the three plain errors in one row reconnect or end in died as each does alone.
+#[tokio::test]
+async fn t227_plain_errors_mixed() {
+    let row = || {
+        [
+            pipe_error(),
+            ConnectError::Disconnected,
+            ConnectError::NotRunning,
+            pipe_error(),
+        ]
+    };
+    let d = D::start("p16r227-a");
+    let (r, clock) = clocked(&d).await;
+    let from = r.sink.states().len();
+    drop_with(&d, &r, &clock, row().into()).await;
+    pass(&r, &clock, 1_500).await;
+    assert_eq!(
+        states_since(&r, from, "connected").await,
+        ["reconnecting", "connected"]
+    );
+    assert_eq!(count(&r, "existing"), 5);
+    assert_eq!(count(&r, "start"), 1);
+    dies("p16r227-b", (0..15).flat_map(|_| row()).collect()).await;
+}
+
+/// Drops into `before` and then each hard error in turn: that error's own state at once, and no attempt after it though the daemon would answer.
+async fn stops_at_once(root: &str, before: fn() -> Vec<ConnectError>) {
+    let d = D::start(root);
+    let (r, clock) = clocked(&d).await;
+    for (i, e) in hard_errors().into_iter().enumerate() {
+        let want = kind(&e);
+        let from = r.sink.states().len();
+        let tries = count(&r, "existing");
+        let mut errors = before();
+        errors.push(e);
+        let attempts = errors.len();
+        drop_with(&d, &r, &clock, errors).await;
+        pass(&r, &clock, 1_000).await;
+        assert_eq!(state(&r), "error", "{want}");
+        assert_eq!(
+            r.relay.status()["connection"]["detail"]["error"],
+            json!(want)
+        );
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(
+            states_since(&r, from, "error").await,
+            ["reconnecting", "error"],
+            "{want}"
+        );
+        assert_eq!(count(&r, "existing"), tries + attempts, "{want}");
+        assert_eq!(count(&r, "start"), i + 1, "{want}: start before Try again");
+        let _ = r.relay.restart();
+        until("connected again", || {
+            r.sink.states().last().is_some_and(|s| s == "connected")
+        })
+        .await;
+    }
+}
+
+/// T-P1.6-228 (S11, C23): a security, token, handshake or version error after plain ones still stops the retrying at once with its own state.
+#[tokio::test]
+async fn t228_hard_error_after_plain_ones() {
+    stops_at_once("p16r228", || vec![pipe_error(), ConnectError::Disconnected]).await;
+}
+
+/// T-P1.6-229 (S11, C23): every error kind but the three plain ones stops at the first attempt with its own state.
+#[tokio::test]
+async fn t229_only_three_are_plain() {
+    let kinds: std::collections::BTreeSet<_> = hard_errors().iter().map(kind).collect();
+    assert_eq!(kinds.len(), 18, "{kinds:?}");
+    stops_at_once("p16r229", Vec::new).await;
+}
+
+/// T-P1.6-230 (S11, C23): a plain error from `connect_or_start`, at the start or on Restart, keeps its own card and is not retried.
+#[tokio::test]
+async fn t230_plain_error_outside_a_reconnect() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let want = kind(&plain());
+        let d = D::start(&format!("p16r230-{i}"));
+        let clock = TestClock::new();
+        let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+        lock(&r.connector.start_errors).push_back(plain());
+        run(&r);
+        assert_eq!(states_since(&r, 0, "error").await.last().unwrap(), "error");
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(r.connector.calls(), ["start"], "{want} at the start");
+        let _ = r.relay.restart();
+        connected(&r).await;
+        drop_with(&d, &r, &clock, (0..60).map(|_| plain()).collect()).await;
+        pass(&r, &clock, 12_000).await;
+        let from = r.sink.states().len();
+        assert_eq!(state(&r), "died");
+        let tries = count(&r, "existing");
+        lock(&r.connector.existing_errors).clear();
+        lock(&r.connector.start_errors).push_back(plain());
+        let _ = r.relay.restart();
+        let states = states_since(&r, from, "error").await;
+        assert!(!states.contains(&"reconnecting".to_owned()), "{states:?}");
+        assert_eq!(
+            r.relay.status()["connection"]["detail"]["error"],
+            json!(want)
+        );
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(state(&r), "error");
+        assert_eq!(count(&r, "start"), 3, "{want} on Restart");
+        assert_eq!(count(&r, "existing"), tries, "{want} on Restart");
+    }
 }
 
 /// T-P1.6-169 (S11, A2, A3): each `ConnectError` at start-up maps to the error state with its own kind and the details the card needs.
