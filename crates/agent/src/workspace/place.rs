@@ -459,12 +459,17 @@ pub(crate) fn verify_with(git: &Git, plan: &Plan, backup: &Path) -> bool {
     ok
 }
 
-/// W2, W5, Q2: every touched path put back from its backup through held folders; a file holding neither the preimage nor the postimage is saved next to the backups first. A path that now goes through a link is left alone. Answers the folder to name in the held line: the backups when a path was left alone, else the saved copies, if any.
-pub(crate) fn restore_with(git: &Git, plan: &Plan, backup: &Path) -> Option<String> {
+/// W2, W5, Q2: every touched path put back from its backup through held folders; a file holding neither the preimage nor the postimage is saved next to the backups first. A path that now goes through a link is left alone. With `elsewhere`, the folder is on another branch by now, and only what svapna wrote is put back. Answers the folder to name in the held line: the backups when a path was left alone, else the saved copies, if any.
+pub(crate) fn restore_with(
+    git: &Git,
+    plan: &Plan,
+    backup: &Path,
+    elsewhere: bool,
+) -> Option<String> {
     let saved_dir = backup.join("current");
     let mut saved = false;
     let mut left = false;
-    let mut put_back = |c: &Change| match restore_one(git, plan, backup, &saved_dir, c) {
+    let mut put_back = |c: &Change| match restore_one(git, plan, backup, &saved_dir, c, elsewhere) {
         Ok(kept) => saved |= kept,
         Err(e) => {
             tracing::warn!(path = %c.path, error = %e, "a file was not put back from its backup");
@@ -498,8 +503,10 @@ fn restore_one(
     backup: &Path,
     saved_dir: &Path,
     c: &Change,
+    elsewhere: bool,
 ) -> Result<bool, Blocked> {
-    let chain = match reach(&plan.top, &c.path, c.kind != Kind::Added) {
+    let create = c.kind == Kind::Deleted || c.kind == Kind::Modified && !elsewhere;
+    let chain = match reach(&plan.top, &c.path, create) {
         Ok(chain) => chain,
         Err(Blocked::Missing) if c.kind == Kind::Added => return Ok(false),
         Err(e) => return Err(e),
@@ -523,11 +530,16 @@ fn restore_one(
             && hash(git, &plan.top, &plan.drivers, &c.path, &keep).is_ok_and(|id| id == c.after)
         {
             let _ = fs::remove_file(&keep);
+        } else if elsewhere {
+            let _ = fs::remove_file(&keep);
+            return Err(Blocked::Changed);
         } else {
             saved = true;
         }
     } else if c.kind == Kind::Added {
         return Ok(false);
+    } else if elsewhere && c.kind == Kind::Modified {
+        return Err(Blocked::Changed);
     }
     match c.kind {
         Kind::Added => delete_here(&chain, None)?,

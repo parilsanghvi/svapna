@@ -973,7 +973,7 @@ impl Attempt<'_, '_> {
         backup: &Path,
         reason: BringBackHeldReason,
     ) -> Result<Outcome, BringError> {
-        let saved_to = place::restore_with(&self.op.git, plan, backup);
+        let saved_to = place::restore_with(&self.op.git, plan, backup, false);
         if keep::has_ref(&self.op.root, KEPT_REF) {
             keep::drop_ref(self.op, KEPT_REF);
         }
@@ -1064,7 +1064,7 @@ pub fn sweep_backups(store: &Store) {
 }
 
 /// The last `bringBackStarted` with no later `broughtBack` or `bringBackHeld` for its tasks (W5).
-fn unfinished(tasks: &[Map<String, Value>]) -> Option<&Map<String, Value>> {
+pub(super) fn unfinished(tasks: &[Map<String, Value>]) -> Option<&Map<String, Value>> {
     let (pos, started) = tasks
         .iter()
         .enumerate()
@@ -1144,6 +1144,16 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         return Ok(Outcome::Nothing);
     };
     let plan = Plan { drivers, ..plan };
+    let there = branch::read(&git, &top).ok().flatten();
+    let chats = branch_at_write(store, chat, &tasks)?;
+    let elsewhere = chats
+        .as_ref()
+        .is_some_and(|chats| !there.as_ref().is_some_and(|at| chats.is(at)));
+    let place = if elsewhere {
+        chats.map(|chats| chats.at)
+    } else {
+        there
+    };
     let text = |field: &str| started.get(field).and_then(Value::as_str);
     let kept = strings_of(&started, "kept");
     // A task that ran since has its commit on the branch, so the private copy is left as it is.
@@ -1172,10 +1182,7 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
                     task_ids,
                     written: &plan.changes,
                     done: &changes_of(&started, "done"),
-                    branch: branch::read(&git, &top)
-                        .ok()
-                        .flatten()
-                        .and_then(|at| at.branch),
+                    branch: place.and_then(|at| at.branch),
                     head: text(HEAD_FIELD).map(str::to_owned),
                     chosen: chosen_of(&started),
                     base: text(KEPT_COMMIT_FIELD).map(str::to_owned),
@@ -1197,13 +1204,27 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         }
         keep::drop_ref(op, KEPT_REF);
     }
-    let saved_to = place::restore_with(&git, &plan, &backup);
+    let saved_to = place::restore_with(&git, &plan, &backup, elsewhere);
     let paths = plan.changes.iter().map(|c| c.path.clone()).collect();
     let held = Held {
         saved_to,
         ..held(task_ids, BringBackHeldReason::Interrupted, paths)
     };
     Ok(store_held(store, chat, held, false)?)
+}
+
+/// The branch the chat belonged to when its last write into the folder began; `None` without a record of its copy.
+fn branch_at_write(
+    store: &Store,
+    chat: &ChatId,
+    tasks: &[Map<String, Value>],
+) -> Result<Option<ChatBranch>, StoreError> {
+    let began = tasks
+        .iter()
+        .rposition(|r| type_of(r) == Some(STARTED_TYPE))
+        .unwrap_or(tasks.len());
+    let record = store.read_workspace(chat)?;
+    Ok(record.map(|record| ChatBranch::of(&tasks[..began], &record)))
 }
 
 /// The chat's clone after a crash: git's own locks of then deleted, and checked to hold `commit`.
