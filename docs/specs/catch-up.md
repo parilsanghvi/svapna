@@ -146,7 +146,7 @@ The readings in the "Questions" table of [the cases](catch-up-tests.md) (Q1 to Q
 
 ## Build order
 
-1. The measurement of L on 2,000, 20,000 and 100,000 files. Above half a second on 20,000 the plan goes back to Paril. Measured on 25 December on a quiet PC, twelve runs each: with nothing changed about 0.3 s at 200 and 2,000 files and 0.50 to 0.58 s at 20,000; with ten changed files 0.9 to 1.7 s. 100,000 files are not measured yet. 2. The library part (L, T, R, K, B5) with planted mistakes, because it could lose user data. 3. The daemon, the note and the method. 4. The app, with its picture first. 5. Two more endings in the end-of-task look: a line after a catch-up, and the button.
+1. The measurement of L on 2,000, 20,000 and 100,000 files. The plan's limit was half a second on 20,000. Measured on 25 December on a quiet PC, twelve runs each: with nothing changed about 0.3 s at 200 and 2,000 files and 0.50 to 0.58 s at 20,000; with ten changed files 0.9 to 1.7 s. Paril accepted these times on 25 December, with A2's line after one second; starting to look while the user types is left for later, if it feels slow. 100,000 files are not measured yet. 2. The library part (L, T, R, K, B5) with planted mistakes, because it could lose user data. 3. The daemon, the note and the method. 4. The app, with its picture first. 5. Two more endings in the end-of-task look: a line after a catch-up, and the button.
 
 ## Settled by Fable, open to Paril's veto
 
