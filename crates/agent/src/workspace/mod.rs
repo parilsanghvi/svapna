@@ -1,7 +1,11 @@
 //! Chat clones and their git mechanics (P2.2): making a chat's clone with the user's changes copied in, read-only reasons, the task commit and discard, and deleting a clone only when no work would be lost.
 
 mod apply;
+mod branch;
 mod bring;
+mod catch_look;
+mod catch_store;
+mod catch_up;
 mod checks;
 mod choose;
 mod commit;
@@ -30,6 +34,12 @@ pub use bring::{
     BACKUP_DAYS, BROUGHT_TYPE, BringError, HELD_TYPE, Held, Outcome as BringOutcome, STARTED_TYPE,
     Trigger as BringTrigger, bring_back, bring_back_with, brought_back_tasks, check_choices,
     missing_events, repair as repair_bring_back, sweep_backups,
+};
+pub(crate) use catch_up::NOTE_FIELDS;
+pub use catch_up::{
+    CAUGHT_UP_TYPE, CatchUp, FOLDER_BRANCH_TYPE, Limits as CatchUpLimits, MOVED_TYPE, MoveRefused,
+    Request as CatchUpRequest, SKIPPED_TYPE, StoreNote, TAKING_TYPE, catch_up, chat_branch,
+    held_can_go, move_chat, repair_catch_up,
 };
 pub use checks::{MIN_GIT_VERSION, read_only_message};
 pub(crate) use commit::is_svapna_trailer;

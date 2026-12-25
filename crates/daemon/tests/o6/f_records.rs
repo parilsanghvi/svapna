@@ -186,8 +186,9 @@ fn before_reviews(home: &std::path::Path, chat: &str) {
 async fn t80_a_task_from_before() {
     for (path, held) in [(LOGIN, true), (APP, false)] {
         let l = L::new(if held { "80" } else { "80a" }).await;
+        let t1 = l.leave(&[m(path)]).await;
         l.user(path, "mine\n");
-        let t1 = l.abandoned(&[m(path)]).await;
+        l.act_ok("close").await;
         let l = l.cut(before_reviews).await;
         assert!(l.floor(&t1).is_none());
         l.user(path, "v1\n");

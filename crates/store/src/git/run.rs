@@ -42,6 +42,21 @@ pub fn starts() -> u64 {
     STARTS.with(Cell::get)
 }
 
+/// Runs `there` on a thread of its own while `here` runs, and counts its git processes as this thread's.
+pub fn beside<A, B: Send>(here: impl FnOnce() -> A, there: impl FnOnce() -> B + Send) -> (A, B) {
+    thread::scope(|scope| {
+        let there = scope.spawn(|| (there(), starts()));
+        let here = here();
+        match there.join() {
+            Ok((there, more)) => {
+                STARTS.with(|n| n.set(n.get() + more));
+                (here, there)
+            }
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
+    })
+}
+
 /// G1's and Y12's config overrides, on every call.
 const OVERRIDES: [&str; 6] = [
     "core.fsmonitor=false",

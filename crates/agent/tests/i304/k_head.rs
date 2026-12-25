@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use svapna_agent::workspace::{BringOutcome, BringTrigger};
+use svapna_agent::workspace::BringTrigger;
 use svapna_store::SystemClock;
 use svapna_store::git::history::{History, Oid};
 use svapna_store::git::modes::GuardedGit;
@@ -98,7 +98,7 @@ rows! { t61_j_row:
     t61_j_nothing_to_write("j");
 }
 
-/// T-D2-61 j: after a crash the files are on the branch the user switched to, and the commit stays the one from before the write.
+/// T-D2-61 j: after a crash the record names the chat's branch and the commit from before the write, not the branch the user switched to (catch-up Q23).
 #[test]
 fn t61_j_on_another_branch() {
     let r = run("h61jother", false);
@@ -109,23 +109,20 @@ fn t61_j_on_another_branch() {
     let commit = ["commit", "-q", "--allow-empty", "-am", "after the crash"];
     w.lab.hg(&w.lab.repo, &commit);
     is_brought(&w.repair());
-    assert_eq!(place(w), (json!("other"), json!(before)));
+    assert_eq!(place(w), (json!("main"), json!(before)));
 }
 
-/// Where the one call that reads the place, the user's branch and `HEAD` commit, is among all calls.
-fn place_read(calls: &[Value]) -> usize {
+/// The calls that read the user's branch and its commit before the write, by their place among all calls.
+fn head_reads(calls: &[Value]) -> Vec<usize> {
     let is_read = |call: &Value| {
         let args = call["args"].as_array().expect("args");
-        args.iter().any(|arg| arg == "--revs-only")
+        let has = |want: &str| args.iter().any(|arg| arg == want);
+        has("--symbolic-full-name") && !has("--show-object-format")
     };
-    let reads: Vec<usize> = (0..calls.len()).filter(|n| is_read(&calls[*n])).collect();
-    let [read] = reads[..] else {
-        panic!("{reads:?} of {:?}", brief(calls))
-    };
-    read
+    (0..calls.len()).filter(|n| is_read(&calls[*n])).collect()
 }
 
-/// T-D2-61 k, T-P2.2-116: a checkout that stops being local right before its place is read holds the task before anything is written or stored.
+/// T-D2-61 k, T-P2.2-116: a checkout that stops being local while its place is read holds the task before anything is written.
 #[test]
 fn t61_k_no_longer_local() {
     let (dry, _, h) = mix("h61kdry");
@@ -133,49 +130,67 @@ fn t61_k_no_longer_local() {
     let (o, spy) = dry.press_hooked(&json!([]), &choices);
     is_brought(&o);
     let calls = spy.calls();
-    let k = place_read(&calls) - 1;
+    let reads_of_head = head_reads(&calls);
+    let [first, second] = reads_of_head[..] else {
+        panic!("{:?}", brief(&calls))
+    };
     let (w, tip, h) = mix("h61k");
     let choices = picks(&h, |path| if path == "src/b.txt" { Mine } else { Svapna });
     let (folder, before) = (w.work_snap(), w.copy());
-    let what = format!("after call {k}, `{}`", brief(&calls[k..=k])[0]);
-    let settings = Restore::settings(&w.lab.repo);
-    let spy = after_call(&w.lab, &calls, k, &stop_action(&w.lab.repo));
-    let env = w.lab.env_with_git(Some(spy.exe.clone()));
-    let o = w.press_with(&env, &choices).expect("press");
-    drop(settings);
-    let h = held(o);
-    assert_eq!(h.reason, R::CheckoutNotReady, "{what}: {h:?}");
-    let seen = spy.calls();
-    assert!(!seen[k + 1..].iter().any(|c| reads(c, &w.lab.repo)));
-    assert!(w.recs("bringBackStarted").is_empty(), "{what}");
-    assert_eq!(w.work_snap(), folder, "{what}");
-    assert_eq!(w.copy(), before, "{what}");
-    w.no_backup_folder(&what);
-    w.copy_at(&tip, "after the hold");
+    for k in first - 1..second {
+        let what = format!("after call {k}, `{}`", brief(&calls[k..=k])[0]);
+        let settings = Restore::settings(&w.lab.repo);
+        let spy = after_call(&w.lab, &calls, k, &stop_action(&w.lab.repo));
+        let env = w.lab.env_with_git(Some(spy.exe.clone()));
+        let o = w.press_with(&env, &choices).expect("press");
+        drop(settings);
+        let h = held(o);
+        assert_eq!(h.reason, R::CheckoutNotReady, "{what}: {h:?}");
+        let seen = spy.calls();
+        assert!(!seen[k + 1..].iter().any(|c| reads(c, &w.lab.repo)));
+        if k < first {
+            assert!(w.recs("bringBackStarted").is_empty(), "{what}");
+        }
+        assert_eq!(
+            w.kinds().last().map(String::as_str),
+            Some("bringBackHeld"),
+            "{what}"
+        );
+        assert_eq!(w.work_snap(), folder, "{what}");
+        assert_eq!(w.copy(), before, "{what}");
+        w.no_backup_folder(&what);
+    }
+    w.copy_at(&tip, "after the holds");
     let h = held(w.press(&[]));
     assert_eq!(h.reason, R::Clash);
     is_brought(&w.press(&choices));
     assert_eq!(place(&w), (json!("main"), json!(head(&w))));
 }
 
-/// T-D2-61 k: with nothing to write the task is brought back all the same, and no place is named.
+/// T-D2-61 k: with nothing to write the task is held too when nobody can tell which branch the folder is on (catch-up B5).
 #[test]
 fn t61_k_nothing_to_write_and_no_longer_local() {
     let dry = all_same("h61ksdry");
     let (o, spy) = dry.press_hooked(&json!([]), &[]);
     is_brought(&o);
     let calls = spy.calls();
-    let read = place_read(&calls);
+    let is_read = |c: &Value| {
+        let args = c["args"].as_array().expect("args");
+        args.iter().any(|arg| arg == "--symbolic-full-name")
+    };
+    let first = calls.iter().position(is_read).expect("the branch is read");
     let w = all_same("h61ks");
     let folder = w.work_snap();
     let settings = Restore::settings(&w.lab.repo);
-    let spy = after_call(&w.lab, &calls, read - 1, &stop_action(&w.lab.repo));
+    let spy = after_call(&w.lab, &calls, first - 1, &stop_action(&w.lab.repo));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
     let o = w.press_with(&env, &[]).expect("press");
     drop(settings);
-    assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}");
-    assert_eq!(place(&w), (Value::Null, Value::Null));
+    assert_eq!(held(o).reason, R::CheckoutNotReady);
+    assert!(w.recs("broughtBack").is_empty());
     assert_eq!(w.work_snap(), folder);
+    is_brought(&w.press(&[]));
+    assert_eq!(place(&w), (json!("main"), json!(head(&w))));
 }
 
 /// T-D2-77: after a kept commit the nightly look still reads the private copy, and the next task's change is its own alone.

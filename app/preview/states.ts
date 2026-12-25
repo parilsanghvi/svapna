@@ -5,6 +5,9 @@ export interface State {
   fill?: string;
 }
 
+// T-CU-66: the button of a branch with no place to break in its name.
+const MOVE_UNBROKEN = `Move this chat to ${"b".repeat(200)}`;
+
 // Every state the preview page can show, `?s=` (UI-4 BC2, UI-3 NL4).
 export const STATES: Record<string, State> = {
   chat: { show: [".composer textarea", "Stop"] },
@@ -32,6 +35,21 @@ export const STATES: Record<string, State> = {
   "clash-chosen": { show: [".composer textarea", "Send"] },
   "clash-brought": { show: [".composer textarea", "Send"] },
   "clash-path": { show: [".composer textarea", "Send"] },
+  "folder-picked": { show: [".composer textarea", "Send"] },
+  "folder-away": { show: [".composer textarea", "Send"] },
+  "folder-ready": { show: [".composer textarea", "Send"] },
+  "folder-held": {
+    show: [".composer textarea", "Send", "Move this chat to feature-x"],
+  },
+  "folder-moved": { show: [".composer textarea", "Send"] },
+  "folder-cannot": { show: [".composer textarea", "Send"] },
+  "folder-checking": { show: [".composer textarea", "Stop"] },
+  "folder-long": { show: [".composer textarea", "Send"] },
+  "folder-list": { show: [".composer textarea", "Send"] },
+  "folder-list-all": { show: [".composer textarea", "Send"] },
+  "folder-branch": { show: [".composer textarea", "Send"] },
+  "folder-held-long": { show: [".composer textarea", "Send", MOVE_UNBROKEN] },
+  "folder-in-the-way": { show: [".composer textarea", "Send"] },
   "check-ask": { show: [".composer textarea", "Stop"] },
   long: { show: [".composer textarea", "Stop"] },
   "long-path": { show: [".composer textarea", "Stop"] },

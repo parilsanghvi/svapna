@@ -9,6 +9,7 @@ use crate::auto::{
     AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
     ScriptView, TaskUsage,
 };
+use crate::catch_up::{BranchAt, CatchUpSkipReason, CatchUpTotals, ChatMove, LeftOut};
 use crate::gate::{
     GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
     GateResult, PromptGateCheck, TaskGate,
@@ -355,6 +356,10 @@ pub enum HarnessNoteKind {
     OnboardingLastCall,
     /// The user kept their own version of files at a bring-back (#304 K7).
     Kept,
+    /// The copy took in what changed in the folder, or the chat moved (catch-up N1, M4).
+    CaughtUp,
+    /// The folder is on another branch than the chat's (catch-up B4).
+    FolderBranch,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -1014,6 +1019,74 @@ pub enum ChatEvent {
         /// For `clash`: how many files would be written apart from the clashes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         others: Option<u32>,
+        /// For `otherBranch`: where the folder is (catch-up B5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder_branch: Option<BranchAt>,
+        /// For `otherBranch`: the branch the chat belongs to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat_branch: Option<BranchAt>,
+        /// For `otherBranch`: the folder's repo has no such branch any more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        chat_branch_gone: bool,
+    },
+    /// The copy took in what changed in the folder (catch-up K1).
+    CaughtUp {
+        /// The folder's branch; null on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When the folder was read, RFC 3339.
+        at: String,
+        /// New files, the first 500 in path order.
+        added: Vec<String>,
+        /// Files with new content, likewise.
+        changed: Vec<String>,
+        /// Files that are gone, likewise.
+        deleted: Vec<String>,
+        /// How many there are of each.
+        totals: CatchUpTotals,
+        /// Files that changed and never enter the copy, the first 50.
+        left_out: Vec<LeftOut>,
+        /// The chat's move since the last catch-up, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved: Option<ChatMove>,
+    },
+    /// The copy could not take in what changed in the folder (catch-up F1).
+    CatchUpSkipped {
+        /// Why.
+        reason: CatchUpSkipReason,
+        /// For `checkoutNotReady` and `unsupportedChange`: what is wrong, as plain copy.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// The paths the reason names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paths: Option<Vec<String>>,
+        /// When the folder was last read into the copy, RFC 3339.
+        since: String,
+        /// When svapna tried, RFC 3339.
+        at: String,
+    },
+    /// The folder is on another branch than the chat's, so nothing goes either way (catch-up B3).
+    FolderBranch {
+        /// The folder's branch; null on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When the folder was read, RFC 3339.
+        at: String,
+        /// The branch the chat belongs to.
+        chat_branch: BranchAt,
+        /// The folder's repo has no such branch any more.
+        chat_branch_gone: bool,
+    },
+    /// The user moved the chat to the folder's branch (catch-up M3).
+    ChatMoved {
+        /// The branch it belongs to now; null for a commit on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When, RFC 3339.
+        at: String,
     },
     /// Finished tasks wait for the user's review before they reach the user's folder; the chat's newest unanswered card is the pending one (O6 K1, U1).
     ReviewCard {
@@ -1082,6 +1155,8 @@ pub enum BringBackHeldReason {
     Clash,
     /// Something in the folder is in the way that no choice can settle: a name in another letter case, a folder for a file or the other way round, or a file `detail` says isn't an ordinary one (#304 C3).
     PathConflict,
+    /// The folder is on another branch than the chat's (catch-up B5).
+    OtherBranch,
 }
 
 /// How a file in the folder clashes with the change (#304 C2).

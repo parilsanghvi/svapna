@@ -1,6 +1,7 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1); the TypeScript types are generated (P2).
 
 mod auto;
+mod catch_up;
 mod chat;
 mod envelope;
 mod error;
@@ -20,6 +21,10 @@ pub use auto::{
     AutoStage, BlockEntry, ChatAutoDegradedParams, CompletionJudgeUsage, DiffAgainst, DiffEntry,
     JudgeCause, JudgeUsage, PermissionScriptTextParams, PermissionScriptTextResult, PromptStop,
     RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
+};
+pub use catch_up::{
+    BranchAt, BranchChangedData, CatchUpSkipReason, CatchUpTotals, ChatMove, ChatMoveBranchParams,
+    ChatMoveBranchResult, LeftOut,
 };
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
@@ -112,8 +117,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 16 since memories have the kinds and evidence a dream writes.
-pub const PROTOCOL_VERSION: u32 = 16;
+/// The protocol version, raised on any incompatible wire change: 17 since a chat takes in what changed in its folder.
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -198,6 +203,8 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Moves a chat to the branch its folder is on (catch-up M1).
+    pub const CHAT_MOVE_BRANCH: &str = "chat.moveBranch";
     /// Answers a pending gate card (O3 P4).
     pub const GATE_ANSWER: &str = "gate.answer";
     /// Answers a pending review card (O6 P3).

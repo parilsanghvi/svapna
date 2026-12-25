@@ -2,9 +2,13 @@
 import type { AutoClass } from "./AutoClass";
 import type { AutoOutcome } from "./AutoOutcome";
 import type { AutoStage } from "./AutoStage";
+import type { BranchAt } from "./BranchAt";
 import type { BringBackClash } from "./BringBackClash";
 import type { BringBackHeldReason } from "./BringBackHeldReason";
+import type { CatchUpSkipReason } from "./CatchUpSkipReason";
+import type { CatchUpTotals } from "./CatchUpTotals";
 import type { ChatMode } from "./ChatMode";
+import type { ChatMove } from "./ChatMove";
 import type { GateCardAnswer } from "./GateCardAnswer";
 import type { GateChange } from "./GateChange";
 import type { GateFailed } from "./GateFailed";
@@ -14,6 +18,7 @@ import type { GateOutput } from "./GateOutput";
 import type { GatePlan } from "./GatePlan";
 import type { GateResult } from "./GateResult";
 import type { HarnessNoteKind } from "./HarnessNoteKind";
+import type { LeftOut } from "./LeftOut";
 import type { MessageRole } from "./MessageRole";
 import type { PermissionAnswer } from "./PermissionAnswer";
 import type { PermissionReason } from "./PermissionReason";
@@ -534,7 +539,107 @@ total?: number | null,
 /**
  * For `clash`: how many files would be written apart from the clashes.
  */
-others?: number | null, } | { "type": "reviewCard", 
+others?: number | null, 
+/**
+ * For `otherBranch`: where the folder is (catch-up B5).
+ */
+folderBranch?: BranchAt | null, 
+/**
+ * For `otherBranch`: the branch the chat belongs to.
+ */
+chatBranch?: BranchAt | null, 
+/**
+ * For `otherBranch`: the folder's repo has no such branch any more.
+ */
+chatBranchGone?: boolean, } | { "type": "caughtUp", 
+/**
+ * The folder's branch; null on none.
+ */
+branch: string | null, 
+/**
+ * The folder's commit; null before the first one.
+ */
+headCommit: string | null, 
+/**
+ * When the folder was read, RFC 3339.
+ */
+at: string, 
+/**
+ * New files, the first 500 in path order.
+ */
+added: Array<string>, 
+/**
+ * Files with new content, likewise.
+ */
+changed: Array<string>, 
+/**
+ * Files that are gone, likewise.
+ */
+deleted: Array<string>, 
+/**
+ * How many there are of each.
+ */
+totals: CatchUpTotals, 
+/**
+ * Files that changed and never enter the copy, the first 50.
+ */
+leftOut: Array<LeftOut>, 
+/**
+ * The chat's move since the last catch-up, if any.
+ */
+moved?: ChatMove | null, } | { "type": "catchUpSkipped", 
+/**
+ * Why.
+ */
+reason: CatchUpSkipReason, 
+/**
+ * For `checkoutNotReady` and `unsupportedChange`: what is wrong, as plain copy.
+ */
+detail?: string | null, 
+/**
+ * The paths the reason names.
+ */
+paths?: Array<string> | null, 
+/**
+ * When the folder was last read into the copy, RFC 3339.
+ */
+since: string, 
+/**
+ * When svapna tried, RFC 3339.
+ */
+at: string, } | { "type": "folderBranch", 
+/**
+ * The folder's branch; null on none.
+ */
+branch: string | null, 
+/**
+ * The folder's commit; null before the first one.
+ */
+headCommit: string | null, 
+/**
+ * When the folder was read, RFC 3339.
+ */
+at: string, 
+/**
+ * The branch the chat belongs to.
+ */
+chatBranch: BranchAt, 
+/**
+ * The folder's repo has no such branch any more.
+ */
+chatBranchGone: boolean, } | { "type": "chatMoved", 
+/**
+ * The branch it belongs to now; null for a commit on none.
+ */
+branch: string | null, 
+/**
+ * The folder's commit; null before the first one.
+ */
+headCommit: string | null, 
+/**
+ * When, RFC 3339.
+ */
+at: string, } | { "type": "reviewCard", 
 /**
  * The card, answered with `review.answer`.
  */

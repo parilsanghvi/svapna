@@ -193,7 +193,7 @@ fn against_the_base(counts: &BTreeMap<&str, usize>) {
         ("clone-check", 2),
         ("commit-task", 0),
         ("discard-task", 0),
-        ("bring-back", 1),
+        ("bring-back", 0),
     ] {
         assert_eq!(counts[name] + fewer, was(name), "{name}");
     }

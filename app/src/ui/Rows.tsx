@@ -34,6 +34,13 @@ import {
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import { AskView, Escaped, inView, useAskKeys } from "./AskCard";
+import {
+  ChatMoved,
+  Checking,
+  NotPickedUp,
+  OtherBranch,
+  PickedUp,
+} from "./CatchUp";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
@@ -246,6 +253,14 @@ const RowView = memo(function RowView({
       );
     case "note":
       return <div className="row quiet">{row.text}</div>;
+    case "pickedUp":
+      return <PickedUp row={row} store={store} chatId={chatId} />;
+    case "notPickedUp":
+      return <NotPickedUp row={row} store={store} chatId={chatId} />;
+    case "otherBranch":
+      return <OtherBranch row={row} store={store} chatId={chatId} />;
+    case "chatMoved":
+      return <ChatMoved row={row} />;
     case "stop":
       return <div className="row stop">{row.message}</div>;
     case "proposal":
@@ -417,6 +432,10 @@ export function ChatRows({
   useFadeArrivedRows(useLiveSpan(store, chatId), view, items, parent);
   const total = virtualizer.getTotalSize();
   const working = view !== undefined && isWorking(view, state === "running");
+  const checking = useAppState(
+    store,
+    (s) => s.workspaces[chatId]?.catchingUp === true,
+  );
   // Its slot is placed by `top`: a pinned part inside a moved slot sticks as if the slot had not moved.
   const liveCard = liveAsk(view);
   const waiting = liveCard !== null;
@@ -529,7 +548,7 @@ export function ChatRows({
     if (atBottom.current) {
       latestStick.current(el);
     }
-  }, [items, total, working, waiting, view?.pending]);
+  }, [items, total, working, checking, waiting, view?.pending]);
   useLayoutEffect(() => {
     latestLook.current();
   });
@@ -607,6 +626,40 @@ export function ChatRows({
       cancelAnimationFrame(frame);
     };
   }, [place, items, store, virtualizer]);
+  // Catch-up A4b, A5: the line of a move and the card a line names come into view with the focus.
+  const wanted = useAppState(store, (s) => s.rowWanted[chatId] ?? null);
+  useEffect(() => {
+    if (wanted === null) {
+      return undefined;
+    }
+    const at = items.findIndex((d) => d.kind === "row" && d.row.id === wanted);
+    if (at < 0) {
+      store.wentToRow();
+      return undefined;
+    }
+    atBottom.current = at === items.length - 1;
+    virtualizer.scrollToIndex(at, { align: "center" });
+    let left = 60;
+    let frame = 0;
+    const settle = () => {
+      const el = [
+        ...(parent.current?.querySelectorAll<HTMLElement>(
+          "[data-row], [data-card]",
+        ) ?? []),
+      ].find((e) => (e.dataset.row ?? e.dataset.card) === wanted);
+      left -= 1;
+      if (el === undefined && left > 0) {
+        frame = requestAnimationFrame(settle);
+        return;
+      }
+      el?.focus();
+      store.wentToRow();
+    };
+    settle();
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [wanted, items, store, virtualizer]);
   const lastSeq = view?.lastSeq ?? 0;
   return (
     <div className="rows-pane">
@@ -707,6 +760,9 @@ export function ChatRows({
                 }
               >
                 {date !== undefined && <DateLine date={date} />}
+                {shown.kind === "row" && shown.taskAbove === true && (
+                  <hr className="task-start" />
+                )}
                 {content}
               </div>
             );
@@ -716,6 +772,9 @@ export function ChatRows({
           <div className="row quiet working">{CARD_COPY.waiting}</div>
         ) : (
           working && <WorkingLine store={store} chatId={chatId} />
+        )}
+        {checking && !waiting && !working && (
+          <Checking store={store} chatId={chatId} />
         )}
         <TaskActions store={store} chatId={chatId} />
         <div className="rows-spare" />

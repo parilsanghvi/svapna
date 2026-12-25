@@ -32,7 +32,9 @@ import {
   refusedCopy,
   taskTitle,
 } from "../model/copy";
+import { heldAwayParts, plainText } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
+import { MoveChat, MoveSaid, Words, useAwaySpot } from "./CatchUp";
 import { folderName } from "./Chrome";
 import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
@@ -42,6 +44,7 @@ import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { fadeIn } from "./parts/motion";
+import { announce } from "./Live";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
 import { type AppStore, useAppState } from "../model/store";
@@ -142,7 +145,8 @@ export function TaskEnd(props: TaskEndProps) {
     covered ||
     row.bringBack?.state === "held" ||
     row.bringBack?.state === "clash" ||
-    row.bringBack?.state === "clashBelow";
+    row.bringBack?.state === "clashBelow" ||
+    row.bringBack?.state === "otherBranch";
   const quiet =
     isSettled(row, covered) &&
     !waits &&
@@ -193,7 +197,7 @@ function QuietEnd({
     (s) => s.sidebar[chatId]?.info.folder ?? "",
   );
   return (
-    <div className="row task-divider quiet-end">
+    <div className="row task-divider quiet-end" data-row={row.id} tabIndex={-1}>
       <div className="quiet-line">
         <h2 ref={head} className="task-title">
           <Fold
@@ -243,7 +247,7 @@ function QuietEnd({
               kept={false}
               store={store}
               chatId={chatId}
-              taskId={row.taskId}
+              row={row}
               pressed={pressed}
             />
           )}
@@ -261,6 +265,7 @@ function QuietEnd({
         memories={row.memories}
         more={row.memoriesMore}
       />
+      <MoveSaid row={row.id} store={store} chatId={chatId} />
       {open && strip && row.gate !== null && (
         <div className="quiet-more">
           <GateReasons gate={row.gate} />
@@ -288,7 +293,7 @@ function FullEnd({
       TASK_COPY.noChecks
     );
   return (
-    <div className="row task-divider">
+    <div className="row task-divider" data-row={row.id} tabIndex={-1}>
       <RowTime at={row.at} />
       <h2 className="task-title">
         {isSettled(row, covered) && (
@@ -341,7 +346,7 @@ function FullEnd({
           kept={row.kept}
           store={store}
           chatId={chatId}
-          taskId={row.taskId}
+          row={row}
           pressed={pressed}
         />
       )}
@@ -353,6 +358,7 @@ function FullEnd({
         memories={row.memories}
         more={row.memoriesMore}
       />
+      <MoveSaid row={row.id} store={store} chatId={chatId} />
       {open && row.gate !== null && <GateReasons gate={row.gate} />}
     </div>
   );
@@ -397,14 +403,14 @@ function BringBack({
   kept,
   store,
   chatId,
-  taskId,
+  row,
   pressed,
 }: {
   line: BringBackLine;
   kept: boolean;
   store: AppStore;
   chatId: string;
-  taskId: string;
+  row: TaskEndRow;
   pressed: RefObject<boolean>;
 }) {
   const folder = useAppState(
@@ -420,7 +426,35 @@ function BringBack({
       pressed.current = false;
     }
   }, [refused, error, pressed]);
-  const line: BringBackLine = kept ? { state: "notBrought" } : shown;
+  const away = useAwaySpot(store, chatId) !== null;
+  const { taskId } = row;
+  const heldAway =
+    !kept && shown.state === "otherBranch" && away
+      ? heldAwayParts(shown, folder, row.closedAs === "abandoned")
+      : null;
+  const refusedHere =
+    refused?.reason === "otherBranch" && refused.taskIds.at(-1) === taskId;
+  const heldText = heldAway === null ? null : plainText(heldAway);
+  useEffect(() => {
+    if (refusedHere && heldText !== null) {
+      announce(heldText);
+    }
+  }, [refusedHere, heldText]);
+  if (heldAway !== null) {
+    return (
+      <div className="task-bring-back held">
+        <p>
+          <Words parts={heldAway} />
+        </p>
+        <MoveChat row={row.id} store={store} chatId={chatId} />
+      </div>
+    );
+  }
+  const line: Exclude<BringBackLine, { state: "otherBranch" }> = kept
+    ? { state: "notBrought" }
+    : shown.state === "otherBranch"
+      ? { state: "notBroughtYet" }
+      : shown;
   if (line.state === "brought") {
     return <Brought line={line} folder={folder} />;
   }
@@ -497,6 +531,9 @@ function BringBack({
           {BRING_BACK_COPY.bringBackNow}
         </Button>
       </div>
+      {!kept && shown.state === "otherBranch" && (
+        <MoveChat row={row.id} store={store} chatId={chatId} />
+      )}
       {refusal !== null && <p role="status">{refusal}</p>}
       {line.state === "held" &&
         !(refusal !== null && manualHidden(line.reason)) && (

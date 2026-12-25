@@ -222,6 +222,11 @@ export function Composer({
   const error = useAppState(store, (s) => s.composerError);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const running = state === "running" || state === "interrupted";
+  // Catch-up A2: Stop ends the look at the folder too.
+  const checking = useAppState(
+    store,
+    (s) => s.workspaces[chatId]?.catchingUp === true,
+  );
   // UI-2 UC6: while this window's own delete of the unused chat is unanswered.
   const leaving = useAppState(store, (s) => s.leaving[chatId] === true);
   const wanted = useAppState(store, (s) => s.composerFocus);
@@ -440,7 +445,7 @@ export function Composer({
         />
         <div className="composer-bar">
           <ModeIndicator store={store} chatId={chatId} />
-          {running ? (
+          {running || checking ? (
             <Button
               className="stop"
               onClick={() => {

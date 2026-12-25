@@ -63,6 +63,16 @@ pub async fn through(l: &L, parts: &[Value]) -> String {
     task
 }
 
+/// As [`through`], the user changing the folder while the task is open.
+pub async fn through_over(l: &L, parts: &[Value], user: impl FnOnce(&L)) -> String {
+    let cards = l.cards().len();
+    let task = l.done_over(parts, user).await;
+    if l.cards().len() > cards {
+        l.bring().await;
+    }
+    task
+}
+
 pub fn in_copy(l: &L, rel: &str) -> Option<String> {
     std::fs::read_to_string(l.chat().clone.join(rel)).ok()
 }
@@ -135,8 +145,7 @@ pub async fn two(label: &str) -> (L, String) {
 /// As [`two`] with only `src/app.rs`.
 pub async fn one(label: &str) -> (L, String) {
     let l = L::new(label).await;
-    l.user(APP, "mine\n");
-    let t1 = l.done(&[m(APP)]).await;
+    let t1 = l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
     assert_eq!(l.trail(), ["held clash"]);
     (l, t1)
 }

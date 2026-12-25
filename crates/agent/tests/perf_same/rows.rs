@@ -828,7 +828,7 @@ fn perf29_calls_per_close() {
         );
         assert_eq!(
             n("bring_back"),
-            17,
+            18,
             "{}: {:#?}",
             case.name,
             r.calls["bring_back"]

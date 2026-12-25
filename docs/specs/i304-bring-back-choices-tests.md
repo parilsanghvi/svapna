@@ -20,7 +20,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 - **R**, **CO**, **OUT**, **T1 to T3**, **SNAPGIT**, **SNAPWT(\*)**, **FORM**, **NOWRITE**, **BROUGHT**, the spy git and its hooks: as in P2.8's cases. **R-CRLF** is R with `core.autocrlf=true` and CRLF files.
 - **PC** = the private copy. **SH** = svapna home.
 - **MINE(p)** = the user's bytes at `p`; **mine(p)** = `git hash-object --path=p` of them in CO, never written. **THEIRS(p)** and **theirs(p)** = the task's bytes and blob. Both hashes are worked out by the test, not taken from svapna.
-- **MIX**, the change most cases use. T1 closes done after the user's side is in place:
+- **MIX**, the change most cases use. T1 closes done after the user's side is in place (made while T1 is open, or the catch-up takes it in):
 
 | Path | svapna | The user | Result |
 | --- | --- | --- | --- |

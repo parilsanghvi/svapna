@@ -87,7 +87,7 @@ fn unseen(paths: &str) -> String {
     )
 }
 
-/// How many text parts of the last model request are exactly `note`, and whether the one before the last user message is.
+/// How many text parts of the last model request are exactly `note`, and whether the one before the last user message is, a catch-up's note aside.
 fn told(l: &L, note: &str) -> (usize, bool) {
     let requests = l.g.d.tt.model_requests();
     let contents = requests.last().expect("a request").body["contents"].clone();
@@ -97,6 +97,7 @@ fn told(l: &L, note: &str) -> (usize, bool) {
         .iter()
         .flat_map(|c| c["parts"].as_array().cloned().unwrap_or_default())
         .filter_map(|p| p["text"].as_str().map(str::to_owned))
+        .filter(|t| !t.contains("The user's folder changed since"))
         .collect();
     let last = texts.iter().rposition(|t| t == "go").expect("the message");
     (
@@ -110,12 +111,14 @@ fn told(l: &L, note: &str) -> (usize, bool) {
 async fn t33_told_once() {
     let l = L::new("i33").await;
     let odd = "docs/na\u{ef}ve 'a b'.md";
-    l.user(APP, "mine\n");
-    l.user(OWN, "by the user\n");
-    l.user(odd, "mine\n");
-    std::fs::remove_file(l.g.w.repo.join(UTIL)).expect("the user deletes");
     let parts = [m(APP), m(UTIL), wr(odd, "new\n"), wr(OWN, "by svapna\n")];
-    let t1 = through(&l, &parts).await;
+    let user = |l: &L| {
+        l.user(APP, "mine\n");
+        l.user(OWN, "by the user\n");
+        l.user(odd, "mine\n");
+        std::fs::remove_file(l.g.w.repo.join(UTIL)).expect("the user deletes");
+    };
+    let t1 = through_over(&l, &parts, user).await;
     ignore_own(&l);
     let list = mine(&l);
     assert_eq!(list.as_array().map(Vec::len), Some(4), "{list}");
@@ -151,8 +154,8 @@ async fn t33_told_once() {
 #[tokio::test]
 async fn t33_other_notes() {
     let l = L::new("i33b").await;
-    l.user(OWN, "by the user\n");
-    let t = through(&l, &[wr(OWN, "by svapna\n")]).await;
+    let user = |l: &L| l.user(OWN, "by the user\n");
+    let t = through_over(&l, &[wr(OWN, "by svapna\n")], user).await;
     ignore_own(&l);
     brings(&l, &mine(&l), &[&t]).await;
     assert_eq!(
@@ -161,18 +164,19 @@ async fn t33_other_notes() {
     );
 
     let names: Vec<String> = (0..51).map(|n| format!("many/f{n:02}.txt")).collect();
-    for name in &names {
-        l.user(name, "mine\n");
-    }
+    let user = |l: &L| {
+        for name in &names {
+            l.user(name, "mine\n");
+        }
+    };
     let make = sh("mkdir -p many && for n in $(seq -w 0 50); do echo new > many/f$n.txt; done");
-    let t = through(&l, &[make]).await;
+    let t = through_over(&l, &[make], user).await;
     brings(&l, &mine(&l), &[&t]).await;
     let quoted: Vec<String> = names[..50].iter().map(|n| format!("\"{n}\"")).collect();
     let paths = format!("{}, and 1 more", quoted.join(", "));
     assert_eq!(notes(&l).pop(), Some(format!("{START}{}", taken(&paths))));
 
-    l.user(APP, "mine\n");
-    let t = l.done(&[m(APP)]).await;
+    let t = l.done_over(&[m(APP)], |l| l.user(APP, "mine\n")).await;
     brings(&l, &svapnas(&l), &[&t]).await;
     assert_eq!(notes(&l).len(), 2, "g: none");
     l.audit().await;
@@ -183,9 +187,11 @@ async fn t33_other_notes() {
 async fn t34_the_users_text() {
     let l = L::new("i34").await;
     let (kept, replaced) = ("KEPT-7f3a91", "REPLACED-5c20de");
-    l.user(APP, &format!("{kept}\n"));
-    l.user(UTIL, &format!("{replaced}\n"));
-    let t1 = l.done(&[m(APP), m(UTIL)]).await;
+    let user = |l: &L| {
+        l.user(APP, &format!("{kept}\n"));
+        l.user(UTIL, &format!("{replaced}\n"));
+    };
+    let t1 = l.done_over(&[m(APP), m(UTIL)], user).await;
     let asked = l.g.d.tt.requests().len();
     let mut c = l.listen().await;
     let list = choices(&l, |p| if p == APP { "mine" } else { "svapna" });

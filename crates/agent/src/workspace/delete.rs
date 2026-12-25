@@ -66,7 +66,11 @@ fn read_records(
     let mut open: HashMap<String, String> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut last_result: Option<Option<String>> = None;
-    for record in tasks {
+    // A catch-up's own commit holds only the user's edits, never a task's work (catch-up K2).
+    let is_taking = |r: &&serde_json::Map<String, Value>| {
+        super::bring::type_of(r) == Some(super::catch_up::TAKING_TYPE)
+    };
+    for record in tasks.iter().filter(|r| !is_taking(r)) {
         if let Some(base) = super::bring::base_of(record) {
             last_result = Some(Some(base.to_owned()));
         }

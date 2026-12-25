@@ -4,6 +4,7 @@
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
+pub mod clock;
 pub mod command;
 pub mod console;
 mod create;

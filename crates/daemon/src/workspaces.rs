@@ -11,7 +11,9 @@ use svapna_agent::workspace::{
 use svapna_agent::{
     CancelToken, HeldKeysSource, InitFuture, InitGit, RunServices, RunWorkspace, Writable,
 };
-use svapna_protocol::{ChatKind, ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method};
+use svapna_protocol::{
+    BranchAt, ChatKind, ChatWorkspaceParams, WorkspaceKind, WorkspaceState, method,
+};
 use svapna_store::{ChatId, ChatMeta, ProjectId, Store, WorkspaceRecord};
 use tokio::sync::watch;
 
@@ -63,9 +65,25 @@ pub fn review_services(shared: &Shared) -> ReviewServices {
     }
 }
 
+/// Where a chat's folder was when last read, and whether its changes are being taken in (catch-up A2, A6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Places {
+    /// The branch the chat belongs to.
+    pub chat: Option<BranchAt>,
+    /// The branch its folder was on.
+    pub folder: Option<BranchAt>,
+    /// The look has taken more than a second and still runs.
+    pub catching_up: bool,
+}
+
 /// `chat.workspace`'s params for a record (S2).
-pub fn params_of(chat: &ChatId, record: &WorkspaceRecord) -> ChatWorkspaceParams {
+pub fn params_of(chat: &ChatId, record: &WorkspaceRecord, places: Places) -> ChatWorkspaceParams {
     let clone = record.kind == WorkspaceKind::Clone && record.path.is_some();
+    let ready = clone && record.state == WorkspaceState::Ready;
+    let first = || BranchAt {
+        branch: record.source_branch.clone(),
+        head_commit: record.base_commit.clone(),
+    };
     ChatWorkspaceParams {
         chat_id: chat.as_str().to_owned(),
         state: record.state,
@@ -81,6 +99,9 @@ pub fn params_of(chat: &ChatId, record: &WorkspaceRecord) -> ChatWorkspaceParams
         stage: record.stage,
         install_commit: record.install_commit.clone(),
         install: record.install.clone(),
+        chat_branch: ready.then(|| places.chat.unwrap_or_else(first)),
+        folder_branch: places.folder.filter(|_| ready),
+        catching_up: ready && places.catching_up,
     }
 }
 
@@ -100,6 +121,9 @@ fn preparing_params(chat: &ChatId, path: Option<String>) -> ChatWorkspaceParams 
         stage: None,
         install_commit: None,
         install: None,
+        chat_branch: None,
+        folder_branch: None,
+        catching_up: false,
     }
 }
 
@@ -205,7 +229,7 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
         let task_cancel = Arc::clone(&cancel);
         let outcome = tokio::task::spawn_blocking(move || {
             let mut on_path = |record: &WorkspaceRecord| {
-                let params = params_of(&task_chat, record);
+                let params = params_of(&task_chat, record, Places::default());
                 task_shared.workspaces.set_record(&task_chat, &params);
                 broadcast(&task_shared, &params);
             };
@@ -246,7 +270,7 @@ pub fn start(shared: &Arc<Shared>, chat: &ChatId, folder: &str, attempts: u32) {
         match outcome {
             Ok(Prepared::Done(record)) => {
                 tracing::info!(chat = %chat, state = ?record.state, "the chat's workspace is prepared");
-                broadcast(&shared, &params_of(&chat, &record));
+                broadcast(&shared, &params_of(&chat, &record, Places::default()));
                 // P2.3 B3: the shell is found again when a workspace becomes ready.
                 if record.state == WorkspaceState::Ready
                     && shared.services.shell.is_none()
@@ -319,12 +343,18 @@ fn takes_config(meta: &ChatMeta) -> bool {
 }
 
 /// The chat's current `chat.workspace` line, for a new subscriber (S2); `None` for a chat with no workspace yet. Blocking.
-pub fn current_line(hub: &WorkspaceHub, store: &Store, chat: &ChatId) -> Option<String> {
+pub fn current_line(
+    hub: &WorkspaceHub,
+    store: &Store,
+    chat: &ChatId,
+    mut places: Places,
+) -> Option<String> {
     if let Some(params) = hub.preparing_params(chat) {
         return Some(line(&params));
     }
     let record = store.read_workspace(chat).ok()??;
-    Some(line(&params_of(chat, &record)))
+    places.chat = workspace::chat_branch(store, chat).ok().flatten();
+    Some(line(&params_of(chat, &record, places)))
 }
 
 /// The chat's workspace state for `chat.list` and `chat.get` (PR1). Blocking.

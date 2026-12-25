@@ -23,9 +23,10 @@ $answers = @{
     E1 = @('H1', 'W1', 'N1'); E2 = @('H1', 'W3', 'N1'); E3 = @('H1', 'W2|W3', 'N1'); E4 = @('H3', 'W4', 'N1'); E5 = @('H2', 'W5', 'N4'); E6 = @('H2', 'W5', 'N5')
     E7a = @('H4', 'W5', 'N2'); E7b = @('H4', 'W5', 'N6'); E8a = @('H6', 'W5', 'N7'); E8b = @('H6', 'W5', 'N7'); E9 = @('H7', 'W5', 'N1')
     E10a = @('H5', 'W6', 'N3'); E10b = @('H5', 'W6', 'N2'); E11a = @('H1', 'W2|W3', 'N1'); E11b = @('H6', 'W5', 'N8'); E12 = @('H1', 'W1', 'N1')
+    E13 = @('H1', 'W2|W3', 'N1'); E14 = @('H2', 'W5', 'N10')
 }
 $questions = @('what', 'where', 'needs')
-$known = @(1..9 | ForEach-Object { "H$_" }) + @(1..7 | ForEach-Object { "W$_" }) + @(1..9 | ForEach-Object { "N$_" })
+$known = @(1..9 | ForEach-Object { "H$_" }) + @(1..7 | ForEach-Object { "W$_" }) + @(1..10 | ForEach-Object { "N$_" })
 $letters = @{ what = 'H'; where = 'W'; needs = 'N' }
 
 function Stop-Look([string]$Why) { Write-Host "end-look: $Why"; exit 1 }
@@ -92,7 +93,7 @@ foreach ($dir in @($Pictures, $Truth | Where-Object { $_ })) {
 $script:shots = New-Object System.Collections.Generic.List[object]
 $script:problems = New-Object System.Collections.Generic.List[string]
 $script:ran = @{}
-$plantsWanted = if ($AllPlants) { @('P1', 'P2', 'P3', 'P4') } else { @('P1', 'P2', 'P3', 'P4' | Get-Random -Count (Get-Random -Minimum 1 -Maximum 4)) }
+$plantsWanted = if ($AllPlants) { @('P1', 'P2', 'P3', 'P4', 'P5') } else { @('P1', 'P2', 'P3', 'P4', 'P5' | Get-Random -Count (Get-Random -Minimum 1 -Maximum 4)) }
 
 function New-Letters([int]$N) { -join (1..$N | ForEach-Object { [char](Get-Random -Minimum 97 -Maximum 123) }) }
 
@@ -146,10 +147,11 @@ $plantJs = @{
     P3 = 'find("greeting.txt holds one word and a line break")[0]?.closest(".row").remove();'
     # Clipped in its row: else a chat that keeps to its end scrolls down to the lines and shows them again.
     P4 = 'const c = document.querySelector(".clash"); c.closest(".row-slot").style.overflow = "clip"; c.style.transform = `translateY(${2 * innerHeight}px)`;'
+    P5 = 'find("Not brought back yet")[0]?.closest(".task-bring-back").remove(); const s = new CSSStyleSheet(); s.replaceSync(".copy-line { display: none !important; }"); document.adoptedStyleSheets = [s];'
 }
 
 # EL11: what still tells a reader the answer when a plant stands; none may be in view on a plant's picture.
-$carriers = @{ E5 = @('review', 'Review', 'waiting on you', 'Bring back'); E6 = @('clash', 'Keep mine', "Use svapna's", 'Choose a version', 'Bring back'); E12 = @('greeting.txt holds', 'one word', 'line break') }
+$carriers = @{ E5 = @('review', 'Review', 'waiting on you', 'Bring back'); E6 = @('clash', 'Keep mine', "Use svapna's", 'Choose a version', 'Bring back'); E12 = @('greeting.txt holds', 'one word', 'line break'); E14 = @('feature-x', 'Not brought back', 'Move th', 'switch the folder', 'your folder', 'private copy') }
 
 function Set-Plant($Run, [string]$Plant) { Exec $Run "$lookJs $($plantJs[$Plant]) return true;" | Out-Null }
 
@@ -442,6 +444,57 @@ $endings = @(
         Truth = { param($run) Test-Untouched $run }
         See = @('greeting.txt holds one word and a line break, with nothing between them.', 'Finished'); NotSee = @()
         Plants = @('P3')
+    },
+    @{
+        Id = 'E13'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
+        Before = {
+            param($run)
+            [System.IO.File]::WriteAllText((Join-Path $run.F 'README.md'), "# hello-app`n`nMy own words.`n")
+            [System.IO.File]::WriteAllText((Join-Path $run.F 'NOTES.md'), "My own notes.`n")
+        }
+        Script = @($edit, $finish)
+        Until = { param($run, $all) @(Get-Type $all 'broughtBack').Count -eq 1 }
+        Truth = {
+            param($run)
+            & $inFolder $run
+            foreach ($d in @($run.F, (Get-Copy $run))) { Test-FileText $d 'README.md' "# hello-app`n`nMy own words.`n"; Test-FileText $d 'NOTES.md' "My own notes.`n" }
+            $took = @(Get-Type (Read-Tasks $run) 'caughtUp')
+            if ($took.Count -ne 1 -or "$($took[0].added)|$($took[0].changed)|$(@($took[0].deleted).Count)" -cne 'NOTES.md|README.md|0') { "picked up: $(Get-Json $took)" }
+        }
+        See = @('Picked up 2 files that changed in {folder}', 'The greeting is now good day.', "Finished $dot 1 file changed in hello-app $dot No checks ran"); NotSee = @()
+        Page = {
+            param($run)
+            $rows = @(Get-Rows $run)
+            $line = @(0..($rows.Count - 1) | Where-Object { "$($rows[$_])".Contains('Picked up 2 files') })
+            $said = @(0..($rows.Count - 1) | Where-Object { "$($rows[$_])".Contains('Change the greeting to good day.') })
+            if ($line.Count -ne 1 -or $said.Count -ne 1 -or $line[0] -gt $said[0]) { "the line isn't once above the message: $($rows -join ' / ')" }
+            if (@($rows | Where-Object { "$_" -match 'README\.md|NOTES\.md' }).Count -gt 0) { "a row names the user's own files: $($rows -join ' / ')" }
+        }
+    },
+    @{
+        Id = 'E14'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
+        Script = @($edit, (Reply @((Gate 'g1'), (Call 'finish_task' @{ summary = 'The greeting is now good day.' }))))
+        Outside = {
+            param($run)
+            Wait-Until $run 30 'the greeting is in the private copy' { @(Test-FileText (Get-Copy $run) 'greeting.txt' "good day`n").Count -eq 0 }
+            Invoke-Git $run.F @('switch', '-q', '-c', 'feature-x') | Out-Null
+            Open-Gate $run 'g1'
+        }
+        Until = { param($run, $all) @(Get-Type $all 'bringBackHeld').Count -gt 0 }
+        Truth = {
+            param($run)
+            & $inCopy $run
+            Test-FileText $run.F 'greeting.txt' "hello`n"
+            if ((Invoke-Git $run.F @('branch', '--show-current')) -cne 'feature-x') { "the folder isn't on feature-x" }
+            $held = @(Get-Type (Read-Tasks $run) 'bringBackHeld')[-1]
+            if ($held.reason -ne 'otherBranch' -or $held.folderBranch.branch -cne 'feature-x' -or $held.chatBranch.branch -cne 'main') { "held: $(Get-Json $held)" }
+        }
+        See = @(
+            'Task finished', '1 file changed', 'Move this chat to feature-x', 'Working on a private copy from main (your folder is on feature-x)',
+            "Not brought back yet: {folder} is on feature-x, and this work was made for main. It's safe in the private copy. Move the chat, or switch the folder back to main and send a message."
+        )
+        NotSee = @('as uncommitted changes', 'changed in hello-app', 'Bring back now')
+        Plants = @('P5')
     }
 )
 
@@ -472,6 +525,7 @@ function Invoke-Ending($E, [switch]$Away) {
             Send-Keys $run 'textarea[aria-label=Message]' ([string][char]0xE008 + [string][char]0xE004 + [string][char]0xE000)
             Wait-Until $run 10 'Accept edits is on' { @(Get-Type (Read-Records $run) 'modeChanged' | Where-Object { $_.mode -eq 'acceptEdits' }).Count -eq 1 }
         }
+        if ($E['Before']) { & $E.Before $run }
         Send-Message $run $E.Say
         if ($Away) {
             Wait-Until $run 30 'the last reply is asked for' { (Get-Requests $run) -eq $E.Requests }
@@ -498,6 +552,7 @@ function Invoke-Ending($E, [switch]$Away) {
             return
         }
         $bad = @(Get-Look $run $see $E.NotSee)
+        if ($E['Page']) { $bad += @(& $E.Page $run) }
         if ($shown -contains $E.Id) { Add-Shot $run $E.Id $null }
         foreach ($p in @($E['Plants'] | Where-Object { $_ })) {
             foreach ($kind in @("${p}line", $p)) {

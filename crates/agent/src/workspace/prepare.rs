@@ -309,7 +309,7 @@ fn ref_name(line: &str) -> &str {
 }
 
 /// One porcelain v2 status entry of the checkout (C1).
-enum Entry {
+pub(super) enum Entry {
     /// Present in the working tree: copy it, unless a skip rule applies.
     Copy(String),
     /// Missing from the working tree: delete it in the clone.
@@ -320,7 +320,7 @@ enum Entry {
 /// Each parent folder's exact names, listed at most once in one `parse_status` call and keyed by the exact parent path; `None` when the listing failed (perf Z6.5).
 type Listings = HashMap<OsString, Option<HashSet<String>>>;
 
-fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
+pub(super) fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
     let mut out = Vec::new();
     let mut listings = Listings::new();
     let mut fields = stdout.split(|b| *b == 0).filter(|f| !f.is_empty());
@@ -383,7 +383,7 @@ fn file_as_spelled(top: &Path, rel: &str, listings: &mut Listings) -> bool {
 }
 
 /// A folder's entry names exactly as listed; `None` when it can't be listed.
-fn names_in(folder: &Path) -> Option<HashSet<String>> {
+pub(super) fn names_in(folder: &Path) -> Option<HashSet<String>> {
     let names: Option<HashSet<String>> = fs::read_dir(folder).ok().map(|entries| {
         entries
             .filter_map(Result::ok)
@@ -1150,9 +1150,17 @@ pub fn prepare(
 /// The reason it would be read-only.
 pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
     let deadline = Instant::now() + WRITE_TIMEOUT;
-    check_folder(env, env.runner().as_ref(), folder, None, None, deadline)
-        .map(|_| ())
-        .map_err(|ro| ro.reason)
+    check_folder(
+        env,
+        env.runner().as_ref(),
+        folder,
+        None,
+        None,
+        deadline,
+        false,
+    )
+    .map(|_| ())
+    .map_err(|ro| ro.reason)
 }
 
 /// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in and the project's install run; `on_path` sees the `preparing` record once the clone's path is chosen, and again when the install starts (W1, Y9; O2 F, I, J). Blocking.
@@ -1202,7 +1210,15 @@ fn prepare_inner(
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
     let checks_end = Instant::now() + WRITE_TIMEOUT;
-    let info = match check_folder(env, git.as_ref(), folder, None, Some(cancel), checks_end) {
+    let info = match check_folder(
+        env,
+        git.as_ref(),
+        folder,
+        None,
+        Some(cancel),
+        checks_end,
+        false,
+    ) {
         Ok(info) => info,
         Err(_) if cancel.is_cancelled() => return Prepared::Cancelled,
         Err(ro) => {
