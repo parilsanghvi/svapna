@@ -830,8 +830,8 @@ impl Finish<'_> {
         paths.extend(changes.others());
         let mut touched = 0;
         if let Err(e) = move_copy(op, Some(commit), &paths, &mut touched) {
-            let changed = if self.again { paths.len() } else { touched };
-            return self.put_back(op, start.as_deref(), &paths[..changed], &e);
+            let reached = if self.again { paths.len() } else { touched };
+            return self.put_back(op, start.as_deref(), &paths[..reached], &e);
         }
         #[cfg(feature = "test-support")]
         crate::seams::catch_up(&crate::seams::CatchUpStep::Moved);
