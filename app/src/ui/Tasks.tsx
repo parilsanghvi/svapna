@@ -32,9 +32,9 @@ import {
   refusedCopy,
   taskTitle,
 } from "../model/copy";
-import { heldAwayParts } from "../model/catchUpCopy";
+import { heldAwayParts, plainText } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
-import { MoveChat, Words, useOnOwnBranch } from "./CatchUp";
+import { MoveChat, MoveSaid, Words, useAwaySpot } from "./CatchUp";
 import { folderName } from "./Chrome";
 import { Clash } from "./Clash";
 import { Confirm } from "./Confirm";
@@ -44,6 +44,7 @@ import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { Icon } from "./parts/Icon";
 import { fadeIn } from "./parts/motion";
+import { announce } from "./Live";
 import { useCovered } from "./Review";
 import { RowTime } from "./RowTime";
 import { type AppStore, useAppState } from "../model/store";
@@ -264,6 +265,7 @@ function QuietEnd({
         memories={row.memories}
         more={row.memoriesMore}
       />
+      <MoveSaid row={row.id} store={store} chatId={chatId} />
       {open && strip && row.gate !== null && (
         <div className="quiet-more">
           <GateReasons gate={row.gate} />
@@ -356,6 +358,7 @@ function FullEnd({
         memories={row.memories}
         more={row.memoriesMore}
       />
+      <MoveSaid row={row.id} store={store} chatId={chatId} />
       {open && row.gate !== null && <GateReasons gate={row.gate} />}
     </div>
   );
@@ -423,16 +426,25 @@ function BringBack({
       pressed.current = false;
     }
   }, [refused, error, pressed]);
-  const moved = useAppState(store, (s) => s.views[chatId]?.moveSpot === null);
-  const onOwn = useOnOwnBranch(store, chatId);
+  const away = useAwaySpot(store, chatId) !== null;
   const { taskId } = row;
-  if (!kept && shown.state === "otherBranch" && !moved && !onOwn) {
+  const heldAway =
+    !kept && shown.state === "otherBranch" && away
+      ? heldAwayParts(shown, folder, row.closedAs === "abandoned")
+      : null;
+  const refusedHere =
+    refused?.reason === "otherBranch" && refused.taskIds.at(-1) === taskId;
+  const heldText = heldAway === null ? null : plainText(heldAway);
+  useEffect(() => {
+    if (refusedHere && heldText !== null) {
+      announce(heldText);
+    }
+  }, [refusedHere, heldText]);
+  if (heldAway !== null) {
     return (
       <div className="task-bring-back held">
         <p>
-          <Words
-            parts={heldAwayParts(shown, folder, row.closedAs === "abandoned")}
-          />
+          <Words parts={heldAway} />
         </p>
         <MoveChat row={row.id} store={store} chatId={chatId} />
       </div>

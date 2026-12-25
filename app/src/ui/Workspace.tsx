@@ -216,7 +216,7 @@ function Details({
   const branch = w.branch ?? null;
   const skipped = w.report?.skipped ?? [];
   const first = w.baseCommit?.slice(0, 7) ?? null;
-  const report = copiedAtStart(w);
+  const report = copiedAtStart(w, false);
   const fetch =
     path !== null && branch !== null
       ? `git fetch ${quote(path)} ${quote(branch)}`
@@ -284,10 +284,10 @@ function Details({
   );
 }
 
-function copiedAtStart(w: ChatWorkspaceParams): string | null {
+function copiedAtStart(w: ChatWorkspaceParams, copiedIn = true): string | null {
   return w.report == null
     ? null
-    : reportCopy(w.report.copied, w.report.deleted, w.report.bytes);
+    : reportCopy(w.report.copied, w.report.deleted, w.report.bytes, copiedIn);
 }
 
 // Catch-up A6: the chat's branch, the folder's while it is another one, and the first commit only while it says where the copy is.
@@ -302,7 +302,8 @@ function CopyWords({
 }) {
   const own = w.chatBranch ?? null;
   const folder = w.folderBranch ?? null;
-  if (own !== null && justMoved) {
+  const away = own !== null && folder !== null && !samePlace(own, folder);
+  if (own !== null && justMoved && !away) {
     return <Words parts={[WORKSPACE_COPY.onBranch, ...placeParts(own)]} />;
   }
   const start = {
@@ -310,12 +311,12 @@ function CopyWords({
     headCommit: w.baseCommit ?? null,
   };
   const at = own ?? start;
-  const away = own !== null && folder !== null && !samePlace(own, folder);
   const short = start.headCommit?.slice(0, 7) ?? null;
   const first = !away && !pickedUp && short !== null && samePlace(at, start);
   const from =
     at.branch !== null || (own !== null && !first) ? placeParts(at) : null;
-  const report = away || pickedUp ? null : copiedAtStart(w);
+  const report =
+    away || pickedUp || !samePlace(at, start) ? null : copiedAtStart(w);
   return (
     <>
       {"Working on a private copy"}

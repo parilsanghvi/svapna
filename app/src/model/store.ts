@@ -1074,6 +1074,9 @@ export class AppStore {
     ) {
       this.readTaskNotices(p.chatId);
     }
+    if (this.state.views[p.chatId]?.taskIds !== view.taskIds) {
+      this.set({ moves: without({ ...this.state.moves }, p.chatId) });
+    }
     this.loadReviewParts();
     if (p.event.type === "chatMoved" && this.movePressed === p.chatId) {
       this.movePressed = null;
@@ -1989,7 +1992,8 @@ export class AppStore {
   async submit(chatId: string): Promise<void> {
     if (
       this.state.connection !== "connected" ||
-      this.state.leaving[chatId] === true
+      this.state.leaving[chatId] === true ||
+      this.sending.has(chatId)
     ) {
       return;
     }
@@ -2838,6 +2842,9 @@ export class AppStore {
       set({
         said: moved || own === null ? null : backOnBranchParts(folder, own),
       });
+      if (!moved) {
+        this.goToRow(chatId, spot.row);
+      }
     } catch (e) {
       this.movePressed = null;
       const changed = changedPlaceOf(e);
@@ -2883,6 +2890,16 @@ export class AppStore {
   }
 
   // P2.8 R2.1, O9 V8: a refusal's reason for the divider, or the review card that has to be answered first.
+  private taskRowWanted(
+    chatId: string,
+    { taskIds }: TaskBringBackResult,
+  ): Partial<AppState> {
+    const row = this.state.views[chatId]?.rows.findLast(
+      (r) => r.kind === "taskEnd" && r.taskId === taskIds.at(-1),
+    );
+    return row === undefined ? {} : { rowWanted: { [chatId]: row.id } };
+  }
+
   private noteBringBack(
     chatId: string,
     r: TaskBringBackResult,
@@ -2904,6 +2921,7 @@ export class AppStore {
             heldBefore: new Set(r.taskIds.filter((id) => heldNow.has(id))),
           },
         },
+        ...(r.reason === "otherBranch" && this.taskRowWanted(chatId, r)),
       });
     }
     if (r.reviewCardId != null && this.state.openChatId === chatId) {

@@ -170,6 +170,7 @@ export interface WaitsFor {
 export interface MoveSpot {
   row: string;
   place: BranchAt;
+  home?: true;
 }
 
 // UI-2 GC3, GC4: what failed in a task's latest failed run; `layer` and `check` are null when the run's layers don't have them.
@@ -673,9 +674,7 @@ function applyBody(
           ? held
           : { ...held, moveSpot: { row: row.id, place: event.folderBranch } };
       }
-      const seen = HELD_ANYWHERE.has(event.reason)
-        ? v
-        : { ...v, moveSpot: null };
+      const seen = HELD_ANYWHERE.has(event.reason) ? v : seenAtHome(v);
       return setBringBack(seen, event.taskIds, (last) => {
         const clashes = event.clashes ?? [];
         if (event.reason === "clash" && clashes.length > 0) {
@@ -833,8 +832,7 @@ function applyBody(
     case "catchUpSkipped":
       return push(
         {
-          ...v,
-          moveSpot: SKIPPED_ANYWHERE.has(event.reason) ? v.moveSpot : null,
+          ...(SKIPPED_ANYWHERE.has(event.reason) ? v : seenAtHome(v)),
           folderLine: id,
         },
         id,
@@ -937,6 +935,13 @@ function applyBody(
   }
 }
 
+// The folder was read on the chat's branch; svapna won't send the same other branch again (catch-up B3), so its spot is kept.
+function seenAtHome(view: ChatView): ChatView {
+  return view.moveSpot === null
+    ? view
+    : { ...view, moveSpot: { ...view.moveSpot, home: true } };
+}
+
 // The reasons that don't say the folder is on the chat's branch.
 const HELD_ANYWHERE: ReadonlySet<BringBackHeldReason> = new Set([
   "checkoutNotReady",
@@ -972,7 +977,6 @@ function waitsFor(view: ChatView): WaitsFor | null {
   const task = view.rows.findLast(
     (row) =>
       row.kind === "taskEnd" &&
-      !row.kept &&
       row.bringBack !== null &&
       row.bringBack.state !== "brought",
   );
