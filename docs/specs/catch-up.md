@@ -94,20 +94,22 @@ A chat's private copy is made once (P2.2 W1, C1). A later edit in the folder, an
 
 A picture comes before the code, and Paril can veto it.
 
-- **A1 The quiet line,** above the user's message: "Took in 3 files that changed in <folder>". Deleted files count. A click opens the list: up to 10 rows, then "Show 14 more", each with "changed", "new" or "deleted", then the files left out with their reason, then "and 212 more". After a move it reads "Took in 214 files: this chat is on <branch> now".
-- **A2** While the look takes longer than 1 second: "Taking in changes from <folder>…" in the place of the thinking line.
-- **A3 Another branch:** "<folder> is on <branch> now. This chat stays on <chat branch>, so nothing was taken in." with the button "Move this chat to <branch>". When the chat's branch is gone: "<chat branch> is gone, and <folder> is on <branch> now." On no branch: "<folder> is on commit 1a2b3c4 now, not on a branch." The button is there only on the newest such line and goes away after a move or a catch-up.
-- **A4 Held as `otherBranch`:** "Not brought in yet: <folder> is on <branch>, and this work was made for <chat branch>. It's safe in the private copy. Move the chat, or switch the folder back and send a message." with the same button in place of "Bring back now", which comes back once svapna has read the folder on the chat's branch or the chat has moved.
-- **A5 Can't,** by reason, each ending in "svapna works with the files from <time>.":
-  - `waiting`: "Your folder changed, but finished work still waits to go in. Bring it back first."
-  - `checkoutNotReady`: "Couldn't take in the latest changes: finish or abort the merge in <folder>." (or G1's other reasons)
-  - `unsupportedChange`: "Couldn't take in the latest changes: <folder> now uses <what>, which svapna can't copy."
+- **Words** "Picked up" is folder to copy, "brought back" is copy to folder; no line uses one for the other. <folder> is its path, as in today's lines.
+- **A1 The quiet line,** above the user's message: "Picked up 3 files that changed in <folder>". Deleted files count. After a move it reads "Picked up 214 files from <branch>". A click opens the list: up to 10 rows, then "Show 14 more", each with "changed", "new" or "deleted", then "and 212 more changed files", then "Not copied in:" with each left-out file and its reason, then "and 5 more not copied in".
+- **A2** While the look takes longer than 1 second: "Checking <folder> for changes…" in the place of the thinking line, with Stop in the composer.
+- **A3 Another branch:** "<folder> is on <branch> now. This chat still works with the files from <chat branch>." with the button "Move this chat to <branch>". When the chat's branch is gone: "<chat branch> is gone, and <folder> is on <branch> now. This chat still works with the files from <chat branch>." On no branch: "<folder> is on commit 1a2b3c4 now, not on a branch." and the button "Move this chat to commit 1a2b3c4". The newest of these lines and of A4's cards has the only button, which goes away after a move or a catch-up. While a task is open or the agent runs it is disabled, with "You can move the chat once this task is finished or closed." beside it and tied to it.
+- **A4 Held as `otherBranch`:** "Not brought back yet: <folder> is on <branch>, and this work was made for <chat branch>. It's safe in the private copy. Move the chat, or switch the folder back to <chat branch> and send a message." with the same button in place of "Bring back now", which comes back once svapna has read the folder on the chat's branch or the chat has moved. For a task closed with Close task the end is "…switch the folder back to <chat branch>, send a message, and then press Bring back now." When the chat's branch is gone: "Not brought back yet: this work was made for <chat branch>, which is gone. It's safe in the private copy. Move the chat to bring it back."
+- **A4b The press:** the button is locked while it runs. Then a line, which gets the focus: "This chat moved to <branch>. Your next task starts with its files." Waiting work shows its usual line, card or clash (M3). Refusals show under the button as a status: `branchChanged`: "<folder> is on <third branch> now.", and the button names that one; back on the chat's branch: "<folder> is back on <chat branch>, so this chat stays on <chat branch>."; `chatBusy`, `readOnly` and `checkoutNotReady` with today's words.
+- **A5 Can't,** by reason, each but the first ending in "svapna works with the files from <time>." The time is "10:42" today, "yesterday, 10:42", else "4 Dec, 10:42", with the year when it is another one.
+  - `waiting`: "<folder> changed, but a finished task isn't brought back yet. Press Bring back now on that task, and your next task gets the changes." While a review card or a clash is what waits: "Answer the review above first" or "Choose the versions above first" in place of the press. These words are a link to that card.
+  - `checkoutNotReady`: "Couldn't pick up the latest changes: finish or abort the merge in <folder>." (or G1's other reasons)
+  - `unsupportedChange`: "Couldn't pick up the latest changes: <folder> now uses <what>, which svapna can't copy."
   - `lineEndings`: "The line-ending settings of <folder> changed. Start a new chat to work on its files."
-  - `tooMuch`: "Too much changed in <folder> to take it in here. Start a new chat to work on it."
-  - `changing`, `tooSlow`, `failed`, `interrupted`: "Couldn't take in the latest changes. svapna tries again with your next task."
-  - `locked`: "Couldn't take in the latest changes: another program has <path> open."
-  - `inTheWay`: "Couldn't take in the latest changes: <path> is in the way in the private copy. Start a new chat to work on it."
-- **A6** The chat's header names the chat's branch. The branch W3 or B5 read last goes out as `chat.workspace`'s `folderBranch`; while it is another one the header says so: "main (folder is on feature-x)".
+  - `tooMuch`: "Too much changed in <folder> to pick it up here. Start a new chat to work on it."
+  - `changing`, `tooSlow`, `failed`, `interrupted`: "Couldn't pick up the latest changes. svapna tries again with your next task."
+  - `locked`: "Couldn't pick up the latest changes: another program has <path> open."
+  - `inTheWay`: "Couldn't pick up the latest changes: <path> is in the way in the private copy. Start a new chat to work on it."
+- **A6** The header names the chat's branch. The branch W3 or B5 read last goes out as `chat.workspace`'s `folderBranch`; while it is another one the header says so in place of the commit and the copied files: "Working on a private copy from main (your folder is on feature-x)". After a move and until the next task: "This chat is on feature-x". Once something was picked up the header no longer names the first commit. Details always shows the first commit and the copied files. The folder's branch is only as new as svapna's last read of it.
 - **A7** Lines are announced politely, the list works by keyboard, paths are escaped and long ones wrap.
 
 ## Wire and records
