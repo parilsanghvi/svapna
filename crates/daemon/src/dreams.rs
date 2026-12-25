@@ -138,6 +138,10 @@ struct Board {
 pub struct Dreams {
     board: Arc<Board>,
     /// Held while a choice is stored, so that two windows' choices don't mix.
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(dead_code, reason = "the settings page calls it (D10a)")
+    )]
     choosing: Mutex<()>,
     stopping: OnceLock<Instant>,
     ended: Mutex<Option<oneshot::Receiver<()>>>,
@@ -227,6 +231,10 @@ impl Dreams {
     /// Makes the user's choice hold at once: a no and the wish to sleep even when they can't be stored, anything else only once it is (O5). Blocking.
     /// # Errors
     /// Fails if `config.toml` can't be written.
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(dead_code, reason = "the settings page calls it (D10a)")
+    )]
     pub fn choose(&self, choice: &DreamChoice) -> Result<(), SetConfigError> {
         let board = &self.board;
         let set = |key: &str, value| board.store.set_config_value(key, &value);

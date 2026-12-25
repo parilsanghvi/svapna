@@ -40,8 +40,9 @@ pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
     Origin,
 };
+pub use commit::Committed;
 #[cfg(feature = "test-support")]
-pub use commit::{Committed, MemoryChanges, Night};
+pub use commit::{MemoryChanges, Night};
 pub use error::{DreamError, Reason};
 #[cfg(feature = "test-support")]
 pub use files::{AfterStep, BeforeFile, DrawItemId, DrawRunId, Fault, FileOp, Seams, Step};
