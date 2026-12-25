@@ -13,7 +13,7 @@ use crate::i::*;
 const LOCK: &str = "a\nb\nc\nd\n";
 
 /// RO with a tracked lockfile the install rewrites.
-fn with_lock(label: &str) -> World {
+pub fn with_lock(label: &str) -> World {
     let w = world(label);
     put(&w.repo, "package-lock.json", LOCK);
     git(&w.repo, &["add", "-A"]);
@@ -21,12 +21,12 @@ fn with_lock(label: &str) -> World {
     w
 }
 
-fn text(dir: &Path, rel: &str) -> String {
+pub fn text(dir: &Path, rel: &str) -> String {
     std::fs::read_to_string(dir.join(rel)).unwrap_or_default()
 }
 
 /// Runs a turn of `parts`, allowing what it asks, and returns its task.
-async fn task(d: &D, c: &mut Client, chat: &str, parts: &[Value]) -> String {
+pub async fn task(d: &D, c: &mut Client, chat: &str, parts: &[Value]) -> String {
     while c
         .chat_event(chat, std::time::Duration::from_millis(300))
         .await

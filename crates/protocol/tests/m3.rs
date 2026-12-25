@@ -72,8 +72,8 @@ fn t97_task_finished() {
 #[test]
 fn t97_the_version_and_the_types() {
     assert_eq!(
-        PROTOCOL_VERSION, 15,
-        "M4 WT5 raised it to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15"
+        PROTOCOL_VERSION, 16,
+        "M4 WT5 raised it to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, the catch-up to 16"
     );
     let krate = Path::new(env!("CARGO_MANIFEST_DIR"));
     for folder in ["bindings", "../../app/src/generated"] {

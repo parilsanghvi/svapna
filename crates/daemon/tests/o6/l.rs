@@ -361,6 +361,13 @@ impl L {
         self.close_with(parts, finish("did it")).await
     }
 
+    /// As [`L::done`], the user changing the checkout while the task is open, since the next task's copy has any earlier edit.
+    pub async fn done_over(&self, parts: &[Value], user: impl FnOnce(&Self)) -> String {
+        self.leave(parts).await;
+        user(self);
+        self.closing(vec![calls(&[finish("did it")])]).await
+    }
+
     /// A task that makes `parts` and that the user marks done.
     pub async fn marked(&self, parts: &[Value]) -> String {
         let task = self.leave(parts).await;
