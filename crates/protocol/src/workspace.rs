@@ -198,6 +198,8 @@ pub enum CopySkipReason {
     CopyStopped,
     /// An ignored item with a file that could not be read or written (O2 I10).
     IoError,
+    /// svapna copied it at the chat's start as an ignored file, and git tracks it by now (catch-up L8).
+    CopiedItem,
 }
 
 /// One entry copy-in or the ignored copy left out (P2.2 C2, C5; O2 I11).

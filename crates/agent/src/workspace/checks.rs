@@ -205,12 +205,34 @@ pub(crate) struct CheckoutInfo {
     pub(crate) config: ConfigEntries,
     /// The path keys, `None` when their shared read failed (perf Z2.3).
     pub(crate) paths: Option<ConfigEntries>,
+    /// The files of the base commit, in git's order.
+    pub(crate) files: Vec<TreeFile>,
     /// Whether two paths of the base commit differ only by case (perf Z7.7).
     pub(crate) case_twins: bool,
 }
 
+/// A file of a tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TreeFile {
+    pub(crate) mode: String,
+    pub(crate) id: String,
+    pub(crate) path: String,
+}
+
+/// An `ls-tree -r -z` entry.
+pub(crate) fn tree_file(entry: &str) -> Option<TreeFile> {
+    let (meta, path) = entry.split_once('\t')?;
+    let mut parts = meta.split(' ');
+    let mode = parts.next()?;
+    Some(TreeFile {
+        mode: mode.to_owned(),
+        id: parts.nth(1)?.to_owned(),
+        path: path.to_owned(),
+    })
+}
+
 /// A path as a case-insensitive volume compares it; upper case first, since some letters share only that.
-fn folded(path: &str) -> String {
+pub(super) fn folded(path: &str) -> String {
     path.chars()
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
@@ -218,8 +240,8 @@ fn folded(path: &str) -> String {
 }
 
 /// Whether two of these files, or a file and a folder above another, are one path on a case-insensitive volume.
-fn has_case_twins(files: &[String]) -> bool {
-    let names: Vec<String> = files.iter().map(|path| folded(path)).collect();
+fn has_case_twins(files: &[TreeFile]) -> bool {
+    let names: Vec<String> = files.iter().map(|file| folded(&file.path)).collect();
     let mut taken = HashSet::with_capacity(names.len());
     if !names.iter().all(|name| taken.insert(name.as_str())) {
         return true;
@@ -423,7 +445,7 @@ fn uses_filters(
     Ok(false)
 }
 
-fn is_attributes_file(path: &str) -> bool {
+pub(super) fn is_attributes_file(path: &str) -> bool {
     path.rsplit('/')
         .next()
         .is_some_and(|n| n.eq_ignore_ascii_case(".gitattributes"))
@@ -674,16 +696,16 @@ pub(crate) fn check_folder(
             return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
         }
         for entry in tree.nul_list() {
-            let Some((meta, path)) = entry.split_once('\t') else {
+            let Some(file) = tree_file(&entry) else {
                 continue;
             };
-            if meta.starts_with("160000") || path == ".gitmodules" {
+            if file.mode == "160000" || file.path == ".gitmodules" {
                 return Err(read_only(ReadOnlyReason::Submodules, Some(v)));
             }
-            if is_attributes_file(path) {
-                attribute_paths.push(path.to_owned());
+            if is_attributes_file(&file.path) {
+                attribute_paths.push(file.path.clone());
             }
-            files.push(path.to_owned());
+            files.push(file);
         }
     }
     let identity = identity(&config);
@@ -704,6 +726,7 @@ pub(crate) fn check_folder(
         config,
         paths,
         case_twins: has_case_twins(&files),
+        files,
     };
     match uses_filters(git, &info, &attribute_paths, cancel, deadline) {
         Ok(false) => Ok(info),

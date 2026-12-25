@@ -109,6 +109,35 @@ pub(super) fn changed_paths(raw: &[RawLine]) -> Vec<ChangedPath> {
         .collect()
 }
 
+/// The changed paths of a comparison, kept by status.
+#[derive(Debug, Clone, Default)]
+pub(super) struct ChangedPaths(Vec<ChangedPath>);
+
+impl ChangedPaths {
+    pub(super) fn of(raw: &[RawLine]) -> Self {
+        Self(changed_paths(raw))
+    }
+
+    fn only(&self, keep: impl Fn(ChangeStatus) -> bool) -> Vec<String> {
+        let kept = self.0.iter().filter(|c| keep(c.status));
+        kept.map(|c| c.path.clone()).collect()
+    }
+
+    pub(super) fn with(&self, status: ChangeStatus) -> Vec<String> {
+        self.only(|s| s == status)
+    }
+
+    /// The paths that have a file after the change.
+    pub(super) fn others(&self) -> Vec<String> {
+        self.only(|s| s != ChangeStatus::Deleted)
+    }
+
+    /// The paths that have a file before and after it.
+    pub(super) fn modified(&self) -> Vec<String> {
+        self.only(|s| !matches!(s, ChangeStatus::Added | ChangeStatus::Deleted))
+    }
+}
+
 /// The lock git holds while it writes `index`.
 fn lock_of(index: &Path) -> PathBuf {
     let mut lock = index.as_os_str().to_owned();

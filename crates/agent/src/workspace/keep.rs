@@ -15,7 +15,7 @@ use super::place::{self, Blocked};
 use crate::tools::paths::is_secret_path;
 
 /// Holds the kept commit until the chat's branch does (R1).
-const KEPT_REF: &str = "refs/svapna/kept";
+pub(super) const KEPT_REF: &str = "refs/svapna/kept";
 
 /// Of `kept`, the paths whose user's version never enters the private copy: a secret name, or ignored by the checkout's own rules (K6).
 pub(super) fn hidden(
@@ -127,12 +127,35 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
         Ok(_) => return Ok(false),
         Err(_) => return Err(Stop::Hold(hold_not_local())),
     }
+    let from = Source {
+        top: &checked.top,
+        objects: &checked.objects,
+        drivers: &checked.drivers,
+    };
+    store_cleaned(op, &from, rel, &copy, mine)
+}
+
+/// The checkout whose rules clean a file.
+pub(super) struct Source<'a> {
+    pub(super) top: &'a Path,
+    pub(super) objects: &'a Path,
+    pub(super) drivers: &'a [String],
+}
+
+/// Puts `copy`'s bytes, cleaned by the checkout's rules for `rel`, into the private copy's objects; false when they aren't the blob `mine`.
+pub(super) fn store_cleaned(
+    op: &InClone<'_>,
+    from: &Source<'_>,
+    rel: &str,
+    copy: &Path,
+    mine: &str,
+) -> Result<bool, Stop> {
     let theirs = unless_stopped(op.git.run(
-        At::Checkout(&checked.top),
+        At::Checkout(from.top),
         Call::new(["cat-file", "-e", mine]).timeout(WRITE_TIMEOUT),
     ));
     match theirs {
-        Ok(Some(found)) if found.ok => return copy_blob(op, checked, mine),
+        Ok(Some(found)) if found.ok => return copy_blob(op, from.top, mine),
         Ok(_) => {}
         Err(_) => return Err(Stop::Hold(hold_not_local())),
     }
@@ -140,36 +163,33 @@ fn take(op: &InClone<'_>, checked: &Checked, kept: &Kept, backup: &Path) -> Resu
     path.push(rel);
     let out = unless_stopped(
         op.git.run(
-            At::Checkout(&checked.top),
+            At::Checkout(from.top),
             Call::new([
                 std::ffi::OsString::from("hash-object"),
                 "-w".into(),
                 path,
                 "--".into(),
-                copy.into_os_string(),
+                copy.as_os_str().to_owned(),
             ])
-            .filter_drivers(&checked.drivers)
+            .filter_drivers(from.drivers)
             .env(
                 "GIT_OBJECT_DIRECTORY",
                 op.root.join(".git").join("objects").into_os_string(),
             )
-            .env(
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                checked.objects.as_os_str(),
-            )
+            .env("GIT_ALTERNATE_OBJECT_DIRECTORIES", from.objects.as_os_str())
             .timeout(WRITE_TIMEOUT),
         ),
     );
     match out {
-        Ok(out) => Ok(out.filter(|o| o.ok).is_some_and(|o| o.text() == *mine)),
+        Ok(out) => Ok(out.filter(|o| o.ok).is_some_and(|o| o.text() == mine)),
         Err(_) => Err(Stop::Hold(hold_not_local())),
     }
 }
 
 /// Puts a blob the checkout's own repo already has into the private copy; a `hash-object -w` that sees it there would write nothing.
-fn copy_blob(op: &InClone<'_>, checked: &Checked, id: &str) -> Result<bool, Stop> {
+fn copy_blob(op: &InClone<'_>, top: &Path, id: &str) -> Result<bool, Stop> {
     let read = unless_stopped(op.git.run(
-        At::Checkout(&checked.top),
+        At::Checkout(top),
         Call::new(["cat-file", "blob", id]).timeout(WRITE_TIMEOUT),
     ));
     let bytes = match read {
@@ -189,11 +209,11 @@ fn copy_blob(op: &InClone<'_>, checked: &Checked, id: &str) -> Result<bool, Stop
 /// Moves the branch, both indexes and the work tree's `paths` to `commit`; doing it again in full is safe (R1, R3).
 pub(super) fn move_to(
     op: &InClone<'_>,
-    commit: &str,
+    commit: Option<&str>,
     paths: &[String],
 ) -> Result<(), WorkspaceError> {
-    op.point_branch(Some(commit))?;
-    let tracked: HashSet<String> = op.read_own_index(Some(commit))?.into_iter().collect();
+    op.point_branch(commit)?;
+    let tracked: HashSet<String> = op.read_own_index(commit)?.into_iter().collect();
     let mut put = Vec::new();
     for path in paths {
         while let Some(link) = first_link(&op.root, path).map_err(|e| io_error(&e))? {
@@ -214,7 +234,7 @@ pub(super) fn move_to(
         op.must(
             op.at(),
             Call::new(["checkout-index", "-f", "-u", "-z", "--stdin"]).stdin(list.path()),
-            "the kept files could not be written",
+            "the user's files could not be written",
         )?;
     }
     op.adopt_own_index()
@@ -227,23 +247,23 @@ pub(super) fn is_at(op: &InClone<'_>, commit: &str) -> bool {
         .is_ok_and(|out| out.ok && out.text() == commit)
 }
 
-/// Drops the ref that held a kept commit; one that stays is dropped at the next start.
-pub(super) fn drop_ref(op: &InClone<'_>) {
+/// Drops a ref that held a commit; one that stays is dropped at the next start.
+pub(super) fn drop_ref(op: &InClone<'_>, name: &str) {
     let dropped = op.must(
         op.at(),
-        Call::new(["update-ref", "--no-deref", "-d", KEPT_REF]),
-        "the kept commit's ref could not be dropped",
+        Call::new(["update-ref", "--no-deref", "-d", name]),
+        "the commit's ref could not be dropped",
     );
     if let Err(e) = dropped {
-        tracing::warn!(chat = %op.chat, error = %e, "a kept commit's ref stays until the next start");
+        tracing::warn!(chat = %op.chat, error = %e, name, "a commit's ref stays until the next start");
     }
 }
 
 /// Whether the clone at `root` still has that ref, or a lock on it from a crash, read without git.
-pub(super) fn has_ref(root: &Path) -> bool {
+pub(super) fn has_ref(root: &Path, name: &str) -> bool {
     let dot_git = root.join(".git");
-    let lock = format!("{KEPT_REF}.lock");
-    exists(&under(&dot_git, KEPT_REF))
+    let lock = format!("{name}.lock");
+    exists(&under(&dot_git, name))
         || exists(&under(&dot_git, &lock))
-        || fs::read_to_string(dot_git.join("packed-refs")).is_ok_and(|t| t.contains(KEPT_REF))
+        || fs::read_to_string(dot_git.join("packed-refs")).is_ok_and(|t| t.contains(name))
 }

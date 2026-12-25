@@ -7,11 +7,11 @@ use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde_json::{Value, json};
-use svapna_protocol::{BringBackClash, BringBackHeldReason, ReadOnlyReason};
-use svapna_store::git::history::Oid;
+use svapna_protocol::{BranchAt, BringBackClash, BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceError;
+use super::branch::{self, ChatBranch};
 use super::checks::{
     CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value, unless_stopped,
 };
@@ -109,6 +109,8 @@ impl Change {
 #[derive(Debug)]
 pub(crate) struct Checked {
     pub(crate) top: PathBuf,
+    /// The branch and commit the checkout is at (catch-up B7).
+    pub(crate) folder: BranchAt,
     /// The checkout's object folder, which a linked worktree shares with its repo.
     pub(crate) objects: PathBuf,
     /// The tree the change starts from.
@@ -146,6 +148,8 @@ pub(crate) struct Hold {
     pub(crate) detail: Option<String>,
     /// For `clash` (#304 C2).
     pub(crate) clash: Option<Clashes>,
+    /// For `otherBranch`: where the folder is, and the chat's branch (catch-up B5).
+    pub(crate) branches: Option<Box<(BranchAt, BranchAt)>>,
 }
 
 /// The files to choose a version of (#304 C2).
@@ -162,16 +166,33 @@ pub(super) fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
         paths,
         detail: None,
         clash: None,
+        branches: None,
+    }
+}
+
+/// The hold for work of another branch than the folder's (catch-up B5).
+fn hold_other_branch(folder: BranchAt, chat: &ChatBranch) -> Hold {
+    Hold {
+        branches: Some(Box::new((folder, chat.at.clone()))),
+        ..hold(BringBackHeldReason::OtherBranch, Vec::new())
+    }
+}
+
+/// Where the folder is, or the hold when that isn't the chat's branch or can't be told (catch-up B5).
+pub(super) fn on_branch(git: &Git, top: &Path, chat: &ChatBranch) -> Result<BranchAt, Hold> {
+    match branch::read(git, top) {
+        Ok(Some(folder)) if chat.is(&folder) => Ok(folder),
+        Ok(Some(folder)) => Err(hold_other_branch(folder, chat)),
+        Ok(None) => Err(hold_not_ready("git couldn't say which branch it is on")),
+        Err(_) => Err(hold_not_local()),
     }
 }
 
 /// G1's hold, with why the checkout can't take the change.
 fn hold_not_ready(detail: &str) -> Hold {
     Hold {
-        reason: BringBackHeldReason::CheckoutNotReady,
-        paths: Vec::new(),
         detail: Some(detail.to_owned()),
-        clash: None,
+        ..hold(BringBackHeldReason::CheckoutNotReady, Vec::new())
     }
 }
 
@@ -200,8 +221,25 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
     }
 }
 
+/// Why G1 failed.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Problem {
+    /// The failed check, when it is one of P2.2 N1's.
+    pub(super) reason: Option<ReadOnlyReason>,
+    pub(super) detail: &'static str,
+}
+
+impl From<&'static str> for Problem {
+    fn from(detail: &'static str) -> Self {
+        Self {
+            reason: None,
+            detail,
+        }
+    }
+}
+
 /// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
-fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'static str> {
+pub(super) fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, Problem> {
     let checked = check_folder(
         op.env,
         Some(&op.git),
@@ -212,22 +250,27 @@ fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'stat
     );
     let info = match checked {
         Ok(info) => info,
-        Err(ro) => return Err(not_ready(ro.reason)),
+        Err(ro) => {
+            return Err(Problem {
+                reason: Some(ro.reason),
+                detail: not_ready(ro.reason),
+            });
+        }
     };
     let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
         (Ok(a), Ok(b)) => same_path(&a, &b),
         _ => false,
     };
     if !same_top {
-        return Err("it is no longer the top folder of its repo");
+        return Err("it is no longer the top folder of its repo".into());
     }
     let dot_git = top.join(".git");
     match fsinfo::entry_info(&dot_git) {
         Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
-        _ => return Err("its .git folder is a link or points elsewhere"),
+        _ => return Err("its .git folder is a link or points elsewhere".into()),
     }
     if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
-        return Err("a bisect is in progress there");
+        return Err("a bisect is in progress there".into());
     }
     Ok(info)
 }
@@ -275,7 +318,7 @@ fn is_zero(id: &str) -> bool {
 }
 
 /// A path component as Windows resolves it: trailing dots and spaces dropped.
-fn component(c: &str) -> String {
+pub(super) fn component(c: &str) -> String {
     c.trim_end_matches(['.', ' ']).to_lowercase()
 }
 
@@ -367,7 +410,7 @@ fn prefix_in(text: &str, top: &Path) -> Option<String> {
 }
 
 /// The checkout's configured filter drivers and diff drivers with a textconv or command, lower-cased (Q4).
-fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
+pub(super) fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
     let mut filters = HashSet::new();
     let mut diffs = HashSet::new();
     for (key, _) in info.config.matching(DRIVERS) {
@@ -390,7 +433,7 @@ fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
 }
 
 /// Q4: an attributes text naming LFS, a configured filter driver, or a diff driver with a textconv.
-fn names_driver(text: &str, filters: &HashSet<String>, diffs: &HashSet<String>) -> bool {
+pub(super) fn names_driver(text: &str, filters: &HashSet<String>, diffs: &HashSet<String>) -> bool {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -462,7 +505,7 @@ impl Consent<'_> {
     }
 }
 
-/// G1, G4 to G7 and Q4 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
+/// G1, the branch (catch-up B5), G4 to G7 and Q4 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
 #[expect(
     clippy::too_many_lines,
     reason = "the checks in their order, each a few lines"
@@ -470,15 +513,20 @@ impl Consent<'_> {
 pub(crate) fn check(
     op: &InClone<'_>,
     top: &Path,
+    chat: &ChatBranch,
     from: Option<&str>,
     to: &str,
     consent: Consent<'_>,
 ) -> Result<Result<Checked, Hold>, WorkspaceError> {
     let info = match checkout_problem(op, top) {
         Ok(info) => info,
-        Err(detail) => {
-            return Ok(Err(hold_not_ready(detail)));
+        Err(problem) => {
+            return Ok(Err(hold_not_ready(problem.detail)));
         }
+    };
+    let folder = match on_branch(&op.git, top, chat) {
+        Ok(folder) => folder,
+        Err(hold) => return Ok(Err(hold)),
     };
     let from = match from {
         Some(f) => f.to_owned(),
@@ -574,6 +622,7 @@ pub(crate) fn check(
     }
     Ok(Ok(Checked {
         top: top.to_path_buf(),
+        folder,
         objects: info.common_dir.join("objects"),
         from,
         to: to.to_owned(),
@@ -715,49 +764,4 @@ pub(super) fn is_below(path: &str, folder: &str) -> bool {
     let (path, folder) = (path.to_lowercase(), folder.to_lowercase());
     path.strip_prefix(&folder)
         .is_some_and(|rest| rest.starts_with('/'))
-}
-
-/// The commit the checkout's `HEAD` points to; `None` before its first commit (V2.5 D2 MB1).
-fn head_with(git: &Git, top: &Path) -> Result<Option<String>, GitFail> {
-    let args = [
-        "rev-parse",
-        "--verify",
-        "-q",
-        "--end-of-options",
-        "HEAD^{commit}",
-    ];
-    let head = unless_stopped(git.read(At::Checkout(top), &args))?;
-    let id = head.filter(|head| head.ok).map(|head| head.text());
-    Ok(id.filter(|id| Oid::parse(id).is_some()))
-}
-
-/// The checkout's branch and `HEAD` commit as one pair; no commit when they keep moving (V2.5 D2 MB1).
-/// # Errors
-/// Only a checkout that isn't all local any more.
-pub(crate) fn place_with(
-    git: &Git,
-    top: &Path,
-) -> Result<(Option<String>, Option<String>), GitFail> {
-    let mut head = head_with(git, top)?;
-    for _ in 0..2 {
-        let branch = named_branch(git, top)?;
-        let again = head_with(git, top)?;
-        if again == head {
-            return Ok((branch, head));
-        }
-        head = again;
-    }
-    Ok((named_branch(git, top)?, None))
-}
-
-/// The checkout's current branch; `None` when detached (G6).
-pub(crate) fn branch_with(git: &Git, top: &Path) -> Option<String> {
-    named_branch(git, top).ok().flatten()
-}
-
-fn named_branch(git: &Git, top: &Path) -> Result<Option<String>, GitFail> {
-    let args = ["symbolic-ref", "-q", "--short", "HEAD"];
-    let named = unless_stopped(git.read(At::Checkout(top), &args))?;
-    let name = named.filter(|named| named.ok).map(|named| named.text());
-    Ok(name.filter(|name| !name.is_empty()))
 }

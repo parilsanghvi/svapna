@@ -1,6 +1,7 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1); the TypeScript types are generated (P2).
 
 mod auto;
+mod catch_up;
 mod chat;
 mod envelope;
 mod error;
@@ -21,6 +22,7 @@ pub use auto::{
     JudgeCause, JudgeUsage, PermissionScriptTextParams, PermissionScriptTextResult, PromptStop,
     RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
 };
+pub use catch_up::{BranchAt, CatchUpSkipReason, CatchUpTotals, ChatMove, LeftOut};
 pub use chat::{
     BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
     ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,

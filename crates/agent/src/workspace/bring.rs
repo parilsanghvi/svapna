@@ -9,17 +9,19 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
-    BringBackChoice, BringBackClash, BringBackHeldReason, BringBackKeep, ChatEvent,
+    BranchAt, BringBackChoice, BringBackClash, BringBackHeldReason, BringBackKeep, ChatEvent,
     HarnessNoteKind, TaskClosedAs,
 };
 use svapna_store::{ChatId, Store, StoreError, rfc3339_utc};
 
 use super::apply::{self, Change, Consent, Hold, Plan};
+use super::branch::{self, ChatBranch, held_branch};
+use super::catch_up;
 use super::checks;
 use super::choose::{self, Decided, Look};
 use super::commit::{InClone, clear_dead_locks};
 use super::fsops::{path_key, remove_entry};
-use super::keep;
+use super::keep::{self, KEPT_REF};
 use super::place;
 use super::{WorkspaceEnv, WorkspaceError};
 use crate::task::FINISHED_TYPE;
@@ -36,6 +38,9 @@ const BASE_FIELD: &str = "base";
 const KEPT_COMMIT_FIELD: &str = "keptCommit";
 /// The checkout's commit right before the write, in both records (V2.5 D2 MB1).
 const HEAD_FIELD: &str = "headCommit";
+/// The `bringBackHeld` fields for `otherBranch` (catch-up B5).
+const FOLDER_BRANCH_FIELD: &str = "folderBranch";
+const CHAT_BRANCH_FIELD: &str = "chatBranch";
 /// How long backups are kept (W4).
 pub const BACKUP_DAYS: u64 = 30;
 
@@ -74,6 +79,8 @@ pub struct Held {
     pub total: Option<u32>,
     /// For `clash`: how many files would be written apart from the clashes.
     pub others: Option<u32>,
+    /// For `otherBranch`: where the folder is, and the chat's branch (catch-up B5).
+    pub branches: Option<(BranchAt, BranchAt)>,
     /// R1.1: the chat's last bring-back record already says this, so nothing was stored and no event goes out.
     pub repeat: bool,
 }
@@ -174,6 +181,8 @@ impl Outcome {
                 clashes: h.clashes.clone(),
                 total: h.total,
                 others: h.others,
+                folder_branch: h.branches.as_ref().map(|(folder, _)| folder.clone()),
+                chat_branch: h.branches.as_ref().map(|(_, chat)| chat.clone()),
             }),
         }
     }
@@ -244,7 +253,7 @@ impl From<WorkspaceError> for BringError {
 /// Q3: one bring-back at a time per checkout, keyed by its final path, across chats.
 static CHECKOUT_LOCKS: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
 
-fn checkout_lock(checkout: &Path) -> Arc<Mutex<()>> {
+pub(super) fn checkout_lock(checkout: &Path) -> Arc<Mutex<()>> {
     let key = path_key(checkout);
     let mut locks = CHECKOUT_LOCKS
         .lock()
@@ -316,15 +325,46 @@ fn finished_tasks(tasks: &[Map<String, Value>]) -> Vec<Finished> {
     out
 }
 
-/// The kept commit a `broughtBack` record starts the next change and task from (#304 K5).
+/// The kept commit of a `broughtBack` record or the commit of a `caughtUp` one, which the next change and task start from (#304 K5, catch-up K2).
 pub(crate) fn base_of(record: &Map<String, Value>) -> Option<&str> {
     record
         .get(BASE_FIELD)
-        .filter(|_| type_of(record) == Some(BROUGHT_TYPE))
+        .filter(|_| {
+            matches!(
+                type_of(record),
+                Some(BROUGHT_TYPE | catch_up::CAUGHT_UP_TYPE)
+            )
+        })
         .and_then(Value::as_str)
 }
 
-/// B2, B4: the last brought-back commit, or the kept commit made on it (the baseline for none), and the committed tasks after it not brought back, in order.
+/// What svapna last saw in the folder: the last base stored, by order, and its record; the start for none (catch-up words).
+pub(super) fn latest_base<'t>(
+    tasks: &'t [Map<String, Value>],
+    start: Option<&str>,
+) -> (Option<String>, Option<&'t Map<String, Value>>) {
+    let commits: BTreeMap<String, String> = finished_tasks(tasks)
+        .into_iter()
+        .filter_map(|f| Some((f.task_id, f.commit?)))
+        .collect();
+    tasks
+        .iter()
+        .rev()
+        .find_map(|r| {
+            let commit = match base_of(r) {
+                Some(base) => Some(base.to_owned()),
+                None if type_of(r) == Some(BROUGHT_TYPE) => ids_of(r)
+                    .iter()
+                    .rev()
+                    .find_map(|id| commits.get(id).cloned()),
+                None => None,
+            };
+            commit.map(|commit| (Some(commit), Some(r)))
+        })
+        .unwrap_or_else(|| (start.map(str::to_owned), None))
+}
+
+/// B2, B4: the latest base, and the committed tasks after the last one brought back that aren't in the folder, in order.
 pub(super) fn waiting(
     tasks: &[Map<String, Value>],
     baseline: Option<&str>,
@@ -335,14 +375,7 @@ pub(super) fn waiting(
         .filter(|f| f.commit.is_some())
         .collect();
     let last = finished.iter().rposition(|f| brought.contains(&f.task_id));
-    let kept = last.and_then(|i| {
-        let holds = |r: &&Map<String, Value>| ids_of(r).contains(&finished[i].task_id);
-        tasks.iter().filter(holds).filter_map(base_of).next_back()
-    });
-    let from = kept
-        .map(str::to_owned)
-        .or_else(|| last.and_then(|i| finished[i].commit.clone()))
-        .or_else(|| baseline.map(str::to_owned));
+    let (from, _) = latest_base(tasks, baseline);
     let rest = finished
         .into_iter()
         .skip(last.map_or(0, |i| i + 1))
@@ -374,6 +407,10 @@ fn held_record(store: &Store, held: &Held) -> Map<String, Value> {
         record.insert("total".to_owned(), json!(held.total));
         record.insert("others".to_owned(), json!(held.others));
     }
+    if let Some((folder, chat)) = &held.branches {
+        record.insert(FOLDER_BRANCH_FIELD.to_owned(), json!(folder));
+        record.insert(CHAT_BRANCH_FIELD.to_owned(), json!(chat));
+    }
     record
 }
 
@@ -391,6 +428,19 @@ fn count_of(record: &Map<String, Value>, field: &str) -> Option<u32> {
 
 fn non_empty(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty())
+}
+
+/// Whether a hold names the same two branches as the record.
+fn same_branches(record: &Map<String, Value>, held: Option<&(BranchAt, BranchAt)>) -> bool {
+    let stored =
+        held_branch(record, FOLDER_BRANCH_FIELD).zip(held_branch(record, CHAT_BRANCH_FIELD));
+    match (&stored, held) {
+        (Some((folder, chat)), Some((now, own))) => {
+            branch::same(folder, now) && branch::same(chat, own)
+        }
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 /// R1.1; a Bring back answer since the last hold has no outcome yet, so its hold is no repeat (O6 A4).
@@ -414,6 +464,7 @@ fn repeats_last(tasks: &[Map<String, Value>], held: &Held) -> bool {
         && clashes_of(last) == held.clashes
         && count_of(last, "total") == held.total
         && count_of(last, "others") == held.others
+        && same_branches(last, held.branches.as_ref())
         && last.get("savedTo").is_none_or(Value::is_null)
         && held.saved_to.is_none()
 }
@@ -523,6 +574,7 @@ fn held(task_ids: Vec<String>, reason: BringBackHeldReason, paths: Vec<String>) 
         clashes: None,
         total: None,
         others: None,
+        branches: None,
         repeat: false,
     }
 }
@@ -535,6 +587,7 @@ fn held_by(task_ids: Vec<String>, hold: Hold) -> Held {
         total: clash.as_ref().map(|c| c.total),
         others: clash.as_ref().map(|c| c.others),
         clashes: clash.map(|c| c.list),
+        branches: hold.branches.map(|b| *b),
         ..held(task_ids, hold.reason, hold.paths)
     }
 }
@@ -678,6 +731,7 @@ fn bring_back_inner(
         store,
         chat,
         checkout: &checkout,
+        chat_branch: ChatBranch::of(&tasks, ready),
         task_ids,
     }
     .run(from.as_deref(), &to, consent, choices)?;
@@ -691,6 +745,7 @@ struct Attempt<'o, 'e> {
     store: &'o Store,
     chat: &'o ChatId,
     checkout: &'o Path,
+    chat_branch: ChatBranch,
     task_ids: Vec<String>,
 }
 
@@ -726,6 +781,11 @@ impl Attempt<'_, '_> {
         )?)
     }
 
+    /// Where the folder is, or the hold when it left the chat's branch (catch-up B5, B7).
+    fn on_branch(&self) -> Result<BranchAt, Hold> {
+        apply::on_branch(&self.op.git, self.checkout, &self.chat_branch)
+    }
+
     /// The checks, the choices, then R1.
     fn run(
         mut self,
@@ -734,16 +794,20 @@ impl Attempt<'_, '_> {
         consent: Consent<'_>,
         choices: &[BringBackChoice],
     ) -> Result<Outcome, BringError> {
-        let checked = match apply::check(self.op, self.checkout, from, to, consent)? {
-            Ok(checked) => checked,
-            Err(hold) => return self.hold(hold, true),
-        };
+        let checked =
+            match apply::check(self.op, self.checkout, &self.chat_branch, from, to, consent)? {
+                Ok(checked) => checked,
+                Err(hold) => return self.hold(hold, true),
+            };
         let decided = match Look::take(self.op, &checked).and_then(|look| look.decide(choices)) {
             Ok(decided) => decided,
             Err(hold) => return self.hold(hold, true),
         };
         if decided.write.is_empty() && decided.kept.is_empty() {
-            let (branch, head) = apply::place_with(&self.op.git, &checked.top).unwrap_or_default();
+            let BranchAt {
+                branch,
+                head_commit: head,
+            } = checked.folder;
             let end = Finish {
                 task_ids: self.task_ids,
                 written: &[],
@@ -762,22 +826,38 @@ impl Attempt<'_, '_> {
                 self.give_up(&backup);
                 return match stop {
                     NotReady::Hold(hold) => self.hold(hold, true),
-                    NotReady::Moved(hold) => self.hold(hold, false),
+                    NotReady::Moved(hold) => {
+                        let hold = self.on_branch().err().unwrap_or(hold);
+                        self.hold(hold, false)
+                    }
                     NotReady::Failed(e) => Err(e.into()),
                 };
             }
         };
-        let Ok((branch, head)) = apply::place_with(&self.op.git, &ready.plan.top) else {
-            self.give_up(&backup);
-            return self.hold(apply::hold_not_local(), true);
+        let folder = match self.on_branch() {
+            Ok(folder) => folder,
+            Err(hold) => {
+                self.give_up(&backup);
+                return self.hold(hold, false);
+            }
         };
         let mut started = self.started_record(&ready, choices, to, &backup);
-        started.insert(HEAD_FIELD.to_owned(), json!(head));
+        started.insert(HEAD_FIELD.to_owned(), json!(folder.head_commit));
         if let Err(e) = self.store.append_task(self.chat, &started) {
             self.give_up(&backup);
             return Err(e.into());
         }
         let moved = apply::restat(&ready.plan);
+        let BranchAt {
+            branch,
+            head_commit: head,
+        } = match self.on_branch() {
+            Ok(folder) => folder,
+            Err(hold) => {
+                self.give_up(&backup);
+                return self.hold(hold, false);
+            }
+        };
         if !moved.is_empty() {
             let hold =
                 Look::take(self.op, &checked).map_or_else(|hold| hold, |look| look.again(moved));
@@ -789,7 +869,7 @@ impl Attempt<'_, '_> {
             return self.put_back(&ready.plan, &backup, BringBackHeldReason::ApplyFailed);
         }
         if let Some(kept) = &ready.kept_commit
-            && let Err(e) = keep::move_to(self.op, kept, &ready.chosen.kept)
+            && let Err(e) = keep::move_to(self.op, Some(kept), &ready.chosen.kept)
         {
             tracing::warn!(chat = %self.chat, error = %e, "the private copy could not take the kept files; everything is put back");
             self.move_back(to, &ready.chosen.kept);
@@ -807,7 +887,7 @@ impl Attempt<'_, '_> {
         let has_ref = end.base.is_some();
         let outcome = store_brought(self.store, self.chat, end)?;
         if has_ref {
-            keep::drop_ref(self.op);
+            keep::drop_ref(self.op, KEPT_REF);
         }
         Ok(outcome)
     }
@@ -871,14 +951,14 @@ impl Attempt<'_, '_> {
     /// Drops what R1's first step made for a write that never began.
     fn give_up(&self, backup: &Path) {
         let _ = remove_entry(backup);
-        if keep::has_ref(&self.op.root) {
-            keep::drop_ref(self.op);
+        if keep::has_ref(&self.op.root, KEPT_REF) {
+            keep::drop_ref(self.op, KEPT_REF);
         }
     }
 
     /// The private copy back at the task commit, or damaged when that fails too (R2).
     fn move_back(&mut self, to: &str, kept: &[String]) {
-        if let Err(e) = keep::move_to(self.op, to, kept) {
+        if let Err(e) = keep::move_to(self.op, Some(to), kept) {
             tracing::warn!(chat = %self.chat, error = %e, "the private copy could not be put back");
             let _ = self
                 .op
@@ -894,8 +974,8 @@ impl Attempt<'_, '_> {
         reason: BringBackHeldReason,
     ) -> Result<Outcome, BringError> {
         let saved_to = place::restore_with(&self.op.git, plan, backup);
-        if keep::has_ref(&self.op.root) {
-            keep::drop_ref(self.op);
+        if keep::has_ref(&self.op.root, KEPT_REF) {
+            keep::drop_ref(self.op, KEPT_REF);
         }
         let paths = plan.changes.iter().map(|c| c.path.clone()).collect();
         let held = Held {
@@ -1002,7 +1082,18 @@ fn later_task(tasks: &[Map<String, Value>]) -> bool {
         .iter()
         .rev()
         .take_while(|r| type_of(r) != Some(STARTED_TYPE))
-        .any(|r| !matches!(type_of(r), Some(BROUGHT_TYPE | HELD_TYPE)))
+        .any(|r| {
+            !matches!(
+                type_of(r),
+                Some(
+                    BROUGHT_TYPE
+                        | HELD_TYPE
+                        | catch_up::SKIPPED_TYPE
+                        | catch_up::FOLDER_BRANCH_TYPE
+                        | catch_up::MOVED_TYPE
+                )
+            )
+        })
 }
 
 /// The changes a `bringBackStarted` record lists in `field`.
@@ -1072,23 +1163,26 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         .as_ref()
         .is_some_and(|(op, commit)| keep::is_at(op, commit));
     if !lost_copy && (moved || place::verify_with(&git, &plan, &backup)) {
-        let taken = op
-            .as_ref()
-            .map_or(Ok(()), |(op, commit)| keep::move_to(op, commit, &kept));
+        let taken = op.as_ref().map_or(Ok(()), |(op, commit)| {
+            keep::move_to(op, Some(commit), &kept)
+        });
         match taken {
             Ok(()) => {
                 let end = Finish {
                     task_ids,
                     written: &plan.changes,
                     done: &changes_of(&started, "done"),
-                    branch: apply::branch_with(&git, &top),
+                    branch: branch::read(&git, &top)
+                        .ok()
+                        .flatten()
+                        .and_then(|at| at.branch),
                     head: text(HEAD_FIELD).map(str::to_owned),
                     chosen: chosen_of(&started),
                     base: text(KEPT_COMMIT_FIELD).map(str::to_owned),
                 };
                 let outcome = store_brought(store, chat, end)?;
                 if let Some((op, _)) = &op {
-                    keep::drop_ref(op);
+                    keep::drop_ref(op, KEPT_REF);
                 }
                 return Ok(outcome);
             }
@@ -1098,10 +1192,10 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         }
     }
     if let (Some((op, _)), Some(to)) = (&mut op, text("taskCommit")) {
-        if let Err(e) = keep::move_to(op, to, &kept) {
+        if let Err(e) = keep::move_to(op, Some(to), &kept) {
             let _ = op.damage(format!("its files could not be put back: {e}"));
         }
-        keep::drop_ref(op);
+        keep::drop_ref(op, KEPT_REF);
     }
     let saved_to = place::restore_with(&git, &plan, &backup);
     let paths = plan.changes.iter().map(|c| c.path.clone()).collect();
@@ -1129,11 +1223,11 @@ fn open_guarded<'a>(
 fn drop_stray_ref(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<(), BringError> {
     let record = store.read_workspace(chat)?;
     let root = crate::task::ready_clone(record.as_ref()).and_then(super::clone_root);
-    if root.is_some_and(keep::has_ref) {
+    if root.is_some_and(|root| keep::has_ref(root, KEPT_REF)) {
         let mut op = InClone::open(env, store, chat)?;
         clear_dead_locks(&mut op)?;
         op.guard(&[])?;
-        keep::drop_ref(&op);
+        keep::drop_ref(&op, KEPT_REF);
     }
     Ok(())
 }
@@ -1162,12 +1256,14 @@ fn event_of_task_record(record: &Map<String, Value>) -> Option<ChatEvent> {
             clashes: clashes_of(record),
             total: count_of(record, "total"),
             others: count_of(record, "others"),
+            folder_branch: held_branch(record, FOLDER_BRANCH_FIELD),
+            chat_branch: held_branch(record, CHAT_BRANCH_FIELD),
         }),
         _ => None,
     }
 }
 
-/// For each task set no later record names, the event of its last `broughtBack` or `bringBackHeld` record when its last stored event differs (a crash between the two, R1.3), in `tasks.jsonl` order, then the notes about kept files that a crash kept out (#304 R3).
+/// For each task set no later record names, the event of its last `broughtBack` or `bringBackHeld` record when its last stored event differs (a crash between the two, R1.3), in `tasks.jsonl` order, then the notes about kept files that a crash kept out (#304 R3), then the last catch-up event when it is missing (catch-up R3).
 /// # Errors
 /// A store failure.
 pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, StoreError> {
@@ -1181,9 +1277,11 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
         last.retain(|(known, _)| *known != ids);
         last.push((ids, event));
     }
-    if last.is_empty() {
+    let taken = catch_up::last_event(&tasks);
+    if last.is_empty() && taken.is_none() {
         return Ok(Vec::new());
     }
+    let mut taken_stored = false;
     let mut stored: BTreeMap<Vec<String>, ChatEvent> = BTreeMap::new();
     let mut noted: HashSet<String> = HashSet::new();
     store.scan_messages(chat, |record| {
@@ -1192,6 +1290,10 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
         {
             let task = record.get("taskId").and_then(Value::as_str);
             noted.extend(task.map(str::to_owned));
+        }
+        if type_of(&record).is_some_and(catch_up::is_event) {
+            taken_stored |= crate::records::event_of_record_owned(record) == taken;
+            return ControlFlow::Continue(());
         }
         if !matches!(
             type_of(&record),
@@ -1225,6 +1327,7 @@ pub fn missing_events(store: &Store, chat: &ChatId) -> Result<Vec<ChatEvent>, St
         .filter(|(i, (ids, event))| !superseded(*i, ids) && stored.get(ids) != Some(event))
         .map(|(_, (_, event))| event.clone())
         .chain(missing)
+        .chain(taken.filter(|_| !taken_stored))
         .collect())
 }
 

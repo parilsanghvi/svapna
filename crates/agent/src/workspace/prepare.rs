@@ -309,7 +309,7 @@ fn ref_name(line: &str) -> &str {
 }
 
 /// One porcelain v2 status entry of the checkout (C1).
-enum Entry {
+pub(super) enum Entry {
     /// Present in the working tree: copy it, unless a skip rule applies.
     Copy(String),
     /// Missing from the working tree: delete it in the clone.
@@ -320,7 +320,7 @@ enum Entry {
 /// Each parent folder's exact names, listed at most once in one `parse_status` call and keyed by the exact parent path; `None` when the listing failed (perf Z6.5).
 type Listings = HashMap<OsString, Option<HashSet<String>>>;
 
-fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
+pub(super) fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
     let mut out = Vec::new();
     let mut listings = Listings::new();
     let mut fields = stdout.split(|b| *b == 0).filter(|f| !f.is_empty());
@@ -383,7 +383,7 @@ fn file_as_spelled(top: &Path, rel: &str, listings: &mut Listings) -> bool {
 }
 
 /// A folder's entry names exactly as listed; `None` when it can't be listed.
-fn names_in(folder: &Path) -> Option<HashSet<String>> {
+pub(super) fn names_in(folder: &Path) -> Option<HashSet<String>> {
     let names: Option<HashSet<String>> = fs::read_dir(folder).ok().map(|entries| {
         entries
             .filter_map(Result::ok)
