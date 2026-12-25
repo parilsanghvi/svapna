@@ -283,6 +283,13 @@ fn t11_held_on_another_branch() {
     assert!(!w.is_held_b(&w.press(&[]), &[T1], &main).repeat);
     assert!(w.is_held_b(&w.press(&[]), &[T1], &main).repeat);
     assert_eq!(w.recs("bringBackHeld").len(), stored + 3);
+    let tip = w.lab.hg(&w.lab.repo, &["rev-parse", "main"]);
+    w.user(&["branch", "-q", "-D", "main"]);
+    let h = w.is_held_b(&w.press(&[]), &[T1], &main);
+    assert!(h.branch_gone && !h.repeat, "the chat's branch is gone");
+    assert!(w.is_held_b(&w.press(&[]), &[T1], &main).repeat);
+    w.user(&["branch", "main", &tip]);
+    assert!(!w.is_held_b(&w.press(&[]), &[T1], &main).branch_gone);
     w.goes_to("main");
     is_brought(&w.press(&[]));
 }
@@ -291,7 +298,7 @@ fn t11_held_on_another_branch() {
 #[test]
 fn t11_h_an_earlier_task_waits() {
     let w = world("cu11h");
-    w.next(T1, "closed", |c| {
+    w.next(T1, "abandoned", |c| {
         put(c, "src/b.txt", b_task());
     });
     w.next(T2, "done", |c| {
@@ -546,30 +553,37 @@ fn t70_e_all_as_written() {
 #[test]
 fn t70_a_to_c_only_svapnas_own_files() {
     let old = numbered("a", 10);
-    for (row, now) in [
-        ("another version", Some("on X\n")),
-        ("the user's own old one", Some(old.as_str())),
-        ("missing", None),
+    for (row, path, now) in [
+        ("another version", "src/a.txt", Some("on X\n")),
+        ("the old one", "src/a.txt", Some(old.as_str())),
+        ("missing", "src/a.txt", None),
+        ("a new file edited", "src/new.txt", Some("on X\n")),
+        ("a deleted one back", "src/c.txt", Some("on X\n")),
     ] {
         let (w, _) = cut_off(&format!("cu70a{}", row.len()), false);
         match now {
-            Some(text) => drop(put(&w.lab.repo, "src/a.txt", text)),
-            None => rm(&w.co("src/a.txt")),
+            Some(text) => drop(put(&w.lab.repo, path, text)),
+            None => rm(&w.co(path)),
         }
         let git = w.git_snap();
         let h = held(w.repair());
         assert_eq!(h.reason, R::Interrupted, "{row}");
-        let is = std::fs::read(w.co("src/a.txt")).ok();
-        assert_eq!(is.as_deref(), now.map(str::as_bytes), "{row}: left alone");
-        assert!(
-            !w.co("src/new.txt").exists(),
-            "{row}: svapna's own new file"
-        );
-        let gone = std::fs::read(w.co("src/c.txt")).ok();
-        let c = numbered("c", 5);
-        assert!(gone.is_none_or(|b| b == c.as_bytes()), "{row}: src/c.txt");
-        let saved = h.saved_to.expect("the backups' folder");
-        assert!(std::path::Path::new(&saved).is_dir(), "{row}: {saved}");
+        let is = |path: &str| std::fs::read(w.co(path)).ok();
+        assert_eq!(is(path).as_deref(), now.map(str::as_bytes), "{row}: left");
+        if path != "src/a.txt" {
+            assert_eq!(is("src/a.txt").as_deref(), Some(old.as_bytes()), "{row}");
+        }
+        if path != "src/new.txt" {
+            assert_eq!(is("src/new.txt"), None, "{row}: svapna's own new file");
+        }
+        if path != "src/c.txt" {
+            let c = numbered("c", 5);
+            assert!(is("src/c.txt").is_none_or(|b| b == c.as_bytes()), "{row}");
+        }
+        if now != Some(old.as_str()) {
+            let saved = h.saved_to.expect("the backups' folder");
+            assert!(std::path::Path::new(&saved).is_dir(), "{row}: {saved}");
+        }
         w.safe("src/a.txt", old.as_bytes(), row);
         same_snap(&git, &w.git_snap(), row);
         let after = w.work_snap();

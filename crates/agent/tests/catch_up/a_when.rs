@@ -170,7 +170,7 @@ pub fn merge_over(w: &W) {
 
 /// T1 waits: closed with Close task, on `src/a.txt`; answers its commit.
 pub fn waiting(w: &W) -> String {
-    w.next(T1, "closed", |c| {
+    w.next(T1, "abandoned", |c| {
         put(c, "src/a.txt", a_task());
     })
 }
@@ -325,8 +325,10 @@ fn t06_f_put_in_by_hand() {
     let tip = waiting(&w);
     put(&w.lab.repo, "src/a.txt", a_task());
     w.skips("waiting", None, &[]);
+    let folder = w.work_snap();
     is_brought(&w.press(&[]));
-    assert_eq!(w.last("broughtBack")["nothingWritten"], json!(true));
+    assert!(w.recs("bringBackStarted").is_empty(), "nothing to write");
+    assert_eq!(w.work_snap(), folder);
     assert_eq!(w.next_start().as_deref(), Some(tip.as_str()));
     w.catches_nothing("all in");
 }

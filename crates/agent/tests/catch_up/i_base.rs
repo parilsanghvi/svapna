@@ -47,7 +47,9 @@ fn t47_long_lists() {
     let left = list("leftOut");
     assert_eq!(left.len(), 50);
     assert_eq!(left[49], json!({ "path": "s/.env.49", "reason": "secret" }));
-    w.mirrors(&[], &[], "all of them");
+    let hidden: Vec<String> = (0..51).map(|n| format!("s/.env.{n:02}")).collect();
+    let hidden: Vec<&str> = hidden.iter().map(String::as_str).collect();
+    w.mirrors(&hidden, &[], "all of them");
 }
 
 /// T-CU-47 a, e: exactly 500 are all listed, and a file edited twice counts once.
@@ -287,7 +289,7 @@ fn starts(w: &W, start: &str, from: &str, what: &str) {
 /// T-CU-68: where the next task, a Discard and the next bring-back's change start (K2).
 fn t68_row(row: &str) {
     let w = world(&format!("cu68{row}"));
-    let first = w.next(T1, if row == "f" { "closed" } else { "done" }, |c| {
+    let first = w.next(T1, if row == "f" { "abandoned" } else { "done" }, |c| {
         put(c, "one.txt", "one\n");
     });
     if row == "f" {
@@ -310,7 +312,7 @@ fn t68_row(row: &str) {
         starts(&w, &base, &base, row);
         return;
     }
-    let second = w.next(T2, "closed", |c| {
+    let second = w.next(T2, "abandoned", |c| {
         put(c, "two.txt", "two\n");
     });
     if row == "b" {
@@ -323,7 +325,7 @@ fn t68_row(row: &str) {
         w.discard(T3, &start);
         starts(&w, &second, &base, row);
     } else {
-        let third = w.close(T3, "closed", &start);
+        let third = w.close(T3, "abandoned", &start);
         starts(&w, &third, &base, row);
     }
 }

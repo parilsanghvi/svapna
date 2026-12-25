@@ -164,7 +164,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | g | a clash, a path conflict, a junction, a risky path | `otherBranch`, no list, no choice |
 | h | an earlier task closed with Close task still waits | `earlierNotBroughtBack`, as today |
 
-- Repeats (P2.8 R1.1): a second press on X stores and sends nothing; a press on Y, or on no branch at another commit, stores a new hold. Both answer `otherBranch`.
+- Repeats (P2.8 R1.1): a second press on X stores and sends nothing; a press on Y, on no branch at another commit, or after the chat's branch was deleted (`chatBranchGone`) stores a new hold. Both answer `otherBranch`.
 
 **T-CU-12 A branch switch between the check and the write** [A] PM (B5, B7, acceptance 11)
 - Setup: T1 with an edit, a new file and a deletion. X has the same files as `main`, so only the branch check can stop it. The spy switches CO to X at the row's moment.
@@ -324,7 +324,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | Row | A path of the latest base | In the copy |
 | --- | --- | --- |
 | a | deleted, unstaged; deleted and committed | gone |
-| b | taken out of git with `rm --cached` and ignored, still on disk | gone |
+| b | taken out of git with `rm --cached` and ignored, still on disk; committed, and not committed yet | gone |
 | c | b for `.npmrc` | gone |
 | d | a tracked secret, deleted from disk | gone |
 | e | svapna's own `conf/local.json`, brought back, then ignored by the user | gone |

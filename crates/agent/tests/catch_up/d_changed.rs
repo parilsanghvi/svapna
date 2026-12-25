@@ -86,7 +86,7 @@ fn t22_only_read() {
     let start = w.open(T2);
     assert_eq!(start, base);
     put(&w.clone, "sub/d.txt", "again\n");
-    w.close(T2, "closed", &start);
+    w.close(T2, "abandoned", &start);
     put(&w.lab.repo, "late.txt", "late\n");
     let (up, spy) = w.catch_spied(&json!({}));
     w.is_skip(&up, "waiting", None, &[]);
@@ -410,6 +410,7 @@ fn install(w: W) -> (W, String) {
     w.lab
         .hg(&w.clone, &["commit", "-q", "-m", "svapna install"]);
     let commit = w.lab.hg(&w.clone, &["rev-parse", "HEAD"]);
+    std::fs::copy(w.clone.join(".git/index"), w.own_index()).expect("svapna's index");
     let mut record = w.lab.record(&w.chat);
     record.install_commit = Some(commit.clone());
     w.lab

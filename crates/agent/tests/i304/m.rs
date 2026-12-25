@@ -250,8 +250,11 @@ impl W {
             .env("GIT_INDEX_FILE", self.own_index())
             .output()
             .expect("own index");
+        let head = self
+            .lab
+            .hg_out(&self.clone, &["rev-parse", "-q", "--verify", "HEAD"]);
         Copy {
-            head: self.lab.hg(&self.clone, &["rev-parse", "HEAD"]),
+            head: String::from_utf8_lossy(&head.stdout).trim().to_owned(),
             refs: self.lab.hg(
                 &self.clone,
                 &["for-each-ref", "--format=%(refname) %(objectname)"],

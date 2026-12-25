@@ -213,7 +213,7 @@ impl Sim {
             assert_eq!(head, start, "{}: a Discard", self.what);
             return;
         }
-        let closed_as = if how == 1 { "closed" } else { "done" };
+        let closed_as = if how == 1 { "abandoned" } else { "done" };
         let tip = self.w.close(&id, closed_as, &start);
         for line in self.w.lab.name_status(&self.w.clone, &start, &tip) {
             assert!(
@@ -251,6 +251,7 @@ fn one_run(seed: u64) {
     put(&w.clone, LOCK, "lock by the install\n");
     w.lab
         .hg(&w.clone, &["commit", "-q", "-am", "svapna install"]);
+    std::fs::copy(w.clone.join(".git/index"), w.own_index()).expect("svapna's index");
     let mut record = w.lab.record(&w.chat);
     record.install_commit = Some(w.lab.hg(&w.clone, &["rev-parse", "HEAD"]));
     let stored = w.lab.store.write_workspace(&w.chat, &record);

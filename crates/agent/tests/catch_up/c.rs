@@ -131,6 +131,7 @@ pub fn first_task(w: &W) -> String {
         put(c, "sub/d.txt", "d by svapna\n");
     });
     is_brought(&w.bring(BringTrigger::Closed(T1)));
+    w.store_missing();
     tip
 }
 
@@ -323,16 +324,21 @@ impl W {
         Ok(events)
     }
 
+    /// The events of stored records that no message holds yet, stored as the daemon's start does.
+    pub fn store_missing(&self) -> Vec<ChatEvent> {
+        let missing = workspace::missing_events(&self.lab.store, &self.chat);
+        let missing = missing.expect("missing events");
+        for event in &missing {
+            self.store_event(event);
+        }
+        missing
+    }
+
     /// The repair, with NOWRITE checked, and then the events a crash kept out.
     pub fn repair_take(&self) -> Vec<ChatEvent> {
         let before = self.folder();
         let mut events = self.repair_with(&self.lab.env).expect("a repair");
-        let missing =
-            workspace::missing_events(&self.lab.store, &self.chat).expect("missing events");
-        for event in &missing {
-            self.store_event(event);
-        }
-        events.extend(missing);
+        events.extend(self.store_missing());
         self.same_folder(&before, "a repair");
         events
     }
@@ -584,9 +590,15 @@ impl W {
         assert_eq!(record["reason"], json!("otherBranch"));
         assert_eq!(record["folderBranch"], json!(here));
         assert_eq!(record["chatBranch"], json!(chat));
-        let event = json!(o.event().expect("an event"));
-        assert_eq!(event["folderBranch"], json!(here));
-        assert_eq!(event["chatBranch"], json!(chat));
+        assert_eq!(record["chatBranchGone"], json!(h.branch_gone));
+        assert_eq!(o.event().is_none(), h.repeat, "an event only when stored");
+        if let Some(event) = o.event() {
+            let event = json!(event);
+            assert_eq!(event["folderBranch"], json!(here));
+            assert_eq!(event["chatBranch"], json!(chat));
+            let gone = event["chatBranchGone"].as_bool();
+            assert_eq!(gone.unwrap_or(false), h.branch_gone);
+        }
         self.no_backup_folder("HELD-B");
         h.clone()
     }

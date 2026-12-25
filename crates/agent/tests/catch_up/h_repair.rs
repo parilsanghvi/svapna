@@ -14,7 +14,7 @@ use svapna_store::StoreError;
 use crate::b_branch::X;
 use crate::c::*;
 use crate::g_take::remove_object;
-use crate::local::reads;
+use crate::local::{brief, reads};
 
 const LEFT: &[(&str, &str)] = &[(".env", "secret")];
 
@@ -188,18 +188,22 @@ fn failing(w: &W, calls: &[Value], k: usize) -> Spy {
     w.lab.spy(&json!({ "hooks": [hook] }))
 }
 
-/// T-CU-43 a, c: any call that fails up to the ref, or while the copy moves, leaves the copy as it was (R2).
+/// T-CU-43 a, c: any call in the copy that fails up to the ref, or while the copy moves, leaves the copy as it was (R2); a failed read of the folder there only makes the look start again.
 #[test]
 fn t43_a_c_a_call_that_fails() {
     let (calls, first, made, files) = take_calls("cu43dry");
-    for k in first..=files {
+    let in_folder = |c: &Value| c["args"].to_string().contains("repo\"");
+    for k in (first..=files).filter(|k| !in_folder(&calls[*k])) {
         let what = format!("call {k}, {}", calls[k]["sub"]);
         let (w, tip) = ready(&format!("cu43x{k}"));
         let before = w.copy();
         let spy = failing(&w, &calls, k);
         let env = w.lab.env_with_git(Some(spy.exe.clone()));
         let up = w.catch_with(&env, CatchUpLimits::default());
-        assert!(spy.calls().len() > k, "{what}: the control");
+        let seen = spy.calls();
+        assert!(seen.len() > k, "{what}: {:?}", brief(&seen));
+        let end = json!(up.events.last());
+        assert_eq!(end["type"], "catchUpSkipped", "{what}: {:?}", calls[k]);
         w.is_skip(&up, "failed", None, &[]);
         assert_eq!(w.copy(), before, "{what}");
         assert!(w.notes("caughtUp").is_empty(), "{what}");
@@ -249,8 +253,8 @@ fn t43_c_a_locked_file_in_the_copy() {
     drop(hook);
     drop(held.take().expect("the control"));
     w.is_skip(&up, "failed", None, &[]);
-    assert_eq!(w.copy(), before, "back where it was");
     assert_eq!(w.lab.record(&w.chat).state, WorkspaceState::Ready);
+    assert_eq!(w.copy(), before, "back where it was");
     w.taken(&w.catch(), Some(&tip), &want());
 }
 

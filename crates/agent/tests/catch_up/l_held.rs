@@ -87,9 +87,9 @@ fn t71_a_g_done_work() {
 #[test]
 fn t71_b_closed_with_close_task() {
     for (row, all) in [
-        ("alone", &[(T1, "closed")][..]),
-        ("before", &[(T1, "closed"), (T2, "done")]),
-        ("after", &[(T1, "done"), (T2, "closed")]),
+        ("alone", &[(T1, "abandoned")][..]),
+        ("before", &[(T1, "abandoned"), (T2, "done")]),
+        ("after", &[(T1, "done"), (T2, "abandoned")]),
     ] {
         let w = world(&format!("cu71b{row}"));
         for (id, closed_as) in all {
@@ -110,7 +110,7 @@ fn t71_c_d_the_cards_answer() {
         ("open", None),
     ] {
         let w = world(&format!("cu71c{row}"));
-        edits(&w, T1, "closed", RISKY);
+        edits(&w, T1, "abandoned", RISKY);
         card(&w);
         if let Some(said) = said {
             answer(&w, said);
@@ -120,7 +120,7 @@ fn t71_c_d_the_cards_answer() {
             continue;
         }
         goes(&w, &[T1], &[RISKY], row);
-        edits(&w, T2, "closed", "src/a.txt");
+        edits(&w, T2, "abandoned", "src/a.txt");
         assert_eq!(asks(&w), Clicked::Nothing, "a later one has no answer");
     }
 }
@@ -163,9 +163,6 @@ fn t71_f_risky_right_after() {
         task_ids: &task_ids,
         consented_risky_paths: &consented_risky_paths,
     }));
-    assert_eq!(
-        (h.reason, h.paths),
-        (R::RiskyPath, s(&["tools/run.sh"]))
-    );
+    assert_eq!((h.reason, h.paths), (R::RiskyPath, s(&["tools/run.sh"])));
     assert!(!w.co("tools").exists());
 }

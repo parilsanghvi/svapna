@@ -37,7 +37,7 @@ fn t14_when_held_work_is_tried() {
     assert_eq!(w.state(), before, "asking stores nothing");
     is_brought(&w.press(&[]));
     assert!(!can_go(&w), "all in");
-    w.next(T2, "closed", |c| {
+    w.next(T2, "abandoned", |c| {
         put(c, "src/a.txt", a_task());
     });
     assert!(!can_go(&w), "that hold is over");

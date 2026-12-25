@@ -35,7 +35,7 @@ fn holds(w: &W, folder: &str) -> String {
 #[test]
 fn t10_the_branch_note() {
     let w = world("cu10a");
-    let odd = "a'b<b>-ünï";
+    let odd = "a'b&(b)-ünï";
     w.goes_to_new(odd);
     w.elsewhere("a chat with nothing brought back");
     assert_eq!(holds(&w, odd), "main");
@@ -238,7 +238,7 @@ rows! { t52_row:
         w.catch();
         before_t1(w);
     }, &[]);
-    t52_g_closed_with_close_task("g", "closed", before_t1, &["Say hello"]);
+    t52_g_closed_with_close_task("g", "abandoned", before_t1, &["Say hello"]);
     t52_h_moved("h", "done", |w| {
         w.goes_to_new("feature-y");
         w.moves_here();

@@ -276,28 +276,30 @@ fn t27_a_d_deleted() {
 }
 
 /// T-CU-27 b, c, e: taken out of git and ignored now, a secret name, and a file svapna made.
-#[test]
-fn t27_b_c_e_ignored_now() {
-    let (w, tip) = done1("cu27b");
-    w.user(&["rm", "-q", "--cached", "src/b.txt"]);
-    ignore(&w, "src/b.txt");
-    gone(&w, &tip, "src/b.txt", &mark("b"));
-
-    let w = world_with("cu27c", |lab| {
+fn t27_row(row: &str, path: &str, committed: bool) {
+    let w = world_with(&format!("cu27{row}"), |lab| {
         lab.put(".npmrc", "old=1\n");
     });
-    let tip = first_task(&w);
-    w.user(&["rm", "-q", "--cached", ".npmrc"]);
-    ignore(&w, ".npmrc");
-    gone(&w, &tip, ".npmrc", &mark("c"));
-
-    let w = world("cu27e");
     let tip = w.next(T1, "done", |c| {
         put(c, "conf/local.json", "{}\n");
     });
     is_brought(&w.press(&[]));
-    ignore(&w, "conf/");
-    gone(&w, &tip, "conf/local.json", &mark("e"));
+    if path != "conf/local.json" {
+        w.user(&["rm", "-q", "--cached", path]);
+    }
+    if committed {
+        w.user(&["commit", "-q", "--allow-empty", "-m", "u"]);
+    }
+    ignore(&w, path);
+    gone(&w, &tip, path, &mark(row));
+}
+
+rows! { t27_row:
+    t27_b_ignored_now("b1", "src/b.txt", true);
+    t27_b_ignored_now_not_committed("b2", "src/b.txt", false);
+    t27_c_a_secret_ignored_now("c1", ".npmrc", true);
+    t27_c_a_secret_ignored_now_not_committed("c2", ".npmrc", false);
+    t27_e_a_file_svapna_made("e", "conf/local.json", false);
 }
 
 /// T-CU-27 f, g: a tracked file that matches an ignore rule, and an untracked one that doesn't, stay and are taken in.
@@ -328,6 +330,50 @@ fn t27_f_g_still_there() {
         ..Want::default()
     };
     w.taken(&w.catch(), Some(&base), &want);
+}
+
+/// A folder nobody may list, until dropped.
+struct Unlisted(std::path::PathBuf);
+
+impl Unlisted {
+    fn icacls(&self, args: &[&str]) {
+        let out = std::process::Command::new(r"C:\Windows\System32\icacls.exe")
+            .arg(&self.0)
+            .args(args)
+            .output()
+            .expect("icacls");
+        assert!(out.status.success(), "icacls {args:?}");
+    }
+}
+
+impl Drop for Unlisted {
+    fn drop(&mut self) {
+        self.icacls(&["/remove:d", "*S-1-1-0"]);
+    }
+}
+
+/// T-CU-27 h: a file in a folder svapna may not list doesn't count as gone (Q14).
+#[test]
+fn t27_h_a_folder_that_cannot_be_listed() {
+    let (w, tip) = done1("cu27h");
+    w.user(&["rm", "-q", "--cached", "sub/d.txt"]);
+    w.user(&["commit", "-q", "-m", "u"]);
+    put(&w.lab.repo, "src/a.txt", "u\n");
+    let copy = w.copy();
+    let folder = Unlisted(w.co("sub"));
+    folder.icacls(&["/deny", "*S-1-1-0:(RD)"]);
+    let up = w.catch_moving();
+    drop(folder);
+    let paths = json!(up.events[0])["paths"].clone();
+    let path = paths[0].as_str().expect("a path").to_owned();
+    assert!(path == "sub" || path == "sub/d.txt", "{paths}");
+    w.is_skip(&up, "locked", None, &[&path]);
+    assert_eq!(w.copy(), copy);
+    let want = Want {
+        changed: A,
+        ..Want::default()
+    };
+    w.taken(&w.catch(), Some(&tip), &want);
 }
 
 /// A chat whose setup copied `.env` and `tools/cache/`, with their files in the copy.

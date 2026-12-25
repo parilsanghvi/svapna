@@ -109,7 +109,10 @@ fn t31_e_other_bytes_with_the_old_time() {
         let path = r.join("src/a.txt");
         let old = read(&path);
         let time = modified(&path);
-        let next = if old[0] == b'1' { b"2222\n" } else { b"1111\n" };
+        let next: Vec<u8> = old
+            .iter()
+            .map(|b| if *b == b'\n' { *b } else { b + 1 })
+            .collect();
         std::fs::write(&path, next).expect("write");
         set_mtime(&path, time);
     };
@@ -122,7 +125,7 @@ fn t31_e_other_bytes_with_the_old_time() {
         ..Want::default()
     };
     let base = w.taken(&up, Some(&tip), &want);
-    put(&w.lab.repo, "src/a.txt", "0000\n");
+    put(&w.lab.repo, "src/a.txt", "5555\n");
     let (up, _) = while_reading(&w, "src/a.txt", 9, swap);
     w.is_skip(&up, "changing", None, &[]);
     w.whole_copy(&base, &[], "changing");
