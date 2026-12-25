@@ -53,8 +53,9 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 - A job of its own, `look`, beside the four test machines, only in the daily and the manual full run (Paril, 24 Dec). The `ci` job needs it, so a failing look makes the run red and holds the `daily-green` tag. It has no secrets and only the workflow's read access.
 - `tauri-driver` at the version in `docs/versions.md`, built with `--locked`. Edge's driver from the machine itself if its version matches the WebView2 there; else the driver of that exact version from msedgedriver.microsoft.com, used only if its signature is valid and Microsoft's; else the step fails and says so.
 - On GitHub's machine the debugging port comes from the WebView2 policy value for `svapna-app.exe`, set in the workflow file only and only on a machine GitHub hosts: everything runs elevated there, and an elevated WebView2 ignores its environment variables. No script under `scripts/` writes under HKLM.
-- Chats start from stored ones, so the folder picker isn't needed. The replay of EL13's answers joins this job with the live mode (step 4).
+- Chats start through the folder picker, which UI Automation drives on GitHub's machine too. The replay of EL13's answers joins this job with the live mode (step 4).
 - Settled by Fable on 25 Dec 2026 after four trials there, open to Paril's veto.
+- **EL17 The older real-app tests.** After the look, also when it failed, the job runs P1.6's end-to-end tests (`scripts/tests/p1.6-e2e.ps1`) with the same app, stand-in and driver. A failure makes the daily run red (Paril, 25 Dec 2026). They make no paid calls.
 
 ## Must nots
 
