@@ -390,7 +390,11 @@ impl Folder<'_, '_> {
             if p.path.eq_ignore_ascii_case(".gitmodules") {
                 return Err(unsupported(SUBMODULES, Vec::new()));
             }
-            let mode = head.get(p.path.as_str()).map_or(PLAIN, |f| f.mode.as_str());
+            let mode = head
+                .get(p.path.as_str())
+                .map(|f| f.mode.as_str())
+                .filter(|mode| *mode != LINK)
+                .unwrap_or(PLAIN);
             put.push(Put {
                 path: p.path.clone(),
                 mode: mode.to_owned(),
@@ -767,6 +771,9 @@ impl Folder<'_, '_> {
                     Err(Blocked::Io(e)) if !is_missing(&e) => return Err(locked(&p.path)),
                     Ok(false) | Err(_) => return Err(End::Moved),
                 }
+            }
+            if !fsinfo::entry_info(&under(top, &p.path)).is_ok_and(|i| !i.is_hard_linked()) {
+                return Err(End::Moved);
             }
             let name = p.path.rsplit('/').next().unwrap_or(&p.path);
             if component(name) == ".gitattributes" {

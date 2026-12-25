@@ -1,6 +1,6 @@
 //! The private copy taking in what changed in the user's folder, between two tasks, and moving a chat to another branch (catch-up W, B, M, T, R, K, F).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
@@ -573,7 +573,12 @@ impl Attempt<'_, '_, '_> {
                     .since(after, &[CAUGHT_UP_TYPE, BROUGHT_TYPE, MOVED_TYPE])
         });
         if !told {
-            let copy = name_of(&self.chat.seen);
+            let moved_as_is = self.chat.moved().is_some() && self.untold_move()?.is_none();
+            let copy = name_of(if moved_as_is {
+                &self.chat.branch.at
+            } else {
+                &self.chat.seen
+            });
             let text = folder_branch_note(&name_of(folder), &copy, &minute_of(&self.chat.since));
             let marks = fields(json!({
                 (NOTE_AFTER): self.chat.tasks.len() + events.len(),
@@ -841,7 +846,7 @@ impl Finish<'_> {
         Ok(vec![event])
     }
 
-    /// R2: the copy back at the start, or damaged when that fails too; the skip is always stored.
+    /// R2: the copy back at the start, or damaged when that fails too, and the skip stored; a take a note told of stays open for the next repair (R3).
     fn put_back(
         &self,
         op: &mut InClone<'_>,
@@ -849,6 +854,10 @@ impl Finish<'_> {
         paths: &[String],
         why: &WorkspaceError,
     ) -> Result<Vec<ChatEvent>, BringError> {
+        if self.told {
+            let why = format!("the folder's changes could not be put in the private copy: {why}");
+            return Err(WorkspaceError::Io(why).into());
+        }
         tracing::warn!(chat = %op.chat, error = %why, "the private copy could not take the folder's changes; it is put back");
         if let Err(e) = move_copy(op, start, paths) {
             tracing::warn!(chat = %op.chat, error = %e, "the private copy could not be put back");
@@ -925,7 +934,7 @@ impl Finish<'_> {
             left_out: self.left_out().into_iter().map(|l| l.path).collect(),
             left_out_count: self.left_out_count(),
             moved: self.moved.clone(),
-            undone: (name_of(&folder), self.undone(op, commit)?),
+            undone: (name_of(&folder), self.undone(op, commit, changes)?),
         };
         let task_id = self.started.get("taskId").and_then(Value::as_str);
         let event = note_event(
@@ -940,8 +949,15 @@ impl Finish<'_> {
         Ok((event, marks))
     }
 
-    /// N4: the titles of the tasks brought back since the last catch-up or move whose every path is as it was before them.
-    fn undone(&self, op: &InClone<'_>, commit: &str) -> Result<Vec<String>, WorkspaceError> {
+    /// N4: the titles of the tasks brought back since the last catch-up or move whose every path is as it was before them, one of them by this take.
+    fn undone(
+        &self,
+        op: &InClone<'_>,
+        commit: &str,
+        changes: &ChangedPaths,
+    ) -> Result<Vec<String>, WorkspaceError> {
+        let mut taken: HashSet<String> = changes.others().into_iter().collect();
+        taken.extend(changes.with(ChangeStatus::Deleted));
         let tasks = &self.chat.tasks;
         let after = tasks
             .iter()
@@ -976,7 +992,7 @@ impl Finish<'_> {
                 let before = before.bytes().any(|b| b != b'0').then_some(before);
                 now.get(path).map(String::as_str) == before
             };
-            if !raw.is_empty() && raw.iter().all(as_before) {
+            if raw.iter().any(|(_, path)| taken.contains(path)) && raw.iter().all(as_before) {
                 let shown = op.must(
                     op.at(),
                     Call::new(["show", "-s", "--format=%B", done]),
@@ -1057,13 +1073,19 @@ pub fn repair_catch_up(
         op.at(),
         Call::new(["cat-file", "-e", &format!("{commit}^{{commit}}")]),
     )?;
+    let notes = Notes::read(store, chat)?;
+    let told = notes.bases.iter().any(|b| b == commit);
+    if !there.ok && told {
+        return Err(op
+            .damage("the commit with the folder's changes is missing".to_owned())
+            .into());
+    }
     if !there.ok {
         let skip = Skip::of(CatchUpSkipReason::Interrupted);
         let event = store_skip(store, chat, &read, &skip, false)?;
         keep::drop_ref(&op, TAKEN_REF);
         return Ok(event.into_iter().collect());
     }
-    let notes = Notes::read(store, chat)?;
     let moved = read.moved().filter(|_| {
         notes
             .last_caught_up
@@ -1074,7 +1096,7 @@ pub fn repair_catch_up(
         chat: &read,
         started,
         moved: moved.map(|m| (name_of(&m.from), name_of(&m.to))),
-        told: notes.bases.iter().any(|b| b == commit),
+        told,
     }
     .run(&mut op, note)
 }

@@ -138,13 +138,14 @@ fn reason_of(record: &Map<String, Value>) -> Option<BringBackHeldReason> {
     serde_json::from_value(record.get("reason")?.clone()).ok()
 }
 
-/// Whether the chat's last hold, those behind an earlier task aside, was for the branch (B6).
+/// Whether the chat's last hold, those behind an earlier task aside, was for the branch and nothing was brought back since (B6).
 pub(crate) fn work_held(tasks: &[Map<String, Value>]) -> bool {
     tasks
         .iter()
         .rfind(|r| {
-            type_of(r) == Some(HELD_TYPE)
-                && reason_of(r) != Some(BringBackHeldReason::EarlierNotBroughtBack)
+            type_of(r) == Some(BROUGHT_TYPE)
+                || type_of(r) == Some(HELD_TYPE)
+                    && reason_of(r) != Some(BringBackHeldReason::EarlierNotBroughtBack)
         })
         .is_some_and(held_for_branch)
 }
