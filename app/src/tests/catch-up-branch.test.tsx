@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 import type { BranchAt } from "../generated/BranchAt";
 import type { ChatEvent } from "../generated/ChatEvent";
 import {
+  AT,
   FOLDER,
   MAIN,
   MOVE_X,
@@ -56,6 +57,7 @@ const HELD_X = `Not brought back yet: ${FOLDER} is on feature-x, and this work w
 const HELD_X_CLOSED = `Not brought back yet: ${FOLDER} is on feature-x, and this work was made for main. It's safe in the private copy. Move the chat, or switch the folder back to main, send a message, and then press Bring back now.`;
 const HELD_GONE =
   "Not brought back yet: this work was made for main, which is gone. It's safe in the private copy. Move the chat to bring it back.";
+const BACK = `${FOLDER} is back on main, so this chat stays on main.`;
 const LONG_BRANCH = "b".repeat(200);
 
 // A task that changed nothing, after the folder was found elsewhere.
@@ -180,8 +182,12 @@ describe("T-CU-61 the folder is on another branch", () => {
         b.click();
       });
       await settle();
-      expect(must(moveButtons()[0]).disabled).toBe(true);
-      await press(must(moveButtons()[0]));
+      const running = must(moveButtons()[0]);
+      expect(running.getAttribute("aria-disabled")).toBe("true");
+      expect(running.disabled).toBe(false);
+      expect(page()).not.toContain(WHY);
+      await press(running);
+      expect(document.activeElement).toBe(running);
       expect(s.fr.requests("chat.moveBranch")).toEqual([
         {
           chatId: "c1",
@@ -285,6 +291,8 @@ describe("T-CU-61 a move that is refused", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).not.toBe(0);
     expect(button(MOVE_X).disabled).toBe(false);
+    expect(button(MOVE_X).hasAttribute("aria-disabled")).toBe(false);
+    expect(document.activeElement).toBe(button(MOVE_X));
     expect(noWireWords()).toBe(true);
     s.fr.hold("chat.moveBranch");
     await press(button(MOVE_X));
@@ -313,6 +321,7 @@ describe("T-CU-61 a move that is refused", () => {
     await press(button(MOVE_X));
     expect(statuses()).toEqual([`${FOLDER} is on feature-y now.`]);
     expect(moveButtons().map(words)).toEqual(["Move this chat to feature-y"]);
+    expect(document.activeElement).toBe(moveButtons()[0]);
     s.fr.on("chat.moveBranch", () => ({ moved: true }));
     await press(button("Move this chat to feature-y"));
     expect(s.fr.requests("chat.moveBranch").at(-1)).toEqual({
@@ -347,9 +356,90 @@ describe("T-CU-61 a move that is refused", () => {
     });
     await settle();
     expect(page()).toContain(`In ${FOLDER} as uncommitted changes on main`);
-    expect(
-      count(`${FOLDER} is back on main, so this chat stays on main.`),
-    ).toBe(1);
+    expect(count(BACK)).toBe(1);
+    const focused = must(document.activeElement);
+    expect(focused).not.toBe(document.body);
+    expect(slotWith(BACK).contains(focused)).toBe(true);
+  });
+
+  test("the button goes away without a move: its line has the focus and keeps the words until the next task", async () => {
+    const s = await awayChat();
+    s.fr.on("chat.moveBranch", () => ({ moved: false }));
+    await press(button(MOVE_X));
+    await push(s, [at(MAIN, MAIN)]);
+    expect(moveButtons()).toHaveLength(0);
+    expect(words(document.activeElement)).toBe(`${ON_X}${BACK}`);
+    await push(s, [stateChanged("c1", "idle", 4), at(MAIN, MAIN)]);
+    expect(count(BACK)).toBe(1);
+    await push(s, events([user("u2"), runs("t2")], 5));
+    expect(count(BACK)).toBe(0);
+  });
+
+  test("a refusal stays until the next task", async () => {
+    const s = await awayChat();
+    s.fr.on("chat.moveBranch", () => {
+      throw rpcError(-32602, "taskOpen");
+    });
+    await press(button(MOVE_X));
+    await push(s, [at(MAIN, X)]);
+    expect(statuses()).toEqual(["Finish or close the open task first."]);
+    await push(s, events([user("u2"), runs("t2")], 5));
+    expect(statuses()).toEqual([]);
+  });
+});
+
+describe("T-CU-61 the folder comes home and goes away again", () => {
+  test.each<[string, ChatEvent]>([
+    [
+      "a skip that only happens on the chat's branch",
+      {
+        type: "catchUpSkipped",
+        reason: "locked",
+        paths: ["a.db"],
+        since: AT,
+        at: AT,
+      },
+    ],
+    ["another task held there", held(["t2"], "changedSince")],
+  ])("after %s", async (_, seen) => {
+    const s = await openStored([...answeredOn(away()), ...task(2), seen]);
+    expect(moveButtons()).toHaveLength(0);
+    await push(s, [at(MAIN, MAIN)]);
+    expect(moveButtons()).toHaveLength(0);
+    await push(s, [at(MAIN, X)]);
+    expect(moveButtons().map(words)).toEqual([MOVE_X]);
+    expect(slotWith(ON_X).contains(button(MOVE_X))).toBe(true);
+    await push(s, [at(MAIN, MAIN)]);
+    expect(moveButtons()).toHaveLength(0);
+    expect(page()).toContain(ON_X);
+  });
+
+  test("a skip that says nothing of the branch leaves the button", async () => {
+    const s = await openStored([
+      ...answeredOn(away()),
+      { type: "catchUpSkipped", reason: "checkoutNotReady", since: AT, at: AT },
+      ...answeredOn(user("u3"), 2),
+    ]);
+    expect(moveButtons()).toHaveLength(1);
+    await push(s, [at(MAIN, X)]);
+    expect(moveButtons()).toHaveLength(1);
+  });
+
+  test("a held card follows the same rule", async () => {
+    const s = await openStored([
+      ...task(1, "abandoned"),
+      heldAway(["t1"]),
+      { type: "catchUpSkipped", reason: "waiting", since: AT, at: AT },
+      ...answeredOn(user("u3"), 2),
+    ]);
+    await push(s, [at(MAIN, MAIN)]);
+    expect(count(HELD_X_CLOSED)).toBe(0);
+    expect(buttons(NOW)).toHaveLength(1);
+    expect(moveButtons()).toHaveLength(0);
+    await push(s, [at(MAIN, X)]);
+    expect(count(HELD_X_CLOSED)).toBe(1);
+    expect(buttons(NOW)).toHaveLength(0);
+    expect(moveButtons().map(words)).toEqual([MOVE_X]);
   });
 });
 
@@ -442,6 +532,45 @@ describe("T-CU-62 finished work held for the branch", () => {
     expect(moveButtons().map(words)).toEqual(["Move this chat to feature-y"]);
   });
 
+  test.each(["before", "after"])(
+    "Bring back now finds the folder away again, with no new event: the workspace %s the answer",
+    async (when) => {
+      const s = await openStored([
+        ...task(1, "abandoned"),
+        heldAway(["t1"]),
+        { type: "catchUpSkipped", reason: "waiting", since: AT, at: AT },
+        ...answeredOn(user("u3"), 2),
+      ]);
+      await push(s, [at(MAIN, MAIN)]);
+      const said = listen();
+      const d = s.fr.hold("task.bringBack");
+      await press(button(NOW));
+      if (when === "before") {
+        await push(s, [at(MAIN, X)]);
+      }
+      d.resolve({ taskIds: ["t1"], broughtBack: false, reason: "otherBranch" });
+      await settle();
+      if (when === "after") {
+        await push(s, [at(MAIN, X)]);
+      }
+      expect(count(HELD_X_CLOSED)).toBe(1);
+      expect(buttons(NOW)).toHaveLength(0);
+      const card = slotWith("Not brought back yet");
+      expect(buttons(MOVE_X, card)).toHaveLength(1);
+      const focused = must(document.activeElement);
+      expect(card.contains(focused)).toBe(true);
+      expect(words(focused)).toContain(HELD_X_CLOSED);
+      expect(said.polite.filter((t) => t.includes(HELD_X_CLOSED))).toHaveLength(
+        1,
+      );
+      expect(noWireWords()).toBe(true);
+      await push(s, [at(MAIN, X)]);
+      expect(said.polite.filter((t) => t.includes(HELD_X_CLOSED))).toHaveLength(
+        1,
+      );
+    },
+  );
+
   test("brought back: the usual line, no button", async () => {
     const s = await openStored([...task(1), heldAway(["t1"])]);
     await push(s, events([brought(["t1"])], 5));
@@ -509,6 +638,20 @@ describe("T-CU-64 the header", () => {
     expect(header()).toBe("Working on a private copy from feature-x");
   });
 
+  test("after a move with nothing picked up, the next task's header names no copied files", async () => {
+    const s = await openStored([...answeredOn(away()), moved()]);
+    await push(s, [at(X, X), ...events([user("u2"), runs("t2")], 6)]);
+    expect(header()).toBe("Working on a private copy from feature-x");
+  });
+
+  test("after a move, the folder elsewhere again: the header says so", async () => {
+    const s = await openStored([...answeredOn(away()), moved()]);
+    await push(s, [at(X, Y)]);
+    expect(header()).toBe(
+      "Working on a private copy from feature-x (your folder is on feature-y)",
+    );
+  });
+
   test("once something was picked up, neither the first commit nor the copied files", async () => {
     const s = await openStored([caughtUp({ changed: ["a.txt"] }), user("u1")]);
     await push(s, [at(MAIN, MAIN)]);
@@ -528,7 +671,8 @@ describe("T-CU-64 the header", () => {
       await press(must(document.querySelector<HTMLElement>(".ws-toggle")));
       const details = words(document.querySelector(".ws-details"));
       expect(details).toContain("aaaa111");
-      expect(details).toContain(COPIED);
+      expect(details).toContain("Copied at the start: 3 changed files, 1.1 MB");
+      expect(details).not.toContain("copied in");
     },
   );
 

@@ -581,7 +581,8 @@ The folder is `D:\work\proj` and the chat's branch `main` unless a row says othe
 **T-CU-60 While svapna looks** [C] (A2)
 - Rows: under 1 second (`catchingUp` never sent); over; a Stop; an old chat with no copy.
 - Expected: nothing extra; "Checking <folder> for changes…" where the thinking line goes, once, with Stop in the composer, gone when the look ends; gone after the Stop, with the user's text back in the message box **(Q4)**; never.
-- `catchUpFailed`: the text is back too, and a plain sentence says it, no reason word.
+- `catchUpFailed`: the text is back too, and the page says "Your message wasn't sent, because svapna couldn't bring this chat's private copy up to date: <message>. Send it again.", no reason word.
+- Enter twice while the answer to `chat.send` is out: one request.
 
 **T-CU-61 The folder is on another branch** [C] (A3, A4b)
 
@@ -591,15 +592,17 @@ The folder is `D:\work\proj` and the chat's branch `main` unless a row says othe
 | `main` is gone | "main is gone, and <folder> is on feature-x now. This chat still works with the files from main." | the same |
 | on no branch | "<folder> is on commit 1a2b3c4 now, not on a branch." | "Move this chat to commit 1a2b3c4" **(Q12)** |
 
-- The button is only on the newest of these lines and of the cards of 62, and on none after a move or a catch-up; the old lines keep their words, also when the chat's branch changed since. A press sends one `chat.moveBranch` with the event's `branch` and `headCommit` and nothing else but the chat's id, and is locked until the answer. While a task is open or the agent runs the button is disabled, with "You can move the chat once this task is finished or closed." beside it and tied to it.
+- The button is only on the newest of these lines and of the cards of 62, and on none after a move or a catch-up; the old lines keep their words, also when the chat's branch changed since. A press sends one `chat.moveBranch` with the event's `branch` and `headCommit` and nothing else but the chat's id, and the button is locked until the answer but keeps the focus, also after a refusal. While a task is open or the agent runs the button is disabled, with "You can move the chat once this task is finished or closed." beside it and tied to it.
 - After the press: "This chat moved to feature-x. Your next task starts with its files.", which has the focus.
-- Refusals, under the button as a status, no reason word on screen:
+- The button is hidden while svapna last read the folder on the chat's branch, by `chat.workspace` or by a skip or a held reason that only happens there. It is back when `chat.workspace` says the folder is away again, with no new `folderBranch` event. The cards of 62 follow the same rule.
+- When the button goes away without a move, its line or card has the focus, also when the task is folded.
+- Refusals, under the button as a status until the next task, no reason word on screen:
 
 | `data.reason` | Words |
 | --- | --- |
 | `taskOpen` | "Finish or close the open task first." |
 | `branchChanged`, a third branch | "<folder> is on feature-y now.", and the button is "Move this chat to feature-y"; its press sends that branch |
-| back on the chat's branch (`moved` false) | "<folder> is back on main, so this chat stays on main." |
+| back on the chat's branch (`moved` false) | "<folder> is back on main, so this chat stays on main.", also when the press brought the waiting work in |
 | `chatBusy` | today's words |
 | `readOnly` | "This chat can only read, so it can't be moved." |
 | `checkoutNotReady` | "Couldn't move this chat: " and the reason as in 63 |
@@ -613,13 +616,14 @@ The folder is `D:\work\proj` and the chat's branch `main` unless a row says othe
 | `chatBranchGone` | "Not brought back yet: this work was made for main, which is gone. It's safe in the private copy. Move the chat to bring it back." |
 
 - Expected: "Move this chat to feature-x" and no "Bring back now", no list, no "Still can't" line.
-- Rows: several tasks held: the button once, under the last. Once svapna has read the folder on the chat's branch, or the chat moved: "Not brought back yet" with "Bring back now" again **(Q2)**. Brought back: the usual line. Any other held reason looks as today.
+- Rows: several tasks held: the button once, under the last. Once svapna has read the folder on the chat's branch, or the chat moved: "Not brought back yet" with "Bring back now" again **(Q2)**. Moved, then the folder on a third branch: still "Bring back now". Brought back: the usual line. Any other held reason looks as today.
+- "Bring back now" answered with `otherBranch` and no new event: the card shows the words and the button above, has the focus, and is announced once.
 
 **T-CU-63 The lines when it can't** [C] (A5)
 
 | Reason | Line, before the last sentence |
 | --- | --- |
-| `waiting` | "<folder> changed, but a finished task isn't brought back yet. Press Bring back now on that task, and your next task gets the changes."; "Answer the review above first" or "Choose the versions above first" in place of the press while a review card or a clash waits. These words are a link to that card. No last sentence |
+| `waiting` | "<folder> changed, but a finished task isn't brought back yet. Press Bring back now on that task, and your next task gets the changes."; "Answer the review above first" or "Choose the versions above first" in place of the press while a review card or a clash waits. These words are a link to that card. A task kept in the private copy counts as waiting too. No last sentence |
 | `checkoutNotReady` | "Couldn't pick up the latest changes: finish or abort the merge in <folder>." and G1's other details |
 | `unsupportedChange` | "Couldn't pick up the latest changes: <folder> now uses <what>, which svapna can't copy." |
 | `lineEndings` | "The line-ending settings of <folder> changed. Start a new chat to work on its files." |
@@ -640,17 +644,19 @@ The folder is `D:\work\proj` and the chat's branch `main` unless a row says othe
 | on X | "Working on a private copy from main (your folder is on feature-x)", without the commit and the copied files |
 | on no branch | the same with "commit 1a2b3c4" |
 | after a move, until the next task | "This chat is on feature-x" |
+| after a move, the folder elsewhere again | "Working on a private copy from feature-x (your folder is on feature-y)" |
+| after a move, the next task, nothing picked up | "Working on a private copy from feature-x" |
 | once something was picked up | the branch, neither the first commit nor the copied files |
 | after a restart, nothing read yet | only the chat's branch **(Q20)** |
 
-- Details always shows the first commit and the copied files. A branch name of 200 letters is whole in the page.
+- Details always shows the first commit and "Copied at the start: 3 changed files, 1.1 MB". A branch name of 200 letters is whole in the page.
 - Expected: it follows `chat.workspace` without a reload. A chat whose workspace has neither field reads as today.
 
 **T-CU-65 Keyboard, screen reader, odd names** [C] (A7)
 - Expected: each new line is announced once and politely, not again after a chat switch, and "Working…" isn't announced right after one. The list opens with Enter and Space, says whether it is open, and "Show 14 more" keeps the focus in the list. The button's name has the branch. `<b>x</b>.txt` and a name with a right-to-left mark show as text.
 
 **T-CU-66 The browser states** [B] (A1 to A7, the look rules) **(Q22)**
-- States: `folder-list` (open, 24 paths of 200 letters, 5 left out, "and 212 more changed files") and `folder-list-all` (the same after "Show 14 more"), `folder-moved`, `folder-branch` (a branch name of 200 letters with no break), `folder-held` and `folder-held-long` (that branch, under a finished task with a long summary), `folder-in-the-way` (`inTheWay` with a long path), `folder-checking`, and the everyday `folder-picked`, `folder-away`, `folder-cannot` and `folder-long`. Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
+- States: `folder-list` (open, 24 paths of 200 letters, 5 left out, "and 212 more changed files") and `folder-list-all` (the same after "Show 14 more"), `folder-moved`, `folder-branch` (a branch name of 200 letters with no break), `folder-held` and `folder-held-long` (that branch, under a finished task with a long summary), `folder-in-the-way` (`inTheWay` with a long path), `folder-checking`, and the everyday `folder-picked`, `folder-away`, `folder-ready` (the button enabled on the line), `folder-cannot` and `folder-long`. Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
 - Expected: no page error, no sideways scroll; long names wrap; the message box and Send are whole and in view in every state, and the Move button in `folder-held` and `folder-held-long`, where it is the last thing in the chat (a line further up scrolls away with the chat); the quiet line is quieter than an answer, looked at in the pictures; nothing jumps when the list opens or the line for looking goes (`motion-folder-stays`).
 
 **T-CU-67 Two more endings of the look** [L] (build order 5)

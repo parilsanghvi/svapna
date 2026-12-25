@@ -316,10 +316,53 @@ describe("T-CU-60 while svapna looks", () => {
     await settle();
     expect(composer().value).toBe("don't lose me");
     expect(said.assertive).toHaveLength(1);
-    const line = must(said.assertive[0]);
-    expect(line).toMatch(/^[A-Z].+\.$/);
+    const line =
+      "Your message wasn't sent, because svapna couldn't bring this chat's private copy up to date: disk full. Send it again.";
+    expect(said.assertive).toEqual([line]);
     expect(count(line)).toBe(1);
     expect(noWireWords()).toBe(true);
+  });
+
+  test("what was wrong shows as text and with one full stop", async () => {
+    const s = await openStored([]);
+    s.fr.on("chat.send", () => {
+      throw rpcError(-32602, "catchUpFailed", {
+        message: "can't read a\u202eb<b>c</b>.",
+      });
+    });
+    type(composer(), "x");
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await settle();
+    expect(page()).toContain(
+      "up to date: can't read a<U+202E>b<b>c</b>. Send it again.",
+    );
+  });
+
+  test("Enter twice while the answer is out sends one request; the next message is a new one", async () => {
+    const s = await openStored([]);
+    const send = s.fr.hold("chat.send");
+    type(composer(), "once");
+    const enter = async () => {
+      fireEvent.keyDown(composer(), { key: "Enter" });
+      await settle();
+    };
+    await enter();
+    await enter();
+    await push(s, [looking(true)]);
+    await enter();
+    expect(s.fr.requests("chat.send")).toHaveLength(1);
+    expect(s.fr.requests("chat.queue")).toHaveLength(0);
+    send.resolve({ seq: 1, taskId: "t1" });
+    await push(s, [
+      looking(false),
+      ...events([user("u1", "once"), runs("t1"), finished("t1", "done", 0)]),
+    ]);
+    expect(composer().value).toBe("");
+    s.fr.on("chat.send", () => ({ seq: 4, taskId: "t2" }));
+    type(composer(), "twice");
+    await enter();
+    expect(s.fr.requests("chat.send")).toHaveLength(2);
+    expect(s.fr.requests("chat.queue")).toHaveLength(0);
   });
 
   test("a chat whose workspace says nothing of a look shows none", async () => {
@@ -473,6 +516,25 @@ describe("T-CU-63 the lines when it can't", () => {
     expect(words(focused)).toContain("Not brought back");
     expect(buttons(NOW, focused)).toHaveLength(1);
     expect(s.fr.requests("task.bringBack")).toEqual([]);
+  });
+
+  test("a task kept in the private copy waits: the words lead to it", async () => {
+    await openStored([
+      user("u1"),
+      runs("t1"),
+      finished("t1"),
+      REVIEW,
+      { type: "reviewCardAnswered", cardId: "rv1", answer: "keep" },
+      skipped("waiting"),
+      user("u2"),
+    ]);
+    const link = "Press Bring back now on that task";
+    const line = slotWith("changed, but a finished task");
+    expect(words(line)).toBe(waits(link));
+    await press(button(link, line));
+    const focused = must(document.activeElement);
+    expect(focused.contains(line)).toBe(false);
+    expect(buttons(NOW, focused)).toHaveLength(1);
   });
 
   test("a review waits: the words lead to its card", async () => {
