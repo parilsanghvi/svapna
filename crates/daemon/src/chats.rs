@@ -906,11 +906,11 @@ impl ChatHub {
         let _ = self.workspace_hook.set(hook);
     }
 
-    /// Runs the workspace hook for the chat.
+    /// Where the chat and its folder are, as last read (catch-up A6).
     fn places(&self, chat: &ChatId) -> workspaces::Places {
         let state = self.lock();
         let rt = state.chats.get(chat);
-        rt.map(|rt| rt.places.clone()).unwrap_or_default()
+        rt.map_or_else(workspaces::Places::default, |rt| rt.places.clone())
     }
 
     /// Whether `change` changed what is known of the chat's and its folder's places.
@@ -922,6 +922,7 @@ impl ChatHub {
         *places != before
     }
 
+    /// Runs the workspace hook for the chat.
     pub fn workspace_moved(&self, chat: &ChatId) {
         if let Some(hook) = self.workspace_hook.get() {
             hook(chat);
@@ -3045,18 +3046,8 @@ fn store_send_held(
     let tasks = store.read_tasks(chat)?;
     let workspace = store.read_workspace(chat)?;
     let ready = task::ready_clone(workspace.as_ref()).cloned();
-    // O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
     if ready.is_none() {
-        let legacy = task::legacy_open_tasks(&tasks);
-        if !legacy.is_empty() {
-            let last = store.last_seq(chat)?;
-            for (ended, last_seq) in task::legacy_last_seqs(&tasks, &legacy, last) {
-                store.append_task(
-                    chat,
-                    &task::ended_record(&ended, &now, task::ENDED_LEGACY, last_seq),
-                )?;
-            }
-        }
+        end_legacy_tasks(store, chat, &tasks, &now)?;
     }
     // P2.5 O1: while a task is open, every new message continues it.
     let continued = task::open_task(history.last_task(), &tasks, ready.is_some());
@@ -3145,6 +3136,27 @@ fn store_send_held(
         project_id: meta.project_id.clone(),
         memory,
     })
+}
+
+/// O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
+fn end_legacy_tasks(
+    store: &Store,
+    chat: &ChatId,
+    tasks: &[Map<String, Value>],
+    now: &str,
+) -> Result<(), StoreError> {
+    let legacy = task::legacy_open_tasks(tasks);
+    if legacy.is_empty() {
+        return Ok(());
+    }
+    let last = store.last_seq(chat)?;
+    for (ended, last_seq) in task::legacy_last_seqs(tasks, &legacy, last) {
+        store.append_task(
+            chat,
+            &task::ended_record(&ended, now, task::ENDED_LEGACY, last_seq),
+        )?;
+    }
+    Ok(())
 }
 
 /// Stores a new task's open record with its memory, and gives its Memory section (M3 PN1, PN6).
