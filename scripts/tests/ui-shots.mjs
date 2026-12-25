@@ -2843,10 +2843,48 @@ async function dialogsOver(page) {
   return wrong;
 }
 
-// NL3, N3 (U3-72): 40 crossings of the limit while an answer streams and things arrive lose and double nothing.
+// The top row's index and offset, and the room above and below, once two frames in a row change none of the first two.
+const placeAtRest = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done, fail) => {
+        const pane = document.querySelector(".rows");
+        const read = () => {
+          const { top } = pane.getBoundingClientRect();
+          const [index, box] = [...document.querySelectorAll(".row-slot")]
+            .map((el) => [el.dataset.index, el.getBoundingClientRect()])
+            .sort((a, b) => a[1].top - b[1].top)
+            .find(([, r]) => r.bottom > top + 1);
+          return {
+            index,
+            at: box.top - top,
+            above: pane.scrollTop,
+            below: pane.scrollHeight - pane.scrollTop - pane.clientHeight,
+          };
+        };
+        const until = performance.now() + 5000;
+        let last = read();
+        let same = 0;
+        const frame = () => {
+          const now = read();
+          same = now.index === last.index && now.at === last.at ? same + 1 : 0;
+          last = now;
+          if (same === 2) {
+            done(now);
+          } else if (performance.now() > until) {
+            fail(new Error("the chat never came to rest"));
+          } else {
+            requestAnimationFrame(frame);
+          }
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+
+// NL3, N3 (U3-72): 40 crossings of the limit while an answer streams and things arrive lose, double and move nothing.
 async function resizeWhileLive(page) {
   const wrong = [];
-  for (const middle of [false, true]) {
+  for (const what of ["at the end", "near the end", "in the middle"]) {
     await goTo(page, "running");
     await page.locator(".composer textarea").fill("half a thought");
     await page.evaluate(() => {
@@ -2854,22 +2892,23 @@ async function resizeWhileLive(page) {
       el.focus();
       el.setSelectionRange(4, 4);
     });
-    if (middle) {
-      await page.evaluate(() => {
+    if (what !== "at the end") {
+      await page.evaluate((near) => {
         const rows = document.querySelector(".rows");
-        rows.scrollTop = rows.scrollHeight / 2;
-      });
+        const most = rows.scrollHeight - rows.clientHeight;
+        rows.scrollTop = near ? most - 41 : most / 2;
+      }, what === "near the end");
       await page.waitForTimeout(200);
     }
-    const topRow = () =>
-      page.evaluate(() => {
-        const pane = document.querySelector(".rows").getBoundingClientRect();
-        return [...document.querySelectorAll(".row-slot")]
-          .map((el) => [el.dataset.index, el.getBoundingClientRect()])
-          .sort((a, b) => a[1].top - b[1].top)
-          .find(([, r]) => r.bottom > pane.top + 1)[0];
-      });
-    const first = await topRow();
+    const first = await placeAtRest(page);
+    const starts = {
+      "at the end": first.below <= 32,
+      "near the end": first.below > 32 && first.below < 60,
+      "in the middle": Math.min(first.above, first.below) > 200,
+    };
+    if (!starts[what]) {
+      wrong.push(`doesn't start ${what}: ${JSON.stringify(first)}`);
+    }
     await page.evaluate((ask) => {
       window.pushEvent({
         type: "messageStarted",
@@ -2933,12 +2972,10 @@ async function resizeWhileLive(page) {
     }
     await page.waitForFunction(() => window.liveDone === true);
     await page.waitForTimeout(700);
-    const what = middle ? "in the middle" : "at the end";
+    const last = await placeAtRest(page);
     const now = await page.evaluate(() => {
-      const rows = document.querySelector(".rows");
       const box = document.querySelector(".composer textarea");
       return {
-        gap: rows.scrollHeight - rows.scrollTop - rows.clientHeight,
         text: box.value,
         caret: box.selectionStart,
         focus: document.activeElement === box,
@@ -2952,8 +2989,14 @@ async function resizeWhileLive(page) {
     if (now.queued !== 1) {
       wrong.push(`${what}: ${now.queued} waiting messages`);
     }
-    if (middle ? (await topRow()) !== first : now.gap > 32) {
-      wrong.push(`${what}: moved, ${now.gap} from the end`);
+    const held =
+      what === "at the end"
+        ? last.below <= 32
+        : last.index === first.index && Math.abs(last.at - first.at) <= 1;
+    if (!held) {
+      wrong.push(
+        `${what}: moved from row ${first.index} at ${first.at} to row ${last.index} at ${last.at}, ${last.below} from the end`,
+      );
     }
     await page.evaluate(() => {
       document.querySelector(".rows").scrollTop = 1e7;

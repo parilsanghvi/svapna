@@ -22,7 +22,7 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 
 ## Step 1: shared parts, settings and the draft form
 
-**Automated for step 1's first pull request** (settings, the draft form and the rules list; cards, notices, the menu, the sidebar and the composer move in a second one): U3-04, 09, 10, 14, 16 and 17 in `ui3-parts.test.tsx`; U3-05 to 08 in `ui3-source.test.ts`; U3-11 to 15 as shots 100 to 104 of `ui-shots.mjs`, with 68 and 99 for U1-13 and U1-80; U3-01, 02, 18 and 19 in `ui-compare.mjs`, which runs base and tip side by side. Until the second one, the cases cover these three screens only.
+**Automated for step 1's first pull request** (settings, the draft form and the rules list; cards, notices, the menu, the sidebar and the composer move in a second one): U3-04, 09, 10, 14, 16 and 17 in `ui3-parts.test.tsx`; U3-05 to 08, and the [S] line of U3-72, in `ui3-source.test.ts`; U3-11 to 15 as shots 100 to 104 of `ui-shots.mjs`, with 68 and 99 for U1-13 and U1-80; U3-01, 02, 18 and 19 in `ui-compare.mjs`, which runs base and tip side by side. Until the second one, the cases cover these three screens only.
 
 **Automated for the second one** (cards, notices, menus, the composer and the sidebar): U3-09's other buttons, 16's other places, 21, 25, 28 to 30 and 32 to 34 in `ui3-cards.test.tsx`; U3-22's source half in `ui3-source.test.ts`, where the lists of what isn't moved are now empty; U3-20, 22, 24, 26, 27 and 31 as shots 105 to 111, with 102 for U3-13's other kinds; U3-23 and the permission card's look in U3-20 in `ui-compare.mjs`, which now walks every state of the preview page. U3-33's UI-1 cases run as they were.
 
@@ -469,9 +469,10 @@ Test agent, 23 Dec 2026. Source: [ui3-shared-parts.md](ui3-shared-parts.md) as a
 - Do: shrink across the limit, and back.
 - Expect: (a) the menu is closed and focus isn't lost. (b) the dialog stays; Cancel then gives focus to something in view. (c) to (e) unchanged, typed text, caret and chip included.
 
-**U3-72 Events during a resize and a reconnect** (NL3, N3, A5) [B]
+**U3-72 Events during a resize and a reconnect** (NL3, N3, A5) [B] [S]
 - Setup: an answer streams at 50 pieces a second; the width goes 900 to 760 and back, 20 times in 2 seconds. During it: a permission card arrives, a message is queued, a run in another chat ends, the connection drops and returns.
-- Expect: at the end the text is whole, with no piece lost or doubled; one card, waiting, that answers to one `y`; one waiting message; the chat at its end is still at its end. The composer's text and caret are kept. The other chat's row follows U3-91. The sidebar is as U3-70 says. Again with the chat scrolled to its middle: the row at the top of the view stays.
+- Expect: at the end the text is whole, with no piece lost or doubled; one card, waiting, that answers to one `y`; one waiting message; the chat at its end is still at its end. The composer's text and caret are kept. The other chat's row follows U3-91. The sidebar is as U3-70 says. Again from two more starts: the chat scrolled to its middle, and 41 px from its end, outside the 32 px that count as the end. In both, the row at the top of the view is the same one and at most 1 px from where it was, each time read once the place has been still for two frames in a row.
+- [S] The chat's list turns the browser's scroll anchoring off (`overflow-anchor: none`), so only the app corrects its place.
 
 **U3-73 Waiting chats and the narrow window** (NL2, UI-1 SB5) [V]
 - Expect: closed in a narrow window it counts as hidden: SB-3 shows and works as in U1-70 and U1-71. Slid open it counts as shown: no SB-3.

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// UI-3 SP5, SP1 and SP6 from the files themselves (ui3-shared-parts-tests.md U3-05 to U3-08).
+// UI-3 SP5, SP1, SP6 and NL3 from the files themselves (ui3-shared-parts-tests.md U3-05 to U3-08, U3-72).
 import ts from "typescript";
 import { describe, expect, test } from "vitest";
 import { readRepo } from "./o9-fixtures";
@@ -286,5 +286,16 @@ describe("U3-08 one place for the styles, and no spare kinds (SP1, SP6)", () => 
       expect(path).not.toMatch(/\.stories\./);
       expect(code, path).not.toMatch(/data-theme|setTheme/);
     }
+  });
+});
+
+describe("U3-72 one party moves the chat (NL3)", () => {
+  test("the chat's list turns the browser's scroll anchoring off", async () => {
+    const css = (await styles()).replace(/\/\*[^]*?\*\//g, "");
+    const list = Array.from(
+      css.matchAll(/(?:^|\})\s*\.rows\s*\{([^{}]*)\}/g),
+      (m) => m[1],
+    ).join(";");
+    expect(list).toMatch(/(^|[;\s])overflow-anchor:\s*none\s*;/);
   });
 });
