@@ -1,6 +1,6 @@
 # Catch-up, the private copy takes in what changed in the folder: test cases (written from the spec, before any code)
 
-Test agent, 25 Dec 2026. Revision 2, the same day: the spec took in the readings of Q1 to Q23, and a second review changed K2, L5, L6, L8, T2, R3, B4, B6, B7 and N4; the new rows were written before any code was read. Revision 3, the same day: Q23 was settled the other way (70), and a move repairs first (17 i). Source: [catch-up.md](catch-up.md), first at 35dfc21e, now at 5bbdb8d8. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
+Test agent, 25 Dec 2026. Revision 2, the same day: the spec took in the readings of Q1 to Q23, and a second review changed K2, L5, L6, L8, T2, R3, B4, B6, B7 and N4; the new rows were written before any code was read. Revision 3, the same day: Q23 was settled the other way (70), and a move repairs first (17 i). 71 came with the function that decides about held work without a press; 59 to 66 follow the app's words after the picture's review, and 72 is new. Source: [catch-up.md](catch-up.md), first at 35dfc21e, now at 5bbdb8d8. Also used: the parts it amends in [P2.2](p2.2-workspace.md), [P2.5](p2.5-tasks.md), [P2.8](p2.8-bring-back.md), [i304](i304-bring-back-choices.md), [O2](o2-install-copy.md) and [O6](o6-review-floor.md), and [M3](m3-memory-wake.md) PN4. Existing test files were read for their fixtures, and the names of existing wire words were looked up; no product code was read for behaviour.
 
 A case that rests on a reading says **(Q1)**; the readings are under "Questions" and are part of the spec now. The last sections list the planted mistakes, the existing cases and tests that change, and the coverage.
 
@@ -474,6 +474,21 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 
 - `savedTo` names the backups' folder whenever a file was left alone, and the user's bytes are in it. The chat's branch counts as it was at `bringBackStarted`: a `chatMoved` before it counts. Control: back on that branch the repair is as before.
 
+**T-CU-71 What held work leads to without a press** [A] (B6, M3, Q2, Q8)
+- Setup: finished work waits, and svapna asks what to do with it once the folder is on the chat's branch or the chat has moved.
+
+| Row | What waits | Expected |
+| --- | --- | --- |
+| a | one done task; two done tasks | all go, in order, with no consent to any risky path |
+| b | a task closed with Close task, alone, before or after a done one | nothing goes |
+| c | as b, its card answered with Bring back | all go, with the consent that card's risky paths gave |
+| d | as b, its card answered with Keep, or not answered yet | nothing goes |
+| e | a done task with a path that is risky now | a card, never brought in at once; the same again while that card waits: the pending one |
+| f | a done task at level Auto whose path becomes risky right after (`core.hooksPath`) | held for the risky path, though a press would have been its consent |
+| g | nothing | nothing |
+
+- Asking writes nothing: no record, no file.
+
 **T-CU-46 When the repair runs** [D] (R3, W1)
 - Setup: cut as d of 44. Rows: a. the daemon starts, and a message is sent as soon as the pipe answers. b. a take whose repair at the start failed, then a message. c. `chat.delete`. d. `chat.moveBranch`. e. an i304 bring-back cut off as well.
 - Expected: a, b: the repair ends first, the task starts at the new base, the note is before the message, `lastActivityAt` isn't moved by the repair. c: PC is deleted, nothing counts as uncommitted. d: repaired, then moved. e: the bring-back's repair first, then this one.
@@ -604,49 +619,81 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 
 The folder is `proj` and the chat's branch `main` unless a row says otherwise.
 
+In 59 to 66 P is the folder's path as today's lines show it, and "picked up" is only said of folder to copy, "brought back" only of copy to folder.
+
 **T-CU-59 The quiet line and its list** [C] (A1)
 
 | Event | Line |
 | --- | --- |
-| 1 changed, 1 added, 1 deleted | "Took in 3 files that changed in proj" |
-| 1 file | the singular, "Took in 1 file that changed in proj" |
-| after a move, 214 files | "Took in 214 files: this chat is on feature-x now" |
+| 1 changed, 1 added, 1 deleted | "Picked up 3 files that changed in P" |
+| 1 file | the singular, "Picked up 1 file that changed in P" |
+| after a move, 214 files | "Picked up 214 files from feature-x" |
+| after a move to a folder on no branch | "Picked up 214 files from commit 1a2b3c4" **(Q26)** |
 | 700 files, lists of 500 | the total, 700 |
 
-- It stands above the user's message, closed. Opened: rows in path order with "changed", "new" or "deleted"; 10 rows, then "Show 14 more" for 24; then the left-out files with a plain reason each, no reason word; then "and 212 more" for what the record doesn't list. 10 files: no button. No left-out part when there are none. After a restart of the app the line is there again.
+- It stands above the user's message, closed. Opened: rows in path order with "changed", "new" or "deleted"; 10 rows, then "Show 14 more" for 24; then "and 212 more changed files" for what the record doesn't list; then "Not copied in:" with each left-out file and a plain reason, no reason word; then "and 5 more not copied in" for 55 of them. 10 files: no button. None left out: no such part. After a restart of the app the line is there again.
 
 **T-CU-60 While svapna looks** [C] (A2)
 - Rows: under 1 second; over; a Stop; an old chat with no copy.
-- Expected: nothing extra; "Taking in changes from proj…" where the thinking line goes, once, gone when the message is stored; gone after the Stop, with the user's text not lost **(Q4)**; never.
+- Expected: nothing extra; "Checking P for changes…" where the thinking line goes, once, with Stop in the composer, gone when the message is stored; gone after the Stop, with the user's text not lost **(Q4)**; never.
 
 **T-CU-61 The folder is on another branch** [C] (A3)
 
-| State | Line |
+| State | Line and button |
 | --- | --- |
-| on X | "proj is on feature-x now. This chat stays on main, so nothing was taken in." and "Move this chat to feature-x" |
-| `main` is gone | "main is gone, and proj is on feature-x now." and the button |
-| on no branch | "proj is on commit 1a2b3c4 now, not on a branch." and the button **(Q12)** |
+| on X | "P is on feature-x now. This chat still works with the files from main." and "Move this chat to feature-x" |
+| `main` is gone | "main is gone, and P is on feature-x now. This chat still works with the files from main." and the button |
+| on no branch | "P is on commit 1a2b3c4 now, not on a branch." and "Move this chat to commit 1a2b3c4" **(Q12)** |
 
-- The button is only on the newest such line, and on none after a move or a catch-up; the old lines keep their words, also when the chat's branch changed since. A press sends one `chat.moveBranch` with the event's `branch` and `headCommit` and is locked until the answer.
-- Refusals: `taskOpen` shows "Finish or close the open task first."; `branchChanged` makes the button name the new branch; the others a plain sentence; no reason word on screen.
+- One button in the whole chat: on the newest of these lines and of 62's cards, and on none after a move or a catch-up. The old lines keep their words, also when the chat's branch changed since.
+- While a task is open, or the agent runs: the button is disabled, with "You can move the chat once this task is finished or closed." beside it and tied to it for a screen reader. It works again when the task is over, without a reload.
 
 **T-CU-62 Finished work held for the branch** [C] (A4)
-- Expected: "Not brought in yet: proj is on feature-x, and this work was made for main. It's safe in the private copy. Move the chat, or switch the folder back and send a message.", with "Move this chat to feature-x" and no "Bring back now", no list, no "Still can't" line.
-- Rows: several tasks held: the button once, under the last. A task closed with Close task: once the folder is known to be on the chat's branch, or the chat moved, "Bring back now" is back **(Q2)**. Brought back: the usual line. Any other held reason looks as today.
+
+| State | Card |
+| --- | --- |
+| on X, a done task | "Not brought back yet: P is on feature-x, and this work was made for main. It's safe in the private copy. Move the chat, or switch the folder back to main and send a message." |
+| on X, a task closed with Close task | the same up to "or switch the folder back to main, send a message, and then press Bring back now." |
+| `main` is gone | "Not brought back yet: this work was made for main, which is gone. It's safe in the private copy. Move the chat to bring it back." |
+
+- With "Move this chat to feature-x" and no "Bring back now", no list, no "Still can't" line. Several tasks held: the button once, under the last. Once svapna has read the folder on the chat's branch, or the chat moved, "Bring back now" is back in its place **(Q2)**. Brought back: the usual line. Any other held reason looks as today.
+
+**T-CU-72 The press** [C] (A4b, M2, M3)
+- A press sends one `chat.moveBranch` with the event's `branch` and `headCommit`; the button is locked until the answer, also for a double click and for Enter.
+- Moved: the line "This chat moved to feature-x. Your next task starts with its files." appears and has the focus; the button is gone. Work that waits shows its usual line, card or clash after it.
+
+| Refusal | Under the button, as a status |
+| --- | --- |
+| `branchChanged`, on Y | "P is on feature-y now.", and the button names feature-y; the next press sends that one |
+| back on the chat's branch (nothing moved) | "P is back on main, so this chat stays on main." |
+| `chatBusy`, `readOnly`, `checkoutNotReady` | today's words for each |
+
+- `taskOpen` can still come when a task opened meanwhile: a plain sentence. No reason word on screen, and the button can be pressed again after each refusal.
 
 **T-CU-63 The lines when it can't** [C] (A5)
-- Rows: each reason, with exactly A5's words, then "svapna works with the files from <time>."; `checkoutNotReady` for each of G1's details; `unsupportedChange` for submodules and a driver; a path of 200 letters; `since` today, yesterday, last year.
+- Rows: each reason, with exactly A5's words. All but `waiting` end in "svapna works with the files from <time>." `checkoutNotReady` for each of G1's details; `unsupportedChange` for submodules and a driver; a path of 200 letters.
+- The time: "10:42" today; "yesterday, 10:42", also just after midnight; "4 Dec, 10:42"; "4 Dec 2025, 10:42" in another year **(Q27)**.
+- `waiting`: "Press Bring back now on that task"; "Answer the review above first" while a review card waits; "Choose the versions above first" while a clash does. The words are a link: a press scrolls to that card and focuses it.
 - Expected: one line above the user's message, not an error card; no reason word on screen; a later line doesn't change an earlier one.
 
 **T-CU-64 The header** [C] (A6)
-- Rows: on the branch: `main`. On X: "main (folder is on feature-x)". On no branch: the commit. After a move: `feature-x`. After a restart, nothing read yet: only the chat's branch **(Q20)**. A branch name of 200 letters.
-- Expected: it follows `chat.workspace` without a reload. A chat whose workspace has neither field reads as today.
+
+| State | Header |
+| --- | --- |
+| on the chat's branch, nothing picked up yet | as today, with the first commit and the copied files |
+| on X | "Working on a private copy from main (your folder is on feature-x)", no commit, no copied files |
+| on no branch | the same with "(your folder is on commit 1a2b3c4)" **(Q26)** |
+| moved, no task since | "This chat is on feature-x" |
+| something was picked up | no first commit any more |
+| after a restart, nothing read yet | only the chat's branch **(Q20)** |
+
+- Details always shows the first commit and the copied files. A branch name of 200 letters wraps. It follows `chat.workspace` without a reload. A chat whose workspace has neither field reads as today.
 
 **T-CU-65 Keyboard, screen reader, odd names** [C] (A7)
 - Expected: each new line is a status, announced once and politely, not again after a chat switch. The list opens with Enter and Space, says whether it is open, and "Show 14 more" keeps the focus in the list. The button's name has the branch. `<b>x</b>.txt` and a name with a right-to-left mark show as text.
 
 **T-CU-66 The browser states** [B] (A1 to A7, the look rules) **(Q22)**
-- States: `catch-list` (open, 24 paths of 200 letters, 5 left out, "and 212 more"), `catch-moved`, `catch-branch` (a branch name of 200 letters with no break), `catch-held` (the same, under a finished task with a long summary), `catch-cant` (`inTheWay` with a long path), `catch-looking`. Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
+- States: `catch-list` (open, 24 paths of 200 letters, "and 212 more changed files", 5 left out, "and 5 more not copied in"), `catch-moved`, `catch-branch` (a branch name of 200 letters with no break), `catch-branch-busy` (the button disabled, with its sentence), `catch-held` (the same branch, under a finished task with a long summary), `catch-refused` (a status under the button), `catch-cant` (`inTheWay` with a long path), `catch-looking`. Each in light and dark at the seven sizes the checks use, 720x480 with double text among them.
 - Expected: no page error, no sideways scroll; long names wrap; the Move button, the message box and Send are whole and in view; the quiet line is quieter than an answer; nothing jumps when the list opens or the line for looking goes.
 
 **T-CU-67 Two more endings of the look** [L] (build order 5)
@@ -693,7 +740,7 @@ For the library part. Each is put in once, the named case must fail, then it is 
 
 ## Questions
 
-Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came with revision 2.
+Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came with revision 2, Q26 and Q27 with the app's new words.
 
 | | Rule | Question | Reading I would choose |
 | --- | --- | --- | --- |
@@ -722,6 +769,8 @@ Q1 to Q23 were accepted on 25 Dec and are part of the spec; Q24 and Q25 came wit
 | Q24 | B4 | After a move the next look couldn't finish. Which branch does the copy hold? "A move that changed nothing" is known only after a look | The branch stored with the latest base, until a look on the new branch ended |
 | Q25 | L5, L2 | L5 gives a mode to a file that is a link in HEAD and an ordinary file on disk; L2 says a tree entry of mode 120000 is only left out | Left out when git itself writes links as small files (`core.symlinks` false); taken when git calls the file changed in type |
 | Q23 | B5, P2.8 W5 | A bring-back was cut off in the middle, then the user switched branches. Which files may the repair touch? | Settled: away from the branch the chat belonged to when the write began, it puts back only files that hold exactly what svapna wrote (70) |
+| Q26 | A1, A6 | The words after a move, and the header, when the folder is on no branch | "commit 1a2b3c4" stands where the branch's name would, as in A3 |
+| Q27 | A5 | The words of a time in another year | "4 Dec 2025, 10:42" |
 
 ## Existing cases and tests that change
 
@@ -752,11 +801,11 @@ Other daemon tests that edit the folder between two tasks are found when the aut
 | B3 | 08, 09 |
 | B4 | 09, 10 |
 | B5 | 11, 12 |
-| B6 | 14, 15 |
+| B6 | 14, 15, 71 |
 | B7 | 12, 13 |
 | M1 | 16, 17, 21 |
 | M2 | 17, 18 |
-| M3 | 16, 18, 20 |
+| M3 | 16, 18, 20, 71 |
 | M4 | 16, 19 |
 | L1 | 22, 50 |
 | L2 | 26, 30 |
@@ -787,7 +836,7 @@ Other daemon tests that edit the folder between two tasks are found when the aut
 | N4 | 52 |
 | N5 | 53 |
 | F1 to F3 | 54, 55 |
-| A1 to A7 | 59; 60; 61; 62; 63; 64; 65; all in 66 |
+| A1 to A7 | 59; 60; 61; 62, 72; 63; 64; 65; all in 66 |
 | Wire and records | 56, 57 |
 | Must nots | 22, 26, 27, 35, 53, 21, 58 |
 | Build order 5 | 67 |
