@@ -4,6 +4,7 @@ mod apply;
 mod branch;
 mod bring;
 mod catch_look;
+mod catch_store;
 mod catch_up;
 mod checks;
 mod choose;

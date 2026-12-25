@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use svapna_protocol::{BranchAt, CatchUpSkipReason, CopySkipReason, LeftOut};
@@ -12,12 +12,13 @@ use svapna_winsys::fsinfo;
 use super::WorkspaceError;
 use super::apply::{Stat, component, drivers, hash, names_driver};
 use super::branch;
+use super::catch_store::Taken;
 use super::catch_up::{Limits, Skip};
 use super::checks::{self, CheckoutInfo, TreeFile, driver_names, folded, tree_file};
 use super::commit::{InClone, io_error, is_or_is_below};
-use super::fsops::{LOCK_RETRY, TempFile, is_link, is_locked, remove_entry, retry, under};
+use super::fsops::{LOCK_RETRY, TempFile, is_link, is_locked, retry, under};
 use super::git::{At, Call, beside};
-use super::keep::{self, Source};
+use super::keep::Source;
 use super::place::{self, Blocked};
 use super::prepare::{Entry, names_in, parse_status};
 use crate::tools::paths::is_secret_path;
@@ -83,35 +84,13 @@ pub(super) struct Looked {
     pub(super) left_out: Vec<LeftOut>,
     /// The folder's own exclude rules (T5).
     pub(super) exclude: String,
-    /// The bytes read, one file for each of `put` in its order.
-    staging: Staging,
+    /// The bytes read, for each of `put` in its order.
+    taken: Taken,
 }
 
 impl Looked {
     pub(super) fn is_empty(&self) -> bool {
         self.put.is_empty() && self.gone.is_empty()
-    }
-}
-
-/// A folder of numbered files, removed when dropped.
-#[derive(Debug)]
-struct Staging(PathBuf);
-
-impl Staging {
-    fn new(dir: &Path) -> io::Result<Self> {
-        let path = dir.join(format!("catch-up-{}", uuid::Uuid::now_v7().simple()));
-        fs::create_dir_all(&path)?;
-        Ok(Self(path))
-    }
-
-    fn file(&self, n: usize) -> PathBuf {
-        self.0.join(n.to_string())
-    }
-}
-
-impl Drop for Staging {
-    fn drop(&mut self) {
-        let _ = remove_entry(&self.0);
     }
 }
 
@@ -401,9 +380,9 @@ impl Folder<'_, '_> {
                 id,
             });
         }
-        let staging = Staging::new(&op.env.tmp()).map_err(|e| io_end(&e))?;
+        let mut taken = Taken::new(&op.env.tmp(), self.cleans()).map_err(|e| io_end(&e))?;
         if read {
-            self.read(&put, &staging)?;
+            self.read(&put, &mut taken)?;
         }
         let after = present.iter().map(|p| stat_of(&under(self.top(), &p.path)));
         if !before.into_iter().eq(after)
@@ -424,7 +403,7 @@ impl Folder<'_, '_> {
             gone,
             left_out: left,
             exclude,
-            staging,
+            taken,
         })
     }
 
@@ -752,146 +731,56 @@ impl Folder<'_, '_> {
             .collect())
     }
 
+    /// Whether the folder's rules may store a file with other line endings than its own.
+    fn cleans(&self) -> bool {
+        let files = &self.info.files;
+        matches!(self.info.autocrlf.as_deref(), Some("true" | "input"))
+            || files.iter().any(|f| checks::is_attributes_file(&f.path))
+    }
+
     /// Reads each changed file through held folders (T2), and refuses an attributes file that names a program (L2).
-    fn read(&self, put: &[Put], staging: &Staging) -> Result<(), End> {
+    fn read(&self, put: &[Put], taken: &mut Taken) -> Result<(), End> {
         let top = self.top();
         let (filters, diffs) = drivers(self.info);
-        for (n, p) in put.iter().enumerate() {
+        for p in put {
             #[cfg(feature = "test-support")]
             crate::seams::catch_up(&crate::seams::CatchUpStep::Reading(p.path.clone()));
             go_on(self.op)?;
-            let copy = staging.file(n);
             let start = Instant::now();
-            loop {
-                match place::copy_held(top, &p.path, &copy) {
-                    Ok(true) => break,
+            let bytes = loop {
+                match place::read_held(top, &p.path) {
+                    Ok(Some(bytes)) => break bytes,
                     Err(Blocked::Io(e)) if is_locked(&e, false) && start.elapsed() < LOCK_RETRY => {
                         std::thread::sleep(Duration::from_millis(50));
                     }
                     Err(Blocked::Io(e)) if !is_missing(&e) => return Err(locked(&p.path)),
-                    Ok(false) | Err(_) => return Err(End::Moved),
+                    Ok(None) | Err(_) => return Err(End::Moved),
                 }
-            }
+            };
             if !fsinfo::entry_info(&under(top, &p.path)).is_ok_and(|i| !i.is_hard_linked()) {
                 return Err(End::Moved);
             }
             let name = p.path.rsplit('/').next().unwrap_or(&p.path);
-            if component(name) == ".gitattributes" {
-                let bytes = fs::read(&copy).map_err(|e| io_end(&e))?;
-                if names_driver(&String::from_utf8_lossy(&bytes), &filters, &diffs) {
-                    return Err(unsupported(DIFF_DRIVER, vec![p.path.clone()]));
-                }
+            if component(name) == ".gitattributes"
+                && names_driver(&String::from_utf8_lossy(&bytes), &filters, &diffs)
+            {
+                return Err(unsupported(DIFF_DRIVER, vec![p.path.clone()]));
             }
+            taken.add(&bytes).map_err(|e| io_end(&e))?;
         }
         Ok(())
     }
 
     /// Puts the files read into the copy's objects; `Moved` when one isn't the blob the look found (T3).
-    pub(super) fn store(&self, looked: &Looked) -> Result<(), End> {
-        let op = self.op;
-        let mut raw = Vec::new();
-        let mut cleaned = Vec::new();
-        let cleans = matches!(self.info.autocrlf.as_deref(), Some("true" | "input"))
-            || self
-                .info
-                .files
-                .iter()
-                .any(|f| checks::is_attributes_file(&f.path));
-        for n in 0..looked.put.len() {
-            go_on(op)?;
-            let file = looked.staging.file(n);
-            let bytes = fs::read(&file).map_err(|e| io_end(&e))?;
-            if let Some(lf) = without_cr(&bytes) {
-                let other = file.with_extension("lf");
-                fs::write(&other, lf).map_err(|e| io_end(&e))?;
-                cleaned.push((n, other));
-            } else {
-                raw.push((n, file));
-            }
-        }
-        let crlf: Vec<usize> = cleaned.iter().map(|(n, _)| *n).collect();
-        let as_is = |of: &[usize]| -> Vec<(usize, PathBuf)> {
-            of.iter().map(|n| (*n, looked.staging.file(*n))).collect()
-        };
-        let mut wrong = write_blobs(op, looked, &raw)?;
-        let (first, second) = if cleans {
-            (cleaned, as_is(&crlf))
-        } else {
-            (as_is(&crlf), cleaned)
-        };
-        let missed: HashSet<usize> = write_blobs(op, looked, &first)?.into_iter().collect();
-        let second: Vec<(usize, PathBuf)> = second
-            .into_iter()
-            .filter(|(n, _)| missed.contains(n))
-            .collect();
-        wrong.extend(write_blobs(op, looked, &second)?);
+    pub(super) fn store(&self, looked: &mut Looked) -> Result<(), End> {
         let names = driver_names(self.info);
-        let objects = self.info.common_dir.join("objects");
         let from = Source {
             top: self.top(),
-            objects: &objects,
+            objects: &self.info.common_dir.join("objects"),
             drivers: &names,
         };
-        for n in wrong {
-            go_on(op)?;
-            let p = &looked.put[n];
-            match keep::store_cleaned(op, &from, &p.path, &looked.staging.file(n), &p.id) {
-                Ok(true) => {}
-                Err(keep::Stop::Failed(e)) => return Err(e.into()),
-                Ok(false) | Err(_) => return Err(End::Moved),
-            }
-        }
-        Ok(())
+        looked.taken.store(self.op, &looked.put, &from)
     }
-}
-
-/// `bytes` with each CRLF as LF, when it has one.
-fn without_cr(bytes: &[u8]) -> Option<Vec<u8>> {
-    if !bytes.windows(2).any(|pair| pair == b"\r\n") {
-        return None;
-    }
-    let mut out = Vec::with_capacity(bytes.len());
-    for (i, byte) in bytes.iter().enumerate() {
-        if *byte != b'\r' || bytes.get(i + 1) != Some(&b'\n') {
-            out.push(*byte);
-        }
-    }
-    Some(out)
-}
-
-/// Writes the files' bytes as they are into the copy's objects; those whose blob isn't the wanted one.
-fn write_blobs(
-    op: &InClone<'_>,
-    looked: &Looked,
-    files: &[(usize, PathBuf)],
-) -> Result<Vec<usize>, End> {
-    if files.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut text = String::new();
-    for (_, file) in files {
-        text.push_str(&file.to_string_lossy());
-        text.push('\n');
-    }
-    let list = TempFile::new(&op.env.tmp(), text.as_bytes()).map_err(|e| io_end(&e))?;
-    let out = op.must(
-        op.at(),
-        Call::new(["hash-object", "-w", "--no-filters", "--stdin-paths"]).stdin(list.path()),
-        "the folder's files could not be stored in the copy",
-    )?;
-    let text = out.text();
-    let ids: Vec<&str> = text.lines().map(str::trim).collect();
-    if ids.len() != files.len() {
-        return Err(End::Failed(WorkspaceError::Git(
-            "the folder's files could not be stored in the copy".to_owned(),
-        )));
-    }
-    Ok(files
-        .iter()
-        .zip(ids)
-        .filter(|((n, _), id)| looked.put[*n].id != *id)
-        .map(|((n, _), _)| *n)
-        .collect())
 }
 
 /// The first path in the copy where ignored files, or the chat's start folder, are in the way (T6).

@@ -121,14 +121,18 @@ fn read_here(chain: &Chain) -> Result<Option<Vec<u8>>, Blocked> {
     Ok(Some(bytes))
 }
 
+/// The user's file at `rel`, read through held folders and never through a link; `None` when there is no file.
+pub(super) fn read_held(top: &Path, rel: &str) -> Result<Option<Vec<u8>>, Blocked> {
+    match reach(top, rel, false) {
+        Ok(chain) => read_here(&chain),
+        Err(Blocked::Missing) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Copies the user's file at `rel`, read through held folders and never through a link, to `copy`; false when there is no file (#304 K3).
 pub(crate) fn copy_held(top: &Path, rel: &str, copy: &Path) -> Result<bool, Blocked> {
-    let chain = match reach(top, rel, false) {
-        Ok(chain) => chain,
-        Err(Blocked::Missing) => return Ok(false),
-        Err(e) => return Err(e),
-    };
-    let Some(bytes) = read_here(&chain)? else {
+    let Some(bytes) = read_held(top, rel)? else {
         return Ok(false);
     };
     if let Some(parent) = copy.parent() {

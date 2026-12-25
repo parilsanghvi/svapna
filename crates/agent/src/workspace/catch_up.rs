@@ -497,7 +497,7 @@ impl Attempt<'_, '_, '_> {
             }
             return Err(Skip::of(CatchUpSkipReason::Waiting).into());
         }
-        let looked = view.look(true)?;
+        let mut looked = view.look(true)?;
         drop(guard);
         #[cfg(feature = "test-support")]
         crate::seams::catch_up(&crate::seams::CatchUpStep::Looked);
@@ -520,7 +520,7 @@ impl Attempt<'_, '_, '_> {
             base: &files,
             limits: &self.req.limits,
         }
-        .store(&looked)?;
+        .store(&mut looked)?;
         if branch::read(&self.op.git, checkout).ok().flatten().as_ref() != Some(&folder) {
             return Err(End::Moved.into());
         }

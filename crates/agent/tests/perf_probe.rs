@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use svapna_agent::CancelToken;
+use svapna_agent::seams::CatchUpStep;
 use svapna_agent::workspace::{self, BringTrigger, Prepared, WorkspaceEnv};
 use svapna_winsys::command::JobCommand;
 
@@ -321,6 +322,60 @@ fn probe_e_catch_up() {
             .collect();
         println!(
             "probe e: {files} files: nothing changed {nothing:.0?} ms, ten changed {ten:.0?} ms"
+        );
+    }
+}
+
+#[test]
+#[ignore = "a measurement, not a check"]
+fn probe_f_many_new_files() {
+    for new in [10, 500, 6_000, 19_000] {
+        let lab = repo(&format!("probe-f-{new}"), 200);
+        let chat = lab.chat();
+        lab.prepare(&chat, &lab.repo);
+        for i in 0..new {
+            h::put(
+                &lab.repo,
+                &format!("new{:02}/f{i:05}.txt", i % 40),
+                format!("new {i}\n"),
+            );
+        }
+        let steps = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let t = Instant::now();
+        let seen = steps.clone();
+        let mut last_read = String::new();
+        svapna_agent::seams::set_catch_up_hook(Some(Box::new(move |step| {
+            let at = format!("{:.0}", ms(t.elapsed()));
+            let mut seen = seen.lock().expect("steps");
+            if let CatchUpStep::Reading(_) = step {
+                if last_read.is_empty() {
+                    seen.push(format!("first read {at}"));
+                }
+                last_read = at;
+            } else {
+                if *step == CatchUpStep::Looked {
+                    seen.push(format!("last read {last_read}"));
+                }
+                seen.push(format!("{step:?} {at}"));
+            }
+        })));
+        let request = workspace::CatchUpRequest {
+            env: &lab.env,
+            store: &lab.store,
+            chat: &chat,
+            task_id: TASK,
+            cancel: None,
+            limits: workspace::CatchUpLimits {
+                time: std::time::Duration::from_secs(300),
+                ..workspace::CatchUpLimits::default()
+            },
+        };
+        workspace::catch_up(&request, &mut |_, _| Ok(())).expect("a catch-up");
+        svapna_agent::seams::set_catch_up_hook(None);
+        println!(
+            "probe f: {new} new files: {:.0} ms, {:?}",
+            ms(t.elapsed()),
+            steps.lock().expect("steps")
         );
     }
 }
