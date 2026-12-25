@@ -68,13 +68,13 @@ jobs:
           New-ItemProperty -Force -Path $key -Name 'svapna-app.exe' -Value '--remote-debugging-port=0' | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
-      - name: Run the older real-app tests
+      - name: Kill the daemon again and again
         shell: powershell
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'look'; $bad = 0
-          foreach ($n in 1..3) {
+          foreach ($n in 1..15) {
             Write-Host "== round $n"
-            & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\p1.6-e2e.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER
+            & powershell -NoProfile -ExecutionPolicy Bypass -File scripts\tests\end-look.ps1 -AppExe "$out\svapna-app.exe" -StandIn "$out\stand-in.exe" -TauriDriver "$out\driver\bin\tauri-driver.exe" -EdgeDriver $env:LOOK_DRIVER -Only E11a,E11b -Pictures "$out\pictures-$n" -Truth "$out\truth-$n"
             if ($LASTEXITCODE -ne 0) { $bad += 1 }
           }
           Write-Host "rounds that failed: $bad"
