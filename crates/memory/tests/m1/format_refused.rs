@@ -74,7 +74,7 @@ fn newer(what: &str, path: &MemoryPath, bytes: &str) {
 
 #[test]
 fn t40_a_newer_version_after_a_blank_line() {
-    let file = with_line(N_MIN, "v", "v = 2\n");
+    let file = with_line(N_MIN, "v", "v = 3\n");
     newer("a blank line first", &n_min_path(), &format!("\n{file}"));
 }
 
@@ -83,19 +83,19 @@ fn t40_the_version_is_read_first() {
     let node = n_min_path();
     let stone = ts_1_path();
     let v = |line: &str| with_line(N_MIN, "v", line);
-    let mixed = format!("\u{feff}{}", v("v = 2\r\nfoo = 1\n"));
+    let mixed = format!("\u{feff}{}", v("v = 3\r\nfoo = 1\n"));
     newer("with a BOM, a CR and an unknown key", &node, &mixed);
-    let third = with_line(&v(""), "title", "v = 2\ntitle = \"x\"\n");
+    let third = with_line(&v(""), "title", "v = 3\ntitle = \"x\"\n");
     newer("on a later line", &node, &third);
     newer("a tombstone", &stone, &with_line(TS_1, "v", "v = 3\n"));
     newer("twenty digits", &node, &v("v = 99999999999999999999\n"));
-    newer("beside v = 1", &node, &v("v = 1\nv = 2\n"));
+    newer("beside v = 1", &node, &v("v = 1\nv = 3\n"));
     newer(
         "beside a string with no end",
         &node,
-        &v("v = 2\nfoo = \"\u{1}\n"),
+        &v("v = 3\nfoo = \"\u{1}\n"),
     );
-    newer("no closing line", &node, "+++\nv = 2\n");
+    newer("no closing line", &node, "+++\nv = 3\n");
 
     for line in [
         "v = 0",

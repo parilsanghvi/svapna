@@ -19,7 +19,7 @@ use svapna_memory::{
 use svapna_store::{ChatId, Clock, RunId, parse_rfc3339, rfc3339_utc};
 
 use crate::h::*;
-use crate::nodes::{PA, PB, project};
+use crate::nodes::{PA, PB, project, with_line};
 use crate::own::*;
 
 pub const CH1: &str = "0b7e1c52-4a3d-4f0e-9b61-7c2d8e9f0a11";
@@ -762,10 +762,32 @@ pub fn night_changes() -> Vec<Change> {
     ]
 }
 
-/// The night's node, with a title of its own.
+/// The night's node, with a title of its own: a heading, which a dream may add to `nodes/` (V2.5 D3 CK9).
 pub fn night_node() -> String {
     let text = crate::nodes::N_DREAM.replace("zzzzzzzz", NEW);
-    text.replace("NODE-TEXT-13", "NODE-TEXT-NIGHT")
+    let text = text.replace("NODE-TEXT-13", "NODE-TEXT-NIGHT");
+    let (head, rest) = text.split_once("[[evidence]]").expect("evidence");
+    let (_, body) = rest.split_once("+++\n").expect("the closing line");
+    let head = with_line(head, "v", "v = 2\n");
+    let head = with_line(&head, "kind", "kind = \"index\"\n");
+    let head = with_line(&head, "model", "");
+    let head = with_line(
+        &head,
+        "author",
+        "holds = \"projectConvention\"\nauthor = \"dream\"\n",
+    );
+    format!("{head}+++\n{body}")
+}
+
+/// A new benched memory of a dream's in the user scope.
+pub fn benched(id: &str) -> Edit {
+    let text = crate::nodes::N_DREAM.replace("zzzzzzzz", id);
+    let text = text.replace("NODE-TEXT-13", &format!("NODE-TEXT {id}"));
+    let text = with_line(&text, "v", "v = 2\n");
+    let text = with_line(&text, "kind", "kind = \"userPreference\"\n");
+    let text = with_line(&text, "scope", "scope = \"user\"\n");
+    let text = text.replace("source = \"repo\"", "source = \"userTyped\"");
+    set(&format!("user/bench/{id}.md"), text)
 }
 
 /// The night's node, and its parent that names it.

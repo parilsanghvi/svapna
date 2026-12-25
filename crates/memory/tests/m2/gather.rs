@@ -34,7 +34,7 @@ fn gather(
 ) -> RefResults {
     let deadline = within(30_000);
     let mut results = RefResults::default();
-    let named = new_refs(&diff(old, new), &old.view(), known);
+    let named = new_refs(&diff(old, new), &old.view(), known, None);
     for name in ["PA", "PB"] {
         let project = project_id(name);
         let own = named.iter().filter(|(of, _)| *of == project);

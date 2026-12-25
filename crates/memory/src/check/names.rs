@@ -65,6 +65,16 @@ impl<'a> Names<'a> {
         paths.filter(|path| path.kind() != PathKind::Tombstone)
     }
 
+    /// The files whose code refs an id already had; for a dream's write, what `bench/` holds was never checked (V2.5 D3 CK8).
+    pub(super) fn known_refs(
+        &self,
+        id: &NodeId,
+        by_dream: bool,
+    ) -> impl Iterator<Item = &'a MemoryPath> {
+        let paths = self.holding(id);
+        paths.filter(move |path| !by_dream || path.kind() == PathKind::Node)
+    }
+
     /// A scope's files, none when the tree doesn't have it.
     pub(super) fn folder(&self, scope: &Scope) -> &Folder<'a> {
         self.scopes.get(scope).unwrap_or(&self.none)

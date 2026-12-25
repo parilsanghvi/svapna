@@ -23,7 +23,7 @@ M2 has no caller in shipped code until M4 PR1 (the start check) and M4 PR2 (writ
 
 ## The checker (CK), PR1
 
-- **CK1 The hook.** M2 implements M1 W5's `CheckHook::check(candidate, base, values, refs) -> Vec<Problem>`. One call checks one whole tree. An empty list means the tree is accepted. Every problem returned blocks. Warnings never come from the hook; they come from ST.
+- **CK1 The hook.** M2 implements M1 W5's `CheckHook::check(candidate, base, values, refs, action) -> Vec<Problem>`. `action` is what svapna's own write does, and absent at the start check, the probe and an acknowledge (V2.5 D3). One call checks one whole tree. An empty list means the tree is accepted. Every problem returned blocks. Warnings never come from the hook; they come from ST.
 - **CK2 Pure.** No model, network, git call on a checkout, or clock. The same inputs give the same list in the same order: by path in byte order, then by rule in this document's order. At most 100 problems are returned, then one `moreProblems { count }` with the number left out. A problem over several files carries the first path in byte order.
   - Within one file and one rule, problems follow the header's key order (M1 F4), then the item's index, counted from 0. A `secret` is reported once per name for each item: a key's index 0 and index 1 each give one, and two hits of one name in the same item give one. A problem about a file that is missing carries the path it had or should have. A scope's count carries the scope's folder. `moreProblems` carries an empty path.
 - **CK3 What M1 has already done.** Encoding, TOML, required and refused keys, closed values, canonical form, file size, the id against the file name, and root values (M1 F9, F10). M2 does not repeat them.
@@ -142,9 +142,9 @@ Counts are Unicode scalar values after decoding, unless the row says bytes (A18)
 
 - **SC1 Folder.** A node's `scope` matches the folder it sits in. `wrongScope { path }`.
 - **SC2 Evidence stays home** (Q6). Every evidence item of a project node has that project's id in `project`. `foreignEvidence { path, index }`. A user node's evidence may come from any project.
-- **SC3 User scope is the user's in V2.4** (Q6). A node with `author = "dream"` in the user scope is `userScopeNeedsUser`. V2.5 replaces this rule with its own.
-- **SC4 Dream nodes.** A node with `author = "dream"` has at least one evidence item. `evidenceMissing`. V2.4 writes none (Q1).
-- **SC5 `immune` is reserved** (Q11 (d)). `immune = true` is `reservedField`. V2.5 lifts this.
+- **SC3 User scope is the user's in V2.4** (Q6). A node with `author = "dream"` in the user scope is `userScopeNeedsUser`. For `v = 2` files V2.5 replaces this rule with its own ([D3](d3-memory-changes.md) CK1).
+- **SC4 Dream nodes.** A node with `author = "dream"` has at least one evidence item. `evidenceMissing`. V2.4 writes none (Q1). In a `v = 2` file an index with `holds` needs none, and other kinds need evidence of their own source (V2.5 D3 CK2, CK3).
+- **SC5 `immune` is reserved** (Q11 (d)). `immune = true` is `reservedField`, in V2.5 too (D3 CK4).
 
 ## Secrets (SE), PR1
 

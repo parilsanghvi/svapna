@@ -47,16 +47,19 @@ type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 const QUEUED: DiffState = { state: "loading", reveal: false };
 const CAN_OBSERVE = "IntersectionObserver" in window;
 const PLACEHOLDER_LINES = 30;
+// Only a diff's top edge is watched, since drawing it never moves that; above the view it reaches past --pre-max-height.
+const REACH = "1200px 0px 100%";
 const LINE_STEP = 100;
 const LINES_DRAWN = 3 * LINE_STEP;
 
 const Patch = memo(function Patch({ text }: { text: string }) {
   const box = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(!CAN_OBSERVE);
-  const [height, setHeight] = useState(0);
-  // O9 V5: a card can hold 500 diffs, so only those within a screen of the view are drawn; the rest keep their height.
+  const [height, setHeight] = useState<number>();
+  // O9 V5: a card can hold 500 diffs, so only those near the view are drawn; the rest keep their height.
   useEffect(() => {
-    const el = box.current;
+    const el = top.current;
     if (el === null || !CAN_OBSERVE) {
       return;
     }
@@ -65,23 +68,28 @@ const Patch = memo(function Patch({ text }: { text: string }) {
         const entry = entries.at(-1);
         if (entry !== undefined) {
           setNear(entry.isIntersecting);
-          setHeight(entry.boundingClientRect.height);
+          setHeight(box.current?.getBoundingClientRect().height);
         }
       },
-      { root: el.closest(".rows"), rootMargin: "100% 0px" },
+      { root: el.closest(".rows"), rootMargin: REACH },
     );
     observer.observe(el);
     return () => {
       observer.disconnect();
     };
   }, []);
+  const lines = useMemo(() => {
+    const start = text.split("\n", 2 * PLACEHOLDER_LINES).join("\n");
+    return Math.min(diffLines(start).length, PLACEHOLDER_LINES);
+  }, [text]);
   return (
-    <div ref={box} style={near ? undefined : { minHeight: height }}>
+    <div ref={box}>
+      <div ref={top} />
       {near ? (
         <PatchLines text={text} />
       ) : (
-        <pre className="ask-block" style={{ overflow: "clip" }}>
-          {"\n".repeat(text.split("\n", PLACEHOLDER_LINES).length)}
+        <pre className="ask-block" style={{ overflow: "clip", height }}>
+          {"\n".repeat(lines)}
         </pre>
       )}
     </div>

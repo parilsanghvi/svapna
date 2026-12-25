@@ -230,7 +230,7 @@ async fn t80_the_order() {
     };
     let refs = mv().with(|t| t.edit(&a4(), |n| n.code_refs = vec![there()]));
     let secret_ref = mv().with(|t| t.edit(&a4(), |n| n.code_refs = vec![there(), marked.clone()]));
-    let newer = refs.with(|t| t.raw("user/root", with_line(ROOT_USER, "v", "v = 2\n")));
+    let newer = refs.with(|t| t.raw("user/root", with_line(ROOT_USER, "v", "v = 3\n")));
     let mut stray = between(&mv(), &refs);
     stray.push(put_raw("README.md", b"text\n"));
     let unreadable = |what: &str, path: Option<&str>| {
@@ -403,7 +403,7 @@ fn break_live(lab: &Lab, label: &str) {
         "good" => drop(outside(lab, last, &mv(), &good())),
         "bad" => drop(outside(lab, last, &mv(), &bad(&secret()))),
         "newer" => {
-            let new = mv().with(|t| t.raw("user/root", with_line(ROOT_USER, "v", "v = 2\n")));
+            let new = mv().with(|t| t.raw("user/root", with_line(ROOT_USER, "v", "v = 3\n")));
             outside(lab, last, &mv(), &new);
         }
         "hostile" => {

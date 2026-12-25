@@ -20,6 +20,7 @@ use crate::node::{CodeRef, NodeFile, Rel};
 use crate::render::{Header, Layer, MemoryView, OpenLen};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
+use crate::trailers::Action;
 
 const MAX_USER_ROOT: usize = 1_800;
 const MAX_PROJECT_ROOT: usize = 3_600;
@@ -56,8 +57,9 @@ impl MemoryChecker {
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
     ) -> Vec<Problem> {
-        self.run(candidate, base, values, refs, true)
+        self.run(candidate, base, values, refs, action, true)
     }
 
     fn kept(&self) -> MutexGuard<'_, Kept> {
@@ -112,13 +114,17 @@ impl MemoryChecker {
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
         whole: bool,
     ) -> Vec<Problem> {
         let before = base.map(|tree| Base {
             tree,
             names: Names::of(tree),
         });
-        let run = Run::new(self, candidate, before.as_ref(), values, refs, whole);
+        let run = Run {
+            by_dream: action == Some(Action::Dream),
+            ..Run::new(self, candidate, before.as_ref(), values, refs, whole)
+        };
         let problems = run
             .finish()
             .unwrap_or_else(|CantRead(path)| vec![Problem::new("unreadable", path.as_str())]);
@@ -135,8 +141,9 @@ impl CheckHook for MemoryChecker {
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
     ) -> Vec<Problem> {
-        self.run(candidate, base, values, refs, false)
+        self.run(candidate, base, values, refs, action, false)
     }
 }
 
@@ -173,11 +180,13 @@ pub(super) struct Base<'a> {
 /// One check.
 pub(super) struct Run<'a> {
     checker: &'a MemoryChecker,
-    tree: &'a dyn TreeView,
+    pub(super) tree: &'a dyn TreeView,
     pub(super) names: Names<'a>,
     base: Option<&'a Base<'a>>,
     /// Every rule covers every file, not only those a change can affect.
     whole: bool,
+    /// A dream's own write is checked, which more rules cover (V2.5 D3 CK5, CK7, CK8).
+    pub(super) by_dream: bool,
     secrets: Secrets<'a>,
     refs: Option<&'a RefResults>,
     titles: bool,
@@ -204,6 +213,7 @@ impl<'a> Run<'a> {
             names: Names::of(tree),
             base,
             whole: whole || base.is_none(),
+            by_dream: false,
             secrets: Secrets::new(values),
             refs,
             titles: values.iter().next().is_some(),
@@ -259,6 +269,9 @@ impl<'a> Run<'a> {
         if let Some(base) = self.base {
             for scope in &changed {
                 self.check_kept(scope, base)?;
+                if self.by_dream {
+                    self.check_dream(scope, base)?;
+                }
             }
         }
         self.check_sizes(&projects, user_changed);
@@ -349,7 +362,7 @@ impl<'a> Run<'a> {
             return Ok(None);
         };
         let mut old = HashSet::new();
-        for before in base.names.holding(path.id()) {
+        for before in base.names.known_refs(path.id(), self.by_dream) {
             if let Some(header) = self.checker.read(base.tree, before)? {
                 old.extend(header.node.code_refs.iter().cloned());
             }

@@ -53,7 +53,7 @@ fn refusals(lab: &Lab) -> Vec<(&'static str, Vec<Edit>, Is)> {
         ),
         (
             "a newer file",
-            vec![set(ZERO, zero.replacen("v = 1\n", "v = 2\n", 1))],
+            vec![set(ZERO, zero.replacen("v = 1\n", "v = 3\n", 1))],
             |e| matches!(e, MemoryError::NewerFormat { .. }),
         ),
         (
@@ -64,8 +64,12 @@ fn refusals(lab: &Lab) -> Vec<(&'static str, Vec<Edit>, Is)> {
         (
             "what M2's checker refuses",
             vec![set(
-                "user/nodes/33333333.md",
-                node("33333333", "NODE-TEXT-D2"),
+                "user/root.md",
+                user_root().replacen(
+                    "links = [",
+                    "links = [{ to = \"99999999\", rel = \"open\" }, ",
+                    1,
+                ),
             )],
             |e| matches!(e, MemoryError::CheckFailed { .. }),
         ),
@@ -90,7 +94,7 @@ fn t62_refusals_before_any_git_process() {
         mem.assert_ok(what, base);
     }
     assert_eq!(mem.heard.take(), []);
-    mem.ran(&three("NODE-TEXT-D2"));
+    mem.ran(&three_dreamt("NODE-TEXT-D2"));
 }
 
 #[test]
@@ -100,7 +104,7 @@ fn t62_state_live_and_base_come_first() {
     let mem = lab.open_on(&spy, Seams::default());
     let base = mem.at();
     mem.told();
-    let changes = one("NODE-TEXT-D3");
+    let changes = one_dreamt("NODE-TEXT-D3");
     for changes in [&changes[..], &[]] {
         match failed("base", mem.run_on(commit_id(H1), changes), Moved::No) {
             MemoryError::StaleBase { live } => assert_eq!(live, base),
@@ -137,7 +141,7 @@ fn t62_the_steps_of_a_write() {
     mem.told();
     mem.hook.take();
     steps.take();
-    let changes = three("NODE-TEXT-D4");
+    let changes = three_dreamt("NODE-TEXT-D4");
     let inputs = inputs("a value");
     let (commit, lines) = log_lines(|| {
         let made = mem.repo.write_run(&changes, base, &inputs, &run_id(R));
@@ -190,14 +194,14 @@ fn t62_a_run_and_the_user_at_once() {
     thread::scope(|s| {
         let user = s.spawn(|| mem.write_on(base, &edit, Action::Edit));
         gate.wait();
-        let run = s.spawn(|| mem.run_on(base, &one("NODE-TEXT-D5")));
+        let run = s.spawn(|| mem.run_on(base, &one_dreamt("NODE-TEXT-D5")));
         gate.open();
         let won = user.join().expect("join").expect("the user's write");
         match failed("the run", run.join().expect("join"), Moved::No) {
             MemoryError::StaleBase { live } => assert_eq!(live, won),
             other => panic!("the run: {other:?}"),
         }
-        let again = mem.run_on(won, &one("NODE-TEXT-D5"));
+        let again = mem.run_on(won, &one_dreamt("NODE-TEXT-D5"));
         assert_eq!(lab.live(), again.expect("built again"));
     });
 }
@@ -224,7 +228,11 @@ fn t62_failures_before_the_move() {
     ];
     for (what, rule, sub, value) in rows {
         spy.on(rule, sub, &value);
-        let error = failed(what, mem.run_on(base, &one("NODE-TEXT-D6")), Moved::No);
+        let error = failed(
+            what,
+            mem.run_on(base, &one_dreamt("NODE-TEXT-D6")),
+            Moved::No,
+        );
         assert!(matches!(error, MemoryError::Git(_)), "{what}: {error:?}");
         spy.rule(rule, json!(null));
         assert_eq!((lab.live(), lab.state_text()), (base, state.clone()));
@@ -237,7 +245,11 @@ fn t62_failures_before_the_move() {
     let frozen = Frozen::new(&lab);
     let mem = lab.opening().seams(frozen.after(Step::ReadBack)).open();
     let what = "pending can't be recorded";
-    let error = failed(what, mem.run_on(base, &one("NODE-TEXT-D6")), Moved::No);
+    let error = failed(
+        what,
+        mem.run_on(base, &one_dreamt("NODE-TEXT-D6")),
+        Moved::No,
+    );
     frozen.release();
     assert_io::<()>(what, &Err(error), &lab.state_file());
     assert_eq!((lab.live(), lab.state_text()), (base, state));
@@ -316,7 +328,7 @@ fn t62_what_a_failed_move_says() {
                 if let Some((rule, code)) = row.rule {
                     spy.on(rule, "update-ref", &json!(code));
                 }
-                let got = mem.run_on(base, &one("NODE-TEXT-D7"));
+                let got = mem.run_on(base, &one_dreamt("NODE-TEXT-D7"));
                 let error = failed(what, got, row.moved);
                 assert!((row.is)(&error), "{what}: {error:?}");
                 assert_eq!(mem.repo.status().state, row.state, "{what}");
@@ -336,7 +348,7 @@ fn t62_a_move_that_does_not_end() {
             let spy = lab.spy();
             let mem = lab.open_on(&spy, cut_off());
             spy.rule("hang_after", json!("update-ref"));
-            let commit = mem.ran(&one("NODE-TEXT-D8"));
+            let commit = mem.ran(&one_dreamt("NODE-TEXT-D8"));
             assert_eq!(lab.live(), commit);
             mem.assert_ok("moved, then killed", commit);
         });
@@ -350,7 +362,11 @@ fn t62_a_move_that_does_not_end() {
             let mem = lab.open_on(&spy, seams);
             let base = mem.at();
             spy.rule("hang", json!("update-ref"));
-            let error = failed(what, mem.run_on(base, &one("NODE-TEXT-D8")), Moved::No);
+            let error = failed(
+                what,
+                mem.run_on(base, &one_dreamt("NODE-TEXT-D8")),
+                Moved::No,
+            );
             assert!(matches!(error, MemoryError::Git(GitError::TimedOut)));
             frozen.release();
             assert_eq!(lab.live(), base);
@@ -381,7 +397,11 @@ fn t62_live_cannot_be_read_after_a_failed_move() {
     let mem = lab.open_on(&spy, seams);
     let base = mem.at();
     spy.on("fail", "update-ref", &json!(128));
-    let error = failed(what, mem.run_on(base, &one("NODE-TEXT-D9")), Moved::Unknown);
+    let error = failed(
+        what,
+        mem.run_on(base, &one_dreamt("NODE-TEXT-D9")),
+        Moved::Unknown,
+    );
     assert!(matches!(error, MemoryError::Io { .. }), "{error:?}");
     assert!(mem.repo.has_pending(), "{what}");
     *locked.lock().expect("locked") = None;

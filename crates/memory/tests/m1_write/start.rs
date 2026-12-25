@@ -397,7 +397,7 @@ const BROKEN: [(&str, Damage); 12] = [
         )])[0]
     }),
     ("a newer file", |lab| {
-        let newer = node("00000000", "x").replacen("v = 1\n", "v = 2\n", 1);
+        let newer = node("00000000", "x").replacen("v = 1\n", "v = 3\n", 1);
         let change = put_file(ZERO, newer);
         lab.import(&[NewCommit::new(
             From::At(lab.mem.commit),
@@ -598,7 +598,7 @@ fn t61_t123_the_start_check() {
     assert_eq!(hook.take(), [whole]);
     assert_eq!(*unparsed.lock().expect("seen"), [ZERO]);
 
-    let newer = node("11111111", "x").replacen("v = 1\n", "v = 2\n", 1);
+    let newer = node("11111111", "x").replacen("v = 1\n", "v = 3\n", 1);
     changed(vec![put_file(ZERO, &crlf), put_file(ONE, newer)]);
     hook.find(vec![problem("caps", "user/root.md")]);
     let reason = UnavailableReason::NewerFormat {

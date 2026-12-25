@@ -178,7 +178,7 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   - **Shape.** `+++` LF, then the header lines (F4, F5), then `+++` LF, then the body (F8).
   - **Size.** A file over 64 KiB is refused (`tooLarge { path }`). That is the same as E5's blob cap, so the size rule that decides is M2's.
   - **Path.** The parser is given the file's path.
-  - **`v` first.** The header is scanned first for a line `v = <digits>`. A value above 1, however large, is `newerFormat { path }` (R12), whatever else is wrong. In a `v = 1` file, `v` must be the first header line (F4) (Z18).
+  - **`v` first.** The header is scanned first for a line `v = <digits>`. A value above 2 (above 1 in V2.4), however large, is `newerFormat { path }` (R12), whatever else is wrong. In any other file, `v` must be the first header line (F4) (Z18).
 - **F2 Canonical form.** A node file is accepted only if serialising its parsed values with F4 to F8 gives back exactly its bytes.
   - Anything else is refused as `notCanonical { path, offset? }`, with the first differing byte offset.
   - `offset` is absent when parsing fails before the file can be serialised again.
@@ -193,10 +193,10 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   | Key | Type | Required | Values |
   |---|---|---|---|
-  | `v` | integer | yes | `1` (R12) |
+  | `v` | integer | yes | `1` (R12), or `2` (V2.5 [D3](d3-memory-changes.md) FM1) |
   | `id` | string | yes | F3 |
   | `title` | string | yes | — |
-  | `kind` | string | yes | `index`, `userPreference`, `projectConvention`, `projectPointer` (Q5 (d)) |
+  | `kind` | string | yes | `index`, `userPreference`, `projectConvention`, `projectPointer` (Q5 (d)); with `v = 2` also `behavior`, `aiFailure` (D3 FM2) |
   | `scope` | string | yes | `user`, `project` |
   | `summary` | string | yes | — |
   | `openWhen` | string | yes | — |
@@ -205,8 +205,10 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
   | `pinned` | boolean | yes | default `false` (A18) |
   | `protected` | boolean | yes | default `false`; set as A15 says (W7) |
   | `immune` | boolean | yes | default `false`; reserved, V2.4 never sets it (Q11 (d)) |
+  | `stated` | boolean | no; `v = 2` only | only `true` (D3 FM4) |
+  | `holds` | string | no; `v = 2` only | a kind other than `index` (D3 FM4) |
   | `author` | string | yes | `user`, `dream` |
-  | `model` | string | only when `author = "dream"`; refused when `user` | — |
+  | `model` | string | only when `author = "dream"`; refused when `user`, and on a file with `holds` (D3 FM5) | — |
   | `dreamLogic` | string | only when `author = "dream"`; refused when `user` | — |
   | `created` | string | yes | exactly `YYYY-MM-DDTHH:MM:SSZ`, a real UTC date and time: 30 February and second 60 are refused (Z19) |
   | `updated` | string | yes | as `created` |
@@ -215,9 +217,10 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 - **F5 Evidence** (Q6, A18; M1-P1 settled (a)). Each item is the line `[[evidence]]` followed by these keys in order:
   - `date`: `YYYY-MM-DD`, a real UTC date (Z19).
   - `hash`: 64 lowercase hex characters, opaque to M1. What text is hashed is V2.5's.
-  - `source`: one of `userTyped`, `userPasted`, `repo`, `toolOutput`, the provenance kinds of architecture section 6 and N7. V2.5 changes the list with its format bump.
+  - `source`: one of `userTyped`, `userPasted`, `repo`, `toolOutput`, the provenance kinds of architecture section 6 and N7. With `v = 2` also `userReply` and `harnessFact` (D3 FM3).
   - `project`: a lowercase-UUID project id (Q6; P1.2 D4) (Z20).
   - `snippet`.
+  - `question`: on a `userReply` always, on any other source never (D3 FM3).
 
   There are no blank lines before or between `[[evidence]]` tables. A user node's evidence is optional.
 - **F6 Code refs** (Q10 (a), Q11; A18). Each code ref is an inline table with these keys in order:
@@ -260,15 +263,16 @@ PR2 to PR4 stack on PR1. M0-K and its `gc.recentObjectsHook` follow-up have repo
 
   | Key | Value |
   |---|---|
-  | `v` | `1` |
+  | `v` | `1`, or `2` when `reason` holds more than `userDeleted` (V2.5 D3 FM6) |
   | `id` | the node's id |
   | `title` | the node's title |
+  | `summary`, `kind` | the node's; always with `userRejected` or `undone`, never otherwise (D3 FM6) |
   | `digest` | SHA-256, lowercase hex, of the decoded `summary`, then LF, then the body's bytes |
   | `evidence` | the node's evidence `hash` values in the node's order, possibly `[]` |
   | `deleted` | `YYYY-MM-DDTHH:MM:SSZ` |
   | `reason` | a non-empty array with no repeats, from a closed list |
 
-  V2.4's `reason` list has only `userDeleted` (A18). V2.5 extends it with a format bump.
+  V2.4's `reason` list has only `userDeleted` (A18). V2.5 adds `userRejected`, `faded`, `stale`, `dropped` and `undone` with `v = 2` (D3 FM6).
 - **T2 Written and removed.** A tombstone is written in the same change set as the node's deletion (W1). It is removed in the same change set as the node's restore (deep dive section 9).
 - **T3 Never read or linked.** The wake (M3) never reads a tombstone, and nothing links to one (A14).
 

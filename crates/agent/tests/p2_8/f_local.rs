@@ -103,11 +103,6 @@ fn t116_during_each_call() {
             .cloned()
             .collect();
         assert!(late.is_empty(), "{what}: {:?}", brief(&late));
-        if calls[next]["sub"] == "symbolic-ref" && next > writing {
-            println!("{what}: {o:?}");
-            assert!(matches!(o, BringOutcome::Brought { .. }), "{what}: {o:?}");
-            break;
-        }
         if next < writing {
             assert_held(o, &what);
         } else {

@@ -247,6 +247,17 @@ describe("T-M5-33 a row's marks (TR3, KB6)", () => {
     ]);
   });
 
+  test.each([
+    ["behavior", 4],
+    ["aiFailure", 5],
+  ])("a dream's own kind %s has its name (T-D3-67)", async (kind, at) => {
+    const s = await open5();
+    s.setGraph(listOf([item(A3, "By a dream", { kind: kind as never })], A3));
+    await openP();
+    expect(marksAt(row("By a dream"))[0]).toBe(c("TR-1", {}, at));
+    hides(memory(), kind);
+  });
+
   test("an unknown kind shows no raw name", async () => {
     const s = await open5();
     s.setGraph(

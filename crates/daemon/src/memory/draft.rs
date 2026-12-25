@@ -16,6 +16,8 @@ fn kind_in(kind: MemoryKind) -> Kind {
         MemoryKind::UserPreference => Kind::UserPreference,
         MemoryKind::ProjectConvention => Kind::ProjectConvention,
         MemoryKind::ProjectPointer => Kind::ProjectPointer,
+        MemoryKind::Behavior => Kind::Behavior,
+        MemoryKind::AiFailure => Kind::AiFailure,
     }
 }
 

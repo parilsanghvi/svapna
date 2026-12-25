@@ -12,6 +12,7 @@ use crate::check::{Record, RedactionValues, TreeView};
 use crate::layout::{PathKind, Scope};
 use crate::limits;
 use crate::node::{CodeRef, NodeFile};
+use crate::trailers::Action;
 use crate::write::Change;
 
 /// The refs `changes` adds to the memory at `base` that have to be there, each once; resolve them, then write (CR6).
@@ -20,7 +21,9 @@ pub fn new_refs(
     changes: &[Change],
     base: &dyn TreeView,
     values: &RedactionValues,
+    action: Option<Action>,
 ) -> Vec<(ProjectId, CodeRef)> {
+    let by_dream = action == Some(Action::Dream);
     let names = Names::of(base);
     let secrets = Secrets::new(values);
     let mut seen = HashSet::new();
@@ -40,7 +43,7 @@ pub fn new_refs(
             continue;
         };
         let mut old = HashSet::new();
-        for before in names.holding(path.id()) {
+        for before in names.known_refs(path.id(), by_dream) {
             if let Ok(Some(Record::Node(before))) = base.record(before) {
                 old.extend(before.code_refs);
             }

@@ -111,8 +111,9 @@ fn t12_a_failed_read_ends_the_check() {
         Some(&before),
         &none,
         None,
+        None,
     );
     assert_eq!(briefs(&got), ["PA/nodes/aaaaaaa2 unreadable"]);
-    let got = MemoryChecker::new().check(&next.view().failing("PA/root"), None, &none, None);
+    let got = MemoryChecker::new().check(&next.view().failing("PA/root"), None, &none, None, None);
     assert_eq!(briefs(&got), ["PA/root unreadable"]);
 }

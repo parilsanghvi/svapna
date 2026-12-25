@@ -2843,10 +2843,48 @@ async function dialogsOver(page) {
   return wrong;
 }
 
-// NL3, N3 (U3-72): 40 crossings of the limit while an answer streams and things arrive lose and double nothing.
+// The top row's index and offset, and the room above and below, once two frames in a row change none of the first two.
+const placeAtRest = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done, fail) => {
+        const pane = document.querySelector(".rows");
+        const read = () => {
+          const { top } = pane.getBoundingClientRect();
+          const [index, box] = [...document.querySelectorAll(".row-slot")]
+            .map((el) => [el.dataset.index, el.getBoundingClientRect()])
+            .sort((a, b) => a[1].top - b[1].top)
+            .find(([, r]) => r.bottom > top + 1);
+          return {
+            index,
+            at: box.top - top,
+            above: pane.scrollTop,
+            below: pane.scrollHeight - pane.scrollTop - pane.clientHeight,
+          };
+        };
+        const until = performance.now() + 5000;
+        let last = read();
+        let same = 0;
+        const frame = () => {
+          const now = read();
+          same = now.index === last.index && now.at === last.at ? same + 1 : 0;
+          last = now;
+          if (same === 2) {
+            done(now);
+          } else if (performance.now() > until) {
+            fail(new Error("the chat never came to rest"));
+          } else {
+            requestAnimationFrame(frame);
+          }
+        };
+        requestAnimationFrame(frame);
+      }),
+  );
+
+// NL3, N3 (U3-72): 40 crossings of the limit while an answer streams and things arrive lose, double and move nothing.
 async function resizeWhileLive(page) {
   const wrong = [];
-  for (const middle of [false, true]) {
+  for (const what of ["at the end", "near the end", "in the middle"]) {
     await goTo(page, "running");
     await page.locator(".composer textarea").fill("half a thought");
     await page.evaluate(() => {
@@ -2854,22 +2892,23 @@ async function resizeWhileLive(page) {
       el.focus();
       el.setSelectionRange(4, 4);
     });
-    if (middle) {
-      await page.evaluate(() => {
+    if (what !== "at the end") {
+      await page.evaluate((near) => {
         const rows = document.querySelector(".rows");
-        rows.scrollTop = rows.scrollHeight / 2;
-      });
+        const most = rows.scrollHeight - rows.clientHeight;
+        rows.scrollTop = near ? most - 41 : most / 2;
+      }, what === "near the end");
       await page.waitForTimeout(200);
     }
-    const topRow = () =>
-      page.evaluate(() => {
-        const pane = document.querySelector(".rows").getBoundingClientRect();
-        return [...document.querySelectorAll(".row-slot")]
-          .map((el) => [el.dataset.index, el.getBoundingClientRect()])
-          .sort((a, b) => a[1].top - b[1].top)
-          .find(([, r]) => r.bottom > pane.top + 1)[0];
-      });
-    const first = await topRow();
+    const first = await placeAtRest(page);
+    const starts = {
+      "at the end": first.below <= 32,
+      "near the end": first.below > 32 && first.below < 60,
+      "in the middle": Math.min(first.above, first.below) > 200,
+    };
+    if (!starts[what]) {
+      wrong.push(`doesn't start ${what}: ${JSON.stringify(first)}`);
+    }
     await page.evaluate((ask) => {
       window.pushEvent({
         type: "messageStarted",
@@ -2933,12 +2972,10 @@ async function resizeWhileLive(page) {
     }
     await page.waitForFunction(() => window.liveDone === true);
     await page.waitForTimeout(700);
-    const what = middle ? "in the middle" : "at the end";
+    const last = await placeAtRest(page);
     const now = await page.evaluate(() => {
-      const rows = document.querySelector(".rows");
       const box = document.querySelector(".composer textarea");
       return {
-        gap: rows.scrollHeight - rows.scrollTop - rows.clientHeight,
         text: box.value,
         caret: box.selectionStart,
         focus: document.activeElement === box,
@@ -2952,8 +2989,14 @@ async function resizeWhileLive(page) {
     if (now.queued !== 1) {
       wrong.push(`${what}: ${now.queued} waiting messages`);
     }
-    if (middle ? (await topRow()) !== first : now.gap > 32) {
-      wrong.push(`${what}: moved, ${now.gap} from the end`);
+    const held =
+      what === "at the end"
+        ? last.below <= 32
+        : last.index === first.index && Math.abs(last.at - first.at) <= 1;
+    if (!held) {
+      wrong.push(
+        `${what}: moved from row ${first.index} at ${first.at} to row ${last.index} at ${last.at}, ${last.below} from the end`,
+      );
     }
     await page.evaluate(() => {
       document.querySelector(".rows").scrollTop = 1e7;
@@ -2981,6 +3024,260 @@ async function resizeWhileLive(page) {
     await page.waitForTimeout(150);
     if (sent("permission.answer") !== 1) {
       wrong.push(`${what}: y sent ${sent("permission.answer")}`);
+    }
+  }
+  return wrong;
+}
+
+// O9 V5 (T-O9-135): an empty box is as tall as its diff, but for a scrollbar it never had; none swaps, none in view is empty, few are drawn.
+async function diffHeights(page) {
+  const wrong = [];
+  const header = (name) =>
+    `diff --git a/${name} b/${name}\nindex 1111111..2222222 100644\n--- a/${name}\n+++ b/${name}\n@@ -1,5 +1,5 @@\n`;
+  const tall = "+one more line\n".repeat(300);
+  const kinds = {
+    headers: `${header("headers")} same\n-old\n+new\n same\n same\n`,
+    "no-hunk":
+      "diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n",
+    "over-30": header("over-30") + tall,
+    wide: `${header("wide")} same\n-old\n+${"wide ".repeat(80)}\n same\n same\n`,
+    "wide-at-720": `${header("wide-at-720")} same\n+${"wide ".repeat(20)}\n`,
+    "wide-over-30": `${header("wide-over-30")}+${"wide ".repeat(80)}\n${tall}`,
+  };
+  const names = Object.keys(kinds);
+  // One added line each, a character longer every time: somewhere among them the scrollbar starts.
+  const edges = {};
+  for (let n = 78; n <= 92; n++) {
+    edges[`edge-${n}`] = `${header("edge")}+${"x".repeat(n - 1)}\n`;
+    edges[`edge-escaped-${n}`] =
+      `${header("edge")}+${"x".repeat(n - 17)}\u200b\u200b\n`;
+  }
+  const texts = {};
+  for (const name of ["start", ...names]) {
+    if (name !== "start") {
+      texts[name] = kinds[name];
+    }
+    for (const n of [1, 2, 3]) {
+      texts[`after-${name}-${n}`] = header("filler") + tall;
+    }
+  }
+  Object.assign(texts, edges);
+  for (let n = 1; n <= 60; n++) {
+    texts[`after-edges-${n}`] = n % 2 ? header("filler") + tall : kinds.headers;
+  }
+  await page.evaluate((all) => {
+    window.diffTexts = all;
+  }, texts);
+  await pushed(page, FINISHED, {
+    ...REVIEWED,
+    level: "inspect",
+    sections: [
+      {
+        ...REVIEWED.sections[0],
+        paths: Object.keys(texts).map((path) => ({ path, status: "modified" })),
+      },
+    ],
+  });
+  await page.getByRole("button", { name: "Show the whole change" }).click();
+  await page.waitForFunction(
+    (n) =>
+      document.querySelectorAll(".review-diff .ask-block").length === n &&
+      document.querySelector(".review-patch") !== null,
+    Object.keys(texts).length,
+  );
+  await page.evaluate(() => {
+    const pane = document.querySelector(".rows");
+    window.boxOf = (name) =>
+      [...document.querySelectorAll(".review-card li")]
+        .find((li) => li.querySelector("code")?.textContent === name)
+        .querySelector(".review-diff > div");
+    window.sizeOf = (name) => {
+      const box = window.boxOf(name);
+      const pre = box.querySelector("pre");
+      return {
+        drawn: pre.matches(".review-patch"),
+        height: box.getBoundingClientRect().height,
+        wide: pre.scrollWidth > pre.clientWidth,
+        bar: pre.offsetHeight - pre.clientHeight - 2 * pre.clientTop,
+      };
+    };
+    // Puts the diff's top `y` px below the view's top.
+    window.scrollDiff = (name, y) => {
+      const { top } = window.boxOf(name).getBoundingClientRect();
+      pane.scrollTop += top - pane.getBoundingClientRect().top - y;
+    };
+    // How often the card's height or its drawn diffs change in 300 ms of nothing.
+    window.changes = () =>
+      new Promise((done) => {
+        const card = document.querySelector(".review-card");
+        const read = () =>
+          `${card.getBoundingClientRect().height} ${[...card.querySelectorAll(".review-diff > div")].map((d) => d.querySelector(".review-patch") !== null)}`;
+        const until = performance.now() + 300;
+        let last = read();
+        let n = 0;
+        const frame = () => {
+          const now = read();
+          n += now === last ? 0 : 1;
+          last = now;
+          if (performance.now() > until) {
+            done(n);
+          } else {
+            requestAnimationFrame(frame);
+          }
+        };
+        requestAnimationFrame(frame);
+      });
+  });
+  const sizeOnce = async (name, drawn) => {
+    const size = () => page.evaluate((n) => window.sizeOf(n), name);
+    for (let left = 20; left > 0 && (await size()).drawn !== drawn; left--) {
+      await page.waitForTimeout(50);
+    }
+    const now = await size();
+    if (now.drawn !== drawn) {
+      wrong.push(`${name} is ${drawn ? "empty" : "drawn"}`);
+    }
+    return now;
+  };
+  // Twice, since a first drawing on the way may move the place by a scrollbar.
+  const put = async (name, y) => {
+    for (let n = 0; n < 2; n++) {
+      await page.evaluate(([to, at]) => window.scrollDiff(to, at), [name, y]);
+      await page.waitForTimeout(80);
+    }
+  };
+  const still = async (name, y) => {
+    await put(name, y);
+    const n = await page.evaluate(() => window.changes());
+    if (n > 0) {
+      wrong.push(`${name} at ${y}: ${n} changes in 300 ms`);
+    }
+  };
+  const viewHeight = () =>
+    page.evaluate(() => document.querySelector(".rows").clientHeight);
+  const same = (name, when, { height }, drawn, within = 1) => {
+    if (Math.abs(height - drawn.height) > within) {
+      wrong.push(`${name}: ${height} ${when}, ${drawn.height} drawn`);
+    }
+  };
+  const view = await viewHeight();
+  const above = 1200;
+  await put("after-start-1", 0);
+  const empty = {};
+  for (const name of [...names, ...Object.keys(edges)]) {
+    empty[name] = await sizeOnce(name, false);
+  }
+  const drawnAs = {};
+  const draw = async (name) => {
+    await put(name, 0);
+    drawnAs[name] = await sizeOnce(name, true);
+  };
+  for (const name of names) {
+    await still(name, 2 * view + 5);
+    await sizeOnce(name, false);
+    await still(name, 2 * view - 5);
+    await sizeOnce(name, true);
+    await draw(name);
+  }
+  for (const name of Object.keys(edges)) {
+    await draw(name);
+  }
+  const { bar } = drawnAs.wide;
+  if (!(bar > 0)) {
+    wrong.push(`the wide diff's scrollbar is ${bar} high`);
+  }
+  for (const [name, drawn] of Object.entries(drawnAs)) {
+    const exact = !drawn.wide || name.endsWith("over-30");
+    same(name, "before", empty[name], drawn, exact ? 1 : bar);
+  }
+  // The last line with no scrollbar and the first with one.
+  const turning = ["edge-", "edge-escaped-"].flatMap((kind) => {
+    const all = Array.from({ length: 15 }, (_, i) => `${kind}${78 + i}`);
+    const at = all.findIndex((name) => drawnAs[name].wide);
+    if (at < 1) {
+      wrong.push(`no scrollbar starts among ${kind}78 to 92`);
+      return [];
+    }
+    return [all[at - 1], all[at]];
+  });
+  await put("after-start-1", 0);
+  for (const name of [...names, ...Object.keys(edges)]) {
+    same(name, "after", await sizeOnce(name, false), drawnAs[name]);
+  }
+  // Both sides of where it starts to be drawn, and its end just past one view above, where a box that watches its own end swaps.
+  for (const name of [...names, ...turning]) {
+    const { height } = drawnAs[name];
+    await still(name, -view - height - 5);
+    for (const [y, drawn] of [
+      [-above - 5, false],
+      [-above + 5, true],
+      [2 * view + 5, false],
+      [2 * view - 5, true],
+    ]) {
+      await still(name, y);
+      await sizeOnce(name, drawn);
+    }
+  }
+  // Its line needs a scrollbar at 720 and none at 1440; the width changes while it isn't drawn.
+  const turns = [];
+  for (const width of [1440, 720]) {
+    await put("after-start-1", 0);
+    await sizeOnce("wide-at-720", false);
+    await resize(page, width, 480);
+    await put("after-start-1", 0);
+    const box = await sizeOnce("wide-at-720", false);
+    await still("wide-at-720", 2 * (await viewHeight()) - 5);
+    const drawn = await sizeOnce("wide-at-720", true);
+    same("wide-at-720", `at ${width}`, box, drawn, bar);
+    turns.push(drawn.height);
+  }
+  if (turns[0] === turns[1]) {
+    wrong.push(`wide-at-720 is ${turns[0]} at both widths`);
+  }
+  // Jumps through the whole card, in this window and in a low one.
+  for (const height of [480, 300]) {
+    await resize(page, 720, height);
+    const pane = await viewHeight();
+    if (height === 300 && !(pane > 0 && pane < 200)) {
+      wrong.push(`the low window's chat is ${pane} high`);
+    }
+    let seen = 0;
+    for (let step = 0; step <= 20; step++) {
+      const now = await page.evaluate(async (part) => {
+        const rows = document.querySelector(".rows");
+        const card = document.querySelector(".review-card");
+        const { top, bottom } = rows.getBoundingClientRect();
+        const box = card.getBoundingClientRect();
+        rows.scrollTop +=
+          box.top - top + part * (box.height - rows.clientHeight);
+        const all = () => [...card.querySelectorAll(".review-diff pre")];
+        const isDrawn = (el) => el.matches(".review-patch");
+        const inView = () =>
+          all().filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.bottom > top && r.top < bottom;
+          });
+        const until = performance.now() + 3000;
+        do {
+          await new Promise((done) => setTimeout(done, 100));
+        } while (!inView().every(isDrawn) && performance.now() < until);
+        return {
+          all: all().length,
+          drawn: all().filter(isDrawn).length,
+          inView: inView().length,
+          empty: inView().filter((el) => !isDrawn(el)).length,
+        };
+      }, step / 20);
+      seen += now.inView;
+      if (now.empty > 0) {
+        wrong.push(`${pane} high, step ${step}: ${now.empty} in view empty`);
+      }
+      if (now.all < 100 || now.drawn > now.all / 4) {
+        wrong.push(`${pane} high: ${now.drawn} of ${now.all} drawn`);
+      }
+    }
+    if (seen < 20) {
+      wrong.push(`${pane} high: only ${seen} diffs came into view`);
     }
   }
   return wrong;
@@ -7194,6 +7491,13 @@ const SHOTS = [
       ),
     })),
   ),
+  {
+    name: "178-diff-heights",
+    s: "running",
+    w: 720,
+    h: 480,
+    steps: diffHeights,
+  },
   ...Object.entries({
     "113-icon-presses": ["notices", iconPresses],
     "114-moves": ["table", whatMoves(false)],

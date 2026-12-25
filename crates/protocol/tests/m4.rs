@@ -716,3 +716,49 @@ fn t22_names() {
         want.map(|name| format!("memory.{name}"))
     );
 }
+
+/// T-D3-67 (V2.5 D3 FM2, FM3, CK3): the kinds, the sources and the problems a dream brings, by name.
+#[test]
+fn t_d3_67_new_words() {
+    let kinds = [
+        "index",
+        "userPreference",
+        "projectConvention",
+        "projectPointer",
+        "behavior",
+        "aiFailure",
+    ];
+    assert_eq!(union("MemoryKind"), kinds);
+    for name in kinds {
+        golden::<svapna_protocol::MemoryKind>(&json!(name));
+    }
+    let sources = [
+        "userTyped",
+        "userPasted",
+        "repo",
+        "toolOutput",
+        "userReply",
+        "harnessFact",
+    ];
+    assert_eq!(union("MemorySource"), sources);
+    for name in sources {
+        golden::<svapna_protocol::MemorySource>(&json!(name));
+    }
+    let problems = union("MemoryProblemCode");
+    for name in [
+        "evidenceKind",
+        "statedNeedsUser",
+        "holdsNotAllowed",
+        "dreamChangedText",
+        "dreamTouchedKept",
+        "dreamWroteOther",
+    ] {
+        assert!(problems.iter().any(|known| known == name), "{name}");
+        golden::<MemoryProblemCode>(&json!(name));
+    }
+    let mut item = node()["evidence"][0].clone();
+    golden::<svapna_protocol::MemoryEvidence>(&item);
+    item["source"] = json!("userReply");
+    item["question"] = json!("Always?");
+    golden_less::<svapna_protocol::MemoryEvidence>(&item, &["question"]);
+}

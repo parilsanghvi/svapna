@@ -1,0 +1,19 @@
++++
+v = 2
+id = "pxc00001"
+title = "Project conventions"
+kind = "index"
+scope = "project"
+summary = "Rules and habits of this project."
+openWhen = "adding or changing code here"
+links = [{ to = "pc000002", rel = "open" }, { to = "pe000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "projectConvention"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
++++

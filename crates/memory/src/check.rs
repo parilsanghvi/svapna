@@ -2,6 +2,7 @@
 
 mod checker;
 mod content;
+mod dream;
 mod found;
 mod graph;
 mod names;
@@ -27,6 +28,7 @@ use crate::node::NodeFile;
 use crate::read::{FileEntry, Subject, Tree};
 use crate::text::{BadCharacter, TextKind, check_text};
 use crate::tombstone::Tombstone;
+use crate::trailers::Action;
 
 use secrets::Secrets;
 
@@ -234,13 +236,14 @@ pub trait TreeView {
 
 /// Decides whether memory may hold a tree; [`MemoryChecker`] is the real one.
 pub trait CheckHook: Send + Sync {
-    /// Everything wrong with `candidate`; an empty list accepts it.
+    /// Everything wrong with `candidate`; an empty list accepts it. Only svapna's own write has an `action` (V2.5 D3 CK5).
     fn check(
         &self,
         candidate: &dyn TreeView,
         base: Option<&dyn TreeView>,
         values: &RedactionValues,
         refs: Option<&RefResults>,
+        action: Option<Action>,
     ) -> Vec<Problem>;
 }
 
@@ -271,6 +274,7 @@ impl CheckHook for StubHook {
         _: Option<&dyn TreeView>,
         _: &RedactionValues,
         _: Option<&RefResults>,
+        _: Option<Action>,
     ) -> Vec<Problem> {
         let mut stub = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         stub.1 += 1;
@@ -418,7 +422,7 @@ pub(crate) fn check_commit(
         return Ok(Verdict::Unreadable);
     }
     problems.sort_by(|a, b| a.path.cmp(&b.path));
-    problems.extend(hook.check(&view, None, &RedactionValues::default(), None));
+    problems.extend(hook.check(&view, None, &RedactionValues::default(), None, None));
     Ok(if problems.is_empty() {
         Verdict::Passed
     } else {
@@ -450,6 +454,6 @@ pub(crate) fn check_outside(
             Err(e) => problems.push(Problem::of(e)?),
         }
     }
-    problems.extend(hook.check(&view, base, &inputs.values, inputs.refs.as_ref()));
+    problems.extend(hook.check(&view, base, &inputs.values, inputs.refs.as_ref(), None));
     Ok(problems)
 }

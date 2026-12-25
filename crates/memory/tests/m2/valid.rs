@@ -205,7 +205,7 @@ pub fn at_the_caps() -> Files {
         node.code_refs = refs;
         node.evidence = vec![evidence("PA", &long('e', 300)); 5];
         node.author = svapna_memory::Author::Dream {
-            model: long('m', 80),
+            model: Some(long('m', 80)),
             dream_logic: long('d', 80),
         };
         node.body = format!("{}\n", long('o', 2_999));

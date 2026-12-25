@@ -112,17 +112,20 @@ fn t61_j_on_another_branch() {
     assert_eq!(place(w), (json!("other"), json!(before)));
 }
 
-/// The calls that read the commit of the user's `HEAD`, by their place among all calls.
-fn head_reads(calls: &[Value]) -> Vec<usize> {
+/// Where the one call that reads the place, the user's branch and `HEAD` commit, is among all calls.
+fn place_read(calls: &[Value]) -> usize {
     let is_read = |call: &Value| {
         let args = call["args"].as_array().expect("args");
-        args.iter().any(|arg| arg == "--end-of-options")
-            && args.iter().any(|arg| arg == "HEAD^{commit}")
+        args.iter().any(|arg| arg == "--revs-only")
     };
-    (0..calls.len()).filter(|n| is_read(&calls[*n])).collect()
+    let reads: Vec<usize> = (0..calls.len()).filter(|n| is_read(&calls[*n])).collect();
+    let [read] = reads[..] else {
+        panic!("{reads:?} of {:?}", brief(calls))
+    };
+    read
 }
 
-/// T-D2-61 k, T-P2.2-116: a checkout that stops being local while its place is read holds the task before anything is written or stored.
+/// T-D2-61 k, T-P2.2-116: a checkout that stops being local right before its place is read holds the task before anything is written or stored.
 #[test]
 fn t61_k_no_longer_local() {
     let (dry, _, h) = mix("h61kdry");
@@ -130,30 +133,25 @@ fn t61_k_no_longer_local() {
     let (o, spy) = dry.press_hooked(&json!([]), &choices);
     is_brought(&o);
     let calls = spy.calls();
-    let reads_of_head = head_reads(&calls);
-    let [first, second] = reads_of_head[..] else {
-        panic!("{:?}", brief(&calls))
-    };
+    let k = place_read(&calls) - 1;
     let (w, tip, h) = mix("h61k");
     let choices = picks(&h, |path| if path == "src/b.txt" { Mine } else { Svapna });
     let (folder, before) = (w.work_snap(), w.copy());
-    for k in first - 1..second {
-        let what = format!("after call {k}, `{}`", brief(&calls[k..=k])[0]);
-        let settings = Restore::settings(&w.lab.repo);
-        let spy = after_call(&w.lab, &calls, k, &stop_action(&w.lab.repo));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let o = w.press_with(&env, &choices).expect("press");
-        drop(settings);
-        let h = held(o);
-        assert_eq!(h.reason, R::CheckoutNotReady, "{what}: {h:?}");
-        let seen = spy.calls();
-        assert!(!seen[k + 1..].iter().any(|c| reads(c, &w.lab.repo)));
-        assert!(w.recs("bringBackStarted").is_empty(), "{what}");
-        assert_eq!(w.work_snap(), folder, "{what}");
-        assert_eq!(w.copy(), before, "{what}");
-        w.no_backup_folder(&what);
-    }
-    w.copy_at(&tip, "after the holds");
+    let what = format!("after call {k}, `{}`", brief(&calls[k..=k])[0]);
+    let settings = Restore::settings(&w.lab.repo);
+    let spy = after_call(&w.lab, &calls, k, &stop_action(&w.lab.repo));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = w.press_with(&env, &choices).expect("press");
+    drop(settings);
+    let h = held(o);
+    assert_eq!(h.reason, R::CheckoutNotReady, "{what}: {h:?}");
+    let seen = spy.calls();
+    assert!(!seen[k + 1..].iter().any(|c| reads(c, &w.lab.repo)));
+    assert!(w.recs("bringBackStarted").is_empty(), "{what}");
+    assert_eq!(w.work_snap(), folder, "{what}");
+    assert_eq!(w.copy(), before, "{what}");
+    w.no_backup_folder(&what);
+    w.copy_at(&tip, "after the hold");
     let h = held(w.press(&[]));
     assert_eq!(h.reason, R::Clash);
     is_brought(&w.press(&choices));
@@ -167,11 +165,11 @@ fn t61_k_nothing_to_write_and_no_longer_local() {
     let (o, spy) = dry.press_hooked(&json!([]), &[]);
     is_brought(&o);
     let calls = spy.calls();
-    let first = head_reads(&calls)[0];
+    let read = place_read(&calls);
     let w = all_same("h61ks");
     let folder = w.work_snap();
     let settings = Restore::settings(&w.lab.repo);
-    let spy = after_call(&w.lab, &calls, first - 1, &stop_action(&w.lab.repo));
+    let spy = after_call(&w.lab, &calls, read - 1, &stop_action(&w.lab.repo));
     let env = w.lab.env_with_git(Some(spy.exe.clone()));
     let o = w.press_with(&env, &[]).expect("press");
     drop(settings);

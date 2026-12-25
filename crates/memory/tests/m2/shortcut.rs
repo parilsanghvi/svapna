@@ -410,13 +410,14 @@ fn t10_the_shortcut_equals_a_whole_check() {
         // `check` compares it with a whole check, both from a cold cache.
         let got = check(&next, Some(base), KNOWN);
         let warm = MemoryChecker::new();
-        assert_eq!(warm.check(&base.view(), None, &values(&[]), None), []);
+        assert_eq!(warm.check(&base.view(), None, &values(&[]), None, None), []);
         let refs = gathered(&next);
         let again = warm.check(
             &next.view(),
             Some(&base.view()),
             &values(KNOWN),
             Some(&refs),
+            None,
         );
         assert_eq!(again, got, "case {case}");
         *(if got.is_empty() { &mut none } else { &mut some }) += 1;

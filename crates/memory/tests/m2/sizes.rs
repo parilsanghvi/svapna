@@ -21,7 +21,7 @@ fn with_ref(change: impl FnOnce(&mut svapna_memory::CodeRef)) -> Files {
 pub fn by_dream(model: &str, logic: &str) -> Files {
     a2(|node| {
         node.author = Author::Dream {
-            model: model.to_owned(),
+            model: Some(model.to_owned()),
             dream_logic: logic.to_owned(),
         };
         node.evidence = vec![evidence("PA", "seen")];
@@ -238,7 +238,7 @@ fn t38_the_largest_node_still_parses() {
         .concat(),
         code_refs: refs.collect(),
         author: Author::Dream {
-            model: wide(80),
+            model: Some(wide(80)),
             dream_logic: wide(80),
         },
         evidence: vec![evidence("PA", &wide(300)); 5],

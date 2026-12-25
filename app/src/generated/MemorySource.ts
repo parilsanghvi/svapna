@@ -3,4 +3,4 @@
 /**
  * Where a piece of evidence came from (M1 F5).
  */
-export type MemorySource = "userTyped" | "userPasted" | "repo" | "toolOutput";
+export type MemorySource = "userTyped" | "userPasted" | "repo" | "toolOutput" | "userReply" | "harnessFact";

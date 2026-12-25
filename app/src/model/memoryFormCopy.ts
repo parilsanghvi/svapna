@@ -84,14 +84,17 @@ export const FORM_COPY = {
     "A memory for all projects can't point to code. Your code references are kept in case you switch back to This project. Otherwise they aren't saved.",
 };
 
-export const KIND_HELP: Record<MemoryKind, string> = {
+// The kinds a user can pick; only a dream makes the others.
+type PickedKind = Exclude<MemoryKind, "behavior" | "aiFailure">;
+
+export const KIND_HELP: Record<PickedKind, string> = {
   index: "groups other memories.",
   userPreference: "how you like things done.",
   projectConvention: "how a project does things.",
   projectPointer: "where something is.",
 };
 
-export const KINDS: readonly MemoryKind[] = [
+export const KINDS: readonly PickedKind[] = [
   "index",
   "userPreference",
   "projectConvention",

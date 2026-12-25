@@ -805,6 +805,8 @@ test.each([
   ["repo", c("ND-55", {}, 2)],
   ["toolOutput", c("ND-55", {}, 3)],
   ["somethingNew", c("ND-55", {}, 4)],
+  ["userReply", c("ND-55", {}, 5)],
+  ["harnessFact", c("ND-55", {}, 6)],
 ])("T-M5-47 evidence from %s (ND8)", async (source, words) => {
   const s = await open5();
   s.w.nodes.set(A1, {

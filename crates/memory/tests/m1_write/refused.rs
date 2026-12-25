@@ -155,7 +155,7 @@ fn t94_t95_t97_t98_t181_refusals_before_any_git_process() {
             got => wrong(what, &got),
         }
     }
-    let newer = zero.replacen("v = 1\n", "v = 2\n", 1);
+    let newer = zero.replacen("v = 1\n", "v = 3\n", 1);
     match refuse("a newer file", &[set(ZERO, newer)], Action::Edit) {
         Err(MemoryError::NewerFormat { path }) => assert_eq!(path, ZERO),
         got => wrong("a newer file", &got),

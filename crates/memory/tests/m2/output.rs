@@ -53,7 +53,8 @@ fn t34_the_measure_is_the_text() {
         let view = MemoryView::build(&t.view(), Some(&project_id("PA"))).expect("a view");
         let text = render_open(&view, &node);
         assert_eq!(text, oracle::open(&t, Some("PA"), &node), "case {case}");
-        let got = MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None);
+        let got =
+            MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None, None);
         let got: Vec<_> = briefs(&got)
             .into_iter()
             .filter(|line| line.contains("openOutputTooLarge"))

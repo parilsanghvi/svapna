@@ -7,9 +7,10 @@ use crate::check::found::{Finding, Found, Rule};
 use crate::check::refs::{branch_ok, commit_ok, path_ok};
 use crate::check::secrets::Secrets;
 use crate::check::{Detail, Record};
+use crate::header::Format;
 use crate::layout::{MemoryPath, PathKind, Scope};
 use crate::limits;
-use crate::node::{Author, NodeFile, Rel};
+use crate::node::{Author, Kind, NodeFile, Rel, Source};
 use crate::text::{TextKind, check_text};
 use crate::tombstone::Tombstone;
 
@@ -72,7 +73,9 @@ fn of_node(node: &NodeFile) -> Vec<Piece<'_>> {
         all.extend(at(n, of_ref.into_iter().flatten()));
     }
     if let Author::Dream { model, dream_logic } = &node.author {
-        all.push(piece("model", Class::Said(limits::MODEL), model));
+        if let Some(model) = model {
+            all.push(piece("model", Class::Said(limits::MODEL), model));
+        }
         all.push(piece("dreamLogic", Class::Said(limits::MODEL), dream_logic));
     }
     for (n, item) in node.evidence.iter().enumerate() {
@@ -81,17 +84,20 @@ fn of_node(node: &NodeFile) -> Vec<Piece<'_>> {
             piece("project", Class::Fixed, item.project.as_str()),
             piece("snippet", Class::Said(limits::SNIPPET), &item.snippet),
         ];
-        all.extend(at(n, of_item));
+        let question = item.question.as_ref();
+        let question = question.map(|text| piece("question", Class::Said(limits::QUESTION), text));
+        all.extend(at(n, of_item.into_iter().chain(question)));
     }
     all.push(piece("body", Class::Body, &node.body));
     all
 }
 
 fn of_tombstone(tombstone: &Tombstone) -> Vec<Piece<'_>> {
-    let mut all = vec![
-        piece("title", Class::Said(limits::TITLE), &tombstone.title),
-        piece("digest", Class::Fixed, tombstone.digest.to_string()),
-    ];
+    let mut all = vec![piece("title", Class::Said(limits::TITLE), &tombstone.title)];
+    if let Some((summary, _)) = &tombstone.told {
+        all.push(piece("summary", Class::Said(limits::SUMMARY), summary));
+    }
+    all.push(piece("digest", Class::Fixed, tombstone.digest.to_string()));
     for (n, hash) in tombstone.evidence.iter().enumerate() {
         all.extend(at(n, [piece("evidence", Class::Fixed, hash.to_string())]));
     }
@@ -123,6 +129,7 @@ pub(super) fn check<'a>(
             check_links(found, path, node);
             check_counts(found, path, node);
             check_scope(found, path, node);
+            check_dreamt(found, path, node);
             check_refs(found, path, node, secret_refs);
         }
         Record::Tombstone(tombstone) => {
@@ -252,16 +259,62 @@ fn check_scope<'a>(found: &mut Found<'a>, path: &'a MemoryPath, node: &NodeFile)
                 }
             }
         }
-        Scope::User if by_dream => {
+        Scope::User if by_dream && !fits_user_scope(node) => {
             found.add(Finding::new(Rule::UserScope, "userScopeNeedsUser", path));
         }
         Scope::User => {}
     }
-    if by_dream && node.evidence.is_empty() {
+    let collects = node.kind == Kind::Index && node.holds.is_some();
+    if by_dream && node.evidence.is_empty() && !collects {
         found.add(Finding::new(Rule::DreamEvidence, "evidenceMissing", path));
     }
     if node.immune {
         found.add(Finding::new(Rule::Reserved, "reservedField", path).field("immune"));
+    }
+}
+
+/// CK1 for a file of format 2; one of format 1 keeps V2.4's rule, which allows none (V2.5 D3).
+fn fits_user_scope(node: &NodeFile) -> bool {
+    node.format == Format::Two
+        && match node.kind {
+            Kind::Index => true,
+            Kind::UserPreference | Kind::Behavior => has(node, Source::UserTyped),
+            Kind::ProjectConvention | Kind::ProjectPointer | Kind::AiFailure => false,
+        }
+}
+
+fn has(node: &NodeFile, source: Source) -> bool {
+    node.evidence.iter().any(|item| item.source == source)
+}
+
+/// CK2 and CK3, for a file of format 2 (V2.5 D3).
+fn check_dreamt<'a>(found: &mut Found<'a>, path: &'a MemoryPath, node: &NodeFile) {
+    if node.format == Format::One {
+        return;
+    }
+    let by_dream = matches!(node.author, Author::Dream { .. });
+    // A user may take the last reference out of a pointer they edited (M2 CR7).
+    let points = node.protected || !node.code_refs.is_empty();
+    let rests = match node.kind {
+        Kind::UserPreference | Kind::Behavior | Kind::ProjectConvention => {
+            has(node, Source::UserTyped)
+        }
+        Kind::AiFailure => has(node, Source::HarnessFact) || has(node, Source::UserTyped),
+        Kind::ProjectPointer => has(node, Source::Repo) && points,
+        Kind::Index => true,
+    };
+    if by_dream && !node.evidence.is_empty() && !rests {
+        found.add(Finding::new(Rule::EvidenceKind, "evidenceKind", path));
+    }
+    if by_dream && node.stated && !has(node, Source::UserTyped) {
+        found.add(Finding::new(Rule::Stated, "statedNeedsUser", path).field("stated"));
+    }
+    let in_scope = |kind| {
+        *path.scope() != Scope::User || matches!(kind, Kind::UserPreference | Kind::Behavior)
+    };
+    let of_index = by_dream && node.kind == Kind::Index;
+    if node.holds.is_some_and(|kind| !of_index || !in_scope(kind)) {
+        found.add(Finding::new(Rule::Holds, "holdsNotAllowed", path).field("holds"));
     }
 }
 

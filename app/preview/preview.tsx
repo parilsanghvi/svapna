@@ -972,6 +972,13 @@ function reviewEvents(): ChatEvent[] {
     : [reviewCard("r1", ["t1", "t2"])];
 }
 
+declare global {
+  interface Window {
+    // A layout check's own diffs, by path.
+    diffTexts?: Record<string, string>;
+  }
+}
+
 const PATCH = `diff --git a/crates/daemon/src/model.rs b/crates/daemon/src/model.rs
 index 3f1c2aa..9b0d1ce 100644
 --- a/crates/daemon/src/model.rs
@@ -991,6 +998,10 @@ function reviewDiff(p: { path: string; reveal?: boolean }): ReviewDiffResult {
     secret: false,
     cut: false,
   };
+  const text = window.diffTexts?.[p.path];
+  if (text !== undefined) {
+    return { ...base, text };
+  }
   if (p.path.startsWith(".env")) {
     return p.reveal === true
       ? { ...base, secret: true, text: PATCH }

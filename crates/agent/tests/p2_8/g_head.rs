@@ -131,51 +131,90 @@ fn t61_f_held() {
     assert_eq!(last(&w, "bringBackHeld").get("headCommit"), None);
 }
 
-/// T-D2-61 (N15): the commit is read before and after the branch, so the two belong together; if they keep moving there is no id, and the files are still brought back.
-#[test]
-fn t61_the_reading() {
-    for (row, moves) in [("still", 0), ("once", 1), ("twice", 2)] {
-        let w = world(&format!("d61r{row}"));
-        w.task(T1, "done", edit).expect("commit");
-        let (first, second) = (head(&w), next(&w, "side"));
-        w.lab.hg(&w.lab.repo, &["branch", "side", &second]);
-        let file = w.co(".git/HEAD").display().to_string();
-        let to = |nth: usize, name: &str| {
-            json!({ "sub": "rev-parse", "arg": "--end-of-options", "nth": nth,
-                "before": [{ "write": file, "text": format!("ref: refs/heads/{name}\n") }] })
-        };
-        let hooks = [to(2, "side"), to(3, "main")];
-        let spy = w.lab.spy(&json!({ "hooks": hooks[..moves] }));
-        let env = w.lab.env_with_git(Some(spy.exe.clone()));
-        let o = w.bring_with(&env, BringTrigger::Closed(T1));
-        let (branch, commit) = match moves {
-            0 => ("main", Some(first.as_str())),
-            1 => ("side", Some(second.as_str())),
-            _ => ("main", None),
-        };
-        landed(&w, &o, Some(branch), commit);
-        let calls = spy.calls();
-        let has = |c: &Value, arg: &str| {
-            let args = c["args"].as_array().expect("args");
-            args.iter().any(|a| a == arg)
-        };
-        let reads: Vec<&Value> = calls
-            .iter()
-            .filter(|c| has(c, "--end-of-options") && has(c, "HEAD^{commit}"))
-            .collect();
-        assert_eq!(reads.len(), [2, 3, 3][moves], "{row}");
-        for call in reads {
-            let args = call["args"].as_array().expect("args");
-            let want = json!([
-                "rev-parse",
-                "--verify",
-                "-q",
-                "--end-of-options",
-                "HEAD^{commit}"
-            ]);
-            assert_eq!(json!(args[args.len() - 5..]), want, "{row}");
-        }
+const READ: [&str; 5] = [
+    "rev-parse",
+    "--revs-only",
+    "HEAD^{commit}",
+    "--abbrev-ref=loose",
+    "HEAD",
+];
+
+/// T-D2-61 (N15): one call gives the commit and the branch, right before `bringBackStarted`; `symbolic-ref` is asked only when that call names no branch.
+fn t61_reading_row(row: &str) {
+    let commands: &[&[&str]] = match row {
+        "slash" => &[&["checkout", "-q", "-b", "feat/x"]],
+        "detached" => &[&["checkout", "-q", "--detach"]],
+        "unborn" => &[&["symbolic-ref", "HEAD", "refs/heads/new"]],
+        "tag-head" => &[&["update-ref", "refs/tags/HEAD", "HEAD"]],
+        "branch-head" => &[&["update-ref", "refs/heads/HEAD", "HEAD"]],
+        "on-branch-head" => &[
+            &["update-ref", "refs/heads/HEAD", "HEAD"],
+            &["symbolic-ref", "HEAD", "refs/heads/HEAD"],
+        ],
+        "tag-main" => &[&["tag", "main"]],
+        _ => &[],
+    };
+    let (branch, asks_again) = match row {
+        "slash" => (Some("feat/x"), 0),
+        "detached" => (None, 0),
+        "unborn" => (Some("new"), 1),
+        "tag-head" | "branch-head" => (Some("main"), 1),
+        "on-branch-head" => (Some("heads/HEAD"), 1),
+        "tag-main" => (Some("heads/main"), 0),
+        _ => (Some("main"), 0),
+    };
+    let w = world(&format!("d61r{row}"));
+    w.task(T1, "done", edit).expect("commit");
+    let commit = head(&w);
+    for command in commands {
+        w.lab.hg(&w.lab.repo, command);
     }
+    if let Some(branch) = branch {
+        let old = w
+            .lab
+            .hg(&w.lab.repo, &["symbolic-ref", "-q", "--short", "HEAD"]);
+        assert_eq!(old, branch, "{row}: git's own text");
+    }
+    let tasks = svapna_store::layout::tasks_path(&w.lab.home, &w.chat);
+    let (at_read, at_write) = (w.lab.base().join("at-read"), w.lab.base().join("at-write"));
+    let spy = w.lab.spy(&json!({ "hooks": [
+        { "sub": "rev-parse", "arg": "--revs-only", "after": [{ "copy": [&tasks, &at_read] }] },
+        { "sub": "apply", "before": [{ "copy": [&tasks, &at_write] }] },
+    ] }));
+    let env = w.lab.env_with_git(Some(spy.exe.clone()));
+    let o = w.bring_with(&env, BringTrigger::Closed(T1));
+    landed(&w, &o, branch, (row != "unborn").then_some(commit.as_str()));
+    let started = |file: &Path| {
+        let text = std::fs::read_to_string(file).expect("the tasks then");
+        text.contains("bringBackStarted")
+    };
+    assert_eq!((started(&at_read), started(&at_write)), (false, true));
+    let calls = spy.calls();
+    let is_read = |call: &Value| {
+        let args = call["args"].as_array().expect("args");
+        args.ends_with(&READ.map(Value::from))
+    };
+    let reads: Vec<usize> = (0..calls.len()).filter(|n| is_read(&calls[*n])).collect();
+    let [read] = reads[..] else {
+        panic!("{row}: {reads:?} of {calls:#?}")
+    };
+    let subs: Vec<&str> = calls.iter().filter_map(|c| c["sub"].as_str()).collect();
+    let asked = |subs: &[&str]| subs.iter().filter(|sub| **sub == "symbolic-ref").count();
+    assert_eq!(asked(&subs[read..]), asks_again, "{row}: {subs:?}");
+    // The checks before the reading fall back to `symbolic-ref` for the same rows (perf Z7.2).
+    assert_eq!(asked(&subs[..read]), asks_again, "{row}: {subs:?}");
+    assert_eq!(subs[read + 1 + asks_again], "apply", "{row}: {subs:?}");
+}
+
+rows! { t61_reading_row:
+    t61_the_reading("main");
+    t61_the_reading_slash("slash");
+    t61_the_reading_detached("detached");
+    t61_the_reading_no_commit_yet("unborn");
+    t61_the_reading_tag_head("tag-head");
+    t61_the_reading_branch_head("branch-head");
+    t61_the_reading_on_branch_head("on-branch-head");
+    t61_the_reading_tag_main("tag-main");
 }
 
 /// A task on the clone's own start commit, and its change asked as the nightly look asks it.

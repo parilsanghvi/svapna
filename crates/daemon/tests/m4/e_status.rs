@@ -133,7 +133,7 @@ async fn t41_t42_unavailable() {
         (
             "newer-file",
             |lab| {
-                let root = with_line(ROOT_USER, "v", "v = 2\n");
+                let root = with_line(ROOT_USER, "v", "v = 3\n");
                 let changes = vec![put_raw("user/root.md", root.as_bytes())];
                 record(lab, Some(outside_with(lab, lab.mem.commit, changes)));
             },

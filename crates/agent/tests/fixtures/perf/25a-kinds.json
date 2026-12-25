@@ -138,6 +138,7 @@
       "created": [
         "c.txt"
       ],
+      "headCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
       "paths": [
         "a.txt",
         "b.txt",
@@ -160,6 +161,7 @@
         "c.txt/inner.txt": "f05648e753bc95da97c2b753903c1111061d67af",
         "n.txt": "3e757656cf36eca53338e520d134963a44f793f8"
       },
+      "headCommit": "62ae378a1bbd45a5decfeb6b188aa9af78b6ebcc",
       "paths": [
         "a.txt",
         "b.txt",

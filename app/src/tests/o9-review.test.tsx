@@ -1911,6 +1911,25 @@ describe("V4, V5: a long diff on screen", () => {
     Array.from(pre.textContent.matchAll(/n(\d+);/g)).map((m) => Number(m[1]));
   const box = () => must(part(CRITICAL).querySelector<HTMLElement>("pre"));
 
+  // What stands in for a diff that isn't drawn: a box of empty lines, at most 30.
+  const emptyLines = (): number => {
+    expect(card().querySelector(".review-patch")).toBeNull();
+    expect(box().children).toHaveLength(0);
+    expect(box().textContent).toMatch(/^\n{0,30}$/);
+    return box().textContent.length;
+  };
+  const tellAll = (near: boolean) => {
+    act(() => {
+      for (const tellNear of [...screen9.tell]) {
+        tellNear(near);
+      }
+    });
+  };
+  const isDrawn = () => {
+    expect(box().matches(".review-patch")).toBe(true);
+    expect(numbers(box())[0]).toBe(1);
+  };
+
   afterEach(() => {
     screen9.near = true;
   });
@@ -1940,22 +1959,41 @@ describe("V4, V5: a long diff on screen", () => {
     screen9.near = false;
     await review(RC, long);
     await openPart(CRITICAL);
-    expect(numbers(box())).toEqual([]);
+    emptyLines();
     expect(off(BRING)).toBe(false);
-    const move = (near: boolean) => {
-      act(() => {
-        for (const tellNear of [...screen9.tell]) {
-          tellNear(near);
-        }
-      });
-    };
-    move(true);
-    expect(numbers(box())[0]).toBe(1);
-    move(false);
-    expect(numbers(box())).toEqual([]);
-    move(true);
-    expect(numbers(box())[0]).toBe(1);
+    tellAll(true);
+    isDrawn();
+    tellAll(false);
+    emptyLines();
+    tellAll(true);
+    isDrawn();
   });
+
+  const HEADER = PATCH.split("\n").slice(0, 4);
+  const MODE = [...HEADER.slice(0, 1), "old mode 100644", "new mode 100755"];
+  const added = (n: number) => Array.from({ length: n }, () => "+x");
+  test.each([
+    ["with git's header lines", [...HEADER, "@@ -1 +1 @@", ...added(5)], 6],
+    ["with no hunk", MODE, 2],
+    ["of 30 lines", [...HEADER, "@@ -1 +1 @@", ...added(29)], 30],
+    ["of more", [...HEADER, "@@ -1 +1 @@", ...added(300)], 30],
+  ])(
+    "T-O9-135 the empty box of a diff %s has its lines, at most 30",
+    async (_, lines, count) => {
+      screen9.near = false;
+      await review(RC, {
+        configure: diffs({
+          "src/auth/a.ts": () => diffOf({ text: `${lines.join("\n")}\n` }),
+        }),
+      });
+      await openPart(CRITICAL);
+      expect(emptyLines()).toBe(count);
+      tellAll(true);
+      expect(Math.min(box().children.length, 30)).toBe(count);
+      tellAll(false);
+      expect(emptyLines()).toBe(count);
+    },
+  );
 });
 
 describe("V6, V7: answers", () => {

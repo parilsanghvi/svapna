@@ -24,4 +24,8 @@ projectId: string,
 /**
  * A short quote.
  */
-snippet: string, };
+snippet: string, 
+/**
+ * What the agent had asked, for a `userReply` (V2.5 D3 FM3).
+ */
+question?: string, };

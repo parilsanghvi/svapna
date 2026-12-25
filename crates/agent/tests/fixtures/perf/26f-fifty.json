@@ -723,6 +723,7 @@
       ],
       "checkout": "<base>\\repo",
       "created": [],
+      "headCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
       "paths": [
         "f/f00.txt",
         "f/f01.txt",
@@ -835,6 +836,7 @@
         "f/f48.txt": "6a6685568a17e73812c7e97defe339f34afac2cb",
         "f/f49.txt": "6fe42b2dff9bcb6089d7d396fb1b75f98dc32add"
       },
+      "headCommit": "242dc7b7c4085444b9e93c868baa2b1df6130f41",
       "paths": [
         "f/f00.txt",
         "f/f01.txt",

@@ -158,7 +158,7 @@ fn t02_the_same_list_from_any_order() {
             back.0.insert(path, bytes);
         }
         let check = |t: &Files| {
-            MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None)
+            MemoryChecker::new().check(&t.view(), None, &RedactionValues::default(), None, None)
         };
         let first = check(&t);
         assert_eq!(first, check(&back), "case {case}");

@@ -140,7 +140,7 @@ fn t107_random_previews() {
         let files = files_of(&shape);
         let tree = files.view();
         let checker = MemoryChecker::new();
-        let found = checker.check(&tree, None, &RedactionValues::default(), None);
+        let found = checker.check(&tree, None, &RedactionValues::default(), None, None);
         assert_eq!(found, [], "round {round}");
         tree.take();
         let kept = |blob| (round % 2 == 0).then(|| checker.header(blob)).flatten();

@@ -717,37 +717,30 @@ pub(super) fn is_below(path: &str, folder: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// The commit the checkout's `HEAD` points to; `None` before its first commit (V2.5 D2 MB1).
-fn head_with(git: &Git, top: &Path) -> Result<Option<String>, GitFail> {
-    let args = [
-        "rev-parse",
-        "--verify",
-        "-q",
-        "--end-of-options",
-        "HEAD^{commit}",
-    ];
-    let head = unless_stopped(git.read(At::Checkout(top), &args))?;
-    let id = head.filter(|head| head.ok).map(|head| head.text());
-    Ok(id.filter(|id| Oid::parse(id).is_some()))
-}
-
-/// The checkout's branch and `HEAD` commit as one pair; no commit when they keep moving (V2.5 D2 MB1).
+/// The checkout's branch and `HEAD` commit, read by one git call (V2.5 D2 MB1); a second one only before the first commit, or when a tag or branch is called `HEAD`.
 /// # Errors
 /// Only a checkout that isn't all local any more.
 pub(crate) fn place_with(
     git: &Git,
     top: &Path,
 ) -> Result<(Option<String>, Option<String>), GitFail> {
-    let mut head = head_with(git, top)?;
-    for _ in 0..2 {
-        let branch = named_branch(git, top)?;
-        let again = head_with(git, top)?;
-        if again == head {
-            return Ok((branch, head));
-        }
-        head = again;
-    }
-    Ok((named_branch(git, top)?, None))
+    let args = [
+        "rev-parse",
+        "--revs-only",
+        "HEAD^{commit}",
+        "--abbrev-ref=loose",
+        "HEAD",
+    ];
+    let read = unless_stopped(git.read(At::Checkout(top), &args))?;
+    let text = read.filter(|read| read.ok).map(|read| read.text());
+    let mut lines = text.as_deref().unwrap_or_default().lines();
+    let head = lines.next().filter(|id| Oid::parse(id).is_some());
+    let branch = match lines.next() {
+        Some("HEAD") => None,
+        Some(name) => Some(name.to_owned()),
+        None => named_branch(git, top)?,
+    };
+    Ok((branch, head.map(str::to_owned)))
 }
 
 /// The checkout's current branch; `None` when detached (G6).

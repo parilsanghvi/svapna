@@ -120,12 +120,13 @@ pub fn evidence(project: &str, snippet: &str) -> Evidence {
         source: Source::UserTyped,
         project: project_id(project),
         snippet: snippet.to_owned(),
+        question: None,
     }
 }
 
 pub fn dream() -> Author {
     Author::Dream {
-        model: "model-a".to_owned(),
+        model: Some("model-a".to_owned()),
         dream_logic: "1".to_owned(),
     }
 }

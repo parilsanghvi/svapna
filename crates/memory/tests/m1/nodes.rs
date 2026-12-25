@@ -4,8 +4,8 @@ use std::fmt::Write as _;
 use std::time::{Duration, SystemTime};
 
 use svapna_memory::{
-    Author, CodeRef, Date, DeleteReason, Evidence, Hash, Kind, Link, MemoryError, MemoryPath,
-    NodeFile, NodeId, PathKind, Rel, Scope, ScopeKind, Source, Timestamp, Tombstone,
+    Author, CodeRef, Date, DeleteReason, Evidence, Format, Hash, Kind, Link, MemoryError,
+    MemoryPath, NodeFile, NodeId, PathKind, Rel, Scope, ScopeKind, Source, Timestamp, Tombstone,
 };
 use svapna_store::ProjectId;
 
@@ -77,8 +77,10 @@ pub fn n_full() -> NodeFile {
         source,
         project: ProjectId::parse(project).expect("project id"),
         snippet: snippet.to_owned(),
+        question: None,
     };
     NodeFile {
+        format: Format::One,
         id: id("k3m9q2xa"),
         title: "NODE-TEXT-1 \"Full\" back\\slash\ttab".to_owned(),
         kind: Kind::ProjectConvention,
@@ -112,6 +114,8 @@ pub fn n_full() -> NodeFile {
         pinned: true,
         protected: true,
         immune: false,
+        stated: false,
+        holds: None,
         author: Author::User,
         created: stamp("2026-12-17T08:00:00Z"),
         updated: stamp("2026-12-18T10:00:00Z"),
@@ -132,6 +136,7 @@ pub fn n_full() -> NodeFile {
 
 pub fn n_min() -> NodeFile {
     NodeFile {
+        format: Format::One,
         id: id("p8d2r7wc"),
         title: "NODE-TEXT-10".to_owned(),
         kind: Kind::UserPreference,
@@ -143,6 +148,8 @@ pub fn n_min() -> NodeFile {
         pinned: false,
         protected: false,
         immune: false,
+        stated: false,
+        holds: None,
         author: Author::User,
         created: stamp("2026-12-18T10:00:00Z"),
         updated: stamp("2026-12-18T10:00:00Z"),
@@ -160,7 +167,7 @@ pub fn n_dream() -> NodeFile {
         summary: "NODE-TEXT-14".to_owned(),
         open_when: "NODE-TEXT-15".to_owned(),
         author: Author::Dream {
-            model: "model-a".to_owned(),
+            model: Some("model-a".to_owned()),
             dream_logic: "1".to_owned(),
         },
         evidence: vec![Evidence {
@@ -169,6 +176,7 @@ pub fn n_dream() -> NodeFile {
             source: Source::Repo,
             project: ProjectId::parse(PA).expect("project id"),
             snippet: "NODE-TEXT-16".to_owned(),
+            question: None,
         }],
         body: "NODE-TEXT-17\n".to_owned(),
         ..n_min()
@@ -181,6 +189,7 @@ pub fn ts_1() -> Tombstone {
     Tombstone {
         id: id("t5v6w7y8"),
         title: "NODE-TEXT-19 \"gone\"\tnow".to_owned(),
+        told: None,
         digest: sha256(&[summary.as_bytes(), b"\n", body.as_bytes()].concat()),
         evidence: vec![hash(H1), hash(H2)],
         deleted: stamp("2026-12-18T10:00:00Z"),
