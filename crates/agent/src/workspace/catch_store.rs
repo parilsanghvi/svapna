@@ -6,7 +6,7 @@ use std::path::Path;
 
 use super::catch_look::{End, Put, go_on};
 use super::commit::{InClone, io_error};
-use super::fsops::TempFile;
+use super::fsops::{TempFile, first_link, remove_entry, retry, under};
 use super::git::Call;
 use super::keep::{self, Source};
 
@@ -106,7 +106,8 @@ impl Taken {
         let list = TempFile::new(&op.env.tmp(), b"").map_err(|e| failed(&e))?;
         let mut marks = std::ffi::OsString::from("--export-marks=");
         marks.push(list.path());
-        op.must(
+        clear_leftovers(&op.root);
+        let stored = op.must(
             op.at(),
             Call::new([
                 "fast-import".into(),
@@ -116,7 +117,11 @@ impl Taken {
             ])
             .stdin(self.stream.path()),
             "the folder's files could not be stored in the copy",
-        )?;
+        );
+        if stored.is_err() {
+            clear_leftovers(&op.root);
+        }
+        stored?;
         let text = fs::read_to_string(list.path()).map_err(|e| failed(&e))?;
         let mut ids = vec![String::new(); self.blobs];
         for line in text.lines() {
@@ -129,6 +134,32 @@ impl Taken {
             }
         }
         Ok(ids)
+    }
+}
+
+/// Removes what a cut-off or failed import leaves in the copy: half a pack, or git's own crash report (R2).
+fn clear_leftovers(root: &Path) {
+    for (dir, starts) in [
+        (".git/objects/pack", &["tmp_pack_", "tmp_idx_"][..]),
+        (".git", &["fast_import_crash_"][..]),
+    ] {
+        if !matches!(first_link(root, dir), Ok(None)) {
+            continue;
+        }
+        let folder = under(root, dir);
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if !starts.iter().any(|s| name.starts_with(s)) {
+                continue;
+            }
+            if let Err(e) = retry(true, || remove_entry(&entry.path())) {
+                tracing::warn!(error = %e, %name, "a leftover of a cut-off import stays in the copy");
+            }
+        }
     }
 }
 
