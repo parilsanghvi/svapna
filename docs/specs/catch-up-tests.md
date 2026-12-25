@@ -331,6 +331,7 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 | f | tracked and matching an ignore rule | stays, and an edit is taken in |
 | g | untracked, not ignored | stays, and an edit is taken in |
 | h | in a folder svapna isn't allowed to list | stays: SKIP(`locked`) with the folder **(Q14)** |
+| i | in such a folder, changed by a pull, and svapna may not even look at the file | stays: SKIP(`locked`) |
 
 - Expected: "gone" is in `deleted`; NOLEAK(MARK, all) in b, c and e; CO's file is untouched and never opened (locked against reading, and still no `locked`; the spy shows no hash of it).
 

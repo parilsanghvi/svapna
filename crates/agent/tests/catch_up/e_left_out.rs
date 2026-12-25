@@ -332,7 +332,7 @@ fn t27_f_g_still_there() {
     w.taken(&w.catch(), Some(&base), &want);
 }
 
-/// A folder nobody may list, until dropped.
+/// A file or folder with rights denied to everyone, until dropped.
 struct Unlisted(std::path::PathBuf);
 
 impl Unlisted {
@@ -352,6 +352,20 @@ impl Drop for Unlisted {
     }
 }
 
+/// SKIP(`locked`) for a path under `sub` while `denied` holds, then TAKEN with `want`.
+#[track_caller]
+fn stays(w: &W, tip: &str, denied: Vec<Unlisted>, want: &Want<'_>) {
+    let copy = w.copy();
+    let up = w.catch_moving();
+    drop(denied);
+    let paths = json!(up.events[0])["paths"].clone();
+    let path = paths[0].as_str().expect("a path").to_owned();
+    assert!(path == "sub" || path == "sub/d.txt", "{paths}");
+    w.is_skip(&up, "locked", None, &[&path]);
+    assert_eq!(w.copy(), copy);
+    w.taken(&w.catch(), Some(tip), want);
+}
+
 /// T-CU-27 h: a file in a folder svapna may not list doesn't count as gone (Q14).
 #[test]
 fn t27_h_a_folder_that_cannot_be_listed() {
@@ -359,21 +373,33 @@ fn t27_h_a_folder_that_cannot_be_listed() {
     w.user(&["rm", "-q", "--cached", "sub/d.txt"]);
     w.user(&["commit", "-q", "-m", "u"]);
     put(&w.lab.repo, "src/a.txt", "u\n");
-    let copy = w.copy();
     let folder = Unlisted(w.co("sub"));
     folder.icacls(&["/deny", "*S-1-1-0:(RD)"]);
-    let up = w.catch_moving();
-    drop(folder);
-    let paths = json!(up.events[0])["paths"].clone();
-    let path = paths[0].as_str().expect("a path").to_owned();
-    assert!(path == "sub" || path == "sub/d.txt", "{paths}");
-    w.is_skip(&up, "locked", None, &[&path]);
-    assert_eq!(w.copy(), copy);
     let want = Want {
         changed: A,
         ..Want::default()
     };
-    w.taken(&w.catch(), Some(&tip), &want);
+    stays(&w, &tip, vec![folder], &want);
+}
+
+/// T-CU-27 i: nor does one svapna may not even look at.
+#[test]
+fn t27_i_a_file_that_cannot_be_looked_at() {
+    let (w, tip) = done1("cu27i");
+    put(&w.lab.repo, "sub/d.txt", "pulled\n");
+    w.user(&["commit", "-q", "-am", "pulled"]);
+    let (file, folder) = (Unlisted(w.co("sub/d.txt")), Unlisted(w.co("sub")));
+    file.icacls(&["/deny", "*S-1-1-0:(RA)"]);
+    folder.icacls(&["/deny", "*S-1-1-0:(RD)"]);
+    assert!(
+        std::fs::symlink_metadata(w.co("sub/d.txt")).is_err(),
+        "the control"
+    );
+    let want = Want {
+        changed: &["sub/d.txt"],
+        ..Want::default()
+    };
+    stays(&w, &tip, vec![file, folder], &want);
 }
 
 /// A chat whose setup copied `.env` and `tools/cache/`, with their files in the copy.
