@@ -38,6 +38,7 @@ mod store;
 mod harness;
 
 mod d1;
+mod d9;
 mod deny;
 mod evidence;
 mod fuzz;

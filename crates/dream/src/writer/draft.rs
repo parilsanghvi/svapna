@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::sync::Arc;
 
 use svapna_memory::{
-    Change, Kind, Lengths, Link, MemoryError, MemoryPath, NodeFile, NodeId, PathKind, Record, Rel,
-    Scope, Timestamp, Tombstone, TreeView, limits, title_key,
+    Change, Conflicts, Kind, Lengths, Link, MemoryError, MemoryPath, NodeFile, NodeId, PathKind,
+    Record, Rel, Scope, Timestamp, Tombstone, TreeView, limits, title_key,
 };
 
 /// A file and the sizes its text gives, which its links don't change.
@@ -251,36 +251,41 @@ impl Draft {
                 };
         }
         known.node.targets(Rel::Conflicts).count() <= limits::CONFLICT_LINKS
-            && known.len.open(entries, self.conflict_lines(scope, known))
-                <= limits::OPEN_OUTPUT_BYTES
+            && known.len.open(entries, self.conflicts(scope, known)) <= limits::OPEN_OUTPUT_BYTES
     }
 
     fn entry(&self, scope: &Scope, id: &NodeId) -> Option<usize> {
         self.target(scope, id).map(|known| known.len.entry)
     }
 
-    /// The bytes of the `conflicts` lines of a file where it shows the most of them (M2 OUT4, SZ5).
-    fn conflict_lines(&self, scope: &Scope, known: &Known) -> usize {
+    /// The list of conflicts of a file where it is longest (M2 OUT4, SZ5).
+    fn conflicts(&self, scope: &Scope, known: &Known) -> Conflicts {
         let id = &known.node.id;
-        let namers = |from: &Scope| -> BTreeMap<NodeId, usize> {
+        let entry = |other: &Known| Conflicts::between(&known.node, &other.node, other.len.entry);
+        let all = |lines: BTreeMap<NodeId, Conflicts>| {
+            lines
+                .into_values()
+                .fold(Conflicts::default(), Conflicts::and)
+        };
+        let namers = |from: &Scope| -> BTreeMap<NodeId, Conflicts> {
             let live = self.folders.get(from).map(|folder| &folder.live);
             let live = live.into_iter().flatten();
             let named = live.filter(|(_, k)| k.node.targets(Rel::Conflicts).any(|to| to == id));
-            named.map(|(id, k)| (id.clone(), k.len.entry)).collect()
+            named.map(|(id, k)| (id.clone(), entry(k))).collect()
         };
         let mut shown = namers(scope);
         for to in known.node.targets(Rel::Conflicts) {
-            if let Some(entry) = self.entry(scope, to) {
-                shown.insert(to.clone(), entry);
+            if let Some(other) = self.target(scope, to) {
+                shown.insert(to.clone(), entry(other));
             }
         }
-        let alone: usize = shown.values().sum();
+        let alone = all(shown);
         if *scope != Scope::User {
             return alone;
         }
         let projects = self.folders.keys().filter(|scope| **scope != Scope::User);
-        let more = projects.map(|project| namers(project).values().sum::<usize>());
-        alone + more.max().unwrap_or(0)
+        let views = projects.map(|project| alone.and(all(namers(project))));
+        views.max_by_key(|list| list.len()).unwrap_or(alone)
     }
 
     fn same(&self, base: &Self, (scope, kind, id): &Place) -> bool {

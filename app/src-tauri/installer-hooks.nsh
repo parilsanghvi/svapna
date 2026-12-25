@@ -120,8 +120,17 @@
   !insertmacro SVAPNA_RESTORE_DESKTOP_SHORTCUT
 !macroend
 
+; Removes the entry that starts this install at login (V2.5 D6 L5); another install's stays.
+!macro SVAPNA_REMOVE_LOGIN_ENTRY
+  ReadRegStr $R7 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "svapna"
+  ${If} $R7 == '"$INSTDIR\svapna-daemon.exe"'
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "svapna"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
+    !insertmacro SVAPNA_REMOVE_LOGIN_ENTRY
     MessageBox MB_ICONINFORMATION "svapna is uninstalled. Your data folder ($PROFILE\.svapna) and your key in Windows Credential Manager were kept. Delete them yourself if you no longer want them." /SD IDOK
   ${EndIf}
 !macroend

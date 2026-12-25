@@ -7,13 +7,20 @@ use svapna_store::ProjectId;
 
 use crate::check::{Record, TreeView};
 use crate::error::MemoryError;
+use crate::header::Format;
 use crate::ids::NodeId;
 use crate::layout::{MemoryPath, PathKind, Scope};
-use crate::node::{NodeFile, Rel};
+use crate::node::{Kind, NodeFile, Rel};
 use crate::text::{TextKind, escape, escape_line};
 
 const OPEN_NEXT: &str = "Open next:";
 const CONFLICTS: &str = "May conflict with:";
+/// The heading when a memory of the user and one of the project conflict (V2.5 D3 WK3).
+const MORE_SPECIFIC: &str =
+    "May conflict with (for this project, the project memory is the more specific one):";
+/// What the agent reads in every `behavior` memory (V2.5 D3 WK2).
+const HABIT: &str =
+    "This is a habit svapna noticed. Suggest it when it fits; don't act on it by yourself.\n";
 /// How much of a code ref's commit is shown.
 const SHOWN_COMMIT: usize = 12;
 
@@ -42,14 +49,66 @@ impl Lengths {
     pub fn of(node: &NodeFile) -> Self {
         Self {
             entry: render_entry(node).len(),
-            bare: open_text(node, "", "").len(),
+            bare: open_text(node, "", CONFLICTS, "").len(),
         }
     }
 
-    /// The length of [`render_open`] with entry lines of these sizes in its two lists.
+    /// The length of [`render_open`] with entry lines of this size after `Open next:`, and these conflicts.
     #[must_use]
-    pub fn open(self, opens: usize, conflicts: usize) -> usize {
-        self.bare + section_len(OPEN_NEXT, opens) + section_len(CONFLICTS, conflicts)
+    pub fn open(self, opens: usize, conflicts: Conflicts) -> usize {
+        self.bare + section_len(OPEN_NEXT, opens) + conflicts.len()
+    }
+}
+
+/// The size of a list of conflicts, and which heading it has.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Conflicts {
+    lines: usize,
+    more_specific: bool,
+}
+
+impl Conflicts {
+    /// The entry line of `other` in the list of `node`.
+    #[must_use]
+    pub fn between(node: &NodeFile, other: &NodeFile, entry: usize) -> Self {
+        Self {
+            lines: entry,
+            more_specific: is_across(node, other),
+        }
+    }
+
+    /// Both in one list.
+    #[must_use]
+    pub fn and(self, more: Self) -> Self {
+        Self {
+            lines: self.lines + more.lines,
+            more_specific: self.more_specific || more.more_specific,
+        }
+    }
+
+    /// How many bytes the list adds, its heading included.
+    #[must_use]
+    pub fn len(self) -> usize {
+        section_len(conflicts_heading(self.more_specific), self.lines)
+    }
+
+    /// Whether there is no list at all.
+    #[must_use]
+    pub fn is_empty(self) -> bool {
+        self.lines == 0
+    }
+}
+
+/// Whether two memories in conflict are the user's and a project's, and a dream's format is in one of them (V2.5 D3 WK3).
+fn is_across(one: &NodeFile, other: &NodeFile) -> bool {
+    one.scope != other.scope && [one, other].iter().any(|node| node.format == Format::Two)
+}
+
+fn conflicts_heading(more_specific: bool) -> &'static str {
+    if more_specific {
+        MORE_SPECIFIC
+    } else {
+        CONFLICTS
     }
 }
 
@@ -86,12 +145,16 @@ impl Layer {
         self.nodes.get(id)
     }
 
-    /// Each node some node here names with `conflicts`, and the size of those nodes' entry lines.
-    pub(crate) fn named(&self) -> impl Iterator<Item = (&NodeId, usize)> {
-        self.named_by.iter().map(|(id, namers)| {
-            let lines = namers.iter().filter_map(|namer| self.get(namer));
-            (id, lines.map(|header| header.lengths.entry).sum())
-        })
+    /// Every node some node here names with `conflicts`.
+    pub(crate) fn named(&self) -> impl Iterator<Item = &NodeId> {
+        self.named_by.keys()
+    }
+
+    /// The nodes here that name `node`, as its open output lists them.
+    pub(crate) fn namers(&self, node: &NodeFile) -> Conflicts {
+        let namers = self.named_by.get(&node.id).into_iter().flatten();
+        let namers = namers.filter_map(|namer| self.get(namer));
+        listed(node, namers.map(|header| &**header))
     }
 }
 
@@ -166,10 +229,15 @@ impl MemoryView {
     pub(crate) fn open_len(&self, header: &Header) -> OpenLen {
         let opens = self.opens(&header.node).map(|h| h.lengths.entry).sum();
         OpenLen {
-            rest: header.lengths.open(opens, 0),
-            conflicts: self.conflicts(&header.node).map(|h| h.lengths.entry).sum(),
+            rest: header.lengths.open(opens, Conflicts::default()),
+            conflicts: listed(&header.node, self.conflicts(&header.node)),
         }
     }
+}
+
+fn listed<'a>(node: &NodeFile, headers: impl Iterator<Item = &'a Header>) -> Conflicts {
+    let lines = headers.map(|h| Conflicts::between(node, &h.node, h.lengths.entry));
+    lines.fold(Conflicts::default(), Conflicts::and)
 }
 
 fn read_layer(tree: &dyn TreeView, scope: &Scope) -> Result<Layer, MemoryError> {
@@ -187,12 +255,12 @@ fn read_layer(tree: &dyn TreeView, scope: &Scope) -> Result<Layer, MemoryError> 
 #[derive(Clone, Copy)]
 pub(crate) struct OpenLen {
     rest: usize,
-    conflicts: usize,
+    conflicts: Conflicts,
 }
 
 impl OpenLen {
-    pub(crate) fn with_more_conflicts(self, more: usize) -> usize {
-        self.rest + section_len(CONFLICTS, self.conflicts + more)
+    pub(crate) fn with_more_conflicts(self, more: Conflicts) -> usize {
+        self.rest + self.conflicts.and(more).len()
     }
 }
 
@@ -224,14 +292,16 @@ fn entries<'a>(headers: impl Iterator<Item = &'a Header>) -> String {
 /// What `memory_open` gives for a node, with no LF at its end (M3 MO3).
 #[must_use]
 pub fn render_open(view: &MemoryView, node: &NodeFile) -> String {
+    let more_specific = view.conflicts(node).any(|h| is_across(node, &h.node));
     open_text(
         node,
         &entries(view.opens(node)),
+        conflicts_heading(more_specific),
         &entries(view.conflicts(node)),
     )
 }
 
-fn open_text(node: &NodeFile, opens: &str, conflicts: &str) -> String {
+fn open_text(node: &NodeFile, opens: &str, heading: &str, conflicts: &str) -> String {
     let mut out = format!(
         "<memory-node id=\"{}\" kind=\"{}\" scope=\"{}\">\nTitle: {}\nSummary: {}\n",
         node.id,
@@ -242,7 +312,10 @@ fn open_text(node: &NodeFile, opens: &str, conflicts: &str) -> String {
     );
     section(&mut out, "Code references:", &code_refs(node));
     section(&mut out, OPEN_NEXT, opens);
-    section(&mut out, CONFLICTS, conflicts);
+    section(&mut out, heading, conflicts);
+    if node.kind == Kind::Behavior {
+        out.push_str(HABIT);
+    }
     let body = node.body.strip_suffix('\n').unwrap_or(&node.body);
     if !body.is_empty() {
         section(&mut out, "Body:", &escape(body, TextKind::Body));

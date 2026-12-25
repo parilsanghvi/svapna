@@ -9,8 +9,10 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use svapna_memory::NodeId;
 use svapna_store::layout::{
     dream_candidates_dir, dream_pending_dir, dream_run_dir, dream_runs_dir, dreams_dir,
+    projects_dir,
 };
 use svapna_store::{
     JsonlLine, Op, RunId, StoreError, Streamed, Tail, append_lines, is_temp_name, read_lines,
@@ -107,6 +109,8 @@ pub struct Seams {
     pub after_step: Option<AfterStep>,
     /// In place of drawing a run id.
     pub run_id: Option<DrawRunId>,
+    /// In place of drawing a waiting item's id.
+    pub item_id: Option<DrawItemId>,
 }
 
 /// Called before each file operation, once for each try (test-only).
@@ -120,6 +124,10 @@ pub type AfterStep = std::sync::Arc<dyn Fn(&Step) + Send + Sync>;
 /// Gives a run its id (test-only).
 #[cfg(feature = "test-support")]
 pub type DrawRunId = std::sync::Arc<dyn Fn(SystemTime) -> io::Result<RunId> + Send + Sync>;
+
+/// Gives a waiting item its id (test-only).
+#[cfg(feature = "test-support")]
+pub type DrawItemId = std::sync::Arc<dyn Fn() -> NodeId + Send + Sync>;
 
 /// Runs one file operation, unless a test stands in its way.
 macro_rules! act {
@@ -184,11 +192,24 @@ impl Disk {
         }
         RunId::generate(now)
     }
+
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(clippy::unused_self, reason = "only a test build draws its own")
+    )]
+    pub(crate) fn new_item_id(&self, in_use: impl Fn(&NodeId) -> bool) -> io::Result<NodeId> {
+        #[cfg(feature = "test-support")]
+        if let Some(draw) = &self.seams.item_id {
+            return Ok(draw());
+        }
+        NodeId::random(in_use)
+    }
 }
 
-/// One of F1's folders.
+/// One of F1's folders, or the one with the projects' preferences boxes (D9 M2).
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Dir {
+    Projects,
     Dreams,
     Runs,
     Run(RunId),
@@ -198,6 +219,7 @@ pub(crate) enum Dir {
 impl Dir {
     pub(crate) fn path(&self, home: &Path) -> PathBuf {
         match self {
+            Self::Projects => projects_dir(home),
             Self::Dreams => dreams_dir(home),
             Self::Runs => dream_runs_dir(home),
             Self::Run(run) => dream_run_dir(home, run),
@@ -208,7 +230,7 @@ impl Dir {
 
     fn parent(&self) -> Option<Self> {
         match self {
-            Self::Dreams => None,
+            Self::Projects | Self::Dreams => None,
             Self::Runs | Self::Items(_) => Some(Self::Dreams),
             Self::Run(_) => Some(Self::Runs),
         }

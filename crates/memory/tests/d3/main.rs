@@ -36,4 +36,5 @@ mod heading;
 mod kept;
 mod limits;
 mod random;
+mod wake;
 mod writes;

@@ -18,7 +18,9 @@ use crate::git::run::Cancel;
 use crate::git::{self, GIT_TIMEOUT, Git, Probe, Until};
 use crate::ids::{ProjectId, new_uuid_v7};
 use crate::jsonl::SCHEMA_VERSION;
-use crate::layout::{CONFIG_STATE_SUFFIX, FOLDERS_FILE, folders_path, project_path, projects_dir};
+use crate::layout::{
+    CONFIG_STATE_SUFFIX, FOLDERS_FILE, PREFERENCES_SUFFIX, folders_path, project_path, projects_dir,
+};
 use crate::store::Store;
 
 /// A project file, `projects\<projectId>.json` (D, P4).
@@ -113,14 +115,12 @@ impl Store {
             let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".json")) else {
                 continue;
             };
-            let is_config_state = name
-                .to_str()
-                .and_then(|n| n.strip_suffix(CONFIG_STATE_SUFFIX))
-                .is_some_and(|id| ProjectId::parse(id).is_ok());
-            if name == FOLDERS_FILE
-                || is_config_state
-                || !entry.file_type().is_ok_and(|t| t.is_file())
-            {
+            let is_beside = [CONFIG_STATE_SUFFIX, PREFERENCES_SUFFIX].iter().any(|end| {
+                name.to_str()
+                    .and_then(|n| n.strip_suffix(end))
+                    .is_some_and(|id| ProjectId::parse(id).is_ok())
+            });
+            if name == FOLDERS_FILE || is_beside || !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
             match ProjectId::parse(stem) {

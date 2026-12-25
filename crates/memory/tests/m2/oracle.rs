@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use svapna_memory::{MemoryPath, NodeFile, PathKind, Rel};
+use svapna_memory::{Format, Kind, MemoryPath, NodeFile, PathKind, Rel};
 
 use crate::build::{Files, scope_of};
 
@@ -198,14 +198,26 @@ pub fn open(tree: &Files, project: Option<&str>, node: &NodeFile) -> String {
         parts.push(format!("commit: {}", &code_ref.commit[..12]));
         lines.push(parts.join(" | "));
     }
-    for (label, ids) in [
-        ("Open next:", own(Rel::Open)),
-        ("May conflict with:", against),
-    ] {
+    // V2.5 D3 WK3: the longer heading for a user's and a project's memory, one of them of format 2.
+    let is_two = |other: &NodeFile| other.format == Format::Two;
+    let mut across = nodes
+        .iter()
+        .filter(|other| against.contains(&other.id.to_string()) && other.scope != node.scope);
+    let heading = if across.any(|other| is_two(other) || is_two(node)) {
+        "May conflict with (for this project, the project memory is the more specific one):"
+    } else {
+        "May conflict with:"
+    };
+    for (label, ids) in [("Open next:", own(Rel::Open)), (heading, against)] {
         let list = entries(tree, project, &ids);
         if !list.is_empty() {
             lines.push(format!("{label}\n{}", list.trim_end_matches('\n')));
         }
+    }
+    if node.kind == Kind::Behavior {
+        let habit =
+            "This is a habit svapna noticed. Suggest it when it fits; don't act on it by yourself.";
+        lines.push(habit.to_owned());
     }
     if !node.body.is_empty() {
         let body = shown(&node.body, true);

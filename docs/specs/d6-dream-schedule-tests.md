@@ -63,6 +63,20 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 
 ---
 
+## Which cases are automated where
+
+PR1 (the budget and the calls paid from it) covers T-D6-29 to 43, 58 and 60 as far as `Budget`, `Caller`, the provider and the meter decide them. A test's name begins with its case number.
+
+| Where | Cases |
+|---|---|
+| `crates/dream/tests/d6` | T-D6-29 to 43, 58 and 60, on the real provider client over TF |
+| `crates/provider/tests/p1_3/dream.rs` | T-D6-29 n and o, 33, 36 (no key), 38 to 41, 58 b: the bodies, time limits and errors |
+| `crates/store/tests/p1_2/usage.rs` | T-D6-41: the tier in the meter file |
+
+Left for PR2, since they need the scheduler, the steps or the daemon: every answer of `/dream now` (T-D6-32, 35, 36, 60); S7's new tries and their clock times, and "the next night" by its timer (T-D6-36, 42, 43, 58); steps 6 to 9 and `applied`; the note input's reasons and counts (T-D6-32, 36, 37 h, 41, 43); the ten idle minutes after a pause (T-D6-39 a); the defaults of T-D6-37 a to g from the settings; the whole-daemon restart of T-D6-31; YES and AWAKE.
+
+---
+
 ## Start-up (ST)
 
 **T-D6-01 Start-up doesn't wait for dreams, and nothing overtakes the repair**
@@ -906,7 +920,7 @@ These need a sign-out, a sleeping PC, a paid call or admin rights. Paril, or Cla
 - **H1** Sign out and in with dreams on: the daemon runs, no window flashes, and the app opens as usual (L1, L4, D6-A10).
 - **H2** Disable svapna in Task Manager's startup list, restart, and switch dreams off and on: it stays disabled (L2).
 - **H3** A plugged-in laptop with a 5-minute sleep setting, left alone from 21:55, with `keep_awake` on: it stays awake, dreams, and sleeps after the run. The same on battery, or with `keep_awake` off: it sleeps after 5 minutes. With it off, the dream comes the next day while svapna is open and the user works (S3, S8, P4, D6-P1, D6-P6).
-- **H4** With `keep_awake` on, close the lid during a run and open it in the morning: the run goes on after 10 idle minutes (P4, S3).
+- **H4** Plugged in, with `keep_awake` on, close the lid while a run is working and open it in the morning. If nobody has used the PC in the last minute, the run goes on at once. If you use it, for instance to sign in, the run pauses and goes on after 10 idle minutes (P1, P2, P4, S3).
 - **H5** `powercfg /requests` and `powercfg /waketimers` from an elevated prompt, during a run, in a pause for a task, and after the end, with `keep_awake` on; and during a run with it off, where svapna is never listed (P4, MN3, D6-A10).
 - **H6** Done on 23 Dec 2026 (D6-P5). The result is in the spec under "Checked live": the field, the two places that name the tier, and the 400 for a wrong word. The fixtures of T-D6-38, 40 and 41 are made from it. Two things weren't seen, so the first real ones are compared with T-D6-39 and 40: what a key without flex gets, and a refusal under load.
 

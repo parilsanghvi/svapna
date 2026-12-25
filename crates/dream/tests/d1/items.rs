@@ -257,3 +257,26 @@ fn t31_a_file_changed_from_outside_is_read_again() {
         "{got:?}"
     );
 }
+
+#[test]
+fn t31_a_pending_file_changed_from_outside_is_not() {
+    let home = Home::bare_seeded("pending-outside");
+    let w = home.open_no_git();
+    w.read().expect("read");
+    for outside in ["{\"v\":1}".to_owned(), items_text(&[W1, W3])] {
+        home.write("pending/PA.json", outside);
+        let id = if home.text("pending/PA.json").len() > 20 {
+            "w0000008"
+        } else {
+            "w0000007"
+        };
+        w.change(By::User, |_| vec![waiting(pa(), id)])
+            .expect("change");
+    }
+    let own = items_text(&[W1, "w0000007", "w0000008"]);
+    assert_eq!(
+        home.text("pending/PA.json"),
+        own,
+        "svapna's own list (D9 C4)"
+    );
+}

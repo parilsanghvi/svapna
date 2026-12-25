@@ -57,7 +57,14 @@ fn t68_dependencies() {
         .filter(|name| ours(name))
         .map(String::as_str)
         .collect();
-    let want = [US, "svapna-memory", "svapna-store", "svapna-winsys"];
+    let want = [
+        US,
+        "svapna-memory",
+        "svapna-protocol",
+        "svapna-provider",
+        "svapna-store",
+        "svapna-winsys",
+    ];
     assert_eq!(direct, BTreeSet::from(want));
     let (mut seen, mut next) = (BTreeSet::new(), vec![US.to_owned()]);
     while let Some(name) = next.pop() {
@@ -65,13 +72,7 @@ fn t68_dependencies() {
             next.extend(all[&name].clone());
         }
     }
-    for never in [
-        "svapna-agent",
-        "svapna-provider",
-        "svapna-judge",
-        "reqwest",
-        "hyper",
-    ] {
+    for never in ["svapna-agent", "svapna-judge"] {
         assert!(!seen.contains(never), "{never}: {seen:?}");
     }
     // Its tests turn its own `test-support` on, so the lock file has it under itself.
@@ -79,7 +80,7 @@ fn t68_dependencies() {
         .iter()
         .filter(|(name, needs)| *name != US && needs.iter().any(|need| need == US));
     let users: Vec<&String> = users.map(|(name, _)| name).collect();
-    assert!(users.is_empty(), "no shipped crate needs it yet: {users:?}");
+    assert_eq!(users, ["svapna-daemon"], "who needs it");
     let members = read(&root().join("Cargo.toml"));
     assert!(
         members.contains("\"crates/dream\""),
@@ -99,6 +100,7 @@ fn t68_callers() {
     let dream = root().join("crates").join("dream");
     let memory = root().join("crates").join("memory");
     let layout = root().join("crates/store/src/layout.rs");
+    let config = root().join("crates/store/src/config.rs");
     let paths = [
         "dreams_dir",
         "dream_runs_dir",
@@ -114,7 +116,12 @@ fn t68_callers() {
             continue;
         }
         seen += 1;
-        let (text, name) = (read(&file), file.display());
+        let (mut text, name) = (read(&file), file.display());
+        if file == config {
+            // The keys of `[dreams]` in config.toml, no folder.
+            text = text.replacen("table(root, \"dreams\", ", "", 1);
+            text = text.replace("(\"dreams\", ", "");
+        }
         if file != layout {
             for path in paths
                 .iter()

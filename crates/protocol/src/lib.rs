@@ -3,10 +3,12 @@
 mod auto;
 mod catch_up;
 mod chat;
+mod dream;
 mod envelope;
 mod error;
 mod gate;
 mod memory;
+mod pending;
 mod permission;
 mod project;
 mod project_config;
@@ -38,6 +40,10 @@ pub use chat::{
     StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
     TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
     TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
+};
+pub use dream::{
+    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
+    DreamStep, DreamWhy, WindowOpenParams, WindowOpenResult,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -79,6 +85,12 @@ pub use memory::{
     MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
     MemoryWrittenMany, MemoryWrittenOne,
 };
+pub use pending::{
+    PendingAddParams, PendingAddResult, PendingAdded, PendingChangedParams, PendingDropParams,
+    PendingDropResult, PendingHiddenWhy, PendingItem, PendingListParams, PendingListResult,
+    PendingState, PreferencesSkipped, ProjectPreferencesParams, ProjectPreferencesResult,
+    ProjectSetPreferencesParams, ProjectSetPreferencesResult,
+};
 pub use permission::{
     ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
     PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
@@ -117,8 +129,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 17 since a chat takes in what changed in its folder.
-pub const PROTOCOL_VERSION: u32 = 17;
+/// The protocol version, raised on any incompatible wire change: 18 since a chat can hold a `remembered` event and a window says that it is open.
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -287,6 +299,24 @@ pub mod method {
     pub const MEMORY_CHAT_NOTICES: &str = "memory.chatNotices";
     /// Notification: memory's status (M4 ST2).
     pub const MEMORY_STATUS: &str = "memory.status";
+    /// Puts what the user said after `/remember` on the project's waiting list (D9 M1).
+    pub const PENDING_ADD: &str = "pending.add";
+    /// A project's waiting list (D9 M3).
+    pub const PENDING_LIST: &str = "pending.list";
+    /// Takes an item off its list (D9 M4).
+    pub const PENDING_DROP: &str = "pending.drop";
+    /// The notification that a project's waiting list changed (D9 I).
+    pub const PENDING_CHANGED: &str = "pending.changed";
+    /// Saves a project's preferences box (D9 M2).
+    pub const PROJECT_SET_PREFERENCES: &str = "project.setPreferences";
+    /// Reads a project's preferences box (D9 M2).
+    pub const PROJECT_PREFERENCES: &str = "project.preferences";
+    /// Starts a dream, or carries on the one that waits (D6 N1).
+    pub const DREAM_NOW: &str = "dream.now";
+    /// What a dream does now; also the notification that this changed (D6 N5).
+    pub const DREAM_STATUS: &str = "dream.status";
+    /// Says that a window of svapna is there (D6 S8).
+    pub const WINDOW_OPEN: &str = "window.open";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

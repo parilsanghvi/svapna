@@ -157,21 +157,12 @@ fn t67_errors() {
         (InvalidParamsReason::UnknownProject, "unknownProject"),
     ] {
         assert_eq!(wire(&reason), name);
-        let data = InvalidParamsData {
-            reason,
-            ask_id: None,
-            last_seq: None,
-            message: None,
-            field: None,
-        };
+        let data = InvalidParamsData::of(reason);
         assert_eq!(wire(&data), json!({ "reason": name }));
     }
     let data = InvalidParamsData {
-        reason: InvalidParamsReason::InvalidConfig,
-        ask_id: None,
-        last_seq: None,
-        message: None,
         field: Some("test[0].name".to_owned()),
+        ..InvalidParamsData::of(InvalidParamsReason::InvalidConfig)
     };
     assert_eq!(
         wire(&data),

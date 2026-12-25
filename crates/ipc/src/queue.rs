@@ -36,13 +36,14 @@ fn latest_key(n: &Notification) -> Option<String> {
         | method::CHAT_QUEUE_CHANGED
         | method::CHAT_WORKSPACE
         | method::CHAT_AUTO_DEGRADED => Some(format!("{}:{}", n.method, chat_of(n)?)),
-        method::RULES_STATUS | method::AUTO_NOTICE_STATUS | method::PROJECT_CONFIG_STATUS => {
-            Some(format!(
-                "{}:{}",
-                n.method,
-                n.params.as_ref()?.get("projectId")?.as_str()?
-            ))
-        }
+        method::RULES_STATUS
+        | method::AUTO_NOTICE_STATUS
+        | method::PROJECT_CONFIG_STATUS
+        | method::PENDING_CHANGED => Some(format!(
+            "{}:{}",
+            n.method,
+            n.params.as_ref()?.get("projectId")?.as_str()?
+        )),
         _ => None,
     }
 }

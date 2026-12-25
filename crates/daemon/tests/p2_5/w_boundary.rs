@@ -393,6 +393,7 @@ async fn t16_budget_on_what_is_sent() {
         deadline: None,
         thinking_level: None,
         no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     });
     let f = est(&full["contents"]);
     assert!(f > s + 10_000, "S {s}, F {f}");

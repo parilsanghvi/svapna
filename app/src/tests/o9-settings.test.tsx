@@ -178,7 +178,17 @@ describe("Hygiene", () => {
       consts.matchAll(/method::(\w+),/g),
       (m) => m[1],
     );
-    expect(rustNames.sort()).toEqual(names.sort());
+    // V2.5 D6 PV4 and D9: what the relay lets through and no window sends until D10b.
+    const later = [
+      "DREAM_NOW",
+      "DREAM_STATUS",
+      "PENDING_ADD",
+      "PENDING_DROP",
+      "PENDING_LIST",
+      "PROJECT_PREFERENCES",
+      "PROJECT_SET_PREFERENCES",
+    ];
+    expect(rustNames.sort()).toEqual([...names, ...later].sort());
   });
 
   test("T-O9-03 nothing is stored, timed or polled", async () => {

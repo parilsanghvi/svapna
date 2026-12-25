@@ -6,9 +6,9 @@ use svapna_dream::{Change, Earlier, Event, Op, applied};
 use svapna_memory::DeleteReason;
 
 use crate::build::*;
-use crate::golden::night_d;
 use crate::lab::*;
 use crate::mem::NONE;
+use crate::night_d::night_d;
 
 /// Something the user does to the files.
 type User = fn(&mut Files);

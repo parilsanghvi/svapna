@@ -116,7 +116,7 @@ D1 makes no model call, reads no chat and decides nothing about what is learned.
 - **C7 An apply that fails** part-way (a full disk, a locked file) leaves the run in doubt with its commit made. C5 starts again from its first step at the next call (X4). Every step is safe to repeat.
 - **C8 A handle can be out of date.** Another call may finish or reopen a run in doubt (X4) while the dream still holds its `Run`. So every method of `Run` first looks at the folder again (R3) under the state lock, and returns `unapplied` or `ended` when that is what it finds.
 - **C9 Shown only when done.** Nothing outside D1 sees a run's note before `applied` exists.
-- **C10 Everyone else.** `change(by, f)` is the only other way to change F1's files. Under the state lock it gives `f` the current state, checks the changes `f` returns as C4 step 3 does, and applies them as C5 does, without a run folder. A cut can leave the ledger ahead of the other files. The caller orders its changes so that asking again finishes the job.
+- **C10 Everyone else.** `change(by, f)` is the only other way to change F1's files. Under the state lock it gives `f` the current state, checks the changes `f` returns as C4 step 3 does, and applies them as C5 does, without a run folder. A cut can leave the ledger ahead of the other files. The caller orders its changes so that asking again finishes the job. D9's list is part of this crate and has two more ways in, never exported: one like `change` whose `f` also sees which ledger keys are known, may refuse, and may write D9's own record or file first; and one that only looks. A `pending\` file changed from outside while svapna runs isn't read again: the next change writes svapna's own copy over it (D9 C4). Candidate files are.
 
 ## Recovery (X)
 
@@ -175,7 +175,7 @@ These change M1's spec, so its tests and golden messages change with them (M1 C3
 
 - **Y1** Everything in F1 is under svapna home, so agent reads are denied, and writes always ask and are a hard stop in Auto (P2.1 R5, A1 O3). No policy code changes. Tests in `crates/policy` cover `read_file`, `write_file`, `edit_file` and one shell command on `dreams\ledger.jsonl` and `dreams\pending\user.json`.
 - **Y2** Code that a project check runs could still forge these files. Paril accepted that risk (Q21). F5 stops links, not forged content.
-- **Y3** `svapna-dream` depends on `svapna-memory`, `svapna-store` and `svapna-winsys`, never on `svapna-agent` or a provider. A static test checks it.
+- **Y3** `svapna-dream` depends on `svapna-memory`, `svapna-store`, `svapna-winsys`, from D6 on `svapna-provider` and from D9 on `svapna-protocol` for the spans of a message, never on `svapna-agent` or `svapna-judge`. A static test checks it.
 
 ## Interfaces (I)
 

@@ -35,7 +35,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 These are part of the spec (E4). They stand here and nowhere else; the cases refer to them. `CH1`, `PA` and the like stand for the full ids.
 
 - **Chat event:** `{"type":"remembered","itemId":"w0000001","spans":[{"text":"/remember Use pnpm, not npm.","origin":"typed"}]}`, spans exactly as sent.
-- **Item file GI,** after T-D9-01: `{"v":1,"items":{"w0000001":{"id":"w0000001","chats":["CH1"],"text":"Use pnpm, not npm.","source":[{"chat":"CH1","seq":12,"span":0}],"project":"PA","at":"2026-12-22T22:00:00Z"}}}`. `source` is a list. A box item has `"source":[{"form":"preferences"}]` and `"chats":[]`. `candidate` comes last, when there is one.
+- **Item file GI,** after T-D9-01: `{"v":1,"items":{"w0000001":{"at":"2026-12-22T22:00:00Z","chats":["CH1"],"id":"w0000001","project":"PA","source":[{"chat":"CH1","seq":12,"span":0}],"text":"Use pnpm, not npm."}}}`. The keys of an item are in the order of the alphabet, as in every item file (D1); the order means nothing. `source` is a list. A box item has `"source":[{"form":"preferences"}]` and `"chats":[]`. `candidate` is there only when there is one.
 - **Ledger line GL,** after T-D9-01: `{"v":1,"key":"pendingAdded:w0000001","at":"2026-12-22T22:00:00Z","by":"user","event":{"kind":"pendingAdded","item":"w0000001","project":"PA"}}`. Leaving: `{"kind":"pendingLeft","item":"<id>","project":"<PA>","why":"<word>"}` under the key `pendingLeft:<id>`.
 - **Reason words:** `dropped`, `lineGone`, `sourceGone`, `promoted`, `merged`, `debateRejected`, `userRejected`, `undone`, `notPromoted`, `expired`.
 - **Box file:** `{"v":1,"project":"PA","spans":[...],"lines":[{"text":"...","item":"<id>"}]}`.
@@ -44,9 +44,9 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
   - `project.setPreferences`: `{ added: [id], dropped: [id], skipped: [{ line, why }] }`.
   - Both carry `dreamsOff: true` when M6 says so, and no such field otherwise.
   - `project.preferences`: `{ spans }`.
-  - `pending.list`: `{ items: [{ id, text, at, state, shown }] }`, oldest first.
+  - `pending.list`: `{ items: [{ id, text, at, state, shown, hiddenWhy? }] }`, oldest first.
   - `pending.drop`: `{}`.
-- **A refusal** is -32602 with `data.reason` set to M5's name. `secret` adds `data.name`, `badText` adds `data.codePoint`.
+- **A refusal** is -32602 with `data.reason` set to M5's name. `secret` adds `data.name`, `badText` adds `data.codePoint`, and one about a line of the box adds `data.line`, from 1.
 - **Start record:** `pending: [{ id, text }]`, in the order shown, text not escaped. `pending: []` when nothing is shown.
 - **The slot.** The fixed part is 225 bytes: LF LF `## Not yet confirmed` LF LF (24), the paragraph (199), LF LF (2). Then the item lines, joined by LF, with no line break at the end. G1 in full, between the marks:
 

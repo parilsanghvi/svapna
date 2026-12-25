@@ -31,7 +31,7 @@ use session::{ObjectKind, Worker};
 pub(crate) use alone::{Subject, Under};
 pub use history::{EntryState, History, HistoryEntry, MAX_HISTORY};
 pub(crate) use live::{Named, loose_live};
-pub use runs::Unclear;
+pub use runs::{Line, LineCommit, Unclear};
 
 /// The most entries one read of a tree lists (E5).
 const MAX_ENTRIES: usize = 100_000;

@@ -850,6 +850,13 @@ pub enum ChatEvent {
         /// The folder git would be initialised in.
         folder: String,
     },
+    /// The user asked svapna to remember something; no message, and nothing the agent is shown (V2.5 D9 M1).
+    Remembered {
+        /// The item it is on the project's waiting list as.
+        item_id: String,
+        /// The words exactly as sent, `/remember` included.
+        spans: Vec<UserMessageSpan>,
+    },
     /// The chat's permission mode changed (P2.4 M2).
     ModeChanged {
         /// The new mode.

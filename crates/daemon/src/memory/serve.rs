@@ -140,13 +140,7 @@ impl Refusal {
 }
 
 fn invalid_params(reason: InvalidParamsReason) -> ErrorObject {
-    let data = InvalidParamsData {
-        reason,
-        ask_id: None,
-        last_seq: None,
-        message: None,
-        field: None,
-    };
+    let data = InvalidParamsData::of(reason);
     ErrorObject::with_data(
         ErrorCode::InvalidParams,
         serde_json::to_value(data).unwrap_or(Value::Null),
@@ -228,6 +222,7 @@ impl Call {
 
     /// Runs a call that changes memory, unless it was given up; from here on it runs to its end, and no connection hears of it before the answer is queued (SV2, SV5).
     pub(super) fn change<T>(&self, run: impl FnOnce(&MemoryRepo) -> T) -> Result<T, Refusal> {
+        self.shared.dreams.wait_answered();
         let hold = self.memory.publisher.hold(self.status());
         self.hold.replace(Some(hold));
         self.connected()?;

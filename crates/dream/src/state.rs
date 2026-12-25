@@ -197,12 +197,7 @@ impl LedgerState {
             Event::ScoreSet { node, value, .. } => {
                 self.node(node).score = Some(value.min(MAX_SCORE));
             }
-            Event::Score { node, delta, .. } => {
-                if let Some(score) = self.nodes.get_mut(&node).and_then(|n| n.score.as_mut()) {
-                    let sum = i64::from(*score).saturating_add(delta);
-                    *score = u32::try_from(sum.clamp(0, i64::from(MAX_SCORE))).unwrap_or(MAX_SCORE);
-                }
-            }
+            Event::Score { node, delta, .. } => self.move_score(&node, delta),
             Event::Bench {
                 node,
                 state,
@@ -288,6 +283,14 @@ impl LedgerState {
             Event::Gone { task } => {
                 self.tasks.remove(&task);
             }
+            Event::PendingAdded { .. } | Event::PendingLeft { .. } => {}
+        }
+    }
+
+    fn move_score(&mut self, node: &NodeId, delta: i64) {
+        if let Some(score) = self.nodes.get_mut(node).and_then(|n| n.score.as_mut()) {
+            let sum = i64::from(*score).saturating_add(delta);
+            *score = u32::try_from(sum.clamp(0, i64::from(MAX_SCORE))).unwrap_or(MAX_SCORE);
         }
     }
 

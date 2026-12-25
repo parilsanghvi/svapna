@@ -148,6 +148,7 @@ impl svapna_judge::Meter for StoreMeter {
             role: row.role.as_str().to_owned(),
             owner: row.owner,
             chat_id,
+            tier: None,
         };
         if let Err(e) = self.store.record_model_call(&call) {
             tracing::warn!(error = %e, "a judge meter row could not be written");

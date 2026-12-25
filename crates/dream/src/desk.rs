@@ -357,6 +357,10 @@ impl Desk<'_> {
             else {
                 continue;
             };
+            if *store == ItemStore::Pending {
+                // D9 C4: while svapna runs, its own list is the truth.
+                continue;
+            }
             let place = (*store, scope.clone());
             let now = folders.stamp(&Dir::Items(*store), &file_name(scope))?;
             if now.as_ref() == held.stamps.get(&place) {

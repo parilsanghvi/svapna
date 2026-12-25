@@ -191,6 +191,7 @@ pub fn contents(messages: Vec<Message>) -> Vec<Value> {
         deadline: None,
         thinking_level: None,
         no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     };
     request_body(&request)["contents"]
         .as_array()

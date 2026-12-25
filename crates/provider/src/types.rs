@@ -115,6 +115,51 @@ pub struct CallRequest {
     pub thinking_level: Option<String>,
     /// Asks for text only: `tools` is sent unchanged, and the model may call none (O3 E5).
     pub no_tool_calls: bool,
+    /// What only a dream's calls set (D6 PV1).
+    pub options: CallOptions,
+}
+
+/// A call's price tier (D6 C3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tier {
+    /// The normal price.
+    #[default]
+    Standard,
+    /// Half the price, slower, and refused when the provider is full.
+    Flex,
+}
+
+impl Tier {
+    /// The tier's wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Flex => "flex",
+        }
+    }
+
+    /// The tier the provider names, if svapna knows it.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Standard, Self::Flex]
+            .into_iter()
+            .find(|tier| tier.as_str() == name)
+    }
+}
+
+/// Settings most calls leave alone (D6 PV1); the default changes nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CallOptions {
+    /// The tier asked for; the standard one isn't sent.
+    pub tier: Tier,
+    /// The most tokens the answer may take, thinking included.
+    pub max_output_tokens: Option<u32>,
+    /// How long the first byte may take; `None` keeps G7's limit.
+    pub first_byte: Option<Duration>,
+    /// The input as the caller counted it, so that it isn't counted again.
+    pub counted_input: Option<u64>,
 }
 
 /// How a call's failed attempts are retried (A2 C5).
@@ -161,6 +206,9 @@ pub struct Usage {
     pub model_version: Option<String>,
     /// False whenever Gemini's final chunk never arrived (V7).
     pub complete: bool,
+    /// The tier that served the call (D6 C6); `None` when the answer didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<Tier>,
     /// Each failed attempt, in order (P1.6 F1); for diagnostics only, never the window or the model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failures: Vec<AttemptFailure>,
@@ -180,6 +228,9 @@ pub struct AttemptFailure {
     pub gemini_status: Option<String>,
     /// Gemini's error `message`, when the body had one.
     pub gemini_message: Option<String>,
+    /// The server's delay after a temporary failure, for a caller that does its own waiting (D6 C7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
 }
 
 /// Why an attempt failed when no error response explains it (P1.6 F1).
@@ -349,6 +400,8 @@ pub enum ProviderError {
     MalformedDecision,
     /// The request's deadline passed (A2 C6).
     Timeout,
+    /// The flex tier was asked for and is full (D6 C4).
+    Overloaded,
 }
 
 impl fmt::Display for ProviderError {
@@ -375,6 +428,7 @@ impl fmt::Display for ProviderError {
             Self::ModelNotFound => f.write_str("model not found"),
             Self::MalformedDecision => f.write_str("malformed decision"),
             Self::Timeout => f.write_str("the request timed out"),
+            Self::Overloaded => f.write_str("the flex tier is full"),
         }
     }
 }

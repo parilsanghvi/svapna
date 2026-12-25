@@ -3933,6 +3933,7 @@ dependencies = [
  "subtle",
  "svapna-agent",
  "svapna-daemon",
+ "svapna-dream",
  "svapna-ipc",
  "svapna-judge",
  "svapna-memory",
@@ -3955,8 +3956,11 @@ dependencies = [
  "sha2",
  "svapna-dream",
  "svapna-memory",
+ "svapna-protocol",
+ "svapna-provider",
  "svapna-store",
  "svapna-winsys",
+ "tokio",
  "tracing",
 ]
 

@@ -159,6 +159,7 @@ pub fn request(prompt: &str) -> CallRequest {
         deadline: None,
         thinking_level: None,
         no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     }
 }
 

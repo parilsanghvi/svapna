@@ -67,6 +67,7 @@ fn t60_under_two_seconds() {
         refused: &night.refused,
         without_memory: false,
         earlier: night.earlier.clone(),
+        before_fresh: &night.before_fresh,
     };
     let once = || {
         let start = Instant::now();

@@ -1,4 +1,4 @@
-//! D1 PR1 tests (T-D1-61 to 65), written by the test agent from d1-dream-state-tests.md: what dreams add to memory (MA1 to MA3, MA5), on temp homes with real git, never the real profile, home or global git config.
+//! D1 PR1 tests (T-D1-61 to 65) and the line of commits D3 reads (T-D3-36, 38, 47), written by the test agent from d1-dream-state-tests.md: what dreams add to memory (MA1 to MA3, MA5), on temp homes with real git, never the real profile, home or global git config.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[path = "../m1/h.rs"]
@@ -21,4 +21,5 @@ mod cuts;
 mod find_run;
 mod messages;
 mod pending;
+mod since;
 mod writes;

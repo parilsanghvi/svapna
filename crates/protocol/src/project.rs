@@ -221,6 +221,24 @@ pub enum InvalidParamsReason {
     Stopped,
     /// `chat.send` and `chat.queue`: taking in the folder's changes could not be finished; nothing was stored, and the next message tries again (catch-up R2).
     CatchUpFailed,
+    /// `pending.add`: there are no words after the command (D9 M5).
+    Empty,
+    /// `pending.add`, `project.setPreferences`: a text has over 300 characters, or the whole box is too large (D9 M5).
+    TooLong,
+    /// `pending.add`: the user didn't type all of it (D9 W3).
+    Pasted,
+    /// `pending.add`, `project.setPreferences`: it holds a secret, named in `data.name` (D9 W7).
+    Secret,
+    /// `pending.add`, `project.setPreferences`: it has a character no line may have, `data.codePoint` (D9 W7).
+    BadText,
+    /// `pending.add`, `project.setPreferences`: the project has its 50 items (D9 W6).
+    ListFull,
+    /// `pending.add`, `project.setPreferences`: the secrets to look for can't be listed (D9 W7).
+    SecretsUnavailable,
+    /// `pending.*`, `project.setPreferences`: what a dream did isn't settled, or a write failed; the same call can be made again (D9 M5).
+    DreamStateBusy,
+    /// `pending.*`, `project.setPreferences`, `project.preferences`: what dreams remember, or the box's file, can't be used (D9 M5).
+    DreamStateUnavailable,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -243,6 +261,32 @@ pub struct InvalidParamsData {
     /// The first failing field, for `invalidConfig` (O1 W5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    /// The secret's name, never its value, for `secret` (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The character, for `badText` (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_point: Option<u32>,
+    /// The box's line that was refused, from 1 (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+impl InvalidParamsData {
+    /// A reason with nothing more to say.
+    #[must_use]
+    pub const fn of(reason: InvalidParamsReason) -> Self {
+        Self {
+            reason,
+            ask_id: None,
+            last_seq: None,
+            message: None,
+            field: None,
+            name: None,
+            code_point: None,
+            line: None,
+        }
+    }
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).

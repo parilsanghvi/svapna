@@ -7,10 +7,10 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::sync::mpsc;
 
-use crate::call::{Call, EventStream, Provider, UsageHandle};
+use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::Clock;
 use crate::decide::{self, Decide, DecideAnswer, DecideRequest, DecideResponse};
-use crate::gemini::{model, request};
+use crate::gemini::{estimate_tokens, model, request};
 use crate::types::{CallRequest, Event, ModelCapabilities, Part, ProviderError, Usage};
 
 /// One scripted answer to one call (A2 F2).
@@ -91,6 +91,7 @@ impl FakeChat {
                 attempts: 1,
                 model_version: None,
                 complete: true,
+                service_tier: None,
                 failures: Vec::new(),
             },
             finish: "STOP".to_owned(),
@@ -360,6 +361,11 @@ impl Provider for FakeProvider {
             events: EventStream::new(rx, Box::pin(driver)),
             usage,
         }
+    }
+
+    fn count(&self, request: CallRequest) -> Counted {
+        let body = serde_json::to_vec(&request::request_body(&request)).unwrap_or_default();
+        Box::pin(std::future::ready(Ok(estimate_tokens(body.len()))))
     }
 
     fn decide(&self, request: DecideRequest) -> Decide {

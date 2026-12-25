@@ -17,31 +17,31 @@ use crate::tools::*;
 
 type Found = Result<Option<CommitId>, Unclear>;
 
-fn message(action: &str) -> String {
+pub fn message(action: &str) -> String {
     format!(
         "svapna memory: {action}\n\nSvapna-Actor: user\nSvapna-Action: {action}\nSvapna-Project: user\n"
     )
 }
 
-fn dream(run: &str) -> String {
+pub fn dream(run: &str) -> String {
     format!(
         "svapna memory: dream\n\nSvapna-Actor: dream\nSvapna-Action: dream\nSvapna-Dream-Run: {run}\nSvapna-Project: user\n"
     )
 }
 
 /// `F`, `B0`, `C` (by [`R`]), `U1` and `U2`, each the only parent of the next.
-struct Line {
-    lab: Lab,
+pub struct Line {
+    pub lab: Lab,
     tree: Hash,
-    f: CommitId,
-    b0: CommitId,
-    c: CommitId,
-    u1: CommitId,
-    u2: CommitId,
+    pub f: CommitId,
+    pub b0: CommitId,
+    pub c: CommitId,
+    pub u1: CommitId,
+    pub u2: CommitId,
 }
 
 impl Line {
-    fn new(label: &str) -> Self {
+    pub fn new(label: &str) -> Self {
         Self::with(label, &message("edit"))
     }
 
@@ -67,16 +67,16 @@ impl Line {
         }
     }
 
-    fn next(&self, message: &str, parents: &[CommitId]) -> CommitId {
+    pub fn next(&self, message: &str, parents: &[CommitId]) -> CommitId {
         self.lab.raw_commit(self.tree, parents, message.as_bytes())
     }
 
     /// An acknowledge of `tip` whose range began at `from`.
-    fn ack(&self, tip: CommitId, from: Option<CommitId>) -> CommitId {
+    pub fn ack(&self, tip: CommitId, from: Option<CommitId>) -> CommitId {
         self.next(&accepted(&["user"], tip, from), &[tip])
     }
 
-    fn trusting(&self, live: CommitId) -> Memory {
+    pub fn trusting(&self, live: CommitId) -> Memory {
         self.lab.memory(live)
     }
 

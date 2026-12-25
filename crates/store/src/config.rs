@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
+use std::time::SystemTime;
 
-use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
+use toml_edit::{Array, DocumentMut, Item, Table, TableLike, Value};
 
+use crate::clock::parse_rfc3339;
 use crate::error::StoreError;
 use crate::fsx;
 use crate::layout::config_path;
@@ -25,6 +27,37 @@ pub const DEFAULT_SHELL_MAX_TIMEOUT_SECONDS: u32 = 600;
 pub const BUDGET_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 0..=2_000_000;
 /// The range of `providers.gemini.input_tpm."<model>"` (P1.3 V27, P1.4 L4).
 pub const INPUT_TPM_RANGE: std::ops::RangeInclusive<i64> = 1..=100_000_000;
+/// The default of `dreams.nightly_tokens` (V2.5 D6 O1).
+pub const DEFAULT_NIGHTLY_TOKENS: u64 = 150_000;
+/// The range of `dreams.nightly_tokens` (V2.5 D6 O1).
+pub const NIGHTLY_TOKENS_RANGE: std::ops::RangeInclusive<i64> = 0..=5_000_000;
+
+/// The settings of dreams (V2.5 D6 O1, O2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DreamSettings {
+    /// `enabled`; `None` while the user hasn't answered.
+    pub enabled: Option<bool>,
+    /// `nightly_tokens`: the most a night may use.
+    pub nightly_tokens: u64,
+    /// `keep_awake`: whether svapna may keep the PC awake for a dream.
+    pub keep_awake: bool,
+    /// `agreed`: the providers named in the user's last yes.
+    pub agreed: Vec<String>,
+    /// `agreed_at`: when that yes was.
+    pub agreed_at: Option<SystemTime>,
+}
+
+impl Default for DreamSettings {
+    fn default() -> Self {
+        Self {
+            enabled: None,
+            nightly_tokens: DEFAULT_NIGHTLY_TOKENS,
+            keep_awake: false,
+            agreed: Vec::new(),
+            agreed_at: None,
+        }
+    }
+}
 
 /// Token budgets per context part, each 0 to 2,000,000 (P1.4 C4, F1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +131,7 @@ pub struct Config {
     shell_max_timeout_seconds: u32,
     budgets: ContextBudgets,
     gemini_input_tpm: BTreeMap<String, u64>,
+    dreams: DreamSettings,
 }
 
 impl Default for Config {
@@ -110,6 +144,7 @@ impl Default for Config {
             shell_max_timeout_seconds: DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
             budgets: ContextBudgets::default(),
             gemini_input_tpm: BTreeMap::new(),
+            dreams: DreamSettings::default(),
         }
     }
 }
@@ -171,6 +206,12 @@ impl Config {
     #[must_use]
     pub fn gemini_input_tpm(&self) -> &BTreeMap<String, u64> {
         &self.gemini_input_tpm
+    }
+
+    /// `dreams` (V2.5 D6 O1, O2).
+    #[must_use]
+    pub fn dreams(&self) -> &DreamSettings {
+        &self.dreams
     }
 }
 
@@ -334,6 +375,9 @@ fn load_inner(path: &Path) -> LoadedConfig {
             }
         }
     }
+    if let Some(dreams) = table(root, "dreams", &mut warn) {
+        config.dreams = dream_settings(dreams, &mut warn);
+    }
     if config.shell_timeout_seconds > config.shell_max_timeout_seconds {
         config.shell_timeout_seconds = config.shell_max_timeout_seconds;
         warnings.push(ConfigWarning::Clamped {
@@ -341,6 +385,52 @@ fn load_inner(path: &Path) -> LoadedConfig {
         });
     }
     LoadedConfig { config, warnings }
+}
+
+/// A damaged value never switches dreams on, raises the cap or keeps the PC awake (V2.5 D6 O2).
+fn dream_settings(dreams: &dyn TableLike, warn: &mut impl FnMut(String)) -> DreamSettings {
+    let mut settings = DreamSettings::default();
+    for (key, item) in dreams.iter() {
+        let good = match key {
+            "enabled" => {
+                settings.enabled = item.as_bool();
+                settings.enabled.is_some()
+            }
+            "nightly_tokens" => {
+                let tokens = item.as_integer();
+                let tokens = tokens.filter(|tokens| NIGHTLY_TOKENS_RANGE.contains(tokens));
+                let tokens = tokens.and_then(|tokens| u64::try_from(tokens).ok());
+                settings.nightly_tokens = tokens.unwrap_or(0);
+                tokens.is_some()
+            }
+            "keep_awake" => {
+                let keep = item.as_bool();
+                settings.keep_awake = keep.unwrap_or(false);
+                keep.is_some()
+            }
+            "agreed" => {
+                let names = item.as_array().and_then(|names| {
+                    let names = names.iter().map(|name| name.as_str().map(str::to_owned));
+                    names.collect::<Option<Vec<_>>>()
+                });
+                settings.agreed = names.clone().unwrap_or_default();
+                names.is_some()
+            }
+            "agreed_at" => {
+                settings.agreed_at = item.as_str().and_then(parse_rfc3339);
+                settings.agreed_at.is_some()
+            }
+            _ => true,
+        };
+        if !good {
+            warn(format!("dreams.{key}"));
+        }
+    }
+    // A typed `true` without the providers of a stored yes is no answer (V2.5 D10a CO4).
+    if settings.agreed.is_empty() {
+        settings.enabled = settings.enabled.filter(|on| !on);
+    }
+    settings
 }
 
 /// `None` when absent, or with a warning when it is not a table.
@@ -410,8 +500,10 @@ fn int(
 /// A value for [`set_config_value`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigValue {
-    /// A string, for `models.<role>`.
+    /// A string.
     String(String),
+    /// A list of strings.
+    Strings(Vec<String>),
     /// An integer.
     Integer(i64),
     /// A boolean.
@@ -482,12 +574,28 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
                 _ => Err(SetConfigError::WrongType { key: owned() }),
             };
         }
-        ("tasks", "resume_after_restart") => {
+        ("tasks", "resume_after_restart") | ("dreams", "enabled" | "keep_awake") => {
             return match value {
                 ConfigValue::Bool(_) => Ok((table.to_owned(), name.to_owned())),
                 _ => Err(SetConfigError::WrongType { key: owned() }),
             };
         }
+        ("dreams", "agreed") => {
+            return match value {
+                ConfigValue::Strings(_) => Ok((table.to_owned(), name.to_owned())),
+                _ => Err(SetConfigError::WrongType { key: owned() }),
+            };
+        }
+        ("dreams", "agreed_at") => {
+            return match value {
+                ConfigValue::String(at) if parse_rfc3339(at).is_none() => {
+                    Err(SetConfigError::OutOfRange { key: owned() })
+                }
+                ConfigValue::String(_) => Ok((table.to_owned(), name.to_owned())),
+                _ => Err(SetConfigError::WrongType { key: owned() }),
+            };
+        }
+        ("dreams", "nightly_tokens") => NIGHTLY_TOKENS_RANGE,
         ("agent", "layer1_retries") => 0..=10,
         ("shell", "timeout_seconds") => 1..=600,
         ("shell", "max_timeout_seconds") => 1..=3600,
@@ -503,6 +611,7 @@ fn check(key: &str, value: &ConfigValue) -> Result<(String, String), SetConfigEr
 fn toml_value(value: &ConfigValue) -> Value {
     match value {
         ConfigValue::String(s) => Value::from(s.as_str()),
+        ConfigValue::Strings(all) => Value::from(all.iter().map(String::as_str).collect::<Array>()),
         ConfigValue::Integer(i) => Value::from(*i),
         ConfigValue::Bool(b) => Value::from(*b),
     }

@@ -250,6 +250,7 @@ pub fn usage(input: u64, output: u64) -> Usage {
         attempts: 1,
         model_version: None,
         complete: true,
+        service_tier: None,
         failures: Vec::new(),
     }
 }
@@ -489,6 +490,10 @@ impl Provider for Oracle {
     fn decide(&self, request: DecideRequest) -> Decide {
         self.script(&request.input);
         self.fake.decide(request)
+    }
+
+    fn count(&self, request: CallRequest) -> svapna_provider::Counted {
+        self.fake.count(request)
     }
 }
 
