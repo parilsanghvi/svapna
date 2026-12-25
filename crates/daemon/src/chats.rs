@@ -197,6 +197,8 @@ struct HubState {
     shutting_down: bool,
     /// How many ended runs are still in their review step (O6 S1).
     reviewing: usize,
+    /// Whether a task was at work when this was last unlocked (V2.5 D6 S3).
+    at_work: bool,
 }
 
 impl HubState {
@@ -210,6 +212,61 @@ impl HubState {
             .values()
             .filter(|c| c.run.is_some() || c.queued.is_some())
             .count()
+    }
+
+    /// Whether a task runs or is queued; one that waits for the user's answer doesn't count (V2.5 D6 S3).
+    fn has_task_at_work(&self) -> bool {
+        self.chats.values().any(|chat| {
+            let asks = chat.ask.as_ref().is_some_and(|ask| ask.tx.is_some());
+            chat.queued.is_some() || (chat.run.is_some() && !asks)
+        })
+    }
+}
+
+/// The locked state; once it is unlocked again, [`ChatHub::set_tasks_hook`]'s hook hears whether tasks began or stopped being at work.
+struct Locked<'a> {
+    state: std::sync::MutexGuard<'a, HubState>,
+    turned: Turned<'a>,
+}
+
+/// Calls the hook when dropped, which the order of [`Locked`]'s fields puts after the unlocking.
+struct Turned<'a> {
+    hub: &'a ChatHub,
+    changed: bool,
+    flipped: bool,
+}
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = HubState;
+
+    fn deref(&self) -> &HubState {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut HubState {
+        self.turned.changed = true;
+        &mut self.state
+    }
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        if self.turned.changed {
+            let at_work = self.state.has_task_at_work();
+            self.turned.flipped = std::mem::replace(&mut self.state.at_work, at_work) != at_work;
+        }
+    }
+}
+
+impl Drop for Turned<'_> {
+    fn drop(&mut self) {
+        if self.flipped
+            && let Some(hook) = self.hub.tasks_hook.get()
+        {
+            hook();
+        }
     }
 }
 
@@ -230,6 +287,8 @@ pub struct ChatHub {
     delete_hook: std::sync::OnceLock<DeleteHook>,
     /// Run when a chat's loop ends (M4 HK2).
     loop_hook: std::sync::OnceLock<LoopHook>,
+    /// Run when tasks begin or stop being at work, with nothing locked (V2.5 D6 S6).
+    tasks_hook: std::sync::OnceLock<LoopHook>,
 }
 
 /// The steps of a chat's delete, in order (P2.2 Y9, UI-2 UC4).
@@ -471,8 +530,26 @@ fn follow_gate(state: &mut HubState, chat: &ChatId, event: &ChatEvent) {
 }
 
 impl ChatHub {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HubState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> Locked<'_> {
+        Locked {
+            state: self.state.lock().unwrap_or_else(PoisonError::into_inner),
+            turned: Turned {
+                hub: self,
+                changed: false,
+                flipped: false,
+            },
+        }
+    }
+
+    /// Calls `hook` each time tasks begin or stop being at work; only the first hook set counts (V2.5 D6 S6).
+    pub fn set_tasks_hook(&self, hook: LoopHook) {
+        let _ = self.tasks_hook.set(hook);
+    }
+
+    /// Whether a task runs or is queued and doesn't wait for the user's answer (V2.5 D6 S3).
+    #[must_use]
+    pub fn has_task_at_work(&self) -> bool {
+        self.lock().has_task_at_work()
     }
 
     fn creating_set(&self) -> std::sync::MutexGuard<'_, HashSet<ChatId>> {

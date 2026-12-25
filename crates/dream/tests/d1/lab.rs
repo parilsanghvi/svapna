@@ -157,7 +157,7 @@ impl Seam {
         fault.map(|make| make())
     }
 
-    fn dreams(&self) -> Seams {
+    pub fn dreams(&self) -> Seams {
         let (files, steps) = (self.clone(), self.clone());
         Seams {
             before_file: Some(Arc::new(move |path, op| {
@@ -193,7 +193,7 @@ impl Seam {
         }
     }
 
-    fn memory(&self) -> svapna_memory::Seams {
+    pub fn memory(&self) -> svapna_memory::Seams {
         let seam = self.clone();
         svapna_memory::Seams {
             after_step: Some(Arc::new(move |step| {
@@ -302,7 +302,7 @@ pub struct Home {
 type Ready = OnceLock<(Files, RunId)>;
 
 impl Home {
-    fn of(lab: Lab) -> Self {
+    pub fn of(lab: Lab) -> Self {
         Self {
             lab,
             fc: Arc::new(Fc::new()),

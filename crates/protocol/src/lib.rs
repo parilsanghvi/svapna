@@ -3,6 +3,7 @@
 mod auto;
 mod catch_up;
 mod chat;
+mod dream;
 mod envelope;
 mod error;
 mod gate;
@@ -39,6 +40,10 @@ pub use chat::{
     StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
     TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
     TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
+};
+pub use dream::{
+    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
+    DreamStep, DreamWhy, WindowOpenParams, WindowOpenResult,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
@@ -124,7 +129,7 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 18 since a chat can hold a `remembered` event.
+/// The protocol version, raised on any incompatible wire change: 18 since a chat can hold a `remembered` event and a window says that it is open.
 pub const PROTOCOL_VERSION: u32 = 18;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
@@ -306,6 +311,12 @@ pub mod method {
     pub const PROJECT_SET_PREFERENCES: &str = "project.setPreferences";
     /// Reads a project's preferences box (D9 M2).
     pub const PROJECT_PREFERENCES: &str = "project.preferences";
+    /// Starts a dream, or carries on the one that waits (D6 N1).
+    pub const DREAM_NOW: &str = "dream.now";
+    /// What a dream does now; also the notification that this changed (D6 N5).
+    pub const DREAM_STATUS: &str = "dream.status";
+    /// Says that a window of svapna is there (D6 S8).
+    pub const WINDOW_OPEN: &str = "window.open";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).

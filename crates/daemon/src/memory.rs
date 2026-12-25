@@ -28,7 +28,7 @@ use svapna_agent::memory::{LentReader, ReadHook};
 use svapna_dream::DreamState;
 #[cfg(feature = "test-support")]
 use svapna_memory::CheckoutGit;
-use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, Resolver};
+use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, MemoryStatus, Resolver, StateName};
 use svapna_store::git::modes::GuardedGit;
 use svapna_store::{Store, SystemClock};
 use tokio::sync::oneshot;
@@ -197,13 +197,26 @@ impl MemoryHub {
     /// Dream state on this memory, and what keeps memory open until it is dropped; `None` once the daemon is stopping.
     pub fn dreams(&self, store: &Store) -> Option<(DreamState, Box<dyn Send + Sync>)> {
         let memory = self.memory()?;
-        let (home, clock) = (store.root().to_owned(), Arc::new(SystemClock));
+        let (home, clock) = (store.root().to_owned(), store.shared_clock());
         let repo = Arc::clone(&memory.repo);
         #[cfg(feature = "test-support")]
         let dreams = DreamState::open_with(home, clock, repo, self.seams.dreams.clone());
         #[cfg(not(feature = "test-support"))]
         let dreams = DreamState::open(home, clock, repo);
         Some((dreams, Box::new(memory)))
+    }
+
+    /// Calls `listener` at each later change of memory's state; waits for the start steps first (V2.5 D6 ST2). Blocking.
+    pub fn on_change(&self, listener: impl Fn(MemoryStatus) + Send + Sync + 'static) {
+        if let Some(memory) = self.memory() {
+            memory.repo.on_change(listener);
+        }
+    }
+
+    /// Memory's state now; `None` once the daemon is stopping.
+    pub fn state_now(&self) -> Option<StateName> {
+        let memory = self.slot();
+        memory.as_ref().map(|memory| memory.repo.status().state)
     }
 
     fn has_started(&self) -> bool {

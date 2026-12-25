@@ -8,7 +8,7 @@ use svapna_memory::Date;
 use svapna_store::{Clock, parse_rfc3339, rfc3339_utc, torn_path};
 
 use crate::DreamState;
-use crate::budget::Phase;
+use crate::budget::{Budget, Phase};
 use crate::desk::Desk;
 use crate::error::DreamError;
 use crate::files::Dir;
@@ -141,6 +141,13 @@ impl DreamState {
         } else {
             Spent::Tokens(spending.read.saturating_add(spending.debate))
         })
+    }
+
+    /// What this night may still use of `cap`.
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn budget(&self, night: &Date, cap: u64) -> Result<Budget, DreamError> {
+        Ok(Budget::of(cap, self.spending(night)?))
     }
 
     pub(crate) fn spending(&self, night: &Date) -> Result<Spending, DreamError> {

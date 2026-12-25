@@ -165,6 +165,7 @@ struct Marks {
     full: Option<RunId>,
     no_skeptic: Option<RunId>,
     unwritten: Option<Date>,
+    tonight: Option<(Date, u64)>,
 }
 
 impl Standing {
@@ -183,6 +184,14 @@ impl Standing {
     #[must_use]
     pub fn unwritten(&self, night: &Date) -> bool {
         self.marks().unwritten.as_ref() == Some(night)
+    }
+
+    /// The tokens used in this night, what a call in flight has set aside included, once one was asked in it (N5).
+    #[must_use]
+    pub fn spent(&self, night: &Date) -> Option<u64> {
+        let marks = self.marks();
+        let known = marks.tonight.as_ref().filter(|(of, _)| of == night);
+        known.map(|(_, spent)| *spent)
     }
 
     fn marks(&self) -> MutexGuard<'_, Marks> {
@@ -408,6 +417,13 @@ impl<'a> Caller<'a> {
         }
     }
 
+    /// Tells what the night has used by now.
+    fn tell_spent(&self) {
+        let tonight = self.night.as_ref();
+        self.parts.standing.marks().tonight =
+            tonight.map(|(night, budget)| (night.clone(), budget.spent()));
+    }
+
     /// Why a reservation of this size can't be made now, if it can't.
     fn no_room(&mut self, phase: Phase, tokens: u64) -> Result<Option<Stop>, DreamError> {
         let room = self.tonight()?.room(phase, tokens);
@@ -486,6 +502,7 @@ impl<'a> Caller<'a> {
             return Ok(None);
         }
         self.next = Some(number.saturating_add(1));
+        self.tell_spent();
 
         let (model, asked_tier) = (request.model.clone(), request.options.tier);
         let begun = self.parts.clock.now();
@@ -547,6 +564,7 @@ impl<'a> Caller<'a> {
         if let Some((_, budget)) = &mut self.night {
             budget.settle(ask.phase, reserved, cost);
         }
+        self.tell_spent();
         if cost > reserved {
             self.budget_ended();
         }

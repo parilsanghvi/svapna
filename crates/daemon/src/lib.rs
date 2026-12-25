@@ -3,6 +3,7 @@
 mod auto;
 mod chats;
 mod conn;
+mod dreams;
 pub mod log;
 mod memory;
 mod onboarding;
@@ -42,6 +43,10 @@ pub use memory::{MemorySeams, MemoryStep, StepHook, TidyLook};
 #[cfg(feature = "test-support")]
 pub use memory::{actions as memory_actions, graph as memory_graph, typed as memory_typed};
 
+pub use dreams::{
+    AtLogin, DreamChoice, DreamSeams, Held, Pc, StepsMaker, ThisPc, at_login, is_installed,
+};
+
 pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
 
 /// Exit code for a failed start-up before the pipe exists.
@@ -76,6 +81,8 @@ pub struct Services {
     pub gate: svapna_agent::gate::GateSeams,
     /// Test-only hooks for memory (M4); empty in the product.
     pub memory: MemorySeams,
+    /// Test-only parts of dreams (V2.5 D6); empty in the product.
+    pub dreams: DreamSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -146,6 +153,7 @@ impl Services {
             auto: AutoSetup::default(),
             gate: svapna_agent::gate::GateSeams::default(),
             memory: MemorySeams::default(),
+            dreams: DreamSeams::default(),
         })
     }
 }
@@ -169,7 +177,7 @@ pub fn prepare_home(home: &Path) -> io::Result<()> {
 
 /// Runs the daemon for `home` until `daemon.shutdown` (L2, L3).
 pub async fn run(home: &Path, services: Services) -> ExitCode {
-    let bound = match bind(home) {
+    let bound = match bind(home, services.dreams.wall.clone()) {
         Ok(bound) => bound,
         Err(failure) => return ExitCode::from(failure.code),
     };
@@ -237,7 +245,7 @@ struct StartFailure {
     code: u8,
 }
 
-fn bind(home: &Path) -> Result<Bound, StartFailure> {
+fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound, StartFailure> {
     let version = this_version();
     let pipe = pipe_name_for_home(home).map_err(|e| {
         tracing::error!(reason = "the pipe name could not be computed", error = %e, "daemon not started");
@@ -282,7 +290,10 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
     }
 
     // P1.2: the store, its start-up cleanup, config and git.
-    let store = Arc::new(Store::open(home));
+    let store = Arc::new(match wall {
+        Some(wall) => Store::with_clock(home, wall),
+        None => Store::open(home),
+    });
     let stale = store.clean_stale_temp_files();
     let expired = store.purge_expired_deleted_chats();
     let config = store.load_config();
@@ -405,6 +416,13 @@ fn make_shared(
         services.memory.clone(),
     );
     let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
+    let dreams = dreams::Dreams::new(
+        &config,
+        &store,
+        &chats,
+        Arc::clone(&services.clock),
+        services.dreams.clone(),
+    );
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -428,6 +446,7 @@ fn make_shared(
         completion: Arc::new(completion),
         memory,
         pending,
+        dreams,
     });
     let weak = Arc::downgrade(&shared);
     shared.chats.set_workspace_hook(Arc::new(move |chat| {
@@ -436,6 +455,38 @@ fn make_shared(
         }
     }));
     (listener, shared)
+}
+
+/// Takes connections until the daemon is to stop, and gives those that are open.
+async fn accept_until_stop(
+    listener: &mut PipeListener,
+    shared: &Arc<conn::Shared>,
+    stopping: &mut watch::Receiver<bool>,
+) -> JoinSet<()> {
+    let mut connections = JoinSet::new();
+    let mut next_conn: u64 = 1;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => {
+                    let conn = next_conn;
+                    next_conn += 1;
+                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
+                    connections.spawn(conn::serve(Arc::clone(shared), accepted.pipe, conn, accepted.client_pid));
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "a connection could not be accepted");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            },
+            // `wait_for` also sees a stop sent before this task first ran.
+            () = async {
+                let _ = stopping.wait_for(|stop| *stop).await;
+            } => break,
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+    connections
 }
 
 /// Serves until shutdown; every chat is repaired and resumes queued before any connection is accepted (P1.5 R2, R3, W7).
@@ -475,6 +526,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         ..svapna_dream::Records::default()
     });
     tokio::task::spawn_blocking(move || check_shared.pending.check(remembered));
+    dreams::start(&shared);
     // P2.3 B3: the shell is found once when the daemon starts.
     let shell_shared = Arc::clone(&shared);
     tokio::task::spawn_blocking(move || {
@@ -507,41 +559,27 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         Arc::clone(&shared),
         shared.shutdown.subscribe(),
     ));
-    let mut connections = JoinSet::new();
-    let mut next_conn: u64 = 1;
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok(accepted) => {
-                    let conn = next_conn;
-                    next_conn += 1;
-                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
-                    connections.spawn(conn::serve(Arc::clone(&shared), accepted.pipe, conn, accepted.client_pid));
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "a connection could not be accepted");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            },
-            // `wait_for` also sees a stop sent before this task first ran.
-            () = async {
-                let _ = stopping.wait_for(|stop| *stop).await;
-            } => break,
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-        }
-    }
+    let mut connections = accept_until_stop(&mut listener, &shared, &mut stopping).await;
 
+    shared.dreams.stop();
     // O6 S1: the pipe is held until every review step ends; the process would wait for them anyway.
-    shared.chats.wait_reviews_done().await;
+    let ((), left) = tokio::join!(shared.chats.wait_reviews_done(), shared.dreams.ended());
     // L3, K5: once the pipe name is gone another daemon may start, so the token goes first or this would delete that daemon's.
     token::remove(home);
+    let Some(left) = left else {
+        // V2.5 D6 P5: the pipe goes with the process, so no other daemon opens memory before the dream is gone.
+        tracing::warn!("a dream didn't end in time, so the daemon ends as in a crash");
+        shared.dreams.exit();
+        return ExitCode::SUCCESS;
+    };
+    let close_wait = CLOSE_WAIT.min(left);
     drop(listener);
     shared.pending.close();
     let _ = tokio::join!(
-        tokio::time::timeout(CLOSE_WAIT, async {
+        tokio::time::timeout(close_wait, async {
             while connections.join_next().await.is_some() {}
         }),
-        shared.memory.close(CLOSE_WAIT),
+        shared.memory.close(close_wait),
     );
     connections.abort_all();
     tracing::info!("daemon stopped");

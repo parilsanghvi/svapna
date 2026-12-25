@@ -118,8 +118,9 @@ fn t68_callers() {
         seen += 1;
         let (mut text, name) = (read(&file), file.display());
         if file == config {
-            // `dreams.enabled` in config.toml, no folder.
+            // The keys of `[dreams]` in config.toml, no folder.
             text = text.replacen("table(root, \"dreams\", ", "", 1);
+            text = text.replace("(\"dreams\", ", "");
         }
         if file != layout {
             for path in paths

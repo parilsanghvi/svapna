@@ -16,7 +16,7 @@ use svapna_protocol::{
     UserMessageSpan, method,
 };
 use svapna_provider::GeminiProvider;
-use svapna_store::{Config, ProjectId, Store, rfc3339_utc_seconds, user_message_from_wire};
+use svapna_store::{ProjectId, Store, rfc3339_utc_seconds, user_message_from_wire};
 use tokio::sync::watch;
 
 use crate::chats::{
@@ -83,7 +83,13 @@ impl PendingHub {
         let _ = self.compared.subscribe().wait_for(|done| *done).await;
     }
 
-    async fn ready(&self) {
+    /// Dream state, which the list and the dreams share; `None` once the daemon is stopping.
+    pub fn dreams(&self) -> Option<Arc<DreamState>> {
+        self.slot().as_ref().map(|open| Arc::clone(&open.dreams))
+    }
+
+    /// Completes once [`PendingHub::check`] is over.
+    pub async fn ready(&self) {
         let _ = self.ready.subscribe().wait_for(|done| *done).await;
     }
 
@@ -172,8 +178,8 @@ fn number(line: usize) -> u32 {
 }
 
 /// `dreamsOff` of an answer: there only while dreams aren't switched on (D9 M6).
-fn dreams_off(config: &Config) -> Option<bool> {
-    (config.dreams_enabled() != Some(true)).then_some(true)
+fn dreams_off(shared: &Shared) -> Option<bool> {
+    (!shared.dreams.agreed()).then_some(true)
 }
 
 /// The method `name` names, if it is one of these.
@@ -261,7 +267,7 @@ fn add(
             text,
         },
         added,
-        dreams_off: dreams_off(&shared.config),
+        dreams_off: dreams_off(shared),
     })
 }
 
@@ -322,7 +328,7 @@ fn save(
         added: names(saved.added),
         dropped: names(saved.dropped),
         skipped: skipped.collect(),
-        dreams_off: dreams_off(&shared.config),
+        dreams_off: dreams_off(shared),
     })
 }
 

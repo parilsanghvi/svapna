@@ -194,6 +194,7 @@ async fn t22_dreams_off() {
         ("[dreams]\nenabled = false\n", true),
         ("[dreams]\nenabled = \"yes\"\n", true),
         ("dreams = 3\n", true),
+        ("[dreams]\nenabled = true\n", true),
         (ON, false),
     ] {
         let opts = Opts {

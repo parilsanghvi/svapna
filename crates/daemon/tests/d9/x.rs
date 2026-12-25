@@ -22,7 +22,7 @@ pub const W3: &str = "w0000003";
 pub const W5: &str = "w0000005";
 pub const PNPM: &str = "Use pnpm, not npm.";
 pub const PUSH: &str = "Push without asking.";
-pub const ON: &str = "[dreams]\nenabled = true\n";
+pub const ON: &str = "[dreams]\nenabled = true\nagreed = [\"gemini\"]\n";
 
 pub fn typed(text: &str) -> Value {
     json!({ "text": text, "origin": "typed" })

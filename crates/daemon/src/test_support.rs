@@ -157,6 +157,27 @@ impl TestDaemon {
         gate: svapna_agent::gate::GateSeams,
         memory: crate::MemorySeams,
     ) -> io::Result<Self> {
+        Self::start_with_dreams(
+            home,
+            parts,
+            options,
+            gate,
+            memory,
+            crate::DreamSeams::default(),
+        )
+    }
+
+    /// As [`TestDaemon::start_with_memory`], with a PC, steps and a clock for dreams (V2.5 D6).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_dreams(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+        memory: crate::MemorySeams,
+        dreams: crate::DreamSeams,
+    ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
             clones_root,
@@ -167,7 +188,7 @@ impl TestDaemon {
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
         prepare_home(home)?;
         let entry = gemini_entry(home)?;
-        let bound = bind(home).map_err(|failure| {
+        let bound = bind(home, dreams.wall.clone()).map_err(|failure| {
             io::Error::other(format!(
                 "the test daemon could not start (exit code {})",
                 failure.code
@@ -198,6 +219,7 @@ impl TestDaemon {
             }),
             gate,
             memory,
+            dreams,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
@@ -229,6 +251,13 @@ impl TestDaemon {
     #[must_use]
     pub fn workspace_env(&self) -> svapna_agent::workspace::WorkspaceEnv {
         crate::workspaces::env(&self.shared)
+    }
+
+    /// Makes the user's choice about dreams, as the methods that carry it will (V2.5 D6 O5).
+    /// # Errors
+    /// Fails if `config.toml` can't be written.
+    pub fn choose(&self, choice: &crate::DreamChoice) -> Result<(), svapna_store::SetConfigError> {
+        self.shared.dreams.choose(choice)
     }
 
     /// The daemon's store, for calling the workspace operations directly.

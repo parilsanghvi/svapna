@@ -2053,6 +2053,78 @@ async fn t_o7_71_onboarding_start() {
     }
 }
 
+type Heard = Arc<Mutex<Vec<(usize, String)>>>;
+
+/// A daemon of this protocol that writes each method down with its connection, refuses all but hello, and drops the connection when told to.
+fn fresh_fake(
+    home: &Path,
+    drops: Arc<tokio::sync::Notify>,
+) -> (Heard, tokio::task::JoinHandle<()>) {
+    let pipe = svapna_ipc::home::pipe_name_for_home(home).expect("pipe");
+    std::fs::create_dir_all(home.join("daemon")).expect("dir");
+    std::fs::write(home.join("daemon").join("token"), "fake-token").expect("token");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(&pipe)
+        .expect("pipe");
+    let seen = Arc::clone(&log);
+    let task = tokio::spawn(async move {
+        for n in 1.. {
+            server.connect().await.expect("a client");
+            let next = ServerOptions::new().create(&pipe).expect("pipe");
+            let conn = std::mem::replace(&mut server, next);
+            let (read, mut write) = tokio::io::split(conn);
+            let mut lines = BufReader::new(read).lines();
+            loop {
+                let line = tokio::select! {
+                    line = lines.next_line() => line,
+                    () = drops.notified() => break,
+                };
+                let Ok(Some(line)) = line else { break };
+                let msg: Value = serde_json::from_str(&line).expect("a message");
+                let method = msg["method"].as_str().unwrap_or_default().to_owned();
+                let mut reply = json!({ "jsonrpc": "2.0", "id": msg["id"] });
+                if method == "daemon.hello" {
+                    reply["result"] = json!({ "protocolVersion": svapna_protocol::PROTOCOL_VERSION, "daemonVersion": app_version(), "runningTasks": 0 });
+                } else {
+                    reply["error"] = json!({ "code": -32601, "message": "method not found" });
+                }
+                lock(&seen).push((n, method));
+                let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
+            }
+        }
+    });
+    (log, task)
+}
+
+/// D6 S8: the relay itself says that a window is open, once on each connection, and a refusal changes nothing.
+#[tokio::test]
+async fn d6_s8_each_connection_says_that_a_window_is_open() {
+    assert!(!svapna_app_lib::relay::ALLOWED_METHODS.contains(&"window.open"));
+    let home = Root::new("d6s8");
+    let drops = Arc::new(tokio::sync::Notify::new());
+    let (log, task) = fresh_fake(&home.path, Arc::clone(&drops));
+    let r = rig(&home.path);
+    run(&r);
+    let opened = |n: usize| {
+        let log = lock(&log);
+        let on = log.iter().filter(|(at, _)| *at == n);
+        let methods: Vec<&str> = on.map(|(_, method)| method.as_str()).collect();
+        assert!(methods.first().is_none_or(|first| *first == "daemon.hello"));
+        methods.iter().filter(|m| **m == "window.open").count()
+    };
+    for n in 1..=3 {
+        until("the window", || opened(n) == 1).await;
+        connected(&r).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(opened(n), 1, "connection {n}");
+        assert_eq!(r.relay.status()["connection"]["state"], "connected");
+        drops.notify_one();
+    }
+    task.abort();
+}
+
 /// T-P2.6-50, 61, T-O9-02 (P2.6 L1, N2, O9 L3): the window's allow-list and the relay's hold the same methods, but for those no screen sends yet.
 #[test]
 fn t_p26_50_lists_agree() {
@@ -2078,13 +2150,15 @@ fn t_p26_50_lists_agree() {
     assert_eq!(
         rust_only,
         [
+            "dream.now",
+            "dream.status",
             "pending.add",
             "pending.drop",
             "pending.list",
             "project.preferences",
             "project.setPreferences",
         ],
-        "V2.5 D9's five wait for its screens"
+        "V2.5 D9's five and D6's two wait for their screens"
     );
     assert_eq!(
         window.len(),

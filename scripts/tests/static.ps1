@@ -4422,7 +4422,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     # O9 L3: a daemon PR's methods are on the Rust list first; each moves up to $l1 when the app first sends it.
-    $wantRust = @($want + @('pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences') | Sort-Object)
+    $wantRust = @($want + @('dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences') | Sort-Object)
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')
     if (-not $rustList.Success) { 'relay.rs has no ALLOWED_METHODS list' }
@@ -4815,8 +4815,26 @@ Test-Case 'T-L-35' 'build-installer, update-app and dev-app never name the real 
         $l = $line.Trim()
         if ($l -match '\.svapna' -and $l -notmatch '^!define SVAPNA_\w+_MESSAGE ' -and $l -notmatch '^!insertmacro SVAPNA_INSIDE "\$PROFILE\\\.svapna(-dev)?" \$R7$' -and $l -notmatch '^MessageBox ') { "the hooks use the data folder outside a message or the LC18 refusal: $l" }
         if ($l -match '^(Delete|RMDir|RmDir)\b' -and $l -ne 'Delete "$DESKTOP\${PRODUCTNAME}.lnk"') { "the hooks delete something other than the desktop shortcut: $l" }
-        if ($l -match '(?i)^(WriteReg|DeleteReg)') { "the hooks write the registry: $l" }
+        if ($l -match '(?i)^(WriteReg|DeleteReg)' -and $l -cne 'DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "svapna"') { "the hooks write the registry: $l" }
     }
+}
+
+Test-Case 'T-D6-50' 'a real uninstall removes the entry that starts this install at login, an update never does (V2.5 D6 L5)' {
+    $h = (Read-Text 'app/src-tauri/installer-hooks.nsh') -replace "`r`n", "`n"
+    $run = 'HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "svapna"'
+    $macro = @(
+        '!macro SVAPNA_REMOVE_LOGIN_ENTRY'
+        "  ReadRegStr `$R7 $run"
+        '  ${If} $R7 == ''"$INSTDIR\svapna-daemon.exe"'''
+        "    DeleteRegValue $run"
+        '  ${EndIf}'
+        '!macroend'
+    ) -join "`n"
+    if (-not $h.Contains($macro)) { 'the hook doesn''t remove the entry, or not only when it names this install' }
+    if ([regex]::Matches($h, 'DeleteReg').Count -ne 1) { 'the hooks delete more than one thing from the registry' }
+    if ([regex]::Matches($h, '!insertmacro SVAPNA_REMOVE_LOGIN_ENTRY').Count -ne 1) { 'the entry isn''t removed in exactly one place' }
+    $hook = [regex]::Match($h, '(?s)!macro NSIS_HOOK_POSTUNINSTALL\n(.*?)!macroend').Groups[1].Value
+    if ($hook -notmatch '(?s)^  \$\{If\} \$UpdateMode <> 1\n    !insertmacro SVAPNA_REMOVE_LOGIN_ENTRY\n.*\n  \$\{EndIf\}\n$') { 'the entry isn''t removed only on a real uninstall' }
 }
 
 # L10, LC16: every script that launches the app sets both variables, itself or through e2e-lib.ps1; daemon-only scripts set SVAPNA_HOME; new launchers must be classified here.

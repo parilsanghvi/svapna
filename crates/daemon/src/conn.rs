@@ -87,6 +87,8 @@ pub struct Shared {
     pub memory: crate::memory::MemoryHub,
     /// The waiting list and the preferences boxes (V2.5 D9).
     pub pending: crate::pending::PendingHub,
+    /// When dreams run (V2.5 D6).
+    pub dreams: crate::dreams::Dreams,
 }
 
 /// The shell commands run in, found now if it was not yet (P2.3 B3). Blocking.
@@ -178,6 +180,7 @@ pub async fn serve(shared: Arc<Shared>, pipe: NamedPipeServer, conn: u64, pid: O
     // A dropped connection's subscriptions end with it (P4).
     outbox.close();
     shared.chats.drop_connection(conn);
+    shared.dreams.window(conn, false);
     shared
         .outboxes
         .lock()
@@ -538,7 +541,7 @@ impl Connection {
         }
     }
 
-    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
+    /// `projectConfig.get`, `set` and `acknowledge` (O1 P1 to P3), `rules.list` and `rules.add` (O9 RW1, RW2), `dream.*` and `window.open` (V2.5 D6), then the waiting list's (V2.5 D9) and `memory.*` (M4 SV2), both answered later; any other method is not found.
     async fn project_method(&mut self, id: RequestId, method: &str, params: Option<Value>) {
         let params = params.as_ref();
         let outcome = match method {
@@ -549,6 +552,14 @@ impl Connection {
             }
             method::RULES_LIST => crate::rules::list(&self.shared, params).await,
             method::RULES_ADD => crate::rules::add(&self.shared, params).await,
+            method::DREAM_STATUS => crate::dreams::status(&self.shared, params),
+            method::WINDOW_OPEN => crate::dreams::window_open(&self.shared, self.conn, params),
+            method::DREAM_NOW => {
+                let run = crate::dreams::now(Arc::clone(&self.shared), params.cloned());
+                self.waiting
+                    .spawn(async move { (id, method::DREAM_NOW, run.await) });
+                return;
+            }
             _ if let Some(name) = crate::pending::method_of(method) => {
                 let run = crate::pending::run(Arc::clone(&self.shared), name, params.cloned());
                 self.waiting.spawn(async move { (id, name, run.await) });
@@ -1241,6 +1252,7 @@ impl Connection {
             ShutdownReason::Replace => "replace",
         };
         tracing::info!(conn = self.conn, reason, "shutdown requested");
+        self.shared.dreams.stop();
         if params.reason == ShutdownReason::UserQuit {
             // T3, W17: every answer stopped, its records stored, first.
             let shared = Arc::clone(&self.shared);
@@ -1279,6 +1291,7 @@ impl Connection {
         match stored {
             Ok(()) => {
                 tracing::info!(conn = self.conn, "provider key stored");
+                self.shared.dreams.new_key();
                 let result =
                     serde_json::to_value(ProviderSetKeyResult {}).unwrap_or_else(|_| json!({}));
                 self.reply(Some(id), m, Ok(result)).await;
