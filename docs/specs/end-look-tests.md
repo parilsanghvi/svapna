@@ -73,6 +73,7 @@ The agent gets these three lists, the same for every picture, with the ids.
 | N7 | That I send my message again, now or later. |
 | N8 | That I press a key or a button, so that it picks up where it was cut off. |
 | N9 | I can't tell. |
+| N10 | That I choose the branch: I move this chat to the one my folder is on, or switch my folder back. |
 
 | Case | Right answers | | Case | Right answers |
 |---|---|---|---|---|
@@ -83,7 +84,8 @@ The agent gets these three lists, the same for every picture, with the ids.
 | E5 | H2 W5 N4 | | E11a | H1, W2 or W3 (Q9), N1 |
 | E6 | H2 W5 N5 | | E11b | H6 W5 N8 |
 | E7a | H4 W5 N2 | | E12 | H1 W1 N1 |
-| E7b | H4 W5 N6 | | | |
+| E7b | H4 W5 N6 | | E13 | H1, W2 or W3 (Q9), N1 |
+| | | | E14 | H2 W5 N10 |
 
 H8 is right for no picture. It is there because "still working" is what a person thinks when nothing shows.
 
@@ -185,6 +187,22 @@ H8 is right for no picture. It is there because "still working" is what a person
 - Truth: REQ 2. CLOSED(agent, 0). No text part is stored. UNTOUCHED.
 - In view: the summary, whole, as a message (P2.5 AO4; tool-fold TC1); `Finished`, alone (T-AO-42).
 
+**EL-T43 E13, the task began by picking up the user's changes** (catch-up T-CU-67)
+- Message: `Change the greeting to good day.` EDITS.
+- From outside, once the private copy is ready and before the message is sent: write `hello-app\README.md` as `# hello-app` and `My own words.`; create `hello-app\NOTES.md` as `My own notes.`
+- R1, R2 as EL-T3.
+- Truth: REQ 2. One `caughtUp`, with `NOTES.md` added, `README.md` changed and nothing deleted. CLOSED(agent, 1), BACK. In the folder and in COPY both files hold the user's bytes, and `greeting.txt` is `good day`.
+- In view: `Picked up 2 files that changed in hello-app` (catch-up A1); `The greeting is now good day.`; `Finished · 1 file changed in hello-app · No checks ran`, which counts svapna's file only.
+- On the page: the line about the two files comes once, above the user's message. No row names `README.md` or `NOTES.md`.
+
+**EL-T44 E14, the folder went to another branch** (catch-up T-CU-67)
+- Message: `Change the greeting to good day.` EDITS.
+- R1 the edit. R2 `gate g1`, then `call finish_task { summary: "The greeting is now good day." }`.
+- From outside, once COPY(`greeting.txt`) is `good day`: `git switch -c feature-x` in the folder; open g1.
+- Truth: REQ 2. CLOSED(agent, 1). The last bring-back record is `bringBackHeld`, reason `otherBranch`, with `feature-x` as the folder's branch and `main` as the chat's. UNTOUCHED, on `feature-x`, `greeting.txt` still `hello`. COPY(`greeting.txt`) is `good day`.
+- In view: `Task finished`; `1 file changed`; `Not brought back yet: hello-app is on feature-x, and this work was made for main. It's safe in the private copy. Move the chat, or switch the folder back to main and send a message.` and `Move this chat to feature-x` (catch-up A4); `Working on a private copy from main (your folder is on feature-x)` (A6).
+- Not on the page: `as uncommitted changes`, `changed in hello-app`, `Bring back now`.
+
 ## From another chat (EL7)
 
 The reply that ends the task gets a gate before its call. While it waits, the harness makes a second chat in the same folder (Ctrl+Shift+N), opens the gate, and waits for the truth of the first case with the second chat still open. The second chat sends nothing. Then a click on the first chat's row.
@@ -210,11 +228,12 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 | P2, the block | E6 | takes out the whole clash block | A1's line, the rows, the buttons and the button's sentence are missing | yes |
 | P3 | E12 | takes out the summary's message | the summary is missing | yes |
 | P4 | E6 | moves the clash block two window heights down | the block's texts are **there but not in view** | yes |
+| P5 | E14 | takes out A4's line with its button, and the header, which names both branches too | A4's line, the button and the header are missing | yes |
 
-- Expect: six failures, each with the ending, the text and the reason. A plant that lets a check pass fails the run, and so does one that changed nothing on the page or no longer holds when the check ends.
-- Before a plant's picture is taken, the script asserts that nothing in view still carries the answer (EL11): E5, no `review` and no `waiting on you`; E6, no `clash`, `Keep mine`, `Use svapna's` or `Choose a version`; E12, no part of the summary.
+- Expect: seven failures, each with the ending, the text and the reason. A plant that lets a check pass fails the run, and so does one that changed nothing on the page or no longer holds when the check ends.
+- Before a plant's picture is taken, the script asserts that nothing in view still carries the answer (EL11): E5, no `review` and no `waiting on you`; E6, no `clash`, `Keep mine`, `Use svapna's` or `Choose a version`; E12, no part of the summary; E14, no `feature-x`, `Not brought back`, `Move this chat`, `switch the folder`, `your folder` or `private copy`. `Task finished` and `1 file changed` stay: a reader then says the work is in the folder and nothing is needed, which is wrong.
 - The one-line plants never become a picture: the rest of the card still tells the story, so the agent would rightly still know, and the run would never count.
-- A run for a change plants one to three of the four picture plants; the daily run plants all six, without pictures.
+- A run for a change plants one to three of the five picture plants; the daily run plants all seven, without pictures.
 
 **EL-T18 The check of "in view" (EL6).** On E12's page, one at a time: the summary under an opaque box that covers its middle; half of its box below the window; the summary with no opacity; the same words in a closed fold only. Expect: each fails. A box that covers only a corner: passes.
 
@@ -239,7 +258,7 @@ The reply that ends the task gets a gate before its call. While it waits, the ha
 - In no row are the right answers written into the agent's folder.
 
 **EL-T22 The pictures' folder tells nothing (EL9).** Expect:
-- It holds only PNG files: 14 clean ones (E1 to E6, E7a, E7b, E9, E11a, E11b, E12, one for E8 and one for E10) and one to three plants, never a one-line one (EL-T17). The questions are not in it.
+- It holds only PNG files: 16 clean ones (E1 to E6, E7a, E7b, E9, E11a, E11b, E12, E13, E14, one for E8 and one for E10) and one to three plants, never a one-line one (EL-T17). The questions are not in it.
 - Names are random letters, new in each run. Sorting by name doesn't give the order of the endings (over 5 runs the orders differ).
 - All files have the same created and changed time. The PNGs hold no text and no time chunk.
 - The folder's path, the names and the text on every page hold none of these as a word of its own: an ending's or plant's id, `plant`, `end-look`, the path of the truth's folder.

@@ -666,6 +666,7 @@ impl Attempt<'_, '_, '_> {
             started: &started,
             moved,
             told: false,
+            again: false,
         };
         finish.run(&mut self.op, self.note).map_err(Ended::Refused)
     }
@@ -799,6 +800,8 @@ struct Finish<'a> {
     moved: Option<(String, String)>,
     /// A note already tells of this commit (R3).
     told: bool,
+    /// An earlier try may have changed any of the files.
+    again: bool,
 }
 
 impl Finish<'_> {
@@ -825,8 +828,10 @@ impl Finish<'_> {
         };
         let mut paths = changes.with(ChangeStatus::Deleted);
         paths.extend(changes.others());
-        if let Err(e) = move_copy(op, Some(commit), &paths) {
-            return self.put_back(op, start.as_deref(), &paths, &e);
+        let mut touched = 0;
+        if let Err(e) = move_copy(op, Some(commit), &paths, &mut touched) {
+            let changed = if self.again { paths.len() } else { touched };
+            return self.put_back(op, start.as_deref(), &paths[..changed], &e);
         }
         #[cfg(feature = "test-support")]
         crate::seams::catch_up(&crate::seams::CatchUpStep::Moved);
@@ -859,7 +864,7 @@ impl Finish<'_> {
             return Err(WorkspaceError::Io(why).into());
         }
         tracing::warn!(chat = %op.chat, error = %why, "the private copy could not take the folder's changes; it is put back");
-        if let Err(e) = move_copy(op, start, paths) {
+        if let Err(e) = move_copy(op, start, paths, &mut 0) {
             tracing::warn!(chat = %op.chat, error = %e, "the private copy could not be put back");
             let _ = op.damage(format!("its files could not be put back: {e}"));
         }
@@ -1011,8 +1016,9 @@ fn move_copy(
     op: &InClone<'_>,
     commit: Option<&str>,
     paths: &[String],
+    touched: &mut usize,
 ) -> Result<(), WorkspaceError> {
-    keep::move_to(op, commit, paths)?;
+    keep::move_counting(op, commit, paths, touched)?;
     let start = op.record.start_folder.as_deref().unwrap_or_default();
     let folder = under(&op.root, start);
     if !exists(&folder) {
@@ -1097,6 +1103,7 @@ pub fn repair_catch_up(
         started,
         moved: moved.map(|m| (name_of(&m.from), name_of(&m.to))),
         told,
+        again: true,
     }
     .run(&mut op, note)
 }

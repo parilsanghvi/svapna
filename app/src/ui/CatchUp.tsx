@@ -1,7 +1,7 @@
 // What svapna picked up from the user's folder or couldn't, and moving the chat to the folder's branch (catch-up A1 to A5).
 import { useEffect, useId, useRef, useState } from "react";
 import type { LeftOut } from "../generated/LeftOut";
-import type { Row } from "../model/chat";
+import type { MoveSpot, Row } from "../model/chat";
 import {
   CATCH_UP_COPY,
   type Part,
@@ -167,16 +167,35 @@ export function NotPickedUp({
   );
 }
 
-// Whether svapna last read the folder on the chat's own branch.
-export function useOnOwnBranch(store: AppStore, chatId: string): boolean {
+// Where the button stands while svapna last read the folder on another branch.
+export function useAwaySpot(store: AppStore, chatId: string): MoveSpot | null {
   return useAppState(store, (s) => {
+    const spot = s.views[chatId]?.moveSpot ?? null;
     const w = s.workspaces[chatId];
-    return (
-      w?.chatBranch != null &&
-      w.folderBranch != null &&
-      samePlace(w.chatBranch, w.folderBranch)
-    );
+    const away =
+      w?.chatBranch == null || w.folderBranch == null
+        ? spot?.home !== true
+        : !samePlace(w.chatBranch, w.folderBranch);
+    return away ? spot : null;
   });
+}
+
+// Catch-up A4b: what came of the press, by the line or card it was on, until the next task.
+export function MoveSaid({
+  row,
+  store,
+  chatId,
+}: {
+  row: string;
+  store: AppStore;
+  chatId: string;
+}) {
+  const move = useAppState(store, (s) => s.moves[chatId]);
+  return move?.spot.row !== row || move.said === null ? null : (
+    <p role="status" className="catch-up">
+      <Words parts={move.said} />
+    </p>
+  );
 }
 
 // Catch-up A3, A4b: only the newest line or card about another branch has the button.
@@ -190,9 +209,8 @@ export function MoveChat({
   chatId: string;
 }) {
   const why = useId();
-  const spot = useAppState(store, (s) => s.views[chatId]?.moveSpot ?? null);
+  const spot = useAwaySpot(store, chatId);
   const move = useAppState(store, (s) => s.moves[chatId]);
-  const onOwn = useOnOwnBranch(store, chatId);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const readOnly = useAppState(store, () => store.isReadOnly(chatId));
   const working = useAppState(store, (s) => {
@@ -209,33 +227,26 @@ export function MoveChat({
   }
   const mine = move?.spot === spot ? move : undefined;
   const place = mine?.place ?? spot.place;
+  const busy = mine?.busy === true;
   return (
-    <>
-      {!onOwn && (
-        <div className="actions">
-          <Button
-            className="wraps"
-            disabled={!connected || working || mine?.busy === true}
-            aria-describedby={working ? why : undefined}
-            onClick={() => {
-              void store.moveBranch(chatId, spot, place);
-            }}
-          >
-            <Words parts={moveButtonParts(place)} />
-          </Button>
-          {working && (
-            <span id={why} className="help">
-              {CATCH_UP_COPY.whyDisabled}
-            </span>
-          )}
-        </div>
+    <div className="actions">
+      <Button
+        className="wraps"
+        disabled={!busy && (!connected || working)}
+        aria-disabled={busy || undefined}
+        aria-describedby={working ? why : undefined}
+        onClick={() => {
+          void store.moveBranch(chatId, spot, place);
+        }}
+      >
+        <Words parts={moveButtonParts(place)} />
+      </Button>
+      {working && !busy && (
+        <span id={why} className="help">
+          {CATCH_UP_COPY.whyDisabled}
+        </span>
       )}
-      {mine?.said != null && (
-        <p role="status">
-          <Words parts={mine.said} />
-        </p>
-      )}
-    </>
+    </div>
   );
 }
 
@@ -250,11 +261,12 @@ export function OtherBranch({
 }) {
   const folder = useFolder(store, chatId);
   return (
-    <div className="row quiet catch-up">
+    <div className="row quiet catch-up" data-row={row.id} tabIndex={-1}>
       <p>
         <Words parts={otherBranchParts(row, folder)} />
       </p>
       <MoveChat row={row.id} store={store} chatId={chatId} />
+      <MoveSaid row={row.id} store={store} chatId={chatId} />
     </div>
   );
 }

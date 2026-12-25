@@ -254,7 +254,13 @@ fn move_now(
     let env = workspaces::env(shared);
     repair(&env, store, hub, chat, true)?;
     let task_open = has_open_task(store, chat)?;
-    let event = workspace::move_chat(&env, store, chat, named, task_open)?;
+    let event = match workspace::move_chat(&env, store, chat, named, task_open) {
+        Err(MoveRefused::BranchChanged(at)) => {
+            seen(store, hub, chat, Some(at.clone()))?;
+            return Err(MoveRefused::BranchChanged(at));
+        }
+        answer => answer?,
+    };
     let moved = event.is_some();
     append_events(store, hub, chat, event.into_iter().collect(), true)?;
     let at = workspace::chat_branch(store, chat)?;

@@ -95,8 +95,11 @@ async function click(b: HTMLElement): Promise<void> {
   await settle();
 }
 
-// The two reasons of issue 304 have their own words, in i304-clash.test.tsx.
-type Reason = Exclude<BringBackHeldReason, "clash" | "pathConflict">;
+// The two reasons of issue 304 have their own words, in i304-clash.test.tsx, and otherBranch in catch-up-branch.test.tsx.
+type Reason = Exclude<
+  BringBackHeldReason,
+  "clash" | "pathConflict" | "otherBranch"
+>;
 
 const REASONS: Reason[] = [
   "changedSince",
@@ -264,7 +267,7 @@ describe("P2.8 task divider", () => {
 describe("P2.8 relay", () => {
   test("T-P2.8-35 the window's allow-list holds task.bringBack and still not daemon.shutdown or provider.setKey", () => {
     expect(ALLOWED_METHODS as readonly string[]).toContain("task.bringBack");
-    expect(ALLOWED_METHODS).toHaveLength(61); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two and M4 WT5's 28
+    expect(ALLOWED_METHODS).toHaveLength(62); // 22, then A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 WT5's 28 and catch-up M1's chat.moveBranch
     expect(ALLOWED_METHODS as readonly string[]).not.toContain(
       "daemon.shutdown",
     );

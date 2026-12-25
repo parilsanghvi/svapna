@@ -79,9 +79,14 @@ const longText = ["long", "long-text"].includes(scenario);
 const scroll = scenario === "scroll";
 const manyChats = scenario === "many-chats";
 const inFolder = scenario.startsWith("folder-");
-const openInFolder = ["folder-picked", "folder-away", "folder-cannot"].includes(
-  scenario,
-);
+const openInFolder = [
+  "folder-picked",
+  "folder-away",
+  "folder-cannot",
+  "folder-list",
+  "folder-list-all",
+  "folder-in-the-way",
+].includes(scenario);
 // UI-3 U3-90: one word of 300 characters, for each place a long word can stand.
 const LONG_WORD = "unbroken".repeat(38).slice(0, 300);
 const LONG_COMMAND = Array.from(
@@ -2205,6 +2210,16 @@ if (
       "r1",
       scenario === "review-whole" ? "diff" : "criticalPaths",
     );
+  });
+}
+if (scenario.startsWith("folder-list")) {
+  soon(400, () => {
+    document.querySelector<HTMLElement>(".picked-up .fold")?.click();
+  });
+}
+if (scenario === "folder-list-all") {
+  soon(600, () => {
+    document.querySelector<HTMLElement>(".picked-files .link")?.click();
   });
 }
 if (scenario === "clash-brought") {

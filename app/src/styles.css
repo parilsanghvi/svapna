@@ -957,6 +957,11 @@ input[type="checkbox"] {
   flex: none;
 }
 
+.chat-header:not(:has(.ws-line.open)) {
+  max-height: 40cqh;
+  overflow-y: auto;
+}
+
 .chat-header-inner {
   max-width: var(--content-width);
   margin: 0 auto;
@@ -1949,6 +1954,7 @@ hr.task-start {
 
 .catch-up .actions {
   margin-top: var(--space-2);
+  color: var(--text);
 }
 
 :is(.catch-up, .task-bring-back) .actions .help {
@@ -1968,11 +1974,6 @@ hr.task-start {
   padding-left: 1.25rem;
   color: var(--muted);
   font-size: var(--text-xs);
-}
-
-.picked-files .link {
-  padding: 0;
-  font-size: inherit;
 }
 
 .picked-files p {

@@ -488,17 +488,17 @@ impl Folder<'_, '_> {
                 .filter(|p| !head.contains_key(p.as_str()))
                 .cloned(),
         );
-        let mut untracked = HashSet::new();
+        // A file taken out of the index and ignored is on disk too, but only git's own "?" says untracked (L7).
+        let untracked: HashSet<String> = status
+            .nul_list()
+            .iter()
+            .filter_map(|line| line.strip_prefix("? "))
+            .map(str::to_owned)
+            .collect();
         let mut nested = Vec::new();
         for entry in entries {
             match entry {
-                Entry::Copy(path) => {
-                    if !index.contains_key(&path) {
-                        untracked.insert(path.clone());
-                    }
-                    candidates.insert(path);
-                }
-                Entry::Delete(path) => {
+                Entry::Copy(path) | Entry::Delete(path) => {
                     candidates.insert(path);
                 }
                 Entry::Skip(path, CopySkipReason::NestedRepo) => nested.push(path),

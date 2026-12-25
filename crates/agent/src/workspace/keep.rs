@@ -212,17 +212,32 @@ pub(super) fn move_to(
     commit: Option<&str>,
     paths: &[String],
 ) -> Result<(), WorkspaceError> {
+    move_counting(op, commit, paths, &mut 0)
+}
+
+/// [`move_to`], with how many of `paths`, from the first, it may have changed so far; a file it can't remove is as it was.
+pub(super) fn move_counting(
+    op: &InClone<'_>,
+    commit: Option<&str>,
+    paths: &[String],
+    touched: &mut usize,
+) -> Result<(), WorkspaceError> {
     op.point_branch(commit)?;
     let tracked: HashSet<String> = op.read_own_index(commit)?.into_iter().collect();
     let mut put = Vec::new();
-    for path in paths {
+    for (i, path) in paths.iter().enumerate() {
         while let Some(link) = first_link(&op.root, path).map_err(|e| io_error(&e))? {
+            *touched = i + 1;
             remove_entry(&under(&op.root, &link)).map_err(|e| io_error(&e))?;
         }
         let file = under(&op.root, path);
         if exists(&file) {
+            if file.is_dir() {
+                *touched = i + 1;
+            }
             remove_entry(&file).map_err(|e| io_error(&e))?;
         }
+        *touched = i + 1;
         if tracked.contains(path) {
             put.push(path);
         } else {
