@@ -265,11 +265,32 @@ fn move_now(
     append_events(store, hub, chat, event.into_iter().collect(), true)?;
     let at = workspace::chat_branch(store, chat)?;
     seen(store, hub, chat, at)?;
-    let asked = bring_held(&workspaces::review_services(shared), store, hub, chat)?;
+    let services = workspaces::review_services(shared);
+    let asked = match bring_held(&services, store, hub, chat) {
+        // The move is stored: the work stays held, with its own button.
+        Err(e) if moved => {
+            could_not(
+                hub,
+                chat,
+                &e,
+                "the held work could not go in after the move",
+            );
+            None
+        }
+        asked => asked?,
+    };
     Ok(ChatMoveBranchResult {
         moved,
         bring_back: asked.and_then(brought_result),
     })
+}
+
+/// Logs what failed, and tells the app when the copy is damaged now.
+fn could_not(hub: &ChatHub, chat: &ChatId, e: &BringError, what: &str) {
+    if let BringError::Workspace(WorkspaceError::Damaged { record, .. }) = e {
+        broadcast_workspace(hub, chat, record);
+    }
+    tracing::warn!(chat = %chat, error = %e, "{what}");
 }
 
 fn move_error(hub: &ChatHub, chat: &ChatId, refused: MoveRefused) -> ChatError {
@@ -284,10 +305,12 @@ fn move_error(hub: &ChatHub, chat: &ChatId, refused: MoveRefused) -> ChatError {
         MoveRefused::BranchChanged(at) => ChatError::BranchChanged(at),
         MoveRefused::Failed(BringError::Store(e)) => e.into(),
         MoveRefused::Failed(e) => {
-            if let BringError::Workspace(WorkspaceError::Damaged { record, .. }) = &e {
-                broadcast_workspace(hub, chat, record);
-            }
-            tracing::warn!(chat = %chat, error = %e, "the chat could not be moved to another branch");
+            could_not(
+                hub,
+                chat,
+                &e,
+                "the chat could not be moved to another branch",
+            );
             ChatError::Internal
         }
     }
