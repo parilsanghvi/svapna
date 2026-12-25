@@ -4901,7 +4901,7 @@ Test-Case 'T-L-48' 'the installer hooks refuse by full path, kill nothing, and h
     if ($post -notmatch '(?s)\$\{If\} \$UpdateMode <> 1.*\$\{If\} \$PassiveMode = 1\s+\$\{OrIf\} \$\{Silent\}.*IsShortcutTarget "\$DESKTOP\\\$\{PRODUCTNAME\}\.lnk" "\$INSTDIR\\\$\{MAINBINARYNAME\}\.exe".*\$\{If\} \$ShortcutTargetMatches = 1\s+Delete "\$DESKTOP\\\$\{PRODUCTNAME\}\.lnk"') { 'POSTINSTALL does not delete only a desktop link to this install, only under /S or /P without /UPDATE' }
     if ($body['NSIS_HOOK_PREFINISHPAGE'] -notmatch '!undef MUI_FINISHPAGE_SHOWREADME\b') { 'PREFINISHPAGE does not remove the finish page''s desktop-shortcut box' }
     $postUn = $body['NSIS_HOOK_POSTUNINSTALL']
-    if ($postUn -notmatch '(?s)\$\{If\} \$UpdateMode <> 1\s+MessageBox [^\r\n]*/SD IDOK') { 'POSTUNINSTALL''s message is not skipped under /UPDATE or lacks /SD IDOK' }
+    if ($postUn -notmatch '\$\{If\} \$UpdateMode <> 1\s+(?:!insertmacro SVAPNA_REMOVE_LOGIN_ENTRY[ \t]*\r?\n\s*)?MessageBox [^\r\n]*/SD IDOK') { 'POSTUNINSTALL''s message is not skipped under /UPDATE or lacks /SD IDOK' }
 }
 
 Test-Case 'T-L-49' 'the relabelled box and the after-uninstall message; the other installer strings are Tauri''s own (L5)' {
