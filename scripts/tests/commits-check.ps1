@@ -1,6 +1,6 @@
 # On-demand check for P1.0 N1, C14: `code:` commits hold no test content, code changes are in `code:` or `tests:` commits, other prefixes touch only docs/.
 [CmdletBinding()]
-param([string]$Base = 'main')
+param([string]$Base = 'origin/prelive')
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'

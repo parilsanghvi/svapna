@@ -223,6 +223,7 @@ Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual
   - The installer's own release build (`target/installer`, L7) is not saved in the target cache that pull requests restore: the launcher step runs after the target cache is saved, or the prune removes `target/installer` (C24.4c: the saved target holds only what pull requests reuse).
   - `launcher-la2.ps1` has its runner guard as its first top-level statement.
 - Auto: yes.
+- Amended (26 Dec 2026, C24.31): "manual on main" reads "on prelive"; the baseline query filters on `prelive` or on no branch, never on `main` (T-P1.0-440).
 
 **T-L-20 the launcher-change check**
 - Verifies: L13 (which files count), LC3, C24.2 (fail closed).
@@ -297,6 +298,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Expected: exit 0. The update worktree exists, is detached, and its HEAD equals `origin/main`. No branch ref moved; the main checkout's HEAD, index, status and `target` folder are unchanged. The build used the worktree's own target folder. Both installed exes in the custom folder contain `origin/main`'s 40-character hash and no `-dirty`, and equal the update build's outputs (LC6). The key's `DisplayVersion` is still 0.1.0.
 - Auto: yes.
 - Amended (10 Dec 2026, first live run): the first run failed on an empty exit code after a successful update; it is now read as in T-L-25, and one that can't be read fails the case. "Equal the update build's outputs" now means as in T-L-08: the daemon by hash, `svapna.exe` identical but for the bundle-type token, which must hold the NSIS marker.
+- Amended (26 Dec 2026, C24.31): `origin/main` is the local copy's (T-L-60), so the worktree's HEAD and both exes' hash must also equal the tested commit.
 
 **T-L-28 a second update reuses the worktree and target folder**
 - Verifies: L8 (persistent worktree and target).
@@ -318,6 +320,13 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: read `scripts/update-app.ps1`.
 - Expected: reads `InstallLocation` from `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\svapna` (never HKLM) and strips quotes; matches running processes by full path, never by name alone; `git fetch` and a detached checkout of `origin/main` in the update worktree, with no `git branch -f`, `git reset` on a branch, `git checkout <branch>`, `git push` or any git command against the main checkout's working tree; runs `build-installer.ps1` in the worktree; runs the installer with `Start-Process -Wait -PassThru` and `/S /UPDATE` and fails on a non-zero `ExitCode`; checks both installed exes' build ids afterwards.
 - Auto: yes. The installer's exit-code handling is also [V].
+
+**T-L-60 the update tests run against a local copy whose main is the tested commit**
+- Verifies: C24.31 ("point their checkout's `origin` at a local copy whose `main` is the tested commit"), LA4.
+- Runs in: [CI], before T-L-24; its shape in [S].
+- Steps: before the first `update-app.ps1`, make a local copy of the checkout with `refs/heads/main` at the checkout's HEAD, and point the checkout's `origin` at it.
+- Expected: `git ls-remote origin refs/heads/main` answers the checkout's HEAD, whatever the real `main` is. The copy and the new URL are in place before any refs are recorded, so T-L-24, T-L-25 and T-L-27 still compare only what `update-app.ps1` did. Nothing is pushed to GitHub, and no branch of the checkout moves. `origin` is GitHub's URL again at the end of the job.
+- Auto: yes.
 
 ## LA5: dev is separate
 

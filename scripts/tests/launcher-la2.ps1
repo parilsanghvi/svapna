@@ -377,6 +377,7 @@ $script:homeSnap = Get-Snap $script:dataHome
 $hklmBefore = Get-HklmSnap
 $custom = $null
 $elsewhere = $null
+$githubOrigin = $null
 
 try {
     Test-Case 'T-L-10' 'the installer and uninstaller ask for no elevation (LA2, LC21)' {
@@ -512,6 +513,19 @@ try {
     }
     if ($elsewhere) { Stop-At $elsewhere }
 
+    # update-app builds origin/main, and GitHub's main is older than the commit under test until this run passes (C24.31).
+    $githubOrigin = "$(& git -C $script:root remote get-url origin)".Trim()
+    $localOrigin = Join-Path $script:base 'origin.git'
+    & git clone --quiet --bare $script:root $localOrigin
+    & git -C $localOrigin update-ref refs/heads/main $hash
+    & git -C $script:root remote set-url origin $localOrigin
+
+    Test-Case 'T-L-60' 'the checkout''s origin is a local copy whose main is the tested commit (C24.31)' {
+        $at = "$(& git -C $script:root ls-remote origin refs/heads/main)"
+        if ($at -notmatch "^$hash\s") { "origin's main is '$at', not the tested commit $hash" }
+        if ("$(& git -C $script:root remote get-url origin)".Trim() -ine $localOrigin) { 'origin is not the local copy' }
+    }
+
     Test-Case 'T-L-24' 'update-app refuses, changing nothing, when svapna isn''t installed (LA4, L8, LC20)' {
         $before = Get-RefState
         $r = Start-Update
@@ -614,6 +628,7 @@ try {
         $r = Start-Update
         if ($r.Code -ne 0) { "update-app exited $($r.Code): $($r.Out)"; return }
         $main = "$(& git -C $script:root rev-parse origin/main)".Trim()
+        if ($main -ne $hash) { "origin/main is $main after the update, not the tested commit $hash (T-L-60)" }
         $wt = "$(& git -C $script:worktree rev-parse HEAD)".Trim()
         if ($wt -ne $main) { "the worktree is at $wt, not origin/main $main" }
         if ("$(& git -C $script:worktree symbolic-ref -q HEAD)") { 'the worktree is on a branch, not detached' }
@@ -699,6 +714,7 @@ finally {
     foreach ($d in @($defaultDir, $custom)) { if ($d) { foreach ($exe in @('svapna.exe', 'svapna-daemon.exe')) { Stop-At (Join-Path $d $exe) } } }
     try { Uninstall-IfInstalled } catch { Write-Host "launcher-la2: clean-up uninstall failed: $($_.Exception.Message)" }
     if (Test-Path -LiteralPath $script:worktree) { & git -C $script:root worktree remove --force $script:worktree 2>$null }
+    if ($githubOrigin) { & git -C $script:root remote set-url origin $githubOrigin }
     & cmdkey "/delete:$($script:credTarget)" 2>$null | Out-Null
     Remove-Item -LiteralPath $script:dataHome, $webviewCache, $script:base -Recurse -Force -ErrorAction SilentlyContinue
 }
