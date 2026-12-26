@@ -11,4 +11,5 @@ Key rules:
 
 - Paril is the architect and makes every architectural, structural and system design decision. Claude implements. When a design choice comes up, stop and ask, offering options with trade-offs and a recommendation.
 - The development process is for us, not for svapna's users. Never build our process into the product.
+- Pull requests go to `prelive`, never `main`. Only CI moves `main`, after a full run passed (Paril, 26 Dec 2026).
 - No multi-line comments in code. Code is the source of truth: at most a single-line comment, and only when the code can't say it (Paril, 29 Nov 2026).

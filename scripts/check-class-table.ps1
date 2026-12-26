@@ -1,7 +1,7 @@
 # Class table check (A2 T1): fails when crates/judge/data/classes.toml differs from the merge base's copy without a higher version; -Current and -Previous compare two files instead.
 [CmdletBinding()]
 param(
-    [string]$Base = 'origin/main',
+    [string]$Base = 'origin/prelive',
     [string]$Current,
     [string]$Previous
 )

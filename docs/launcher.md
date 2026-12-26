@@ -39,7 +39,7 @@ The installer refuses an install folder inside `%USERPROFILE%\.svapna` or `%USER
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\update-app.ps1
 ```
 
-It refuses, changing nothing, if svapna isn't installed (the first install is done by hand) or if the installed app or daemon is still running. Otherwise it fetches, moves its own worktree `E:\svapna-update` (`-WorktreePath`) to `origin/main` without moving any branch, builds the installer there in that worktree's own target folder (`-TargetDir`), runs it silently with `/S /UPDATE`, and checks that both installed exes carry `origin/main`'s build id. Threads' work in `E:\svapna` is never touched.
+It refuses, changing nothing, if svapna isn't installed (the first install is done by hand) or if the installed app or daemon is still running. Otherwise it fetches, moves its own worktree `E:\svapna-update` (`-WorktreePath`) to `origin/main`, which holds only commits that passed a full test run, without moving any branch, builds the installer there in that worktree's own target folder (`-TargetDir`), runs it silently with `/S /UPDATE`, and checks that both installed exes carry `origin/main`'s build id. Threads' work in `E:\svapna` is never touched.
 
 ## Uninstall
 
