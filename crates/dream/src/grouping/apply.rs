@@ -111,7 +111,9 @@ pub struct Conflict {
     pub scope: Scope,
     /// The memory.
     pub memory: NodeId,
-    /// The candidate that says otherwise.
+    /// The project the words are from.
+    pub project: ProjectId,
+    /// The candidate that says otherwise, or the memory the words went to.
     pub candidate: NodeId,
     /// The words.
     pub proofs: Vec<Proof>,
@@ -128,8 +130,8 @@ pub struct Grouped {
     pub sources: Vec<(NodeId, Proof)>,
     /// The candidates that are gone.
     pub gone: BTreeMap<NodeId, (ProjectId, Gone)>,
-    /// The new sources of memories (D3 OPS2).
-    pub evidence: BTreeMap<(Scope, NodeId), Vec<Proof>>,
+    /// The new sources of memories, by the project they are from (D3 OPS2).
+    pub evidence: BTreeMap<(Scope, NodeId, ProjectId), Vec<Proof>>,
     /// The benched memories that say what the user has rejected since (BE4).
     pub rejected: BTreeMap<(Scope, NodeId), RejectedBefore>,
     /// The memories that were there and didn't help, each with a task (GR9).
@@ -324,7 +326,8 @@ impl Bucketed<'_> {
         candidates: &[&Candidate],
         to: &mut Grouped,
     ) -> Target {
-        let key = (memory.scope.clone(), memory.id.clone());
+        let (scope, id) = (memory.scope.clone(), memory.id.clone());
+        let key = (scope, id, self.project.clone());
         let mut proofs = to.evidence.remove(&key).unwrap_or_default();
         let new = new.iter().filter(|new| new.candidate().is_none());
         let new = new.flat_map(|new| &new.proofs);
@@ -448,15 +451,15 @@ impl Bucketed<'_> {
             (None, Shown::New(_)) => return,
         };
         let (scope, memory, benched) = known;
-        if let Target::Candidate(candidate) = by {
-            to.conflicts.push(Conflict {
-                scope,
-                memory,
-                candidate: candidate.clone(),
-                proofs: said,
-                benched,
-            });
-        }
+        let (Target::Candidate(candidate) | Target::Memory(_, candidate, _)) = by;
+        to.conflicts.push(Conflict {
+            scope,
+            memory,
+            project: self.project.clone(),
+            candidate: candidate.clone(),
+            proofs: said,
+            benched,
+        });
     }
 }
 

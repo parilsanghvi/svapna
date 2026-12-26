@@ -1,19 +1,20 @@
-//! A night's grouping on real dream state: SC, the scripted model behind the real provider and the real caller, and what must hold after every night.
+//! A night's grouping and debates on real dream state: SC, the scripted model behind the real provider and the real caller, and what must hold after every night.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
+use svapna_dream::debate::{Debated, Debating, instructions};
 use svapna_dream::grouping::{
     Candidate, Counted, Flags, GROUPING, Gone, Grouping, Library, Night, Place, Proof, SaidAt,
-    Standing as Stands, count, is_debatable,
+    Standing as Stands, Texts, count, is_debatable,
 };
 use svapna_dream::reading::{Kind, Observation, Read};
 use svapna_dream::{
     Caller, Change, Days, EndReason, ItemStore, Models, Parts, Pause, PauseCheck, Run, Standing,
     State, Stop, Trigger, night_of,
 };
-use svapna_memory::{Date, NodeId, Scope};
+use svapna_memory::{Date, NodeId, RedactionValues, Scope};
 use svapna_provider::clock::BoxFuture;
 use svapna_provider::{
     BodyStep, FakeExchange, FakeResponse, FakeTransport, GeminiOptions, GeminiParts,
@@ -27,7 +28,9 @@ use crate::nodes::{PA, PB};
 use crate::rec::{Nights, Pc, prj, tk};
 use crate::say::*;
 
-const MODEL: &str = "gemini-helium";
+pub const MODEL: &str = "gemini-helium";
+/// The skeptic's, for the cases in which it has one of its own.
+pub const OTHER: &str = "gemini-other";
 /// A night's tokens, for every case that isn't about them.
 const PLENTY: u64 = 1_000_000_000;
 
@@ -52,10 +55,30 @@ pub enum A {
     Text(String),
     /// This text, and the output limit was hit.
     Cut(String),
+    /// This answer of a role; `"newest"` in the place of its citations is its first source in full.
+    Role(Value),
+    /// The same, with something in it that must be refused.
+    BadRole(Value),
+    /// Whichever role asks gets its own of these three.
+    Each(Box<[Value; 3]>),
     /// The provider is down until the caller gives up.
     Down,
+    /// This model's quota is used up.
+    Quota,
     /// The question doesn't fit in what is left of the night.
     NoBudget,
+    /// Whatever the test makes of the question.
+    Does(Does),
+}
+
+/// An answer worked out from its question.
+#[derive(Clone)]
+pub struct Does(pub Arc<dyn Fn(&Sent) -> String + Send + Sync>);
+
+impl std::fmt::Debug for Does {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Does")
+    }
 }
 
 impl A {
@@ -66,11 +89,17 @@ impl A {
     const fn is_good(&self) -> bool {
         !matches!(
             self,
-            Self::Wrong(..) | Self::Text(_) | Self::Cut(_) | Self::Down | Self::NoBudget
+            Self::Wrong(..)
+                | Self::Text(_)
+                | Self::Cut(_)
+                | Self::BadRole(_)
+                | Self::Down
+                | Self::Quota
+                | Self::NoBudget
         )
     }
 
-    fn exchange(&self, sent: &Sent, output: u64) -> FakeExchange {
+    fn exchange(&self, sent: &Sent, (input, output): (u64, u64)) -> FakeExchange {
         let (text, finish) = match self {
             Self::Same => (sent.together(None), "STOP"),
             Self::Against(one, other) => (sent.together(Some((one, other))), "STOP"),
@@ -84,7 +113,17 @@ impl A {
             Self::Named(groups, pairs) | Self::Wrong(groups, pairs) => {
                 (sent.named(groups, pairs), "STOP")
             }
+            Self::Role(answer) | Self::BadRole(answer) => (sent.filled(answer), "STOP"),
+            Self::Each(answers) => {
+                let own = ["A", "S", "V"].iter().position(|who| *who == sent.who);
+                (sent.filled(&answers[own.expect("a role")]), "STOP")
+            }
+            Self::Quota => {
+                let error = json!({ "code": 402, "message": "No credit.", "status": "PAYMENT" });
+                return respond(402, json!({ "error": error }).to_string());
+            }
             Self::Text(text) => (text.clone(), "STOP"),
+            Self::Does(does) => (does.0(sent), "STOP"),
             Self::Cut(text) => (text.clone(), "MAX_TOKENS"),
             Self::Down => {
                 let error =
@@ -96,7 +135,7 @@ impl A {
         let content = json!({ "parts": [{ "text": text }], "role": "model" });
         let chunk = json!({
             "candidates": [{ "content": content, "finishReason": finish, "index": 0 }],
-            "usageMetadata": { "promptTokenCount": 1_000, "candidatesTokenCount": output, "totalTokenCount": 1_000 + output },
+            "usageMetadata": { "promptTokenCount": input, "candidatesTokenCount": output, "totalTokenCount": input + output },
         });
         respond(200, format!("data: {chunk}\r\n\r\n"))
     }
@@ -144,17 +183,64 @@ impl Line {
 /// One request as it was answered.
 #[derive(Debug, Clone)]
 pub struct Sent {
+    /// The lines to group, or the case.
     pub text: String,
     pub body: Value,
+    /// `G` for a grouping, `A`, `S` and `V` for the roles of a debate, `B` for the check of what speaks against a memory, `X` for the comparison of projects and `O` for one text for two.
+    pub who: &'static str,
+    /// What follows the case.
+    pub own: String,
+    pub model: String,
+}
+
+/// Who asks with this body.
+fn asker(body: &Value) -> &'static str {
+    let system = body["systemInstruction"]["parts"][0]["text"].as_str();
+    if system == Some(GROUPING) {
+        return "G";
+    }
+    let others = [
+        (include_str!("../../prompts/check.md"), "B"),
+        (include_str!("../../prompts/compare.md"), "X"),
+        (include_str!("../../prompts/both.md"), "O"),
+    ];
+    if let Some((_, who)) = others.iter().find(|(text, _)| system == Some(*text)) {
+        return who;
+    }
+    assert_eq!(system, Some(instructions()), "whose instructions?");
+    let own = body["contents"][0]["parts"][1]["text"].as_str();
+    let own = own.expect("the role's text");
+    let is_by = |role: &str| own.starts_with(&format!("You are the {role}."));
+    let roles = [("ADVOCATE", "A"), ("SKEPTIC", "S"), ("VALIDATOR", "V")];
+    let role = roles.into_iter().find(|(role, _)| is_by(role));
+    role.expect("a role").1
 }
 
 impl Sent {
-    fn of(body: Value) -> Self {
-        let text = body["contents"][0]["parts"][0]["text"].as_str();
-        let text = text.expect("one text").to_owned();
-        let system = &body["systemInstruction"]["parts"][0]["text"];
-        assert_eq!(system.as_str(), Some(GROUPING), "whose instructions?");
-        Self { text, body }
+    fn of(body: Value, path: &str) -> Self {
+        let part = |at: usize| body["contents"][0]["parts"][at]["text"].as_str();
+        let text = part(0).expect("a text").to_owned();
+        let own = part(1).unwrap_or_default().to_owned();
+        let model = path
+            .rsplit('/')
+            .next()
+            .and_then(|last| last.split(':').next());
+        Self {
+            who: asker(&body),
+            text,
+            own,
+            model: model.expect("a model").to_owned(),
+            body,
+        }
+    }
+
+    fn asked(&self) -> String {
+        format!("{}\n{}", self.text, self.own)
+    }
+
+    /// A role's answer as it goes out.
+    fn filled(&self, answer: &Value) -> String {
+        filled(&self.text, answer).to_string()
     }
 
     pub fn lines(&self) -> Vec<Line> {
@@ -213,17 +299,62 @@ impl Sent {
     }
 }
 
+/// The words of a source, as the text of a case shows them.
+pub fn source_in(case: &str, id: &str) -> String {
+    let start = format!("[{id} | ");
+    let lines = case
+        .split('\n')
+        .skip_while(|line| !line.starts_with(&start));
+    let mut own: Vec<&str> = lines
+        .skip(1)
+        .take_while(|line| line.starts_with("| ") || line.starts_with("[the "))
+        .collect();
+    assert!(!own.is_empty(), "no {id} in {case}");
+    if let Some(at) = own.iter().position(|line| *line == "[the user answered]") {
+        own.drain(..=at);
+    }
+    let own = own.iter().map(|line| line.trim_start_matches("| "));
+    own.collect::<Vec<_>>().join("\n")
+}
+
+/// The answer with its citation of the first source in place of `"newest"`.
+pub fn filled(case: &str, answer: &Value) -> Value {
+    let mut answer = answer.clone();
+    if answer["citations"] == "newest" {
+        answer["citations"] = json!([{ "message": "s1", "quote": source_in(case, "s1") }]);
+    }
+    answer
+}
+
 #[derive(Default)]
 struct Script {
     answers: VecDeque<A>,
+    /// Those for one asker only, which go first.
+    own: BTreeMap<&'static str, VecDeque<A>>,
     other: Option<A>,
     /// How often the caller has met `Down`.
     down: usize,
     sent: Vec<Sent>,
     /// The tokens of each answer, when a case sets them.
     output: Option<u64>,
+    /// The tokens of what each asks, when a case sets them.
+    input: BTreeMap<&'static str, u64>,
     /// The texts of this run that have their good answer (PAID).
     paid: BTreeSet<String>,
+}
+
+impl Script {
+    fn front(&self, who: &str) -> Option<&A> {
+        let own = self.own.get(who).and_then(VecDeque::front);
+        own.or_else(|| self.answers.front())
+    }
+
+    fn pop(&mut self, who: &str) {
+        let own = self.own.get_mut(who).and_then(VecDeque::pop_front);
+        if own.is_none() {
+            self.answers.pop_front();
+        }
+    }
 }
 
 /// SC; clones share it.
@@ -242,6 +373,11 @@ impl Sc {
         self.state().answers.extend(answers);
     }
 
+    /// The next answers to what `who` asks.
+    pub fn on(&self, who: &'static str, answers: impl IntoIterator<Item = A>) {
+        self.state().own.entry(who).or_default().extend(answers);
+    }
+
     /// Until the next `take`, whatever nobody scripted gets this.
     pub fn maybe(&self, answer: A) {
         self.state().other = Some(answer);
@@ -252,10 +388,25 @@ impl Sc {
         self.state().output = Some(output);
     }
 
+    /// From here on what `who` asks has this many tokens.
+    pub fn asks(&self, who: &'static str, input: u64) {
+        self.state().input.insert(who, input);
+    }
+
+    /// The answers to these are gone with their lines, so they may be asked again.
+    pub fn lost(&self, sent: &[Sent]) {
+        let mut state = self.state();
+        for one in sent {
+            state.paid.remove(&one.asked());
+        }
+    }
+
     /// The requests since the last time this was asked; every scripted answer must have been used.
     pub fn take(&self) -> Vec<Sent> {
         let mut state = self.state();
         assert!(state.answers.is_empty(), "left over: {:?}", state.answers);
+        state.own.retain(|_, answers| !answers.is_empty());
+        assert!(state.own.is_empty(), "left over: {:?}", state.own);
         assert_eq!(self.fake.in_flight(), 0, "a request is still held");
         state.other = None;
         std::mem::take(&mut state.sent)
@@ -264,34 +415,40 @@ impl Sc {
     fn reply(&self, request: &HttpRequest) -> FakeExchange {
         let mut state = self.state();
         if request.path.contains(":countTokens") {
-            let is_over = matches!(state.answers.front(), Some(A::NoBudget));
+            let body: Value = serde_json::from_slice(&request.body).expect("a JSON body");
+            let inner = &body["generateContentRequest"];
+            let who = asker(if inner.is_null() { &body } else { inner });
+            let is_over = matches!(state.front(who), Some(A::NoBudget));
             if is_over {
-                state.answers.pop_front();
+                state.pop(who);
             }
-            let tokens = if is_over { PLENTY * 10 } else { 1_000 };
+            let tokens = if is_over {
+                PLENTY * 10
+            } else {
+                state.input.get(who).copied().unwrap_or(1_000)
+            };
             return respond(200, json!({ "totalTokens": tokens }).to_string());
         }
-        let sent = Sent::of(serde_json::from_slice(&request.body).expect("a JSON body"));
-        let answer = state.answers.front().or(state.other.as_ref()).cloned();
+        let body = serde_json::from_slice(&request.body).expect("a JSON body");
+        let sent = Sent::of(body, &request.path);
+        let answer = state.front(sent.who).or(state.other.as_ref()).cloned();
         let answer = answer.unwrap_or_else(|| panic!("nobody expected this: {}", sent.text));
-        let exchange = answer.exchange(&sent, state.output.unwrap_or(100));
+        let input = state.input.get(sent.who).copied().unwrap_or(1_000);
+        let exchange = answer.exchange(&sent, (input, state.output.unwrap_or(100)));
         if matches!(answer, A::Down) {
             state.down += 1;
             // The caller asks three times before it gives up (D6 C7).
             if state.down.is_multiple_of(3) {
-                state.answers.pop_front();
+                state.pop(sent.who);
             }
             return exchange;
         }
-        assert!(
-            !state.paid.contains(&sent.text),
-            "paid twice: {}",
-            sent.text
-        );
+        let asked = sent.asked();
+        assert!(!state.paid.contains(&asked), "paid twice: {asked}");
         if answer.is_good() {
-            state.paid.insert(sent.text.clone());
+            state.paid.insert(asked);
         }
-        state.answers.pop_front();
+        state.pop(sent.who);
         state.sent.push(sent);
         exchange
     }
@@ -336,10 +493,20 @@ pub struct Rig {
     pub had: BTreeSet<(String, String)>,
     /// The active days of PA; every day when there are none.
     pub active: Option<Vec<usize>>,
+    /// The active days of other projects; every day for one that isn't here.
+    pub active_in: BTreeMap<ProjectId, Vec<usize>>,
     /// The projects with a chat that wasn't read to its end.
     pub unread: BTreeSet<ProjectId>,
     /// The night's tokens.
     pub cap: u64,
+    /// The skeptic's model.
+    pub skeptic: &'static str,
+    /// The live memories' texts that can be read.
+    pub texts: BTreeMap<String, Texts>,
+    /// PA's name.
+    pub name: String,
+    /// The values that may go nowhere.
+    pub values: RedactionValues,
     said_at: BTreeMap<(ChatId, u64), SaidAt>,
     standing: Arc<Standing>,
     provider: Arc<GeminiProvider>,
@@ -348,6 +515,9 @@ pub struct Rig {
 /// What a night's grouping gave.
 pub struct Out {
     pub night: Night,
+    pub debated: Debated,
+    /// Whether the skeptic was asked on the dream model.
+    pub replaced: bool,
     pub stop: Option<Stop>,
     pub sent: Vec<Sent>,
     pub changes: Vec<Change>,
@@ -360,7 +530,10 @@ pub struct Out {
 
 impl Rig {
     pub fn new(label: &str) -> Self {
-        let home = Home::new(label);
+        Self::on(Home::new(label))
+    }
+
+    pub fn on(home: Home) -> Self {
         let w = home.open();
         let sc = Sc::default();
         let keys = MemoryKeyStore::new();
@@ -373,7 +546,9 @@ impl Rig {
             clock: Arc::new(TokioClock::new()),
             jitter: Arc::new(NoWait),
             options: GeminiOptions {
-                input_tpm: [(MODEL.to_owned(), PLENTY * 100)].into(),
+                input_tpm: [MODEL, OTHER]
+                    .map(|one| (one.to_owned(), PLENTY * 100))
+                    .into(),
             },
         });
         Self {
@@ -384,8 +559,13 @@ impl Rig {
             corrections: BTreeSet::new(),
             had: BTreeSet::new(),
             active: None,
+            active_in: BTreeMap::new(),
             unread: BTreeSet::new(),
             cap: PLENTY,
+            skeptic: MODEL,
+            texts: BTreeMap::new(),
+            name: "demo-shop".to_owned(),
+            values: RedactionValues::default(),
             said_at: BTreeMap::new(),
             standing: Arc::default(),
             provider: Arc::new(provider),
@@ -468,14 +648,8 @@ impl Rig {
         all.into_iter().filter(|day| *day <= n).map(date).collect()
     }
 
-    /// Groups on this state in this run, and changes nothing.
-    pub async fn group(
-        &self,
-        run: &Run,
-        state: &State,
-        seen: &[Observation],
-        n: usize,
-    ) -> (Night, Option<Stop>) {
+    /// Whoever asks the models in this run.
+    pub fn caller<'a>(&self, run: &'a Run) -> Caller<'a> {
         let parts = Parts {
             state: Arc::clone(&self.pc.nights.w.dreams),
             store: Arc::new(self.pc.reopened()),
@@ -488,17 +662,46 @@ impl Rig {
         };
         let models = Models {
             dream: MODEL.to_owned(),
-            skeptic: MODEL.to_owned(),
+            skeptic: self.skeptic.to_owned(),
         };
-        let mut caller = Caller::new(parts, run, models, self.cap);
+        Caller::new(parts, run, models, self.cap)
+    }
+
+    pub fn active(&self, n: usize) -> BTreeMap<ProjectId, Days> {
+        let every: Days = Days((0..=n).map(date).collect());
+        let mut all: BTreeMap<_, _> = [(prj(PA), Days(self.days(n))), (prj(PB), every)].into();
+        for (project, days) in &self.active_in {
+            let days = days.iter().filter(|day| **day <= n);
+            all.insert(project.clone(), Days(days.copied().map(date).collect()));
+        }
+        all
+    }
+
+    /// Groups on this state in this run, and changes nothing.
+    pub async fn group(
+        &self,
+        run: &Run,
+        state: &State,
+        seen: &[Observation],
+        n: usize,
+    ) -> (Night, Option<Stop>) {
+        self.group_with(&mut self.caller(run), state, seen, n).await
+    }
+
+    pub async fn group_with(
+        &self,
+        caller: &mut Caller<'_>,
+        state: &State,
+        seen: &[Observation],
+        n: usize,
+    ) -> (Night, Option<Stop>) {
+        let run = caller.run();
         let read = Read {
             observations: seen.to_vec(),
             unread: self.unread.clone(),
             ..Read::default()
         };
-        let every: Days = Days((0..=n).map(date).collect());
-        let days: BTreeMap<ProjectId, Days> =
-            [(prj(PA), Days(self.days(n))), (prj(PB), every)].into();
+        let days = self.active(n);
         let night = night_of(&*self.pc.clock, run.started_at()).expect("a night");
         let grouping = Grouping {
             clock: &*self.pc.clock,
@@ -516,8 +719,35 @@ impl Rig {
             },
             said_at: &|chat, message| self.said_at.get(&(chat.clone(), message)).cloned(),
         };
-        let done = grouping.group(&mut caller).await;
+        let done = grouping.group(caller).await;
         done.expect("a grouping")
+    }
+
+    /// Debates what `night` made ready on this state, and writes what came of it into `night`.
+    pub async fn debate_with(
+        &self,
+        caller: &mut Caller<'_>,
+        state: &State,
+        night: &mut Night,
+        n: usize,
+    ) -> (Debated, Option<Stop>) {
+        let day = night_of(&*self.pc.clock, caller.run().started_at()).expect("a night");
+        let debating = Debating {
+            clock: &*self.pc.clock,
+            day: &day,
+            state,
+            days: &self.active(n),
+            library: &self.library,
+            texts: &|_, id| self.texts.get(id.as_str()).cloned(),
+            name: &|project| {
+                assert_eq!(*project, prj(PA), "whose name?");
+                self.name.clone()
+            },
+            values: &self.values,
+            paired: &BTreeSet::new(),
+        };
+        let done = debating.debate(caller, night).await;
+        done.expect("a debate")
     }
 
     /// It is this moment.
@@ -538,15 +768,38 @@ impl Rig {
 
     /// A night's grouping, with nothing committed yet.
     pub async fn try_night(&self, now: &str, n: usize, seen: &[Observation]) -> (Run, Out) {
+        self.try_steps(now, n, seen, false).await
+    }
+
+    /// The same with its debates.
+    pub async fn try_debates(&self, now: &str, n: usize, seen: &[Observation]) -> (Run, Out) {
+        self.try_steps(now, n, seen, true).await
+    }
+
+    async fn try_steps(
+        &self,
+        now: &str,
+        n: usize,
+        seen: &[Observation],
+        with_debates: bool,
+    ) -> (Run, Out) {
         let run = self.begin(now);
         let before = self.state();
-        let (night, stop) = self.group(&run, &before, seen, n).await;
+        let mut caller = self.caller(&run);
+        let (mut night, mut stop) = self.group_with(&mut caller, &before, seen, n).await;
+        let mut debated = Debated::default();
+        if with_debates && stop != Some(Stop::Retry) {
+            (debated, stop) = self.debate_with(&mut caller, &before, &mut night, n).await;
+        }
+        drop(caller);
         let day = night_of(&*self.pc.clock, run.started_at()).expect("a night");
         let out = Out {
             changes: night.changes(&before),
             trace: self.trace(&run),
             sent: self.sc.take(),
             seen: seen.to_vec(),
+            replaced: self.standing.skeptic_replaced(run.id()),
+            debated,
             night,
             stop,
             day,
@@ -562,6 +815,21 @@ impl Rig {
 
     pub async fn night_at(&self, now: &str, n: usize, seen: &[Observation]) -> Out {
         let (run, out) = self.try_night(now, n, seen).await;
+        self.end(run, out)
+    }
+
+    /// NIGHT(n) with its debates.
+    pub async fn debates(&self, n: usize, seen: &[Observation]) -> Out {
+        self.debates_at(&at(n, "22:05"), n, seen).await
+    }
+
+    pub async fn debates_at(&self, now: &str, n: usize, seen: &[Observation]) -> Out {
+        let (run, out) = self.try_debates(now, n, seen).await;
+        self.end(run, out)
+    }
+
+    /// The commit, unless the run is to be tried again.
+    pub fn end(&self, run: Run, out: Out) -> Out {
         if out.stop == Some(Stop::Retry) {
             run.drop_run(EndReason::Cancelled).expect("drop");
             return out;
@@ -569,6 +837,7 @@ impl Rig {
         let changes = only(out.changes.clone());
         let done = run.commit(self.pc.nights.w.at(), |_| Ok(changes));
         done.expect("the commit");
+        drop(run);
         out.check(&self.state());
         out
     }
@@ -766,7 +1035,7 @@ impl Out {
         }
         let grouped = &self.night.grouped;
         let mut has = held_by(after, &BTreeSet::new());
-        for ((_, id), proofs) in &grouped.evidence {
+        for ((_, id, _), proofs) in &grouped.evidence {
             has.extend(hold(id.as_str(), proofs));
         }
         for (id, task) in &grouped.not_working {
@@ -797,6 +1066,14 @@ impl Out {
             let own = self.trace.iter().filter(|(known, _)| *known == key);
             assert_eq!(own.count(), 1, "why is {id} gone?");
         }
+        let judged = self.debated.outcomes.keys();
+        for id in judged.chain(&self.debated.given_up) {
+            let [line] = &self.told(&format!("v:{id}"))[..] else {
+                panic!("why is {id} so?");
+            };
+            let words = ["verdict", "reason"].map(|name| line[name].as_str());
+            assert!(words.iter().all(Option::is_some), "{line}");
+        }
         for change in &self.changes {
             if let Change::Event { event, .. } = change {
                 let text = serde_json::to_string(event).expect("JSON");
@@ -810,10 +1087,15 @@ impl Out {
         self.sent.len()
     }
 
+    /// Who asked, in order: `GASV` for a grouping and a clean debate.
+    pub fn asked(&self) -> String {
+        self.sent.iter().map(|sent| sent.who).collect()
+    }
+
     /// What memories got tonight: `k3m9q2xa [TK5 d5 typed]`.
     pub fn evidence(&self) -> Vec<String> {
         let all = self.night.grouped.evidence.iter();
-        all.map(|((scope, id), proofs)| {
+        all.map(|((scope, id, _), proofs)| {
             let user = if *scope == Scope::User { "user " } else { "" };
             format!("{user}{id} [{}]", briefs(proofs))
         })

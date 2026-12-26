@@ -10,14 +10,14 @@ use svapna_memory::{
 use svapna_store::ProjectId;
 
 use super::draft::path_of;
-use super::op::{Decision, Keep, Op, OpKind, Seen};
+use super::op::{Decision, Keep, Op, OpKind, Seen, Ties};
 use super::told::WaitsFor;
 use crate::change::{Change, Item, ItemStore};
 use crate::state::State;
 use crate::text;
 
 /// The item's field that holds them.
-const WAITING: &str = "waiting";
+pub(crate) const WAITING: &str = "waiting";
 const CHATS: &str = "chats";
 
 #[derive(Serialize, Deserialize)]
@@ -186,6 +186,7 @@ impl Stored {
             back: self.back,
             keep: Some(keep),
             refusals: self.refusals,
+            ties: Ties::default(),
         })
     }
 }

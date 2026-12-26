@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "memory": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "preference",
+            "behavior",
+            "convention",
+            "pointer",
+            "aiFailure"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "open_when": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "scope",
+        "title",
+        "summary",
+        "open_when",
+        "body"
+      ]
+    },
+    "argument": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "memory",
+    "argument"
+  ]
+}

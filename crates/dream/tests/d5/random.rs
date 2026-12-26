@@ -15,10 +15,10 @@ const STATES: usize = 120;
 const NIGHT: usize = 9;
 
 /// Numbers that are the same on every run (a linear congruential generator).
-struct Dice(u64);
+pub struct Dice(pub u64);
 
 impl Dice {
-    fn roll(&mut self, below: usize) -> usize {
+    pub fn roll(&mut self, below: usize) -> usize {
         self.0 = self
             .0
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -311,7 +311,7 @@ fn model(case: &Case) -> (BTreeSet<End>, BTreeSet<String>) {
 fn ends_of(night: &Night, case: &Case) -> (BTreeSet<End>, BTreeSet<String>) {
     let grouped = &night.grouped;
     let mut ends = BTreeSet::new();
-    for ((_, id), proofs) in &grouped.evidence {
+    for ((_, id, _), proofs) in &grouped.evidence {
         ends.insert(End::Memory(id.to_string(), tasks_of(proofs)));
     }
     for (id, one) in &grouped.candidates {
@@ -350,7 +350,7 @@ fn check_pair(night: &Night, case: &Case, [new, memory]: &[String; 2]) {
     let known = |name: &String| case.known.iter().find(|one| one.name == *name);
     let id = node_id(&known(memory).expect("a memory").id);
     let mut evidence = night.grouped.evidence.keys();
-    assert!(!evidence.any(|(_, node)| *node == id), "{memory}");
+    assert!(!evidence.any(|(_, node, _)| *node == id), "{memory}");
     let group = case.groups.iter().find(|group| group.contains(new));
     let group = group.expect("a group");
     let own = case.read.iter();

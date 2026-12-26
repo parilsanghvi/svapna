@@ -118,6 +118,14 @@ pub(super) fn branch_ref(branch: &str) -> String {
     format!("{HEADS}{branch}")
 }
 
+/// The branch that a ref is, here or at the remote.
+pub(super) fn branch_of(name: &str) -> Option<String> {
+    let branch = name
+        .strip_prefix(HEADS)
+        .or_else(|| name.strip_prefix(ORIGIN));
+    branch.map(ToOwned::to_owned)
+}
+
 /// The branch a one-line answer names under `folder`, when svapna may use that name.
 fn named_under(folder: &str, out: &[u8]) -> Option<String> {
     let line = std::str::from_utf8(out).ok()?.strip_suffix('\n')?;

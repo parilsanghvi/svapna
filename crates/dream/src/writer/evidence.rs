@@ -3,7 +3,7 @@
 use svapna_memory::{Evidence, Format, Kind, NodeFile, Source, limits};
 
 /// The node with these items added; the same when it has them all, or keeps none of the new ones.
-pub(super) fn with_evidence(node: &NodeFile, items: &[Evidence]) -> NodeFile {
+pub(crate) fn with_evidence(node: &NodeFile, items: &[Evidence]) -> NodeFile {
     let mut all = node.evidence.clone();
     for item in items {
         if all.iter().any(|known| known.hash == item.hash) {

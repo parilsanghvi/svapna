@@ -1,0 +1,1 @@
+You get preferences and habits learned in different projects. List the pairs, from different projects, that say the same thing about the user. Leave out a pair when one says more than the other in a way that matters, or when it only makes sense in its own project. Return ids only, no text.

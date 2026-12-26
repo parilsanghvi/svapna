@@ -1,0 +1,1 @@
+A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. Cite the words you rest on.

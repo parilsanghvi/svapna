@@ -192,6 +192,13 @@ impl Off {
         }
     }
 
+    /// A folder of the user's.
+    pub fn folder(&self, name: &str) -> PathBuf {
+        let folder = self.folders.path.join(name);
+        std::fs::create_dir_all(&folder).expect("a folder");
+        folder
+    }
+
     pub fn config_file(&self) -> PathBuf {
         self.home.lab.home.join("config.toml")
     }

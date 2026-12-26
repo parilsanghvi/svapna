@@ -3,4 +3,4 @@
 /**
  * Why the agent isn't shown an item (D9 M3).
  */
-export type PendingHiddenWhy = "noRoom" | "notLookedAt";
+export type PendingHiddenWhy = "noRoom" | "notLookedAt" | "needsYou";

@@ -52,8 +52,14 @@ n1 | new | preference | The marker of the other project. | When committing.
 ";
 
 /// The spec's own text of a prompt, taken from the document.
-fn from_the_spec(name: &str) -> String {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/d5-debate.md");
+pub fn from_the_spec(name: &str) -> String {
+    quoted_in("d5-debate.md", name)
+}
+
+/// The quoted lines after this name in a spec.
+pub fn quoted_in(spec: &str, name: &str) -> String {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs");
+    let file = folder.join(spec);
     let spec = std::fs::read_to_string(file).expect("the spec");
     let spec = spec.replace("\r\n", "\n");
     let (_, after) = spec.split_once(name).expect("the prompt's name");

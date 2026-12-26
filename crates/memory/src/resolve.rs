@@ -144,14 +144,14 @@ impl Resolver {
             .head(checkout)
     }
 
-    /// Whether the default branch has a file or folder at `path`; not when that can't be told (ST2, V2.5 D4 OUT6).
+    /// The file or folder at `path` on the default branch; none also when that can't be told (ST2, V2.5 D4 OUT6).
     #[must_use]
-    pub fn is_on_default_branch(
+    pub fn on_default_branch(
         &self,
         checkout: &Checkout,
         path: &str,
         cancel: &dyn Cancel,
-    ) -> bool {
+    ) -> Option<CodeRef> {
         let deadline = Instant::now() + HEAD_READ;
         let found = checkout.folder().and_then(|folder| {
             if !is_path(path) {
@@ -159,7 +159,7 @@ impl Resolver {
             }
             let (git, path) = (Arc::clone(&self.git), path.to_owned());
             on_a_thread(deadline, cancel, move |cancel| {
-                Look::new(&*git, &folder, deadline, cancel)?.is_on_default(&path)
+                Look::new(&*git, &folder, deadline, cancel)?.on_default(&path)
             })?
         });
         found.unwrap_or_else(|cause| {
@@ -167,8 +167,19 @@ impl Resolver {
                 cause = cause.as_str(),
                 "a path couldn't be looked up on the default branch"
             );
-            false
+            None
         })
+    }
+
+    /// Whether the default branch has a file or folder at `path`; not when that can't be told.
+    #[must_use]
+    pub fn is_on_default_branch(
+        &self,
+        checkout: &Checkout,
+        path: &str,
+        cancel: &dyn Cancel,
+    ) -> bool {
+        self.on_default_branch(checkout, path, cancel).is_some()
     }
 
     /// How a project's refs stand, one state for each in order, with no search for a symbol (ST4). `commit` is the memory commit they came from.

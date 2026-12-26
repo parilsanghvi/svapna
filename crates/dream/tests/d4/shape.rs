@@ -11,8 +11,8 @@ use crate::talk::*;
 fn case() -> Case {
     let script = Script::new()
         .says(&[
-            ("typed", "Always use tabs in this repo."),
-            ("pasted", "Use spaces in this repo."),
+            ("typed", "Always use tabs in this folder."),
+            ("pasted", "Use spaces in this folder."),
         ])
         .agent("Done.")
         .typed("Never push without my word.")
@@ -22,7 +22,7 @@ fn case() -> Case {
 }
 
 fn tabs() -> Value {
-    let cites = [("m1a", "Always use tabs in this repo.")];
+    let cites = [("m1a", "Always use tabs in this folder.")];
     obs("preference", "Use tabs.", &cites)
 }
 
@@ -145,7 +145,7 @@ fn t28_what_is_ignored_and_what_may_be_missing() {
     let unknown = json!({ "origin": "typed", "source": "user", "scope": "user", "noTypedSupport": false, "snippet": "x" });
     assert_eq!(case.one(with(tabs(), unknown.clone())), want, "a");
     let spaces = |more: Value| {
-        let cited = with(cite("m1b", "Use spaces in this repo."), more);
+        let cited = with(cite("m1b", "Use spaces in this folder."), more);
         case.one(with(tabs(), json!({ "citations": [cited] })))
     };
     assert_eq!(spaces(unknown), Err(Reason::Unsupported), "a");
@@ -166,7 +166,7 @@ fn t28_what_is_ignored_and_what_may_be_missing() {
 #[test]
 fn t28_unknown_ids() {
     let case = case();
-    let words = "Always use tabs in this repo.";
+    let words = "Always use tabs in this folder.";
     for id in [
         "m99", "M1", "M1a", "m1", "m1 ", "m1a ", " m1a", "1", "1a", "m01a", "", TK1,
     ] {
@@ -204,7 +204,7 @@ fn t28_unknown_ids() {
 #[test]
 fn t28_the_first_of_two_entries_counts() {
     let case = case();
-    let words = "Always use tabs in this repo.";
+    let words = "Always use tabs in this folder.";
     let ask = |corrects: bool, quote: &str| json!({ "question": "q1", "corrects": corrects, "citation": cite("m1a", quote) });
     let bad = |cause: &str, quote: &str| bad_task("f1", cause, "m1a", quote);
     let two = json!({
@@ -239,7 +239,7 @@ fn t28_two_equal_observations() {
             .says(&[
                 (
                     "typed",
-                    "Always use tabs in this repo, and never use spaces.",
+                    "Always use tabs in this folder, and never use spaces.",
                 ),
                 ("typed", "Always use tabs, please."),
             ])
@@ -252,7 +252,7 @@ fn t28_two_equal_observations() {
                 },
             ),
     );
-    let quote = ("m1a", "Always use tabs in this repo");
+    let quote = ("m1a", "Always use tabs in this folder");
     let one = obs("preference", "Use tabs.", &[quote]);
     let claims = |others: [Value; 2]| {
         let [second, third] = others;
@@ -332,7 +332,7 @@ fn t28_an_answer_that_is_far_too_big() {
 fn t57_the_same_bytes_each_time() {
     let run = || {
         let case = case();
-        let bad = bad_task("f1", "model", "m1a", "Always use tabs in this repo.");
+        let bad = bad_task("f1", "model", "m1a", "Always use tabs in this folder.");
         let answer = json!({ "observations": [tabs(), tabs()], "bad_tasks": [bad], "answers": [] });
         let checked = serde_json::to_string(&case.check(&answer)).expect("JSON");
         let parts = case.reading(|reading| reading.parts(1, 4, 100));
@@ -356,8 +356,8 @@ fn t57_quiet_diagnostics() {
     };
     let script = Script::new()
         .says(&[
-            ("typed", &format!("Always {} in this repo.", word(1))),
-            ("pasted", &format!("Never {} in this repo.", word(2))),
+            ("typed", &format!("Always {} in this folder.", word(1))),
+            ("pasted", &format!("Never {} in this folder.", word(2))),
         ])
         .agent(&format!("I did {} today.", word(3)))
         .ended(Ended::failing(&[(&format!("run {}", word(4)), 2)]))
@@ -365,7 +365,7 @@ fn t57_quiet_diagnostics() {
     let mut case = Case::from(script).ask(overlap(TK1, None), Some(&word(5)));
     let known = case.memories.known.values_mut().next().expect("a memory");
     known.summary = word(6);
-    let quote = format!("Always {} in this repo.", word(1));
+    let quote = format!("Always {} in this folder.", word(1));
     let good = obs("preference", &word(7), &[("m1a", &quote)]);
     let entries = vec![
         with(good.clone(), json!({ "applies_when": word(8) })),
@@ -403,4 +403,32 @@ fn t57_quiet_diagnostics() {
         checked.trimmed.values().sum::<u32>(),
     );
     assert_eq!(counts, (7, 1), "{checked:?}");
+}
+
+/// Words about one project anywhere in the message keep it there, also those the quote leaves out (D5 US1).
+#[test]
+fn what_is_said_of_one_project_is_not_said_of_all() {
+    let words = "Always use tabs, please.";
+    let is_everywhere = |spans: &[(&str, &str)]| {
+        let case = Case::from(Script::new().says(spans).close());
+        let id = if spans.len() == 1 { "m1" } else { "m1a" };
+        let one = hinted(obs("preference", "Use tabs.", &[(id, words)]));
+        case.one(one).expect("kept").everywhere
+    };
+    assert!(is_everywhere(&[("typed", words)]));
+    let mut differ = Vec::new();
+    for here in ["repo", "repository", "project", "codebase", "app"] {
+        for text in [
+            format!("{words} I mean in this {here}."),
+            format!("In THIS {}: {words}", here.to_uppercase()),
+        ] {
+            assert!(!is_everywhere(&[("typed", &text)]), "{text}");
+        }
+        let rest = format!("I mean in this {here}.");
+        let spans = [("typed", words), ("pasted", "a paste"), ("typed", &*rest)];
+        if is_everywhere(&spans) {
+            differ.push(rest);
+        }
+    }
+    assert_eq!(differ, [""; 0], "after a paste in the same message");
 }

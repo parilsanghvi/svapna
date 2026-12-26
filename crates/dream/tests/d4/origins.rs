@@ -179,7 +179,7 @@ fn t34_reply_or_typed() {
         ),
         ("r", Some(AQ), "no, use tabs", 3, Reply),
         ("s", Some(AS), "no, use tabs", 3, Typed),
-        ("t", None, "yes, use pnpm in this repo", 6, Typed),
+        ("t", None, "yes, use pnpm in this folder", 6, Typed),
     ];
     for (row, agent, typed, words, want) in rows {
         assert_eq!(typed.split_whitespace().count(), words, "{row}");
@@ -200,13 +200,13 @@ fn t34_reply_or_typed() {
 #[test]
 fn t34_a_word_that_goes_on_is_no_label() {
     for typed in [
-        "e.g. use tabs in this repo",
+        "e.g. use tabs in this folder",
         "C:/code holds the tests from now on",
         "a.md is the file to keep",
     ] {
         assert_eq!(heard(Some(AS), typed).0, Typed, "{typed}");
     }
-    for typed in ["a. use tabs in this repo", "C: the tests from now on"] {
+    for typed in ["a. use tabs in this folder", "C: the tests from now on"] {
         assert_eq!(heard(Some(AS), typed).0, Reply, "{typed}");
     }
 }

@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 use svapna_dream::{
     Bench, BenchState, Built, Change, Decision, Decisions, Earlier, Event, Given, Item, ItemStore,
-    Keep, NodeState, Op, OpKey, Origin, Seen, State, Strike, Told, approved_hash, build, kept,
-    seen_in,
+    Keep, NodeState, Op, OpKey, Origin, Seen, State, Strike, Ties, Told, approved_hash, build,
+    kept, seen_in,
 };
 use svapna_memory::{
     Change as Edit, CommitId, Date, DeleteReason, Evidence, Format, Kind, MemoryPath, NodeFile,
@@ -278,6 +278,7 @@ impl Mem {
             back: back.into_iter().collect(),
             keep,
             refusals: 0,
+            ties: Ties::default(),
         }
     }
 
@@ -578,6 +579,7 @@ impl Night {
             dream_logic: "1".to_owned(),
             index_ids: scopes.into_iter().zip(letters).map(ids).collect(),
             events: self.events.clone(),
+            tied: Vec::new(),
             list: self.list.clone(),
         }
     }

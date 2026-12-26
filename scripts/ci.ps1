@@ -2084,6 +2084,10 @@ if (Select-Step $plan 'rust' 'cargo clippy') {
     }
     else { Invoke-Step 'cargo clippy' { & cargo clippy --workspace --all-targets --locked -- -D warnings } }
 }
+# C24.30: the tests always turn test-support on, so only this sees a daemon that needs it.
+if ($Mode -ne 'hook' -and (Select-Step $plan 'rust' 'cargo check (svapna-daemon, as installed)')) {
+    Invoke-Step 'cargo check (svapna-daemon, as installed)' { & cargo check -p svapna-daemon --locked }
+}
 # A5 K1, K2, K4: it calls no model and holds no key.
 if ($Mode -ne 'hook' -and (Select-Step $plan 'judge' 'judge results check (A5 K1)')) {
     Invoke-Step 'judge results check (A5 K1)' {

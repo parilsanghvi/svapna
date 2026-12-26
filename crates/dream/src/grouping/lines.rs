@@ -2,13 +2,8 @@
 
 use std::fmt::Write as _;
 
+use crate::numbers::{BATCH, LINES};
 use crate::reading::Kind;
-
-/// The most lines of a call (GR5).
-const LINES: usize = 120;
-
-/// The least room the new ones get in a call that can't show everything.
-pub(super) const BATCH: usize = 60;
 
 /// What can be grouped together (GR3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,7 +57,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// The word of a kind in the calls.
-pub(super) const fn word(kind: Kind) -> &'static str {
+pub(crate) const fn word(kind: Kind) -> &'static str {
     match kind {
         Kind::Preference => "preference",
         Kind::Behavior => "behavior",

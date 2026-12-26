@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
-use crate::change::{BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin};
+use crate::change::{
+    BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin, Pair,
+};
 use crate::reading::Cause;
 use crate::text;
 
@@ -66,6 +68,30 @@ pub struct LedgerState {
     pub skipped: BTreeMap<ChatId, Vec<SkippedPart>>,
     /// Why tasks went wrong, by id (D4 R4).
     pub causes: BTreeMap<String, Blame>,
+    /// What the last comparison of the projects showed (D5 US2).
+    pub compared: BTreeSet<String>,
+    /// What says the same in two projects, by both ids (D5 US3).
+    pub pairs: BTreeMap<String, Paired>,
+    /// The pairs that memories of the user's were ever made of, by the memory's id; they stay after a rejection (D5 US3).
+    pub made: BTreeMap<String, Paired>,
+    /// The nights in which a question led to nothing, by the hash of what it was about (D5 DB7).
+    pub asked: BTreeMap<String, Days>,
+}
+
+/// Two memories or candidates that say the same.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Paired {
+    /// Their ids, the smaller first.
+    #[serde(with = "text")]
+    pub one: NodeId,
+    /// The other.
+    #[serde(with = "text")]
+    pub other: NodeId,
+    /// The hash of what both said.
+    pub texts: String,
+    /// What came of it.
+    pub came: Pair,
 }
 
 /// A part of a chat that couldn't be read, and in which nights.
@@ -161,6 +187,10 @@ pub struct NodeState {
     pub sources: Vec<Source>,
     /// The tasks it was in front of and didn't help (D5 GR9).
     pub not_working: BTreeSet<String>,
+    /// The sources that were held against it (D5 CF5).
+    pub checked: BTreeSet<String>,
+    /// Those that contradict it while it was live, for its points (D5 CF2, D7 PT4).
+    pub contradicted: BTreeSet<String>,
     /// The hash of the fields a debate approved.
     #[serde(with = "text::or_null")]
     pub approved: Option<Hash>,
@@ -295,20 +325,16 @@ impl LedgerState {
                 ..
             } => {
                 self.tasks.remove(&task);
-                self.labels.insert(
-                    task,
-                    Labelled {
-                        project,
-                        label,
-                        ended,
-                        failed_runs,
-                        weakened,
-                    },
-                );
+                let labelled = Labelled {
+                    project,
+                    label,
+                    ended,
+                    failed_runs,
+                    weakened,
+                };
+                self.labels.insert(task, labelled);
             }
-            Event::Gone { task } => {
-                self.tasks.remove(&task);
-            }
+            Event::Gone { task } => drop(self.tasks.remove(&task)),
             Event::PartFailed {
                 chat,
                 from,
@@ -323,6 +349,21 @@ impl LedgerState {
             Event::Cause { task, cause, node } => {
                 self.causes.insert(task, Blame { cause, node });
             }
+            Event::Compared { shown, .. } => self.compared = shown,
+            Event::Paired {
+                one,
+                other,
+                texts,
+                came,
+            } => self.pair(Paired {
+                one,
+                other,
+                texts,
+                came,
+            }),
+            Event::Asked { what, day } => {
+                self.asked.entry(what).or_default().0.insert(day);
+            }
             Event::PendingAdded { .. } | Event::PendingLeft { .. } => {}
             of_node @ (Event::ScoreSet { .. }
             | Event::Score { .. }
@@ -330,9 +371,19 @@ impl LedgerState {
             | Event::Strike { .. }
             | Event::Source { .. }
             | Event::NotWorking { .. }
+            | Event::Checked { .. }
+            | Event::Contradicted { .. }
             | Event::Approved { .. }
             | Event::PlacedByUser { .. }) => self.add_to_node(of_node),
         }
+    }
+
+    fn pair(&mut self, paired: Paired) {
+        if let Pair::Made(made) = &paired.came {
+            self.made.insert(made.to_string(), paired.clone());
+        }
+        let key = format!("{}:{}", paired.one, paired.other);
+        self.pairs.insert(key, paired);
     }
 
     /// The events about one memory or candidate.
@@ -373,6 +424,12 @@ impl LedgerState {
             }),
             Event::NotWorking { node, task } => {
                 self.node(node).not_working.insert(task);
+            }
+            Event::Checked { node, by } => {
+                self.node(node).checked.insert(by);
+            }
+            Event::Contradicted { node, by } => {
+                self.node(node).contradicted.insert(by);
             }
             Event::Approved { node, hash } => self.node(node).approved = Some(hash),
             Event::PlacedByUser { node, day } => self.node(node).placed = Some(day),
