@@ -7,11 +7,11 @@ use svapna_provider::clock::BoxFuture;
 use svapna_store::RunId;
 
 use crate::caller::{Caller, Models, Parts, Pause, Stop};
-use crate::commit::Committed;
 use crate::error::DreamError;
 use crate::folder::{EndReason, Trigger};
 use crate::run::Run;
 use crate::schedule::is_too_old;
+use crate::writer::NightEnd;
 
 /// The steps of a dream (dreams.md section 4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -67,8 +67,8 @@ pub trait Steps: Send {
     fn promotions<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult>;
     /// Steps 7 to 9; it asks no model and nothing pauses it (P3).
     /// # Errors
-    /// Those of [`Run::commit`].
-    fn build(&mut self, run: &Run) -> Result<Committed, DreamError>;
+    /// Those of [`Run::commit_night`].
+    fn build(&mut self, run: &Run) -> Result<NightEnd, DreamError>;
 }
 
 /// Told where a run is.
@@ -187,7 +187,8 @@ async fn walk(
         }
     }
     Ok(match steps.build(run)? {
-        Committed::Applied => Ending::Applied,
-        Committed::Empty => Ending::Empty,
+        NightEnd::Applied => Ending::Applied,
+        NightEnd::Empty => Ending::Empty,
+        NightEnd::Later => Ending::Failed(None),
     })
 }

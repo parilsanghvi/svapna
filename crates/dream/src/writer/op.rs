@@ -1,11 +1,13 @@
 //! What a dream can do to memory, and a decision to do it (V2.5 D3 OPS, WR6, WR12).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use svapna_memory::{
     CommitId, Date, DeleteReason, Evidence, Hash, NodeFile, NodeId, Scope, Timestamp,
 };
+
+use svapna_store::ProjectId;
 
 use crate::change::{Change, Item, ItemStore};
 
@@ -156,12 +158,27 @@ pub struct Decision {
     pub matched: BTreeMap<NodeId, Option<Hash>>,
     /// Its own events and item changes, which count only when it is applied (WR10).
     pub own: Vec<Change>,
-    /// What to change when it goes back without its verdict (WR12).
+    /// What to change when it goes back without its verdict, or a promotion is dropped instead (WR12, OPS4).
     pub back: Vec<Change>,
     /// Where it waits; none for one that is found again each night.
     pub keep: Option<Keep>,
     /// On how many nights the checker refused it (WR7).
     pub refusals: u8,
+    /// What else has to hold.
+    pub ties: Ties,
+}
+
+/// What ties a decision to other things of its night.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ties {
+    /// The memories its calls showed; it waits when the user has rejected one of them since (D5 BE1).
+    pub shown: BTreeSet<NodeId>,
+    /// The instructions it rests on; it goes back when the user has taken one of them off the list since (D5 BE1).
+    pub items: BTreeMap<NodeId, ProjectId>,
+    /// What has to be applied in the same night; without that it is left out (D5 US4).
+    pub after: Option<OpKey>,
+    /// Whether a promotion puts it under its index, never in the root (D5 US4).
+    pub under_index: bool,
 }
 
 /// Everything one night wants (WR2).
@@ -179,6 +196,8 @@ pub struct Decisions {
     pub index_ids: BTreeMap<Scope, Vec<NodeId>>,
     /// The changes that count whatever happens to the operations (D7 E2).
     pub events: Vec<Change>,
+    /// Those that count only while the user still wants these instructions (D5 CF2).
+    pub tied: Vec<(Change, BTreeMap<NodeId, ProjectId>)>,
     /// The operations.
     pub list: Vec<Decision>,
 }

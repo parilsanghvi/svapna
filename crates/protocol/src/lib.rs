@@ -129,8 +129,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 18 since a chat can hold a `remembered` event and a window says that it is open.
-pub const PROTOCOL_VERSION: u32 = 18;
+/// The protocol version, raised on any incompatible wire change: 19 since an instruction on the waiting list can need the user's yes.
+pub const PROTOCOL_VERSION: u32 = 19;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

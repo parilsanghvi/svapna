@@ -7,11 +7,16 @@ mod evidence;
 mod moves;
 mod op;
 mod place;
+mod shelf;
 mod told;
 mod waiting;
 
 pub use build::{Built, Earlier, Given, applied, build, seen_in};
+pub(crate) use build::{bench_event, probation};
 pub use commit::{Lent, NightEnd};
-pub use op::{Decision, Decisions, Keep, Op, OpKey, OpKind, Seen, approved_hash};
+pub(crate) use evidence::with_evidence;
+pub use op::{Decision, Decisions, Keep, Op, OpKey, OpKind, Seen, Ties, approved_hash};
+pub use shelf::Shelf;
 pub use told::{Told, WaitsFor};
+pub(crate) use waiting::WAITING;
 pub use waiting::kept;

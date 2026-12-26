@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use svapna_dream::{
-    Asked, Caller, Committed, DreamError, DreamStep, Ending, Night, Pause, Run, RunEnd, StepResult,
-    Steps, Trigger, Watch, work,
+    Asked, Caller, Committed, DreamError, DreamStep, Ending, Night, NightEnd, Pause, Run, RunEnd,
+    StepResult, Steps, Trigger, Watch, work,
 };
 use svapna_memory::{MemoryRepo, StateName};
 use svapna_provider::clock::BoxFuture;
@@ -130,10 +130,14 @@ impl Steps for Script {
     fn promotions<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(self.step(Promotions, Some(caller)))
     }
-    fn build(&mut self, run: &Run) -> Result<Committed, DreamError> {
+    fn build(&mut self, run: &Run) -> Result<NightEnd, DreamError> {
         self.does(Build)?;
         let base = self.mem.status().last.expect("a trusted commit");
-        run.commit(base, |_| Ok((self.night)()))
+        let done = run.commit(base, |_| Ok((self.night)()))?;
+        Ok(match done {
+            Committed::Applied => NightEnd::Applied,
+            Committed::Empty => NightEnd::Empty,
+        })
     }
 }
 

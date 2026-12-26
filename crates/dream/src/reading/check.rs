@@ -14,6 +14,7 @@ use super::excerpt::Excerpt;
 use super::render::{Input, Stands};
 use super::{paths, quote, reply};
 use crate::change::Origin;
+use crate::debate::is_about_one_project;
 use crate::state::Blame;
 use crate::text;
 
@@ -482,7 +483,7 @@ impl<'a> Check<'a> {
             path,
             applies_when,
             standing_rule: is_typed && claimed.standing_rule,
-            everywhere: is_typed && claimed.everywhere,
+            everywhere: is_typed && claimed.everywhere && !self.names_one_project(&found),
             corrects_agent: is_typed && claimed.corrects_agent,
             memory,
             no_typed_support: !is_typed,
@@ -626,6 +627,22 @@ impl<'a> Check<'a> {
             }
         }
         counts
+    }
+
+    /// Whether the user speaks of one project only anywhere in a message that is cited, which then never stands for all of them (D5 US1).
+    fn names_one_project(&self, found: &[Found<'_>]) -> bool {
+        let messages = self.chat.messages.iter();
+        let mut cited = messages.filter(|message| {
+            let mut typed = found.iter().filter(|one| one.origin == Origin::Typed);
+            typed.any(|one| one.seq == message.seq)
+        });
+        cited.any(|message| match &message.said {
+            Said::User(spans) => {
+                let mut typed = spans.iter().filter(|span| span.typed);
+                typed.any(|span| is_about_one_project(&span.text))
+            }
+            Said::Agent(_) => false,
+        })
     }
 
     fn citation(&self, found: &Found<'_>) -> Citation {

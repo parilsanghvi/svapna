@@ -37,6 +37,24 @@ fn left(id: &str) -> String {
     format!("left {id} sourceGone svapna")
 }
 
+/// SL8: what the validator called an action habit is on the user's list and not on the agent's, also after a start.
+#[tokio::test(flavor = "multi_thread")]
+async fn sl8_what_waits_for_a_yes() {
+    let off = three("sl8").await.stop().await;
+    off.edit_pending(|file| file["items"][W1]["acts"] = json!(true));
+    let mut x = off.start().await;
+    for _ in 0..2 {
+        let items = x.listed(PA).await;
+        let why = items.iter().map(|item| (&item["id"], &item["hiddenWhy"]));
+        let hidden: Vec<_> = why.filter(|(_, why)| !why.is_null()).collect();
+        assert_eq!(hidden, [(&json!(W1), &json!("needsYou"))]);
+        assert_eq!(items.len(), 3, "the user sees it");
+        assert!(items.iter().all(|item| item["shown"] == (item["id"] != W1)));
+        x = x.restart().await;
+    }
+    x.w.stop().await;
+}
+
 /// The rows a to c, i, m and n of T-D9-35 in one start.
 #[tokio::test(flavor = "multi_thread")]
 async fn t35_forged_items() {

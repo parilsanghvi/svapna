@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
-use svapna_dream::grouping::{Candidate, RejectedBefore, Standing, Texts};
-use svapna_dream::reading::{Excerpt, Observation, Piece};
+use svapna_dream::grouping::{Accepted, Candidate, RejectedBefore, Standing, Texts};
+use svapna_dream::reading::{Excerpt, Kind, Observation, Piece};
 
 use crate::lab::node_id;
 use crate::rig::*;
@@ -28,6 +28,8 @@ async fn t18_a_every_field_comes_back() {
                 .iter()
                 .map(|one| one.proof(&NPM))
                 .collect();
+            one.nights = svapna_dream::Days([date(1), date(2)].into());
+            one.again = true;
             let (id, at) = (node_id("r0000001"), stamp(0, "12:00"));
             one.rejected_before = Some(RejectedBefore { id, at });
         },
@@ -48,11 +50,15 @@ async fn t18_a_every_field_comes_back() {
         |one| {
             one.state = Standing::Benched;
             one.item = Some(node_id("w0000001"));
-            one.text = Some(Texts {
-                title: "Short commit messages".to_owned(),
-                summary: "Under 60 characters.".to_owned(),
-                open_when: "When committing.".to_owned(),
-                body: "Keep them short.\n\n- One line.".to_owned(),
+            one.text = Some(Accepted {
+                texts: Texts {
+                    title: "Short commit messages".to_owned(),
+                    summary: "Under 60 characters.".to_owned(),
+                    open_when: "When committing.".to_owned(),
+                    body: "Keep them short.\n\n- One line.".to_owned(),
+                },
+                kind: Kind::Convention,
+                held: true,
             });
         },
     );

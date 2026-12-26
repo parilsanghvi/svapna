@@ -12,12 +12,13 @@ mod night;
 mod part;
 mod paths;
 mod prompt;
-mod quote;
+pub(crate) mod quote;
 mod render;
 mod reply;
 
 pub use after::UNGROUPED;
 pub(crate) use after::item_id;
+pub(crate) use answer::parse;
 pub use answer::{Cause, Kind, Relation, Unusable};
 pub(crate) use ask::WHOLE;
 pub use chat::{Chat, Message, Outline, Said, Span, Task, request};
@@ -26,7 +27,9 @@ pub use check::{
     check_blame,
 };
 pub use commands::{Advice, reads_as_rule, signs_outside, stands_in, ticked};
+pub(crate) use excerpt::mark;
 pub use excerpt::{Excerpt, Piece};
+pub(crate) use lines::in_word;
 pub use night::{Night, Read};
 pub use part::{PART_TOKENS, reach};
 pub use prompt::{
@@ -34,3 +37,4 @@ pub use prompt::{
     THINKING,
 };
 pub use render::{Form, Input, Known, Memories, OtherProject, Reading, Redact};
+pub(crate) use render::{is_facts_line, put};

@@ -1,26 +1,37 @@
-//! The steps of a real dream; so far the first four (V2.5 D4 I, D5 GR, D6 I).
+//! The steps of a real dream (V2.5 D3 WR, D4 I, D5, D6 I).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
+use serde_json::{Map, Value};
 use svapna_agent::shell::{Hides, redaction_values};
-use svapna_dream::grouping::{Corrections, Grouping, SaidAt, Seen};
+use svapna_dream::bench::Making;
+use svapna_dream::debate::LOGIC;
+use svapna_dream::grouping::{self, Corrections, Grouping, Library, SaidAt, Seen};
 use svapna_dream::reading::{Night, Read};
 use svapna_dream::{
-    Caller, Change, Committed, DreamError, EndReason, Facts, Heard, Looked, Run, State, StepResult,
-    Steps, Stop, active_days, finalize, look, night_of,
+    Built, Caller, Change, Days, DreamError, Evening, Facts, Found, Heard, Lent, Looked, NightEnd,
+    Run, Settling, Shelf, State, StepResult, Steps, Stop, active_days, ended_days, finalize, look,
+    night_of,
 };
-use svapna_memory::{Checkout, RedactionValues};
+use svapna_memory::{
+    Checkout, CodeRef, Date, RedactionValues, RefResult, RefResults, Timestamp, Unchecked,
+};
 use svapna_provider::clock::BoxFuture;
 use svapna_store::git::run::Cancel;
-use svapna_store::{ChatId, ProjectId, rfc3339_utc};
+use svapna_store::{ChatId, Clock, ProjectId, rfc3339_utc};
 
 use super::{Board, locked};
 use crate::chats::all_remembered;
 use crate::conn::Shared;
 use crate::memory::dream::checkout;
 use crate::workspaces::held_keys;
+
+/// How long looking up the night's references to code may take, all projects together.
+const LOOK_UP: Duration = Duration::from_secs(30);
 
 /// One run's work.
 pub(super) struct Dreaming {
@@ -37,6 +48,21 @@ struct Tonight {
     read: Option<(Read, Heard)>,
     /// What the labels change.
     labels: Vec<Change>,
+    /// The lines about what was read.
+    events: Vec<Change>,
+    /// Where the user's words still wait to be read, and from which day on.
+    unheard: Vec<(Option<ProjectId>, Option<Date>)>,
+    /// What the grouping made.
+    grouped: Option<Shelved>,
+}
+
+/// What the grouping made, with memory as it was then.
+struct Shelved {
+    night: grouping::Night,
+    library: Library,
+    shelf: Shelf,
+    /// What the calls after it found out.
+    found: Option<Found>,
 }
 
 /// Given up once the daemon stops.
@@ -90,6 +116,9 @@ impl Dreaming {
             looked,
             read: None,
             labels: Vec::new(),
+            events: Vec::new(),
+            unheard: Vec::new(),
+            grouped: None,
         });
         Ok(None)
     }
@@ -110,17 +139,9 @@ impl Dreaming {
         let Some(memories) = shared.memory.seen_by(projects)? else {
             return Ok(Some(Stop::Retry));
         };
-        let given_up = self.stopping();
-        let places: Mutex<BTreeMap<ProjectId, Option<Checkout>>> = Mutex::default();
-        let exists = |project: &ProjectId, path: &str| {
-            let mut places = locked(&places);
-            let place = places.entry(project.clone());
-            let place = place.or_insert_with(|| checkout(shared, project, &given_up));
-            let memory = &shared.memory;
-            place
-                .as_ref()
-                .is_some_and(|place| memory.is_on_default_branch(place, path, &*given_up))
-        };
+        let places = Places::new(shared, self.stopping());
+        let exists =
+            |project: &ProjectId, path: &str| places.on_default_branch(project, path).is_some();
         let night = Night {
             store: &shared.store,
             clock,
@@ -143,7 +164,10 @@ impl Dreaming {
             "a dream read the chats"
         );
         let heard = night.heard(&read);
+        let (events, unheard) = (night.events(&read), night.unheard(&read));
         if let Some(tonight) = &mut self.tonight {
+            tonight.events = events;
+            tonight.unheard = unheard;
             tonight.read = Some((read, heard));
         }
         Ok(stop)
@@ -163,7 +187,7 @@ impl Dreaming {
         None
     }
 
-    async fn group_read(&self, caller: &mut Caller<'_>) -> StepResult {
+    async fn group_read(&mut self, caller: &mut Caller<'_>) -> StepResult {
         let shared = &self.shared;
         let clock = shared.store.clock();
         let began = caller.run().started_at();
@@ -174,7 +198,7 @@ impl Dreaming {
         let Some((read, _)) = &tonight.read else {
             return Ok(Some(Stop::Retry));
         };
-        let Some(library) = shared.memory.library()? else {
+        let Some((library, files)) = shared.memory.library()? else {
             return Ok(Some(Stop::Retry));
         };
         let (state, facts) = (&tonight.state.ledger, &tonight.facts);
@@ -220,7 +244,205 @@ impl Dreaming {
             gone = night.grouped.gone.len(),
             "a dream grouped what it read"
         );
+        if let Some(tonight) = &mut self.tonight {
+            tonight.grouped = Some(Shelved {
+                night,
+                library,
+                shelf: files,
+                found: None,
+            });
+        }
         Ok(stop)
+    }
+
+    /// Everything that is asked between the grouping and the commit (D5 DB5).
+    async fn debate_grouped(&mut self, caller: &mut Caller<'_>) -> StepResult {
+        let shared = &self.shared;
+        let began = caller.run().started_at();
+        let day = night_of(shared.store.clock(), began);
+        let Some((tonight, day)) = self.tonight.as_mut().zip(day) else {
+            return Ok(Some(Stop::Retry));
+        };
+        let Some(mut grouped) = tonight.grouped.take() else {
+            return Ok(Some(Stop::Retry));
+        };
+        let values = values(shared)?;
+        let around = tonight.around(shared, began);
+        let name = |project: &ProjectId| name_of(shared, project);
+        let evening = around.evening(
+            tonight,
+            (&grouped.library, &grouped.shelf),
+            (&day, &name, &values),
+        );
+        let (found, stop) = evening.hold(caller, &mut grouped.night).await?;
+        tracing::info!(
+            verdicts = found.debated.outcomes.len(),
+            given_up = found.debated.given_up.len(),
+            shared = found.made.len(),
+            dropped = found.dropped.len(),
+            "a dream debated its candidates"
+        );
+        grouped.found = Some(found);
+        tonight.grouped = Some(grouped);
+        Ok(stop)
+    }
+
+    /// Steps 7 to 9: everything the night found becomes one commit, or nothing does (D3 WR1).
+    fn write(&self, run: &Run) -> Result<NightEnd, DreamError> {
+        let shared = &self.shared;
+        let began = run.started_at();
+        let day = night_of(shared.store.clock(), began);
+        let grouped = self.tonight.as_ref().and_then(|tonight| {
+            let grouped = tonight.grouped.as_ref()?;
+            Some((tonight, grouped, grouped.found.as_ref()?))
+        });
+        let Some(((tonight, grouped, found), day)) = grouped.zip(day) else {
+            return Ok(NightEnd::Later);
+        };
+        let places = Places::new(shared, self.stopping());
+        let values = values(shared)?;
+        let around = tonight.around(shared, began);
+        let name = |project: &ProjectId| name_of(shared, project);
+        let settling = Settling {
+            evening: &around.evening(
+                tonight,
+                (&grouped.library, &grouped.shelf),
+                (&day, &name, &values),
+            ),
+            night: &grouped.night,
+            found,
+            making: Making {
+                at: &Timestamp::at(began),
+                day: &day,
+                model: &shared.dreams.board.models.dream,
+                dream_logic: LOGIC,
+                values: &values,
+            },
+            code: &|project, path| places.on_default_branch(project, path),
+        };
+        let first = tonight.events.iter().chain(&tonight.labels);
+        let settled = settling.settle(first.cloned().collect());
+        tracing::info!(memories = settled.noted.len(), "a dream decided its night");
+        run.commit_night(settled.decisions, &places)
+    }
+}
+
+impl Tonight {
+    /// What the evening's calls and the commit go by, beside what was grouped.
+    fn around<'a>(&self, shared: &'a Shared, began: SystemTime) -> Around<'a> {
+        let clock = shared.store.clock();
+        let days = active_days(&self.state.ledger, &self.facts, clock);
+        let ended = ended_days(&days, clock, began);
+        Around { clock, days, ended }
+    }
+}
+
+struct Around<'a> {
+    clock: &'a dyn Clock,
+    days: BTreeMap<ProjectId, Days>,
+    ended: BTreeMap<ProjectId, Days>,
+}
+
+type Name<'a> = &'a (dyn Fn(&ProjectId) -> String + Send + Sync);
+
+impl Around<'_> {
+    fn evening<'a>(
+        &'a self,
+        tonight: &'a Tonight,
+        (library, files): (&'a Library, &'a Shelf),
+        (day, name, values): (&'a Date, Name<'a>, &'a RedactionValues),
+    ) -> Evening<'a> {
+        Evening {
+            clock: self.clock,
+            day,
+            state: &tonight.state,
+            days: &self.days,
+            ended: &self.ended,
+            library,
+            shelf: files,
+            unheard: &tonight.unheard,
+            name,
+            values,
+        }
+    }
+}
+
+/// The values that may go nowhere, as they are now.
+fn values(shared: &Shared) -> Result<RedactionValues, DreamError> {
+    let held = held_keys(shared)().ok_or(DreamError::SecretsUnavailable)?;
+    Ok(RedactionValues::new(redaction_values(&held)))
+}
+
+fn name_of(shared: &Shared, project: &ProjectId) -> String {
+    let record = shared.store.load_project(project);
+    let path = record.map(|record| record.last_known_path);
+    let path = path.unwrap_or_default();
+    let name = Path::new(&path).file_name();
+    name.map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
+/// Where the projects' code is, each looked for once.
+struct Places<'a> {
+    shared: &'a Shared,
+    given_up: Arc<dyn Cancel + Send + Sync>,
+    known: Mutex<BTreeMap<ProjectId, Option<Checkout>>>,
+}
+
+impl<'a> Places<'a> {
+    fn new(shared: &'a Shared, given_up: Arc<dyn Cancel + Send + Sync>) -> Self {
+        Self {
+            shared,
+            given_up,
+            known: Mutex::default(),
+        }
+    }
+
+    fn of(&self, project: &ProjectId) -> Option<Checkout> {
+        let mut known = locked(&self.known);
+        let place = known.entry(project.clone());
+        let place = place.or_insert_with(|| checkout(self.shared, project, &self.given_up));
+        place.clone()
+    }
+
+    fn on_default_branch(&self, project: &ProjectId, path: &str) -> Option<CodeRef> {
+        let place = self.of(project)?;
+        let memory = &self.shared.memory;
+        memory.on_default_branch(&place, path, &*self.given_up)
+    }
+}
+
+impl Lent for Places<'_> {
+    fn values(&self) -> Option<RedactionValues> {
+        values(self.shared).ok()
+    }
+
+    fn look_up(&self, refs: Vec<(ProjectId, CodeRef)>) -> RefResults {
+        let deadline = Instant::now() + LOOK_UP;
+        let mut projects: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for (project, code) in refs {
+            projects.entry(project).or_default().push(code);
+        }
+        let mut results = RefResults::default();
+        for (project, refs) in projects {
+            let found = self.of(&project).and_then(|place| {
+                let memory = &self.shared.memory;
+                memory.at_commit((&project, &place), &refs, deadline, &*self.given_up)
+            });
+            if let Some(found) = found {
+                results.extend(found);
+                continue;
+            }
+            for code in refs {
+                let failed = RefResult::Unchecked(Unchecked::GitFailed);
+                results.insert(project.clone(), code, failed);
+            }
+        }
+        results
+    }
+
+    // The morning note comes with D10b.
+    fn note(&self, _: &Built) -> Option<Map<String, Value>> {
+        None
     }
 }
 
@@ -241,17 +463,15 @@ impl Steps for Dreaming {
         Box::pin(self.group_read(caller))
     }
 
-    fn debate<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(None) })
+    fn debate<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
+        Box::pin(self.debate_grouped(caller))
     }
 
     fn promotions<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
         Box::pin(async { Ok(None) })
     }
 
-    // Until the steps after them are written, what was read isn't kept, and no dream runs (T1).
-    fn build(&mut self, run: &Run) -> Result<Committed, DreamError> {
-        run.drop_run(EndReason::Empty)?;
-        Ok(Committed::Empty)
+    fn build(&mut self, run: &Run) -> Result<NightEnd, DreamError> {
+        self.write(run)
     }
 }

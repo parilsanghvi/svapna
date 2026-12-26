@@ -7,13 +7,16 @@ use svapna_memory::{
     PathKind, RedactionValues, RefResult, RefResults, Rel, Scope, Tombstone, TreeView, new_refs,
 };
 
+use svapna_store::ProjectId;
+
 use super::draft::{Draft, Place, path_of};
 use super::evidence::with_evidence;
-use super::op::{Decision, Decisions, Op, OpKey, OpKind, Seen, approved_hash, hash_parts};
+use super::op::{Decision, Decisions, Op, OpKey, OpKind, Seen, Ties, approved_hash, hash_parts};
 use super::place::Placer;
 use super::told::{Told, WaitsFor};
 use super::waiting;
-use crate::change::{BenchState, Change, Event, ItemStore};
+use crate::change::{BenchState, Change, Event, ItemStore, Items, Pair};
+use crate::pending::on_the_list_now;
 use crate::state::{LedgerState, State};
 
 /// How many memories may change in one night (WR5).
@@ -97,6 +100,7 @@ struct Night<'a> {
     base: Draft,
     draft: Draft,
     ledger: LedgerState,
+    pending: &'a BTreeMap<Scope, Items>,
     ids: BTreeMap<Scope, Vec<NodeId>>,
     built: Built,
     kept: Vec<(Decision, WaitsFor)>,
@@ -122,6 +126,7 @@ pub fn build(
         draft: base.clone(),
         base,
         ledger: state.ledger.clone(),
+        pending: &state.pending,
         ids: decisions.index_ids.clone(),
         built: Built::default(),
         kept: Vec::new(),
@@ -168,6 +173,15 @@ impl Night<'_> {
             }
             events.push(change.clone());
         }
+        let tied = self.decisions.tied.iter();
+        let tied = tied.filter(|(change, items)| {
+            let node = match change {
+                Change::Event { event, .. } => event.node(),
+                Change::Put { .. } | Change::Remove { .. } => None,
+            };
+            node.is_none_or(|id| self.base.has_file(id)) && self.has_all(items)
+        });
+        events.extend(tied.map(|(change, _)| change.clone()));
         events
     }
 
@@ -222,6 +236,7 @@ impl Night<'_> {
                 back: Vec::new(),
                 keep: None,
                 refusals: 0,
+                ties: Ties::default(),
             };
             let fate = match self.given.refused.get(&decision.op.key()) {
                 Some(code) => Fate::Wait(WaitsFor::Refused(code.clone())),
@@ -239,7 +254,10 @@ impl Night<'_> {
             Fate::Wait(why) => self.wait(decision.clone(), why),
             Fate::Back => self.own.extend(decision.back.iter().cloned()),
             Fate::Gone => {}
-            Fate::Over(told) => self.built.told.push(told),
+            Fate::Over(told) => {
+                self.own.extend(decision.own.iter().filter_map(not_again));
+                self.built.told.push(told);
+            }
             Fate::Fault(what) => self.built.faults.push((key, what)),
             Fate::Drop(told) => {
                 let drop = dropping(decision, self.decisions);
@@ -297,8 +315,11 @@ impl Night<'_> {
                 _ => Fate::Gone,
             };
         }
-        if !self.is_matched(decision) {
+        if !self.is_matched(decision) || !self.has_items(decision) {
             return Fate::Back;
+        }
+        if self.is_rejected_since(decision) {
+            return Fate::Wait(WaitsFor::Rejection);
         }
         let there = self
             .base
@@ -398,6 +419,28 @@ impl Night<'_> {
         matched.all(|(id, hash)| seen_near(&self.base, scope, id) == *hash)
     }
 
+    /// Whether every instruction it rests on is still on the list.
+    fn has_items(&self, decision: &Decision) -> bool {
+        self.has_all(&decision.ties.items)
+    }
+
+    fn has_all(&self, items: &BTreeMap<NodeId, ProjectId>) -> bool {
+        items.iter().all(|(id, project)| {
+            let list = self.pending.get(&Scope::Project(project.clone()));
+            list.is_some_and(|list| list.contains_key(id))
+        })
+    }
+
+    /// Whether the user has rejected something that the decision's calls showed (D5 BE1).
+    fn is_rejected_since(&self, decision: &Decision) -> bool {
+        let is_rejection =
+            |why: &DeleteReason| matches!(why, DeleteReason::UserRejected | DeleteReason::Undone);
+        decision.ties.shown.iter().any(|id| {
+            let mut stones = self.base.scopes().filter_map(|of| self.base.buried(of, id));
+            stones.any(|stone| stone.reason.iter().any(is_rejection))
+        })
+    }
+
     /// As [`Self::is_matched`], in a tree that has this run's own commit: what that commit changed is no change of the user's (WR13).
     fn still_matches(&self, decision: &Decision, made: &BTreeSet<OpKey>) -> bool {
         let (scope, _) = decision.op.subject();
@@ -422,6 +465,10 @@ impl Night<'_> {
         }
         if self.given.without_memory {
             self.wait(decision, WaitsFor::NoMemory);
+            return;
+        }
+        let first = decision.ties.after.as_ref();
+        if first.is_some_and(|first| !self.built.touched.contains_key(first)) {
             return;
         }
         let counts = kind != OpKind::AddEvidence;
@@ -525,7 +572,8 @@ impl Night<'_> {
             Op::Promote { conflicts, .. } => {
                 let node = self.go_live(draft, scope, id, conflicts)?;
                 touched.extend(near_conflicts(draft, scope, &node)?);
-                let may_root = node.stated || node.kind == Kind::UserPreference;
+                let may_root = !decision.ties.under_index
+                    && (node.stated || node.kind == Kind::UserPreference);
                 if may_root && placer.hang_in_root(draft, scope, id) {
                     return Ok(touched);
                 }
@@ -662,12 +710,15 @@ impl Night<'_> {
         let list = &self.decisions.list;
         let items = waiting::settle(state, list, &self.own, kept)?;
         let made = matches!(self.given.earlier, Earlier::Made(_));
-        let (first, second) = if made {
-            (self.own, events)
+        let is_line = |change: &Change| matches!(change, Change::Event { .. });
+        let (first, second): (Vec<Change>, Vec<Change>) = if made {
+            self.own.into_iter().partition(is_line)
         } else {
-            (events, self.own)
+            (Vec::new(), self.own)
         };
-        self.built.changes = first.into_iter().chain(second).chain(items).collect();
+        let all = first.into_iter().chain(events).chain(second);
+        let all = all.filter_map(|change| on_the_list_now(state, change));
+        self.built.changes = all.chain(items).collect();
         Ok(self.built)
     }
 }
@@ -694,6 +745,25 @@ pub fn applied(
     Ok(made.map(Op::key).collect())
 }
 
+/// Two that say the same aren't asked about again when their one memory was refused for good (WR7, D5 US2).
+fn not_again(change: &Change) -> Option<Change> {
+    let Change::Event {
+        event: Event::Paired {
+            one, other, texts, ..
+        },
+        ..
+    } = change
+    else {
+        return None;
+    };
+    Some(Change::of(Event::Paired {
+        one: one.clone(),
+        other: other.clone(),
+        texts: texts.clone(),
+        came: Pair::No,
+    }))
+}
+
 fn is_done(op: &Op, draft: &Draft) -> bool {
     let (scope, id) = op.subject();
     let live = draft.live(scope, id);
@@ -715,7 +785,7 @@ fn is_done(op: &Op, draft: &Draft) -> bool {
     }
 }
 
-/// WR4: by kind, promotions with the highest score first, then by id.
+/// WR4: what hangs on another goes last, then by kind, promotions with the highest score first, then by id.
 fn order(ready: &mut [Decision]) {
     ready.sort_by_cached_key(|decision| {
         let (kind, id, scope) = decision.op.key();
@@ -723,7 +793,7 @@ fn order(ready: &mut [Decision]) {
             OpKind::Promote => u32::MAX - first_score(decision),
             _ => 0,
         };
-        (kind, rank, id, scope)
+        (decision.ties.after.is_some(), kind, rank, id, scope)
     });
 }
 
@@ -790,7 +860,7 @@ fn near_conflicts(draft: &Draft, scope: &Scope, node: &NodeFile) -> Result<Vec<P
 }
 
 /// The file with its folder, but without its links and `updated` (WR6).
-fn seen(draft: &Draft, scope: &Scope, id: &NodeId) -> Option<Seen> {
+pub(super) fn seen(draft: &Draft, scope: &Scope, id: &NodeId) -> Option<Seen> {
     let live = draft.live(scope, id).map(|node| (node, PathKind::Node));
     let there = live.or_else(|| draft.benched(scope, id).map(|node| (node, PathKind::Bench)));
     let (node, kind) = there?;
@@ -808,10 +878,13 @@ fn seen(draft: &Draft, scope: &Scope, id: &NodeId) -> Option<Seen> {
     })
 }
 
-/// The hash of a memory of the scope, or else of the user's.
-fn seen_near(draft: &Draft, scope: &Scope, id: &NodeId) -> Option<Hash> {
+/// The hash of a memory of the scope, or else of the user's; what is the user's may rest on any project's.
+pub(super) fn seen_near(draft: &Draft, scope: &Scope, id: &NodeId) -> Option<Hash> {
     let own = seen(draft, scope, id);
-    let near = own.or_else(|| seen(draft, &Scope::User, id));
+    let near = own.or_else(|| match scope {
+        Scope::Project(_) => seen(draft, &Scope::User, id),
+        Scope::User => draft.scopes().find_map(|scope| seen(draft, scope, id)),
+    });
     near.map(|seen| seen.file)
 }
 
@@ -831,6 +904,7 @@ fn dropping(decision: &Decision, decisions: &Decisions) -> Decision {
     let (scope, id) = decision.op.subject();
     let day = decisions.day.clone();
     let mut own = vec![bench_event(id, BenchState::None, day)];
+    own.extend(decision.back.iter().cloned());
     if let Some(keep) = &decision.keep {
         own.push(Change::Remove {
             store: ItemStore::Candidates,
@@ -852,7 +926,7 @@ fn dropping(decision: &Decision, decisions: &Decisions) -> Decision {
     }
 }
 
-fn bench_event(node: &NodeId, state: BenchState, day: svapna_memory::Date) -> Change {
+pub(crate) fn bench_event(node: &NodeId, state: BenchState, day: svapna_memory::Date) -> Change {
     let key = format!("bench:{node}:{}:{}", state.as_str(), day.as_str());
     let event = Event::Bench {
         node: node.clone(),
@@ -864,7 +938,7 @@ fn bench_event(node: &NodeId, state: BenchState, day: svapna_memory::Date) -> Ch
     Change::Event { key, event }
 }
 
-fn probation(node: &NodeId, day: svapna_memory::Date) -> Change {
+pub(crate) fn probation(node: &NodeId, day: svapna_memory::Date) -> Change {
     bench_event(node, BenchState::Probation, day)
 }
 

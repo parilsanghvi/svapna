@@ -541,6 +541,17 @@ impl Rig {
         self.try_read().await.expect("a reading")
     }
 
+    /// Where words of the user still wait after this reading, by project and from which day on.
+    pub fn unheard(&self, tonight: &Tonight) -> Vec<(String, Option<String>)> {
+        let known = self.known();
+        let left = known.night(self, &tonight.day).unheard(&tonight.read);
+        let left = left.into_iter().map(|(project, day)| {
+            let project = project.map_or("none", |id| if id == prj(PA) { "PA" } else { "another" });
+            (project.to_owned(), day.map(|day| day.as_str().to_owned()))
+        });
+        left.collect()
+    }
+
     /// What the night's one commit holds: D2's events, D4's, and the candidates; `looked_at` are the observations that grouping has seen.
     pub fn changes(&self, tonight: &mut Tonight, looked_at: &BTreeSet<String>) -> Vec<Change> {
         let known = self.known();

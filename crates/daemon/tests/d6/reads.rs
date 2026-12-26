@@ -70,8 +70,10 @@ async fn d4_t75_a_and_d_one_chat_and_a_held_key() {
     let system = &asked["systemInstruction"]["parts"][0]["text"];
     assert_eq!(*system, INSTRUCTIONS);
     assert_eq!(asked["generationConfig"]["maxOutputTokens"], 16_000);
-    assert_eq!(ends(&dd), ["empty"]);
-    assert!(!ledger(&dd).contains("watermark"));
+    assert_eq!(ends(&dd), ["applied"]);
+    assert!(ledger(&dd).contains("watermark"));
+    dd.to("23 22:30").await;
+    assert_eq!(dd.tf.keys(), ["n1"], "what was read isn't read again");
     dd.tf.check(CAP);
     dd.stop().await;
 }

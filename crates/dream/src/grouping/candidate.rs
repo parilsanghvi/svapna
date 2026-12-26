@@ -5,19 +5,16 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_memory::{Date, NodeId, Scope};
+use svapna_memory::{Date, NodeFile, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
 use crate::change::{Change, Item, ItemStore, Origin};
+use crate::debate::{Came, Reach, Ready};
+use crate::numbers::{AGAINST, AGAINST_MEMORY, WITH_WORDS};
 use crate::reading::{Excerpt, Kind, Observation, UNGROUPED};
 use crate::state::Days;
 use crate::text::{self, Text as _};
-
-/// The most sources that keep their words (CA3).
-const WITH_WORDS: usize = 20;
-
-/// The most contradictions a candidate keeps (CA1).
-const AGAINST: usize = 3;
+use crate::writer::WAITING;
 
 /// Where a source stands; a line of the preferences box is in no chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,7 +100,7 @@ impl Proof {
         }
     }
 
-    pub(super) const fn chat(&self) -> Option<&ChatId> {
+    pub(crate) const fn chat(&self) -> Option<&ChatId> {
         match &self.place {
             Place::Chat { chat, .. } => Some(chat),
             Place::Line { .. } => None,
@@ -131,13 +128,23 @@ impl Proof {
         }
     }
 
-    /// What a debate remembers of it: another quote of the same task is the same, a first typed one or a new `/remember` isn't (SO5).
-    fn mark(&self) -> String {
-        let key = match self.key() {
+    /// Whether its words are there and the user typed them.
+    pub(crate) const fn is_typed_word(&self) -> bool {
+        matches!(self.origin, Origin::Typed) && self.words.is_some()
+    }
+
+    /// The source in a line about a memory: its task, or else its message or item (CF2).
+    pub(crate) fn by(&self) -> String {
+        match self.key() {
             Key::Task(task) => format!("t:{task}"),
             Key::Message(chat, message) => format!("m:{chat}:{message}"),
             Key::Line(item) => format!("l:{item}"),
-        };
+        }
+    }
+
+    /// What a debate remembers of it: another quote of the same task is the same, a first typed one or a new `/remember` isn't (SO5).
+    pub(crate) fn mark(&self) -> String {
+        let key = self.by();
         match (&self.place, self.origin) {
             (Place::Chat { message, .. }, _) if self.remembered => {
                 format!("{key}:remembered:{message}")
@@ -190,7 +197,7 @@ impl Proof {
     }
 
     /// What sources are put in order by.
-    pub(super) fn when(&self) -> (&str, Option<&str>) {
+    pub(crate) fn when(&self) -> (&str, Option<&str>) {
         (self.day.as_str(), self.sent.as_deref())
     }
 }
@@ -250,6 +257,46 @@ pub struct Texts {
     pub body: String,
 }
 
+impl Texts {
+    /// Those of a memory's file, without the line end that only the file has.
+    pub(crate) fn of(node: &NodeFile) -> Self {
+        Self {
+            title: node.title.clone(),
+            summary: node.summary.clone(),
+            open_when: node.open_when.clone(),
+            body: node.body.trim_end().to_owned(),
+        }
+    }
+
+    /// The four, in this order.
+    #[must_use]
+    pub fn each(&self) -> [&str; 4] {
+        [&self.title, &self.summary, &self.open_when, &self.body]
+    }
+}
+
+/// A text a debate accepted, as the candidate keeps it until it has its sources (AF5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Accepted {
+    /// Its texts.
+    pub texts: Texts,
+    /// What it is about, which may be another kind than the candidate's.
+    pub kind: Kind,
+    /// Whether only the user can let it go live (AF7).
+    pub held: bool,
+}
+
+impl Accepted {
+    fn of(ready: &Ready) -> Self {
+        Self {
+            texts: ready.texts.clone(),
+            kind: ready.kind,
+            held: ready.held,
+        }
+    }
+}
+
 /// What the user rejected before (SO6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -302,8 +349,14 @@ pub struct Candidate {
     pub against: Vec<Proof>,
     /// Its last debate.
     pub debated: Option<Debated>,
-    /// The text that was accepted.
-    pub text: Option<Texts>,
+    /// The nights since the last verdict or news in which its debate failed (DB7).
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub nights: Days,
+    /// Whether its text gets the one other try that needs no news (AF3).
+    #[serde(default, skip_serializing_if = "is_no")]
+    pub again: bool,
+    /// What was accepted.
+    pub text: Option<Accepted>,
     /// What the user rejected before.
     pub rejected_before: Option<RejectedBefore>,
     /// When the user rejected the candidate itself.
@@ -311,6 +364,80 @@ pub struct Candidate {
     /// The item of the waiting list it came from.
     #[serde(with = "text::or_null")]
     pub item: Option<NodeId>,
+    /// What its memory still needs, while that is on the bench.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bench: Option<OnBench>,
+}
+
+/// What a memory on the bench still needs (BE, US4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OnBench {
+    /// How far it reaches.
+    pub reach: Reach,
+    /// Whether only the user can let it go live, and hasn't yet (AF7).
+    pub held: bool,
+    /// Since when it waits for something but time (BE7).
+    #[serde(with = "text::or_null")]
+    pub waits: Option<Date>,
+    /// What the user typed against it, the newest first (BE4).
+    pub against: Vec<Against>,
+    /// Which of that a debate or a check has looked at.
+    pub seen: BTreeSet<String>,
+    /// The day on which nobody could tell whether that contradicts it.
+    #[serde(with = "text::or_null")]
+    pub unclear: Option<Date>,
+    /// The live memories it contradicts, to link them (CF3).
+    pub conflicts: BTreeSet<String>,
+    /// The memories of projects that it stands for (US4).
+    pub sides: Vec<Side>,
+}
+
+/// Words against a memory, with the project they are from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Against {
+    /// The project.
+    #[serde(with = "text")]
+    pub project: ProjectId,
+    /// The words.
+    pub proof: Proof,
+}
+
+/// A project's own memory of what a memory of the user says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Side {
+    /// The project.
+    #[serde(with = "text")]
+    pub project: ProjectId,
+    /// The memory, or the candidate that may become it.
+    #[serde(with = "text")]
+    pub id: NodeId,
+}
+
+impl OnBench {
+    /// Notes words against it; the oldest go when there are too many.
+    pub(crate) fn oppose(&mut self, project: &ProjectId, proofs: &[Proof]) {
+        for proof in proofs {
+            let is_known = |known: &Against| known.proof.place == proof.place;
+            if !self.against.iter().any(is_known) {
+                self.against.push(Against {
+                    project: project.clone(),
+                    proof: proof.clone(),
+                });
+            }
+        }
+        self.against
+            .sort_by(|a, b| b.proof.when().cmp(&a.proof.when()));
+        self.against.truncate(AGAINST_MEMORY);
+    }
+
+    /// What nobody has looked at yet.
+    pub(crate) fn unseen(&self) -> impl Iterator<Item = &Against> {
+        let is_seen = |one: &&Against| self.seen.contains(&one.proof.mark());
+        self.against.iter().filter(move |one| !is_seen(one))
+    }
 }
 
 /// What a new candidate begins with.
@@ -346,22 +473,91 @@ impl Candidate {
             contradicts: BTreeSet::new(),
             against: Vec::new(),
             debated: None,
+            nights: Days::default(),
+            again: false,
             text: None,
             rejected_before: None,
             rejected: None,
             item: None,
+            bench: None,
+        }
+    }
+
+    /// New words for a memory that says something else by now, to be compared again (D3 WR12).
+    pub(crate) fn again(
+        (id, project): (NodeId, ProjectId),
+        (kind, claim): (Kind, String),
+        proofs: Vec<Proof>,
+        made: (&str, &Date),
+    ) -> Self {
+        let claim = Claim {
+            kind,
+            text: Some(claim),
+            path: None,
+            applies_when: String::new(),
+        };
+        let mut candidate = Self::new(id, project, claim, made);
+        candidate.proofs = proofs;
+        candidate.unseen = true;
+        candidate
+    }
+
+    /// What is kept of a memory of the user's that stands for two projects' own (US3).
+    pub(crate) fn of_two(
+        id: NodeId,
+        (kind, accepted): (Kind, Accepted),
+        bench: OnBench,
+        made: (&str, &Date),
+    ) -> Option<Self> {
+        let project = bench.sides.first()?.project.clone();
+        let texts = &accepted.texts;
+        let claim = Claim {
+            kind,
+            text: Some(format!("{}: {}", texts.title, texts.summary)),
+            path: None,
+            applies_when: texts.open_when.clone(),
+        };
+        let mut candidate = Self::new(id, project, claim, made);
+        candidate.state = Standing::Benched;
+        candidate.text = Some(accepted);
+        candidate.bench = Some(bench);
+        Some(candidate)
+    }
+
+    /// The same as a memory on the bench.
+    pub(crate) fn benched(mut self, bench: OnBench) -> Self {
+        self.state = Standing::Benched;
+        self.bench = Some(bench);
+        self
+    }
+
+    /// The same without its last verdict, so that it is debated again.
+    pub(crate) fn without_verdict(mut self) -> Self {
+        self.debated = None;
+        self.text = None;
+        self
+    }
+
+    /// Its item, as it is stored.
+    pub(crate) fn item_of(self) -> Option<Item> {
+        match self.put()? {
+            Change::Put { item, .. } => Some(item),
+            Change::Event { .. } | Change::Remove { .. } => None,
         }
     }
 
     /// The candidate an item holds; none for one without a grouping, and for one that isn't as svapna writes it.
     #[must_use]
     pub fn read(id: &NodeId, item: &Item) -> Option<Self> {
-        let kept: Self = serde_json::from_value(Value::Object(item.clone())).ok()?;
+        let mut item = item.clone();
+        // A decision that waits is the writer's (D3 WR12).
+        item.remove(WAITING);
+        let kept: Self = serde_json::from_value(Value::Object(item)).ok()?;
         (kept.id == *id).then_some(kept)
     }
 
     /// The sources that can count.
-    pub(super) fn counted(&self) -> impl Iterator<Item = &Proof> {
+    pub(crate) fn counted(&self) -> impl Iterator<Item = &Proof> {
         let kind = self.kind;
         self.proofs
             .iter()
@@ -394,8 +590,12 @@ impl Candidate {
                 new.push(proof);
             }
         }
-        if *day > self.fresh && !self.evidence().is_subset(&before) {
-            self.fresh = day.clone();
+        if !self.evidence().is_subset(&before) {
+            if *day > self.fresh {
+                self.fresh = day.clone();
+            }
+            self.nights = Days::default();
+            self.again = false;
         }
         if self.state == Standing::Refused && self.has_news() {
             self.state = Standing::Open;
@@ -406,6 +606,46 @@ impl Candidate {
     /// What its newest source is put in order by.
     pub(super) fn last(&self) -> Option<(&str, Option<&str>)> {
         self.proofs.iter().map(Proof::when).max()
+    }
+
+    /// The day and time of its first source.
+    pub(crate) fn first(&self) -> Option<(String, Option<String>)> {
+        let first = self.proofs.iter().map(Proof::when).min()?;
+        Some((first.0.to_owned(), first.1.map(ToOwned::to_owned)))
+    }
+
+    /// The chats its words are from.
+    pub(crate) fn chats(&self) -> Vec<ChatId> {
+        let proofs = self.proofs.iter().chain(&self.against);
+        let mut chats: Vec<ChatId> = proofs.filter_map(Proof::chat).cloned().collect();
+        chats.sort_by_key(ToString::to_string);
+        chats.dedup();
+        chats
+    }
+
+    /// Notes a night whose debate failed; gives how many there are now.
+    pub(crate) fn failed_on(&mut self, day: &Date) -> usize {
+        self.nights.0.insert(day.clone());
+        self.nights.0.len()
+    }
+
+    /// Writes down how a debate ended on `day`, with its verdict's word and reason.
+    pub(crate) fn close(&mut self, day: &Date, came: &Came, (verdict, reason): (&str, &str)) {
+        self.nights = Days::default();
+        self.debated = Some(Debated {
+            day: day.clone(),
+            verdict: verdict.to_owned(),
+            reason: reason.to_owned(),
+            evidence: self.evidence(),
+        });
+        let has_tried = std::mem::replace(&mut self.again, false);
+        self.text = None;
+        match came {
+            Came::Ready(ready) | Came::Short(ready) => self.text = Some(Accepted::of(ready)),
+            Came::NotYet(_) => {}
+            Came::Again if !has_tried => self.again = true,
+            Came::Rejected(_) | Came::Failed | Came::Again => self.state = Standing::Refused,
+        }
     }
 
     /// Lets go of what the user no longer asks to remember: `is_there` says which places still do (D9 E2).
@@ -448,6 +688,8 @@ impl Candidate {
         }
         self.proofs.sort_by(|a, b| a.when().cmp(&b.when()));
         let proofs = self.proofs.iter().chain(&self.against);
+        let bench = self.bench.iter().flat_map(|bench| &bench.against);
+        let proofs = proofs.chain(bench.map(|one| &one.proof));
         self.chats = proofs
             .filter_map(Proof::chat)
             .map(ToString::to_string)
@@ -483,6 +725,14 @@ pub(super) struct Ungrouped {
     /// The nights in which its bucket failed (GR6).
     #[serde(default, skip_serializing_if = "is_none")]
     pub(super) failed: Days,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks for a reference"
+)]
+const fn is_no(yes: &bool) -> bool {
+    !*yes
 }
 
 fn is_none(days: &Days) -> bool {

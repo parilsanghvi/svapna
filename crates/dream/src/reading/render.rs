@@ -399,6 +399,40 @@ enum Item {
     Facts(usize),
 }
 
+/// What a facts line names, in order.
+const NAMES: [&str; 12] = [
+    "label",
+    "gate runs",
+    "gate runs that failed",
+    "loop guard stops",
+    "discarded",
+    "kept back",
+    "undone",
+    "files changed",
+    "memories shown",
+    "opened",
+    "declared",
+    "commands that failed twice or more",
+];
+
+/// Whether `text` is a facts line as svapna makes one, without a command and maybe cut at its longest.
+pub(crate) fn is_facts_line(text: &str) -> bool {
+    let is_cut = text.chars().count() == FACTS;
+    let parts: Vec<&str> = text.split("; ").collect();
+    let is_plain = |value: &str| {
+        let is_sign = |c: char| c.is_ascii_alphanumeric() || matches!(c, ',' | ' ');
+        !value.is_empty() && value.chars().all(is_sign)
+    };
+    let mut named = parts.iter().zip(NAMES).enumerate();
+    let is_last = |at: usize| is_cut && at + 1 == parts.len();
+    (parts.len() == NAMES.len() || (is_cut && parts.len() < NAMES.len()))
+        && named.all(|(at, (part, name))| {
+            let value = part.strip_prefix(name);
+            let value = value.and_then(|rest| rest.strip_prefix(": "));
+            value.is_some_and(is_plain) || is_last(at)
+        })
+}
+
 /// The words and numbers of a facts line, up to its commands (IN9).
 fn facts_line(task: &Task, outline: &Outline, commands: usize) -> String {
     let yes = |is: bool| if is { "yes" } else { "no" };
@@ -443,7 +477,7 @@ fn letters(at: usize) -> String {
 }
 
 /// Adds `text`, each of its lines behind `| ` (IN2).
-fn put(out: &mut String, text: &str) {
+pub(crate) fn put(out: &mut String, text: &str) {
     for line in lines(text) {
         out.push_str("| ");
         out.push_str(&text[line]);

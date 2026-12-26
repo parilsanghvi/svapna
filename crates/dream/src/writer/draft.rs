@@ -97,6 +97,13 @@ impl Draft {
         bench.map(|known| &known.node)
     }
 
+    /// The live memories of a scope, its root and its indexes too.
+    pub(super) fn all_live(&self, scope: &Scope) -> impl Iterator<Item = &NodeFile> {
+        let folder = self.folders.get(scope);
+        let live = folder.into_iter().flat_map(|folder| folder.live.values());
+        live.map(|known| &known.node)
+    }
+
     /// Whether any scope has a file of this memory that isn't a tombstone.
     pub(super) fn has_file(&self, id: &NodeId) -> bool {
         let mut folders = self.folders.values();

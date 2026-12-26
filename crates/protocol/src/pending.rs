@@ -68,6 +68,8 @@ pub enum PendingHiddenWhy {
     NoRoom,
     /// No dream has looked at it for too long.
     NotLookedAt,
+    /// It makes the agent merge, push or publish, and the user hasn't said yes.
+    NeedsYou,
 }
 
 /// One item of `pending.list`.

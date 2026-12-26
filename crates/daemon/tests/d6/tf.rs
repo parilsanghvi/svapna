@@ -94,6 +94,7 @@ pub fn standard(key: &str) -> (u64, u64, u64) {
         "r4" => (5_000, 2_000, 16_000),
         "g1" => (4_000, 1_000, 8_000),
         "n1" => (500, 100, 16_000),
+        "d1" | "d2" => (2_000, 500, 8_000),
         _ if key.starts_with('a') => (3_000, 4_000, 8_000),
         _ if key.starts_with('s') => (4_500, 3_500, 8_000),
         _ if key.starts_with('v') => (6_000, 5_000, 8_000),
@@ -115,11 +116,44 @@ fn respond(status: u16, body: String) -> HttpResponse {
     }
 }
 
-fn answer(key: &str, tier: &str) -> String {
+/// What each role of a debate says, which the validator then accepts for the newest source, or rejects.
+fn in_debate(body: &Value, is_accepted: bool) -> Value {
+    let own = body["contents"][0]["parts"][1]["text"].as_str();
+    let own = own.expect("a role's text");
+    let is_by = |role: &str| own.starts_with(&format!("You are the {role}."));
+    let argument = format!("{MARK} argument");
+    if is_by("ADVOCATE") {
+        let memory = json!({
+            "kind": "preference", "scope": "project", "title": "A rule",
+            "summary": "A rule.", "open_when": "When it matters.", "body": "A rule.",
+        });
+        json!({ "memory": memory, "argument": argument })
+    } else if is_by("SKEPTIC") {
+        json!({ "argument": argument })
+    } else {
+        assert!(is_by("VALIDATOR"), "{own}");
+        let (verdict, reason) = if is_accepted {
+            ("accept", "none")
+        } else {
+            ("reject", "not_useful")
+        };
+        let cited = json!([{ "message": "s1", "quote": format!("{MARK} second") }]);
+        json!({
+            "verdict": verdict, "reason_code": reason, "memory": null,
+            "standing_rule": false, "reply_supported": false, "everywhere": false,
+            "action_habit": false, "contradicts": [],
+            "citations": if is_accepted { cited } else { json!([]) },
+        })
+    }
+}
+
+fn answer(key: &str, tier: &str, body: &Value) -> String {
     let (input, output, _) = standard(key);
     // The question of a real dream, whose answer finds nothing.
     let text = if key == "n1" {
         json!({ "observations": [], "bad_tasks": [], "answers": [] }).to_string()
+    } else if key.starts_with('d') {
+        in_debate(body, key == "d2").to_string()
     } else {
         format!("{MARK} answer")
     };
@@ -311,7 +345,7 @@ impl Transport for Tf {
                         let (input, ..) = standard(&seen.key);
                         respond(200, json!({ "totalTokens": input }).to_string())
                     } else {
-                        respond(200, answer(&seen.key, &tier))
+                        respond(200, answer(&seen.key, &tier, &body))
                     })
                 }
                 A::Status(status) => {

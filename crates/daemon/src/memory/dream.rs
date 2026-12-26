@@ -4,10 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use svapna_dream::DreamError;
 use svapna_dream::grouping::{Learned, Library, Rejection};
 use svapna_dream::reading::{Kind, Known, Memories};
-use svapna_memory::{Checkout, Kind as MemoryKind, MemoryError, NodeFile, NodeId, PathKind, Scope};
+use svapna_dream::{DreamError, Shelf};
+use svapna_memory::{
+    Checkout, CodeRef, Kind as MemoryKind, MemoryError, NodeFile, NodeId, PathKind, RefResults,
+    Scope,
+};
 use svapna_store::ProjectId;
 use svapna_store::git::modes::GuardedGit;
 use svapna_store::git::run::Cancel;
@@ -71,10 +74,10 @@ impl MemoryHub {
         Ok(Some(all))
     }
 
-    /// What memory holds that new observations may match, as it is now; `None` once the daemon is stopping. Blocking.
+    /// What memory holds that new observations may match, and its files, both as they are now; `None` when there is no memory to change. Blocking.
     /// # Errors
     /// Memory can't be read.
-    pub fn library(&self) -> Result<Option<Library>, DreamError> {
+    pub fn library(&self) -> Result<Option<(Library, Shelf)>, DreamError> {
         let Some(memory) = self.memory() else {
             return Ok(None);
         };
@@ -82,8 +85,9 @@ impl MemoryHub {
         let reader = &memory.reader;
         let mut library = Library::default();
         let Some(commit) = reader.trusted_commit(soon())? else {
-            return Ok(Some(library));
+            return Ok(None);
         };
+        let files = Shelf::read(commit, &reader.tree_view(commit, soon())?)?;
         let tree = reader.read_tree(commit, soon())?;
         let paths = tree.whole()?.files.keys();
         let mut scopes = BTreeSet::new();
@@ -130,21 +134,30 @@ impl MemoryHub {
                     }));
             }
         }
-        Ok(Some(library))
+        Ok(Some((library, files)))
     }
 
-    /// Whether the project's default branch has something at `path`; not when that can't be told. Blocking.
-    pub fn is_on_default_branch(
+    /// What the project's default branch has at `path`; none also when that can't be told. Blocking.
+    pub fn on_default_branch(
         &self,
         checkout: &Checkout,
         path: &str,
         given_up: &dyn Cancel,
-    ) -> bool {
-        self.memory().is_some_and(|memory| {
-            memory
-                .resolver
-                .is_on_default_branch(checkout, path, given_up)
-        })
+    ) -> Option<CodeRef> {
+        let resolver = self.memory()?.resolver;
+        resolver.on_default_branch(checkout, path, given_up)
+    }
+
+    /// What the project's code holds at each reference, for a write. Blocking.
+    pub fn at_commit(
+        &self,
+        (project, checkout): (&ProjectId, &Checkout),
+        refs: &[CodeRef],
+        deadline: Instant,
+        given_up: &dyn Cancel,
+    ) -> Option<RefResults> {
+        let resolver = self.memory()?.resolver;
+        Some(resolver.check_at_commit(project, checkout, refs, deadline, given_up))
     }
 }
 
