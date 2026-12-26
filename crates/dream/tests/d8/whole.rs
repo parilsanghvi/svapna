@@ -333,7 +333,8 @@ fn t23_while_a_dream_commits() {
 
 /// Built and started by cargo, as SH1 says.
 fn program(home: &Path) -> Output {
-    let mut cargo = Command::new(env!("CARGO"));
+    // rustup's cargo, which gives every rustc the repository's toolchain; `CARGO` is the toolchain's own.
+    let mut cargo = Command::new("cargo");
     cargo.args([
         "run",
         "--quiet",
