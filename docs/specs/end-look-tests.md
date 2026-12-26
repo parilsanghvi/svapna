@@ -288,7 +288,7 @@ Added 25 Dec 2026, from [end-look.md](end-look.md), "Daily on GitHub (EL16)". Th
 |---|---|---|
 | pull request | not run | doesn't run |
 | the daily full run | says run, or couldn't tell | runs |
-| the daily full run | says skip: `main` passed already | doesn't run |
+| the daily full run | says skip: `prelive` passed already | doesn't run |
 | the daily full run | failed | doesn't run; the machines don't either, so `ci` fails |
 | the advisory run | not run | doesn't run |
 | a manual run, on any branch | not run | runs |

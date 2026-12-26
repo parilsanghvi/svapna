@@ -418,7 +418,7 @@ function Test-ActionsIf([string]$Expr, [hashtable]$Vars, [hashtable]$Status) {
 }
 
 # The contexts and functions an if: may read (T-P1.0-28, C24.27); anything else, a bare true or false included, is named.
-$allowedIfContexts = @('github.event_name', 'github.event.schedule', 'github.ref', 'matrix.machine', 'env.IDLE', 'needs.gate.outputs.skip', 'needs.gate.result', 'needs.ci.result', 'needs.daily-green.result', 'steps.select.outputs.share', 'steps.full.outputs.build_ok', 'steps.full.outcome', 'steps.look.conclusion', 'cancelled', 'always')
+$allowedIfContexts = @('github.event_name', 'github.event.schedule', 'github.ref', 'matrix.machine', 'env.IDLE', 'needs.gate.outputs.skip', 'needs.gate.result', 'needs.ci.result', 'needs.promote.result', 'steps.select.outputs.share', 'steps.full.outputs.build_ok', 'steps.full.outcome', 'steps.look.conclusion', 'cancelled', 'always')
 function Get-IfContextProblems([string]$Expr) {
     $noStrings = [regex]::Replace($Expr, "'(?:[^']|'')*'", "''")
     foreach ($t in [regex]::Matches($noStrings, '[A-Za-z_][\w.\-]*|\S')) {
@@ -575,7 +575,7 @@ function Get-WorkflowRouting([string]$Yaml = $ciYml) {
 
 $fullStep = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' -and $_.Text -match '-Mode full\b' })
 $fullId = if ($fullStep.Count -eq 1) { $fullStep[0].Id } else { '' }
-$runRefs = @{ pull_request = @('refs/pull/7/merge'); schedule = @('refs/heads/main'); workflow_dispatch = @('refs/heads/main', 'refs/heads/feature', 'refs/heads/main-x', 'refs/heads/x/main', 'refs/tags/main') }
+$runRefs = @{ pull_request = @('refs/pull/7/merge'); schedule = @('refs/heads/prelive'); workflow_dispatch = @('refs/heads/prelive', 'refs/heads/main', 'refs/heads/feature', 'refs/heads/prelive-x', 'refs/heads/x/prelive', 'refs/tags/prelive') }
 # The cron of each run kind of an event: a scheduled run is the daily full or the advisory run (C24.15, C24.24); other events have none.
 $runCrons = @{ pull_request = @(''); schedule = @($dailyCron, $advisoryCron); workflow_dispatch = @('') }
 # Every state a machine-job step can meet: event, cron, ref, machine (C24.27), the gate job's output (only the daily full run's gate runs), the select step's share (pull requests, machines 2 to 4), the full run's report (machine 1 only), and how the steps before it ended.
@@ -1016,10 +1016,10 @@ Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C
         $p = @([regex]::Matches($perm.Groups[1].Value, '(?m)^\s+([\w-]+):\s*(\w+)') | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[2].Value)" } | Sort-Object)
         if (($p -join ',') -ne 'actions=read,contents=read') { "permissions are '$($p -join ', ')', expected contents: read and actions: read" }
     }
-    # C24.9, C24.28: only the notify job (issues: write plus the reads that list the merged pull requests) and the tag job (contents: write alone) have their own permissions; the other jobs keep the read-only token.
+    # C24.9, C24.31: only the notify job (issues: write plus the reads that list the merged pull requests) and the promote job (contents and statuses: write) have their own permissions; the other jobs keep the read-only token.
     foreach ($j in $ciJobs.Values) {
         if ($null -eq $j.Permissions) { continue }
-        if ($j.Name -eq 'daily-green') { if ((@($j.Permissions) -join ',') -cne 'contents=write') { "the daily-green job's permissions are '$($j.Permissions -join ', ')', expected contents: write alone (C24.28, T-P1.0-429)" } }
+        if ($j.Name -eq 'promote') { if ((@($j.Permissions | Sort-Object) -join ',') -cne 'contents=write,statuses=write') { "the promote job's permissions are '$($j.Permissions -join ', ')', expected contents: write and statuses: write alone (C24.31, T-P1.0-435)" } }
         elseif ($j.Name -ne 'notify') { "job $($j.Name) sets its own permissions" }
         elseif ((@($j.Permissions | Sort-Object) -join ',') -ne 'actions=read,contents=read,issues=write') { "the notify job's permissions are '$($j.Permissions -join ', ')', expected issues: write, actions: read and contents: read (C24.9, T-P1.0-248)" }
     }
@@ -1970,11 +1970,11 @@ Test-Case 'T-P1.0-150 (unit)' 'on the live graph, svapna-app is reached through 
 $notify = if ($ciJobs.Contains('notify')) { $ciJobs['notify'] } else { $null }
 $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' })
 
-Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and the tag job, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and the look, and runs always (C24.9, C24.5, C24.27, C24.28, N4, EL16)' {
+Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and promote, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and the look, and runs always (C24.9, C24.5, C24.27, C24.31, N4, EL16)' {
     if ($null -eq $notify) { 'no notify job'; return }
-    if ((@($ciJobs.Keys) -join ',') -cne 'gate,machine,look,ci,notify,daily-green') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected gate, machine, look, ci, notify and daily-green (C24.27, C24.28, EL16)" }
+    if ((@($ciJobs.Keys) -join ',') -cne 'gate,machine,look,ci,notify,promote') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected gate, machine, look, ci, notify and promote (C24.27, C24.31, EL16)" }
     if ((Get-WorkflowRouting).Name) { "the ci job has a name: '$((Get-WorkflowRouting).Name)', so the required check may not be 'ci' (T-P1.0-155)" }
-    if ($notify.Needs -notmatch '^\[\s*ci\s*,\s*daily-green\s*\]$') { "the notify job needs '$($notify.Needs)', expected [ci, daily-green] (Q82)" }
+    if ($notify.Needs -notmatch '^\[\s*ci\s*,\s*promote\s*\]$') { "the notify job needs '$($notify.Needs)', expected [ci, promote] (Q82, C24.31)" }
     if ($ciJobs.Contains('ci')) {
         $cj = $ciJobs['ci']
         if ($cj.Needs -notmatch '^\[\s*machine\s*,\s*look\s*\]$') { "the ci job needs '$($cj.Needs)', expected [machine, look] (C24.27, EL16)" }
@@ -1989,18 +1989,18 @@ Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and the tag job, Window
     if ($notify.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the notify job does not use the job token' }
 }
 
-# C24.9, C24.1b, C24.15, C24.24, Q82: the notify job runs after a failed daily full or advisory run, or a failed manual run on refs/heads/main exactly, and after a failed tag move.
+# C24.9, C24.1b, C24.15, C24.24, Q82: the notify job runs after a failed daily full or advisory run, or a failed manual run on refs/heads/prelive exactly, and after a failed promote.
 function Test-NotifyIf([string]$If) {
     foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
         foreach ($cron in $runCrons[$ev]) {
             foreach ($ref in $runRefs[$ev]) {
                 foreach ($res in @('success', 'failure', 'cancelled')) {
-                    $tagRuns = $res -eq 'success' -and $ref -ceq 'refs/heads/main' -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron))
-                    foreach ($tag in $(if ($tagRuns) { @('success', 'failure', 'skipped') } else { @('skipped') })) {
-                        $want = ($res -eq 'failure' -or $tag -eq 'failure') -and ($ev -eq 'schedule' -or ($ev -eq 'workflow_dispatch' -and $ref -ceq 'refs/heads/main'))
-                        try { $got = Test-ActionsIf $If @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'github.ref_name' = ($ref -replace '^refs/(heads|tags|pull)/', ''); 'needs.ci.result' = $res; 'needs.daily-green.result' = $tag } @{ success = ($res -eq 'success' -and $tag -ne 'failure'); failure = ($res -eq 'failure' -or $tag -eq 'failure'); cancelled = ($res -eq 'cancelled') } }
+                    $promoteRuns = $res -eq 'success' -and $ref -ceq 'refs/heads/prelive' -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron))
+                    foreach ($pro in $(if ($promoteRuns) { @('success', 'failure', 'skipped') } else { @('skipped') })) {
+                        $want = ($res -eq 'failure' -or $pro -eq 'failure') -and ($ev -eq 'schedule' -or ($ev -eq 'workflow_dispatch' -and $ref -ceq 'refs/heads/prelive'))
+                        try { $got = Test-ActionsIf $If @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'github.ref_name' = ($ref -replace '^refs/(heads|tags|pull)/', ''); 'needs.ci.result' = $res; 'needs.promote.result' = $pro } @{ success = ($res -eq 'success' -and $pro -ne 'failure'); failure = ($res -eq 'failure' -or $pro -eq 'failure'); cancelled = ($res -eq 'cancelled') } }
                         catch { return "the notify if: $($_.Exception.Message)" }
-                        if ($got -ne $want) { return "the notify job runs=$got on $ev '$cron' $ref with ci $res and daily-green $tag, expected $want" }
+                        if ($got -ne $want) { return "the notify job runs=$got on $ev '$cron' $ref with ci $res and promote $pro, expected $want" }
                     }
                 }
             }
@@ -2008,7 +2008,7 @@ function Test-NotifyIf([string]$If) {
     }
 }
 
-Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a failed daily full or advisory run or a failed manual run on main, never on a pull request, another branch, success or cancel; the issue keeps its title Daily CI run failed (C24.9, C24.1b, C24.15, C24.24)' {
+Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a failed daily full or advisory run or a failed manual run on prelive, never on a pull request, another branch, success or cancel; the issue keeps its title Daily CI run failed (C24.9, C24.1b, C24.15, C24.24, C24.31)' {
     if ($null -eq $notify) { 'no notify job'; return }
     Test-NotifyIf $notify.IfExpr
     $titles = @([regex]::Matches($notify.Text, "(?m)^\s*\`$title\s*=\s*'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
@@ -2022,12 +2022,13 @@ Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a fa
     }
     foreach ($k in @(
             @('schedule only', "!cancelled() && github.event_name == 'schedule' && needs.ci.result != 'success'"),
-            @('the daily full run only, so a failed advisory run reports nothing (283)', "!cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '$dailyCron') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"),
+            @('the daily full run only, so a failed advisory run reports nothing (283)', "!cancelled() && ((github.event_name == 'schedule' && github.event.schedule == '$dailyCron') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prelive')) && needs.ci.result != 'success'"),
             @('a manual run on any branch', "!cancelled() && github.event_name != 'pull_request' && needs.ci.result != 'success'"),
-            @('github.ref_name, which a tag named main matches', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'main')) && needs.ci.result != 'success'"),
-            @('always()', "always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"),
-            @('Q82 the notify job blind to a failed tag move', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && needs.ci.result != 'success'"),
-            @('Q82 a skipped tag job counted as a failure', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (needs.ci.result != 'success' || needs.daily-green.result != 'success')"))) {
+            @('github.ref_name, which a tag named prelive matches', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'prelive')) && needs.ci.result != 'success'"),
+            @('always()', "always() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prelive')) && needs.ci.result != 'success'"),
+            @('C24.31 a manual run on main, not prelive', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (needs.ci.result != 'success' || needs.promote.result == 'failure')"),
+            @('Q82 the notify job blind to a failed promote', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prelive')) && needs.ci.result != 'success'"),
+            @('Q82 a skipped promote job counted as a failure', "!cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prelive')) && (needs.ci.result != 'success' || needs.promote.result != 'success')"))) {
         if (-not (Test-NotifyIf $k[1])) { "256 self-test: the check misses $($k[0])" }
     }
 }
@@ -2395,13 +2396,14 @@ function Get-PassRecordSigns([string]$Text) {
     }
 }
 
-Test-Case 'T-P1.0-266/270 (static)' 'the hook pass record and SVAPNA_HOOK_FULL are gone from ci.ps1, the scripts it runs, the hooks and the workflow; the pre-push hook runs ci.ps1 -Mode hook and sets no SVAPNA_ variable (C24.13, C24.6)' {
+Test-Case 'T-P1.0-266/270 (static)' 'the hook pass record and SVAPNA_HOOK_FULL are gone from ci.ps1, the scripts it runs, the hooks and the workflow; the pre-push hook runs ci.ps1 -Mode hook and sets no SVAPNA_ variable (C24.13, C24.6, C24.31)' {
     $files = @('scripts/ci.ps1', 'scripts/common.ps1', 'scripts/gen-types.ps1', 'scripts/check-lint-policy.ps1', 'scripts/check-fixtures.ps1', '.githooks/pre-push', '.githooks/pre-commit', '.githooks/lib.sh') + $workflowFiles
     foreach ($f in $files) {
         if (-not (Test-Path -LiteralPath $f)) { continue }
         foreach ($s in @(Get-PassRecordSigns (Read-Text $f))) { "${f}: still names $s (C24.13)" }
     }
     if ($prePush -notmatch 'args=\(-Mode hook\)' -or $prePush -notmatch 'merge-base') { '270: pre-push does not run ci.ps1 -Mode hook against the merge base' }
+    if ($prePush -notmatch 'merge-base "\$pushed" origin/prelive\b' -or $prePush -match 'origin[ /]main\b') { '441: pre-push does not take its base from origin/prelive alone (C24.31)' }
     if ($prePush -match '(?m)^[^#]*\bSVAPNA_\w+=') { '270: pre-push sets an SVAPNA_ variable' }
     if ($prePush -match '(?m)^[^#]*\bcargo\s+test\b') { '270: pre-push runs cargo test itself' }
     foreach ($bad in @('$useRecord = $env:SVAPNA_HOOK_FULL -ne ''1''', 'Join-Path $target ''svapna-hook-passes''', 'SVAPNA_HOOK_FULL=1 run powershell.exe', 'function Invoke-HookTests([string[]]$Names) { }')) {
@@ -2637,7 +2639,7 @@ function Get-NotifyCompare($Run) { @($Run.Calls | Where-Object { $_[0] -eq 'api'
 function Get-NotifyArgvProblems($Run) {
     foreach ($x in $Run.Rejects) { "291: gh rejected a call: $x" }
     $quoted = { param($c) "'" + ($c -join "' '") + "'" }
-    $want = @('--branch main', '--event schedule', '--json headSha,displayTitle', '--limit 100', '--status success', '--workflow CI') | Sort-Object
+    $want = @('--branch prelive', '--event schedule', '--json headSha,displayTitle', '--limit 100', '--status success', '--workflow CI') | Sort-Object
     foreach ($c in @($Run.Calls | Where-Object { $_[0] -eq 'run' -and $_[1] -eq 'list' })) {
         $pairs = @(for ($i = 2; $i -lt $c.Count; $i += 2) { if ($i + 1 -lt $c.Count) { "$($c[$i]) $($c[$i + 1])" } else { $c[$i] } }) | Sort-Object
         if (($pairs -join '|') -cne ($want -join '|')) { "246e/282/291: gh run list received $(& $quoted $c); expected exactly $($want -join ', ') and no --jq" }
@@ -2647,13 +2649,14 @@ function Get-NotifyArgvProblems($Run) {
         if ($i -lt 0 -or $i + 1 -ge $c.Count -or $c[$i + 1] -cne '.commits[].commit.message | @json' -or [array]::IndexOf($c, '--paginate') -lt 0) { "246/291: the compare does not print each message as one JSON line, every page, as one --jq argument: $(& $quoted $c)" }
     }
     foreach ($c in @(Get-NotifyPost $Run)) {
-        if ((Get-NotifyBody $c) -notmatch '^The [^\n]* on main ended with `\w+`: \S+\n\nPull requests merged since the last successful daily or weekly full run: [^\n]+$') { "247/291: the body did not reach gh as one argument: $(& $quoted $c)" }
+        if ((Get-NotifyBody $c) -notmatch '^The [^\n]* on prelive ended with `\w+`: \S+\n\nPull requests merged since the last successful daily or weekly full run: [^\n]+$') { "247/291: the body did not reach gh as one argument: $(& $quoted $c)" }
     }
 }
 
 Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI daily full run or CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, C24.24, Q4, Q55)' {
     if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
     $script = Get-RunScript $notifySteps[0]
+    if ($notifySteps[0].Text -notmatch '(?m)^\s+PROMOTE_RESULT:\s*\$\{\{\s*needs\.promote\.result\s*\}\}\s*$') { '440b: the notify step does not read needs.promote.result' }
     if ($notifySteps[0].Text -notmatch [regex]::Escape("RUN_KIND: `${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}")) { "293a: the step's RUN_KIND is not the mapping the stub sets: workflow_dispatch to 'manual full CI run', any other event to 'scheduled CI run'" }
     $d = New-TempDir 'ghstub'
     try {
@@ -2661,7 +2664,7 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify s
         $setList = { param($items) [System.IO.File]::WriteAllText((Join-Path $d 'list.json'), (ConvertTo-Json -InputObject @($items) -Depth 4 -Compress)) }
         $setMsgs = { param([string[]]$messages) [System.IO.File]::WriteAllLines((Join-Path $d 'msgs.txt'), [string[]]@($messages | ForEach-Object { ConvertTo-Json -InputObject ([string]$_) -Compress })) }
         $merged = 'Pull requests merged since the last successful daily or weekly full run: '
-        $firstLine = { param([string]$kind) "The $kind on main ended with ``failure``: https://github.example/owner/repo/actions/runs/42`n`n" }
+        $firstLine = { param([string]$kind) "The $kind on prelive ended with ``failure``: https://github.example/owner/repo/actions/runs/42`n`n" }
         $fromA = 'repos/owner/repo/compare/aaaa111...dddd444'
         & $setMsgs @("Merge pull request #11 from owner/branch`n`nMerge a branch (#98)", "Add a thing (#12)`n`n* an older line (#99)", 'Fix a thing (#13)', 'A plain commit', 'Another mention (#12)', "Body only`n`nmentions (#97)")
         $cases = @(
@@ -2697,7 +2700,7 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify s
             foreach ($p in (Get-NotifyArgvProblems $rw)) { "$($k[0]): $p" }
             if ((Get-NotifyCompare $rw) -cne $fromA) { "$($k[0]): the commits are not read from the newest successful weekly full run: $(Get-NotifyCompare $rw)" }
         }
-        $bugLine = '$last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle --jq ''[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'''
+        $bugLine = '$last = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch prelive --limit 100 --json headSha,displayTitle --jq ''[.[] | select(.displayTitle == "CI weekly full run")][0].headSha // ""'''
         $bugScript = [regex]::Replace($script, '(?m)^([ \t]*)\$runs = gh run list [^\r\n]*\r?\n[ \t]*\$last = [^\r\n]*', { param($m) $m.Groups[1].Value + $bugLine })
         if ($bugScript -ceq $script) { '291 self-test: could not build the 6e021f5 step from the workflow' }
         else {
@@ -2719,17 +2722,17 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify s
         $schedBody = Get-NotifyBody @(Get-NotifyPost $r)[0]
         foreach ($k in @(@('257a open issue', @((& $issue 7 'Daily CI run failed'))), @('257b no open issue', @()))) {
             & $setList $k[1]
-            $rs = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/main' }
-            $ra = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/main'; GITHUB_EVENT_SCHEDULE = $advisoryCron }
+            $rs = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/prelive' }
+            $ra = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'schedule'; GITHUB_REF = 'refs/heads/prelive'; GITHUB_EVENT_SCHEDULE = $advisoryCron }
             if (((@(Get-NotifyPost $ra) | ForEach-Object { $_ -join ' ' }) -join '|') -cne ((@(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }) -join '|')) { "283 $($k[0]): a failed advisory run does not post as a daily full run does" }
-            $rm = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'workflow_dispatch'; GITHUB_REF = 'refs/heads/main'; GH_STUB_ANY = 'cccc333' }
+            $rm = Invoke-NotifyStub $script $d @{ GITHUB_EVENT_NAME = 'workflow_dispatch'; GITHUB_REF = 'refs/heads/prelive'; GH_STUB_ANY = 'cccc333' }
             foreach ($p in @(Get-NotifyArgvProblems $rs) + @(Get-NotifyArgvProblems $ra) + @(Get-NotifyArgvProblems $rm)) { "$($k[0]): $p" }
             if ($rm.Code -ne 0) { "$($k[0]): the step failed for a manual run: $($rm.Text)"; continue }
             $ps = @(Get-NotifyPost $rs) | ForEach-Object { $_ -join ' ' }
             $pm = @(Get-NotifyPost $rm) | ForEach-Object { $_ -join ' ' }
             $manualBody = Get-NotifyBody @(Get-NotifyPost $rm)[0]
             if (-not "$manualBody".StartsWith((& $firstLine 'manual full CI run'))) { "293 $($k[0]): a manual run's body does not open with the manual run's line and link: $manualBody" }
-            if (@($pm).Count -ne 1 -or ($pm -join '|').Replace('The manual full CI run on main', 'The scheduled CI run on main') -cne ($ps -join '|')) { "$($k[0]): a manual run on main posts '$($pm -join ' | ')', a scheduled run '$($ps -join ' | ')', not equal but for the run kind" }
+            if (@($pm).Count -ne 1 -or ($pm -join '|').Replace('The manual full CI run on prelive', 'The scheduled CI run on prelive') -cne ($ps -join '|')) { "$($k[0]): a manual run on prelive posts '$($pm -join ' | ')', a scheduled run '$($ps -join ' | ')', not equal but for the run kind" }
             if ((Get-NotifyCompare $rm) -cne $fromA) { "257c/d: a successful manual run bounds the list: $(Get-NotifyCompare $rm)" }
         }
         & $setList @((& $issue 7 'Daily CI run failed'))
@@ -2758,6 +2761,9 @@ Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify s
             if ($posts.Count -ne 1 -or (Get-NotifyBody $posts[0]) -notmatch ([regex]::Escape("$merged$($k[2])") + '$') -or (Get-NotifyBody $posts[0]) -notmatch 'actions/runs/42') { "$($k[0]): the comment does not post with the run link and '$($k[2])': $(@($posts | ForEach-Object { $_ -join ' ' }) -join ' | ')" }
             if ($k[2] -ceq $none -and (Get-NotifyCompare $r)) { "$($k[0]): with no daily or weekly full run it still compares: $(Get-NotifyCompare $r)" }
         }
+        $r = Invoke-NotifyStub $script $d @{ RESULT = 'success'; PROMOTE_RESULT = 'failure' }
+        $b = Get-NotifyBody @(Get-NotifyPost $r)[0]
+        if ($r.Code -ne 0 -or $b -notmatch '^The scheduled CI run on prelive passed, but [^\n]*\bmain\b[^\n]*`failure`: https://github\.example/owner/repo/actions/runs/42\n') { "440b: a failed promote is not reported with the run link: $b" }
         $r = Invoke-NotifyStub $script $d @{ GH_STUB_CODE = '1' }
         if ($r.Code -eq 0) { '156f: the step passed although gh issue list failed' }
         if (@(Get-NotifyPost $r).Count) { '156f: it posted after the failed issue list' }
@@ -4998,7 +5004,7 @@ function Invoke-BaselineStep([string]$Script, $Response, [string]$Throw) {
     $uris = New-Object System.Collections.Generic.List[string]
     try {
         $env:GITHUB_OUTPUT = $out
-        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/main'
+        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/prelive'
         $env:GITHUB_API_URL = 'https://api.invalid'
         $env:GITHUB_REPOSITORY = 'o/r'
         $env:GH_TOKEN = 'not-a-token'
@@ -5134,6 +5140,20 @@ Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and man
     if ($top.Count -eq 0 -or $top[0] -ne 'Assert-GitHubHostedRunner') { "launcher-la2.ps1's first top-level statement is not its guard: $(if ($top.Count) { $top[0] })" }
 }
 
+Test-Case 'T-L-60 (static)' 'launcher-la2.ps1 points origin at a local copy whose main is the tested commit before it records refs or runs update-app, and puts GitHub''s URL back (C24.31, LA4)' {
+    $la2 = Read-Text 'scripts/tests/launcher-la2.ps1'
+    $body = $la2.Substring($la2.IndexOf("`nAssert-GitHubHostedRunner`n"))
+    $at = foreach ($n in @('clone --quiet --bare $script:root $localOrigin', 'update-ref refs/heads/main $hash', 'remote set-url origin $localOrigin', 'Get-RefState', 'Start-Update', 'remote set-url origin $githubOrigin')) {
+        $i = $body.IndexOf($n)
+        if ($i -lt 0) { "launcher-la2.ps1 lacks '$n'" }
+        $i
+    }
+    $at | Where-Object { $_ -is [string] }
+    $pos = @($at | Where-Object { $_ -is [int] })
+    if ((@($pos | Sort-Object) -join ',') -cne ($pos -join ',')) { "launcher-la2.ps1's steps are out of order: $($pos -join ', ')" }
+    if ($la2 -match '\bgit\b[^\r\n]*\spush\b') { 'launcher-la2.ps1 pushes' }
+}
+
 # ci.ps1's Test-LauncherChange, loaded from its AST.
 $launcherCheckLoadError = $null
 try {
@@ -5157,7 +5177,7 @@ function Invoke-GateStep([string]$Script, $Runs, [string]$Throw = '', [string]$H
         $env:GITHUB_OUTPUT = $out
         $env:GITHUB_STEP_SUMMARY = $sum
         $env:GITHUB_SHA = $Head
-        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/main'
+        $env:GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/prelive'
         $env:GITHUB_API_URL = 'https://api.invalid'
         $env:GITHUB_REPOSITORY = 'o/r'
         $env:GH_TOKEN = 'not-a-token'
@@ -5191,7 +5211,7 @@ function Invoke-GateStep([string]$Script, $Runs, [string]$Throw = '', [string]$H
 }
 
 # T-P1.0-378 (b) and T-P1.0-384: the gate's own script against runs as GitHub's API lists them.
-Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a successful scheduled run at main''s HEAD titled exactly CI daily full run or CI weekly full run, so the first daily run after the change skips at a HEAD that passed a weekly one; otherwise and on an API failure it runs in full (C24.1, C24.7, C24.24)' {
+Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a successful scheduled run at prelive''s HEAD titled exactly CI daily full run or CI weekly full run, so the first daily run after the change skips at a HEAD that passed a weekly one; otherwise and on an API failure it runs in full (C24.1, C24.7, C24.24)' {
     $gate = @($gateSteps | Where-Object { $_.Id -eq 'daily' })
     if ($gate.Count -ne 1) { 'no gate step with id: daily in the gate job'; return }
     $script = Get-StepScript $gate[0]
@@ -5215,7 +5235,7 @@ Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a su
         if ((@($r.Lines) -join '|') -cne "skip=$($k[2])") { "$($k[0]): the gate wrote '$(@($r.Lines) -join ' | ')', expected 'skip=$($k[2])'" }
         if ($k[2] -eq 'true' -and ($r.Summary -notmatch 'skipped' -or $r.Summary -notmatch 'hhhh000' -or $r.Summary -notmatch [regex]::Escape('https://github.example/o/r/actions/runs/hhhh000'))) { "$($k[0]): the summary does not say why the full run was skipped: $($r.Summary)" }
         if ($k[2] -eq 'false' -and $r.Summary) { "$($k[0]): the summary says '$($r.Summary)' although the full run goes ahead" }
-        foreach ($u in $r.Uris) { if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]head_sha=hhhh000(&|$)') { "$($k[0]): the gate asks '$u', not this workflow's runs at main's HEAD" } }
+        foreach ($u in $r.Uris) { if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]head_sha=hhhh000(&|$)') { "$($k[0]): the gate asks '$u', not this workflow's runs at prelive's HEAD" } }
     }
     $r = Invoke-GateStep $script @((& $run 'CI daily full run')) 'HTTP 500'
     if ($r.Error -or (@($r.Lines) -join '|') -cne 'skip=false') { "the gate does not fail closed on an API error: '$(@($r.Lines) -join ' | ')' $($r.Error)" }
@@ -6008,7 +6028,7 @@ function Test-MachineJob([string]$Yaml) {
             foreach ($g in $gates) {
                 $res, $skip = $g -split ':', 2
                 foreach ($cancel in @($false, $true)) {
-                    $vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = 'refs/heads/main'; 'needs.gate.result' = $res; 'needs.gate.outputs.skip' = $skip }
+                    $vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = 'refs/heads/prelive'; 'needs.gate.result' = $res; 'needs.gate.outputs.skip' = $skip }
                     $want = $res -ne 'failure' -and -not $cancel
                     try { $got = Test-ActionsIf $j.IfExpr $vars @{ success = ($res -eq 'success' -and -not $cancel); failure = ($res -eq 'failure'); cancelled = $cancel } }
                     catch { return "the machine job's if: $($_.Exception.Message)" }
@@ -6047,7 +6067,7 @@ Test-Case 'T-P1.0-421 (static)' 'the gate is a first job the machines need; ever
     foreach ($s in $ciSteps) {
         if ($s -eq $idleSteps[0]) { continue }
         foreach ($m in 2..4) {
-            $v = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $advisoryCron; 'github.ref' = 'refs/heads/main'; 'github.ref_name' = 'main'; 'matrix.machine' = "$m"; 'env.IDLE' = 'true'; 'needs.gate.outputs.skip' = ''; 'steps.select.outputs.share' = ''; "steps.$fullId.outputs.build_ok" = ''; "steps.$fullId.outcome" = 'skipped' }
+            $v = @{ 'github.event_name' = 'schedule'; 'github.event.schedule' = $advisoryCron; 'github.ref' = 'refs/heads/prelive'; 'github.ref_name' = 'prelive'; 'matrix.machine' = "$m"; 'env.IDLE' = 'true'; 'needs.gate.outputs.skip' = ''; 'steps.select.outputs.share' = ''; "steps.$fullId.outputs.build_ok" = ''; "steps.$fullId.outcome" = 'skipped' }
             try { if (Test-ActionsIf $s.If $v @{ success = $true; failure = $false; cancelled = $false }) { "machine $m runs '$(if ($s.Name) { $s.Name } else { $s.Uses })' on the advisory run, where it is idle (Q78)" } } catch { "$($s.Name): $($_.Exception.Message)" }
         }
     }
@@ -6121,55 +6141,62 @@ Test-Case 'T-P1.0-424 (static)' 'a newer push cancels every leg of the older run
     elseif (-not (& $check $bad)) { 'self-test: the check misses a job-level group on the machine job' }
 }
 
-# C24.28, Q80: the tag job alone holds contents: write, beside read scopes; the notify job's issues: write is the only other write; the top level stays read-only.
-function Test-TagJob([string]$Yaml) {
+# The hooks and the scripts outside scripts/tests/, as repo paths.
+function Get-RepoScripts { @(& git ls-files -- .githooks scripts | Where-Object { $_ -notlike 'scripts/tests/*' }) }
+
+# C24.31, Q80: the promote job alone holds contents: write and statuses: write, beside read scopes; the notify job's issues: write is the only other write; the top level stays read-only.
+function Test-PromoteJob([string]$Yaml) {
     $top = [regex]::Match($Yaml, '(?m)^permissions:[ \t]*(\S[^\r\n]*)?\r?\n((?:[ \t]+[^\r\n]*\r?\n)*)')
     if ($top.Success -and ($top.Groups[1].Value -match 'write' -or $top.Groups[2].Value -match ':\s*write')) { 'the top-level permissions can write' }
     $jobs = Get-WorkflowJobs $Yaml
-    if (-not $jobs.Contains('daily-green')) { return 'no daily-green job' }
+    if (-not $jobs.Contains('promote')) { return 'no promote job' }
     foreach ($j in $jobs.Values) {
         $p = @($j.Permissions | Where-Object { $_ })
-        $writes = @($p | Where-Object { $_ -notmatch '=read$' })
-        if ($j.Name -eq 'daily-green') { if ((@($writes) -join ',') -cne 'contents=write') { "the daily-green job's write permissions are '$($writes -join ', ')', expected contents: write alone (C24.28, Q80)" } }
-        elseif ($j.Name -eq 'notify') { if ((@($writes) -join ',') -cne 'issues=write') { "the notify job's write permissions are '$($writes -join ', ')', expected issues: write alone" } }
+        $writes = @($p | Where-Object { $_ -notmatch '=read$' } | Sort-Object)
+        if ($j.Name -eq 'promote') { if (($writes -join ',') -cne 'contents=write,statuses=write') { "the promote job's write permissions are '$($writes -join ', ')', expected contents: write and statuses: write alone (C24.31, Q80)" } }
+        elseif ($j.Name -eq 'notify') { if (($writes -join ',') -cne 'issues=write') { "the notify job's write permissions are '$($writes -join ', ')', expected issues: write alone" } }
         elseif ($writes.Count) { "job $($j.Name) can write: $($writes -join ', ')" }
     }
-    $t = $jobs['daily-green']
-    if ($t.Needs -notmatch '\bci\b') { "the daily-green job needs '$($t.Needs)', not the ci job" }
-    if ($t.RunsOn -notmatch '^windows-[\w.-]+$') { "the daily-green job runs on '$($t.RunsOn)'" }
-    if ($t.Text -match 'ci\.ps1|actions/cache|actions/checkout|secrets\.') { 'the daily-green job runs checks, caches, checks out code or reads a secret' }
-    if ($t.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the daily-green job does not use github.token' }
+    $t = $jobs['promote']
+    if ($t.Needs -notmatch '\bci\b') { "the promote job needs '$($t.Needs)', not the ci job" }
+    if ($t.RunsOn -notmatch '^windows-[\w.-]+$') { "the promote job runs on '$($t.RunsOn)'" }
+    if ($t.Text -match 'ci\.ps1|actions/cache|actions/checkout|secrets\.') { 'the promote job runs checks, caches, checks out code or reads a secret' }
+    if ($t.Text -notmatch 'GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}') { 'the promote job does not use github.token' }
 }
 
-Test-Case 'T-P1.0-429 (static)' 'the tag job''s only write permission is contents: write, with github.token; no other job can write contents; the top level stays read-only (C24.28, C24.4, Q80)' {
-    Test-TagJob $ciYml
+Test-Case 'T-P1.0-435 (static)' 'the promote job''s only write permissions are contents and statuses, with github.token; no other job can write them; the top level stays read-only; nothing names the daily-green tag (C24.31, C24.4, Q80)' {
+    Test-PromoteJob $ciYml
+    foreach ($f in @($workflowFiles) + @(Get-RepoScripts)) { if ((Read-Text $f) -match 'daily-green') { "${f}: still names the retired daily-green tag" } }
+    $perms = "    permissions:`n      contents: write`n      statuses: write`n"
     foreach ($k in @(
             @('contents: write at top level', "permissions:`n  contents: read`n  actions: read", "permissions:`n  contents: write`n  actions: read"),
+            @('statuses: write at top level', "permissions:`n  contents: read`n  actions: read", "permissions:`n  contents: read`n  actions: read`n  statuses: write"),
             @('permissions: write-all at top level', "permissions:`n  contents: read`n  actions: read", 'permissions: write-all'),
             @('contents: write on the machine job', "  machine:`n    name:", "  machine:`n    permissions:`n      contents: write`n    name:"),
-            @('the tag job with actions: write too', "    permissions:`n      contents: write`n", "    permissions:`n      contents: write`n      actions: write`n"),
-            @('the tag job with issues: write too', "    permissions:`n      contents: write`n", "    permissions:`n      contents: write`n      issues: write`n"))) {
+            @('statuses: write on the machine job', "  machine:`n    name:", "  machine:`n    permissions:`n      statuses: write`n    name:"),
+            @('promote with issues: write too', $perms, "${perms}      issues: write`n"),
+            @('promote without statuses: write', $perms, "    permissions:`n      contents: write`n"),
+            @('promote with a secret', "GH_TOKEN: `${{ github.token }}`n          GH_REPO: `${{ github.repository }}`n          TESTED_SHA", "GH_TOKEN: `${{ secrets.PROMOTE }}`n          GH_REPO: `${{ github.repository }}`n          TESTED_SHA"))) {
         $y = $ciYml.Replace($k[1], $k[2])
         if ($y -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing"; continue }
-        if (-not (Test-TagJob $y)) { "self-test: the check misses $($k[0])" }
+        if (-not (Test-PromoteJob $y)) { "self-test: the check misses $($k[0])" }
     }
-    $ok = $ciYml.Replace("    permissions:`n      contents: write`n", "    permissions:`n      contents: write`n      actions: read`n")
-    if (Test-TagJob $ok) { 'self-test: the check rejects a read scope beside contents: write (Q80)' }
+    if (Test-PromoteJob $ciYml.Replace($perms, "${perms}      actions: read`n")) { 'self-test: the check rejects a read scope beside the two writes (Q80)' }
 }
 
-# C24.28, Q81: the tag moves only after a green daily full run whose gate said run, or a manual run, on refs/heads/main.
-function Test-TagIf([string]$If) {
+# C24.31, Q81: main moves only after a green daily full run whose gate said run, or a manual run, on refs/heads/prelive.
+function Test-PromoteIf([string]$If) {
     foreach ($ev in @('pull_request', 'schedule', 'workflow_dispatch')) {
         foreach ($cron in $runCrons[$ev]) {
-            foreach ($ref in @('refs/heads/main', 'refs/heads/feature', 'refs/pull/7/merge')) {
+            foreach ($ref in @($runRefs.workflow_dispatch) + @($runRefs.pull_request)) {
                 foreach ($skip in $(if ($ev -eq 'schedule' -and $cron -ceq $dailyCron) { @('false', 'true') } else { @('') })) {
                     $gate = if ($ev -eq 'schedule' -and $cron -ceq $dailyCron) { 'success' } else { 'skipped' }
                     foreach ($res in @('success', 'failure', 'cancelled', 'skipped')) {
-                        $want = $res -eq 'success' -and $ref -ceq 'refs/heads/main' -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron -and $skip -ne 'true'))
+                        $want = $res -eq 'success' -and $ref -ceq 'refs/heads/prelive' -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $cron -ceq $dailyCron -and $skip -ne 'true'))
                         $vars = @{ 'github.event_name' = $ev; 'github.event.schedule' = $cron; 'github.ref' = $ref; 'needs.ci.result' = $res; 'needs.gate.result' = $gate; 'needs.gate.outputs.skip' = $skip }
                         try { $got = Test-ActionsIf $If $vars @{ success = ($res -eq 'success' -and $gate -eq 'success'); failure = ($res -eq 'failure'); cancelled = ($res -eq 'cancelled') } }
-                        catch { return "the tag job's if: $($_.Exception.Message)" }
-                        if ($got -ne $want) { return "the tag job runs=$got on $ev '$cron' $ref, skip='$skip', ci $res; expected $want (C24.28, Q81)" }
+                        catch { return "the promote job's if: $($_.Exception.Message)" }
+                        if ($got -ne $want) { return "the promote job runs=$got on $ev '$cron' $ref, skip='$skip', ci $res; expected $want (C24.31, Q81)" }
                     }
                 }
             }
@@ -6177,43 +6204,136 @@ function Test-TagIf([string]$If) {
     }
 }
 
-Test-Case 'T-P1.0-430 (static)' 'the tag moves only after a green daily full run whose gate said run, or a manual run, on main; never on a pull request, the advisory run, another branch or a skipped day (C24.28, Q81)' {
-    if (-not $ciJobs.Contains('daily-green')) { 'no daily-green job'; return }
-    Test-TagIf $ciJobs['daily-green'].IfExpr
+Test-Case 'T-P1.0-436 (static)' 'main moves only after a green daily full run whose gate said run, or a manual run, on prelive; never on a pull request, the advisory run, another branch, main included, or a skipped day (C24.31, Q81)' {
+    if (-not $ciJobs.Contains('promote')) { 'no promote job'; return }
+    Test-PromoteIf $ciJobs['promote'].IfExpr
+    $kinds = "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron' && needs.gate.outputs.skip != 'true'))"
     foreach ($k in @(
-            @('no ref check', "!cancelled() && needs.ci.result == 'success' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron' && needs.gate.outputs.skip != 'true'))"),
-            @('true for the advisory cron', "!cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'"),
-            @('always()', "always() && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron' && needs.gate.outputs.skip != 'true'))"),
+            @('no ref check', "!cancelled() && needs.ci.result == 'success' && $kinds"),
+            @('main as the ref', "!cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && $kinds"),
+            @('true for the advisory cron', "!cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/prelive' && github.event_name != 'pull_request'"),
+            @('always()', "always() && github.ref == 'refs/heads/prelive' && $kinds"),
             @('!cancelled() alone', '!cancelled()'),
             @('github.event_name == ''schedule'' alone', "github.event_name == 'schedule'"),
-            @('Q81 a skipped day moves the tag', "!cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron'))"))) {
-        if (-not (Test-TagIf $k[1])) { "self-test: the check misses $($k[0])" }
+            @('Q81 a skipped day moves main', "!cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/prelive' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron'))"))) {
+        if (-not (Test-PromoteIf $k[1])) { "self-test: the check misses $($k[0])" }
     }
 }
 
-# C24.28, Q82: the tag step's script with a gh stub; returns the exit code and the gh calls.
-function Invoke-TagStep([string]$Script, [int]$PatchCode, [int]$PostCode) {
-    $log = Join-Path (New-TempDir 'tag') 'gh.log'
-    $pre = "`$env:GH_REPO = 'o/r'; `$env:TESTED_SHA = 'aaaa111'; `$env:GITHUB_REF = 'refs/heads/main'`nfunction gh { Add-Content -LiteralPath '$log' -Value (`$args -join ' '); `$global:LASTEXITCODE = if (`$args -contains 'PATCH') { $PatchCode } else { $PostCode } }`nfunction git { Add-Content -LiteralPath '$log' -Value ('git ' + (`$args -join ' ')); `$global:LASTEXITCODE = 0 }"
-    $enc = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes("$pre`n$Script`nexit 0"))
-    $null = & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -EncodedCommand $enc *>&1 | Out-String
-    $code = $LASTEXITCODE
-    @{ Code = $code; Calls = @(if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }) }
+# The promote stub (T-P1.0-437 to 439): GitHub's answers in order, the last one repeating; a comparison asked the other way round is answered the other way round.
+$promoteStub = @'
+$ErrorActionPreference = 'stop'
+$global:stubCompares = @($env:STUB_COMPARES -split ',')
+$global:stubMoves = @($env:STUB_MOVES -split ',')
+$global:stubC = 0
+$global:stubM = 0
+function gh {
+    $line = $args -join ' '
+    Add-Content -LiteralPath $env:STUB_LOG -Value $line
+    $global:LASTEXITCODE = 0
+    if ($line -match '/compare/(\S+?)\.\.\.') {
+        $fromMain = $Matches[1] -ceq 'main'
+        $a = $global:stubCompares[[Math]::Min($global:stubC, $global:stubCompares.Count - 1)]
+        $global:stubC++
+        if ($a -ceq 'refused') { $global:LASTEXITCODE = 1; return '{"message":"Server Error","status":"502"}' }
+        if (-not $fromMain) { $a = switch ($a) { 'ahead' { 'behind' } 'behind' { 'ahead' } default { $a } } }
+        return $a
+    }
+    if ($line -match '/git/refs/heads/main\b') {
+        $a = $global:stubMoves[[Math]::Min($global:stubM, $global:stubMoves.Count - 1)]
+        $global:stubM++
+        if ($a -ceq 'refused') { $global:LASTEXITCODE = 1 }
+        return
+    }
+    if ($line -match '/statuses/') { $global:LASTEXITCODE = [int]$env:STUB_STATUS }
+}
+function git { Add-Content -LiteralPath $env:STUB_LOG -Value "git $($args -join ' ')"; $global:LASTEXITCODE = 1 }
+function Start-Sleep { Add-Content -LiteralPath $env:STUB_LOG -Value "sleep $($args -join ' ')" }
+'@
+
+# Runs the promote step as GitHub does, against the stub, and returns the problems of one case: the wanted comparisons, moves, sleeps and exit.
+function Test-PromoteStep([string]$Script, $Case) {
+    $name, $compares, $moves, $status, $wantC, $wantM, $wantS, $wantOk = $Case
+    $d = New-TempDir 'promote'
+    try {
+        $log = Join-Path $d 'calls.log'
+        $url = 'https://github.example/o/r/actions/runs/42'
+        $tail = 'if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }'
+        $r = Invoke-StepScript "$promoteStub`n$Script`n$tail`n" $d @{ STUB_LOG = $log; STUB_COMPARES = $compares; STUB_MOVES = $moves; STUB_STATUS = "$status"; GH_TOKEN = 'not-a-token'; GH_REPO = 'o/r'; TESTED_SHA = 'aaaa111'; RUN_URL = $url; GITHUB_SHA = 'aaaa111'; GITHUB_REF = 'refs/heads/prelive' }
+        $calls = @(if (Test-Path -LiteralPath $log) { [System.IO.File]::ReadAllLines($log) })
+        $kinds = @(foreach ($c in $calls) {
+                if ($c -match '^api repos/o/r/compare/(main\.\.\.aaaa111|aaaa111\.\.\.main) ') { 'compare' }
+                elseif ($c -match '^api -X POST repos/o/r/statuses/aaaa111 ') {
+                    'status'
+                    foreach ($f in @('state=success', 'context=full-run', "target_url=$url")) { if (" $c " -notmatch "\s$([regex]::Escape($f))\s") { "${name}: the status lacks ${f}: $c" } }
+                }
+                elseif ($c -match '^api -X PATCH repos/o/r/git/refs/heads/main ') {
+                    'move'
+                    if (" $c " -notmatch '\ssha=aaaa111\s' -or $c -match 'force=(?!false\b)') { "${name}: main is not moved to the tested commit without force: $c" }
+                }
+                elseif ($c -match '^sleep\b.*\b15$') { 'sleep' }
+                else { "${name}: an unexpected call: $c" }
+            })
+        $kinds | Where-Object { $_ -notin @('compare', 'status', 'move', 'sleep') }
+        $n = { param($k) @($kinds | Where-Object { $_ -ceq $k }).Count }
+        $got = "$(& $n 'compare') comparisons, $(& $n 'move') moves, $(& $n 'sleep') sleeps, $(if ($r.Code -eq 0) { 'exit 0' } else { 'a failure' })"
+        if ($null -eq $wantC) { $wantC = & $n 'compare' }
+        $want = "$wantC comparisons, $wantM moves, $wantS sleeps, $(if ($wantOk) { 'exit 0' } else { 'a failure' })"
+        if ($got -cne $want) { "${name}: $got, expected ${want}: $($calls -join ' | ')" }
+        $firstMove = [array]::IndexOf($kinds, 'move')
+        if ($firstMove -ge 0 -and ((& $n 'status') -ne 1 -or [array]::IndexOf($kinds, 'status') -gt $firstMove)) { "${name}: main moves without the one full-run status before it: $($calls -join ' | ')" }
+        if ($name -ceq '439a' -and $r.Text -notmatch 'main into prelive') { "${name}: the message does not say to take main into prelive: $($r.Text)" }
+    }
+    finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Test-Case 'T-P1.0-431 (unit)' 'the tag step moves daily-green to the tested commit (github.sha), creating it when missing, writes no other ref, and fails when the move fails (C24.28, Q82)' {
-    $steps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'daily-green' })
-    if ($steps.Count -ne 1) { "the daily-green job has $($steps.Count) steps, expected one"; return }
-    if ($steps[0].Text -notmatch '(?m)^\s+TESTED_SHA:\s*\$\{\{\s*github\.sha\s*\}\}\s*$') { 'the tag step does not take the tested commit from github.sha' }
+Test-Case 'T-P1.0-437/438/439 (unit)' 'the promote step gives the tested commit the full-run status, then moves main forward to it, never by force; a refusal is tried 3 times, 15 s apart, comparing anew; a diverged main or a failed status fails it at once (C24.31)' {
+    $steps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'promote' })
+    if ($steps.Count -ne 1) { "the promote job has $($steps.Count) steps, expected one"; return }
+    if ($steps[0].Text -notmatch '(?m)^\s+TESTED_SHA:\s*\$\{\{\s*github\.sha\s*\}\}\s*$') { 'the promote step does not take the tested commit from github.sha' }
+    if ($steps[0].Text -notmatch '(?m)^\s+RUN_URL:\s*\$\{\{\s*github\.server_url\s*\}\}/\$\{\{\s*github\.repository\s*\}\}/actions/runs/\$\{\{\s*github\.run_id\s*\}\}\s*$') { 'the promote step''s RUN_URL is not this run''s link' }
     $script = Get-StepScript $steps[0]
-    if ($script -match '\bgit\s+(rev-parse|fetch|push)|refs/heads/main|GITHUB_REF\b') { 'the tag step resolves main or pushes with git; it must use the commit the run tested' }
-    $patch = 'api -X PATCH repos/o/r/git/refs/tags/daily-green -f sha=aaaa111 -F force=true --silent'
-    $post = 'api -X POST repos/o/r/git/refs -f ref=refs/tags/daily-green -f sha=aaaa111 --silent'
-    foreach ($k in @(@('a, no tag yet', 1, 0, 0, @($patch, $post)), @('b, the tag at an older commit', 0, 0, 0, @($patch)), @('c, the tag already at the commit', 0, 1, 0, @($patch)), @('d, the write refused (Q82)', 1, 1, 1, @($patch, $post)))) {
-        $r = Invoke-TagStep $script $k[1] $k[2]
-        if (($r.Code -ne 0) -ne ($k[3] -ne 0)) { "431 ($($k[0])): the step exits $($r.Code)" }
-        if ((@($r.Calls) -join ' | ') -cne (@($k[4]) -join ' | ')) { "431 ($($k[0])): gh was called '$(@($r.Calls) -join ' | ')', expected '$(@($k[4]) -join ' | ')'" }
+    if ($script -match '\$\{\{') { 'the promote script interpolates ${{ }} expressions instead of reading env' }
+    # Each case: name, the comparisons' answers, the moves' answers, the status call's exit code, then the wanted comparisons ($null: any), moves, sleeps and success.
+    $cases = [ordered]@{
+        '437a' = @('437a', 'ahead', 'ok', 0, 1, 1, 0, $true)
+        '437b' = @('437b', 'identical', 'ok', 0, 1, 0, 0, $true)
+        '437c' = @('437c', 'behind', 'ok', 0, 1, 0, 0, $true)
+        '438a' = @('438a', 'refused,ahead', 'ok', 0, 2, 1, 1, $true)
+        '438b' = @('438b', 'refused', 'ok', 0, 3, 0, 2, $false)
+        '438c' = @('438c', 'ahead', 'refused,ok', 0, 2, 2, 1, $true)
+        '438d' = @('438d', 'ahead', 'refused', 0, 3, 3, 2, $false)
+        '438e' = @('438e', 'ahead,identical', 'refused', 0, 2, 1, 1, $true)
+        '438f' = @('438f', 'odd', 'ok', 0, 1, 0, 0, $false)
+        '439a' = @('439a', 'diverged', 'ok', 0, 1, 0, 0, $false)
+        '439b' = @('439b', 'ahead,diverged', 'refused', 0, 2, 1, 1, $false)
+        '439c' = @('439c', 'ahead', 'ok', 1, $null, 0, 0, $false)
     }
+    foreach ($c in $cases.Values) { Test-PromoteStep $script $c }
+    foreach ($k in @(
+            @('a forced move', '437a', 'force=false', 'force=true'),
+            @('two tries', '438d', '1..3', '1..2'),
+            @('a failed status let through', '439c', 'if ($LASTEXITCODE -ne 0) { Write-Host "Setting', 'if ($false) { Write-Host "Setting'),
+            @('a diverged main moved', '439a', "if (`$status -cne 'ahead')", "if (`$status -ceq 'odd')"))) {
+        $bad = $script.Replace($k[2], $k[3])
+        if ($bad -ceq $script) { "self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not (Test-PromoteStep $bad $cases[$k[1]])) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+# C24.31, Q84: scheduled runs happen on prelive, so a run query that names another branch reads a list that no longer grows.
+function Test-RunQueryBranches([string]$Yaml) {
+    foreach ($m in [regex]::Matches($Yaml, '(?:[?&]branch=|--branch[ =])([^&\s"'']+)')) { if ($m.Groups[1].Value -cne 'prelive') { "a run query reads the branch '$($m.Groups[1].Value)', not prelive" } }
+}
+Test-Case 'T-P1.0-440 (static)' 'the workflow''s run queries filter on the branch prelive or on none (C24.31, C24.9, C24.24)' {
+    foreach ($f in $workflowFiles) { Test-RunQueryBranches (Read-Text $f) }
+    foreach ($bad in @('runs?event=schedule&branch=main&per_page=100"', 'gh run list --branch main --limit 100')) { if (-not (Test-RunQueryBranches $bad)) { "self-test: the check misses '$bad'" } }
+}
+
+Test-Case 'T-P1.0-442 (static)' 'commits-check counts from origin/prelive; of the hooks and scripts only update-app.ps1 names origin/main (C24.31)' {
+    if ((Read-Text 'scripts/tests/commits-check.ps1') -notmatch '(?m)^param\(\[string\]\$Base = ''origin/prelive''\)$') { 'commits-check.ps1''s default base is not origin/prelive' }
+    $named = @(Get-RepoScripts | Where-Object { (Read-Text $_) -match 'origin/main\b' })
+    if (($named -join ',') -cne 'scripts/update-app.ps1') { "origin/main is named in '$($named -join ', ')', expected scripts/update-app.ps1 alone" }
 }
 
 
@@ -6329,7 +6449,7 @@ Test-Case 'EL-T40 (static)' 'the look runs exactly when the full step runs, in t
             @('-AllPlants:$false', '-AllPlants', '-AllPlants:$false'),
             @('a driver that was not checked', '-EdgeDriver $env:LOOK_DRIVER', '-EdgeDriver "$env:EDGEWEBDRIVER\msedgedriver.exe"'),
             @('an exit code that is always 0', 'exit $LASTEXITCODE', 'exit 0'),
-            @('a condition on the look''s step', '- name: Look at every ending', "- name: Look at every ending`n        if: github.ref == 'refs/heads/main'"))) {
+            @('a condition on the look''s step', '- name: Look at every ending', "- name: Look at every ending`n        if: github.ref == 'refs/heads/prelive'"))) {
         $bad = $text.Replace($k[1], $k[2])
         if ($bad -ceq $text) { "self-test: the sample '$($k[0])' changed nothing"; continue }
         if (-not (Test-LookJob $ciYml.Replace($text, $bad) @(1))) { "self-test: the check misses $($k[0])" }

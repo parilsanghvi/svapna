@@ -52,7 +52,7 @@ This is how we build svapna. Nothing here is in the shipped app or daemon.
 
 ## Daily on GitHub (EL16)
 
-- A job of its own, `look`, beside the four test machines, only in the daily and the manual full run (Paril, 24 Dec). The `ci` job needs it, so a failing look makes the run red and holds the `daily-green` tag. It has no secrets and only the workflow's read access.
+- A job of its own, `look`, beside the four test machines, only in the daily and the manual full run (Paril, 24 Dec). The `ci` job needs it, so a failing look makes the run red and keeps `main` where it is (C24.31). It has no secrets and only the workflow's read access.
 - `tauri-driver` at the version in `docs/versions.md`, built with `--locked`. Edge's driver from the machine itself if its version matches the WebView2 there; else the driver of that exact version from msedgedriver.microsoft.com, used only if its signature is valid and Microsoft's; else the step fails and says so.
 - On GitHub's machine the debugging port comes from the WebView2 policy value for `svapna-app.exe`, set in the workflow file only and only on a machine GitHub hosts: everything runs elevated there, and an elevated WebView2 ignores its environment variables. No script under `scripts/` writes under HKLM.
 - Chats start through the folder picker, which UI Automation drives on GitHub's machine too. The replay of EL13's answers joins this job with the live mode (step 4).
