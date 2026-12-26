@@ -24,9 +24,9 @@ All of it is ids, dates, numbers and fixed words (D1 F7).
 
 Only when asked, never stored.
 
-- **WO1 Two rates** for a set of tasks:
+- **WO1 Two rates** for a set of tasks. A task with `unread` counts in neither, so that deleting a chat can't make dreaming look better or worse (Paril, 26 Dec 2026):
   - passed the first time: `passedFirst` among tasks where `gate` is true and the label is `passedFirst`, `passedAfterRetry`, `corrected` or `failed`;
-  - not corrected: tasks without the label `corrected`, among all but `abandoned`, `discarded` and those with `unread`. `noSignal` counts as not corrected. Without that, a project with no tests would always read 0%, since only its corrected tasks would count.
+  - not corrected: tasks without the label `corrected`, among all but `abandoned` and `discarded`. `noSignal` counts as not corrected. Without that, a project with no tests would always read 0%, since only its corrected tasks would count.
 
   So both fall when things get worse.
 - **WO2 Windows** for each `dreamed` event that promoted something (also when that was forgotten since, D12 HO6), and each project it touched: the last 30 tasks before it and the first 20 after it, in the order they started, among the tasks that count for the rate. A window is full only when every ended task that started up to the 20th has its final label. One that is still open then is left out for good, and one that has waited 30 days for a label no longer counts. A task whose `dream` is `unknown` is in no window. A window that was full or cut once is never worked out again (S22). One that isn't full says how many it has and gives no rate.

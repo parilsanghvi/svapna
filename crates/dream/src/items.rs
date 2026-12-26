@@ -78,13 +78,13 @@ pub(crate) struct Plan {
     pub(crate) state: State,
 }
 
-/// Works out what `changes` make of `state`, whose ledger's keys are known; events count from `at`.
+/// Works out what `changes` make of `state`, whose ledger's keys are known; events are `by` someone and count from `at`.
 pub(crate) fn plan(
     folders: &Folders<'_>,
     ledger: &Ledger,
     state: &State,
     changes: Vec<Change>,
-    at: &str,
+    (by, at): (&str, &str),
 ) -> Result<Plan, DreamError> {
     let mut state = state.clone();
     let mut events = Vec::new();
@@ -93,7 +93,7 @@ pub(crate) fn plan(
     for (index, change) in changes.into_iter().enumerate() {
         let (place, id, item): (Place, _, Option<Item>) = match change {
             Change::Event { key, event } => {
-                if let Some(fault) = event.fault(&key) {
+                if let Some(fault) = event.fault(&key, by) {
                     return Err(DreamError::invalid(index, fault));
                 }
                 if ledger.has(&key) || !new_keys.insert(key.clone()) {
@@ -102,7 +102,7 @@ pub(crate) fn plan(
                 if !state.ledger.takes(&event) {
                     return Err(DreamError::invalid(index, "its node has no score yet"));
                 }
-                state.ledger.add(event.clone(), at);
+                state.ledger.add(&key, event.clone(), at);
                 events.push((key, event));
                 continue;
             }

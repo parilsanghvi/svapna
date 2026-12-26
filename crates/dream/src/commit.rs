@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 use svapna_memory::{Change as FileChange, CommitId, MemoryError, Moved, WriteInputs};
 use svapna_store::RunId;
 
+use crate::Current;
 use crate::change::Change;
 use crate::desk::Desk;
 use crate::error::DreamError;
@@ -13,6 +14,7 @@ use crate::folder::{EndReason, NOTE, NOTE_CAP, Outcome, RESULT, Stage, outcome_b
 use crate::items::{ITEMS_CAP, Plan, unreadable};
 use crate::recover::{SHORT_WALK, Verdict};
 use crate::run::Run;
+#[cfg(feature = "test-support")]
 use crate::state::State;
 use crate::text;
 
@@ -62,7 +64,7 @@ impl Run {
         base: CommitId,
         build: impl FnOnce(&State) -> Result<Night, MemoryError>,
     ) -> Result<Committed, DreamError> {
-        self.commit_with(base, build)
+        self.commit_with(base, |now| build(now.state))
     }
 
     /// Makes the run happen as one step: `build` sees the state as it is now, calls no model, and its memory changes count from `base` (C4).
@@ -71,7 +73,7 @@ impl Run {
     pub(crate) fn commit_with(
         &self,
         base: CommitId,
-        build: impl FnOnce(&State) -> Result<Night, MemoryError>,
+        build: impl FnOnce(&Current<'_>) -> Result<Night, MemoryError>,
     ) -> Result<Committed, DreamError> {
         self.permit
             .0
@@ -84,12 +86,12 @@ impl Desk<'_> {
         &mut self,
         run: &RunId,
         base: CommitId,
-        build: impl FnOnce(&State) -> Result<Night, MemoryError>,
+        build: impl FnOnce(&Current<'_>) -> Result<Night, MemoryError>,
     ) -> Result<Committed, DreamError> {
         self.settled()?;
         let meta = self.still_open(run)?;
         self.memory_ok()?;
-        let night = build(&self.held()?.state)?;
+        let night = self.seen(build)??;
         self.shared.disk.step(&Step::Built);
         let dir = Dir::Run(run.clone());
         if night.changes.is_empty() && night.memory.is_none() && night.note.is_none() {
@@ -98,7 +100,7 @@ impl Desk<'_> {
             return Ok(Committed::Empty);
         }
         let at = self.now();
-        let plan = self.plan(night.changes.clone(), &at)?;
+        let plan = self.plan(night.changes.clone(), (run.as_str(), &at))?;
         let note = night.note.map(|note| self.note_bytes(run, &note));
         let note = note.transpose()?;
         let outcome = Outcome {

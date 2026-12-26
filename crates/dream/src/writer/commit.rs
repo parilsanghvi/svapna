@@ -2,23 +2,31 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Map, Value};
 use svapna_memory::{
-    Action, CodeRef, CommitId, Date, MemoryError, MemoryPath, MemoryReader, NodeId, PathKind,
-    Problem, RedactionValues, RefResults, Scope, TreeView, WriteInputs, new_refs,
+    Action, CodeRef, CommitId, Date, Line, LineCommit, MemoryError, MemoryPath, MemoryReader,
+    NodeId, PathKind, Problem, RedactionValues, RefResults, RefState, Scope, TreeView, WriteInputs,
+    new_refs,
 };
-use svapna_store::ProjectId;
+use svapna_store::{ProjectId, rfc3339_utc};
 
 use super::build::{Built, Earlier, Given, applied, build};
 use super::draft::path_of;
-use super::moves::{is_users, user_changes};
 use super::op::{Decisions, OpKey, OpKind};
+use super::shelf::Shelf;
 use super::told::WaitsFor;
+use crate::Current;
+use crate::change::{Change, Event};
 use crate::commit::{Committed, MemoryChanges, Night};
 use crate::error::DreamError;
+use crate::ledger::Ledger;
+use crate::night::night_of;
 use crate::run::{Run, Trace};
+use crate::scores::{
+    Answers, Did, gave, is_users, pinned_in, scopes_changed, to_look_at, user_acts,
+};
 use crate::state::State;
 use crate::text::Text as _;
 
@@ -38,9 +46,15 @@ pub trait Lent {
     /// Looks for the code references in the user's projects, all within one deadline; svapna holds no lock meanwhile.
     fn look_up(&self, refs: Vec<(ProjectId, CodeRef)>) -> RefResults;
 
+    /// How a project's code references stand, one state for each in order, within the project's own time limit; none of them when its folder can't be asked (D7 ST1).
+    fn look_at(&self, project: &ProjectId, memory: CommitId, refs: &[CodeRef]) -> Vec<RefState>;
+
     /// The note's fields; it must not call dream state or memory, which would wait for itself.
     fn note(&self, built: &Built) -> Option<Map<String, Value>>;
 }
+
+/// Memory right before and right after a run's own commit.
+type Around<'a> = (&'a dyn TreeView, &'a dyn TreeView);
 
 /// How a night ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,7 +74,13 @@ struct Attempts<'a> {
     decisions: Decisions,
     /// The commit up to which the user's changes were read.
     read_to: CommitId,
+    /// The commit up to which what they did counts for the scores; none before the first look.
+    acts_to: Option<CommitId>,
     earlier: Earlier,
+    /// The run's own commit with the one before it, once it is there.
+    own: Option<(CommitId, CommitId)>,
+    /// Tonight's looks at code; none before they were made.
+    looks: Option<Vec<Answers>>,
     before_fresh: Option<BTreeMap<(Scope, NodeId), bool>>,
     refs: Option<RefResults>,
     refused: BTreeMap<OpKey, String>,
@@ -83,7 +103,10 @@ impl Run {
             lent,
             read_to: decisions.base,
             decisions,
+            acts_to: None,
             earlier: Earlier::None,
+            own: None,
+            looks: None,
             before_fresh: None,
             refs: None,
             refused: BTreeMap::new(),
@@ -114,13 +137,33 @@ impl Attempts<'_> {
         })?;
         let reader = shared.memory.reader();
         self.read_users(&reader, base)?;
+        self.read_acts(&reader, base)?;
+        self.read_gave()?;
+        self.read_started()?;
         let tree = reader.tree_view(base, deadline())?;
         let values = self.lent.values();
         let values = values.ok_or(DreamError::SecretsUnavailable)?;
-        self.prepare(&reader, base, &tree, &values)?;
+        let around = match self.own {
+            Some((before, own)) => Some((
+                reader.tree_view(before, deadline())?,
+                reader.tree_view(own, deadline())?,
+            )),
+            None => None,
+        };
+        let around = around
+            .as_ref()
+            .map(|(before, own)| -> Around<'_> { (before, own) });
+        // As the days are, so that a hidden memory of the run's own commit is found again (WR13).
+        match (self.own, around) {
+            (Some((before, _)), Some((tree, _))) => self.look(before, tree)?,
+            _ => self.look(base, &tree)?,
+        }
+        self.prepare(&reader, base, (&tree, around), &values)?;
         let mut last = None;
-        let committed = self.run.commit_with(base, |state| {
-            let built = build(state, &tree, &self.decisions, &self.given(&values))?;
+        let committed = self.run.commit_with(base, |now| {
+            let knows = |key: &str| now.knows(key);
+            let given = self.given(&values, &knows, around);
+            let built = build(now.state, &tree, &self.decisions, &given)?;
             let memory = (!built.files.is_empty()).then(|| MemoryChanges {
                 changes: built.files.clone(),
                 inputs: WriteInputs {
@@ -128,8 +171,10 @@ impl Attempts<'_> {
                     refs: self.refs.clone(),
                 },
             });
+            let mut changes = built.changes.clone();
+            changes.extend(self.dreamed(&built));
             let night = Night {
-                changes: built.changes.clone(),
+                changes,
                 memory,
                 note: self.lent.note(&built),
             };
@@ -155,7 +200,12 @@ impl Attempts<'_> {
         Ok(Some(end))
     }
 
-    fn given<'a>(&'a self, values: &'a RedactionValues) -> Given<'a> {
+    fn given<'a>(
+        &'a self,
+        values: &'a RedactionValues,
+        knows: &'a dyn Fn(&str) -> bool,
+        around: Option<Around<'a>>,
+    ) -> Given<'a> {
         static NOTHING: BTreeMap<(Scope, NodeId), bool> = BTreeMap::new();
         Given {
             values,
@@ -164,7 +214,29 @@ impl Attempts<'_> {
             without_memory: self.without_memory,
             earlier: self.earlier.clone(),
             before_fresh: self.before_fresh.as_ref().unwrap_or(&NOTHING),
+            knows,
+            around,
         }
+    }
+
+    /// The line about a run that changed memory (D8 RE2).
+    fn dreamed(&self, built: &Built) -> Option<Change> {
+        let facts = self.decisions.facts.as_ref()?;
+        let scopes = built.lists.clone()?;
+        Some(Change::Event {
+            key: format!("dreamed:{}", self.run.id),
+            event: Event::Dreamed {
+                model: facts.model.clone(),
+                logic: self.decisions.dream_logic.parse().unwrap_or_default(),
+                scopes,
+            },
+        })
+    }
+
+    fn day_of(&self, time: Option<SystemTime>) -> Date {
+        let clock = &self.run.permit.0.clock;
+        let day = time.and_then(|time| Date::parse(&clock.local_day(time)));
+        day.unwrap_or_else(|| self.decisions.day.clone())
     }
 
     /// Reads the commits since the last look: what the user did in them counts (WR6), and one may be this run's (WR13).
@@ -172,20 +244,26 @@ impl Attempts<'_> {
         let line = reader.commits_since(self.read_to, head, deadline())?;
         for commit in line.commits.iter().rev() {
             let is_own = commit.trailers.dream_run.as_ref() == Some(&self.run.id);
-            let Some(before) = commit.before.filter(|_| is_own || is_users(commit)) else {
+            let counts = self.decisions.facts.is_none() && is_users(commit);
+            let Some(before_id) = commit.before.filter(|_| is_own || counts) else {
                 continue;
             };
-            let before = reader.tree_view(before, deadline())?;
+            let before = reader.tree_view(before_id, deadline())?;
             let after = reader.tree_view(commit.id, deadline())?;
             if is_own {
                 self.earlier = Earlier::Made(applied(&self.decisions, &before, &after)?);
+                self.own = Some((before_id, commit.id));
             } else {
-                let clock = &self.run.permit.0.clock;
-                let day = commit.time.map(|time| clock.local_day(time));
-                let day = day.and_then(|day| Date::parse(&day));
-                let day = day.unwrap_or_else(|| self.decisions.day.clone());
-                let events = user_changes(commit, &day, &before, &after)?;
-                self.decisions.events.extend(events);
+                let acts = user_acts(commit, &self.day_of(commit.time), &before, &after)?;
+                let placed = acts.into_iter().filter(|act| act.did == Did::Placed);
+                let placed = placed.map(|act| Change::Event {
+                    key: format!("placedByUser:{}:{}", act.node, act.commit),
+                    event: Event::PlacedByUser {
+                        node: act.node,
+                        day: act.day,
+                    },
+                });
+                self.decisions.events.extend(placed);
             }
         }
         if let Some(odd) = line.odd
@@ -198,12 +276,197 @@ impl Attempts<'_> {
         Ok(())
     }
 
+    /// Reads what the user did since the last dream that changed memory, or since dreams were started fresh, up to the run's own commit (D7 US1, D8 RE4).
+    fn read_acts(&mut self, reader: &MemoryReader, head: CommitId) -> Result<(), DreamError> {
+        let head = self.own.map_or(head, |(before, _)| before);
+        let is_first = self.acts_to.is_none();
+        if self.decisions.facts.is_none() || self.acts_to == Some(head) {
+            return Ok(());
+        }
+        let mut line = match self.acts_to {
+            Some(to) => reader.commits_since(to, head, deadline())?,
+            None => self.since_last_day(reader, head)?,
+        };
+        let state = self.run.permit.0.glance().state()?;
+        let fresh = state.ledger.fresh.as_ref().map(|fresh| fresh.base);
+        if let Some(at) = line.commits.iter().position(|one| Some(one.id) == fresh) {
+            line.commits.truncate(at);
+        }
+        let users: Vec<_> = line
+            .commits
+            .iter()
+            .rev()
+            .filter(|one| is_users(one))
+            .collect();
+        let users: Vec<_> = users
+            .into_iter()
+            .filter_map(|commit| Some((commit, commit.before?)))
+            .collect();
+        if is_first && let Some(facts) = &mut self.decisions.facts {
+            let start = users.first().map_or(head, |(_, before)| *before);
+            facts.pinned = pinned_in(&reader.tree_view(start, deadline())?)?;
+        }
+        let mut last = None;
+        for (commit, before_id) in users {
+            let before = match last.take() {
+                Some((id, tree)) if id == before_id => tree,
+                _ => reader.tree_view(before_id, deadline())?,
+            };
+            let after = reader.tree_view(commit.id, deadline())?;
+            let acts = user_acts(commit, &self.day_of(commit.time), &before, &after)?;
+            let scopes = scopes_changed(&before, &after)?;
+            if let Some(time) = commit.time.filter(|_| !scopes.is_empty()) {
+                self.decisions.events.push(Change::Event {
+                    key: format!("userChanged:{}", commit.id),
+                    event: Event::UserChanged {
+                        time: rfc3339_utc(time),
+                        scopes,
+                    },
+                });
+            }
+            if let Some(facts) = &mut self.decisions.facts {
+                facts.acts.extend(acts);
+            }
+            last = Some((commit.id, after));
+        }
+        self.acts_to = Some(head);
+        Ok(())
+    }
+
+    /// The commits since the last dream that changed memory, and those from the day of that dream's night on: it didn't look at that day as one that has ended (D7 OD1).
+    fn since_last_day(&self, reader: &MemoryReader, head: CommitId) -> Result<Line, DreamError> {
+        let since = |head| reader.commits_since_dream(head, Some(&self.run.id), deadline());
+        let mut line = since(head)?;
+        let is_dream = |one: &LineCommit| {
+            let run = one.trailers.dream_run.as_ref();
+            run.is_some() && run != Some(&self.run.id)
+        };
+        let Some(dream) = line.commits.last().filter(|last| is_dream(last)) else {
+            return Ok(line);
+        };
+        let clock = &self.run.permit.0.clock;
+        let night = |one: &LineCommit| night_of(&**clock, one.time?);
+        let Some(day) = night(dream) else {
+            return Ok(line);
+        };
+        let mut next = dream.before;
+        while let Some(before) = next.take() {
+            let more = since(before)?;
+            next = more.commits.last().and_then(|last| {
+                let goes_on = is_dream(last) && night(last).as_ref() == Some(&day);
+                last.before.filter(|_| goes_on)
+            });
+            let own = more.commits.into_iter();
+            line.commits
+                .extend(own.filter(|one| self.day_of(one.time) >= day));
+        }
+        Ok(line)
+    }
+
+    /// Reads from the ledger what each task gave the memories that new words of the user contradict; on other nights nobody asks (D7 PT4).
+    fn read_gave(&mut self) -> Result<(), DreamError> {
+        let Some(facts) = &mut self.decisions.facts else {
+            return Ok(());
+        };
+        if facts.said.is_empty() || !facts.gave.is_empty() {
+            return Ok(());
+        }
+        let said = &facts.said;
+        let read = self.run.permit.0.call("gave", |desk| {
+            desk.seen(|now| {
+                let is_new = |node: &NodeId, by: &str| {
+                    let (node, by) = (node.clone(), by.to_owned());
+                    let own = Event::Contradicted { node, by }.own_key();
+                    own.is_none_or(|key| !now.knows(&key))
+                };
+                let new = said.iter().filter(|said| is_new(&said.node, &said.by));
+                let new: BTreeSet<NodeId> = new.map(|said| said.node.clone()).collect();
+                let mut lines = Vec::new();
+                if !new.is_empty() {
+                    Ledger::each(now.folders, |key, _, event| {
+                        if event.node().is_some_and(|node| new.contains(node)) {
+                            lines.push((key, event));
+                        }
+                    })?;
+                }
+                Ok::<_, DreamError>(gave(&lines, &new))
+            })?
+        });
+        facts.gave = read?;
+        Ok(())
+    }
+
+    /// Finds in the ledger when the older tasks started that say something of a memory tonight, since their text may have changed (D7 US3).
+    fn read_started(&mut self) -> Result<(), DreamError> {
+        let Some(facts) = &mut self.decisions.facts else {
+            return Ok(());
+        };
+        let marks = facts.marks.iter().filter_map(|mark| match mark {
+            Event::NotWorking { task, .. } | Event::Missed { task, .. } => Some(task),
+            _ => None,
+        });
+        let unknown = marks.filter(|task| !facts.started.contains_key(*task));
+        let unknown: BTreeSet<String> = unknown.cloned().collect();
+        if unknown.is_empty() {
+            return Ok(());
+        }
+        let started = &mut facts.started;
+        self.run.permit.0.call("started", |desk| {
+            desk.seen(|now| {
+                Ledger::each(now.folders, |_, _, event| {
+                    if let Event::Seen {
+                        task, started: at, ..
+                    } = event
+                        && unknown.contains(&task)
+                    {
+                        started.insert(task, at);
+                    }
+                })
+            })?
+        })
+    }
+
+    /// Looks once whether the code that memories name is still there, with no lock held; what changed since then doesn't count (D7 ST1).
+    fn look(&mut self, base: CommitId, tree: &dyn TreeView) -> Result<(), DreamError> {
+        if self.decisions.facts.is_none() {
+            return Ok(());
+        }
+        let tonight = Shelf::read(base, tree)?;
+        if self.looks.is_none() {
+            let state = self.run.permit.0.glance().state()?;
+            let mut ledger = state.ledger.clone();
+            for change in &self.decisions.events {
+                if let Change::Event { key, event } = change
+                    && ledger.takes(event)
+                {
+                    ledger.add(key, event.clone(), self.decisions.at.as_str());
+                }
+            }
+            let days = ledger.days.iter();
+            let days = days.map(|(project, days)| (project.clone(), days.0.clone()));
+            let asked = to_look_at(&tonight, &ledger, &days.collect(), &self.decisions.day);
+            let answers = asked.into_iter().map(|asked| {
+                let states = self.lent.look_at(&asked.project, base, &asked.refs());
+                asked.answers(&states)
+            });
+            self.looks = Some(answers.collect());
+        }
+        let looks = self.looks.iter().flatten();
+        let looks = looks
+            .filter_map(|answers| answers.event(&tonight))
+            .collect();
+        if let Some(facts) = &mut self.decisions.facts {
+            facts.looks = looks;
+        }
+        Ok(())
+    }
+
     /// What is found out once, before the first commit is tried: the old bench, the ids of new indexes and the code references (WR2, WR3, WR11).
     fn prepare(
         &mut self,
         reader: &MemoryReader,
         base: CommitId,
-        tree: &dyn TreeView,
+        (tree, around): (&dyn TreeView, Option<Around<'_>>),
         values: &RedactionValues,
     ) -> Result<(), DreamError> {
         if self.refs.is_some() {
@@ -215,11 +478,27 @@ impl Attempts<'_> {
         let mut scopes: BTreeSet<_> = list.map(|d| d.op.subject().0.clone()).collect();
         scopes.extend(old.keys().map(|(scope, _)| scope.clone()));
         self.before_fresh = Some(old);
-        for scope in scopes {
-            let ids = self.index_ids(reader, base, &scope)?;
-            self.decisions.index_ids.insert(scope, ids);
-        }
-        let first = build(&state, tree, &self.decisions, &self.given(values))?;
+        let first = loop {
+            for scope in std::mem::take(&mut scopes) {
+                let ids = self.index_ids(reader, base, &scope)?;
+                self.decisions.index_ids.insert(scope, ids);
+            }
+            let first = self.run.permit.0.call("first", |desk| {
+                desk.seen(|now: &Current<'_>| {
+                    let knows = |key: &str| now.knows(key);
+                    let given = self.given(values, &knows, around);
+                    build(now.state, tree, &self.decisions, &given)
+                })
+            })??;
+            // Which operations the scores ask for is only known now.
+            let waiting = first.waiting.iter();
+            let waiting = waiting.filter(|(_, why)| *why == WaitsFor::NoIds);
+            let waiting = waiting.map(|((_, _, scope), _)| scope.clone());
+            scopes.extend(waiting.filter(|scope| !self.decisions.index_ids.contains_key(scope)));
+            if scopes.is_empty() {
+                break first;
+            }
+        };
         let new = new_refs(&first.files, tree, values, Some(Action::Dream));
         self.refs = Some(if new.is_empty() {
             RefResults::default()
@@ -276,10 +555,9 @@ impl Attempts<'_> {
     /// The one line of a night (I): counts and names, never a memory's text.
     fn log(&self, end: NightEnd, built: &Built) {
         let mut counts: BTreeMap<OpKind, [usize; 3]> = BTreeMap::new();
-        for decision in &self.decisions.list {
-            let key = decision.op.key();
-            let waits = built.waiting.iter().any(|(waiting, _)| *waiting == key);
-            let place = match (built.touched.contains_key(&key), waits) {
+        for key in &built.asked {
+            let waits = built.waiting.iter().any(|(waiting, _)| waiting == key);
+            let place = match (built.touched.contains_key(key), waits) {
                 (true, _) => 0,
                 (false, true) => 1,
                 (false, false) => 2,

@@ -212,6 +212,19 @@ impl Store {
         Ok(rows)
     }
 
+    /// How many calls each owner made in `role` in one UTC month; a month without a file has none.
+    /// # Errors
+    /// As for [`Store::meter_rows`], for that month's file alone.
+    pub fn calls_in(&self, month: &str, role: &str) -> Result<BTreeMap<String, u64>, StoreError> {
+        let mut calls = BTreeMap::new();
+        for row in rows_of(&self.checked, &meter_path(self.root(), month))? {
+            if row.role == role {
+                *calls.entry(row.owner).or_default() += row.calls;
+            }
+        }
+        Ok(calls)
+    }
+
     /// The provider's last meter row id, searching from the newest month.
     fn last_row_id(&self, provider: Provider) -> Result<Option<String>, StoreError> {
         for file in meter_files(self.root())?.iter().rev() {

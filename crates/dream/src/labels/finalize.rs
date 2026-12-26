@@ -11,6 +11,7 @@ use super::label::{Outcome, label, without_reward};
 use super::numbers::UNREAD_DAYS;
 use super::window::{after, closes_on, day_of, end_of, is_over};
 use crate::change::{Change, CorrectedBy, Event, Label};
+use crate::scores::Final;
 use crate::state::{Days, LedgerState, SeenTask};
 
 /// What this night's look into git found (GE).
@@ -75,9 +76,22 @@ pub fn finalize(
     heard: &Heard,
     clock: &dyn Clock,
 ) -> Vec<Change> {
+    with_finals(state, facts, evidence, heard, clock).0
+}
+
+/// As [`finalize`], with what the scores ask of each label (D7 I, D8 RE1).
+#[must_use]
+pub fn with_finals(
+    state: &LedgerState,
+    facts: &Facts,
+    evidence: &Evidence,
+    heard: &Heard,
+    clock: &dyn Clock,
+) -> (Vec<Change>, Vec<Final>) {
     let work = worked_out(state, facts, evidence, heard, clock);
     work.report();
-    work.events.into_iter().map(Change::of).collect()
+    let events = work.events.into_iter().map(Change::of).collect();
+    (events, work.finals)
 }
 
 /// The ledger as it will stand once this night's labels are in it, for steps before the commit.
@@ -92,7 +106,8 @@ pub(crate) fn after_tonight(
     let at = rfc3339_utc(facts.read_at);
     let mut after = state.clone();
     for event in work.events {
-        after.add(event, &at);
+        let key = event.own_key().unwrap_or_default();
+        after.add(&key, event, &at);
     }
     after
 }
@@ -124,6 +139,7 @@ fn worked_out<'a>(
         clock,
         standing,
         events,
+        finals: Vec::new(),
     };
     work.forget();
     work.correct();
@@ -296,6 +312,7 @@ struct Work<'a> {
     clock: &'a dyn Clock,
     standing: Standing,
     events: Vec<Event>,
+    finals: Vec<Final>,
 }
 
 impl Work<'_> {
@@ -370,9 +387,20 @@ impl Work<'_> {
             let Some(seen) = self.standing.waiting.get(&task.task) else {
                 continue;
             };
-            let Some(outcome) = self.final_outcome(chat, task, seen) else {
+            let Some((outcome, is_unread)) = self.final_outcome(chat, task, seen) else {
                 continue;
             };
+            let is_certain = matches!(
+                outcome.label,
+                Label::Corrected | Label::Abandoned | Label::Discarded
+            );
+            self.finals.push(Final {
+                task: task.task.clone(),
+                closed: self.standing.closing_day(seen),
+                label: outcome.label,
+                weakened: outcome.weakened,
+                unread: is_unread && !is_certain,
+            });
             let event = Event::Label {
                 project: seen.project.clone(),
                 chat: chat.chat.clone(),
@@ -388,13 +416,13 @@ impl Work<'_> {
         }
     }
 
-    /// The label for good, once every condition of W4 holds.
+    /// The label for good, once every condition of W4 holds, with whether something the user said may be unread (W5).
     fn final_outcome(
         &self,
         chat: &ChatFacts,
         task: &TaskFacts,
         seen: &SeenTask,
-    ) -> Option<Outcome> {
+    ) -> Option<(Outcome, bool)> {
         let now = self.facts.read_at;
         let day = self.standing.closing_day(seen);
         let closes = end_of(self.clock, &day).filter(|closes| *closes <= now)?;
@@ -420,10 +448,11 @@ impl Work<'_> {
                 .filter(|at| **at >= closes)?;
         }
         let mut outcome = label(task, &seen.corrections, closes);
-        if unheard || self.skipped_words(chat, task, seen, closes) {
+        let is_unread = unheard || self.skipped_words(chat, task, seen, closes);
+        if is_unread {
             outcome.label = without_reward(outcome.label);
         }
-        Some(outcome)
+        Some((outcome, is_unread))
     }
 
     /// The other existing chats of the task's project, and those nobody can place.

@@ -70,7 +70,7 @@ fn read_line(mut record: Map<String, Value>) -> Option<(String, String, Event)> 
     let (key, at, by) = (text("key")?, text("at")?, text("by")?);
     let event: Event = serde_json::from_value(record.remove("event")?).ok()?;
     let known = by == "user" || by == "svapna" || RunId::read(&by).is_some();
-    let whole = known && event.fault(&key).is_none() && parse_rfc3339(&at).is_some();
+    let whole = known && event.fault(&key, &by).is_none() && parse_rfc3339(&at).is_some();
     whole.then_some((key, at, event))
 }
 
@@ -113,7 +113,7 @@ impl Ledger {
                 .as_mut()
                 .is_none_or(|keys| keys.insert(hash(&key)))
             {
-                state.add(event, &at);
+                state.add(&key, event, &at);
             }
             self.last_key = Some(key);
             Ok(())
@@ -130,23 +130,37 @@ impl Ledger {
         Ok(())
     }
 
+    /// Shows every line's key, time and event to `visit`, in file order; of two lines with one key only the first (L2). It changes nothing.
+    pub(crate) fn each(
+        folders: &Folders<'_>,
+        mut visit: impl FnMut(String, String, Event),
+    ) -> Result<(), DreamError> {
+        let path = folders.path(&Dir::Dreams, LEDGER);
+        let mut keys = HashSet::new();
+        folders.lines(&Dir::Dreams, LEDGER, (0, 0), |line: JsonlLine| {
+            let (key, at, event) = read_line(line.record)
+                .ok_or_else(|| DreamError::damaged_at(&path, Some(line.number)))?;
+            if keys.insert(hash(&key)) {
+                visit(key, at, event);
+            }
+            Ok(())
+        })?;
+        Ok(())
+    }
+
     /// How many items left the waiting list after `since` because their source was gone (D9 C2).
     pub(crate) fn sources_gone(
         folders: &Folders<'_>,
         since: Option<SystemTime>,
     ) -> Result<usize, DreamError> {
-        let path = folders.path(&Dir::Dreams, LEDGER);
         let mut gone = 0;
-        folders.lines(&Dir::Dreams, LEDGER, (0, 0), |line: JsonlLine| {
-            let (_, at, event) = read_line(line.record)
-                .ok_or_else(|| DreamError::damaged_at(&path, Some(line.number)))?;
+        Self::each(folders, |_, at, event| {
             let why = Left::SourceGone;
             if matches!(event, Event::PendingLeft { why: found, .. } if found == why)
                 && parse_rfc3339(&at) > since
             {
                 gone += 1;
             }
-            Ok(())
         })?;
         Ok(gone)
     }

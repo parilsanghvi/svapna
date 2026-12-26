@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 use svapna_memory::{NodeId, Scope};
 
+use super::answer::Relation;
 use super::ask::UNCLEAR;
 use super::check::Observation;
 use super::night::{Night, Read};
@@ -22,6 +23,24 @@ impl Read {
         for gone in facts.chats.iter().filter(|chat| chat.deleted) {
             self.forget(&gone.chat);
         }
+    }
+
+    /// The memories that tasks should have opened, each with the task (R4, D7 RP2).
+    #[must_use]
+    pub fn missed(&self) -> Vec<Event> {
+        let mut all = BTreeSet::new();
+        for one in &self.observations {
+            let memory = one.memory.as_ref();
+            let Some(memory) = memory.filter(|memory| memory.relation == Relation::Missed) else {
+                continue;
+            };
+            for task in one.citations.iter().filter_map(|cited| cited.task.as_ref()) {
+                all.insert((memory.id.clone(), task.clone()));
+            }
+        }
+        let all = all.into_iter();
+        all.map(|(node, task)| Event::Missed { node, task })
+            .collect()
     }
 
     /// The observations that no grouping has looked at, as candidates that come first the next night (R2).

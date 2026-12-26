@@ -5,10 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
-use svapna_store::{ChatId, ProjectId, is_lowercase_uuid, parse_rfc3339};
+use svapna_store::{ChatId, ProjectId, RunId, is_lowercase_uuid, parse_rfc3339};
 
 use crate::reading::Cause;
-use crate::text;
+use crate::text::{self, Text as _};
 
 /// The most bytes a key may have (L2).
 const MAX_KEY: usize = 200;
@@ -172,6 +172,47 @@ pub enum Left {
     /// It had its time.
     Expired,
 }
+
+/// Some memories.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Ids(#[serde(with = "text::set")] pub BTreeSet<NodeId>);
+
+/// What a run changed in one scope (D8 RE2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Touched {
+    /// They went live.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub promoted: Ids,
+    /// They are new on the bench.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub benched: Ids,
+    /// Their code is gone, so they were hidden.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub hidden: Ids,
+    /// They were hidden and came back.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub returned: Ids,
+    /// They stand in another place.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub moved: Ids,
+    /// New indexes.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub indexed: Ids,
+    /// They were deleted.
+    #[serde(skip_serializing_if = "Ids::is_empty")]
+    pub deleted: Ids,
+}
+
+impl Ids {
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// The word for a dream that can't be told (D8 RE1).
+pub(crate) const UNKNOWN: &str = "unknown";
 
 /// One thing that happened; ids, dates, numbers and fixed words only (F7, L3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -440,6 +481,113 @@ pub enum Event {
         #[serde(with = "text")]
         day: Date,
     },
+    /// What a day of work took from the scores of a scope's memories (D7 DY4).
+    Decay {
+        /// The scope.
+        #[serde(with = "text")]
+        scope: Scope,
+        /// The day.
+        #[serde(with = "text")]
+        day: Date,
+        /// The memories, by the thousandths each lost.
+        #[serde(with = "text::keys")]
+        amounts: BTreeMap<u32, Ids>,
+    },
+    /// The user reworded or restored the memory, so what was held against its text is gone (D7 US2).
+    Cleared {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The day of the user's commit.
+        #[serde(with = "text")]
+        day: Date,
+        /// Its time, RFC 3339 in UTC.
+        at: String,
+    },
+    /// The memory names other code than before, so what looks found of the old is over (D7 ST2).
+    CodeChanged {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The day of the user's commit.
+        #[serde(with = "text")]
+        day: Date,
+    },
+    /// Whether the code that memories name is still there (D7 ST2).
+    Look {
+        /// The project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// Its newest day of work that had ended.
+        #[serde(with = "text")]
+        day: Date,
+        /// Those whose code is all gone.
+        stale: Ids,
+        /// Those with some of it found.
+        found: Ids,
+    },
+    /// The memory was in front of a task that should have opened it (D7 RP2).
+    Missed {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The task's id.
+        task: String,
+    },
+    /// Which memories a labelled task had (D8 RE1).
+    TaskMemory {
+        /// Its project.
+        #[serde(with = "text")]
+        project: ProjectId,
+        /// The task's id.
+        task: String,
+        /// When it started, RFC 3339 in UTC.
+        started: String,
+        /// Whether a check of layer 3 or 4 ran.
+        gate: bool,
+        /// Whether something the user said about it may be unread.
+        unread: bool,
+        /// The newest dream in the memory it started on; none before the first, `unknown` when that can't be told.
+        #[serde(deserialize_with = "Option::deserialize")]
+        dream: Option<String>,
+        /// What it was shown.
+        #[serde(with = "text::list")]
+        shown: Vec<NodeId>,
+        /// What it opened.
+        #[serde(with = "text::list")]
+        opened: Vec<NodeId>,
+        /// What it said it used.
+        #[serde(with = "text::list")]
+        declared: Vec<NodeId>,
+        /// Its calls of the agent's model; none when that can't be read.
+        #[serde(deserialize_with = "Option::deserialize")]
+        model_calls: Option<u64>,
+        /// The first 8 hex characters of the hash of the model's id.
+        model: String,
+        /// The version of the system prompt.
+        prompt: u64,
+        /// The thinking level, if the model has one.
+        #[serde(deserialize_with = "Option::deserialize")]
+        thinking: Option<String>,
+    },
+    /// What a run changed in memory (D8 RE2).
+    Dreamed {
+        /// The validator's model, as in `TaskMemory`.
+        model: String,
+        /// The version of the dream's logic.
+        logic: u64,
+        /// The changes by scope.
+        #[serde(with = "text::keys_by_text")]
+        scopes: BTreeMap<Scope, Touched>,
+    },
+    /// The user changed live memories (D8 RE4).
+    UserChanged {
+        /// When, RFC 3339 in UTC.
+        time: String,
+        /// Where.
+        #[serde(with = "text::set")]
+        scopes: BTreeSet<Scope>,
+    },
     /// The user asked svapna to remember something (D9 E4).
     PendingAdded {
         /// The item's id.
@@ -490,6 +638,14 @@ impl Event {
             Self::Compared { .. } => "compared",
             Self::Paired { .. } => "paired",
             Self::Asked { .. } => "asked",
+            Self::Decay { .. } => "decay",
+            Self::Cleared { .. } => "cleared",
+            Self::CodeChanged { .. } => "codeChanged",
+            Self::Look { .. } => "look",
+            Self::Missed { .. } => "missed",
+            Self::TaskMemory { .. } => "taskMemory",
+            Self::Dreamed { .. } => "dreamed",
+            Self::UserChanged { .. } => "userChanged",
             Self::PendingAdded { .. } => "pendingAdded",
             Self::PendingLeft { .. } => "pendingLeft",
         }
@@ -521,6 +677,12 @@ impl Event {
                 came,
             } => Some(format!("paired:{one}:{other}:{texts}:{}", came.as_str())),
             Self::Asked { what, day } => Some(format!("asked:{what}:{}", day.as_str())),
+            Self::Decay { scope, day, .. } => {
+                Some(format!("decay:{}:{}", scope.text(), day.as_str()))
+            }
+            Self::Look { project, day, .. } => Some(format!("look:{project}:{}", day.as_str())),
+            Self::Missed { node, task } => Some(format!("missed:{node}:{task}")),
+            Self::TaskMemory { task, .. } => Some(format!("taskMemory:{task}")),
             Self::PendingAdded { item, .. } => Some(added_key(item)),
             Self::PendingLeft { item, .. } => Some(left_key(item)),
             _ => None,
@@ -538,6 +700,9 @@ impl Event {
             | Self::Source { node, .. }
             | Self::Approved { node, .. }
             | Self::NotWorking { node, .. }
+            | Self::Missed { node, .. }
+            | Self::Cleared { node, .. }
+            | Self::CodeChanged { node, .. }
             | Self::Checked { node, .. }
             | Self::Contradicted { node, .. }
             | Self::PlacedByUser { node, .. } => Some(node),
@@ -552,6 +717,8 @@ impl Event {
             Self::Source { task, .. } => task.as_deref(),
             Self::Strike { task, .. }
             | Self::NotWorking { task, .. }
+            | Self::Missed { task, .. }
+            | Self::TaskMemory { task, .. }
             | Self::Seen { task, .. }
             | Self::Correction { task, .. }
             | Self::Label { task, .. }
@@ -561,8 +728,8 @@ impl Event {
         }
     }
 
-    /// What is wrong with it under `key`, if anything.
-    pub(crate) fn fault(&self, key: &str) -> Option<&'static str> {
+    /// What is wrong with it under `key` in a line of `by`, if anything.
+    pub(crate) fn fault(&self, key: &str, by: &str) -> Option<&'static str> {
         if !is_key(key) {
             return Some("its key isn't in a key's form");
         }
@@ -576,9 +743,16 @@ impl Event {
         if self.own_key().is_some_and(|own| own != key) {
             return Some("its key names something else");
         }
+        let is_own =
+            RunId::read(by).is_some() && key.split_once(':').is_some_and(|(_, run)| run == by);
+        if matches!(self, Self::Dreamed { .. }) && !is_own {
+            return Some("its key isn't its run's");
+        }
         match self {
             Self::ScoreSet { value, .. } if *value > MAX_SCORE => Some("its score is too high"),
-            Self::Seen { started, .. } if parse_rfc3339(started).is_none() => {
+            Self::Seen { started, .. } | Self::TaskMemory { started, .. }
+                if parse_rfc3339(started).is_none() =>
+            {
                 Some("its start isn't a time")
             }
             Self::Correction { by, message, .. }
@@ -591,8 +765,39 @@ impl Event {
             {
                 Some("its part ends before it starts")
             }
-            Self::Cause { cause, node, .. } if node.is_some() != (*cause == Cause::Memory) => {
-                Some("a memory is blamed, and nothing else names one")
+            Self::Cause { cause, node, .. } if node.is_some() && *cause != Cause::Memory => {
+                Some("only a memory that is blamed is named")
+            }
+            Self::Cleared { at, .. } | Self::UserChanged { time: at, .. }
+                if parse_rfc3339(at).is_none() =>
+            {
+                Some("its time isn't one")
+            }
+            Self::UserChanged { scopes, .. } if scopes.is_empty() => Some("it names no scope"),
+            Self::Decay { amounts, .. }
+                if amounts
+                    .iter()
+                    .any(|(lost, ids)| *lost == 0 || ids.0.is_empty()) =>
+            {
+                Some("an amount is nothing, or nobody's")
+            }
+            Self::Look { stale, found, .. } if !stale.0.is_disjoint(&found.0) => {
+                Some("a memory's code is both gone and found")
+            }
+            Self::TaskMemory { dream, .. }
+                if dream
+                    .as_ref()
+                    .is_some_and(|run| run != UNKNOWN && RunId::read(run).is_none()) =>
+            {
+                Some("its dream isn't a run")
+            }
+            Self::TaskMemory { thinking, .. }
+                if thinking.as_ref().is_some_and(|level| !is_word(level)) =>
+            {
+                Some("its thinking level isn't a word")
+            }
+            Self::TaskMemory { model, .. } | Self::Dreamed { model, .. } if !is_short(model) => {
+                Some("its model isn't a short hash")
             }
             _ => None,
         }
@@ -607,6 +812,17 @@ pub(crate) fn added_key(item: &NodeId) -> String {
 /// The key of the line that says `item` left the waiting list.
 pub(crate) fn left_key(item: &NodeId) -> String {
     format!("pendingLeft:{item}")
+}
+
+/// 8 hex characters.
+fn is_short(hash: &str) -> bool {
+    hash.len() == 8 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// 1 to 32 letters, digits, `-` and `_`.
+fn is_word(text: &str) -> bool {
+    let is_part = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    (1..=32).contains(&text.len()) && text.bytes().all(is_part)
 }
 
 /// 1 to 200 bytes of letters, digits, `-`, `_`, `.` and `:` (L2).

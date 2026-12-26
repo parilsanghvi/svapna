@@ -10,9 +10,9 @@ mod window;
 pub use facts::{ChatFacts, End, Facts, Gate, GateRun, Reading, Review, TaskFacts, UserMessage};
 pub(crate) use finalize::after_tonight;
 pub use finalize::{
-    Evidence, Heard, Provisional, Skipped, Words, active_days, finalize, provisional,
+    Evidence, Heard, Provisional, Skipped, Words, active_days, finalize, provisional, with_finals,
 };
 pub use git::{HistoryGit, Looked, Question, Questions, Why, look};
 pub use label::{Outcome, label};
 pub use window::closes_on;
-pub(crate) use window::{after, day_of, is_over};
+pub(crate) use window::{after, before, day_number, day_of, is_over};
