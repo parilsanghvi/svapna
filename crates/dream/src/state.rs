@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
-use svapna_store::{ChatId, ProjectId};
+use svapna_store::{ChatId, ProjectId, RunId};
 
 use crate::change::{
-    BenchState, CorrectedBy, Event, Ids, ItemStore, Items, Label, MAX_SCORE, Origin, Pair,
+    BenchState, Change, CorrectedBy, Event, Ids, ItemStore, Items, Label, MAX_SCORE, Origin, Pair,
 };
 use crate::reading::Cause;
 use crate::text;
@@ -31,6 +31,35 @@ impl State {
             ItemStore::Candidates => &self.candidates,
             ItemStore::Pending => &self.pending,
         }
+    }
+
+    /// The state once these changes are made; a line whose key is known does nothing.
+    pub(crate) fn with(&self, changes: &[Change], knows: &dyn Fn(&str) -> bool, at: &str) -> Self {
+        let mut state = self.clone();
+        for change in changes {
+            match change {
+                Change::Event { key, event } => {
+                    if !knows(key) && state.ledger.takes(event) {
+                        state.ledger.add(key, event.clone(), at);
+                    }
+                }
+                Change::Put {
+                    store,
+                    scope,
+                    id,
+                    item,
+                } => {
+                    let items = state.items_mut(*store).entry(scope.clone());
+                    items.or_default().insert(id.clone(), item.clone());
+                }
+                Change::Remove { store, scope, id } => {
+                    if let Some(items) = state.items_mut(*store).get_mut(scope) {
+                        items.remove(id);
+                    }
+                }
+            }
+        }
+        state
     }
 
     pub(crate) fn items_mut(&mut self, store: ItemStore) -> &mut BTreeMap<Scope, Items> {
@@ -84,6 +113,16 @@ pub struct LedgerState {
     pub looked: BTreeMap<ProjectId, Day>,
     /// The time of the first line that only a run writes, RFC 3339 in UTC; what the user did before it has no days (D7 NU4).
     pub began: Option<String>,
+    /// When each run was committed, by its first line, RFC 3339 in UTC (D10a NO7).
+    #[serde(with = "text::keys")]
+    pub committed: BTreeMap<RunId, String>,
+    /// The runs whose note the user has marked as seen, with every older one (D10a NO5).
+    pub seen: Runs,
+    /// The runs that the user undid (D10a UD5).
+    pub undone: Runs,
+    /// The nights whose dream the user stopped, with the times, RFC 3339 in UTC (D10a SM1).
+    #[serde(with = "text::keys")]
+    pub stopped: BTreeMap<Date, BTreeSet<String>>,
 }
 
 /// Two memories or candidates that say the same.
@@ -181,6 +220,11 @@ pub struct Labelled {
 #[serde(transparent)]
 pub struct Days(#[serde(with = "text::set")] pub BTreeSet<Date>);
 
+/// Some runs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Runs(#[serde(with = "text::set")] pub BTreeSet<RunId>);
+
 /// One day.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -231,6 +275,8 @@ pub struct NodeState {
     pub missed: BTreeSet<String>,
     /// The looks without a break that found none of its code (D7 ST2).
     pub gone: Days,
+    /// Whether the user lets it go live (D5 AF7).
+    pub accepted: bool,
 }
 
 impl NodeState {
@@ -241,7 +287,7 @@ impl NodeState {
                 self.first = Some(day.clone());
                 self.anew = Some(day.clone());
             }
-            RESTORE => self.anew = Some(day.clone()),
+            RESTORE | UNDO => self.anew = Some(day.clone()),
             CONTRADICTED => self.against = self.against.take().max(Some(day.clone())),
             _ => {}
         }
@@ -253,6 +299,7 @@ impl NodeState {
 pub(crate) const FIRST: &str = "first";
 pub(crate) const RESTORE: &str = "restore";
 pub(crate) const CONTRADICTED: &str = "contradicted";
+pub(crate) const UNDO: &str = "undo";
 
 /// How many looks that found nothing are kept: whether there are one, two or more is all that counts.
 const MOST_GONE: usize = 3;
@@ -338,6 +385,13 @@ impl LedgerState {
         }
     }
 
+    /// Notes who wrote a line, before it is added.
+    pub(crate) fn written(&mut self, by: &str, at: &str) {
+        if let Ok(run) = RunId::parse(by) {
+            self.committed.entry(run).or_insert_with(|| at.to_owned());
+        }
+    }
+
     /// Adds one event; a change of a score that isn't set does nothing.
     pub(crate) fn add(&mut self, key: &str, event: Event, at: &str) {
         let is_runs = matches!(
@@ -409,6 +463,11 @@ impl LedgerState {
             | Event::TaskMemory { .. }
             | Event::Dreamed { .. }
             | Event::UserChanged { .. } => {}
+            Event::NoteSeen { run } => drop(self.seen.0.insert(run)),
+            Event::Undone { run } => drop(self.undone.0.insert(run)),
+            Event::Stopped { night, .. } => {
+                self.stopped.entry(night).or_default().insert(at.to_owned());
+            }
             of_node @ (Event::ScoreSet { .. }
             | Event::Score { .. }
             | Event::Bench { .. }
@@ -421,6 +480,7 @@ impl LedgerState {
             | Event::Checked { .. }
             | Event::Contradicted { .. }
             | Event::Approved { .. }
+            | Event::Accepted { .. }
             | Event::PlacedByUser { .. }) => self.add_to_node(key, of_node),
         }
     }
@@ -591,6 +651,7 @@ impl LedgerState {
                 self.node(node).contradicted.insert(by);
             }
             Event::Approved { node, hash } => self.node(node).approved = Some(hash),
+            Event::Accepted { node } => self.node(node).accepted = true,
             Event::PlacedByUser { node, day } => self.node(node).placed = Some(day),
             _ => {}
         }

@@ -130,9 +130,8 @@ pub(super) fn actor_out(actor: Actor) -> MemoryActor {
     }
 }
 
-/// `None` for a dream, which the wire has no word for yet.
-pub(super) fn action_out(action: Action) -> Option<MemoryAction> {
-    Some(match action {
+pub(super) fn action_out(action: Action) -> MemoryAction {
+    match action {
         Action::Init => MemoryAction::Init,
         Action::Create => MemoryAction::Create,
         Action::Edit => MemoryAction::Edit,
@@ -141,8 +140,9 @@ pub(super) fn action_out(action: Action) -> Option<MemoryAction> {
         Action::Pin => MemoryAction::Pin,
         Action::Relink => MemoryAction::Relink,
         Action::Acknowledge => MemoryAction::Acknowledge,
-        Action::Dream => return None,
-    })
+        Action::Dream => MemoryAction::Dream,
+        Action::Undo => MemoryAction::Undo,
+    }
 }
 
 pub(super) fn state_out(state: EntryState) -> MemoryVersionState {

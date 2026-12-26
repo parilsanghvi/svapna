@@ -4,16 +4,17 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::iter;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use svapna_memory::{Date, NodeId, Scope};
 use svapna_provider::{Message, Part, Role as Speaker};
-use svapna_store::{ChatId, Clock, ProjectId, parse_rfc3339};
+use svapna_store::{ChatId, Clock, ProjectId, parse_rfc3339, rfc3339_utc};
 
 use super::answer::{self, Groups, Shown};
 use super::apply::{Asks, Bucketed, From, Gone, Grouped, Moved, New};
-use super::candidate::{Candidate, Place, Proof, Quoted, Standing, Ungrouped, add};
+use super::candidate::{Candidate, Place, Proof, Quoted, Rejected, Standing, Ungrouped, add};
 use super::count::is_expired;
 use super::known::{Known, Library, known};
 use super::lines::{Bucket, Call, Line, calls};
@@ -21,13 +22,13 @@ use crate::DreamError;
 use crate::budget::Phase;
 use crate::caller::{Ask, Asked, Caller, Reply, Role, Stop};
 use crate::change::{Change, Event, ItemStore, Left, Origin};
-use crate::labels::day_of;
+use crate::labels::{day_of, end_of};
 use crate::numbers::{ANSWER_TOKENS, BATCH, BYTES_A_TOKEN, NIGHTS};
 use crate::pending::{Waiting, off_the_list, to_candidate, waiting};
 use crate::reading::{Citation, Excerpt, Kind, Observation, Read, WHOLE, item_id};
 use crate::run::Trace;
 use crate::state::{Days, State};
-use crate::writer::WAITING;
+use crate::writer::{Taken, WAITING};
 
 /// The version of the text, the lines and the rules here.
 pub const LOGIC: &str = "1";
@@ -143,6 +144,13 @@ impl Grouping<'_> {
         Ok((night, stop))
     }
 
+    /// The last second of its day, so that what was said on the day itself is no news after it (D10a RJ4).
+    fn rejected_at(&self, rejected: &Rejected) -> String {
+        let end = end_of(self.clock, &rejected.day);
+        let last = end.and_then(|end| end.checked_sub(Duration::from_secs(1)));
+        last.map_or_else(|| rejected.day.as_str().to_owned(), rfc3339_utc)
+    }
+
     /// Everything to group, by project; those that waited for an earlier night first (D4 R2).
     fn projects(&self, night: &mut Night) -> Vec<Project> {
         let mut taken = BTreeSet::new();
@@ -155,6 +163,9 @@ impl Grouping<'_> {
             for (id, item) in items {
                 taken.insert(id.clone());
                 if let Some(candidate) = Candidate::read(id, item) {
+                    project.candidates.push(candidate);
+                } else if let Some(rejected) = Rejected::read(id, item) {
+                    let candidate = rejected.as_candidate(&project.id, self.rejected_at(&rejected));
                     project.candidates.push(candidate);
                 } else if let Some(kept) = Ungrouped::read(id, item) {
                     let Some(observation) = kept.observation.clone() else {
@@ -810,6 +821,36 @@ impl Night {
             let mut kept = state.candidates.values();
             kept.find_map(|items| Candidate::read(id, items.get(id)?))
         })
+    }
+
+    /// The candidates that went into another one, which may have gone into a third.
+    pub(crate) fn taken(&self, state: &State) -> BTreeMap<NodeId, Taken> {
+        let gone = &self.grouped.gone;
+        let mut all = BTreeMap::new();
+        for (id, (project, _)) in gone {
+            let items = state.candidates.get(&Scope::Project(project.clone()));
+            let item = items.and_then(|items| items.get(id));
+            let Some(candidate) = item.and_then(|item| Candidate::read(id, item)) else {
+                continue;
+            };
+            let mut into = id;
+            let mut seen = BTreeSet::new();
+            while let Some((_, Gone::Merged(next))) = gone.get(into) {
+                if !seen.insert(into) {
+                    break;
+                }
+                into = next;
+            }
+            if into != id {
+                let places = candidate.proofs.into_iter().map(|proof| proof.place);
+                let taken = Taken {
+                    into: into.clone(),
+                    places: places.collect(),
+                };
+                all.insert(id.clone(), taken);
+            }
+        }
+        all
     }
 
     /// Every instruction that moves, also those whose candidate went into another.

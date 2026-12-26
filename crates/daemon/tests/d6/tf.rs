@@ -92,7 +92,7 @@ pub fn standard(key: &str) -> (u64, u64, u64) {
         "r2" => (20_000, 10_000, 16_000),
         "r3" => (19_000, 5_000, 16_000),
         "r4" => (5_000, 2_000, 16_000),
-        "g1" => (4_000, 1_000, 8_000),
+        "g1" | "g2" => (4_000, 1_000, 8_000),
         "n1" => (500, 100, 16_000),
         "d1" | "d2" => (2_000, 500, 8_000),
         _ if key.starts_with('a') => (3_000, 4_000, 8_000),
@@ -147,6 +147,15 @@ fn in_debate(body: &Value, is_accepted: bool) -> Value {
     }
 }
 
+/// Everything new that a real dream wants sorted, as one group.
+fn as_one_group(body: &Value) -> Value {
+    let asked = body["contents"].to_string();
+    let names = (1..).map(|n| format!("n{n}"));
+    let is_there = |name: &String| asked.contains(&format!("{name} | "));
+    let names: Vec<String> = names.take_while(is_there).collect();
+    json!({ "groups": [names], "contradicts": [] })
+}
+
 fn answer(key: &str, tier: &str, body: &Value) -> String {
     let (input, output, _) = standard(key);
     // The question of a real dream, whose answer finds nothing.
@@ -154,6 +163,8 @@ fn answer(key: &str, tier: &str, body: &Value) -> String {
         json!({ "observations": [], "bad_tasks": [], "answers": [] }).to_string()
     } else if key.starts_with('d') {
         in_debate(body, key == "d2").to_string()
+    } else if key == "g2" {
+        as_one_group(body).to_string()
     } else {
         format!("{MARK} answer")
     };

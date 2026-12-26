@@ -1251,7 +1251,7 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 
 **T-M1-141 Golden messages for every action**
 - Verifies: C1, C2, C3.
-- [U] One commit per action word, `init`, `create`, `edit`, `delete`, `restore`, `pin`, `relink`, `acknowledge`: each message equals its GOLD file byte for byte (subject `svapna memory: <action>`, LF, a blank line, trailers each ending LF, nothing after). The subject's word equals the `Svapna-Action` word.
+- [U] One commit per action word, `init`, `create`, `edit`, `delete`, `restore`, `pin`, `relink`, `acknowledge`, and since V2.5 `dream` (D1) and `undo` with `Svapna-Undo-Run` (D10a UD4; its golden message is T-D10a-31): each message equals its GOLD file byte for byte (subject `svapna memory: <action>`, LF, a blank line, trailers each ending LF, nothing after). The subject's word equals the `Svapna-Action` word.
 - [S] The trailer keys and action words in the code equal the GOLD list in this test (a new key or word fails it, so a format change is listed, C3).
 - Runs: [U] + [S] needs git.
 

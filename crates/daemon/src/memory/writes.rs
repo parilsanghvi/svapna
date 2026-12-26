@@ -1,12 +1,14 @@
 //! The user's own changes to memory, one commit each, and the previews before two of them (M4 WR, OP1 to OP9).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
 
+use svapna_dream::{Behind, without_chat};
 use svapna_memory::{
-    Actor, CommitId, EntryState, FileEntry, Hash, Header, MAX_HISTORY, MemoryError, MemoryPath,
-    NodeFile, NodeId, NotNow, Record, Scope, StateName, TreeView, WriteInputs, new_refs,
+    Action, Actor, Change, CommitId, EntryState, FileEntry, Hash, Header, MAX_HISTORY, MemoryError,
+    MemoryPath, NodeFile, NodeId, NotNow, Record, RefResult, Scope, TreeView, WriteInputs,
+    new_refs,
 };
 use svapna_protocol::{
     MemoryCreateParams, MemoryDeleteParams, MemoryDeletePreviewParams, MemoryDeletePreviewResult,
@@ -14,13 +16,14 @@ use svapna_protocol::{
     MemoryRefusal, MemoryRelinkParams, MemoryRestoreParams, MemoryRestorePreviewParams,
     MemoryRestorePreviewResult, MemoryWritten, MemoryWrittenMany, MemoryWrittenOne,
 };
+use svapna_store::{ChatId, RunId};
 
 use super::actions::{self, Heading, NoPlan, Orphans, Plan};
 use super::checkout::{GATHER_LIMIT, gathered};
 use super::draft::{check_size, draft_in, draft_out, links_in, ref_out};
 use super::graph::{Graph, is_failure};
 use super::outside::secret_values;
-use super::reads::{check_known, linked_from, trusted_tree};
+use super::reads::{check_known, is_benched, linked_from, trusted_tree};
 use super::serve::{Call, Refusal, internal};
 use super::typed::{Draft, clean_line};
 use super::wire::{commit_in, count, id_in, rel_out, scope_in, scope_path};
@@ -28,6 +31,8 @@ use super::wire::{commit_in, count, id_in, rel_out, scope_in, scope_path};
 const MAX_RELINKS: usize = 50;
 const MAX_LINKS: usize = 30;
 const MAX_ORPHANS: usize = 200;
+/// How many indexes a commit makes at most for memories whose parent went with a chat.
+const MOST_INDEXES: usize = 10;
 
 /// A tree that is read only while its method's answer is wanted (SV4, SV5).
 struct Wanted<'c, T> {
@@ -94,21 +99,20 @@ impl<'c> Write<'c> {
         for scope in scopes {
             check_scope(call, scope)?;
         }
-        call.started()?;
-        match call.memory.repo.status().state {
-            StateName::Ok => {}
-            StateName::Held => return Err(call.refused_with_status(MemoryRefusal::Held)),
-            StateName::Unavailable => {
-                return Err(call.refused_with_status(MemoryRefusal::Unavailable));
-            }
-        }
+        call.changeable()?;
         let now = call.trusted()?.ok_or_else(|| internal("noCommit"))?;
         if now != base {
-            return Err(Refusal::with(MemoryRefusal::StaleBase, |data| {
-                data.commit = Some(now.to_string());
-            }));
+            return Err(Refusal::stale(now));
         }
         Ok(Self { call, base })
+    }
+
+    /// The id of an index that may have to be made, when the memory is on the bench and the user may take it from there (V2.5 D10a SM6).
+    fn off_bench(&self, scope: &Scope, id: &NodeId) -> Result<Option<NodeId>, Refusal> {
+        let tree = self.call.reader()?.read_tree(self.base, self.call.deadline);
+        let tree = tree.map_err(|error| self.call.refused(error))?;
+        let is_benched = is_benched(self.call, &tree.files, scope, id)?;
+        is_benched.then(|| self.new_id()).transpose()
     }
 
     fn new_id(&self) -> Result<NodeId, Refusal> {
@@ -121,6 +125,17 @@ impl<'c> Write<'c> {
         &self,
         plan: impl FnOnce(&Graph<'_>, SystemTime) -> Result<Plan, NoPlan>,
     ) -> Result<(String, Vec<String>), Refusal> {
+        let ready = self.ready(plan)?;
+        let commit = ready.write(self.call)?;
+        let ids = ready.ids.iter().map(ToString::to_string).collect();
+        Ok((commit.to_string(), ids))
+    }
+
+    /// Builds the action's changes and gathers all that the commit needs, with no lock held.
+    fn ready(
+        &self,
+        plan: impl FnOnce(&Graph<'_>, SystemTime) -> Result<Plan, NoPlan>,
+    ) -> Result<Ready, Refusal> {
         let Self { call, base } = *self;
         let tree = view(call, base)?;
         let kept = kept_headers(call);
@@ -131,26 +146,166 @@ impl<'c> Write<'c> {
             action,
             ids,
         } = plan.map_err(|error| no_plan(call, error))?;
-        let ids = ids.iter().map(ToString::to_string).collect();
-        if changes.is_empty() {
-            return Ok((base.to_string(), ids));
+        let ready = Ready {
+            base,
+            ids,
+            by: By::Action(action),
+            changes,
+            inputs: None,
+        };
+        Ok(ready.gathered(call, &tree)?.0)
+    }
+}
+
+/// What a commit of the user's says it is.
+enum By {
+    Action(Action),
+    /// It undoes this night (V2.5 D10a UD4).
+    Undo(RunId),
+    /// It is what goes with this deleted chat (V2.5 D10a CD2).
+    ChatDeleted(ChatId),
+}
+
+/// One commit of the user's, checked as far as that goes before it.
+pub struct Ready {
+    base: CommitId,
+    /// What it makes, restores or deletes.
+    pub ids: Vec<NodeId>,
+    by: By,
+    changes: Vec<Change>,
+    /// None without a change.
+    inputs: Option<WriteInputs>,
+}
+
+impl Ready {
+    /// With the secrets and the code it is checked with; gives the memories too whose new code isn't there.
+    fn gathered(
+        mut self,
+        call: &Call,
+        tree: &dyn TreeView,
+    ) -> Result<(Self, BTreeSet<NodeId>), Refusal> {
+        let mut missing = BTreeSet::new();
+        if self.changes.is_empty() {
+            return Ok((self, missing));
         }
+        let action = match self.by {
+            By::Action(action) => action,
+            By::Undo(_) => Action::Undo,
+            By::ChatDeleted(_) => Action::Delete,
+        };
         let values = secret_values(call).ok_or(MemoryRefusal::SecretsUnavailable)?;
-        let new = new_refs(&changes, &tree, &values, Some(action));
-        let refs = Some(gathered(call, new, Instant::now() + GATHER_LIMIT)?);
-        let inputs = WriteInputs { values, refs };
-        let write = |repo: &svapna_memory::MemoryRepo| {
-            repo.write(&changes, base, &inputs, Actor::User, action)
+        let new = new_refs(&self.changes, tree, &values, Some(action));
+        let refs = gathered(call, new, Instant::now() + GATHER_LIMIT)?;
+        for change in &self.changes {
+            let new = new_refs(std::slice::from_ref(change), tree, &values, Some(action));
+            let is_found =
+                |(project, code): &(_, _)| refs.get(project, code) == Some(RefResult::Present);
+            if !new.iter().all(is_found) {
+                missing.insert(change.path().id().clone());
+            }
+        }
+        let refs = Some(refs);
+        self.inputs = Some(WriteInputs { values, refs });
+        Ok((self, missing))
+    }
+
+    /// Makes the commit, only on the commit it was built on; gives the one memory is at then.
+    pub fn write(&self, call: &Call) -> Result<CommitId, Refusal> {
+        let Some(inputs) = &self.inputs else {
+            return Ok(self.base);
+        };
+        let write = |repo: &svapna_memory::MemoryRepo| match &self.by {
+            By::Action(action) => {
+                repo.write(&self.changes, self.base, inputs, Actor::User, *action)
+            }
+            By::Undo(run) => repo.write_undo(&self.changes, self.base, inputs, run),
+            By::ChatDeleted(chat) => {
+                repo.write_chat_deleted(&self.changes, self.base, inputs, chat)
+            }
         };
         match call.change(write)? {
             Ok(commit) => {
                 call.wrote_quietly();
-                Ok((commit.to_string(), ids))
+                Ok(commit)
             }
-            Err(MemoryError::NoChange) => Ok((base.to_string(), ids)),
+            Err(MemoryError::NoChange) => Ok(self.base),
             Err(error) => Err(write_refused(call, error)),
         }
     }
+}
+
+/// A memory of a dream's that the user calls wrong, ready to be taken away (V2.5 D10a RJ2).
+pub fn reject(
+    call: &Call,
+    (scope, id): (&Scope, &NodeId),
+    (shown, head): (CommitId, CommitId),
+    orphans: Option<&MemoryOrphans>,
+) -> Result<Ready, Refusal> {
+    let choice = orphans.map(choice_in).transpose()?;
+    let write = Write::begin(call, head, [scope])?;
+    // The number alone doesn't tell whether those are the ones the user saw.
+    if shown != head && matches!(choice, Some(Orphans::Delete(_))) {
+        let kept = kept_headers(call);
+        let orphans_at = |commit| {
+            let tree = view(call, commit)?;
+            let orphans = Graph::new(&tree, &kept).orphans(scope, id);
+            orphans.map_err(|error| call.refused(error))
+        };
+        if orphans_at(shown)? != orphans_at(head)? {
+            return Err(Refusal::stale(head));
+        }
+    }
+    write.ready(|graph, now| actions::reject(graph, scope, id, choice, now))
+}
+
+/// The undo of a night, ready to be written, and the memories whose code isn't there (V2.5 D10a UD4).
+pub fn undo(
+    call: &Call,
+    run: &RunId,
+    base: CommitId,
+    changes: Vec<Change>,
+) -> Result<(Ready, BTreeSet<NodeId>), Refusal> {
+    let ready = Ready {
+        base,
+        ids: Vec::new(),
+        by: By::Undo(run.clone()),
+        changes,
+        inputs: None,
+    };
+    ready.gathered(call, &view(call, base)?)
+}
+
+/// The commit of what goes with a deleted chat, ready to be written (V2.5 D10a CD2).
+pub fn purge(
+    call: &Call,
+    chat: &ChatId,
+    base: CommitId,
+    behind: &Behind,
+) -> Result<Ready, Refusal> {
+    let write = Write::begin(call, base, [])?;
+    let most = behind.listed.len().min(MOST_INDEXES);
+    let spare = (0..most).map(|_| write.new_id());
+    let spare = spare.collect::<Result<Vec<_>, _>>()?;
+    let tree = view(call, base)?;
+    let now = call.shared.store.clock().now();
+    let changes = without_chat(&tree, behind, spare, now).map_err(|error| call.refused(error))?;
+    let ready = Ready {
+        base,
+        ids: Vec::new(),
+        by: By::ChatDeleted(chat.clone()),
+        changes,
+        inputs: None,
+    };
+    Ok(ready.gathered(call, &tree)?.0)
+}
+
+fn choice_in(orphans: &MemoryOrphans) -> Result<Orphans, Refusal> {
+    Ok(match orphans {
+        MemoryOrphans::Keep { under } => Orphans::Keep(id_in(under)?),
+        MemoryOrphans::Delete { count } => {
+            Orphans::Delete(usize::try_from(*count).unwrap_or(usize::MAX))
+        }
+    })
 }
 
 /// The headers the checker keeps, by blob (RD8).
@@ -205,7 +360,15 @@ pub(super) fn edit(call: &Call, params: MemoryEditParams) -> Result<MemoryWritte
     let scope = scope_in(&params.scope)?;
     let write = Write::begin(call, base, [&scope])?;
     let draft = cleaned(draft)?;
-    let (commit, _) = write.run(|graph, now| actions::edit(graph, &scope, &id, draft, now))?;
+    let spare = write.off_bench(&scope, &id)?;
+    let edit = |graph: &Graph<'_>, now| match (graph.benched(&scope, &id), spare) {
+        (Some(path), Some(spare)) => {
+            let node = graph.node(&path)?;
+            actions::lift(graph, &scope, (node, draft), Action::Edit, spare, now)
+        }
+        _ => actions::edit(graph, &scope, &id, draft, now),
+    };
+    let (commit, _) = write.run(edit)?;
     Ok(MemoryWritten { commit })
 }
 
@@ -266,20 +429,19 @@ pub(super) fn group(call: &Call, params: &MemoryGroupParams) -> Result<MemoryWri
 /// `memory.delete` (OP7).
 pub(super) fn delete(
     call: &Call,
-    params: MemoryDeleteParams,
+    params: &MemoryDeleteParams,
 ) -> Result<MemoryWrittenMany, Refusal> {
     let base = commit_in(&params.base)?;
     let id = id_in(&params.id)?;
-    let choice = match params.orphans {
-        None => None,
-        Some(MemoryOrphans::Keep { under }) => Some(Orphans::Keep(id_in(&under)?)),
-        Some(MemoryOrphans::Delete { count }) => Some(Orphans::Delete(
-            usize::try_from(count).unwrap_or(usize::MAX),
-        )),
-    };
+    let choice = params.orphans.as_ref().map(choice_in).transpose()?;
     let scope = scope_in(&params.scope)?;
     let write = Write::begin(call, base, [&scope])?;
-    let (commit, ids) = write.run(|graph, now| actions::delete(graph, &scope, &id, choice, now))?;
+    let is_benched = write.off_bench(&scope, &id)?.is_some();
+    let delete = |graph: &Graph<'_>, now| match graph.benched(&scope, &id) {
+        Some(path) if is_benched => actions::delete_benched(graph, &path, now),
+        _ => actions::delete(graph, &scope, &id, choice, now),
+    };
+    let (commit, ids) = write.run(delete)?;
     Ok(MemoryWrittenMany { commit, ids })
 }
 
@@ -296,9 +458,18 @@ pub(super) fn restore(
     let scope = scope_in(&params.scope)?;
     let write = Write::begin(call, base, [&scope])?;
     let draft = cleaned(draft)?;
+    let spare = write.off_bench(&scope, &id)?;
     let restore = |graph: &Graph<'_>, now| {
-        actions::is_deleted(graph, &scope, &id)?;
+        if spare.is_none() {
+            actions::is_deleted(graph, &scope, &id)?;
+        }
         let (_, version) = version(call, base, &scope, &id, Some(from))?;
+        if let Some(spare) = spare {
+            if parent.is_some() {
+                return Err(MemoryRefusal::BadParent.into());
+            }
+            return actions::lift(graph, &scope, (version, draft), Action::Restore, spare, now);
+        }
         actions::restore(graph, &scope, version, draft, parent.as_ref(), now)
     };
     one(write.run(restore)?)
@@ -313,8 +484,7 @@ fn version(
     wanted: Option<CommitId>,
 ) -> Result<(CommitId, NodeFile), NoPlan> {
     let reader = &call.memory.reader;
-    let path = MemoryPath::node(scope.clone(), id.clone());
-    let history = reader.history(commit, &path, MAX_HISTORY, call.deadline)?;
+    let history = reader.memory_history(commit, (scope, id), MAX_HISTORY, call.deadline)?;
     let entry = history.entries.iter().find(|entry| {
         entry.state == EntryState::Present && wanted.is_none_or(|wanted| entry.commit == wanted)
     });
@@ -328,7 +498,7 @@ fn version(
             MemoryRefusal::UnknownVersion.into()
         });
     };
-    let node = reader.read_node(entry.commit, scope.clone(), id.clone(), call.deadline)?;
+    let node = reader.read_memory(entry.commit, (scope, id), call.deadline)?;
     Ok((entry.commit, node))
 }
 
@@ -353,7 +523,9 @@ pub(super) fn delete_preview(
     let kept = kept_headers(call);
     let graph = Graph::new(&tree, &kept);
     let read = |error| call.refused(error);
-    actions::memory(&graph, &scope, &id).map_err(|error| no_plan(call, error))?;
+    if !is_benched(call, tree.files(), &scope, &id)? {
+        actions::memory(&graph, &scope, &id).map_err(|error| no_plan(call, error))?;
+    }
     let orphans = graph.orphans(&scope, &id).map_err(read)?;
     let mut keep_under = None;
     if !orphans.is_empty() {
@@ -393,7 +565,8 @@ pub(super) fn restore_preview(
     let kept = kept_headers(call);
     let graph = Graph::new(&tree, &kept);
     let read = |error| call.refused(error);
-    let deleted = actions::is_deleted(&graph, &scope, &id).map_err(|error| no_plan(call, error))?;
+    let deleted = !is_benched(call, tree.files(), &scope, &id)?
+        && actions::is_deleted(&graph, &scope, &id).map_err(|error| no_plan(call, error))?;
     call.go_on()?;
     let version = version(call, commit, &scope, &id, wanted);
     let (from, mut node) = version.map_err(|error| no_plan(call, error))?;
@@ -420,7 +593,8 @@ pub(super) fn restore_preview(
             parents.push(ref_out(&scope, &node, folder.clone()));
         }
     } else {
-        let now = graph.header(&MemoryPath::node(scope.clone(), id));
+        let path = graph.benched(&scope, &id);
+        let now = graph.header(&path.unwrap_or_else(|| MemoryPath::node(scope.clone(), id)));
         node.pinned = now.map_err(read)?.pinned;
     }
     Ok(MemoryRestorePreviewResult {

@@ -473,7 +473,7 @@ impl Attempts<'_> {
             return Ok(());
         }
         let state = self.run.permit.0.glance().state()?;
-        let old = before_fresh(reader, base, tree, &state)?;
+        let old = before_fresh(reader, base, tree.files().keys(), &state)?;
         let list = self.decisions.list.iter();
         let mut scopes: BTreeSet<_> = list.map(|d| d.op.subject().0.clone()).collect();
         scopes.extend(old.keys().map(|(scope, _)| scope.clone()));
@@ -592,10 +592,10 @@ impl Attempts<'_> {
 }
 
 /// The files on the bench from before a fresh start that dream state knows nothing of, each with whether it was ever live (D1 SF5).
-fn before_fresh(
+pub(crate) fn before_fresh<'a>(
     reader: &MemoryReader,
     head: CommitId,
-    tree: &dyn TreeView,
+    files: impl Iterator<Item = &'a MemoryPath>,
     state: &State,
 ) -> Result<BTreeMap<(Scope, NodeId), bool>, DreamError> {
     let mut found = BTreeMap::new();
@@ -607,7 +607,7 @@ fn before_fresh(
         path.kind() == PathKind::Bench
             && known.is_none_or(|node| node.approved.is_none() && node.bench.is_none())
     };
-    let unknown: Vec<_> = tree.files().keys().filter(is_unknown).collect();
+    let unknown: Vec<_> = files.filter(is_unknown).collect();
     if unknown.is_empty() {
         return Ok(found);
     }

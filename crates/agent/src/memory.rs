@@ -4,7 +4,7 @@ mod counts;
 mod used;
 mod view;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -62,6 +62,8 @@ pub struct LentReader {
     pub reader: Arc<MemoryReader>,
     /// Keeps memory open until the reader is given back.
     pub held: Box<dyn Send>,
+    /// The memories a new task isn't shown, and no task may open, since the user deletes them with their chat (V2.5 D10a CD2).
+    pub hidden: BTreeSet<NodeId>,
     /// Empty in the product.
     pub before_read: Option<ReadHook>,
 }
@@ -384,8 +386,11 @@ fn open(
         deadline,
     };
     let offered = pinned.has_nodes(&*pinned.tree()?);
-    let user = pinned.root(&Scope::User)?;
-    let project = pinned.root(&pinned.project)?;
+    let mut user = pinned.root(&Scope::User)?;
+    let mut project = pinned.root(&pinned.project)?;
+    for ids in [&mut user, &mut project] {
+        ids.retain(|id| !lent.hidden.contains(id));
+    }
     let mut entries = pinned.entries(user, project)?;
     let (section, cut) = entries.fit(false, offered, budget_tokens);
     Ok(OpenedMemory {

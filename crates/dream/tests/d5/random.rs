@@ -108,9 +108,10 @@ fn case(dice: &mut Dice) -> Case {
     for n in 0..dice.roll(41) {
         let id = format!("c{n:07}");
         let kind = dice.roll(8);
-        // What the user rejected is from day 0 and older than the rest; a later one has cases of its own.
+        // What the user rejected is from day 0 and older than the rest, a candidate from that day's end; a later one has cases of its own.
         let age = match kind {
-            4 | 7 => 1 + n,
+            4 => 1_439,
+            7 => 1 + n,
             _ => 1_440 + dice.roll(100) * 60 + n,
         };
         let clock = format!("{:02}:{:02}", age / 60 % 24, age % 60);
@@ -127,16 +128,15 @@ fn case(dice: &mut Dice) -> Case {
             one.claim = Some(name.clone());
             one.made = at(day, &clock);
             one.compared.clone_from(&one.made);
-            let rank = if kind == 4 {
-                one = turned_down(one, &at(day, &clock));
-                Rank::Rejected
+            if kind == 3 {
+                one = judged(one, "reject", "too_broad", NIGHT - 1);
+            }
+            let (rank, stored) = if kind == 4 {
+                (Rank::Rejected, turned_down(&one, day))
             } else {
-                if kind == 3 {
-                    one = judged(one, "reject", "too_broad", NIGHT - 1);
-                }
-                Rank::Candidate
+                (Rank::Candidate, put(&one))
             };
-            let Change::Put { id, item, .. } = put(&one) else {
+            let Change::Put { id, item, .. } = stored else {
                 panic!("a put");
             };
             state.candidates.entry(pa()).or_default().insert(id, item);
@@ -275,7 +275,8 @@ fn model(case: &Case) -> (BTreeSet<End>, BTreeSet<String>) {
             .collect();
         counted.extend(theirs.clone().flat_map(|one| one.counted.clone()));
         let rejections = known.iter().filter(|one| one.rank == Rank::Rejected);
-        let before = rejections.max_by_key(|one| one.age);
+        // Of two candidates rejected on one day, the first is named.
+        let before = rejections.rev().max_by_key(|one| one.age);
         let before = before.map(|one| one.id.clone());
         let winners = known.iter().filter(|one| one.rank != Rank::Rejected);
         let winner = winners.min_by_key(|one| (one.rank, one.age));

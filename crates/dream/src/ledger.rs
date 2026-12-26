@@ -61,8 +61,8 @@ pub(crate) struct Ledger {
     keys: Option<HashSet<KeyHash>>,
 }
 
-/// A line's key, time and event, when every field is as svapna writes it.
-fn read_line(mut record: Map<String, Value>) -> Option<(String, String, Event)> {
+/// A line's key, time, writer and event, when every field is as svapna writes it.
+fn read_line(mut record: Map<String, Value>) -> Option<(String, String, String, Event)> {
     let mut text = |name| match record.remove(name)? {
         Value::String(text) => Some(text),
         _ => None,
@@ -71,7 +71,7 @@ fn read_line(mut record: Map<String, Value>) -> Option<(String, String, Event)> 
     let event: Event = serde_json::from_value(record.remove("event")?).ok()?;
     let known = by == "user" || by == "svapna" || RunId::read(&by).is_some();
     let whole = known && event.fault(&key, &by).is_none() && parse_rfc3339(&at).is_some();
-    whole.then_some((key, at, event))
+    whole.then_some((key, at, by, event))
 }
 
 impl Ledger {
@@ -105,7 +105,7 @@ impl Ledger {
         let path = folders.path(&Dir::Dreams, LEDGER);
         let from = (self.len, self.lines);
         let read = folders.lines(&Dir::Dreams, LEDGER, from, |line: JsonlLine| {
-            let (key, at, event) = read_line(line.record)
+            let (key, at, by, event) = read_line(line.record)
                 .ok_or_else(|| DreamError::damaged_at(&path, Some(line.number)))?;
             (self.len, self.lines) = (line.end, line.number);
             if self
@@ -113,6 +113,7 @@ impl Ledger {
                 .as_mut()
                 .is_none_or(|keys| keys.insert(hash(&key)))
             {
+                state.written(&by, &at);
                 state.add(&key, event, &at);
             }
             self.last_key = Some(key);
@@ -138,7 +139,7 @@ impl Ledger {
         let path = folders.path(&Dir::Dreams, LEDGER);
         let mut keys = HashSet::new();
         folders.lines(&Dir::Dreams, LEDGER, (0, 0), |line: JsonlLine| {
-            let (key, at, event) = read_line(line.record)
+            let (key, at, _, event) = read_line(line.record)
                 .ok_or_else(|| DreamError::damaged_at(&path, Some(line.number)))?;
             if keys.insert(hash(&key)) {
                 visit(key, at, event);

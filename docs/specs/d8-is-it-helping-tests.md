@@ -533,7 +533,7 @@ These are the exact forms, and part of the spec (SH1).
 **T-D8-24 The program is ours, and nothing acts on the numbers**
 - Verifies: SH1, SH3, MN1, D8-P1, D8-G1
 - Tag: [S] + [R].
-- Expect: the report is an example of `svapna-dream`: the program is in no shipped file. The code that works out WO1 to WO6 stands once: the program and `dream.report` both call it, and nothing else does. `taskMemory` and `userChanged` are read by that code only, `dreamed` by it and D10a's undo. D3, D5, D6 and D7 read neither, and nothing they decide changes when all these lines are taken out of the ledger [U]. 30, 20 and 25 stand once, in one file. The code has no dependency on a provider, and no node is benched, moved or scored by it.
+- Expect: the report is an example of `svapna-dream`: the program is in no shipped file. The code that works out WO1 to WO6 stands once: the program and `dream.report` both call it, and nothing else does. `taskMemory` and `userChanged` are read by that code only, but for the day a memory was last used, which the Memory page shows from `taskMemory` (D10a Q33); `dreamed` by it, D10a's undo and what the page shows of one night (D10a SM1). D3, D5, D6 and D7 read neither, and nothing they decide changes when all these lines are taken out of the ledger [U]. 30, 20 and 25 stand once, in one file. The code has no dependency on a provider, and no node is benched, moved or scored by it.
 
 **T-D8-25 Eight weeks, and then every chat is deleted**
 - Verifies: DEC, RE1, RE2, RE3, RE4, RE5, WO2, WO3, WO4, WO6, D8-A6, D8-G2, D8-R1

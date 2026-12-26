@@ -292,3 +292,45 @@ fn x10_five_o_clock_across_a_change_of_the_clocks() {
         assert_eq!(timer(&BERLIN, &noted), Some(note), "{now}: the note");
     }
 }
+
+/// A run that a stopped night left open is brought to its end whether the user is there or not, and nothing new begins (V11, SM1).
+#[test]
+fn a_stopped_night_ends_its_open_run() {
+    let stopped = |now, change: fn(&mut Facts)| {
+        typing(now, |f| {
+            f.stopped = true;
+            change(f);
+        })
+    };
+    let rows: [(&str, Change, Due); 6] = [
+        ("open", |f| f.finish = true, Due::Start(Way::Wish)),
+        (
+            "open, on battery",
+            |f| (f.finish, f.mains) = (true, None),
+            Due::Start(Way::Wish),
+        ),
+        (
+            "open, with a task",
+            |f| (f.finish, f.no_task) = (true, None),
+            stuck(Why::Task),
+        ),
+        (
+            "open, the window",
+            |f| (f.finish, f.window) = (true, true),
+            Due::Start(Way::Wish),
+        ),
+        ("none", |_| {}, done("23 22:00")),
+        ("none, and a wish", |f| f.wish = true, Due::Start(Way::Wish)),
+    ];
+    for (row, change, want) in rows {
+        for now in ["22 23:00", "23 09:00"] {
+            assert_eq!(due(&HOME, &stopped(now, change)), want, "{row}, {now}");
+        }
+    }
+    for way in WAYS {
+        let open = stopped("23 09:00", |f| (f.finish, f.mains) = (true, None));
+        assert_eq!(go_on(&HOME, &open, way), Ok(Way::Wish), "{way:?}");
+    }
+    let quiet = with("22 23:00", |f| f.stopped = true);
+    assert_eq!(due(&HOME, &quiet), done("23 22:00"), "nobody at the PC");
+}

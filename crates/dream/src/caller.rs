@@ -73,6 +73,22 @@ pub trait PauseCheck: Send + Sync {
     /// # Errors
     /// Why not.
     fn check(&self, model: &str) -> Result<(), Pause>;
+
+    /// What the user has set by now; none when that can't change while it is asked (D10a CO3).
+    fn wanted(&self) -> Option<Wanted> {
+        None
+    }
+}
+
+/// What the user can change while a run works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    /// The models.
+    pub models: Models,
+    /// The most tokens a night may use.
+    pub cap: u64,
+    /// Whether the run asks nothing more (D10a SM1).
+    pub stopped: bool,
 }
 
 /// Why the model steps are over.
@@ -86,6 +102,8 @@ pub enum Over {
     Auth,
     /// The provider doesn't know the model (B9).
     Model,
+    /// The user stopped it for tonight (D10a SM1).
+    Stopped,
 }
 
 /// Why a question wasn't answered and no other should be asked now.
@@ -253,6 +271,8 @@ enum Sent {
     Bad,
     /// No answer; with the failed attempt, when there was one.
     Error(ProviderError, Option<AttemptFailure>),
+    /// It wasn't sent.
+    Held(Stop),
 }
 
 /// What follows an error.
@@ -291,6 +311,7 @@ impl<'a> Caller<'a> {
     /// `Unavailable` or `Io`.
     pub fn fits(&mut self, phase: Phase, reservations: &[u64]) -> Result<bool, DreamError> {
         let total = reservations.iter().copied().fold(0, u64::saturating_add);
+        self.is_stopped();
         let room = self.tonight()?.room(phase, total);
         Ok(self.over.is_none() && room == Room::Yes)
     }
@@ -329,6 +350,9 @@ impl<'a> Caller<'a> {
         }
         let mut no_flex: Option<String> = None;
         loop {
+            if self.is_stopped() {
+                return Ok(Asked::Stop(Stop::Over(Over::Stopped)));
+            }
             let model = match self.may_send(ask) {
                 Ok(model) => model,
                 Err(pause) => return Ok(Asked::Stop(Stop::Paused(pause))),
@@ -346,6 +370,9 @@ impl<'a> Caller<'a> {
             let sent = match self.parts.provider.count(request.clone()).await {
                 Err(error) => Sent::Error(error, None),
                 Ok(input) => {
+                    if self.is_stopped() {
+                        return Ok(Asked::Stop(Stop::Over(Over::Stopped)));
+                    }
                     match self.may_send(ask) {
                         Ok(now) if now == model => {}
                         Ok(_) => continue,
@@ -364,6 +391,7 @@ impl<'a> Caller<'a> {
             };
             let (error, failed) = match sent {
                 Sent::Error(error, failed) => (error, failed),
+                Sent::Held(why) => return Ok(Asked::Stop(why)),
                 answered => {
                     if refused {
                         self.parts.standing.marks().no_flex.insert(model);
@@ -392,6 +420,22 @@ impl<'a> Caller<'a> {
         }
     }
 
+    /// Takes in what the user has set by now, and says whether they stopped the run.
+    fn is_stopped(&mut self) -> bool {
+        let Some(wanted) = self.parts.pause.wanted() else {
+            return false;
+        };
+        self.models = wanted.models;
+        if self.cap != wanted.cap {
+            self.cap = wanted.cap;
+            self.night = None;
+        }
+        if wanted.stopped {
+            self.over = Some(Over::Stopped);
+        }
+        wanted.stopped
+    }
+
     /// The model that answers this question, if it may be asked now (C8, D10a CO5).
     fn may_send(&self, ask: &Ask<'_>) -> Result<String, Pause> {
         let standing = &self.parts.standing;
@@ -401,11 +445,8 @@ impl<'a> Caller<'a> {
             && self.models.skeptic != self.models.dream
             && !standing.skeptic_replaced(run)
         {
-            match pause.check(&self.models.skeptic) {
-                Ok(()) => return Ok(self.models.skeptic.clone()),
-                Err(Pause::Provider) => standing.marks().no_skeptic = Some(run.clone()),
-                Err(other) => return Err(other),
-            }
+            pause.check(&self.models.skeptic)?;
+            return Ok(self.models.skeptic.clone());
         }
         pause.check(&self.models.dream)?;
         Ok(self.models.dream.clone())
@@ -503,6 +544,16 @@ impl<'a> Caller<'a> {
         false
     }
 
+    /// Writes an answer down, unless its chat was deleted meanwhile; its cost counts all the same (D10a CD5).
+    fn is_stored(&self, ask: &Ask<'_>, kept: &Map<String, Value>) -> Result<bool, DreamError> {
+        let stored = self.run.append(ask.trace, ask.key, ask.chats, kept.clone());
+        match stored {
+            Ok(()) => Ok(true),
+            Err(DreamError::ChatGone) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Sends one request and settles what it cost; `None` when its line of spending couldn't be written, so it wasn't sent.
     async fn send(
         &mut self,
@@ -526,6 +577,24 @@ impl<'a> Caller<'a> {
         }
         self.next = Some(number.saturating_add(1));
         self.tell_spent();
+        let done = format!("{SPEND}{number}:done");
+        // Writing the line took time, and a no in it holds (D10a CO4).
+        let wanted = self.parts.pause.wanted();
+        let held = if wanted.is_some_and(|wanted| wanted.stopped) {
+            self.over = Some(Over::Stopped);
+            Err(Stop::Over(Over::Stopped))
+        } else {
+            let checked = self.parts.pause.check(&request.model);
+            checked.map_err(Stop::Paused)
+        };
+        if let Err(why) = held {
+            self.note(&done, json!({ "cost": 0 }));
+            if let Some((_, budget)) = &mut self.night {
+                budget.settle(ask.phase, reserved, 0);
+            }
+            self.tell_spent();
+            return Ok(Some(Sent::Held(why)));
+        }
 
         let (model, asked_tier) = (request.model.clone(), request.options.tier);
         let begun = self.parts.clock.now();
@@ -559,11 +628,11 @@ impl<'a> Caller<'a> {
             "a dream call ended"
         );
 
+        let mut is_gone = false;
         let sent = match ending {
             Ok(finish) => match keep(&Reply { text, finish }) {
                 Some(kept) => {
-                    self.run
-                        .append(ask.trace, ask.key, ask.chats, kept.clone())?;
+                    is_gone = !self.is_stored(ask, &kept)?;
                     Sent::Good(kept)
                 }
                 None => Sent::Bad,
@@ -574,7 +643,7 @@ impl<'a> Caller<'a> {
             Err(error) => Sent::Error(error, usage.failures.last().cloned()),
         };
         self.note(
-            &format!("{SPEND}{number}:done"),
+            &done,
             json!({
                 "cost": cost,
                 "role": ask.role.as_str(),
@@ -591,7 +660,7 @@ impl<'a> Caller<'a> {
         if cost > reserved {
             self.budget_ended();
         }
-        Ok(Some(sent))
+        (!is_gone).then_some(Some(sent)).ok_or(DreamError::ChatGone)
     }
 
     /// The meter row of a request that left this PC (C9).

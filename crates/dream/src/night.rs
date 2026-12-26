@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use svapna_memory::Date;
-use svapna_store::{Clock, parse_rfc3339, rfc3339_utc, torn_path};
+use svapna_store::{Clock, RunId, parse_rfc3339, rfc3339_utc, torn_path};
 
 use crate::DreamState;
 use crate::budget::{Budget, Phase};
@@ -16,7 +16,7 @@ use crate::folder::Stage;
 use crate::run::{Trace, read_answers};
 
 /// How many calendar days an ended run keeps its answers (R5).
-const TRACE_DAYS: i32 = 90;
+pub(crate) const TRACE_DAYS: i32 = 90;
 
 /// The local hour a night begins at (D6 S1).
 pub(crate) const NIGHT_BEGINS: u64 = 22;
@@ -181,20 +181,7 @@ impl Desk<'_> {
                 ..Spending::default()
             });
         }
-        let first = day_number(night.as_str()).unwrap_or_default() - 1;
-        let runs: Vec<_> = held
-            .runs
-            .iter()
-            .filter(|(_, folder)| {
-                let ended = match &folder.stage {
-                    Stage::Done(at) => at,
-                    Stage::Dropped(ended) => &ended.at,
-                    Stage::InDoubt(_) | Stage::Open => return true,
-                };
-                day_number(&ended[..10]).is_none_or(|day| day >= first)
-            })
-            .map(|(run, _)| run.clone())
-            .collect();
+        let runs = self.counted_in(night)?;
         let mut spending = Spending::default();
         let end = end_key(night);
         for run in runs {
@@ -238,6 +225,20 @@ impl Desk<'_> {
             }
         }
         Ok(spending)
+    }
+
+    /// The runs whose costs may be of this night.
+    pub(crate) fn counted_in(&mut self, night: &Date) -> Result<Vec<RunId>, DreamError> {
+        let first = day_number(night.as_str()).unwrap_or_default() - 1;
+        let runs = self.held()?.runs.iter().filter(|(_, folder)| {
+            let ended = match &folder.stage {
+                Stage::Done(at) => at,
+                Stage::Dropped(ended) => &ended.at,
+                Stage::InDoubt(_) | Stage::Open => return true,
+            };
+            day_number(&ended[..10]).is_none_or(|day| day >= first)
+        });
+        Ok(runs.map(|(run, _)| run.clone()).collect())
     }
 
     fn trim(&mut self, now: SystemTime) -> Result<(), DreamError> {

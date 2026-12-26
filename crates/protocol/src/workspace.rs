@@ -349,6 +349,12 @@ pub struct ChatDeleteParams {
     /// Delete only a chat that was never used (UI-2 UC3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub if_unused: Option<bool>,
+    /// The memories to delete with it, of those the preview lists (V2.5 D10a CD1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memories: Option<Vec<String>>,
+    /// The waiting items to drop with it, of those the preview lists (V2.5 D10a CD1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Vec<String>>,
 }
 
 /// Result of `chat.delete` (P2.2 X1, X2).

@@ -293,6 +293,23 @@ impl MemoryReader {
         NodeFile::parse(&path, &self.read_blob(commit, &path, deadline)?)
     }
 
+    /// A memory wherever the commit has its file, in `nodes/` or on the bench (V2.5 D10a SM6).
+    /// # Errors
+    /// [`MemoryError`], `NotFound` when the commit has it in neither.
+    pub fn read_memory(
+        &self,
+        commit: CommitId,
+        (scope, id): (&Scope, &NodeId),
+        deadline: Instant,
+    ) -> Result<NodeFile, MemoryError> {
+        match self.read_node(commit, scope.clone(), id.clone(), deadline) {
+            Err(MemoryError::NotFound { .. }) if !id.is_root() => {
+                self.read_bench(commit, scope.clone(), id.clone(), deadline)
+            }
+            read => read,
+        }
+    }
+
     /// Every tombstone of a scope, by id (E4).
     /// # Errors
     /// [`MemoryError`]; one file that doesn't parse fails the read.

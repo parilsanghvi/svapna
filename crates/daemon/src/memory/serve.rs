@@ -12,10 +12,12 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use svapna_memory::{CommitId, MemoryError, MemoryReader, MemoryRepo};
+use svapna_dream::{DreamError, Reason};
+use svapna_memory::{CommitId, MemoryError, MemoryReader, MemoryRepo, StateName};
 use svapna_protocol::{
-    ErrorCode, ErrorObject, InvalidParamsData, InvalidParamsReason, MemoryCancelCheckResult,
-    MemoryRefusal, MemoryRefusedData, MemoryStatus, RequestId, Response, method,
+    DreamRefusal, DreamRefusedData, DreamStateFault, ErrorCode, ErrorObject, InvalidParamsData,
+    InvalidParamsReason, MemoryCancelCheckResult, MemoryRefusal, MemoryRefusedData, MemoryStatus,
+    RequestId, Response, method,
 };
 use svapna_store::git::run::Cancel;
 use tokio::sync::Semaphore;
@@ -28,11 +30,11 @@ use crate::outbox::Outbox;
 
 const MAX_RUNNING: usize = 8;
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
-const READ_LIMIT: Duration = Duration::from_secs(10);
+pub const READ_LIMIT: Duration = Duration::from_secs(10);
 const OUTSIDE_LIMIT: Duration = Duration::from_secs(20);
 const CHECK_OUTSIDE_LIMIT: Duration = Duration::from_secs(40);
 /// A change has no limit of its own; this only bounds a wait nothing should ever reach (SV4).
-const CHANGE_LIMIT: Duration = Duration::from_hours(1);
+pub const CHANGE_LIMIT: Duration = Duration::from_hours(1);
 const MAX_CHECK_ID: usize = 64;
 
 /// The running checks of one connection, by the name the app gave each.
@@ -54,7 +56,7 @@ impl Default for MemoryCalls {
 }
 
 /// Why a method gives no result.
-pub(super) enum Refusal {
+pub enum Refusal {
     /// The params haven't the method's form.
     InvalidParams,
     /// svapna doesn't know the project.
@@ -65,6 +67,48 @@ pub(super) enum Refusal {
     Internal,
     /// Refused, with what the app is told.
     Because(Box<MemoryRefusedData>),
+    /// A dream method refused, with what the app is told (V2.5 D10a SM1).
+    Dream(Box<DreamRefusedData>),
+}
+
+impl From<DreamRefusal> for Refusal {
+    fn from(reason: DreamRefusal) -> Self {
+        Self::Dream(Box::new(DreamRefusedData {
+            reason,
+            why: None,
+            path: None,
+            key: None,
+            provider: None,
+        }))
+    }
+}
+
+/// What a failure of dream state is to the app (V2.5 D10a SM4).
+impl From<DreamError> for Refusal {
+    fn from(error: DreamError) -> Self {
+        let (why, path) = match error {
+            DreamError::Unavailable { reason } => match reason {
+                Reason::Damaged { .. } => (DreamStateFault::Damaged, None),
+                Reason::NewerFormat { .. } => (DreamStateFault::NewerFormat, None),
+                Reason::GuardFailed { path } => {
+                    let path = path.display().to_string();
+                    (DreamStateFault::GuardFailed, Some(path))
+                }
+                Reason::Io { .. } => return internal("dreamIo"),
+            },
+            DreamError::Unapplied { .. } => return DreamRefusal::DreamStateBusy.into(),
+            DreamError::Busy => return DreamRefusal::Busy.into(),
+            DreamError::NotAllowed => return DreamRefusal::NotAllowed.into(),
+            error => {
+                tracing::error!(%error, "a dream method failed inside svapna");
+                return Self::Internal;
+            }
+        };
+        Self::dream(DreamRefusal::DreamStateUnavailable, |data| {
+            data.why = Some(why);
+            data.path = path;
+        })
+    }
 }
 
 impl From<MemoryRefusal> for Refusal {
@@ -93,6 +137,22 @@ impl Refusal {
         refusal
     }
 
+    /// Memory has moved on from the commit the app read.
+    pub fn stale(now: CommitId) -> Self {
+        Self::with(MemoryRefusal::StaleBase, |data| {
+            data.commit = Some(now.to_string());
+        })
+    }
+
+    /// A dream method's refusal with more than its reason.
+    pub fn dream(reason: DreamRefusal, fill: impl FnOnce(&mut DreamRefusedData)) -> Self {
+        let mut refusal = Self::from(reason);
+        if let Self::Dream(data) = &mut refusal {
+            fill(data);
+        }
+        refusal
+    }
+
     /// The codes of a refused check, each with how often it was found (LG2).
     fn codes(&self) -> String {
         let Self::Because(data) = self else {
@@ -112,16 +172,14 @@ impl Refusal {
     }
 
     /// Its name in the log, with nothing from memory in it (LG2).
-    fn name(&self) -> String {
+    pub fn name(&self) -> String {
         match self {
             Self::InvalidParams => "invalidParams".to_owned(),
             Self::UnknownProject => "unknownProject".to_owned(),
             Self::UnknownChat => "unknownChat".to_owned(),
             Self::Internal => "internalError".to_owned(),
-            Self::Because(data) => serde_json::to_value(data.reason)
-                .ok()
-                .and_then(|name| name.as_str().map(str::to_owned))
-                .unwrap_or_default(),
+            Self::Because(data) => word(data.reason),
+            Self::Dream(data) => word(data.reason),
         }
     }
 
@@ -135,8 +193,18 @@ impl Refusal {
                 ErrorCode::MemoryRefused,
                 serde_json::to_value(data).unwrap_or(Value::Null),
             ),
+            Self::Dream(data) => ErrorObject::with_data(
+                ErrorCode::DreamRefused,
+                serde_json::to_value(data).unwrap_or(Value::Null),
+            ),
         }
     }
+}
+
+/// A reason as it is on the wire.
+fn word(reason: impl Serialize) -> String {
+    let word = serde_json::to_value(reason).unwrap_or_default();
+    word.as_str().unwrap_or_default().to_owned()
 }
 
 fn invalid_params(reason: InvalidParamsReason) -> ErrorObject {
@@ -148,7 +216,7 @@ fn invalid_params(reason: InvalidParamsReason) -> ErrorObject {
 }
 
 /// Whether anyone still wants a method's answer (SV5, CC5, UP6).
-pub(super) struct GivenUp {
+pub struct GivenUp {
     asked: AtomicBool,
     outbox: Arc<Outbox>,
     /// Set for a method that the daemon's stop ends.
@@ -173,23 +241,48 @@ impl fmt::Debug for GivenUp {
 }
 
 /// One running method: memory, its deadline, and whether its answer is still wanted.
-pub(super) struct Call {
+pub struct Call {
     pub(super) memory: Memory,
-    pub(super) shared: Arc<Shared>,
-    pub(super) deadline: Instant,
-    pub(super) given_up: Arc<GivenUp>,
+    pub shared: Arc<Shared>,
+    pub deadline: Instant,
+    pub given_up: Arc<GivenUp>,
     hold: RefCell<Option<Hold>>,
+    /// Whether it is the worker's own, which does its first look itself (V2.5 D10a CD4).
+    is_own: bool,
 }
 
 impl Call {
+    /// Runs `work` for svapna itself, with no app that waits for an answer; none once the daemon is stopping (V2.5 D10a CD2).
+    pub fn own<T>(
+        shared: &Arc<Shared>,
+        limit: Duration,
+        work: impl FnOnce(&Self) -> T,
+    ) -> Option<T> {
+        let memory = shared.memory.memory().filter(|_| !is_stopping(shared))?;
+        let _working = shared.memory.upkeep.working();
+        let call = Self {
+            memory,
+            shared: Arc::clone(shared),
+            deadline: Instant::now() + limit,
+            given_up: Arc::new(GivenUp {
+                asked: AtomicBool::new(false),
+                outbox: Arc::new(Outbox::new()),
+                stops: Some(Arc::clone(shared)),
+            }),
+            hold: RefCell::new(None),
+            is_own: true,
+        };
+        Some(work(&call))
+    }
+
     /// Memory's reader for one read, which this refuses once the time is up or the connection is gone (SV4, SV5).
-    pub(super) fn reader(&self) -> Result<&MemoryReader, Refusal> {
+    pub fn reader(&self) -> Result<&MemoryReader, Refusal> {
         self.go_on()?;
         Ok(&self.memory.reader)
     }
 
     /// Refuses once nobody wants the answer (SV5, CC5).
-    pub(super) fn connected(&self) -> Result<(), Refusal> {
+    pub fn connected(&self) -> Result<(), Refusal> {
         if self.given_up.is_cancelled() {
             return Err(MemoryRefusal::Cancelled.into());
         }
@@ -197,7 +290,7 @@ impl Call {
     }
 
     /// Ends a read whose time is up or whose connection is gone (SV4, SV5).
-    pub(super) fn go_on(&self) -> Result<(), Refusal> {
+    pub fn go_on(&self) -> Result<(), Refusal> {
         self.connected()?;
         if Instant::now() >= self.deadline {
             return Err(MemoryRefusal::NotReady.into());
@@ -206,13 +299,13 @@ impl Call {
     }
 
     /// The commit reads use now (RD1).
-    pub(super) fn trusted(&self) -> Result<Option<CommitId>, Refusal> {
+    pub fn trusted(&self) -> Result<Option<CommitId>, Refusal> {
         let trusted = self.reader()?.trusted_commit(self.deadline);
         trusted.map_err(|error| self.refused(error))
     }
 
     /// Refuses a change while the start steps run (WR3, OP14).
-    pub(super) fn started(&self) -> Result<(), Refusal> {
+    pub fn started(&self) -> Result<(), Refusal> {
         if self.shared.memory.has_started() {
             Ok(())
         } else {
@@ -220,9 +313,26 @@ impl Call {
         }
     }
 
+    /// Refuses a change that memory can't take now (WR3).
+    pub fn changeable(&self) -> Result<(), Refusal> {
+        self.started()?;
+        match self.memory.repo.status().state {
+            StateName::Ok => Ok(()),
+            StateName::Held => Err(self.refused_with_status(MemoryRefusal::Held)),
+            StateName::Unavailable => Err(self.refused_with_status(MemoryRefusal::Unavailable)),
+        }
+    }
+
+    /// Memory's reader for a caller that looks at the deadline itself.
+    pub fn lent_reader(&self) -> &MemoryReader {
+        &self.memory.reader
+    }
+
     /// Runs a call that changes memory, unless it was given up; from here on it runs to its end, and no connection hears of it before the answer is queued (SV2, SV5).
     pub(super) fn change<T>(&self, run: impl FnOnce(&MemoryRepo) -> T) -> Result<T, Refusal> {
-        self.shared.dreams.wait_answered();
+        if !self.is_own {
+            self.shared.dreams.wait_answered();
+        }
         let hold = self.memory.publisher.hold(self.status());
         self.hold.replace(Some(hold));
         self.connected()?;
@@ -242,7 +352,7 @@ impl Call {
         }
     }
 
-    pub(super) fn status(&self) -> MemoryStatus {
+    pub fn status(&self) -> MemoryStatus {
         wire_status(&self.memory.repo.status(), &self.shared.store)
     }
 
@@ -252,7 +362,7 @@ impl Call {
     }
 
     /// What a failure of memory is to the app (ER2, ER3).
-    pub(super) fn refused(&self, error: MemoryError) -> Refusal {
+    pub fn refused(&self, error: MemoryError) -> Refusal {
         match error {
             MemoryError::Unavailable { .. } => self.refused_with_status(MemoryRefusal::Unavailable),
             MemoryError::Held { .. } => self.refused_with_status(MemoryRefusal::Held),
@@ -261,9 +371,7 @@ impl Call {
             MemoryError::StaleAcknowledge { .. } => {
                 self.refused_with_status(MemoryRefusal::StaleChange)
             }
-            MemoryError::StaleBase { live } => Refusal::with(MemoryRefusal::StaleBase, |data| {
-                data.commit = Some(live.to_string());
-            }),
+            MemoryError::StaleBase { live } => Refusal::stale(live),
             MemoryError::NotNow { .. } => self
                 .connected()
                 .err()
@@ -301,19 +409,22 @@ pub(super) fn is_stopping(shared: &Shared) -> bool {
     *shared.shutdown.borrow() || shared.chats.is_shutting_down()
 }
 
-type Run = fn(&mut Call, Option<Value>) -> Result<Value, Refusal>;
+pub type Run = fn(&mut Call, Option<Value>) -> Result<Value, Refusal>;
 
 /// What else a method needs or holds up.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub enum Kind {
     Read,
     /// It has a `checkId`, by which it can be given up (CC5).
     Check,
     Change,
 }
 
-/// Each memory method: its name, how long it may take, and what it does.
-const METHODS: [(&str, Kind, Duration, Run); 27] = [
+/// A method: its name, what it needs, how long it may take, and what it does.
+pub type Method = (&'static str, Kind, Duration, Run);
+
+/// Each memory method.
+const METHODS: [Method; 27] = [
     (
         method::MEMORY_GET_STATUS,
         Kind::Read,
@@ -414,7 +525,7 @@ const METHODS: [(&str, Kind, Duration, Run); 27] = [
         method::MEMORY_DELETE,
         Kind::Change,
         CHANGE_LIMIT,
-        |call, params| answer(params, |params| writes::delete(call, params)),
+        |call, params| answer(params, |params| writes::delete(call, &params)),
     ),
     (
         method::MEMORY_RESTORE_PREVIEW,
@@ -505,7 +616,7 @@ fn cancel_check(
 }
 
 /// Runs a method on its params, which must be an object of the method's form (WT7).
-fn answer<P: DeserializeOwned, R: Serialize>(
+pub fn answer<P: DeserializeOwned, R: Serialize>(
     params: Option<Value>,
     run: impl FnOnce(P) -> Result<R, Refusal>,
 ) -> Result<Value, Refusal> {
@@ -533,7 +644,7 @@ fn get_status(
     Ok(wire_status(&status, &call.shared.store))
 }
 
-/// Starts `name` when it is a memory method, and says whether it is one; the answer is queued on `outbox` (SV2). `memory.cancelCheck` runs here, on the connection's own loop (CC5).
+/// Starts `name` when it is a method of memory or of dreams, and says whether it is one; the answer is queued on `outbox` (SV2). `memory.cancelCheck` runs here, on the connection's own loop (CC5).
 pub fn start(
     shared: &Arc<Shared>,
     calls: &MemoryCalls,
@@ -542,7 +653,8 @@ pub fn start(
     name: &str,
     params: Option<&Value>,
 ) -> bool {
-    let found = METHODS.iter().find(|(known, ..)| *known == name);
+    let mut all = METHODS.iter().chain(&crate::dreams::METHODS);
+    let found = all.find(|(known, ..)| *known == name);
     let name = match found {
         Some((name, ..)) => *name,
         None if name == method::MEMORY_CANCEL_CHECK => method::MEMORY_CANCEL_CHECK,
@@ -602,6 +714,7 @@ pub fn start(
         deadline: began + limit,
         given_up,
         hold: RefCell::new(None),
+        is_own: false,
     };
     thread::spawn(move || {
         let ran = catch_unwind(AssertUnwindSafe(|| {

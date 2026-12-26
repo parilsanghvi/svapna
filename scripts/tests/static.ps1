@@ -3941,6 +3941,7 @@ $specDailyTests = [ordered]@{
     'svapna-daemon/perf_log'     = @('a_workspace::perf01_prepare_line', 'a_workspace::perf02_close_lines', 'a_workspace::perf03_git_calls_edges', 'b_probe::perf04_probe_line', 'c_model::perf06_fields_and_times', 'c_model::perf07_retries_and_edges', 'c_model::perf08_one_line_per_call', 'd_session::perf09_session_lines')
     'svapna-daemon/perf_z5_seams' = @('perf50_list_does_not_read_the_transcript')
     'svapna-dream/d1'            = @('heavy::t51_many_random_nights', 'heavy::t70_size', 'heavy::t72_c_a_state_over_the_snapshots_cap')
+    'svapna-dream/d10a'          = @('random::t03_no_sentence_of_a_model_in_any_note', 'random::t48_random_days')
     'svapna-dream/d2'            = @('limits::heavy_t48_too_much_text', 'random::heavy_t60_random_histories')
     'svapna-dream/d7'            = @('random::t26_t27_many_random_histories')
     'svapna-dream/d8'            = @('eight::t25_eight_weeks_of_real_nights', 'random::t20_many_ledgers', 'whole::t23_the_program')
@@ -3950,7 +3951,7 @@ $specDailyTests = [ordered]@{
     'svapna-winsys/perf_spawn'   = @('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline')
 }
 
-Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 58 tests in 14 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
+Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 60 tests in 15 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $got = @($liveDailyTests.Keys | Sort-Object)
     $want = @($specDailyTests.Keys | Sort-Object)
@@ -3981,7 +3982,7 @@ Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 58 test
             if ($parts.Count -gt 2 -and $text -notmatch "(?m)^\s*mod\s+$([regex]::Escape($parts[1]))\b") { "${pair} $($row.Name): $($row.File) has no mod $($parts[1])" }
         }
     }
-    if ($total -ne 58) { "the daily list holds $total tests, expected 58" }
+    if ($total -ne 60) { "the daily list holds $total tests, expected 60" }
     foreach ($keep in @(@('svapna-daemon/perf_log', 'perf05_no_path_or_text'), @('svapna-winsys/perf_spawn', 'perf13_callers_use_the_helper'))) {
         if ($liveDailyTests.ContainsKey($keep[0]) -and @($liveDailyTests[$keep[0]] | Where-Object { $_.Name -match [regex]::Escape($keep[1]) }).Count) { "$($keep[0]) lists $($keep[1]), which stays on pull requests" }
     }
@@ -4424,7 +4425,13 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
     $allowed = @([regex]::Matches([regex]::Match($types, '(?s)ALLOWED_METHODS = \[(.*?)\]').Groups[1].Value, '"([a-zA-Z.]+)"') | ForEach-Object { $_.Groups[1].Value } | Sort-Object)
     if (($allowed -join ',') -ne ($want -join ',')) { "types.ts ALLOWED_METHODS is '$($allowed -join ', ')', not '$($want -join ', ')'" }
     # O9 L3: a daemon PR's methods are on the Rust list first; each moves up to $l1 when the app first sends it.
-    $wantRust = @($want + @('dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences') | Sort-Object)
+    $rustFirst = @(
+        'dream.now', 'dream.status', 'pending.add', 'pending.drop', 'pending.list', 'project.preferences', 'project.setPreferences'
+        'dream.notes', 'dream.noteSeen', 'dream.runs', 'dream.run', 'dream.marks', 'dream.memory', 'dream.items', 'dream.report'
+        'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
+        'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
+    )
+    $wantRust = @($want + $rustFirst | Sort-Object)
     $rust = Read-Text 'app/src-tauri/src/relay.rs'
     $rustList = [regex]::Match($rust, '(?s)pub const ALLOWED_METHODS: \[&str; (\d+)\] = \[(.*?)\];')
     if (-not $rustList.Success) { 'relay.rs has no ALLOWED_METHODS list' }

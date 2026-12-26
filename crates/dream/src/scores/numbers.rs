@@ -17,13 +17,13 @@ pub(super) const BLAMED: i64 = -10_000;
 /// What a task costs in all when the user's words in it contradict the memory.
 pub(super) const CONTRADICTED: i64 = -25_000;
 /// Under it a memory leaves the root and is about to be deleted.
-pub(super) const LINE: u32 = 20_000;
+pub(crate) const LINE: u32 = 20_000;
 /// The least a memory has once something saved it.
 pub(super) const RESCUED: u32 = 35_000;
 /// The active days before a deletion.
-pub(super) const LAST_DAYS: usize = 30;
+pub(crate) const LAST_DAYS: usize = 30;
 /// The looks in a row that have to find none of a memory's code.
-pub(super) const LOOKS: usize = 2;
+pub(crate) const LOOKS: usize = 2;
 /// The occasions that make a memory's confidence high.
 pub(super) const SURE_SOURCES: usize = 3;
 /// How many active days old the newest of them may be.

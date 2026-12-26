@@ -5,7 +5,7 @@ use svapna_store::layout::{log_path, messages_path, meta_path, tasks_path, works
 use svapna_store::{Appended, ChatId, StoreError};
 
 use super::jsonl::{new_chat, records};
-use super::support::{Home, append_raw, hold, json_lines, obj, read_str, write};
+use super::support::{Home, append_raw, hold, json_lines, names, obj, read_str, write};
 
 fn lines_of(home: &Home, id: &ChatId) -> Vec<String> {
     let text = read_str(&messages_path(home.root(), id));
@@ -203,6 +203,6 @@ fn u70_the_copys_record_goes_last() {
         }
         h.join().expect("the lock");
         home.store.delete_chat(&id).expect("again");
-        assert!(!dir.exists(), "{held}");
+        assert_eq!(names(&dir), ["deleted.json"], "{held}");
     }
 }

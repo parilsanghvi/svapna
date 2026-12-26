@@ -1,0 +1,64 @@
+//! What a deleted chat takes out of memory (V2.5 D10a CD2).
+
+use std::collections::BTreeSet;
+use std::time::SystemTime;
+
+use svapna_memory::{
+    Change, DeleteReason, MemoryError, NodeId, Scope, Timestamp, Tombstone, TreeView,
+};
+
+use super::draft::Draft;
+use super::place::Placer;
+use crate::debate::LOGIC;
+use crate::purge::Behind;
+
+/// Takes out what `behind` names; every memory that stays keeps or gets a place, for which `spare` are the ids of new indexes.
+/// # Errors
+/// Any [`MemoryError`] of the tree, or of a file that would be over its cap.
+pub fn without(
+    tree: &dyn TreeView,
+    behind: &Behind,
+    spare: Vec<NodeId>,
+    at: SystemTime,
+) -> Result<Vec<Change>, MemoryError> {
+    let base = Draft::read(tree)?;
+    let at = Timestamp::at(at);
+    let mut draft = base.clone();
+    let mut placer = Placer {
+        ids: spare,
+        dream_logic: LOGIC,
+        at: &at,
+    };
+    let ticked = behind
+        .listed
+        .iter()
+        .map(|one| (&one.scope, &one.id, DeleteReason::UserDeleted));
+    let dropped = behind
+        .dropped
+        .iter()
+        .map(|(scope, id)| (scope, id, DeleteReason::Dropped));
+    let mut scopes = BTreeSet::<&Scope>::new();
+    for (scope, id, reason) in ticked.chain(dropped) {
+        let node = if let Some(node) = draft.live(scope, id).cloned() {
+            // A child that finds no place now gets one below.
+            let _ = placer.leave(&mut draft, scope, id);
+            scopes.insert(scope);
+            node
+        } else if let Some(node) = draft.take_bench(scope, id) {
+            node
+        } else {
+            continue;
+        };
+        draft.bury(scope, Tombstone::because(&node, at.clone(), vec![reason]));
+    }
+    for scope in scopes {
+        placer.place_lost(&mut draft, scope, true);
+    }
+    for (scope, id, gone) in &behind.thinned {
+        if let Some(mut node) = draft.benched(scope, id).cloned() {
+            node.evidence.retain(|item| !gone.contains(&item.hash));
+            draft.put_bench(scope, node);
+        }
+    }
+    draft.finish(&base, &at)
+}

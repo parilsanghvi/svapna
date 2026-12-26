@@ -1,30 +1,33 @@
 //! Dreams in the daemon: the facts as they happen, the one worker that acts on them, `dream.now` and `dream.status` (V2.5 D6).
 
+mod methods;
 mod pc;
+mod purge;
+mod settings;
 mod steps;
 mod worker;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
+use svapna_dream::note::{NotDoneWhy, shown_from};
 use svapna_dream::{
-    DreamFacts, DreamState, DreamStep, Due, Failures, MemoryIs, Models, NowAnswer, RunSummary,
-    Standing, Status, Steps, Trigger, WaitingFor, answer_now, due, night_of, stay_awake,
+    By, Change, DreamFacts, DreamState, DreamStep, Due, Event, Failures, MemoryIs, Models,
+    NowAnswer, RunEnd, RunSummary, Standing, Status, Steps, Trigger, WaitingFor, answer_now, due,
+    night_of, stay_awake,
 };
 use svapna_judge::DEFAULT_JUDGE_STRONG;
 use svapna_memory::{Date, StateName};
 use svapna_protocol::{
-    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
-    DreamWhy, WindowOpenParams, WindowOpenResult, method,
+    DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult,
+    DreamStatus, DreamStatusParams, DreamWhy, WindowOpenParams, WindowOpenResult, method,
 };
 use svapna_provider::Clock;
-use svapna_store::{
-    Config, ConfigValue, DreamSettings, Provider, SetConfigError, Store, parse_rfc3339, rfc3339_utc,
-};
+use svapna_store::{Config, DreamSettings, Provider, Store, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
@@ -32,7 +35,10 @@ use tokio::time::Instant;
 use crate::chats::{ChatError, ChatHub, blocking, notification_line, params_as};
 use crate::conn::Shared;
 
+pub use methods::METHODS;
 pub use pc::{AtLogin, Held, Pc, ThisPc, at_login, is_installed};
+pub use purge::ticked;
+pub use settings::DreamChoice;
 pub use worker::start;
 
 /// Whether dreams may run at all; the PR that switches them on makes it true (T1).
@@ -50,6 +56,15 @@ const A_SLEEP: Duration = Duration::from_secs(1);
 /// How long after Windows said that the PC falls asleep it isn't asked to stay awake.
 const FALLING_ASLEEP: Duration = Duration::from_mins(1);
 
+/// How long a cleaning that couldn't be finished waits for its next try (D10a CD4).
+const CLEAN_AGAIN: Duration = Duration::from_mins(10);
+
+/// A note's time is looked for only in runs that ended this recently: it is at most a day after the commit (D10a NO7).
+const NOTES_SINCE: Duration = Duration::from_hours(26);
+
+/// Names the provider of a model.
+pub type ProviderOf = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// Makes the steps of one run.
 pub type StepsMaker = Arc<dyn Fn() -> Box<dyn Steps> + Send + Sync>;
 
@@ -66,17 +81,8 @@ pub struct DreamSeams {
     pub steps: Option<StepsMaker>,
     /// What ends the process when a dream doesn't end in time.
     pub exit: Option<Arc<dyn Fn() + Send + Sync>>,
-}
-
-/// What the user can change about dreams (O5).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DreamChoice {
-    /// They may work, and send chats to these providers.
-    Yes(Vec<String>),
-    /// They may not.
-    No,
-    /// Whether svapna may keep the PC awake for them.
-    KeepAwake(bool),
+    /// The provider of a model, in place of the only one there is.
+    pub provider_of: Option<ProviderOf>,
 }
 
 /// What the worker does.
@@ -91,8 +97,13 @@ enum Doing {
 }
 
 /// The facts, written where they happen (S3 to S8).
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own, and any of them may go with any other"
+)]
 struct Known {
     settings: DreamSettings,
+    models: Models,
     windows: HashSet<u64>,
     no_task: Option<Duration>,
     mains: Option<Duration>,
@@ -104,12 +115,30 @@ struct Known {
     usable: bool,
     memory: MemoryIs,
     memory_moved: bool,
+    /// Whether something still has to go with a deleted chat, so that no dream may work (D10a CD4).
+    purge: bool,
+    /// Whether the worker shall try that now.
+    clean: bool,
+    /// When it tries again by itself.
+    clean_at: Option<Duration>,
+    /// Since when memory can't be used.
+    held_since: Option<SystemTime>,
+    /// Why a dream that wanted to work couldn't, for the next note (S4).
+    held_back: BTreeSet<NotDoneWhy>,
     ended: Vec<SystemTime>,
     failures: Failures,
     next_try: Option<(Failures, String)>,
     wish: bool,
+    /// The night the user stopped last (D10a SM1).
+    stopped: Option<Date>,
+    /// Whether the open run was stopped.
+    finish: bool,
     doing: Doing,
     counted: Option<(Date, u64)>,
+    /// How many runs were applied at the last look.
+    applied: Option<usize>,
+    /// When notes that may not be shown yet may be (D10a NO7).
+    notes: BTreeSet<SystemTime>,
     awake: Option<Held>,
     /// What the windows know; a new one starts from idle.
     told: DreamStatus,
@@ -122,8 +151,7 @@ struct Board {
     chats: Arc<ChatHub>,
     pc: Arc<dyn Pc>,
     switched_on: bool,
-    cap: u64,
-    models: Models,
+    provider_of: ProviderOf,
     standing: Arc<Standing>,
     known: Mutex<Known>,
     /// Whether the worker has ended; changed only while `known` is locked.
@@ -138,10 +166,6 @@ struct Board {
 pub struct Dreams {
     board: Arc<Board>,
     /// Held while a choice is stored, so that two windows' choices don't mix.
-    #[cfg_attr(
-        not(feature = "test-support"),
-        expect(dead_code, reason = "the settings page calls it (D10a)")
-    )]
     choosing: Mutex<()>,
     stopping: OnceLock<Instant>,
     ended: Mutex<Option<oneshot::Receiver<()>>>,
@@ -160,9 +184,9 @@ impl Dreams {
         let pc = seams.pc.clone().unwrap_or_else(|| Arc::new(ThisPc));
         let tick = clock.now();
         let settings = config.dreams();
-        let cap = settings.nightly_tokens;
         let known = Known {
             settings: settings.clone(),
+            models: models(config),
             windows: HashSet::new(),
             no_task: Some(tick),
             mains: pc.on_mains().then_some(tick),
@@ -172,23 +196,32 @@ impl Dreams {
             usable: false,
             memory: MemoryIs::Unavailable,
             memory_moved: true,
+            purge: true,
+            clean: true,
+            clean_at: None,
+            held_since: None,
+            held_back: BTreeSet::new(),
             ended: Vec::new(),
             failures: Failures::default(),
             next_try: None,
             wish: false,
+            stopped: None,
+            finish: false,
             doing: Doing::Nothing,
             counted: None,
+            applied: None,
+            notes: BTreeSet::new(),
             awake: None,
-            told: idle(cap),
+            told: idle(settings.nightly_tokens),
         };
+        let only: ProviderOf = Arc::new(|_| Provider::Gemini.as_str().to_owned());
         let board = Arc::new(Board {
             clock,
             store: Arc::clone(store),
             chats: Arc::clone(chats),
             pc,
             switched_on: seams.switched_on.unwrap_or(SWITCHED_ON),
-            cap,
-            models: models(config),
+            provider_of: seams.provider_of.clone().unwrap_or(only),
             standing: Arc::default(),
             known: Mutex::new(known),
             is_over: AtomicBool::new(false),
@@ -223,58 +256,61 @@ impl Dreams {
         self.board.known().settings.enabled == Some(true)
     }
 
+    /// Ends the model steps of tonight's dream, also of one that only waits; does nothing when there is none (D10a SM1). Blocking.
+    fn stop_tonight(&self, state: &DreamState) {
+        let one = locked(&self.choosing);
+        let board = &self.board;
+        let night = night_of(board.wall(), board.wall().now());
+        let Some(night) = night.filter(|_| board.can_stop(state)) else {
+            return;
+        };
+        let open = state.open_run().ok().flatten();
+        let stopped = state.change(By::User, |now| {
+            let run = match now.ledger.stopped.get(&night).and_then(|all| all.last()) {
+                None => None,
+                Some(last) => match &open {
+                    Some((run, began)) if !is_before(began, last) => Some(run.clone()),
+                    _ => return Vec::new(),
+                },
+            };
+            let night = night.clone();
+            let event = Event::Stopped { night, run };
+            let key = event.own_key();
+            key.map(|key| Change::Event { key, event })
+                .into_iter()
+                .collect()
+        });
+        if let Err(error) = stopped {
+            tracing::warn!(%error, "tonight's dream couldn't be stopped");
+            return;
+        }
+        board.write(|known, _| {
+            known.stopped = Some(night);
+            // One that works may not have its folder yet.
+            known.finish = open.is_some() || matches!(known.doing, Doing::Working(_));
+            known.wish = false;
+        });
+        drop(one);
+        board.tell_changed();
+    }
+
+    /// Lets the worker look at dream state again.
+    fn look_again(&self) {
+        self.board.known().memory_moved = true;
+        self.board.changed.notify_one();
+    }
+
+    /// A chat was deleted, and the worker takes out what goes with it.
+    pub fn chat_deleted(&self) {
+        self.board.write(|known, _| {
+            known.purge = true;
+            known.clean = true;
+        });
+    }
+
     /// Asks for the flex tier again, which a new key may have (C5).
     pub fn new_key(&self) {
         self.board.standing.forget_tiers();
-    }
-
-    /// Makes the user's choice hold at once: a no and the wish to sleep even when they can't be stored, anything else only once it is (O5). Blocking.
-    /// # Errors
-    /// Fails if `config.toml` can't be written.
-    #[cfg_attr(
-        not(feature = "test-support"),
-        expect(dead_code, reason = "the settings page calls it (D10a)")
-    )]
-    pub fn choose(&self, choice: &DreamChoice) -> Result<(), SetConfigError> {
-        let board = &self.board;
-        let set = |key: &str, value| board.store.set_config_value(key, &value);
-        match choice {
-            DreamChoice::Yes(providers) => {
-                let _one = locked(&self.choosing);
-                let now = board.store.clock().now();
-                set("dreams.agreed", ConfigValue::Strings(providers.clone()))?;
-                set("dreams.agreed_at", ConfigValue::String(rfc3339_utc(now)))?;
-                set("dreams.enabled", ConfigValue::Bool(true))?;
-                board.write(|known, _| {
-                    known.settings.enabled = Some(true);
-                    known.settings.agreed.clone_from(providers);
-                    known.settings.agreed_at = Some(now);
-                });
-                board.at_login();
-            }
-            DreamChoice::No => {
-                let off = || {
-                    board.write(|known, _| {
-                        known.settings.enabled = Some(false);
-                        known.wish = false;
-                    });
-                };
-                off();
-                let _one = locked(&self.choosing);
-                off();
-                board.at_login();
-                return set("dreams.enabled", ConfigValue::Bool(false));
-            }
-            DreamChoice::KeepAwake(on) => {
-                if !on {
-                    board.write(|known, _| known.settings.keep_awake = false);
-                }
-                let _one = locked(&self.choosing);
-                set("dreams.keep_awake", ConfigValue::Bool(*on))?;
-                board.write(|known, _| known.settings.keep_awake = *on);
-            }
-        }
-        Ok(())
     }
 
     /// Waits until dream state was looked at once after the start, so that no change of memory overtakes its repair (ST1). Blocking.
@@ -389,9 +425,32 @@ impl Board {
 
     fn memory_moved(&self, state: StateName) {
         self.write(|known, _| {
+            let was = known.memory;
             known.memory = memory_is(state);
             known.memory_moved = true;
+            if known.memory != MemoryIs::Ok {
+                known.held_since.get_or_insert_with(|| self.wall().now());
+            } else if let Some(since) = known.held_since.take()
+                && self.was_wanted(known, since)
+            {
+                known.held_back.extend(not_usable(was));
+            }
         });
+    }
+
+    /// Whether a run would have worked while memory couldn't be used, from `since` until now (S4).
+    fn was_wanted(&self, known: &Known, since: SystemTime) -> bool {
+        let facts = self.facts(known);
+        if facts.on != Some(true) {
+            return false;
+        }
+        if matches!(due(self.wall(), &facts), Due::Start(_)) {
+            return true;
+        }
+        let morning = shown_from(self.wall(), since);
+        let night = night_of(self.wall(), since);
+        let had = |at: &SystemTime| night_of(self.wall(), *at) == night;
+        morning <= facts.now && !facts.ended.iter().any(had)
     }
 
     /// Reads what has no notice of its own, and drops the power request or, for the worker, takes it (P4).
@@ -411,7 +470,7 @@ impl Board {
         let falls_asleep = known
             .falls_asleep
             .is_some_and(|at| tick.saturating_sub(at) < FALLING_ASLEEP);
-        let facts = self.facts(known, &self.models.dream);
+        let facts = self.facts(known);
         let working = matches!(known.doing, Doing::Working(_));
         if !known.usable || !stay_awake(self.wall(), &facts, working) {
             known.awake = None;
@@ -420,8 +479,35 @@ impl Board {
         }
     }
 
-    /// The facts for a request to `model`; every model svapna knows is one provider's (D10a CO5).
-    fn facts(&self, known: &Known, _model: &str) -> DreamFacts {
+    /// Whether the user's yes names the providers of the models in use and of `model` (D10a CO5).
+    fn is_agreed<'a>(&self, known: &'a Known, model: Option<&'a str>) -> bool {
+        let models = [known.models.dream.as_str(), known.models.skeptic.as_str()];
+        let mut models = models.into_iter().chain(model);
+        models.all(|model| known.settings.agreed.contains(&(self.provider_of)(model)))
+    }
+
+    /// The model that reads and writes, as it is set now.
+    fn dream_model(&self) -> String {
+        self.known().models.dream.clone()
+    }
+
+    /// Whether there is anything of tonight that a stop would end; a night being written isn't.
+    fn can_stop(&self, state: &DreamState) -> bool {
+        let known = self.known();
+        let facts = self.facts(&known);
+        let is_stopped = known.finish && !known.wish;
+        let writes = known.doing == Doing::Working(Some(DreamStep::Build));
+        if facts.on != Some(true) || is_stopped || writes {
+            return false;
+        }
+        let is_due = matches!(due(self.wall(), &facts), Due::Start(_) | Due::Wait { .. });
+        let works = known.doing != Doing::Nothing;
+        drop(known);
+        works || is_due || is_run_open(state)
+    }
+
+    /// The facts as they are now.
+    fn facts(&self, known: &Known) -> DreamFacts {
         let tick = self.clock.now();
         let since_input = self.pc.since_input().unwrap_or_default();
         let settings = &known.settings;
@@ -439,13 +525,13 @@ impl Board {
             no_task: known.no_task,
             mains: known.mains,
             memory: known.memory,
-            provider_agreed: settings
-                .agreed
-                .iter()
-                .any(|name| name == Provider::Gemini.as_str()),
-            purge: false,
+            provider_agreed: self.is_agreed(known, None),
+            purge: known.purge,
             window: !known.windows.is_empty(),
-            note_waits: false,
+            note_waits: !known.notes.is_empty(),
+            stopped: known.stopped.is_some()
+                && known.stopped == night_of(self.wall(), self.wall().now()),
+            finish: known.finish,
         }
     }
 
@@ -454,7 +540,23 @@ impl Board {
         let mut known = self.known();
         self.look(&mut known, true);
         self.tell(&mut known);
-        self.facts(&known, &self.models.dream)
+        let now = self.wall().now();
+        let waiting = known.notes.len();
+        known.notes.retain(|from| *from > now);
+        let may_be_shown = known.notes.len() < waiting;
+        let facts = self.facts(&known);
+        drop(known);
+        if may_be_shown {
+            self.tell_changed();
+        }
+        facts
+    }
+
+    /// `dream.changed` to every window (D10a SM2).
+    fn tell_changed(&self) {
+        let name = method::DREAM_CHANGED;
+        let line = notification_line(name, serde_json::to_value(DreamChangedParams {}).ok());
+        self.chats.broadcast(name, name, &line);
     }
 
     fn tell(&self, known: &mut Known) {
@@ -478,9 +580,9 @@ impl Board {
 
     /// The status now; none in the moment before a run that may start does.
     fn status_of(&self, known: &mut Known) -> Option<DreamStatus> {
-        let facts = self.facts(known, &self.models.dream);
+        let facts = self.facts(known);
         let tonight = night_of(self.wall(), facts.now);
-        let mut status = idle(self.cap);
+        let mut status = idle(known.settings.nightly_tokens);
         status.tokens = tonight.map_or(0, |night| self.tokens(known, &night));
         if let Doing::Working(step) = known.doing {
             status.state = DreamActivity::Running;
@@ -530,16 +632,19 @@ impl Board {
         };
         let mut known = self.known();
         known.usable = usable;
-        let facts = self.facts(&known, &self.models.dream);
+        let facts = self.facts(&known);
         // The worker may not have woken yet for a wish that nothing holds back.
         let begins = known.wish && matches!(due(self.wall(), &facts), Due::Start(_));
         let working = begins || matches!(known.doing, Doing::Working(_));
         let answer = answer_now(&facts, working, used, usable && !self.is_over.load(Relaxed));
         if matches!(answer, NowAnswer::Started | NowAnswer::AlreadyRunning) {
             known.wish = true;
-            drop(known);
-            self.changed.notify_one();
         }
+        if known.purge {
+            known.clean = true;
+        }
+        drop(known);
+        self.changed.notify_one();
         answer
     }
 
@@ -547,27 +652,59 @@ impl Board {
         let Some(night) = night_of(self.wall(), self.wall().now()) else {
             return false;
         };
+        let cap = self.known().settings.nightly_tokens;
         let full = state
-            .budget(&night, self.cap)
-            .is_ok_and(|budget| budget.ended() || budget.spent() >= self.cap);
+            .budget(&night, cap)
+            .is_ok_and(|budget| budget.ended() || budget.spent() >= cap);
         full || self.standing.unwritten(&night)
     }
 
     /// Notes whether dream state can be used, what the night has cost by what is stored, and when each automatic run ended (S1, N5).
     fn count(&self, state: &DreamState) {
         let night = night_of(self.wall(), self.wall().now());
+        let cap = self.known().settings.nightly_tokens;
         let counted = night.and_then(|night| {
-            let spent = state.budget(&night, self.cap).ok()?.spent();
+            let spent = state.budget(&night, cap).ok()?.spent();
             Some((night, spent))
         });
         let runs = state.runs();
         let usable = is_usable(state);
+        let notes = self.notes_to_come(state);
+        let (stopped, finish) = last_stop(state);
         let mut known = self.known();
         known.usable = usable;
         known.counted = counted;
+        known.notes.extend(notes);
+        known.stopped = stopped.or(known.stopped.take());
+        known.finish = finish.unwrap_or(known.finish);
+        let mut is_more = false;
         if let Ok(runs) = runs {
             known.ended = runs.iter().filter_map(ended_by_itself).collect();
+            let applied = runs.iter().filter(|run| run.end == RunEnd::Applied);
+            let applied = applied.count();
+            is_more = known.applied.is_some_and(|before| applied > before);
+            known.applied = Some(applied);
         }
+        drop(known);
+        if is_more {
+            self.tell_changed();
+        }
+    }
+
+    /// When the notes may be shown whose time is still to come (D10a NO7).
+    fn notes_to_come(&self, state: &DreamState) -> Vec<SystemTime> {
+        let now = self.wall().now();
+        let (Ok(runs), Ok(read)) = (state.runs(), state.read()) else {
+            return Vec::new();
+        };
+        let is_recent = |run: &&RunSummary| {
+            let ended = parse_rfc3339(&run.ended_at);
+            ended.is_none_or(|at| now.duration_since(at).is_ok_and(|age| age < NOTES_SINCE))
+        };
+        let recent = runs.iter().rev().take_while(is_recent);
+        let noted = recent.filter(|run| state.note(&run.run).is_ok_and(|note| note.is_some()));
+        let from = noted.filter_map(|run| read.ledger.shown_from(self.wall(), run));
+        from.filter(|from| *from > now).collect()
     }
 
     fn at_login(&self) {
@@ -591,6 +728,10 @@ impl Board {
     fn is_stopping(&self) -> bool {
         *self.stop.borrow()
     }
+}
+
+fn is_run_open(state: &DreamState) -> bool {
+    state.open_run().is_ok_and(|open| open.is_some())
 }
 
 /// Whether dream state can be read; one that couldn't is looked at again.
@@ -634,6 +775,34 @@ fn memory_is(state: StateName) -> MemoryIs {
         StateName::Held => MemoryIs::Held,
         StateName::Unavailable => MemoryIs::Unavailable,
     }
+}
+
+/// Why nothing could be done about memory.
+const fn not_usable(memory: MemoryIs) -> Option<NotDoneWhy> {
+    match memory {
+        MemoryIs::Ok => None,
+        MemoryIs::Held => Some(NotDoneWhy::MemoryHeld),
+        MemoryIs::Unavailable => Some(NotDoneWhy::MemoryUnavailable),
+    }
+}
+
+/// Whether a run that began then was there at the stop.
+fn is_before(began: &str, stopped: &str) -> bool {
+    let times = parse_rfc3339(began).zip(parse_rfc3339(stopped));
+    times.is_some_and(|(began, stopped)| began <= stopped)
+}
+
+/// The night the user stopped last, and whether the open run was there then; neither when that can't be told now.
+fn last_stop(state: &DreamState) -> (Option<Date>, Option<bool>) {
+    let (Ok(read), Ok(open)) = (state.read(), state.open_run()) else {
+        return (None, None);
+    };
+    let last = read.ledger.stopped.last_key_value();
+    let at = last.and_then(|(_, all)| all.last());
+    let was_there = open
+        .zip(at)
+        .is_some_and(|((_, began), at)| is_before(&began, at));
+    (last.map(|(night, _)| night.clone()), Some(was_there))
 }
 
 fn refusal(answer: NowAnswer) -> Option<DreamNowRefusal> {

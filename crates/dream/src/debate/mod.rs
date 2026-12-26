@@ -8,12 +8,14 @@ mod text;
 mod verdict;
 
 pub use crate::numbers::MOST;
+pub(crate) use answer::LEFT_OUT;
 pub use answer::{
     Advocated, Doubted, Judged, Quotation, Reach, ReasonCode, Speaker, Verdict, Written,
 };
 pub use case::{Case, Cited, Facing, Given, Rejected};
 pub(crate) use case::{block, put_source, put_texts, stands_in};
 pub use night::{Debated, Debating, Turn, reserves};
+pub(crate) use night::{Line, read_line};
 pub use prompt::{LOGIC, form, instructions, request};
 pub use text::{
     Alone, holds_secret, is_about_one_project, is_typed, is_well_formed, lets_act_alone,

@@ -125,8 +125,11 @@ async fn t02_a_failed_repair_stops_dreams_and_nothing_else() {
                 put(&path, bytes);
             }
         }
+        // The chat deleted meanwhile is cleaned first, within ten minutes (V2.5 D10a CD4).
+        assert_eq!(dd.now().await, "purgeWaiting", "{what}");
+        dd.to("23 12:11").await;
         assert_eq!(dd.now().await, "started", "{what}: with no restart");
-        dd.to("23 12:15").await;
+        dd.to("23 12:26").await;
         assert_eq!(dd.script.built(), 1, "{what}: {:?}", dd.script.log());
         dd.stop().await;
     }

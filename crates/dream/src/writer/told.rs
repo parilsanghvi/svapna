@@ -63,6 +63,11 @@ impl WaitsFor {
         }
     }
 
+    /// Whether a stored word says that it waits for room, which only the user can make.
+    pub(super) fn is_room(word: &str) -> bool {
+        matches!(word, "rootFull" | "indexFull" | "scopeFull")
+    }
+
     /// Whether the user can do something about it.
     pub(super) fn is_told(&self) -> bool {
         !matches!(

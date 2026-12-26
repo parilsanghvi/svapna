@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use svapna_store::{ProjectId, RunId};
+use svapna_store::{ChatId, ProjectId, RunId};
 
 use crate::ids::{CommitId, NodeId};
 use crate::layout::Scope;
@@ -40,6 +40,8 @@ words! {
         Acknowledge = "acknowledge",
         /// What one dream run changed (V2.5 D1 MA1).
         Dream = "dream",
+        /// Undid what one dream run changed (V2.5 D10a UD4).
+        Undo = "undo",
     }
 }
 
@@ -52,6 +54,10 @@ pub struct Trailers {
     pub action: Action,
     /// The run whose commit this is; a `dream` has one and nothing else does.
     pub dream_run: Option<RunId>,
+    /// The run it undid; an `undo` has one and nothing else does (V2.5 D10a UD4).
+    pub undo_run: Option<RunId>,
+    /// The deleted chat whose memories this took away (V2.5 D10a CD2).
+    pub chat_deleted: Option<ChatId>,
     /// Each scope the change touches.
     pub scopes: Vec<Scope>,
     /// Each node put or removed.
@@ -71,6 +77,8 @@ impl Trailers {
             actor,
             action,
             dream_run: None,
+            undo_run: None,
+            chat_deleted: None,
             scopes: Vec::new(),
             nodes: Vec::new(),
             restored: Vec::new(),
@@ -87,6 +95,14 @@ impl Trailers {
         }
     }
 
+    /// The trailers of the user's undo of a run (V2.5 D10a UD4).
+    pub(crate) fn of_undo(run: &RunId) -> Self {
+        Self {
+            undo_run: Some(run.clone()),
+            ..Self::new(Actor::User, Action::Undo)
+        }
+    }
+
     /// The whole commit message (C1).
     #[must_use]
     pub fn message(&self) -> String {
@@ -100,6 +116,12 @@ impl Trailers {
         };
         if let Some(run) = &self.dream_run {
             line("Dream-Run", run);
+        }
+        if let Some(run) = &self.undo_run {
+            line("Undo-Run", run);
+        }
+        if let Some(chat) = &self.chat_deleted {
+            line("Chat-Deleted", chat);
         }
         for scope in &self.scopes {
             line("Project", &scope_word(scope));
@@ -130,11 +152,11 @@ impl Trailers {
         if lines.next()?.strip_prefix("Svapna-Action: ")? != action.as_str() {
             return None;
         }
-        let mut found = if action == Action::Dream {
-            let run = lines.next()?.strip_prefix("Svapna-Dream-Run: ")?;
-            Self::of_run(&RunId::parse(run).ok()?)
-        } else {
-            Self::new(actor, action)
+        let mut run = |key: &str| RunId::parse(lines.next()?.strip_prefix(key)?).ok();
+        let mut found = match action {
+            Action::Dream => Self::of_run(&run("Svapna-Dream-Run: ")?),
+            Action::Undo => Self::of_undo(&run("Svapna-Undo-Run: ")?),
+            _ => Self::new(actor, action),
         };
         if found.actor != actor {
             return None;
@@ -142,6 +164,9 @@ impl Trailers {
         for line in lines {
             let (key, value) = line.split_once(": ")?;
             match key {
+                "Svapna-Chat-Deleted" if found.may_clean() => {
+                    found.chat_deleted = Some(ChatId::parse(value).ok()?);
+                }
                 "Svapna-Project" => found.scopes.push(match value {
                     "user" => Scope::User,
                     id => Scope::Project(ProjectId::parse(id).ok()?),
@@ -158,6 +183,12 @@ impl Trailers {
             }
         }
         Some(found)
+    }
+
+    /// Whether a deleted chat can be what it was made for, and none is named yet.
+    fn may_clean(&self) -> bool {
+        let fits = matches!(self.action, Action::Delete | Action::Edit);
+        fits && self.actor == Actor::User && self.chat_deleted.is_none()
     }
 }
 

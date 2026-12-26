@@ -272,7 +272,15 @@ async fn t25_the_rest_of_the_file_stays() {
     });
     let lines: Vec<&str> = lines.collect();
     assert_eq!(lines, mine.lines().collect::<Vec<_>>(), "{left}");
-    dd.stop().await;
+    // Between its two choices svapna may have kept the PC awake for the run that is due (S3, O5).
+    let awake = dd.pc.log();
+    let last = awake.last();
+    assert!(
+        last.is_none_or(|last| last.ends_with("dropped")),
+        "{awake:?}"
+    );
+    dd.tf.check(CAP);
+    dd.drop_daemon().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

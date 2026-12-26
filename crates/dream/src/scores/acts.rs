@@ -24,6 +24,10 @@ pub fn user_acts(
     before: &dyn TreeView,
     after: &dyn TreeView,
 ) -> Result<Vec<Act>, MemoryError> {
+    // An undo writes its own lines, and what it brings back isn't the user's text (D10a UD4).
+    if commit.trailers.action == Action::Undo {
+        return Ok(Vec::new());
+    }
     let at = commit.time.map_or_else(String::new, rfc3339_utc);
     let is_outside = commit.trailers.action == Action::Acknowledge;
     let mut found: BTreeSet<(NodeId, Did)> = BTreeSet::new();

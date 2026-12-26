@@ -195,7 +195,7 @@ fn t141_an_unreadable_meta() {
         assert_eq!(names(&folder(&home, &id)), KEPT, "{what}");
         let record = json_file(&deleted_path(home.root(), &id));
         let fields: Vec<&String> = record.as_object().expect("an object").keys().collect();
-        assert_eq!(fields, ["deletedAt", "v"], "{what}: {record}");
+        assert_eq!(fields, ["deletedAt", "shape", "v"], "{what}: {record}");
         assert_eq!(home.store.chat_project(&id).expect(what), None, "{what}");
     }
 }

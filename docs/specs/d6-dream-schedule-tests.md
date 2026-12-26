@@ -650,7 +650,7 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
   | e | m1 | j1 | d1 | k1 | d1 | k1 |
   | f | m1 | j1 | d1 | d1 | d1 | d1 |
   | g | m2, changed by the user after a night with m1 | j1 | - | - | m2 | j1 |
-  | h | m1 | j1, of a provider the yes doesn't name | - | - | m1 | m1, and the note says so |
+  | h | m1 | j1, of a provider the yes doesn't name | - | - | m1 | nothing: the call waits for a new yes (D10a CO5) |
 
 - Expect: TF sees exactly these names, the skeptic's only in the role `dreamSkeptic`. In h nothing is sent to the other provider.
 - Runs: [U].

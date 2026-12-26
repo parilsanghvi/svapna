@@ -254,8 +254,6 @@ async fn t40_only_the_refused_model_is_marked() {
     let rig = Rig::new("t40mark");
     let run = rig.begin();
     let mut caller = rig.caller(&run);
-    let checks = rig.checks.clone();
-    rig.tf.at_request(move || checks.not_agreed(SKEPTIC));
     let asked = rig.with(&mut caller, "s1", [BAD, OK]).await;
     assert!(good(&asked), "{asked:?}");
     rig.go(&mut caller, &["a1"]).await;
@@ -265,7 +263,7 @@ async fn t40_only_the_refused_model_is_marked() {
         .into_iter()
         .map(|seen| (seen.model, seen.flex))
         .collect();
-    let want = [(SKEPTIC, true), (DREAM, true), (DREAM, true)];
+    let want = [(SKEPTIC, true), (SKEPTIC, false), (DREAM, true)];
     assert_eq!(asked, want.map(|(model, flex)| (model.to_owned(), flex)));
     rig.finish();
 }

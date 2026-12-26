@@ -583,6 +583,8 @@ const WORDS: [Partial<MemoryVersion>, string][] = [
   [{ action: "restore" }, c("ND-49")],
   [{ action: "restore", own: false }, c("ND-50")],
   [{ action: "acknowledge" }, c("ND-58")],
+  [{ actor: "dream", action: "dream" }, c("ND-51")],
+  [{ action: "undo" }, c("ND-58")],
   [{ action: "somethingNew" as never }, c("ND-58")],
 ];
 

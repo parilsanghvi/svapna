@@ -57,7 +57,7 @@ pub(super) fn sayable(line: &str, typed: bool) -> Result<(), Refusal> {
 }
 
 /// The words of a `/remember` and the span they are in; words of more than one span were never typed as one (W3).
-pub(super) fn said_in(spans: &[UserMessageSpan]) -> Result<(String, usize), Refusal> {
+pub(super) fn words_of(spans: &[UserMessageSpan]) -> Result<(String, usize), Refusal> {
     let [span] = spans else {
         return Err(Refusal::Pasted);
     };

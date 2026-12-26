@@ -257,7 +257,8 @@ impl TestDaemon {
     /// # Errors
     /// Fails if `config.toml` can't be written.
     pub fn choose(&self, choice: &crate::DreamChoice) -> Result<(), svapna_store::SetConfigError> {
-        self.shared.dreams.choose(choice)
+        let made = self.shared.dreams.choose(std::slice::from_ref(choice));
+        made.map(|_| ())
     }
 
     /// The daemon's store, for calling the workspace operations directly.

@@ -88,7 +88,7 @@ fn t43_secrets_redact() {
     );
 }
 
-/// T-P1.1-73: error code constants (W4, P1), plus -32010 from P1.2 S37 and -32011 from M4 ER1.
+/// T-P1.1-73: error code constants (W4, P1), plus -32010 from P1.2 S37 -32011 from M4 ER1 and -32012 from V2.5 D10a SM1.
 #[test]
 fn t73_error_codes() {
     let want = [
@@ -104,6 +104,7 @@ fn t73_error_codes() {
         (ErrorCode::ReplaceRefused, -32005),
         (ErrorCode::StoreDamaged, -32010),
         (ErrorCode::MemoryRefused, -32011),
+        (ErrorCode::DreamRefused, -32012),
     ];
     for (c, n) in want {
         assert_eq!(c.code(), n, "{c:?}");
@@ -304,8 +305,8 @@ fn t76_golden_fixtures() {
 fn t_p15_62_protocol_version_and_methods() {
     // P1.6 I9 raised it to 3, P2.2 PR1 to 4, P2.4 PR1 to 5, P2.5 PR1 to 6.
     assert_eq!(
-        PROTOCOL_VERSION, 19,
-        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19"
+        PROTOCOL_VERSION, 20,
+        "P2.8 raised it to 7, the handoff note to 8, A3 PR3 to 9, O1 P7 to 10, M4 WT5 to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20"
     );
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")

@@ -404,12 +404,19 @@ pub fn judged(one: Candidate, verdict: &str, reason: &str, day: usize) -> Candid
     })
 }
 
-/// The user rejected the candidate itself.
-pub fn turned_down(one: Candidate, when: &str) -> Candidate {
-    with(one, |one| {
-        one.state = Standing::RejectedByUser;
-        one.rejected = Some(when.to_owned());
-    })
+/// The user rejected the candidate itself on this day: what is stored in its place (D10a RJ3).
+pub fn turned_down(one: &Candidate, on: usize) -> Change {
+    let item = json!({
+        "id": one.id.to_string(), "chats": [], "kind": one.kind,
+        "claim": one.path.as_ref().or(one.claim.as_ref()),
+        "day": date(on).as_str(), "state": "rejectedByUser",
+    });
+    Change::Put {
+        store: ItemStore::Candidates,
+        scope: pa(),
+        id: one.id.clone(),
+        item: object(item),
+    }
 }
 
 pub fn put(one: &Candidate) -> Change {
@@ -453,8 +460,17 @@ pub fn line_of(one: &Candidate) -> String {
     words.join(" ")
 }
 
-/// The same of an item without a group: `new ungrouped PNPM [TK1 d0 typed] failed 2`.
+/// The same of an item without a group: `new ungrouped PNPM [TK1 d0 typed] failed 2`, and of a rejection: `c0000001 rejectedByUser PNPM d1`.
 pub fn line_of_kept(id: &NodeId, item: &Value) -> String {
+    if item["state"] == "rejectedByUser" {
+        let text = |name: &str| item[name].as_str().expect("a text");
+        let on = number(&day(text("day")));
+        return format!(
+            "{} rejectedByUser {} d{on}",
+            known(id),
+            name_of(text("claim"))
+        );
+    }
     let mut words = vec![known(id), "ungrouped".to_owned()];
     if let Some(name) = item["item"].as_str() {
         words.push(format!("item {name}"));

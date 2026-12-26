@@ -91,6 +91,11 @@ impl Draft {
         Some(tombstone)
     }
 
+    pub(super) fn stones(&self) -> impl Iterator<Item = &Tombstone> {
+        let folders = self.folders.values();
+        folders.flat_map(|folder| folder.buried.values().map(|stone| &**stone))
+    }
+
     pub(super) fn bench(&self, scope: &Scope) -> impl Iterator<Item = &NodeFile> {
         let folder = self.folders.get(scope);
         let bench = folder.into_iter().flat_map(|folder| folder.bench.values());

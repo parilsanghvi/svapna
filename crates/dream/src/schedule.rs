@@ -92,6 +92,10 @@ pub struct Facts {
     pub window: bool,
     /// Whether a note waits for the next 05:00 (D10a NO7).
     pub note_waits: bool,
+    /// Whether the user has stopped dreams for this night (D10a SM1).
+    pub stopped: bool,
+    /// Whether an open run was stopped, so that only its steps without a model are left (D10a SM1).
+    pub finish: bool,
 }
 
 /// By which rule a run works.
@@ -180,7 +184,8 @@ pub fn due(clock: &dyn Clock, facts: &Facts) -> Due {
     }
     let tonight = night_of(clock, facts.now);
     let had = |at: &SystemTime| night_of(clock, *at) == tonight;
-    if !facts.wish && facts.ended.iter().any(had) {
+    let is_asked = facts.wish || facts.finish;
+    if !is_asked && (facts.stopped || facts.ended.iter().any(had)) {
         return Due::Done {
             until: facts.next(clock, NIGHT_BEGINS),
         };
@@ -194,6 +199,16 @@ pub fn due(clock: &dyn Clock, facts: &Facts) -> Due {
     }
     if facts.wish {
         return Due::Start(Way::Wish);
+    }
+    if facts.finish {
+        let retry = facts.retry(clock).filter(|at| *at > facts.tick);
+        return match retry {
+            None => Due::Start(Way::Wish),
+            until => Due::Wait {
+                until,
+                why: Why::Retry,
+            },
+        };
     }
     let by_day = facts.by_day(clock);
     let (missing, quiet) = facts.quiet();
@@ -253,7 +268,7 @@ pub fn go_on(clock: &dyn Clock, facts: &Facts, way: Way) -> Result<Way, Pause> {
     if facts.no_task.is_none() {
         return Err(Pause::Task);
     }
-    if facts.wish {
+    if facts.wish || facts.finish {
         return Ok(Way::Wish);
     }
     if facts.mains.is_none() {

@@ -2150,15 +2150,34 @@ fn t_p26_50_lists_agree() {
     assert_eq!(
         rust_only,
         [
+            "chat.deletePreview",
+            "dream.accept",
+            "dream.consent",
+            "dream.dropRejection",
+            "dream.items",
+            "dream.marks",
+            "dream.memory",
+            "dream.noteSeen",
+            "dream.notes",
             "dream.now",
+            "dream.reject",
+            "dream.report",
+            "dream.run",
+            "dream.runs",
+            "dream.setSettings",
+            "dream.settings",
+            "dream.startFresh",
             "dream.status",
+            "dream.stop",
+            "dream.undo",
+            "dream.undoPreview",
             "pending.add",
             "pending.drop",
             "pending.list",
             "project.preferences",
             "project.setPreferences",
         ],
-        "V2.5 D9's five and D6's two wait for their screens"
+        "V2.5 D9's five, D6's two and D10a's 19 wait for their screens"
     );
     assert_eq!(
         window.len(),

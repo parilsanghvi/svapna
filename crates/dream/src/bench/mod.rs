@@ -7,6 +7,7 @@ mod night;
 
 pub use check::{Answer, Checked, Doubt};
 pub use due::{days_on_bench, due_on, is_asked_again, is_last_week, is_over};
+pub(crate) use file::file_kind;
 pub use file::{Making, Saying, evidence, file};
 pub(crate) use night::kind_of;
 pub use night::{Benched, Stands};

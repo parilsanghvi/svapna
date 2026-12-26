@@ -525,7 +525,9 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         unread: true,
         ..svapna_dream::Records::default()
     });
-    tokio::task::spawn_blocking(move || check_shared.pending.check(remembered));
+    tokio::task::spawn_blocking(move || {
+        check_shared.pending.check(&check_shared.store, remembered);
+    });
     dreams::start(&shared);
     // P2.3 B3: the shell is found once when the daemon starts.
     let shell_shared = Arc::clone(&shared);

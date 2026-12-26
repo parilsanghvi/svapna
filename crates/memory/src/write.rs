@@ -6,9 +6,9 @@ use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::path::Path;
 
-use svapna_store::RunId;
 use svapna_store::git::modes::GuardedCall;
 use svapna_store::memory_state::Pending;
+use svapna_store::{ChatId, RunId};
 
 use crate::check::{View, WriteInputs};
 use crate::error::{MemoryError, RunWriteError};
@@ -90,6 +90,44 @@ impl MemoryRepo {
         self.write_as(changes, base, inputs, Trailers::of_run(run))
     }
 
+    /// As [`MemoryRepo::write`], for the user's undo of the dream run `run`, with the run named in the commit (V2.5 D10a UD4).
+    /// # Errors
+    /// As [`MemoryRepo::write`].
+    pub fn write_undo(
+        &self,
+        changes: &[Change],
+        base: CommitId,
+        inputs: &WriteInputs,
+        run: &RunId,
+    ) -> Result<CommitId, MemoryError> {
+        self.write_as(changes, base, inputs, Trailers::of_undo(run))
+            .map_err(|failed| failed.error)
+    }
+
+    /// As [`MemoryRepo::write`], for what goes with a chat that the user deleted, with the chat named in the commit (V2.5 D10a CD2).
+    /// # Errors
+    /// As [`MemoryRepo::write`].
+    pub fn write_chat_deleted(
+        &self,
+        changes: &[Change],
+        base: CommitId,
+        inputs: &WriteInputs,
+        chat: &ChatId,
+    ) -> Result<CommitId, MemoryError> {
+        let is_tombstone = |change: &Change| change.path().kind() == PathKind::Tombstone;
+        let action = if changes.iter().any(is_tombstone) {
+            Action::Delete
+        } else {
+            Action::Edit
+        };
+        let trailers = Trailers {
+            chat_deleted: Some(chat.clone()),
+            ..Trailers::new(Actor::User, action)
+        };
+        self.write_as(changes, base, inputs, trailers)
+            .map_err(|failed| failed.error)
+    }
+
     fn write_as(
         &self,
         changes: &[Change],
@@ -98,8 +136,13 @@ impl MemoryRepo {
         trailers: Trailers,
     ) -> Result<CommitId, RunWriteError> {
         let action = trailers.action.as_str();
-        let written = if trailers.action == Action::Dream && trailers.dream_run.is_none() {
-            let detail = "only a dream run's write has this action";
+        let needs_run = match trailers.action {
+            Action::Dream => trailers.dream_run.is_none(),
+            Action::Undo => trailers.undo_run.is_none(),
+            _ => false,
+        };
+        let written = if needs_run {
+            let detail = "a write with this action needs its run";
             Err(MemoryError::InvalidChange { detail }.into())
         } else {
             let held = self.core.alone().map_err(RunWriteError::from);
@@ -306,10 +349,14 @@ fn described(changes: &[Change], mut trailers: Trailers) -> Result<Trailers, Mem
                 .map(|c| c.path().id())
         };
         let put: BTreeSet<_> = of_kind(PathKind::Node, true).collect();
-        let lifted: BTreeSet<_> = of_kind(PathKind::Tombstone, false).collect();
+        let lifted: BTreeSet<_> = of_kind(PathKind::Tombstone, false)
+            .chain(of_kind(PathKind::Bench, false))
+            .collect();
         let single = of_kind(PathKind::Node, true).count() == 1;
         if lifted.is_empty() && !single {
-            return invalid("a restore must remove a tombstone or put exactly one node");
+            return invalid(
+                "a restore must remove a tombstone or a benched file, or put exactly one node",
+            );
         }
         let mut restored: Vec<_> = put.intersection(&lifted).copied().cloned().collect();
         if restored.is_empty() && single {

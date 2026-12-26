@@ -13,7 +13,7 @@ pub(super) struct Placer<'a> {
     pub(super) at: &'a Timestamp,
 }
 
-fn open(to: &NodeId) -> Link {
+pub(super) fn open(to: &NodeId) -> Link {
     Link {
         to: to.clone(),
         rel: Rel::Open,
@@ -31,7 +31,7 @@ impl Placer<'_> {
         try_links(draft, scope, &NodeId::root(), |links| links.push(open(id)))
     }
 
-    fn make_root(&self, draft: &mut Draft, scope: &Scope) {
+    pub(super) fn make_root(&self, draft: &mut Draft, scope: &Scope) {
         if draft.live(scope, &NodeId::root()).is_none() {
             draft.put_live(scope, NodeFile::root(scope.kind(), self.at.clone()));
         }
@@ -145,6 +145,38 @@ impl Placer<'_> {
         }
     }
 
+    /// Gives each live memory that no way leads to a place under its kind's index, or with `anywhere` in any file with room; what finds none goes into the root, and memory's own check then says what is full.
+    pub(super) fn place_lost(&mut self, draft: &mut Draft, scope: &Scope, anywhere: bool) {
+        let reached = draft.reached(scope, None);
+        let live = draft.all_live(scope);
+        let lost = live.filter(|node| !node.id.is_root() && !reached.contains(&node.id));
+        let lost: Vec<(NodeId, Kind)> = lost.map(|node| (node.id.clone(), node.kind)).collect();
+        for (id, kind) in lost {
+            // One before it may lead to it.
+            let reached = draft.reached(scope, None);
+            if reached.contains(&id) {
+                continue;
+            }
+            let mut tried = draft.clone();
+            let ids = self.ids.clone();
+            let has_place = if kind == Kind::Index {
+                self.hang_in_root(&mut tried, scope, &id)
+            } else {
+                self.under_index(&mut tried, scope, &id, kind).is_ok()
+            };
+            if has_place {
+                *draft = tried;
+                continue;
+            }
+            self.ids = ids;
+            if anywhere && reached.iter().any(|parent| hang(draft, scope, parent, &id)) {
+                continue;
+            }
+            self.make_root(draft, scope);
+            draft.relink(scope, &NodeId::root(), |links| links.push(open(&id)));
+        }
+    }
+
     /// Takes a live memory out: every link to it goes, and the children the root no longer reaches move up (OPS3); gives the file and the children moved.
     pub(super) fn leave(
         &mut self,
@@ -217,6 +249,11 @@ impl Placer<'_> {
         }
         Ok((node, children))
     }
+}
+
+/// Puts an `open` link to `id` at the end of a live file, if it is there and has room.
+pub(super) fn hang(draft: &mut Draft, scope: &Scope, parent: &NodeId, id: &NodeId) -> bool {
+    try_links(draft, scope, parent, |links| links.push(open(id)))
 }
 
 /// Changes a live file's links, unless it is over a limit then.

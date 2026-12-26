@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
+use svapna_dream::Change;
 use svapna_dream::grouping::{Accepted, Candidate, RejectedBefore, Standing, Texts};
 use svapna_dream::reading::{Excerpt, Kind, Observation, Piece};
 
@@ -62,18 +63,22 @@ async fn t18_a_every_field_comes_back() {
             });
         },
     );
-    let turned = turned_down(cand("c0000004", &GUIDE, "TK7 d0 typed"), &at(1, "12:00"));
+    let turned = turned_down(&cand("c0000004", &GUIDE, "TK7 d0 typed"), 1);
     let all = [
         (open, "open", vec![1, 2, 3, 4]),
         (refused, "refused", vec![5]),
         (benched, "benched", vec![6]),
-        (turned, "rejectedByUser", vec![7]),
     ];
-    rig.put(all.iter().map(|(one, ..)| put(one)));
+    let puts = all.iter().map(|(one, ..)| put(one));
+    rig.put(puts.chain([turned.clone()]));
     rig.restart();
     let state = rig.state();
     let items = &state.candidates[&crate::lab::pa()];
-    assert_eq!(items.len(), all.len());
+    assert_eq!(items.len(), all.len() + 1);
+    let Change::Put { id, item, .. } = turned else {
+        panic!("a put");
+    };
+    assert_eq!(items[&id], item, "rejectedByUser");
     for (one, word, chats) in all {
         let item = &items[&one.id];
         assert_eq!(item["state"], word);
@@ -257,6 +262,19 @@ async fn t18_a_rejection_that_came_later() {
         let before = rig.stored();
         let out = rig.night(2, &[]).await;
         assert_eq!((out.calls(), rig.stored()), (0, before), "{row}: once");
+    }
+    // Of a rejected candidate only the day is known, so it counts from that day's end: the next night looks once more.
+    for answer in [A::Same, A::Apart] {
+        rig.clear();
+        rig.library.rejected = Vec::new();
+        let turned = turned_down(&cand("c0000002", &PNPM, "TK2 d0 typed"), 1);
+        rig.put([put(&cand(C1, &PNPM, "TK1 d0 typed")), turned]);
+        let mut calls = Vec::new();
+        for (n, answers) in [(1, vec![answer.clone()]), (2, vec![answer]), (3, vec![])] {
+            rig.sc.answer(answers);
+            calls.push(rig.night(n, &[]).await.calls());
+        }
+        assert_eq!(calls, [1, 1, 0]);
     }
     for (row, fix, day) in [("the other bucket", BUILD, 1), ("older", PNPM, 0)] {
         rig.clear();

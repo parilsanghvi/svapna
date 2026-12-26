@@ -1,6 +1,6 @@
 //! Memory as it was when a night looked at it, which is what its decisions are made on (V2.5 D3 WR6).
 
-use svapna_memory::{CommitId, Hash, MemoryError, NodeFile, NodeId, Scope, TreeView};
+use svapna_memory::{CommitId, Hash, MemoryError, NodeFile, NodeId, Scope, Tombstone, TreeView};
 
 use super::build::{seen, seen_near};
 use super::draft::Draft;
@@ -10,7 +10,7 @@ use super::op::Seen;
 #[derive(Debug, Clone)]
 pub struct Shelf {
     commit: CommitId,
-    draft: Draft,
+    pub(super) draft: Draft,
 }
 
 impl Shelf {
@@ -52,10 +52,33 @@ impl Shelf {
         self.draft.has_file(id)
     }
 
+    /// The tombstone of every deleted memory.
+    pub(crate) fn stones(&self) -> impl Iterator<Item = &Tombstone> {
+        self.draft.stones()
+    }
+
     /// Every memory on the bench, with its scope.
     pub fn benched(&self) -> impl Iterator<Item = (&Scope, &NodeFile)> {
         let scopes = self.draft.scopes();
         scopes.flat_map(|scope| self.draft.bench(scope).map(move |node| (scope, node)))
+    }
+
+    /// The memory with this id wherever it is, with its scope and whether it is on the bench.
+    pub(crate) fn find(&self, id: &NodeId) -> Option<(&Scope, bool, &NodeFile)> {
+        if id.is_root() {
+            return None;
+        }
+        let mut scopes = self.draft.scopes();
+        scopes.find_map(|scope| {
+            let live = self.draft.live(scope, id).map(|node| (scope, false, node));
+            live.or_else(|| Some((scope, true, self.draft.benched(scope, id)?)))
+        })
+    }
+
+    /// What is left of a deleted memory, with its scope.
+    pub(crate) fn buried(&self, id: &NodeId) -> Option<(&Scope, &Tombstone)> {
+        let mut scopes = self.draft.scopes();
+        scopes.find_map(|scope| Some((scope, self.draft.buried(scope, id)?)))
     }
 
     /// Whether the root of its scope opens it.

@@ -8,6 +8,7 @@ mod envelope;
 mod error;
 mod gate;
 mod memory;
+mod nights;
 mod pending;
 mod permission;
 mod project;
@@ -85,6 +86,25 @@ pub use memory::{
     MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
     MemoryWrittenMany, MemoryWrittenOne,
 };
+pub use nights::{
+    ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
+    DreamAcceptParams, DreamAcceptResult, DreamBench, DreamChangedParams, DreamChecking,
+    DreamCompared, DreamConfidence, DreamConsentParams, DreamConsentResult, DreamCost, DreamCounts,
+    DreamDropRejectionParams, DreamDropRejectionResult, DreamDrops, DreamFault, DreamGone,
+    DreamGoneWhy, DreamItem, DreamItemState, DreamItemsParams, DreamItemsResult, DreamLearned,
+    DreamLearning, DreamLearningNow, DreamMark, DreamMarksParams, DreamMarksResult,
+    DreamMemoryParams, DreamMemoryResult, DreamModels, DreamModelsChange, DreamMoment,
+    DreamMomentWhy, DreamNeed, DreamNeedWhat, DreamNoRate, DreamNotDone, DreamNotDoneWhy,
+    DreamNote, DreamNoteSeenParams, DreamNoteSeenResult, DreamNotesParams, DreamNotesResult,
+    DreamOutcome, DreamPart, DreamRefusal, DreamRefusedData, DreamRejectParams, DreamRejectResult,
+    DreamReportParams, DreamReportResult, DreamRunEnd, DreamRunEntry, DreamRunParams,
+    DreamRunResult, DreamRunsParams, DreamRunsResult, DreamSetSettingsParams,
+    DreamSetSettingsResult, DreamSettingsParams, DreamSettingsResult, DreamShare, DreamSource,
+    DreamStale, DreamStartFreshParams, DreamStartFreshResult, DreamStateFault, DreamStopParams,
+    DreamStopResult, DreamUndoLists, DreamUndoParams, DreamUndoPreviewParams,
+    DreamUndoPreviewResult, DreamUndoResult, DreamUndoStays, DreamUndoWhy, DreamUndone,
+    DreamWindow,
+};
 pub use pending::{
     PendingAddParams, PendingAddResult, PendingAdded, PendingChangedParams, PendingDropParams,
     PendingDropResult, PendingHiddenWhy, PendingItem, PendingListParams, PendingListResult,
@@ -129,8 +149,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 19 since an instruction on the waiting list can need the user's yes.
-pub const PROTOCOL_VERSION: u32 = 19;
+/// The protocol version, raised on any incompatible wire change: 20 since the user can read, judge and undo what dreams did.
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -191,6 +211,8 @@ pub mod method {
     pub const CHAT_WORKSPACE: &str = "chat.workspace";
     /// Deletes a chat and its clone (P2.2 X1).
     pub const CHAT_DELETE: &str = "chat.delete";
+    /// What rests on a chat, before it is deleted (V2.5 D10a CD1).
+    pub const CHAT_DELETE_PREVIEW: &str = "chat.deletePreview";
     /// The notification that a chat was deleted (P2.2 PR1).
     pub const CHAT_DELETED: &str = "chat.deleted";
     /// Answers a pending permission prompt or init offer (P2.4 A3, N2).
@@ -315,6 +337,44 @@ pub mod method {
     pub const DREAM_NOW: &str = "dream.now";
     /// What a dream does now; also the notification that this changed (D6 N5).
     pub const DREAM_STATUS: &str = "dream.status";
+    /// The notes of the nights, and what needs the user (D10a SM1).
+    pub const DREAM_NOTES: &str = "dream.notes";
+    /// The runs that are over (D10a SM1).
+    pub const DREAM_RUNS: &str = "dream.runs";
+    /// One night in full (D10a SM1).
+    pub const DREAM_RUN: &str = "dream.run";
+    /// What isn't a live memory (D10a SM1).
+    pub const DREAM_ITEMS: &str = "dream.items";
+    /// Why a memory has its score (D10a SM1).
+    pub const DREAM_MEMORY: &str = "dream.memory";
+    /// The marks beside memories (D10a SM1).
+    pub const DREAM_MARKS: &str = "dream.marks";
+    /// Whether dreams help (D8 SH3).
+    pub const DREAM_REPORT: &str = "dream.report";
+    /// Marks notes as seen (D10a NO5).
+    pub const DREAM_NOTE_SEEN: &str = "dream.noteSeen";
+    /// Lets a memory on the bench go live (D10a AC1).
+    pub const DREAM_ACCEPT: &str = "dream.accept";
+    /// The user's word that a memory or a candidate is wrong (D10a RJ1).
+    pub const DREAM_REJECT: &str = "dream.reject";
+    /// Takes that word back for a candidate (D10a RJ6).
+    pub const DREAM_DROP_REJECTION: &str = "dream.dropRejection";
+    /// What an undo of the newest night would do (D10a UD5).
+    pub const DREAM_UNDO_PREVIEW: &str = "dream.undoPreview";
+    /// Undoes the newest night (D10a UD1).
+    pub const DREAM_UNDO: &str = "dream.undo";
+    /// Ends dreams for tonight (D10a SM1).
+    pub const DREAM_STOP: &str = "dream.stop";
+    /// Sets damaged dream state aside (D1 SF).
+    pub const DREAM_START_FRESH: &str = "dream.startFresh";
+    /// The answer to whether svapna may dream (D10a CO1).
+    pub const DREAM_CONSENT: &str = "dream.consent";
+    /// The settings of dreams (D10a CO3).
+    pub const DREAM_SETTINGS: &str = "dream.settings";
+    /// Changes them (D10a CO3).
+    pub const DREAM_SET_SETTINGS: &str = "dream.setSettings";
+    /// The notification that something of the dreams changed (D10a SM2).
+    pub const DREAM_CHANGED: &str = "dream.changed";
     /// Says that a window of svapna is there (D6 S8).
     pub const WINDOW_OPEN: &str = "window.open";
 }
