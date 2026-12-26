@@ -89,7 +89,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 ## Stale code (ST)
 
 - **ST1 What is checked.** Each night, for each live or stale memory with code references in a project that had an active day since the last look: M2 `check_project`, outside any memory lock, within its own 20 seconds. No checkout, or no answer: no signal.
-- **ST2 Stale** means that every code reference of the memory is stale (M2 ST6), in the last two looks that gave an answer for it, on different active days. A look gives an answer for a memory when one reference is found, or when all are gone. Its day is the project's newest active day that has ended. A symbol counts only when M2 knows it without a search. Then D3 `benchStale` hides it, since a pointer to a file that is gone sends the agent the wrong way. One that is pinned, or that the user wrote, edited or placed, stays, and the note names it once (`codeGone`).
+- **ST2 Stale** means that every code reference of the memory is stale (M2 ST6), in the last two looks that gave an answer for it, on different active days. A look gives an answer for a memory when one reference is found, or when all are gone. Its day is the project's newest active day that has ended. When the user changes a memory's code references, its looks start again. A symbol counts only when M2 knows it without a search. Then D3 `benchStale` hides it, since a pointer to a file that is gone sends the agent the wrong way. One that is pinned, or that the user wrote, edited or placed, stays, and the note names it once (`codeGone`).
 - **ST3 Some references stale:** the memory stays. The Memory View marks the reference (M2 ST1).
 - **ST4 Back again.** When any of its references is found again, D3 `unbench` puts it back with the score it had.
 - **ST5 Deletion** after 30 active days as stale, reason `stale`, and only if tonight's look still says so. While a memory is stale, FA1 and FA2 leave it alone: `stale` takes the place of `deletion`, with 30 days of its own. Points still move its score.
@@ -109,7 +109,7 @@ What happens to a memory after it went live. Each has a score from 0 to 100. Bei
 
   What the user wrote has `author = "user"`. A source without a task counts as a task of its own. With no source at all it is medium.
 
-  Promotion never uses it. The debate gets it on a conflict.
+  Promotion never uses it, and the debate isn't told it (Paril, 26 Dec 2026).
 - **RP4 Why a score is what it is.** `score_history(node)` gives the events with task and day, for the Memory View.
 - **RP5** A memory that is deleted leaves the state. Its events stay in the ledger until "Delete forever" (D12).
 
@@ -127,6 +127,7 @@ Ids, days, numbers and fixed words only (D1 F7). `<who>` is a task id, or a wait
 | `cleared` | `cleared:<node>:<commit>` | `node`, `day`, `at` (the commit's time) |
 | `bench` (D1) | `bench:<node>:<state>:<day>` | `node`, `state`, `since`, `from`, `until` |
 | `placedByUser` | `placedByUser:<node>:<commit>` | `node`, `day` |
+| `codeChanged` | `codeChanged:<node>:<commit>` | `node`, `day`: the user changed its code references, so ST2's looks count from here |
 | `look` | `look:<project>:<day>` | `project`, `day`, `stale` and `found`: ids |
 | `notWorking`, `missed` | `<kind>:<node>:<task>` | `node`, `task` |
 
@@ -177,6 +178,7 @@ Ids, days, numbers and fixed words only (D1 F7). `<who>` is a task id, or a wait
   - (b) Only you bring it back, from the Memory page.
   - **Recommended: (a),** by the reviewer and the planner. The reason to hide it is gone, and most people wouldn't look.
   - **Paril, 23 Dec 2026: (a).**
+- **D7-P3 Restoring an old version** doesn't end "contradicted since the last typed source": the mark stays until the user types something that clears it. **Paril, 26 Dec 2026: yes.**
 - **Two things that follow from the numbers you chose,** for you to know. A rule in the root that works silently, so that the agent never says it used it, leaves the root after 241 active days and is deleted 30 later. And a rule you contradicted, which the agent declares four times a day in work that passes, has its 25 points back in two days.
 
 ## Settled by the reviewer

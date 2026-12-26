@@ -254,8 +254,32 @@ fn add(list: &mut Vec<NodeId>, more: impl Iterator<Item = NodeId>) {
     }
 }
 
+/// Adds what `tasks` opened and declared by the chat's messages, for those that no `finished` record speaks of (D7 FA3, PT3).
+/// # Errors
+/// The messages can't be read.
+pub(crate) fn add_said(
+    store: &Store,
+    known: &ChatFacts,
+    tasks: &mut [Task],
+) -> Result<(), StoreError> {
+    let mut heard = Heard::default();
+    store.scan_messages(&known.chat, |record| {
+        // A record of another form says nothing of memory.
+        let _ = heard.add(&record);
+        ControlFlow::Continue(())
+    })?;
+    let starts: Vec<u64> = tasks.iter().skip(1).map(|task| task.first).collect();
+    for (at, task) in tasks.iter_mut().enumerate() {
+        let ended = known.tasks.iter().flatten().find(|one| one.task == task.id);
+        let before_next = starts.get(at).map(|next| next.saturating_sub(1));
+        task.last = ended.and_then(|one| one.last_seq).or(before_next);
+    }
+    heard.give_memories(tasks);
+    Ok(())
+}
+
 /// Every task with the message that opened it and what `tasks.jsonl` says of its memories.
-fn opened(records: &[Map<String, Value>]) -> Option<Vec<Task>> {
+pub(crate) fn opened(records: &[Map<String, Value>]) -> Option<Vec<Task>> {
     let mut tasks: Vec<Task> = Vec::new();
     for record in records {
         let Some(id) = text(record, "taskId") else {

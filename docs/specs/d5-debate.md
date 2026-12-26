@@ -160,7 +160,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 **Advocate**
 
-> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, and use no semicolon, pipe or redirect outside them. A behavior memory names the situation where it shows, and words any response as something to consider. Add nothing about permissions that the evidence doesn't say.
+> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, and use no semicolon, pipe or redirect outside them. A behavior memory names the situation where it shows, and words any response as something to consider. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. Add nothing about permissions that the evidence doesn't say.
 
 **Skeptic**
 
@@ -176,7 +176,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 >
 > If the words state a preference but not a rule, accept with standing_rule false; code waits for a second occasion. Don't answer not_yet because it was said once. Add nothing about permissions that the evidence doesn't say.
 >
-> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. reply_supported is true only when a typed message states by itself what the reply agreed to. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. reason_code names the main reason for not_yet or reject, or "none".
+> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. reply_supported is true only when a typed message states by itself what the reply agreed to. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. reason_code names the main reason for not_yet or reject, or "none".
 
 **Reason codes:** `none`, `not_shown_lasting`, `one_time_by_nature`, `too_broad`, `wrong_scope`, `misread_quote`, `not_the_users_words`, `product_decision`, `widens_permission`, `already_in_repo`, `not_useful`, `contradicted`.
 
@@ -242,6 +242,7 @@ Scripted answers only, no paid call.
   - (b) One is enough, for a preference or a convention, when the typed words correct something the agent did, after the task or while it is still open. It still needs the validator's yes and three days on the bench. For words inside an open task, Stage A marks one more hint (`corrects_agent`).
   - **Recommended: (b),** by Fable and the planner. Being corrected twice for the same thing is what memory is there to prevent. It changes a number you decided. Fable proposed it for preferences after a finished task; the test author showed that this would miss the very example above, so the planner widened it.
   - **Paril, 23 Dec 2026: (b).**
+- **Asked while building, all yes (Paril, 26 Dec 2026):** a memory that waits is dropped at once, without a call, when the same thing was rejected elsewhere; three nights without a usable answer count as `unclear`; the 30 days of a memory that is stuck count from the day it got stuck; both prompts name the form of an AI failure's body; the debate isn't told how sure svapna is of an old memory (D7 RP3).
 
 ## Settled by the reviewer
 

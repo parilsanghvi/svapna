@@ -22,6 +22,7 @@ pub(crate) use answer::parse;
 pub use answer::{Cause, Kind, Relation, Unusable};
 pub(crate) use ask::WHOLE;
 pub use chat::{Chat, Message, Outline, Said, Span, Task, request};
+pub(crate) use chat::{add_said, opened};
 pub use check::{
     Answered, Checked, Citation, Heard, Observation, Reason, Related, Short, Suspect, check,
     check_blame,

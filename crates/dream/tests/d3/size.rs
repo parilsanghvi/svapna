@@ -68,6 +68,8 @@ fn t60_under_two_seconds() {
         without_memory: false,
         earlier: night.earlier.clone(),
         before_fresh: &night.before_fresh,
+        knows: &|_| false,
+        around: None,
     };
     let once = || {
         let start = Instant::now();

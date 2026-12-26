@@ -79,3 +79,21 @@ pub(crate) fn utc_month(at: SystemTime) -> String {
     let t = OffsetDateTime::from(at);
     format!("{:04}-{:02}", t.year(), u8::from(t.month()))
 }
+
+/// Every UTC month from the one of `from` to the one of `to`, as `YYYY-MM`.
+#[must_use]
+pub fn utc_months(from: SystemTime, to: SystemTime) -> Vec<String> {
+    let count = |at: SystemTime| {
+        let t = OffsetDateTime::from(at);
+        t.year() * 12 + i32::from(u8::from(t.month())) - 1
+    };
+    (count(from)..=count(to))
+        .map(|month| {
+            format!(
+                "{:04}-{:02}",
+                month.div_euclid(12),
+                month.rem_euclid(12) + 1
+            )
+        })
+        .collect()
+}

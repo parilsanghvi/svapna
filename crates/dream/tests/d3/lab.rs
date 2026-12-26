@@ -581,6 +581,7 @@ impl Night {
             events: self.events.clone(),
             tied: Vec::new(),
             list: self.list.clone(),
+            facts: None,
         }
     }
 
@@ -603,6 +604,8 @@ impl Night {
             without_memory: self.without_memory,
             earlier: self.earlier.clone(),
             before_fresh: &self.before_fresh,
+            knows: &|_| false,
+            around: None,
         };
         let made = |decisions: &Decisions| {
             build(&self.mem.state, &view, decisions, &given).expect("a night")
@@ -739,6 +742,7 @@ impl Out {
             Told::RefusedThrice(_, id) => format!("refusedThrice {id}"),
             Told::Outside(_, id) => format!("outside {id}"),
             Told::WithoutMemory => "withoutMemory".to_owned(),
+            other => panic!("a night without scores says {other:?}"),
         };
         let mut all: Vec<_> = self.built.told.iter().map(say).collect();
         all.sort();

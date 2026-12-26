@@ -123,9 +123,9 @@ impl Desk<'_> {
             tracing::warn!(%error, "a fresh start isn't finished yet");
             return Err(DreamError::Unapplied { run: None });
         }
-        let [(_, event)] = events;
+        let [(key, event)] = events;
         let state = std::sync::Arc::make_mut(&mut held.state);
-        state.ledger.add(event, &at);
+        state.ledger.add(&key, event, &at);
         held.owed = None;
         if let Err(error) = held.ledger.write_snapshot(folders, &state.ledger) {
             tracing::warn!(%error, "the dream ledger's snapshot isn't written");

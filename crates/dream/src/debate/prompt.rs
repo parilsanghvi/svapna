@@ -7,7 +7,7 @@ use super::case::{block, put_texts, word};
 use crate::reading::put;
 
 /// The version of these texts, of the case's form and of the rules on an answer.
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 
 /// How long a role thinks (DB4).
 pub(super) const THINKING: &str = "medium";

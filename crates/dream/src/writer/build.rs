@@ -9,15 +9,18 @@ use svapna_memory::{
 
 use svapna_store::ProjectId;
 
-use super::draft::{Draft, Place, path_of};
+use super::draft::{Draft, Place, holds, path_of};
 use super::evidence::with_evidence;
+use super::lists::lists;
 use super::op::{Decision, Decisions, Op, OpKey, OpKind, Seen, Ties, approved_hash, hash_parts};
 use super::place::Placer;
+use super::scored::worked;
 use super::told::{Told, WaitsFor};
 use super::waiting;
-use crate::change::{BenchState, Change, Event, ItemStore, Items, Pair};
+use crate::change::{BenchState, Change, Event, ItemStore, Items, Pair, Touched};
 use crate::pending::on_the_list_now;
-use crate::state::{LedgerState, State};
+use crate::scores::{FIRST_SCORE, Step};
+use crate::state::{FIRST, LedgerState, State, what};
 
 /// How many memories may change in one night (WR5).
 const MOST_MEMORIES: usize = 50;
@@ -25,8 +28,6 @@ const MOST_MEMORIES: usize = 50;
 const MOST_FILES: usize = 1_000;
 /// On how many nights the checker may refuse the same operation (WR7).
 const MOST_REFUSALS: u8 = 3;
-/// The score of a memory that has just been promoted, in thousandths (WR10).
-const FIRST_SCORE: u32 = 50_000;
 
 /// Whether this run has a commit in memory already (WR13).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -54,6 +55,10 @@ pub struct Given<'a> {
     pub earlier: Earlier,
     /// The files on the bench that a fresh start knows nothing of, and whether each was ever live (D1 SF5).
     pub before_fresh: &'a BTreeMap<(Scope, NodeId), bool>,
+    /// Whether the ledger has a line with this key.
+    pub knows: &'a dyn Fn(&str) -> bool,
+    /// Memory right before and right after the run's own commit, once it has one.
+    pub around: Option<(&'a dyn TreeView, &'a dyn TreeView)>,
 }
 
 /// What a night becomes.
@@ -71,6 +76,10 @@ pub struct Built {
     pub faults: Vec<(OpKey, &'static str)>,
     /// What the note is told.
     pub told: Vec<Told>,
+    /// Every operation that was asked for.
+    pub asked: Vec<OpKey>,
+    /// What the run's commit does to memory; none without a change of it, and none without D7's facts (D8 RE2).
+    pub lists: Option<BTreeMap<Scope, Touched>>,
 }
 
 /// What happens to a decision.
@@ -101,6 +110,9 @@ struct Night<'a> {
     draft: Draft,
     ledger: LedgerState,
     pending: &'a BTreeMap<Scope, Items>,
+    earlier: Earlier,
+    around: Option<(Draft, Draft)>,
+    list: Vec<Decision>,
     ids: BTreeMap<Scope, Vec<NodeId>>,
     built: Built,
     kept: Vec<(Decision, WaitsFor)>,
@@ -119,6 +131,10 @@ pub fn build(
     given: &Given<'_>,
 ) -> Result<Built, MemoryError> {
     let base = Draft::read(tree)?;
+    let around = match given.around {
+        Some((before, after)) => Some((Draft::read(before)?, Draft::read(after)?)),
+        None => None,
+    };
     let mut night = Night {
         decisions,
         given,
@@ -127,6 +143,9 @@ pub fn build(
         base,
         ledger: state.ledger.clone(),
         pending: &state.pending,
+        earlier: given.earlier.clone(),
+        around,
+        list: decisions.list.clone(),
         ids: decisions.index_ids.clone(),
         built: Built::default(),
         kept: Vec::new(),
@@ -134,30 +153,29 @@ pub fn build(
         went: BTreeSet::new(),
         changed: 0,
     };
-    let events = night.events();
+    let (events, plain) = night.events();
+    let (first, events) = night.score(state, &plain, events);
     let mut ready = night.sort_out();
     night.clear_old(&mut ready);
     order(&mut ready);
     for decision in ready {
         night.apply(decision);
     }
+    night.empty_indexes();
     night.probations();
-    night.finish(state, events)
+    night.finish(state, first, events)
 }
 
 impl Night<'_> {
-    /// The night's other events that say something about a memory that is there (WR13), added to the ledger.
-    fn events(&mut self) -> Vec<Change> {
-        let made: HashSet<_> = match &self.given.earlier {
+    /// The night's other events that say something about a memory that is there (WR13), added to the ledger; and the ledger with nothing but those, for the scores.
+    fn events(&mut self) -> (Vec<Change>, LedgerState) {
+        let mut plain = self.ledger.clone();
+        let made: HashSet<_> = match &self.earlier {
             Earlier::Made(keys) => keys.iter().map(|(_, id, _)| id.clone()).collect(),
             Earlier::None | Earlier::Unclear => HashSet::new(),
         };
-        if let Earlier::Made(keys) = &self.given.earlier {
-            let own = self
-                .decisions
-                .list
-                .iter()
-                .filter(|d| keys.contains(&d.op.key()));
+        if let Earlier::Made(keys) = &self.earlier {
+            let own = self.list.iter().filter(|d| keys.contains(&d.op.key()));
             for change in own.flat_map(|decision| &decision.own) {
                 add(&mut self.ledger, change, self.decisions);
             }
@@ -166,31 +184,86 @@ impl Night<'_> {
         for change in &self.decisions.events {
             if let Change::Event { event, .. } = change {
                 let there = |id: &NodeId| self.base.has_file(id) || made.contains(id);
-                if event.node().is_some_and(|id| !there(id)) || !self.ledger.takes(event) {
+                // The line about a task goes with its label (D8 RE1).
+                let is_loose = matches!(event, Event::TaskMemory { task, .. } if !self.ledger.labels.contains_key(task));
+                let is_gone = event.node().is_some_and(|id| !there(id));
+                if is_gone || is_loose || !self.ledger.takes(event) {
                     continue;
                 }
                 add(&mut self.ledger, change, self.decisions);
+                add(&mut plain, change, self.decisions);
             }
             events.push(change.clone());
         }
-        let tied = self.decisions.tied.iter();
-        let tied = tied.filter(|(change, items)| {
+        for (change, items) in &self.decisions.tied {
             let node = match change {
                 Change::Event { event, .. } => event.node(),
                 Change::Put { .. } | Change::Remove { .. } => None,
             };
-            node.is_none_or(|id| self.base.has_file(id)) && self.has_all(items)
-        });
-        events.extend(tied.map(|(change, _)| change.clone()));
-        events
+            if node.is_none_or(|id| self.base.has_file(id)) && self.has_all(items) {
+                add(&mut self.ledger, change, self.decisions);
+                add(&mut plain, change, self.decisions);
+                events.push(change.clone());
+            }
+        }
+        (events, plain)
+    }
+
+    /// Works through the days since the last dream: the lines that come before every other one, the night's events with the rest of them, and the operations among those of the list (D7 OD, E2).
+    fn score(
+        &mut self,
+        state: &State,
+        plain: &LedgerState,
+        mut events: Vec<Change>,
+    ) -> (Vec<Change>, Vec<Change>) {
+        let Some(facts) = &self.decisions.facts else {
+            return (Vec::new(), events);
+        };
+        // The scores are worked out from the files that the run's own commit changed, so that its operations are found again.
+        let files = self
+            .around
+            .as_ref()
+            .map_or(&self.base, |(before, _)| before);
+        let known = (state, plain);
+        let worked = worked(known, files, (self.decisions, facts), self.given.knows);
+        let mut first = Vec::new();
+        for (key, event) in worked.lines {
+            let is_first = matches!(event, Event::ScoreSet { .. }) && what(&key) == FIRST;
+            let change = Change::Event { key, event };
+            add(&mut self.ledger, &change, self.decisions);
+            if is_first {
+                first.push(change);
+            } else {
+                events.push(change);
+            }
+        }
+        if let (Some((before, after)), Earlier::Made(keys)) = (&self.around, &mut self.earlier) {
+            let ops = worked.steps.iter().map(|step| &step.op);
+            keys.extend(made(ops, before, after));
+        }
+        for Step { op, line } in worked.steps {
+            let line = line.map(|(key, event)| Change::Event { key, event });
+            let key = op.key();
+            if let Some(known) = self.list.iter_mut().find(|known| known.op.key() == key) {
+                known.own.extend(line);
+                known.ties.after = None;
+            } else {
+                let own = line.into_iter().collect();
+                self.list.push(Decision { own, ..alone(op) });
+            }
+        }
+        self.built.told.extend(worked.told);
+        (first, events)
     }
 
     /// Decides for each operation whether it is tried at all.
     fn sort_out(&mut self) -> Vec<Decision> {
         let mut seen = BTreeSet::new();
         let mut ready: Vec<Decision> = Vec::new();
-        for decision in &self.decisions.list {
+        let list = std::mem::take(&mut self.list);
+        for decision in &list {
             let key = decision.op.key();
+            self.built.asked.push(key.clone());
             let fate = match self.given.refused.get(&key) {
                 Some(code) => self.refuse(decision, code),
                 None => self.fate(decision),
@@ -204,12 +277,13 @@ impl Night<'_> {
             }
             self.settle(decision, fate, &mut ready);
         }
+        self.list = list;
         ready
     }
 
     /// Brings back or drops what a fresh start left on the bench (WR11, D1 SF5).
     fn clear_old(&mut self, ready: &mut Vec<Decision>) {
-        if matches!(self.given.earlier, Earlier::Made(_)) {
+        if matches!(self.earlier, Earlier::Made(_)) {
             return;
         }
         for ((scope, id), was_live) in self.given.before_fresh {
@@ -228,16 +302,7 @@ impl Night<'_> {
                 let reason = DeleteReason::Dropped;
                 Op::Delete { scope, id, reason }
             };
-            let decision = Decision {
-                op,
-                made_on: None,
-                matched: BTreeMap::new(),
-                own: Vec::new(),
-                back: Vec::new(),
-                keep: None,
-                refusals: 0,
-                ties: Ties::default(),
-            };
+            let decision = alone(op);
             let fate = match self.given.refused.get(&decision.op.key()) {
                 Some(code) => Fate::Wait(WaitsFor::Refused(code.clone())),
                 None => self.checked(&decision),
@@ -301,7 +366,7 @@ impl Night<'_> {
         if let Some(what) = fault(&decision.op) {
             return Fate::Fault(what);
         }
-        match &self.given.earlier {
+        match &self.earlier {
             Earlier::Made(keys) if keys.contains(&decision.op.key()) => return Fate::Events,
             Earlier::Made(keys) if !self.still_matches(decision, keys) => return Fate::Back,
             Earlier::Made(_) => return Fate::Wait(WaitsFor::NoMemory),
@@ -502,6 +567,9 @@ impl Night<'_> {
         self.draft = tried;
         self.ids.insert(scope.clone(), ids);
         self.changed += usize::from(counts);
+        if self.decisions.facts.is_some() {
+            self.built.told.extend(self.gone(&decision.op));
+        }
         if kind == OpKind::Delete {
             self.went.insert((scope, id));
         }
@@ -660,9 +728,58 @@ impl Night<'_> {
         scored.min().map(|(_, id)| id)
     }
 
+    /// What the note says of an operation of the scores.
+    fn gone(&self, op: &Op) -> Option<Told> {
+        let (scope, id) = op.subject();
+        let is_index = |node: &NodeFile| node.kind == Kind::Index;
+        if self.base.live(scope, id).is_some_and(is_index) {
+            return None;
+        }
+        let told = match op {
+            Op::Delete { reason, .. } if *reason == DeleteReason::Faded => Told::Faded,
+            Op::Delete { reason, .. } if *reason == DeleteReason::Stale => Told::Stale,
+            Op::BenchStale { .. } => Told::Hidden,
+            _ => return None,
+        };
+        Some(told(scope.clone(), id.clone()))
+    }
+
+    /// NU3: a dream's index that held nothing before the night, and still doesn't after everything else, goes last.
+    fn empty_indexes(&mut self) {
+        if self.decisions.facts.is_none() || self.earlier != Earlier::None {
+            return;
+        }
+        let mut empty = Vec::new();
+        for scope in self.base.scopes() {
+            for node in self.base.all_live(scope) {
+                let known = self.ledger.nodes.get(&node.id);
+                let is_placed = known.is_some_and(|known| known.placed.is_some());
+                let is_empty = [&self.base, &self.draft].into_iter().all(|draft| {
+                    let index = draft.live(scope, &node.id);
+                    index.is_some_and(|index| index.targets(Rel::Open).next().is_none())
+                });
+                if is_empty && holds(node).is_some() && !is_kept(node) && !is_placed {
+                    empty.push(alone(Op::Delete {
+                        scope: scope.clone(),
+                        id: node.id.clone(),
+                        reason: DeleteReason::Faded,
+                    }));
+                }
+            }
+        }
+        for decision in empty {
+            let key = decision.op.key();
+            let is_refused = self.given.refused.contains_key(&key);
+            if !is_refused && matches!(self.checked(&decision), Fate::Apply) {
+                self.built.asked.push(key);
+                self.apply(decision);
+            }
+        }
+    }
+
     /// WR11: what is on the bench without its ledger line.
     fn probations(&mut self) {
-        if self.given.earlier != Earlier::None {
+        if self.earlier != Earlier::None {
             return;
         }
         let scopes: Vec<_> = self.base.scopes().cloned().collect();
@@ -689,11 +806,30 @@ impl Night<'_> {
         }
     }
 
-    fn finish(mut self, state: &State, events: Vec<Change>) -> Result<Built, MemoryError> {
+    fn finish(
+        mut self,
+        state: &State,
+        first: Vec<Change>,
+        events: Vec<Change>,
+    ) -> Result<Built, MemoryError> {
         if self.given.without_memory {
             self.built.told.push(Told::WithoutMemory);
         }
         self.built.files = self.draft.finish(&self.base, &self.decisions.at)?;
+        if self.decisions.facts.is_some() {
+            let both = match &self.around {
+                Some((before, after)) => Some((before, after)),
+                None => (!self.built.files.is_empty()).then_some((&self.base, &self.draft)),
+            };
+            let returned = |scope: &Scope, id: &NodeId| {
+                let known = state.ledger.nodes.get(id);
+                let bench = known.and_then(|node| node.bench.as_ref());
+                let place = (scope.clone(), id.clone());
+                bench.is_some_and(|bench| bench.state == BenchState::Stale)
+                    || self.given.before_fresh.get(&place) == Some(&true)
+            };
+            self.built.lists = both.map(|(before, after)| lists(before, after, returned));
+        }
         let mut kept = std::mem::take(&mut self.kept);
         for (decision, why) in &mut kept {
             if matches!(why, WaitsFor::Refused(_)) {
@@ -707,16 +843,15 @@ impl Night<'_> {
                 *hash = seen_near(&self.draft, &near, id);
             }
         }
-        let list = &self.decisions.list;
-        let items = waiting::settle(state, list, &self.own, kept)?;
-        let made = matches!(self.given.earlier, Earlier::Made(_));
+        let items = waiting::settle(state, &self.list, &self.own, kept)?;
+        let made = matches!(self.earlier, Earlier::Made(_));
         let is_line = |change: &Change| matches!(change, Change::Event { .. });
-        let (first, second): (Vec<Change>, Vec<Change>) = if made {
+        let (own, second): (Vec<Change>, Vec<Change>) = if made {
             self.own.into_iter().partition(is_line)
         } else {
             (Vec::new(), self.own)
         };
-        let all = first.into_iter().chain(events).chain(second);
+        let all = first.into_iter().chain(own).chain(events).chain(second);
         let all = all.filter_map(|change| on_the_list_now(state, change));
         self.built.changes = all.chain(items).collect();
         Ok(self.built)
@@ -733,16 +868,34 @@ pub fn applied(
 ) -> Result<BTreeSet<OpKey>, MemoryError> {
     let (before, after) = (Draft::read(before)?, Draft::read(after)?);
     let ops = decisions.list.iter().map(|decision| &decision.op);
+    Ok(made(ops, &before, &after))
+}
+
+fn made<'a>(ops: impl Iterator<Item = &'a Op>, before: &Draft, after: &Draft) -> BTreeSet<OpKey> {
     let made = ops.filter(|op| match op {
         Op::AddEvidence { scope, id, items } => {
             let node = |draft: &Draft| draft.live(scope, id).or(draft.benched(scope, id)).cloned();
-            let then = node(&before).map(|node| with_evidence(&node, items).evidence);
-            let had = node(&before).map(|node| node.evidence);
-            then != had && then == node(&after).map(|node| node.evidence)
+            let then = node(before).map(|node| with_evidence(&node, items).evidence);
+            let had = node(before).map(|node| node.evidence);
+            then != had && then == node(after).map(|node| node.evidence)
         }
-        op => is_done(op, &after) && !is_done(op, &before),
+        op => is_done(op, after) && !is_done(op, before),
     });
-    Ok(made.map(Op::key).collect())
+    made.map(Op::key).collect()
+}
+
+/// An operation with nothing that belongs to it.
+fn alone(op: Op) -> Decision {
+    Decision {
+        op,
+        made_on: None,
+        matched: BTreeMap::new(),
+        own: Vec::new(),
+        back: Vec::new(),
+        keep: None,
+        refusals: 0,
+        ties: Ties::default(),
+    }
 }
 
 /// Two that say the same aren't asked about again when their one memory was refused for good (WR7, D5 US2).
@@ -831,7 +984,7 @@ fn fault(op: &Op) -> Option<&'static str> {
 }
 
 /// Whether the user wrote or edited it.
-fn is_users(node: &NodeFile) -> bool {
+pub(super) fn is_users(node: &NodeFile) -> bool {
     node.protected || node.author == Author::User
 }
 
@@ -943,7 +1096,7 @@ pub(crate) fn probation(node: &NodeId, day: svapna_memory::Date) -> Change {
 }
 
 fn add(ledger: &mut LedgerState, change: &Change, decisions: &Decisions) {
-    if let Change::Event { event, .. } = change {
-        ledger.add(event.clone(), decisions.at.as_str());
+    if let Change::Event { key, event } = change {
+        ledger.add(key, event.clone(), decisions.at.as_str());
     }
 }

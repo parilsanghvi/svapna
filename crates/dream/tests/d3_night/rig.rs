@@ -11,8 +11,8 @@ use svapna_dream::{
     WaitsFor,
 };
 use svapna_memory::{
-    Change as Edit, CodeRef, CommitId, RedactionValues, RefResult, RefResults, Scope, StateName,
-    Unchecked,
+    Change as Edit, CodeRef, CommitId, RedactionValues, RefResult, RefResults, RefState, Scope,
+    StateName, Unchecked,
 };
 use svapna_store::{ProjectId, RunId};
 
@@ -82,6 +82,10 @@ impl Lent for Program {
             results.insert(project, code, result);
         }
         results
+    }
+
+    fn look_at(&self, _: &ProjectId, _: CommitId, _: &[CodeRef]) -> Vec<RefState> {
+        Vec::new()
     }
 
     fn note(&self, built: &Built) -> Option<Map<String, Value>> {

@@ -84,6 +84,33 @@ impl MemoryReader {
         head: CommitId,
         deadline: Instant,
     ) -> Result<Line, MemoryError> {
+        self.line_of(head, |id| id == base, |_| false, deadline)
+    }
+
+    /// svapna's commits from `head` back to the newest one of a dream, which is the last of them; to the first one when no dream has changed that memory. The commit of `but` counts as nobody's (V2.5 D7 US1, D8 RE1).
+    /// # Errors
+    /// [`MemoryError`], when a read failed that may work later.
+    pub fn commits_since_dream(
+        &self,
+        head: CommitId,
+        but: Option<&RunId>,
+        deadline: Instant,
+    ) -> Result<Line, MemoryError> {
+        let is_dream = |commit: &LineCommit| {
+            let run = commit.trailers.dream_run.as_ref();
+            run.is_some() && run != but
+        };
+        self.line_of(head, |_| false, is_dream, deadline)
+    }
+
+    /// The commits from `head` back to the one after `base`, or to the first that `is_last`.
+    fn line_of(
+        &self,
+        head: CommitId,
+        is_base: impl Fn(CommitId) -> bool,
+        is_last: impl Fn(&LineCommit) -> bool,
+        deadline: Instant,
+    ) -> Result<Line, MemoryError> {
         self.ready(deadline)?;
         self.under_shared(deadline, |hold| {
             let mut line = Line {
@@ -91,10 +118,10 @@ impl MemoryReader {
                 odd: None,
             };
             let mut next = Some(head);
-            while let Some(id) = next.filter(|id| *id != base) {
+            while let Some(id) = next.filter(|id| !is_base(*id)) {
                 match self.on_line(id, hold, deadline) {
                     Ok(commit) => {
-                        next = commit.before;
+                        next = commit.before.filter(|_| !is_last(&commit));
                         line.commits.push(commit);
                     }
                     Err(Unclear::NotNow(MemoryError::Git(GitError::NeedsExclusive))) => {

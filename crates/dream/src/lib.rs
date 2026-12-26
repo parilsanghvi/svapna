@@ -15,6 +15,7 @@ mod files;
 mod folder;
 mod fresh;
 pub mod grouping;
+pub mod helping;
 mod items;
 mod labels;
 mod ledger;
@@ -27,6 +28,7 @@ mod recover;
 mod run;
 mod runner;
 mod schedule;
+pub mod scores;
 mod settle;
 mod state;
 mod text;
@@ -44,8 +46,8 @@ pub use caller::{
     Ask, Asked, Caller, Models, Over, Parts, Pause, PauseCheck, Reply, Role, Standing, Stop,
 };
 pub use change::{
-    BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
-    Origin, Pair,
+    BenchState, By, Change, CorrectedBy, Event, Ids, Item, ItemStore, Items, Label, Left,
+    MAX_SCORE, Origin, Pair, Touched,
 };
 pub use commit::Committed;
 #[cfg(feature = "test-support")]
@@ -58,7 +60,7 @@ pub use folder::{EndReason, Trigger};
 pub use labels::{
     ChatFacts, End, Evidence, Facts, Gate, GateRun, Heard, HistoryGit, Looked, Outcome,
     Provisional, Question, Questions, Reading, Review, Skipped, TaskFacts, UserMessage, Why, Words,
-    active_days, closes_on, finalize, label, look, provisional,
+    active_days, closes_on, finalize, label, look, provisional, with_finals,
 };
 pub use night::{Spent, night_of};
 pub use pending::{
@@ -74,7 +76,7 @@ pub use schedule::{
 };
 pub use settle::{Noted, Settled, Settling};
 pub use state::{
-    Bench, Blame, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, SeenTask,
+    Bench, Blame, Day, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, SeenTask,
     SkippedPart, Source, State, Strike,
 };
 pub use writer::{
@@ -264,7 +266,7 @@ impl Desk<'_> {
     /// Makes the changes, if they make any.
     fn make(&mut self, changes: Vec<Change>, by: By) -> Result<(), DreamError> {
         let at = self.now();
-        let plan = self.plan(changes, &at)?;
+        let plan = self.plan(changes, (by.as_str(), &at))?;
         if plan.events.is_empty() && plan.files.is_empty() {
             return Ok(());
         }
