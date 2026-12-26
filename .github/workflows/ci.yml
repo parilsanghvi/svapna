@@ -34,7 +34,7 @@ jobs:
     outputs:
       skip: ${{ steps.daily.outputs.skip }}
     steps:
-      # If main's HEAD already passed a daily or weekly full run (C24.24), the full run is skipped and only the advisory checks run; when the API cannot be read, the full run goes ahead (fail closed).
+      # If prelive's HEAD already passed a daily or weekly full run (C24.24), the full run is skipped and only the advisory checks run; when the API cannot be read, the full run goes ahead (fail closed).
       - name: Daily full run gate
         id: daily
         shell: powershell
@@ -51,7 +51,7 @@ jobs:
             $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' })
             if ($full.Count -gt 0) {
               $prev = $full[0]
-              $text = "## svapna CI`n`n- **Daily full run:** skipped; only the advisory checks run (below)`n- **Why:** main's HEAD ``$env:GITHUB_SHA`` already passed a daily or weekly full run: $($prev.html_url) ($($prev.created_at)).`n"
+              $text = "## svapna CI`n`n- **Daily full run:** skipped; only the advisory checks run (below)`n- **Why:** prelive's HEAD ``$env:GITHUB_SHA`` already passed a daily or weekly full run: $($prev.html_url) ($($prev.created_at)).`n"
               [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $text)
               Write-Host "Skipping the full run: $env:GITHUB_SHA already passed scheduled run $($prev.html_url). The advisory checks still run."
               $skip = 'true'
@@ -233,7 +233,7 @@ jobs:
           $base = ''
           try {
             $workflow = ($env:GITHUB_WORKFLOW_REF -split '@')[0] -replace '^.*/', ''
-            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&branch=main&per_page=100"
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&branch=prelive&per_page=100"
             $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
             $runs = Invoke-RestMethod -UseBasicParsing -Uri $uri -Headers $headers
             $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' })
@@ -424,10 +424,10 @@ jobs:
           }
           Write-Host 'All 4 machines succeeded.'
 
-  # C24.9: only this job, after a scheduled run or a manual run on main, can write issues; pull request runs keep a read-only token. Q82: it reports a failed ci job or a failed tag move.
+  # C24.9: only this job, after a scheduled run or a manual run on prelive, can write issues; pull request runs keep a read-only token. Q82, C24.31: it reports a failed ci job or a failed move of main.
   notify:
-    needs: [ci, daily-green]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) && (needs.ci.result != 'success' || needs.daily-green.result == 'failure') }}
+    needs: [ci, promote]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/prelive')) && (needs.ci.result != 'success' || needs.promote.result == 'failure') }}
     runs-on: windows-2025-vs2026
     # Read access finds the last successful daily or weekly full run and the pull requests merged since (C24.9, C24.24).
     permissions:
@@ -442,18 +442,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ needs.ci.result }}
-          TAG_RESULT: ${{ needs.daily-green.result }}
+          PROMOTE_RESULT: ${{ needs.promote.result }}
           HEAD_SHA: ${{ github.sha }}
           WORKFLOW: ${{ github.workflow }}
           RUN_KIND: ${{ github.event_name == 'workflow_dispatch' && 'manual full CI run' || 'scheduled CI run' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $title = 'Daily CI run failed'
-          $body = if ($env:RESULT -eq 'success') { "The $env:RUN_KIND on main passed, but moving the daily-green tag to ``$env:HEAD_SHA`` ended with ``$env:TAG_RESULT``: $env:RUN_URL" } else { "The $env:RUN_KIND on main ended with ``$env:RESULT``: $env:RUN_URL" }
+          $body = if ($env:RESULT -eq 'success') { "The $env:RUN_KIND on prelive passed, but moving main to ``$env:HEAD_SHA`` ended with ``$env:PROMOTE_RESULT``: $env:RUN_URL" } else { "The $env:RUN_KIND on prelive ended with ``$env:RESULT``: $env:RUN_URL" }
           $merged = 'unknown: the last successful daily or weekly full run or the commits since it could not be read'
           try {
             # Filtered here, not in --jq: Windows PowerShell 5.1 splits a native argument at its inner double quotes.
-            $runs = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch main --limit 100 --json headSha,displayTitle
+            $runs = gh run list --workflow $env:WORKFLOW --event schedule --status success --branch prelive --limit 100 --json headSha,displayTitle
             $last = if ($LASTEXITCODE -eq 0) { "$(@(($runs | Out-String | ConvertFrom-Json) | Where-Object { $_.displayTitle -ceq 'CI daily full run' -or $_.displayTitle -ceq 'CI weekly full run' } | ForEach-Object { $_.headSha }) | Select-Object -First 1)" } else { '' }
             if ($LASTEXITCODE -eq 0 -and -not "$last".Trim()) { $merged = 'unknown: no successful daily or weekly full run found' }
             elseif ($LASTEXITCODE -eq 0) {
@@ -478,30 +478,35 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "gh issue create failed (exit code $LASTEXITCODE)." }
           }
 
-  # C24.28: only after a daily or manual full run on main succeeded, this job, whose only write permission is contents: write, moves the tag daily-green to the commit that run tested, with github.token alone; a failed move fails it, and the notify job reports that (Q82).
-  daily-green:
+  # C24.31: only after a daily or manual full run on prelive succeeded, this job gives the commit that run tested the status full-run, which main's protection requires, and moves main forward to it, never by force, with github.token alone; a failed move fails it, and the notify job reports that.
+  promote:
     needs: [gate, ci]
-    if: ${{ !cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *' && needs.gate.outputs.skip != 'true')) }}
+    if: ${{ !cancelled() && needs.ci.result == 'success' && github.ref == 'refs/heads/prelive' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *' && needs.gate.outputs.skip != 'true')) }}
     runs-on: windows-2025-vs2026
     permissions:
       contents: write
+      statuses: write
     steps:
-      - name: Move the daily-green tag to the tested commit
+      - name: Move main to the tested commit
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TESTED_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # A missing tag makes the PATCH fail, so the tag is created; Continue keeps gh's error output from stopping the script first.
+          # Continue keeps gh's error output from stopping the script; a new status can take a moment to count, so the move is tried 3 times.
           $ErrorActionPreference = 'Continue'
-          gh api -X PATCH "repos/$env:GH_REPO/git/refs/tags/daily-green" -f "sha=$env:TESTED_SHA" -F force=true --silent
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host 'No daily-green tag could be moved, so it is created.'
-            gh api -X POST "repos/$env:GH_REPO/git/refs" -f ref=refs/tags/daily-green -f "sha=$env:TESTED_SHA" --silent
+          gh api -X POST "repos/$env:GH_REPO/statuses/$env:TESTED_SHA" -f state=success -f context=full-run -f "target_url=$env:RUN_URL" --silent
+          if ($LASTEXITCODE -ne 0) { Write-Host "Setting the full-run status on $env:TESTED_SHA failed (exit code $LASTEXITCODE)."; exit 1 }
+          foreach ($try in 1..3) {
+            if ($try -gt 1) { Start-Sleep -Seconds 15 }
+            $status = "$(gh api "repos/$env:GH_REPO/compare/main...$env:TESTED_SHA" --jq .status)".Trim()
+            if ($LASTEXITCODE -ne 0) { Write-Host "Comparing main with $env:TESTED_SHA failed (try $try of 3)."; continue }
+            if ($status -ceq 'identical' -or $status -ceq 'behind') { Write-Host "main already holds $env:TESTED_SHA."; exit 0 }
+            if ($status -cne 'ahead') { Write-Host "main and $env:TESTED_SHA compare as '$status', so main holds commits prelive lacks; take main into prelive through a pull request (docs/ci.md)."; exit 1 }
+            gh api -X PATCH "repos/$env:GH_REPO/git/refs/heads/main" -f "sha=$env:TESTED_SHA" -F force=false --silent
+            if ($LASTEXITCODE -eq 0) { Write-Host "main now points at $env:TESTED_SHA."; exit 0 }
+            Write-Host "GitHub refused to move main to $env:TESTED_SHA (try $try of 3)."
           }
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "Moving daily-green to $env:TESTED_SHA failed (exit code $LASTEXITCODE)."
-            exit 1
-          }
-          Write-Host "daily-green now points at $env:TESTED_SHA."
+          exit 1

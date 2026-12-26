@@ -27,13 +27,18 @@ This document is expected to keep evolving. Change it through PRs, so git histor
 - Timing tests must hold on a busy shared CI runner: take the best of several timed runs, keep absolute bounds generous, and never fail on a ratio of two single samples (Paril, 9 Dec 2026, after a policy timing test failed PR 126 on a ratio of 18.1 against 15).
 - svapna's own core (especially the dream pipeline) is also tested with a **golden set**: recorded or synthetic chats, each with the learnings it should produce.
 
-## A red daily run (Paril, 24 Dec 2026)
+## Branches (Paril, 26 Dec 2026)
 
-- **Paril's own install of svapna is built from the `daily-green` tag,** which CI moves to a commit only after its daily or manual full run on main passed. A failed tag move makes the run red and is reported like a failed run.
-- The coordinator checks the scheduled runs every day. When the daily run is red, it posts the run to Paril with the failed tests and the pull requests merged since the last green run.
-- The thread that merged the likely cause fixes it first, in one pull request. That pull request gets a manual full run on its own branch ("Run workflow" on the branch) before it merges.
-- Until the daily run is green again, no pull request with Rust changes merges. Docs-only and frontend-only pull requests still merge.
+- **Branch from `prelive` and open every pull request against it.** It is the default branch. Pull requests merge there on their normal checks.
+- **Only CI moves `main`.** When a daily or manual full run on `prelive` passes, CI moves `main` to the commit it tested. Paril's own install of svapna is built from `main`, so it only gets tested code. Never push to `main` or open a pull request against it.
+
+## A red full run (Paril, 24 and 26 Dec 2026)
+
+- Merging into `prelive` goes on, Rust included. `main` waits.
+- The coordinator checks the scheduled runs every day. When one is red, it posts the run to Paril with the failed tests and the pull requests merged since the last green run.
+- The thread that merged the likely cause fixes it first. Its pull request names the failed tests, which passed on it locally (or says they passed locally before the fix too), and merges on the normal checks. Then it starts a full run by hand on `prelive`.
 - If there is no fix the same day, the cause is reverted.
+- After 2 red full nights in a row the coordinator asks Paril whether to pause other merges, and names one thread to find the cause if none is clear. Nothing pauses by itself.
 
 ## New screens (trial on the Memory page, Paril, 23 Dec 2026)
 
@@ -74,7 +79,7 @@ Three times svapna said a task was finished and Paril saw nothing. So a change t
 ## Validation before commit
 
 - Treat every AI output as untrusted. Code must pass validation against the agreed constraints before it is committed.
-- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy and the static checks before each push on what the branch changed since main, and tests, type, licence and generated-types checks in Windows CI.
+- That validation is **real checks in the repo**: pre-commit hooks locally and CI on every PR. The checks are set in the [first build slice](deep-dives/first-slice.md#checks): formatting and lint before each commit, clippy and the static checks before each push on what the branch changed since prelive, and tests, type, licence and generated-types checks in Windows CI.
 
 ## Code comments
 
