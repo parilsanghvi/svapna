@@ -10,6 +10,7 @@ use svapna_memory::{
 use svapna_store::ProjectId;
 
 use crate::change::{Change, Item, ItemStore};
+use crate::scores::Facts;
 
 /// One operation; nothing else exists (OPS).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +201,8 @@ pub struct Decisions {
     pub tied: Vec<(Change, BTreeMap<NodeId, ProjectId>)>,
     /// The operations.
     pub list: Vec<Decision>,
+    /// What the scores are worked out from; without it every score stays as it is, and nothing is written down about the run (D7 I).
+    pub facts: Option<Facts>,
 }
 
 /// The hash of the fields a debate approves (OPS4).

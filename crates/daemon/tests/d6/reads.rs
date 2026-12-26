@@ -78,11 +78,25 @@ async fn d4_t75_a_and_d_one_chat_and_a_held_key() {
     dd.stop().await;
 }
 
+/// The first night gives each live memory its first score (D7 NU4), and nothing else.
 #[tokio::test(flavor = "multi_thread")]
 async fn d4_t75_b_nothing_new() {
     let dd = off("d4t75b", None).start(&real()).await;
     dd.to("22 22:30").await;
-    assert_eq!((dd.tf.all().len(), ends(&dd)), (0, vec![json!("empty")]));
+    assert_eq!((dd.tf.all().len(), ends(&dd)), (0, vec![json!("applied")]));
+    let first = ledger(&dd);
+    let events: Vec<Value> = first
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a line")["event"].clone())
+        .collect();
+    let live = ["00000000", "11111111", "k3m9q2xa", "p8d2r7wc", "zzzzzzzz"];
+    let score =
+        |node| json!({ "kind": "scoreSet", "node": node, "value": 50_000, "day": "2026-12-22" });
+    assert_eq!(events, live.map(score));
+    dd.to("23 22:30").await;
+    let both = vec![json!("applied"), json!("empty")];
+    assert_eq!((dd.tf.all().len(), ends(&dd)), (0, both));
+    assert_eq!(ledger(&dd), first, "the second night");
     dd.stop().await;
 }
 

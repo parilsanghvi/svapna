@@ -14,11 +14,12 @@ use svapna_dream::grouping::{self, Corrections, Grouping, Library, SaidAt, Seen}
 use svapna_dream::reading::{Night, Read};
 use svapna_dream::{
     Built, Caller, Change, Days, DreamError, Evening, Facts, Found, Heard, Lent, Looked, NightEnd,
-    Run, Settling, Shelf, State, StepResult, Steps, Stop, active_days, ended_days, finalize, look,
-    night_of,
+    Run, Settling, Shelf, State, StepResult, Steps, Stop, active_days, ended_days, look, night_of,
+    scores,
 };
 use svapna_memory::{
-    Checkout, CodeRef, Date, RedactionValues, RefResult, RefResults, Timestamp, Unchecked,
+    Checkout, CodeRef, CommitId, Date, RedactionValues, RefResult, RefResults, RefState, Timestamp,
+    Unchecked,
 };
 use svapna_provider::clock::BoxFuture;
 use svapna_store::git::run::Cancel;
@@ -46,8 +47,10 @@ struct Tonight {
     looked: Looked,
     /// What the chats gave, with what the labels need of it.
     read: Option<(Read, Heard)>,
-    /// What the labels change.
+    /// What the labels change, each with the line about its task.
     labels: Vec<Change>,
+    /// What the scores are worked out from.
+    scored: scores::Facts,
     /// The lines about what was read.
     events: Vec<Change>,
     /// Where the user's words still wait to be read, and from which day on.
@@ -116,6 +119,7 @@ impl Dreaming {
             looked,
             read: None,
             labels: Vec::new(),
+            scored: scores::Facts::default(),
             events: Vec::new(),
             unheard: Vec::new(),
             grouped: None,
@@ -173,18 +177,29 @@ impl Dreaming {
         Ok(stop)
     }
 
-    /// The labels of the tasks whose time is up (D2 E1).
-    fn label(&mut self) -> Option<Stop> {
-        let clock = self.shared.store.clock();
-        let Some(tonight) = &mut self.tonight else {
-            return Some(Stop::Retry);
+    /// The labels of the tasks whose time is up (D2 E1), and what their use of memory says (D7 I). Blocking, on the dream's own thread.
+    fn label(&mut self, run: &Run) -> StepResult {
+        let shared = &self.shared;
+        let day = night_of(shared.store.clock(), run.started_at());
+        let dreams = shared.pending.dreams();
+        let (Some(tonight), Some(dreams), Some(day)) = (&mut self.tonight, dreams, day) else {
+            return Ok(Some(Stop::Retry));
         };
-        let Some((_, heard)) = &tonight.read else {
-            return Some(Stop::Retry);
+        let Some((read, heard)) = &tonight.read else {
+            return Ok(Some(Stop::Retry));
         };
-        let (state, facts) = (&tonight.state.ledger, &tonight.facts);
-        tonight.labels = finalize(state, facts, &tonight.looked.evidence, heard, clock);
-        None
+        let night = scores::Labelling {
+            state: &tonight.state.ledger,
+            chats: &tonight.facts,
+            evidence: &tonight.looked.evidence,
+            heard,
+            read,
+            events: &tonight.events,
+            today: &day,
+            model: &shared.dreams.board.models.dream,
+        };
+        (tonight.labels, tonight.scored) = dreams.label_night(&shared.store, night)?;
+        Ok(None)
     }
 
     async fn group_read(&mut self, caller: &mut Caller<'_>) -> StepResult {
@@ -319,6 +334,7 @@ impl Dreaming {
                 values: &values,
             },
             code: &|project, path| places.on_default_branch(project, path),
+            facts: Some(&tonight.scored),
         };
         let first = tonight.events.iter().chain(&tonight.labels);
         let settled = settling.settle(first.cloned().collect());
@@ -440,6 +456,15 @@ impl Lent for Places<'_> {
         results
     }
 
+    fn look_at(&self, project: &ProjectId, memory: CommitId, refs: &[CodeRef]) -> Vec<RefState> {
+        let place = self.of(project);
+        let states = place.and_then(|place| {
+            let hub = &self.shared.memory;
+            hub.code_states((project, &place), memory, refs, &*self.given_up)
+        });
+        states.unwrap_or_default()
+    }
+
     // The morning note comes with D10b.
     fn note(&self, _: &Built) -> Option<Map<String, Value>> {
         None
@@ -455,8 +480,8 @@ impl Steps for Dreaming {
         Box::pin(self.read_chats(caller))
     }
 
-    fn labels<'a>(&'a mut self, _: &'a Run) -> BoxFuture<'a, StepResult> {
-        Box::pin(async { Ok(self.label()) })
+    fn labels<'a>(&'a mut self, run: &'a Run) -> BoxFuture<'a, StepResult> {
+        Box::pin(async { self.label(run) })
     }
 
     fn group<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {

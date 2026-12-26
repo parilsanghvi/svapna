@@ -1193,14 +1193,14 @@ This section is the one place that gives the exact bytes. IN9 makes it part of t
 **T-D4-74 The new ledger events**
 - Verifies: L2, L3, L5, L6, RD6, R4, D5 GR9.
 - Rows: `partFailed` with `to` and with null, `partSkipped` with `to` and with null, `cause` with and without a node, `notWorking`, and `source` with a null `task`.
-- Expect: the bytes of each line are the golden ones, with the fields in the order of L3's table. The keys are `partFailed:<chat>:<from>:<day>`, `partSkipped:<chat>:<from>`, `cause:<task>` and `notWorking:<node>:<task>`. Refused before anything is written: a key that says something else than the fields, `to` before `from`, a node without the cause `memory`, the cause `memory` without a node, an unknown cause, an id or a day of the wrong form. The same shapes in the file are `damaged`.
+- Expect: the bytes of each line are the golden ones, with the fields in the order of L3's table. The keys are `partFailed:<chat>:<from>:<day>`, `partSkipped:<chat>:<from>`, `cause:<task>` and `notWorking:<node>:<task>`. Refused before anything is written: a key that says something else than the fields, `to` before `from`, a node without the cause `memory`, an unknown cause, an id or a day of the wrong form. The same shapes in the file are `damaged`. The cause `memory` without a node is accepted in both: an index was to blame (T-D7-03 b).
 - Expect also: the state from the snapshot equals the state from the whole ledger, with these kinds before and after the snapshot. Applying them twice changes nothing, and the first `cause` of a task wins. Nights with `to` and nights without it are counted apart. A `notWorking` counts once for a task and changes neither the score nor the strikes.
 - Runs: [U].
 
 **T-D4-75 The step in the daemon**
 - Verifies: I, RD1, IN8.
 - Setup: the daemon with dreams switched on by the test seam and the scripted provider.
-- Rows: (a) a chat with a closed task: one model request, whose text starts with the instructions, and the run ends empty; (b) no chat with something new: no request; (c) dreams as shipped, not switched on: no request; (d) a held key in the chat: it isn't in the request.
+- Rows: (a) a chat with a closed task: one model request, whose text starts with the instructions, and the run ends empty; (b) no chat with something new: no request in two nights. The first gives each live memory its first score (D7 NU4) and writes nothing else, the second is `empty`; (c) dreams as shipped, not switched on: no request; (d) a held key in the chat: it isn't in the request.
 - Expect: no watermark moves in any row, since the later steps don't exist yet.
 - Runs: [I], daemon.
 

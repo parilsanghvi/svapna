@@ -8,7 +8,7 @@ Test agent, 23 Dec 2026. Source: `docs/specs/d7-scores.md` at 9397f7b, as update
 2. What does harm goes down, by the user's own words at once and by blame from the second task on.
 3. A night that runs twice or is cut changes nothing. Missed nights change nothing but what OD4 names.
 
-A mark (Q*n*) points to [Answered](#answered), as does (O*n*). Paril chose (a) for D7-P1 and for D7-P2 on 23 Dec 2026, and the cases test these answers. T-D7-58 came the same day, with US1's rule for a fresh start.
+A mark (Q*n*) points to [Answered](#answered), as does (O*n*). Paril chose (a) for D7-P1 and for D7-P2 on 23 Dec 2026, and the cases test these answers. T-D7-58 came the same day, with US1's rule for a fresh start. T-D7-59 to T-D7-63 came on 26 Dec 2026, after the plan's reviews.
 
 ## Conventions used by every case
 
@@ -35,17 +35,17 @@ Tags ([U], [P], [S], [I], [R], **heavy**), the rules for all cases ($0, the watc
 
 | Name | Id | What |
 |---|---|---|
-| IDX | `idx00001` | `index` with `holds = projectConvention`, by a dream |
+| IDX | `dxn00001` | `index` with `holds = projectConvention`, by a dream |
 | CONV | `cnv00001` | `projectConvention`, under IDX |
 | PREF | `prf00001` | `userPreference`, under IDX |
 | RCONV, RPREF | `rcn00001`, `rpf00001` | the same two kinds, in the root and in the root slot of every task |
-| UPREF | `upf00001` | `userPreference` of the user scope, not in the root |
+| UPREF | `vpf00001` | `userPreference` of the user scope, not in the root |
 | PTR | `ptr00001` | `projectPointer`, under IDX, one code reference `src/seeds.ts` on `main` |
 | PTR2 | `ptr00002` | `projectPointer` with two code references |
-| PIN | `pin00001` | `projectConvention` in the root, pinned |
-| OWN | `own00001` | `projectConvention` in the root, `author = "user"` |
+| PIN | `pnn00001` | `projectConvention` in the root, pinned |
+| OWN | `wnn00001` | `projectConvention` in the root, `author = "user"` |
 | EDIT | `edt00001` | as RCONV, but `protected` by the user's edit |
-| PLACED | `plc00001` | as RCONV, `protected` false, with a `placedByUser` event |
+| PLACED | `pcd00001` | as RCONV, `protected` false, with a `placedByUser` event |
 
 **Checked at the end of every case that runs a night**
 
@@ -73,6 +73,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 | `cleared` | `cleared:<node>:<commit>` | `{"kind":"cleared","node":"cnv00001","day":"2026-12-27","at":"2026-12-27T06:30:00Z"}` |
 | `bench` | `bench:<node>:<state>:<day>` | `{"kind":"bench","node":"cnv00001","state":"deletion","since":"2027-01-01","from":"2027-01-01","until":null}` |
 | `placedByUser` | `placedByUser:<node>:<commit>` | `{"kind":"placedByUser","node":"cnv00001","day":"2026-12-27"}` |
+| `codeChanged` | `codeChanged:<node>:<commit>` | `{"kind":"codeChanged","node":"cnv00001","day":"2026-12-27"}` |
 | `look` | `look:<project>:<day>` | `{"kind":"look","project":"<PA>","day":"2026-12-24","stale":["ptr00001"],"found":["ptr00002"]}` |
 | `notWorking` | `notWorking:<node>:<task>` | `{"kind":"notWorking","node":"cnv00001","task":"<TK1>"}` |
 | `missed` | `missed:<node>:<task>` | `{"kind":"missed","node":"cnv00001","task":"<TK1>"}` |
@@ -122,7 +123,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | c | `passedFirst`, declares a memory that the user deleted since | nothing for it |
   | d | `passedFirst`, declares a memory that is hidden as stale | +5: it has a score (Q13) |
   | e | the user's words contradict a memory still on probation | nothing here: that is D5 BE4's |
-  | g | the user moves IDX | `placedByUser:idx00001:<commit>`, the only event that may name it |
+  | g | the user moves IDX | `placedByUser:dxn00001:<commit>`, the only event that may name it |
   | f | IDX is in the root slot on ten active days | in no `amounts` |
 
 - Expect: the night commits. With SEAM-GATE the test shows why this matters: one `score` line for an id without a score, put into the list by hand, makes D1 refuse the whole night with `invalidChange`.
@@ -133,7 +134,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 
   | Row | The index | Tonight |
   |---|---|---|
-  | a | IDX made by a dream, its last entry was deleted last night | `delete(idx00001, faded)` |
+  | a | IDX made by a dream, its last entry was deleted last night | `delete(dxn00001, faded)` |
   | b | the same, pinned | nothing |
   | c | the same, title changed by the user (`protected`) | nothing |
   | d | the same, moved by the user (`placedByUser` names it) | nothing |
@@ -313,7 +314,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | d | a task that ended on DAY(9) or DAY(11) declared it | 49.5 |
   | e | it was only shown and opened | 49.5 |
   | f | not an active day of PA | 50.0 |
-  | g | the user restored it that day at 50.0 | 50.0 |
+  | g | it had 40.0, and the user restored it that day | 50.0 |
   | h | pinned all day | 50.0 |
   | i | pinned that day at 12:00 | 50.0 |
   | j | unpinned that day at 12:00 | 49.5 |
@@ -349,7 +350,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 
 **T-D7-18 One line for each scope and day**
 - Verifies: DY4, E, D7-G1.
-- Golden: PA with CONV, PREF, RCONV, RPREF, OWN and PIN, and one active day. The line is byte for byte the `decay` example of "Shapes used" with `own00001` added to the ids of 250, since OWN fades in number and is in the root. PIN is in no list.
+- Golden: PA with CONV, PREF, RCONV, RPREF, OWN and PIN, and one active day. The line is byte for byte the `decay` example of "Shapes used" with `wnn00001` added to the ids of 250, since OWN fades in number and is in the root. PIN is in no list.
 - Rows: every memory was declared that day: `"amounts":{}`; the next night works from the day after it (Q16). A project with no live memory: no line. 250 memories: one line under D1's 256 KiB.
 - Runs: [U], no git.
 
@@ -430,6 +431,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - Verifies: D7-A3, OD1, OD2, E.
 - Setup: a night with a reward, a second strike, decay, a fall in the root, a rescue, a look and a deletion, applied.
 - Rows: (a) the same functions on the state after the night, with the same facts: no event, no operation. (b) `/dream now` an hour later with nothing new: no line in the ledger, no memory commit. (c) `/dream now`, and in between the user contradicted CONV (30.0): -25 dated DAY(n), today. No fall and no decay tonight; the next night works through DAY(n) and writes `deletion` since DAY(n). (d) `/dream now` after the user pinned a memory that fell in the first run: `none` with today's day. (e) `/dream now` reads a chat that the first run had no budget for, and a label becomes final: the second strike of CONV (38.0) counts on DAY(n-1), the last ended day, and the fall to 18.0 is written with that day. No second decay for it.
+- In a real home the night has no other operation in the scope of its `demote`: it isn't left waiting for the ids of a new index.
 - Runs: [U].
 
 **T-D7-25 A night that is cut**
@@ -443,7 +445,8 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - [P] 2,000 histories of GEN7 with rewards, blame, decay, the user's commits (also right after a contradiction), new memories, contradictions and typed words. A quarter of the words and 40% of the commits come after the run, and some words are older than the memory they name. Each history runs with every night on time and with a random set of missed nights.
 - Expect: on each last ended day that both have, every memory has the same score, strikes, bench state and `since`, until one of them deletes it. No deletion comes earlier in the home with missed nights, and none comes only there. Both equal REF. This holds with (O1) and (O2) as read here.
 - [P] 2,000 more with what OD4 names: late labels, words found late, looks. Both homes equal REF, and WARNED holds. Equality between the two isn't asked for, and the number of differences is printed.
-- Runs: [P].
+- [U] CONV 20.0 at the end of DAY(8) with a strike, a reward that counts on DAY(10), a blame on DAY(11), and declared on DAY(12) with `noSignal`. Every night: saved, 35.0, no bench. Only NIGHT(13): it falls twice within one run, and its bench has `since` DAY(11). The task of DAY(12) saves it there too, once its label is final.
+- Runs: [P], 40 histories of each kind in every run and 700 in the daily run; 2,000 of each when the days change.
 
 **T-D7-27 Random histories: what never happens**
 - Verifies: NU3, NU4, FA4, FA5, E, D7-A1, D7-A10, MN2, D7-G1.
@@ -464,7 +467,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | c | takes away one of its two links | the same | `deletion` |
   | d | only changes the order of the root's links | none | `deletion` |
   | e | changes the title; the summary; the hint; the body (four homes) | `cleared:cnv00001:<c>` | `deletion`, never deleted since it is now `protected` |
-  | f | changes only its code references | none | `deletion`, `protected` |
+  | f | changes only its code references | `codeChanged:cnv00001:<c>` | `deletion`, `protected` |
   | g | pins it | `bench:cnv00001:none:<DAY(5)>` | none |
   | h | restores an older version | `cleared`, `scoreSet:cnv00001:restore:<c>` 50.0, `bench:cnv00001:none:<DAY(5)>` | none |
   | i | moves and rewords it in one commit | `placedByUser` and `cleared` | `deletion` |
@@ -508,6 +511,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | h | hidden as stale, 40.0 | 50.0, `none`, live, never hidden again | 49.5 |
 
 - Expect: two strikes from before cost nothing later, in every row. `protected` is true, so no dream deletes or moves the memory again.
+- A pinned memory that the user deleted comes back without its pin: 49.0 after two active days, with every night and with one night for all.
 - Runs: [U], git.
 
 **T-D7-31 Work that began before a rewording**
@@ -531,8 +535,8 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 **T-D7-32 An accepted outside change**
 - Verifies: US1, US2, D7-A8.
 - Setup: memory is on hold after an outside commit; the user accepts it on DAY(5).
-- Rows: the outside change (a) moves CONV to the root; (b) rewords CONV, and doesn't move it; (c) pins PREF; (d) puts a file back from a tombstone; (e) adds a memory with `author = "user"`; (f) is dropped by the user with "Undo the change".
-- Expect: the trees before the hold and after the acknowledge are compared, as one change with the day DAY(5). (a) `placedByUser`; (b) `cleared` and `placedByUser`; `protected` stays false, but CONV is never moved, hidden or deleted from now on; (c) the clock stops; (d) 50.0; (e) `first`; (f) nothing. A trailer written into the outside commit's message changes nothing.
+- Rows: the outside change (a) moves CONV to the root; (b) rewords CONV, and doesn't move it; (c) pins PREF; (d) puts a file back from a tombstone; (e) adds a memory with `author = "user"`; (f) is dropped by the user with "Undo the change"; (g) changes the code references of PTR.
+- Expect: the trees before the hold and after the acknowledge are compared, as one change with the day DAY(5). (a) `placedByUser`; (b) `cleared` and `placedByUser`; `protected` stays false, but CONV is never moved, hidden or deleted from now on; (c) the clock stops; (d) 50.0; (e) `first`; (f) nothing; (g) `codeChanged` and `placedByUser`, as for a rewording. A trailer written into the outside commit's message changes nothing.
 - Runs: [U], git.
 
 **T-D7-58 After a fresh start**
@@ -554,6 +558,66 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 
 - Expect: every live memory gets `first` with 50.0 and the day DAY(5), whatever it had before. The dream's commit of NIGHT(3) is still in memory, but the commits between it and the fresh start aren't read. The next night reads none of them either.
 - Runs: [U], git.
+
+**T-D7-59 A rescue on a quiet day after missed nights**
+- Verifies: OD1, OD4, FA2, D7-A3, D7-R5.
+- Setup: CONV 20.0 at the end of DAY(0), so it falls on DAY(1) to 19.5. TK1 d4 `noSignal` declares it, so nothing is lost on DAY(4). Home A has every night to NIGHT(10), home B only NIGHT(1) and NIGHT(10).
+
+  | Row | DAY(7) | Score at the end of DAY(7) | After DAY(9) |
+  |---|---|---|---|
+  | a | not an active day | 17.5, then `rescue:<TK1>` 35.0 dated DAY(7), and no `decay` line for DAY(7) | 34.0 |
+  | b | active, and a task that ended that day declared CONV too (`discarded`) | the same, and CONV is in no `amounts` of DAY(7) | 34.0 |
+  | c | not an active day, no TK1; the user typed the rule again that day | 17.0, then `rescue:<chat>:<message>` 35.0 dated DAY(7) | 34.0 |
+
+- Expect in every row: `none` with `since` DAY(7), the same scores and keys in A and B, and nothing deleted by NIGHT(45).
+- Runs: [U], no git.
+
+**T-D7-60 Words whose evidence waits**
+- Verifies: FA2, FA3, ST6, OD2, D7-R4.
+- Setup: the user types the rule again, but the source can't be written into the memory's file, so the `addEvidence` waits and is read again each night for ten nights.
+
+  | Row | The memory | Expected |
+  |---|---|---|
+  | a | CONV on the bench since DAY(10), 14.5 after DAY(19); typed on DAY(20) | one rescue, in NIGHT(21), dated DAY(20). The nights after write no second one |
+  | b | row a, and the user contradicts CONV on DAY(24): 33.0 after DAY(23) and its decay | `deletion` since DAY(24): the old words, still waiting, don't save it |
+  | c | PTR hidden since DAY(3), typed on DAY(20) | one `stale` line with `from` DAY(20), in NIGHT(20), and one `codeGone`. Deleted in NIGHT(51) |
+  | d | CONV due in NIGHT(41), typed on DAY(41) before the run | not deleted in NIGHT(41), 35.0 in NIGHT(42) |
+
+- Runs: [U], no git.
+
+**T-D7-61 Pin, unpin and contradiction on a quiet day**
+- Verifies: OD1, FA1, FA4, DY2, US2, PT4, E1.
+- Setup: DAY(10) and DAY(11) aren't active days. Home A has every night, home B misses NIGHT(9) to NIGHT(13).
+
+  | Row | CONV at the end of DAY(9) | On DAY(10) at 12:00 | Expected |
+  |---|---|---|---|
+  | a | 15.0, on the bench since DAY(5) | the user pins it | `none` with DAY(10), 15.0 from then on, never `deletion` again |
+  | b | 15.0, pinned long ago | the user unpins it | `deletion` since DAY(10), 14.5 after DAY(12) |
+  | c | 30.0 | the user's words contradict it | 5.0, `deletion` since DAY(10), 4.5 after DAY(12) |
+  | d | 30.0 | the words, and then a pin at 13:00 | 5.0, no bench |
+
+- Expect: the same scores, `since` and keys in A and B, but for `from`: DAY(10) in A and DAY(13) in B. No `decay` line for the two quiet days. A second run on DAY(10) and on DAY(11) writes nothing, so no bench goes on and off.
+- Nights missed after the quiet day's own night (NIGHT(9), NIGHT(10), NIGHT(14)): c and b have `since` DAY(10) and `from` DAY(13), also when NIGHT(10) changed memory and so doesn't read the unpin again.
+- With a real home and git: a night on a quiet day that changes memory, then missed nights.
+- Runs: [U], no git.
+
+**T-D7-62 Cut after the commit, with a user's commit before it**
+- Verifies: US1, E2, D7-A3, D7-A10, D1 MA3.
+- Setup: at 12:00 the user moves CONV and rewords PREF. The night demotes RCONV, which fell. It is cut at `W4.11`, after the git commit and before the ledger. The user pins a third memory, then **Restart**, and the run goes on.
+- Expect: `placedByUser:cnv00001:<c>`, `cleared:prf00001:<c>`, RCONV's `deletion` line and the pin's effect are in the ledger once each, as after an uncut night. RCONV is demoted once. The night after adds none of them again.
+- Runs: [I], git.
+
+**T-D7-63 An act after midnight**
+- Verifies: OD1, OD2, FA3, US1, US2, D7-A3.
+- Setup: the run of DAY(11) begins at 22:40 and commits at 00:30 of DAY(12). At 00:10 the user acts.
+
+  | Row | The act | Expected |
+  |---|---|---|
+  | a | RCONV, 20.0, is placed in the root | `placedByUser` with DAY(12), written in this run; a `deletion` line, no `demote` in this run or the next |
+  | b | CONV, 15.0, on the bench, is pinned | off the bench; DAY(10) and DAY(11) cost it decay, no day since the pin does |
+  | c | CONV with a strike is reworded | `cleared` is written in this run, and no later run writes it again |
+
+- Runs: [U], no git.
 
 ## Fading (FA)
 
@@ -636,6 +700,7 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
 - Setup: CONV on its 30th day, with a child KID that only it opens, a link from PREF, and two strikes.
 - Expect: one `delete(cnv00001, faded)`. The tombstone has the reason `faded`, every link to CONV is gone, KID stands under IDX. The note's `gone` has `faded`. The ledger keeps every line of CONV and gets none that says "deleted"; the state no longer gives it a score, a bench or strikes. A restore a week later: 50.0, no strike.
 - With 60 memories due the same night: 50 go (D3 WR5), 10 the next night, all with the reason `faded`.
+- RCONV falls on DAY(10), and the user places it in the root on DAY(11) before the run of that day: a `deletion` line, no `demote`, still in the root.
 - Runs: [U], git.
 
 **T-D7-39 Pinned, and the user's own, at 0 for 100 days**
@@ -716,6 +781,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
   | f | gone in 3, DAY(3) wasn't active, gone in 5 | no look in 4; hidden in NIGHT(5) |
   | g | PTR2: its first reference gone in 3 and 4 | stays |
   | h | PTR2: the first gone in 3 only, the second in 4 only | stays |
+  | i | gone in 3, the user changes its code references on DAY(4) after the run, gone in 5 and 6 | its looks start again: stays in 5. It is `protected` by then, so in 6 only the note names it (`codeGone`) |
 
 - Expect in c: PTR is in `bench/`, no link leads to it, its children moved up (D3 OPS3), and the note's `gone` has `hidden`. A task that starts the next morning can't open it.
 - Runs: [U], git for c.
@@ -733,6 +799,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 - Expect: 38.5 at the end of DAY(3), and the same until DAY(11): hidden days cost nothing. `unbench` and `bench:ptr00001:none:<DAY(11)>` in NIGHT(12), with no `scoreSet`. DAY(12): 38.0. PTR stands under its kind's index, not in the root. One found look is enough.
 - PTR2, hidden with both references gone, comes back when one of them is found.
 - A real repo: the file is deleted on `main` on DAY(2) and lives on `feature`; PTR was recorded on `main`; `feature` is merged on DAY(11). It is hidden in NIGHT(4) and back in NIGHT(12).
+- In a real home, on a night with no other operation in its scope: the `unbench` isn't left waiting for the ids of a new index.
 - Runs: [U]; the last [I], git.
 
 **T-D7-47 A branch is deleted, a file is moved**
@@ -775,6 +842,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
   | c | PTR 21.0, on the bench since DAY(3), gone in the looks of NIGHT(20) and NIGHT(21) | `stale` since DAY(20) takes the place of `deletion`; deleted in NIGHT(51), reason `stale` |
   | d | `deletion` is due tonight, and the second gone look comes tonight | `stale`, not deleted |
 
+- Found again under 20.0 after nights that were missed: the `deletion` has the same `since` as with every night, also when the day after is quiet, and a use after that day saves it. The days before it was found aren't looked at again: contradicted while hidden on a quiet DAY(6) and found in NIGHT(7), it falls on DAY(7), not on DAY(6).
 - Runs: [U].
 
 **T-D7-50 Gone code of a memory the user keeps**
@@ -782,6 +850,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 - Rows: as PTR with 40.0, gone from NIGHT(3) on for 60 nights: (a) pinned; (b) `author = "user"`; (c) `protected`; (d) placed by the user; (e) hidden in NIGHT(4), then restored by the user on DAY(6) with the reference still in it.
 - Expect: (a) to (d) no operation, no `bench` line, the file and its links byte-identical. The note has `codeGone` with the id once, in NIGHT(4), not on the 56 nights after. The clock runs on: after DAY(41) b to d are at 19.5 and get `deletion` as in T-D7-39; a stays at 40.0. (e) it is live and stays live.
 - When the user takes the pin off a on DAY(30): hidden in NIGHT(30), since the last two looks say so.
+- Hidden in NIGHT(4), and an accepted outside change pins its file on DAY(5): never deleted, and the note never says that it is below the line.
 - Runs: [U], git.
 
 ## What a dream reports (RP)
@@ -823,7 +892,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
   | l | one source of a waiting item without a task, and TK1, TK2, all after d50 | | yes | high: three occasions |
   | m | a dream's memory whose sources are lost with the ledger | | no | medium |
 
-- With 30 idle days between DAY(40) and DAY(100), row b is high. No file and no event holds a level. A promotion with a low level goes through as any other (D5). The debate's case on a conflict holds the word.
+- With 30 idle days between DAY(40) and DAY(100), row b is high. No file and no event holds a level. A promotion with a low level goes through as any other (D5). That the debate's case on a conflict holds the word isn't built and not tested: it waits for the owner's answer.
 - Runs: [U], no git.
 
 **T-D7-53 Why a score is what it is**
@@ -850,7 +919,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 
 **T-D7-54 Golden events**
 - Verifies: E, E1, I, D7-A10.
-- [U] A home in which every kind and every key form of "Shapes used" occurs: `scoreSet` (`first`, `restore`, `rescue` by task and by message), `score` (`reward`, `blame`, `contradicted` by task and by waiting item), `decay` of a project and of `user`, `cause` with and without a node, `strike`, `cleared`, `bench` (`deletion`, `stale`, `none`), `placedByUser`, `look`, `notWorking`, `missed`. Expect: byte for byte the golden ledger, in the order of the days, then what holds for tonight.
+- [U] A home in which every kind and every key form of "Shapes used" occurs: `scoreSet` (`first`, `restore`, `rescue` by task and by message), `score` (`reward`, `blame`, `contradicted` by task and by waiting item), `decay` of a project and of `user`, `cause` with and without a node, `strike`, `cleared`, `bench` (`deletion`, `stale`, `none`), `placedByUser`, `codeChanged`, `look`, `notWorking`, `missed`. Expect: byte for byte the golden ledger, in the order of the days, then what holds for tonight.
 - [U] D1 accepts each line: the key starts with its kind, has only allowed characters and at most 200 bytes. A `bench` line without `since` or `from`, a `source` line without `day` or `origin`, a day that isn't one, and a cause that isn't one of the five words are `damaged` in the file and `invalidChange` in a change.
 - [P] 300 nights with markers in every text of memories, chats, paths, branches and project names: no marker in a ledger line or in diagnostics (D1 F7). The diagnostics line has counts only: events by kind, operations by kind, looks without an answer.
 - [S] Each new kind is listed in the PR, and `v` stays 1 while dreams aren't switched on (D1 F3).
@@ -897,55 +966,55 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | NU2 | 14, 17, 20 |
 | NU3 | 03, 04, 27 |
 | NU4 | 02, 03, 13, 27, 58 |
-| US1 | 28, 29, 32, 58 |
-| US2 | 28, 30, 31, 32, 40 |
+| US1 | 28, 29, 32, 58, 62, 63 |
+| US2 | 28, 30, 31, 32, 40, 61, 63 |
 | US3 | 31 |
 | PT1 | 06, 13 |
 | PT2 | 03, 05, 13 |
 | PT3 | 03, 07, 08, 09, 10, 13, 31 |
-| PT4 | 10, 11, 12, 42, 58 |
+| PT4 | 10, 11, 12, 42, 58, 61 |
 | PT5 | 05, 12, 36 |
 | DY1 | 14, 15, 17 |
-| DY2 | 02, 15, 30, 40, 46 |
+| DY2 | 02, 15, 30, 40, 46, 61 |
 | DY3 | 05, 14, 16, 17 |
 | DY4 | 17, 18, 57 |
-| OD1 | 19, 20, 22, 23, 24, 26, 29, 36, 55 |
-| OD2 | 19, 23, 24, 26, 36 |
+| OD1 | 19, 20, 22, 23, 24, 26, 29, 36, 55, 59, 61, 63 |
+| OD2 | 19, 23, 24, 26, 36, 60, 63 |
 | OD3 | 21, 22, 35, 48 |
-| OD4 | 23, 26 |
-| FA1 | 14, 19, 22, 33, 49, 55 |
-| FA2 | 19, 22, 23, 34, 35, 36, 37, 41, 42, 49 |
-| FA3 | 21, 35, 36, 38, 40, 41 |
-| FA4 | 27, 39, 40, 50 |
+| OD4 | 23, 26, 59 |
+| FA1 | 14, 19, 22, 33, 49, 55, 61 |
+| FA2 | 19, 22, 23, 34, 35, 36, 37, 41, 42, 49, 59, 60 |
+| FA3 | 21, 35, 36, 38, 40, 41, 60, 63 |
+| FA4 | 27, 39, 40, 50, 61 |
 | FA5 | 27, 30, 39, 50 |
 | ST1 | 44, 45 |
 | ST2 | 43, 44, 47, 49, 50 |
 | ST3 | 43, 47 |
 | ST4 | 46, 49 |
 | ST5 | 48 |
-| ST6 | 48 |
+| ST6 | 48, 60 |
 | RP1 | 31, 51 |
 | RP2 | 31, 51 |
 | RP3 | 42, 52 |
 | RP4 | 53 |
 | RP5 | 30, 38 |
 | E | 09, 12, 18, 24, 27, 28, 43, 44, 51, 53, 54 |
-| E1 | 21, 49, 54 |
-| E2 | 06, 25, 55 |
+| E1 | 21, 49, 54, 61 |
+| E2 | 06, 25, 55, 62 |
 | I | 01, 06, 45, 52, 54, 56 |
 | MN1 | 01, 56 |
 | MN2 | 27, 39, 50 |
 | MN3 | 07, 08, 12, 42 |
 | D7-A1 | 03, 05, 11, 27 |
 | D7-A2 | 07, 08, 09, 10, 11, 31 |
-| D7-A3 | 19, 20, 21, 22, 23, 24, 25, 26 |
+| D7-A3 | 19, 20, 21, 22, 23, 24, 25, 26, 59, 62, 63 |
 | D7-A4 | 02, 13, 14, 16 |
 | D7-A5 | 33, 34, 35, 36, 37, 38, 41 |
 | D7-A6 | 20, 39, 40 |
 | D7-A7 | 43, 44, 45, 46, 47, 48, 49, 50 |
 | D7-A8 | 28, 29, 30, 31, 32, 38, 58 |
 | D7-A9 | 52 |
-| D7-A10 | 03, 23, 25, 26, 27, 54, 55 |
+| D7-A10 | 03, 23, 25, 26, 27, 54, 55, 62 |
 | D7-A11 | 12, 45, 51, 56 |
 | D7-A12 | 57 |
 | D7-G1 | 18, 27, 39, 57 |
@@ -955,8 +1024,8 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | D7-R1 | 09 |
 | D7-R2 | 15, 40 |
 | D7-R3 | 50 |
-| D7-R4 | 36, 48 |
-| D7-R5 | 20, 21, 23, 26 |
+| D7-R4 | 36, 48, 60 |
+| D7-R5 | 20, 21, 23, 26, 59 |
 | D7-R6 | 28 |
 | D7-R7 | 10, 11, 53 |
 | D7-P1 | 34, 41, 42 |

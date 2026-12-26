@@ -1295,6 +1295,14 @@ $dailyTests = @{
         @{ Name = 'limits::heavy_t48_too_much_text'; File = 'crates/dream/tests/d2/limits.rs' }
         @{ Name = 'random::heavy_t60_random_histories'; File = 'crates/dream/tests/d2/random.rs' }
     )
+    'svapna-dream/d7' = @(
+        @{ Name = 'random::t26_t27_many_random_histories'; File = 'crates/dream/tests/d7/random.rs' }
+    )
+    'svapna-dream/d8' = @(
+        @{ Name = 'eight::t25_eight_weeks_of_real_nights'; File = 'crates/dream/tests/d8/eight.rs' }
+        @{ Name = 'random::t20_many_ledgers'; File = 'crates/dream/tests/d8/random.rs' }
+        @{ Name = 'whole::t23_the_program'; File = 'crates/dream/tests/d8/whole.rs' }
+    )
     'svapna-ipc/perf_buffer' = @(
         @{ Name = 'perf64_buffer_stays_bounded'; File = 'crates/ipc/tests/perf_buffer.rs' }
         @{ Name = 'perf64_stalled_reader_does_not_grow_the_buffer'; File = 'crates/ipc/tests/perf_buffer.rs' }

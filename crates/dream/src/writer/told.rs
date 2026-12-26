@@ -87,4 +87,18 @@ pub enum Told {
     Outside(Scope, NodeId),
     /// The night was kept without any change of memory (WR7).
     WithoutMemory,
+    /// Its score is under the line, and only the user may delete it (D7 FA4, FA5).
+    BelowLine(Scope, NodeId),
+    /// None of its code is there any more, and it stays (D7 ST2, ST6).
+    CodeGone(Scope, NodeId),
+    /// Two more tasks had it in front of them and it didn't help (D7 RP1).
+    NotWorking(Scope, NodeId),
+    /// Two more tasks should have opened it (D7 RP2).
+    Missed(Scope, NodeId),
+    /// It was deleted, since nothing used it (D7 FA3).
+    Faded(Scope, NodeId),
+    /// It is hidden, since all of its code is gone (D7 ST2).
+    Hidden(Scope, NodeId),
+    /// It was deleted, since its code didn't come back (D7 ST5).
+    Stale(Scope, NodeId),
 }

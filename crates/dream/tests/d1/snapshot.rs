@@ -8,6 +8,7 @@ use svapna_dream::{
     Bench, BenchState, Blame, By, Change, Committed, DreamState, Event, FailedPart, LedgerState,
     MAX_SCORE, SkippedPart, Source, State, Strike,
 };
+use svapna_memory::Date;
 use svapna_store::Clock;
 
 use crate::h::*;
@@ -22,6 +23,12 @@ const SNAPSHOT: &str = "ledger.snapshot.json";
 struct Model {
     keys: BTreeSet<String>,
     state: LedgerState,
+}
+
+fn newest(old: &mut Option<Date>, day: Date) {
+    if old.as_ref().is_none_or(|old| *old < day) {
+        *old = Some(day);
+    }
 }
 
 impl Model {
@@ -40,14 +47,19 @@ impl Model {
                     .watermarks
                     .insert(chat, if seq > old { seq } else { old });
             }
-            Event::ScoreSet { node, value, .. } => {
-                state.nodes.entry(node).or_default().score = Some(value);
+            Event::ScoreSet { node, value, day } => {
+                // Only a run sets a score, and this test's clock stands still.
+                state.began = Some(T0.to_owned());
+                let node = state.nodes.entry(node).or_default();
+                node.score = Some(value);
+                newest(&mut node.scored, day);
             }
-            Event::Score { node, delta, .. } => {
+            Event::Score { node, delta, day } => {
                 let node = state.nodes.entry(node).or_default();
                 let sum = i128::from(node.score.expect("a score")) + i128::from(delta);
                 let sum = sum.max(0).min(i128::from(MAX_SCORE));
                 node.score = Some(u32::try_from(sum).expect("within its bounds"));
+                newest(&mut node.scored, day);
             }
             Event::Bench {
                 node,
@@ -56,14 +68,15 @@ impl Model {
                 from,
                 until,
             } => {
+                let node = state.nodes.entry(node).or_default();
+                newest(&mut node.benched, since.clone());
                 let on = Bench {
                     state: bench,
                     since,
                     from,
                     until,
                 };
-                let on = Some(on).filter(|on| on.state != BenchState::None);
-                state.nodes.entry(node).or_default().bench = on;
+                node.bench = Some(on).filter(|on| on.state != BenchState::None);
             }
             Event::Strike { node, task, day } => {
                 state

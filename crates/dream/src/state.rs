@@ -7,7 +7,7 @@ use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId};
 
 use crate::change::{
-    BenchState, CorrectedBy, Event, ItemStore, Items, Label, MAX_SCORE, Origin, Pair,
+    BenchState, CorrectedBy, Event, Ids, ItemStore, Items, Label, MAX_SCORE, Origin, Pair,
 };
 use crate::reading::Cause;
 use crate::text;
@@ -76,6 +76,14 @@ pub struct LedgerState {
     pub made: BTreeMap<String, Paired>,
     /// The nights in which a question led to nothing, by the hash of what it was about (D5 DB7).
     pub asked: BTreeMap<String, Days>,
+    /// Up to which day each scope's scores are worked out (D7 DY4).
+    #[serde(with = "text::keys")]
+    pub decayed: BTreeMap<Scope, Day>,
+    /// The day of the last look at each project's code (D7 ST1).
+    #[serde(with = "text::keys")]
+    pub looked: BTreeMap<ProjectId, Day>,
+    /// The time of the first line that only a run writes, RFC 3339 in UTC; what the user did before it has no days (D7 NU4).
+    pub began: Option<String>,
 }
 
 /// Two memories or candidates that say the same.
@@ -173,6 +181,11 @@ pub struct Labelled {
 #[serde(transparent)]
 pub struct Days(#[serde(with = "text::set")] pub BTreeSet<Date>);
 
+/// One day.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Day(#[serde(with = "text")] pub Date);
+
 /// What the ledger says of one node.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -181,6 +194,9 @@ pub struct NodeState {
     pub score: Option<u32>,
     /// Its bench, while it is on one.
     pub bench: Option<Bench>,
+    /// The day of its newest bench line, also of one that ended a bench (D7 FA1).
+    #[serde(with = "text::or_null")]
+    pub benched: Option<Date>,
     /// The tasks that blamed it, in file order.
     pub strikes: Vec<Strike>,
     /// What it rests on, in file order.
@@ -197,6 +213,53 @@ pub struct NodeState {
     /// When the user last gave it its place.
     #[serde(with = "text::or_null")]
     pub placed: Option<Date>,
+    /// The day its score was first set; tasks up to then give it nothing (D7 PT1).
+    #[serde(with = "text::or_null")]
+    pub first: Option<Date>,
+    /// The day its score was last set to begin anew; days up to then cost nothing (D7 DY2).
+    #[serde(with = "text::or_null")]
+    pub anew: Option<Date>,
+    /// The newest day on which its score changed but by decay (D7 FA1).
+    #[serde(with = "text::or_null")]
+    pub scored: Option<Date>,
+    /// The newest day on which the user contradicted it (D7 FA2, RP3).
+    #[serde(with = "text::or_null")]
+    pub against: Option<Date>,
+    /// When the user last reworded or restored it, RFC 3339 in UTC (D7 US3).
+    pub cleared: Option<String>,
+    /// The tasks that should have opened it (D7 RP2).
+    pub missed: BTreeSet<String>,
+    /// The looks without a break that found none of its code (D7 ST2).
+    pub gone: Days,
+}
+
+impl NodeState {
+    /// A line about its score, `what` as its key says (D7 E).
+    fn score_line(&mut self, what: &str, day: Date) {
+        match what {
+            FIRST => {
+                self.first = Some(day.clone());
+                self.anew = Some(day.clone());
+            }
+            RESTORE => self.anew = Some(day.clone()),
+            CONTRADICTED => self.against = self.against.take().max(Some(day.clone())),
+            _ => {}
+        }
+        self.scored = self.scored.take().max(Some(day));
+    }
+}
+
+/// The words in the keys of a score's lines.
+pub(crate) const FIRST: &str = "first";
+pub(crate) const RESTORE: &str = "restore";
+pub(crate) const CONTRADICTED: &str = "contradicted";
+
+/// How many looks that found nothing are kept: whether there are one, two or more is all that counts.
+const MOST_GONE: usize = 3;
+
+/// The word after the memory in the key of a line about its score.
+pub(crate) fn what(key: &str) -> &str {
+    key.split(':').nth(2).unwrap_or_default()
 }
 
 /// A node's bench.
@@ -276,7 +339,14 @@ impl LedgerState {
     }
 
     /// Adds one event; a change of a score that isn't set does nothing.
-    pub(crate) fn add(&mut self, event: Event, at: &str) {
+    pub(crate) fn add(&mut self, key: &str, event: Event, at: &str) {
+        let is_runs = matches!(
+            event,
+            Event::Seen { .. } | Event::Day { .. } | Event::ScoreSet { .. } | Event::Decay { .. }
+        );
+        if is_runs && self.began.is_none() {
+            self.began = Some(at.to_owned());
+        }
         match event {
             Event::Watermark { chat, seq } => {
                 if self.failed.get(&chat).is_some_and(|part| part.from <= seq) {
@@ -289,6 +359,75 @@ impl LedgerState {
                 let at = at.to_owned();
                 self.fresh = Some(Fresh { at, day, base });
             }
+            Event::Day { project, day } => {
+                self.days.entry(project).or_default().0.insert(day);
+            }
+            Event::PartFailed {
+                chat,
+                from,
+                to,
+                day,
+            } => self.part_failed(chat, (from, to), day),
+            Event::PartSkipped { chat, from, to } => {
+                self.failed.remove(&chat);
+                let parts = self.skipped.entry(chat).or_default();
+                parts.push(SkippedPart { from, to });
+            }
+            Event::Compared { shown, .. } => self.compared = shown,
+            Event::Paired {
+                one,
+                other,
+                texts,
+                came,
+            } => self.pair(Paired {
+                one,
+                other,
+                texts,
+                came,
+            }),
+            Event::Asked { what, day } => {
+                self.asked.entry(what).or_default().0.insert(day);
+            }
+            Event::Decay {
+                scope,
+                day,
+                amounts,
+            } => self.decay(scope, day, &amounts),
+            Event::Look {
+                project,
+                day,
+                stale,
+                found,
+            } => self.look(project, day, stale, &found),
+            of_task @ (Event::Seen { .. }
+            | Event::Correction { .. }
+            | Event::Label { .. }
+            | Event::Gone { .. }
+            | Event::Cause { .. }) => self.add_to_task(of_task),
+            Event::PendingAdded { .. }
+            | Event::PendingLeft { .. }
+            | Event::TaskMemory { .. }
+            | Event::Dreamed { .. }
+            | Event::UserChanged { .. } => {}
+            of_node @ (Event::ScoreSet { .. }
+            | Event::Score { .. }
+            | Event::Bench { .. }
+            | Event::Strike { .. }
+            | Event::Source { .. }
+            | Event::NotWorking { .. }
+            | Event::Missed { .. }
+            | Event::Cleared { .. }
+            | Event::CodeChanged { .. }
+            | Event::Checked { .. }
+            | Event::Contradicted { .. }
+            | Event::Approved { .. }
+            | Event::PlacedByUser { .. }) => self.add_to_node(key, of_node),
+        }
+    }
+
+    /// The events about one task.
+    fn add_to_task(&mut self, event: Event) {
+        match event {
             Event::Seen {
                 project,
                 task,
@@ -306,9 +445,6 @@ impl LedgerState {
                         },
                     );
                 }
-            }
-            Event::Day { project, day } => {
-                self.days.entry(project).or_default().0.insert(day);
             }
             Event::Correction { task, by, .. } => {
                 if let Some(task) = self.tasks.get_mut(&task) {
@@ -335,47 +471,44 @@ impl LedgerState {
                 self.labels.insert(task, labelled);
             }
             Event::Gone { task } => drop(self.tasks.remove(&task)),
-            Event::PartFailed {
-                chat,
-                from,
-                to,
-                day,
-            } => self.part_failed(chat, (from, to), day),
-            Event::PartSkipped { chat, from, to } => {
-                self.failed.remove(&chat);
-                let parts = self.skipped.entry(chat).or_default();
-                parts.push(SkippedPart { from, to });
-            }
             Event::Cause { task, cause, node } => {
                 self.causes.insert(task, Blame { cause, node });
             }
-            Event::Compared { shown, .. } => self.compared = shown,
-            Event::Paired {
-                one,
-                other,
-                texts,
-                came,
-            } => self.pair(Paired {
-                one,
-                other,
-                texts,
-                came,
-            }),
-            Event::Asked { what, day } => {
-                self.asked.entry(what).or_default().0.insert(day);
-            }
-            Event::PendingAdded { .. } | Event::PendingLeft { .. } => {}
-            of_node @ (Event::ScoreSet { .. }
-            | Event::Score { .. }
-            | Event::Bench { .. }
-            | Event::Strike { .. }
-            | Event::Source { .. }
-            | Event::NotWorking { .. }
-            | Event::Checked { .. }
-            | Event::Contradicted { .. }
-            | Event::Approved { .. }
-            | Event::PlacedByUser { .. }) => self.add_to_node(of_node),
+            _ => {}
         }
+    }
+
+    fn decay(&mut self, scope: Scope, day: Date, amounts: &BTreeMap<u32, Ids>) {
+        for (lost, ids) in amounts {
+            for id in &ids.0 {
+                self.move_score(id, -i64::from(*lost));
+            }
+        }
+        let last = self
+            .decayed
+            .entry(scope)
+            .or_insert_with(|| Day(day.clone()));
+        last.0 = last.0.clone().max(day);
+    }
+
+    fn look(&mut self, project: ProjectId, day: Date, stale: Ids, found: &Ids) {
+        for id in stale.0 {
+            let gone = &mut self.node(id).gone.0;
+            gone.insert(day.clone());
+            if gone.len() > MOST_GONE {
+                gone.pop_first();
+            }
+        }
+        for id in &found.0 {
+            if let Some(node) = self.nodes.get_mut(id) {
+                node.gone.0.clear();
+            }
+        }
+        let last = self
+            .looked
+            .entry(project)
+            .or_insert_with(|| Day(day.clone()));
+        last.0 = last.0.clone().max(day);
     }
 
     fn pair(&mut self, paired: Paired) {
@@ -387,12 +520,19 @@ impl LedgerState {
     }
 
     /// The events about one memory or candidate.
-    fn add_to_node(&mut self, event: Event) {
+    fn add_to_node(&mut self, key: &str, event: Event) {
         match event {
-            Event::ScoreSet { node, value, .. } => {
-                self.node(node).score = Some(value.min(MAX_SCORE));
+            Event::ScoreSet { node, value, day } => {
+                let node = self.node(node);
+                node.score = Some(value.min(MAX_SCORE));
+                node.score_line(what(key), day);
             }
-            Event::Score { node, delta, .. } => self.move_score(&node, delta),
+            Event::Score { node, delta, day } => {
+                self.move_score(&node, delta);
+                if let Some(node) = self.nodes.get_mut(&node).filter(|n| n.score.is_some()) {
+                    node.score_line(what(key), day);
+                }
+            }
             Event::Bench {
                 node,
                 state,
@@ -400,7 +540,11 @@ impl LedgerState {
                 from,
                 until,
             } => {
-                self.node(node).bench = (state != BenchState::None).then_some(Bench {
+                let node = self.node(node);
+                let day = key.rsplit(':').next().and_then(Date::parse);
+                let day = day.unwrap_or_else(|| since.clone());
+                node.benched = node.benched.take().max(Some(day));
+                node.bench = (state != BenchState::None).then_some(Bench {
                     state,
                     since,
                     from,
@@ -424,6 +568,21 @@ impl LedgerState {
             }),
             Event::NotWorking { node, task } => {
                 self.node(node).not_working.insert(task);
+            }
+            Event::Missed { node, task } => {
+                self.node(node).missed.insert(task);
+            }
+            Event::CodeChanged { node, .. } => {
+                if let Some(node) = self.nodes.get_mut(&node) {
+                    node.gone.0.clear();
+                }
+            }
+            Event::Cleared { node, at, .. } => {
+                let node = self.node(node);
+                node.strikes.clear();
+                node.not_working.clear();
+                node.missed.clear();
+                node.cleared = node.cleared.take().max(Some(at));
             }
             Event::Checked { node, by } => {
                 self.node(node).checked.insert(by);

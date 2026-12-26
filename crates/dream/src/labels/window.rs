@@ -32,6 +32,21 @@ pub(crate) fn after(day: &Date, days: u32) -> Date {
         .unwrap_or_else(|| day.clone())
 }
 
+/// The date before `day`; `day` itself at the start of time.
+pub(crate) fn before(day: &Date) -> Date {
+    midnight(day)
+        .and_then(|at| at.checked_sub(DAY))
+        .and_then(|at| Date::parse(rfc3339_utc(at).get(..10)?))
+        .unwrap_or_else(|| day.clone())
+}
+
+/// How many days `day` is after the first of 1970.
+pub(crate) fn day_number(day: &Date) -> usize {
+    let since = midnight(day).and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok());
+    let days = since.map_or(0, |since| since.as_secs() / DAY.as_secs());
+    usize::try_from(days).unwrap_or_default()
+}
+
 /// The local day of `at` in the zone the PC has now (R4).
 pub(crate) fn day_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
     Date::parse(&clock.local_day(at))

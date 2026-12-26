@@ -187,7 +187,7 @@ impl Desk<'_> {
         let Outcome {
             run, at, changes, ..
         } = outcome;
-        let plan = self.plan(changes, &at);
+        let plan = self.plan(changes, (run.as_str(), &at));
         let plan = plan.map_err(|error| bad_result(&self.folders, &run, error))?;
         self.carry_out(plan, run.as_str(), &at, Some(&run))
             .map_err(|error| {

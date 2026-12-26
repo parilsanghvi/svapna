@@ -16,14 +16,12 @@ use crate::evening::{Dropped, Evening, Found};
 use crate::grouping::{Accepted, Candidate, Night, OnBench, Proof, Standing, source};
 use crate::pending::off_the_list;
 use crate::reading::{Kind, item_id};
+use crate::scores::{FIRST_SCORE, Facts, Said};
 use crate::state::Source;
 use crate::writer::{
     Decision, Decisions, Keep, Op, OpKey, OpKind, Ties, approved_hash, bench_event, kept,
     probation, with_evidence,
 };
-
-/// The score of a memory that has just gone live, in thousandths (BE3).
-const FIRST_SCORE: u32 = 50_000;
 
 /// What the note can say of a memory (BE6, BE7).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +68,8 @@ pub struct Settling<'a> {
     pub making: Making<'a>,
     /// Where a path stands on the default branch now; none when that can't be told.
     pub code: &'a (dyn Fn(&ProjectId, &str) -> Option<CodeRef> + Send + Sync),
+    /// What the scores are worked out from; none leaves them alone (D7 I).
+    pub facts: Option<&'a Facts>,
 }
 
 /// The night while it is worked out.
@@ -78,6 +78,7 @@ struct Work<'a> {
     list: Vec<Decision>,
     events: Vec<Change>,
     tied: Vec<(Change, BTreeMap<NodeId, ProjectId>)>,
+    facts: Option<Facts>,
     noted: BTreeMap<NodeId, Noted>,
     /// How often the checker refused what is found again tonight.
     refusals: BTreeMap<OpKey, u8>,
@@ -89,13 +90,28 @@ impl Settling<'_> {
     pub fn settle(&self, first: Vec<Change>) -> Settled {
         let state = self.evening.state;
         let mut events = first;
-        events.extend(self.night.changes(state));
+        let mut facts = self.facts.cloned();
+        let grouped = self.night.changes(state);
+        if let Some(facts) = &mut facts {
+            // The scores decide which marks still speak of the memory's text (D7 US3).
+            for change in grouped {
+                match change {
+                    Change::Event { event, .. } if matches!(event, Event::NotWorking { .. }) => {
+                        facts.marks.push(event);
+                    }
+                    change => events.push(change),
+                }
+            }
+        } else {
+            events.extend(grouped);
+        }
         events.extend(self.found.events.iter().cloned());
         let mut work = Work {
             settling: self,
             list: Vec::new(),
             events,
             tied: Vec::new(),
+            facts,
             noted: BTreeMap::new(),
             refusals: BTreeMap::new(),
         };
@@ -124,6 +140,7 @@ impl Settling<'_> {
                 events: work.events,
                 tied: work.tied,
                 list: work.list,
+                facts: work.facts,
             },
             noted: work.noted,
         }
@@ -222,6 +239,16 @@ impl<'a> Work<'a> {
                 let proofs = candidate.proofs.iter();
                 for proof in proofs.filter(|proof| places.contains(&proof.place)) {
                     *lines.entry(proof.by()).or_insert(true) &= proof.remembered;
+                    if proof.origin == Origin::Typed
+                        && let Some(facts) = &mut self.facts
+                    {
+                        facts.said.push(Said {
+                            node: node.clone(),
+                            by: proof.by(),
+                            at: proof.sent.clone(),
+                            day: proof.day.clone(),
+                        });
+                    }
                 }
                 for (by, is_remembered) in lines {
                     let node = node.clone();

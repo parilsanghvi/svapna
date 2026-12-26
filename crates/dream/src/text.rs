@@ -38,6 +38,17 @@ text! {
     NodeId, |text| Self::parse(text).filter(|id| !id.is_root());
 }
 
+impl Text for u32 {
+    fn read(text: &str) -> Option<Self> {
+        let number: Self = text.parse().ok()?;
+        (number.to_string() == text).then_some(number)
+    }
+
+    fn text(&self) -> String {
+        self.to_string()
+    }
+}
+
 impl Text for Date {
     fn read(text: &str) -> Option<Self> {
         Self::parse(text)
@@ -102,7 +113,7 @@ pub(crate) mod or_null {
     }
 }
 
-/// A set of such values.
+/// A set of such values, in byte order.
 pub(crate) mod set {
     use std::collections::BTreeSet;
 
@@ -114,12 +125,33 @@ pub(crate) mod set {
         set: &BTreeSet<T>,
         to: S,
     ) -> Result<S::Ok, S::Error> {
-        to.collect_seq(set.iter().map(Text::text))
+        let texts: BTreeSet<String> = set.iter().map(Text::text).collect();
+        to.collect_seq(texts)
     }
 
     pub(crate) fn deserialize<'de, T: Text + Ord, D: Deserializer<'de>>(
         from: D,
     ) -> Result<BTreeSet<T>, D::Error> {
+        Vec::<String>::deserialize(from)?
+            .iter()
+            .map(|text| T::read(text).ok_or_else(|| D::Error::custom("not in its one form")))
+            .collect()
+    }
+}
+
+/// A list of such values, in its own order.
+pub(crate) mod list {
+    use super::{Deserializer, Serializer, Text};
+    use serde::Deserialize as _;
+    use serde::de::Error as _;
+
+    pub(crate) fn serialize<T: Text, S: Serializer>(list: &[T], to: S) -> Result<S::Ok, S::Error> {
+        to.collect_seq(list.iter().map(Text::text))
+    }
+
+    pub(crate) fn deserialize<'de, T: Text, D: Deserializer<'de>>(
+        from: D,
+    ) -> Result<Vec<T>, D::Error> {
         Vec::<String>::deserialize(from)?
             .iter()
             .map(|text| T::read(text).ok_or_else(|| D::Error::custom("not in its one form")))
@@ -167,5 +199,22 @@ pub(crate) mod keys {
         }
 
         from.deserialize_map(Entries(PhantomData))
+    }
+}
+
+/// Such a map in the byte order of its keys' text.
+pub(crate) mod keys_by_text {
+    use serde::Serialize;
+
+    pub(crate) use super::keys::deserialize;
+    use super::{BTreeMap, Serializer, Text};
+
+    pub(crate) fn serialize<K: Text, V: Serialize, S: Serializer>(
+        map: &BTreeMap<K, V>,
+        to: S,
+    ) -> Result<S::Ok, S::Error> {
+        let texts: BTreeMap<String, &V> =
+            map.iter().map(|(key, value)| (key.text(), value)).collect();
+        to.collect_map(texts)
     }
 }

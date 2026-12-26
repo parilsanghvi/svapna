@@ -92,7 +92,13 @@ impl Held {
             if let Stage::InDoubt(outcome) = &folder.stage {
                 self.ledger.know_keys(folders)?;
                 let changes = outcome.changes.clone();
-                let plan = plan(folders, &self.ledger, &state, changes, &outcome.at);
+                let plan = plan(
+                    folders,
+                    &self.ledger,
+                    &state,
+                    changes,
+                    (run.as_str(), &outcome.at),
+                );
                 state = plan.map_err(|error| bad_result(folders, run, error))?.state;
             } else if folder.stage != Stage::Open {
                 continue;
@@ -343,7 +349,11 @@ impl Desk<'_> {
     }
 
     /// What `changes` will write, checked whole before anything is written (C4 step 3).
-    pub(crate) fn plan(&mut self, changes: Vec<Change>, at: &str) -> Result<Plan, DreamError> {
+    pub(crate) fn plan(
+        &mut self,
+        changes: Vec<Change>,
+        (by, at): (&str, &str),
+    ) -> Result<Plan, DreamError> {
         self.held()?;
         let (folders, held) = (&self.folders, self.held.get_or_insert_default());
         if changes
@@ -376,7 +386,7 @@ impl Desk<'_> {
                 held.stamps.remove(&place);
             }
         }
-        plan(folders, &held.ledger, &held.state, changes, at)
+        plan(folders, &held.ledger, &held.state, changes, (by, at))
     }
 
     /// Writes a plan: the ledger, the items, a run's `applied`; then what no longer counts (C5).

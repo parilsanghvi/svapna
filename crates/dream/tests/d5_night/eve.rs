@@ -17,8 +17,8 @@ use svapna_dream::{
 };
 use svapna_memory::{
     Action, Actor, Change as Edit, CodeRef, CommitId, Date, DeleteReason, Evidence, Format,
-    Kind as FileKind, NodeFile, NodeId, PathKind, RedactionValues, RefResult, RefResults, Scope,
-    Timestamp, Tombstone, TreeView as _, Unchecked, WriteInputs,
+    Kind as FileKind, NodeFile, NodeId, PathKind, RedactionValues, RefResult, RefResults, RefState,
+    Scope, Timestamp, Tombstone, TreeView as _, Unchecked, WriteInputs,
 };
 use svapna_store::ProjectId;
 
@@ -146,6 +146,10 @@ impl Lent for Program<'_> {
             results.insert(project, code, result);
         }
         results
+    }
+
+    fn look_at(&self, _: &ProjectId, _: CommitId, _: &[CodeRef]) -> Vec<RefState> {
+        Vec::new()
     }
 
     fn note(&self, built: &Built) -> Option<Map<String, Value>> {
@@ -657,6 +661,7 @@ impl Eve {
                 values: &self.rig.values,
             },
             code: &|_, path| Some(code_ref(path)),
+            facts: None,
         };
         settling.settle(self.first.clone())
     }

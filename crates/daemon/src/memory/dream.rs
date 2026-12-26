@@ -8,8 +8,8 @@ use svapna_dream::grouping::{Learned, Library, Rejection};
 use svapna_dream::reading::{Kind, Known, Memories};
 use svapna_dream::{DreamError, Shelf};
 use svapna_memory::{
-    Checkout, CodeRef, Kind as MemoryKind, MemoryError, NodeFile, NodeId, PathKind, RefResults,
-    Scope,
+    Checkout, CodeRef, CommitId, Kind as MemoryKind, MemoryError, NodeFile, NodeId, PathKind,
+    RefResults, RefState, Scope,
 };
 use svapna_store::ProjectId;
 use svapna_store::git::modes::GuardedGit;
@@ -158,6 +158,21 @@ impl MemoryHub {
     ) -> Option<RefResults> {
         let resolver = self.memory()?.resolver;
         Some(resolver.check_at_commit(project, checkout, refs, deadline, given_up))
+    }
+
+    /// How the code that memories of the memory commit name stands on the default branch, without a search for symbols; none without a folder to ask. Blocking.
+    pub fn code_states(
+        &self,
+        (project, checkout): (&ProjectId, &Checkout),
+        commit: CommitId,
+        refs: &[CodeRef],
+        given_up: &dyn Cancel,
+    ) -> Option<Vec<RefState>> {
+        if matches!(checkout, Checkout::None) {
+            return None;
+        }
+        let resolver = self.memory()?.resolver;
+        Some(resolver.check_project(project, checkout, commit, refs, given_up))
     }
 }
 

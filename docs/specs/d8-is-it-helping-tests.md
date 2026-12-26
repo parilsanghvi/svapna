@@ -297,7 +297,8 @@ These are the exact forms, and part of the spec (SH1).
   | c | `nnnnnnnnnc`: no tests, at `auto` | none counts | 9 of 10, 90% |
   | d | `vvvvc` | none counts | 4 of 5 |
   | e | `PPu`, and `PPw` | 2 of 2 | 2 of 2 |
-  | f | `PPCCfk` | 2 of 5 | 3 of 5 |
+  | f | `PPCCfk`: the failed task's chat was deleted | 2 of 4 | 3 of 5 |
+  | f2 | `PPCCFk`: the same with its chat | 2 of 5 | 4 of 6 |
   | g | `nnnnnPPPPR` | 4 of 5 | 10 of 10 |
   | h | `kkaadw` | none counts | 2 of 2 |
   | i | `aadu`, and no task at all | none counts | none counts |
@@ -450,7 +451,7 @@ These are the exact forms, and part of the spec (SH1).
 **T-D8-20 Any ledger, against the plain model**
 - Verifies: WO1, WO2, WO3, WO4, WO5, WO6, SH2, MN2
 - Tag: [P].
-- Steps: 500 random ledgers in CI, 10,000 on demand (**heavy**): 1 to 4 projects, 0 to 300 tasks, every letter, 0 to 40 dreams of every kind, user changes, two models, prompts, thinking levels and versions of the logic, labels that come late or never, tasks left open, `unknown`.
+- Steps: 500 random ledgers in CI, 3,000 in the daily run (**heavy**): 1 to 4 projects, 0 to 300 tasks, every letter, 0 to 40 dreams of every kind, user changes, two models, prompts, thinking levels and versions of the logic, labels that come late or never, tasks left open, `unknown`.
 - Expect: REPORT equals MODEL's text byte for byte. No line has a rate without its counts. Adding a run at the end never changes a dream's window that was full or cut (Q4). No two days that count share a task after. Turning the order of lines within one run around changes nothing.
 
 ## Who sees it (SH)
@@ -570,7 +571,7 @@ These are the exact forms, and part of the spec (SH1).
   | T-D8-21 | one, R1 in PA on 10 Dec 2026: 24 of 30 (80%), then 11 of 20 (55%); 30 of 30 (100%), then 18 of 20 (90%) | 0 | 2 | 1 |
   | T-D8-25 | those of days 30, 20 and 14, in this order | 4 | 0 | 3 |
 
-- Expect also: `drops` is null in every row: no ledger here has five dreams with a full window, and T-D8-25 has 3, though 5 days. A window's day is the local day of the dream's commit: one at 00:30 local on 7 Dec gives 7 Dec. The answer has no field and no word like "would have fired", no advice, no model calls and nothing of WO6. ASK for a home where a drop of 25 points stands gives it as counts like any other.
+- Expect also: `compared` counts dreams, and `drops` counts pairs of a dream and a project. It is null in every row: no ledger here has five pairs with a full window, and T-D8-25 has 3, though 5 days. A window's day is the local day of the dream's commit: one at 00:30 local on 7 Dec gives 7 Dec. The answer has no field and no word like "would have fired", no advice, no model calls and nothing of WO6. ASK for a home where a drop of 25 points stands gives it as counts like any other.
 
 **T-D8-27 Ten windows, and when the drops are shown**
 - Verifies: SH3, WO4, MN2, D8-S1, D8-A8
@@ -670,7 +671,7 @@ The planner settled all 19 questions on 22 Dec 2026. The rules are in the spec; 
 - **Q2** The user's changes are events of their own, `userChanged` (RE4).
 - **Q3** `seen` has `started`, and a task that waited 30 days for a label no longer counts (RE5, WO2).
 - **Q4** A task still open when the window fills is left out for good, and a full or cut window is never worked out again (WO2).
-- **Q5** `unread` follows W5's condition, but for `corrected`, `abandoned` and `discarded` (RE1).
+- **Q5** `unread` follows W5's condition, but for `corrected`, `abandoned` and `discarded` (RE1). Such a task counts in neither rate (WO1; Paril, 26 Dec 2026): 11.
 - **Q6** The completion judge alone doesn't set `gate` (RE1).
 - **Q7** A cut window gives no rate; a task is compared with the last one before the dream (WO3).
 - **Q8** A window has its own sizes; "too few to tell" is for a project's rates over all its tasks (WO2, SH2).

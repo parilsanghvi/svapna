@@ -1060,7 +1060,6 @@ fn d4_t74_events_that_are_refused() {
         ),
         ("the model and a memory", blame(Cause::Model, Some(K3))),
         ("nobody and a memory", blame(Cause::Unclear, Some(K3))),
-        ("a memory without its id", blame(Cause::Memory, None)),
         ("a task's form", task(&format!("{MARK} did it"))),
         (
             "not working, another task",
@@ -1078,9 +1077,12 @@ fn d4_t74_events_that_are_refused() {
         assert_invalid(what, w.change(By::User, |_| list), 2);
         assert_eq!(home.snap_home(), before, "{what}");
     }
-    // A part of one message is a part.
-    w.change(By::User, |_| vec![part_failed(CH1, 11, Some(11), TODAY)])
-        .expect("the control");
+    // A part of one message is a part, and an index that is to blame has no id.
+    let index = blame(Cause::Memory, None);
+    let good = vec![part_failed(CH1, 11, Some(11), TODAY), index];
+    w.change(By::User, |_| good).expect("the control");
+    let blamed = cause_json("memory", NO_NODE);
+    assert!(home.text("ledger.jsonl").contains(&blamed), "an index");
 }
 
 #[test]
@@ -1149,11 +1151,6 @@ fn d4_t74_new_lines_that_no_ledger_may_hold() {
         ("no node", &blamed, cause_json("model", "")),
         ("an unknown cause", &blamed, cause_json("luck", NO_NODE)),
         (
-            "a memory without its id",
-            &blamed,
-            cause_json("memory", NO_NODE),
-        ),
-        (
             "the model and a memory",
             &blamed,
             cause_json("model", &by_k3()),
@@ -1172,6 +1169,7 @@ fn d4_t74_new_lines_that_no_ledger_may_hold() {
         (&failed, failed_json("11", NO_END)),
         (&skipped, skipped_json("11", NO_END)),
         (&blamed, cause_json("memory", &by_k3())),
+        (&blamed, cause_json("memory", NO_NODE)),
         (&there, not_working_json(&by_k3(), &in_tk1())),
         (&said, no_task_json(",\"task\":null")),
     ] {
