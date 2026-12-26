@@ -930,8 +930,8 @@ async fn t43_a_folder_that_is_a_junction() {
     trace(s.dd.home(), &run);
     let image = s.dd.image();
     let runs = image.home.lab.home.join("dreams").join("runs");
-    let outside = image.folder("runs-outside");
-    std::fs::remove_dir(&outside).expect("an empty folder");
+    // Beside the home, since the user's folders may be on another disk.
+    let outside = image.home.lab.dir.join("runs-outside");
     std::fs::rename(&runs, &outside).expect("moved away");
     crate::h::junction(&runs, &outside);
     let whole = crate::support::all_files(&outside);
