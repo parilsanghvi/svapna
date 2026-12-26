@@ -10,7 +10,9 @@ use svapna_store::git::run::Cancel;
 use crate::check::{Unchecked, is_sound};
 use crate::ids::CommitId;
 use crate::node::CodeRef;
-use crate::resolve::git::{Answers, CheckoutGit, Look, Place, add_place, add_ref, branch_ref, tip};
+use crate::resolve::git::{
+    Answers, CheckoutGit, Look, Place, add_place, add_ref, branch_of, branch_ref, tip,
+};
 use crate::resolve::symbols::Symbols;
 
 /// The default branches looked for after what the remote names (ST2).
@@ -239,8 +241,8 @@ impl Look<'_> {
         found.iter().map(|(b, own)| (*b, checked_at(own))).collect()
     }
 
-    /// Whether the default branch has a file or folder at `path` (ST2, V2.5 D4 OUT6).
-    pub(super) fn is_on_default(&self, path: &str) -> Result<bool, Unchecked> {
+    /// The file or folder at `path` on the default branch, as a reference to it; none when nothing is there (ST2, V2.5 D4 OUT6).
+    pub(super) fn on_default(&self, path: &str) -> Result<Option<CodeRef>, Unchecked> {
         let origin = self.origin_head()?;
         let defaults = origin.as_deref().into_iter().chain(DEFAULT_BRANCHES);
         let defaults: Vec<&str> = defaults.collect();
@@ -254,8 +256,13 @@ impl Look<'_> {
         let mut names = BTreeSet::new();
         add_place(&mut names, &tip.commit, path);
         match self.place(&self.look_up(names)?, &tip.commit, path) {
-            Place::File(_) | Place::Folder => Ok(true),
-            Place::Missing | Place::NoCommit => Ok(false),
+            Place::File(_) | Place::Folder => Ok(Some(CodeRef {
+                path: path.to_owned(),
+                symbol: None,
+                branch: branch_of(&tip.name),
+                commit: tip.commit,
+            })),
+            Place::Missing | Place::NoCommit => Ok(None),
             Place::Unchecked(cause) => Err(cause),
         }
     }

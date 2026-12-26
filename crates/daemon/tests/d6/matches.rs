@@ -178,7 +178,7 @@ const CASE: &str = "\
 | hint: NODE-TEXT-12
 ";
 
-fn source(task: &str, message: u64, day: &str, words: &str) -> Value {
+pub fn source(task: &str, message: u64, day: &str, words: &str) -> Value {
     json!({
         "place": { "chat": CH1, "task": task, "message": message, "span": 0 },
         "sent": format!("{day}T09:00:00.000Z"), "first": format!("{day}T09:00:00.000Z"),

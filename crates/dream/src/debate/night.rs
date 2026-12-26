@@ -11,7 +11,7 @@ use svapna_store::{ChatId, Clock, ProjectId, parse_rfc3339};
 
 use super::answer::{Advocated, Doubted, Judged, Kept, Speaker, keep};
 use super::case::{Case, Facing, Given, Rejected, texts};
-use super::prompt::{ANSWER_TOKENS, LOGIC, THINKING, form, instructions, request};
+use super::prompt::{LOGIC, THINKING, form, instructions, request};
 use super::text::holds_secret;
 use super::verdict::{Came, Judging, Outcome, decide};
 use crate::DreamError;
@@ -20,18 +20,10 @@ use crate::caller::{Ask, Asked, Caller, Reply, Role, Stop};
 use crate::change::Left;
 use crate::grouping::{Candidate, Library, Night, Standing, Texts, hex, is_debatable};
 use crate::labels::day_of;
+use crate::numbers::{ANSWER_TOKENS, BYTES_A_TOKEN, MOST, NIGHTS};
 use crate::reading::WHOLE;
 use crate::run::Trace;
 use crate::state::{Days, State};
-
-/// The most debates of a night (DB5).
-pub const MOST: usize = 20;
-
-/// After how many failed nights a candidate is refused (DB7).
-const NIGHTS: usize = 3;
-
-/// How many bytes make a token at least, as a guess before the provider counts them.
-const BYTES_A_TOKEN: usize = 3;
 
 /// The verdict and the reason of a candidate that a check of code ended (AF3, DB7).
 const FAILED: &str = "failedCheck";
@@ -55,6 +47,17 @@ pub struct Debating<'a> {
     pub name: &'a (dyn Fn(&ProjectId) -> String + Send + Sync),
     /// The values that may go nowhere.
     pub values: &'a RedactionValues,
+    /// The candidates that another project says too, which are worth a debate for that (US2).
+    pub paired: &'a BTreeSet<NodeId>,
+}
+
+/// Which of them are debated (DB5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// Those the user asked svapna to remember.
+    Asked,
+    /// The others.
+    Rest,
 }
 
 /// What a night's debates lead to; the candidates themselves are in the grouping's night.
@@ -64,6 +67,8 @@ pub struct Debated {
     pub outcomes: BTreeMap<NodeId, Outcome>,
     /// Those refused after three nights without one, and those with a secret (DB7).
     pub given_up: BTreeSet<NodeId>,
+    /// How many were held.
+    held: usize,
 }
 
 /// What came of one debate.
@@ -88,19 +93,44 @@ impl Debating<'_> {
         night: &mut Night,
     ) -> Result<(Debated, Option<Stop>), DreamError> {
         let mut debated = Debated::default();
+        for turn in [Turn::Asked, Turn::Rest] {
+            let (is_over, stop) = self.debate_some(caller, night, turn, &mut debated).await?;
+            if is_over {
+                return Ok((debated, stop));
+            }
+        }
+        Ok((debated, None))
+    }
+
+    /// One turn, which adds to `debated`; with whether nothing more is debated tonight, and why.
+    /// # Errors
+    /// Dream state can't be read or written.
+    pub async fn debate_some(
+        &self,
+        caller: &mut Caller<'_>,
+        night: &mut Night,
+        turn: Turn,
+        debated: &mut Debated,
+    ) -> Result<(bool, Option<Stop>), DreamError> {
         let grouped = &mut night.grouped;
         for conflict in &grouped.conflicts {
             if let Some(candidate) = grouped.candidates.get_mut(&conflict.candidate) {
                 candidate.contradicts.insert(conflict.memory.to_string());
             }
         }
-        for mut candidate in self.ready(night).into_iter().take(MOST) {
+        let is_asked = turn == Turn::Asked;
+        let ready = self.ready(night).into_iter();
+        for mut candidate in ready.filter(|one| one.item.is_some() == is_asked) {
+            if debated.held == MOST {
+                return Ok((true, None));
+            }
+            debated.held += 1;
             let ended = match self.one(caller, &candidate).await? {
-                Ended::Later(stop) => return Ok((debated, stop)),
+                Ended::Later(stop) => return Ok((true, stop)),
                 ended => ended,
             };
             let hides = matches!(&ended, Ended::Judged(outcome) if outcome.hides);
-            self.settle(caller, &mut candidate, ended, &mut debated)?;
+            self.settle(caller, &mut candidate, ended, debated)?;
             if candidate.state == Standing::Refused {
                 candidate.item = None;
                 night.let_go(self.state, &candidate, Left::DebateRejected);
@@ -110,7 +140,7 @@ impl Debating<'_> {
             let id = candidate.id.clone();
             night.grouped.candidates.insert(id, candidate);
         }
-        Ok((debated, None))
+        Ok((false, None))
     }
 
     /// Those worth a debate, in their order (DB5).
@@ -126,7 +156,7 @@ impl Debating<'_> {
             .chain(grouped.candidates.values().cloned())
             .filter(|one| {
                 let days = self.days.get(&one.project).unwrap_or(&none);
-                is_debatable(one, &days.0, false)
+                is_debatable(one, &days.0, self.paired.contains(&one.id))
             })
             .collect();
         ready.sort_by_cached_key(|one| {

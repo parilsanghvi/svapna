@@ -67,6 +67,18 @@ pub enum A {
     Quota,
     /// The question doesn't fit in what is left of the night.
     NoBudget,
+    /// Whatever the test makes of the question.
+    Does(Does),
+}
+
+/// An answer worked out from its question.
+#[derive(Clone)]
+pub struct Does(pub Arc<dyn Fn(&Sent) -> String + Send + Sync>);
+
+impl std::fmt::Debug for Does {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Does")
+    }
 }
 
 impl A {
@@ -111,6 +123,7 @@ impl A {
                 return respond(402, json!({ "error": error }).to_string());
             }
             Self::Text(text) => (text.clone(), "STOP"),
+            Self::Does(does) => (does.0(sent), "STOP"),
             Self::Cut(text) => (text.clone(), "MAX_TOKENS"),
             Self::Down => {
                 let error =
@@ -173,7 +186,7 @@ pub struct Sent {
     /// The lines to group, or the case.
     pub text: String,
     pub body: Value,
-    /// `G` for a grouping, `A`, `S` and `V` for the roles of a debate.
+    /// `G` for a grouping, `A`, `S` and `V` for the roles of a debate, `B` for the check of what speaks against a memory, `X` for the comparison of projects and `O` for one text for two.
     pub who: &'static str,
     /// What follows the case.
     pub own: String,
@@ -185,6 +198,14 @@ fn asker(body: &Value) -> &'static str {
     let system = body["systemInstruction"]["parts"][0]["text"].as_str();
     if system == Some(GROUPING) {
         return "G";
+    }
+    let others = [
+        (include_str!("../../prompts/check.md"), "B"),
+        (include_str!("../../prompts/compare.md"), "X"),
+        (include_str!("../../prompts/both.md"), "O"),
+    ];
+    if let Some((_, who)) = others.iter().find(|(text, _)| system == Some(*text)) {
+        return who;
     }
     assert_eq!(system, Some(instructions()), "whose instructions?");
     let own = body["contents"][0]["parts"][1]["text"].as_str();
@@ -308,6 +329,8 @@ pub fn filled(case: &str, answer: &Value) -> Value {
 #[derive(Default)]
 struct Script {
     answers: VecDeque<A>,
+    /// Those for one asker only, which go first.
+    own: BTreeMap<&'static str, VecDeque<A>>,
     other: Option<A>,
     /// How often the caller has met `Down`.
     down: usize,
@@ -318,6 +341,20 @@ struct Script {
     input: BTreeMap<&'static str, u64>,
     /// The texts of this run that have their good answer (PAID).
     paid: BTreeSet<String>,
+}
+
+impl Script {
+    fn front(&self, who: &str) -> Option<&A> {
+        let own = self.own.get(who).and_then(VecDeque::front);
+        own.or_else(|| self.answers.front())
+    }
+
+    fn pop(&mut self, who: &str) {
+        let own = self.own.get_mut(who).and_then(VecDeque::pop_front);
+        if own.is_none() {
+            self.answers.pop_front();
+        }
+    }
 }
 
 /// SC; clones share it.
@@ -334,6 +371,11 @@ impl Sc {
 
     pub fn answer(&self, answers: impl IntoIterator<Item = A>) {
         self.state().answers.extend(answers);
+    }
+
+    /// The next answers to what `who` asks.
+    pub fn on(&self, who: &'static str, answers: impl IntoIterator<Item = A>) {
+        self.state().own.entry(who).or_default().extend(answers);
     }
 
     /// Until the next `take`, whatever nobody scripted gets this.
@@ -363,6 +405,8 @@ impl Sc {
     pub fn take(&self) -> Vec<Sent> {
         let mut state = self.state();
         assert!(state.answers.is_empty(), "left over: {:?}", state.answers);
+        state.own.retain(|_, answers| !answers.is_empty());
+        assert!(state.own.is_empty(), "left over: {:?}", state.own);
         assert_eq!(self.fake.in_flight(), 0, "a request is still held");
         state.other = None;
         std::mem::take(&mut state.sent)
@@ -374,9 +418,9 @@ impl Sc {
             let body: Value = serde_json::from_slice(&request.body).expect("a JSON body");
             let inner = &body["generateContentRequest"];
             let who = asker(if inner.is_null() { &body } else { inner });
-            let is_over = matches!(state.answers.front(), Some(A::NoBudget));
+            let is_over = matches!(state.front(who), Some(A::NoBudget));
             if is_over {
-                state.answers.pop_front();
+                state.pop(who);
             }
             let tokens = if is_over {
                 PLENTY * 10
@@ -387,7 +431,7 @@ impl Sc {
         }
         let body = serde_json::from_slice(&request.body).expect("a JSON body");
         let sent = Sent::of(body, &request.path);
-        let answer = state.answers.front().or(state.other.as_ref()).cloned();
+        let answer = state.front(sent.who).or(state.other.as_ref()).cloned();
         let answer = answer.unwrap_or_else(|| panic!("nobody expected this: {}", sent.text));
         let input = state.input.get(sent.who).copied().unwrap_or(1_000);
         let exchange = answer.exchange(&sent, (input, state.output.unwrap_or(100)));
@@ -395,7 +439,7 @@ impl Sc {
             state.down += 1;
             // The caller asks three times before it gives up (D6 C7).
             if state.down.is_multiple_of(3) {
-                state.answers.pop_front();
+                state.pop(sent.who);
             }
             return exchange;
         }
@@ -404,7 +448,7 @@ impl Sc {
         if answer.is_good() {
             state.paid.insert(asked);
         }
-        state.answers.pop_front();
+        state.pop(sent.who);
         state.sent.push(sent);
         exchange
     }
@@ -449,6 +493,8 @@ pub struct Rig {
     pub had: BTreeSet<(String, String)>,
     /// The active days of PA; every day when there are none.
     pub active: Option<Vec<usize>>,
+    /// The active days of other projects; every day for one that isn't here.
+    pub active_in: BTreeMap<ProjectId, Vec<usize>>,
     /// The projects with a chat that wasn't read to its end.
     pub unread: BTreeSet<ProjectId>,
     /// The night's tokens.
@@ -484,7 +530,10 @@ pub struct Out {
 
 impl Rig {
     pub fn new(label: &str) -> Self {
-        let home = Home::new(label);
+        Self::on(Home::new(label))
+    }
+
+    pub fn on(home: Home) -> Self {
         let w = home.open();
         let sc = Sc::default();
         let keys = MemoryKeyStore::new();
@@ -510,6 +559,7 @@ impl Rig {
             corrections: BTreeSet::new(),
             had: BTreeSet::new(),
             active: None,
+            active_in: BTreeMap::new(),
             unread: BTreeSet::new(),
             cap: PLENTY,
             skeptic: MODEL,
@@ -617,9 +667,14 @@ impl Rig {
         Caller::new(parts, run, models, self.cap)
     }
 
-    fn active(&self, n: usize) -> BTreeMap<ProjectId, Days> {
+    pub fn active(&self, n: usize) -> BTreeMap<ProjectId, Days> {
         let every: Days = Days((0..=n).map(date).collect());
-        [(prj(PA), Days(self.days(n))), (prj(PB), every)].into()
+        let mut all: BTreeMap<_, _> = [(prj(PA), Days(self.days(n))), (prj(PB), every)].into();
+        for (project, days) in &self.active_in {
+            let days = days.iter().filter(|day| **day <= n);
+            all.insert(project.clone(), Days(days.copied().map(date).collect()));
+        }
+        all
     }
 
     /// Groups on this state in this run, and changes nothing.
@@ -633,7 +688,7 @@ impl Rig {
         self.group_with(&mut self.caller(run), state, seen, n).await
     }
 
-    async fn group_with(
+    pub async fn group_with(
         &self,
         caller: &mut Caller<'_>,
         state: &State,
@@ -689,6 +744,7 @@ impl Rig {
                 self.name.clone()
             },
             values: &self.values,
+            paired: &BTreeSet::new(),
         };
         let done = debating.debate(caller, night).await;
         done.expect("a debate")
@@ -979,7 +1035,7 @@ impl Out {
         }
         let grouped = &self.night.grouped;
         let mut has = held_by(after, &BTreeSet::new());
-        for ((_, id), proofs) in &grouped.evidence {
+        for ((_, id, _), proofs) in &grouped.evidence {
             has.extend(hold(id.as_str(), proofs));
         }
         for (id, task) in &grouped.not_working {
@@ -1039,7 +1095,7 @@ impl Out {
     /// What memories got tonight: `k3m9q2xa [TK5 d5 typed]`.
     pub fn evidence(&self) -> Vec<String> {
         let all = self.night.grouped.evidence.iter();
-        all.map(|((scope, id), proofs)| {
+        all.map(|((scope, id, _), proofs)| {
             let user = if *scope == Scope::User { "user " } else { "" };
             format!("{user}{id} [{}]", briefs(proofs))
         })

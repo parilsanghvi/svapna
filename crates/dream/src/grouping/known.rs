@@ -1,5 +1,7 @@
 //! What a project knows already when a night's observations are grouped (V2.5 D5 GR4).
 
+use std::collections::BTreeSet;
+
 use svapna_memory::{NodeId, Scope};
 use svapna_store::ProjectId;
 
@@ -57,6 +59,20 @@ pub struct Library {
     pub learned: Vec<Learned>,
     /// What the user rejected.
     pub rejected: Vec<Rejection>,
+}
+
+impl Library {
+    /// The memories that a grouping call about something of this kind showed.
+    pub(crate) fn shown_for(&self, project: &ProjectId, kind: Kind) -> BTreeSet<NodeId> {
+        let learned = self.learned.iter().filter(|one| {
+            let is_near = match &one.scope {
+                Scope::User => true,
+                Scope::Project(of) => of == project,
+            };
+            is_near && Bucket::of(one.kind) == Bucket::of(kind)
+        });
+        learned.map(|one| one.id.clone()).collect()
+    }
 }
 
 /// One known thing that a new observation may match.

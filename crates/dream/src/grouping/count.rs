@@ -7,18 +7,11 @@ use svapna_memory::Date;
 use super::candidate::{Candidate, Proof, Standing};
 use crate::change::Origin;
 use crate::labels::after;
+use crate::numbers::{
+    ACTIVE_DAYS, AFTER_REJECTION, BEHAVIOR_SPAN, CALENDAR_DAYS, TYPED_AFTER_REJECTION,
+    sources_needed,
+};
 use crate::reading::Kind;
-
-/// How many sources a claim needs that the user has rejected before, and how many of them typed (SO6).
-const AFTER_REJECTION: usize = 3;
-const TYPED_AFTER_REJECTION: usize = 2;
-
-/// The active days a behaviour's sources span at least (SO2).
-const BEHAVIOR_DAYS: usize = 5;
-
-/// How long a candidate lives without a new source (SO7).
-const ACTIVE_DAYS: usize = 20;
-const CALENDAR_DAYS: u32 = 60;
 
 /// What the validator reads in the words (D5 DB, SO2, SO3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,14 +29,6 @@ pub struct Counted {
     pub enough: bool,
     /// The user stated it as a rule, read twice (AF4).
     pub stated: bool,
-}
-
-/// How many sources a kind needs by numbers alone (SO2).
-const fn needed(kind: Kind) -> usize {
-    match kind {
-        Kind::Preference | Kind::Convention | Kind::Pointer | Kind::AiFailure => 2,
-        Kind::Behavior => 4,
-    }
 }
 
 /// SO2, SO3 and SO6 for `candidate` as a `kind`; `days` are the days its project was worked on.
@@ -76,16 +61,16 @@ pub fn count(candidate: &Candidate, kind: Kind, days: &BTreeSet<Date>, flags: Fl
         }
         Kind::Behavior | Kind::Convention | Kind::AiFailure | Kind::Pointer => proofs.clone(),
     };
-    let is_spread = kind != Kind::Behavior || span(&counted, days) >= BEHAVIOR_DAYS;
+    let is_spread = kind != Kind::Behavior || span(&counted, days) >= BEHAVIOR_SPAN;
     let by_number = |least: usize| counted.len() >= least && is_spread;
     let enough = if before.is_some() {
         let again = stated && typed.iter().any(|proof| proof.remembered);
-        let least = AFTER_REJECTION.max(needed(kind));
+        let least = AFTER_REJECTION.max(sources_needed(kind));
         again || (by_number(least) && typed.len() >= TYPED_AFTER_REJECTION)
     } else {
         let corrects = matches!(kind, Kind::Preference | Kind::Convention)
             && typed.iter().any(|proof| proof.corrects);
-        stated || corrects || by_number(needed(kind))
+        stated || corrects || by_number(sources_needed(kind))
     };
     Counted { enough, stated }
 }

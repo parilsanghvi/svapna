@@ -8,10 +8,8 @@ use svapna_memory::{Date, NodeId};
 use super::text::pointer_texts;
 use crate::change::Origin;
 use crate::grouping::{Candidate, Proof, Quoted, Texts};
+use crate::numbers::SHOWN;
 use crate::reading::{Excerpt, Kind, Piece, is_facts_line, mark, put, quote};
-
-/// The most sources that are shown.
-const SOURCES: usize = 8;
 
 /// A live memory that the candidate speaks against (CF1).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,7 +95,7 @@ impl<'a> Case<'a> {
             .collect();
         let is_typed = |proof: &Proof| proof.origin == Origin::Typed;
         shown.sort_by(|a, b| (is_typed(b), b.when()).cmp(&(is_typed(a), a.when())));
-        shown.truncate(SOURCES);
+        shown.truncate(SHOWN);
         for (at, proof) in shown.into_iter().enumerate() {
             let id = format!("s{}", at + 1);
             put_source(out, &id, proof, "");
@@ -167,7 +165,7 @@ impl<'a> Case<'a> {
 }
 
 /// Whether `quote` stands in one piece of a text, so that none runs over what is left out.
-fn stands_in(quote: &str, text: &str) -> bool {
+pub(crate) fn stands_in(quote: &str, text: &str) -> bool {
     let whole = 0..text.len();
     quote::has_length(quote, text) && quote::find(text, &[whole], quote).is_some()
 }
@@ -206,14 +204,14 @@ pub(super) const fn word(kind: Kind) -> &'static str {
 }
 
 /// A header and its text, or nothing for an empty one.
-pub(super) fn block(out: &mut String, head: &str, text: &str) {
+pub(crate) fn block(out: &mut String, head: &str, text: &str) {
     if !text.is_empty() {
         let _ = writeln!(out, "[{head}]");
         put(out, text);
     }
 }
 
-fn put_source(out: &mut String, id: &str, proof: &Proof, against: &str) {
+pub(crate) fn put_source(out: &mut String, id: &str, proof: &Proof, against: &str) {
     let Some(words) = &proof.words else {
         return;
     };
@@ -244,7 +242,7 @@ fn put_excerpt(out: &mut String, excerpt: &Excerpt) {
 }
 
 /// The four texts of a memory, each behind its name.
-pub(super) fn put_texts(out: &mut String, texts: &Texts) {
+pub(crate) fn put_texts(out: &mut String, texts: &Texts) {
     let named = ["title", "summary", "hint", "body"].into_iter();
     for (name, text) in named.zip(texts.each()) {
         put(out, &format!("{name}: {text}"));

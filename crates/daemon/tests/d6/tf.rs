@@ -94,7 +94,7 @@ pub fn standard(key: &str) -> (u64, u64, u64) {
         "r4" => (5_000, 2_000, 16_000),
         "g1" => (4_000, 1_000, 8_000),
         "n1" => (500, 100, 16_000),
-        "d1" => (2_000, 500, 8_000),
+        "d1" | "d2" => (2_000, 500, 8_000),
         _ if key.starts_with('a') => (3_000, 4_000, 8_000),
         _ if key.starts_with('s') => (4_500, 3_500, 8_000),
         _ if key.starts_with('v') => (6_000, 5_000, 8_000),
@@ -116,8 +116,8 @@ fn respond(status: u16, body: String) -> HttpResponse {
     }
 }
 
-/// What each role of a debate says, which the validator then rejects.
-fn in_debate(body: &Value) -> Value {
+/// What each role of a debate says, which the validator then accepts for the newest source, or rejects.
+fn in_debate(body: &Value, is_accepted: bool) -> Value {
     let own = body["contents"][0]["parts"][1]["text"].as_str();
     let own = own.expect("a role's text");
     let is_by = |role: &str| own.starts_with(&format!("You are the {role}."));
@@ -132,10 +132,17 @@ fn in_debate(body: &Value) -> Value {
         json!({ "argument": argument })
     } else {
         assert!(is_by("VALIDATOR"), "{own}");
+        let (verdict, reason) = if is_accepted {
+            ("accept", "none")
+        } else {
+            ("reject", "not_useful")
+        };
+        let cited = json!([{ "message": "s1", "quote": format!("{MARK} second") }]);
         json!({
-            "verdict": "reject", "reason_code": "not_useful", "memory": null,
+            "verdict": verdict, "reason_code": reason, "memory": null,
             "standing_rule": false, "reply_supported": false, "everywhere": false,
-            "action_habit": false, "contradicts": [], "citations": [],
+            "action_habit": false, "contradicts": [],
+            "citations": if is_accepted { cited } else { json!([]) },
         })
     }
 }
@@ -145,8 +152,8 @@ fn answer(key: &str, tier: &str, body: &Value) -> String {
     // The question of a real dream, whose answer finds nothing.
     let text = if key == "n1" {
         json!({ "observations": [], "bad_tasks": [], "answers": [] }).to_string()
-    } else if key == "d1" {
-        in_debate(body).to_string()
+    } else if key.starts_with('d') {
+        in_debate(body, key == "d2").to_string()
     } else {
         format!("{MARK} answer")
     };

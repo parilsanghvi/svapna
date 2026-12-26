@@ -69,7 +69,7 @@ impl Written {
             title: self.title.clone(),
             summary: self.summary.clone(),
             open_when: self.open_when.clone(),
-            body: self.body.clone(),
+            body: self.body.trim_end().to_owned(),
         }
     }
 }

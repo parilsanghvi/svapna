@@ -11,11 +11,13 @@ mod night;
 
 pub use apply::{Conflict, Gone, Grouped, Moved};
 pub use candidate::{
-    Accepted, Candidate, Debated, Place, Proof, Quoted, RejectedBefore, Standing, Texts,
+    Accepted, Against, Candidate, Debated, OnBench, Place, Proof, Quoted, RejectedBefore, Side,
+    Standing, Texts,
 };
 pub use chats::{Corrections, Seen};
 pub use count::{Counted, Flags, count, is_debatable, is_expired};
 pub(crate) use known::pointer_title;
 pub use known::{Learned, Library, Rejection};
-pub(crate) use night::hex;
+pub(crate) use lines::word;
 pub use night::{GROUPING, GROUPING_SCHEMA, Grouping, LOGIC, Night, SaidAt};
+pub(crate) use night::{digest, hex, source};

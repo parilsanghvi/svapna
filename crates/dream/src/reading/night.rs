@@ -10,7 +10,7 @@ use svapna_memory::{Date, RedactionValues};
 use svapna_store::{ChatId, Clock, ProjectId, Store};
 
 use super::ask::{self, Checks, Ended};
-use super::chat::{Chat, Task, request};
+use super::chat::{Chat, Said, Task, request};
 use super::check::{Checked, Observation};
 use super::part::reach;
 use super::prompt::{BLAME, INSTRUCTIONS, LOGIC};
@@ -20,7 +20,7 @@ use crate::caller::{Caller, Stop};
 use crate::change::Label;
 use crate::labels::{
     ChatFacts, Evidence, Facts, Heard, Questions, Skipped, Words, active_days, after_tonight,
-    provisional,
+    day_of, provisional,
 };
 use crate::run::Trace;
 use crate::state::{Blame, Days, LedgerState, SkippedPart};
@@ -80,6 +80,13 @@ pub struct Read {
     pub unread: BTreeSet<ProjectId>,
 }
 
+impl Read {
+    /// Whether the rest of the chat was given up on tonight.
+    fn skipped_whole(&self, chat: &ChatId) -> bool {
+        self.skipped.get(chat).is_some_and(|part| part.to.is_none())
+    }
+}
+
 /// A chat with something new, and how far it is read tonight.
 struct Due<'a> {
     known: &'a ChatFacts,
@@ -117,6 +124,34 @@ impl Night<'_> {
             }
         }
         Ok((work.read, stop))
+    }
+
+    /// Where the user's words still wait to be read after `read`, by project and from which day on; none for a project or a day nobody can tell (D5 BE3).
+    #[must_use]
+    pub fn unheard(&self, read: &Read) -> Vec<(Option<ProjectId>, Option<Date>)> {
+        let chats = self.facts.chats.iter();
+        let chats = chats.filter(|chat| !chat.deleted && !read.skipped_whole(&chat.chat));
+        let chats = chats.filter(|chat| !self.state.is_given_up(&chat.chat));
+        let left = chats.filter_map(|known| {
+            let earlier = self.state.watermarks.get(&known.chat);
+            let mark = read.watermarks.get(&known.chat).max(earlier).copied();
+            let mark = mark.unwrap_or_default();
+            if self
+                .store
+                .last_seq(&known.chat)
+                .is_ok_and(|last| last <= mark)
+            {
+                return None;
+            }
+            let Some(chat) = self.open(known) else {
+                return (!self.is_gone(&known.chat)).then(|| (known.project.clone(), None));
+            };
+            let mut unread = chat.messages.iter().filter(|message| message.seq > mark);
+            let first = unread.find(|message| matches!(message.said, Said::User(_)))?;
+            let day = first.at.and_then(|at| day_of(self.clock, at));
+            Some((Some(chat.project), day))
+        });
+        left.collect()
     }
 
     /// What the labels need of `read`, with what was given up on in earlier nights (D2 W5).

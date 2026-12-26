@@ -1,5 +1,8 @@
 //! What dreams remember between nights, and the one commit point that makes a dream happen completely or not at all (V2.5 D1).
 
+pub mod across;
+mod asking;
+pub mod bench;
 mod budget;
 mod caller;
 mod change;
@@ -7,6 +10,7 @@ mod commit;
 pub mod debate;
 mod desk;
 mod error;
+mod evening;
 mod files;
 mod folder;
 mod fresh;
@@ -15,6 +19,7 @@ mod items;
 mod labels;
 mod ledger;
 mod night;
+mod numbers;
 mod pending;
 mod prefs;
 pub mod reading;
@@ -22,6 +27,7 @@ mod recover;
 mod run;
 mod runner;
 mod schedule;
+mod settle;
 mod state;
 mod text;
 mod writer;
@@ -39,12 +45,13 @@ pub use caller::{
 };
 pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Item, ItemStore, Items, Label, Left, MAX_SCORE,
-    Origin,
+    Origin, Pair,
 };
 pub use commit::Committed;
 #[cfg(feature = "test-support")]
 pub use commit::{MemoryChanges, Night};
 pub use error::{DreamError, Reason};
+pub use evening::{Dropped, Evening, Found, ended_days};
 #[cfg(feature = "test-support")]
 pub use files::{AfterStep, BeforeFile, DrawItemId, DrawRunId, Fault, FileOp, Seams, Step};
 pub use folder::{EndReason, Trigger};
@@ -65,13 +72,14 @@ pub use schedule::{
     Due, Facts as DreamFacts, Failures, MemoryIs, NowAnswer, Way, Why as WaitingFor, answer_now,
     due, go_on, is_too_old, stay_awake, timer,
 };
+pub use settle::{Noted, Settled, Settling};
 pub use state::{
-    Bench, Blame, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, SeenTask, SkippedPart,
-    Source, State, Strike,
+    Bench, Blame, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, SeenTask,
+    SkippedPart, Source, State, Strike,
 };
 pub use writer::{
     Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey, OpKind, Seen,
-    Told, WaitsFor, applied, approved_hash, build, kept, seen_in,
+    Shelf, Ties, Told, WaitsFor, applied, approved_hash, build, kept, seen_in,
 };
 
 use desk::{Desk, Shared};

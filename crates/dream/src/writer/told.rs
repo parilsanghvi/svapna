@@ -29,6 +29,8 @@ pub enum WaitsFor {
     TooManyFiles,
     /// Its own file changed meanwhile (WR6).
     Changed,
+    /// The user rejected something it was compared with, so it is compared again (D5 BE1).
+    Rejection,
     /// Its probation starts today (WR11).
     NoProbation,
     /// The checker refused it, with this code (WR7).
@@ -54,6 +56,7 @@ impl WaitsFor {
             Self::TooMany => "tooMany",
             Self::TooManyFiles => "tooManyFiles",
             Self::Changed => "changed",
+            Self::Rejection => "rejection",
             Self::NoProbation => "noProbation",
             Self::Refused(code) => code,
             Self::NoMemory => "noMemory",
@@ -64,7 +67,7 @@ impl WaitsFor {
     pub(super) fn is_told(&self) -> bool {
         !matches!(
             self,
-            Self::Changed | Self::NoProbation | Self::TooMany | Self::NoMemory
+            Self::Changed | Self::Rejection | Self::NoProbation | Self::TooMany | Self::NoMemory
         )
     }
 }

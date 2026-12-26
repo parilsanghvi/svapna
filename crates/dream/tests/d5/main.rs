@@ -23,6 +23,7 @@ mod own;
 mod rec;
 
 mod cast;
+#[expect(dead_code, reason = "the d5_night target uses the rest")]
 mod rig;
 mod say;
 

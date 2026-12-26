@@ -1,0 +1,35 @@
+{
+  "type": "object",
+  "properties": {
+    "answer": {
+      "type": "string",
+      "enum": [
+        "keep",
+        "drop",
+        "unclear"
+      ]
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "quote"
+        ]
+      }
+    }
+  },
+  "required": [
+    "answer",
+    "citations"
+  ]
+}

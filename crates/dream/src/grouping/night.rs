@@ -1,5 +1,6 @@
 //! One night's grouping, bucket by bucket (V2.5 D5 GR, SO7).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::iter;
@@ -15,16 +16,18 @@ use super::apply::{Asks, Bucketed, From, Gone, Grouped, Moved, New};
 use super::candidate::{Candidate, Place, Proof, Quoted, Standing, Ungrouped, add};
 use super::count::is_expired;
 use super::known::{Known, Library, known};
-use super::lines::{BATCH, Bucket, Call, Line, calls};
+use super::lines::{Bucket, Call, Line, calls};
 use crate::DreamError;
 use crate::budget::Phase;
 use crate::caller::{Ask, Asked, Caller, Reply, Role, Stop};
 use crate::change::{Change, Event, ItemStore, Left, Origin};
 use crate::labels::day_of;
+use crate::numbers::{ANSWER_TOKENS, BATCH, BYTES_A_TOKEN, NIGHTS};
 use crate::pending::{Waiting, off_the_list, to_candidate, waiting};
 use crate::reading::{Citation, Excerpt, Kind, Observation, Read, WHOLE, item_id};
 use crate::run::Trace;
 use crate::state::{Days, State};
+use crate::writer::WAITING;
 
 /// The version of the text, the lines and the rules here.
 pub const LOGIC: &str = "1";
@@ -35,15 +38,8 @@ pub const GROUPING: &str = include_str!("../../prompts/group.md");
 /// The form of an answer.
 pub const GROUPING_SCHEMA: &str = include_str!("../../prompts/group-schema.json");
 
-/// How long the model thinks, and the most tokens of an answer (DB4).
+/// How long the model thinks (DB4).
 const THINKING: &str = "low";
-const ANSWER_TOKENS: u32 = 8_000;
-
-/// How many bytes make a token at least, as a guess before the provider counts them.
-const BYTES_A_TOKEN: usize = 3;
-
-/// After how many nights without a good answer an observation goes on by itself (GR6).
-const NIGHTS: usize = 3;
 
 /// When a `/remember` was sent, and its task.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,6 +90,8 @@ pub struct Night {
     hidden: BTreeSet<NodeId>,
     /// The projects in which something still waits to be grouped (BE3).
     pub unfinished: BTreeSet<ProjectId>,
+    /// From which days on.
+    waits_since: BTreeMap<ProjectId, Days>,
 }
 
 /// One project's things to group.
@@ -172,7 +170,7 @@ impl Grouping<'_> {
                         stored: Some(kept),
                         is_kept: true,
                     });
-                } else {
+                } else if !item.contains_key(WAITING) {
                     tracing::warn!(%id, "a candidate can't be read, so it is left as it is");
                 }
             }
@@ -332,7 +330,7 @@ impl Grouping<'_> {
         let id = candidate.id.clone();
         let benched = self.library.learned.iter().find(|one| one.id == id);
         if let Some(memory) = benched.filter(|_| !new.is_empty()) {
-            let key = (memory.scope.clone(), id.clone());
+            let key = (memory.scope.clone(), id.clone(), project.id.clone());
             let evidence = night.grouped.evidence.entry(key).or_default();
             for proof in &new {
                 add(evidence, proof.clone(), memory.kind);
@@ -518,7 +516,7 @@ impl Grouping<'_> {
                 .or(fresh.new.failed())
                 .is_some_and(is_hopeless)
             {
-                night.unfinished.insert(project.id.clone());
+                night.wait_in(&project.id, &fresh.new);
             }
             if let From::Candidate(candidate) = &fresh.new.from {
                 let mut candidate = candidate.as_ref().clone();
@@ -698,6 +696,14 @@ impl Grouping<'_> {
 }
 
 impl Night {
+    /// Notes that something new of a project waits for another night, with the day of its first words.
+    fn wait_in(&mut self, project: &ProjectId, new: &New) {
+        self.unfinished.insert(project.clone());
+        let first = new.proofs.iter().map(|proof| &proof.day).min();
+        let days = self.waits_since.entry(project.clone()).or_default();
+        days.0.extend(first.cloned());
+    }
+
     /// The changes of dream state that the groups lead to; those of memory are D3's (GR8, E2).
     #[must_use]
     pub fn changes(&self, state: &State) -> Vec<Change> {
@@ -733,37 +739,77 @@ impl Night {
         changes
     }
 
-    /// The instructions that stand behind a candidate.
-    fn items_of(&self, state: &State, candidate: &Candidate) -> BTreeSet<NodeId> {
-        let id = &candidate.id;
+    /// The instructions that stand behind a candidate or its memory, each with its project.
+    pub(crate) fn items_of(&self, state: &State, id: &NodeId) -> BTreeMap<NodeId, ProjectId> {
         let moves = self.moves(state);
-        let kept = waiting(state, &candidate.project).into_iter();
-        let kept = kept.filter(|item| item.candidate.as_ref() == Some(id));
-        let kept = kept
-            .map(|item| item.id)
-            .filter(|item| !moves.contains_key(item));
-        let kept: Vec<NodeId> = kept.collect();
+        let mut all = BTreeMap::new();
+        for scope in state.pending.keys() {
+            let Scope::Project(project) = scope else {
+                continue;
+            };
+            let kept = waiting(state, project).into_iter();
+            let kept = kept.filter(|item| item.candidate.as_ref() == Some(id));
+            let kept = kept.filter(|item| !moves.contains_key(&item.id));
+            all.extend(kept.map(|item| (item.id, project.clone())));
+        }
         let tonight = moves.into_iter();
         let tonight = tonight.filter(|(_, (_, place))| matches!(place, Moved::To(to) if to == id));
-        tonight.map(|(item, _)| item).chain(kept).collect()
+        all.extend(tonight.map(|(item, (project, _))| (item, project)));
+        all
     }
 
     /// Takes the instructions of a candidate that is done off the list (D9 E2).
     pub(crate) fn let_go(&mut self, state: &State, candidate: &Candidate, why: Left) {
-        for item in self.items_of(state, candidate) {
-            let left = (candidate.project.clone(), Moved::Left(why));
+        for (item, project) in self.items_of(state, &candidate.id) {
+            let left = (project, Moved::Left(why));
             self.grouped.items.insert(item, left);
         }
     }
 
     /// Hides the instructions of a candidate from the agent until the user says yes (D9 SL8).
     pub(crate) fn hide(&mut self, state: &State, candidate: &Candidate) {
-        for item in self.items_of(state, candidate) {
-            let place = Moved::To(candidate.id.clone());
-            let moved = (candidate.project.clone(), place);
+        for (item, project) in self.items_of(state, &candidate.id) {
+            let moved = (project, Moved::To(candidate.id.clone()));
             self.grouped.items.insert(item.clone(), moved);
             self.hidden.insert(item);
         }
+    }
+
+    /// Whether something said on `day` or before still waits to be grouped or compared in one of these projects (BE3).
+    pub(crate) fn waits_for(&self, state: &State, project: Option<&ProjectId>, day: &Date) -> bool {
+        let is_own = |of: &ProjectId| project.is_none_or(|project| project == of);
+        let is_said = |days: &Days| days.0.is_empty() || days.0.iter().any(|one| one <= day);
+        let mut ungrouped = self.waits_since.iter();
+        ungrouped.any(|(of, days)| is_own(of) && is_said(days))
+            || self.every(state).any(|one| {
+                let mut said = one.proofs.iter();
+                one.unseen && is_own(&one.project) && said.any(|proof| proof.day <= *day)
+            })
+    }
+
+    /// Every candidate as it stands after tonight's groups and debates.
+    pub(crate) fn every<'a>(
+        &'a self,
+        state: &'a State,
+    ) -> impl Iterator<Item = Cow<'a, Candidate>> {
+        let grouped = &self.grouped;
+        let kept = state.candidates.values().flatten();
+        let kept = kept.filter(|(id, _)| {
+            !grouped.candidates.contains_key(*id) && !grouped.gone.contains_key(*id)
+        });
+        let kept = kept.filter_map(|(id, item)| Candidate::read(id, item).map(Cow::Owned));
+        kept.chain(grouped.candidates.values().map(Cow::Borrowed))
+    }
+
+    /// The candidate with this id, as it stands after them.
+    pub(crate) fn one(&self, state: &State, id: &NodeId) -> Option<Candidate> {
+        if self.grouped.gone.contains_key(id) {
+            return None;
+        }
+        self.grouped.candidates.get(id).cloned().or_else(|| {
+            let mut kept = state.candidates.values();
+            kept.find_map(|items| Candidate::read(id, items.get(id)?))
+        })
     }
 
     /// Every instruction that moves, also those whose candidate went into another.
@@ -995,7 +1041,7 @@ fn remove(project: &ProjectId, id: &NodeId) -> Change {
 }
 
 /// The ledger's line of a source; a line of the preferences box is in no chat and has none (S25).
-pub(super) fn source(node: &NodeId, proof: &Proof) -> Option<Change> {
+pub(crate) fn source(node: &NodeId, proof: &Proof) -> Option<Change> {
     let Place::Chat {
         chat,
         task,
@@ -1016,6 +1062,16 @@ pub(super) fn source(node: &NodeId, proof: &Proof) -> Option<Change> {
             origin: proof.origin,
         },
     })
+}
+
+/// Texts as one short hash; each with its length, so that no two lists give the same.
+pub(crate) fn digest<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut hash = Sha256::new();
+    for text in texts {
+        hash.update(format!("{}:", text.len()));
+        hash.update(text);
+    }
+    hex(&hash.finalize()[..16])
 }
 
 /// Bytes as lowercase hex digits.

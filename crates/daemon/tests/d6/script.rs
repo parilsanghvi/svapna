@@ -4,8 +4,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use svapna_dream::{
-    Ask, Asked, Caller, Committed, DreamError, EndReason, Night, Phase, Role, Run, StepResult,
-    Steps, Stop, Trace,
+    Ask, Asked, Caller, Committed, DreamError, EndReason, Night, NightEnd, Phase, Role, Run,
+    StepResult, Steps, Stop, Trace,
 };
 use svapna_memory::MemoryRepo;
 use svapna_provider::clock::BoxFuture;
@@ -243,14 +243,14 @@ impl Steps for Scripted {
         Box::pin(async { Ok(None) })
     }
 
-    fn build(&mut self, run: &Run) -> Result<Committed, DreamError> {
+    fn build(&mut self, run: &Run) -> Result<NightEnd, DreamError> {
         self.0.pass("build");
         let end = self.0.state().end;
         let wanted = match end {
             End::Empty => {
                 run.drop_run(EndReason::Empty)?;
                 self.0.pass("built");
-                return Ok(Committed::Empty);
+                return Ok(NightEnd::Empty);
             }
             End::Fails => {
                 let path = "a full disk".into();
@@ -266,6 +266,9 @@ impl Steps for Scripted {
         let base = memory.status().last.expect("a trusted commit");
         let done = run.commit(base, |_| Ok(wanted))?;
         self.0.pass("built");
-        Ok(done)
+        Ok(match done {
+            Committed::Applied => NightEnd::Applied,
+            Committed::Empty => NightEnd::Empty,
+        })
     }
 }

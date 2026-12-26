@@ -9,9 +9,8 @@ use crate::reading::put;
 /// The version of these texts, of the case's form and of the rules on an answer.
 pub const LOGIC: &str = "1";
 
-/// How long a role thinks, and the most tokens of its answer (DB4).
+/// How long a role thinks (DB4).
 pub(super) const THINKING: &str = "medium";
-pub(super) const ANSWER_TOKENS: u32 = 8_000;
 
 const SHARED: &str = include_str!("../../prompts/debate.md");
 

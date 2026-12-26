@@ -1,6 +1,6 @@
 //! What can change in dream state: ledger events and items (D1 L2 to L4, N1 to N3).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -97,6 +97,28 @@ impl Label {
             Self::Failed => "failed",
             Self::ReviewedClean => "reviewedClean",
             Self::NoSignal => "noSignal",
+        }
+    }
+}
+
+/// What came of two that say the same (D5 US3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub enum Pair {
+    /// Nobody has looked for one text yet.
+    Waits,
+    /// No text stands for both.
+    No,
+    /// This memory of the user does.
+    Made(#[serde(with = "text")] NodeId),
+}
+
+impl Pair {
+    const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Waits => "waits",
+            Self::No => "no",
+            Self::Made(_) => "made",
         }
     }
 }
@@ -373,6 +395,51 @@ pub enum Event {
         /// The task's id.
         task: String,
     },
+    /// Words of the user were held against a memory, so nobody asks about them again (D5 CF5).
+    Checked {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The source: its task, or else its message or item.
+        by: String,
+    },
+    /// The user's typed words contradict a live memory (D5 CF2, D7 PT4).
+    Contradicted {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+        /// The source: its task, or else its message or item.
+        by: String,
+    },
+    /// The projects' preferences and habits were compared (D5 US2).
+    Compared {
+        /// The night.
+        #[serde(with = "text")]
+        day: Date,
+        /// What was shown, as hashes.
+        shown: BTreeSet<String>,
+    },
+    /// Two memories or candidates of two projects say the same (D5 US2, US3).
+    Paired {
+        /// The one with the smaller id.
+        #[serde(with = "text")]
+        one: NodeId,
+        /// The other.
+        #[serde(with = "text")]
+        other: NodeId,
+        /// The hash of what both said.
+        texts: String,
+        /// What came of it.
+        came: Pair,
+    },
+    /// A question was asked in a night and led to nothing yet (D5 DB7).
+    Asked {
+        /// The hash of what it was about.
+        what: String,
+        /// The night.
+        #[serde(with = "text")]
+        day: Date,
+    },
     /// The user asked svapna to remember something (D9 E4).
     PendingAdded {
         /// The item's id.
@@ -418,6 +485,11 @@ impl Event {
             Self::PartSkipped { .. } => "partSkipped",
             Self::Cause { .. } => "cause",
             Self::NotWorking { .. } => "notWorking",
+            Self::Checked { .. } => "checked",
+            Self::Contradicted { .. } => "contradicted",
+            Self::Compared { .. } => "compared",
+            Self::Paired { .. } => "paired",
+            Self::Asked { .. } => "asked",
             Self::PendingAdded { .. } => "pendingAdded",
             Self::PendingLeft { .. } => "pendingLeft",
         }
@@ -439,6 +511,16 @@ impl Event {
             Self::PartSkipped { chat, from, .. } => Some(format!("partSkipped:{chat}:{from}")),
             Self::Cause { task, .. } => Some(format!("cause:{task}")),
             Self::NotWorking { node, task } => Some(format!("notWorking:{node}:{task}")),
+            Self::Checked { node, by } => Some(format!("checked:{node}:{by}")),
+            Self::Contradicted { node, by } => Some(format!("contradicted:{node}:{by}")),
+            Self::Compared { day, .. } => Some(format!("compared:{}", day.as_str())),
+            Self::Paired {
+                one,
+                other,
+                texts,
+                came,
+            } => Some(format!("paired:{one}:{other}:{texts}:{}", came.as_str())),
+            Self::Asked { what, day } => Some(format!("asked:{what}:{}", day.as_str())),
             Self::PendingAdded { item, .. } => Some(added_key(item)),
             Self::PendingLeft { item, .. } => Some(left_key(item)),
             _ => None,
@@ -456,6 +538,8 @@ impl Event {
             | Self::Source { node, .. }
             | Self::Approved { node, .. }
             | Self::NotWorking { node, .. }
+            | Self::Checked { node, .. }
+            | Self::Contradicted { node, .. }
             | Self::PlacedByUser { node, .. } => Some(node),
             Self::Cause { node, .. } => node.as_ref(),
             _ => None,

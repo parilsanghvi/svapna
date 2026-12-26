@@ -310,6 +310,32 @@ pub(crate) fn to_candidate(
     Some(kept.put())
 }
 
+/// A night's change made on the list as it is now: an item the user dropped meanwhile stays away, and one they said again keeps that.
+pub(crate) fn on_the_list_now(state: &State, change: Change) -> Option<Change> {
+    let Change::Put {
+        store: ItemStore::Pending,
+        scope,
+        id,
+        item: then,
+    } = change
+    else {
+        return Some(change);
+    };
+    let mut item = state.pending.get(&scope)?.get(&id)?.clone();
+    if let Some(candidate) = then.get("candidate") {
+        item.insert("candidate".to_owned(), candidate.clone());
+    }
+    if then.get("acts") == Some(&Value::Bool(true)) {
+        item.insert("acts".to_owned(), Value::Bool(true));
+    }
+    Some(Change::Put {
+        store: ItemStore::Pending,
+        scope,
+        id,
+        item,
+    })
+}
+
 /// What only this process knows; nothing is called and no file is touched while it is locked.
 #[derive(Default)]
 struct Hold {
