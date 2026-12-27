@@ -41,6 +41,7 @@ async fn t33_the_order_of_a_request() {
             "count".to_owned(),
             format!("check {model}"),
             "appended runs/R/debates.jsonl".to_owned(),
+            format!("check {model}"),
             "request flex".to_owned(),
             format!("appended runs/R/{answer}.jsonl"),
             "appended runs/R/debates.jsonl".to_owned(),

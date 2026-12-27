@@ -122,7 +122,7 @@ These join D1 L3. Keys follow D1 L2. All values are ids, dates, numbers and fixe
 | `gone` | `gone:<task>` | `task` |
 
 - **E1** They are written only as part of a run's commit (D1 C4). In `build`, a `label` whose conditions (W4) no longer hold against the current state is left out. The time that counts is the moment the facts were read, also in `build`, which looks again only whether each chat still exists. The order is `seen`, `day`, `gone`, `correction`, `label`.
-- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. `gone` is written for a task without a label when every chat could be listed and its task records read, and the task's records are no longer there. After a label, corrections of that task are dropped from the state.
+- **E2** D1's state gains, per task, its ended day and its corrections until its label is final or its records are gone (P1.2 S41), and its label; and per project its active days. `gone` is written for a task without a label when every chat could be listed, the task records of every chat of its project could be read, and the task's records are no longer there. A chat whose project nobody can tell counts for every project (changed with D10a: one damaged chat no longer holds up the others). After a label, corrections of that task are dropped from the state.
 
 ## Additions elsewhere (MB), PR2
 

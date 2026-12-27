@@ -421,6 +421,69 @@ struct DeletedFile {
         skip_serializing_if = "Option::is_none"
     )]
     kind: Option<ChatKind>,
+    /// What tells the evidence that came from it (V2.5 D10a CD4).
+    #[serde(
+        default,
+        deserialize_with = "whole_or_none",
+        skip_serializing_if = "Option::is_none"
+    )]
+    shape: Option<ChatShape>,
+    /// What still has to go with it; none once that is done.
+    #[serde(
+        default,
+        deserialize_with = "purge_or_empty",
+        skip_serializing_if = "Option::is_none"
+    )]
+    purge: Option<Purge>,
+}
+
+/// How many spans a message that can't be read is taken to have.
+const MOST_SPANS: u64 = 1000;
+
+/// How much a deleted chat held, without any word of it: enough to tell which hashes are of its messages and tasks (V2.5 D10a CD4).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatShape {
+    /// The highest `seq` of its messages.
+    pub messages: u64,
+    /// The most spans one of them has.
+    pub spans: u64,
+    /// The ids of its tasks.
+    pub tasks: Vec<String>,
+}
+
+/// What the user chose to lose with a chat (V2.5 D10a CD2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Purge {
+    /// The ids of memories.
+    pub memories: Vec<String>,
+    /// The ids of waiting items.
+    pub items: Vec<String>,
+}
+
+/// A deleted chat of which `deleted.json` is still there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeletedChat {
+    /// The chat.
+    pub chat: ChatId,
+    /// None for one deleted by an older svapna, or whose messages couldn't be read.
+    pub shape: Option<ChatShape>,
+    /// What still has to go with it.
+    pub purge: Option<Purge>,
+}
+
+/// A part that isn't whole is read as absent, so it never makes the file unreadable (S44).
+fn whole_or_none<'de, T: serde::de::DeserializeOwned, D: Deserializer<'de>>(
+    from: D,
+) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(from)?).ok())
+}
+
+/// A choice that isn't whole still says that something has to go, though not which memories (V2.5 D10a CD4).
+fn purge_or_empty<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Purge>, D::Error> {
+    let kept = Value::deserialize(from)?;
+    Ok((!kept.is_null()).then(|| serde_json::from_value(kept).unwrap_or_default()))
 }
 
 /// Anything but a known kind is read as absent (S44).
@@ -690,6 +753,14 @@ impl Store {
     /// # Errors
     /// [`StoreError::ChatNotFound`] when nothing is left to delete (S20); [`StoreError::DeleteIncomplete`] when a repeat delete must finish the job (S8).
     pub fn delete_chat(&self, id: &ChatId) -> Result<(), StoreError> {
+        self.delete_chat_with(id, None)
+    }
+
+    /// As [`Store::delete_chat`], with what goes with the chat written down before anything of it is touched (V2.5 D10a CD2).
+    /// # Errors
+    /// As for [`Store::delete_chat`].
+    pub fn delete_chat_with(&self, id: &ChatId, purge: Option<Purge>) -> Result<(), StoreError> {
+        let shape = self.shape_of(id);
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = chat_dir(self.root(), id);
@@ -711,11 +782,26 @@ impl Store {
         // UI-2 UC4: the meta, then the copy's record, last and only once the rest is gone, so a chat still listed always names its copy.
         let is_named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
         targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
-        let (project, kind) = self.recorded(id).unwrap_or_default();
+        // A repeated delete finishes the first one, with its choice.
+        let begun = self.read_deleted(id).ok().flatten();
+        let (old_shape, old_purge) = begun
+            .as_ref()
+            .map_or_default(|begun| (begun.shape.clone(), begun.purge.clone()));
+        let (project, kind) = begun.map_or_else(Default::default, origin_of);
+        let shape = old_shape.or(shape).filter(|shape| shape.messages > 0);
+        let purge = old_purge.or(purge);
         let meta = self.read_meta(id).ok().flatten();
         let project = project.or_else(|| meta.as_ref().map(|m| m.project_id.clone()));
         let kind = kind.or_else(|| meta.map(|m| m.kind).filter(|kind| !is_plain(kind)));
-        self.write_deleted(id, project.as_ref(), kind)?;
+        let mut deleted = DeletedFile {
+            v: SCHEMA_VERSION,
+            deleted_at: rfc3339_utc(self.now()),
+            project_id: project.map(|project| project.as_str().to_owned()),
+            kind,
+            shape,
+            purge,
+        };
+        self.write_deleted(id, &deleted)?;
         slot.meta = None;
         slot.state_unwritten = false;
         slot.last_task = None;
@@ -745,9 +831,10 @@ impl Store {
         let kept = [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")]
             .iter()
             .any(|n| dir.join(n).exists());
-        if kept {
+        if kept || deleted.shape.is_some() || deleted.purge.is_some() {
+            deleted.deleted_at = rfc3339_utc(self.now());
             // S41: the file already holds the time this delete began, so the delete is done either way.
-            if let Err(e) = self.write_deleted(id, project.as_ref(), kind) {
+            if let Err(e) = self.write_deleted(id, &deleted) {
                 tracing::warn!(chat = %id, error = %e, "the time the delete finished could not be recorded");
             }
             Ok(())
@@ -767,19 +854,95 @@ impl Store {
     }
 
     /// Writes the chat's `deleted.json` with the time now (S41).
-    fn write_deleted(
-        &self,
-        id: &ChatId,
-        project: Option<&ProjectId>,
-        kind: Option<ChatKind>,
-    ) -> Result<(), StoreError> {
-        let deleted = DeletedFile {
-            v: SCHEMA_VERSION,
-            deleted_at: rfc3339_utc(self.now()),
-            project_id: project.map(|p| p.as_str().to_owned()),
-            kind,
-        };
-        fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(&deleted))
+    fn write_deleted(&self, id: &ChatId, deleted: &DeletedFile) -> Result<(), StoreError> {
+        fsx::write_whole_file(&deleted_path(self.root(), id), &whole_file_json(deleted))
+    }
+
+    fn read_deleted(&self, id: &ChatId) -> Result<Option<DeletedFile>, StoreError> {
+        let bytes = fsx::read_file(&deleted_path(self.root(), id))?;
+        Ok(bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+    }
+
+    /// How much the chat holds; none when that can't be read.
+    #[must_use]
+    pub fn shape_of(&self, id: &ChatId) -> Option<ChatShape> {
+        let mut shape = ChatShape::default();
+        let messages = jsonl::scan_readable(&messages_path(self.root(), id), |record| {
+            let seq = record.get("seq").and_then(Value::as_u64);
+            shape.messages = shape.messages.max(seq.unwrap_or_default());
+            let spans = record.get("spans").and_then(Value::as_array);
+            let spans = spans.map_or(1, |spans| u64::try_from(spans.len()).unwrap_or(u64::MAX));
+            // The agent's messages and older ones of the user have no list and count as one span.
+            shape.spans = shape.spans.max(spans).max(1);
+            ControlFlow::Continue(())
+        });
+        if messages.ok()? > 0 {
+            shape.spans = shape.spans.max(MOST_SPANS);
+        }
+        let tasks = self.scan_tasks(id, |record| {
+            let task = record.get("taskId").and_then(Value::as_str);
+            shape.tasks.extend(task.map(str::to_owned));
+            ControlFlow::Continue(())
+        });
+        tasks.ok()?;
+        shape.tasks.sort_unstable();
+        shape.tasks.dedup();
+        Some(shape)
+    }
+
+    /// The chats that are deleted, as far as something is still kept of them; one whose delete isn't finished isn't there.
+    /// # Errors
+    /// Fails if a folder or a `deleted.json` can't be read.
+    pub fn deleted_chats(&self) -> Result<Vec<DeletedChat>, StoreError> {
+        let mut deleted = Vec::new();
+        for chat in self.chat_folders(|dir| dir.join(DELETED_FILE).try_exists().unwrap_or(true))? {
+            let dir = chat_dir(self.root(), &chat);
+            let is_there = |name: &&str| dir.join(name).try_exists().unwrap_or(true);
+            if [META_FILE, MESSAGES_FILE].iter().any(is_there) {
+                continue;
+            }
+            let file = self.read_deleted(&chat)?;
+            // One that can't be read may have held a choice.
+            let lost = || (None, Some(Purge::default()));
+            let (shape, purge) = file.map_or_else(lost, |file| (file.shape, file.purge));
+            deleted.push(DeletedChat { chat, shape, purge });
+        }
+        Ok(deleted)
+    }
+
+    /// What still has to go with a chat whose delete has begun.
+    #[must_use]
+    pub fn purge_of(&self, id: &ChatId) -> Option<Purge> {
+        self.read_deleted(id).ok()??.purge
+    }
+
+    /// Notes that everything that had to go with the deleted chat is gone (V2.5 D10a CD2).
+    /// # Errors
+    /// Fails if `deleted.json` can't be read or written.
+    pub fn purged(&self, id: &ChatId) -> Result<(), StoreError> {
+        let slot = self.chat_slot(id);
+        let _slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        match self.read_deleted(id)? {
+            Some(deleted) if deleted.purge.is_some() => {
+                let done = DeletedFile {
+                    purge: None,
+                    ..deleted
+                };
+                self.write_deleted(id, &done)
+            }
+            None if self.is_being_deleted(id) => {
+                let done = DeletedFile {
+                    v: SCHEMA_VERSION,
+                    deleted_at: rfc3339_utc(self.now()),
+                    project_id: None,
+                    kind: None,
+                    shape: None,
+                    purge: None,
+                };
+                self.write_deleted(id, &done)
+            }
+            _ => Ok(()),
+        }
     }
 
     /// Removes the kept task records of chats deleted more than 30 days ago (S41); returns how many folders were removed.
@@ -801,9 +964,9 @@ impl Store {
             let Ok(Some(bytes)) = fsx::read_file(&file) else {
                 continue;
             };
-            let at = serde_json::from_slice::<DeletedFile>(&bytes)
-                .ok()
-                .and_then(|d| parse_rfc3339(&d.deleted_at));
+            let deleted = serde_json::from_slice::<DeletedFile>(&bytes).ok();
+            let has_purge = deleted.as_ref().is_some_and(|d| d.purge.is_some());
+            let at = deleted.and_then(|d| parse_rfc3339(&d.deleted_at));
             let Some(at) = at else {
                 tracing::warn!(file = %file.display(), "unreadable delete time; task records kept");
                 continue;
@@ -819,6 +982,16 @@ impl Store {
             if expired && !is_live {
                 let slot = self.chat_slot(&id);
                 let _guard = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                if has_purge {
+                    // What the user chose still has to go, so only the records do now (V2.5 D10a CD4).
+                    for name in [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")] {
+                        let path = dir.join(name);
+                        if fsx::remove_file(&path).is_ok() {
+                            self.checked.forget(&path);
+                        }
+                    }
+                    continue;
+                }
                 match retry(Op::RenameOrDelete, || fs::remove_dir_all(&dir)) {
                     Ok(()) => {
                         removed += 1;
@@ -1257,9 +1430,9 @@ impl Store {
 
     /// The project and kind `deleted.json` names (S41, S44).
     fn recorded(&self, id: &ChatId) -> Result<(Option<ProjectId>, Option<ChatKind>), StoreError> {
-        let bytes = fsx::read_file(&deleted_path(self.root(), id))?;
-        let deleted = bytes.and_then(|b| serde_json::from_slice::<DeletedFile>(&b).ok());
-        Ok(deleted.map_or_else(Default::default, origin_of))
+        Ok(self
+            .read_deleted(id)?
+            .map_or_else(Default::default, origin_of))
     }
 
     /// The project `deleted.json` names (S41, S44).

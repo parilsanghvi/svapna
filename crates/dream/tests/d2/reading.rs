@@ -357,19 +357,46 @@ fn t71_a_gone_once() {
 
 #[test]
 fn t71_b_another_chat_that_cannot_be_read() {
-    for name in ["tasks.jsonl", "meta.json"] {
+    // Without its `meta.json` nobody can tell whose a chat is.
+    let rows = [
+        (PB, "tasks.jsonl", true),
+        (PA, "tasks.jsonl", false),
+        (PB, "meta.json", true),
+        (PA, "meta.json", true),
+    ];
+    for (project, name, holds) in rows {
+        let row = format!("{name} of {project}");
+        let (at_once, later) = if holds {
+            (&NONE[..], &GONE[..])
+        } else {
+            (&GONE[..], &NONE[..])
+        };
         let (pc, ch2) = seen_then_deleted("t71b");
-        let other = pc.chat(PA);
+        let other = pc.chat(project);
         pc.task(&other, &tk(1), STARTED, ENDED, "agent", "P");
         pc.purge(&ch2);
         let file = pc.file(&other, name);
         let whole = std::fs::read(&file).expect("the file");
         put(&file, "{broken\n{\"v\":1}\n");
-        assert_eq!(gone(&pc, NOW), NONE, "{name}");
-        assert_eq!(gone(&pc, "2027-02-01T17:00:00Z"), NONE, "{name}");
+        assert_eq!(gone(&pc, NOW), at_once, "{row}");
+        assert_eq!(gone(&pc, "2027-02-01T17:00:00Z"), NONE, "{row}");
         put(&file, whole);
-        assert_eq!(gone(&pc, NEXT), GONE, "{name}");
+        assert_eq!(gone(&pc, NEXT), later, "{row}");
     }
+}
+
+#[test]
+fn t71_b_a_deleted_chat_that_names_no_project() {
+    let (pc, ch2) = seen_then_deleted("t71n");
+    let other = pc.chat(PA);
+    pc.task(&other, &tk(1), STARTED, ENDED, "agent", "P");
+    pc.delete(&other, "2026-12-14T18:00:00Z");
+    edit(&pc.file(&other, "deleted.json"), "projectId", None);
+    pc.purge(&ch2);
+    let whole = pc.damage(&other, "tasks.jsonl");
+    assert_eq!(gone(&pc, NOW), NONE);
+    put(&pc.file(&other, "tasks.jsonl"), whole);
+    assert_eq!(gone(&pc, NEXT), GONE);
 }
 
 #[test]

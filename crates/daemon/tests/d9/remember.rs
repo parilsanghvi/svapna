@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use crate::nodes::{PA, PB};
 use crate::support::jsonl;
+use crate::w::until;
 use crate::x::*;
 
 fn refused(why: &str) -> Value {
@@ -194,6 +195,12 @@ async fn t11_unknown_names() {
     let gone = x.w.chat(&mut c, "pa").await;
     let r = x.a.on("chat.delete", &gone).await;
     assert!(r.get("result").is_some(), "{r}");
+    let record = x.w.d().chat_dir(&gone).join("deleted.json");
+    until("dreams are done with the deleted chat", || {
+        let text = std::fs::read_to_string(&record).expect("its record");
+        !text.contains("purge")
+    })
+    .await;
     x.add(&ch1, PNPM).await;
     let calls = told(&x.a).len();
     let before = x.files();

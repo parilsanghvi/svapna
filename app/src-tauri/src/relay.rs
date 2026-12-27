@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
-pub const ALLOWED_METHODS: [&str; 69] = [
+pub const ALLOWED_METHODS: [&str; 88] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -36,6 +36,7 @@ pub const ALLOWED_METHODS: [&str; 69] = [
     method::CHAT_UNQUEUE,
     method::CHAT_TOOL_RESULT,
     method::CHAT_DELETE,
+    method::CHAT_DELETE_PREVIEW,
     method::CHAT_SET_MODE,
     method::PERMISSION_ANSWER,
     method::RULES_LIST,
@@ -92,6 +93,24 @@ pub const ALLOWED_METHODS: [&str; 69] = [
     method::PROJECT_PREFERENCES,
     method::DREAM_NOW,
     method::DREAM_STATUS,
+    method::DREAM_NOTES,
+    method::DREAM_RUNS,
+    method::DREAM_RUN,
+    method::DREAM_ITEMS,
+    method::DREAM_MEMORY,
+    method::DREAM_MARKS,
+    method::DREAM_REPORT,
+    method::DREAM_NOTE_SEEN,
+    method::DREAM_ACCEPT,
+    method::DREAM_REJECT,
+    method::DREAM_UNDO_PREVIEW,
+    method::DREAM_UNDO,
+    method::DREAM_DROP_REJECTION,
+    method::DREAM_STOP,
+    method::DREAM_START_FRESH,
+    method::DREAM_CONSENT,
+    method::DREAM_SETTINGS,
+    method::DREAM_SET_SETTINGS,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).

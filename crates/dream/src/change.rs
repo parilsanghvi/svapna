@@ -171,6 +171,8 @@ pub enum Left {
     NotPromoted,
     /// It had its time.
     Expired,
+    /// The user deleted the chat it came from, and it too (D10a CD2).
+    ChatDeleted,
 }
 
 /// Some memories.
@@ -608,6 +610,37 @@ pub enum Event {
         /// Why.
         why: Left,
     },
+    /// The user has seen the note of this run and every older one (D10a NO5).
+    NoteSeen {
+        /// The run.
+        #[serde(with = "text")]
+        run: RunId,
+    },
+    /// The user lets a memory on the bench go live once its days are over (D5 AF7).
+    Accepted {
+        /// The memory.
+        #[serde(with = "text")]
+        node: NodeId,
+    },
+    /// The user undid the run (D10a UD5).
+    Undone {
+        /// The run.
+        #[serde(with = "text")]
+        run: RunId,
+    },
+    /// The user stopped the dream of this night (D10a SM1).
+    Stopped {
+        /// The night.
+        #[serde(with = "text")]
+        night: Date,
+        /// The run that was stopped, when it began after an earlier stop of the same night.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "text::or_null"
+        )]
+        run: Option<RunId>,
+    },
 }
 
 impl Event {
@@ -648,6 +681,10 @@ impl Event {
             Self::UserChanged { .. } => "userChanged",
             Self::PendingAdded { .. } => "pendingAdded",
             Self::PendingLeft { .. } => "pendingLeft",
+            Self::NoteSeen { .. } => "noteSeen",
+            Self::Accepted { .. } => "accepted",
+            Self::Undone { .. } => "undone",
+            Self::Stopped { .. } => "stopped",
         }
     }
 
@@ -685,6 +722,13 @@ impl Event {
             Self::TaskMemory { task, .. } => Some(format!("taskMemory:{task}")),
             Self::PendingAdded { item, .. } => Some(added_key(item)),
             Self::PendingLeft { item, .. } => Some(left_key(item)),
+            Self::NoteSeen { run } => Some(format!("noteSeen:{run}")),
+            Self::Accepted { node } => Some(format!("accepted:{node}")),
+            Self::Undone { run } => Some(format!("undone:{run}")),
+            Self::Stopped { night, run } => Some(match run {
+                Some(run) => format!("stopped:{}:{run}", night.as_str()),
+                None => format!("stopped:{}", night.as_str()),
+            }),
             _ => None,
         }
     }
@@ -705,6 +749,7 @@ impl Event {
             | Self::CodeChanged { node, .. }
             | Self::Checked { node, .. }
             | Self::Contradicted { node, .. }
+            | Self::Accepted { node }
             | Self::PlacedByUser { node, .. } => Some(node),
             Self::Cause { node, .. } => node.as_ref(),
             _ => None,

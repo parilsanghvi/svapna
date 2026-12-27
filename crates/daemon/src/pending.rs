@@ -1,11 +1,12 @@
 //! The waiting list and the preferences box in the daemon: `pending.*`, `project.setPreferences`, `project.preferences`, and what a start does for them (V2.5 D9).
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde::Serialize;
 use serde_json::Value;
 use svapna_dream::{
-    Added, DreamError, DreamState, Hidden, ListError, PendingList, Records, Refusal, Said,
+    Added, DreamError, DreamState, Hidden, ListError, PendingList, Reason, Records, Refusal, Said,
 };
 use svapna_memory::{NodeId, RedactionValues};
 use svapna_protocol::{
@@ -88,6 +89,29 @@ impl PendingHub {
         self.slot().as_ref().map(|open| Arc::clone(&open.dreams))
     }
 
+    /// Starts dream state fresh, for the reason the user read, and lets the boxes make their items anew (V2.5 D1 SF, D9 C1). Blocking.
+    /// # Errors
+    /// As [`PendingList::start_fresh`], or `Busy` once the daemon is stopping.
+    pub fn start_fresh(&self, seen: &Reason) -> Result<(), DreamError> {
+        let open = self.slot().clone().ok_or(DreamError::Busy)?;
+        open.list.start_fresh(seen)
+    }
+
+    /// Tells every window that these projects' lists have changed.
+    pub fn tell(&self, projects: &[ProjectId]) {
+        if let Some(open) = self.slot().clone() {
+            for project in projects {
+                open.list.tell(project);
+            }
+        }
+    }
+
+    /// The memories that go with a deleted chat and that no task may be shown any more (V2.5 D10a CD2).
+    pub fn hidden_memories(&self) -> BTreeSet<NodeId> {
+        self.dreams()
+            .map_or_default(|dreams| dreams.hidden_memories())
+    }
+
     /// Completes once [`PendingHub::check`] is over.
     pub async fn ready(&self) {
         let _ = self.ready.subscribe().wait_for(|done| *done).await;
@@ -99,11 +123,15 @@ impl PendingHub {
     }
 
     /// Compares the list with `records`, settles what a cut left of dream state, and writes what the comparison found (D9 C1, C2). Blocking.
-    pub fn check(&self, records: Records) {
+    pub fn check(&self, store: &Store, records: Records) {
         let _opened = OpensAll(self);
         let Some(open) = self.slot().clone() else {
             return;
         };
+        // Before any task may open, so that it isn't shown what goes with a deleted chat.
+        if let Err(error) = open.dreams.know_deleted(store) {
+            tracing::warn!(%error, "the deleted chats can't be read, so no dream starts");
+        }
         if let Err(error) = open.list.compare(records) {
             tracing::warn!(%error, "the waiting list couldn't be compared with its sources");
         }

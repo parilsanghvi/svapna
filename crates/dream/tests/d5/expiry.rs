@@ -127,8 +127,7 @@ async fn t16_g_an_instruction() {
 #[tokio::test(start_paused = true)]
 async fn t16_i_and_m_what_never_ends() {
     let rig = Rig::new("d5t16i");
-    let turned = turned_down(cand(C1, &PNPM, ONE), &at(1, "12:00"));
-    rig.put([put(&turned)]);
+    rig.put([turned_down(&cand(C1, &PNPM, ONE), 1)]);
     for n in [21, 61, 200] {
         rig.night(n, &[]).await;
         assert!(has(&rig), "i: night {n}");

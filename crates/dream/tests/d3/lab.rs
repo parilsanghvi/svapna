@@ -581,6 +581,7 @@ impl Night {
             events: self.events.clone(),
             tied: Vec::new(),
             list: self.list.clone(),
+            taken: BTreeMap::new(),
             facts: None,
         }
     }

@@ -9,7 +9,7 @@ use svapna_memory::{NodeId, Scope};
 use svapna_protocol::UserMessageSpan;
 use svapna_store::{ChatId, ProjectId, parse_rfc3339, rfc3339_utc_seconds};
 
-use super::words::{fold, said_in};
+use super::words::{fold, words_of};
 use super::{BOX, Hold, Kept, PendingList, SecretValues, Source, Tasks, off_the_list, typed_lines};
 use crate::Current;
 use crate::change::{By, Change, Item, ItemStore, Left, added_key, left_key};
@@ -324,7 +324,7 @@ fn heard_in<'a>(
     let said = due.records.said.iter();
     said.filter(|record| record.project == *project && is_after(record))
         .filter_map(|record| {
-            let Ok((text, span)) = said_in(&record.spans) else {
+            let Ok((text, span)) = words_of(&record.spans) else {
                 tracing::warn!(item = %record.item, "a remembered record has no words that may be an item");
                 return None;
             };

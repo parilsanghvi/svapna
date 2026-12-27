@@ -627,9 +627,20 @@ fn replace_value(slot: &mut Value, value: &ConfigValue) {
 
 /// Sets one key in the freshly re-read file, keeping comments, order, unknown keys, endings and spacing; applies after a restart (S13, S35, R5, C1).
 /// # Errors
-/// [`SetConfigError::UnknownKey`], [`SetConfigError::WrongType`] or [`SetConfigError::OutOfRange`] before the file is touched; otherwise unreadable, conflict or I/O.
+/// As for [`set_config_values`].
 pub fn set_config_value(path: &Path, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
-    let (table_name, name) = check(key, value)?;
+    set_config_values(path, &[(key, value.clone())])
+}
+
+/// Sets several keys with one write of the file, so either all of them hold or none does (V2.5 D10a CO1).
+/// # Errors
+/// [`SetConfigError::UnknownKey`], [`SetConfigError::WrongType`] or [`SetConfigError::OutOfRange`] before the file is touched; otherwise unreadable, conflict or I/O.
+pub fn set_config_values(
+    path: &Path,
+    values: &[(&str, ConfigValue)],
+) -> Result<(), SetConfigError> {
+    let places = values.iter().map(|(key, value)| check(key, value));
+    let places = places.collect::<Result<Vec<_>, _>>()?;
     let (bom, original) = match fsx::read_file(path).map_err(SetConfigError::Store)? {
         None => (false, String::new()),
         Some(bytes) => {
@@ -646,26 +657,8 @@ pub fn set_config_value(path: &Path, key: &str, value: &ConfigValue) -> Result<(
     let mut doc = original
         .parse::<DocumentMut>()
         .map_err(|_| SetConfigError::Unreadable)?;
-    let conflict = |k: &str| SetConfigError::Conflict { key: k.to_owned() };
-    if !doc.contains_key(&table_name) {
-        doc.insert(&table_name, Item::Table(Table::new()));
-    }
-    match doc.get_mut(&table_name) {
-        Some(Item::Table(t)) => match t.get_mut(&name) {
-            Some(Item::Value(slot)) => replace_value(slot, value),
-            Some(_) => return Err(conflict(key)),
-            None => {
-                t.set_implicit(false);
-                t.insert(&name, Item::Value(toml_value(value)));
-            }
-        },
-        Some(Item::Value(Value::InlineTable(t))) => match t.get_mut(&name) {
-            Some(slot) => replace_value(slot, value),
-            None => {
-                t.insert(&name, toml_value(value));
-            }
-        },
-        _ => return Err(conflict(&table_name)),
+    for ((_, value), (table, name)) in values.iter().zip(&places) {
+        put(&mut doc, (table, name), value).map_err(|key| SetConfigError::Conflict { key })?;
     }
     let edited = restore_line_endings(&original, &doc.to_string());
     let mut bytes = Vec::with_capacity(edited.len() + 3);
@@ -674,6 +667,35 @@ pub fn set_config_value(path: &Path, key: &str, value: &ConfigValue) -> Result<(
     }
     bytes.extend_from_slice(edited.as_bytes());
     fsx::write_whole_file(path, &bytes).map_err(SetConfigError::Store)
+}
+
+/// Puts one value into its table; fails with the name of what is in the way.
+fn put(
+    doc: &mut DocumentMut,
+    (table_name, name): (&str, &str),
+    value: &ConfigValue,
+) -> Result<(), String> {
+    if !doc.contains_key(table_name) {
+        doc.insert(table_name, Item::Table(Table::new()));
+    }
+    match doc.get_mut(table_name) {
+        Some(Item::Table(t)) => match t.get_mut(name) {
+            Some(Item::Value(slot)) => replace_value(slot, value),
+            Some(_) => return Err(format!("{table_name}.{name}")),
+            None => {
+                t.set_implicit(false);
+                t.insert(name, Item::Value(toml_value(value)));
+            }
+        },
+        Some(Item::Value(Value::InlineTable(t))) => match t.get_mut(name) {
+            Some(slot) => replace_value(slot, value),
+            None => {
+                t.insert(name, toml_value(value));
+            }
+        },
+        _ => return Err(table_name.to_owned()),
+    }
+    Ok(())
 }
 
 /// Splits text into (content without `\r\n` or `\n`, ending) pairs.
@@ -746,5 +768,12 @@ impl Store {
     /// As for [`set_config_value`].
     pub fn set_config_value(&self, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
         set_config_value(&config_path(self.root()), key, value)
+    }
+
+    /// Sets several keys in the store's `config.toml` at once. See [`set_config_values`].
+    /// # Errors
+    /// As for [`set_config_values`].
+    pub fn set_config_values(&self, values: &[(&str, ConfigValue)]) -> Result<(), SetConfigError> {
+        set_config_values(&config_path(self.root()), values)
     }
 }

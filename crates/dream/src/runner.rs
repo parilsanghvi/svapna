@@ -142,6 +142,10 @@ fn stopped(run: Option<&RunId>, error: DreamError) -> Ending {
         tracing::info!(run, why = ?Pause::Memory, "a dream run paused");
         return Ending::Paused(Pause::Memory);
     }
+    if matches!(error, DreamError::ChatGone) {
+        tracing::info!(run, why = ?Pause::Purge, "a dream run paused");
+        return Ending::Paused(Pause::Purge);
+    }
     tracing::warn!(run, %error, "a dream run failed");
     Ending::Failed(Some(error))
 }

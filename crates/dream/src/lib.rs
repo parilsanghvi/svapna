@@ -13,6 +13,7 @@ mod error;
 mod evening;
 mod files;
 mod folder;
+mod follow;
 mod fresh;
 pub mod grouping;
 pub mod helping;
@@ -20,9 +21,11 @@ mod items;
 mod labels;
 mod ledger;
 mod night;
+pub mod note;
 mod numbers;
 mod pending;
 mod prefs;
+mod purge;
 pub mod reading;
 mod recover;
 mod run;
@@ -32,18 +35,21 @@ pub mod scores;
 mod settle;
 mod state;
 mod text;
+pub mod view;
 mod writer;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Map, Value};
-use svapna_memory::MemoryRepo;
+use svapna_memory::{MemoryRepo, NodeId};
+use svapna_protocol::DreamUndoLists;
 use svapna_store::{Clock, RunId};
 
 pub use budget::{Budget, Phase, Room};
 pub use caller::{
-    Ask, Asked, Caller, Models, Over, Parts, Pause, PauseCheck, Reply, Role, Standing, Stop,
+    Ask, Asked, Caller, Models, Over, Parts, Pause, PauseCheck, Reply, Role, Standing, Stop, Wanted,
 };
 pub use change::{
     BenchState, By, Change, CorrectedBy, Event, Ids, Item, ItemStore, Items, Label, Left,
@@ -67,6 +73,7 @@ pub use pending::{
     Added, Hidden, ListError, Listed, MAX_ITEMS, MAX_TEXT, PendingList, Records, Refusal,
     Remembered, Said, Saved,
 };
+pub use purge::{Behind, Cleaning, Resting};
 pub use recover::{Recovery, Wait};
 pub use run::{Run, Trace};
 pub use runner::{Ending, Step as DreamStep, StepResult, Steps, Watch, work};
@@ -76,12 +83,14 @@ pub use schedule::{
 };
 pub use settle::{Noted, Settled, Settling};
 pub use state::{
-    Bench, Blame, Day, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, SeenTask,
-    SkippedPart, Source, State, Strike,
+    Bench, Blame, Day, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, Runs,
+    SeenTask, SkippedPart, Source, State, Strike,
 };
+pub use writer::without as without_chat;
 pub use writer::{
-    Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey, OpKind, Seen,
-    Shelf, Ties, Told, WaitsFor, applied, approved_hash, build, kept, seen_in,
+    After, Asking, Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey,
+    OpKind, Seen, Shelf, Taken, Ties, Told, WaitsFor, applied, approved_hash, build, kept, lift,
+    needs, seen_in,
 };
 
 use desk::{Desk, Shared};
@@ -113,6 +122,8 @@ pub enum RunEnd {
     Applied,
     /// There was nothing to change and nothing to say.
     Empty,
+    /// It was called off.
+    Cancelled,
 }
 
 /// One run that is over.
@@ -147,6 +158,12 @@ impl Current<'_> {
 /// The one handle on dream state. No caller may hold memory's lock, and none of memory's callbacks may call it (C2).
 pub struct DreamState {
     shared: Arc<Shared>,
+    /// What the app was last shown memory as.
+    shown: Mutex<Option<Arc<view::Kept>>>,
+    /// The undo that the user was last shown (D10a UD4).
+    previewed: Mutex<Option<DreamUndoLists>>,
+    /// The tokens in and out of runs that are over and left no note.
+    tokens: Mutex<BTreeMap<RunId, (u64, u64)>>,
 }
 
 impl DreamState {
@@ -160,6 +177,9 @@ impl DreamState {
         };
         Self {
             shared: Arc::new(Shared::new(disk, clock, memory)),
+            shown: Mutex::default(),
+            previewed: Mutex::default(),
+            tokens: Mutex::default(),
         }
     }
 
@@ -174,6 +194,9 @@ impl DreamState {
     ) -> Self {
         Self {
             shared: Arc::new(Shared::new(Disk { home, seams }, clock, memory)),
+            shown: Mutex::default(),
+            previewed: Mutex::default(),
+            tokens: Mutex::default(),
         }
     }
 
@@ -183,6 +206,26 @@ impl DreamState {
         self.shared.glance().status
     }
 
+    /// Waits until no change of dream state is under way or in doubt.
+    /// # Errors
+    /// `Unapplied` when a commit can't be finished now, `Unavailable` or `Io`.
+    pub fn wait_settled(&self) -> Result<(), DreamError> {
+        self.shared.call("wait", |desk| {
+            desk.settled()?;
+            desk.held().map(|_| ())
+        })
+    }
+
+    pub(crate) fn previewed(&self) -> Option<DreamUndoLists> {
+        let previewed = self.previewed.lock();
+        previewed.unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    pub(crate) fn set_previewed(&self, lists: DreamUndoLists) {
+        let previewed = self.previewed.lock();
+        *previewed.unwrap_or_else(PoisonError::into_inner) = Some(lists);
+    }
+
     /// The last whole state, without waiting for a commit (C1, X4).
     /// # Errors
     /// `Unavailable` or `Io`.
@@ -190,12 +233,42 @@ impl DreamState {
         self.shared.glance().state()
     }
 
+    /// Whether a memory on the bench has its days there still before it, or was hidden by a dream, so that the user can't open it like a live one (D10a SM6).
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn is_checking(&self, id: &NodeId) -> Result<bool, DreamError> {
+        let state = self.read()?;
+        let known = state.ledger.nodes.get(id);
+        let bench = known.and_then(|known| known.bench.as_ref());
+        Ok(bench.is_some_and(|bench| !matches!(bench.state, BenchState::None | BenchState::Stale)))
+    }
+
     /// The runs that were applied or had nothing to do, oldest first (I).
     /// # Errors
     /// `Unavailable` or `Io`.
     pub fn runs(&self) -> Result<Arc<Vec<RunSummary>>, DreamError> {
+        let runs = self.ended()?;
+        if runs.iter().all(|run| run.end != RunEnd::Cancelled) {
+            return Ok(runs);
+        }
+        let runs = runs.iter().filter(|run| run.end != RunEnd::Cancelled);
+        Ok(Arc::new(runs.cloned().collect()))
+    }
+
+    /// Every run that is over, those called off too, oldest first (D10a SM1).
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn ended(&self) -> Result<Arc<Vec<RunSummary>>, DreamError> {
         let seen = self.shared.glance();
         seen.state().map(|_| seen.runs)
+    }
+
+    /// The open run and when it began, RFC 3339 in UTC.
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn open_run(&self) -> Result<Option<(RunId, String)>, DreamError> {
+        let seen = self.shared.glance();
+        seen.state().map(|_| seen.open)
     }
 
     /// An applied run's note, if it left one (C9).

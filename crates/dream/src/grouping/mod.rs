@@ -11,9 +11,10 @@ mod night;
 
 pub use apply::{Conflict, Gone, Grouped, Moved};
 pub use candidate::{
-    Accepted, Against, Candidate, Debated, OnBench, Place, Proof, Quoted, RejectedBefore, Side,
-    Standing, Texts,
+    Accepted, Against, Candidate, Debated, OnBench, Place, Proof, Quoted, Rejected, RejectedBefore,
+    Side, Standing, Texts,
 };
+pub(crate) use candidate::{is_ungrouped, observed};
 pub use chats::{Corrections, Seen};
 pub use count::{Counted, Flags, count, is_debatable, is_expired};
 pub(crate) use known::pointer_title;

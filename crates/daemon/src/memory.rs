@@ -17,6 +17,7 @@ pub mod typed;
 mod wire;
 mod writes;
 
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,17 +31,21 @@ use svapna_dream::DreamState;
 #[cfg(feature = "test-support")]
 use svapna_memory::CheckoutGit;
 use svapna_memory::{MemoryChecker, MemoryReader, MemoryRepo, MemoryStatus, Resolver, StateName};
+use svapna_store::Store;
 use svapna_store::git::modes::GuardedGit;
-use svapna_store::{Store, SystemClock};
 use tokio::sync::oneshot;
 
 use crate::chats::ChatHub;
 use crate::outbox::Outbox;
 
-pub use serve::{MemoryCalls, start};
+pub use outside::secret_values;
+pub use serve::{
+    CHANGE_LIMIT, Call, Kind, MemoryCalls, Method, READ_LIMIT, Refusal, answer, start,
+};
 #[cfg(feature = "test-support")]
 pub use tidy::Working;
 pub use tidy::tidy_loop;
+pub use writes::{Ready, purge as ready_purge, reject as ready_reject, undo as ready_undo};
 
 /// What memory just did or is about to do (test-only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +134,7 @@ impl MemoryHub {
     ) -> Self {
         let git = seams.git.clone().unwrap_or(git);
         let home = store.root().to_owned();
-        let times = Arc::new(SystemClock);
+        let times = store.shared_clock();
         let runner = Arc::new(GuardedGit::new(git, home.clone(), times.clone()));
         let resolver = Resolver::new(runner.clone());
         let git = Arc::clone(&runner);
@@ -194,6 +199,7 @@ impl MemoryHub {
         Some(LentReader {
             reader: Arc::clone(&memory.reader),
             held: Box::new(memory),
+            hidden: BTreeSet::new(),
             before_read: locked(&self.before_read).clone(),
         })
     }

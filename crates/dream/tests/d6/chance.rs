@@ -88,6 +88,8 @@ fn any(draw: &mut Draw) -> (Facts, Tries) {
         purge: draw.one_in(8),
         window: draw.one_in(2),
         note_waits: draw.one_in(3),
+        stopped: false,
+        finish: false,
     };
     (facts, tries)
 }

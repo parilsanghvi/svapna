@@ -125,15 +125,14 @@ async fn t04_f_and_g_rejected() {
     assert!(!rig.is_debated(&one, 5), "f");
 
     rig.clear();
-    let turned = turned_down(cand(C1, &PNPM, "TK1 d0 typed"), &at(1, "12:00"));
-    rig.put([put(&turned)]);
+    rig.put([turned_down(&cand(C1, &PNPM, "TK1 d0 typed"), 1)]);
     let before = rig.stored()[0][C1].clone();
     rig.sc.answer([A::Same]);
     rig.night(5, &two()).await;
     assert_eq!(
         rig.all(),
         [
-            "c0000001 rejectedByUser PNPM [TK1 d0 typed]".to_owned(),
+            "c0000001 rejectedByUser PNPM d1".to_owned(),
             format!("{wanted} {C1}"),
         ],
         "g"
@@ -408,14 +407,14 @@ async fn t06_the_item_goes_to_the_candidate_that_is_left() {
 #[tokio::test(start_paused = true)]
 async fn t06_a_rejected_candidate_marks_the_other() {
     let mut rig = Rig::new("d5t06i");
-    let turned = turned_down(cand(C1, &PNPM, "TK1 d0 typed"), &at(1, "12:00"));
-    rig.put([put(&turned), put(&cand(C2, &PNPM, "TK2 d1 typed"))]);
+    let turned = turned_down(&cand(C1, &PNPM, "TK1 d0 typed"), 1);
+    rig.put([turned, put(&cand(C2, &PNPM, "TK2 d2 typed"))]);
     merged(&mut rig, "n1 e1 e2").await;
     assert_eq!(
         rig.all(),
         [
-            "c0000001 rejectedByUser PNPM [TK1 d0 typed]",
-            "c0000002 open PNPM [TK2 d1 typed; TK9 d5 typed] before c0000001",
+            "c0000001 rejectedByUser PNPM d1",
+            "c0000002 open PNPM [TK2 d2 typed; TK9 d5 typed] before c0000001",
         ]
     );
 }

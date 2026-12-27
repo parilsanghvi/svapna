@@ -191,18 +191,27 @@ fn open(
     project: &ProjectId,
 ) -> Result<Option<(Arc<MemoryView>, Opening)>, MemoryError> {
     let tree = pinned.tree()?;
-    let Some(scope) = pinned.scope_of(&tree, id) else {
+    let hidden = &pinned.lent.hidden;
+    let scope = pinned.scope_of(&tree, id);
+    let Some(scope) = scope.filter(|_| !hidden.contains(id)) else {
         return Ok(None);
     };
     let Some(node) = pinned.node(scope, id)? else {
         return Ok(None);
     };
+    // A view built before may still list what is hidden now.
+    let kept = kept.filter(|_| hidden.is_empty());
     let nodes = if let Some(nodes) = kept {
         nodes
     } else {
         let files = PinnedTree {
             pinned,
             tree: &tree,
+            shown: (!hidden.is_empty()).then(|| {
+                let files = tree.files.iter();
+                let files = files.filter(|(path, _)| !hidden.contains(path.id()));
+                files.map(|(path, file)| (path.clone(), *file)).collect()
+            }),
         };
         Arc::new(MemoryView::build(&files, Some(project))?)
     };
@@ -252,11 +261,13 @@ impl Pinned<'_> {
 struct PinnedTree<'a> {
     pinned: &'a Pinned<'a>,
     tree: &'a Tree,
+    /// Its files without the hidden memories, when there are any.
+    shown: Option<BTreeMap<MemoryPath, FileEntry>>,
 }
 
 impl TreeView for PinnedTree<'_> {
     fn files(&self) -> &BTreeMap<MemoryPath, FileEntry> {
-        &self.tree.files
+        self.shown.as_ref().unwrap_or(&self.tree.files)
     }
 
     fn bytes(&self, path: &MemoryPath) -> Result<Vec<u8>, MemoryError> {

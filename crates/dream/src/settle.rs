@@ -139,6 +139,7 @@ impl Settling<'_> {
                 index_ids: BTreeMap::new(),
                 events: work.events,
                 tied: work.tied,
+                taken: self.night.taken(state),
                 list: work.list,
                 facts: work.facts,
             },

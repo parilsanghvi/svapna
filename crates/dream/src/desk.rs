@@ -1,12 +1,12 @@
 //! The locks, what is held in memory, and the one apply that commits, recovery and `change` share (D1 C1, C2, C5).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::SystemTime;
 
 use svapna_memory::{
-    CommitId, MemoryError, MemoryRepo, MemoryStatus, StateName, UnavailableReason,
+    CommitId, MemoryError, MemoryRepo, MemoryStatus, NodeId, StateName, UnavailableReason,
 };
 use svapna_store::{Clock, RunId, rfc3339_utc};
 
@@ -16,6 +16,7 @@ use crate::files::{Dir, Disk, Folders, Stamp, Step, versioned};
 use crate::folder::{APPLIED, Applied, EndReason, RESULT, RunFolder, Stage};
 use crate::items::{Place, Plan, file_name, load_items, plan, scope_of};
 use crate::ledger::Ledger;
+use crate::purge::Marks;
 use crate::run::{Trace, read_answers};
 use crate::state::State;
 use crate::{RunEnd, RunSummary, Status};
@@ -31,6 +32,8 @@ pub(crate) struct Held {
     pub(crate) cut: Vec<RunId>,
     /// The time of a fresh start whose line isn't written yet (SF2).
     pub(crate) owed: Option<SystemTime>,
+    /// Memory's commit up to which everything that follows from the user's commits is done (D10a SM5).
+    pub(crate) followed: Option<CommitId>,
 }
 
 impl Held {
@@ -143,10 +146,14 @@ impl Held {
             .filter_map(|(run, folder)| {
                 let (ended_at, end) = match &folder.stage {
                     Stage::Done(at) => (at.clone(), RunEnd::Applied),
-                    Stage::Dropped(ended) if ended.why == EndReason::Empty => {
-                        (ended.at.clone(), RunEnd::Empty)
+                    Stage::Dropped(ended) => {
+                        let end = match ended.why {
+                            EndReason::Empty => RunEnd::Empty,
+                            EndReason::Cancelled => RunEnd::Cancelled,
+                        };
+                        (ended.at.clone(), end)
                     }
-                    _ => return None,
+                    Stage::InDoubt(_) | Stage::Open => return None,
                 };
                 let meta = folder.meta.as_ref();
                 Some(RunSummary {
@@ -159,6 +166,14 @@ impl Held {
             })
             .collect()
     }
+
+    /// The run that `begin` would go on with, and when it began.
+    fn open(&self) -> Option<(RunId, String)> {
+        let mut open = self.runs.iter().rev();
+        let (run, folder) = open.find(|(_, folder)| folder.stage == Stage::Open)?;
+        let meta = folder.meta.as_ref()?;
+        Some((run.clone(), meta.started_at.clone()))
+    }
 }
 
 /// What a read gets without waiting for anyone (C1).
@@ -167,6 +182,7 @@ pub(crate) struct Published {
     pub(crate) status: Status,
     state: Arc<State>,
     pub(crate) runs: Arc<Vec<RunSummary>>,
+    pub(crate) open: Option<(RunId, String)>,
 }
 
 impl Published {
@@ -193,6 +209,12 @@ pub(crate) struct Shared {
     /// The state lock (C1).
     held: Mutex<Option<Held>>,
     published: RwLock<Option<Published>>,
+    /// The waiting items that a commit of the user's took away, until that is written; no other lock is taken while it is held (D10a SM5).
+    hidden: Mutex<BTreeSet<NodeId>>,
+    /// The deleted chats of which something still has to go; no other lock is taken while it is held (D10a CD4).
+    pub(crate) marks: Mutex<Marks>,
+    /// Whether the user's commits from before the start were looked at.
+    has_followed: AtomicBool,
 }
 
 /// The run lock while one caller has it.
@@ -223,7 +245,39 @@ impl Shared {
             running: AtomicBool::new(false),
             held: Mutex::new(None),
             published: RwLock::new(None),
+            hidden: Mutex::default(),
+            marks: Mutex::default(),
+            has_followed: AtomicBool::new(false),
         }
+    }
+
+    fn hidden(&self) -> MutexGuard<'_, BTreeSet<NodeId>> {
+        self.hidden.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Hides waiting items; gives those that weren't hidden yet.
+    pub(crate) fn hide(&self, items: &[NodeId]) -> Vec<NodeId> {
+        let mut hidden = self.hidden();
+        let new = items.iter().filter(|id| hidden.insert((*id).clone()));
+        new.cloned().collect()
+    }
+
+    pub(crate) fn show(&self, items: &[NodeId]) {
+        self.hidden().retain(|id| !items.contains(id));
+    }
+
+    pub(crate) fn is_hidden(&self, item: &NodeId) -> bool {
+        self.hidden().contains(item) || self.is_ticked(item)
+    }
+
+    /// Everything that follows from the user's commits is in dream state.
+    pub(crate) fn set_followed(&self) {
+        self.hidden().clear();
+        self.has_followed.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn has_followed(&self) -> bool {
+        self.has_followed.load(Ordering::Acquire)
     }
 
     /// Does one thing under the state lock; a refusal gets its one line here.
@@ -232,7 +286,25 @@ impl Shared {
         what: &'static str,
         f: impl FnOnce(&mut Desk<'_>) -> Result<T, DreamError>,
     ) -> Result<T, DreamError> {
-        let mut desk = self.desk(self.held.lock().unwrap_or_else(PoisonError::into_inner));
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        self.call_with(held, what, f)
+    }
+
+    /// As [`Shared::call`], unless another call has the state lock.
+    pub(crate) fn call_if_free(&self, f: impl FnOnce(&mut Desk<'_>) -> Result<(), DreamError>) {
+        if let Ok(held) = self.held.try_lock() {
+            // A failure has its line already, and the next call tries again.
+            let _ = self.call_with(held, "follow", f);
+        }
+    }
+
+    fn call_with<T>(
+        &self,
+        held: MutexGuard<'_, Option<Held>>,
+        what: &'static str,
+        f: impl FnOnce(&mut Desk<'_>) -> Result<T, DreamError>,
+    ) -> Result<T, DreamError> {
+        let mut desk = self.desk(held);
         let done = f(&mut desk);
         if let Err(error) = &done {
             tracing::warn!(what, %error, "a dream-state call was refused");
@@ -270,6 +342,7 @@ impl Shared {
             status: Status::Ready,
             state: Arc::default(),
             runs: Arc::default(),
+            open: None,
         })
     }
 
@@ -307,6 +380,7 @@ impl Desk<'_> {
                             status: Status::Unavailable { reason },
                             state: Arc::default(),
                             runs: Arc::default(),
+                            open: None,
                         });
                     }
                     return Err(error);
@@ -330,6 +404,7 @@ impl Desk<'_> {
         self.shared.publish(Published {
             state: whole.unwrap_or_else(|| Arc::clone(&held.state)),
             runs: Arc::new(held.summaries()),
+            open: held.open(),
             status,
         });
     }

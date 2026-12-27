@@ -10,8 +10,8 @@ use super::object::{Job, Stance};
 use super::session::ObjectKind;
 use super::{MAX_REWRITES, MemoryReader, find_file, locked};
 use crate::error::MemoryError;
-use crate::ids::{CommitId, Hash};
-use crate::layout::{MemoryPath, PathKind};
+use crate::ids::{CommitId, Hash, NodeId};
+use crate::layout::{MemoryPath, PathKind, Scope};
 use crate::node::NodeFile;
 use crate::tombstone::Tombstone;
 use crate::trailers::{Action, Trailers};
@@ -84,6 +84,29 @@ impl MemoryReader {
         max: usize,
         deadline: Instant,
     ) -> Result<History, MemoryError> {
+        self.history_of(commit, std::slice::from_ref(path), max, deadline)
+    }
+
+    /// As [`MemoryReader::history`] of a memory wherever its file was, in `nodes/` or on the bench (V2.5 D10a RJ6).
+    /// # Errors
+    /// [`MemoryError`]; the deadline is one only when no entry was read.
+    pub fn memory_history(
+        &self,
+        commit: CommitId,
+        (scope, id): (&Scope, &NodeId),
+        max: usize,
+        deadline: Instant,
+    ) -> Result<History, MemoryError> {
+        self.history_of(commit, &places(scope, id), max, deadline)
+    }
+
+    fn history_of(
+        &self,
+        commit: CommitId,
+        paths: &[MemoryPath],
+        max: usize,
+        deadline: Instant,
+    ) -> Result<History, MemoryError> {
         let mut job = self.job(commit, deadline)?;
         job.commit(commit)
             .map_err(|fault| job.commit_error(commit, fault))?;
@@ -98,10 +121,10 @@ impl MemoryReader {
             entries: Vec::new(),
             cut: false,
         };
-        for id in self.touching(commit, path, 0, max.min(MAX_HISTORY), deadline)? {
+        for id in self.touching(commit, paths, 0, max.min(MAX_HISTORY), deadline)? {
             let entry = line
                 .has(&mut job, id)
-                .and_then(|trusted| self.entry(id, path, trusted, deadline));
+                .and_then(|trusted| self.entry(id, paths, trusted, deadline));
             match entry {
                 Ok(entry) => history.entries.push(entry),
                 Err(MemoryError::NotNow { .. }) if !history.entries.is_empty() => {
@@ -114,24 +137,24 @@ impl MemoryReader {
         Ok(history)
     }
 
-    /// Whether more commits touched `path` than one history has (M4 RD5).
+    /// Whether more commits touched a memory than one [`MemoryReader::memory_history`] has (M4 RD5).
     /// # Errors
     /// [`MemoryError`].
     pub fn history_goes_on(
         &self,
         commit: CommitId,
-        path: &MemoryPath,
+        (scope, id): (&Scope, &NodeId),
         deadline: Instant,
     ) -> Result<bool, MemoryError> {
         self.job(commit, deadline)?;
-        let older = self.touching(commit, path, MAX_HISTORY, 1, deadline)?;
+        let older = self.touching(commit, &places(scope, id), MAX_HISTORY, 1, deadline)?;
         Ok(!older.is_empty())
     }
 
     fn entry(
         &self,
         commit: CommitId,
-        path: &MemoryPath,
+        paths: &[MemoryPath],
         trusted: bool,
         deadline: Instant,
     ) -> Result<HistoryEntry, MemoryError> {
@@ -157,7 +180,7 @@ impl MemoryReader {
         if trusted {
             entry.trailers = Trailers::parse(&found.message);
         }
-        entry.state = match readable(version(&mut job, found.tree, path)) {
+        entry.state = match readable(version(&mut job, found.tree, paths)) {
             Ok(Some(())) => EntryState::Present,
             Ok(None) => EntryState::Unreadable,
             Err(MemoryError::NotFound { .. }) => EntryState::Removed,
@@ -166,11 +189,11 @@ impl MemoryReader {
         Ok(entry)
     }
 
-    /// git's own list of the commits that touched `path`, after the first `skip`.
+    /// git's own list of the commits that touched one of `paths`, after the first `skip`.
     fn touching(
         &self,
         commit: CommitId,
-        path: &MemoryPath,
+        paths: &[MemoryPath],
         skip: usize,
         max: usize,
         deadline: Instant,
@@ -180,7 +203,8 @@ impl MemoryReader {
         let commit = commit.to_string();
         let mut args = vec!["rev-list", &max];
         args.extend(skip.as_deref());
-        args.extend(["--end-of-options", &commit, "--", path.as_str()]);
+        args.extend(["--end-of-options", &commit, "--"]);
+        args.extend(paths.iter().map(MemoryPath::as_str));
         for _ in 0..=MAX_REWRITES {
             let hold = self.lock.shared(deadline).ok_or(MemoryError::DEADLINE)?;
             let left = deadline.saturating_duration_since(Instant::now());
@@ -233,8 +257,26 @@ impl Job<'_> {
     }
 }
 
-/// Reads and parses the file at one commit.
-fn version(job: &mut Job<'_>, root: Hash, path: &MemoryPath) -> Result<(), MemoryError> {
+/// Where a memory's file can be.
+pub(super) fn places(scope: &Scope, id: &NodeId) -> Vec<MemoryPath> {
+    let live = MemoryPath::node(scope.clone(), id.clone());
+    let bench = MemoryPath::bench(scope.clone(), id.clone());
+    std::iter::once(live).chain(bench).collect()
+}
+
+/// Reads and parses the first of the files that is there at one commit.
+fn version(job: &mut Job<'_>, root: Hash, paths: &[MemoryPath]) -> Result<(), MemoryError> {
+    let mut paths = paths.iter().peekable();
+    while let Some(path) = paths.next() {
+        match file(job, root, path) {
+            Err(MemoryError::NotFound { .. }) if paths.peek().is_some() => {}
+            read => return read,
+        }
+    }
+    Ok(())
+}
+
+fn file(job: &mut Job<'_>, root: Hash, path: &MemoryPath) -> Result<(), MemoryError> {
     let blob = find_file(job, root, path)?;
     let bytes = job
         .object(blob, ObjectKind::Blob)

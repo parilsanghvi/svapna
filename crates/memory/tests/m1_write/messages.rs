@@ -118,6 +118,8 @@ fn t141_the_trailer_keys_and_action_words() {
         |words: &[&str]| -> BTreeSet<String> { words.iter().map(|w| (*w).to_owned()).collect() };
     let written = [
         "Dream-Run",
+        "Undo-Run",
+        "Chat-Deleted",
         "Project",
         "Node",
         "Restore",
@@ -140,6 +142,7 @@ fn t141_the_trailer_keys_and_action_words() {
         "relink",
         "acknowledge",
         "dream",
+        "undo",
     ];
     assert_eq!(words, want);
 }

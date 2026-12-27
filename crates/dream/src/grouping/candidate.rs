@@ -538,6 +538,47 @@ impl Candidate {
         self
     }
 
+    /// Whether anything of it was said in this chat.
+    pub(crate) fn rests_on(&self, chat: &ChatId) -> bool {
+        let bench = self.bench.iter().flat_map(|bench| &bench.against);
+        let mut proofs = self.proofs.iter().chain(&self.against);
+        proofs.any(|proof| proof.chat() == Some(chat))
+            || bench
+                .map(|one| &one.proof)
+                .any(|proof| proof.chat() == Some(chat))
+    }
+
+    /// The same without what a deleted chat said and what was decided on that; none when nothing is left (D10a CD3).
+    pub(crate) fn without_chat(mut self, chat: &ChatId) -> Option<Self> {
+        let is_others = |proof: &Proof| proof.chat() != Some(chat);
+        let had_any = !self.proofs.is_empty();
+        self.proofs.retain(is_others);
+        self.against.retain(is_others);
+        if let Some(bench) = &mut self.bench {
+            bench.against.retain(|one| is_others(&one.proof));
+        }
+        let is_empty = had_any && self.proofs.is_empty();
+        if self.state == Standing::Benched {
+            // Its memory goes or stays by its own evidence, and the record with it.
+            self.debated = None;
+            self.text = self.text.filter(|_| !is_empty);
+            return Some(self);
+        }
+        if self.state == Standing::Refused {
+            self.state = Standing::Open;
+        }
+        (!is_empty).then(|| self.without_verdict())
+    }
+
+    /// The same as a claim of its own, after its memory went from the bench; none without a source.
+    pub(crate) fn reopened(mut self, id: NodeId) -> Option<Self> {
+        self.id = id;
+        self.state = Standing::Open;
+        self.bench = None;
+        self.unseen = true;
+        (!self.proofs.is_empty()).then(|| self.without_verdict())
+    }
+
     /// Its item, as it is stored.
     pub(crate) fn item_of(self) -> Option<Item> {
         match self.put()? {
@@ -705,6 +746,94 @@ impl Candidate {
             item,
         })
     }
+}
+
+/// A candidate the user rejected, with no more than what shows it to them when it comes up again (D10a RJ3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Rejected {
+    /// Its id.
+    #[serde(with = "text")]
+    pub id: NodeId,
+    /// Always empty: it rests on no chat any more.
+    chats: BTreeSet<String>,
+    /// What it was about.
+    pub kind: Kind,
+    /// What it said; a pointer's place.
+    pub claim: String,
+    /// The day the user rejected it.
+    #[serde(with = "text")]
+    pub day: Date,
+    state: Standing,
+}
+
+impl Rejected {
+    /// The rejection of what an item holds now; none for one that is no claim yet, or was rejected already.
+    pub(crate) fn of(id: &NodeId, item: &Item, day: Date) -> Option<Self> {
+        let (kind, claim, path) = if let Some(candidate) = Candidate::read(id, item) {
+            let is_open = matches!(candidate.state, Standing::Open | Standing::Refused);
+            is_open.then_some((candidate.kind, candidate.claim, candidate.path))?
+        } else {
+            let seen = observed(id, item)?;
+            (seen.kind, seen.claim, seen.path)
+        };
+        Some(Self {
+            id: id.clone(),
+            chats: BTreeSet::new(),
+            kind,
+            claim: claim.or(path)?,
+            day,
+            state: Standing::RejectedByUser,
+        })
+    }
+
+    /// The change that stores it in the place of what it was.
+    pub(crate) fn put(&self, scope: Scope) -> Option<Change> {
+        let Ok(Value::Object(item)) = serde_json::to_value(self) else {
+            return None;
+        };
+        Some(Change::Put {
+            store: ItemStore::Candidates,
+            scope,
+            id: self.id.clone(),
+            item,
+        })
+    }
+
+    /// The candidate that a new observation is matched against, rejected at `at`.
+    pub(crate) fn as_candidate(&self, project: &ProjectId, at: String) -> Candidate {
+        let is_pointer = self.kind == Kind::Pointer;
+        let claim = Some(self.claim.clone());
+        let claim = Claim {
+            kind: self.kind,
+            text: claim.clone().filter(|_| !is_pointer),
+            path: claim.filter(|_| is_pointer),
+            applies_when: String::new(),
+        };
+        let made = (at.as_str(), &self.day);
+        let mut candidate = Candidate::new(self.id.clone(), project.clone(), claim, made);
+        candidate.state = Standing::RejectedByUser;
+        candidate.rejected = Some(at);
+        candidate
+    }
+
+    /// The rejection an item holds.
+    #[must_use]
+    pub fn read(id: &NodeId, item: &Item) -> Option<Self> {
+        let kept: Self = serde_json::from_value(Value::Object(item.clone())).ok()?;
+        let is_one = kept.id == *id && kept.state == Standing::RejectedByUser;
+        is_one.then_some(kept)
+    }
+}
+
+/// Whether an item waits to be grouped.
+pub(crate) fn is_ungrouped(item: &Item) -> bool {
+    item.get("state").and_then(Value::as_str) == Some(UNGROUPED)
+}
+
+/// What a chat showed and no good answer has grouped yet; none for one from the waiting list, which is shown there.
+pub(crate) fn observed(id: &NodeId, item: &Item) -> Option<Observation> {
+    Ungrouped::read(id, item)?.observation
 }
 
 /// What no good answer has grouped yet (D4 R2); the words of one from the waiting list stay there.

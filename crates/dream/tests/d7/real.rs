@@ -373,6 +373,7 @@ impl Real {
             events: events.collect(),
             tied: Vec::new(),
             list: Vec::new(),
+            taken: BTreeMap::new(),
             facts: Some(Facts {
                 model: "6a5ec930".to_owned(),
                 acts: Vec::new(),

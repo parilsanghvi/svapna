@@ -67,6 +67,8 @@ pub enum DreamError {
     Ended,
     /// Another caller works on the open run (C1).
     Busy,
+    /// A chat was deleted, and nothing of it may be written any more (D10a CD5).
+    ChatGone,
     /// A change svapna never makes; nothing was written.
     InvalidChange {
         /// Which entry and what is wrong with it, never its content.
@@ -167,6 +169,7 @@ impl fmt::Display for DreamError {
             Self::Unapplied { run: None } => f.write_str("a fresh start isn't finished yet"),
             Self::Ended => f.write_str("the dream run has ended"),
             Self::Busy => f.write_str("another caller works on the dream run"),
+            Self::ChatGone => f.write_str("a deleted chat has to leave dream state first"),
             Self::InvalidChange { detail } => write!(f, "not a change svapna makes: {detail}"),
             Self::TooLarge { path } => write!(f, "{} would be too large", path.display()),
             Self::Memory(error) => error.fmt(f),

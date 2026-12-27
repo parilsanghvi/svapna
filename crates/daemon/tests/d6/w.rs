@@ -62,6 +62,9 @@ pub async fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Tells the provider of a model's id.
+pub type ProviderOf = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
 /// How a daemon is started.
 #[derive(Clone)]
 pub struct How {
@@ -76,8 +79,16 @@ pub struct How {
     pub real_steps: bool,
     /// The key the user stores; a new one when none is given.
     pub key: Option<String>,
+    /// Whether the user stores no key, and has the ones from before.
+    pub keyless: bool,
     /// Whether the keychain gives an error while a dream runs.
     pub locked: Arc<AtomicBool>,
+    /// The provider of a model; none is the only one there is.
+    pub provider_of: Option<ProviderOf>,
+    /// Other steps than the script's.
+    pub steps: Option<StepsMaker>,
+    /// Memory's git in place of the real one.
+    pub git: Option<PathBuf>,
 }
 
 impl Default for How {
@@ -89,7 +100,11 @@ impl Default for How {
             waits: true,
             real_steps: false,
             key: None,
+            keyless: false,
             locked: Arc::default(),
+            provider_of: None,
+            steps: None,
+            git: None,
         }
     }
 }
@@ -130,6 +145,9 @@ impl KeyStore for Keys {
     }
 
     fn set(&self, entry: &KeyEntry, key: &Secret) -> Result<(), KeyStoreError> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(KeyStoreError::Unavailable);
+        }
         self.inner.set(entry, key)
     }
 
@@ -160,6 +178,8 @@ pub struct Dd {
     pub seam: Seam,
     pub exits: Arc<AtomicUsize>,
     pub a: C,
+    /// How long the dream's thread may be at work with no timer set; real steps ask git.
+    works: Duration,
 }
 
 /// A task that streams until the test ends it.
@@ -205,13 +225,17 @@ impl Off {
 
     pub fn try_start(&self, how: &How, exits: &Arc<AtomicUsize>) -> std::io::Result<TestDaemon> {
         let script = self.script.clone();
-        let steps: StepsMaker = Arc::new(move || script.steps());
+        let steps: StepsMaker = how
+            .steps
+            .clone()
+            .unwrap_or_else(|| Arc::new(move || script.steps()));
         let exits = Arc::clone(exits);
         let seams = DreamSeams {
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
             pc: Some(Arc::new(self.pc.clone())),
             steps: (!how.real_steps).then_some(steps),
+            provider_of: how.provider_of.clone(),
             exit: Some(Arc::new(move || {
                 exits.fetch_add(1, Ordering::SeqCst);
                 let since = Instant::now();
@@ -223,7 +247,7 @@ impl Off {
             })),
         };
         let memory = MemorySeams {
-            git: Some(Some(real_git())),
+            git: Some(Some(how.git.clone().unwrap_or_else(real_git))),
             on_step: None,
             repo: self.seam.memory(),
             dreams: self.seam.dreams(),
@@ -268,11 +292,13 @@ impl Off {
     async fn with(self, daemon: TestDaemon, exits: Arc<AtomicUsize>, how: &How) -> Dd {
         let mut a = C::new(&self.home.lab.home).await;
         let key = how.key.clone().unwrap_or_else(canary_key);
-        let set = json!({ "provider": "gemini", "key": key });
-        let r = a.call("provider.setKey", set).await;
-        assert_eq!(r["result"], json!({}), "{r}");
+        if !how.keyless {
+            let set = json!({ "provider": "gemini", "key": key });
+            let r = a.call("provider.setKey", set).await;
+            assert_eq!(r["result"], json!({}), "{r}");
+        }
         if let Some(repo) = daemon.memory_repo() {
-            let _ = self.script.memory.set(repo);
+            let _ = self.script.memory.set(Arc::downgrade(&repo));
         }
         let d = D {
             daemon,
@@ -291,6 +317,7 @@ impl Off {
             off: Some(self),
             exits,
             a,
+            works: Duration::from_millis(if how.real_steps { 10_000 } else { 200 }),
         };
         if how.waits {
             let is_on = how.switched_on == Some(true);
@@ -428,7 +455,7 @@ impl Dd {
             same = if is_same { same + 1 } else { 0 };
             last = Some(mark);
         }
-        self.wait_for_nap(Duration::from_millis(200)).await;
+        self.wait_for_nap(self.works).await;
     }
 
     async fn wait_for_nap(&self, at_most: Duration) {

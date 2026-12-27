@@ -1,12 +1,15 @@
 //! T-D6-37 and 43: which model is asked, and a skeptic whose model is out.
 
 use serde_json::json;
-use svapna_dream::{Asked, Models, Over, Stop};
+use svapna_dream::{Asked, Models, Over, Pause, Stop};
 
 use crate::rig::*;
 use crate::tf::*;
 
 const SKEPTIC_OK: A = A::Ok(4_500, 3_500);
+
+/// The user never agreed to its provider (D10a CO5).
+const NO_YES: Asked = Asked::Stop(Stop::Paused(Pause::Provider));
 
 fn asked_models(rig: &Rig) -> Vec<String> {
     let all = rig.tf.all().into_iter();
@@ -51,20 +54,24 @@ async fn t37_h_a_provider_that_isnt_agreed_gets_nothing() {
     let run = rig.begin();
     let mut caller = rig.caller(&run);
     rig.checks.not_agreed(SKEPTIC);
-    rig.go(&mut caller, &["a1", "s1", "v1", "s2"]).await;
+    rig.go(&mut caller, &["a1"]).await;
+    for key in ["s1", "s2"] {
+        assert_eq!(ask(&mut caller, &call(key).0).await, NO_YES, "{key}");
+    }
+    rig.go(&mut caller, &["v1"]).await;
     assert!(
         rig.tf.all().iter().all(|seen| seen.model == DREAM),
         "{:?}",
         asked_models(&rig)
     );
-    assert_eq!(rig.tf.requests().len(), 4);
-    assert!(rig.standing.skeptic_replaced(run.id()), "for the note");
+    assert_eq!(rig.tf.requests().len(), 2);
+    assert!(!rig.standing.skeptic_replaced(run.id()));
     let roles: Vec<_> = rig
         .meter()
         .into_iter()
         .map(|row| row["role"].clone())
         .collect();
-    assert_eq!(roles, ["dream", "dreamSkeptic", "dream", "dreamSkeptic"]);
+    assert_eq!(roles, ["dream", "dream"]);
     rig.finish();
 }
 
@@ -75,16 +82,11 @@ async fn t37_h_a_yes_withdrawn_during_the_count() {
     let mut caller = rig.caller(&run);
     let checks = rig.checks.clone();
     rig.tf.at_count(move || checks.not_agreed(SKEPTIC));
-    rig.go(&mut caller, &["s1"]).await;
-    let want = [
-        format!("s1 {SKEPTIC}"),
-        format!("s1 {DREAM}"),
-        format!("s1 {DREAM}"),
-    ];
+    assert_eq!(ask(&mut caller, &call("s1").0).await, NO_YES);
     assert_eq!(
         asked_models(&rig),
-        want,
-        "its own count, and no request to the other"
+        [format!("s1 {SKEPTIC}")],
+        "its count, and no request to anyone"
     );
     rig.finish();
 }
@@ -97,11 +99,7 @@ async fn t37_a_dream_model_that_isnt_agreed_pauses_the_run() {
     rig.checks.not_agreed(DREAM);
     for key in ["r1", "a1"] {
         let asked = ask(&mut caller, &call(key).0).await;
-        assert_eq!(
-            asked,
-            Asked::Stop(Stop::Paused(svapna_dream::Pause::Provider)),
-            "{key}"
-        );
+        assert_eq!(asked, NO_YES, "{key}");
     }
     assert_eq!(rig.tf.all().len(), 0);
     rig.finish();

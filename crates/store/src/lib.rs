@@ -19,9 +19,9 @@ mod workspace;
 
 pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
-    Appended, ChatMeta, ChatOrigin, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD,
-    STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE, UserMessageError, title_of,
-    user_message_from_wire,
+    Appended, ChatMeta, ChatOrigin, ChatShape, ChatState, DELETED_TASKS_RETENTION, DeletedChat,
+    LoadedChat, Purge, QUEUE_ID_FIELD, STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE,
+    UserMessageError, title_of, user_message_from_wire,
 };
 pub use clock::{Clock, SystemClock, parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds, utc_months};
 pub use config::{
@@ -29,7 +29,7 @@ pub use config::{
     DEFAULT_LAYER1_RETRIES, DEFAULT_NIGHTLY_TOKENS, DEFAULT_RESUME_AFTER_RESTART,
     DEFAULT_SHELL_MAX_TIMEOUT_SECONDS, DEFAULT_SHELL_TIMEOUT_SECONDS, DEFAULT_WAKE_MODEL,
     DreamSettings, INPUT_TPM_RANGE, LoadedConfig, NIGHTLY_TOKENS_RANGE, SetConfigError,
-    is_valid_model_name, load_config, restore_line_endings, set_config_value,
+    is_valid_model_name, load_config, restore_line_endings, set_config_value, set_config_values,
 };
 pub use error::StoreError;
 pub use fsx::{

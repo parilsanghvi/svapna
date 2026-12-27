@@ -1,10 +1,10 @@
 //! STEPS: a dream whose steps make the standard calls, and that a test can hold at any step.
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use svapna_dream::{
-    Ask, Asked, Caller, Committed, DreamError, EndReason, Night, NightEnd, Phase, Role, Run,
+    Ask, Asked, Caller, Committed, DreamError, EndReason, Night, NightEnd, Over, Phase, Role, Run,
     StepResult, Steps, Stop, Trace,
 };
 use svapna_memory::MemoryRepo;
@@ -44,7 +44,8 @@ struct State {
 pub struct Script {
     fc: Fc,
     state: Arc<(Mutex<State>, Condvar)>,
-    pub memory: Arc<OnceLock<Arc<MemoryRepo>>>,
+    /// Weak, since memory that is held keeps git in a home that is to be deleted.
+    pub memory: Arc<OnceLock<Weak<MemoryRepo>>>,
 }
 
 impl Script {
@@ -224,7 +225,9 @@ impl Steps for Scripted {
                     input + limit
                 });
                 if !caller.fits(Phase::Debate, &reserved)? {
-                    caller.end_night()?;
+                    if caller.over() != Some(Over::Stopped) {
+                        caller.end_night()?;
+                    }
                     return Ok(None::<Stop>);
                 }
                 let roles = [Role::Dream, Role::Skeptic, Role::Dream];
@@ -262,7 +265,8 @@ impl Steps for Scripted {
             },
             End::Night => night(true),
         };
-        let memory = self.0.memory.get().expect("the daemon's memory");
+        let memory = self.0.memory.get().and_then(Weak::upgrade);
+        let memory = memory.expect("the daemon's memory");
         let base = memory.status().last.expect("a trusted commit");
         let done = run.commit(base, |_| Ok(wanted))?;
         self.0.pass("built");

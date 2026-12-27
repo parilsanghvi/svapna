@@ -127,6 +127,13 @@ fn caller_allowed(shared: &Shared, pid: Option<u32>) -> bool {
 }
 
 impl Shared {
+    /// Memory's reader for a task, which isn't shown what goes with a deleted chat; none once the daemon is stopping (V2.5 D10a CD2).
+    pub fn lend_memory(&self) -> Option<svapna_agent::memory::LentReader> {
+        let mut lent = self.memory.lend()?;
+        lent.hidden = self.pending.hidden_memories();
+        Some(lent)
+    }
+
     /// The handshake answer, also the -32003 data (H4, H5, K13).
     fn info(&self) -> HelloResult {
         HelloResult {
@@ -1286,12 +1293,19 @@ impl Connection {
             return;
         };
         let provider = &self.shared.services.provider;
-        let stored = provider.key_store().set(provider.key_entry(), &key);
+        let store = provider.key_store();
+        // The card about dreams waits for the first key (V2.5 D10a CO1).
+        let is_first =
+            self.shared.dreams.may_ask() && matches!(store.get(provider.key_entry()), Ok(None));
+        let stored = store.set(provider.key_entry(), &key);
         drop(key);
         match stored {
             Ok(()) => {
                 tracing::info!(conn = self.conn, "provider key stored");
                 self.shared.dreams.new_key();
+                if is_first {
+                    self.shared.dreams.asks();
+                }
                 let result =
                     serde_json::to_value(ProviderSetKeyResult {}).unwrap_or_else(|_| json!({}));
                 self.reply(Some(id), m, Ok(result)).await;

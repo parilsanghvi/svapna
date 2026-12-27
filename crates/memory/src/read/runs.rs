@@ -103,6 +103,37 @@ impl MemoryReader {
         self.line_of(head, |_| false, is_dream, deadline)
     }
 
+    /// The commit that `run` made, looked for from `head` back; `None` when it isn't on svapna's line (V2.5 D10a SM1).
+    /// # Errors
+    /// [`MemoryError`], when a read failed that may work later.
+    pub fn commit_of(
+        &self,
+        run: &RunId,
+        head: CommitId,
+        deadline: Instant,
+    ) -> Result<Option<LineCommit>, MemoryError> {
+        let is_it = |commit: &LineCommit| commit.trailers.dream_run.as_ref() == Some(run);
+        let line = self.line_of(head, |_| false, is_it, deadline)?;
+        Ok(line.commits.into_iter().next_back().filter(is_it))
+    }
+
+    /// Whether `base` is `head` or came before it on svapna's line (V2.5 D10a SM2).
+    /// # Errors
+    /// [`MemoryError`], when a read failed that may work later.
+    pub fn is_on_line(
+        &self,
+        base: CommitId,
+        head: CommitId,
+        deadline: Instant,
+    ) -> Result<bool, MemoryError> {
+        if base == head {
+            return Ok(true);
+        }
+        let line = self.commits_since(base, head, deadline)?;
+        let last = line.commits.last();
+        Ok(last.is_some_and(|last| last.before == Some(base)))
+    }
+
     /// The commits from `head` back to the one after `base`, or to the first that `is_last`.
     fn line_of(
         &self,

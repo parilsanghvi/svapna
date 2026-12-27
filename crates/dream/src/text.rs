@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 
 use serde::de::{Error as _, MapAccess, Visitor};
 use serde::{Deserialize as _, Deserializer, Serializer};
-use svapna_memory::{CommitId, Date, Hash, NodeId, Scope};
+use svapna_memory::{CommitId, Date, Hash, Kind, NodeId, Scope};
 use svapna_store::{ChatId, ProjectId, RunId};
 
 /// A value with one text form.
@@ -46,6 +46,16 @@ impl Text for u32 {
 
     fn text(&self) -> String {
         self.to_string()
+    }
+}
+
+impl Text for Kind {
+    fn read(text: &str) -> Option<Self> {
+        Self::parse(text)
+    }
+
+    fn text(&self) -> String {
+        self.as_str().to_owned()
     }
 }
 

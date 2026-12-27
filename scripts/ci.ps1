@@ -1291,6 +1291,10 @@ $dailyTests = @{
         @{ Name = 'heavy::t70_size'; File = 'crates/dream/tests/d1/heavy.rs' }
         @{ Name = 'heavy::t72_c_a_state_over_the_snapshots_cap'; File = 'crates/dream/tests/d1/heavy.rs' }
     )
+    'svapna-dream/d10a' = @(
+        @{ Name = 'random::t03_no_sentence_of_a_model_in_any_note'; File = 'crates/dream/tests/d10a/random.rs' }
+        @{ Name = 'random::t48_random_days'; File = 'crates/dream/tests/d10a/random.rs' }
+    )
     'svapna-dream/d2' = @(
         @{ Name = 'limits::heavy_t48_too_much_text'; File = 'crates/dream/tests/d2/limits.rs' }
         @{ Name = 'random::heavy_t60_random_histories'; File = 'crates/dream/tests/d2/random.rs' }

@@ -604,10 +604,13 @@ async fn t56_not_opened() {
         (with_id(project(PB), A1), unknown()),
         (with_id(user(), A1), unknown()),
         (with_id(project(PA), U1), unknown()),
-        (with_id(project(PA), "w1w2w3w4"), unknown()),
+        (with_id(project(PB), "w1w2w3w4"), unknown()),
     ] {
         assert_eq!(a.no("node", params.clone()).await, want, "{params}");
     }
+    // V2.5 D10a SM6 opens one on the bench.
+    let benched = a.ok("node", with_id(project(PA), "w1w2w3w4")).await;
+    assert_eq!(benched["node"]["title"], "Benched");
     w.stop().await;
 }
 
@@ -726,9 +729,9 @@ async fn t57_history() {
     w.stop().await;
 }
 
-/// D1 MA1: until the wire has a word for it, a dream's version has no action.
+/// D1 MA1: a dream's version says that a dream made it.
 #[tokio::test(flavor = "multi_thread")]
-async fn d1_ma1_a_dreams_version_has_no_action_yet() {
+async fn d1_ma1_a_dreams_version_has_its_action() {
     let w = W::mv("dreamt").await;
     let at = format!("PA/nodes/{A4}");
     let edit = |tree: &Files, text: &str| {
@@ -755,7 +758,7 @@ async fn d1_ma1_a_dreams_version_has_no_action_yet() {
         (&version["outside"], &version["state"]),
         (&json!(false), &json!("present"))
     );
-    assert!(version["action"].is_null(), "{version}");
+    assert_eq!(version["action"], "dream");
     w.stop().await;
 }
 

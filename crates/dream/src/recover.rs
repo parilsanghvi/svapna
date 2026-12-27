@@ -83,6 +83,11 @@ impl DreamState {
                     (_, newer) => newer,
                 };
             }
+            if !matches!(found, Recovery::Waiting { .. })
+                && let Err(error) = desk.catch_up(LONG_WALK)
+            {
+                tracing::warn!(%error, "what follows from the user's commits is left for later");
+            }
             tracing::info!(?found, "dream state was recovered");
             Ok(found)
         })

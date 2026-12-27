@@ -533,6 +533,16 @@ impl<'a> Folders<'a> {
         Ok(())
     }
 
+    /// Deletes every temporary file in a folder, or fails (D10a CD3).
+    pub(crate) fn drop_temps(&self, dir: &Dir) -> Result<(), DreamError> {
+        for name in self.list(dir)? {
+            if temp_of(&name).is_some() {
+                self.unlink(&self.path(dir, &name))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Deletes a run's folder, which must be empty by now (R3).
     pub(crate) fn remove_empty(&self, run: &RunId) -> Result<(), DreamError> {
         let dir = Dir::Run(run.clone());

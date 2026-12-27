@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
+use crate::Action;
 use crate::check::checker::{Base, CantRead, Run};
 use crate::check::found::{Finding, Rule};
 use crate::check::names::Folder;
@@ -191,7 +192,9 @@ impl<'a> Run<'a> {
             let changed = if now.has(PathKind::Tombstone, path.id()) {
                 self.is_changed(path)
             } else {
-                let restored = !self.by_dream && now.has(PathKind::Node, path.id());
+                let is_back = |kind| now.has(kind, path.id());
+                let restored = !self.is_by(Action::Dream) && is_back(PathKind::Node)
+                    || self.is_by(Action::Undo) && is_back(PathKind::Bench);
                 self.is_in(scope, path.id()) && !restored
             };
             if changed {

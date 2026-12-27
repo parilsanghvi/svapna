@@ -9,6 +9,7 @@ use svapna_memory::{
 
 use svapna_store::ProjectId;
 
+use super::after::After;
 use super::draft::{Draft, Place, holds, path_of};
 use super::evidence::with_evidence;
 use super::lists::lists;
@@ -18,6 +19,7 @@ use super::scored::worked;
 use super::told::{Told, WaitsFor};
 use super::waiting;
 use crate::change::{BenchState, Change, Event, ItemStore, Items, Pair, Touched};
+use crate::grouping::{Candidate, Place as Source, Rejected};
 use crate::pending::on_the_list_now;
 use crate::scores::{FIRST_SCORE, Step};
 use crate::state::{FIRST, LedgerState, State, what};
@@ -80,6 +82,8 @@ pub struct Built {
     pub asked: Vec<OpKey>,
     /// What the run's commit does to memory; none without a change of it, and none without D7's facts (D8 RE2).
     pub lists: Option<BTreeMap<Scope, Touched>>,
+    /// How things stand once all of this is done, for the note; none without D7's facts.
+    pub after: Option<After>,
 }
 
 /// What happens to a decision.
@@ -118,6 +122,10 @@ struct Night<'a> {
     kept: Vec<(Decision, WaitsFor)>,
     own: Vec<Change>,
     went: BTreeSet<(Scope, NodeId)>,
+    /// The candidates that the user rejected, also while the night worked (D10a RJ1).
+    rejected: BTreeSet<NodeId>,
+    /// The candidates that one of those went into tonight, with the places of the sources they lose again.
+    mixed: BTreeMap<NodeId, Vec<Source>>,
     changed: usize,
 }
 
@@ -145,14 +153,17 @@ pub fn build(
         pending: &state.pending,
         earlier: given.earlier.clone(),
         around,
-        list: decisions.list.clone(),
+        list: Vec::new(),
         ids: decisions.index_ids.clone(),
         built: Built::default(),
         kept: Vec::new(),
         own: Vec::new(),
         went: BTreeSet::new(),
+        rejected: rejected_in(state),
+        mixed: BTreeMap::new(),
         changed: 0,
     };
+    night.leave_rejected();
     let (events, plain) = night.events();
     let (first, events) = night.score(state, &plain, events);
     let mut ready = night.sort_out();
@@ -167,6 +178,66 @@ pub fn build(
 }
 
 impl Night<'_> {
+    /// Leaves out what the user has rejected; what a rejected one went into waits for another night without its sources.
+    fn leave_rejected(&mut self) {
+        for (id, taken) in &self.decisions.taken {
+            if self.rejected.contains(id) && !self.base.has_file(&taken.into) {
+                let places = self.mixed.entry(taken.into.clone()).or_default();
+                places.extend(taken.places.iter().cloned());
+            }
+        }
+        for decision in &self.decisions.list {
+            let keep = decision.keep.as_ref();
+            if self.is_rejected(decision) {
+                continue;
+            }
+            if keep.is_some_and(|keep| self.mixed.contains_key(&keep.id)) {
+                self.own.extend(decision.back.iter().cloned());
+            } else {
+                self.list.push(decision.clone());
+            }
+        }
+    }
+
+    /// The change without the sources of rejected ones that went into its candidate.
+    fn unmixed(mixed: &BTreeMap<NodeId, Vec<Source>>, change: Change) -> Option<Change> {
+        let of = match &change {
+            Change::Put {
+                store: ItemStore::Candidates,
+                id,
+                item,
+                ..
+            } => mixed.get(id).zip(Candidate::read(id, item)),
+            _ => None,
+        };
+        let Some((places, mut candidate)) = of else {
+            return Some(change);
+        };
+        candidate
+            .proofs
+            .retain(|proof| !places.contains(&proof.place));
+        // The text may be the one that was accepted for the rejected one.
+        candidate.without_verdict().put()
+    }
+
+    fn is_rejected(&self, decision: &Decision) -> bool {
+        let (_, id) = decision.op.subject();
+        let keep = decision.keep.as_ref().map(|keep| &keep.id);
+        self.rejected.contains(id) || keep.is_some_and(|id| self.rejected.contains(id))
+    }
+
+    /// Whether it would bring back what the user rejected.
+    fn is_of_rejected(&self, change: &Change) -> bool {
+        match change {
+            Change::Event { event, .. } => {
+                event.node().is_some_and(|id| self.rejected.contains(id))
+            }
+            Change::Put { store, id, .. } | Change::Remove { store, id, .. } => {
+                *store == ItemStore::Candidates && self.rejected.contains(id)
+            }
+        }
+    }
+
     /// The night's other events that say something about a memory that is there (WR13), added to the ledger; and the ledger with nothing but those, for the scores.
     fn events(&mut self) -> (Vec<Change>, LedgerState) {
         let mut plain = self.ledger.clone();
@@ -182,6 +253,9 @@ impl Night<'_> {
         }
         let mut events = Vec::new();
         for change in &self.decisions.events {
+            if self.is_of_rejected(change) {
+                continue;
+            }
             if let Change::Event { event, .. } = change {
                 let there = |id: &NodeId| self.base.has_file(id) || made.contains(id);
                 // The line about a task goes with its label (D8 RE1).
@@ -200,7 +274,8 @@ impl Night<'_> {
                 Change::Event { event, .. } => event.node(),
                 Change::Put { .. } | Change::Remove { .. } => None,
             };
-            if node.is_none_or(|id| self.base.has_file(id)) && self.has_all(items) {
+            let is_there = node.is_none_or(|id| self.base.has_file(id));
+            if is_there && self.has_all(items) && !self.is_of_rejected(change) {
                 add(&mut self.ledger, change, self.decisions);
                 add(&mut plain, change, self.decisions);
                 events.push(change.clone());
@@ -852,10 +927,26 @@ impl Night<'_> {
             (Vec::new(), self.own)
         };
         let all = first.into_iter().chain(own).chain(events).chain(second);
+        let all = all.filter_map(|change| Self::unmixed(&self.mixed, change));
         let all = all.filter_map(|change| on_the_list_now(state, change));
         self.built.changes = all.chain(items).collect();
+        if self.decisions.facts.is_some() {
+            let before = self
+                .around
+                .as_ref()
+                .map_or(&self.base, |(before, _)| before);
+            let trees = (before, &self.draft);
+            let after = After::new(state, trees, &self.built, (self.decisions, self.given));
+            self.built.after = Some(after);
+        }
         Ok(self.built)
     }
+}
+
+fn rejected_in(state: &State) -> BTreeSet<NodeId> {
+    let items = state.candidates.values().flatten();
+    let rejected = items.filter(|(id, item)| Rejected::read(id, item).is_some());
+    rejected.map(|(id, _)| id.clone()).collect()
 }
 
 /// The operations whose result `after` has and `before` hadn't (WR13).
@@ -984,12 +1075,12 @@ fn fault(op: &Op) -> Option<&'static str> {
 }
 
 /// Whether the user wrote or edited it.
-pub(super) fn is_users(node: &NodeFile) -> bool {
+pub(crate) fn is_users(node: &NodeFile) -> bool {
     node.protected || node.author == Author::User
 }
 
 /// Whether the file itself says that no dream may remove it (OPS1).
-fn is_kept(node: &NodeFile) -> bool {
+pub(super) fn is_kept(node: &NodeFile) -> bool {
     node.pinned || is_users(node)
 }
 

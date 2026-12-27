@@ -1,6 +1,6 @@
 //! A daemon on a lab's memory with one folder a project, and a hook before each of its reads of memory that a test can hold.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex};
@@ -607,6 +607,7 @@ impl U {
             reader: Arc::clone(&self.reader),
             held: Box::new(()),
             before_read: Some(self.steps.hook()),
+            hidden: BTreeSet::new(),
         }
     }
 
