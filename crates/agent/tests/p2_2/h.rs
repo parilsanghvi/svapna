@@ -307,7 +307,7 @@ impl Spy {
         std::fs::read_to_string(self.dir.join("spy.jsonl"))
             .unwrap_or_default()
             .lines()
-            .filter_map(|l| serde_json::from_str(l).ok())
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("the spy's log: {e}: {l}")))
             .collect()
     }
 
