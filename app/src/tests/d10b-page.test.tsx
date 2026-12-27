@@ -447,7 +447,10 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
     [
       "retry with its time",
       { state: "waiting", why: "retry", next: "2026-12-26T03:15:00Z" },
-      { words: [rx("RU3.retry", "0?8[:.]45(?: ?[ap]m)?")], now: true },
+      {
+        words: [rx("RU3.retry", "0?8[:.]45(?:[ \\u202F]?[AaPp][Mm])?")],
+        now: true,
+      },
     ],
     [
       "retry without one",
