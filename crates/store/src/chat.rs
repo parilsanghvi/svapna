@@ -803,8 +803,9 @@ impl Store {
         // A repeated delete finishes the first one, with its choice.
         let begun = self.read_deleted(id).ok().flatten();
         let (is_first, is_chosen) = (!self.is_being_deleted(id), purge.is_some());
-        let has_messages = self.read_meta(id).ok().flatten();
-        let has_messages = has_messages.is_none_or(|meta| meta.last_seq > 0);
+        // Read once: a program that holds the file makes each read wait.
+        let meta = self.read_meta(id).ok().flatten();
+        let has_messages = meta.as_ref().is_none_or(|meta| meta.last_seq > 0);
         // What a delete that was cut off left of the chat doesn't say how much it held.
         let was_empty = is_first && !has_messages && shape == Some(ChatShape::default());
         let (old_shape, old_purge) = begun
@@ -813,7 +814,6 @@ impl Store {
         let (project, kind) = begun.map_or_else(Default::default, origin_of);
         let shape = old_shape.or(shape).filter(|shape| shape.messages > 0);
         let purge = old_purge.or(purge);
-        let meta = self.read_meta(id).ok().flatten();
         let project = project.or_else(|| meta.as_ref().map(|m| m.project_id.clone()));
         let kind = kind.or_else(|| meta.map(|m| m.kind).filter(|kind| !is_plain(kind)));
         let mut deleted = DeletedFile {
