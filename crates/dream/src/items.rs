@@ -102,6 +102,7 @@ pub(crate) fn plan(
                 if !state.ledger.takes(&event) {
                     return Err(DreamError::invalid(index, "its node has no score yet"));
                 }
+                state.ledger.written(by, at);
                 state.ledger.add(&key, event.clone(), at);
                 events.push((key, event));
                 continue;

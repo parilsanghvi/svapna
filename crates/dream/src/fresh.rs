@@ -34,7 +34,7 @@ fn set_aside_time(name: &str) -> Option<(SystemTime, u32)> {
 }
 
 impl Folders<'_> {
-    fn set_aside(&self) -> Result<Vec<(SystemTime, u32, PathBuf)>, DreamError> {
+    pub(crate) fn set_aside(&self) -> Result<Vec<(SystemTime, u32, PathBuf)>, DreamError> {
         let home = &self.disk.home;
         let entries = match std::fs::read_dir(home) {
             Ok(entries) => entries,
@@ -76,6 +76,7 @@ impl DreamState {
             }
             let base = desk.memory_ok()?;
             let time = desk.set_aside_all()?;
+            self.shared.clean_again();
             *desk.held = Some(Held::owing(time));
             desk.publish();
             desk.write_fresh_line(time, base)

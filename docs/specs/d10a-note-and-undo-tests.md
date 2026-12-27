@@ -1,6 +1,6 @@
 # D10a the morning note, consent, reject, undo and chat delete: test cases (written from the spec, before any code)
 
-Test agent, 22 Dec 2026. Source: `docs/specs/d10a-note-and-undo.md` as it stands after the 27 answers (commit 334604a) and after Paril's answers of 23 Dec 2026 (commit 98ba02f), with [d1-dream-state.md](d1-dream-state.md) (F, R, L, N, C, X, SF), [d3-memory-changes.md](d3-memory-changes.md) (FM6, OPS, WR), [d5-debate.md](d5-debate.md) (SO6, AF7, BE), [d6-dream-schedule.md](d6-dream-schedule.md) (S, P, O, L, N), [d7-scores.md](d7-scores.md) (RS), [d8-is-it-helping.md](d8-is-it-helping.md) (RE2, SH3), [d9-waiting-list.md](d9-waiting-list.md), M4 (SV, WR, OP7 to OP9), M2 (LK, CR5) and P1.2 S41. The other specs are used as of the same commit. No Rust or TypeScript code was read, and nothing was built or run.
+Test agent, 22 Dec 2026. Source: `docs/specs/d10a-note-and-undo.md` as it stands after the 27 answers (commit 334604a) and after Paril's answers of 23 Dec 2026 (commit 98ba02f), with [d1-dream-state.md](d1-dream-state.md) (F, R, L, N, C, X, SF), [d3-memory-changes.md](d3-memory-changes.md) (FM6, OPS, WR), [d5-debate.md](d5-debate.md) (SO6, AF7, BE), [d6-dream-schedule.md](d6-dream-schedule.md) (S, P, O, L, N), [d7-scores.md](d7-scores.md) (RS), [d8-is-it-helping.md](d8-is-it-helping.md) (RE2, SH3), [d9-waiting-list.md](d9-waiting-list.md), M4 (SV, WR, OP7 to OP9), M2 (LK, CR5) and P1.2 S41. The other specs are used as of the same commit. No Rust or TypeScript code was read, and nothing was built or run. On 26 Dec 2026, still without the code, the paths that a second review of the plan found missing were added as T-D10a-68 to 82, and six older lines were corrected ([Second review](#second-review)).
 
 **What must hold for the user.** Every case serves one of these:
 
@@ -18,6 +18,7 @@ The conventions of [d1-dream-state-tests.md](d1-dream-state-tests.md) hold here:
 - **[I]** also covers the whole daemon: `TestDaemon` on a temporary home with pipe clients. A row with a cut runs it as a child process.
 - **TR** is `<CARGO_TARGET_TMPDIR>\svapna-lab\d10a\<test name>-<n>` on the E: Dev Drive, with D1's guard.
 - Local zone `Asia/Kolkata`. **NIGHT(n)** is the run of the night that starts on 22 Dec 2026 plus *n* days at 22:00 local. It commits at 22:40 local, so `at` of NIGHT(3) is `2026-12-25T17:10:00Z`. Every day has one finished task in PA, so every day is an active day.
+- **PR1** and **PR2** are the two halves, and the two commits, of one pull request.
 - **MN1** to **MN3** are the spec's "Must nots" in their order.
 
 **Helpers**
@@ -50,7 +51,7 @@ What a night adds: **NEW** `pnpm0001` (convention "Use pnpm", sources CH1 and CH
 
 These are part of the spec (D10a I). A part or field that is empty is left out, unless said.
 
-- **`note.json`:** `{"v":1,"run":"<run>","learned":[],"checking":[],"needsYou":[],"gone":[],"notDone":[],"cost":[]}`.
+- **`note.json`:** `{"v":1,"run":"<run>","learned":[],"checking":[],"needsYou":[],"gone":[],"notDone":[],"cost":[],"openNeeds":[]}`. An empty part is left out. `openNeeds` holds all that needed the user at the night's end, in the form of `needsYou` and without `merge`; no answer shows it (NO3).
 
   | Part | Entry | Words |
   |---|---|---|
@@ -61,7 +62,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | `notDone` | `{"why"}` | `budget`, `partSkipped`, `memoryHeld`, `memoryUnavailable`, `memoryRefused` (D3 WR7), `failedCheck` (D5 DB7), `skepticFallback`, or the provider's refusal by its P1.5 name |
   | `cost` | `{"model","input","output","standard"}`; `standard` is the number of calls at the standard price | |
 
-- **`dream.notes`** answers `{ notes: [{ run, at, from, seen, ...the parts }], needsYou, left }`. `from` is the time from which the note may be shown (NO7), RFC 3339 UTC. An entry of the list `needsYou` that stands only in notes whose `from` is still to come has `later: true`; else the field is left out. Each entry with an `id` gains `title`, one with `ids` gains `titles`. A title is memory's own, or null when it can't be sent. An id that is gone has `gone: true` and no title; the app words it as "a deleted memory" or "a waiting note", as every `a deleted memory` below means. The list `needsYou` never has `merge`. For `rejectedBefore` it is the tombstone's title.
+- **`dream.notes`** answers `{ notes: [{ run, at, from, seen, ...the parts }], needsYou, left }`. `from` is the time from which the note may be shown (NO7), RFC 3339 UTC. An entry of the list `needsYou` that stands only in notes whose `from` is still to come has `later: true`; else the field is left out. Each entry with an `id` gains `title`, one with `ids` gains `titles`. A title is memory's own, or null when it can't be sent. An id that is gone has `gone: true` and no title; the app words it as "a deleted memory" or "a waiting note", as every `a deleted memory` below means. The list `needsYou` never has `merge`. For `rejectedBefore` it is the tombstone's title, or a rejected candidate's claim, null when that holds a secret.
 - **`dream.runs { before?, limit }`** answers `{ runs: [{ run, at, end, stopped, note, seen, counts: { learned, checking, needsYou, gone }, input, output }], left }`, newest first. `end` is `applied`, `empty` or `cancelled`; `note` is true or false and always there, and so are `input` and `output`, the tokens of all models together. `seen` and `counts` are there only with a note, `stopped: true` only after `dream.stop`.
 - **`dream.memory { id }`** answers `{ id, score, confidence, state, lastUsed, history: [{ why, points, task, day }], left }`. `score` is in points, or null when it has none; `confidence` is D7 RP3's word; `state` is the ledger's bench state; `lastUsed` is a day or null. `history` is newest first; `why` is `set`, `reward`, `blame`, `contradicted` or `decay`, and `points` the change, or for `set` the new score.
 - **`dream.stop {}`** answers `{}`, also when there is nothing to stop.
@@ -79,7 +80,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   - `compared` is the number of dreams with at least one full window, all of them and not only the 10. `cut` and `filling` count windows: cut short, and not full yet.
   - `drops` is `{ afterDream: { n, of }, quietDays: { n, of } }`, or null when either `of` is under 5.
 - **`dream.startFresh { seen }`** answers `{}`. `seen` is `damaged` or `newerFormat`, the `why` that the user read.
-- **`chat.deletePreview`** answers `{ memories: [{ id, scope, title, stale }], items: [{ id, text }], goes: { candidates, benched, lines }, stays, left }`, every field always there. `stays` has the words of CD6 that apply: `notTicked`, `history`, `startRecords`, `otherChats`, `rejections`, `tombstones`, `taskRecords`. **`chat.delete { chatId, memories, items }`** carries the ticks. The choice is `"purge":{"memories":[],"items":[]}` in the chat's `deleted.json`, taken out when all of it is done.
+- **`chat.deletePreview`** answers `{ memories: [{ id, scope, title, stale }], items: [{ id, text }], goes: { candidates, benched, lines }, stays, left }`, every field always there. `stays` has the words of CD6 that apply: `notTicked`, `history`, `startRecords`, `otherChats`, `rejections`, `tombstones`, `taskRecords`. **`chat.delete { chatId, memories, items }`** carries the ticks. The choice is `"purge":{"memories":[],"items":[]}` in the chat's `deleted.json`, taken out when all of it is done. Beside it stand `messages` (the chat's last `seq`), `spans` (the most spans one of its messages has) and `tasks` (its task ids), from which the hashes of its evidence can be worked out, also after a fresh start. They hold no word of the chat and stay for the file's 30 days, also for a chat without task records. The one memory commit of a cleaning carries the trailer `Svapna-Chat-Deleted: <chat>`.
 - **`dream.settings`** answers `{ enabled: true|false|null, ask, nightlyTokens, usualTokens, keepAwake, models: { dream, dreamSkeptic }, providers, agreed }`: `providers` are those of the two models now, `agreed` those of the stored yes. **`dream.setSettings`** takes `enabled: false`, `nightlyTokens`, `keepAwake` (true or false) and `models`. **`dream.consent { enabled, providers, keepAwake }`** stores the yes as `dreams.agreed = ["gemini"]` with its time in `dreams.agreed_at` beside `dreams.enabled`, and the tick, with a yes and with a no, as `dreams.keep_awake`. All three fields are always sent.
 - `dream.noteSeen`, `dream.dropRejection`, `dream.consent` and `dream.setSettings` answer `{}`.
 - **A refusal** has `data.reason`: `unknownRun`, `unknownLearning`, `notFromDream`, `notWaiting`, `needsConsent`, `otherProvider`, `badSetting`, `notNewest`, `tooOld`, `nothingToUndo`, `alreadyUndone`, `notAllowed`, `busy`, `dreamStateBusy`, `dreamStateUnavailable`. The last one also has `why`: `damaged`, `newerFormat` or `guardFailed`, and with `guardFailed` the `path` of the folder (Q36). A refusal by memory is M4's, unchanged (`held`, `notReady`, `staleBase`, `wouldOrphan`, `unknownMemory`, `deletedMemory`).
@@ -92,7 +93,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 |---|---|
 | user commit | M1's `W4.8` to `W4.13` |
 | the rest of it | `F.led-half`, `F.led`, `F.cand1..n`, `F.pend1..n` |
-| chat delete | `D.choice` (the choice is recorded), `D.half` (the chat's record is gone, its log isn't), `D.chat` |
+| chat delete | `D.choice` (the choice is recorded), `D.half` (the choice is recorded, the chat's log is gone, its record is still there), `D.chat` |
 | cleaning | `P.cand1..n`, `P.pend1..n`, `P.trace1..n-t` (temp file), `P.trace1..n`, `P.old-half` (a set-aside folder is half deleted), `P.old`, then the user commit's points, then `P.done` |
 
 **Checked at the end of every [U] and [I] case**
@@ -167,7 +168,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 **T-D10a-05 Titles come from memory when the note is shown**
 - Verifies: NO4, D10a-A1
 - Setup: the note of FULLNIGHT. FIND shows that `note.json` holds no title.
-- Rows, what happened since, and how the line for NEW reads: (a) nothing: "Use pnpm"; (b) the user renamed it "pnpm only": "pnpm only"; (c) moved to `bench/`: its title; (d) deleted by the user, faded, rejected or undone: "a deleted memory", not the tombstone's title; (e) restored: its title again; (f) memory `held`: the trusted commit's title; (g) memory `unavailable`: the id's line without a title, and no error; (h) the title holds a value that is a secret now: no title (Q5); (i) a waiting item that left: "a waiting note" (Q5); (j) a `rejectedBefore` line: "a deleted memory" (Q28).
+- Rows, what happened since, and how the line for NEW reads: (a) nothing: "Use pnpm"; (b) the user renamed it "pnpm only": "pnpm only"; (c) moved to `bench/`: its title; (d) deleted by the user, faded, rejected or undone: "a deleted memory", not the tombstone's title; (e) restored: its title again; (f) memory `held`: the trusted commit's title; (g) memory `unavailable`: the id's line without a title, and no error; (h) the title holds a value that is a secret now: no title (Q5); (i) a waiting item that left: "a waiting note" (Q5); (j) a `rejectedBefore` line for NEW: its tombstone's title (Q28); (k) a `rejectedBefore` line for a rejected candidate, which has no tombstone: its claim, and none when the claim holds a value that is a secret now.
 - Runs: [I], PR1.
 
 **T-D10a-06 Five unseen nights**
@@ -227,7 +228,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   - An entry that a later note names again, since HOLD is in its last week (D5 BE7), has no `later`: an older note that may be shown has it.
   - `rootFull` is settled at 15:00 on 26 Dec: it is off the list at once, and 27 Dec brings no entry for it.
   - Five nights, NIGHT(0) to NIGHT(4), each have the 05:00 after their own commit.
-  - The answers are the same after a restart. `from` and `later` are in no file: they are worked out.
+  - The answers are the same after a restart. `from` and `later` are in no file: they are worked out. While memory can't be read, `from` counts from the time in the run's own ledger lines, so i stays 26 Dec 05:00.
 - Runs: [I], PR1.
 
 **T-D10a-60 The push at 05:00**
@@ -270,8 +271,8 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
 **T-D10a-09 Yes and no**
 - Verifies: CO1, CO4, D10a-S1, D10a-A2
-- Rows: (a) yes on the first card; (b) no; (c) yes from the card on the Dreams page, after b; (d) no after a yes, then yes again; (e) yes while `config.toml` can't be written; (f) yes from A while B still shows the card.
-- Expect: (a) `config.toml` gains `enabled = true`, `agreed = ["gemini"]`, the providers named on the card (Q7), and `agreed_at`, the time of the yes, other keys, comments and order unchanged. `ask` is false from then on. The scheduler, an open run and the Run value switch in the same moment, without a restart (D6 O5), and the current night is due (when it may start: D6 S3, S8). (b) `enabled = false`, kept as a no, and never asked again. No request is made. (c), (d) the last answer holds. Each later yes, one for another provider too, moves `agreed_at` to its own time; a no and `setSettings` don't touch it. (e) an error, `enabled` is still null in the file and in the daemon, and no call is ever made. (f) B's `ask` turns false.
+- Rows: (a) yes on the first card; (b) no; (c) yes from the card on the Dreams page, after b; (d) no after a yes, then yes again; (e) yes while `config.toml` can't be written; (e2) no after a yes, while `config.toml` can't be written; (f) yes from A while B still shows the card.
+- Expect: (a) `config.toml` gains `enabled = true`, `agreed = ["gemini"]`, the providers named on the card (Q7), and `agreed_at`, the time of the yes, other keys, comments and order unchanged. `ask` is false from then on. The scheduler, an open run and the Run value switch in the same moment, without a restart (D6 O5), and the current night is due (when it may start: D6 S3, S8). (b) `enabled = false`, kept as a no, and never asked again. No request is made. (c), (d) the last answer holds. Each later yes, one for another provider too, moves `agreed_at` to its own time; a no and `setSettings` don't touch it. (e) an error, `enabled` is still null in the file and in the daemon, and no call is ever made. (e2) an error too, so the user knows that it wasn't stored, but dreams are off in this process: no request follows. (f) B's `ask` turns false.
 - Runs: [I], PR1.
 
 **T-D10a-10 No path sends anything without the card's yes**
@@ -371,7 +372,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | `noteSeen`, `accept`, `dropRejection`, `reject` of a candidate | `dreamStateBusy` | `dreamStateUnavailable` | works | works |
   | `reject` of a memory, `undo` | `dreamStateBusy` | `dreamStateUnavailable` | M4's `held` | works |
   | `consent`, `settings`, `setSettings` | works | works | works | works |
-  | `report` | the numbers of the ledger on disk | `dreamStateUnavailable` | answered | answered |
+  | `report` | the numbers of the ledger on disk | `dreamStateUnavailable` with the ledger damaged | answered | answered |
   | `startFresh` | `notAllowed` | T-D10a-63 | refused, also when dream state is damaged | `notAllowed` |
   | `stop` | `{}`, nothing changes | the same | ends a paused run's model steps | T-D10a-55 |
   | `chat.delete` | the chat goes, the rest waits | the same | the chat goes, ticked memories wait | works |
@@ -417,7 +418,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | Row | When | What follows |
   |---|---|---|
   | a | in the afternoon, with nothing due and no run | nothing changes, and tonight's run starts as always |
-  | b | 22:30, the run is due and waits for the user to leave | no automatic run in this night, also after 10 idle minutes and after a restart (Q32) |
+  | b | 22:30, the run is due and waits for the user to leave | no automatic run in this night, also after 10 idle minutes and after a restart (Q32), and `dream.runs` has no entry for it |
   | c | the run is paused, because the user is back | no further request; the steps without a model and the commit follow |
   | d | a reading call is in flight | the call may end, its answer is stored and its cost counts; no further request |
   | e | the second of a debate's three calls is in flight | the same; the claim stays a candidate, without a verdict |
@@ -595,7 +596,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 **T-D10a-20 Twice, or on something that can't be accepted**
 - Verifies: AC1, D10a-A3
 - Rows: (a) twice, from A and B at once; (b) after its promotion; (c) WAIT, which isn't held; (d) a candidate; (e) a live memory; (f) a rejected or undone one; (g) an id that isn't there; (h) a stale one on the bench; (i) an id in the wrong form.
-- Expect: (a) both answer as if it had worked, one ledger line. (b) to (f), (h) `notWaiting`. (g) `unknownLearning`. (i) a plain -32602. Only (a) changes a file.
+- Expect: (a) both answer as if it had worked, one ledger line. (b) to (f), (h) `notWaiting`. (g) `unknownLearning`. (i) a plain -32602. Only (a) changes a file. An accept that a cut ended once its line was written is finished by the next start without another tap, and a second accept changes nothing more; one that was cut before its line is made by the second: one ledger line, `held` false, and the waiting note back with the agent.
 - Runs: [I], PR1.
 
 ## Reject (RJ)
@@ -665,7 +666,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Verifies: SM4, RJ4
 - Setup: NIGHT(4) would promote WAIT, add evidence to NEW, and bench a candidate X that was matched against NEW.
 - Rows, the user rejects NEW, WAIT and the candidate X, each (a) before Stage A; (b) with the debate in flight; (c) after the last answer; (d) at the gate after `result.json`; (e) while the commit is applied; (f) right after `applied`.
-- Expect: the call never answers `dreamStateBusy` and waits at most for the commit. In a to c the dream builds again and leaves out the rejected thing and its events. In the row for NEW, X isn't benched either: it goes back among the candidates without its verdict (D3 WR6, WR12). In d the reject lands before the memory commit or after the apply, never between. In e and f it removes what the run has just written. At the end nothing rejected is live, benched, a live candidate or in a new task's prompt, and the rest of the night is there.
+- Expect: the call never answers `dreamStateBusy` and waits at most for the commit. In a to c the dream leaves out the rejected thing and its events. In the row for NEW, X isn't benched either: it goes back among the candidates without its verdict (D3 WR6, WR12). In d the reject lands before the memory commit or after the apply, never between. In e and f it removes what the run has just written. X has a new text once the night has benched it, so in d, when the reject comes after the apply, and in e and f a `base` from before the night gives `staleBase` and writes nothing, and the same call with the `commit` of a new read removes it (T-D10a-56 h). At the end nothing rejected is live, benched, a live candidate or in a new task's prompt, and the rest of the night is there.
 - Runs: [I], PR2.
 
 ## Undo last night (UD)
@@ -756,7 +757,8 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | Row | In the way | FADE |
   |---|---|---|
   | a | FADE linked to a memory that the same undo deletes, or that is gone | back, without that link (Q16) |
-  | b | IDX, its old parent, was deleted by the user, or has 20 links | back, under its kind's index as D3 PL finds or makes it (Q16) |
+  | b | IDX, its old parent, was deleted by the user; or its old parent was TESTS, which has 20 links now | back, under its kind's index as D3 PL finds or makes it (Q16) |
+  | b2 | IDX has 19 links, or all 20, so that not even a next index fits under it | with 19 back under IDX, with 20 in the root |
   | c | the user made a memory with the same title | stays deleted, `titleTaken` |
   | d | it holds a value that is a secret since today | stays deleted, `secret`, with no title |
   | e | the commit of its code reference is gone (M2 CR5) | stays deleted, `codeRefGone` |
@@ -770,14 +772,14 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
 **T-D10a-34 An undo is made once, for what the user saw**
 - Verifies: UD4, UD5, D10a-A5
-- Steps: (a) undo twice, one after another; (b) from A and B at once; (c) after a restart; (d) with the `undone` line taken out of the ledger by the test; (e) preview in A, then the user edits NEW in B, then undo in A; (f) undo, then `memory.restore` of NEW, then undo again.
-- Expect: (a) to (d), (f) one commit in all, then `alreadyUndone`: the trailer in memory counts, not only the ledger. In f the restored NEW stays. (e) `staleBase`, nothing written (Q14); a new preview lists NEW under `stays`. An undo without a preview's `base` is a plain -32602.
+- Steps: (a) undo twice, one after another; (b) from A and B at once; (c) after a restart; (d) with the `undone` line taken out of the ledger by the test; (e) preview in A, then the user edits NEW in B, then undo in A; (f) undo, then `memory.restore` of NEW, then undo again; (g) preview, a restart, then undo with that `base`.
+- Expect: (a) to (d), (f) one commit in all, then `alreadyUndone`: the trailer in memory counts, not only the ledger. In f the restored NEW stays. (e) `staleBase`, nothing written (Q14); a new preview lists NEW under `stays`. (g) `staleBase`: this process has shown no preview; after a new one the undo works. `unknownRun`, `notNewest`, `tooOld` and `alreadyUndone` come before `staleBase`. An undo without a preview's `base` is a plain -32602.
 - Runs: [I], PR2.
 
 **T-D10a-35 An undo while tonight's dream runs**
 - Verifies: SM4, UD6
 - Setup: FULLNIGHT on NIGHT(3). NIGHT(4) runs and would add evidence to NEW and WAIT, delete KID and bench a new Y.
-- Rows: undo(NIGHT(3)) (a) before its first call; (b) after its last answer; (c) at the gate after `result.json`; (d) at `A.cand1`; (e) after `applied`.
+- Rows: A has read the preview, then undo(NIGHT(3)) (a) before its first call; (b) after its last answer; (c) at the gate after `result.json`; (d) at `A.cand1`; (e) after `applied`.
 - Expect: a and b the undo works and the dream builds again: nothing for NEW and WAIT, no file or event of theirs comes back, Y is benched. d and e NIGHT(4) is the newest night, so the answer is `notNewest`, and nothing changes. c ends as a or as d, whichever got the lock first. No row ends with half of each.
 - Runs: [I], PR2.
 
@@ -792,7 +794,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   6. 27 Dec, 08:00. `undoPreview`, `undo(NIGHT(3))`, with one cut. Restart. TK6 opens at once. NIGHT(5) runs.
 - Rows: a cut at every point of "user commit" and "the rest of it", a second cut inside the repair at `F.cand1`, and no cut.
 - Expect:
-  - Up to `W4.10` nothing happened: NEW is live, and a new undo works. From `W4.11` on the end is the same as without a cut, byte for byte but for times. Each ledger key is on one line.
+  - Up to `W4.10` nothing happened: NEW is live, and a new preview and undo work. From `W4.11` on the end is the same as without a cut, byte for byte but for times. Each ledger key is on one line.
   - TK6's memory slot, its list slot and every answer of the memory tools hold none of M1, M2 and W1, in every row from `W4.11` on.
   - NIGHT(5) reads nothing of CH1 and CH2 again: SC gets no request with N1, N2 or W1, and nothing is learned from them. Neither is it on NIGHT(6) to NIGHT(30).
   - Then three new typed sources in three tasks: the debate gets the claim, with the rejection.
@@ -836,7 +838,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | b | typed in CH1, typed in CH2 | stays, only CH2's item left, its day unchanged |
   | c | typed in CH1, a reply in CH2 | deleted: no typed evidence is left |
   | d | typed in CH1, pasted text in CH2 | deleted |
-  | e | an AI failure: a harness fact of CH1, one of CH2 | stays with CH2's (Q22) |
+  | e | an AI failure: a harness fact of CH1, one of CH2 | stays with CH2's (Q22), also when that task's record in CH1's `tasks.jsonl` can't be read |
   | f | an AI failure: harness facts of CH1 only | deleted (Q22) |
   | g | a user memory: typed in CH1, typed in CH3 of PB | stays with CH3's |
   | h | HOLD, typed in CH1, already accepted | deleted |
@@ -852,7 +854,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Rows for traces, in an applied run, a dropped run, an open run and one that is 89 days old: the line of CH1's part, of CH2's part, a debate on CH1 alone, on CH1 and CH2, on CH2 alone, a grouping line, a blame call of CH1, `.torn` files of both traces that hold half a line of CH1, a leftover temp file. **Control:** each line that D4 and D5 code writes has `chats` with every chat it rests on (D1 R4).
 - A home that once ran the trial: `dream-trial\` is byte-identical afterwards (D6-P2, Q21).
 - Rows for `pending\`: `w1` ticked: gone, `pendingLeft` `chatDeleted`; `w2` unticked: stays, and its `candidate` field is empty when the candidate went, so the next night looks at it again.
-- Expect: every line that rests on CH1, alone or with others, is gone. The other lines are byte-identical and in order, and `stored(key)` still finds them, so a resumed run pays for none of them again. The `.torn` files with CH1's words are gone (Q21). The ledger is byte-identical but for `pendingLeft`. A candidate of b that had the verdict `accept` isn't promoted on what is left.
+- Expect: every line that rests on CH1, alone or with others, is gone. The other lines are byte-identical and in order, and `stored(key)` still finds them, so a resumed run pays for none of them again. The `.torn` files with CH1's words are gone (Q21), and so are temp files left in `runs\`, `candidates\` and `pending\`. A torn last line of a trace is dropped, and no `.torn` file is made of it. The ledger is byte-identical but for `pendingLeft`. A candidate of b that had the verdict `accept` isn't promoted on what is left.
 - Runs: [U], PR2.
 
 **T-D10a-41 A story: a chat behind everything, deleted, cut anywhere**
@@ -872,6 +874,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Search at the end, FIND of S1 to S8 and of every model text that rests on CH1:
   - Must be gone from: `chats\CH1`'s conversation and log, `candidates\` with the one exception below, every trace of every run, `result.json`, temp and `.torn` files, notes, `bench/`, L1 in `nodes/`, `w1` in `pending\`, every START after the delete.
   - Stay in, and nowhere else: L2's snippet of S2 in `live`; `w2` in `pending\` (unticked); S7 in TK2's START, and L1's text in TK2's tool result (Q30); the rejected candidate's one-line claim; T1's title and summary in its tombstone; the titles of L1 and B1 in theirs (Q21); `history`, B1 and B2 included; `chats\CH1\tasks.jsonl`, until day 30.
+  - S7 in TK2's START is checked once a task is shown the waiting items (D9 PR2); until then it is in no START.
   - Each of these is named by T-D10a-38's preview, Q30's as `otherChats`.
 - Runs: [I], heavy for the full table, six rows in CI, PR2.
 
@@ -887,7 +890,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Steps: the dialog is read before the cause sets in, so it could offer L1 and `w1`. Then delete, with both ticked. A second home opens the dialog after it, and the delete carries no ticks. Then CH2 is deleted too. A restart each day for 45 days, a night each evening, `/dream now`. Then the cause is removed, and only one thing happens: a daemon start; or a due run; or a `recover()` that settles the run.
 - Expect:
   - The delete answers without waiting, and both chats' conversations are gone at once. `w1` and L1 are hidden from the next task on. In the second home no live memory is ever deleted, but CD1's benched ones go in the end (Q24).
-  - While the purge waits no run starts, scheduled or by hand (`dreamStateUnavailable`), and SC has no request. `dream.status` says why. An open run that is older than 7 days by then is dropped and not resumed (D6 S5); its traces are cleaned all the same. Tasks, chats and memory work.
+  - While the purge waits no run starts, scheduled or by hand, and SC has no request. `/dream now` answers `purgeWaiting` in every row, b and c too: D6 N3 gives the first refusal of its list that fits, and `purgeWaiting` stands before `memoryUnavailable` and `dreamStateUnavailable`. `dream.status` says why. An open run that is older than 7 days by then is dropped and not resumed (D6 S5); its traces are cleaned all the same. Tasks, chats and memory work.
   - Nothing is written over the damaged, newer or linked file.
   - On day 30 the job removes CH1's task records and leaves `deleted.json` with its `purge` (Q20). Once all is done, `purge` is gone from it, and the job takes the file.
   - Each of the three triggers alone finishes both purges, ticks included, before the run's first step. A trigger that fails half-way leaves the purge waiting, and the next one finishes it.
@@ -902,7 +905,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Expect:
   - No request made after the delete holds a word of CH1.
   - An answer that arrives after it and rests on CH1 is never written to disk, not even for a moment (Q23). Its cost counts. In k the cleaning waits for that line, and afterwards the trace holds it whole: the run and the cleaning never write a trace at once.
-  - (e) the claim goes on with CH2's source alone and is short of one: no further call.
+  - (e) the claim goes on with CH2's source alone and is short of one: no further debate call. Its grouping line held CH1 too and is gone (CD3), so at most one grouping call may follow, without a word of CH1.
   - a to f: the commit has no source, watermark, bench file or promotion from CH1. g to i: the chat goes at once, the cleaning follows the commit, in i after the `recover()`. A memory benched in that very commit from CH1 only is deleted; one promoted in it stays, since it was never offered.
   - FIND finds CH1's words only in the places of T-D10a-41. What CH2 gave is all there.
 - Runs: [I], PR2.
@@ -924,7 +927,8 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Setup: the pipe serves before D1's `recover()` has answered (D6 ST1). Memory's start is held at a gate. Rows: (a) nothing is open; (b) a run in doubt whose commit was made; (c) an undo cut at `W4.12`; (d) a chat delete cut at `D.choice`; (e) memory ends `unavailable`.
 - Steps, while it is held: `dream.notes`, `dream.settings`, `setSettings { enabled: false }`, `dream.reject`, `dream.undo`, `chat.delete` for CH2, and a new task. Then open the gate.
 - Expect:
-  - Settings and consent answer at once. The reads give the state on disk. Reject and undo answer M4's `notReady` while memory starts, and never write before `recover()`.
+  - `dream.settings`, `setSettings` and consent answer at once. `dream.notes` waits for memory as M4's own reads do and gives the state on disk: with titles as soon as memory is ready, and without them, and without an error, when it isn't within M4's 10 seconds or can't be used (NO4). A reject of a memory, an accept and an undo answer M4's `notReady` while memory starts, at once, and never write before `recover()`.
+  - A candidate's reject and `dream.dropRejection` need no memory that can be used. They wait until `recover()` is through and answer then, also when memory ended `unavailable` or `held`, and never with `notReady`. `dream.noteSeen`, `dream.runs` and `dream.memory` may wait there too.
   - CH2 is gone at once, before the gate opens, and so is d's chat (D6 ST1, Q27). Only the cleaning and the ticked memories wait for the first answer. The choice is on disk, so it survives a cut here. In e that answer is `waiting`, and the rest waits as in T-D10a-43.
   - The new task shows no waiting item and no memory that a made commit or a recorded choice has taken away.
   - After the gate, in this order: `recover()`, what is left of c or d, then the calls of this start. Each happens once, and no dream starts in between.
@@ -999,7 +1003,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | i | typed in CH2, and a source of CH1 only in the new ledger | yes |
   | j | five newer ones of CH2; the one of CH1 was pushed out of the file (D3 OPS2) | no: only the old ledger knew it (Q43) |
 
-- Expect: nothing is ticked. The preview reads `goes` from the new state only. a ticked and CH1 deleted: a goes with `userDeleted`, and b, c, d, h and i are byte-identical. **Control:** without the fresh start the same rows are listed, and j too.
+- Expect: nothing is ticked. The preview reads `goes` from the new state only. a ticked and CH1 deleted: a goes with `userDeleted`, and b, c, d, h and i are byte-identical. **Control:** without the fresh start the same rows are listed, and j too. One line of CH1's `tasks.jsonl` or `messages.jsonl` that can't be read, before the fresh start: everything the other lines say is still found, and a lost message loses nothing.
 - Runs: [I], PR2.
 
 ## Secrets, random days and interfaces
@@ -1012,21 +1016,165 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
 **T-D10a-48 Random days**
 - Verifies: SM5, UD1, UD3, CD2, CD4, RJ4, MN2, MN3
-- [P] 60 cases in CI, 1,000 on demand (**heavy**). Each is 40 random acts: a night with random decisions, a reject, an accept, a preview with an undo, an edit, a pin, a move, a restore, a chat deleted with random ticks, a retention, a file fault on or off, an outside change with its answer, a day passing, and a cut at a random point with a restart. A model in the test holds what the user did.
+- [P] 60 cases (**heavy**): the first 4 seeds on every pull request, the other 56 in the daily run, 1,000 on demand. Each is 40 random acts: a night with random decisions, a reject, an accept, a preview with an undo, an edit, a pin, a move, a restore, a chat deleted with random ticks, a retention, a file fault on or off, an outside change with its answer, a day passing, and a cut at a random point with a restart. A model in the test holds what the user did.
 - Expect, with the faults off at the end and one more start:
   - memory, candidates, waiting items and the ledger equal the model;
   - no memory was removed with a chat that wasn't ticked or CD1's;
   - nothing rejected or undone is live, benched or in a new task's prompt, unless the user restored it or D5 SO6 held;
-  - no purge waits, and FIND finds each deleted chat's words only in CD6's places;
+  - no purge waits, and FIND finds each deleted chat's words only in CD6's places, or in a memory that a delete dropped from the bench and the user restored afterwards: the restore takes the text and evidence from memory's history. Only a restore may do that; an undo filters them by hash (70);
   - every commit by a user act is one the model expects, and none was made twice.
 - Runs: [P] + [I], PR2.
 
 **T-D10a-49 The protocol, the doors and the logs**
 - Verifies: I, SM1, SM3
-- [S] `PROTOCOL_VERSION` is the base's value plus one in each of the two PRs. The generated types hold every method of SM1's table and every refusal name of "Shapes used", and no `dream.consentClosed`. The relay's allow-list has them. `dream.changed` is in the types as a push. The PR lists the events `noteSeen`, `accepted`, `undone` and `stopped`, the action word `undo`, the trailer, and M2 LK9's exception.
+- [S] `PROTOCOL_VERSION` is the base's value plus one: both halves are one pull request. The generated types hold every method of SM1's table and every refusal name of "Shapes used", and no `dream.consentClosed`. The relay's allow-list has them. `dream.changed` is in the types as a push. The PR lists the events `noteSeen`, `accepted`, `undone` and `stopped`, the action word `undo`, the trailers `Svapna-Undo-Run` and `Svapna-Chat-Deleted`, and M2 LK9's exception.
 - [S] No code of D10a calls M1's `write` but through M4's writer, nor `write_run` at all. Every change of the files below `dreams\` goes through D1.
 - [I] One run through every method and every refusal: each diagnostics line has ids and counts only. No title, claim, snippet, path or provider answer.
 - Runs: [S] + [I], PR1 and PR2.
+
+## Paths the second review added
+
+**T-D10a-68 A cut in the middle of rejecting a candidate**
+- Verifies: RJ3, RJ5, SM5, D10a-R1
+- Setup: candidate X is `open`, from the waiting item `w0000005`. A reject of it makes no memory commit, so nothing in memory tells a restart what was decided.
+- Rows: `dream.reject` of X with (a) a cut at `F.cand1`, with X's file written and nothing else; (b) at `F.led-half` and at `F.led` of what follows; (c) at `F.pend1`; (d) no cut, but `pending\<PA>.json` is locked for longer than the retry time; (e) the write of `candidates\<PA>.json` fails.
+- Expect:
+  - X's own file decides. (e) nothing happened: X is `open`, the item is on the list and the ledger has no `pendingLeft`.
+  - (a) to (d) X is `rejectedByUser`. No task that opens afterwards has `w0000005` in its SLOT: not in the moment before the repair has run, and not while the lock of d holds.
+  - The start's repair, or the same reject sent again, removes the item and writes one `pendingLeft` `userRejected`. More restarts change no byte.
+  - At no point does the ledger say that the item left while X is still `open`. The next night neither debates nor benches X.
+- Runs: [U], PR2.
+
+**T-D10a-69 What was said once isn't news again two nights later**
+- Verifies: NO3, NO6, D10a-G2
+- Rows, three or four nights in a row:
+
+  | Row | NIGHT(1) | NIGHT(2) | NIGHT(3) |
+  |---|---|---|---|
+  | a | benches HOLD | promotes NEW; its note has `learned` and nothing of HOLD | nothing new: no note |
+  | b | benches WAIT, `left` 3 | promotes NEW | only `left` went down: no note |
+  | c | TESTS is `notWorking` | says `budget` | nothing new: no note |
+  | d | `rootFull` for WAIT | promotes NEW, and the root has room again | the root is full again for WAIT: `rootFull` again, since it became true again |
+  | e | benches HOLD | promotes NEW | HOLD's last week begins (D5 BE7): `accept`; the night after, nothing new: no note |
+  | f | says `budget` | promotes NEW | `budget` again: the line, since "not done" is compared with the last note only (T-D10a-02 f) |
+
+- Expect: `dream.notes` keeps HOLD, TESTS and WAIT in its list `needsYou` all the while (NO6).
+- Runs: [U], PR1.
+
+**T-D10a-70 An undo finds a deleted chat's words by their hashes**
+- Verifies: UD4, CD3
+- Setup: a night deleted FADE. Then CH1 is deleted and its cleaning is finished, so `purge` is gone from `deleted.json`.
+
+  | Row | FADE's evidence | Also | FADE at the undo |
+  |---|---|---|---|
+  | a | typed in CH1, the first span | a fresh start before that night, so the ledger has no `source` line | stays deleted, `evidenceGone` |
+  | b | typed in CH1 and in CH2 | the same | back without CH1's snippet |
+  | c | a harness fact of a task of CH1, one of CH2 | the same | back with CH2's only |
+  | d | typed in CH1, the third span of its message, and in CH2 | no fresh start | back without CH1's snippet |
+  | e | d | `deleted.json` went after its 30 days, with FC inside the undo's 7 days | the same, by the ledger's `source` line |
+  | f | typed in CH2, the same words that CH1 has too | a fresh start | back whole: a hash is of the place (D3 FM3) |
+  | g | typed in CH1 and in CH2; CH1's log can't be read, and it was never deleted | | the undo is refused, and nothing is written: only a definite "no such chat" counts as deleted |
+
+- The same as a and b for B1, which D1 SF5 took from `bench/` in the first night after a fresh start: it never comes back with CH1's snippet.
+- Expect also: the preview says the same. FIND finds CH1's snippet neither in `nodes/` nor in `bench/` after the undo. `messages`, `spans` and `tasks` are in `deleted.json` after the cleaning, also for a chat that never had a task.
+- Runs: [U], PR2.
+
+**T-D10a-71 After a fresh start, no memory goes with a chat unasked**
+- Verifies: CD1, MN2, D10a-A11
+- Setup: `bench/` holds PTR (was live, then hidden as stale), KEPT (`unchecked`: never live, edited by the user), OUT (`unchecked`, from outside) and B1 (on probation), each with typed evidence of CH1 only, and B2 with a typed item of CH2 as well. The user starts dreams fresh, so the ledger has no bench line for any of them.
+- Steps: CH1 is deleted with nothing ticked, once after the fresh start and once before it, so that the cleaning follows the fresh start.
+- Expect: PTR and KEPT are byte-identical in `bench/`. B1 is deleted with the reason `dropped`, B2 keeps CH2's item. OUT goes like B1, since after a fresh start any file from before it that was never live counts as one that was only being checked (D1 SF5). A memory that was live once, is `protected`, or was changed by the user is never taken for one. **Control:** without the fresh start the same happens, but for OUT, which stays byte-identical.
+- Runs: [U], PR2.
+
+**T-D10a-72 A damaged trace of a night that is over**
+- Verifies: CD3, CD4, MN3
+- Setup: NIGHT(-6) is applied, and one line of its `observations.jsonl` can't be read. It holds words of CH1. Dream state is `ready` (D1 X7), so a fresh start isn't offered. Rows, how the line is damaged: (a) no JSON; (b) JSON without `chats`; (c) half a line at the end; (d) bytes that aren't UTF-8; (e) a line of a newer version.
+- Steps: CH1 is deleted, with L1 ticked.
+- Expect: in a to d the cleaning ends in one go: the line is gone with those of CH1, every other line is byte-identical and in order, L1 is gone, and no purge waits. The next night starts. FIND finds CH1's words only in T-D10a-41's places. In e nothing is written over the newer file (D1 F3) and the purge waits, as in T-D10a-43 c. The same damage in a trace of an **open** run follows D1 X7: the purge waits, and nothing is guessed.
+- When the damaged trace counts for tonight's budget, that budget counts as used up, and it is never negative or unlimited.
+- Runs: [U], PR2.
+
+**T-D10a-73 The children that go are the ones the user was shown**
+- Verifies: RJ2, SM2, MN2
+- Setup: NEW opens C2, which only NEW leads to. A reads NEW and gets `wouldOrphan { count: 1 }`. Then, before A sends `orphans: { kind: "delete", count: 1 }` with the same `base`:
+
+  | Row | In B | Answer |
+  |---|---|---|
+  | a | nothing | NEW and C2 go |
+  | b | C2 moves under TESTS, and the user's own memory moves under NEW as its only child | `staleBase`; nothing is written |
+  | c | C2 is deleted, and the user makes a new memory under NEW | the same |
+  | d | C2's text is edited | the same children: both go |
+  | e | b, with `orphans: { kind: "keep", under }` instead | works: nothing goes but NEW |
+
+- Expect also: after b, a new read and a new `wouldOrphan` name the count as it is now. No memory by the user is ever deleted through a count that was right for another one.
+- Runs: [I], PR2.
+
+**T-D10a-74 Something other than memory changed between the preview and the undo**
+- Verifies: UD4, UD5
+- Setup: a night deleted FADE, which rests on typed sentences of CH1 and CH2 and has a code reference. The preview has FADE under `back`. Then, without any new commit in memory:
+
+  | Row | Between | `dream.undo` with the preview's `base` |
+  |---|---|---|
+  | a | nothing | works |
+  | b | CH1 and CH2 are deleted, nothing ticked, nothing on probation | `staleBase`; the new preview has FADE under `stays`, `evidenceGone` |
+  | c | the commit of its code reference goes from the repo | `staleBase`; then `codeRefGone` |
+  | d | a value in it becomes a secret | `staleBase`; then `secret` |
+  | e | a chat with nothing behind it is deleted | works: the lists are the same |
+
+- Expect: `staleBase` writes nothing. After the new preview the undo works, and does exactly what that preview said.
+- Runs: [I], PR2.
+
+**T-D10a-75 A chat's cleaning moved the memory, not the user**
+- Verifies: UD3, UD2, CD2
+- Rows, NIGHT(3) promoted NEW, then a chat is deleted with L1 ticked, then `undo(NIGHT(3))`: (a) NEW hung under L1 only, so the cleaning moved it to another parent (`keepUnder`); (b) NEW opened L1; (c) a, and the user then moved NEW themselves; (d) a, and the user then pinned NEW; (e) the user deletes L1 with M4's own delete, with `keep` for its child NEW, and no chat is deleted.
+- Expect: (a), (b) NEW goes and counts as rejected: a chat's cleaning is no act on NEW. (c), (d), (e) NEW stays, `touched`. The cleaning's commit is told apart by its trailer, never by its message or by which memories it holds.
+- Runs: [U], PR2.
+
+**T-D10a-76 A memory brought back while its purge still waits**
+- Verifies: CD2, CD4, RJ6, MN2
+- Setup: CH1 is deleted with L1 ticked. The user commit is made, and then `deleted.json` is locked, so `purge` stays in it.
+- Rows: (a) the user restores L1, and the lock goes: a night, a start; (b) the same with a cut at `P.done` in place of the lock; (c) no restore; (d) the user restores L1, and then deletes another chat that L1 rests on too, with L1 ticked.
+- Expect: (a), (b) the cleaning ends, `purge` is gone, and L1 stays live. No second commit is made for CH1. L1 isn't hidden from the next task. (c) the same without L1. (d) L1 goes: that is a new choice.
+- Runs: [I], PR2.
+
+**T-D10a-77 A waiting item that wasn't ticked stays, though its memory went**
+- Verifies: CD3, CD6, SM5
+- Setup: `/remember` in CH1 made the waiting item `w2`, and NIGHT(3) benched B1 from it, with evidence of CH1 only. CH1 is deleted with nothing ticked.
+- Expect: B1 goes with the reason `dropped`. `w2` stays with its words, in the file and in the next task's SLOT, also after the repair of SM5 has run, after a restart and after the next night has begun. Its `candidate` field is empty, so that night looks at it again. The ledger has no `pendingLeft` for it. The same with a live L1 ticked that came from `w2`: `w2` stays. **Controls:** B1 rejected or undone takes `w2` along (RJ5).
+- Runs: [U], PR2.
+
+**T-D10a-78 A claim that came up again is rejected again while it is debated**
+- Verifies: RJ3, RJ4, SM4
+- Setup: X is `rejectedBefore` with 3 new typed sources. NIGHT(4) debates it and accepts it, which gives it a new id Y (T-D10a-25).
+- Rows, `dream.reject` of X: (a) with the debate in flight; (b) after the last answer; (c) for comparison, no reject; (d) a and b for an `open` candidate that is merged into another.
+- Expect: (a), (b) no file, bench line, record or note entry of Y exists, and X is `rejectedByUser` with today's day and no sources. The rest of the night is there. (c) Y is on the bench. (d) nothing of the rejected one is benched: the other one isn't benched that night, and its record is `open`, with tonight's source and without the rejected one's, any text or verdict. It says what the user rejected, so it needs D5 SO6 from then on: one new source, then two, bench nothing, and the third does, still without those words.
+- Runs: [U], PR2.
+
+**T-D10a-79 Two windows change settings at once**
+- Verifies: CO1, CO3, CO4, CO5
+- Rows, dreams are on with a yes for `gemini`:
+  - (a) A sends `setSettings { enabled: false }` and B at the same moment `{ keepAwake: true }`, 50 times from the same start; (b) A `{ enabled: false }` and B another main model; (c) A `dream.consent` with a no and B `{ nightlyTokens }`. Each ends with a restart.
+  - (d) dreams are switched off, then the main model changes to `other-1`, then the strong judge's.
+- Expect: (a) to (c) both changes are in the file and hold in the daemon, whatever the order. Dreams are off before the restart and after it, and no request is made. (d) `ask` stays false: dreams are off, so nobody is asked about a provider. A later yes from the Dreams page names both.
+- Runs: [I], PR1.
+
+**T-D10a-80 A stop and `/dream now`**
+- Verifies: SM1
+- Rows: (a) `/dream now` works, and `dream.stop` comes while a call is in flight; (b) `dream.stop` with a run due and none open, then `/dream now` to its end; (c) the night's own run is stopped, then `/dream now` to its end; (d) b, then a second stop while `/dream now` works; (e) the night's own run ended by itself, then `dream.stop`.
+- Expect: (a), (d) no further request; the run ends `applied` with `stopped: true`. (b) `/dream now` runs to its end, model calls included, and has no `stopped`. (c) the first has `stopped: true` and the second has none. (e) nothing changes: the run that was over has no `stopped`. After each, no run starts by itself before 22:00, and a stop never needs the night to be known by a run.
+- Runs: [I], PR1.
+
+**T-D10a-81 What no dream may check shows up right after a fresh start**
+- Verifies: NO2, NO6, SK1, D10a-A11
+- Setup: `bench/` holds KEPT, never live and edited by the user. `dream.notes` has been read, and KEPT isn't in `needsYou`, since the ledger knew it. The files are damaged, and `dream.startFresh` is called.
+- Expect: the very next `dream.notes` has `unchecked` for KEPT, without a restart and without a memory commit, and without `later`: no note names it (Q38). The same with `secret`: the list of secrets can't be built at one read, and at the next it can; the entry is there then. A value in the title of a benched memory is found like one in `nodes/`.
+- Runs: [I], PR1.
+
+**T-D10a-82 The clock was set back between two nights**
+- Verifies: UD1, D10a-G1
+- Setup: NIGHT(3) promoted NEW. Then the clock is set back by two days, and another run promotes Y, so its id and its time are older than NIGHT(3)'s.
+- Expect: `undoPreview` is about the run of Y. `undo` of NIGHT(3) is `notNewest`, and of Y's run it works. Then `undo` of NIGHT(3) is still `notNewest`. The newest is the last one in the ledger, not the one with the highest id or time.
+- Runs: [U], PR2.
 
 ---
 
@@ -1035,49 +1183,49 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | Rule | Cases |
 | --- | --- |
 | NO1 | 01, 03, 04 |
-| NO2 | 01, 07, 47 |
-| NO3 | 02, 53 |
+| NO2 | 01, 07, 47, 81 |
+| NO3 | 02, 53, 69 |
 | NO4 | 05, 16, 57 |
 | NO5 | 06 |
-| NO6 | 07 |
+| NO6 | 07, 69, 81 |
 | NO7 | 59, 60 |
-| CO1 | 08, 09, 61 |
+| CO1 | 08, 09, 61, 79 |
 | CO2 | 14, 61 |
-| CO3 | 13, 61 |
-| CO4 | 09, 10, 11, 50, 61 |
-| CO5 | 10, 12 |
-| SM1 | 15, 49, 53, 54, 55, 57, 58, 62, 63 |
-| SM2 | 06, 16, 38, 53, 54, 56, 57, 58, 60, 62, 63 |
+| CO3 | 13, 61, 79 |
+| CO4 | 09, 10, 11, 50, 61, 79 |
+| CO5 | 10, 12, 79 |
+| SM1 | 15, 49, 53, 54, 55, 57, 58, 62, 63, 80 |
+| SM2 | 06, 16, 38, 53, 54, 56, 57, 58, 60, 62, 63, 73 |
 | SM3 | 17, 21, 33, 42, 49, 63, 67 |
-| SM4 | 17, 28, 35, 44, 50, 55 |
-| SM5 | 21, 27, 36, 41, 48, 50, 64 |
+| SM4 | 17, 28, 35, 44, 50, 55, 78 |
+| SM5 | 21, 27, 36, 41, 48, 50, 64, 68, 77 |
 | SM6 | 67 |
 | AC1 | 18, 19, 20, 56 |
 | AC2 | 18 |
 | RJ1 | 21, 22, 23, 24, 56 |
-| RJ2 | 21, 22, 51 |
-| RJ3 | 23, 45 |
-| RJ4 | 25, 28, 36, 48, 51 |
-| RJ5 | 22, 23, 27, 36 |
-| RJ6 | 26, 52 |
-| UD1 | 29, 48 |
-| UD2 | 30, 33, 36, 37, 45, 51, 52 |
-| UD3 | 32, 37, 45, 48 |
-| UD4 | 31, 33, 34, 36, 52 |
-| UD5 | 30, 34 |
+| RJ2 | 21, 22, 51, 73 |
+| RJ3 | 23, 45, 68, 78 |
+| RJ4 | 25, 28, 36, 48, 51, 78 |
+| RJ5 | 22, 23, 27, 36, 68 |
+| RJ6 | 26, 52, 76 |
+| UD1 | 29, 48, 82 |
+| UD2 | 30, 33, 36, 37, 45, 51, 52, 75 |
+| UD3 | 32, 37, 45, 48, 75 |
+| UD4 | 31, 33, 34, 36, 52, 70, 74 |
+| UD5 | 30, 34, 74 |
 | UD6 | 35, 36 |
-| CD1 | 38, 39, 41, 42, 45, 66 |
-| CD2 | 41, 42, 48, 50, 65, 66 |
-| CD3 | 39, 40, 41, 44, 65 |
-| CD4 | 43, 48, 50, 65 |
+| CD1 | 38, 39, 41, 42, 45, 66, 71 |
+| CD2 | 41, 42, 48, 50, 65, 66, 75, 76 |
+| CD3 | 39, 40, 41, 44, 65, 70, 72, 77 |
+| CD4 | 43, 48, 50, 65, 72, 76 |
 | CD5 | 44 |
-| CD6 | 38, 41, 45 |
+| CD6 | 38, 41, 45, 77 |
 | CD7 | 46 |
-| SK1 | 47 |
+| SK1 | 47, 81 |
 | I | 31, 49 |
 | MN1 | 03 |
-| MN2 | 41, 42, 45, 48 |
-| MN3 | 43, 48, 65 |
+| MN2 | 41, 42, 45, 48, 71, 73, 76 |
+| MN3 | 43, 48, 65, 72 |
 | D10a-A1 | 01, 02, 05, 06 |
 | D10a-A2 | 08, 09, 10, 11, 12, 13, 61 |
 | D10a-A3 | 18, 19, 20 |
@@ -1088,13 +1236,13 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | D10a-A8 | 15 |
 | D10a-A9 | 03 |
 | D10a-A10 | 59, 60 |
-| D10a-A11 | 63, 64, 65, 66 |
+| D10a-A11 | 63, 64, 65, 66, 71, 81 |
 | D10a-P1 | 14 |
 | D10a-P2 | 08 |
-| D10a-G1 | 29 |
-| D10a-G2 | 02 |
+| D10a-G1 | 29, 82 |
+| D10a-G2 | 02, 69 |
 | D10a-G3 | 40, 43 |
-| D10a-R1 | 27, 36 |
+| D10a-R1 | 27, 36, 68 |
 | D10a-R2 | 31 |
 | D10a-R3 | 30 |
 | D10a-R4 | 39, 41 |
@@ -1152,3 +1300,25 @@ The planner settled these on 22 Dec 2026. The cases follow the answers.
 - **Q43** After a fresh start a memory isn't listed when its evidence from the chat was already pushed out of the file (CD1): 66.
 - **Q44** A file on the bench that no dream may check is in "needs you" as `unchecked` (NO2): 01, 07.
 - **Q45** `dream.changed` tells every window when the question appears or is answered (CO1): 08.
+
+## Second review
+
+A second reviewer read the plan, the spec and these cases on 26 Dec 2026, and Fable settled its findings the same day. What changed here:
+
+- **8.1** 05 j shows the tombstone's title, as NO4 and Q28 say.
+- **8.2** One pull request, so the protocol goes up by one: 49.
+- **8.3** After a chat is deleted during a debate, one more grouping call without it is allowed, and no further debate call: 44 e. It waits for the owner's answer.
+- **8.4** A candidate that was benched meanwhile is judged by its new text: 28.
+- **8.5** `deleted.json` holds the chat's shape beside the choice, and the cleaning's commit its own trailer: "Shapes used". The trailer waits for the owner's answer.
+- **8.6** A stop with a run due and none open marks no run: 55 b.
+- An undo needs a preview of the same process: 34 g. A no that can't be stored is an error, and still holds: 09 e2. Temp files and a torn last line are cleaned too: 40.
+- An unreadable trace line of a run that is over is left out at a cleaning: 72. It waits for the owner's answer.
+- New cases: 68 to 82.
+- After a fresh start a file on the bench from outside goes with its only chat, by D1 SF5's own rule; without one it stays: 71.
+- What comes back finds its old index with all 20 links, which only the user can fill so far: it goes into the root: 33 b2.
+- `note.json` also keeps `openNeeds`, so that a need which went away and came back is said again, also when it was the user who changed it between two nights: "Shapes used", 01, 69 d.
+- A candidate rejected in the night it is merged into another takes its sources along: 78 d. The next start finishes a cut accept, and so does a second one: 20.
+- A restore may bring back a deleted chat's evidence, and an undo may not: 48.
+- One line of the chat's `tasks.jsonl` or `messages.jsonl` that can't be read loses no more than itself, also after a fresh start: 66.
+- While memory starts, what writes to dream state alone waits for `recover()`, and only that: a candidate's reject. The notes wait for memory at most as long as M4's own reads: 50.
+- The store takes the chat's record last, so `D.half` is a delete whose log is gone and whose record isn't: "Cut points", 41.

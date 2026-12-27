@@ -179,34 +179,73 @@ async fn t08_read_failed() {
     assert_ne!(ok.start, StartMemory::not_ready());
 }
 
-/// T-M3-76 (a) (UH5, MN6): an object replaced while the daemon runs is never read as memory.
+/// T-M3-76 (a) (UH5, MN6): an object replaced while the daemon runs is never read as memory; what was read and checked before is still shown.
 #[tokio::test(flavor = "multi_thread")]
 async fn t76_a_replaced_object() {
     let node = format!("projects/{PA}/nodes/0d4vh8tr.md");
     let folder = format!("projects/{PA}/nodes");
-    for (what, at) in [
-        ("blob", Some(node)),
-        ("tree", Some(folder)),
-        ("commit", None),
+    for (what, at, is_kept) in [
+        ("blob", Some(&node), false),
+        ("tree", Some(&folder), true),
+        ("commit", None, false),
     ] {
-        let w = W::holding(what, &mem(), &Opts::default()).await;
-        let mut c = w.client().await;
-        let chat = w.chat(&mut c, "pa").await;
-        let live = w.head();
-        let lab = w.lab();
-        let good = at.map_or(live.0, |at| lab.id_at(live, &at));
-        lab.put_in_place_of(good, lab.object("blob", b"NODE-TEXT-FAULT"));
-        // A cold reader, so that nothing kept from the start answers.
-        w.repo().gc().ok();
-        let req = w.task(&mut c, &chat).await;
-        let sm = w.sm(&chat);
-        assert_eq!(sm, unavailable("corruptObject"), "{what}");
-        assert_eq!(sys(&req), prompt(), "{what}");
-        for (path, bytes) in crate::support::all_files(&w.d().chat_dir(&chat)) {
-            let text = String::from_utf8_lossy(&bytes);
-            assert!(!text.contains("NODE-TEXT-FAULT"), "{}", path.display());
+        for has_looked in [true, false] {
+            let row = format!("{what}, dreams have looked: {has_looked}");
+            let looks = Steps::default();
+            looks.hold("look");
+            let own = looks.clone();
+            let opts = Opts {
+                dreams: svapna_dream::Seams {
+                    before_file: Some(std::sync::Arc::new(move |_, _| {
+                        own.pass("look");
+                        None
+                    })),
+                    ..svapna_dream::Seams::default()
+                },
+                ..Opts::default()
+            };
+            let lab = trusted(what, &mem());
+            // Without a folder of dreams there is no file to look at.
+            let folder_of_dreams = lab.home.join("dreams").join("candidates");
+            std::fs::create_dir_all(folder_of_dreams).expect("the folder");
+            let w = W::on(lab, &opts).await;
+            let mut c = w.client().await;
+            let chat = w.chat(&mut c, "pa").await;
+            until("the first look", || !looks.log().is_empty()).await;
+            if has_looked {
+                looks.release();
+                // It waits for the start's look, which reads memory's whole tree.
+                let nothing = serde_json::json!({ "itemId": "w0000099" });
+                let r = c.call("pending.drop", nothing).await;
+                assert!(r.get("result").is_some(), "{row}: {r}");
+            }
+            let live = w.head();
+            let lab = w.lab();
+            let good = at.map_or(live.0, |at| lab.id_at(live, at));
+            lab.put_in_place_of(good, lab.object("blob", b"NODE-TEXT-FAULT"));
+            // The reader's processes end, so only what it keeps itself can answer.
+            w.repo().gc().ok();
+            looks.release();
+            let req = w.task(&mut c, &chat).await;
+            let sm = w.sm(&chat);
+            if has_looked && is_kept {
+                let shown = serde_json::json!({
+                    "project": ["0d4vh8tr", "9c3t6fyz"], "user": ["7k2m9qxa", "p8d2r7wc"],
+                });
+                assert_eq!(sm["state"], "ok", "{row}: {sm}");
+                assert_eq!(sm["shown"], shown, "{row}");
+                assert_eq!(slot(&req), Some(mem_in_pa()), "{row}");
+            } else {
+                assert_eq!(sm, unavailable("corruptObject"), "{row}");
+                assert_eq!(sys(&req), prompt(), "{row}");
+            }
+            assert!(!req.body.to_string().contains("NODE-TEXT-FAULT"), "{row}");
+            for (path, bytes) in crate::support::all_files(&w.d().chat_dir(&chat)) {
+                let text = String::from_utf8_lossy(&bytes);
+                assert!(!text.contains("NODE-TEXT-FAULT"), "{}", path.display());
+            }
+            w.stop().await;
         }
-        w.stop().await;
     }
 }
 

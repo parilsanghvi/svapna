@@ -169,7 +169,8 @@ pub(super) fn node(call: &Call, params: &MemoryNodeParams) -> Result<MemoryNodeR
     let unknown = || Refusal::from(MemoryRefusal::UnknownMemory);
     let (commit, tree) = trusted.filter(|_| !id.is_root()).ok_or_else(unknown)?;
     let path = MemoryPath::node(scope.clone(), id.clone());
-    if !tree.files.contains_key(&path) {
+    let is_there = tree.files.contains_key(&path) || is_benched(call, &tree.files, &scope, &id)?;
+    if !is_there {
         let deleted = MemoryPath::tombstone(scope, id)
             .is_some_and(|tombstone| tree.files.contains_key(&tombstone));
         return Err(if deleted {
@@ -181,21 +182,41 @@ pub(super) fn node(call: &Call, params: &MemoryNodeParams) -> Result<MemoryNodeR
     let (linked_from, linked_from_more) = linked_from(call, commit, &tree.files, &id)?;
     Ok(MemoryNodeResult {
         commit: commit.to_string(),
-        node: read_node(call, commit, &scope, id)?,
+        node: read_node(call, commit, &scope, &id)?,
         linked_from,
         linked_from_more,
     })
+}
+
+/// Whether the memory is on the bench and the user may open it from there; refuses one that a dream still checks (V2.5 D10a SM6).
+pub(super) fn is_benched(
+    call: &Call,
+    files: &BTreeMap<MemoryPath, FileEntry>,
+    scope: &Scope,
+    id: &NodeId,
+) -> Result<bool, Refusal> {
+    let has = |path: &MemoryPath| files.contains_key(path);
+    let bench = MemoryPath::bench(scope.clone(), id.clone());
+    if has(&MemoryPath::node(scope.clone(), id.clone())) || !bench.is_some_and(|path| has(&path)) {
+        return Ok(false);
+    }
+    let dreams = call.shared.pending.dreams();
+    let dreams = dreams.ok_or(MemoryRefusal::NotReady)?;
+    if dreams.is_checking(id)? {
+        return Err(MemoryRefusal::NotAllowed.into());
+    }
+    Ok(true)
 }
 
 fn read_node(
     call: &Call,
     commit: CommitId,
     scope: &Scope,
-    id: NodeId,
+    id: &NodeId,
 ) -> Result<svapna_protocol::MemoryNode, Refusal> {
     let read = call
         .reader()?
-        .read_node(commit, scope.clone(), id, call.deadline);
+        .read_memory(commit, (scope, id), call.deadline);
     read.map(|node| node_out(scope, node))
         .map_err(|error| call.refused(error))
 }
@@ -255,9 +276,12 @@ fn past(
     let unknown = || Refusal::from(MemoryRefusal::UnknownMemory);
     let (commit, _) = trusted.filter(|_| !id.is_root()).ok_or_else(unknown)?;
     let path = MemoryPath::node(scope, id);
-    let history = call
-        .reader()?
-        .history(commit, &path, MAX_HISTORY, call.deadline);
+    let history = call.reader()?.memory_history(
+        commit,
+        (path.scope(), path.id()),
+        MAX_HISTORY,
+        call.deadline,
+    );
     let history = history.map_err(|error| call.refused(error))?;
     if history.cut {
         call.connected()?;
@@ -276,7 +300,7 @@ pub(super) fn history(
     let (commit, path, History { entries, cut }) = past(call, &params.scope, &params.id)?;
     let goes_on = || {
         let more = call.reader().and_then(|reader| {
-            let more = reader.history_goes_on(commit, &path, call.deadline);
+            let more = reader.history_goes_on(commit, (path.scope(), path.id()), call.deadline);
             more.map_err(|error| call.refused(error))
         });
         more.or_else(|refusal| match refusal {
@@ -307,12 +331,12 @@ fn version_out(entry: &HistoryEntry, id: &NodeId, is_first: bool) -> MemoryVersi
         commit: entry.commit.to_string(),
         at: entry.time.map(|at| Timestamp::at(at).as_str().to_owned()),
         actor: trailers.map(|trailers| actor_out(trailers.actor)),
-        action: trailers.and_then(|trailers| action_out(trailers.action)),
+        action: trailers.map(|trailers| action_out(trailers.action)),
         own: trailers.map(|trailers| match trailers.action {
             Action::Create => is_first,
             Action::Restore => trailers.restored.contains(id),
             Action::Delete => entry.state == EntryState::Removed,
-            Action::Edit | Action::Pin | Action::Relink | Action::Dream => true,
+            Action::Edit | Action::Pin | Action::Relink | Action::Dream | Action::Undo => true,
             Action::Init | Action::Acknowledge => false,
         }),
         outside: entry.outside,
@@ -341,7 +365,7 @@ pub(super) fn version(
     }
     Ok(MemoryVersionResult {
         commit: commit.to_string(),
-        node: read_node(call, wanted, path.scope(), path.id().clone())?,
+        node: read_node(call, wanted, path.scope(), path.id())?,
     })
 }
 

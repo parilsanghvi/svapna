@@ -3,11 +3,11 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
+use svapna_dream::Change;
 use svapna_dream::grouping::{GROUPING, GROUPING_SCHEMA};
 use svapna_dream::reading::Kind;
-use svapna_dream::{Change, ItemStore};
 
-use crate::lab::{node_id, pb};
+use crate::lab::pb;
 use crate::nodes::PB;
 use crate::rec::prj;
 use crate::rig::*;
@@ -71,17 +71,16 @@ pub fn quoted_in(spec: &str, name: &str) -> String {
     lines.join("\n")
 }
 
-fn of_pb(id: &str, change: Change) -> Change {
+fn of_pb(change: Change) -> Change {
     match change {
-        Change::Put { mut item, .. } => {
-            item.insert("project".to_owned(), PB.into());
-            Change::Put {
-                store: ItemStore::Candidates,
-                scope: pb(),
-                id: node_id(id),
-                item,
-            }
-        }
+        Change::Put {
+            store, id, item, ..
+        } => Change::Put {
+            store,
+            scope: pb(),
+            id,
+            item,
+        },
         other => other,
     }
 }
@@ -94,7 +93,7 @@ async fn t01_each_request_byte_for_byte() {
         when: "When adding a test.",
         ..BUILD
     };
-    let turned = turned_down(cand("c0000005", &TABS, "TK9 d1 typed"), &at(2, "12:00"));
+    let turned = turned_down(&cand("c0000005", &TABS, "TK9 d1 typed"), 2);
     let item = rig.waits("w0000001", "Use tabs, not spaces.", "TK7 d5 @10:00", None);
     rig.put([
         put(&cand("c0000001", &SHORT, "TK1 d1 typed")),
@@ -106,7 +105,7 @@ async fn t01_each_request_byte_for_byte() {
         )),
         put(&cand("c0000003", &missed, "TK3 d1 fact")),
         ungrouped("c0000004", &seen(&LOGS, "TK4 d4 typed")),
-        of_pb("c0000005", put(&turned)),
+        of_pb(turned),
         item,
     ]);
     let ask = own(

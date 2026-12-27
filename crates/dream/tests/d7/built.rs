@@ -132,6 +132,7 @@ impl Mill {
             events: Vec::new(),
             tied: Vec::new(),
             list: Vec::new(),
+            taken: BTreeMap::new(),
             facts: Some(facts),
         };
         let state = State {

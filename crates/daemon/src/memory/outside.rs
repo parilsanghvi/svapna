@@ -206,7 +206,7 @@ pub(super) fn change(
 }
 
 /// What no title may hold; `None` when it can't be listed, and then no title is sent (SL).
-pub(super) fn secret_values(call: &Call) -> Option<RedactionValues> {
+pub fn secret_values(call: &Call) -> Option<RedactionValues> {
     let held = crate::workspaces::held_keys(&call.shared)()?;
     Some(RedactionValues::new(redaction_values(&held)))
 }

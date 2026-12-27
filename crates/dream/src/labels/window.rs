@@ -53,7 +53,7 @@ pub(crate) fn day_of(clock: &dyn Clock, at: SystemTime) -> Option<Date> {
 }
 
 /// The first moment after `day`, in the zone the PC has now; none past the year 9999 (W2).
-pub(super) fn end_of(clock: &dyn Clock, day: &Date) -> Option<SystemTime> {
+pub(crate) fn end_of(clock: &dyn Clock, day: &Date) -> Option<SystemTime> {
     let next = midnight(day)?.checked_add(DAY)?;
     // A clock change may fall on this very midnight, so both offsets around it are tried.
     [next.checked_sub(DAY)?, next.checked_add(DAY)?]

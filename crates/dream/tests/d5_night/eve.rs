@@ -10,9 +10,10 @@ use svapna_dream::grouping::{
     Candidate, Learned, Library, Night, Place, Proof, Rejection, Standing,
 };
 use svapna_dream::reading::{Kind, Observation};
+use svapna_dream::scores::Facts;
 use svapna_dream::{
-    BenchState, Built, Change, Days, EndReason, Evening, Event, Found, ItemStore, Left, Lent,
-    NightEnd, NodeState, Noted, Origin, Run, Settled, Settling, Shelf, State, Stop, WaitsFor,
+    BenchState, Built, Change, Days, DreamState, EndReason, Evening, Event, Found, ItemStore, Left,
+    Lent, NightEnd, NodeState, Noted, Origin, Run, Settled, Settling, Shelf, State, Stop, WaitsFor,
     approved_hash, ended_days, night_of,
 };
 use svapna_memory::{
@@ -20,13 +21,13 @@ use svapna_memory::{
     Kind as FileKind, NodeFile, NodeId, PathKind, RedactionValues, RefResult, RefResults, RefState,
     Scope, Timestamp, Tombstone, TreeView as _, Unchecked, WriteInputs,
 };
-use svapna_store::ProjectId;
+use svapna_store::{Clock as _, ProjectId};
 
 use crate::build::{Files, PC, code_ref, dream, evidence, n, opens, short};
 use crate::h::{From, Lab, NewCommit, Template, Texts, far, put_file};
-use crate::lab::{Home, node_id};
+use crate::lab::{Home, Seam, World, node_id};
 use crate::mind::{Mind, fix_of, what, written};
-use crate::nodes::{PA, PB};
+use crate::nodes::{PA, PB, t0};
 use crate::own::problem;
 use crate::rec::{prj, tk};
 use crate::rig::{A, MODEL, Rig, Sent};
@@ -171,7 +172,9 @@ pub struct Eve {
     /// Memories that the user changed, so that SAMETEXT leaves them out.
     pub changed: BTreeSet<String>,
     /// The sources of what the user took off the list.
-    forgotten: BTreeSet<String>,
+    pub forgotten: BTreeSet<String>,
+    /// What the scores are worked out from; with it, the ledger says what each night touched.
+    facts: Option<Facts>,
     refused: Arc<Mutex<Vec<Refused>>>,
 }
 
@@ -211,12 +214,21 @@ impl Eve {
             first: Vec::new(),
             changed: BTreeSet::new(),
             forgotten: BTreeSet::new(),
+            facts: None,
             refused: Arc::default(),
         };
         let every: Vec<usize> = (0..=400).collect();
         eve.rig.active_in.insert(prj(PC), every);
         eve.listen();
         eve
+    }
+
+    /// From now on the ledger says what each night touched, as a real dream's does.
+    pub fn tell_scores(&mut self) {
+        self.facts = Some(Facts {
+            model: "6a5ec930".to_owned(),
+            ..Facts::default()
+        });
     }
 
     /// Another home as this one is now.
@@ -236,6 +248,28 @@ impl Eve {
 
     pub fn restart(&mut self) {
         self.rig.restart();
+        self.listen();
+    }
+
+    /// Another start, after which memory's commits have the time it is now, not the one of the fixture.
+    pub fn restart_on_time(&mut self) {
+        self.restart();
+        let home = &self.rig.pc.nights.home;
+        let seam = Seam::new(&home.lab.home);
+        let open = home.lab.opening().seams(seam.memory()).open();
+        let now = home.fc.now().duration_since(t0());
+        open.clock.at(now.expect("after memory was made"));
+        let mem = Arc::new(open.repo);
+        let _ = mem.status();
+        let at = home.lab.home.clone();
+        let dreams = DreamState::open_with(at, home.fc.clone(), Arc::clone(&mem), seam.dreams());
+        self.rig.pc.nights.w = World {
+            dreams: Arc::new(dreams),
+            mem,
+            reader: open.reader,
+            hook: open.hook,
+            seam,
+        };
         self.listen();
     }
 
@@ -661,7 +695,7 @@ impl Eve {
                 values: &self.rig.values,
             },
             code: &|_, path| Some(code_ref(path)),
-            facts: None,
+            facts: self.facts.as_ref(),
         };
         settling.settle(self.first.clone())
     }

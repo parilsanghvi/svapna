@@ -897,6 +897,10 @@ pub enum MemoryAction {
     Relink,
     /// Accepted a change made outside svapna.
     Acknowledge,
+    /// What one dream changed.
+    Dream,
+    /// Undid what one dream changed.
+    Undo,
 }
 
 /// What a commit has of a memory (M4 RD5).

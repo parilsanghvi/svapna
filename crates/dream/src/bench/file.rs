@@ -188,7 +188,7 @@ fn body(text: &str) -> String {
 }
 
 /// The kind of memory such a claim becomes.
-const fn file_kind(kind: Kind) -> FileKind {
+pub(crate) const fn file_kind(kind: Kind) -> FileKind {
     match kind {
         Kind::Preference => FileKind::UserPreference,
         Kind::Behavior => FileKind::Behavior,

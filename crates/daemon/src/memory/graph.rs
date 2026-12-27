@@ -38,6 +38,18 @@ impl<'a> Graph<'a> {
         Self { tree, kept }
     }
 
+    /// The tree itself.
+    pub(super) const fn tree(&self) -> &'a dyn TreeView {
+        self.tree
+    }
+
+    /// The memory's file on the bench, when it has none among the live ones (V2.5 D10a SM6).
+    pub(super) fn benched(&self, scope: &Scope, id: &NodeId) -> Option<MemoryPath> {
+        let is_live = self.has(&MemoryPath::node(scope.clone(), id.clone()));
+        let path = MemoryPath::bench(scope.clone(), id.clone());
+        path.filter(|path| !is_live && self.has(path))
+    }
+
     pub(super) fn has(&self, path: &MemoryPath) -> bool {
         self.tree.files().contains_key(path)
     }

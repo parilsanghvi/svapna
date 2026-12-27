@@ -316,18 +316,17 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// E2: the tasks whose records are gone, once every chat's records could be read.
+    /// E2: the tasks whose records are gone, once every chat's records of their project could be read.
     fn forget(&mut self) {
-        if self.facts.chats.iter().any(|chat| chat.tasks.is_none()) {
-            return;
-        }
-        let gone: Vec<String> = self
-            .standing
-            .waiting
-            .keys()
-            .filter(|task| self.facts.find(task).is_none())
-            .cloned()
-            .collect();
+        let unread = self.facts.chats.iter().filter(|chat| chat.tasks.is_none());
+        let unread: Vec<_> = unread.map(|chat| chat.project.as_ref()).collect();
+        // Nobody knows whose the records of a chat without a project are.
+        let may_be_unread = |project| unread.iter().any(|of| of.is_none_or(|of| of == project));
+        let waiting = self.standing.waiting.iter();
+        let gone = waiting.filter(|(task, seen)| {
+            self.facts.find(task).is_none() && !may_be_unread(&seen.project)
+        });
+        let gone: Vec<String> = gone.map(|(task, _)| task.clone()).collect();
         for task in gone {
             self.standing.waiting.remove(&task);
             self.events.push(Event::Gone { task });

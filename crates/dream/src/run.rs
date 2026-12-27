@@ -1,7 +1,7 @@
 //! The open run: beginning it, its paid answers, and dropping it (D1 R).
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
@@ -16,6 +16,8 @@ use crate::error::DreamError;
 use crate::files::{Dir, Folders};
 use crate::folder::{EndReason, Ended, META, Meta, RunFolder, Stage, Trigger, write_meta};
 use crate::night::SPEND;
+use crate::note::Cost;
+use crate::recover::SHORT_WALK;
 use crate::text::Text;
 
 /// How often a new id is drawn before giving up.
@@ -45,9 +47,20 @@ impl Trace {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Answer {
     pub(crate) key: String,
-    chats: Vec<String>,
+    pub(crate) chats: Vec<String>,
     #[serde(flatten)]
     pub(crate) fields: Map<String, Value>,
+}
+
+impl Answer {
+    /// A line that says no more than its key.
+    pub(crate) fn bare(key: String) -> Self {
+        Self {
+            key,
+            chats: Vec::new(),
+            fields: Map::new(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -78,6 +91,7 @@ impl DreamState {
         let (id, started_at, resumed) = self.shared.call("begin", |desk| {
             desk.settled()?;
             desk.memory_ok()?;
+            desk.catch_up(SHORT_WALK)?;
             let held = desk.held()?;
             let open = held.runs.iter().rev();
             let open = open
@@ -147,6 +161,7 @@ impl Desk<'_> {
                 temps: false,
             };
             self.held()?.runs.insert(id.clone(), folder);
+            self.publish();
             return Ok(id);
         }
         Err(DreamError::io(&Dir::Runs.path(&self.shared.disk.home)))
@@ -225,7 +240,7 @@ impl Run {
 
     /// Stores one whole answer, on disk when this returns; `chats` are the chats it rests on (R4).
     /// # Errors
-    /// `InvalidChange`, `TooLarge`, `Ended`, `Unapplied`, `Unavailable` or `Io`.
+    /// `InvalidChange`, `TooLarge`, `ChatGone`, `Ended`, `Unapplied`, `Unavailable` or `Io`.
     pub fn append(
         &self,
         trace: Trace,
@@ -253,6 +268,9 @@ impl Run {
             fields,
         };
         self.with_answers("append", trace, |desk, answers| {
+            if desk.shared.is_marked(chats) {
+                return Err(DreamError::ChatGone);
+            }
             let line = AnswerLine {
                 v: 1,
                 answer: &answer,
@@ -290,6 +308,36 @@ impl Run {
                 number.trim_end_matches(":done").parse::<u64>().ok()
             });
             Ok(used.max().map_or(1, |last| last.saturating_add(1)))
+        })
+    }
+
+    /// What the run's calls cost so far, by model (D10a NO2).
+    /// # Errors
+    /// `Ended`, `Unapplied`, `Unavailable` or `Io`.
+    pub fn cost(&self) -> Result<Vec<Cost>, DreamError> {
+        self.with_answers("stored", Trace::Debates, |_, answers| {
+            let mut models: BTreeMap<&str, Cost> = BTreeMap::new();
+            for (key, line) in answers.iter() {
+                let is_done = key.starts_with(SPEND) && key.ends_with(":done");
+                let Some(model) = line.get("model").and_then(Value::as_str) else {
+                    continue;
+                };
+                if !is_done {
+                    continue;
+                }
+                let tokens = |name: &str| line.get(name).and_then(Value::as_u64).unwrap_or(0);
+                let is_standard = line.get("tier").and_then(Value::as_str) == Some("standard");
+                let cost = models.entry(model).or_insert_with(|| Cost {
+                    model: model.to_owned(),
+                    input: 0,
+                    output: 0,
+                    standard: 0,
+                });
+                cost.input = cost.input.saturating_add(tokens("input"));
+                cost.output = cost.output.saturating_add(tokens("output"));
+                cost.standard += u64::from(is_standard);
+            }
+            Ok(models.into_values().collect())
         })
     }
 

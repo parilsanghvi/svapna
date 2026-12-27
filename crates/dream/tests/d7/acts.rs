@@ -62,6 +62,8 @@ fn a_commit(action: Action, restored: &[&str]) -> LineCommit {
             actor: Actor::User,
             action,
             dream_run: None,
+            undo_run: None,
+            chat_deleted: None,
             scopes: Vec::new(),
             // The trailers name other memories than those that moved.
             nodes: vec![id(IDX)],

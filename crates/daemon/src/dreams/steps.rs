@@ -11,15 +11,16 @@ use svapna_agent::shell::{Hides, redaction_values};
 use svapna_dream::bench::Making;
 use svapna_dream::debate::LOGIC;
 use svapna_dream::grouping::{self, Corrections, Grouping, Library, SaidAt, Seen};
+use svapna_dream::note::{Before, Cost, NotDoneWhy, Telling};
 use svapna_dream::reading::{Night, Read};
 use svapna_dream::{
     Built, Caller, Change, Days, DreamError, Evening, Facts, Found, Heard, Lent, Looked, NightEnd,
-    Run, Settling, Shelf, State, StepResult, Steps, Stop, active_days, ended_days, look, night_of,
-    scores,
+    Noted, Over, Run, Settling, Shelf, State, StepResult, Steps, Stop, active_days, ended_days,
+    look, night_of, scores,
 };
 use svapna_memory::{
-    Checkout, CodeRef, CommitId, Date, RedactionValues, RefResult, RefResults, RefState, Timestamp,
-    Unchecked,
+    Checkout, CodeRef, CommitId, Date, NodeId, RedactionValues, RefResult, RefResults, RefState,
+    Timestamp, Unchecked,
 };
 use svapna_provider::clock::BoxFuture;
 use svapna_store::git::run::Cancel;
@@ -38,6 +39,8 @@ const LOOK_UP: Duration = Duration::from_secs(30);
 pub(super) struct Dreaming {
     shared: Arc<Shared>,
     tonight: Option<Tonight>,
+    /// Why its model steps ended early, for the note.
+    over: BTreeSet<NotDoneWhy>,
 }
 
 /// What the run's steps go by, as it was when it began.
@@ -88,7 +91,19 @@ impl Dreaming {
         Self {
             shared,
             tonight: None,
+            over: BTreeSet::new(),
         }
+    }
+
+    /// Notes why the model steps are over, if they are; that the user stopped them isn't news to them (D10a SM1).
+    fn ended_by(&mut self, over: Option<Over>) {
+        self.over.extend(match over {
+            Some(Over::Budget) => Some(NotDoneWhy::Budget),
+            Some(Over::Quota) => Some(NotDoneWhy::QuotaExhausted),
+            Some(Over::Auth) => Some(NotDoneWhy::AuthFailed),
+            Some(Over::Model) => Some(NotDoneWhy::ModelNotFound),
+            Some(Over::Stopped) | None => None,
+        });
     }
 
     fn stopping(&self) -> Arc<dyn Cancel + Send + Sync> {
@@ -188,6 +203,7 @@ impl Dreaming {
         let Some((read, heard)) = &tonight.read else {
             return Ok(Some(Stop::Retry));
         };
+        let model = shared.dreams.board.dream_model();
         let night = scores::Labelling {
             state: &tonight.state.ledger,
             chats: &tonight.facts,
@@ -196,7 +212,7 @@ impl Dreaming {
             read,
             events: &tonight.events,
             today: &day,
-            model: &shared.dreams.board.models.dream,
+            model: &model,
         };
         (tonight.labels, tonight.scored) = dreams.label_night(&shared.store, night)?;
         Ok(None)
@@ -314,10 +330,11 @@ impl Dreaming {
         let Some(((tonight, grouped, found), day)) = grouped.zip(day) else {
             return Ok(NightEnd::Later);
         };
-        let places = Places::new(shared, self.stopping());
+        let mut places = Places::new(shared, self.stopping());
         let values = values(shared)?;
         let around = tonight.around(shared, began);
         let name = |project: &ProjectId| name_of(shared, project);
+        let model = shared.dreams.board.dream_model();
         let settling = Settling {
             evening: &around.evening(
                 tonight,
@@ -329,7 +346,7 @@ impl Dreaming {
             making: Making {
                 at: &Timestamp::at(began),
                 day: &day,
-                model: &shared.dreams.board.models.dream,
+                model: &model,
                 dream_logic: LOGIC,
                 values: &values,
             },
@@ -339,8 +356,36 @@ impl Dreaming {
         let first = tonight.events.iter().chain(&tonight.labels);
         let settled = settling.settle(first.cloned().collect());
         tracing::info!(memories = settled.noted.len(), "a dream decided its night");
+        places.noting = Some(self.noting(run, settled.noted)?);
         run.commit_night(settled.decisions, &places)
     }
+
+    /// What the note goes by, read now since nothing of dream state may be asked while the night is written.
+    fn noting(&self, run: &Run, noted: BTreeMap<NodeId, Noted>) -> Result<Noting, DreamError> {
+        let shared = &self.shared;
+        let board = &shared.dreams.board;
+        let dreams = shared.pending.dreams();
+        let before = dreams.map(|dreams| dreams.notes_before(board.wall()));
+        let mut not_done = self.over.clone();
+        not_done.extend(&board.known().held_back);
+        if board.standing.skeptic_replaced(run.id()) {
+            not_done.insert(NotDoneWhy::SkepticFallback);
+        }
+        Ok(Noting {
+            noted,
+            before: before.transpose()?.unwrap_or_default(),
+            not_done,
+            cost: run.cost()?,
+        })
+    }
+}
+
+/// What the note goes by besides what the night becomes (D10a NO2).
+struct Noting {
+    noted: BTreeMap<NodeId, Noted>,
+    before: Vec<Before>,
+    not_done: BTreeSet<NotDoneWhy>,
+    cost: Vec<Cost>,
 }
 
 impl Tonight {
@@ -402,6 +447,7 @@ struct Places<'a> {
     shared: &'a Shared,
     given_up: Arc<dyn Cancel + Send + Sync>,
     known: Mutex<BTreeMap<ProjectId, Option<Checkout>>>,
+    noting: Option<Noting>,
 }
 
 impl<'a> Places<'a> {
@@ -410,6 +456,7 @@ impl<'a> Places<'a> {
             shared,
             given_up,
             known: Mutex::default(),
+            noting: None,
         }
     }
 
@@ -465,9 +512,15 @@ impl Lent for Places<'_> {
         states.unwrap_or_default()
     }
 
-    // The morning note comes with D10b.
-    fn note(&self, _: &Built) -> Option<Map<String, Value>> {
-        None
+    fn note(&self, built: &Built) -> Option<Map<String, Value>> {
+        let noting = self.noting.as_ref()?;
+        let telling = Telling {
+            noted: &noting.noted,
+            before: &noting.before,
+            not_done: &noting.not_done,
+            cost: &noting.cost,
+        };
+        telling.note(built)
     }
 }
 
@@ -477,7 +530,11 @@ impl Steps for Dreaming {
     }
 
     fn read<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(self.read_chats(caller))
+        Box::pin(async move {
+            let ended = self.read_chats(caller).await;
+            self.ended_by(caller.over());
+            ended
+        })
     }
 
     fn labels<'a>(&'a mut self, run: &'a Run) -> BoxFuture<'a, StepResult> {
@@ -485,11 +542,19 @@ impl Steps for Dreaming {
     }
 
     fn group<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(self.group_read(caller))
+        Box::pin(async move {
+            let ended = self.group_read(caller).await;
+            self.ended_by(caller.over());
+            ended
+        })
     }
 
     fn debate<'a>(&'a mut self, caller: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {
-        Box::pin(self.debate_grouped(caller))
+        Box::pin(async move {
+            let ended = self.debate_grouped(caller).await;
+            self.ended_by(caller.over());
+            ended
+        })
     }
 
     fn promotions<'a>(&'a mut self, _: &'a mut Caller<'_>) -> BoxFuture<'a, StepResult> {

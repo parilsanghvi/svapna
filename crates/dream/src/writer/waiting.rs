@@ -1,24 +1,24 @@
 //! The decisions that wait for another night, as they are kept in their items (V2.5 D3 WR12).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use svapna_memory::{
     Date, DeleteReason, Evidence, Hash, MemoryError, NodeFile, NodeId, PathKind, Scope, Source,
 };
-use svapna_store::ProjectId;
+use svapna_store::{ChatId, ProjectId};
 
 use super::draft::path_of;
 use super::op::{Decision, Keep, Op, OpKind, Seen, Ties};
 use super::told::WaitsFor;
-use crate::change::{Change, Item, ItemStore};
+use crate::change::{Change, Event, Item, ItemStore};
 use crate::state::State;
 use crate::text;
 
 /// The item's field that holds them.
 pub(crate) const WAITING: &str = "waiting";
-const CHATS: &str = "chats";
+pub(crate) const CHATS: &str = "chats";
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -194,6 +194,16 @@ impl Stored {
 /// The decisions of earlier nights that wait, and how many can't be read.
 #[must_use]
 pub fn kept(state: &State) -> (Vec<Decision>, usize) {
+    let (all, bad) = read(state);
+    (all.into_iter().map(|(decision, _)| decision).collect(), bad)
+}
+
+/// The decisions that wait, each with the word for why.
+pub(super) fn reasons(state: &State) -> Vec<(Decision, String)> {
+    read(state).0
+}
+
+fn read(state: &State) -> (Vec<(Decision, String)>, usize) {
     let mut all = Vec::new();
     let mut bad = 0;
     for store in [ItemStore::Candidates, ItemStore::Pending] {
@@ -216,7 +226,11 @@ pub fn kept(state: &State) -> (Vec<Decision>, usize) {
                 };
                 for stored in waiting {
                     let stored = serde_json::from_value::<Stored>(stored).ok();
-                    match stored.and_then(|stored| stored.read(keep.clone())) {
+                    let decision = stored.and_then(|stored| {
+                        let why = stored.why.clone();
+                        Some((stored.read(keep.clone())?, why))
+                    });
+                    match decision {
                         Some(decision) => all.push(decision),
                         None => bad += 1,
                     }
@@ -225,6 +239,75 @@ pub fn kept(state: &State) -> (Vec<Decision>, usize) {
         }
     }
     (all, bad)
+}
+
+impl Stored {
+    /// The memory that a decision would put on the bench.
+    fn node(&self) -> Option<NodeFile> {
+        let path = path_of(&self.scope, PathKind::Bench, &self.id);
+        NodeFile::parse(&path, self.file.as_ref()?.as_bytes()).ok()
+    }
+}
+
+fn stored(item: &Item) -> impl Iterator<Item = &Value> {
+    let all = item.get(WAITING).and_then(Value::as_array);
+    all.into_iter().flatten()
+}
+
+/// The hashes of the evidence in an item's decisions.
+pub(crate) fn hashes(item: &Item) -> HashSet<Hash> {
+    let mut hashes = HashSet::new();
+    for one in stored(item) {
+        let Ok(one) = Stored::deserialize(one) else {
+            continue;
+        };
+        hashes.extend(one.items.iter().filter_map(|item| Hash::parse(&item.hash)));
+        let node = one.node().into_iter();
+        hashes.extend(node.flat_map(|node| node.evidence).map(|item| item.hash));
+    }
+    hashes
+}
+
+/// An item's decisions without a deleted chat, and what the dropped ones give back; none when it is in none of them (V2.5 D10a CD3).
+pub(crate) fn thin(
+    item: &Item,
+    (chat, is_named): (&ChatId, bool),
+    is_theirs: &dyn Fn(&Hash) -> bool,
+    clean: &dyn Fn(Change) -> Option<Change>,
+) -> Option<(Vec<Value>, Vec<Change>)> {
+    let is_others = |change: &Change| !matches!(change, Change::Event { event: Event::Source { chat: said, .. }, .. } if said == chat);
+    let (mut left, mut given_back, mut is_changed) = (Vec::new(), Vec::new(), false);
+    for raw in stored(item) {
+        let Ok(mut one) = Stored::deserialize(raw) else {
+            // Nobody can tell what is in it.
+            is_changed |= is_named;
+            left.extend((!is_named).then(|| raw.clone()));
+            continue;
+        };
+        let before = serde_json::to_value(&one).unwrap_or_default();
+        let had_any = !one.items.is_empty();
+        let is_other =
+            |item: &StoredEvidence| !Hash::parse(&item.hash).is_some_and(|hash| is_theirs(&hash));
+        one.items.retain(is_other);
+        let own = one.own.into_iter().filter(is_others);
+        one.own = own.filter_map(clean).collect();
+        one.back = one.back.into_iter().filter_map(clean).collect();
+        let node = one.node();
+        let rests = node.is_some_and(|node| node.evidence.iter().any(|item| is_theirs(&item.hash)));
+        if rests || (had_any && one.items.is_empty()) {
+            is_changed = true;
+            given_back.append(&mut one.back);
+            continue;
+        }
+        let after = serde_json::to_value(&one).unwrap_or_default();
+        if after == before {
+            left.push(raw.clone());
+        } else {
+            is_changed = true;
+            left.push(after);
+        }
+    }
+    is_changed.then_some((left, given_back))
 }
 
 /// Adds the evidence of a second decision about the same memory to the first; `false` for anything else.
@@ -332,7 +415,8 @@ pub(super) fn settle(
     Ok(changes)
 }
 
-fn bare(id: &NodeId) -> Item {
+/// An item that only keeps a place for what waits.
+pub(crate) fn bare(id: &NodeId) -> Item {
     let mut item = Map::new();
     item.insert("id".to_owned(), Value::String(id.to_string()));
     item.insert(CHATS.to_owned(), Value::Array(Vec::new()));

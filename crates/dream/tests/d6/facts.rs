@@ -73,6 +73,8 @@ pub fn facts(now: &str) -> Facts {
         purge: false,
         window: false,
         note_waits: false,
+        stopped: false,
+        finish: false,
     }
 }
 

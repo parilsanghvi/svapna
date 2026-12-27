@@ -66,7 +66,9 @@ impl Evening<'_> {
     /// Where one stands tonight (BE2 to BE4).
     pub(crate) fn stands(&self, night: &Night, one: &Benched<'_>) -> Stands {
         let bench = one.record.as_ref().and_then(|record| record.bench.as_ref());
-        let Some(bench) = bench.filter(|bench| !bench.held) else {
+        let known = self.state.ledger.nodes.get(&one.node.id);
+        let is_accepted = known.is_some_and(|known| known.accepted);
+        let Some(bench) = bench.filter(|bench| !bench.held || is_accepted) else {
             return Stands::Held;
         };
         let project = match one.scope {

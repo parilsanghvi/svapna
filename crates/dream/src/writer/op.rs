@@ -10,6 +10,7 @@ use svapna_memory::{
 use svapna_store::ProjectId;
 
 use crate::change::{Change, Item, ItemStore};
+use crate::grouping::Place;
 use crate::scores::Facts;
 
 /// One operation; nothing else exists (OPS).
@@ -182,6 +183,15 @@ pub struct Ties {
     pub under_index: bool,
 }
 
+/// A candidate that went into another one, which counts only while the user hasn't rejected it (D10a RJ3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Taken {
+    /// The one that has its sources now.
+    pub into: NodeId,
+    /// Where they are.
+    pub places: Vec<Place>,
+}
+
 /// Everything one night wants (WR2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Decisions {
@@ -199,6 +209,8 @@ pub struct Decisions {
     pub events: Vec<Change>,
     /// Those that count only while the user still wants these instructions (D5 CF2).
     pub tied: Vec<(Change, BTreeMap<NodeId, ProjectId>)>,
+    /// The candidates that went into another one tonight.
+    pub taken: BTreeMap<NodeId, Taken>,
     /// The operations.
     pub list: Vec<Decision>,
     /// What the scores are worked out from; without it every score stays as it is, and nothing is written down about the run (D7 I).

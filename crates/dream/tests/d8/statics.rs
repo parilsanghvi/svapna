@@ -58,15 +58,23 @@ fn t24_the_numbers_stand_once() {
     }
 }
 
-/// Which files take the lines apart; `history.rs` and `night.rs` for a late cause (D7 PT3) and a fresh memory (D8 RE1).
+/// Which files take the lines apart; `history.rs` and `night.rs` for a late cause (D7 PT3) and a fresh memory (D8 RE1), D10a's views for the day a memory was last used, what a night made and the undo.
 #[test]
 fn t24_who_reads_the_lines() {
     let wanted = [
         (
             "TaskMemory",
-            vec!["helping/records.rs", "scores/history.rs"],
+            vec!["helping/records.rs", "scores/history.rs", "view/marks.rs"],
         ),
-        ("Dreamed", vec!["helping/records.rs", "scores/night.rs"]),
+        (
+            "Dreamed",
+            vec![
+                "helping/records.rs",
+                "scores/night.rs",
+                "view/run.rs",
+                "view/undo.rs",
+            ],
+        ),
         ("UserChanged", vec!["helping/records.rs"]),
     ];
     // They are made there, or left alone.

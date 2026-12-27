@@ -204,7 +204,7 @@ impl Debating<'_> {
         } else {
             let mut items = self.state.candidates.values();
             let item = items.find_map(|items| items.get(&before.id))?;
-            Candidate::read(&before.id, item)?.claim?
+            crate::grouping::Rejected::read(&before.id, item)?.claim
         };
         let day = parse_rfc3339(&before.at).and_then(|at| day_of(self.clock, at))?;
         Some(Rejected { text, day })
@@ -288,6 +288,41 @@ const fn words(came: &Came, again: bool) -> (&'static str, &'static str) {
         Came::Again if !again => ("retry", FAILED),
         Came::Again | Came::Failed => (FAILED, FAILED),
     }
+}
+
+/// What a line of a debate says for the user to read.
+pub(crate) enum Line {
+    /// How it ended: the verdict's word and the reason's.
+    Ended(String, String),
+    /// The text it was about, and why it should be kept.
+    For(Advocated),
+    /// Why it shouldn't.
+    Against(String),
+}
+
+/// What an answer in the trace of the debates says, and about which candidate; none for any other line.
+pub(crate) fn read_line(key: &str, fields: &Map<String, Value>) -> Option<(NodeId, Line)> {
+    let mut parts = key.split(':');
+    let what = parts.next()?;
+    let id = NodeId::parse(parts.next()?)?;
+    let line = match (what, parts.nth(1)) {
+        ("v", None) => {
+            let word = |name: &str| fields.get(name)?.as_str().map(str::to_owned);
+            Line::Ended(word("verdict")?, word("reason")?)
+        }
+        ("d", Some(speaker)) if speaker == Speaker::Advocate.as_str() => {
+            match Kept::read(fields)? {
+                Kept::Answer(answer) => Line::For(answer),
+                Kept::Secret => return None,
+            }
+        }
+        ("d", Some(speaker)) if speaker == Speaker::Skeptic.as_str() => match Kept::read(fields)? {
+            Kept::Answer(Doubted { argument }) => Line::Against(argument),
+            Kept::Secret => return None,
+        },
+        _ => return None,
+    };
+    Some((id, line))
 }
 
 /// The part of a key that names the candidate and its case; a second try at a text doesn't find the first one's answers.

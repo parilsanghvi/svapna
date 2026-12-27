@@ -1280,7 +1280,9 @@ async fn t98_t103_t106_refusals() {
         ("PA", TS, "deletedMemory"),
     ] {
         for method in ["edit", "pin", "delete", "relink"] {
-            if method == "relink" && (scope, id) == ("PA", "root") {
+            // The user may edit and delete a benched one (V2.5 D10a SM6).
+            let works = id == BENCHED && ["edit", "delete"].contains(&method);
+            if works || (method == "relink" && (scope, id) == ("PA", "root")) {
                 continue;
             }
             let params = move |_: &Files| {

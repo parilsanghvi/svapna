@@ -1,0 +1,289 @@
+//! What the user decides about dreams: the card's answer and the settings, in `config.toml` and at once in the daemon (V2.5 D10a CO).
+
+use std::time::SystemTime;
+
+use serde_json::{Map, Value};
+use svapna_dream::Models;
+use svapna_protocol::{
+    DreamConsentParams, DreamConsentResult, DreamModels, DreamRefusal, DreamSetSettingsResult,
+    DreamSettingsResult,
+};
+use svapna_store::{
+    ConfigValue, NIGHTLY_TOKENS_RANGE, SetConfigError, is_valid_model_name, rfc3339_utc,
+};
+
+use super::{Board, Dreams, Known, locked};
+use crate::memory::{Call, Refusal};
+
+/// What a usual night uses (D10b CS3).
+const USUAL_TOKENS: u64 = 80_000;
+
+/// The most providers a yes may name.
+const MAX_PROVIDERS: usize = 16;
+
+/// What the user can change about dreams (O5, D10a CO3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DreamChoice {
+    /// They may work, and send chats to these providers.
+    Yes(Vec<String>),
+    /// They may not.
+    No,
+    /// Whether svapna may keep the PC awake for them.
+    KeepAwake(bool),
+    /// The most tokens a night may use.
+    NightlyTokens(u64),
+    /// The model that reads and writes.
+    DreamModel(String),
+    /// The model that argues against.
+    SkepticModel(String),
+}
+
+impl DreamChoice {
+    /// The keys it sets when made at `now`.
+    fn values(&self, now: SystemTime) -> Vec<(&'static str, ConfigValue)> {
+        match self {
+            Self::Yes(providers) => vec![
+                ("dreams.agreed", ConfigValue::Strings(providers.clone())),
+                ("dreams.agreed_at", ConfigValue::String(rfc3339_utc(now))),
+                ("dreams.enabled", ConfigValue::Bool(true)),
+            ],
+            Self::No => vec![("dreams.enabled", ConfigValue::Bool(false))],
+            Self::KeepAwake(on) => vec![("dreams.keep_awake", ConfigValue::Bool(*on))],
+            Self::NightlyTokens(tokens) => {
+                let tokens = i64::try_from(*tokens).unwrap_or(i64::MAX);
+                vec![("dreams.nightly_tokens", ConfigValue::Integer(tokens))]
+            }
+            Self::DreamModel(name) => {
+                vec![("models.dream", ConfigValue::String(name.clone()))]
+            }
+            Self::SkepticModel(name) => {
+                vec![("models.dreamSkeptic", ConfigValue::String(name.clone()))]
+            }
+        }
+    }
+
+    /// Whether it holds even when it can't be stored: it only takes something away.
+    const fn is_less(&self) -> bool {
+        matches!(self, Self::No | Self::KeepAwake(false))
+    }
+
+    fn hold(&self, known: &mut Known, now: SystemTime) {
+        let settings = &mut known.settings;
+        match self {
+            Self::Yes(providers) => {
+                settings.enabled = Some(true);
+                settings.agreed.clone_from(providers);
+                settings.agreed_at = Some(now);
+            }
+            Self::No => {
+                settings.enabled = Some(false);
+                known.wish = false;
+            }
+            Self::KeepAwake(on) => settings.keep_awake = *on,
+            Self::NightlyTokens(tokens) => settings.nightly_tokens = *tokens,
+            Self::DreamModel(name) => known.models.dream.clone_from(name),
+            Self::SkepticModel(name) => known.models.skeptic.clone_from(name),
+        }
+    }
+}
+
+impl Dreams {
+    /// Makes the user's choices hold at once and stores them with one write: a no and the wish to sleep hold even when they can't be stored, anything else only once it is (O5, D10a CO1). Tells every window of a change. Blocking.
+    /// # Errors
+    /// Fails if `config.toml` can't be written.
+    pub fn choose(&self, choices: &[DreamChoice]) -> Result<bool, SetConfigError> {
+        let board = &self.board;
+        let set = |known: &Known| (known.settings.clone(), known.models.clone());
+        let before = set(&board.known());
+        let now = board.wall().now();
+        let less = || {
+            let mut less = choices.iter().filter(|choice| choice.is_less()).peekable();
+            if less.peek().is_some() {
+                board.write(|known, _| less.for_each(|choice| choice.hold(known, now)));
+            }
+        };
+        less();
+        let one = locked(&self.choosing);
+        less();
+        let values: Vec<_> = choices.iter().flat_map(|one| one.values(now)).collect();
+        let stored = board.store.set_config_values(&values);
+        if stored.is_ok() {
+            board.write(|known, _| choices.iter().for_each(|choice| choice.hold(known, now)));
+        }
+        board.at_login();
+        let is_changed = set(&board.known()) != before;
+        drop(one);
+        if is_changed {
+            board.tell_changed();
+        }
+        stored.map(|()| is_changed)
+    }
+
+    /// Whether the card is shown as soon as there is a key (CO1).
+    pub fn may_ask(&self) -> bool {
+        self.board.may_ask()
+    }
+
+    /// Tells every window that the question is there now.
+    pub fn asks(&self) {
+        self.board.tell_changed();
+    }
+}
+
+impl Board {
+    fn may_ask(&self) -> bool {
+        let known = self.known();
+        let is_open = match known.settings.enabled {
+            None => true,
+            Some(true) => !self.is_agreed(&known, None),
+            Some(false) => false,
+        };
+        self.switched_on && is_open
+    }
+
+    /// The providers of the models in use, each once.
+    fn providers(&self, models: &Models) -> Vec<String> {
+        let mut names = vec![(self.provider_of)(&models.dream)];
+        let skeptic = (self.provider_of)(&models.skeptic);
+        if !names.contains(&skeptic) {
+            names.push(skeptic);
+        }
+        names
+    }
+}
+
+/// `dream.settings` (CO3).
+pub(super) fn settings(call: &Call) -> DreamSettingsResult {
+    let shared = &call.shared;
+    let board = &shared.dreams.board;
+    let ask = board.may_ask() && has_key(call);
+    let known = board.known();
+    let settings = known.settings.clone();
+    let models = known.models.clone();
+    drop(known);
+    DreamSettingsResult {
+        enabled: settings.enabled,
+        ask,
+        nightly_tokens: settings.nightly_tokens,
+        usual_tokens: USUAL_TOKENS,
+        keep_awake: settings.keep_awake,
+        providers: board.providers(&models),
+        models: DreamModels {
+            dream: models.dream,
+            dream_skeptic: models.skeptic,
+        },
+        agreed: settings.agreed,
+    }
+}
+
+fn has_key(call: &Call) -> bool {
+    let provider = &call.shared.services.provider;
+    match provider.key_store().get(provider.key_entry()) {
+        Ok(key) => key.is_some(),
+        Err(error) => {
+            tracing::warn!(%error, "the provider key store could not be read");
+            false
+        }
+    }
+}
+
+/// `dream.consent` (CO1, CO2, CO4).
+pub(super) fn consent(
+    call: &Call,
+    params: DreamConsentParams,
+) -> Result<DreamConsentResult, Refusal> {
+    let providers = params.providers;
+    let is_named = !providers.is_empty() && providers.len() <= MAX_PROVIDERS;
+    if params.enabled && !(is_named && providers.iter().all(|name| is_valid_model_name(name))) {
+        return Err(Refusal::InvalidParams);
+    }
+    let answer = if params.enabled {
+        DreamChoice::Yes(providers)
+    } else {
+        DreamChoice::No
+    };
+    store(call, &[answer, DreamChoice::KeepAwake(params.keep_awake)])?;
+    Ok(DreamConsentResult {})
+}
+
+/// `dream.setSettings` (CO3 to CO5): every value is looked at before one is stored.
+pub(super) fn set_settings(
+    call: &Call,
+    params: &Map<String, Value>,
+) -> Result<DreamSetSettingsResult, Refusal> {
+    if params.get("enabled") == Some(&Value::Bool(true)) {
+        return Err(DreamRefusal::NeedsConsent.into());
+    }
+    let mut choices = Vec::new();
+    for (key, value) in params {
+        let bad = || {
+            Refusal::dream(DreamRefusal::BadSetting, |data| {
+                data.key = Some(key.clone());
+            })
+        };
+        match key.as_str() {
+            "enabled" if value.is_boolean() => choices.push(DreamChoice::No),
+            "keepAwake" => {
+                let on = value.as_bool().ok_or_else(bad)?;
+                choices.push(DreamChoice::KeepAwake(on));
+            }
+            "nightlyTokens" => {
+                let tokens = value.as_i64();
+                let tokens = tokens.filter(|tokens| NIGHTLY_TOKENS_RANGE.contains(tokens));
+                let tokens = tokens.and_then(|tokens| u64::try_from(tokens).ok());
+                choices.push(DreamChoice::NightlyTokens(tokens.ok_or_else(bad)?));
+            }
+            "models" => {
+                let models = value.as_object().ok_or_else(bad)?;
+                for (role, name) in models {
+                    choices.push(model(call, role, name)?);
+                }
+            }
+            _ => return Err(bad()),
+        }
+    }
+    if !choices.is_empty() {
+        store(call, &choices)?;
+    }
+    Ok(DreamSetSettingsResult {})
+}
+
+/// A model of a provider the user has said yes to, or of one in use while they haven't answered (CO5).
+fn model(call: &Call, role: &str, name: &Value) -> Result<DreamChoice, Refusal> {
+    let bad = || {
+        Refusal::dream(DreamRefusal::BadSetting, |data| {
+            data.key = Some(format!("models.{role}"));
+        })
+    };
+    let name = name.as_str().filter(|name| is_valid_model_name(name));
+    let name = name.ok_or_else(bad)?.to_owned();
+    let choice = match role {
+        "dream" => DreamChoice::DreamModel(name.clone()),
+        "dreamSkeptic" => DreamChoice::SkepticModel(name.clone()),
+        _ => return Err(bad()),
+    };
+    let board = &call.shared.dreams.board;
+    let provider = (board.provider_of)(&name);
+    let known = board.known();
+    let is_known = if known.settings.agreed.is_empty() {
+        board.providers(&known.models).contains(&provider)
+    } else {
+        known.settings.agreed.contains(&provider)
+    };
+    drop(known);
+    if is_known {
+        return Ok(choice);
+    }
+    Err(Refusal::dream(DreamRefusal::OtherProvider, |data| {
+        data.provider = Some(provider);
+    }))
+}
+
+fn store(call: &Call, choices: &[DreamChoice]) -> Result<(), Refusal> {
+    call.connected()?;
+    let stored = call.shared.dreams.choose(choices);
+    stored.map(|_| ()).map_err(|error| {
+        tracing::warn!(%error, "a choice about dreams couldn't be stored");
+        Refusal::Internal
+    })
+}

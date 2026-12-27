@@ -7,7 +7,7 @@ use std::thread;
 
 use svapna_dream::{
     DreamState, DreamStep, Due, Ending, Failures, MemoryIs, Parts, Pause, PauseCheck, Steps,
-    Trigger, Watch, Way, due, go_on, night_of, timer, work,
+    Trigger, Wanted, Watch, Way, due, go_on, night_of, timer, work,
 };
 use svapna_memory::MemoryStatus;
 use svapna_provider::{Provider, RandomJitter};
@@ -16,8 +16,9 @@ use svapna_winsys::priority::work_behind;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
+use super::purge::clean;
 use super::steps::Dreaming;
-use super::{Board, Doing, locked, memory_is, with};
+use super::{Board, CLEAN_AGAIN, Doing, locked, memory_is, not_usable, with};
 use crate::conn::Shared;
 
 /// Starts the worker, which ends with [`super::Dreams::stop`].
@@ -95,7 +96,9 @@ async fn live(shared: &Arc<Shared>) {
                 tracing::warn!(%error, "dream state isn't settled");
             }
             board.count(&state);
+            board.known().clean = true;
         }
+        clean_up(shared, &state);
         board.answered();
         if board.is_stopping() {
             return;
@@ -105,8 +108,16 @@ async fn live(shared: &Arc<Shared>) {
             dream(shared, &state, way).await;
             continue;
         }
+        let next = {
+            let clean_at = board.known().clean_at;
+            let again = clean_at.map(|at| at.saturating_sub(board.clock.now()));
+            [timer(board.wall(), &facts), again]
+                .into_iter()
+                .flatten()
+                .min()
+        };
         let wait = async {
-            match timer(board.wall(), &facts) {
+            match next {
                 Some(wait) => board.clock.sleep(wait).await,
                 None => std::future::pending().await,
             }
@@ -119,9 +130,43 @@ async fn live(shared: &Arc<Shared>) {
     }
 }
 
+/// Takes out what still has to go with deleted chats, when it is time to try (D10a CD4).
+fn clean_up(shared: &Arc<Shared>, state: &DreamState) {
+    let board = &shared.dreams.board;
+    let is_time = {
+        let mut known = board.known();
+        let is_due = known.clean_at.is_some_and(|at| at <= board.clock.now());
+        std::mem::take(&mut known.clean) || is_due
+    };
+    if is_time && state.purge_waits() {
+        clean(shared, state);
+    }
+    let waits = state.purge_waits();
+    let mut known = board.known();
+    known.purge = waits;
+    if !waits {
+        known.clean_at = None;
+    } else if is_time {
+        known.clean_at = Some(board.clock.now() + CLEAN_AGAIN);
+    }
+}
+
 /// Works on a run until it ends, pauses or fails, or the daemon stops.
 async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
     let board = &shared.dreams.board;
+    let trigger = match way {
+        Way::Wish => Trigger::Now,
+        Way::Idle | Way::Window => Trigger::Schedule,
+    };
+    let given = {
+        let mut known = board.known();
+        // The user may have stopped the night since the facts were read.
+        if due(board.wall(), &board.facts(&known)) != Due::Start(way) {
+            return;
+        }
+        known.doing = Doing::Working(None);
+        (trigger, known.models.clone(), known.settings.nightly_tokens)
+    };
     let parts = Parts {
         state: Arc::clone(state),
         store: Arc::clone(&board.store),
@@ -135,16 +180,10 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         }),
         standing: Arc::clone(&board.standing),
     };
-    let trigger = match way {
-        Way::Wish => Trigger::Now,
-        Way::Idle | Way::Window => Trigger::Schedule,
-    };
     let mut steps: Box<dyn Steps> = match &shared.dreams.seams.steps {
         Some(steps) => steps(),
         None => Box::new(Dreaming::new(Arc::clone(shared))),
     };
-    let given = (trigger, board.models.clone(), board.cap);
-    board.known().doing = Doing::Working(None);
     board.refresh();
     let mut stop = board.stop.subscribe();
     let mut work = pin!(work(parts, given, &mut *steps, &**board));
@@ -160,6 +199,7 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
     };
     behind(true);
     board.count(state);
+    board.known().clean = true;
     let memory = shared.memory.state_now().map(memory_is);
     let mut known = board.known();
     // Memory refused although it says it can be used, so another try at once would never end.
@@ -173,10 +213,16 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
             known.failures = Failures::default();
             known.doing = Doing::Nothing;
             known.wish = false;
+            known.finish = false;
+            known.held_back.clear();
             false
         }
         Ending::Paused(Pause::Memory) if refused => true,
-        Ending::Paused(_) => {
+        Ending::Paused(why) => {
+            if why == Pause::Memory {
+                let why = not_usable(known.memory);
+                known.held_back.extend(why);
+            }
             known.doing = Doing::Paused;
             false
         }
@@ -202,13 +248,23 @@ impl PauseCheck for Gate {
         let mut known = board.known();
         board.look(&mut known, true);
         board.tell(&mut known);
-        let facts = board.facts(&known, model);
+        let mut facts = board.facts(&known);
+        facts.provider_agreed = board.is_agreed(&known, Some(model));
         let moved = known.memory_moved;
         drop(known);
         let mut way = locked(&self.way);
         *way = go_on(board.wall(), &facts, *way)?;
         // Dream state is repaired after each change of memory's state, also one that is over; the worker does it and goes on.
         if moved { Err(Pause::Memory) } else { Ok(()) }
+    }
+
+    fn wanted(&self) -> Option<Wanted> {
+        let known = self.board.known();
+        Some(Wanted {
+            models: known.models.clone(),
+            cap: known.settings.nightly_tokens,
+            stopped: known.finish && !known.wish,
+        })
     }
 }
 

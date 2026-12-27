@@ -111,7 +111,7 @@ async fn row(name: &str, answer: A, after: u64, ends: bool) -> Asked {
         let mut asked = 0;
         move |_| {
             asked += 1;
-            if asked > 2 { Err(Pause::Task) } else { Ok(()) }
+            if asked > 3 { Err(Pause::Task) } else { Ok(()) }
         }
     });
     let asked = rig.with(&mut caller, "a", [answer]).await;

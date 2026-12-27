@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::SystemTime;
 
 use svapna_memory::{
-    Action, Author, Change, Format, Kind, Link, MAX_CHANGES, MemoryError, MemoryPath, NodeFile,
-    NodeId, Rel, Scope, Timestamp, Tombstone, new_root,
+    Action, Author, Change, DeleteReason, Format, Kind, Link, MAX_CHANGES, MemoryError, MemoryPath,
+    NodeFile, NodeId, Rel, Scope, Timestamp, Tombstone, new_root,
 };
 use svapna_protocol::MemoryRefusal;
 
@@ -121,8 +121,9 @@ impl<'g> Edits<'g> {
         self.others.insert(path.clone(), Change::Remove { path });
     }
 
-    fn bury(&mut self, path: &MemoryPath) -> Result<(), NoPlan> {
-        let tombstone = Tombstone::for_node(&self.graph.node(path)?, Timestamp::at(self.at));
+    fn bury(&mut self, path: &MemoryPath, reason: DeleteReason) -> Result<(), NoPlan> {
+        let at = Timestamp::at(self.at);
+        let tombstone = Tombstone::because(&self.graph.node(path)?, at, vec![reason]);
         if let Some(at) = MemoryPath::tombstone(path.scope().clone(), path.id().clone()) {
             let bytes = tombstone.to_bytes(&at)?;
             self.others
@@ -159,6 +160,84 @@ fn open(id: &NodeId) -> Link {
     Link {
         to: id.clone(),
         rel: Rel::Open,
+    }
+}
+
+/// A memory on the bench as the user leaves it, live under its kind's index (V2.5 D10a SM6).
+/// # Errors
+/// [`NoPlan`].
+pub fn lift(
+    graph: &Graph<'_>,
+    scope: &Scope,
+    (node, draft): (NodeFile, Draft),
+    action: Action,
+    spare: NodeId,
+    at: SystemTime,
+) -> Result<Plan, NoPlan> {
+    if draft.kind != node.kind {
+        return Err(NoPlan::InvalidParams);
+    }
+    let id = node.id.clone();
+    let is_users = node.protected || action == Action::Restore || !is_same_text(&node, &draft);
+    let node = NodeFile {
+        protected: is_users,
+        ..with_draft(node, draft)
+    };
+    Ok(Plan {
+        changes: svapna_dream::lift(graph.tree(), scope, node, spare, at)?,
+        action,
+        ids: vec![id],
+    })
+}
+
+/// A memory on the bench gone, with the tombstone a live one gets (V2.5 D10a SM6).
+/// # Errors
+/// [`NoPlan`].
+pub fn delete_benched(
+    graph: &Graph<'_>,
+    path: &MemoryPath,
+    at: SystemTime,
+) -> Result<Plan, NoPlan> {
+    let mut edits = Edits::new(graph, at);
+    edits.bury(path, DeleteReason::UserDeleted)?;
+    edits.plan(Action::Delete, vec![path.id().clone()])
+}
+
+/// As a delete, with a tombstone that says the user called this memory wrong; those deleted with it aren't (V2.5 D10a RJ2).
+/// # Errors
+/// [`NoPlan`].
+pub fn reject(
+    graph: &Graph<'_>,
+    scope: &Scope,
+    id: &NodeId,
+    choice: Option<Orphans>,
+    at: SystemTime,
+) -> Result<Plan, NoPlan> {
+    let Some(path) = graph.benched(scope, id) else {
+        return take_away(graph, (scope, id), choice, DeleteReason::UserRejected, at);
+    };
+    let mut edits = Edits::new(graph, at);
+    edits.bury(&path, DeleteReason::UserRejected)?;
+    edits.plan(Action::Delete, vec![id.clone()])
+}
+
+fn is_same_text(node: &NodeFile, draft: &Draft) -> bool {
+    let text = (&node.title, &node.summary, &node.open_when, &node.body);
+    text == (&draft.title, &draft.summary, &draft.open_when, &draft.body)
+        && node.code_refs == draft.code_refs
+}
+
+fn with_draft(node: NodeFile, draft: Draft) -> NodeFile {
+    NodeFile {
+        title: draft.title,
+        summary: draft.summary,
+        open_when: draft.open_when,
+        links: draft.links,
+        code_refs: draft.code_refs,
+        pinned: draft.pinned,
+        immune: false,
+        body: draft.body,
+        ..node
     }
 }
 
@@ -243,9 +322,7 @@ pub fn edit(
     if draft.kind != node.kind {
         return Err(NoPlan::InvalidParams);
     }
-    let text = (&node.title, &node.summary, &node.open_when, &node.body);
-    let same_text = text == (&draft.title, &draft.summary, &draft.open_when, &draft.body)
-        && node.code_refs == draft.code_refs;
+    let same_text = is_same_text(node, &draft);
     let action = match (
         same_text,
         node.links == draft.links,
@@ -363,6 +440,16 @@ pub fn delete(
     choice: Option<Orphans>,
     at: SystemTime,
 ) -> Result<Plan, NoPlan> {
+    take_away(graph, (scope, id), choice, DeleteReason::UserDeleted, at)
+}
+
+fn take_away(
+    graph: &Graph<'_>,
+    (scope, id): (&Scope, &NodeId),
+    choice: Option<Orphans>,
+    why: DeleteReason,
+    at: SystemTime,
+) -> Result<Plan, NoPlan> {
     let path = memory(graph, scope, id)?;
     let orphans = graph.orphans(scope, id)?;
     let mut edits = Edits::new(graph, at);
@@ -394,8 +481,15 @@ pub fn delete(
             links.retain(|link| !is_cut(link));
         }
     }
+    let target = id;
     for id in &gone {
-        edits.bury(&MemoryPath::node(scope.clone(), id.clone()))?;
+        // Of what goes with it the user said nothing.
+        let why = if id == target {
+            why
+        } else {
+            DeleteReason::UserDeleted
+        };
+        edits.bury(&MemoryPath::node(scope.clone(), id.clone()), why)?;
     }
     let plan = edits.plan(Action::Delete, gone.into_iter().collect())?;
     if plan.changes.len() > MAX_CHANGES {
@@ -433,16 +527,8 @@ pub fn restore(
         return Err(NoPlan::InvalidParams);
     }
     let restored = NodeFile {
-        title: draft.title,
-        summary: draft.summary,
-        open_when: draft.open_when,
-        links: draft.links,
-        code_refs: draft.code_refs,
-        pinned: draft.pinned,
         protected: true,
-        immune: false,
-        body: draft.body,
-        ..version
+        ..with_draft(version, draft)
     };
     let mut edits = Edits::new(graph, at);
     let path = MemoryPath::node(scope.clone(), id.clone());

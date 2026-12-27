@@ -1047,7 +1047,9 @@ export function discount(total: number, code: string): number {
   | Row | Also | `gone:TK9` |
   |---|---|---|
   | a | nothing | yes, once; the next nights add nothing |
-  | b | another chat, of any project, has a `tasks.jsonl` or `meta.json` that can't be read | no; written once it can be read |
+  | b | another chat of TK9's project has a `tasks.jsonl` that can't be read | no; written once it can be read |
+  | b2 | a chat of another project has a `tasks.jsonl` that can't be read | yes, at once |
+  | b3 | another chat, of any project, has a `meta.json` that can't be read, or is deleted, names no project and has a `tasks.jsonl` that can't be read | no: nobody can tell whose it is; written once it can be read |
   | c | `chats\` can't be listed | the whole read fails, so nothing is written |
   | d | the folder is there but `tasks.jsonl` can't be read | no |
   | e | TK9 has a label | no |

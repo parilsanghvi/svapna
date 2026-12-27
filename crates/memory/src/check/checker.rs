@@ -120,7 +120,7 @@ impl MemoryChecker {
             names: Names::of(tree),
         });
         let run = Run {
-            by_dream: action == Some(Action::Dream),
+            by: action,
             ..Run::new(self, candidate, before.as_ref(), values, refs, whole)
         };
         let problems = run
@@ -183,8 +183,8 @@ pub(super) struct Run<'a> {
     base: Option<&'a Base<'a>>,
     /// Every rule covers every file, not only those a change can affect.
     whole: bool,
-    /// A dream's own write is checked, which more rules cover (V2.5 D3 CK5, CK7, CK8).
-    pub(super) by_dream: bool,
+    /// Which write is checked: more rules cover a dream's own (V2.5 D3 CK5, CK7, CK8), and an undo may put a deleted memory back on the bench (V2.5 D10a UD4).
+    by: Option<Action>,
     secrets: Secrets<'a>,
     refs: Option<&'a RefResults>,
     titles: bool,
@@ -211,7 +211,7 @@ impl<'a> Run<'a> {
             names: Names::of(tree),
             base,
             whole: whole || base.is_none(),
-            by_dream: false,
+            by: None,
             secrets: Secrets::new(values),
             refs,
             titles: values.iter().next().is_some(),
@@ -220,6 +220,10 @@ impl<'a> Run<'a> {
             broken: HashSet::new(),
             found: Found::default(),
         }
+    }
+
+    pub(super) fn is_by(&self, action: Action) -> bool {
+        self.by == Some(action)
     }
 
     /// Whether the base doesn't have this file just as it is.
@@ -267,7 +271,7 @@ impl<'a> Run<'a> {
         if let Some(base) = self.base {
             for scope in &changed {
                 self.check_kept(scope, base)?;
-                if self.by_dream {
+                if self.is_by(Action::Dream) {
                     self.check_dream(scope, base)?;
                 }
             }
@@ -360,7 +364,7 @@ impl<'a> Run<'a> {
             return Ok(None);
         };
         let mut old = HashSet::new();
-        for before in base.names.known_refs(path.id(), self.by_dream) {
+        for before in base.names.known_refs(path.id(), self.is_by(Action::Dream)) {
             if let Some(header) = self.checker.read(base.tree, before)? {
                 old.extend(header.node.code_refs.iter().cloned());
             }

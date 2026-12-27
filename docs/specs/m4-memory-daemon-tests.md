@@ -522,8 +522,8 @@ Every [I] case also checks:
 
 **T-M4-56 Memories that can't be opened**
 - Verifies: RD4 (refusals), P-S23, ER2.
-- Rows for `node`: `root`; an id never used; TS's id; A1's id with scope PB, and with the user scope; an id that is only in `bench/`.
-- Expect: ERR(`unknownMemory`), except TS's id in PA: ERR(`deletedMemory`). TS's id asked in PB is `unknownMemory`.
+- Rows for `node`: `root`; an id never used; TS's id; A1's id with scope PB, and with the user scope; an id that is only in PA's `bench/`, asked in PB.
+- Expect: ERR(`unknownMemory`), except TS's id in PA: ERR(`deletedMemory`). TS's id asked in PB is `unknownMemory`. An id in `bench/` asked in its own scope is opened, since V2.5 D10a SM6 (T-D10a-67).
 - Runs: [I], PR1.
 
 **T-M4-57 A memory's history**
@@ -805,6 +805,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 **T-M4-98 Where a memory can't go**
 - Verifies: OP (the parent rule), ER2 (`badParent`), OP1, OP9.
 - Rows for `parent` in `create`, `restore`, and `from` in `group`: a memory of another scope (PB's; the user's, from PA); an unknown id; a deleted id; a benched id; for `restore`, the memory itself.
+- A benched id as the memory itself: `pin` and `relink` are ERR(`unknownMemory`). `edit` and `delete` work, since V2.5 D10a SM6 (T-D10a-67).
 - Expect: ERR(`badParent`), nothing written. A parent already at 20 `open` links is ERR(`checkFailed`) with `tooMany`, naming the parent.
 - Runs: [I], PR2.
 

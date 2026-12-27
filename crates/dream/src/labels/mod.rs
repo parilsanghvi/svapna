@@ -15,4 +15,4 @@ pub use finalize::{
 pub use git::{HistoryGit, Looked, Question, Questions, Why, look};
 pub use label::{Outcome, label};
 pub use window::closes_on;
-pub(crate) use window::{after, before, day_number, day_of, is_over};
+pub(crate) use window::{after, before, day_number, day_of, end_of, is_over};

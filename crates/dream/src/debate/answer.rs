@@ -10,7 +10,7 @@ use crate::grouping::Texts;
 use crate::reading::{Kind, parse};
 
 /// What stands where an argument held a secret (DB6).
-const LEFT_OUT: &str = "[left out]";
+pub(crate) const LEFT_OUT: &str = "[left out]";
 
 /// Who answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

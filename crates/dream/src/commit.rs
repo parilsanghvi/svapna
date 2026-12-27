@@ -90,7 +90,13 @@ impl Desk<'_> {
     ) -> Result<Committed, DreamError> {
         self.settled()?;
         let meta = self.still_open(run)?;
+        // The night may have read what the user has deleted since.
+        if self.shared.has_marks() {
+            return Err(DreamError::ChatGone);
+        }
         self.memory_ok()?;
+        // The run's own commit would end the walk to what the user did meanwhile.
+        self.catch_up(SHORT_WALK)?;
         let night = self.seen(build)??;
         self.shared.disk.step(&Step::Built);
         let dir = Dir::Run(run.clone());

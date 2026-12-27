@@ -15,6 +15,7 @@ use svapna_store::{ChatId, ProjectId, StoreError, parse_rfc3339, rfc3339_utc_sec
 use crate::change::{By, Change, Event, Item, ItemStore, Left, added_key, left_key};
 use crate::error::{DreamError, Reason};
 use crate::files::Folders;
+use crate::grouping::Rejected;
 use crate::ledger::Ledger;
 use crate::night::days_between;
 use crate::prefs::{self, BoxFile, BoxLine};
@@ -24,7 +25,7 @@ use crate::{Current, DreamState, RunEnd, text};
 use check::Due;
 pub use check::{Records, Remembered};
 pub use words::{MAX_TEXT, Refusal};
-use words::{fold, said_in, sayable};
+use words::{fold, sayable, words_of};
 
 /// The most items a project may have (W6).
 pub const MAX_ITEMS: usize = 50;
@@ -265,6 +266,46 @@ pub(crate) fn off_the_list(id: &NodeId, project: &ProjectId, why: Left) -> [Chan
     [Change::of(left), remove]
 }
 
+/// The memories and candidates that waiting items belong to.
+pub(crate) fn owners(state: &State) -> BTreeSet<NodeId> {
+    let owners = every(state).filter_map(|kept| NodeId::parse(kept.candidate.as_deref()?));
+    owners.collect()
+}
+
+/// The changes that take the waiting items of a memory or a candidate off the list with it (D10a RJ5).
+pub(crate) fn left_with(state: &State, owner: &NodeId, why: Left) -> Vec<Change> {
+    let own = items_of(state, owner).into_iter();
+    own.flat_map(|(project, id)| off_the_list(&id, &project, why))
+        .collect()
+}
+
+/// The waiting items that were said in a chat, each with its project and text (D10a CD1).
+pub(crate) fn said_in(state: &State, chat: &ChatId) -> Vec<(ProjectId, NodeId, String)> {
+    let is_theirs =
+        |source: &Source| matches!(source, Source::Said { chat: said, .. } if said == chat);
+    let theirs = every(state).filter(|kept| kept.source.iter().any(is_theirs));
+    theirs
+        .map(|kept| (kept.project, kept.id, kept.text))
+        .collect()
+}
+
+/// The waiting items of a memory or a candidate, each with its project.
+pub(crate) fn items_of(state: &State, owner: &NodeId) -> Vec<(ProjectId, NodeId)> {
+    let own = every(state).filter(|kept| {
+        let candidate = kept.candidate.as_deref().and_then(NodeId::parse);
+        candidate.as_ref() == Some(owner)
+    });
+    own.map(|kept| (kept.project, kept.id)).collect()
+}
+
+fn every(state: &State) -> impl Iterator<Item = Kept> + '_ {
+    let projects = state.pending.keys().filter_map(|scope| match scope {
+        Scope::Project(project) => Some(project),
+        Scope::User => None,
+    });
+    projects.flat_map(|project| kept_in(state, project))
+}
+
 /// An item as a night's grouping takes it in (E1).
 pub(crate) struct Waiting {
     pub(crate) id: NodeId,
@@ -310,6 +351,13 @@ pub(crate) fn to_candidate(
     Some(kept.put())
 }
 
+/// The change that shows the agent an item that waited for the user's yes to its memory (D10a AC1).
+pub(crate) fn freed(state: &State, project: &ProjectId, id: &NodeId) -> Option<Change> {
+    let mut kept = kept_in(state, project).find(|kept| kept.id == *id && kept.acts)?;
+    kept.acts = false;
+    Some(kept.put())
+}
+
 /// A night's change made on the list as it is now: an item the user dropped meanwhile stays away, and one they said again keeps that.
 pub(crate) fn on_the_list_now(state: &State, change: Change) -> Option<Change> {
     let Change::Put {
@@ -325,7 +373,14 @@ pub(crate) fn on_the_list_now(state: &State, change: Change) -> Option<Change> {
     if let Some(candidate) = then.get("candidate") {
         item.insert("candidate".to_owned(), candidate.clone());
     }
-    if then.get("acts") == Some(&Value::Bool(true)) {
+    // The user's yes to its memory frees it for good (D10a AC1).
+    let is_freed = item
+        .get("candidate")
+        .and_then(Value::as_str)
+        .and_then(NodeId::parse)
+        .and_then(|candidate| state.ledger.nodes.get(&candidate))
+        .is_some_and(|node| node.accepted);
+    if then.get("acts") == Some(&Value::Bool(true)) && !is_freed {
         item.insert("acts".to_owned(), Value::Bool(true));
     }
     Some(Change::Put {
@@ -388,6 +443,11 @@ impl PendingList {
         self.hold.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether an item doesn't show, for its source or for what the user did to its memory.
+    fn is_hidden(&self, hold: &Hold, id: &NodeId) -> bool {
+        hold.hidden.contains(id) || self.state.shared.is_hidden(id)
+    }
+
     fn now(&self) -> String {
         rfc3339_utc_seconds(self.state.shared.clock.now())
     }
@@ -419,7 +479,7 @@ impl PendingList {
         spans: &[UserMessageSpan],
         store: impl FnOnce(&NodeId) -> Result<Said, StoreError>,
     ) -> Result<Added, ListError> {
-        let (words, span) = said_in(spans)?;
+        let (words, span) = words_of(spans)?;
         self.no_secret(&words)?;
         self.finish()?;
         let mut stored = None;
@@ -428,9 +488,10 @@ impl PendingList {
             let (listed, owed) = {
                 let hold = self.hold();
                 let same = |kept: &Kept| fold(&kept.text) == words_folded;
-                let listed = kept_in(seen.state, project)
+                let listed = shown_in(seen.state, project)
                     .filter(|kept| !seen.knows(&left_key(&kept.id)))
-                    .find(|kept| !hold.hidden.contains(&kept.id) && same(kept));
+                    .filter(|kept| !self.is_hidden(&hold, &kept.id))
+                    .find(|kept| same(kept));
                 let owed = hold.owed.iter().find(|kept| {
                     kept.project == *project && same(kept) && !seen.knows(&left_key(&kept.id))
                 });
@@ -574,8 +635,8 @@ impl PendingList {
         let state = self.state.read()?;
         let mut items: Vec<_> = {
             let hold = self.hold();
-            kept_in(&state, project)
-                .filter(|kept| !hold.hidden.contains(&kept.id))
+            shown_in(&state, project)
+                .filter(|kept| !self.is_hidden(&hold, &kept.id))
                 .map(|mut kept| {
                     if let Some(text) = hold.texts.get(&kept.id) {
                         kept.text.clone_from(text);
@@ -600,6 +661,23 @@ impl PendingList {
             hidden,
         });
         Ok(listed.collect())
+    }
+
+    /// What the agent is shown in a task that opens now; nothing until the user's commits from before the start were looked at (D10a SM5).
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn for_task(&self, project: &ProjectId) -> Result<Vec<Listed>, DreamError> {
+        if !self.state.follow_if_free() {
+            return Ok(Vec::new());
+        }
+        let mut items = self.list(project)?;
+        items.retain(|item| item.hidden.is_none());
+        Ok(items)
+    }
+
+    /// Tells of a change of a project's list that was made without it.
+    pub fn tell(&self, project: &ProjectId) {
+        (self.changed)(project);
     }
 
     /// Which of `items`, oldest first, the agent isn't shown, and why (SL2, SL9).
@@ -712,6 +790,18 @@ fn typed_lines(spans: &[UserMessageSpan]) -> Result<(Vec<String>, Vec<usize>), L
     Ok((typed, skipped))
 }
 
+/// Those of a project's items whose claim the user hasn't rejected; a cut may have left one (D10a RJ5).
+fn shown_in<'a>(state: &'a State, project: &'a ProjectId) -> impl Iterator<Item = Kept> + 'a {
+    let is_rejected = |id: &NodeId| {
+        let mut all = state.candidates.values().filter_map(|items| items.get(id));
+        all.any(|item| Rejected::read(id, item).is_some())
+    };
+    kept_in(state, project).filter(move |kept| {
+        let owner = kept.candidate.as_deref().and_then(NodeId::parse);
+        !owner.as_ref().is_some_and(is_rejected)
+    })
+}
+
 /// The project's items that svapna can read.
 fn kept_in<'a>(state: &'a State, project: &'a ProjectId) -> impl Iterator<Item = Kept> + 'a {
     let items = state.pending.get(&Scope::Project(project.clone()));
@@ -758,8 +848,8 @@ struct BoxPlan<'a> {
 impl<'a> BoxPlan<'a> {
     fn new(list: &'a PendingList, seen: &'a Current<'a>, project: &'a ProjectId) -> Self {
         let hold = list.hold();
-        let shown = kept_in(seen.state, project)
-            .filter(|kept| !hold.hidden.contains(&kept.id) && !seen.knows(&left_key(&kept.id)));
+        let shown = shown_in(seen.state, project)
+            .filter(|kept| !list.is_hidden(&hold, &kept.id) && !seen.knows(&left_key(&kept.id)));
         let changes = half_left(seen, project);
         let owed = hold
             .owed

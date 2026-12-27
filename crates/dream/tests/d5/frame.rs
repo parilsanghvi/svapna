@@ -428,22 +428,20 @@ async fn t21_what_a_night_knows() {
     }
 
     // g: what the user rejected, a memory or a candidate, and the local day.
-    for is_memory in [true, false] {
+    for (is_memory, clock) in [(true, "00:30"), (false, "23:59")] {
         rig.clear();
         let words = if is_memory {
-            let mut no = rejection("r0000001", &PNPM, 1, "00:30");
-            no.at = stamp(1, "00:30");
-            rig.library.rejected = vec![no];
+            rig.library.rejected = vec![rejection("r0000001", &PNPM, 1, clock)];
             "Use pnpm, not npm: The user wants pnpm for packages."
         } else {
             let no = cand("r0000001", &PNPM, "TK9 d0 typed");
-            rig.put([put(&turned_down(no, &at(1, "00:30")))]);
+            rig.put([turned_down(&no, 1)]);
             PNPM.claim
         };
         let sources = "TK1 d1 typed @00:15; TK2 d2 typed; TK3 d2 typed; TK4 d3 typed";
         let one = with(cand(C1, &PNPM, sources), |one| {
             one.compared = at(3, "12:00");
-            let (id, at) = (node_id("r0000001"), stamp(1, "00:30"));
+            let (id, at) = (node_id("r0000001"), stamp(1, clock));
             one.rejected_before = Some(RejectedBefore { id, at });
         });
         rig.put([put(&one)]);

@@ -20,5 +20,5 @@ pub use history::{Moment, Moved};
 pub use looks::is_gone;
 pub(crate) use looks::{Answers, to_look_at};
 pub use night::Labelling;
-pub(crate) use numbers::FIRST_SCORE;
+pub(crate) use numbers::{FIRST_SCORE, LAST_DAYS, LINE, LOOKS};
 pub use read::{Had, Wanted, read};

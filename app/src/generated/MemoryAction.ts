@@ -3,4 +3,4 @@
 /**
  * What a commit of memory did (M1 C2).
  */
-export type MemoryAction = "init" | "create" | "edit" | "delete" | "restore" | "pin" | "relink" | "acknowledge";
+export type MemoryAction = "init" | "create" | "edit" | "delete" | "restore" | "pin" | "relink" | "acknowledge" | "dream" | "undo";

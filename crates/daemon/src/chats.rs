@@ -39,7 +39,7 @@ use svapna_protocol::{
     TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
-    Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider,
+    Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, Purge,
     QUEUE_ID_FIELD, QueueEntry, Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc,
     user_message_from_wire,
 };
@@ -52,6 +52,7 @@ use take_in::{seen_by_bring_back, take_in};
 
 use crate::auto::{self, DefaultNotTaken, FirstMode, NewChatKind};
 use crate::conn::Shared;
+use crate::dreams;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
 use crate::workspaces;
 
@@ -2519,7 +2520,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             workspace,
             services,
             memory: RunMemory {
-                source: Some(Arc::new(move || lender.memory.lend())),
+                source: Some(Arc::new(move || lender.lend_memory())),
                 opened: plan.memory,
             },
         };
@@ -2904,7 +2905,7 @@ impl Turn {
                 () = self.cancel.cancelled() => {}
             }
             let budget = shared.config.context_budgets().root_profile;
-            let lent = shared.memory.lend();
+            let lent = shared.lend_memory();
             let (memory, taken) = tokio::join!(
                 memory::open_task(lent, project, budget, &self.cancel),
                 take_in(shared, &self.chat, &self.task_id, &self.cancel),
@@ -3927,6 +3928,15 @@ pub fn repair_all(
     let mut resumes = Vec::new();
     let mut found = Records::default();
     for chat in ids {
+        // V2.5 D10a CD2: a delete that was cut off after the user's choice goes on.
+        if store.purge_of(&chat).is_some() {
+            match store.delete_chat(&chat) {
+                Ok(()) => continue,
+                Err(e) => {
+                    tracing::warn!(chat = %chat, error = %e, "a cut-off delete could not be finished");
+                }
+            }
+        }
         let mut records = Records::default();
         let repaired = repair_at_start(store, &chat, &settings, queue, &mut records);
         if !store.is_being_deleted(&chat) {
@@ -4085,6 +4095,7 @@ fn remove_record(
     hub: &ChatHub,
     chat: &ChatId,
     plan: &CopyPlan,
+    purge: Option<Purge>,
 ) -> Result<(), StoreError> {
     use svapna_agent::workspace::drop_pending_delete;
     if let Some(kept) = &plan.result.kept_path {
@@ -4097,7 +4108,7 @@ fn remove_record(
         }
         hub.delete_step(chat, DeleteStep::Recorded);
         end_open_task(store, chat)?;
-        store.delete_chat(chat)
+        store.delete_chat_with(chat, purge)
     };
     let removed = remove();
     if removed.is_err()
@@ -4109,6 +4120,32 @@ fn remove_record(
     if removed.is_ok() {
         hub.delete_step(chat, DeleteStep::RecordGone);
     }
+    removed
+}
+
+/// Hides what goes with the chat before anything of the chat goes, and has it cleaned once the chat is gone (V2.5 D10a CD2). Blocking.
+fn with_marks(
+    shared: &Shared,
+    chat: &ChatId,
+    purge: &Purge,
+    remove: impl FnOnce() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let dreams = shared.pending.dreams();
+    if let Some(dreams) = &dreams {
+        dreams.mark_deleted(chat, purge);
+    }
+    let removed = remove();
+    // What is written down counts: the choice of an earlier delete that was cut, and also one whose delete failed later.
+    let written = shared.store.purge_of(chat);
+    let chosen = written.or_else(|| removed.is_ok().then(|| purge.clone()));
+    if let Some(dreams) = &dreams {
+        match chosen {
+            Some(chosen) => dreams.mark_deleted(chat, &chosen),
+            None => dreams.unmark(chat),
+        }
+    }
+    // After a delete that never began it finds that nothing waits.
+    shared.dreams.chat_deleted();
     removed
 }
 
@@ -4151,11 +4188,18 @@ pub async fn delete(
 ) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     let p: ChatDeleteParams = params_as(params)?;
+    let has_choice = p.memories.is_some() || p.items.is_some();
+    if p.if_unused.is_some() && has_choice {
+        return Err(ChatError::InvalidParams);
+    }
     if p.if_unused == Some(true) {
         let result = delete_unused(shared, conn, &id).await?;
         return serde_json::to_value(result).map_err(|_| ChatError::Internal);
     }
     known(shared, &id).await?;
+    let (own, target) = (Arc::clone(shared), id.clone());
+    let (memories, items) = (p.memories.unwrap_or_default(), p.items.unwrap_or_default());
+    let purge = blocking(move || dreams::ticked(&own, &target, memories, items)).await??;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_delete(&id).map_err(ChatError::Reason)?;
     shared.onboarding.free(&id);
@@ -4167,7 +4211,7 @@ pub async fn delete(
     shared.workspaces.cancel_and_wait(&id).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
-    let (steps, target) = (Arc::clone(&hub), id.clone());
+    let (steps, target, own) = (Arc::clone(&hub), id.clone(), Arc::clone(shared));
     let result = blocking(move || -> Result<ChatDeleteResult, StoreError> {
         steps.delete_step(&target, DeleteStep::Claimed);
         if let Err(e) = take_in::repair(&env, &store, &steps, &target, true) {
@@ -4175,7 +4219,9 @@ pub async fn delete(
         }
         let plan = plan_copy(&env, &store, &target)?;
         steps.delete_step(&target, DeleteStep::Checked);
-        remove_record(&store, &steps, &target, &plan)?;
+        with_marks(&own, &target, &purge, || {
+            remove_record(&store, &steps, &target, &plan, Some(purge.clone()))
+        })?;
         let result = remove_copy(&env, &store, &target, plan);
         steps.delete_step(&target, DeleteStep::FolderGone);
         Ok(result)
@@ -4334,7 +4380,7 @@ async fn delete_unused(
             if being_set_up(&task_shared, &project) {
                 return Ok(false);
             }
-            match remove_record(store, hub, &target, &plan) {
+            match remove_record(store, hub, &target, &plan, None) {
                 Ok(()) => Ok(true),
                 Err(e) if store.load_chat(&target).is_ok() => {
                     tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be removed");
