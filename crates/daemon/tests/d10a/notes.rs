@@ -595,13 +595,7 @@ async fn t59_applied_after_five() {
         }
     });
     s.dd.script.hold("labels");
-    let mut waited = 0;
-    while !s.dd.script.is_held() {
-        s.dd.fc.advance(Duration::from_secs(30));
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        waited += 1;
-        assert!(waited < 58, "no run: {}", s.dd.fc.label());
-    }
+    until_by(&s.dd, "26 04:59", "the run", || s.dd.script.is_held()).await;
     let left = crate::fc::at("26 04:59:59").duration_since(s.dd.fc.wall());
     s.dd.fc.advance(left.expect("before five"));
     s.dd.script.release();

@@ -12,6 +12,20 @@ pub fn result(mut r: Value) -> Value {
     r["result"].take()
 }
 
+/// Waits for this while time goes by as in [`Dd::to`], step by step and no further than `limit`, however slow the machine is.
+pub async fn until_by(dd: &Dd, limit: &str, what: &str, done: impl FnMut() -> bool) {
+    let what = format!("{what}, with the clock no further than {limit}");
+    let goes_by = async {
+        dd.to(limit).await;
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        biased;
+        () = until(&what, done) => {}
+        () = goes_by => {}
+    }
+}
+
 pub async fn ok(c: &mut C, method: &str, params: Value) -> Value {
     let r = c.call(method, params).await;
     assert!(r.get("error").is_none(), "{method}: {r}");
