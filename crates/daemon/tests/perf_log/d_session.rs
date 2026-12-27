@@ -123,6 +123,7 @@ fn perf05_no_path_or_text() {
             let v = &line[&k];
             let ok = v.is_null()
                 || v.is_u64()
+                || (k == "slowest_git" && v.as_str().is_some_and(l::is_subcommand))
                 || v.as_str()
                     .is_some_and(|s| s == chat.to_string() || allowed_words.contains(&s));
             assert!(ok, "{k} holds an unexpected value: {line}");

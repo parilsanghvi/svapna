@@ -17,7 +17,7 @@ Test agent, 6 Dec. Source: `E:\svapna-scratch\perf-spec\perf-speed.md` (Z0.1 to 
 - Covers: Z0.1, Z0.2. [I] `perf_log.rs`.
 - Setup: `Lab` with R1, SPY.
 - Rows: a. R1 → `ready`. b. a folder that is not a repo → `readOnly`. c. SPY hook `{sub: clone, real: false, exit: 1}` → `failed`. d. SPY `hang: rev-parse`, `CancelToken` cancelled once `grandchild.pid` exists → `cancelled`.
-- Expected: exactly one new LINES("workspace timing") per call; KEYS = {chat, op, duration_ms, git_calls, outcome}; `chat` = the chat id, `op` = `prepare`, `outcome` as the row; `duration_ms` is an integer ≤ the wall time the test measured around the call (+1) and, in row d, ≥ the time until cancel; `git_calls` = SPYN.
+- Expected: exactly one new LINES("workspace timing") per call; KEYS = {chat, op, duration_ms, git_calls, slowest_git, slowest_git_ms, outcome} (the two `slowest` fields since 27 Dec, both null exactly when `git_calls` is 0, T-PERF-136 to 140); `chat` = the chat id, `op` = `prepare`, `outcome` as the row; `duration_ms` is an integer ≤ the wall time the test measured around the call (+1) and, in row d, ≥ the time until cancel; `git_calls` = SPYN.
 
 **T-PERF-02 `commit_task` and `bring_back` lines**
 - Covers: Z0.2. [I] `perf_log.rs`.
@@ -28,7 +28,7 @@ Test agent, 6 Dec. Source: `E:\svapna-scratch\perf-spec\perf-speed.md` (Z0.1 to 
 **T-PERF-03 `git_calls` counts what the spy cannot see**
 - Covers: Z0.2. [I] `perf_log.rs`.
 - Rows: a. git set to a missing exe: `prepare` `readOnly`, `git_calls` = number of start attempts (≥ 1, pending Q4), SPY untouched. b. SPY `version: "<fail>"`: the `--version` call is counted. c. SPY `hang: rev-parse` (10 s timeout): counted; `duration_ms` ≥ 10,000. d. row d of 01: the cancelled call is counted.
-- Expected: `git_calls` = SPYN + failed starts in every row.
+- Expected: `git_calls` = SPYN + failed starts in every row. `slowest_git` is `--version` in a and b, and `rev-parse` in c (d is T-PERF-137 c).
 
 **T-PERF-04 `project probe timing`**
 - Covers: Z0.1, Z0.3. [I] `perf_log.rs`.
@@ -860,3 +860,32 @@ Extra conventions for this section:
 - **Q38** Yes, everything that makes its runner from `WorkspaceEnv`, `clone_check` and `risky_paths` included.
 - **Q39, Q40, Q42, Q43, Q44** The defaults.
 - **Q41** Only those numbers change.
+
+## The slowest git call (issue 362)
+
+Test agent, 27 Dec. Written from Z0.1 to Z0.3 and issue 362, before the change was read. SLOW(sub) = SPY makes the first call of `sub` sleep 4 s, far above every other call; its `sleep` hook action is new. A case never compares two times it didn't set: it checks the name, `slowest_git_ms` >= the time set, and `slowest_git_ms` <= `duration_ms`.
+
+**T-PERF-136 The line names the call that took longest**
+- Covers: Z0.2. [I] `perf_log`; e in `crates/store/tests/m1_git/slowest.rs`.
+- Rows: a. `prepare`, SLOW(`fetch`), then SLOW(`init`), which has a `-c` pair before its subcommand. b. `commit_task`, SLOW(`commit-tree`). c. `bring_back`, SLOW(`apply`). d. the staging of a check (`take_tree`, the operation of issue 362), SLOW(`write-tree`). e. two slow calls in one piece of work, 1 s and then 4 s, and the same two the other way round.
+- Expected: `slowest_git` is the slow subcommand alone, `slowest_git_ms` >= 4,000 and <= `duration_ms`; `git_calls` and `outcome` as without the delay. e: the 4 s call in both orders.
+
+**T-PERF-137 A call that fails counts too**
+- Covers: Z0.2. [I] `perf_log`: a and c in `perf137`, b and d in T-PERF-03's test.
+- Rows: a. SLOW(`fetch`) that then exits 1. b. SPY `hang: rev-parse` until the 10 s timeout. c. SPY `hang: init`, cancelled 4 s after it hung. d. git set to a missing exe, so nothing starts.
+- Expected: a to c name the call; b `slowest_git_ms` >= 10,000; c >= 4,000. d: `slowest_git` is `--version`, `slowest_git_ms` is there and <= `duration_ms`.
+
+**T-PERF-138 A slow call on a helper thread is the operation's**
+- Covers: Z0.2. [I] `m1_git/slowest.rs`, on `slowest_in` and `beside`, which are public.
+- Rows: a. the slow call is on the helper thread, the quick one on the main thread. b. the other way round. c. on a helper's own helper.
+- Expected: the slow call is named in each row, and `starts` counts every thread's.
+
+**T-PERF-139 Each operation has its own slowest call**
+- Covers: Z0.2. [I] `m1_git/slowest.rs`; b also in `perf137` for the line.
+- Rows, on one thread: a. an operation with a slow call, then one with quick calls only. b. an operation with a slow call, then one that makes no git call.
+- Expected: a: the second names its own call. b: the second has `git_calls` 0 and both `slowest` fields null.
+
+**T-PERF-140 Only a plain subcommand is written**
+- Covers: Z0.1 to Z0.3. [I] `m1_git/slowest.rs` for the name, `perf_log` for the lines.
+- Rows: a. `add`, `--version`, `cat-file`. b. a name with a capital, digit, space, `\`, `/`, `:`, `.`, `=`, a non-ASCII letter, or no argument. c. T-PERF-05's lines. d. `project probe timing`. e. `-c` and a pair before the subcommand.
+- Expected: a: as is. b: `other`. c: `slowest_git` is made of a to z and `-`, so no config value, path or argument passed before or after the subcommand is in it. d: KEYS as T-PERF-04, no `slowest` field. e: the subcommand.

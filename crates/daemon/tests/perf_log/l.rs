@@ -83,6 +83,11 @@ pub fn int(line: &Value, field: &str) -> u64 {
         .unwrap_or_else(|| panic!("{field} is not an integer: {line}"))
 }
 
+/// Whether a `slowest_git` is a subcommand's shape: a to z and `-` only.
+pub fn is_subcommand(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+}
+
 /// Milliseconds since `start`, rounded up.
 pub fn wall_ms(start: std::time::Instant) -> u64 {
     u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX) + 1

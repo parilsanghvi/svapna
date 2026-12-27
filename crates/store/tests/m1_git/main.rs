@@ -30,3 +30,4 @@ mod local_text;
 mod memory;
 mod plants;
 mod session;
+mod slowest;
