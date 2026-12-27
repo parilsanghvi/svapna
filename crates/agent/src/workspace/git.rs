@@ -2,5 +2,5 @@
 
 pub(crate) use svapna_store::git::run::{
     At, CLONE_TIMEOUT, Call, Git, GitFail, Out, READ_TIMEOUT, WRITE_TIMEOUT, beside, parse_version,
-    starts,
+    slowest_in, starts,
 };

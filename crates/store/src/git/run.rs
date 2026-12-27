@@ -1,6 +1,6 @@
 //! The harness's git calls: absolute path, fixed arguments, no shell, a working folder outside every workspace, inherited `GIT_*` cleared, and the whole tree killed at its timeout (P2.2 G1, G2, G3, Y6, Y8, Y12).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read as _, Write as _};
@@ -34,6 +34,37 @@ pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
 
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };
+    static SLOWEST: RefCell<Option<Slowest>> = const { RefCell::new(None) };
+}
+
+/// The git call that took longest (perf Z0.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slowest {
+    /// Its subcommand, never an argument.
+    pub call: String,
+    /// From starting it to having all its output.
+    pub took: Duration,
+}
+
+impl Slowest {
+    fn note(call: Self) {
+        SLOWEST.with_borrow_mut(|slowest| {
+            if slowest.as_ref().is_none_or(|s| s.took < call.took) {
+                *slowest = Some(call);
+            }
+        });
+    }
+}
+
+/// Runs `work` and finds the slowest of the git calls it makes on this thread, failed starts included; `None` when it makes none.
+pub fn slowest_in<T>(work: impl FnOnce() -> T) -> (T, Option<Slowest>) {
+    let before = SLOWEST.take();
+    let result = work();
+    let slowest = SLOWEST.take();
+    for call in before.into_iter().chain(slowest.clone()) {
+        Slowest::note(call);
+    }
+    (result, slowest)
 }
 
 /// The git processes this thread has tried to start, failed starts included (perf Z0.2).
@@ -42,14 +73,15 @@ pub fn starts() -> u64 {
     STARTS.with(Cell::get)
 }
 
-/// Runs `there` on a thread of its own while `here` runs, and counts its git processes as this thread's.
+/// Runs `there` on a thread of its own while `here` runs, and counts its git calls as this thread's.
 pub fn beside<A, B: Send>(here: impl FnOnce() -> A, there: impl FnOnce() -> B + Send) -> (A, B) {
     thread::scope(|scope| {
-        let there = scope.spawn(|| (there(), starts()));
+        let there = scope.spawn(|| (slowest_in(there), starts()));
         let here = here();
         match there.join() {
-            Ok((there, more)) => {
+            Ok(((there, slowest), more)) => {
                 STARTS.with(|n| n.set(n.get() + more));
+                slowest.into_iter().for_each(Slowest::note);
                 (here, there)
             }
             Err(panic) => std::panic::resume_unwind(panic),
@@ -195,6 +227,26 @@ impl<'a> Call<'a> {
         self.args
             .first()
             .is_some_and(|a| names.iter().any(|n| a.as_os_str() == *n))
+    }
+
+    /// The subcommand after git's own options, or `other` for what doesn't read as one, so that a path can't reach the log.
+    fn subcommand(&self) -> &str {
+        let mut args = self.args.iter().map(|a| a.to_str().unwrap_or_default());
+        while let Some(arg) = args.next() {
+            match arg {
+                "-c" => _ = args.next(),
+                "--version" => return arg,
+                "--literal-pathspecs" => {}
+                _ if arg.starts_with("--") && arg.contains('=') => {}
+                _ if arg.starts_with(|c: char| c.is_ascii_lowercase())
+                    && arg.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') =>
+                {
+                    return arg;
+                }
+                _ => break,
+            }
+        }
+        "other"
     }
 }
 
@@ -652,7 +704,13 @@ impl Git {
             cancel: call.cancel,
             caps: None,
         };
-        Ok(run_to_end(&mut cmd, None, &limits)?)
+        let started = Instant::now();
+        let ended = run_to_end(&mut cmd, None, &limits);
+        Slowest::note(Slowest {
+            call: call.subcommand().to_owned(),
+            took: started.elapsed(),
+        });
+        Ok(ended?)
     }
 
     /// The look a checkout call gets, for a call elsewhere that is given the checkout as an argument.

@@ -158,7 +158,7 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// Runs hook actions in order: `write`, `append`, `remove`, `rename`, `junction`, `hardlink`, `symlink`, `copy`, `copyTree`, `mkdir`, `saveTree` (the call's work tree) and `saveArg` (the file its last argument names).
+/// Runs hook actions in order: `write`, `append`, `remove`, `rename`, `junction`, `hardlink`, `symlink`, `copy`, `copyTree`, `mkdir`, `saveTree` (the call's work tree), `saveArg` (the file its last argument names) and `sleep` (milliseconds).
 fn act(actions: &Value, args: &[String]) {
     for a in actions.as_array().into_iter().flatten() {
         let text = a["text"].as_str().unwrap_or("");
@@ -177,6 +177,8 @@ fn act(actions: &Value, args: &[String]) {
             copy_tree(Path::new(tree.unwrap_or("")), Path::new(p));
         } else if let Some(p) = a["saveArg"].as_str() {
             let _ = std::fs::copy(args.last().map_or("", String::as_str), p);
+        } else if let Some(ms) = a["sleep"].as_u64() {
+            std::thread::sleep(Duration::from_millis(ms));
         } else if let (Some(link), Some(target)) =
             (a["hardlink"][0].as_str(), a["hardlink"][1].as_str())
         {
