@@ -1,11 +1,13 @@
-//! What goes with a deleted chat (T-D10a-38, 39, 41, 42, 43, 46, 65 and 76).
+//! What goes with a deleted chat (T-D10a-38, 39, 41, 42, 43, 46, 65, 76 and 83 to 85).
 
 use std::collections::BTreeSet;
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use svapna_daemon_lib::test_support::DeleteStep;
 use svapna_dream::BenchState;
 use svapna_memory::{Kind, Source};
 
@@ -541,36 +543,182 @@ async fn t41_a_delete_that_never_began() {
     s.dd.stop().await;
 }
 
-/// T-D10a-41: a delete that stops half way has written down the choice first, and the next start finishes it.
+/// Opens a file so that others can read it and not remove it.
+fn readable(file: &std::path::Path) -> std::fs::File {
+    let mut open = std::fs::OpenOptions::new();
+    let held = open.read(true).share_mode(1).open(file);
+    held.expect("a file that can be read and not deleted")
+}
+
+/// The files of a chat that a delete removes, with what they hold.
+fn own_files(folder: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = crate::support::all_files(folder);
+    files.retain(|(path, _)| !path.ends_with("tasks.jsonl"));
+    files
+}
+
+/// Once a delete has begun, every file of the chat is held until what this gives is emptied.
+fn hold_once_begun(dd: &Dd, folder: &std::path::Path) -> Arc<Mutex<Vec<std::fs::File>>> {
+    let held: Arc<Mutex<Vec<std::fs::File>>> = Arc::default();
+    let (kept, dir) = (Arc::clone(&held), folder.to_owned());
+    dd.d().daemon.on_delete_step(Arc::new(move |_, step| {
+        if step == DeleteStep::Recorded {
+            let files = own_files(&dir).into_iter();
+            let files = files.map(|(path, _)| readable(&path)).collect();
+            *kept.lock().expect("held") = files;
+        }
+    }));
+    held
+}
+
+/// Nothing of the choice went on, and a dream can start.
+async fn nothing_goes_on(s: &mut Story, commits: usize, at: &str) {
+    s.dd.settle().await;
+    assert!(s.text(&live(L1)).is_some(), "{at}");
+    assert!(s.waiting().await.contains(&W1.to_owned()), "{at}");
+    assert!(s.opening().await.contains("Ticked one"), "{at}");
+    assert_eq!(s.commits(), commits, "{at}");
+    assert_eq!(s.dd.now().await, "started", "{at}");
+    s.dd.settle().await;
+}
+
+/// T-D10a-83 a: every file of the chat is held once the delete has begun; the chat is as before, now and after a start.
 #[tokio::test(flavor = "multi_thread")]
-async fn t41_a_delete_that_stopped_half_way() {
-    let mut s = behind("t41s").await;
+async fn t83_a_failed_delete_changes_nothing() {
+    let mut s = behind("t83a").await;
+    let folder = s.dd.home().join("chats").join(CH1);
+    let (before, commits) = (own_files(&folder), s.commits());
+    let held = hold_once_begun(&s.dd, &folder);
+    let r =
+        s.dd.a
+            .call("chat.delete", with_ticks(CH1, &[L1], &[W1]))
+            .await;
+    assert!(r.get("error").is_some(), "{r}");
+    let held = std::mem::take(&mut *held.lock().expect("held"));
+    assert_eq!(held.len(), before.len(), "the step");
+    drop(held);
+    assert_eq!(own_files(&folder), before);
+    let shown = ok(&mut s.dd.a, "chat.deletePreview", json!({ "chatId": CH1 })).await;
+    assert!(ids(&shown["memories"]).contains(&L1), "{shown}");
+    nothing_goes_on(&mut s, commits, "at once").await;
+    s.dd.to("26 09:00").await;
+    let mut s = s.restart().await;
+    assert_eq!(own_files(&folder), before);
+    nothing_goes_on(&mut s, commits, "after a start").await;
+    s.dd.to("26 10:00").await;
+    s.dd.stop().await;
+}
+
+/// T-D10a-83 d: an unused chat that couldn't be removed is a chat like any other, now and after a start.
+#[tokio::test(flavor = "multi_thread")]
+async fn t83_an_unused_chat_stays() {
+    let mut s = Setup::base().on("t83d", "26 08:00").await;
+    let chat = s.dd.chat().await;
+    let folder = s.dd.home().join("chats").join(&chat);
+    let held = hold_once_begun(&s.dd, &folder);
+    let params = json!({ "chatId": chat, "ifUnused": true });
+    let done = ok(&mut s.dd.a, "chat.delete", params).await;
+    assert_eq!(done, json!({ "deleted": false, "cloneDeleted": false }));
+    let held = std::mem::take(&mut *held.lock().expect("held"));
+    assert!(!held.is_empty(), "the step");
+    drop(held);
+    let id = svapna_store::ChatId::parse(&chat).expect("a chat");
+    for at in ["at once", "after a start"] {
+        assert!(folder.join("meta.json").exists(), "{at}");
+        assert!(!folder.join("deleted.json").exists(), "{at}");
+        let params = json!({ "chatId": chat });
+        let shown = ok(&mut s.dd.a, "chat.deletePreview", params).await;
+        assert_eq!(shown["memories"], json!([]), "{at}");
+        let origin = s.dd.d().daemon.store().chat_origin(&id);
+        let origin = origin.expect(at).expect(at);
+        assert!(!origin.deleted, "{at}: dreams read it");
+        s = s.restart().await;
+    }
+    s.dd.stop().await;
+}
+
+/// T-D10a-83 b: some files went before the delete failed; no start goes on with its choice, and a new delete finishes it with its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn t83_a_delete_that_failed_half_way() {
+    let mut s = behind("t83b").await;
     let folder = s.dd.home().join("chats").join(CH1);
     let inner = folder.join("inner");
     std::fs::create_dir(&inner).expect("a folder");
     std::fs::write(inner.join("one.txt"), "one").expect("a file");
-    let mut open = std::fs::OpenOptions::new();
-    let held = open.read(true).share_mode(1).open(inner.join("one.txt"));
-    let held = held.expect("a file that can be read and not deleted");
+    let held = readable(&inner.join("one.txt"));
     let commits = s.commits();
-    let params = with_ticks(CH1, &[L1], &[W1]);
-    let r = s.dd.a.call("chat.delete", params).await;
+    let r =
+        s.dd.a
+            .call("chat.delete", with_ticks(CH1, &[L1], &[W1]))
+            .await;
     assert!(r.get("error").is_some(), "{r}");
+    assert!(!folder.join("messages.jsonl").exists(), "the control");
     assert!(folder.join("meta.json").exists(), "it can be deleted again");
-    let choice = json!({ "memories": [L1], "items": [W1] });
-    assert_eq!(deleted(s.dd.home(), CH1)["purge"], choice);
-    assert!(!s.opening().await.contains("Ticked one"), "hidden already");
+    let known = deleted(s.dd.home(), CH1);
+    assert!(known.is_object() && known.get("purge").is_none(), "{known}");
+    nothing_goes_on(&mut s, commits, "at once").await;
+    s.dd.to("26 09:00").await;
     let image = s.dd.image();
     drop(held);
     let mut s = s.starts_on(image).await;
-    cleaned(&s.dd, CH1).await;
     let folder = s.dd.home().join("chats").join(CH1);
+    assert!(folder.join("meta.json").exists(), "the chat stays");
+    nothing_goes_on(&mut s, commits, "after a start").await;
+    s.dd.to("26 10:00").await;
+
+    delete(&mut s.dd, CH1, &[], &[]).await;
+    cleaned(&s.dd, CH1).await;
+    assert!(!folder.join("meta.json").exists());
+    assert_eq!(s.reason(B1), "reason = [\"dropped\"]", "it is cleaned");
+    assert!(s.text(&live(L1)).is_some(), "it wasn't ticked this time");
+    assert!(s.waiting().await.contains(&W1.to_owned()));
+    s.dd.stop().await;
+}
+
+/// T-D10a-84: a delete that was cut off after its choice can't be finished at the first start, since a program holds the chat's files; the second one does, with the choice.
+#[tokio::test(flavor = "multi_thread")]
+async fn t84_a_cut_off_delete_waits_for_the_next_start() {
+    let s = behind("t84").await;
+    let image = s.dd.image();
+    let folder = image.home.lab.home.join("chats").join(CH1);
+    let store = svapna_store::Store::open(&image.home.lab.home);
+    let chat = svapna_store::ChatId::parse(CH1).expect("a chat");
+    let shape = store.shape_of(&chat).expect("its shape");
+    drop(store);
+    let files = own_files(&folder).into_iter();
+    let held: Vec<_> = files.map(|(path, _)| readable(&path)).collect();
+    let choice = json!({ "memories": [L1], "items": [W1] });
+    let known = json!({
+        "v": 1, "deletedAt": "2026-12-26T02:30:00.000Z", "projectId": PA,
+        "shape": shape, "purge": choice,
+    });
+    std::fs::write(folder.join("deleted.json"), known.to_string()).expect("the choice");
+
+    let s = s.starts_on(image).await;
+    assert_eq!(deleted(s.dd.home(), CH1)["purge"], choice);
+    assert!(folder.join("messages.jsonl").exists(), "it is held");
+    assert!(s.text(&live(L1)).is_some(), "not before the chat is gone");
+    drop(held);
+    let mut s = s.restart().await;
+    cleaned(&s.dd, CH1).await;
     assert!(!folder.join("meta.json").exists());
     assert!(!folder.join("messages.jsonl").exists());
     assert_eq!(s.reason(L1), "reason = [\"userDeleted\"]");
-    assert!(s.text(&live(L2)).is_some());
     assert_eq!(s.waiting().await, [ITEM, W2]);
-    assert_eq!(s.commits(), commits + 1);
+    s.dd.stop().await;
+}
+
+/// T-D10a-85 a: a chat that never held anything goes whole, and a dream can start right away.
+#[tokio::test(flavor = "multi_thread")]
+async fn t85_nothing_waits_after_an_empty_chat() {
+    let mut s = Setup::base().on("t85", "26 08:00").await;
+    let chat = s.dd.chat().await;
+    let folder = s.dd.home().join("chats").join(&chat);
+    assert!(folder.join("meta.json").exists());
+    delete(&mut s.dd, &chat, &[], &[]).await;
+    assert!(!folder.exists());
+    assert_eq!(s.dd.now().await, "started");
+    s.dd.to("26 09:00").await;
     s.dd.stop().await;
 }
 

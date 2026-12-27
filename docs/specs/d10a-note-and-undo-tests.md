@@ -1182,6 +1182,38 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Expect: `undoPreview` is about the run of Y. `undo` of NIGHT(3) is `notNewest`, and of Y's run it works. Then `undo` of NIGHT(3) is still `notNewest`. The newest is the last one in the ledger, not the one with the highest id or time.
 - Runs: [U], PR2.
 
+**T-D10a-83 A delete that fails takes its choice back**
+- Verifies: CD2, MN2
+- Setup: CH1 is deleted with L1 and `w1` ticked, and another program holds files of the chat, so the user is told that the chat stays. Rows: (a) every file is held from the moment the delete begins; (b) one is held, and the conversation is gone already; then the same delete fails a second time and removes nothing; (c) as b, and `deleted.json` can't be read when the second one fails; (d) as a, for an unused chat that is deleted with `ifUnused`, so without a choice.
+- Expect in a and b, at once and after a start: L1 is live, `w1` is on the list, the next task is shown both, no commit was made, and `/dream now` answers `started`.
+  - (a) The chat's files are byte-identical, there is no `deleted.json`, the dialog lists L1 again, and dreams read the chat.
+  - (b), (c) `deleted.json` stays, without the choice; in b with what the chat held at first. The chat is still listed. A new delete finishes it with the new choice alone: with nothing ticked L1 stays, and with another memory ticked only that one goes.
+  - (d) `chat.delete` answers `deleted: false`. There is no `deleted.json`, `chat.deletePreview` answers for the chat, and dreams read it, also after a start.
+- The private copy that stays is UI-2's U2-96.
+- Runs: [I] + the store's own tests, PR2.
+
+**T-D10a-84 A delete that was cut off keeps its choice until a start finishes it**
+- Verifies: CD2, CD4
+- Setup: `deleted.json` with the choice L1 and `w1` beside a whole chat, as a crash right after `D.choice` leaves it. At the next start a program holds (a) one file of the chat, (b) all of them.
+- Expect: after that start, and after a second one like it, the choice is unchanged and L1 is live. At the first start with nothing held the chat goes, then L1 with `userDeleted`, and `w1`.
+- Runs: [I] + the store's own tests, PR2.
+
+**T-D10a-85 What is left of a chat that never held anything**
+- Verifies: CD2, CD4
+- Rows, each deleted the normal way:
+
+  | Row | The chat | Left |
+  |---|---|---|
+  | a | no message, no task, nothing ticked | no folder; no cleaning waits, `/dream now` answers `started` right away |
+  | b | the same, and a memory is ticked | `deleted.json` with the choice |
+  | c | one message | `deleted.json`, and its cleaning |
+  | d | one task record | `deleted.json` and `tasks.jsonl`, and its cleaning |
+  | e | `messages.jsonl` can't be opened | `deleted.json`, and its cleaning |
+  | f | a cut-off delete left it, and its record doesn't say how much it held | the same |
+  | g | every line of `messages.jsonl` is damaged | the same |
+
+- Runs: [I] for a + the store's own tests, PR2.
+
 ---
 
 ## Coverage map (spec rule to cases)
@@ -1221,16 +1253,16 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | UD5 | 30, 34, 74 |
 | UD6 | 35, 36 |
 | CD1 | 38, 39, 41, 42, 45, 66, 71 |
-| CD2 | 41, 42, 48, 50, 65, 66, 75, 76 |
+| CD2 | 41, 42, 48, 50, 65, 66, 75, 76, 83, 84, 85 |
 | CD3 | 39, 40, 41, 44, 65, 70, 72, 77 |
-| CD4 | 43, 48, 50, 65, 72, 76 |
+| CD4 | 43, 48, 50, 65, 72, 76, 84, 85 |
 | CD5 | 44 |
 | CD6 | 38, 41, 45, 77 |
 | CD7 | 46 |
 | SK1 | 47, 81 |
 | I | 31, 49 |
 | MN1 | 03 |
-| MN2 | 41, 42, 45, 48, 71, 73, 76 |
+| MN2 | 41, 42, 45, 48, 71, 73, 76, 83 |
 | MN3 | 43, 48, 65, 72 |
 | D10a-A1 | 01, 02, 05, 06 |
 | D10a-A2 | 08, 09, 10, 11, 12, 13, 61 |

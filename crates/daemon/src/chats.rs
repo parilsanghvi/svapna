@@ -4138,11 +4138,13 @@ fn with_marks(
         dreams.mark_deleted(chat, purge);
     }
     let removed = remove();
-    // What is written down counts: the choice of an earlier delete that was cut, and also one whose delete failed later.
+    // What is written down counts: also the choice of an earlier delete that was cut.
     let written = shared.store.purge_of(chat);
     let chosen = written.or_else(|| removed.is_ok().then(|| purge.clone()));
+    // Of a chat that never held anything not even its folder is left, so nothing has to go with it.
+    let is_gone = removed.is_ok() && !shared.store.is_being_deleted(chat);
     if let Some(dreams) = &dreams {
-        match chosen {
+        match chosen.filter(|_| !is_gone) {
             Some(chosen) => dreams.mark_deleted(chat, &chosen),
             None => dreams.unmark(chat),
         }

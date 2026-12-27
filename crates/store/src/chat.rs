@@ -799,6 +799,9 @@ impl Store {
         targets.sort_by_key(|(p, _)| (is_named(p, WORKSPACE_FILE), is_named(p, META_FILE)));
         // A repeated delete finishes the first one, with its choice.
         let begun = self.read_deleted(id).ok().flatten();
+        let (is_first, is_chosen) = (!self.is_being_deleted(id), purge.is_some());
+        // What a delete that was cut off left of the chat doesn't say how much it held.
+        let was_empty = is_first && shape == Some(ChatShape::default());
         let (old_shape, old_purge) = begun
             .as_ref()
             .map_or_default(|begun| (begun.shape.clone(), begun.purge.clone()));
@@ -821,6 +824,7 @@ impl Store {
         slot.state_unwritten = false;
         slot.last_task = None;
         let mut remaining = Vec::new();
+        let all = targets.len();
         for (path, is_dir) in targets {
             // S8: these two stay while anything else does, so the chat can be deleted again.
             let last = is_named(&path, META_FILE) || is_named(&path, WORKSPACE_FILE);
@@ -838,6 +842,11 @@ impl Store {
             }
         }
         if !remaining.is_empty() {
+            // V2.5 D10a CD2: the user is told that the chat stays, so nothing of this choice goes on by itself later.
+            let is_whole = is_first && remaining.len() == all;
+            if is_whole || is_chosen {
+                self.take_back(id, is_whole, deleted);
+            }
             return Err(StoreError::DeleteIncomplete {
                 chat_id: id.clone(),
                 remaining,
@@ -846,7 +855,10 @@ impl Store {
         let kept = [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")]
             .iter()
             .any(|n| dir.join(n).exists());
-        if kept || deleted.shape.is_some() || deleted.purge.is_some() {
+        // Nothing can rest on a chat that never held anything.
+        let has_rest =
+            deleted.purge.is_some() && !(was_empty && deleted.purge == Some(Purge::default()));
+        if kept || deleted.shape.is_some() || has_rest {
             deleted.deleted_at = rfc3339_utc(self.now());
             // S41: the file already holds the time this delete began, so the delete is done either way.
             if let Err(e) = self.write_deleted(id, &deleted) {
@@ -859,6 +871,22 @@ impl Store {
                 Err(e) if e.is_not_found() => Ok(()),
                 Err(e) => Err(e.into_store(&dir)),
             }
+        }
+    }
+
+    /// Undoes what a failed delete wrote down: all of it when every file of the chat is still there, else the user's choice.
+    fn take_back(&self, id: &ChatId, is_whole: bool, deleted: DeletedFile) {
+        let taken = if is_whole {
+            fsx::remove_file(&deleted_path(self.root(), id))
+        } else {
+            let left = DeletedFile {
+                purge: None,
+                ..deleted
+            };
+            self.write_deleted(id, &left)
+        };
+        if let Err(error) = taken {
+            tracing::warn!(chat = %id, %error, "the choice of a failed delete couldn't be taken back");
         }
     }
 
