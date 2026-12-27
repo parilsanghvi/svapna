@@ -58,14 +58,27 @@ pub(super) fn sayable(line: &str, typed: bool) -> Result<(), Refusal> {
 
 /// The words of a `/remember` and the span they are in; words of more than one span were never typed as one (W3).
 pub(super) fn words_of(spans: &[UserMessageSpan]) -> Result<(String, usize), Refusal> {
-    let [span] = spans else {
-        return Err(Refusal::Pasted);
+    let (words, origin, at) = match spans {
+        [span] => (without_command(&span.text), span.origin, 0),
+        [slash, filled] if is_picked(slash, filled) => return Err(Refusal::Empty),
+        [slash, filled, words] if is_picked(slash, filled) => (words.text.trim(), words.origin, 2),
+        _ => return Err(Refusal::Pasted),
     };
-    let whole = span.text.trim();
-    let words = match whole.strip_prefix(COMMAND) {
+    sayable(words, origin == SpanOrigin::Typed)?;
+    Ok((words.to_owned(), at))
+}
+
+fn without_command(text: &str) -> &str {
+    let whole = text.trim();
+    match whole.strip_prefix(COMMAND) {
         Some(rest) if rest.is_empty() || rest.starts_with(char::is_whitespace) => rest.trim(),
         _ => whole,
-    };
-    sayable(words, span.origin == SpanOrigin::Typed)?;
-    Ok((words.to_owned(), 0))
+    }
+}
+
+/// Whether the user picked the command from the app's list: they typed the slash, and the app wrote the rest and one space (W3).
+fn is_picked(slash: &UserMessageSpan, filled: &UserMessageSpan) -> bool {
+    let is_typed = slash.origin == SpanOrigin::Typed && filled.origin == SpanOrigin::Pasted;
+    let rest = filled.text.strip_suffix(' ');
+    is_typed && slash.text == "/" && rest == COMMAND.strip_prefix('/')
 }

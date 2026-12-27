@@ -8,7 +8,7 @@ Test agent, 22 Dec 2026. Source: `docs/specs/d9-waiting-list.md` as updated on 2
 2. An item never widens what the agent may do.
 3. A true item is never lost, and one that left never comes back by itself.
 
-The 27 questions and their rulings are under [Answered](#answered). On 23 Dec 2026 Paril approved the words in TX as written (D9-P1) and chose (b) for D9-P3: seven days without a dream's look. T-D9-49 came the same day, with C1's rule for a fresh start.
+The 28 questions and their rulings are under [Answered](#answered). On 23 Dec 2026 Paril approved the words in TX as written (D9-P1) and chose (b) for D9-P3: seven days without a dream's look. T-D9-49 came the same day, with C1's rule for a fresh start. T-D9-50 came on 27 Dec 2026, with Paril's answer on `/remember` picked from the app's list.
 
 ## Conventions used by every case
 
@@ -151,6 +151,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
   | m | a client that also sends `itemId`, `source`, `at` or `author` | added, with the daemon's own values |
   | n | T `/remember /remember Use tabs.` | added, `/remember Use tabs.`: one command word is taken off |
 
+- The one form in which a pasted part passes is T-D9-50's.
 - Expect also: each refused row stores nothing: SNAP(H) is unchanged and no event is sent. The app's hint for `pasted` says to type it. The daemon joins no spans to make a text that was never one typed span.
 - Runs: [I].
 
@@ -253,6 +254,29 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 - Rows, with SEAM-FS: (a) the chat record can't be written; (b) the ledger append fails; (c) the pending file is locked for longer than the retry time; (d) the order of the writes, with no fault.
 - Expect: (a) an error, and no item. (b), (c) the record is there, the call fails with `dreamStateBusy`, and the user is told that it isn't on the list yet. The next REM of the same text finishes that same item, and so does a restart. There is never a second one. (d) the `remembered` record is flushed to the disk, not only to the operating system, before the item is written. So a power cut can't leave an item whose record is gone, which C2 would then remove.
 - Runs: [U] + [I].
+
+**T-D9-50 `/remember` picked from the app's list**
+- Verifies: W2, W3, M1, C1, MN2, D9-A2, D9-A5
+- The app puts the letters `remember ` in after the user's own `/`, and sends them as pasted. The daemon lets just these nine characters pass, the space included, and only when the `/` before them and all that comes after them is typed.
+- Rows for `pending.add`; T is a typed span, P a pasted one:
+
+  | Row | Spans | Result |
+  |---|---|---|
+  | a | T `/`, P `remember `, T `Use tabs.` | added, `Use tabs.` |
+  | b | T `/`, P `remember `, T `   Use tabs.   ` | added, `Use tabs.` |
+  | c | P `/`, P `remember `, T `Use tabs.`; P `/`, T `remember Use tabs.` | `pasted`: the slash |
+  | d | T `/`, P `remember `, P `Use tabs.`; T `/`, P `remember `, T `Use `, P `tabs.`; row a, then P one space | `pasted`: a word after it |
+  | e | T `/`, P `remember Use `, T `tabs.`; T `/`, P `remember U`, T `se tabs.`; T `/`, P `remember ` and one more space, T `Use tabs.` | `pasted`: the span reaches past the space |
+  | f | T `/`, P `Remember `, T `Use tabs.`; the same with `remembers `, `remember` and U+00A0, `remember` and LF, and `remember` alone before T ` Use tabs.` | `pasted`: other letters |
+  | g | T `/rem`, P `ember `, T `Use tabs.`; T `/`, P `rem`, T `ember Use tabs.` | `pasted`: only a part of the word |
+  | h | T `/`, P `remember `; the same, then T with only spaces | `empty` |
+  | i | T `/`, P `remember `, T `> Use tabs.` | `pasted`, as T-D9-04 i |
+  | j | P `/remember `, T `Use tabs.` | `pasted`, as T-D9-04 e: nothing changes there |
+
+- Expect in a and b: the `remembered` record has the three spans as sent, `remember ` still `pasted`. The source names the typed span with the text, `span` 2. The next task shows the item (this step comes with PR2, which builds SL and TX). After a restart it is still there, and when HG took it out of the pending file it comes back with the same id (T-D9-37 a). Length, characters and secrets are checked as in a call typed by hand.
+- Expect in c to j: SNAP(H) is unchanged and no event is sent.
+- [P] 500 random splits of `/remember Use tabs.` into typed and pasted spans: added only when all of it is typed, or when the pasted part is exactly `remember `.
+- Runs: [I] + [P].
 
 ## The preferences box (M2)
 
@@ -533,7 +557,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
   | e | two records with one `itemId` from two tasks, nothing left | one item, two sources |
   | f | the item is there, the second record's source isn't | the source is added |
   | g | 50 items already in the project | the item is back; W6 stops new ones, not a repair |
-  | h | a forged `remembered` record with a pasted span, or a text over 300 characters | no item, one diagnostics line |
+  | h | a forged `remembered` record with a pasted span in any other form than T-D9-50's, or a text over 300 characters | no item, one diagnostics line |
 
 - Expect also: a record in an onboarding chat or in a deleted chat gives nothing. The repair makes no chat record and calls no model.
 - Runs: [I].
@@ -637,13 +661,13 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | Rule | Cases |
 | --- | --- |
 | W1 | 01, 05 |
-| W2 | 01, 15, 17, 39 |
-| W3 | 04, 16, 46 |
+| W2 | 01, 15, 17, 39, 50 |
+| W3 | 04, 16, 46, 50 |
 | W4 | 10, 19, 39 |
 | W5 | 07, 08, 09, 12, 14, 17, 36, 43, 44 |
 | W6 | 09, 12 |
 | W7 | 05, 06, 16 |
-| M1 | 01, 02, 03, 11, 13, 14, 21, 30, 37, 49 |
+| M1 | 01, 02, 03, 11, 13, 14, 21, 30, 37, 49, 50 |
 | M2 | 11, 15, 16, 17, 18, 31, 46, 49 |
 | M3 | 19, 33 |
 | M4 | 17, 20, 21, 43 |
@@ -659,7 +683,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | SL7 | 03, 32 |
 | SL8 | 19, 33 |
 | SL9 | 19, 34 |
-| C1 | 13, 18, 21, 35, 36, 38, 44, 47, 49 |
+| C1 | 13, 18, 21, 35, 36, 38, 44, 47, 49, 50 |
 | C2 | 35, 36, 47, 48 |
 | C3 | 28, 35, 36, 47 |
 | C4 | 12, 38, 43 |
@@ -670,10 +694,10 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | TX | 26 |
 | I | 01, 06, 12, 45, 48 |
 | D9-A1 | 01, 02 |
-| D9-A2 | 04, 05, 06, 07 |
+| D9-A2 | 04, 05, 06, 07, 50 |
 | D9-A3 | 25, 26, 27, 28 |
 | D9-A4 | 29 |
-| D9-A5 | 13, 21, 35, 36, 37, 44, 47 |
+| D9-A5 | 13, 21, 35, 36, 37, 44, 47, 50 |
 | D9-A6 | 15, 16, 46 |
 | D9-A7 | 20 |
 | D9-A8 | 41, 42, 44 |
@@ -694,7 +718,7 @@ These are part of the spec (E4). They stand here and nowhere else; the cases ref
 | D9-R3 | 14, 18, 21, 35, 36, 37, 44, 47 |
 | D9-R4 | 07, 08, 43 |
 | MN1 | 44, 45 |
-| MN2 | 04, 16, 24, 46 |
+| MN2 | 04, 16, 24, 46, 50 |
 | MN3 | 02, 29 |
 
 ## Answered
@@ -728,3 +752,4 @@ Settled by the planner, 22 Dec 2026. All are rules in the spec now, or accepted 
 - **Q25** A source counts only when it names this item's id (C1): 35.
 - **Q26** A damaged or newer box file is neither loaded nor saved over (M5): 46.
 - **Q27** Accepted, 23 Dec 2026: after a fresh start the box's lines make items at once, with new ids and its time, dropped ones too, and an old `/remember` adds no source (C1, D1 SF3): 49.
+- **Q28** Paril, 27 Dec 2026: the letters that the app puts in when `/remember` is picked from its list pass, and no other pasted part does (W3): 50.
