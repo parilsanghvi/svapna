@@ -1,7 +1,7 @@
 //! Processes a check leaves behind (T1, K1's writer forms): T-O3-37.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -32,12 +32,7 @@ while ((Get-Date) -lt $end) {
 const ROWS: [&str; 6] = ["bgBash", "bgNode", "bgPs", "bgCmd", "delay", "all"];
 
 /// The forms that run a writer of their own.
-const WRITERS: [(&str, &str); 4] = [
-    ("bgBash", "bash.exe"),
-    ("bgNode", "node.exe"),
-    ("bgPs", "powershell.exe"),
-    ("bgCmd", "node.exe"),
-];
+const WRITERS: [&str; 4] = ["bgBash", "bgNode", "bgPs", "bgCmd"];
 
 /// Every file of the clone outside `.git`, with its bytes.
 fn work_tree(clone: &Path) -> Vec<(PathBuf, Vec<u8>)> {
@@ -74,10 +69,10 @@ fn start_line(g: &G, tools: &Path, row: &str, form: &str) -> String {
     }
 }
 
-fn writers(row: &str) -> impl Iterator<Item = (&'static str, &'static str)> {
+fn writers(row: &str) -> impl Iterator<Item = &'static str> {
     WRITERS
         .into_iter()
-        .filter(move |(form, _)| row == "all" || *form == row)
+        .filter(move |form| row == "all" || *form == row)
 }
 
 /// The script of `row`: it ends once each of its writers has written, so each is writing when the check returns.
@@ -86,11 +81,11 @@ fn script(g: &G, tools: &Path, row: &str) -> String {
     if row == "delay" {
         lines.push(start_line(g, tools, row, row));
     }
-    for (form, _) in writers(row) {
+    for form in writers(row) {
         lines.push(format!("rm -f tracked-{form}.txt"));
         lines.push(start_line(g, tools, row, form));
     }
-    for (form, _) in writers(row) {
+    for form in writers(row) {
         lines.push(format!(
             "until [ -s tracked-{form}.txt ]; do sleep 0.05; done"
         ));
@@ -150,9 +145,9 @@ fn same_as_commit(clone: &Path, commit: &str, at: &str) {
 }
 
 /// T-O3-37 (T1, Z3, N6, P2.3 X11, O3-A11): five runs of one row; what it had written by the runner's return is in the commit, and nothing changes after.
-async fn five_runs(g: &G, c: &mut Client, chat: &Chat, row: &str) {
+async fn five_runs(g: &G, look: &Look, c: &mut Client, chat: &Chat, row: &str) {
     for n in 0..5 {
-        for (form, _) in writers(row) {
+        for form in writers(row) {
             let _ = std::fs::remove_file(g.mark(&format!("pid-{row}-{form}")));
         }
         let at = format!("{row} {n}");
@@ -167,23 +162,42 @@ async fn five_runs(g: &G, c: &mut Client, chat: &Chat, row: &str) {
         assert!(names.contains(&format!("pre-{row}.txt")), "{names}");
         assert!(!names.contains("late.txt"), "{names}");
         assert_eq!(g.logged(chat)[n]["leftoversStopped"], true, "{at}");
-        for (form, exe) in writers(row) {
+        for form in writers(row) {
             assert!(
                 names.contains(&format!("tracked-{form}.txt")),
                 "{at}: {names}"
             );
-            let pid = marked_pid(&g.marked_text(&format!("pid-{row}-{form}")));
-            assert!(!alive(pid, exe), "{at} {form}: {pid} lives");
+            let writer = look.marked(&g.mark(&format!("pid-{row}-{form}")));
+            assert_eq!(writer, None, "{at} {form} lives");
         }
         g.audit(chat, &ev);
         g.d.wait_idle(&chat.id).await;
     }
 }
 
+/// T-O3-37's look at a writer: a process that started after the mark isn't the marked one, and one that can't be read counts as it.
+#[test]
+fn t37_only_the_marked_process_lives() {
+    let look = Look::start();
+    let mark = crate::fixture::lab::base().join(format!("svapna-o3-mark-{}", unique()));
+    std::fs::write(&mark, std::process::id().to_string()).expect("mark");
+    let own = look.marked(&mark).expect("this process runs");
+    assert!(own.contains("exited: False"), "{own}");
+    let file = std::fs::File::options().write(true).open(&mark);
+    file.expect("mark")
+        .set_modified(SystemTime::now() - Duration::from_hours(24))
+        .expect("an older mark");
+    assert_eq!(look.marked(&mark), None, "started after the mark");
+    std::fs::write(&mark, "4").expect("mark");
+    assert!(look.marked(&mark).is_some(), "the System process");
+    std::fs::remove_file(&mark).expect("removed");
+}
+
 /// T-O3-37: every row in its own chat of one project, at the same time, then 30 s in which no clone changes.
 #[tokio::test]
 async fn t37_nothing_writes_after_the_check() {
     let g = G::new("t37");
+    let look = Look::start();
     let mut c = g.d.client().await;
     let tools = g.w.base.join("tools");
     std::fs::create_dir_all(&tools).expect("tools");
@@ -210,12 +224,12 @@ async fn t37_nothing_writes_after_the_check() {
         panic!("six rows");
     };
     tokio::join!(
-        five_runs(&g, &mut one.2, &one.1, one.0),
-        five_runs(&g, &mut two.2, &two.1, two.0),
-        five_runs(&g, &mut three.2, &three.1, three.0),
-        five_runs(&g, &mut four.2, &four.1, four.0),
-        five_runs(&g, &mut five.2, &five.1, five.0),
-        five_runs(&g, &mut six.2, &six.1, six.0),
+        five_runs(&g, &look, &mut one.2, &one.1, one.0),
+        five_runs(&g, &look, &mut two.2, &two.1, two.0),
+        five_runs(&g, &look, &mut three.2, &three.1, three.0),
+        five_runs(&g, &look, &mut four.2, &four.1, four.0),
+        five_runs(&g, &look, &mut five.2, &five.1, five.0),
+        five_runs(&g, &look, &mut six.2, &six.1, six.0),
     );
     let trees = || -> Vec<_> {
         chats

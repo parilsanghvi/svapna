@@ -408,7 +408,7 @@ Every [I], [IS], [L] and [K] case also checks, over `messages.jsonl`, `tasks.jso
 - [L] GB, ND, PS, on the Dev Drive. For each K1 writer form (`bgBash`, `bgNode`, `bgPs`, `bgCmd`, `delay`, `all`) as the only check, repeated 5 times each, each form in its own chat and all at the same time; the check ends once its writers have written. After the gate closes the task,
   - the commit's tree holds `pre-<form>.txt`, `bg-<form>.log` and `tracked-<form>.txt` exactly as they were when the check's runner returned (the commit's tree is a T1, and every file of the clone equals it once the task is closed);
   - a recursive watch on the clone (outside `.git`), started before the run, sees no event after `afterCheck#1` for 30 s (the test takes two snapshots, 30 s apart, after the last run of every form, and they are equal);
-  - no writer pid recorded by the form is alive at `afterCheck#1`; the `gateCheck` line has `leftoversStopped: true`; no line in `bg-<form>.log` is stamped after the runner returned; there is no `late.txt` (O3-A11).
+  - no writer whose pid the form recorded is alive at `afterCheck#1` (a process that started after the pid was recorded is a later one with the same id, and one that can't be read counts as the writer); the `gateCheck` line has `leftoversStopped: true`; no line in `bg-<form>.log` is stamped after the runner returned; there is no `late.txt` (O3-A11).
 - [L-OD] The same 30 runs on an NTFS folder given by `O3_LAB_C` (K1 ran both drives).
 - Not a case: a writer started through WMI, Task Scheduler, a service or a COM broker is outside every job and can write on (K1 note 1); no case claims anything about it (Z3). T-O3-38 tests what S23 does promise there.
 - Runs: [L] + [L-OD].
