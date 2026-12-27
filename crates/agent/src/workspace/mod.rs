@@ -24,7 +24,7 @@ pub mod scripts;
 mod walk;
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
@@ -317,13 +317,16 @@ fn timed<T>(
 ) -> T {
     let start = Instant::now();
     let before = git::starts();
-    let result = run();
-    let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let (result, slowest) = git::slowest_in(run);
+    let ms = |took: Duration| u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    let duration_ms = ms(start.elapsed());
     tracing::info!(
         chat = %chat,
         op,
         duration_ms,
         git_calls = git::starts() - before,
+        slowest_git = slowest.as_ref().map(|s| s.call.as_str()),
+        slowest_git_ms = slowest.as_ref().map(|s| ms(s.took)),
         outcome = outcome(&result),
         "workspace timing"
     );
