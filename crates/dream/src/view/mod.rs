@@ -257,6 +257,23 @@ impl View<'_> {
         }
     }
 
+    /// The title of what a night took away: its tombstone has it once it is deleted (NO4).
+    fn title_or_buried(&self, id: &NodeId) -> Titled {
+        let (title, gone) = self.title(id);
+        match self.shelf().and_then(|files| files.buried(id)) {
+            Some((_, tombstone)) if gone.is_some() => (self.text(&tombstone.title), None),
+            _ => (title, gone),
+        }
+    }
+
+    /// Where a memory or a candidate is.
+    fn scope(&self, id: &NodeId) -> Option<String> {
+        let found = self.shelf().and_then(|files| files.find(id));
+        let found = found.map(|(scope, ..)| scope);
+        let candidate = || self.candidate(id).map(|(scope, _)| scope);
+        found.or_else(candidate).map(scope_word)
+    }
+
     /// What dream state keeps of it as a candidate, or beside its memory on the bench.
     fn candidate(&self, id: &NodeId) -> Option<(&Scope, Candidate)> {
         let mut all = self.state.candidates.iter();

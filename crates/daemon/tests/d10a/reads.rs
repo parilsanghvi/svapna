@@ -119,6 +119,15 @@ async fn t15_nine_at_once_and_a_connection_that_goes() {
     s.dd.stop().await;
 }
 
+/// The active days a memory still waits, as the newest note says.
+async fn still_waits(s: &mut Story, node: &str) -> Value {
+    let shown = ok(&mut s.dd.a, "dream.notes", json!({ "limit": 1 })).await;
+    let checking = shown["notes"][0]["checking"].as_array();
+    let mut all = checking.expect("checking").iter();
+    let one = all.find(|one| one["id"] == node);
+    one.unwrap_or_else(|| panic!("no {node}: {shown}"))["left"].clone()
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn t16_what_the_items_show() {
     let mut setup = Setup::base();
@@ -191,6 +200,19 @@ async fn t16_what_the_items_show() {
             "{node}"
         );
         assert!(one["body"].is_string(), "{one}");
+        assert_eq!(one["daysLeft"], still_waits(&mut s, node).await, "{one}");
+        let file = if held { hold_file() } else { wait_file() };
+        assert_eq!(
+            (&one["summary"], &one["openWhen"]),
+            (&json!(file.summary), &json!(file.open_when)),
+            "{node}"
+        );
+    }
+    for node in ["cand0001", "cand0002", "cand0003"] {
+        let one = item(node);
+        for field in ["summary", "openWhen", "daysLeft"] {
+            assert!(one.get(field).is_none(), "{field}: {one}");
+        }
     }
     let other = ok(&mut s.dd.a, "dream.items", json!({ "projectId": PB })).await;
     assert_eq!(other["items"], json!([]));
@@ -348,6 +370,61 @@ async fn t54_why_a_memory_has_its_score() {
     s.dd.stop().await;
 }
 
+/// T-D10a-54: an entry names its task's chat once the task has its label.
+#[tokio::test(flavor = "multi_thread")]
+async fn t54_the_chat_of_a_task() {
+    let mut setup = Setup::base();
+    let (known, unknown) = (task_of(CH2, 1), task_of(CH2, 2));
+    for (task, on) in [(&known, "2026-12-20"), (&unknown, "2026-12-21")] {
+        setup.changes.push(Change::Event {
+            key: format!("score:{TESTS}:reward:{task}"),
+            event: Event::Score {
+                node: id(TESTS),
+                delta: 100,
+                day: day(on),
+            },
+        });
+    }
+    let label = json!({
+        "kind": "label", "project": PA, "chat": CH2, "task": known, "label": "passedFirst",
+        "ended": "2026-12-20", "failedRuns": 0, "weakened": false, "failedCommands": 0,
+    });
+    setup.changes.push(Change::Event {
+        key: format!("label:{known}"),
+        event: serde_json::from_value(label).expect("a label"),
+    });
+    let mut s = setup.on("t54c", "26 08:00").await;
+    let read = ok(&mut s.dd.a, "dream.memory", json!({ "id": TESTS })).await;
+    let history = read["history"].as_array().expect("history");
+    let of = |task: &str| {
+        let one = history.iter().find(|one| one["task"] == task);
+        one.unwrap_or_else(|| panic!("no {task}: {read}"))
+    };
+    assert_eq!(of(&known)["chat"], CH2, "{read}");
+    assert!(of(&unknown).get("chat").is_none(), "{read}");
+    let set = history.iter().find(|one| one["why"] == "set");
+    assert!(set.expect("the first").get("chat").is_none(), "{read}");
+    s.dd.stop().await;
+}
+
+/// T-D10a-57: a part that holds a stored secret is left out, and the others stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn t57_a_part_that_holds_a_secret() {
+    let (mut s, run) = Story::full("t57s").await;
+    let value = crate::support::canary_key();
+    s.edit(NEW, "summary", json!(format!("Log in with {value}")))
+        .await;
+    let stored = json!({ "provider": "gemini", "key": value });
+    ok(&mut s.dd.a, "provider.setKey", stored).await;
+    let shown = ok(&mut s.dd.a, "dream.run", json!({ "run": run })).await;
+    let mut all = shown["learnings"].as_array().expect("learnings").iter();
+    let new = all.find(|one| one["id"] == NEW).expect("NEW");
+    assert!(new.get("summary").is_none(), "{new}");
+    assert!(new["openWhen"].is_string(), "{new}");
+    assert!(!shown.to_string().contains(&value));
+    s.dd.stop().await;
+}
+
 /// T-D10a-54 f.
 #[tokio::test(flavor = "multi_thread")]
 async fn t54_before_any_dream() {
@@ -422,6 +499,15 @@ async fn t57_what_a_night_made_of_each() {
         );
         assert_eq!(one["held"], node == HOLD, "{one}");
         assert!(one.get("for").is_none_or(Value::is_null), "{one}");
+        let has_text = one["now"] == "live" || one["now"] == "benched";
+        for field in ["summary", "openWhen"] {
+            assert_eq!(one.get(field).is_some(), has_text, "{field}: {one}");
+        }
+        let left = match node {
+            WAIT | HOLD => Some(still_waits(&mut s, node).await),
+            _ => None,
+        };
+        assert_eq!(one.get("daysLeft"), left.as_ref(), "{one}");
     }
     let new = read(&mut s, NEW).await;
     let mut texts: Vec<(&str, &str)> = Vec::new();

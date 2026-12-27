@@ -1,11 +1,11 @@
 //! `dream.memory` and `dream.marks`: how a memory does, and why (V2.5 D10a SM1).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use svapna_memory::{Kind, NodeId, Scope};
 use svapna_protocol::{
     DreamBench, DreamConfidence, DreamMark, DreamMarksParams, DreamMarksResult, DreamMemoryParams,
-    DreamMemoryResult, DreamMoment, DreamMomentWhy, DreamStale,
+    DreamMemoryResult, DreamMoment, DreamMomentWhy, DreamNamed,
 };
 use svapna_store::parse_rfc3339;
 
@@ -47,6 +47,7 @@ impl View<'_> {
         history.reverse();
         let left = number(history.len().saturating_sub(MOST));
         history.truncate(MOST);
+        let last_used = self.look_back(&id, &mut history)?;
         Ok(DreamMemoryResult {
             score: value.map(|value| shown(i64::from(value))),
             confidence: level.map(|level| match level {
@@ -61,31 +62,44 @@ impl View<'_> {
                 BenchState::Stale => Some(DreamBench::Stale),
                 BenchState::Regression => Some(DreamBench::Regression),
             },
-            last_used: self.last_used(&id)?,
+            last_used,
             id: id.to_string(),
             history,
             left,
         })
     }
 
-    /// The day of the newest task that said it used the memory (Q33).
-    fn last_used(&self, id: &NodeId) -> Result<Option<String>, DreamError> {
+    /// The day of the newest task that said it used the memory (Q33); gives each moment the chat of its task.
+    fn look_back(
+        &self,
+        id: &NodeId,
+        history: &mut [DreamMoment],
+    ) -> Result<Option<String>, DreamError> {
         let mut newest: Option<(String, String)> = None;
+        let tasks = history.iter().filter_map(|moment| moment.task.clone());
+        let tasks: BTreeSet<String> = tasks.collect();
+        let mut chats: BTreeMap<String, String> = BTreeMap::new();
         self.dreams.look(|now| {
-            Ledger::each(now.folders, |_, _, event| {
-                if let Event::TaskMemory {
+            Ledger::each(now.folders, |_, _, event| match event {
+                Event::TaskMemory {
                     task,
                     started,
                     declared,
                     ..
-                } = event
-                    && declared.contains(id)
-                {
+                } if declared.contains(id) => {
                     let one = (started, task);
                     newest = newest.take().max(Some(one));
                 }
+                Event::Label { task, chat, .. } if tasks.contains(&task) => {
+                    chats.insert(task, chat.to_string());
+                }
+                _ => {}
             })
         })??;
+        for moment in history {
+            let task = moment.task.as_ref();
+            moment.chat = task.and_then(|task| chats.get(task).cloned());
+        }
         Ok(newest.and_then(|(started, task)| {
             if let Some(label) = self.ledger().labels.get(&task) {
                 return Some(label.ended.as_str().to_owned());
@@ -112,7 +126,7 @@ impl View<'_> {
         };
         for (scope, node) in files.benched().filter(|(scope, _)| is_asked(scope)) {
             if self.bench_state(&node.id) == BenchState::Stale {
-                found.stale.push(DreamStale {
+                found.stale.push(DreamNamed {
                     id: node.id.to_string(),
                     scope: scope_word(scope),
                     title: self.text(&node.title),
@@ -197,6 +211,7 @@ fn points(moments: &[Moment]) -> Vec<DreamMoment> {
             why,
             points: shown(points),
             task: one.who.as_ref().filter(is_task).cloned(),
+            chat: None,
             day: one.day.as_str().to_owned(),
         });
     }

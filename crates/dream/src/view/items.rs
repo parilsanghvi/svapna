@@ -69,6 +69,9 @@ impl View<'_> {
                 kind: kind_word(node.kind),
                 title: now.title,
                 held: now.held,
+                days_left: now.days_left,
+                summary: now.summary,
+                open_when: now.open_when,
                 body: now.body,
                 sources: now.sources,
                 ..item_of(&node.id, DreamItemState::Benched, scope, day)
@@ -80,8 +83,9 @@ impl View<'_> {
             self.add_debate(item, &mut debates)?;
         }
         let (items, left) = fitting(items, |one| {
-            let texts = [&one.title, &one.body, &one.supporting, &one.against];
-            size(&texts, &one.sources)
+            let shown = [&one.title, &one.summary, &one.open_when, &one.body];
+            let argued = [&one.supporting, &one.against];
+            size(shown.into_iter().chain(argued), &one.sources)
         });
         Ok(DreamItemsResult {
             commit: self.commit(),
@@ -183,8 +187,11 @@ fn item_of(id: &NodeId, state: DreamItemState, scope: &Scope, day: String) -> Dr
         title: None,
         day,
         held: false,
+        days_left: None,
         outcome: None,
         reason: None,
+        summary: None,
+        open_when: None,
         body: None,
         sources: Vec::new(),
         supporting: None,

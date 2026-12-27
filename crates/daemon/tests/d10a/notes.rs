@@ -10,7 +10,7 @@ use svapna_memory::DeleteReason;
 use crate::cast::*;
 use crate::home::CH2;
 use crate::n::*;
-use crate::nodes::id;
+use crate::nodes::{PA, id};
 use crate::support::canary_key;
 use crate::w::*;
 use crate::x::*;
@@ -111,11 +111,16 @@ async fn t05_titles_come_from_memory() {
         (json!("pnpm only"), false),
         "b"
     );
-    let item = |shown: &Value| {
+    let item = |shown: &Value, node: &str| {
         let mut gone = shown["notes"][0]["gone"].as_array().expect("gone").iter();
-        gone.find(|one| one["id"] == PTR).expect("PTR")["title"].clone()
+        gone.find(|one| one["id"] == node).expect(node).clone()
     };
-    assert_eq!(item(&notes(&mut s.dd).await), "Where the seeds are", "c");
+    let shown = notes(&mut s.dd).await;
+    assert_eq!(item(&shown, PTR)["title"], "Where the seeds are", "c");
+    let faded = item(&shown, FADE);
+    assert_eq!(faded["why"], "faded", "l: {faded}");
+    assert_eq!(faded["title"], "Short branch names", "l: {faded}");
+    assert!(faded.get("gone").is_none(), "l: {faded}");
     s.remove(NEW).await;
     assert_eq!(title(&notes(&mut s.dd).await), (Value::Null, true), "d");
     s.restore(NEW, IDX).await;
@@ -326,6 +331,45 @@ async fn t07_what_needs_the_user() {
     s.edit(KID, "links", json!([])).await;
     let left = needs(&mut s.dd).await;
     assert_eq!(left, [], "nothing is on it because of an old note alone");
+    s.dd.stop().await;
+}
+
+/// T-D10a-07: `scopes` stands in the order of `ids`, in the list and in the note.
+#[tokio::test(flavor = "multi_thread")]
+async fn t07_whose_each_one_is() {
+    let mut setup = Setup::base();
+    let brief = "brfw0001";
+    let said = typed(CH2, 7, "MARK-P1 plain words");
+    let words = preference("Brief answers", std::slice::from_ref(&said));
+    setup.files.root("user", [brief]);
+    setup.files.add(&format!("user/nodes/{brief}"), words);
+    setup
+        .changes
+        .extend([score(brief, 40_000), said.line(brief)]);
+    setup
+        .files
+        .join(&live(KID), crate::build::conflicts([brief]));
+    let mut s = setup.on("t07s", "25 21:45").await;
+    s.plan(25, Deal::full);
+    s.night(25).await;
+    s.dd.to("26 08:00").await;
+    let find = |needs: &Value, what: &str| {
+        let mut all = needs.as_array().expect("needsYou").iter();
+        let one = all.find(|one| one["what"] == what);
+        one.unwrap_or_else(|| panic!("no {what}: {needs}")).clone()
+    };
+    let shown = notes(&mut s.dd).await;
+    let conflict = find(&shown["needsYou"], "conflict");
+    assert_eq!(conflict["ids"], json!([KID, brief]), "{conflict}");
+    assert_eq!(conflict["scopes"], json!([PA, "user"]), "{conflict}");
+    for needs in [&shown["needsYou"], &shown["notes"][0]["needsYou"]] {
+        assert_eq!(find(needs, "accept")["scopes"], json!([PA]), "{shown}");
+    }
+    let params = json!({ "id": HOLD, "base": s.live() });
+    ok(&mut s.dd.a, "dream.reject", params).await;
+    let shown = notes(&mut s.dd).await;
+    let gone = find(&shown["notes"][0]["needsYou"], "accept");
+    assert_eq!(gone["scopes"], json!([null]), "{gone}");
     s.dd.stop().await;
 }
 

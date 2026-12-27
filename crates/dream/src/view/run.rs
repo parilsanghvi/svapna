@@ -56,8 +56,9 @@ impl View<'_> {
             (self.lines(&id)?, self.learnings(&id, note.as_ref())?)
         };
         let (learnings, left) = fitting(learnings, |one| {
-            let texts = [&one.title, &one.body, &one.supporting, &one.against];
-            learnings::size(&texts, &one.sources)
+            let shown = [&one.title, &one.summary, &one.open_when, &one.body];
+            let argued = [&one.supporting, &one.against];
+            learnings::size(shown.into_iter().chain(argued), &one.sources)
         });
         Ok(DreamRunResult {
             run: id.to_string(),
@@ -221,6 +222,9 @@ impl View<'_> {
             scope: scope_word(now.scope.as_ref().or(scope)?),
             day: day.map(|day| day.as_str().to_owned()),
             held: now.held,
+            days_left: now.days_left,
+            summary: now.summary,
+            open_when: now.open_when,
             body: now.body,
             sources: now.sources,
             supporting: self.argument(told.supporting.as_ref()),

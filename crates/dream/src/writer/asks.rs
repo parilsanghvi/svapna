@@ -63,23 +63,33 @@ pub(super) fn checking(ledger: &LedgerState, draft: &Draft) -> Vec<(Checking, Da
     let mut all = Vec::new();
     for scope in draft.scopes() {
         for node in draft.bench(scope) {
-            let known = ledger.nodes.get(&node.id);
-            let bench = known.and_then(|known| known.bench.as_ref());
-            let Some(bench) = bench.filter(|bench| bench.state == BenchState::Probation) else {
+            let Some((left, since)) = days_left(ledger, scope, &node.id, node.kind) else {
                 continue;
             };
-            let days = kind_of(node.kind).map_or(0, days_on_bench);
-            let left = days.saturating_sub(active(ledger, scope, &bench.since));
             let one = Checking {
                 id: node.id.clone(),
                 scope: scope.clone(),
                 kind: node.kind,
                 left,
             };
-            all.push((one, bench.since.clone()));
+            all.push((one, since.clone()));
         }
     }
     all
+}
+
+/// The active days a memory on its way to go live still has to wait, and the day it went on the bench.
+pub(crate) fn days_left<'a>(
+    ledger: &'a LedgerState,
+    scope: &Scope,
+    id: &NodeId,
+    kind: Kind,
+) -> Option<(usize, &'a Date)> {
+    let bench = ledger.nodes.get(id)?.bench.as_ref();
+    let bench = bench.filter(|bench| bench.state == BenchState::Probation)?;
+    let days = kind_of(kind).map_or(0, days_on_bench);
+    let left = days.saturating_sub(active(ledger, scope, &bench.since));
+    Some((left, &bench.since))
 }
 
 /// The days of work of a scope after `from`.

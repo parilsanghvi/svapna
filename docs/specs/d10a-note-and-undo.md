@@ -27,7 +27,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   - **not done:** budget used up, chat parts skipped (D4 RD6), memory on hold, provider refused, skeptic on the same model (S26);
   - **cost:** tokens in and out, by model, and how many ran at the standard price.
 - **NO3 No note** when a night has nothing in "learned", "being checked", "needs you" or "gone", and nothing in "not done" that the last note didn't already say. "Needs you" and "being checked" count only for what is new since the last note, or in the last week of D5 BE7, so nobody gets the same note every morning. So that this can be told, `note.json` also keeps the needs that were open at its end (`openNeeds`); no window shows them. Tokens alone make no note. `build` then returns none, and D1 C4 decides whether the run is `empty`.
-- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone comes with `gone: true` and no title, and reads "a deleted memory" (but for "came up again after you rejected it" the tombstone's title is shown), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
+- **NO4 Titles are read when shown,** from memory, so a note never keeps the text of something deleted. An id that is gone comes with `gone: true` and no title, and reads "a deleted memory" (but a line that says what a night took away, or that something came up again after you rejected it, shows the tombstone's title), and a waiting item that left "a waiting note". A title that holds a value of today's secret list isn't sent.
 - **NO5 Seen.** `dream.noteSeen { run }` marks that night and every older one, in the ledger. The app shows the newest unseen note that NO7 lets it show, on the first open of the day (Q16). Several unseen nights are shown as one card, newest first.
 - **NO6 Things that need the user** stay listed until they are done or no longer true. The daemon works that out each time from the state, not from old notes. The night's own note says each once; the list is in `dream.notes`. The offer to merge is only in the night's note, since keeping both copies is fine.
 - **NO7 The next day only** (D6-P1). A day starts at 05:00 local time. A run's note may be shown from the first 05:00 after the run's commit, also when that was finished only after a restart: after a run at 02:00 that same morning, after one at 11:00 the next. So svapna never puts its questions to the user on the day it worked while they did. This holds for the card and for the number in the sidebar, which counts what needs the user, but for what stands only in notes that may not be shown yet. The Dreams page hides nothing: who opens it sees everything at once. `dream.notes` says `from`, the time a note may be shown, and `later: true` on what needs the user and stands only in later notes. At that 05:00, or on waking, the daemon sends `dream.changed`. A question stays on the page until it is done (NO6).
@@ -141,6 +141,16 @@ Everything the user can see of a dream and do about it, as daemon methods.
 - Never put a model's sentence in the note.
 - Never delete a memory with a chat unless the user ticked it.
 - Never let a purge be forgotten.
+
+## What the screens need
+
+Added with D10b, 27 Dec 2026, open to Paril's veto. Protocol version 21.
+
+- `DreamLearning` and `DreamItem` carry `summary` and `openWhen` of a memory (not when it holds a stored secret), and `daysLeft` until one that waits expires. A benched memory whose title, summary, hint or text is missing can't be accepted, since the user couldn't read all of it.
+- A line of `dream.memory`'s history names its `chat`. The app links it only when that chat is in its list.
+- What needs the user names the `scopes` beside the `ids`, so that a press opens the right memory.
+- `dream.reject` answers with `madeFrom`: the memories that a user memory was made from, each with its id, scope and title.
+- `chat.delete { ifUnused }` keeps a chat with a stored `/remember` line.
 
 ## For Paril
 

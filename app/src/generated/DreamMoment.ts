@@ -18,6 +18,10 @@ points: number,
  */
 task?: string, 
 /**
+ * The chat of that task, which may be deleted by now; none before the task has its label.
+ */
+chat?: string, 
+/**
  * The day it counts on.
  */
 day: string, };
