@@ -167,6 +167,14 @@ export function Announcer({ store }: { store: AppStore }) {
     }
   }, [said]);
 
+  // V2.5 D10b RU2: what the dream screens have to say, once each.
+  const dreamSaid = useAppState(store, (s) => s.dreams.said);
+  useEffect(() => {
+    if (dreamSaid !== null) {
+      say((dreamSaid.atOnce ? assertive : polite).current, dreamSaid.text);
+    }
+  }, [dreamSaid]);
+
   useEffect(() => {
     let shown = errors(store.getSnapshot());
     return store.subscribe(() => {

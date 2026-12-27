@@ -2,6 +2,7 @@
 import { escapedText } from "../model/escape";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useReducer,
   useRef,
@@ -13,10 +14,16 @@ import { MODE_COPY, MODE_LABEL, degradedCopy, modeTitle } from "../model/copy";
 import { type Draft, isLongPaste, originOf } from "../model/draft";
 import { type AppStore, useAppState } from "../model/store";
 import { fallbackFocus } from "./Cards";
+import {
+  CommandMenu,
+  CommandRefused,
+  markedId,
+  useCommands,
+} from "./dreams/Commands";
 import { Button } from "./parts/Button";
 import { Menu } from "./parts/Menu";
 
-interface Before {
+export interface Before {
   inputType: string;
   start: number;
   end: number;
@@ -24,7 +31,7 @@ interface Before {
 }
 
 // The edit that turned `old` into `next`: the pre-edit selection when it explains the change, else a plain diff.
-function editOf(
+export function editOf(
   old: string,
   next: string,
   before: Before | null,
@@ -192,7 +199,11 @@ function ModeIndicator({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
-function setCaret(el: HTMLTextAreaElement, draft: Draft, caret: number): void {
+export function setCaret(
+  el: HTMLTextAreaElement,
+  draft: Draft,
+  caret: number,
+): void {
   el.value = draft.display();
   el.setSelectionRange(caret, caret);
 }
@@ -231,6 +242,31 @@ export function Composer({
   const leaving = useAppState(store, (s) => s.leaving[chatId] === true);
   const wanted = useAppState(store, (s) => s.composerFocus);
 
+  const ids = useId();
+  const fieldId = `${ids}-field`;
+  const menuId = `${ids}-commands`;
+  const refusedId = `${ids}-refused`;
+  const isRefused = useAppState(
+    store,
+    (s) => s.dreams.refusals[chatId] !== undefined,
+  );
+  const commands = useCommands(store, draft, (letters) => {
+    const el = ref.current;
+    if (el !== null) {
+      applying.current = true;
+      const { caret } = draft.applyEdit(
+        1,
+        draft.display().length,
+        letters,
+        "pasted",
+      );
+      applying.current = false;
+      setCaret(el, draft, caret);
+      el.focus();
+    }
+  });
+  const { onDraft } = commands;
+
   useEffect(() => {
     const el = ref.current;
     if (el !== null) {
@@ -249,9 +285,10 @@ export function Composer({
             : area.selectionEnd;
         setCaret(area, draft, Math.min(caret, draft.display().length));
       }
+      onDraft();
       rerender();
     });
-  }, [draft]);
+  }, [draft, onDraft]);
 
   const wasLeaving = useRef(leaving);
   const toCard = useRef(store.getSnapshot().reveal === chatId);
@@ -345,15 +382,30 @@ export function Composer({
   return (
     <div className="composer">
       {error !== null && <div className="composer-error">{error}</div>}
+      <CommandRefused store={store} chatId={chatId} id={refusedId} />
       <div className="composer-box">
+        <CommandMenu id={menuId} labelledBy={fieldId} list={commands} />
         <textarea
+          id={fieldId}
           ref={ref}
           className="composer-text"
           rows={1}
           disabled={leaving}
           placeholder={placeholder}
           aria-label="Message"
+          aria-autocomplete="list"
+          aria-controls={commands.rows.length > 0 ? menuId : undefined}
+          aria-activedescendant={markedId(menuId, commands)}
+          aria-invalid={isRefused || undefined}
+          aria-describedby={isRefused ? refusedId : undefined}
           spellCheck
+          onCompositionStart={() => {
+            commands.setComposing(true);
+          }}
+          onCompositionEnd={() => {
+            commands.setComposing(false);
+          }}
+          onBlur={commands.shut}
           onFocus={(e) => {
             const from = e.relatedTarget?.closest(
               "[data-ask-live], .waiting-slot",
@@ -388,6 +440,9 @@ export function Composer({
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) {
               e.stopPropagation();
+              return;
+            }
+            if (commands.onKey(e)) {
               return;
             }
             const el = e.currentTarget;
