@@ -1199,7 +1199,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 - Runs: [I] + the store's own tests, PR2.
 
 **T-D10a-85 What is left of a chat that never held anything**
-- Verifies: CD2, CD4
+- Verifies: CD2, CD3, CD4, D10a-S3
 - Rows, each deleted the normal way:
 
   | Row | The chat | Left |
@@ -1211,6 +1211,8 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | e | `messages.jsonl` can't be opened | `deleted.json`, and its cleaning |
   | f | a cut-off delete left it, and its record doesn't say how much it held | the same |
   | g | every line of `messages.jsonl` is damaged | the same |
+  | h | `messages.jsonl` is missing, and `meta.json` has a `lastSeq` above 0 | the same |
+  | i | as a, while a `dreams.broken-<time>\` folder is there | the same; the folder goes with it (T-D10a-65 b) |
 
 - Runs: [I] for a + the store's own tests, PR2.
 
@@ -1254,7 +1256,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | UD6 | 35, 36 |
 | CD1 | 38, 39, 41, 42, 45, 66, 71 |
 | CD2 | 41, 42, 48, 50, 65, 66, 75, 76, 83, 84, 85 |
-| CD3 | 39, 40, 41, 44, 65, 70, 72, 77 |
+| CD3 | 39, 40, 41, 44, 65, 70, 72, 77, 85 |
 | CD4 | 43, 48, 50, 65, 72, 76, 84, 85 |
 | CD5 | 44 |
 | CD6 | 38, 41, 45, 77 |
@@ -1287,7 +1289,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | D10a-R5 | 10, 12 |
 | D10a-S1 | 08, 09 |
 | D10a-S2 | 59, 60 |
-| D10a-S3 | 65 |
+| D10a-S3 | 65, 85 |
 
 ## Answered
 

@@ -394,6 +394,9 @@ pub(crate) fn whole_file_json(value: &impl Serialize) -> Vec<u8> {
     bytes
 }
 
+/// How the names of the folders begin in which damaged dream files are kept (V2.5 D1 SF2).
+const DREAMS_SET_ASIDE: &str = "dreams.broken-";
+
 /// True for the files a chat delete keeps (R3-3, S4, S41).
 fn is_kept_on_delete(name: &str) -> bool {
     name == TASKS_FILE || name == format!("{TASKS_FILE}.torn") || name == DELETED_FILE
@@ -800,8 +803,10 @@ impl Store {
         // A repeated delete finishes the first one, with its choice.
         let begun = self.read_deleted(id).ok().flatten();
         let (is_first, is_chosen) = (!self.is_being_deleted(id), purge.is_some());
+        let has_messages = self.read_meta(id).ok().flatten();
+        let has_messages = has_messages.is_none_or(|meta| meta.last_seq > 0);
         // What a delete that was cut off left of the chat doesn't say how much it held.
-        let was_empty = is_first && shape == Some(ChatShape::default());
+        let was_empty = is_first && !has_messages && shape == Some(ChatShape::default());
         let (old_shape, old_purge) = begun
             .as_ref()
             .map_or_default(|begun| (begun.shape.clone(), begun.purge.clone()));
@@ -855,9 +860,10 @@ impl Store {
         let kept = [TASKS_FILE.to_owned(), format!("{TASKS_FILE}.torn")]
             .iter()
             .any(|n| dir.join(n).exists());
-        // Nothing can rest on a chat that never held anything.
-        let has_rest =
-            deleted.purge.is_some() && !(was_empty && deleted.purge == Some(Purge::default()));
+        // Nothing can rest on a chat that never held anything, but set-aside dream files go with any chat (V2.5 D1 SF6).
+        let is_spare =
+            was_empty && deleted.purge == Some(Purge::default()) && !self.has_dreams_set_aside();
+        let has_rest = deleted.purge.is_some() && !is_spare;
         if kept || deleted.shape.is_some() || has_rest {
             deleted.deleted_at = rfc3339_utc(self.now());
             // S41: the file already holds the time this delete began, so the delete is done either way.
@@ -872,6 +878,17 @@ impl Store {
                 Err(e) => Err(e.into_store(&dir)),
             }
         }
+    }
+
+    /// Whether damaged dream files were set aside; yes when that can't be told.
+    fn has_dreams_set_aside(&self) -> bool {
+        let Ok(entries) = fs::read_dir(self.root()) else {
+            return true;
+        };
+        entries.flatten().any(|entry| {
+            let name = entry.file_name();
+            name.to_string_lossy().starts_with(DREAMS_SET_ASIDE)
+        })
     }
 
     /// Undoes what a failed delete wrote down: all of it when every file of the chat is still there, else the user's choice.

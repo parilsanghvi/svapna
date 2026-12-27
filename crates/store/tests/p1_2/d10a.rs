@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 use svapna_protocol::{WorkspaceKind, WorkspaceState};
-use svapna_store::layout::{chat_dir, deleted_path, messages_path};
+use svapna_store::layout::{chat_dir, deleted_path, messages_path, meta_path};
 use svapna_store::{ChatId, Purge, StoreError, WorkspaceRecord};
 
 use super::jsonl::{PROJECT, new_chat};
@@ -188,11 +188,11 @@ fn t84_a_cut_off_delete_keeps_its_choice() {
     }
 }
 
-/// T-D10a-85 a to f: only a chat that never held anything, with nothing ticked, leaves nothing.
+/// T-D10a-85 a to f, h and i: only a chat that never held anything, with nothing ticked and no dream files set aside, leaves nothing.
 #[test]
 fn t85_what_is_left_of_a_chat() {
     let none = Purge::default();
-    let rows: [(&str, Make, Purge, &[&str]); 6] = [
+    let rows: [(&str, Make, Purge, &[&str]); 8] = [
         ("nothing", |_, _| {}, none.clone(), &[]),
         (
             "nothing, and a tick",
@@ -224,6 +224,28 @@ fn t85_what_is_left_of_a_chat() {
                 let at = "2026-12-26T02:30:00.000Z";
                 let record = json!({ "v": 1, "deletedAt": at, "purge": choice });
                 write(&deleted_path(home.root(), id), record.to_string());
+            },
+            none.clone(),
+            &["deleted.json"],
+        ),
+        (
+            "messages that are missing",
+            |home, id| {
+                let _ = std::fs::remove_file(messages_path(home.root(), id));
+                let file = meta_path(home.root(), id);
+                let mut meta = json_file(&file);
+                assert_eq!(meta["lastSeq"], 0, "{meta}");
+                meta["lastSeq"] = json!(3);
+                write(&file, meta.to_string());
+            },
+            none.clone(),
+            &["deleted.json"],
+        ),
+        (
+            "nothing, beside dream files that were set aside",
+            |home, _| {
+                let aside = home.root().join("dreams.broken-20261224T023000Z");
+                std::fs::create_dir(aside).expect("a folder");
             },
             none,
             &["deleted.json"],
