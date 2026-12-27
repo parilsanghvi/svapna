@@ -229,13 +229,24 @@ impl<'a> Call<'a> {
             .is_some_and(|a| names.iter().any(|n| a.as_os_str() == *n))
     }
 
-    /// The first argument when it reads as a subcommand, so that a path can't reach the log.
+    /// The subcommand after git's own options, or `other` for what doesn't read as one, so that a path can't reach the log.
     fn subcommand(&self) -> &str {
-        self.args
-            .first()
-            .and_then(|a| a.to_str())
-            .filter(|a| a.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
-            .unwrap_or("other")
+        let mut args = self.args.iter().map(|a| a.to_str().unwrap_or_default());
+        while let Some(arg) = args.next() {
+            match arg {
+                "-c" => _ = args.next(),
+                "--version" => return arg,
+                "--literal-pathspecs" => {}
+                _ if arg.starts_with("--") && arg.contains('=') => {}
+                _ if arg.starts_with(|c: char| c.is_ascii_lowercase())
+                    && arg.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') =>
+                {
+                    return arg;
+                }
+                _ => break,
+            }
+        }
+        "other"
     }
 }
 
