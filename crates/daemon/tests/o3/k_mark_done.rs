@@ -41,21 +41,22 @@ fn finishing(g: &G) -> Vec<Reply> {
 #[tokio::test]
 async fn t47_mark_done_during_a_check() {
     let g = G::new("t47");
+    let look = Look::start();
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     g.set(&mut c, &chat, &cfg(vec![locking(&g)], vec![g.mk("c")]))
         .await;
     g.begin(&mut c, &chat, finishing(&g)).await;
     let mut ev = g.started(&mut c, &chat, "w").await;
-    let sleeper = marked_pid(&g.marked_text("sleeper"));
-    assert!(alive(sleeper, "sleep.exe"));
+    let sleeper = g.mark("sleeper");
+    assert!(look.marked(&sleeper).is_some());
     assert!(chat.clone.join(".git").join("index.lock").exists());
     let task = g.task_id(&chat);
     let start = baseline(&g.d, &chat.id);
     let last = seq_of(&g.d, &chat.id, |r| r["type"] == "gateProgress");
     let mut other = g.d.client().await;
     let r = act(&mut other, "markDone", &chat.id).await;
-    assert!(!alive(sleeper, "sleep.exe"), "P2.3 K1");
+    assert_eq!(look.marked(&sleeper), None, "P2.3 K1");
     assert_eq!(
         types(&g, &chat, last)[..4],
         ["gateFinished", "toolResult", "toolResult", "taskFinished"],
