@@ -176,7 +176,7 @@ impl TestDaemon {
         options: TestOptions,
         gate: svapna_agent::gate::GateSeams,
         memory: crate::MemorySeams,
-        dreams: crate::DreamSeams,
+        mut dreams: crate::DreamSeams,
     ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
@@ -188,6 +188,8 @@ impl TestDaemon {
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
         prepare_home(home)?;
         let entry = gemini_entry(home)?;
+        // The real exit would end every test of the process, and as if all had passed.
+        dreams.exit.get_or_insert_with(|| Arc::new(|| {}));
         let bound = bind(home, dreams.wall.clone()).map_err(|failure| {
             io::Error::other(format!(
                 "the test daemon could not start (exit code {})",
