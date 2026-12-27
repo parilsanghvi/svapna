@@ -96,6 +96,7 @@ import {
   o9Info,
   pages,
 } from "./o9-fixtures";
+import { w } from "./d10b-copy";
 
 useM5Env(["notify_waiting", "pick_folder"]);
 
@@ -289,6 +290,9 @@ describe("T-M5-07 Back (PG3, KB2)", () => {
   });
 });
 
+// V2.5 D10b: the waiting list, empty here, has a store of its own and stays whatever memory's state.
+const NOTED = `${w("WL1.title")}${w("WL1.empty")}`;
+
 describe("T-M5-08 a project page's path and first line (PG5, SN3)", () => {
   test("the path under the heading, in the part that scrolls, and PG-6 above the buttons", async () => {
     await open5();
@@ -318,11 +322,11 @@ describe("T-M5-08 a project page's path and first line (PG5, SN3)", () => {
     expect(noCard()).toBe(true);
   });
 
-  test("unavailable: SN-4 first, then the path, and nothing more", async () => {
+  test("unavailable: SN-4 first, then the path, the waiting list, and nothing more", async () => {
     await open5({ status: UNAV("ioFailed") });
     await openP();
     expect(text(memory().querySelector(".settings-inner"))).toBe(
-      `${c("SN-4")} ${c("SN-4", {}, 1)}C:\\work\\alpha`,
+      `${c("SN-4")} ${c("SN-4", {}, 1)}C:\\work\\alpha${NOTED}`,
     );
     expect(memory().querySelector(".save-bar")).toBeNull();
   });
@@ -1203,7 +1207,7 @@ describe("T-M5-21 held and unavailable, page by page (LD7, SN3)", () => {
         expect(opened.startsWith(`${head}${c("PG-6")}`)).toBe(true);
         expect(rowTitles()).toEqual([H1, A1, U1].map(titleOf));
       } else {
-        expect(opened).toBe(head);
+        expect(opened).toBe(`${head}${NOTED}`);
       }
       await stat(s, OK(C1));
       shows(memory(), c("PG-6"));

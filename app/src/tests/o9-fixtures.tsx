@@ -647,6 +647,7 @@ export interface Opts {
   p1?: ProjectConfig;
   p2?: ProjectConfig;
   configure?: (fr: FakeRelay, srv: Server) => void;
+  dreams?: boolean;
 }
 
 export const WRITES: readonly AllowedMethod[] = [
@@ -685,7 +686,7 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
     },
   };
   const chats = o.chats ?? [o9Info("c1"), o9Info("c2"), o9Info("c3")];
-  const s = await setup((fr) => {
+  const configure = (fr: FakeRelay): void => {
     fr.chats = chats;
     fr.availability = "availability" in o ? o.availability : "on";
     fr.shell = "shell" in o ? o.shell : "gitBash";
@@ -726,7 +727,10 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
       return send(method, params);
     };
     o.configure?.(fr, srv);
-  });
+  };
+  const s = await (o.dreams === undefined
+    ? setup(configure)
+    : setup(configure, { dreams: o.dreams }));
   const s9 = { ...s, srv };
   setups.push(s9);
   const open = o.open === undefined ? "c1" : o.open;
@@ -738,6 +742,16 @@ export async function open9(o: Opts = {}): Promise<Setup9> {
   }
   neutral();
   return s9;
+}
+
+// The user's own press in another fixture's words.
+export async function asUser<T>(does: () => Promise<T>): Promise<T> {
+  userActs = true;
+  try {
+    return await does();
+  } finally {
+    userActs = false;
+  }
 }
 
 export async function byUser(act9: () => void): Promise<void> {
@@ -867,7 +881,7 @@ export function choice(
 }
 
 export function save(): HTMLButtonElement {
-  return button(page(), COPY.S34[0]);
+  return button(must(page().querySelector(".save-bar")), COPY.S34[0]);
 }
 
 export function lastSet(s: Setup): Record<string, unknown> {

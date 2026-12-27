@@ -18,6 +18,7 @@ import {
   installSeen,
 } from "./ui-parts.mjs";
 import { appPolicy, buildPreview, serve } from "./ui-checks.mjs";
+import { DREAM_SHOTS } from "../../app/src/tests/d10b-browser.js";
 
 const { values } = parseArgs({
   options: {
@@ -7694,6 +7695,7 @@ const SHOTS = [
     scheme: name.endsWith("dark") ? "dark" : "light",
     steps,
   })),
+  ...DREAM_SHOTS,
 ];
 
 const only = values.only.split(",").filter((x) => x !== "");

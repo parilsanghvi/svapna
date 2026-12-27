@@ -64,6 +64,7 @@ import {
   rpcError,
   settle,
 } from "./harness";
+import { lessAllowRules } from "./d10b-copy";
 
 useA4Env();
 
@@ -1287,8 +1288,9 @@ describe("B: buttons and folded lines", () => {
     expect(files.length).toBeGreaterThan(10);
     for (const f of files) {
       const strings =
-        (sources[f] ?? "").match(/"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g) ??
-        [];
+        lessAllowRules(sources[f] ?? "").match(
+          /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g,
+        ) ?? [];
       for (const str of strings) {
         expect(str, f).not.toMatch(/Always allow/i);
       }

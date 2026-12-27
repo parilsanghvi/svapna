@@ -14,7 +14,7 @@ Test cases for the UI fix round in [p2.6-app.md](p2.6-app.md#ui-fix-round), writ
 - **T-UI-U2-08** The key card after a key is saved while a task is stopped for the key: Continue carries the primary class.
 - **T-UI-U2-09** The daemon-stopped card: Restart carries the primary class.
 - **T-UI-U2-10** The connection error card: Try again carries the primary class.
-- **T-UI-U2-11** The delete-chat card: its buttons in document order are Cancel then Delete; Cancel carries ghost, Delete carries danger, neither carries accent or primary.
+- **T-UI-U2-11** The delete-chat card: its buttons in document order are Cancel then Delete; Cancel is secondary (since V2.5 D10b), Delete carries danger, neither carries accent or primary.
 - **T-UI-U2-12** The delete-chat card just opened: `document.activeElement` is Cancel.
 - **T-UI-U2-13** The delete-chat card just opened, Enter pressed without moving focus: the card closes and no `chat.delete` is sent.
 - **T-UI-U2-14** The delete-chat card open, Esc pressed: the card closes and no `chat.delete` is sent (T4).

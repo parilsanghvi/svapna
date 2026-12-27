@@ -355,6 +355,7 @@ const deleteC2 =
     act(() => {
       s.store.askDelete("c2");
     });
+    await settle();
     await click(
       button(must(document.querySelector('[role="dialog"]')), "Delete"),
     );

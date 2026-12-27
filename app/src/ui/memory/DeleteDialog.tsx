@@ -1,6 +1,7 @@
 // Deleting a memory: what goes with it, read from the daemon first, and what becomes of what only it leads to (M5 DR2, DR3, DR6).
 import { useLayoutEffect, useRef } from "react";
 import type { MemoryRef } from "../../generated/MemoryRef";
+import type { MemoryScope } from "../../generated/MemoryScope";
 import {
   type DeleteDialog as Dialog,
   sameScope,
@@ -19,15 +20,15 @@ import { Problems } from "./Outside";
 import { useOffline } from "./Writes";
 
 // LO5: so the choice under the lists stays in view.
-const DIALOG_CUT = 3;
+export const DIALOG_CUT = 3;
 
-function RefName({
+export function RefName({
   store,
-  dialog,
+  scope,
   to,
 }: {
   store: AppStore;
-  dialog: Dialog;
+  scope: MemoryScope;
   to: MemoryRef;
 }) {
   return (
@@ -37,7 +38,7 @@ function RefName({
       ) : (
         <Title text={to.title ?? to.id} />
       )}
-      {!sameScope(to.scope, dialog.scope) && (
+      {!sameScope(to.scope, scope) && (
         <span className="memory-note">
           {"\u00a0· "}
           <ScopeName
@@ -75,7 +76,7 @@ function Orphans({ store, dialog }: { store: AppStore; dialog: Dialog }) {
         left={orphansMore}
         count={NODE_COPY.more}
         className="memory-dots"
-        row={(to) => <RefName store={store} dialog={dialog} to={to} />}
+        row={(to) => <RefName store={store} scope={dialog.scope} to={to} />}
       />
       <Choice
         label={REMOVE_COPY.orphans}
@@ -117,7 +118,9 @@ function Links({ store, dialog }: { store: AppStore; dialog: Dialog }) {
         left={linkedFromMore}
         count={NODE_COPY.more}
         className="memory-dots"
-        row={({ from }) => <RefName store={store} dialog={dialog} to={from} />}
+        row={({ from }) => (
+          <RefName store={store} scope={dialog.scope} to={from} />
+        )}
       />
     </>
   );

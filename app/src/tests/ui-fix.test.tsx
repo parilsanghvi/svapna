@@ -337,12 +337,12 @@ describe("U2: primary buttons", () => {
 });
 
 describe("U2: the Delete card (X1, T4, Q22)", () => {
-  test("T-UI-U2-11 Cancel comes first and is ghost; Delete is danger", async () => {
+  test("T-UI-U2-11 Cancel comes first and is secondary; Delete is danger", async () => {
     await chat([], { others: [info("c2")] });
     await openDelete(1);
     const labels = allButtons(deleteCard()).map((b) => b.textContent.trim());
     expect(labels).toEqual(["Cancel", "Delete"]);
-    expect(variants(named("Cancel", deleteCard()))).toEqual(["ghost"]);
+    expect(variants(named("Cancel", deleteCard()))).toEqual([]);
     expect(variants(named("Delete", deleteCard()))).toEqual(["danger"]);
     expect(accentLabels()).toEqual([]);
   });
@@ -377,7 +377,9 @@ describe("U2: the Delete card (X1, T4, Q22)", () => {
     s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
     await openDelete(1);
     await click(named("Delete", deleteCard()));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c2", memories: [], items: [] },
+    ]);
   });
 
   test("T-UI-U2-16 disconnected: Delete is disabled, Cancel is not, and reconnecting sends nothing", async () => {
@@ -801,7 +803,9 @@ describe("U3: focus", () => {
     blur();
     await openDeleteFromMenu("c2");
     await click(named("Delete", dialogNamed("Delete chat")));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c2", memories: [], items: [] },
+    ]);
     expect(document.querySelector('.chat-item[data-chat="c2"]')).toBeNull();
     expect(document.activeElement).toBe(composer());
   });
@@ -1392,7 +1396,9 @@ describe("U5: sidebar rows (S2, X1)", () => {
     const menu = within(itemOf("c1")).getByRole("menu");
     await click(named("Delete chat", menu));
     await click(named("Delete", dialogNamed("Delete chat")));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c1" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c1", memories: [], items: [] },
+    ]);
   });
 
   test("T-UI-U5-06 Esc closes the menu opened from ⋯ and sends nothing", async () => {

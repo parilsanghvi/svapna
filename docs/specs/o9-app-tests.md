@@ -724,7 +724,7 @@ Every [A] case also checks, at its end:
 
 **T-O9-93 What the form leaves out (O9-P2, Paril 18 Dec)**
 - Verifies: F10, Q3.
-- [A] FORM has no preferences box (no text area other than the criteria box and item fields) and no tick whose label contains "without asking".
+- [A] FORM has one preferences box, V2.5 D10b's, and no text area beside it but the criteria box and item fields, and no tick whose label contains "without asking".
 - Runs: [A].
 
 ## O9c: the gate (G)

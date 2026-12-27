@@ -18,6 +18,7 @@ import {
   SIGN_COPY,
   timeCopy,
 } from "../../model/memoryCopy";
+import { DREAM_COPY } from "../../model/dreamCopy";
 import { type Draft, draftKey, hasDraft } from "../../model/memoryDrafts";
 import {
   WRITE_COPY,
@@ -28,6 +29,7 @@ import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
 import { covered } from "../Cards";
 import { folderName } from "../Chrome";
+import { WaitingList } from "../dreams/Noted";
 import { Button } from "../parts/Button";
 import { showWholeOnTab } from "../parts/Field";
 import { Notice } from "../parts/Notice";
@@ -45,6 +47,7 @@ import { DeleteDialog } from "./DeleteDialog";
 import { DeletedList } from "./Deleted";
 import { FormBar, TextForm } from "./Form";
 import { GroupForm, LinksForm, MoveForm } from "./Links";
+import { TYPING, isPlainEsc, useFocusKept } from "./keep";
 import { FILTER_KEY, MemoryList } from "./List";
 import { OneMemory } from "./One";
 import { OutsideBar, OutsidePanel, UndoDialog } from "./Outside";
@@ -57,8 +60,6 @@ import {
   isWriting,
   useOffline,
 } from "./Writes";
-
-const TYPING = 'textarea, input:not([type="checkbox"], [type="radio"])';
 
 // FM6: the draft of the form that is open.
 const draftOf = (m: MemoryState, { page, scope }: MemoryVisit): Draft | null =>
@@ -303,34 +304,6 @@ function FormContent({
   );
 }
 
-const isOut = (el: Element) => !el.isConnected || el.matches(":disabled");
-
-// KB2: what a re-read or a dropped connection took the focus from, unless the user had already left it.
-function useFocusKept(heading: React.RefObject<HTMLElement | null>) {
-  const last = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    const el = last.current;
-    const at = document.activeElement;
-    if (el !== null && isOut(el) && (at === document.body || at === el)) {
-      last.current = null;
-      heading.current?.focus({ preventScroll: true });
-    }
-  });
-  return {
-    onFocus: (e: React.FocusEvent) => {
-      last.current = e.target;
-    },
-    onBlur: (e: React.FocusEvent) => {
-      const el = e.target;
-      queueMicrotask(() => {
-        if (last.current === el && !isOut(el)) {
-          last.current = null;
-        }
-      });
-    },
-  };
-}
-
 function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   const status = useAppState(store, (s) => s.memory.status);
   const card = useAppState(store, (s) => s.memory.card);
@@ -369,6 +342,27 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
     });
   }, []);
 
+  // V2.5 D10b NT2: the field a note's line was about, once its form is there.
+  const isForm = draft !== null;
+  useLayoutEffect(() => {
+    if (isForm) {
+      const field = store.memory.takeField();
+      const all =
+        page.current?.querySelectorAll<HTMLElement>("[data-focus]") ?? [];
+      [...all].find((el) => el.dataset.focus === field)?.focus();
+    }
+  }, [store, isForm]);
+
+  // V2.5 D10b NT5: after the dialog has given the focus back to its opener.
+  const { isChanged } = visit;
+  useEffect(() => {
+    if (isChanged) {
+      queueMicrotask(() => {
+        heading.current?.focus();
+      });
+    }
+  }, [isChanged]);
+
   const scrolled = useCallback(
     () => Math.max(outer.current?.scrollTop ?? 0, body.current?.scrollTop ?? 0),
     [],
@@ -403,16 +397,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
   // KB4: Esc goes back, but first clears a filter and never leaves a box that takes text.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        e.key !== "Escape" ||
-        e.repeat ||
-        e.isComposing ||
-        e.ctrlKey ||
-        e.altKey ||
-        e.shiftKey ||
-        e.metaKey ||
-        covered()
-      ) {
+      if (!isPlainEsc(e) || covered()) {
         return;
       }
       const el = document.activeElement;
@@ -504,6 +489,7 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
               />
             )}
             {lost && <p className="memory-danger">{LOAD_COPY.lost}</p>}
+            {isChanged && <Notice>{DREAM_COPY["NT5.changed"]}</Notice>}
             {at.kind === "list" && path !== null && (
               <p className="memory-note">
                 <code className="memory-path">
@@ -522,6 +508,14 @@ function Page({ store, visit }: { store: AppStore; visit: MemoryVisit }) {
             )}
             {status?.state === "unavailable" && userList && (
               <BrokenPanel store={store} status={status} />
+            )}
+            {at.kind === "list" && scope.kind === "project" && (
+              <>
+                {canRead(status) && (
+                  <p className="memory-lead">{PAGE_COPY.projectLead}</p>
+                )}
+                <WaitingList store={store} projectId={scope.projectId} />
+              </>
             )}
             {at.kind === "list" && (
               <UnsavedDrafts store={store} visit={visit} go={go} />

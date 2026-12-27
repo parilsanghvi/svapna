@@ -35,6 +35,7 @@ import {
   text,
   useO9Env,
 } from "./o9-fixtures";
+import { w } from "./d10b-copy";
 
 useO9Env(["notify_waiting"]);
 
@@ -489,7 +490,10 @@ describe("U1-57 the section links (SP5)", () => {
     within(
       within(must(page().querySelector("header"))).getByRole("navigation"),
     ).getAllByRole("link");
-  const ALL = [COPY.S3, COPY.S4, COPY.S5, COPY.S6];
+  const ALL = [COPY.S3, COPY.S4, COPY.S5, w("PB1.link"), COPY.S6];
+  // One link is shorter than its heading (V2.5 D10b).
+  const headingOf = (link: string) =>
+    link === w("PB1.link") ? w("PB1.title") : link;
 
   test("the shown sections in order, none for Run onboarding again", async () => {
     await open9();
@@ -498,7 +502,7 @@ describe("U1-57 the section links (SP5)", () => {
     const shown = within(page())
       .getAllByRole("heading", { level: 2 })
       .map((h) => text(h));
-    expect(shown.filter((h) => h !== COPY.S43)).toEqual(ALL);
+    expect(shown.filter((h) => h !== COPY.S43)).toEqual(ALL.map(headingOf));
   });
 
   test("while unreadable only what is on the page has a link", async () => {
@@ -512,13 +516,13 @@ describe("U1-57 the section links (SP5)", () => {
       config: null,
     };
     await push(s, [note("projectConfig.status", s.srv.configs.p2.status)]);
-    expect(links().map((l) => text(l))).toEqual(
+    expect(links().map((l) => headingOf(text(l)))).toEqual(
       within(page())
         .getAllByRole("heading", { level: 2 })
         .map((h) => text(h))
-        .filter((h) => ALL.includes(h)),
+        .filter((h) => ALL.map(headingOf).includes(h)),
     );
-    expect(links()).toHaveLength(1);
+    expect(links()).toHaveLength(2);
   });
 
   test("a press focuses that section's heading and sends nothing", async () => {
@@ -529,7 +533,7 @@ describe("U1-57 the section links (SP5)", () => {
       await click(l);
       const at = must(document.activeElement);
       expect(at.tagName).toBe("H2");
-      expect(text(at)).toBe(text(l));
+      expect(text(at)).toBe(headingOf(text(l)));
     }
     expect(s.fr.calls).toHaveLength(calls);
     expect(gear("beta").isConnected).toBe(true);
