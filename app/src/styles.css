@@ -577,7 +577,7 @@ input[type="checkbox"] {
   margin-top: 0;
 }
 
-.memory .choice-options label {
+:is(.memory, .memory-dialog-body) .choice-options label {
   gap: var(--space-2);
 }
 
@@ -587,6 +587,12 @@ input[type="checkbox"] {
 
 .memory-dialog-body .choice {
   margin: var(--space-2) 0 0;
+}
+
+.memory-dialog-body .choice .help {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 .memory-form-notice:focus-visible > .notice {
@@ -659,6 +665,66 @@ input[type="checkbox"] {
   .settings .fold {
     border: 1px solid ButtonText;
     padding: var(--space-0-5) var(--space-2);
+  }
+}
+
+/* The dream screens' own (V2.5 D10b). */
+.dream-card .tick,
+.dream-ticks .tick {
+  margin-bottom: 0;
+}
+
+.dreams .dream-card {
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-field);
+}
+
+.dreams .notice {
+  border-color: var(--border-field);
+}
+
+.dreams .field.tick {
+  margin-bottom: var(--space-3);
+}
+
+.dream-note .panel-title {
+  padding-right: var(--space-6);
+}
+
+.dream-line > button,
+.dream-now > button {
+  flex: none;
+}
+
+.dream-lines .dream-line > button.ghost {
+  margin-right: calc(-1 * var(--space-3));
+}
+
+.dream-limit input {
+  width: 9rem;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+  font: inherit;
+  color: inherit;
+  background: transparent;
+}
+
+.field .dream-lined > textarea {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  padding: var(--space-1) var(--space-2) var(--space-1) calc(2.75rem + 3px);
+  border: 0;
+  border-radius: inherit;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+@media (forced-colors: active) {
+  .dream-lines .dream-line > button.ghost {
+    margin-right: 0;
   }
 }
 
@@ -2448,34 +2514,34 @@ hr.task-start {
   order: 3;
 }
 
-.memory .card {
+.card:is(.memory *, :has(> .memory-dialog-body)) {
   max-width: calc(100vw - 2 * var(--space-4));
   max-height: calc(100vh - 2 * var(--space-4));
 }
 
-.memory .card[open] {
+.card:is(.memory *, :has(> .memory-dialog-body))[open] {
   display: flex;
   flex-direction: column;
 }
 
-.memory .card > * {
+.card:is(.memory *, :has(> .memory-dialog-body)) > * {
   flex: none;
 }
 
-.memory .card > .memory-dialog-body,
-.memory .card > .memory-picks {
+.card:is(.memory *, :has(> .memory-dialog-body)) > .memory-dialog-body,
+.card:is(.memory *, :has(> .memory-dialog-body)) > .memory-picks {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 
-.memory .card > .memory-dialog-body {
+.card:is(.memory *, :has(> .memory-dialog-body)) > .memory-dialog-body {
   position: relative;
   margin-inline: calc(-1 * var(--space-3));
   padding: 0 var(--space-3) var(--space-1);
 }
 
-.memory .card p {
+.card:is(.memory *, :has(> .memory-dialog-body)) p {
   margin: var(--space-2) 0 0;
 }
 
@@ -2499,11 +2565,11 @@ hr.task-start {
   margin-top: var(--space-2);
 }
 
-.memory .card > .memory-picks {
+.card:is(.memory *, :has(> .memory-dialog-body)) > .memory-picks {
   border-block: 1px solid var(--border);
 }
 
-.memory .card > h2:has(+ .field) {
+.card:is(.memory *, :has(> .memory-dialog-body)) > h2:has(+ .field) {
   margin-bottom: var(--space-4);
 }
 
@@ -3261,17 +3327,21 @@ hr.task-start {
     display: none;
   }
 
-  .memory .card[open]:has(> .memory-dialog-body) {
+  .card:is(.memory *, :has(> .memory-dialog-body))[open]:has(
+      > .memory-dialog-body
+    ) {
     display: block;
     padding-bottom: 0;
     scroll-padding-bottom: calc(1lh + 3 * var(--space-4));
   }
 
-  .memory .card > .memory-dialog-body {
+  .card:is(.memory *, :has(> .memory-dialog-body)) > .memory-dialog-body {
     overflow: visible;
   }
 
-  .memory .card[open]:has(> .memory-dialog-foot > p) {
+  .card:is(.memory *, :has(> .memory-dialog-body))[open]:has(
+      > .memory-dialog-foot > p
+    ) {
     scroll-padding-bottom: calc(3lh + 4 * var(--space-4));
   }
 
@@ -3334,6 +3404,12 @@ hr.task-start {
     display: inline;
   }
 
+  /* A dream's card has the room to itself, and the chat is back once it is answered or closed. */
+  .chat:has(> :is(.before-composer, .note-place) > .dream-card) > .rows-pane {
+    flex: 0 0 0;
+    visibility: hidden;
+  }
+
   .composer-text {
     max-height: max(1lh, min(10lh, 40vh, 100cqh - 11rem));
   }
@@ -3386,4 +3462,294 @@ hr.task-start {
     background: var(--bg);
     padding-bottom: var(--space-1);
   }
+}
+
+/* V2.5 D10b: the dream screens. */
+.before-composer > .dream-card,
+.note-place > .dream-card {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: var(--content-width);
+  margin: var(--space-2) auto;
+}
+.dreams .dream-card {
+  margin-bottom: var(--space-4);
+}
+.dream-points {
+  margin: var(--space-2) 0;
+  padding-left: 1.143rem;
+}
+.dream-points > li {
+  padding: var(--space-0-5) 0;
+}
+.dream-note-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+/* The note comes after the message box for the keyboard, and stands above it. */
+.chat > .below-rows {
+  order: 1;
+}
+.dream-note {
+  position: relative;
+}
+.note-place {
+  flex: 0 1000 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+}
+.note-place:not(:empty) {
+  min-height: 2.25rem;
+}
+.dream-x {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  padding: 0 var(--space-1);
+}
+.dream-end {
+  display: inline-block;
+  width: 1px;
+  height: 1px;
+}
+section > .dream-end {
+  display: block;
+  margin-top: -1px;
+}
+.dream-lines > .dream-line,
+.dream-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  min-height: var(--hit-min);
+}
+.dream-text {
+  flex: 1 1 14rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dream-text > .memory-marks {
+  display: flex;
+}
+.dream-now .memory-note {
+  display: block;
+}
+.dream-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 700;
+  padding-left: 0;
+}
+.dream-waiting {
+  margin-bottom: var(--space-4);
+}
+.dream-rows > li {
+  padding: 0;
+}
+.dream-row {
+  display: flex;
+  width: calc(100% + 2 * var(--space-2));
+  align-items: center;
+  gap: var(--space-3);
+  text-align: left;
+  padding-inline: var(--space-2);
+  margin-inline: calc(-1 * var(--space-2)) 0;
+  white-space: normal;
+}
+.dream-day {
+  flex: none;
+  width: 7.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dream-limit {
+  display: flex;
+  gap: var(--space-2);
+}
+.dream-quote {
+  margin: var(--space-1) 0;
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border-field);
+  overflow-wrap: anywhere;
+}
+.dream-quote.asked {
+  color: var(--muted);
+  border-left-color: var(--border);
+}
+.dream-source {
+  padding: var(--space-2) 0;
+}
+.dream-source .memory-mark:has(+ .link)::after {
+  content: "\00b7";
+  margin: 0 0.286rem;
+}
+.dreams h1 .memory-path,
+.dreams .memory-note .memory-path,
+.dream-note .memory-note .memory-path {
+  font: inherit;
+}
+.memory-dialog-body {
+  overflow-wrap: anywhere;
+}
+.dream-decide {
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+}
+.dream-score > li {
+  display: flex;
+  gap: var(--space-3);
+}
+.dream-points-n {
+  font-variant-numeric: tabular-nums;
+}
+/* Fixed without a place of its own: it stands where it is drawn, and nothing it lies in cuts it. */
+.dream-commands {
+  position: fixed;
+  transform: translateY(calc(-100% - var(--space-3)));
+  min-width: min(20rem, calc(100vw - 2 * var(--space-4)));
+}
+.dream-command {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+}
+.dream-command.on {
+  background: var(--selected);
+}
+.dream-boxerr {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  margin-bottom: var(--space-1);
+}
+dialog.card h3 {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: var(--text-base);
+}
+.dreams .dream-fold.flush,
+.memory .dream-fold.flush,
+.card .dream-fold.flush {
+  margin-left: 0;
+  border-left-width: 0;
+}
+.dream-fold .icon {
+  margin-left: -4px;
+}
+.dreams .dream-row {
+  margin-left: calc(-1 * var(--space-2) - 1px);
+}
+.dreams .md table {
+  width: 100%;
+}
+.dreams .md th {
+  text-align: left;
+}
+
+.dream-day,
+.dream-points-n {
+  white-space: nowrap;
+}
+.dream-points-n {
+  flex: none;
+}
+.dream-copy {
+  padding: var(--space-2) 0 var(--space-3);
+}
+.dreams .md tbody th {
+  font-weight: inherit;
+}
+.dreams .md tbody th:first-child {
+  white-space: nowrap;
+}
+@container main (width < 44rem) {
+  .dreams .md thead {
+    display: none;
+  }
+  .dreams .md table,
+  .dreams .md tbody,
+  .dreams .md tr,
+  .dreams .md tbody th,
+  .dreams .md td {
+    display: block;
+    border: 0;
+    padding-left: 0;
+  }
+  .dreams .md tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .dreams .md tbody th,
+  .dreams .md td {
+    padding: 0;
+  }
+  .dreams .md tbody th::before,
+  .dreams .md td::before {
+    content: attr(data-h) ": ";
+    color: var(--muted);
+  }
+}
+.dream-text > .memory-marks > .memory-mark {
+  order: 0;
+}
+.dream-waiting .memory-marks {
+  column-gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.dreams .dream-caption {
+  margin: var(--space-2) 0;
+}
+@media (forced-colors: active) {
+  .dream-command.on {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+.composer-box {
+  position: relative;
+}
+.dream-head {
+  font-size: inherit;
+  margin: 0;
+}
+.dream-lined {
+  position: relative;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-md);
+}
+.dream-mirror {
+  padding: var(--space-1) 0;
+}
+.dream-mirror > div {
+  position: relative;
+  padding: 0 var(--space-2) 0 2.75rem;
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dream-mirror > .bad {
+  border-left-color: var(--danger);
+}
+.dream-number {
+  position: absolute;
+  left: var(--space-2);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dream-mirror > .bad > .dream-number {
+  color: var(--danger);
+  font-weight: 700;
+}
+.dream-mirror [data-text]::after {
+  content: attr(data-text);
+  visibility: hidden;
+}
+.dream-mirror [data-text=""]::after {
+  content: "\200b";
 }

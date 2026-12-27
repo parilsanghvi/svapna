@@ -317,6 +317,16 @@ export class Draft {
     this.changed();
   }
 
+  // The preferences box as it is stored: every span plain text, also a long one (V2.5 D10b PB1).
+  load(spans: readonly UserMessageSpan[]): void {
+    this.segments = normalize(
+      spans.map(({ text, origin }) => ({ kind: "text", text, origin })),
+    );
+    this.undo.length = 0;
+    this.redo.length = 0;
+    this.changed();
+  }
+
   // After a successful send: empty, and chip numbers start again from 1 (S6, C19).
   clear(): void {
     this.segments = [];

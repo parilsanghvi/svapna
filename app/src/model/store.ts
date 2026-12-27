@@ -9,6 +9,7 @@ import type { BringBackKeep } from "../generated/BringBackKeep";
 import type { ChatCreateResult } from "../generated/ChatCreateResult";
 import type { ChatDeleteResult } from "../generated/ChatDeleteResult";
 import type { ChatAutoDegradedParams } from "../generated/ChatAutoDegradedParams";
+import type { ChatDeletePreviewResult } from "../generated/ChatDeletePreviewResult";
 import type { ChatDeletedParams } from "../generated/ChatDeletedParams";
 import type { ChatMode } from "../generated/ChatMode";
 import type { ChatMoveBranchResult } from "../generated/ChatMoveBranchResult";
@@ -25,11 +26,13 @@ import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ConfigWarningParams } from "../generated/ConfigWarningParams";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { HelloResult } from "../generated/HelloResult";
+import type { DreamStatus } from "../generated/DreamStatus";
 import type { MemoryScope } from "../generated/MemoryScope";
 import type { NewRule } from "../generated/NewRule";
 import type { OnboardingStartResult } from "../generated/OnboardingStartResult";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionScriptTextResult } from "../generated/PermissionScriptTextResult";
+import type { PendingChangedParams } from "../generated/PendingChangedParams";
 import type { ProjectAskParams } from "../generated/ProjectAskParams";
 import type { ProjectConfig } from "../generated/ProjectConfig";
 import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
@@ -97,6 +100,17 @@ import {
 import { NO_PICKS, type Picks, choicesOf, pick } from "./clash";
 import { Draft } from "./draft";
 import {
+  type Command,
+  type Copy,
+  DREAMS_ON,
+  type DreamPage,
+  type DreamsState,
+  NO_DREAMS,
+  commandOf,
+  visitNow,
+  textOf,
+} from "./dreams";
+import {
   type ChatPlace,
   type MemoryOrigin,
   type MemoryPage,
@@ -106,6 +120,9 @@ import {
   visitOf,
 } from "./memory";
 import { MemoryPages } from "./memoryPages";
+import { DreamPages, type PagesHost } from "./dreamPages";
+import { type Target, learningPage } from "./dreamNote";
+import { NotedThings } from "./noted";
 import {
   type FormEdits,
   type OnboardingDraft,
@@ -192,7 +209,27 @@ export type MainView =
   | { kind: "chat" }
   | { kind: "settings"; projectId: string }
   | { kind: "onboardingForm"; projectId: string }
-  | { kind: "memory"; scope: MemoryScope; page: MemoryPage };
+  | { kind: "memory"; scope: MemoryScope; page: MemoryPage }
+  | { kind: "dreams"; page: DreamPage };
+
+// V2.5 D10b DD: what rests on the chat, and what of it the user ticked.
+export interface DeleteAsk {
+  phase: "reading" | "ready" | "missing" | "failed";
+  preview: ChatDeletePreviewResult | null;
+  memories: ReadonlySet<string>;
+  items: ReadonlySet<string>;
+  busy: boolean;
+  error: string | null;
+}
+
+const NEW_ASK: DeleteAsk = {
+  phase: "reading",
+  preview: null,
+  memories: new Set(),
+  items: new Set(),
+  busy: false,
+  error: null,
+};
 
 // O9 C1, C5: what the open chat's setup card offers; `looking` while it isn't known whether a draft waits.
 export type SetupCard = "looking" | "setUp" | "draft";
@@ -309,6 +346,7 @@ export interface AppState {
   rowWanted: Record<string, string>;
   discardConfirm: string | null;
   deleteConfirm: string | null;
+  deleteAsk: DeleteAsk;
   deleteNotice: DeleteNotice | null;
   rules: Record<string, RulesStatusParams>;
   rulesAck: Record<string, RulesAck>;
@@ -338,6 +376,7 @@ export interface AppState {
   composerFocus: number;
   memory: MemoryState;
   chatPlace: ChatPlace | null;
+  dreams: DreamsState;
 }
 
 const initial: AppState = {
@@ -387,6 +426,7 @@ const initial: AppState = {
   rowWanted: {},
   discardConfirm: null,
   deleteConfirm: null,
+  deleteAsk: NEW_ASK,
   deleteNotice: null,
   rules: {},
   rulesAck: {},
@@ -415,6 +455,7 @@ const initial: AppState = {
   composerFocus: 0,
   memory: NO_MEMORY,
   chatPlace: null,
+  dreams: NO_DREAMS,
 };
 
 const READ_ONLY_STATES: (WorkspaceState | null | undefined)[] = [
@@ -487,6 +528,7 @@ export class AppStore {
   private readonly deletedIds = new Set<string>();
   private readonly seenAskIds = new Set<string>();
   private listedSinceConnect = false;
+  private isListed = false;
   private noticeToken = 0;
   private loadToken = 0;
   private readonly configLoads = new Map<string, number>();
@@ -512,9 +554,62 @@ export class AppStore {
     leave: (origin) => {
       this.leaveMemory(origin);
     },
+    changed: () => {
+      this.dreaming.onMemory();
+    },
   });
 
-  constructor(readonly relay: Relay) {}
+  private readonly dreamsHost: PagesHost = {
+    req: (method, params) => this.req(method, params),
+    connected: () => this.state.connection === "connected",
+    dreams: () => this.state.dreams,
+    set: (patch) => {
+      this.setDreams(patch);
+    },
+    say: (text, atOnce) => {
+      const n = (this.state.dreams.said?.n ?? 0) + 1;
+      this.setDreams({ said: { n, text, atOnce } });
+    },
+    leave: (origin) => {
+      this.leaveMemory(origin);
+    },
+    toMemory: (scope, page, field, origin) => {
+      this.memory.start(scope, origin, page, null, field);
+    },
+    toMemoryAgain: (isChanged) => {
+      this.memory.reload(isChanged);
+    },
+    toMessageBox: () => {
+      this.set({ composerFocus: this.state.composerFocus + 1 });
+    },
+    rejected: (scope, id, ids) => {
+      this.memory.edits.rejected(scope, id, ids);
+    },
+  };
+  readonly dreaming: DreamPages = new DreamPages(this.dreamsHost);
+  readonly noted: NotedThings = new NotedThings(this.dreamsHost);
+
+  constructor(
+    readonly relay: Relay,
+    { dreams = DREAMS_ON }: { dreams?: boolean } = {},
+  ) {
+    this.state = { ...this.state, dreams: { ...NO_DREAMS, on: dreams } };
+  }
+
+  private setDreams(patch: Partial<DreamsState>): void {
+    const dreams = { ...this.state.dreams, ...patch };
+    const page = visitNow(dreams)?.page;
+    const { mainView } = this.state;
+    const isShown =
+      patch.trail === undefined ||
+      page === undefined ||
+      (mainView.kind === "dreams" && mainView.page === page);
+    this.set(
+      isShown
+        ? { dreams }
+        : { dreams, draftDeleted: false, mainView: { kind: "dreams", page } },
+    );
+  }
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -530,6 +625,14 @@ export class AppStore {
       this.state.mainView.kind === "memory"
     ) {
       patch = { ...patch, memory: this.memory.closed() };
+    }
+    if (
+      patch.mainView !== undefined &&
+      patch.mainView.kind !== "dreams" &&
+      this.state.mainView.kind === "dreams"
+    ) {
+      const dreams = patch.dreams ?? this.state.dreams;
+      patch = { ...patch, dreams: { ...dreams, ...this.dreaming.closed() } };
     }
     if (
       patch.mainView !== undefined &&
@@ -573,8 +676,14 @@ export class AppStore {
   draft(chatId: string): Draft {
     let d = this.drafts.get(chatId);
     if (d === undefined) {
-      d = new Draft();
-      this.drafts.set(chatId, d);
+      const made = new Draft();
+      made.subscribe(() => {
+        if (made.isEmpty()) {
+          this.noted.leaveRefusal(chatId);
+        }
+      });
+      this.drafts.set(chatId, made);
+      d = made;
     }
     return d;
   }
@@ -659,6 +768,9 @@ export class AppStore {
     this.set(patch);
     if (item.state !== "connected" && was === "connected") {
       this.memory.onDisconnected();
+      this.noted.onDisconnected();
+      this.dreaming.onDisconnected();
+      this.set({ deleteAsk: { ...this.state.deleteAsk, busy: false } });
     }
     if (item.state === "connected" && was !== "connected") {
       this.onConnected();
@@ -743,6 +855,14 @@ export class AppStore {
       void this.loadRules(settings);
     }
     this.memory.onConnected();
+    this.noted.onConnected();
+    this.dreaming.onConnected();
+    if (
+      this.state.deleteConfirm !== null &&
+      this.state.deleteAsk.phase === "reading"
+    ) {
+      void this.readDeletePreview();
+    }
     const open = this.state.openChatId;
     for (const chatId of [
       ...(open === null ? [] : [open]),
@@ -790,6 +910,7 @@ export class AppStore {
         }
       }
       this.listedSinceConnect = true;
+      this.isListed = true;
       const sidebar: Record<string, SidebarEntry> = rebuild
         ? {}
         : { ...this.state.sidebar };
@@ -885,6 +1006,16 @@ export class AppStore {
         return;
       case "memory.status":
         this.memory.onStatus(params);
+        this.dreaming.onMemory();
+        return;
+      case "dream.status":
+        this.dreaming.onStatus(params as DreamStatus);
+        return;
+      case "dream.changed":
+        this.dreaming.onChanged();
+        return;
+      case "pending.changed":
+        this.noted.onChanged((params as PendingChangedParams).projectId);
         return;
       case "chat.stateChanged":
         this.onStateChanged(params as ChatStateChangedParams);
@@ -1277,7 +1408,9 @@ export class AppStore {
         (!view.deleted &&
           view.pending.length === 0 &&
           view.returned.length === 0 &&
-          !view.rows.some((row) => row.kind === "user")))
+          !view.rows.some(
+            (row) => row.kind === "user" || row.kind === "noted",
+          )))
     );
   }
 
@@ -2011,6 +2144,11 @@ export class AppStore {
       return;
     }
     const spans = draft.spans();
+    const command = commandOf(textOf(spans), this.state.dreams.on);
+    if (command !== null) {
+      await this.runCommand(chatId, command, draft);
+      return;
+    }
     const sent = draft.display();
     const queue = state === "running" || state === "interrupted";
     this.sending.add(chatId);
@@ -2038,6 +2176,56 @@ export class AppStore {
       this.sending.delete(chatId);
       this.checkHeld(chatId);
     }
+  }
+
+  // V2.5 D10b CP: a command goes out at once, whatever the chat does, and never as a message.
+  private async runCommand(
+    chatId: string,
+    command: Command,
+    draft: Draft,
+  ): Promise<void> {
+    if (command.kind === "empty") {
+      this.noted.nothingToNote(chatId);
+      return;
+    }
+    if (command.kind === "dreamNow") {
+      draft.clear();
+      this.set({ composerError: null });
+      this.openDreams();
+      await this.dreaming.dreamNow();
+      return;
+    }
+    const sent = draft.display();
+    this.sending.add(chatId);
+    try {
+      const isNoted = await this.noted.remember(
+        chatId,
+        draft.spans(),
+        () => this.state.openChatId === chatId,
+      );
+      if (isNoted) {
+        if (draft.display() === sent) {
+          draft.clear();
+        }
+        this.set({ composerError: null });
+      }
+    } finally {
+      this.sending.delete(chatId);
+      this.checkHeld(chatId);
+    }
+  }
+
+  // CP2: the project's memory page, with what was noted there in view.
+  seeNoted(chatId: string, itemId: string | null, row: string | null): void {
+    const projectId = this.state.sidebar[chatId]?.info.projectId;
+    if (projectId === undefined) {
+      return;
+    }
+    this.noted.see(projectId, itemId ?? "");
+    this.openMemory(
+      { kind: "project", projectId },
+      row === null ? null : { chatId, row, key: `noted:${row}` },
+    );
   }
 
   async unqueue(
@@ -2948,7 +3136,45 @@ export class AppStore {
   }
 
   askDelete(chatId: string): void {
-    this.set({ deleteConfirm: chatId });
+    this.set({ deleteConfirm: chatId, deleteAsk: NEW_ASK });
+    void this.readDeletePreview();
+  }
+
+  async readDeletePreview(): Promise<void> {
+    const chatId = this.state.deleteConfirm;
+    if (chatId === null || this.state.connection !== "connected") {
+      return;
+    }
+    const ask: DeleteAsk = { ...this.state.deleteAsk, phase: "reading" };
+    this.set({ deleteAsk: ask });
+    let read: Pick<DeleteAsk, "phase" | "preview">;
+    try {
+      const preview = await this.req<ChatDeletePreviewResult>(
+        "chat.deletePreview",
+        { chatId },
+      );
+      read = { phase: "ready", preview };
+    } catch (e) {
+      if (relayTag(e) === "disconnected") {
+        return;
+      }
+      const isMissing = reasonOf(e) === "dreamStateUnavailable";
+      read = { phase: isMissing ? "missing" : "failed", preview: null };
+    }
+    if (this.state.deleteAsk === ask && this.state.deleteConfirm === chatId) {
+      this.set({ deleteAsk: { ...ask, ...read } });
+    }
+  }
+
+  tickDelete(list: "memories" | "items", id: string, isOn: boolean): void {
+    const { deleteAsk } = this.state;
+    const ids = new Set(deleteAsk[list]);
+    if (isOn) {
+      ids.add(id);
+    } else {
+      ids.delete(id);
+    }
+    this.set({ deleteAsk: { ...deleteAsk, [list]: ids } });
   }
 
   closeDelete(): void {
@@ -2957,14 +3183,23 @@ export class AppStore {
 
   // X1 to X3, Q22: Delete chat confirms once, then sends chat.delete; unknownChat counts as deleted.
   async confirmDelete(): Promise<void> {
-    const chatId = this.state.deleteConfirm;
-    if (chatId === null || this.state.connection !== "connected") {
+    const { deleteConfirm: chatId, deleteAsk } = this.state;
+    if (
+      chatId === null ||
+      this.state.connection !== "connected" ||
+      deleteAsk.busy ||
+      deleteAsk.phase === "reading"
+    ) {
       return;
     }
-    this.set({ deleteConfirm: null });
+    this.set({ deleteAsk: { ...deleteAsk, busy: true, error: null } });
     this.deleting.add(chatId);
     try {
-      const r = await this.req<ChatDeleteResult>("chat.delete", { chatId });
+      const r = await this.req<ChatDeleteResult>("chat.delete", {
+        chatId,
+        memories: [...deleteAsk.memories],
+        items: [...deleteAsk.items],
+      });
       this.removeChat(chatId, true);
       if (typeof r.keptPath === "string") {
         this.set({
@@ -2981,13 +3216,21 @@ export class AppStore {
       }
     } catch (e) {
       const reason = reasonOf(e);
+      const isOpen = this.state.deleteConfirm === chatId;
       if (reason === "unknownChat") {
         this.removeChat(chatId, true);
-      } else {
+      } else if (reason === "chatBusy") {
         this.set({
-          banner:
-            reason === "chatBusy" ? DELETE_COPY.busy : requestErrorCopy(e),
+          banner: DELETE_COPY.busy,
+          ...(isOpen ? { deleteConfirm: null } : {}),
         });
+      } else if (relayTag(e) !== "disconnected") {
+        const error = requestErrorCopy(e);
+        this.set(
+          isOpen
+            ? { deleteAsk: { ...this.state.deleteAsk, busy: false, error } }
+            : { banner: error },
+        );
       }
     } finally {
       this.deleting.delete(chatId);
@@ -3060,7 +3303,11 @@ export class AppStore {
     }
     const { settingsReturn, onboardingForm: form, openChatId } = this.state;
     if (typeof settingsReturn === "object") {
-      this.memory.restore(settingsReturn);
+      if ("card" in settingsReturn) {
+        this.memory.restore(settingsReturn);
+      } else {
+        this.dreaming.restore(settingsReturn);
+      }
     } else if (settingsReturn === "form" && form !== null) {
       this.set({
         mainView: { kind: "onboardingForm", projectId: form.projectId },
@@ -3104,36 +3351,107 @@ export class AppStore {
     page: MemoryPage = { kind: "list" },
     title: string | null = null,
   ): void {
+    this.hideReviewSecrets();
+    this.dreaming.leftNote();
+    this.memory.start(scope, this.originNow(place), page, title);
+  }
+
+  // PG3, DP1: what Back leads to from a page that starts a way of its own.
+  private originNow(place: ChatPlace | null): MemoryOrigin {
     const {
       mainView,
       openChatId,
       onboardingForm: form,
       settingsReturn,
+      memory,
+      dreams,
     } = this.state;
+    switch (mainView.kind) {
+      case "memory":
+      case "dreams": {
+        let { origin } = mainView.kind === "memory" ? memory : dreams;
+        while (origin.kind === "memory" || origin.kind === "dreams") {
+          ({ origin } = origin.left);
+        }
+        return origin;
+      }
+      case "settings":
+        return {
+          kind: "settings",
+          projectId: mainView.projectId,
+          back: settingsReturn,
+        };
+      default:
+        return mainView.kind === "onboardingForm" && form !== null
+          ? { kind: "form" }
+          : openChatId === null
+            ? { kind: "start" }
+            : { kind: "chat", place };
+    }
+  }
+
+  // V2.5 D10b CS1: the question stands in an empty new chat, behind the project's setup, and only once both reads answered.
+  asksForDreams(chatId: string): boolean {
+    const { on, settings } = this.state.dreams;
+    return (
+      on &&
+      settings?.ask === true &&
+      this.isListed &&
+      this.isNewChat(chatId) &&
+      this.setupCard(chatId) === null
+    );
+  }
+
+  // CS2: whether there is a chat that something was said in.
+  hasOldChats(): boolean {
+    return Object.keys(this.state.sidebar).some(
+      (id) => !this.nothingSent(id) || this.sending.has(id),
+    );
+  }
+
+  // V2.5 D10b DP1: in place of what was there, as the Memory page.
+  openDreams(): void {
     this.hideReviewSecrets();
-    this.memory.start(
+    this.dreaming.leftNote();
+    this.dreaming.start({ kind: "dreams" }, this.originNow(null));
+  }
+
+  // NT2: a line of the note, or its "See all".
+  fromNote(target: Target, key: string, index: number): void {
+    const origin = this.originNow(null);
+    this.hideReviewSecrets();
+    this.dreaming.pressedInNote(key, index);
+    if (target.to === "dream") {
+      this.dreaming.start(target.page, origin);
+    } else {
+      this.memory.start(target.scope, origin, target.page, null, target.field);
+    }
+  }
+
+  // WL2: one learning over the Memory page, which Back leads to.
+  openLearning(id: string, title: string, from: string): void {
+    this.dreaming.start(learningPage(id, null, { title }), {
+      kind: "memory",
+      left: this.memory.left(from),
+    });
+  }
+
+  // NT2: one of the copies a merge left, deleted from the dream page that shows it.
+  deleteCopy({ id, scope }: Copy, title: string): void {
+    void this.memory.askDeleteFrom(
+      { kind: "dreams", left: this.dreaming.left(`copy:${id}`) },
       scope,
-      mainView.kind === "memory"
-        ? this.state.memory.origin
-        : mainView.kind === "settings"
-          ? {
-              kind: "settings",
-              projectId: mainView.projectId,
-              back: settingsReturn,
-            }
-          : mainView.kind === "onboardingForm" && form !== null
-            ? { kind: "form" }
-            : openChatId === null
-              ? { kind: "start" }
-              : { kind: "chat", place },
-      page,
-      title,
+      { id, title },
     );
   }
 
   private leaveMemory(origin: MemoryOrigin): void {
     const { onboardingForm: form, openChatId, views } = this.state;
-    if (origin.kind === "settings") {
+    if (origin.kind === "dreams") {
+      this.dreaming.restore(origin.left);
+    } else if (origin.kind === "memory") {
+      this.memory.restore(origin.left);
+    } else if (origin.kind === "settings") {
       const { projectId } = origin;
       this.set({
         mainView: { kind: "settings", projectId },
@@ -3151,8 +3469,10 @@ export class AppStore {
       views[openChatId]?.deleted !== true
     ) {
       this.set({ mainView: { kind: "chat" }, chatPlace: origin.place });
+      this.dreaming.backAtNote();
     } else {
       this.openStart();
+      this.dreaming.backAtNote();
     }
   }
 
@@ -3258,7 +3578,8 @@ export class AppStore {
 
   // M5 PG3: a memory page whose Back leads to settings adds no step.
   private returnFromSettings(): SettingsReturn {
-    const { mainView, memory, onboardingForm, settingsReturn } = this.state;
+    const { mainView, memory, dreams, onboardingForm, settingsReturn } =
+      this.state;
     switch (mainView.kind) {
       case "settings":
         return settingsReturn;
@@ -3266,6 +3587,10 @@ export class AppStore {
         return memory.trail.length === 1 && memory.origin.kind === "settings"
           ? this.settingsBack(memory.origin.back)
           : this.memory.left();
+      case "dreams":
+        return dreams.trail.length === 1 && dreams.origin.kind === "settings"
+          ? this.settingsBack(dreams.origin.back)
+          : this.dreaming.left();
       case "onboardingForm":
         return onboardingForm === null ? "chat" : "form";
       case "chat":

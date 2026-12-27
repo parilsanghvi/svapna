@@ -20,7 +20,9 @@ import {
   compact,
 } from "../model/copy";
 import { escapedText } from "../model/escape";
-import { PAGE_COPY, SIGN_COPY } from "../model/memoryCopy";
+import { DREAM_COPY, counted } from "../model/dreamCopy";
+import { needsCount } from "../model/dreamNote";
+import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
 import { isWaiting } from "../model/review";
 import {
   type AppStore,
@@ -472,6 +474,11 @@ export function Sidebar({
       ? SIGN_COPY[status.state]
       : null,
   );
+  const hasDreams = useAppState(store, (s) => s.dreams.on);
+  const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
+  const needs = useAppState(store, (s) =>
+    needsCount(s.dreams.notes?.value.needsYou ?? []),
+  );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -581,6 +588,27 @@ export function Sidebar({
             </>
           )}
         </Button>
+        {hasDreams && (
+          <Button
+            kind="ghost"
+            className="memory-open dream-open"
+            aria-current={dreams ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openDreams();
+            }}
+          >
+            {DREAM_COPY["NT7.entry"]}
+            {needs > 0 && (
+              <>
+                {" "}
+                <span className="badge">
+                  {wordsText(counted("NT7.needsYou", needs))}
+                </span>
+              </>
+            )}
+          </Button>
+        )}
       </div>
     </nav>
   );

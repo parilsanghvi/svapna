@@ -75,6 +75,8 @@ export interface MemoryHost {
   memory: () => MemoryState;
   set: (memory: MemoryState) => void;
   leave: (origin: MemoryOrigin) => void;
+  // A write from a page that isn't one of memory's.
+  changed: () => void;
 }
 
 // M4 SV3 refuses the ninth, so a page stays under it.
@@ -275,11 +277,15 @@ export class MemoryPages {
         this.hushed = visit.key;
         return visit;
       },
+      list: (scope) => this.visit(scope, { kind: "list" }, null),
       go: (trail) => {
         this.stop();
         this.host.set({ ...this.rested(this.m), trail });
       },
       load: () => {
+        if (visitOf(this.m) === null) {
+          host.changed();
+        }
         void this.load(true);
       },
       readForm: async (scope, page) => {
@@ -348,6 +354,8 @@ export class MemoryPages {
     }
   }
 
+  private field: string | null = null;
+
   private visit(
     scope: MemoryScope,
     page: MemoryPage,
@@ -366,6 +374,7 @@ export class MemoryPages {
       row: null,
       filter: "",
       busy: false,
+      isChanged: false,
       reads: 0,
       data: null,
       error: null,
@@ -385,8 +394,10 @@ export class MemoryPages {
     origin: MemoryOrigin,
     page: MemoryPage,
     title: string | null,
+    field: string | null = null,
   ): void {
     this.stop();
+    this.field = field;
     this.host.set({
       ...this.rested(this.m),
       card: null,
@@ -408,6 +419,13 @@ export class MemoryPages {
       trail: [...this.m.trail, this.visit(scope, page, left.title)],
     });
     void this.load(true);
+  }
+
+  // NT2: the form's field that takes the focus once, in place of the heading.
+  takeField(): string | null {
+    const { field } = this;
+    this.field = null;
+    return field;
   }
 
   back(): void {
@@ -434,10 +452,10 @@ export class MemoryPages {
   }
 
   // PG3: the open page with its whole way back, for Settings to go back to.
-  left(): MemoryLeft {
+  left(from: string | null = null): MemoryLeft {
     const scroll = this.scrolled?.() ?? 0;
     this.stop();
-    this.patchVisit({ from: null, scroll });
+    this.patchVisit({ from, scroll });
     const { trail, origin, card } = this.m;
     return { trail, origin, card };
   }
@@ -640,9 +658,30 @@ export class MemoryPages {
   }
 
   // LD5, LD7: Try again.
-  reload(): void {
+  // `isChanged`: the user pressed "This is wrong" on a text that wasn't the newest (V2.5 D10b NT5).
+  reload(isChanged = false): void {
     this.patch({ lost: false });
+    this.patchVisit({ isChanged });
     void this.load(true);
+  }
+
+  // V2.5 D10b NT2: from a dream page, which Back leads to when the dialog opens a form.
+  async askDeleteFrom(
+    origin: MemoryOrigin,
+    scope: MemoryScope,
+    node: { id: string; title: string },
+  ): Promise<void> {
+    if (this.m.status === null) {
+      const status = await this.ask<unknown>("memory.getStatus", {}).catch(
+        () => null,
+      );
+      if (!isStatus(status) || visitOf(this.m) !== null) {
+        return;
+      }
+      this.take(status, false);
+    }
+    this.patch({ origin });
+    this.edits.askDeleteOf(scope, node);
   }
 
   // LD1 to LD4: asks memory's state, then reads the page; what is on screen stays until the answers are in.

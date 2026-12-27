@@ -80,6 +80,7 @@ type RowBody =
       arrivedAt: number;
     }
   | { kind: "note"; id: string; text: string; run?: "starts" | "ended" }
+  | { kind: "noted"; id: string; itemId: string; text: string }
   | { kind: "stop"; id: string; reason: StopReason; message: string }
   | {
       kind: "proposal";
@@ -355,8 +356,7 @@ const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
   "folderBranch",
 ]);
 
-// V2.5 D9 M1: a /remember is a line in the chat, not a message.
-const REMEMBERED_LINE = "Noted for the next task.";
+const REMEMBER = "/remember";
 
 // O3 E6: the notes that start a run, or that follow one that has ended.
 const NOTE_RUNS: Record<string, "starts" | "ended"> = {
@@ -580,7 +580,16 @@ function applyBody(
       return push(v, id, { kind: "note", id, text });
     }
     case "remembered":
-      return push(v, id, { kind: "note", id, text: REMEMBERED_LINE });
+      return push(v, id, {
+        kind: "noted",
+        id,
+        itemId: event.itemId,
+        text: event.spans
+          .map((s) => s.text)
+          .join("")
+          .slice(REMEMBER.length)
+          .trim(),
+      });
     case "resumed":
       return push(v, id, {
         kind: "note",
@@ -1234,6 +1243,7 @@ const MID_RUN: ReadonlySet<Row["kind"]> = new Set([
   "ask",
   "retry",
   "note",
+  "noted",
 ]);
 
 // UI-1 CB2: where the current run starts: after what ended the last one, or at the first user message that didn't join a run at work.

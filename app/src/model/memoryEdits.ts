@@ -60,6 +60,7 @@ export interface EditHost {
   open: (scope: MemoryScope, page: FormPage, left: Left) => void;
   back: () => void;
   visit: (scope: MemoryScope, id: string) => MemoryVisit;
+  list: (scope: MemoryScope) => MemoryVisit;
   go: (trail: readonly MemoryVisit[]) => void;
   load: () => void;
   readForm: (scope: MemoryScope, page: FormPage) => Promise<PageData | null>;
@@ -552,13 +553,24 @@ export class MemoryEdits {
     ) {
       return;
     }
+    this.askDeleteOf(visit.scope, node);
+  }
+
+  // V2.5 D10b NT2: a dream page deletes a copy with the same dialog.
+  askDeleteOf(
+    scope: MemoryScope,
+    { id, title }: { id: string; title: string },
+  ): void {
+    if (!canWrite(this.host.m(), this.host.connected())) {
+      return;
+    }
     this.host.patch({
       refused: null,
       dialog: {
         kind: "delete",
-        scope: visit.scope,
-        id: node.id,
-        title: node.title,
+        scope,
+        id,
+        title,
         phase: "reading",
         words: null,
         preview: null,
@@ -695,8 +707,18 @@ export class MemoryEdits {
     }
   }
 
+  // V2.5 D10b MP2: said to be wrong on its own page, which ends as a delete does.
+  rejected(scope: MemoryScope, id: string, ids: string[]): void {
+    this.removed(scope, id, ids, null);
+  }
+
   // DR4, FM6: back to the list, and the drafts of what is gone go with it.
-  private removed(scope: MemoryScope, id: string, ids: string[]): void {
+  private removed(
+    scope: MemoryScope,
+    id: string,
+    ids: string[],
+    said: string | null = REMOVE_COPY.done,
+  ): void {
     const m = this.host.m();
     this.drop(
       [...m.drafts.values()]
@@ -713,12 +735,18 @@ export class MemoryEdits {
     const at = trail.map((v) => v.page.kind).lastIndexOf("list");
     const list = trail[at];
     this.host.patch({ dialog: null });
-    if (page?.kind === "memory" && page.id === id && list !== undefined) {
-      this.host.go([...trail.slice(0, at), { ...list, from: null, scroll: 0 }]);
+    if (page?.kind === "memory" && page.id === id) {
+      this.host.go(
+        list === undefined
+          ? [this.host.list(scope)]
+          : [...trail.slice(0, at), { ...list, from: null, scroll: 0 }],
+      );
     } else {
       this.host.patch({ trail: this.open(trail) });
     }
-    this.host.say(REMOVE_COPY.done);
+    if (said !== null) {
+      this.host.say(said);
+    }
     this.host.load();
   }
 

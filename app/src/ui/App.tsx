@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
 import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
 import { escapedText } from "../model/escape";
+import { visitNow } from "../model/dreams";
 import { visitOf } from "../model/memory";
 import { ConnectionCards, DeleteCard, KeyCard, ProjectAskCard } from "./Cards";
 import { Escaped } from "./AskCard";
@@ -19,6 +20,10 @@ import { Icon } from "./parts/Icon";
 import { Notice } from "./parts/Notice";
 import { SettingsPage } from "./Settings";
 import { ChatRows } from "./Rows";
+import { ChatConsent } from "./dreams/Consent";
+import { DreamDialogs } from "./dreams/Dialogs";
+import { DreamNote } from "./dreams/Note";
+import { DreamsPage } from "./dreams/Page";
 import { MemoryChatNotice } from "./memory/ChatNotice";
 import { MemoryPage } from "./memory/Page";
 import { OFFLINE_ID } from "./memory/Writes";
@@ -167,6 +172,7 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
         )}
         {fresh && <MemoryChatNotice store={store} />}
         <SetupCard store={store} chatId={chatId} />
+        <ChatConsent store={store} chatId={chatId} />
         {!onboarding && <QueuedList store={store} chatId={chatId} />}
       </div>
       <div className="below-rows">
@@ -181,6 +187,11 @@ function ChatPane({ store, chatId }: { store: AppStore; chatId: string }) {
           <Composer key={chatId} store={store} chatId={chatId} />
         )}
       </div>
+      {!onboarding && (
+        <div className="note-place">
+          <DreamNote store={store} chatId={chatId} />
+        </div>
+      )}
     </section>
   );
 }
@@ -215,6 +226,7 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
       </div>
       <div className="before-composer">
         <MemoryChatNotice store={store} />
+        <DreamNote store={store} chatId={null} />
       </div>
     </>
   );
@@ -227,6 +239,7 @@ export function App({ store }: { store: AppStore }) {
     s.mainView.kind === "onboardingForm" ? s.onboardingForm : null,
   );
   const memory = useAppState(store, (s) => s.mainView.kind === "memory");
+  const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
@@ -237,20 +250,33 @@ export function App({ store }: { store: AppStore }) {
       ? `chat:${s.openChatId ?? ""}:${String(s.composerFocus)}`
       : s.mainView.kind === "memory"
         ? `memory:${String(visitOf(s.memory)?.key)}`
-        : `${s.mainView.kind}:${s.mainView.projectId}`,
+        : s.mainView.kind === "dreams"
+          ? `dreams:${String(visitNow(s.dreams)?.key)}`
+          : `${s.mainView.kind}:${s.mainView.projectId}`,
   );
   const side = useSidebarFrame(view);
   const toggleSidebar = useRef(side.toggle);
   toggleSidebar.current = side.toggle;
 
   const fromPage = useRef(false);
-  const page = settings !== null || form !== null || memory;
+  const page = settings !== null || form !== null || memory || dreams;
   useEffect(() => {
     fromPage.current = page;
   }, [page]);
 
   useEffect(() => {
     void store.start();
+  }, [store]);
+
+  // V2.5 D10b NT1: the note is read again when the window comes to the front.
+  useEffect(() => {
+    const onFocus = () => {
+      store.dreaming.onFront();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+    };
   }, [store]);
 
   // Ctrl+N starts a new chat (S2), Ctrl+Shift+N one in the open chat's folder (F3); the store ignores both while not connected. Ctrl+J opens the chat waiting longest (P2.6 P7), never WebView2's downloads. Ctrl+S never opens the browser's own save (UI-1 SP4). Ctrl+B hides or shows the sidebar (UI-1 SB1).
@@ -365,6 +391,8 @@ export function App({ store }: { store: AppStore }) {
           />
         ) : memory ? (
           <MemoryPage store={store} />
+        ) : dreams ? (
+          <DreamsPage store={store} />
         ) : open === null ? (
           <StartScreen store={store} focus={fromPage.current} />
         ) : (
@@ -382,6 +410,7 @@ export function App({ store }: { store: AppStore }) {
       <KeyCard store={store} />
       <ProjectAskCard store={store} />
       <DeleteCard store={store} />
+      <DreamDialogs store={store} />
       <AutoNoticeCard store={store} />
     </div>
   );
