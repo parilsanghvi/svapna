@@ -760,7 +760,22 @@ impl Store {
     /// # Errors
     /// As for [`Store::delete_chat`].
     pub fn delete_chat_with(&self, id: &ChatId, purge: Option<Purge>) -> Result<(), StoreError> {
-        let shape = self.shape_of(id);
+        self.remove_chat(id, self.shape_of(id), purge)
+    }
+
+    /// As [`Store::delete_chat`], for a chat that was never used: nothing can point into it, so nothing is kept of it (UI-2 UC3).
+    /// # Errors
+    /// As for [`Store::delete_chat`].
+    pub fn delete_unused_chat(&self, id: &ChatId) -> Result<(), StoreError> {
+        self.remove_chat(id, None, None)
+    }
+
+    fn remove_chat(
+        &self,
+        id: &ChatId,
+        shape: Option<ChatShape>,
+        purge: Option<Purge>,
+    ) -> Result<(), StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = chat_dir(self.root(), id);

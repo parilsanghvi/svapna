@@ -32,6 +32,7 @@ async fn goes(
     told_gone(c, chat).await;
     told_gone(other, chat).await;
     nothing_left(l, c, chat, clone, at).await;
+    assert!(!l.d.chat_dir(chat).exists(), "{at}: left a folder");
     same(&repo, &l.w.repo, at);
 }
 
