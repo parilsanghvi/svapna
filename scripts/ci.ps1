@@ -465,6 +465,8 @@ function Get-TestFileMap($Crates, [scriptblock]$Reader, $Helpers, $Scanners) {
     $reach = @{}
     $bad = New-Object System.Collections.Generic.List[string]
     $cache = @{}
+    $dirs = @{}
+    foreach ($c in @($Crates)) { $dirs[$c.Name] = [string]$c.Dir }
     $read = { param([string]$P) if (-not $cache.ContainsKey($P)) { $cache[$P] = & $Reader $P }; $cache[$P] }.GetNewClosure()
     foreach ($c in @($Crates)) {
         foreach ($t in @($c.Targets)) {
@@ -478,7 +480,7 @@ function Get-TestFileMap($Crates, [scriptblock]$Reader, $Helpers, $Scanners) {
             }
         }
     }
-    return @{ Reach = $reach; Unmappable = $bad.ToArray(); Helpers = $Helpers; Scanners = $Scanners }
+    return @{ Reach = $reach; Unmappable = $bad.ToArray(); Helpers = $Helpers; Scanners = $Scanners; Texts = $cache; Dirs = $dirs }
 }
 
 # C24.19: a Cargo.lock as @{ Version; Outside = the text outside [[package]] entries; Entries = key -> @{ Name; Version; Source; Deps; Text } }; throws when it cannot be read.
@@ -905,6 +907,26 @@ function Test-LauncherChange($Paths) {
     return $false
 }
 
+# C24.35: the files the browser checker is made of; its own tests run when one changed.
+function Test-CheckerChange([string[]]$Paths) {
+    foreach ($p in @($Paths | Where-Object { $_ })) {
+        if ($p -cmatch '^scripts/(tests/ui-[^/]+\.(mjs|json)|tests/ui-checks-pages/.+|package\.json|pnpm-lock\.yaml)$') { return $true }
+    }
+    return $false
+}
+
+# C24.35: whether a full run given $BaseCommit runs the checker's own tests: @{ Run; Why }; any doubt runs them.
+function Get-CheckerTestsPlan([string]$BaseCommit) {
+    if (-not $BaseCommit -or $BaseCommit -ceq 'none') { return @{ Run = $true; Why = 'no passing scheduled full run this week to compare with' } }
+    $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$BaseCommit^{commit}")
+    if ($rev.Code -ne 0) { return @{ Run = $true; Why = "fail closed: the baseline commit '$BaseCommit' is not available" } }
+    try { $paths = @(Get-GitRecords @('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', $rev.Out.Trim(), 'HEAD', '--')) }
+    catch { return @{ Run = $true; Why = "fail closed: the diff against '$BaseCommit' could not be computed ($($_.Exception.Message))" } }
+    $hit = @($paths | Where-Object { Test-CheckerChange @($_) })
+    if ($hit.Count -gt 0) { return @{ Run = $true; Why = "checker files changed since ${BaseCommit}: $($hit -join ', ')" } }
+    return @{ Run = $false; Why = "no checker file changed since $BaseCommit, which passed this week (C24.35)" }
+}
+
 # Untracked files included; throws if the diff cannot be computed.
 function Get-ChangedFiles([string]$BaseSha) {
     $records = @()
@@ -939,7 +961,41 @@ function Get-ScannerPairs([string]$Path, $Scanners) {
     return $pairs
 }
 
-# C24.18: what a changed test file selects: @{ Crates = crates that count as changed; Pairs = 'crate/target' pairs; Why }.
+# C24.33: the 'crate/target' pairs whose tests find the helper binary $Crate/$Helper by name: @{ Pairs; Error }, Error when they can't all be told.
+function Get-HelperUsers([string]$Crate, [string]$Helper, $Map) {
+    $users = New-Object System.Collections.Generic.HashSet[string]
+    $seen = New-Object System.Collections.Generic.HashSet[string]
+    $todo = New-Object System.Collections.Generic.Queue[string]
+    $todo.Enqueue("$Crate/$Helper")
+    [void]$seen.Add("$Crate/$Helper")
+    while ($todo.Count -gt 0) {
+        $pair = $todo.Dequeue()
+        $c, $h = $pair -split '/', 2
+        if ($null -eq $Map['Dirs'] -or -not $Map['Dirs'].ContainsKey($c)) { return @{ Pairs = @(); Error = "the folder of $c is unknown" } }
+        $dir = [string]$Map['Dirs'][$c]
+        # The lookup literal treats - and _ alike, as the test-map rules do.
+        $literal = '"' + ([regex]::Escape($h) -replace '[-_]', '[-_]') + '-'
+        $word = "(?<![A-Za-z0-9_])$([regex]::Escape($h))(?![A-Za-z0-9_])"
+        $found = 0
+        foreach ($file in @($Map['Reach'].Keys | Sort-Object)) {
+            $text = if ($null -ne $Map['Texts']) { [string]$Map['Texts'][$file] } else { '' }
+            if ($text -cnotmatch $literal -and -not ($file.StartsWith($dir, [System.StringComparison]::Ordinal) -and $text -cmatch $word)) { continue }
+            foreach ($t in @($Map['Reach'][$file])) {
+                $user = "$($t.Crate)/$($t.Target)"
+                if ((@($t.Kinds) -join ',') -cne 'test') { return @{ Pairs = @(); Error = "$file, which finds $pair, is reached by the non-test target $user" } }
+                if ($user -ceq $pair) { continue }
+                $found++
+                [void]$users.Add($user)
+                # A user that is a helper itself brings its own users.
+                if ($Map['Helpers'].ContainsKey($t.Crate) -and @($Map['Helpers'][$t.Crate]) -ccontains $t.Target -and $seen.Add($user)) { $todo.Enqueue($user) }
+            }
+        }
+        if ($found -eq 0) { return @{ Pairs = @(); Error = "no test that finds $pair was found" } }
+    }
+    return @{ Pairs = @($users | Sort-Object); Error = '' }
+}
+
+# C24.18, C24.33: what a changed test file selects: @{ Crates = crates that count as changed; Pairs = 'crate/target' pairs; Why }.
 function Resolve-TestFile([string]$Path, [string]$Status, $Crate, $Map) {
     $whole = { param($Why, $More = @()) @{ Crates = @(@($Crate.Name) + @($More) | Sort-Object -Unique); Pairs = @(); Why = $Why } }
     $bad = @($Map['Unmappable'] | Where-Object { $_ })
@@ -952,14 +1008,20 @@ function Resolve-TestFile([string]$Path, [string]$Status, $Crate, $Map) {
     if ($other.Count -gt 0) { return (& $whole "test file reached by the non-test target $($other[0].Crate)/$($other[0].Target)") }
     $helpers = if ($null -ne $Map['Helpers']) { $Map['Helpers'] } else { @{} }
     $inHelper = @($hits | Where-Object { $helpers.ContainsKey($_.Crate) -and @($helpers[$_.Crate]) -ccontains $_.Target })
-    if ($inHelper.Count -gt 0) { return (& $whole "test file in the tree of the helper $($inHelper[0].Crate)/$($inHelper[0].Target)" @($inHelper | ForEach-Object { $_.Crate })) }
-    return @{ Crates = @(); Pairs = @($hits | ForEach-Object { "$($_.Crate)/$($_.Target)" } | Sort-Object -Unique); Why = 'test file' }
+    $pairs = @($hits | ForEach-Object { "$($_.Crate)/$($_.Target)" })
+    foreach ($h in $inHelper) {
+        $users = Get-HelperUsers $h.Crate $h.Target $Map
+        if ($users.Error) { return (& $whole "test file in the tree of the helper $($h.Crate)/$($h.Target): $($users.Error)" @($inHelper | ForEach-Object { $_.Crate })) }
+        $pairs += @($users.Pairs)
+    }
+    if ($inHelper.Count -gt 0) { return @{ Crates = @(); Pairs = @($pairs | Sort-Object -Unique); Why = "test file in the tree of the helper $($inHelper[0].Crate)/$($inHelper[0].Target)" } }
+    return @{ Crates = @(); Pairs = @($pairs | Sort-Object -Unique); Why = 'test file' }
 }
 
 # A value is the first file that needs the group (for the summary), or $null; $Map is Get-TestFileMap's result and $Deps @{ Lock = Get-LockAffected's result; RootManifestMembersOnly }, either $null to fall back to whole crates and running everything; $Heavy names the heavy crates (C24.26).
 function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]]$Heavy = @()) {
     $s = @{ All = $null; Docs = $null; Rust = $null; Fmt = $null; Prettier = $null; Frontend = $null; Types = $null; CargoDeps = $null; NpmDeps = $null; Fixtures = $null
-        TestAll = $null; ClippyCrates = @(); TestScopes = @{}; TestPairs = @(); StaticScans = $null; Judge = $null; Devtools = $null; App = $null; Lint = $null }
+        TestAll = $null; ClippyCrates = @(); TestScopes = @{}; TestPairs = @(); StaticScans = $null; Judge = $null; Devtools = $null; App = $null; Lint = $null; ScriptCases = $null; TestNotes = @() }
     $want = { param($Key, $Why) if ($null -eq $s[$Key]) { $s[$Key] = $Why } }
     $direct = @()
     $whole = @()
@@ -967,6 +1029,7 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
     $scanners = if ($null -ne $Map) { $Map['Scanners'] } else { $null }
     foreach ($r in @($Records)) {
         $p = $r.Path
+        if ($r.Class -eq 'ci') { & $want 'ScriptCases' "CI script change: $p" }
         # P1.3 F3: the fixture check scans every file under a fixtures/ folder.
         if ($p -match '(^|/)fixtures/') { & $want 'Fixtures' "fixture change: $p" }
         if ($r.Status -cnotmatch '^[AMDT]$') { & $want 'All' "change of unexpected kind '$($r.Status)': $p"; continue }
@@ -1002,6 +1065,8 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
                         $direct += @($t.Crates)
                         $whole += @($t.Crates)
                         $pairs += @($t.Pairs)
+                        # C24.33: the summary says why a test file selects more than its own targets.
+                        if ($t['Why'] -and $t['Why'] -cne 'test file') { $s.TestNotes += "$p is a $($t['Why'])" }
                     }
                     elseif ($rel -cmatch '^tests/') {
                         # C24.26, Q66: other files under tests/<name>/, <name> an integration target's name matched case-sensitively, select that target; anywhere else under tests/ every target of the crate.
@@ -1078,6 +1143,7 @@ function Get-Selection($Records, $Crates, $Map = $null, $Deps = $null, [string[]
     if ($null -ne $s.TestAll) {
         & $want 'Devtools' $s.TestAll
         & $want 'App' $s.TestAll
+        & $want 'ScriptCases' $s.TestAll
         return $s
     }
     $names = @($direct | Sort-Object -Unique)
@@ -1116,6 +1182,8 @@ function Get-Plan($Sel, [string]$FullWhy) {
     & $pick 'fixtures' @($a, (& $g 'Fixtures')) 'no fixture or fixture-check change'
     $plan['pnpm'] = @{ Run = $true; Why = 'always runs: the static checks and every frontend step need it' }
     $plan['static'] = @{ Run = $true; Why = 'always runs: the test agent''s static checks, which are also the docs check' }
+    # C24.34: the static checks' cases that test only the CI scripts and the workflow.
+    & $pick 'scriptCases' @($a, (& $g 'ScriptCases')) 'no CI script, hook or workflow change; the daily full run has them (C24.34)'
     & $pick 'npm' @($a, (& $g 'NpmDeps')) 'no change to a package.json or pnpm-lock.yaml of app/ or scripts/'
     $plan['audit'] = $plan['npm']
     $plan['licences'] = $plan['npm']
@@ -1155,6 +1223,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
             if ($scopes.Count -gt 0) { $parts += 'changed crates, all targets of light ones and library and binary targets of heavy ones and of dependents (C24.26)' }
             if ($pairSel.Count -gt 0) { $parts += "test targets the test-file map selects: $($pairSel -join ', ')" }
             if ($scans) { $parts += 'the static scans of the heavy targets' }
+            $parts += @(& $g 'TestNotes' | Where-Object { $_ })
             $plan['testWhy'] = "$($plan['tests'].Why); $($parts -join '; ')"
         }
     }
@@ -1174,7 +1243,7 @@ function Get-Plan($Sel, [string]$FullWhy) {
 function Get-AdvisoriesPlan {
     $why = 'advisories mode: only the advisory checks run'
     $plan = @{}
-    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'judge', 'tests', 'devtools', 'types', 'app', 'ui')) {
+    foreach ($k in @('lint', 'fixtures', 'pnpm', 'static', 'scriptCases', 'npm', 'licences', 'prettier', 'frontend', 'vite', 'fmt', 'rust', 'judge', 'tests', 'devtools', 'types', 'app', 'ui')) {
         $plan[$k] = @{ Run = $false; Why = $why }
     }
     $plan['audit'] = @{ Run = $true; Why = 'advisories mode: new npm advisories surface without a diff' }
@@ -1190,7 +1259,7 @@ function Get-AdvisoriesPlan {
 # C24.27: a machine after the first runs only its share of the tests, with the npm install and vite build its test build needs.
 function Set-MachinePlan($Plan) {
     $why = "machine 1 runs it (machine $Machine of $Machines, C24.27)"
-    foreach ($k in @('lint', 'fixtures', 'static', 'npm', 'audit', 'licences', 'prettier', 'frontend', 'fmt', 'rust', 'judge', 'devtools', 'types', 'deny', 'app', 'ui')) { $Plan[$k] = @{ Run = $false; Why = $why } }
+    foreach ($k in @('lint', 'fixtures', 'static', 'scriptCases', 'npm', 'audit', 'licences', 'prettier', 'frontend', 'fmt', 'rust', 'judge', 'devtools', 'types', 'deny', 'app', 'ui')) { $Plan[$k] = @{ Run = $false; Why = $why } }
     if ($Plan['tests'].Run) {
         $Plan['pnpm'] = @{ Run = $true; Why = 'prerequisite: vite build needs app/node_modules (C24.27)' }
         $Plan['vite'] = @{ Run = $true; Why = 'prerequisite: the Tauri crate needs app/dist before Rust compiles (M9b)' }
@@ -1819,7 +1888,7 @@ $baseLabel = $Base
 if ($Head -and $Mode -ne 'changed' -and $Mode -ne 'select') { Write-Host "ci.ps1: -Head $Head is ignored in $Mode mode." }
 if ($Mode -eq 'full') {
     $fullWhy = 'full mode'
-    if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in full mode." }
+    if ($Base) { Write-Host "ci.ps1: in full mode -Base $Base decides only the browser checker's own tests (C24.35)." }
 }
 elseif ($Mode -eq 'advisories') {
     if ($Base) { Write-Host "ci.ps1: -Base $Base is ignored in advisories mode." }
@@ -2042,7 +2111,10 @@ if ($changed -and -not $fullWhy -and $Machine -le 1) {
 }
 
 if (Select-Step $plan 'static' 'test agent static checks') {
-    Invoke-Step 'test agent static checks' { & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $root 'scripts/tests/static.ps1') }
+    $staticArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $root 'scripts/tests/static.ps1'))
+    if (-not $plan['scriptCases'].Run) { $staticArgs += '-SkipScriptCases' }
+    Invoke-Step 'test agent static checks' { & powershell.exe @staticArgs }
+    if (-not $plan['scriptCases'].Run) { $null = Select-Step $plan 'scriptCases' 'tests of the CI scripts' }
 }
 # A2 T1: a changed class table raises its version; a run given a base it can't find fails, a run with no base skips.
 if (-not $baseSha -and -not ($changed -and $Base)) {
@@ -2267,8 +2339,9 @@ if (Select-Step $plan 'ui' 'browser checks (UI-4)') {
 if (Select-Step $plan 'ui' 'feature checks in the browser') {
     Invoke-Step 'feature checks in the browser' { & node scripts/tests/ui-shots.mjs }
 }
-# The checker's own tests on small planted pages take about half an hour, so they run daily only.
-if (Select-Step $plan 'ui' 'tests of the browser checks (UI-4)') {
+# C24.35: the checker's own tests take about 40 minutes, so they run when the checker changed and once a week.
+$plan['checkerTests'] = if ($plan['ui'].Run) { Get-CheckerTestsPlan $Base } else { $plan['ui'] }
+if (Select-Step $plan 'checkerTests' 'tests of the browser checks (UI-4)') {
     Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
 }
 

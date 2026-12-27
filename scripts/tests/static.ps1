@@ -1,6 +1,6 @@
 # The test agent's fast static checks for P1.0 to P1.6 and P2.1 (C14, C17), run by ci.ps1 after pnpm install; exits 1 if any check fails.
 [CmdletBinding()]
-param()
+param([switch]$SkipScriptCases)
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -13,8 +13,21 @@ Set-Location -LiteralPath $root
 
 $script:failures = New-Object System.Collections.Generic.List[string]
 $script:passed = 0
+$script:skipped = 0
+$script:inScriptCase = $false
+$script:outsideReads = New-Object System.Collections.Generic.List[string]
+
+# C24.34: a case marked -ScriptCase may read only these three folders; anything else it reads fails it, a swallowed error or not.
+function Add-ScriptCaseRead([string]$Path) {
+    if (-not $script:inScriptCase) { return }
+    $base = [System.IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    $full = [System.IO.Path]::GetFullPath((Join-Path $root $Path))
+    $rel = if ($full.StartsWith($base, [System.StringComparison]::OrdinalIgnoreCase)) { $full.Substring($base.Length).Replace('\', '/') } else { $full }
+    if ($rel -notmatch '^(\.github|\.githooks|scripts)/') { $script:outsideReads.Add($rel) }
+}
 
 function Read-Text([string]$Path) {
+    Add-ScriptCaseRead $Path
     [System.IO.File]::ReadAllText((Join-Path $root $Path))
 }
 
@@ -37,12 +50,18 @@ function Invoke-Native([string]$Exe, [string[]]$ArgList, [string]$InputText = $n
 }
 
 # The body returns problem strings (none means pass); an exception counts as a failure.
-function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
+# -ScriptCase marks a case whose result depends only on .github/, .githooks/, scripts/ and the installed tools; the skip switch leaves it out (C24.34).
+function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body, [switch]$ScriptCase) {
     # SVAPNA_STATIC_ONLY, a regex on the case id, runs some cases alone while a case is being written.
     if ($env:SVAPNA_STATIC_ONLY -and $Id -notmatch $env:SVAPNA_STATIC_ONLY) { return }
+    if ($ScriptCase -and $SkipScriptCases) { $script:skipped++; return }
     $problems = @()
+    $script:outsideReads.Clear()
+    $script:inScriptCase = [bool]$ScriptCase
     try { $problems = @(& $Body | Where-Object { $null -ne $_ -and "$_" -ne '' }) }
     catch { $problems = @("exception: $($_.Exception.Message)$(if ($env:SVAPNA_STATIC_TRACE) { " at $($_.ScriptStackTrace)" })") }
+    $script:inScriptCase = $false
+    $problems += @($script:outsideReads | Sort-Object -Unique | ForEach-Object { "reads $_, outside .github/, .githooks/ and scripts/, so it is no script case (C24.34)" })
     if ($problems.Count -eq 0) {
         Write-Host "PASS $Id $Title"
         $script:passed++
@@ -53,6 +72,8 @@ function Test-Case([string]$Id, [string]$Title, [scriptblock]$Body) {
         $script:failures.Add("$Id $Title")
     }
 }
+
+function Write-SkippedCount { if ($SkipScriptCases) { Write-Host "static.ps1: $($script:skipped) script cases skipped: only the CI scripts and the workflow decide them (C24.34)." } }
 
 # Good enough for this repo's flat manifests; not a general TOML parser.
 function Get-TomlSections([string]$Path) {
@@ -81,6 +102,7 @@ function Test-VersionRow([string]$Md, [string]$Name, [string]$Version) {
 
 $cargoMeta = $null
 function Get-CargoMetadata {
+    Add-ScriptCaseRead 'Cargo.toml'
     if ($null -eq $script:cargoMeta) {
         $r = Invoke-Native 'cargo' @('metadata', '--no-deps', '--format-version', '1', '--locked')
         if ($r.Code -ne 0) { throw "cargo metadata failed (exit $($r.Code))" }
@@ -640,7 +662,7 @@ function Test-Crons([string]$OnBlock) {
 }
 
 # T-P1.0-375 rewrites T-P1.0-278.
-Test-Case 'T-P1.0-278/375 (static)' 'two daily schedules: the full run at 11 18 * * * and the advisory run at 41 2 * * *, each once (C24.15, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-278/375 (static)' 'two daily schedules: the full run at 11 18 * * * and the advisory run at 41 2 * * *, each once (C24.15, C24.24)' {
     $on = [regex]::Match($ciYml, '(?ms)^on:\s*\r?\n(.*?)(?=^\S)')
     if (-not $on.Success) { 'no on: block'; return }
     Test-Crons $on.Groups[1].Value
@@ -676,7 +698,7 @@ function Test-RunName([string]$Expr) {
 }
 
 # T-P1.0-377 rewrites T-P1.0-280.
-Test-Case 'T-P1.0-280/377 (static)' 'run-name: CI daily full run, CI daily advisory checks, CI manual full run, or the pull request title (C24.15, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-280/377 (static)' 'run-name: CI daily full run, CI daily advisory checks, CI manual full run, or the pull request title (C24.15, C24.24)' {
     $m = [regex]::Match($ciYml, '(?m)^run-name:\s*\$\{\{\s*(.+?)\s*\}\}\s*$')
     if (-not $m.Success) { 'no top-level run-name: ${{ }} line'; return }
     Test-RunName $m.Groups[1].Value
@@ -694,7 +716,7 @@ Test-Case 'T-P1.0-280/377 (static)' 'run-name: CI daily full run, CI daily advis
     foreach ($k in $samples) { if (-not (Test-RunName $k[1])) { "self-test: the check misses $($k[0])" } }
 }
 
-Test-Case 'T-P1.0-81/258/284/382' 'a newer push to the same PR cancels the older run; a daily full, advisory or manual run is never cancelled and never cancels another, also on the same day (C24.1, C24.1b, C24.15, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-81/258/284/382' 'a newer push to the same PR cancels the older run; a daily full, advisory or manual run is never cancelled and never cancels another, also on the same day (C24.1, C24.1b, C24.15, C24.24)' {
     $w = Get-WorkflowRouting
     if (-not $w.Group -or -not $w.Cancel) { 'no top-level concurrency group or cancel-in-progress'; return }
     $ctx = { param($Ev, $Pr, $Run, $Cron = $dailyCron) @{ 'github.event_name' = $Ev; 'github.event.schedule' = $(if ($Ev -eq 'schedule') { $Cron } else { $null }); 'github.event.pull_request.number' = $Pr; 'github.workflow' = 'CI'; 'github.run_id' = $Run } }
@@ -729,7 +751,7 @@ function Get-StepArgSource($Step, [string]$Arg) {
     return $m.Groups[1].Value
 }
 
-Test-Case 'T-P1.0-82' 'mode per run kind: PR select on machines 2 to 4 and changed against its base with a debug build; daily full and manual full release; each on its machine of 4; advisories daily and when the daily full run gate skips (C24.1, C24.6, C24.7, C24.15, C24.24, C24.27)' {
+Test-Case -ScriptCase 'T-P1.0-82' 'mode per run kind: PR select on machines 2 to 4 and changed against its base with a debug build; daily full and manual full release; each on its machine of 4; advisories daily and when the daily full run gate skips (C24.1, C24.6, C24.7, C24.15, C24.24, C24.27)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     $pr = @($run | Where-Object { $_.Text -match '-Mode changed\b' })
     $sel = @($run | Where-Object { $_.Text -match '-Mode select\b' })
@@ -757,7 +779,9 @@ Test-Case 'T-P1.0-82' 'mode per run kind: PR select on machines 2 to 4 and chang
     }
     foreach ($k in @(@('launcher', $lau), @('advisories', $adv))) { if ($k[1].Count -eq 1 -and $k[1][0].Text -match '-Machines?\b') { "the $($k[0]) step passes a machine argument; machine 1 alone runs it (C24.27)" } }
     if ($full.Count -ne 1) { 'no single full ci.ps1 step' }
-    elseif ($full[0].Text -notmatch '-AppBuild release' -or $full[0].Text -match '-Base') { 'the full step is not -Mode full -AppBuild release' }
+    elseif ($full[0].Text -notmatch '-AppBuild release') { 'the full step is not -Mode full -AppBuild release' }
+    # C24.35: the full run's base is the checker baseline step's output (T-P1.0-455, 459).
+    elseif ((Get-StepArgSource $full[0] 'Base') -cnotmatch '^\$\{\{ steps\.[\w-]+\.outputs\.sha \|\| ''none'' \}\}$') { "the full step's -Base comes from '$(Get-StepArgSource $full[0] 'Base')', expected the checker baseline step's output" }
     if ($adv.Count -ne 1) { 'no single advisories ci.ps1 step for a skipped day (C24.7)' }
     elseif ($adv[0].Text -match '-Base|-AppBuild') { 'the advisories step passes -Base or -AppBuild' }
     if ($lau.Count -ne 1) { 'no single launcher ci.ps1 step (launcher L13, T-L-19)' }
@@ -791,7 +815,7 @@ function Test-Matrix([string]$Yaml) {
     if ($h -match '(?m)^\s+continue-on-error:') { 'the machine job continues on error' }
 }
 
-Test-Case 'T-P1.0-408 (static)' 'one fixed matrix of 4 Windows machines with fail-fast off; every job on a named Windows image (C24.27, M9, N4)' {
+Test-Case -ScriptCase 'T-P1.0-408 (static)' 'one fixed matrix of 4 Windows machines with fail-fast off; every job on a named Windows image (C24.27, M9, N4)' {
     Test-Matrix $ciYml
     $samples = @(
         @('fail-fast missing', $ciYml.Replace("      fail-fast: false`n", '')),
@@ -836,7 +860,7 @@ function Test-GateRouting([string]$If) {
 }
 function Copy-StepWithIf($Step, [string]$If) { [pscustomobject]@{ Name = $Step.Name; Text = $Step.Text; If = $If; IfExpr = Get-IfExpr $If } }
 
-Test-Case 'T-P1.0-251/252/259/279/376' 'a manual run runs the one full step whatever the gate; the gate runs only on the daily full run; the advisory run runs only the advisories, the daily full run only when its gate skips; never on a PR (C24.1b, C24.1, C24.7, C24.15, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-251/252/259/279/376' 'a manual run runs the one full step whatever the gate; the gate runs only on the daily full run; the advisory run runs only the advisories, the daily full run only when its gate skips; never on a PR (C24.1b, C24.1, C24.7, C24.15, C24.24)' {
     $run = @($ciSteps | Where-Object { $_.Text -match 'scripts[\\/]ci\.ps1' })
     if ($run.Count -eq 0) { 'no ci.ps1 steps'; return }
     $e = Test-CiStepRouting $run
@@ -884,7 +908,7 @@ Test-Case 'T-P1.0-251/252/259/279/376' 'a manual run runs the one full step what
     foreach ($m in [regex]::Matches($ciYml, '(?m)^\s+if:\s*(.+?)\s*$')) { if ($m.Groups[1].Value.Contains($oldWeeklyCron)) { "376: an if still compares with the weekly cron: $($m.Groups[1].Value)" } }
 }
 
-Test-Case 'T-P1.0-254' 'a manual run restores no cache: every restore is pull-request-only in every state, and no setup action caches (C24.1b, C24.4)' {
+Test-Case -ScriptCase 'T-P1.0-254' 'a manual run restores no cache: every restore is pull-request-only in every state, and no setup action caches (C24.1b, C24.4)' {
     $rest = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache/restore@*' })
     if ($rest.Count -eq 0) { 'no restore steps'; return }
     $check = { param($Step) foreach ($s in (Get-StepStates)) { try { $got = Test-ActionsIf $Step.If $s.Vars $s.Status } catch { return "$($Step.Name): $($_.Exception.Message)" }; if ($got -ne ($s.Vars['github.event_name'] -eq 'pull_request' -and $s.Vars['steps.select.outputs.share'] -ne 'false' -and $s.Status.success)) { return "$($Step.Name): restores=$got for ($($s.Label))" } } }
@@ -898,7 +922,7 @@ Test-Case 'T-P1.0-254' 'a manual run restores no cache: every restore is pull-re
     }
 }
 
-Test-Case 'T-P1.0-83' 'caches: restore-only on PRs, save only after a full run''s builds passed, safe paths, full keys (C24.4, C24.4b, C24.15)' {
+Test-Case -ScriptCase 'T-P1.0-83' 'caches: restore-only on PRs, save only after a full run''s builds passed, safe paths, full keys (C24.4, C24.4b, C24.15)' {
     $cache = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache*' })
     if ($cache.Count -eq 0) { 'no actions/cache steps'; return }
     if ($fullStep.Count -ne 1) { 'no single full ci.ps1 step'; return }
@@ -997,7 +1021,7 @@ function Test-GateQuery([string]$Text) {
     if ($Text -notmatch "(?s)\`$skip = 'false'.*try\s*\{.*\`$skip = 'true'.*\}\s*catch") { 'the gate does not default to the full run when the API cannot be read' }
 }
 
-Test-Case 'T-P1.0-85/281/378 (static)' 'daily full run gate: skips only after a successful run titled CI daily full run or CI weekly full run at the same commit; fails closed (C24.1, C24.7, C24.15, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-85/281/378 (static)' 'daily full run gate: skips only after a successful run titled CI daily full run or CI weekly full run at the same commit; fails closed (C24.1, C24.7, C24.15, C24.24)' {
     $gate = @($gateSteps | Where-Object { $_.Text -match '(?m)^\s+id:\s*daily\s*$' })
     if ($gate.Count -ne 1) { 'no gate step in the gate job'; return }
     Test-GateQuery $gate[0].Text
@@ -1009,7 +1033,7 @@ Test-Case 'T-P1.0-85/281/378 (static)' 'daily full run gate: skips only after a 
     }
 }
 
-Test-Case 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C24.4)' {
+Test-Case -ScriptCase 'T-P1.0-87' 'permissions read-only; no secrets beyond the job token (C24.4)' {
     $perm = [regex]::Match($ciYml, '(?ms)^permissions:\s*\r?\n(.*?)(?=^\S)')
     if (-not $perm.Success) { 'no top-level permissions block' }
     else {
@@ -1227,7 +1251,7 @@ Test-Case 'T-P1.0-52' 'no Tauri plugins but A4 W1''s notification plugin in the 
     foreach ($kind in @('dependencies', 'devDependencies')) { foreach ($d in (Get-NpmDeps $kind)) { if ($d.Name -like '@tauri-apps/plugin-*') { "npm plugin dependency: $($d.Name)" } } }
 }
 
-Test-Case 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' {
+Test-Case -ScriptCase 'T-P1.0-62' 'no skip switches in hooks, ci.ps1, workflow (N2, C24.6)' {
     foreach ($pair in @(@('.githooks/pre-commit', $preCommit), @('.githooks/pre-push', $prePush), @('.githooks/lib.sh', $hookLib))) {
         $name = $pair[0]
         $lines = $pair[1] -split "`n"
@@ -1354,7 +1378,7 @@ Test-Case 'T-P1.0-72 (static)' 'workspace lints and member lint config on the cl
     if ($prePush -notmatch 'scripts/ci\.ps1') { 'pre-push does not run scripts/ci.ps1, which runs the lint policy check' }
 }
 
-Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
+Test-Case -ScriptCase 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks frontend first; C13 export dir (M9a, M9b, C13)' {
     $flowAst = [System.Management.Automation.Language.Parser]::ParseInput($ciPs1, [ref]$null, [ref]$null)
     $flow = (@($flowAst.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })) -join "`n"
     $vite = $flow.IndexOf("Invoke-Step 'vite build'")
@@ -1382,7 +1406,7 @@ Test-Case 'T-P1.0-73/74 (static)' 'ci.ps1 order and clean-tree step; hooks front
     if ($ciPs1 -notmatch 'tauri build --no-bundle') { 'ci.ps1 does not run tauri build --no-bundle (C6)' }
 }
 
-Test-Case 'T-P1.0-75/76 (static)' 'ci.ps1 runs pnpm audit (high) and the production licence check (C22)' {
+Test-Case -ScriptCase 'T-P1.0-75/76 (static)' 'ci.ps1 runs pnpm audit (high) and the production licence check (C22)' {
     if ($ciPs1 -notmatch 'pnpm[^\r\n]*\baudit\b[^\r\n]*--audit-level\s+high') { 'ci.ps1 does not run pnpm audit --audit-level high' }
     if ($ciPs1 -match 'pnpm[^\r\n]*\baudit\b[^\r\n]*(--prod|-P\b|--production)') { 'pnpm audit is limited to production dependencies (C22 says all)' }
     if ($ciPs1 -notmatch 'licenses list --json --prod') { 'ci.ps1 does not run pnpm licenses list --json --prod' }
@@ -1475,7 +1499,7 @@ Test-Case 'T-P1.5-62 (static)' 'daemon.stopAllTasks is gone from the types, the 
 
 # --- C24 change selection, unit level: ci.ps1's functions loaded from its AST, so nothing in ci.ps1 runs.
 $selectionNames = @('Get-PathClass', 'Test-FixturePath', 'Test-PrettierPath', 'Find-Crate', 'Get-WithDependents', 'Get-Selection', 'Get-Plan', 'Get-AdvisoriesPlan', 'Get-WorkspaceCrates',
-    'Test-TestFilePath', 'Get-ScannerPairs', 'Resolve-TestFile', 'Import-RustScan', 'Join-RepoPath', 'Get-TargetFiles', 'Get-TestFileMap', 'ConvertFrom-CargoLock', 'Resolve-LockRef', 'Get-LockAffected',
+    'Test-TestFilePath', 'Get-ScannerPairs', 'Get-HelperUsers', 'Resolve-TestFile', 'Import-RustScan', 'Join-RepoPath', 'Get-TargetFiles', 'Get-TestFileMap', 'ConvertFrom-CargoLock', 'Resolve-LockRef', 'Get-LockAffected',
     'Remove-WorkspaceMembers', 'Test-RootManifestMembersOnly', 'Get-RealBase', 'Get-TestMapRuleProblems', 'Get-TestExecutables')
 $selectionLoadError = $null
 try {
@@ -1508,7 +1532,7 @@ $synthCrates = @(
     @{ Name = 'svapna-app'; Dir = 'app/src-tauri/'; Edition = '2024'; Deps = @(); NormalDeps = @(); Targets = @() }
 )
 
-Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ is code, unknown paths fail closed; CI files are class ci (C24.2, C24.14)' {
+Test-Case -ScriptCase 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ is code, unknown paths fail closed; CI files are class ci (C24.2, C24.14)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $table = @(
         @('docs/x.md', 'docs'), @('docs/specs/p1.0-bootstrap.md', 'docs'), @('docs/img/a.png', 'docs'), @('README.md', 'docs'), @('CHANGELOG.md', 'docs'),
@@ -1534,7 +1558,7 @@ Test-Case 'T-P1.0-89/90/91/92 (unit)' 'every file class, Markdown outside docs/ 
     foreach ($p in @('app/src/main.tsx', 'crates/a/src/lib.rs')) { if (Test-FixturePath $p) { "$p is treated as a fixture" } }
 }
 
-Test-Case 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
+Test-Case -ScriptCase 'T-P1.0-89..105 (unit)' 'the plan per change set (C24.2, C24.3, C24.7)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $script:AppBuild = 'debug'
     $script:Mode = 'changed'
@@ -1686,7 +1710,7 @@ function New-TempDir([string]$Tag) {
 
 $targetPath = '(?m)^\s+path:\s*target/?\s*$'
 
-Test-Case 'T-P1.0-117' 'target cache key: image, toolchain, cargo config, Cargo.lock, then the run id (C24.4a)' {
+Test-Case -ScriptCase 'T-P1.0-117' 'target cache key: image, toolchain, cargo config, Cargo.lock, then the run id (C24.4a)' {
     $save = @(Get-CacheStep 'save' $targetPath)
     if ($save.Count -ne 1) { "expected one target save step, found $($save.Count)"; return }
     $key = Get-StepValue $save[0] 'key'
@@ -1701,7 +1725,7 @@ Test-Case 'T-P1.0-117' 'target cache key: image, toolchain, cargo config, Cargo.
     if ($key -notmatch '\$\{\{\s*github\.run_id\s*\}\}$') { "the target key does not end with the run id: $key" }
 }
 
-Test-Case 'T-P1.0-118' 'a PR restores the newest target with the same lockfile, else the same image, toolchain and cargo config; nothing broader (C24.4a)' {
+Test-Case -ScriptCase 'T-P1.0-118' 'a PR restores the newest target with the same lockfile, else the same image, toolchain and cargo config; nothing broader (C24.4a)' {
     $save = @(Get-CacheStep 'save' $targetPath)
     $rest = @(Get-CacheStep 'restore' $targetPath)
     if ($save.Count -ne 1 -or $rest.Count -ne 1) { "expected one target save and one target restore step, found $($save.Count) and $($rest.Count)"; return }
@@ -1716,7 +1740,7 @@ Test-Case 'T-P1.0-118' 'a PR restores the newest target with the same lockfile, 
     if (($rk -join '|') -cne (@($p1, $p2) -join '|')) { "restore-keys are '$($rk -join ' | ')', expected '$p1 | $p2'" }
 }
 
-Test-Case 'T-P1.0-120' 'ci.ps1 reports build_ok after the app build, in full mode only, before the dependency checks (C24.4b)' {
+Test-Case -ScriptCase 'T-P1.0-120' 'ci.ps1 reports build_ok after the app build, in full mode only, before the dependency checks (C24.4b)' {
     $at = @([regex]::Matches($ciPs1, 'build_ok=') | ForEach-Object { $_.Index })
     if ($at.Count -ne 1) { "ci.ps1 writes build_ok $($at.Count) times, expected once"; return }
     $lastApp = $ciPs1.LastIndexOf("Invoke-Step 'tauri build")
@@ -1729,7 +1753,7 @@ Test-Case 'T-P1.0-120' 'ci.ps1 reports build_ok after the app build, in full mod
     if ($ciYml -match '(?m)^[^#]*build_ok\s*=(?!=)') { 'the workflow writes build_ok itself' }
 }
 
-Test-Case 'T-P1.0-127/255/279' 'the saves run after the full run, only when it reported and the run was not cancelled; never on the advisory run (C24.4b, C24.1b, C24.15)' {
+Test-Case -ScriptCase 'T-P1.0-127/255/279' 'the saves run after the full run, only when it reported and the run was not cancelled; never on the advisory run (C24.4b, C24.1b, C24.15)' {
     $saves = @($ciSteps | Where-Object { $_.Uses -like 'actions/cache/save@*' })
     if ($saves.Count -ne 3) { "expected three save steps (pnpm store, registry, target), found $($saves.Count)" }
     if ($fullStep.Count -ne 1 -or $fullStep[0].Text -notmatch '-Mode full') { 'no single -Mode full step'; return }
@@ -1752,7 +1776,7 @@ Test-Case 'T-P1.0-127/255/279' 'the saves run after the full run, only when it r
 
 $pruneStep = @($ciSteps | Where-Object { $_.Name -match '^Prune the target folder$' })
 
-Test-Case 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly five folders, target/installer included, logging sizes (C24.4c, launcher #66)' {
+Test-Case -ScriptCase 'T-P1.0-130/224' 'the prune runs on the full-run path between the full run and the target save, on exactly five folders, target/installer included, logging sizes (C24.4c, launcher #66)' {
     if ($pruneStep.Count -ne 1) { "expected one prune step, found $($pruneStep.Count)"; return }
     $p = $pruneStep[0]
     Test-SaveCondition $p
@@ -1782,7 +1806,7 @@ function Write-PruneFile([string]$Path) {
     [System.IO.File]::WriteAllBytes($long, (New-Object byte[] 4096))
 }
 
-Test-Case 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes five, target/installer included, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
+Test-Case -ScriptCase 'T-P1.0-131..133/225/226 (unit)' 'the prune step on fixture folders: removes five, target/installer included, with read-only, long-path and junction content in target/tmp; keeps the rest and the junction''s target; tolerates missing ones; reports a failure (C24.4c)' {
     if ($pruneStep.Count -ne 1) { 'no prune step'; return }
     $script = Get-RunScript $pruneStep[0]
     $keep = @('target/debug/deps/keep', 'target/debug/build/keep', 'target/debug/.fingerprint/keep', 'target/CACHEDIR.TAG', 'target/tmpx/keep', 'target/installerx/keep')
@@ -1880,7 +1904,7 @@ function Get-ScopedPlan($Records, $Crates, [string]$FailWhy = '') {
     "devtools=$($plan['devtools'].Run) app=$($plan['app'].Run) test=$(if ($t) { $t } else { '*' })"
 }
 
-Test-Case 'T-P1.0-135..149 (unit)' 'devtools clippy and the debug app build follow cargo metadata: provider over all kinds, app over normal and build edges (C24.2a)' {
+Test-Case -ScriptCase 'T-P1.0-135..149 (unit)' 'devtools clippy and the debug app build follow cargo metadata: provider over all kinds, app over normal and build edges (C24.2a)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     function Invoke-NativeUtf8 { @{ Code = 0; Out = $fakeMetadata } }
     $g = Get-WorkspaceCrates
@@ -1970,7 +1994,7 @@ Test-Case 'T-P1.0-150 (unit)' 'on the live graph, svapna-app is reached through 
 $notify = if ($ciJobs.Contains('notify')) { $ciJobs['notify'] } else { $null }
 $notifySteps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'notify' })
 
-Test-Case 'T-P1.0-153/155/248' 'the notify job: needs ci and promote, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and the look, and runs always (C24.9, C24.5, C24.27, C24.31, N4, EL16)' {
+Test-Case -ScriptCase 'T-P1.0-153/155/248' 'the notify job: needs ci and promote, Windows, issues: write with actions and contents read, the job token, no checks or caches; the ci job keeps its name, needs the machines and the look, and runs always (C24.9, C24.5, C24.27, C24.31, N4, EL16)' {
     if ($null -eq $notify) { 'no notify job'; return }
     if ((@($ciJobs.Keys) -join ',') -cne 'gate,machine,look,ci,notify,promote') { "jobs are '$(@($ciJobs.Keys) -join ', ')', expected gate, machine, look, ci, notify and promote (C24.27, C24.31, EL16)" }
     if ((Get-WorkflowRouting).Name) { "the ci job has a name: '$((Get-WorkflowRouting).Name)', so the required check may not be 'ci' (T-P1.0-155)" }
@@ -2008,7 +2032,7 @@ function Test-NotifyIf([string]$If) {
     }
 }
 
-Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a failed daily full or advisory run or a failed manual run on prelive, never on a pull request, another branch, success or cancel; the issue keeps its title Daily CI run failed (C24.9, C24.1b, C24.15, C24.24, C24.31)' {
+Test-Case -ScriptCase 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a failed daily full or advisory run or a failed manual run on prelive, never on a pull request, another branch, success or cancel; the issue keeps its title Daily CI run failed (C24.9, C24.1b, C24.15, C24.24, C24.31)' {
     if ($null -eq $notify) { 'no notify job'; return }
     Test-NotifyIf $notify.IfExpr
     $titles = @([regex]::Matches($notify.Text, "(?m)^\s*\`$title\s*=\s*'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
@@ -2033,7 +2057,7 @@ Test-Case 'T-P1.0-154/256/283/381 (static)' 'the notify job runs only after a fa
     }
 }
 
-Test-Case 'T-P1.0-157/158' 'the notify job links this run and never closes or reopens an issue (C24.9)' {
+Test-Case -ScriptCase 'T-P1.0-157/158' 'the notify job links this run and never closes or reopens an issue (C24.9)' {
     if ($notifySteps.Count -eq 0) { 'no notify steps'; return }
     $t = ($notifySteps | ForEach-Object { $_.Text }) -join "`n"
     if ($t -notmatch 'RUN_URL:\s*\$\{\{\s*github\.server_url\s*\}\}/\$\{\{\s*github\.repository\s*\}\}/actions/runs/\$\{\{\s*github\.run_id\s*\}\}') { 'the run link is not server_url/repository/actions/runs/run_id' }
@@ -2092,7 +2116,7 @@ function Test-PrRuns([string]$Yaml) {
     }
 }
 
-Test-Case 'T-P1.0-286..289 (static)' 'pull requests run on opened, synchronize and reopened only; nothing reads an edit; every pull request run is in its own PR group with cancel-in-progress and reports as ci (C24.16, C24.1, C24.5)' {
+Test-Case -ScriptCase 'T-P1.0-286..289 (static)' 'pull requests run on opened, synchronize and reopened only; nothing reads an edit; every pull request run is in its own PR group with cancel-in-progress and reports as ci (C24.16, C24.1, C24.5)' {
     if (-not $ciYml) { 'no .github/workflows/ci.yml'; return }
     Test-PrRuns $ciYml
     $oldTypes = '    types: [opened, synchronize, reopened, edited]'
@@ -2162,7 +2186,7 @@ function Test-StripRows($Rows) {
     }
 }
 
-Test-Case 'T-P1.0-167/168 (unit)' 'plain comment edits strip to the same text; a code change next to a comment does not (C24.3a)' {
+Test-Case -ScriptCase 'T-P1.0-167/168 (unit)' 'plain comment edits strip to the same text; a code change next to a comment does not (C24.3a)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     Test-StripRows @(
         @('167 line comment', "let n = 1; // a", "let n = 1; // b", 'S'),
@@ -2174,7 +2198,7 @@ Test-Case 'T-P1.0-167/168 (unit)' 'plain comment edits strip to the same text; a
     )
 }
 
-Test-Case 'T-P1.0-167 (unit, whole-line comments)' 'a plain comment alone on its lines goes with its line break; any other becomes a space; doc comments stay (C24.3a)' {
+Test-Case -ScriptCase 'T-P1.0-167 (unit, whole-line comments)' 'a plain comment alone on its lines goes with its line break; any other becomes a space; doc comments stay (C24.3a)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     foreach ($k in @(
             @('line comment alone', "a;`n// c`nb;", "a;`nb;"),
@@ -2202,7 +2226,7 @@ Test-Case 'T-P1.0-167 (unit, whole-line comments)' 'a plain comment alone on its
     )
 }
 
-Test-Case 'T-P1.0-169..172 (unit)' 'comment markers inside strings, raw, byte and C strings, chars and lifetimes never hide code; a plain comment change there qualifies (C24.3a, Q2)' {
+Test-Case -ScriptCase 'T-P1.0-169..172 (unit)' 'comment markers inside strings, raw, byte and C strings, chars and lifetimes never hide code; a plain comment change there qualifies (C24.3a, Q2)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $n2 = { param($s) @($s, $s.Replace('let n = 1;', 'let n = 2;')) }
     $rows = @()
@@ -2229,7 +2253,7 @@ Test-Case 'T-P1.0-169..172 (unit)' 'comment markers inside strings, raw, byte an
     Test-StripRows $rows
 }
 
-Test-Case 'T-P1.0-173 (unit)' 'nested block comments qualify; markers inside comments never hide code (C24.3a, Q2)' {
+Test-Case -ScriptCase 'T-P1.0-173 (unit)' 'nested block comments qualify; markers inside comments never hide code (C24.3a, Q2)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     Test-StripRows @(
         @('173a', "/* a /* b */ c */", "/* a /* x */ c */", 'S'),
@@ -2241,7 +2265,7 @@ Test-Case 'T-P1.0-173 (unit)' 'nested block comments qualify; markers inside com
     )
 }
 
-Test-Case 'T-P1.0-174/175 (unit)' 'every doc-comment form stays code, /**/ and /***/ included; removing a comment never joins tokens (C24.3a, Q3)' {
+Test-Case -ScriptCase 'T-P1.0-174/175 (unit)' 'every doc-comment form stays code, /**/ and /***/ included; removing a comment never joins tokens (C24.3a, Q3)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $item = "`npub fn g() {}"
     $rows = @()
@@ -2263,7 +2287,7 @@ Test-Case 'T-P1.0-174/175 (unit)' 'every doc-comment form stays code, /**/ and /
     Test-StripRows $rows
 }
 
-Test-Case 'T-P1.0-176 (unit)' 'CRLF files: a comment edit qualifies, the line after a comment is still code (C24.3a)' {
+Test-Case -ScriptCase 'T-P1.0-176 (unit)' 'CRLF files: a comment edit qualifies, the line after a comment is still code (C24.3a)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     Test-StripRows @(
         @('176a', "fn f() {`r`n    let n = 1; // a`r`n}`r`n", "fn f() {`r`n    let n = 1; // b`r`n}`r`n", 'S'),
@@ -2273,7 +2297,7 @@ Test-Case 'T-P1.0-176 (unit)' 'CRLF files: a comment edit qualifies, the line af
     )
 }
 
-Test-Case 'T-P1.0-177 (unit, doubt)' 'stripping is in doubt only when it cannot lex: unterminated string or block comment, or a char escape that does not close within 12 characters (C24.3a, Q2)' {
+Test-Case -ScriptCase 'T-P1.0-177 (unit, doubt)' 'stripping is in doubt only when it cannot lex: unterminated string or block comment, or a char escape that does not close within 12 characters (C24.3a, Q2)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     Test-StripRows @(
         @('unterminated string', "let s = `"abc;", "let s = `"abd;", 'N'),
@@ -2344,13 +2368,13 @@ Test-Case 'T-P1.0-167..177 (unit, rustfmt)' 'with rustfmt: added, removed and mo
     finally { $env:PATH = $savedPath; Remove-Item -LiteralPath $stub -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Test-Case 'T-P1.0-178 (static)' 'only status-M, non-fixture .rs files are compared, and the diff has no renames (C24.3a, Q5)' {
+Test-Case -ScriptCase 'T-P1.0-178 (static)' 'only status-M, non-fixture .rs files are compared, and the diff has no renames (C24.3a, Q5)' {
     if ($ciPs1 -notmatch "\`$r\.Status -ceq 'M' -and \`$r\.Class -eq 'Rust' -and \`$r\.Path -cmatch '\\\.rs\`$' -and -not \(Test-FixturePath \`$r\.Path\)") { 'the comment-only check is not limited to status-M, non-fixture .rs files' }
     if ($ciPs1 -notmatch "Get-GitRecords @\('diff', '--name-status', '-z', '--no-renames'") { 'the diff is not taken with --no-renames, so a rename could be compared' }
     if ($ciPs1 -notmatch "elseif \(Test-RustFormatOnly [^\r\n]*-StripComments\) \{ \`$r\.FormatOnly = 'comments' \}") { 'a file is not marked comments only through Test-RustFormatOnly -StripComments' }
 }
 
-Test-Case 'T-P1.0-179..181 (unit)' 'a comment-only file runs fmt, the lint policy and the static checks only; mixed changes and full mode run as before (C24.3a, C24.2a, Q4)' {
+Test-Case -ScriptCase 'T-P1.0-179..181 (unit)' 'a comment-only file runs fmt, the lint policy and the static checks only; mixed changes and full mode run as before (C24.3a, C24.2a, Q4)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     foreach ($m in @('changed', 'hook')) {
         $script:Mode = $m
@@ -2445,7 +2469,7 @@ Test-Case 'T-P1.0-215 (static)' 'nothing in the CI path sets TEMP or TMP: ci.ps1
     }
 }
 
-Test-Case 'T-P1.0-216 (static)' 'the 6 Dec test-tmp code is gone and hook mode runs no cargo test, so no cargo test can see a moved TEMP (C24.11, C24.13; supersedes 211..214)' {
+Test-Case -ScriptCase 'T-P1.0-216 (static)' 'the 6 Dec test-tmp code is gone and hook mode runs no cargo test, so no cargo test can see a moved TEMP (C24.11, C24.13; supersedes 211..214)' {
     foreach ($n in @('Get-TestTempDir', 'Invoke-WithTestTemp', 'Invoke-HookTests')) { if (@($fnAsts | Where-Object { $_.Name -eq $n }).Count) { "ci.ps1 still defines $n" } }
     if ($ciPs1 -match '\$script:testTemp') { 'ci.ps1 still keeps $script:testTemp' }
 }
@@ -2653,7 +2677,7 @@ function Get-NotifyArgvProblems($Run) {
     }
 }
 
-Test-Case 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI daily full run or CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, C24.24, Q4, Q55)' {
+Test-Case -ScriptCase 'T-P1.0-156/246/247/257/282/283/291..293/379/381 (unit)' 'the notify step comments on the first open Actions issue with the exact title, or opens one, listing by number the pull requests merged since the newest successful run titled exactly CI daily full run or CI weekly full run (never an advisory run), or saying the list is unknown; every gh argument reaches a native gh as written; the body names the run kind; a failed manual or advisory run gets the same post (C24.9, C24.1b, C24.15, C24.24, Q4, Q55)' {
     if ($notifySteps.Count -ne 1) { "expected one notify step, found $($notifySteps.Count)"; return }
     $script = Get-RunScript $notifySteps[0]
     if ($notifySteps[0].Text -notmatch '(?m)^\s+PROMOTE_RESULT:\s*\$\{\{\s*needs\.promote\.result\s*\}\}\s*$') { '440b: the notify step does not read needs.promote.result' }
@@ -2896,7 +2920,7 @@ function Get-RunPairs($Run) { @($Run.Calls | Where-Object { $_ -cmatch '^run \S+
 function Get-RunCrates($Run) { (@(Get-RunPairs $Run | ForEach-Object { ($_ -split '/', 2)[0] } | Sort-Object -Unique) -join ' ') }
 function Get-PFlags([string]$Call) { (@([regex]::Matches($Call, '(?:^|\s)-p\s+(\S+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object) -join ' ') }
 
-Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plans no types check; its clippy names the changed crates and their dependents over every edge kind, or the workspace when everything is selected; the two flags change nothing; changed mode is unchanged (C24.13, C24.2, C24.2a)' {
+Test-Case -ScriptCase 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plans no types check; its clippy names the changed crates and their dependents over every edge kind, or the workspace when everything is selected; the two flags change nothing; changed mode is unchanged (C24.13, C24.2, C24.2a)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     function Invoke-NativeUtf8 { @{ Code = 0; Out = $fakeMetadata } }
     $g = Get-WorkspaceCrates
@@ -2981,7 +3005,7 @@ Test-Case 'T-P1.0-261/263/268/269 (unit)' 'hook mode runs no cargo test and plan
     }
 }
 
-Test-Case 'T-P1.0-262 (unit)' 'hook mode keeps every other check changed mode selects: fmt, the lint policy, fixtures, static, Prettier, the frontend checks with Vitest, clippy and devtools clippy (C24.13, Q21)' {
+Test-Case -ScriptCase 'T-P1.0-262 (unit)' 'hook mode keeps every other check changed mode selects: fmt, the lint policy, fixtures, static, Prettier, the frontend checks with Vitest, clippy and devtools clippy (C24.13, Q21)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $savedMode = $script:Mode
     $savedApp = $script:AppBuild
@@ -3015,7 +3039,7 @@ Test-Case 'T-P1.0-262 (unit)' 'hook mode keeps every other check changed mode se
     }
 }
 
-Test-Case 'T-P1.0-271 (unit)' 'files under .github/, .githooks/ and scripts/ are class ci, matched case-sensitively; workspace-wide keeps the root Rust and git config; the root manifest and the lock file are class dependencies (C24.14, C24.19, Q26)' {
+Test-Case -ScriptCase 'T-P1.0-271 (unit)' 'files under .github/, .githooks/ and scripts/ are class ci, matched case-sensitively; workspace-wide keeps the root Rust and git config; the root manifest and the lock file are class dependencies (C24.14, C24.19, Q26)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $table = @(
         @('.github/workflows/ci.yml', 'ci'), @('.github/CODEOWNERS', 'ci'), @('.githooks/pre-push', 'ci'), @('.githooks/lib.sh', 'ci'),
@@ -3033,7 +3057,7 @@ Test-Case 'T-P1.0-271 (unit)' 'files under .github/, .githooks/ and scripts/ are
     }
 }
 
-Test-Case 'T-P1.0-272..274 (unit)' 'a ci change runs the static checks only, the three named scripts add their own check (no types check in hook mode), and mixed changes add the other files'' plans (C24.14, C24.13, C24.2, Q25, Q27, Q28)' {
+Test-Case -ScriptCase 'T-P1.0-272..274 (unit)' 'a ci change runs the static checks only, the three named scripts add their own check (no types check in hook mode), and mixed changes add the other files'' plans (C24.14, C24.13, C24.2, Q25, Q27, Q28)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $savedMode = $script:Mode
     $savedApp = $script:AppBuild
@@ -3135,11 +3159,13 @@ $script:liveTextCache = @{}
 $script:liveCratesCache = $null
 $script:liveMapCache = $null
 function Get-LiveCrates {
+    Add-ScriptCaseRead 'Cargo.toml'
     if ($null -eq $script:liveCratesCache) { $script:liveCratesCache = Get-WorkspaceCrates }
     if ($null -eq $script:liveCratesCache) { throw 'cargo metadata failed, so the live workspace cannot be read' }
     , $script:liveCratesCache
 }
 function New-LiveReader([hashtable]$Overlay = @{}) {
+    Add-ScriptCaseRead 'crates'
     $cache = $script:liveTextCache
     $rootDir = $root
     { param([string]$P) if ($Overlay.ContainsKey($P)) { return $Overlay[$P] }; if (-not $cache.ContainsKey($P)) { $full = Join-Path $rootDir $P; $cache[$P] = if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::ReadAllText($full) } else { $null } }; $cache[$P] }.GetNewClosure()
@@ -3173,7 +3199,7 @@ function Get-LiveP2_3File {
 }
 function Get-ProviderRuns($Sel, [string]$Target) { ((Get-WholeCrates $Sel) -ccontains 'svapna-provider') -or (@($Sel.TestPairs) -ccontains "svapna-provider/$Target") }
 
-Test-Case 'T-P1.0-294/297 (unit)' 'the base is HEAD^1 only for GitHub''s merge of the passed head: two parents, the second the head; any other shape, no head or no parents uses the passed base, with a reason; only changed mode chooses (C24.17)' {
+Test-Case -ScriptCase 'T-P1.0-294/297 (unit)' 'the base is HEAD^1 only for GitHub''s merge of the passed head: two parents, the second the head; any other shape, no head or no parents uses the passed base, with a reason; only changed mode chooses (C24.17)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     $b0 = 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0'; $b1 = 'b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1'
     $h = '1111111111111111111111111111111111111111'; $h2 = '2222222222222222222222222222222222222222'; $k = '3333333333333333333333333333333333333333'
@@ -3208,7 +3234,7 @@ Test-Case 'T-P1.0-294/297 (unit)' 'the base is HEAD^1 only for GitHub''s merge o
     if ($ciPs1 -notmatch '\$headSha = \$hr\.Out\.Trim\(\)' -or $ciPs1 -notmatch "rev-list', '--parents', '-n', '1', 'HEAD'") { '297: ci.ps1 does not read the head commit and HEAD''s parents from git' }
 }
 
-Test-Case 'T-P1.0-296 (static)' 'the pull request step passes base.sha as -Base and head.sha as -Head, and the checkout fetches full history (C24.17)' {
+Test-Case -ScriptCase 'T-P1.0-296 (static)' 'the pull request step passes base.sha as -Base and head.sha as -Head, and the checkout fetches full history (C24.17)' {
     $check = {
         param([string]$Yaml)
         $steps = @(Get-WorkflowSteps $Yaml | Where-Object { $_.Job -eq 'machine' })
@@ -3356,7 +3382,7 @@ Test-Case 'T-P1.0-305..307 (unit)' '#[path] may leave the crate and selects pair
     if ((@($sel.TestPairs) -join ',') -cne ($want -join ',') -or @(Get-WholeCrates $sel).Count) { "307b: table.rs selects whole '$((Get-WholeCrates $sel) -join ', ')' and pairs '$(@($sel.TestPairs) -join ', ')', expected '$($want -join ', ')'" }
 }
 
-Test-Case 'T-P1.0-308/309 (unit)' 'one unmappable target or a walk failure anywhere makes each changed test file''s own crate whole, not the unmappable crate; inline modules without file modules are fine; a cycle ends (C24.18, Q37, Q38, Q39)' {
+Test-Case -ScriptCase 'T-P1.0-308/309 (unit)' 'one unmappable target or a walk failure anywhere makes each changed test file''s own crate whole, not the unmappable crate; inline modules without file modules are fine; a cycle ends (C24.18, Q37, Q38, Q39)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     $h = 'crates/a/tests/t2/h.rs'
     foreach ($row in @(
@@ -3438,21 +3464,29 @@ Test-Case 'T-P1.0-310..313 (unit)' 'a file only integration targets reach select
     if ($gcf.Count -ne 1 -or $gcf[0].Extent.Text -notmatch "'--no-renames'") { '313: Get-ChangedFiles does not diff with --no-renames, so diff.renames could turn a delete and an add into a rename' }
 }
 
-Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target; lab.rs reaches agent p1_4, p2_3, perf_probe and daemon p2_5; a change in a helper''s tree makes its crate whole (C24.18)' {
+Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target; lab.rs reaches agent p1_4, p2_3, perf_probe and daemon p2_5; a changed helper selects itself and its users, and its crate whole only without one (C24.18, C24.33)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     $live = Get-LiveMap
     if (@($live.Unmappable).Count) { "315: unmappable: $(@($live.Unmappable) -join '; ')" }
     $lab = @(Get-Reach $live 'crates/agent/tests/p1_4/lab.rs')
     foreach ($t in @('svapna-agent/p1_4', 'svapna-agent/p2_3', 'svapna-agent/perf_probe', 'svapna-daemon/p2_5')) { if ($lab -cnotcontains $t) { "315: lab.rs is not reached by $t" } }
-    $crates = Get-LiveCrates
-    foreach ($row in @(@('crates/agent/tests/git_spy.rs', 'svapna-agent'), @('crates/daemon/tests/stand_in.rs', 'svapna-daemon'), @('crates/winsys/tests/p2_3_spy.rs', 'svapna-winsys'))) {
+    foreach ($row in @(
+            @('crates/agent/tests/git_spy.rs', @('svapna-agent/git_spy', 'svapna-agent/p2_2', 'svapna-agent/p2_8', 'svapna-agent/perf_tools')),
+            @('crates/agent/tests/shell_spy.rs', @('svapna-agent/shell_spy', 'svapna-agent/p2_3')),
+            @('crates/daemon/tests/stand_in.rs', @('svapna-daemon/stand_in', 'svapna-daemon/p1_1')),
+            @('crates/daemon/tests/crash_stand_in.rs', @('svapna-daemon/crash_stand_in', 'svapna-daemon/look', 'svapna-daemon/o2', 'svapna-daemon/p1_5', 'svapna-daemon/perf_store')),
+            @('crates/winsys/tests/p2_3_spy.rs', @('svapna-winsys/p2_3_spy', 'svapna-winsys/i280', 'svapna-winsys/p2_3_launch', 'svapna-winsys/perf_spawn')),
+            @('crates/store/tests/m1_spy.rs', @('svapna-store/m1_spy', 'svapna-store/m1_git', 'svapna-store/p1_2')),
+            @('crates/memory/tests/m1_cut.rs', @('svapna-memory/m1_cut', 'svapna-memory/m1')))) {
         $sel = Get-LiveSelection @(New-Rec $row[0])
-        $want = @(Get-WithDependents @($row[1]) $crates)
-        if ((Get-ScopeText $sel) -cne "whole=$($row[1]) unit=$(@($want | Where-Object { $_ -cne $row[1] }) -join '+')") { "317/393f $($row[0]): $(Get-SelText $sel), expected $($row[1]) whole and its dependents' unit targets (C24.26, Q61)" }
+        if ((Get-ScopeText $sel) -cne 'whole= unit=' -or @($sel.ClippyCrates).Count) { "317/393f $($row[0]): $(Get-SelText $sel), expected no changed crate (C24.33)" }
+        foreach ($p in $row[1]) { if (@($sel.TestPairs) -cnotcontains $p) { "317/393f $($row[0]): $p does not run; $(Get-SelText $sel)" } }
     }
     $f = New-WFiles
     $f['crates/a/tests/spy.rs'] = "#[path = `"t2/h.rs`"]`nmod h;`n"
-    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @('a', 'b') @() '317 W: t2/h.rs also in the helper spy''s tree'
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @('a', 'b') @() '317 W: t2/h.rs also in the tree of the helper spy, which has no user'
+    $f['crates/a/tests/t3/main.rs'] = "n.starts_with(`"spy-`");`n"
+    Test-Sel (Get-WSelection $f @('crates/a/tests/t2/h.rs')) @() @('a/spy', 'a/t2', 'a/t3') '317 W: the same with a user'
 }
 
 # C24.18: problems with a scanner list against the spec's scanners, by what each path selects.
@@ -3617,7 +3651,7 @@ function Get-LockEntry($Entries, [string]$Name, [string]$Version = '') { @($Entr
 $lockMembers = @('svapna-protocol', 'a', 'b', 'c', 'd')
 function Get-LockText([scriptblock]$Edit) { $l = New-LockL; if ($Edit) { & $Edit $l }; ConvertTo-LockText $l }
 
-Test-Case 'T-P1.0-325..328 (unit)' 'Cargo.lock: an added, removed or differing [[package]] entry changes every member whose own entry or transitive dependencies hold it, over the head graph and the base graph for removed entries (C24.19)' {
+Test-Case -ScriptCase 'T-P1.0-325..328 (unit)' 'Cargo.lock: an added, removed or differing [[package]] entry changes every member whose own entry or transitive dependencies hold it, over the head graph and the base graph for removed entries (C24.19)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     $base = Get-LockText $null
     $rows = @(
@@ -3835,7 +3869,7 @@ Test-Case 'T-P1.0-334..342 (unit)' 'changed mode: one cargo test --no-run --work
     finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull }
 }
 
-Test-Case 'T-P1.0-339b (unit)' 'a selected pair whose executable does not exist stops the run naming the pair (C24.20)' {
+Test-Case -ScriptCase 'T-P1.0-339b (unit)' 'a selected pair whose executable does not exist stops the run naming the pair (C24.20)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     # 339b in a runspace of its own: a surrounding try would turn the missing command into a terminating error, which ci.ps1's loop does not have.
     $fns = @($fnAsts | Where-Object { @('Add-StepLog', 'Invoke-Step') -contains $_.Name } | ForEach-Object { $_.Extent.Text }) -join "`n"
@@ -3849,7 +3883,7 @@ Test-Case 'T-P1.0-339b (unit)' 'a selected pair whose executable does not exist 
     finally { $ps.Dispose() }
 }
 
-Test-Case 'T-P1.0-335 (unit)' 'the build''s JSON: a compiler-artifact with a test profile and an executable gives its crate (by manifest folder) and target, fresh or not; nothing else does (C24.20)' {
+Test-Case -ScriptCase 'T-P1.0-335 (unit)' 'the build''s JSON: a compiler-artifact with a test profile and an executable gives its crate (by manifest folder) and target, fresh or not; nothing else does (C24.20)' {
     if ($selectionLoadError) { "could not load ci.ps1's functions: $selectionLoadError"; return }
     $crates = New-RunCrates
     $man = { param($dir) ConvertTo-Json -Compress -InputObject (Join-Path ([System.IO.Path]::GetFullPath((Join-Path $root $dir))) 'Cargo.toml') }
@@ -4212,7 +4246,7 @@ Test-Case 'T-P1.0-360/361/364..366 (unit)' 'before a listed binary runs, ci.ps1 
     finally { $script:Mode = $savedMode; $env:SVAPNA_TESTS_FULL = $savedFull; $script:AppBuild = $savedApp }
 }
 
-Test-Case 'T-P1.0-360/361 (unit, --list)' 'ci.ps1 runs a listed binary with exactly --list --format terse from its crate''s folder and keeps the names of its tests; a call that fails, is missing or lists no test stops the run naming the target (C24.22, Q51, Q52)' {
+Test-Case -ScriptCase 'T-P1.0-360/361 (unit, --list)' 'ci.ps1 runs a listed binary with exactly --list --format terse from its crate''s folder and keeps the names of its tests; a call that fails, is missing or lists no test stops the run naming the target (C24.22, Q51, Q52)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $d = New-TempDir 'list'
     $savedLoc = Get-Location
@@ -4264,7 +4298,7 @@ Test-Case 'T-P1.0-360/361 (unit, --list)' 'ci.ps1 runs a listed binary with exac
     }
 }
 
-Test-Case 'T-P1.0-372/373/385 (unit)' 'full mode runs cargo test --workspace --locked --no-fail-fast with SVAPNA_TESTS_FULL exactly 1 and every other call with the earlier value, which is back after the run, unset included, also after a failed test step; changed and hook mode never set it; changed mode keeps stopping at the first failure (C24.23, C24.24, C24.20, Q57)' {
+Test-Case -ScriptCase 'T-P1.0-372/373/385 (unit)' 'full mode runs cargo test --workspace --locked --no-fail-fast with SVAPNA_TESTS_FULL exactly 1 and every other call with the earlier value, which is back after the run, unset included, also after a failed test step; changed and hook mode never set it; changed mode keeps stopping at the first failure (C24.23, C24.24, C24.20, Q57)' {
     if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
     $dailyTests = $liveDailyTests
     $uc = New-RunCrates
@@ -4533,7 +4567,7 @@ Test-Case 'T-P2.1-078' 'the bash parser stays behind svapna-policy''s own tree (
     }
 }
 
-Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detached, before pnpm tauri dev, only when none serves (F2, A9, C29)' {
+Test-Case -ScriptCase 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detached, before pnpm tauri dev, only when none serves (F2, A9, C29)' {
     $dev = Read-Text 'scripts/dev-app.ps1'
     $rebuild = Read-Text 'scripts/dev-rebuild-daemon.ps1'
     foreach ($rule in @('$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root ''target'' }', '$daemon = [System.IO.Path]::GetFullPath((Join-Path $target ''debug\svapna-daemon.exe''))')) {
@@ -4560,7 +4594,7 @@ Test-Case 'T-P1.6-188' 'the dev script starts the workspace daemon itself, detac
     if ($dev -notmatch 'GetFullPath\(\$env:SVAPNA_HOME\)') { 'the serving check ignores SVAPNA_HOME' }
 }
 
-Test-Case 'T-P1.6-203' 'the e2e script and its helpers write only under the folders they create; nothing names E:\svapna-test (F4, A20)' {
+Test-Case -ScriptCase 'T-P1.6-203' 'the e2e script and its helpers write only under the folders they create; nothing names E:\svapna-test (F4, A20)' {
     $texts = [ordered]@{}
     foreach ($name in @('p1.6-e2e.ps1', 'e2e-lib.ps1')) { $texts[$name] = Read-Text "scripts/tests/$name" }
     $e2e = $texts.Values -join "`n"
@@ -4582,7 +4616,7 @@ Test-Case 'T-P1.6-203' 'the e2e script and its helpers write only under the fold
 }
 
 # --- Launcher (#64): the static cases of docs/specs/launcher-tests.md.
-function Get-JsonFile([string]$Path) { [System.IO.File]::ReadAllText((Join-Path $root $Path)) | ConvertFrom-Json }
+function Get-JsonFile([string]$Path) { Read-Text $Path | ConvertFrom-Json }
 function Get-Prop($Obj, [string]$Name) {
     if ($null -eq $Obj -or $Obj -isnot [System.Management.Automation.PSCustomObject]) { return $null }
     $p = $Obj.PSObject.Properties[$Name]
@@ -4767,7 +4801,7 @@ Test-Case 'T-L-42' 'build-installer.ps1''s environment, commands, order and chec
     if ($build -match '(?i)static_vcruntime|STATIC_VCRUNTIME') { 'app/src-tauri/build.rs touches the static VC runtime setting' }
 }
 
-Test-Case 'T-L-30' 'update-app.ps1''s shape: HKCU install folder, full-path running checks before fetch, detached worktree, /S /UPDATE (L8, LC5, LC7, LC20)' {
+Test-Case -ScriptCase 'T-L-30' 'update-app.ps1''s shape: HKCU install folder, full-path running checks before fetch, detached worktree, /S /UPDATE (L8, LC5, LC7, LC20)' {
     $s = Read-Text 'scripts/update-app.ps1'
     $rules = [ordered]@{
         'WorktreePath defaults to E:\svapna-update (LC5)'  = '\[string\]\$WorktreePath\s*=\s*[''"]E:\\svapna-update[''"]'
@@ -4796,7 +4830,7 @@ Test-Case 'T-L-30' 'update-app.ps1''s shape: HKCU install folder, full-path runn
     }
 }
 
-Test-Case 'T-L-33' 'dev-app.ps1 sets its own home and WebView2 folder only when unset or empty, before the daemon and pnpm (L9, LC14, LC15)' {
+Test-Case -ScriptCase 'T-L-33' 'dev-app.ps1 sets its own home and WebView2 folder only when unset or empty, before the daemon and pnpm (L9, LC14, LC15)' {
     $s = Read-Text 'scripts/dev-app.ps1'
     $homeSets = @([regex]::Matches($s, '(?m)^.*\$env:SVAPNA_HOME\s*=(?!=).*$') | ForEach-Object { $_.Value.Trim() })
     if ($homeSets.Count -ne 1 -or $homeSets[0] -notmatch '^if \(-not \$env:SVAPNA_HOME\) \{ \$env:SVAPNA_HOME = Join-Path \$profileDir ''\.svapna-dev'' \}$') { "SVAPNA_HOME is not set exactly once under an unset-or-empty guard to .svapna-dev: $($homeSets -join ' | ')" }
@@ -4859,7 +4893,7 @@ $launcherKinds = [ordered]@{
     'tests/p1.1-on-demand.ps1' = 'daemon'; 'tests/p1.6-dev-app.ps1' = 'daemon'
     'update-app.ps1' = 'none'; 'ci.ps1' = 'none'; 'common.ps1' = 'none'; 'tests/static.ps1' = 'none'; 'tests/ui-shots.ps1' = 'none'; 'tests/ci-modes-harness.ps1' = 'none'
 }
-Test-Case 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
+Test-Case -ScriptCase 'T-L-36' 'every script that launches the app or a daemon gives it an isolated home (L10, LC16, LC17)' {
     $scripts = Join-Path $root 'scripts'
     $starts = 'Start-Process|tauri dev|ProcessStartInfo'
     $lib = Read-Text 'scripts/tests/e2e-lib.ps1'
@@ -5147,7 +5181,7 @@ Test-Case 'T-L-19/380' 'the launcher install tests run only in the daily and man
     if ($top.Count -eq 0 -or $top[0] -ne 'Assert-GitHubHostedRunner') { "launcher-la2.ps1's first top-level statement is not its guard: $(if ($top.Count) { $top[0] })" }
 }
 
-Test-Case 'T-L-60 (static)' 'launcher-la2.ps1 points origin at a local copy whose main is the tested commit before it records refs or runs update-app, and puts GitHub''s URL back (C24.31, LA4)' {
+Test-Case -ScriptCase 'T-L-60 (static)' 'launcher-la2.ps1 points origin at a local copy whose main is the tested commit before it records refs or runs update-app, and puts GitHub''s URL back (C24.31, LA4)' {
     $la2 = Read-Text 'scripts/tests/launcher-la2.ps1'
     $body = $la2.Substring($la2.IndexOf("`nAssert-GitHubHostedRunner`n"))
     $at = foreach ($n in @('clone --quiet --bare $script:root $localOrigin', 'update-ref refs/heads/main $hash', 'remote set-url origin $localOrigin', 'Get-RefState', 'Start-Update', 'remote set-url origin $githubOrigin')) {
@@ -5218,7 +5252,7 @@ function Invoke-GateStep([string]$Script, $Runs, [string]$Throw = '', [string]$H
 }
 
 # T-P1.0-378 (b) and T-P1.0-384: the gate's own script against runs as GitHub's API lists them.
-Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a successful scheduled run at prelive''s HEAD titled exactly CI daily full run or CI weekly full run, so the first daily run after the change skips at a HEAD that passed a weekly one; otherwise and on an API failure it runs in full (C24.1, C24.7, C24.24)' {
+Test-Case -ScriptCase 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a successful scheduled run at prelive''s HEAD titled exactly CI daily full run or CI weekly full run, so the first daily run after the change skips at a HEAD that passed a weekly one; otherwise and on an API failure it runs in full (C24.1, C24.7, C24.24)' {
     $gate = @($gateSteps | Where-Object { $_.Id -eq 'daily' })
     if ($gate.Count -ne 1) { 'no gate step with id: daily in the gate job'; return }
     $script = Get-StepScript $gate[0]
@@ -5255,7 +5289,7 @@ Test-Case 'T-P1.0-378/384 (unit)' 'the daily full run gate skips only after a su
     }
 }
 
-Test-Case 'T-L-20 (unit)' 'the launcher-change check: each launcher file counts, other files do not, no baseline counts (L13, LC3, C24.2)' {
+Test-Case -ScriptCase 'T-L-20 (unit)' 'the launcher-change check: each launcher file counts, other files do not, no baseline counts (L13, LC3, C24.2)' {
     if ($launcherCheckLoadError) { "could not load Test-LauncherChange: $launcherCheckLoadError"; return }
     $yes = @('scripts/build-installer.ps1', 'scripts/update-app.ps1', 'scripts/dev-app.ps1', 'scripts\dev-app.ps1', 'scripts/tests/launcher-la2.ps1', 'app/src-tauri/tauri.conf.json', 'app/src-tauri/tauri.release.conf.json', 'app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/installer-french.nsh', 'Cargo.lock', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts\build-installer.ps1', 'app\src-tauri\installer-hooks.nsh', 'app\src-tauri\tauri.release.conf.json', 'app\pnpm-lock.yaml')
     foreach ($p in $yes) { if ((Test-LauncherChange @($p)) -ne $true) { "$p alone: false, expected true" } }
@@ -5441,7 +5475,7 @@ function Get-UiRuns([string]$PlanText) {
     }
     "advisories=$((Get-AdvisoriesPlan)['ui'].Run)"
 }
-Test-Case 'U4-43 (unit)' 'the browser checks are planned in full mode only, not when a pull request fails closed (UI-4 BC1)' {
+Test-Case -ScriptCase 'U4-43 (unit)' 'the browser checks are planned in full mode only, not when a pull request fails closed (UI-4 BC1)' {
     if ($selectionLoadError) { "could not load ci.ps1's selection functions: $selectionLoadError"; return }
     $wasMode = $script:Mode
     try {
@@ -5456,7 +5490,7 @@ Test-Case 'U4-43 (unit)' 'the browser checks are planned in full mode only, not 
     finally { $script:Mode = $wasMode }
 }
 
-Test-Case 'U4-47 (unit)' 'the shots are kept when the checks fail and never for a pull request (UI-4 BC5)' {
+Test-Case -ScriptCase 'U4-47 (unit)' 'the shots are kept when the checks fail and never for a pull request (UI-4 BC5)' {
     $keep = @($ciSteps | Where-Object { $_.Text -match 'svapna-ui-checks' })
     if ($keep.Count -ne 1) { "$($keep.Count) steps keep the shots"; return }
     Test-SaveCondition $keep[0]
@@ -5831,7 +5865,7 @@ function Get-ShareText($A, [int]$Machines = 4) { (@(1..$Machines | ForEach-Objec
 $sharesP5 = @(@('x/t01', 500), @('x/t02', 400), @('x/t03', 400), @('x/t04', 300), @('x/t05', 300), @('x/t06', 300), @('x/t07', 120), @('x/t08', 60), @('x/t09', 60), @('x/t10', 60), @('x/t11', 10), @('x/t12', 10))
 $sharesP7 = @(1..12 | ForEach-Object { , @(('x/t{0:D2}' -f $_), 100) })
 
-Test-Case 'T-P1.0-410..413 (unit)' 'the assignment: a missing time counts 60 s and is marked; longest first to the least-loaded machine, the lower number on a tie, ordinal; machine 1 starts at 600 s on a pull request; up to 900 s machine 1 runs every test (C24.27, Q73, Q74)' {
+Test-Case -ScriptCase 'T-P1.0-410..413 (unit)' 'the assignment: a missing time counts 60 s and is marked; longest first to the least-loaded machine, the lower number on a tie, ordinal; machine 1 starts at 600 s on a pull request; up to 900 s machine 1 runs every test (C24.27, Q73, Q74)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $rules = $liveShareRules
     if ($rules.DefaultSeconds -ne 60 -or $rules.ScanSeconds -ne 5 -or $rules.FirstMachineStart -ne 600 -or $rules.OneMachineAtMost -ne 900) { "the share rules are '$(@($rules.Keys | Sort-Object | ForEach-Object { "$_=$($rules[$_])" }) -join ', ')', expected 60 s default, 5 s per static-only run, 600 s start, 900 s on one machine (C24.27, Q75)" }
@@ -5997,7 +6031,7 @@ function Invoke-MachineArgs([hashtable]$Bound) {
     try { & $f @Bound } catch { @{ Stop = $_.Exception.Message } }
 }
 
-Test-Case 'T-P1.0-425/426 (unit)' 'machine arguments: both or neither, 1 to the count, a count of 1 or more; 1 of 1 is one machine; hook, advisories and launcher ignore them with a message (C24.27, Q79)' {
+Test-Case -ScriptCase 'T-P1.0-425/426 (unit)' 'machine arguments: both or neither, 1 to the count, a count of 1 or more; 1 of 1 is one machine; hook, advisories and launcher ignore them with a message (C24.27, Q79)' {
     $rows = @(
         @('machine 0 of 4', @{ Mode = 'changed'; Machine = 0; Machines = 4 }, 'STOP: -Machine 0 is outside 1 to 4 (C24.27).'),
         @('5 of 4', @{ Mode = 'changed'; Machine = 5; Machines = 4 }, 'STOP: -Machine 5 is outside 1 to 4 (C24.27).'),
@@ -6053,7 +6087,7 @@ function Test-MachineJob([string]$Yaml) {
     }
 }
 
-Test-Case 'T-P1.0-421 (static)' 'the gate is a first job the machines need; every leg runs on every event unless the gate failed; machines 2 to 4 are idle on the advisory run and a skipped day, and succeed (C24.27, C24.1, Q78)' {
+Test-Case -ScriptCase 'T-P1.0-421 (static)' 'the gate is a first job the machines need; every leg runs on every event unless the gate failed; machines 2 to 4 are idle on the advisory run and a skipped day, and succeed (C24.27, C24.1, Q78)' {
     Test-MachineJob $ciYml
     $if = [regex]::Match($ciYml, '(?m)^    if: \$\{\{ !cancelled\(\) && needs\.gate\.result != ''failure'' \}\}\s*$').Value
     $idle = [regex]::Match($ciYml, '(?m)^      IDLE: .*$').Value
@@ -6115,7 +6149,7 @@ function Test-CiJob([string]$Yaml) {
     if ($j.Text -match 'ci\.ps1|actions/cache|actions/checkout' -or $null -ne $j.Permissions) { 'the ci job runs checks, caches, checks out code or sets permissions' }
 }
 
-Test-Case 'T-P1.0-422 (static)' 'the ci job needs the machines and the look, runs whatever their result and fails unless all succeeded; a skipped look passes but on a manual run; no leg reports as ci (C24.27, C24.5, EL16)' {
+Test-Case -ScriptCase 'T-P1.0-422 (static)' 'the ci job needs the machines and the look, runs whatever their result and fails unless all succeeded; a skipped look passes but on a manual run; no leg reports as ci (C24.27, C24.5, EL16)' {
     Test-CiJob $ciYml
     if ($ciYml -notmatch '(?m)^    name: machine \$\{\{ matrix\.machine \}\}\s*$') { 'the machine legs are not named machine N, so a leg could report as ci' }
     $head = [regex]::Match($ciYml, '(?m)^  ci:\s*\r?\n    needs: \[machine, look\]\s*\r?\n    if: always\(\)').Value
@@ -6140,7 +6174,7 @@ Test-Case 'T-P1.0-422 (static)' 'the ci job needs the machines and the look, run
     }
 }
 
-Test-Case 'T-P1.0-424 (static)' 'a newer push cancels every leg of the older run through the one workflow group; no job has its own concurrency group (C24.1, C24.27)' {
+Test-Case -ScriptCase 'T-P1.0-424 (static)' 'a newer push cancels every leg of the older run through the one workflow group; no job has its own concurrency group (C24.1, C24.27)' {
     $check = { param([string]$Yaml) foreach ($j in (Get-WorkflowJobs $Yaml).Values) { if ($j.Head -match '(?m)^ {4}concurrency:') { "job $($j.Name) has its own concurrency group, which could cancel the legs of one run (C24.27)" } } }
     & $check $ciYml
     $bad = $ciYml.Replace("  machine:`n    name:", "  machine:`n    concurrency:`n      group: pr-`${{ github.event.pull_request.number }}`n      cancel-in-progress: true`n    name:")
@@ -6211,7 +6245,7 @@ function Test-PromoteIf([string]$If) {
     }
 }
 
-Test-Case 'T-P1.0-436 (static)' 'main moves only after a green daily full run whose gate said run, or a manual run, on prelive; never on a pull request, the advisory run, another branch, main included, or a skipped day (C24.31, Q81)' {
+Test-Case -ScriptCase 'T-P1.0-436 (static)' 'main moves only after a green daily full run whose gate said run, or a manual run, on prelive; never on a pull request, the advisory run, another branch, main included, or a skipped day (C24.31, Q81)' {
     if (-not $ciJobs.Contains('promote')) { 'no promote job'; return }
     Test-PromoteIf $ciJobs['promote'].IfExpr
     $kinds = "(github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '$dailyCron' && needs.gate.outputs.skip != 'true'))"
@@ -6294,7 +6328,7 @@ function Test-PromoteStep([string]$Script, $Case) {
     finally { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Test-Case 'T-P1.0-437/438/439 (unit)' 'the promote step gives the tested commit the full-run status, then moves main forward to it, never by force; a refusal is tried 3 times, 15 s apart, comparing anew; a diverged main or a failed status fails it at once (C24.31)' {
+Test-Case -ScriptCase 'T-P1.0-437/438/439 (unit)' 'the promote step gives the tested commit the full-run status, then moves main forward to it, never by force; a refusal is tried 3 times, 15 s apart, comparing anew; a diverged main or a failed status fails it at once (C24.31)' {
     $steps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'promote' })
     if ($steps.Count -ne 1) { "the promote job has $($steps.Count) steps, expected one"; return }
     if ($steps[0].Text -notmatch '(?m)^\s+TESTED_SHA:\s*\$\{\{\s*github\.sha\s*\}\}\s*$') { 'the promote step does not take the tested commit from github.sha' }
@@ -6506,7 +6540,7 @@ function Test-OlderTests([string]$Yaml, [int[]]$ExitCodes = @(0, 1)) {
     if ($a.Count -ne 5 + 2 * $programs.Count) { "the older tests run with more or less than the four programs: '$($a -join ' ')'" }
 }
 
-Test-Case 'EL-T43 (static)' 'the older real-app tests run after the look, also when it failed but not when it was skipped or cancelled; the look''s own programs, every case, and a failure fails the job (EL17)' {
+Test-Case -ScriptCase 'EL-T43 (static)' 'the older real-app tests run after the look, also when it failed but not when it was skipped or cancelled; the look''s own programs, every case, and a failure fails the job (EL17)' {
     Test-OlderTests $ciYml
     $old = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Text -match '(?m)^(?!\s*#).*p1\.6-e2e\.ps1' })
     if ($old.Count -ne 1) { return }
@@ -6606,7 +6640,7 @@ function Test-DriverStep([string]$Script) {
     }
 }
 
-Test-Case 'EL-T41 (static)' 'the driver is the machine''s own when it fits WebView2, else that version from msedgedriver.microsoft.com, and either only with a valid signature of Microsoft Corporation (EL16)' {
+Test-Case -ScriptCase 'EL-T41 (static)' 'the driver is the machine''s own when it fits WebView2, else that version from msedgedriver.microsoft.com, and either only with a valid signature of Microsoft Corporation (EL16)' {
     $steps = @(Get-WorkflowSteps $ciYml | Where-Object { $_.Job -eq 'look' })
     $find = @($steps | Where-Object { $_.Text -match 'LOOK_DRIVER=' })
     if ($find.Count -ne 1) { "$($find.Count) steps choose the driver, expected one"; return }
@@ -6746,7 +6780,7 @@ function Test-PolicyStep([string]$Yaml) {
     if ($values.Count -ne 1 -or $values[0] -notmatch '-Name ''svapna-app\.exe'' -Value ''--remote-debugging-port=0''(\s|$)') { "the step sets '$($values -join ' | ')', expected svapna-app.exe with --remote-debugging-port=0 alone" }
 }
 
-Test-Case 'EL-T42 (static)' 'no script under scripts/ writes under HKLM; the workflow sets the one WebView2 policy value, only on a machine GitHub hosts (EL16)' {
+Test-Case -ScriptCase 'EL-T42 (static)' 'no script under scripts/ writes under HKLM; the workflow sets the one WebView2 policy value, only on a machine GitHub hosts (EL16)' {
     $dir = Join-Path $root 'scripts'
     foreach ($f in @(Get-ChildItem -LiteralPath $dir -Recurse -File -Force)) {
         $rel = $f.FullName.Substring($dir.Length + 1).Replace('\', '/')
@@ -6907,7 +6941,7 @@ function Test-LookInput([string]$Lib) {
     if (($uses -join ' | ') -cne '$p.StandardInput.WriteLine($Line)') { "Start-DaemonWithInput uses its line in '$($uses -join ' | ')', expected the daemon's standard input alone" }
 }
 
-Test-Case 'EL-T29, EL-T35 (static)' 'the key leaves the script''s environment before anything starts and goes only to the live daemon''s standard input; -Live refuses with CI set or without a key (EL12)' {
+Test-Case -ScriptCase 'EL-T29, EL-T35 (static)' 'the key leaves the script''s environment before anything starts and goes only to the live daemon''s standard input; -Live refuses with CI set or without a key (EL12)' {
     Test-LookKey $lookText
     Test-LookInput $lookLib
     foreach ($k in @(
@@ -6932,7 +6966,7 @@ Test-Case 'EL-T29, EL-T35 (static)' 'the key leaves the script''s environment be
     }
 }
 
-Test-Case 'EL-T35 search (static)' 'the search finds the key in a file as UTF-8, as UTF-16 and inside a longer line, says which file and not the key, and fails on a file it can''t read (EL12, Q11)' {
+Test-Case -ScriptCase 'EL-T35 search (static)' 'the search finds the key in a file as UTF-8, as UTF-16 and inside a longer line, says which file and not the key, and fails on a file it can''t read (EL12, Q11)' {
     $f = (Get-LookCode $lookLib).Functions['Find-Text']
     if ($null -eq $f) { return 'e2e-lib.ps1 has no Find-Text' }
     . ([scriptblock]::Create($f.Extent.Text))
@@ -7031,7 +7065,7 @@ function Test-LookStops([string]$Text) {
     }
 }
 
-Test-Case 'EL-T34 (static)' 'a run that meets a limit of money or finds the key starts no further task, exits with 1 and says what is done and the money; the saved answers change only when all five explain tasks ended and the key is nowhere (EL14, EL12)' {
+Test-Case -ScriptCase 'EL-T34 (static)' 'a run that meets a limit of money or finds the key starts no further task, exits with 1 and says what is done and the money; the saved answers change only when all five explain tasks ended and the key is nowhere (EL14, EL12)' {
     Test-LookStops $lookText
     foreach ($k in @(
             @('a run that goes on after a limit', 'if ($stop) { break }', ''),
@@ -7087,7 +7121,7 @@ function Test-LookReplay([string]$Text) {
     }
 }
 
-Test-Case 'EL-T39 (static)' 'a full run of the look plays every saved answer back without the live sender, the key or the list; a missing explain answer fails, a missing change or question is only named (EL13, EL14)' {
+Test-Case -ScriptCase 'EL-T39 (static)' 'a full run of the look plays every saved answer back without the live sender, the key or the list; a missing explain answer fails, a missing change or question is only named (EL13, EL14)' {
     Test-LookReplay $lookText
     foreach ($k in @(
             @('a missing answer that passes', '$script:problems.Add($T.Id) } else { Write-Host "end-look: no saved answer', '} else { Write-Host "end-look: no saved answer'),
@@ -7167,7 +7201,681 @@ Test-Case 'T-P1.0-434 (static, unit)' 'every test that reads another crate''s no
     if ((@($sample | Sort-Object) -join ',') -cne 'crates/w/tests/a2/fixtures/,crates/y/tests/data/,crates/z/tests/fixtures/') { "self-test: the detector finds '$(@($sample) -join ', ')'" }
 }
 
+# --- Fewer repeated tests (27 Dec 2026): T-P1.0-445 to 459 in docs/specs/p1.0-bootstrap-tests.md.
+$cutsLoadError = $null
+try {
+    if ($stackLoadError) { throw $stackLoadError }
+    foreach ($n in @('Test-CheckerChange', 'Get-CheckerTestsPlan')) {
+        $f = @($fnAsts | Where-Object { $_.Name -eq $n })
+        if ($f.Count -ne 1) { throw "ci.ps1 has $($f.Count) definitions of $n" }
+        . ([scriptblock]::Create($f[0].Extent.Text))
+    }
+}
+catch { $cutsLoadError = $_.Exception.Message }
+
+$spyLookup = 'fn f(n: &str) -> bool { n.starts_with("spy-") }' + "`n"
+# Tree W with more helpers of a, each a root file tests/<name>.rs, and with $Texts laid over its files.
+function Get-HelperSelection([hashtable]$Texts, [string[]]$Changes = @('crates/a/tests/spy.rs'), [string[]]$Helpers = @('spy'), [string]$ThrowFor = '', [string[]]$NoTarget = @()) {
+    $crates = New-WCrates
+    $f = New-WFiles
+    foreach ($h in $Helpers) {
+        if ($h -ceq 'spy') { continue }
+        $crates[0].Targets = @($crates[0].Targets) + @(New-WTarget $h 'test' "crates/a/tests/$h.rs")
+        $f["crates/a/tests/$h.rs"] = "//! W.`n"
+    }
+    $crates[0].Targets = @($crates[0].Targets | Where-Object { $NoTarget -cnotcontains $_.Name })
+    foreach ($p in $Texts.Keys) { if ($null -eq $Texts[$p]) { $f.Remove($p) } else { $f[$p] = $Texts[$p] } }
+    Get-WSelection $f $Changes $crates @{ 'a' = $Helpers } @{} $ThrowFor
+}
+# Problems unless the selection is exactly $Pairs with no crate changed, or, with $Pairs empty, a whole and changed.
+function Test-HelperSel($Got, [string[]]$Pairs, [string]$Label) {
+    $want = if (@($Pairs).Count) { "whole= unit= pairs=$((@($Pairs) | Sort-Object) -join ',')" } else { 'whole=a unit=b pairs=' }
+    if ($Got.Text -cne $want) { "${Label}: $($Got.Text), expected $want" }
+    $clippy = @($Got.Sel.ClippyCrates | Sort-Object) -join ','
+    $wantClippy = if (@($Pairs).Count) { '' } else { 'a,b' }
+    if ($clippy -cne $wantClippy) { "${Label}: the changed crates and their dependents are '$clippy', expected '$wantClippy'" }
+    if ($Got.Sel.All -or $Got.Sel.TestAll) { "${Label}: everything is selected" }
+}
+
+Test-Case -ScriptCase 'T-P1.0-445 (unit)' 'a changed helper selects itself and the targets that find it, by its lookup in any crate or its name in its own; it changes no crate (C24.33)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $h = 'crates/a/tests/t2/h.rs'; $t3 = 'crates/a/tests/t3/main.rs'; $u = 'crates/b/tests/u.rs'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup }) @('a/spy', 'a/t2') '445a'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $u = $spyLookup }) @('a/spy', 'a/t2', 'b/u') '445b a user in another crate'
+    Test-HelperSel (Get-HelperSelection @{ $t3 = "let exe = find(names::spy);`n" }) @('a/spy', 'a/t3') '445c the name as a word in its own crate'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $u = "let spy = 1;`n" }) @('a/spy', 'a/t2') '445d the word in another crate'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $t3 = "let spying = my_spy + spy2;`n" }) @('a/spy', 'a/t2') '445e longer names'
+    Test-HelperSel (Get-HelperSelection @{ $u = "// finds `"spy-0123.exe`"`n" }) @('a/spy', 'b/u') '445f a lookup in a comment'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $u = "#[path = `"../../a/tests/t2/h.rs`"]`nmod h;`n" }) @('a/spy', 'a/t2', 'b/u') '445g one file, two targets'
+    foreach ($name in @('my-spy', 'my_spy')) {
+        Test-HelperSel (Get-HelperSelection @{ $u = "n.starts_with(`"$name-`");`n" } @('crates/a/tests/my_spy.rs') @('my_spy')) @('a/my_spy', 'b/u') "445h the lookup $name-"
+    }
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; 'crates/a/tests/spy.rs' = "mod part;`n"; 'crates/a/tests/part.rs' = "//! part.`n" } @('crates/a/tests/part.rs')) @('a/spy', 'a/t2') '445i a module of the helper'
+    Test-HelperSel (Get-HelperSelection @{ $t3 = "let x = Spy::new();`n" }) @() '445j another letter case'
+}
+
+Test-Case -ScriptCase 'T-P1.0-446 (unit)' 'a user that is a helper brings its own users, round a loop too, and fails closed by the same rule (C24.33)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $find = { param([string]$Name) "n.starts_with(`"$Name-`");`n" }
+    $s1 = 'crates/a/tests/spy.rs'; $s2 = 'crates/a/tests/spy2.rs'; $s3 = 'crates/a/tests/spy3.rs'; $u = 'crates/b/tests/u.rs'
+    $two = @('spy', 'spy2')
+    Test-HelperSel (Get-HelperSelection @{ $s2 = (& $find 'spy'); $u = (& $find 'spy2') } @($s1) $two) @('a/spy', 'a/spy2', 'b/u') '446a'
+    Test-HelperSel (Get-HelperSelection @{ $s1 = (& $find 'spy2'); $s2 = (& $find 'spy'); $u = (& $find 'spy2') } @($s1) $two) @('a/spy', 'a/spy2', 'b/u') '446b a loop'
+    Test-HelperSel (Get-HelperSelection @{ $s2 = (& $find 'spy') } @($s1) $two) @() '446c a second helper without a user'
+    Test-HelperSel (Get-HelperSelection @{ $s2 = (& $find 'spy'); $u = (& $find 'spy2'); 'crates/a/src/lib.rs' = (& $find 'spy2') } @($s1) $two) @() '446d a second helper the library finds'
+    Test-HelperSel (Get-HelperSelection @{ $s2 = (& $find 'spy'); $s3 = (& $find 'spy2'); $u = (& $find 'spy3') } @($s1) @('spy', 'spy2', 'spy3')) @('a/spy', 'a/spy2', 'a/spy3', 'b/u') '446e a chain of three'
+}
+
+Test-Case -ScriptCase 'T-P1.0-447 (unit)' 'a changed helper makes its crate whole and changed when nothing or a non-test target finds it, in every earlier fail-closed case, and when one of several helpers has no user (C24.33, C24.18)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $s1 = 'crates/a/tests/spy.rs'; $h = 'crates/a/tests/t2/h.rs'
+    Test-HelperSel (Get-HelperSelection @{}) @() '447a no user'
+    Test-HelperSel (Get-HelperSelection @{ $s1 = "// spy, found by `"spy-`"`n" }) @() '447b only the helper names itself'
+    foreach ($k in @(@('c the library', 'crates/a/src/lib.rs'), @('d the binary', 'crates/a/src/main.rs'), @('e the build script', 'crates/a/build.rs'), @('f another crate''s library', 'crates/b/src/lib.rs'))) {
+        Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $k[1] = $spyLookup }) @() "447$($k[0]) finds it"
+    }
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; 'crates/a/src/lib.rs' = "// see spy`n" }) @() '447g the library names it'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; $s1 = $null } @("${s1}:D") @('spy') '' @('spy')) @() '447h deleted'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; 'crates/a/src/lib.rs' = "#[path = `"../tests/spy.rs`"]`nmod s;`n" }) @() '447i reached by the library'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup; 'crates/c/tests/v.rs' = "mod missing;`n" }) @() '447j an unmappable target elsewhere'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup } @($s1) @('spy') 'crates/c/tests/v.rs') @() '447k a file that cannot be read'
+    Test-HelperSel (Get-HelperSelection @{ $h = $spyLookup } @($s1) @('spy') '' @('spy')) @() '447l reached by no target'
+    $both = @{ $s1 = "mod part;`n"; 'crates/a/tests/spy2.rs' = "mod part;`n"; 'crates/a/tests/part.rs' = "//! part.`n"; $h = $spyLookup }
+    Test-HelperSel (Get-HelperSelection $both @('crates/a/tests/part.rs') @('spy', 'spy2')) @() '447m one of two helpers without a user'
+    $both['crates/b/tests/u.rs'] = "n.starts_with(`"spy2-`");`n"
+    Test-HelperSel (Get-HelperSelection $both @('crates/a/tests/part.rs') @('spy', 'spy2')) @('a/spy', 'a/spy2', 'a/t2', 'b/u') '447n a user for each'
+    $both['crates/a/tests/t1.rs'] = "mod part;`n"
+    Test-HelperSel (Get-HelperSelection $both @('crates/a/tests/part.rs') @('spy', 'spy2')) @('a/spy', 'a/spy2', 'a/t1', 'a/t2', 'b/u') '447n with a plain target that reaches the file'
+}
+
+Test-Case 'T-P1.0-448 (unit)' 'live: a changed helper runs its users with their daily skips, the static scans and the scanner, and no unit target or app build; a source change beside it adds its own tests; a formatting-only change runs none (C24.33, C24.3, C24.22, C24.26)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $savedMode = $script:Mode; $savedApp = $script:AppBuild
+    try {
+        $script:Mode = 'changed'; $script:AppBuild = 'debug'
+        $spy = New-Rec 'crates/agent/tests/git_spy.rs'
+        $users = @('svapna-agent/git_spy', 'svapna-agent/p2_2', 'svapna-agent/perf_tools', 'svapna-policy/a1')
+        $agentUnit = @(Get-LiveTargets 'svapna-agent' -Unit); $daemonUnit = @(Get-LiveTargets 'svapna-daemon' -Unit); $appUnit = @(Get-LiveTargets 'svapna-app' -Unit)
+        $r = Get-LiveTestRun @($spy)
+        Test-LiveRun $r '448c' $users ($agentUnit + $daemonUnit + $appUnit + @('svapna-agent/p2_3', 'svapna-agent/shell_spy')) -Scans
+        if ($r.Plan['app'].Run -or $r.Plan['devtools'].Run) { "448c: the app build runs=$($r.Plan['app'].Run), devtools clippy runs=$($r.Plan['devtools'].Run), expected neither" }
+        Test-RunSkips (Invoke-LiveChanged @($spy)) 'svapna-agent/p2_2' (Get-DailyNames 'svapna-agent/p2_2') '448c'
+        Test-LiveRun (Get-LiveTestRun @($spy, (New-Rec 'crates/daemon/src/lib.rs'))) '448d' ($users + $daemonUnit + $appUnit) $agentUnit -Scans
+        Test-LiveRun (Get-LiveTestRun @($spy, (New-Rec 'crates/agent/src/lib.rs'))) '448e' ($users + $agentUnit + $daemonUnit) @('svapna-agent/p2_3') -Scans
+        $f = Get-LiveSelection @(New-Rec 'crates/agent/tests/git_spy.rs' 'M' 'rustfmt')
+        if ((Get-SelText $f) -cne 'whole= unit= pairs=' -or $f.StaticScans) { "448b: a formatting-only change to a helper selects $(Get-SelText $f), static scans '$($f.StaticScans)'" }
+    }
+    finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp }
+}
+
+Test-Case -ScriptCase 'T-P1.0-449 (unit)' 'the reason shown with the tests names the helper, and why the whole crate runs when it does (C24.33, C24.5)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $savedMode = $script:Mode
+    $script:Mode = 'changed'
+    try {
+        $h = 'crates/a/tests/t2/h.rs'
+        $part = @{ 'crates/a/tests/spy.rs' = "mod part;`n"; 'crates/a/tests/spy2.rs' = "mod part;`n"; 'crates/a/tests/part.rs' = "//! part.`n"; $h = $spyLookup }
+        foreach ($k in @(
+                @('445a', (Get-HelperSelection @{ $h = $spyLookup }), @('crates/a/tests/spy\.rs', 'helper a/spy')),
+                @('447a', (Get-HelperSelection @{}), @('helper a/spy', 'no test that finds a/spy')),
+                @('447c', (Get-HelperSelection @{ $h = $spyLookup; 'crates/a/src/lib.rs' = $spyLookup }), @('helper a/spy', 'non-test target a/a')),
+                @('447m', (Get-HelperSelection $part @('crates/a/tests/part.rs') @('spy', 'spy2')), @('no test that finds a/spy2')))) {
+            $why = [string](Get-Plan $k[1].Sel '')['testWhy']
+            foreach ($rx in $k[2]) { if ($why -cnotmatch $rx) { "$($k[0]): the reason lacks /$rx/: $why" } }
+        }
+    }
+    finally { $script:Mode = $savedMode }
+    $set = $ciPs1.LastIndexOf('$script:stepWhy = $plan[''testWhy'']')
+    $build = $ciPs1.IndexOf('Invoke-Step "cargo test --no-run ($($mine -join '', ''))"')
+    if ($set -lt 0 -or $build -lt $set -or $ciPs1.Substring($set, $build - $set) -match "`n[^\r\n]*Invoke-Step") { 'the test build step does not show the reason of the tests' }
+}
+
+Test-Case 'T-P1.0-450 (unit)' 'every live helper has users, and every file that finds one is reached by selected targets only (C24.33)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $map = Get-LiveMap
+    $texts = @{}
+    foreach ($f in @(& git ls-files -- '*.rs')) { $texts[$f] = Read-Text $f }
+    foreach ($c in (Get-LiveCrates)) {
+        foreach ($name in @($liveHelpers[$c.Name] | Where-Object { $_ })) {
+            $id = "$($c.Name)/$name"
+            $src = @($c.Targets | Where-Object { $_.Name -ceq $name })[0].SrcPath
+            $sel = Get-LiveSelection @(New-Rec $src)
+            if (@(Get-WholeCrates $sel).Count -or @(Get-UnitCrates $sel).Count) { "${id}: $(Get-SelText $sel), expected no whole or changed crate" }
+            if (@($sel.TestPairs) -cnotcontains $id) { "${id}: the helper itself does not run" }
+            if (@($sel.TestPairs | Where-Object { $_ -cne $id -and $_ -cne 'svapna-policy/a1' }).Count -eq 0) { "${id}: no user is selected" }
+            $literal = '"' + ($name -replace '[-_]', '[-_]') + '-'
+            $word = "(?<![A-Za-z0-9_])$name(?![A-Za-z0-9_])"
+            $files = @($texts.Keys | Where-Object { $texts[$_] -cmatch $literal } | Sort-Object)
+            if ($files.Count -eq 0) { "${id}: no file holds the lookup $literal" }
+            foreach ($f in @($files + @($texts.Keys | Where-Object { $_.StartsWith($c.Dir, [System.StringComparison]::Ordinal) -and $texts[$_] -cmatch $word }) | Sort-Object -Unique)) {
+                $reach = @(Get-Reach $map $f)
+                if ($reach.Count -eq 0) { "${id}: $f finds it, but no target reaches that file" }
+                foreach ($p in $reach) { if (@($sel.TestPairs) -cnotcontains $p) { "${id}: $f finds it, but $p, which reaches that file, is not selected" } }
+            }
+        }
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-451 (unit)' 'the script cases run on a class ci change, when everything is selected and in full mode, and are skipped with a reason otherwise (C24.34)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $savedMode = $script:Mode; $savedApp = $script:AppBuild
+    $lock = @{ Lock = @{ All = ''; Crates = @('d') }; RootManifestMembersOnly = $true }
+    try {
+        $script:AppBuild = 'debug'
+        foreach ($m in @('changed', 'hook')) {
+            $script:Mode = $m
+            foreach ($k in @(
+                    @('a ci.ps1', $true, @(New-Rec 'scripts/ci.ps1')),
+                    @('b static.ps1', $true, @(New-Rec 'scripts/tests/static.ps1')),
+                    @('c ci.yml', $true, @(New-Rec '.github/workflows/ci.yml')),
+                    @('d pre-push', $true, @(New-Rec '.githooks/pre-push')),
+                    @('e the time table', $true, @(New-Rec 'scripts/ci-test-times.json')),
+                    @('f a deleted script', $true, @(New-Rec 'scripts/old.ps1' 'D')),
+                    @('f a new file', $true, @(New-Rec 'scripts/tests/new.txt' 'A')),
+                    @('g rust-toolchain.toml', $true, @(New-Rec 'rust-toolchain.toml')),
+                    @('h an unclassified file', $true, @(New-Rec 'NOTES.txt' 'A')),
+                    @('h near misses of the three folders', $true, @(New-Rec 'scriptsx/a.ps1' 'A')),
+                    @('h an unexpected kind of change', $true, @(New-Rec 'docs/x.md' 'X')),
+                    @('k docs and ci.ps1', $true, @((New-Rec 'docs/x.md'), (New-Rec 'scripts/ci.ps1'))),
+                    @('k ci.ps1 last of many', $true, @((New-Rec 'crates/d/src/lib.rs'), (New-Rec 'app/src/x.ts'), (New-Rec '.githooks/lib.sh'))),
+                    @('l docs', $false, @(New-Rec 'docs/x.md')),
+                    @('l a docs folder named scripts', $false, @(New-Rec 'docs/scripts/a.md')),
+                    @('m a crate', $false, @(New-Rec 'crates/d/src/lib.rs')),
+                    @('n the frontend', $false, @(New-Rec 'app/src/x.ts')),
+                    @('o Cargo.lock, compared', $false, @(New-Rec 'Cargo.lock')),
+                    @('p no change', $false, @()))) {
+                $plan = Get-Plan (Get-Selection $k[2] $synthCrates $null $lock) ''
+                if ($plan['scriptCases'].Run -ne $k[1]) { "${m}: 451$($k[0]): the script cases run=$($plan['scriptCases'].Run), expected $($k[1])" }
+                if (-not $plan['static'].Run) { "${m}: 451$($k[0]): the static checks do not run" }
+                if (-not $plan['scriptCases'].Run -and ($plan['scriptCases'].Why -notmatch 'no CI script, hook or workflow change' -or $plan['scriptCases'].Why -notmatch 'daily full run' -or $plan['scriptCases'].Why -match '\.github/')) { "${m}: 451$($k[0]): the skip gives the reason '$($plan['scriptCases'].Why)'" }
+            }
+            $plan = Get-Plan (Get-Selection @(New-Rec 'Cargo.lock') $synthCrates $null @{ Lock = $null; RootManifestMembersOnly = $true }) ''
+            if (-not $plan['scriptCases'].Run) { "${m}: 451o Cargo.lock, not compared: the script cases do not run" }
+            foreach ($k in @(@('j cargo metadata failed', (Get-Selection @(New-Rec 'crates/d/src/lib.rs') $null)), @('j a Rust file outside every crate', (Get-Selection @(New-Rec 'crates/README.md') $synthCrates)))) {
+                $plan = Get-Plan $k[1] ''
+                if ($null -eq $k[1].TestAll) { "${m}: 451$($k[0]): not every crate is tested, so the row proves nothing" }
+                if (-not $plan['scriptCases'].Run) { "${m}: 451$($k[0]): every crate is tested, but the script cases do not run (Q88)" }
+            }
+            if (-not (Get-Plan $null 'fail closed: no diff')['scriptCases'].Run) { "${m}: 451i a diff that cannot be computed: the script cases do not run" }
+        }
+        $script:Mode = 'full'
+        if (-not (Get-Plan $null 'full mode')['scriptCases'].Run) { '451 full mode: the script cases do not run' }
+    }
+    finally { $script:Mode = $savedMode; $script:AppBuild = $savedApp }
+}
+
+# Runs one top-level statement of ci.ps1 whose text starts with $Start, then those up to $Count, with ci.ps1's own step functions; powershell.exe and node only log their arguments and exit with $Code.
+function Invoke-CiStatements([string]$Start, [int]$Count, [hashtable]$PlanTable, [int]$Code = 0, [string]$BaseCommit = '', $Decision = $null) {
+    $all = @($ciAst.EndBlock.Statements)
+    $at = @(for ($i = 0; $i -lt $all.Count; $i++) { if ($all[$i].Extent.Text.StartsWith($Start, [System.StringComparison]::Ordinal)) { $i } })
+    if ($at.Count -ne 1) { throw "ci.ps1 has $($at.Count) top-level statements that start with $Start" }
+    $text = @($all[$at[0]..($at[0] + $Count - 1)] | ForEach-Object { $_.Extent.Text }) -join "`n"
+    $calls = New-Object System.Collections.Generic.List[string]
+    $said = New-Object System.Collections.Generic.List[string]
+    $savedLog = $script:stepLog
+    $script:stepLog = New-Object System.Collections.Generic.List[object]
+    $stopped = ''
+    try {
+        & {
+            $plan = $PlanTable
+            $Base = $BaseCommit
+            function Write-Host { $said.Add("$args") }
+            function powershell.exe { $calls.Add("powershell $($args -join ' ')"); $global:LASTEXITCODE = $Code }
+            function node { $calls.Add("node $($args -join ' ')"); $global:LASTEXITCODE = $Code }
+            function Stop-Ci([string]$Message) { throw "STOP-CI: $Message" }
+            if ($null -ne $Decision) { function Get-CheckerTestsPlan([string]$BaseCommit) { $said.Add("base='$BaseCommit'"); $Decision } }
+            . ([scriptblock]::Create($text))
+        } | Out-Null
+    }
+    catch { if ($_.Exception.Message -notmatch '^STOP-CI: ') { throw }; $stopped = $_.Exception.Message }
+    finally { $logs = $script:stepLog.ToArray(); $script:stepLog = $savedLog }
+    [pscustomobject]@{ Calls = @($calls); Said = @($said); Logs = @($logs | ForEach-Object { "$($_.Name) | $($_.Status) | $($_.Why)" }); Stopped = $stopped }
+}
+$skipName = 'Skip' + 'ScriptCases'
+
+Test-Case -ScriptCase 'T-P1.0-452 (unit)' 'the static step always runs static.ps1, with the skip switch only when the script cases are skipped, which the log and the summary then say (C24.34, C24.14)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $start = 'if (Select-Step $plan ''static'' ''test agent static checks'')'
+    foreach ($run in @($true, $false)) {
+        $p = @{ static = @{ Run = $true; Why = 'always' }; scriptCases = @{ Run = $run; Why = 'THE REASON' } }
+        $r = Invoke-CiStatements $start 1 $p
+        $want = "^powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \S.*scripts[\\/]tests[\\/]static\.ps1$(if (-not $run) { " -$skipName" })$"
+        if (@($r.Calls).Count -ne 1 -or $r.Calls[0] -cnotmatch $want) { "script cases run=${run}: called '$($r.Calls -join ' | ')', expected one call like $want" }
+        if (@($r.Logs | Where-Object { $_ -cmatch '^test agent static checks \| ran \|' }).Count -ne 1) { "script cases run=${run}: the static step is not logged as run: $($r.Logs -join ' / ')" }
+        $skipped = @($r.Logs | Where-Object { $_ -cmatch '\| skipped \| THE REASON$' }).Count
+        $said = @($r.Said | Where-Object { $_ -cmatch 'skipped: .*THE REASON' }).Count
+        if ($skipped -ne [int](-not $run) -or $said -ne [int](-not $run)) { "script cases run=${run}: the skip is in the summary $skipped and in the log $said time(s)" }
+        $r = Invoke-CiStatements $start 1 $p 1
+        if ($r.Stopped -notmatch 'test agent static checks') { "script cases run=${run}: a failing static.ps1 does not stop the run" }
+    }
+    if ([regex]::Matches($ciPs1, 'scripts/tests/static\.ps1').Count -ne 1) { 'ci.ps1 names static.ps1 more than once' }
+}
+
+# Runs $Cases with static.ps1's own case runner and reader in a runspace of their own.
+$runnerNames = @('Read-Text', 'Add-ScriptCaseRead', 'Test-Case', 'Write-SkippedCount', 'Get-JsonFile', 'Get-CargoMetadata', 'Invoke-Native')
+$selfText = Read-Text 'scripts/tests/static.ps1'
+$selfAst = [System.Management.Automation.Language.Parser]::ParseInput($selfText, [ref]$null, [ref]$null)
+function Invoke-CaseRunner([string]$Cases, [bool]$Skip) {
+    $defs = @($selfAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false) | Where-Object { $runnerNames -ccontains $_.Name } | ForEach-Object { $_.Extent.Text })
+    if ($defs.Count -ne $runnerNames.Count) { throw "static.ps1 has $($defs.Count) of the $($runnerNames.Count) runner functions" }
+    $ps = [powershell]::Create()
+    $only = $env:SVAPNA_STATIC_ONLY
+    try {
+        $env:SVAPNA_STATIC_ONLY = $null
+        $head = "Set-StrictMode -Version Latest`n`$ErrorActionPreference = 'Stop'`n`$root = '$($root.Replace("'", "''"))'`n`$$skipName = `$$Skip`n`$script:failures = New-Object System.Collections.Generic.List[string]`n`$script:passed = 0`n`$script:skipped = 0`n`$script:inScriptCase = `$false`n`$script:outsideReads = New-Object System.Collections.Generic.List[string]`n`$cargoMeta = 'cached'"
+        [void]$ps.AddScript("$head`n$($defs -join "`n")`n$Cases`nWrite-SkippedCount`n@{ Failures = @(`$script:failures); Passed = `$script:passed; Skipped = `$script:skipped }")
+        $r = @($ps.Invoke())
+        if ($ps.Streams.Error.Count) { throw "the runner failed: $($ps.Streams.Error[0])" }
+        $h = $r[-1]
+        [pscustomobject]@{ Failures = @($h.Failures); Passed = $h.Passed; Skipped = $h.Skipped; Said = (@($ps.Streams.Information | ForEach-Object { "$_" }) -join "`n") }
+    }
+    finally { $env:SVAPNA_STATIC_ONLY = $only; $ps.Dispose() }
+}
+
+Test-Case -ScriptCase 'T-P1.0-453 (unit)' 'without the switch every case runs; with it only the marked cases are left out, counted and printed; the switch is off by default and each mark stands on its own case (C24.34)' {
+    $cases = @'
+Test-Case -ScriptCase 'M1' 'marked, passes' { }
+Test-Case -ScriptCase 'M2' 'marked, fails' { 'bad' }
+Test-Case 'U1' 'unmarked, passes' { }
+Test-Case 'U2' 'unmarked, fails' { 'bad' }
+'@
+    $all = Invoke-CaseRunner $cases $false
+    if ((@($all.Failures) -join ',') -cne 'M2 marked, fails,U2 unmarked, fails' -or $all.Passed -ne 2 -or $all.Skipped -ne 0) { "without the switch: failures '$($all.Failures -join ', ')', $($all.Passed) passed, $($all.Skipped) skipped" }
+    if ($all.Said -match 'skipped') { "without the switch it reports skipped cases: $($all.Said)" }
+    $cut = Invoke-CaseRunner $cases $true
+    if ((@($cut.Failures) -join ',') -cne 'U2 unmarked, fails' -or $cut.Passed -ne 1 -or $cut.Skipped -ne 2) { "with the switch: failures '$($cut.Failures -join ', ')', $($cut.Passed) passed, $($cut.Skipped) skipped, expected U2, 1 and 2" }
+    if ($cut.Said -cnotmatch '(?m)^static\.ps1: 2 script cases skipped\b') { "with the switch it does not print the count: $($cut.Said)" }
+    if ($cut.Said -match '\bM[12]\b') { 'a skipped case is printed as if it ran' }
+    if ($selfText -cnotmatch "(?m)^param\(\[switch\]\`$$skipName\)$") { 'static.ps1 does not declare the switch alone, off by default' }
+    $end = @($selfAst.EndBlock.Statements | ForEach-Object { $_.Extent.Text })
+    $iCount = [array]::IndexOf($end, 'Write-SkippedCount')
+    $iFail = @(for ($i = 0; $i -lt $end.Count; $i++) { if ($end[$i].StartsWith('if ($script:failures.Count -gt 0)')) { $i } })
+    if ($iCount -lt 0 -or $iFail.Count -ne 1 -or $iCount -gt $iFail[0]) { 'static.ps1 does not print the count before it reports the result' }
+    foreach ($c in @($selfAst.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] -and $a.GetCommandName() -eq 'Test-Case' }, $true))) {
+        if (@($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and ($_.ParameterName -cne 'ScriptCase' -or $null -ne $_.Argument) }).Count -or @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted }).Count) { "line $($c.Extent.StartLineNumber): the mark is not a plain -ScriptCase" }
+        if ($c.Extent.Text -cmatch '^Test-Case -ScriptCase' -and $c.CommandElements[2] -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { "line $($c.Extent.StartLineNumber): a marked case without a fixed id" }
+    }
+}
+
+# C24.34: what a marked case of $Ast reaches, through functions and top-level variables, that lies outside the three folders.
+function Get-MarkProblems($Ast) {
+    $t = 'System.Management.Automation.Language'
+    $nodes = @{}
+    foreach ($s in $Ast.EndBlock.Statements) {
+        if ($s -is "$t.FunctionDefinitionAst") { $nodes["fn:$($s.Name)"] = @($s); continue }
+        if ($s.Extent.Text -match '^\s*Test-Case ') { continue }
+        foreach ($a in $s.FindAll({ param($x) $x -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+            $n = "var:$([regex]::Match($a.Left.Extent.Text, '\$(?:(?:script|global):)?(\w+)').Groups[1].Value)"
+            $nodes[$n] = @($nodes[$n] | Where-Object { $_ }) + @($a.Right)
+        }
+    }
+    $direct = {
+        param($Node)
+        $why = @(); $refs = @(); $local = @{}
+        $all = @($Node.FindAll({ param($x) $x -is [System.Management.Automation.Language.CommandAst] -or $x -is [System.Management.Automation.Language.VariableExpressionAst] -or $x -is [System.Management.Automation.Language.AssignmentStatementAst] -or $x -is [System.Management.Automation.Language.ParameterAst] -or $x -is [System.Management.Automation.Language.ForEachStatementAst] }, $true))
+        foreach ($x in $all) {
+            $l = if ($x -is "$t.AssignmentStatementAst") { $x.Left.Extent.Text } elseif ($x -is "$t.ParameterAst") { $x.Name.Extent.Text } elseif ($x -is "$t.ForEachStatementAst") { $x.Variable.Extent.Text } else { '' }
+            foreach ($m in [regex]::Matches($l, '\$(\w+)')) { $local[$m.Groups[1].Value] = $true }
+        }
+        foreach ($x in $all) {
+            if ($x -is "$t.VariableExpressionAst") { $n = $x.VariablePath.UserPath -replace '^(script|global):', ''; if (-not $local.ContainsKey($x.VariablePath.UserPath)) { $refs += "var:$n" }; continue }
+            if ($x -isnot "$t.CommandAst") { continue }
+            $text = $x.Extent.Text
+            $refs += "fn:$($x.GetCommandName())"
+            if ($text -match '\bls-files\b') { $why += 'git ls-files' }
+            if ($text -match "^Invoke-Native\s+'(cargo|node|rustc|rustup|rustfmt)'") { $why += "running $($Matches[1])" }
+            if ($text -match '^(Get-LiveCrates|New-LiveReader)\b') { $why += 'the live workspace' }
+            if ($text -match "^(Read-Text|Get-JsonFile|Get-TomlSections|Join-Path\s+\`$root|(Get-ChildItem|Test-Path|Get-Item|Resolve-Path)\s+-LiteralPath)\s+[`"']([^`"']+)" -and $Matches[3] -notmatch '^(\.github|\.githooks|scripts)(/|$)' -and $Matches[3] -notmatch '^target/') { $why += $Matches[3] }
+        }
+        @{ Why = @($why | Select-Object -Unique); Refs = @($refs | Select-Object -Unique) }
+    }
+    $facts = @{}
+    foreach ($c in @($Ast.FindAll({ param($a) $a -is [System.Management.Automation.Language.CommandAst] -and $a.GetCommandName() -eq 'Test-Case' }, $true) | Where-Object { $_.Extent.Text -match '^Test-Case -ScriptCase\b' })) {
+        $first = & $direct $c.CommandElements[-1]
+        $seen = @{}
+        $todo = New-Object System.Collections.Generic.Queue[string]
+        foreach ($w in $first.Why) { "$($c.CommandElements[2].Extent.Text): reads $w" }
+        foreach ($r in $first.Refs) { $todo.Enqueue($r) }
+        while ($todo.Count) {
+            $n = $todo.Dequeue()
+            if ($seen.ContainsKey($n) -or -not $nodes.ContainsKey($n)) { continue }
+            $seen[$n] = $true
+            if (-not $facts.ContainsKey($n)) { $facts[$n] = @($nodes[$n] | ForEach-Object { & $direct $_ }) }
+            foreach ($f in $facts[$n]) {
+                foreach ($w in $f.Why) { "$($c.CommandElements[2].Extent.Text): reads $w through $($n -replace '^\w+:', '')" }
+                foreach ($r in $f.Refs) { $todo.Enqueue($r) }
+            }
+        }
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-454 (unit)' 'a marked case that reads a repo file outside .github/, .githooks/ and scripts/ fails, a swallowed error or not; no marked case reaches such a file through a shared variable or helper (C24.34)' {
+    foreach ($k in @(
+            @('a the three folders', 'scripts/ci.ps1;.github/workflows/ci.yml;.githooks/pre-push;Scripts\ci.ps1', $true),
+            @('b a docs file', 'docs/ci.md', $false),
+            @('c a crate file', 'crates/ipc/src/lib.rs', $false),
+            @('d an app file', 'app/package.json', $false),
+            @('e a root file', 'Cargo.toml', $false),
+            @('f out of scripts/ again', 'scripts/../Cargo.toml', $false),
+            @('g a near miss', 'scripts2/x', $false),
+            @('g a near miss of .github', '.github-x/y', $false),
+            @('i backslashes', 'docs\ci.md', $false))) {
+        $reads = @($k[1] -split ';' | ForEach-Object { "`$null = Read-Text '$_'" }) -join "`n"
+        foreach ($body in @($reads, "try { $reads } catch { }")) {
+            $r = Invoke-CaseRunner "Test-Case -ScriptCase 'M' 'x' { $body }" $false
+            if ($k[2] -ne (@($r.Failures).Count -eq 0)) { "454$($k[0]): failures '$($r.Failures -join ', ')', expected passing=$($k[2]): $($r.Said)" }
+            if (-not $k[2] -and $r.Said -cnotmatch [regex]::Escape(($k[1] -replace '\\', '/' -replace '^scripts/\.\./', ''))) { "454$($k[0]): the failure does not name the file: $($r.Said)" }
+        }
+    }
+    foreach ($k in @(@('Get-JsonFile', '$null = Get-JsonFile ''app/package.json'''), @('cargo metadata', '$null = Get-CargoMetadata'))) {
+        if (@((Invoke-CaseRunner "Test-Case -ScriptCase 'M' 'x' { $($k[1]) }" $false).Failures).Count -ne 1) { "454: a marked case that reads through $($k[0]) passes" }
+    }
+    $r = Invoke-CaseRunner "Test-Case -ScriptCase 'M' 'x' { `$null = Read-Text 'docs/ci.md' }`nTest-Case 'U' 'x' { `$null = Read-Text 'docs/ci.md' }`nTest-Case -ScriptCase 'N' 'x' { }" $false
+    if ((@($r.Failures) -join ',') -cne 'M x') { "454: failures '$($r.Failures -join ', ')', expected the marked reader alone" }
+    Get-MarkProblems $selfAst
+    $mark = 'Test-Case -ScriptCase'
+    foreach ($k in @(
+            @('a shared variable', "`$p = Read-Text 'app/package.json'`n$mark 'M' 'x' { `$p }"),
+            @('a variable of a variable', "`$p = Read-Text 'app/package.json'`n`$q = `$p.Length`n$mark 'M' 'x' { `$q }"),
+            @('a function', "function F { Read-Text 'docs/x.md' }`n$mark 'M' 'x' { F }"),
+            @('a function that reads the shared variable', "`$p = Read-Text 'Cargo.lock'`nfunction F { `$p }`n$mark 'M' 'x' { F }"),
+            @('the tracked files', "`$w = @(& git ls-files 'app')`n$mark 'M' 'x' { `$w }"),
+            @('the live metadata', "function G { Invoke-Native 'cargo' @('metadata') }`n$mark 'M' 'x' { G }"),
+            @('the live workspace', "$mark 'M' 'x' { Get-LiveCrates }"),
+            @('a path under the root', "$mark 'M' 'x' { [System.IO.File]::Copy((Join-Path `$root 'rust-toolchain.toml'), 'y') }"))) {
+        $a = [System.Management.Automation.Language.Parser]::ParseInput($k[1], [ref]$null, [ref]$null)
+        if (-not @(Get-MarkProblems $a).Count) { "454 self-test: the audit misses $($k[0])" }
+        $a = [System.Management.Automation.Language.Parser]::ParseInput($k[1].Replace($mark, 'Test-Case'), [ref]$null, [ref]$null)
+        if (@(Get-MarkProblems $a).Count) { "454 self-test: the audit flags an unmarked case with $($k[0])" }
+    }
+    $a = [System.Management.Automation.Language.Parser]::ParseInput("`$p = Read-Text 'app/x'`n`$q = Read-Text 'scripts/ci.ps1'`n$mark 'M' 'x' { `$p = 1; `$p; `$q }", [ref]$null, [ref]$null)
+    if (@(Get-MarkProblems $a).Count) { '454 self-test: the audit flags a local variable or a file under scripts/' }
+}
+
+# N2, C24.34: problems with the skip switch in $Files, path -> text.
+function Test-SkipSwitch([hashtable]$Files) {
+    $call = "    if (-not `$plan['scriptCases'].Run) { `$staticArgs += '-$skipName' }"
+    foreach ($p in @($Files.Keys | Sort-Object)) {
+        $text = [string]$Files[$p]
+        $n = [regex]::Matches($text, "(?i)$skipName").Count
+        if ($p -ceq 'scripts/tests/static.ps1') {
+            if ([regex]::Matches($text, "(?m)^param\(\[switch\]\`$$skipName\)$").Count -ne 1) { "${p}: does not define the switch exactly once" }
+            if ($text -match "(?i)-$skipName|\`$(\w+:)?$skipName\s*=|\[switch\]\`$$skipName\s*=") { "${p}: passes or sets the switch itself" }
+        }
+        elseif ($p -ceq 'scripts/ci.ps1') {
+            if (@($text -split "`r?`n" | Where-Object { $_ -ceq $call }).Count -ne 1 -or $n -ne 1) { "${p}: names the switch other than in its one computed call" }
+            if ($text -notmatch "(?m)^    \`$staticArgs = @\([^\r\n]*'-File', \(Join-Path \`$root 'scripts/tests/static\.ps1'\)\)$" -or [regex]::Matches($text, '\$staticArgs\s*\+?=').Count -ne 2) { "${p}: static.ps1's arguments are built in another way" }
+            if ($text -match "\`$plan\['scriptCases'\]\s*=|\`$plan\.scriptCases\s*=") { "${p}: sets the decision itself" }
+        }
+        elseif ($n) { "${p}: names the switch" }
+        # PowerShell accepts any beginning of the name.
+        foreach ($m in [regex]::Matches($text, "(?i)static\.ps1['`")]*[\s,]+['`"]?-s[a-z]*")) { "${p}: calls static.ps1 with '$($m.Value)'" }
+    }
+}
+# N2, C24.35: problems with the base the workflow gives a full run.
+function Test-FullRunBase([string]$Yaml) {
+    $steps = @(Get-WorkflowSteps $Yaml)
+    foreach ($s in $steps) {
+        foreach ($m in [regex]::Matches($s.Text, '(?m)^[^#\r\n]*scripts[\\/]ci\.ps1([^\r\n]*)$')) {
+            $a = $m.Groups[1].Value
+            if ($a -match '-Mode\b' -and $a -notmatch '-Mode[\s'',]+full\b') { continue }
+            if ($a -notmatch '(?i)\s-b[a-z]*\b') { continue }
+            $b = [regex]::Match($a, '\s-Base %(\w+)%(\s|$)')
+            if (-not $b.Success) { "$($s.Name): a full run gets a base other than an environment variable: $($a.Trim())"; continue }
+            $src = @([regex]::Matches($s.Text, "(?m)^\s+$($b.Groups[1].Value):\s*(.+?)\s*$") | ForEach-Object { $_.Groups[1].Value })
+            $id = if ($src.Count -eq 1) { [regex]::Match($src[0], "^\`$\{\{\s*steps\.([\w-]+)\.outputs\.sha\s*(\|\|\s*'none'\s*)?\}\}$").Groups[1].Value } else { '' }
+            $from = @($steps | Where-Object { $id -and $_.Job -eq $s.Job -and $_.Id -ceq $id })
+            if ($from.Count -ne 1 -or $from[0].Name -notmatch 'checker baseline' -or [array]::IndexOf($steps, $from[0]) -gt [array]::IndexOf($steps, $s)) { "$($s.Name): a full run's base comes from '$($src -join "', '")', not the baseline step's output" }
+        }
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-455 (static)' 'nothing under .github/, .githooks/ or scripts/ passes the skip switch but the one computed call in ci.ps1, and the workflow gives a full run no base but the baseline step''s output (N2, C24.34, C24.35)' {
+    $files = @{}
+    foreach ($d in @('.github', '.githooks', 'scripts')) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $d -Recurse -File -Force)) {
+            $rel = $f.FullName.Substring([System.IO.Path]::GetFullPath($root).TrimEnd('\').Length + 1).Replace('\', '/')
+            if ($rel -notmatch '(^|/)node_modules/') { $files[$rel] = Read-Text $rel }
+        }
+    }
+    if (-not $files.ContainsKey('scripts/tests/static.ps1') -or -not $files.ContainsKey('.githooks/pre-push')) { 'the search did not find static.ps1 or the pre-push hook' }
+    Test-SkipSwitch $files
+    Test-FullRunBase $ciYml
+    $run = 'powershell -File scripts/tests/static.ps1'
+    $good = "    if (-not `$plan['scriptCases'].Run) { `$staticArgs += '-$skipName' }"
+    foreach ($k in @(
+            @('a call in the workflow', '.github/workflows/ci.yml', "$ciYml`n      - run: $run -$skipName`n"),
+            @('a call in the hook', '.githooks/pre-push', "$prePush`n$run -$skipName`n"),
+            @('a call in another script', 'scripts/ci-like.ps1', "$run -$skipName"),
+            @('a second call in ci.ps1', 'scripts/ci.ps1', "$ciPs1`n$run -$skipName`n"),
+            @('a constant for the decision', 'scripts/ci.ps1', $ciPs1.Replace($good, "    if (`$true) { `$staticArgs += '-$skipName' }")),
+            @('a decision set by hand', 'scripts/ci.ps1', "$ciPs1`n`$plan['scriptCases'] = @{ Run = `$false; Why = 'x' }`n"),
+            @('a shortened switch', 'scripts/ci-like.ps1', "$run -Skip"),
+            @('one letter', '.githooks/pre-push', "$run -s"),
+            @('a list of arguments', 'scripts/ci-like.ps1', "Start-Process powershell -ArgumentList '-File', 'scripts/tests/static.ps1', '$('-Skip')S'"),
+            @('other letter case', 'scripts/ci-like.ps1', "$run -$($skipName.ToLowerInvariant())"),
+            @('a splat', 'scripts/ci-like.ps1', "`$a = @{ $skipName = `$true }"),
+            @('static.ps1 turning it on', 'scripts/tests/static.ps1', "$selfText`nif (`$env:X) { `$$skipName = `$true }`n"),
+            @('on by default', 'scripts/tests/static.ps1', $selfText.Replace("param([switch]`$$skipName)", "param([switch]`$$skipName = `$true)")))) {
+        if ($k[2] -ceq $files[$k[1]]) { "455 self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not @(Test-SkipSwitch @{ $k[1] = $k[2] } | Where-Object { $_.StartsWith("$($k[1]):") }).Count) { "455 self-test: the check misses $($k[0])" }
+    }
+    $line = [regex]::Match($ciYml, '(?m)^ +run: powershell [^\r\n]*-Mode full[^\r\n]*$').Value
+    $from = [regex]::Match($ciYml, "(?m)^ +\w+: \`$\{\{ steps\.[\w-]+\.outputs\.sha \|\| 'none' \}\}$").Value
+    if (-not $line -or -not $from) { '455 self-test: the full run or its base was not found'; return }
+    foreach ($k in @(
+            @('HEAD', $line, ($line -replace '-Base \S+', '-Base HEAD')),
+            @('the tested commit', $line, ($line -replace '-Base \S+', '-Base $${{ github.sha }}')),
+            @('github.sha through the environment', $from, ($from -replace '\$\{\{.*$', '$${{ github.sha }}')),
+            @('a repository variable', $from, ($from -replace '\$\{\{.*$', '$${{ vars.CHECKER_BASE }}')),
+            @('another step''s output', $from, ($from -replace 'steps\.[\w-]+', 'steps.select')),
+            @('a fallback that skips', $from, $from.Replace("'none'", 'github.sha')),
+            @('a full run by default mode', $line, ($line -replace '-Mode full ', '' -replace '-Base \S+', '-Base HEAD')),
+            @('a shortened -Base', $line, ($line -replace '-Base \S+', '-Ba HEAD')))) {
+        $y = $ciYml.Replace($k[1], $k[2])
+        if ($y -ceq $ciYml) { "455 self-test: the sample '$($k[0])' changed nothing"; continue }
+        if (-not @(Test-FullRunBase $y).Count) { "455 self-test: the check misses the base $($k[0])" }
+    }
+    if (@(Test-FullRunBase $ciYml.Replace($line, ($line -replace ' -Base \S+', ''))).Count) { '455: a full run with no base, which runs the tests, is refused' }
+}
+
+Test-Case -ScriptCase 'T-P1.0-456 (unit)' 'the checker files are the listed ones, each alone or among others, and every file the checker''s tests load under scripts/ is one (C24.35)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $yes = @('scripts/tests/ui-checks.mjs', 'scripts/tests/ui-access.mjs', 'scripts/tests/ui-checks.test.mjs', 'scripts/tests/ui-colours.json', 'scripts/tests/ui-new.json', 'scripts/tests/ui-checks-pages/a.html', 'scripts/tests/ui-checks-pages/preview/deep/a.tsx', 'scripts/package.json', 'scripts/pnpm-lock.yaml')
+    $no = @('scripts/ci.ps1', 'scripts/tests/static.ps1', 'scripts/tests/ui-shots.ps1', 'app/src/main.ts', 'app/package.json', 'app/pnpm-lock.yaml', 'scripts/tests/sub/ui-x.mjs', 'scripts/package.json.bak', 'x/scripts/package.json', 'scripts/tests/ui-checks-pagesx/a.html', 'docs/ci.md')
+    foreach ($p in $yes) { if ((Test-CheckerChange @($p)) -ne $true) { "$p alone does not run the tests" }; if ((Test-CheckerChange @($no + $p)) -ne $true) { "$p among others does not run the tests" } }
+    foreach ($p in $no) { if ((Test-CheckerChange @($p)) -ne $false) { "$p alone runs the tests" } }
+    if ((Test-CheckerChange $no) -ne $false -or (Test-CheckerChange @()) -ne $false) { 'other files, or no change, run the tests' }
+    $todo = New-Object System.Collections.Generic.Queue[string]
+    $todo.Enqueue('scripts/tests/ui-checks.test.mjs')
+    $seen = @{}
+    while ($todo.Count) {
+        $p = $todo.Dequeue()
+        if ($seen.ContainsKey($p)) { continue }
+        $seen[$p] = $true
+        if (-not (Test-CheckerChange @($p))) { "the checker's tests load $p, whose change does not run them"; continue }
+        if ($p -notmatch '\.mjs$') { continue }
+        $t = Read-Text $p
+        foreach ($m in [regex]::Matches($t, '(?:from|import)\s*\(?\s*"\./([^"]+)"')) { $todo.Enqueue("scripts/tests/$($m.Groups[1].Value)") }
+        foreach ($m in [regex]::Matches($t, '"(scripts/[\w./-]+\.\w+)"')) { $todo.Enqueue($m.Groups[1].Value) }
+    }
+    if ($seen.Count -lt 6) { "self-test: only $($seen.Count) files of the checker were found: $(@($seen.Keys | Sort-Object) -join ', ')" }
+}
+
+Test-Case -ScriptCase 'T-P1.0-457 (unit)' 'a full run runs the checker''s own tests unless its base is a readable commit since which no checker file changed; the base decides that step alone (C24.35)' {
+    if ($cutsLoadError) { "could not load ci.ps1's functions: $cutsLoadError"; return }
+    $repo = New-TempDir 'checker-base'
+    try {
+        $git = { param([string[]]$A) $r = Invoke-Native 'git' (@('-c', 'user.name=t', '-c', 'user.email=t@invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false') + $A) $null $repo; if ($r.Code -ne 0) { throw "git $($A -join ' ') failed ($($r.Code))" }; $r.Out }
+        $commit = { param([string]$Path, [string]$Text) $f = Join-Path $repo $Path; [void](New-Item -ItemType Directory -Force -Path (Split-Path $f)); [System.IO.File]::WriteAllText($f, $Text); & $git @('add', '-A') | Out-Null; & $git @('commit', '-q', '-m', $Path) | Out-Null; "$(& $git @('rev-parse', 'HEAD'))".Trim() }
+        & $git @('init', '-q') | Out-Null
+        $first = & $commit 'scripts/tests/ui-checks.mjs' 'one'
+        $edited = & $commit 'scripts/tests/ui-checks.mjs' 'two'
+        $page = & $commit 'app/src/x.ts' 'a'
+        $tree = "$(& $git @('rev-parse', 'HEAD^{tree}'))".Trim()
+        $ask = { param([string]$B) Push-Location -LiteralPath $repo; try { Get-CheckerTestsPlan $B } finally { Pop-Location } }
+        $rows = @(
+            @('a no base', '', $true, 'no passing'),
+            @('c none', 'none', $true, 'no passing'),
+            @('d a commit git does not have', 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef', $true, 'fail closed'),
+            @('d no revision', 'not a commit', $true, 'fail closed'),
+            @('e a tree', $tree, $true, 'fail closed'),
+            @('h a checker file changed', $first, $true, 'scripts/tests/ui-checks\.mjs'),
+            @('g only app/ changed', $edited, $false, 'no checker file changed'),
+            @('i HEAD itself', $page, $false, 'no checker file changed')
+        )
+        foreach ($k in $rows) {
+            $p = & $ask $k[1]
+            if ($p.Run -ne $k[2] -or $p.Why -cnotmatch $k[3]) { "457$($k[0]): run=$($p.Run) because '$($p.Why)', expected $($k[2]) and /$($k[3])/" }
+        }
+        $p = & { function Get-GitRecords { throw 'no diff' }; & $ask $edited }
+        if (-not $p.Run -or $p.Why -notmatch 'fail closed') { "457f a diff that fails: run=$($p.Run) because '$($p.Why)'" }
+        [void](& $commit 'scripts/tests/ui-checks.mjs' 'three')
+        [void](& $commit 'scripts/tests/ui-checks.mjs' 'two')
+        $p = & $ask $page
+        if ($p.Run) { "457j changed and changed back: runs because '$($p.Why)'" }
+        & $git @('rm', '-q', 'scripts/tests/ui-checks.mjs') | Out-Null
+        & $git @('commit', '-q', '-m', 'gone') | Out-Null
+        if (-not (& $ask $page).Run) { '457: a deleted checker file does not run the tests' }
+    }
+    finally { Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
+    $start = '$plan[''checkerTests''] = '
+    $on = @{ Run = $true; Why = 'WHY' }; $off = @{ Run = $false; Why = 'WHY' }
+    foreach ($k in @(@('runs', @{ ui = $on }, $on, 1), @('skipped', @{ ui = $on }, $off, 0), @('no browser checks', @{ ui = $off }, $on, 0))) {
+        $r = Invoke-CiStatements $start 2 $k[1] 0 'BASE' $k[2]
+        $want = if ($k[3]) { 'node --test scripts/tests/ui-checks.test.mjs' } else { '' }
+        if ((@($r.Calls) -join '|') -cne $want) { "457 $($k[0]): called '$(@($r.Calls) -join ' | ')', expected '$want'" }
+        $status = if ($k[3]) { 'ran' } else { 'skipped' }
+        if (@($r.Logs | Where-Object { $_ -cmatch "\| $status \| WHY$" }).Count -ne 1) { "457 $($k[0]): the summary does not say $status with the reason: $(@($r.Logs) -join ' / ')" }
+        if ($k[1].ui.Run -and @($r.Said) -cnotcontains "base='BASE'") { "457 $($k[0]): the decision does not get -Base" }
+    }
+    if ((Invoke-CiStatements $start 2 @{ ui = $on } 1 '' $on).Stopped -notmatch 'STOP-CI') { '457: a failing test of the checker does not stop the run' }
+    if ([regex]::Matches($ciPs1, 'ui-checks\.test\.mjs').Count -ne 1) { '457: ci.ps1 names the checker''s tests more than once' }
+    foreach ($s in @('ui-checks.mjs', 'ui-shots.mjs')) { if ($ciPs1 -notmatch "if \(Select-Step \`$plan 'ui' '[^']+'\) \{\r?\n    Invoke-Step '[^']+' \{ & node scripts/tests/$([regex]::Escape($s)) \}") { "457: $s does not run in every full run" } }
+    $full = @($ciAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -ceq '$Mode -eq ''full''' })
+    if ($full.Count -ne 1 -or (@($full[0].Clauses[0].Item2.Statements | ForEach-Object { $_.Extent.Text }) -join "`n") -cnotmatch "^\`$fullWhy = 'full mode'\nif \(\`$Base\) \{ Write-Host [^\r\n]* \}$") { '457: full mode does more with -Base than say what it decides' }
+    $uses = @($ciPs1.Substring($ciPs1.IndexOf('# 7. Rust')) -split "`r?`n" | Where-Object { $_ -cmatch '\$Base\b' })
+    if ($uses.Count -ne 1 -or -not $uses[0].StartsWith($start)) { "457: after the Rust steps -Base is read by: $($uses -join ' | ')" }
+}
+
+$checkerBase = @($ciSteps | Where-Object { $_.Name -match 'checker baseline' })
+# Runs the checker baseline step's script at $Now with GitHub's run list stubbed; $Fail is a regex on the query that fails.
+function Invoke-CheckerBase([string]$Script, $Runs, [string]$Now, [string]$Fail = '', $Raw = $null) {
+    $fixed = $Script.Replace('[DateTime]::UtcNow', "[DateTimeOffset]::Parse('$Now', [Globalization.CultureInfo]::InvariantCulture).UtcDateTime")
+    if ($fixed -ceq $Script) { throw 'the step does not read [DateTime]::UtcNow, so its week cannot be tested' }
+    $out = Join-Path ([System.IO.Path]::GetTempPath()) ('svapna-checker-base-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.txt')
+    $vars = @{ GITHUB_OUTPUT = $out; GITHUB_WORKFLOW_REF = 'o/r/.github/workflows/ci.yml@refs/heads/prelive'; GITHUB_API_URL = 'https://api.invalid'; GITHUB_REPOSITORY = 'o/r'; GH_TOKEN = 'not-a-token' }
+    $saved = @{}
+    foreach ($n in $vars.Keys) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+    # The step assigns its own $runs, which would hide $Runs from the stub.
+    $runList = @($Runs)
+    $uris = New-Object System.Collections.Generic.List[string]
+    $err = ''
+    try {
+        foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $vars[$n], 'Process') }
+        try {
+            & {
+                Set-StrictMode -Off
+                function Invoke-RestMethod {
+                    param($Uri, $Headers, [switch]$UseBasicParsing)
+                    $uris.Add("$Uri")
+                    if ($Fail -and "$Uri" -match $Fail) { throw 'HTTP 500' }
+                    if ($null -ne $Raw) { return $Raw }
+                    $q = @{}
+                    foreach ($m in [regex]::Matches("$Uri", '[?&](\w+)=([^&]*)')) { $q[$m.Groups[1].Value] = $m.Groups[2].Value }
+                    $kept = @($runList | Where-Object { $_ } | Where-Object { (-not $q.ContainsKey('event') -or $_.event -ceq $q['event']) -and (-not $q.ContainsKey('status') -or $_.conclusion -ceq $q['status']) -and (-not $q.ContainsKey('branch') -or $_.head_branch -ceq $q['branch']) -and (-not $q.ContainsKey('head_sha') -or $_.head_sha -ceq $q['head_sha']) })
+                    [pscustomobject]@{ total_count = $kept.Count; workflow_runs = $kept }
+                }
+                & ([scriptblock]::Create($fixed))
+            } 6>$null | Out-Null
+        }
+        catch { $err = $_.Exception.Message }
+        $lines = if (Test-Path -LiteralPath $out) { @([System.IO.File]::ReadAllLines($out)) } else { @() }
+        [pscustomobject]@{ Out = (@($lines) -join '|'); Uris = @($uris); Error = $err }
+    }
+    finally {
+        foreach ($n in $vars.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+        Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-458 (unit)' 'the baseline is the commit of the newest scheduled full run on prelive that passed since Monday 18:00 UTC and was no gate skip; none without one or when a query fails (C24.35)' {
+    if ($checkerBase.Count -ne 1) { "expected one checker baseline step in the machine job, found $($checkerBase.Count)"; return }
+    $script = Get-StepScript $checkerBase[0]
+    if (-not $script) { 'the baseline step has no run: | script'; return }
+    $daily = 'CI daily full run'; $weekly = 'CI weekly full run'
+    $script:runId = 100
+    $run = { param([string]$Sha, [string]$At, [string]$Title = $daily, [string]$Event = 'schedule', [string]$Result = 'success', [string]$Branch = 'prelive') $script:runId++; [pscustomobject]@{ id = $script:runId; display_title = $Title; head_sha = $Sha; created_at = $At; event = $Event; conclusion = $Result; head_branch = $Branch; html_url = "https://github.example/$script:runId" } }
+    # 21 Dec 2026 is a Monday.
+    $thu = '2026-12-24T18:20:00Z'
+    $mon = '2026-12-21T18:11:00Z'; $tue = '2026-12-22T18:11:00Z'; $wed = '2026-12-23T18:11:00Z'; $sun = '2026-12-20T18:11:00Z'
+    $rows = @(
+        @('a one daily run', @((& $run 'aa' $wed)), $thu, 'aa'),
+        @('a the newest of three', @((& $run 'cc' $wed), (& $run 'bb' $tue), (& $run 'aa' $mon)), $thu, 'cc'),
+        @('a listed oldest first', @((& $run 'aa' $mon), (& $run 'bb' $tue), (& $run 'cc' $wed)), $thu, 'cc'),
+        @('a a weekly title', @((& $run 'aa' $wed $weekly)), $thu, 'aa'),
+        @('b no run', @(), $thu, 'none'),
+        @('b a failed run', @((& $run 'aa' $wed $daily 'schedule' 'failure')), $thu, 'none'),
+        @('c the newest is a gate skip', @((& $run 'aa' $wed), (& $run 'aa' $tue), (& $run 'zz' $mon)), $thu, 'aa'),
+        @('c a gate skip of last week''s commit, then a counted one', @((& $run 'zz' $wed), (& $run 'bb' $tue), (& $run 'zz' $sun)), $thu, 'bb'),
+        @('d only gate skips of last week''s commit', @((& $run 'zz' $wed), (& $run 'zz' $tue), (& $run 'zz' $sun)), $thu, 'none'),
+        @('d a gate skip after a weekly title', @((& $run 'zz' $wed), (& $run 'zz' $sun $weekly)), $thu, 'none'),
+        @('e only last week''s run', @((& $run 'zz' $sun)), $thu, 'none'),
+        @('f a second before the week', @((& $run 'aa' '2026-12-21T17:59:59Z')), $thu, 'none'),
+        @('f as the week starts', @((& $run 'aa' '2026-12-21T18:00:00Z')), $thu, 'aa'),
+        @('g the first run of the week', @((& $run 'zz' $sun)), $mon, 'none'),
+        @('h Monday before 18:00 is last week', @((& $run 'aa' $mon)), '2026-12-28T17:00:00Z', 'aa'),
+        @('h Monday as the week starts', @((& $run 'aa' $mon)), '2026-12-28T18:00:00Z', 'none'),
+        @('i newer advisory and manual runs', @((& $run 'dd' $thu 'CI manual full run' 'workflow_dispatch'), (& $run 'ee' '2026-12-24T02:41:00Z' 'CI daily advisory checks'), (& $run 'aa' $tue)), $thu, 'aa'),
+        @('i near titles only', @((& $run 'aa' $wed 'ci daily full run'), (& $run 'bb' $tue 'CI daily full run (old)'), (& $run 'cc' $mon 'CI')), $thu, 'none'),
+        @('n a run on another branch', @((& $run 'aa' $wed $daily 'schedule' 'success' 'main')), $thu, 'none')
+    )
+    foreach ($day in 22..28) { $rows += , @("o on 12-$day", @((& $run 'aa' '2026-12-21T18:00:00Z')), "2026-12-${day}T12:00:00Z", 'aa'); $rows += , @("o on 12-$day, the week before", @((& $run 'aa' '2026-12-21T17:59:59Z')), "2026-12-${day}T12:00:00Z", 'none') }
+    foreach ($k in $rows) {
+        $r = Invoke-CheckerBase $script $k[1] $k[2]
+        if ($r.Error -or $r.Out -cne "sha=$($k[3])") { "458$($k[0]): wrote '$($r.Out)' $($r.Error), expected 'sha=$($k[3])'" }
+        foreach ($u in $r.Uris) { if ($u -notmatch '/repos/o/r/actions/workflows/ci\.yml/runs\?' -or $u -notmatch '[?&]event=schedule(&|$)' -or $u -notmatch '[?&]status=success(&|$)') { "458$($k[0]): asks '$u', not this workflow's successful scheduled runs" } }
+    }
+    $one = @((& $run 'aa' $wed))
+    foreach ($k in @(@('k the list fails', 'branch=prelive', $null), @('l the query by commit fails', 'head_sha=', $null), @('m no JSON', '', 'an error page'), @('m an empty object', '', ([pscustomobject]@{ message = 'x' })))) {
+        $r = Invoke-CheckerBase $script $one $thu $k[1] $k[2]
+        if ($r.Error -or $r.Out -cne 'sha=none') { "458$($k[0]): wrote '$($r.Out)' $($r.Error), expected 'sha=none'" }
+    }
+    foreach ($k in @(@('the week not looked at', '(?m)^.*-lt \$week\) \{ break \}.*\n', 'e only'), @('gate skips counted', '-eq \$run\.id', 'd only gate'))) {
+        $bad = if ($k[0] -match 'gate') { [regex]::Replace($script, 'if \(\$first\[0\]\.id -eq \$run\.id\)', 'if ($true)') } else { [regex]::Replace($script, $k[1], '') }
+        $row = @($rows | Where-Object { $_[0].StartsWith($k[2]) })[0]
+        if ($bad -ceq $script) { "458 self-test: could not build the step with $($k[0])" }
+        elseif ((Invoke-CheckerBase $bad $row[1] $row[2]).Out -ceq 'sha=none') { "458 self-test: case $($row[0]) misses $($k[0])" }
+    }
+}
+
+Test-Case -ScriptCase 'T-P1.0-459 (static)' 'the baseline step runs on machine 1 before the full run, in daily and manual full runs only; the full run gets its output through the environment, none without one (C24.35, C24.27)' {
+    if ($checkerBase.Count -ne 1) { "expected one checker baseline step in the machine job, found $($checkerBase.Count)"; return }
+    if ($fullStep.Count -ne 1) { 'no single full ci.ps1 step'; return }
+    $s = $checkerBase[0]
+    if ([array]::IndexOf($ciSteps, $s) -gt [array]::IndexOf($ciSteps, $fullStep[0])) { 'the baseline step comes after the full run' }
+    $check = {
+        param($Step)
+        foreach ($st in (Get-StepStates)) {
+            $v = $st.Vars
+            $ev = $v['github.event_name']
+            $want = $v['matrix.machine'] -eq '1' -and $st.Status.success -and ($ev -eq 'workflow_dispatch' -or ($ev -eq 'schedule' -and $v['github.event.schedule'] -ceq $dailyCron -and $v['needs.gate.outputs.skip'] -ne 'true'))
+            try { $got = Test-ActionsIf $Step.If $v $st.Status } catch { return $_.Exception.Message }
+            if ($got -ne $want) { return "the baseline step runs=$got for ($($st.Label)), expected $want" }
+        }
+    }
+    & $check $s
+    foreach ($if in @("github.event_name != 'pull_request'", 'matrix.machine == 1', "matrix.machine == 1 && github.event_name == 'schedule'")) { if (-not (& $check (Copy-StepWithIf $s $if))) { "self-test: the condition '$if' is missed" } }
+    if ($s.Text -notmatch '(?m)^\s+shell:\s*powershell\s*$') { 'the baseline step does not run under Windows PowerShell 5.1' }
+    if ($s.Text -notmatch '(?m)^\s+GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}\s*$') { 'the baseline step does not read runs with the workflow''s own token' }
+    if ((Get-StepScript $s) -match '\$\{\{') { 'the baseline step splices an expression into its script' }
+    $src = Get-StepArgSource $fullStep[0] 'Base'
+    if ($src -cne "`${{ steps.$($s.Id).outputs.sha || 'none' }}") { "the full run's base comes from '$src', expected the baseline step's output or none" }
+    foreach ($o in @($ciSteps | Where-Object { $_ -ne $fullStep[0] -and $_.Text -match "steps\.$([regex]::Escape($s.Id))\.outputs" })) { "$($o.Name) also reads the baseline" }
+}
+
 Write-Host ''
+Write-SkippedCount
 if ($script:failures.Count -gt 0) {
     Write-Host "static.ps1: $($script:failures.Count) failed, $($script:passed) passed:"
     $script:failures | ForEach-Object { Write-Host "  $_" }

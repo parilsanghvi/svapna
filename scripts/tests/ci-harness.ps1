@@ -401,6 +401,10 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-286..289 (static)', 'edited back in the pull_request types (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', '    types: [opened, synchronize, reopened]', '    types: [opened, synchronize, reopened, edited]'),
         @('T-P1.0-286..289 (static)', 'an edit in a concurrency group of its own (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', "group: `${{ github.event_name == 'pull_request' && format(", "group: `${{ github.event_name == 'pull_request' && (github.event.action != 'edited' || github.event.changes.base != null) && format("),
         @('T-P1.0-286..289 (static)', 'the ci job named and skipped on an edit (the 3b3ca4d form, C24.16)', '.github/workflows/ci.yml', '  ci:`n    needs: [machine, look]', "  ci:``n    name: `${{ (github.event.action == 'edited' && !github.event.changes.base) && 'ci (title or body edit, nothing ran)' || 'ci' }}``n    if: `${{ github.event.action != 'edited' || github.event.changes.base != null }}``n    needs: [machine, look]"),
+        @('T-P1.0-447 (unit)', 'a helper with no user runs alone (C24.33)', 'scripts/ci.ps1', 'if ($found -eq 0) { return @{', 'if ($false) { return @{'),
+        @('T-P1.0-451 (unit)', 'a fail-closed run skips the script cases (C24.34)', 'scripts/ci.ps1', '& $pick ''scriptCases'' @($a, (& $g ''ScriptCases''))', '& $pick ''scriptCases'' @((& $g ''ScriptCases''))'),
+        @('T-P1.0-455 (static)', 'a full run compared with HEAD (C24.35, N2)', '.github/workflows/ci.yml', '-Base %FULL_BASE%', '-Base HEAD'),
+        @('T-P1.0-458 (unit)', 'a baseline from an earlier week (C24.35)', '.github/workflows/ci.yml', 'if ($created -lt $week) { break }', ''),
         @('T-P1.0-62', 'hook reads a skip variable', '.githooks/pre-push', "set -euo pipefail`n", "set -euo pipefail`n[ -n `"`${SKIP_CHECKS:-}`" ] && exit 0`n")
     )
     foreach ($m in $mutations) {

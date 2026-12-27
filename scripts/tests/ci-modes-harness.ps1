@@ -253,6 +253,13 @@ foreach ($k in $cases) {
             if ($r.Text -match '(?m)^==> (cargo (clippy|test|build)|tauri build)') { 'a cargo clippy, test or build or the app build ran (C24.14)' }
             if ($ShimBuilds -and (Get-ShimLineCount) -ne $shimBefore) { 'the build shims logged a cargo or tauri call (C24.14)' }
         }
+        # C24.34: the static checks' script cases run only for a class ci change (T-P1.0-451).
+        if ($k[0] -in @('T-P1.0-89a', 'T-P1.0-89b', 'T-P1.0-91', 'T-P1.0-275h')) {
+            $cut = $k[0] -in @('T-P1.0-89a', 'T-P1.0-89b')
+            if (($r.Skipped -ccontains 'tests of the CI scripts') -ne $cut) { "the script cases are reported as skipped=$(-not $cut), expected $cut (C24.34)" }
+            if (($r.Text -cmatch '(?m)^static\.ps1: [1-9]\d* script cases skipped') -ne $cut) { "static.ps1 skipped its script cases: $(-not $cut), expected $cut (C24.34)" }
+            if ($cut -and $r.Summary -notmatch 'tests of the CI scripts') { 'the summary does not name the skipped script cases (C24.34)' }
+        }
         if ($k[0] -eq 'T-P1.0-89a') {
             if ($r.Summary -notmatch '\| skipped \|') { 'the job summary lists no skipped steps (C24.5)' }
             if ($r.Summary -notmatch 'no Rust or workspace-wide change') { 'the job summary gives no reason for a skipped step' }
