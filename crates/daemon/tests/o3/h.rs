@@ -1,7 +1,10 @@
 //! The O3 harness: a world with a gate's config, the fake checks, the gate's seams, readers for its records, and the assertions every case shares (NC, ONE, NOPERM, CALLS).
 
 use std::collections::BTreeMap;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::windows::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -1005,19 +1008,73 @@ pub fn is_child() -> bool {
     std::env::var_os(CHILD).is_some()
 }
 
-/// Whether a process with this id and executable name is running (the name guards against a reused id).
-pub fn alive(pid: u32, exe: &str) -> bool {
-    svapna_winsys::launch::process_exe_names()
-        .expect("process snapshot")
-        .iter()
-        .any(|(p, n)| *p == pid && n.to_string_lossy().eq_ignore_ascii_case(exe))
-}
+/// For each process id it reads: `gone`, `unread`, or its start time, its name and whether it has exited.
+const LOOK: &str = r#"while ($null -ne ($id = [Console]::In.ReadLine())) {
+  try { $p = [Diagnostics.Process]::GetProcessById([int]$id) } catch [ArgumentException] { 'gone'; continue }
+  try { "$($p.StartTime.ToFileTimeUtc()) $($p.ProcessName) $($p.HasExited)" } catch { 'unread' }
+  $p.Dispose()
+}"#;
 
-/// The Windows id in a mark a check wrote with [`PID_OF`].
-pub fn marked_pid(text: &str) -> u32 {
-    text.trim()
-        .parse()
-        .unwrap_or_else(|e| panic!("{text}: {e}"))
+/// The file clock may run this far behind the process clock, in 100 ns steps.
+const CLOCK_SLACK: u64 = 500_000;
+
+/// Tells a marked process from a later one with its id; started before the check, so that looking takes no time.
+pub struct Look(Mutex<(Child, BufReader<ChildStdout>)>);
+
+impl Look {
+    pub fn start() -> Self {
+        let mut child = Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", LOOK])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("powershell");
+        let out = BufReader::new(child.stdout.take().expect("stdout"));
+        let look = Self(Mutex::new((child, out)));
+        let own = look.ask(std::process::id());
+        assert!(own.ends_with(" False"), "{own}");
+        look
+    }
+
+    fn ask(&self, pid: u32) -> String {
+        let mut both = lock(&self.0);
+        let (child, out) = &mut *both;
+        writeln!(child.stdin.as_mut().expect("stdin"), "{pid}").expect("ask");
+        let mut line = String::new();
+        out.read_line(&mut line).expect("answer");
+        line.trim().to_owned()
+    }
+
+    /// The process that `mark` names with [`PID_OF`], or `None` if it is gone; one that can't be read counts as still there.
+    pub fn marked(&self, mark: &Path) -> Option<String> {
+        let text = std::fs::read_to_string(mark).expect("mark");
+        let pid = text
+            .trim()
+            .parse()
+            .unwrap_or_else(|e| panic!("{text}: {e}"));
+        let seen = self.ask(pid);
+        if seen == "gone" {
+            return None;
+        }
+        let file = std::fs::metadata(mark).expect("mark");
+        let made = file.last_write_time();
+        let mut parts = seen.split(' ');
+        let started: Option<u64> = parts.next().and_then(|t| t.parse().ok());
+        let Some(started) = started else {
+            return Some(format!("{pid}: {seen}"));
+        };
+        if started > made + CLOCK_SLACK {
+            return None;
+        }
+        let before = made.saturating_sub(started) / 10_000;
+        let age = file.modified().expect("time").elapsed().unwrap_or_default();
+        let name = parts.next().unwrap_or_default();
+        let exited = parts.next().unwrap_or_default();
+        Some(format!(
+            "{pid} {name}, exited: {exited}, started {before} ms before its mark, marked {} ms ago",
+            age.as_millis()
+        ))
+    }
 }
 
 /// Prints the Windows id of the shell's last background process.

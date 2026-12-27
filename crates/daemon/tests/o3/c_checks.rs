@@ -93,6 +93,7 @@ async fn t11_config_order_then_the_constraints() {
 #[tokio::test]
 async fn t12_as_an_agent_command() {
     let g = G::new("t12");
+    let look = Look::start();
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let config = cfg(
@@ -124,13 +125,11 @@ async fn t12_as_an_agent_command() {
     assert_eq!(log[1]["output"], "o1\ne1\no2\n");
     assert_eq!(g.marked_text("exact"), "q\"b\\s $HOME !x ^y %z é 🙂");
     assert_eq!(log[3]["leftoversStopped"], true);
-    let sleeper = marked_pid(&g.marked_text("sleeper"));
-    assert!(!alive(sleeper, "sleep.exe"), "X11: {sleeper}");
+    assert_eq!(look.marked(&g.mark("sleeper")), None, "X11");
+    let sleeper = g.marked_text("sleeper");
     let seen = g.marked_text("ps");
-    let column = |l: &str| l.split_whitespace().nth(3).map(str::to_owned);
-    let later = seen
-        .lines()
-        .any(|l| column(l) == Some(sleeper.to_string()) && l.contains("sleep"));
+    let is_it = |l: &str| l.split_whitespace().nth(3) == Some(sleeper.trim());
+    let later = seen.lines().any(|l| is_it(l) && l.contains("sleep"));
     assert!(!later, "gone before the next check: {seen}");
     assert_eq!(g.marked_text("q"), "unset\n");
     g.audit(&chat, &ev);
@@ -428,6 +427,7 @@ async fn t16_the_limit_is_not_the_shells() {
 #[ignore = "o3_heavy: runs a check for a whole minute"]
 async fn t16_o3_heavy_a_real_timeout() {
     let g = G::new("t16h");
+    let look = Look::start();
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let mut slow = ck(
@@ -482,7 +482,7 @@ async fn t16_o3_heavy_a_real_timeout() {
         g.answers(&chat)[0].1,
         "Task not finished: the check \"slow\" under Constraints was stopped at its time limit of 1 minutes. The task is still open. If the cause is in the code, fix it and call finish_task again; if not, tell the user.\nOutput:\npartial\n"
     );
-    assert!(!alive(marked_pid(&g.marked_text("sleeper")), "sleep.exe"));
+    assert_eq!(look.marked(&g.mark("sleeper")), None);
     assert!(!chat.clone.join(".git").join("HEAD.lock").exists(), "R1");
     g.audit(&chat, &ev);
 }

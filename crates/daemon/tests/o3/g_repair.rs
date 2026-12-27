@@ -36,6 +36,7 @@ pub fn stopped_by_restart(g: &G, chat: &Chat) {
 async fn t53_stop_during_a_check() {
     let mut gone = Vec::new();
     let g = G::new("t53");
+    let look = Look::start();
     let mut c = g.d.client().await;
     for n in 0..5 {
         let _ = std::fs::remove_file(g.mark("sleeper"));
@@ -72,11 +73,11 @@ async fn t53_stop_during_a_check() {
                 ev.push((n["seq"].as_u64().expect("seq"), e));
             }
         }
-        let sleeper = marked_pid(&g.marked_text("sleeper"));
-        assert!(alive(sleeper, "sleep.exe"), "the sleeper runs");
+        let sleeper = g.mark("sleeper");
+        assert!(look.marked(&sleeper).is_some(), "the sleeper runs");
         let asked = Instant::now();
         g.stop(&mut c, &chat).await;
-        while alive(sleeper, "sleep.exe") {
+        while look.marked(&sleeper).is_some() {
             assert!(asked.elapsed() < Duration::from_secs(5), "run {n}");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -263,6 +264,7 @@ async fn t54_a_linked_lock() {
 #[tokio::test]
 async fn t55_a_crash_during_a_check() {
     let g = G::with("t55", with_config(NO_RESUME));
+    let look = Look::start();
     let mut c = g.d.client().await;
     let chat = g.chat(&mut c).await;
     let stay = ck(
@@ -285,11 +287,11 @@ async fn t55_a_crash_during_a_check() {
     )
     .await;
     g.started(&mut c, &chat, "w").await;
-    let sleeper = marked_pid(&g.marked_text("sleeper"));
+    let sleeper = g.mark("sleeper");
     let cut = seq_of(&g.d, &chat.id, |r| r["type"] == "gateProgress");
     drop(c);
     let g = g.crash("t55").await;
-    assert!(!alive(sleeper, "sleep.exe"), "J3: died with the agent job");
+    assert_eq!(look.marked(&sleeper), None, "J3: died with the agent job");
     let want = [
         &["gateFinished", "toolResult", "toolResult"][..],
         &INTERRUPTED_RUN,
