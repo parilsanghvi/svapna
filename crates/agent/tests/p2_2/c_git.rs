@@ -301,6 +301,33 @@ fn t49_version_drops_later() {
     assert_eq!(lab.record(&chat).state, WorkspaceState::Ready);
 }
 
+/// T-P2.2-129: spy gits started at once on one log each leave one whole line.
+#[test]
+fn t129_spies_at_once() {
+    const THREADS: usize = 8;
+    const EACH: usize = 50;
+    let lab = Lab::new("t129");
+    let spy = lab.spy(&json!({ "version": "git version 2.45.2" }));
+    std::thread::scope(|scope| {
+        for t in 0..THREADS {
+            let exe = &spy.exe;
+            scope.spawn(move || {
+                for n in 0..EACH {
+                    let out = std::process::Command::new(exe)
+                        .args(["--version", &format!("call-{t}-{n}")])
+                        .output()
+                        .expect("the spy");
+                    assert!(out.status.success(), "{out:?}");
+                }
+            });
+        }
+    });
+    let calls = spy.calls();
+    let seen: std::collections::BTreeSet<String> =
+        calls.iter().filter_map(|c| args(c).pop()).collect();
+    assert_eq!((calls.len(), seen.len()), (THREADS * EACH, THREADS * EACH));
+}
+
 /// T-P2.2-50: marker hooks in the clone and the checkout never run during baseline, commit or discard (G3, M3).
 #[test]
 fn t50_hooks_never_run() {
