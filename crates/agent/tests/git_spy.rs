@@ -257,6 +257,6 @@ fn log(dir: &Path, config: &Value, args: &[String], sub: &str) {
         .append(true)
         .open(path)
     {
-        let _ = writeln!(f, "{line}");
+        let _ = f.write_all(format!("{line}\n").as_bytes());
     }
 }
