@@ -398,6 +398,7 @@ fn catch_up_inner(req: &Request<'_>, note: &mut StoreNote<'_>) -> Result<CatchUp
         op,
         folder: None,
         note,
+        left_behind: false,
     };
     let ended = match attempt.run() {
         Err(Ended::End(End::Moved)) => attempt.run(),
@@ -444,6 +445,8 @@ struct Attempt<'a, 'n, 'r> {
     op: InClone<'a>,
     folder: Option<BranchAt>,
     note: &'n mut StoreNote<'r>,
+    /// A start record that failed is still in the file, so a skip must close it (issue 340 FS4).
+    left_behind: bool,
 }
 
 impl Attempt<'_, '_, '_> {
@@ -655,6 +658,7 @@ impl Attempt<'_, '_, '_> {
         }));
         if let Err(e) = self.req.store.append_task_flushed(self.req.chat, &started) {
             keep::drop_ref(&self.op, TAKEN_REF);
+            self.left_behind = matches!(e, StoreError::LeftBehind { .. });
             return Err(End::Failed(WorkspaceError::Io(e.to_string())).into());
         }
         #[cfg(feature = "test-support")]
@@ -735,7 +739,8 @@ impl Attempt<'_, '_, '_> {
             }
         };
         self.drop_stray_ref();
-        let event = store_skip(self.req.store, self.req.chat, &self.chat, &skip, true)?;
+        let may_repeat = !self.left_behind;
+        let event = store_skip(self.req.store, self.req.chat, &self.chat, &skip, may_repeat)?;
         Ok(CatchUp {
             events: event.into_iter().collect(),
             folder: self.folder,
