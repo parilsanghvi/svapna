@@ -80,6 +80,8 @@ const longText = ["long", "long-text"].includes(scenario);
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
 const manyChats = scenario === "many-chats";
+// pol2 T-POL2-17: messages that couldn't be sent, in chats elsewhere and in the open one.
+const notSent = scenario.startsWith("not-sent");
 const inFolder = scenario.startsWith("folder-");
 const openInFolder = [
   "folder-picked",
@@ -179,25 +181,35 @@ const chats: ChatInfo[] = isMemory(scenario)
               },
             ),
             info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
-              pendingReviewId: scenario === "review" ? "r9" : null,
+              pendingReviewId: scenario === "review" || notSent ? "r9" : null,
             }),
             info(
               "c3",
               "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
               "stopped",
               "2026-12-05T21:15:00Z",
+              scenario === "not-sent-long" ? { title: LONG_TEXT } : {},
             ),
             info(
               "c4",
               "D:\\work\\payments-service",
               "interrupted",
               "2026-12-04T09:30:00Z",
+              { pendingReviewId: notSent ? "r8" : null },
             ),
             info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
               workspaceState: "readOnly",
             }),
             ...Array.from(
-              { length: scroll ? 40 : manyChats ? 60 : 0 },
+              {
+                length: scroll
+                  ? 40
+                  : manyChats
+                    ? 60
+                    : scenario === "not-sent-long"
+                      ? 300
+                      : 0,
+              },
               (_, i) =>
                 info(
                   `s${String(i)}`,
@@ -1904,6 +1916,20 @@ class MockRelay implements Relay {
         return Promise.resolve({ items: [] });
       case "chat.deletePreview":
         return Promise.resolve(NOTHING_LEARNED);
+      case "chat.send":
+      case "chat.queue":
+        return notSent
+          ? new Promise((_, reject) => {
+              window.setTimeout(() => {
+                reject(
+                  Object.assign(new Error("disconnected"), {
+                    code: -32000,
+                    data: { relay: "disconnected" },
+                  }),
+                );
+              }, 60);
+            })
+          : Promise.resolve({});
       default:
         return Promise.resolve({});
     }
@@ -2267,6 +2293,20 @@ if (scenario.startsWith("folder-list")) {
 if (scenario === "folder-list-all") {
   soon(600, () => {
     document.querySelector<HTMLElement>(".picked-files .link")?.click();
+  });
+}
+if (notSent) {
+  const send = (chatId: string, text: string) => {
+    store.openChat(chatId);
+    store.draft(chatId).appendRestored([{ origin: "typed", text }]);
+    return store.submit(chatId);
+  };
+  soon(300, () => {
+    const elsewhere = [
+      send("c3", "Use the new logo"),
+      send("c4", "Round to cents"),
+    ];
+    return Promise.all([...elsewhere, send("c1", "Also add a test")]);
   });
 }
 if (scenario === "clash-brought") {
