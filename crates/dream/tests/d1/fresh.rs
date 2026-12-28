@@ -29,11 +29,14 @@ fn whole(label: &str) -> Home {
     home
 }
 
-/// Makes line 2 of SEED's ledger an object without a key; a last line that isn't JSON would only be torn.
+/// Makes line 2 of SEED's ledger an object without a key, as long as the line was; a last line that isn't JSON would only be torn.
 fn break_line_2(home: &Home) -> Reason {
     let text = home.text("ledger.jsonl");
-    let first = text.lines().next().expect("a line");
-    home.write("ledger.jsonl", format!("{first}\n{{\"v\":1}}\n"));
+    let (first, second) = text.split_once('\n').expect("a line");
+    let width = second.len() - 1;
+    let broken = format!("{first}\n{:width$}\n", "{\"v\":1}");
+    assert_eq!(broken.len(), text.len(), "no line is lost");
+    home.write("ledger.jsonl", broken);
     home.damaged_line("ledger.jsonl", 2)
 }
 

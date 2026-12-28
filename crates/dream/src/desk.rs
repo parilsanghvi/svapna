@@ -431,6 +431,7 @@ impl Desk<'_> {
     ) -> Result<Plan, DreamError> {
         self.held()?;
         let (folders, held) = (&self.folders, self.held.get_or_insert_default());
+        held.ledger.check_whole(folders)?;
         if changes
             .iter()
             .any(|change| matches!(change, Change::Event { .. }))

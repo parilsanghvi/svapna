@@ -1,4 +1,4 @@
-//! D1 PR2 tests (T-D1-01 to 60, 68 to 79, 84 to 86), written by the test agent from d1-dream-state-tests.md: dream state on temp homes with real git, never the real profile, home or global git config, and no model call.
+//! D1 PR2 tests (T-D1-01 to 60, 68 to 79, 84 to 89), written by the test agent from d1-dream-state-tests.md: dream state on temp homes with real git, never the real profile, home or global git config, and no model call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[path = "../../../memory/tests/m1/h.rs"]

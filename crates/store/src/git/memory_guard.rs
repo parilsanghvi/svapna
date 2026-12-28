@@ -19,6 +19,7 @@ const PASSING: [i32; 2] = [5, 32];
 /// How often such a refusal is tried again, and how far apart (Z37, issue 349).
 const RETRIES: u32 = 3;
 const DELAY: Duration = Duration::from_millis(50);
+const LOGGED_PATH_BYTES: usize = 1024;
 /// The most of `config` that is read; svapna's own is far smaller.
 const CONFIG_READ_CAP: u64 = 1024 * 1024;
 
@@ -123,10 +124,22 @@ fn patiently<T>(path: &Path, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
             thread::sleep(DELAY);
             continue;
         }
-        let file = inside(path).unwrap_or_default();
-        tracing::warn!(code, file = %file.display(), "a check of the memory repo couldn't read a file");
+        let file = logged_path(&inside(path).unwrap_or_default());
+        tracing::warn!(
+            code,
+            file,
+            "a check of the memory repo couldn't read a file"
+        );
         return Err(error);
     }
+}
+
+/// A path as a log line holds it: escaped, and cut at 1,024 bytes (M1 D2).
+#[must_use]
+pub fn logged_path(path: &Path) -> String {
+    let mut text = path.to_string_lossy().escape_debug().to_string();
+    text.truncate(text.floor_char_boundary(LOGGED_PATH_BYTES));
+    text
 }
 
 /// The part of `path` inside `memory.git`; none for one beside it.
@@ -228,7 +241,19 @@ fn not_allowed(repo: &Path) -> io::Result<Option<(PathBuf, FoundKind)>> {
     }
     let mut folders = vec![repo.clone()];
     while let Some(dir) = folders.pop() {
-        let listed = patiently(&dir, || fs::read_dir(&dir)?.collect::<io::Result<Vec<_>>>())?;
+        let inside = |path: &Path| path.strip_prefix(&repo).map(Path::to_owned);
+        // A try that comes later may find that the folder became a link.
+        let listed = patiently(&dir, || {
+            if fsinfo::entry_info(&dir)?.is_reparse_point() {
+                return Ok(None);
+            }
+            let items = fs::read_dir(&dir)?;
+            items.collect::<io::Result<Vec<_>>>().map(Some)
+        })?;
+        let Some(listed) = listed else {
+            let inside = inside(&dir).map_err(io::Error::other)?;
+            return Ok(Some((inside, FoundKind::Link)));
+        };
         for item in listed {
             let path = item.path();
             // An entry that went away since the listing can redirect nothing.
@@ -245,8 +270,8 @@ fn not_allowed(repo: &Path) -> io::Result<Option<(PathBuf, FoundKind)>> {
                 }
                 continue;
             };
-            let inside = path.strip_prefix(&repo).map_err(io::Error::other)?;
-            return Ok(Some((inside.to_owned(), what)));
+            let inside = inside(&path).map_err(io::Error::other)?;
+            return Ok(Some((inside, what)));
         }
     }
     Ok(None)

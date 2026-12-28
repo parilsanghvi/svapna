@@ -66,7 +66,7 @@ impl Eve {
     }
 
     /// What dream state holds of a candidate, whatever its state is.
-    fn record(&self, id: &str) -> Value {
+    pub fn record(&self, id: &str) -> Value {
         let state = self.rig.state();
         let mut all = state.candidates.values().flatten();
         let own = all.find(|(own, _)| own.as_str() == id);

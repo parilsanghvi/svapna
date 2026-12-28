@@ -85,7 +85,7 @@ async fn t51_b_a_pair_rejected_on_the_bench() {
     assert_eq!(copies(&eve), before);
 }
 
-fn undo(eve: &Eve) -> DreamUndoLists {
+pub fn undo(eve: &Eve) -> DreamUndoLists {
     let world = eve.world();
     let store = eve.rig.pc.reopened();
     let (shown, undoing) = look(world, |view| {

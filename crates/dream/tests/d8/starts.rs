@@ -139,6 +139,7 @@ fn t03_a_to_l_by_the_line_of_commits() {
     assert!(less.len() < ledger.len());
     line.place.close();
     line.place.home.write("ledger.jsonl", less);
+    std::fs::remove_file(line.place.home.file("ledger.snapshot.json")).expect("the snapshot");
     line.place.open();
     assert_eq!(lines_of(&line.place.home, "dreamed"), Vec::<Value>::new());
     assert_rows(&line, "without the lines about dreams");

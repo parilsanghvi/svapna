@@ -123,8 +123,18 @@ impl Ledger {
         Ok(())
     }
 
+    /// Refuses a file that lost lines since they were read, which new ones would hide (F6).
+    pub(crate) fn check_whole(&self, folders: &Folders<'_>) -> Result<(), DreamError> {
+        let there = folders.stamp(&Dir::Dreams, LEDGER)?;
+        if there.map_or(0, |ledger| ledger.len) < self.len {
+            return Err(DreamError::damaged(&folders.path(&Dir::Dreams, LEDGER)));
+        }
+        Ok(())
+    }
+
     /// Reads the whole file once, so that every key is known (L8).
     pub(crate) fn know_keys(&mut self, folders: &Folders<'_>) -> Result<(), DreamError> {
+        self.check_whole(folders)?;
         if self.keys.is_none() {
             (*self, _) = Self::load_whole(folders)?;
         }
@@ -185,6 +195,7 @@ impl Ledger {
         let Some((last, _)) = events.last() else {
             return Ok(());
         };
+        self.check_whole(folders)?;
         let lines: Vec<_> = events
             .iter()
             .map(|(key, event)| Line {
