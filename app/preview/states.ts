@@ -62,6 +62,8 @@ export const STATES: Record<string, State> = {
   "status-long": { show: [".composer textarea", "Stop"] },
   "waiting-two": { show: [".composer textarea", "Stop"] },
   "waiting-long": { show: [".composer textarea", "Stop"] },
+  "not-sent": { show: [".composer textarea", "Send"] },
+  "not-sent-long": { show: [".composer textarea", "Send"] },
   "ask-tall": { show: [".composer textarea", "Stop"] },
   "ask-tall-1": { show: [".composer textarea", "Stop"] },
   "ask-tall-80": { show: [".composer textarea", "Stop"] },
