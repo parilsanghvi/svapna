@@ -230,7 +230,10 @@ export function Composer({
     (s) => s.sidebar[chatId]?.info.state ?? null,
   );
   const lastStop = useAppState(store, (s) => s.views[chatId]?.lastStop ?? null);
-  const error = useAppState(store, (s) => s.composerError);
+  const error = useAppState(
+    store,
+    (s) => s.composerErrors[chatId]?.text ?? null,
+  );
   const connected = useAppState(store, (s) => s.connection === "connected");
   const running = state === "running" || state === "interrupted";
   // Catch-up A2: Stop ends the look at the folder too.
