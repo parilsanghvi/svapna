@@ -2,6 +2,7 @@
 import { createRoot } from "react-dom/client";
 import type { BringBackClash } from "../src/generated/BringBackClash";
 import type { ChatEvent } from "../src/generated/ChatEvent";
+import type { ChatDeletePreviewResult } from "../src/generated/ChatDeletePreviewResult";
 import type { ChatInfo } from "../src/generated/ChatInfo";
 import type { ChatWorkspaceParams } from "../src/generated/ChatWorkspaceParams";
 import type { ProjectConfig } from "../src/generated/ProjectConfig";
@@ -1781,6 +1782,15 @@ function rulesStatus(changes: object[]): BatchItem {
   });
 }
 
+// What a chat's delete takes along when svapna has learned nothing from it.
+const NOTHING_LEARNED: ChatDeletePreviewResult = {
+  memories: [],
+  left: 0,
+  items: [],
+  goes: { candidates: 0, benched: 0, lines: 0 },
+  stays: ["taskRecords"],
+};
+
 class MockRelay implements Relay {
   private onBatch: ((batch: EventBatch) => void) | null = null;
   private batchId = 1;
@@ -1888,6 +1898,12 @@ class MockRelay implements Relay {
             )
           : Promise.resolve(reviewDiff(p));
       }
+      case "project.preferences":
+        return Promise.resolve({ spans: [] });
+      case "pending.list":
+        return Promise.resolve({ items: [] });
+      case "chat.deletePreview":
+        return Promise.resolve(NOTHING_LEARNED);
       default:
         return Promise.resolve({});
     }
@@ -2275,9 +2291,14 @@ if (scenario === "many-notices") {
       ),
     ]);
     store.askDelete("c2");
-    return store.confirmDelete().then(() => {
-      relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
-    });
+    return store
+      .readDeletePreview()
+      .then(() => store.confirmDelete())
+      .then(() => {
+        relay.push([
+          { kind: "connection", state: "reconnecting", detail: null },
+        ]);
+      });
   });
 }
 if (isMemory(scenario)) {

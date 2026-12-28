@@ -240,6 +240,9 @@ const LAID = {
   "send-absent-at-end": () => {
     $(".send").textContent = atTop() ? "Send" : "Gone";
   },
+  "send-twice": () => {
+    far().textContent = "Send";
+  },
   "no-new-chat": () => $(".sidebar")?.replaceChildren(),
 };
 const far = () => $(".rows-inner > button");

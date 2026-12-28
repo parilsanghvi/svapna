@@ -49,6 +49,21 @@ export function access({ $, add, later, log, again }) {
       }),
       name + (checked ? " yes" : " no"),
     );
+  const typed = (field, tabindex = -1) => {
+    const rows = ["Oak", "Elm", "Ash"].map((name) =>
+      attrs(make("div", { textContent: name }), { role: "option", tabindex }),
+    );
+    const list = { id: "trees", role: "listbox", "aria-label": "Trees" };
+    spot(
+      attrs(make("textarea"), {
+        "aria-label": "Tree",
+        "aria-autocomplete": "list",
+        "aria-controls": "trees",
+        ...field,
+      }),
+      attrs(make("div", {}, ...rows), list),
+    );
+  };
   const tree = (stops) => {
     const rows = ["Oak", "Elm", "Ash"].map((name, i) =>
       attrs(make("li", {}, make("span", { textContent: name })), {
@@ -318,6 +333,11 @@ export function access({ $, add, later, log, again }) {
     "tree-one": () => tree([1]),
     "tree-all": () => tree([0, 1, 2]),
     "tree-no-row": () => tree([]),
+    "list-typed": () => typed({}),
+    "list-typed-alone": () => typed({ "aria-controls": "elsewhere" }),
+    "list-typed-undeclared": () => typed({ "aria-autocomplete": "none" }),
+    "list-typed-off": () => typed({ disabled: "" }),
+    "list-typed-all": () => typed({}, 0),
 
     "view-off": () => {
       three()[1].className = "off-below";

@@ -676,6 +676,9 @@ function heldCard(count) {
   };
 }
 
+// The links whose section has a heading in other words.
+const HEADINGS = { "How you work": "How do you like to work?" };
+
 // UI-1 SP5 (U1-57): a press brings the heading below the links, which stay in view to the page's end, or in a low window (UI-3 NL5) scroll away with it.
 async function sectionLinks(page) {
   const wrong = [];
@@ -694,7 +697,7 @@ async function sectionLinks(page) {
   }
   const links = page.locator(".section-links [role=link]");
   const count = await links.count();
-  if (count !== 4) {
+  if (count !== 5) {
     wrong.push(`${count} links`);
   }
   for (let i = 0; i < count; i += 1) {
@@ -713,7 +716,7 @@ async function sectionLinks(page) {
         end: view.bottom,
       };
     });
-    if (at.text !== name) {
+    if (at.text !== (HEADINGS[name] ?? name)) {
       wrong.push(`${name}: focus on ${at.text}`);
     }
     if (at.top < bottom - 1 || at.bottom > at.end + 1) {
@@ -1353,9 +1356,13 @@ function systemEdges({ off }) {
   probe.remove();
   const looks = { on: new Set(), off: new Set() };
   for (const el of document.querySelectorAll(
-    '.main button, dialog[open] button, .main textarea, .main input[type="number"]',
+    '.main button, dialog[open] button, .main textarea, .main .dream-lined, .main input[type="number"]',
   )) {
-    if (el.matches(".rows .fold, .new-here, .composer-text")) {
+    if (
+      el.matches(
+        ".rows .fold, .new-here, .composer-text, .dream-lined > textarea",
+      )
+    ) {
       continue;
     }
     const style = getComputedStyle(el);
@@ -1374,7 +1381,8 @@ function systemEdges({ off }) {
       }
     }
     if (el.tagName === "BUTTON") {
-      looks[el.disabled ? "off" : "on"].add(style.color);
+      const isOff = el.disabled || el.getAttribute("aria-disabled") === "true";
+      looks[isOff ? "off" : "on"].add(style.color);
     }
   }
   if (looks.on.size === 0 || looks.off.size > 0 !== off) {
@@ -3375,10 +3383,15 @@ const PASS_MARK = [
   ["empty", showing("New chat Ctrl+N")],
   [
     "settings",
-    showing("Back", "Save"),
+    showing("Back", ".save-bar .primary"),
     (p) => p.getByLabel("Completion criteria").fill("changed"),
   ],
-  ["settings-held-2", showing("Back", "Save"), undefined, "Acknowledge"],
+  [
+    "settings-held-2",
+    showing("Back", ".save-bar .primary"),
+    undefined,
+    "Acknowledge",
+  ],
   ["settings-unreadable", showing("Back")],
   ["form", showing("Accept")],
   ["form-again", showing("Accept")],
@@ -3854,7 +3867,7 @@ async function lowPages(page) {
                 return el.textContent === n
                   ? window.seen(el, "the heading")
                   : [`focus on ${el.textContent.slice(0, 20)}`];
-              }, name),
+              }, HEADINGS[name] ?? name),
             ),
           );
         }
@@ -3899,7 +3912,7 @@ async function lowPages(page) {
         return {
           room: bar.top - scroller.getBoundingClientRect().top,
           bar: window.seen(
-            window.byName("Save") ?? window.byName("Accept"),
+            document.querySelector(".save-bar .primary"),
             "the bar's button",
           ),
         };
@@ -3932,7 +3945,7 @@ async function lowPages(page) {
   return wrong;
 }
 
-// U3-109: every row of pixels, from `top` to `bottom` in the pane, that one colour crosses for at least half its width.
+// U3-109: every row of pixels, from `top` to `bottom` in the pane, that one colour crosses without a gap for at least half its width.
 async function linesIn(page, top, bottom) {
   if (top < 0 || bottom <= top) {
     return [];
@@ -3962,13 +3975,15 @@ async function linesIn(page, top, bottom) {
       for (let y = 0; y < height; y++) {
         const middle = dots[y * width + Math.floor(width / 2)];
         const row = dots.subarray(y * width, (y + 1) * width);
-        const count = row.reduce((n, dot) => n + (dot === middle ? 1 : 0), 0);
-        if (middle !== plain && count > width / 2) {
-          lines.push({
-            y: y0 + y,
-            left: x0 + row.indexOf(middle),
-            right: x0 + row.lastIndexOf(middle) + 1,
-          });
+        let [first, end] = [Math.floor(width / 2), Math.floor(width / 2)];
+        while (first > 0 && row[first - 1] === middle) {
+          first--;
+        }
+        while (end < width && row[end] === middle) {
+          end++;
+        }
+        if (middle !== plain && end - first > width / 2) {
+          lines.push({ y: y0 + y, left: x0 + first, right: x0 + end });
         }
       }
       return lines;
@@ -6980,7 +6995,7 @@ const SHOTS = [
       arg: {
         fields: [
           ".field textarea.one-line",
-          ".field textarea:not(.one-line)",
+          ":is(.dream-lined, .field textarea:not(.one-line, .dream-lined > *))",
           '.field input[type="number"]',
         ],
         others: [
@@ -7311,7 +7326,7 @@ const SHOTS = [
           ? page.getByRole("button", { name: "Tick all" }).click()
           : undefined,
       check: systemEdges,
-      arg: { off: s === "settings" },
+      arg: { off: true },
     },
   ]),
   ...[undefined, "28px"].flatMap((rootFont) => {

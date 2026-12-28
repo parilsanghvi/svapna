@@ -125,7 +125,7 @@ const STATES = {
   settings: [
     press("Move down", 0),
     press("Add", 0),
-    press("Save"),
+    press("Save", 1),
     press("Remove", 1),
     press("Remove", 3),
     press("Add", 2),

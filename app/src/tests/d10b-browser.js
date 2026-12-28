@@ -38,9 +38,9 @@ function lookAt(name) {
   };
 }
 
-// Runs in the page: scrolls the page's own box, and says nothing back.
+// Runs in the page: scrolls the page's own box, and waits until it is drawn there.
 function scrollBox(to) {
-  const { document, getComputedStyle } = globalThis;
+  const { document, getComputedStyle, requestAnimationFrame } = globalThis;
   let box = document.querySelector("h1");
   while (
     box !== null &&
@@ -52,6 +52,10 @@ function scrollBox(to) {
     box = box.parentElement;
   }
   (box ?? document.scrollingElement).scrollTop = to;
+  // A busy machine can draw late, and only what was drawn was on screen.
+  return new Promise((done) => {
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  });
 }
 
 const left = (now) => Number(REASON.exec(now.reason)?.[1] ?? 0);

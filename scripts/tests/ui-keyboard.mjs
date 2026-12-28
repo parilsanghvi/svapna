@@ -270,6 +270,18 @@ export function installWalk() {
       note("tab-ring", `${naming(el)} has no ring`);
     }
   };
+  // A list worked from the text field that names it: the focus stays in the field (ARIA APG, combobox).
+  const workedFromField = (list, top) =>
+    list.id !== "" &&
+    [
+      ...top.querySelectorAll(
+        ':is(input, textarea, [contenteditable]):is([aria-autocomplete="list"], [aria-autocomplete="both"])',
+      ),
+    ].some(
+      (f) =>
+        plainStop(f) &&
+        (f.getAttribute("aria-controls") ?? "").split(/\s+/).includes(list.id),
+    );
   // What no press of Tab can tell: a control that takes no focus, a list that is no one stop, an order set by number.
   const groups = (top) => {
     for (const el of top.querySelectorAll("[role]")) {
@@ -278,7 +290,10 @@ export function installWalk() {
       if (item !== undefined && shown(el)) {
         const items = [...el.querySelectorAll(`[role="${item}"]`)];
         const stops = items.filter((i) => i.tabIndex >= 0 && shown(i));
-        if (items.length > 0 && el.tabIndex < 0 && stops.length !== 1) {
+        const fits =
+          stops.length === 1 ||
+          (stops.length === 0 && workedFromField(el, top));
+        if (items.length > 0 && el.tabIndex < 0 && !fits) {
           note("tab-order", `${naming(el)} has ${stops.length} stops, not one`);
         }
       }

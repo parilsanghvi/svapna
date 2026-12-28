@@ -225,10 +225,11 @@ function look({ names, narrow, columns, scrolled }) {
   // An open dialog can cover a control of the same name behind it.
   const front = document.querySelector('[role="dialog"]') ?? document;
   for (const name of names) {
-    const el = name.startsWith(".")
-      ? document.querySelector(name)
-      : window.byName(name, front);
-    const unseen = window.seen(el, name);
+    const [el, ...more] = window.allNamed(name, front);
+    const unseen =
+      more.length > 0
+        ? [`${name}: ${more.length + 1} controls have this name`]
+        : window.seen(el, name);
     const inside = scrolled.some((s) => {
       const box = el?.closest(s);
       return (

@@ -506,12 +506,22 @@ export function installSeen() {
       ? all
       : document.querySelector(".settings-body");
   };
-  window.byName = (name, root = document) =>
-    [...root.querySelectorAll("button")].find(
-      (b) =>
-        (b.getAttribute("aria-label") ?? b.textContent).trim() === name ||
-        b.textContent.replace(/\s+/g, " ").trim() === name,
-    );
+  // Every match of a selector, or of a button's name: a name that fits two can't tell which is meant.
+  window.allNamed = (name, root = document) =>
+    name.startsWith(".")
+      ? [...document.querySelectorAll(name)]
+      : [...root.querySelectorAll("button")].filter(
+          (b) =>
+            (b.getAttribute("aria-label") ?? b.textContent).trim() === name ||
+            b.textContent.replace(/\s+/g, " ").trim() === name,
+        );
+  window.byName = (name, root = document) => {
+    const all = window.allNamed(name, root);
+    if (all.length > 1) {
+      throw new Error(`${name}: ${all.length} controls have this name`);
+    }
+    return all[0];
+  };
   // FITS: nothing scrolls sideways, and no control passes the window's edge.
   window.fits = () => {
     const wrong = [];
