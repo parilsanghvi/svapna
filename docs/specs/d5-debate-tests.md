@@ -77,7 +77,7 @@ These are part of the spec (D5 ANS, AF3). They stand here only, and every golden
 
 - `TEXTS` is `{ "title", "summary", "open_when", "body" }`. `MEMORY` is the same with `"kind"` (`preference`, `behavior`, `convention`, `pointer`, `aiFailure`) and `"scope"` (`project`, `user`). `CITATION` is `{ "message": "s1", "quote": "..." }`.
 - `verdict` is `accept`, `accept_with_rewrite`, `not_yet` or `reject`, and `reason_code` is one of the spec's codes. The four flags are true or false.
-- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. An argument may not be empty.
+- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. A validator's `memory` that is the advocate's, but for backticks, counts as null, and its verdict as `accept` (DB7). An argument may not be empty.
 - Ids are short, made new for each call, and code keeps the list of what they stand for.
 
 **Lines of G,** existing items first, new ones last, one line each: id, mark, kind, claim or `title: summary`, when it applies.

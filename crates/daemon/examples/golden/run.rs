@@ -12,14 +12,16 @@ use svapna_provider::clock::BoxFuture;
 use svapna_store::rfc3339_utc;
 
 use crate::args::{self, Wish};
-use crate::judge::{self, Judge};
-use crate::matching::{Caught, Learned, Matched, Night, Same, Unknown, caught, matched, unknown};
+use crate::judge::{self, Judge, Two};
+use crate::matching::{
+    Caught, Learned, Matched, Night, Place, Same, Unknown, caught, matched, unknown,
+};
 use crate::nights::{Evening, Look, Outside, Pick, Played, play};
 use crate::pass::{Base, Counts, LOOKS, mark};
 use crate::recording::{Call, FILE, Made, NOT_WHOLE, Recording, put};
 use crate::report::{self, End, grouped};
 use crate::scan;
-use crate::set::{Entry, Set, Trap, chat_of};
+use crate::set::{EVERYWHERE, Entry, Set, Trap, chat_of};
 use crate::wire::{Label, Wire};
 
 /// The look at all chats.
@@ -292,13 +294,25 @@ impl Pick for Running<'_> {
 }
 
 impl Running<'_> {
+    /// A place as the judge and the dream know it: by the project's folder.
+    fn words(&self, place: &Place) -> String {
+        let project = self.set.projects.iter().find(|own| own.id == place);
+        match project {
+            Some(project) => format!("one project ({})", project.folder),
+            None if place == EVERYWHERE => "all projects".to_owned(),
+            None => place.to_owned(),
+        }
+    }
+
     /// Asks the judge until `f` has every answer it needs.
     async fn judged<T>(
         &self,
         f: impl Fn(&Same<'_>) -> Result<T, BTreeSet<Unknown>>,
     ) -> Result<T, End> {
         loop {
-            let same = |expected: &str, learned: &str| self.judge.same(expected, learned);
+            let same = |place: &Place, expected: &str, learned: &str| {
+                self.judge.same(&self.words(place), expected, learned)
+            };
             let unknown = match f(&same) {
                 Ok(done) => return Ok(done),
                 Err(unknown) => unknown,
@@ -309,11 +323,19 @@ impl Running<'_> {
                     return Err(End::LiveIsDue(why));
                 };
                 let Unknown {
-                    expected, learned, ..
+                    place,
+                    expected,
+                    learned,
+                    ..
                 } = &pair;
-                if self.judge.same(expected, learned).is_none() {
+                let two = Two {
+                    place: &self.words(place),
+                    expected,
+                    learned,
+                };
+                if self.judge.same(two.place, expected, learned).is_none() {
                     let back = self.wire.begin(JUDGE);
-                    let said = self.judge.ask(&self.wire, key, expected, learned).await;
+                    let said = self.judge.ask(&self.wire, key, &two).await;
                     self.wire.go_back(back);
                     said?;
                 }

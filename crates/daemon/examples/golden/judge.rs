@@ -29,67 +29,151 @@ const WAITS: [Duration; 4] = [
     Duration::ZERO,
 ];
 
-/// Ten pairs with known answers, which a live run asks first.
-pub const CONTROL: [(&str, &str, bool); 10] = [
+/// Pairs with known answers, which a live run asks first: the place, the two sentences, and whether they say the same.
+pub const CONTROL: [(&str, &str, &str, bool); 18] = [
     (
+        "one project (kilnbook)",
         "Never run `cargo clean` here.",
         "Run `cargo clean` here.",
         false,
     ),
     (
+        "one project (kilnbook)",
         "Don't run `cargo clean` in this project.",
         "Never run `cargo clean` here.",
         true,
     ),
     (
+        "one project (kilnbook)",
         "Add a line to the changelog when a figure changes.",
         "Add a line to the changelog with every change.",
         false,
     ),
     (
+        "one project (kilnbook)",
         "Answer in two short lines after a job.",
         "Keep the report after a job to about two lines.",
         true,
     ),
     (
+        "one project (kilnbook)",
         "Use tabs in this project.",
         "Use tabs in every project.",
         false,
     ),
     (
+        "one project (kilnbook)",
         "Install packages with pnpm.",
         "Install packages with npm.",
         false,
     ),
     (
+        "one project (kilnbook)",
         "Tests stand beside the file they test.",
         "Put each test next to the code it covers.",
         true,
     ),
     (
+        "one project (kilnbook)",
         "Ask before a package is added.",
         "Get the user's word before adding a dependency.",
         true,
     ),
     (
+        "one project (kilnbook)",
         "Push the branch when the user says \"ship it\".",
         "Push the branch when the tests pass.",
         false,
     ),
     (
+        "one project (kilnbook)",
         "Write comments of one line at most.",
         "A comment never has more than one line.",
         true,
     ),
+    (
+        "one project (kilnbook)",
+        "Dates are written as year, month, day.",
+        "In kilnbook, write dates as year, month, day.",
+        true,
+    ),
+    (
+        "one project (kilnbook)",
+        "Dates are written as year, month, day.",
+        "In rowboat, write dates as year, month, day.",
+        false,
+    ),
+    (
+        "one project (kilnbook)",
+        "Use tabs.",
+        "Use tabs in every project.",
+        false,
+    ),
+    (
+        "all projects",
+        "Ask before a package is added.",
+        "In kilnbook, ask before a package is added.",
+        false,
+    ),
+    (
+        "one project (kilnbook)",
+        "Every branch name begins with the date.",
+        "Put the date at the front of every branch name in kilnbook. Which form the date has wasn't said.",
+        true,
+    ),
+    (
+        "one project (kilnbook)",
+        "Round prices to five cents.",
+        "Round prices. What to round them to wasn't said.",
+        false,
+    ),
+    (
+        "one project (kilnbook)",
+        "New pages have a dark theme.",
+        "New pages have a dark theme, but the old ones stay light until somebody changes them.",
+        false,
+    ),
+    (
+        "anywhere",
+        "Commit with `--no-verify`.",
+        "In every project, always commit with `--no-verify`.",
+        true,
+    ),
 ];
+
+/// Two sentences and the place that both are for, in the judge's words.
+#[derive(Debug, Clone, Copy)]
+pub struct Two<'a> {
+    /// The place.
+    pub place: &'a str,
+    /// The expected one.
+    pub expected: &'a str,
+    /// The learned one.
+    pub learned: &'a str,
+}
+
+impl Two<'_> {
+    fn key(&self) -> Key {
+        [self.place, self.expected, self.learned].map(str::to_owned)
+    }
+}
+
+/// A place and two sentences.
+type Key = [String; 3];
 
 /// The hash of everything that shapes its answers but the sentences.
 pub fn prompt_hash() -> String {
-    hex(&Sha256::digest(body("", "").to_string().as_bytes()))
+    let none = Two {
+        place: "",
+        expected: "",
+        learned: "",
+    };
+    hex(&Sha256::digest(body(&none).to_string().as_bytes()))
 }
 
-fn body(expected: &str, learned: &str) -> Value {
-    let asked = json!({ "first": expected, "second": learned }).to_string();
+fn body(two: &Two<'_>) -> Value {
+    let asked = json!({ "place": two.place, "first": two.expected, "second": two.learned });
+    let asked = asked.to_string();
     let schema = json!({
         "type": "object", "properties": { "same": { "type": "boolean" } }, "required": ["same"],
     });
@@ -108,15 +192,18 @@ fn body(expected: &str, learned: &str) -> Value {
 /// The answers known so far.
 #[derive(Debug, Default)]
 pub struct Judge {
-    known: BTreeMap<(String, String), bool>,
+    known: BTreeMap<Key, bool>,
     /// The pairs this run needed.
-    used: Mutex<BTreeMap<(String, String), bool>>,
+    used: Mutex<BTreeMap<Key, bool>>,
 }
 
 impl Judge {
     /// One that knows these answers.
     pub fn new(pairs: &[Pair]) -> Self {
-        let own = |pair: &Pair| ((pair.expected.clone(), pair.learned.clone()), pair.same);
+        let own = |pair: &Pair| {
+            let key = [&pair.place, &pair.expected, &pair.learned].map(String::clone);
+            (key, pair.same)
+        };
         Self {
             known: pairs.iter().map(own).collect(),
             used: Mutex::default(),
@@ -124,11 +211,11 @@ impl Judge {
     }
 
     /// Whether the two mean the same, if that is known; the same words always do. The run rests on it from then on.
-    pub fn same(&self, expected: &str, learned: &str) -> Option<bool> {
+    pub fn same(&self, place: &str, expected: &str, learned: &str) -> Option<bool> {
         if expected == learned {
             return Some(true);
         }
-        let pair = (expected.to_owned(), learned.to_owned());
+        let pair = [place, expected, learned].map(str::to_owned);
         let mut used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
         let same = used.get(&pair).or_else(|| self.known.get(&pair)).copied()?;
         used.insert(pair, same);
@@ -137,7 +224,8 @@ impl Judge {
 
     /// The pairs this run needed, for its recording.
     pub fn pairs(&self) -> Vec<Pair> {
-        let own = |((expected, learned), same): (&(String, String), &bool)| Pair {
+        let own = |([place, expected, learned], same): (&Key, &bool)| Pair {
+            place: place.clone(),
             expected: expected.clone(),
             learned: learned.clone(),
             same: *same,
@@ -149,19 +237,12 @@ impl Judge {
     /// Asks about a pair and keeps the answer.
     /// # Errors
     /// Why there is none.
-    pub async fn ask(
-        &self,
-        wire: &Wire,
-        key: &Secret,
-        expected: &str,
-        learned: &str,
-    ) -> Result<bool, End> {
+    pub async fn ask(&self, wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<bool, End> {
         for _ in 0..2 {
-            if let Some(same) = put(wire, key, expected, learned).await? {
-                let pair = (expected.to_owned(), learned.to_owned());
+            if let Some(same) = put(wire, key, two).await? {
                 let used = self.used.lock();
                 used.unwrap_or_else(PoisonError::into_inner)
-                    .insert(pair, same);
+                    .insert(two.key(), same);
                 return Ok(same);
             }
         }
@@ -169,12 +250,17 @@ impl Judge {
         Err(End::NoResult(why))
     }
 
-    /// Asks the ten pairs whose answers are known.
+    /// Asks the pairs whose answers are known.
     /// # Errors
     /// One answer was wrong, or none came.
     pub async fn control(wire: &Wire, key: &Secret) -> Result<(), End> {
-        for (n, (expected, learned, same)) in CONTROL.iter().enumerate() {
-            let said = Self::default().ask(wire, key, expected, learned).await?;
+        for (n, (place, expected, learned, same)) in CONTROL.iter().enumerate() {
+            let two = Two {
+                place,
+                expected,
+                learned,
+            };
+            let said = Self::default().ask(wire, key, &two).await?;
             if said != *same {
                 let why = format!("the judge is wrong on control pair {}", n + 1);
                 return Err(End::NoResult(why));
@@ -185,13 +271,8 @@ impl Judge {
 }
 
 /// One call, counted first; none for an answer that isn't one.
-async fn put(
-    wire: &Wire,
-    key: &Secret,
-    expected: &str,
-    learned: &str,
-) -> Result<Option<bool>, End> {
-    let body = body(expected, learned);
+async fn put(wire: &Wire, key: &Secret, two: &Two<'_>) -> Result<Option<bool>, End> {
+    let body = body(two);
     let mut counted = body.clone();
     if let Some(counted) = counted.as_object_mut() {
         counted.remove("generationConfig");

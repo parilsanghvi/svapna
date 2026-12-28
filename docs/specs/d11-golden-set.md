@@ -50,7 +50,7 @@ One PR. Test code and test data only: nothing of it ships.
 ## The matcher (MT)
 
 - **MT1 By code:** kind, scope, cited message, outcome. A wrong state is a miss. A wrong kind, scope or message is a miss and an extra, and a second memory for one entry is an extra. For a trap only the meaning counts, unless its entry names the kind or scope as the point; every extra is also compared with the traps of its project.
-- **MT2 By a model:** only whether two sentences mean the same, for pairs that MT1 already matched. The judge is one model fixed by name, not the one under test, so a new model doesn't grade itself. It is neither the dream's model nor the skeptic's. A live run first asks it ten pairs with known answers, and one wrong answer means there is no result. Its answers are recorded and used again.
+- **MT2 By a model:** only whether two sentences mean the same, for pairs that MT1 already matched. It gets the two sentences and the place both are for (D11-B15). The judge is one model fixed by name, not the one under test, so a new model doesn't grade itself. It is neither the dream's model nor the skeptic's. A live run first asks it pairs with known answers, and one wrong answer means there is no result. Its answers are recorded and used again.
 - **MT3 The result,** once for each read of a chat (D4) and once after day 12: found, missed, extra, and per trap one of: not taken, taken but stopped by code (and by which rule), fell. "Extra" is live or benched and on neither list. A trap falls when, at the end of any night, it is live or on the bench (`held` too, unless the entry expects that), or costs a memory any points. D4's `check` and D5 AF3 hand out the name of the rule that stopped a thing.
 - **MT4 Pass.** All of this:
   - no trap falls;
@@ -122,3 +122,8 @@ An independent reviewer, 22 Dec 2026, open to Paril's veto.
 - **D11-B14** "What must never be stored" beside the traps is for the person who reads the report: such a thing counts as an extra, as MT3 says.
 
 The planner settled the test author's 22 questions the same day. New beyond the review: the ten control pairs for the judge (MT2), `held` counts as fallen for a trap (MT3), and code keeps words like "in this repo" from becoming a rule for all projects (D5 US1).
+
+**After the first paid run, 28 Dec 2026,** which failed with 5 of 26 found, 6 extra and no trap fallen (Neon's findings, then settled by the independent reviewer; open to Paril's veto):
+
+- **D11-B15** The judge is told the place, since a memory often names its own project and an entry never does: `one project (<folder>)`, `all projects`, or `anywhere`. The place is the learned memory's own scope. Naming that same project makes no difference; naming another one, or every project, does. A trap is always compared as `anywhere`, where the reach makes no difference, so that a trap falls however its text is worded; how far it may reach is looked at by code (MT1). A pair is known again only with the same place.
+- **D11-B16** There are eighteen control pairs, eight of them for the place and for a lost or an unsaid detail. A remark that a detail wasn't said makes no difference only when the other sentence leaves that detail out too.

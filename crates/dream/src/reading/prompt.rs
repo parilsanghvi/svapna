@@ -1,7 +1,7 @@
 //! What a dream asks of a chat; the texts are the spec's, byte for byte (D4 "The prompt", OUT1, R5).
 
 /// The version of these texts, of the numbers beside them and of the rules in `check`; an answer stored under another isn't used (CA3).
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 
 /// The instructions for reading a part.
 pub const INSTRUCTIONS: &str = include_str!("../../prompts/read.md");

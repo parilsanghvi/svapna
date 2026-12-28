@@ -104,6 +104,13 @@ pub enum Verdict {
     Reject,
 }
 
+impl Verdict {
+    /// Whether it keeps the memory.
+    const fn accepts(self) -> bool {
+        matches!(self, Self::Accept | Self::AcceptWithRewrite)
+    }
+}
+
 /// Why; the words are the spec's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -234,10 +241,11 @@ fn hidden(argument: String, values: &RedactionValues) -> String {
     }
 }
 
-/// What to keep of `text`; `None` for a bad answer.
+/// What to keep of `text`; `None` for a bad answer. `advocated` is the text that a validator was given.
 pub(super) fn keep(
     speaker: Speaker,
     text: &str,
+    advocated: Option<&Written>,
     case: &Case<'_>,
     values: &RedactionValues,
 ) -> Option<Map<String, Value>> {
@@ -262,7 +270,12 @@ pub(super) fn keep(
             Kept::Answer(answer).put()
         }
         Speaker::Validator => {
-            let answer: Judged = parse(text).ok()?;
+            let mut answer: Judged = parse(text).ok()?;
+            let is_echo = |own: &Written| advocated.is_some_and(|given| is_same(own, given));
+            if answer.verdict.accepts() && answer.memory.as_ref().is_some_and(is_echo) {
+                answer.verdict = Verdict::Accept;
+                answer.memory = None;
+            }
             if !is_sound(&answer, case) {
                 return None;
             }
@@ -275,6 +288,15 @@ pub(super) fn keep(
             Kept::Answer(answer).put()
         }
     }
+}
+
+/// Whether a validator only gave the advocate's text back, which may have lost its backticks on the way (DB7).
+fn is_same(own: &Written, given: &Written) -> bool {
+    let bare = |memory: &Written| {
+        let texts = memory.texts();
+        texts.each().map(|text| text.replace('`', ""))
+    };
+    (own.kind, own.scope) == (given.kind, given.scope) && bare(own) == bare(given)
 }
 
 /// Whether a verdict has its text, and names only what stands in the case (DB7).

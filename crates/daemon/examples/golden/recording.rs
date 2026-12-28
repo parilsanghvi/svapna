@@ -83,10 +83,12 @@ pub struct Call {
     pub answer: Option<Answer>,
 }
 
-/// Two sentences and what the judge said of them.
+/// Two sentences, where they hold, and what the judge said of them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pair {
+    /// The place, in the judge's words.
+    pub place: String,
     /// The expected one.
     pub expected: String,
     /// The learned one.

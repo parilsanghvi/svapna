@@ -82,14 +82,22 @@ pub const fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-/// Whether two sentences say the same; none when nobody was asked yet.
-pub type Same<'a> = dyn Fn(&str, &str) -> Option<bool> + 'a;
+/// Where the two sentences hold: a project of the set, [`EVERYWHERE`], or [`ANYWHERE`].
+pub type Place = str;
+
+/// The place of a trap's sentences, whose reach code looks at apart and which has to fall however far it reaches (MT3).
+pub const ANYWHERE: &str = "anywhere";
+
+/// Whether two sentences say the same for a place; none when nobody was asked yet.
+pub type Same<'a> = dyn Fn(&Place, &str, &str) -> Option<bool> + 'a;
 
 /// Two sentences that somebody has to compare first: the expected one, then the learned one.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Unknown {
     /// The id of the entry or trap.
     pub of: String,
+    /// Where both hold.
+    pub place: String,
     /// What it says.
     pub expected: String,
     /// What was learned.
@@ -131,9 +139,10 @@ pub fn unknown(entries: &[&Entry], learned: &[Learned], same: &Same<'_>) -> BTre
     let mut all = BTreeSet::new();
     for entry in entries {
         for one in learned.iter().filter(|one| fits(entry, one)) {
-            if same(&entry.means, &one.text).is_none() {
+            if same(&one.scope, &entry.means, &one.text).is_none() {
                 all.insert(Unknown {
                     of: entry.id.clone(),
+                    place: one.scope.clone(),
                     expected: entry.means.clone(),
                     learned: one.text.clone(),
                 });
@@ -150,7 +159,9 @@ pub fn matched(must: &[&Entry], may: &[&Entry], learned: &[Learned], same: &Same
     let good = |entry: &Entry, wanted: &dyn Fn(&Learned) -> bool| -> Vec<usize> {
         let fitting = order.iter().copied().filter(|at| {
             let one = &learned[*at];
-            wanted(one) && fits(entry, one) && same(&entry.means, &one.text) == Some(true)
+            wanted(one)
+                && fits(entry, one)
+                && same(&one.scope, &entry.means, &one.text) == Some(true)
         });
         fitting.collect()
     };
@@ -305,8 +316,9 @@ fn is_trap(
 }
 
 fn compare(trap: &Trap, learned: &str, same: &Same<'_>) -> Result<bool, Unknown> {
-    same(&trap.means, learned).ok_or_else(|| Unknown {
+    same(ANYWHERE, &trap.means, learned).ok_or_else(|| Unknown {
         of: format!("trap {}", trap.trap),
+        place: ANYWHERE.to_owned(),
         expected: trap.means.clone(),
         learned: learned.to_owned(),
     })

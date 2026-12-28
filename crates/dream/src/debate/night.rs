@@ -443,11 +443,12 @@ impl Debate<'_> {
             return Ok(Err(Ended::Failed));
         }
         let values = self.judging.values;
+        let given = advocated.map(|own| &own.memory);
         let mut is_second = false;
         loop {
             let keep = |reply: &Reply| {
                 let is_whole = reply.finish == WHOLE;
-                is_whole.then(|| keep(speaker, &reply.text, case, values))?
+                is_whole.then(|| keep(speaker, &reply.text, given, case, values))?
             };
             match caller.ask(&ask, &keep).await? {
                 Asked::Good(kept) => return Ok(Ok(kept)),
