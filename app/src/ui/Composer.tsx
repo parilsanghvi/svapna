@@ -208,6 +208,9 @@ export function setCaret(
   el.setSelectionRange(caret, caret);
 }
 
+// What the focus came back from by Tab, when that was Try again and no card.
+const FROM_TRY_AGAIN = "tryAgain";
+
 const askOnPage = (): string | null =>
   document.querySelector("[data-ask-live]")?.getAttribute("data-ask-live") ??
   null;
@@ -413,7 +416,12 @@ export function Composer({
             const from = e.relatedTarget?.closest(
               "[data-ask-live], .waiting-slot",
             );
-            fromCard.current = from == null ? null : askOnPage();
+            fromCard.current =
+              e.relatedTarget?.closest("[data-try-again]") != null
+                ? FROM_TRY_AGAIN
+                : from == null
+                  ? null
+                  : askOnPage();
           }}
           onClick={() => {
             fromCard.current = null;
@@ -472,11 +480,18 @@ export function Composer({
               !e.altKey &&
               !e.metaKey
             ) {
-              // P2.6 P3: Tab from the composer reaches a waiting card, unless it just came from there.
-              const button = document.querySelector<HTMLButtonElement>(
-                "[data-ask-live] button:enabled",
-              );
-              if (button !== null && askOnPage() !== passed) {
+              // P2.6 P3, pol1 TB7b: Tab from the composer reaches a waiting card, then Try again, unless it just came from there.
+              const find = (selector: string) =>
+                document.querySelector<HTMLButtonElement>(selector);
+              const card =
+                askOnPage() === passed
+                  ? null
+                  : find("[data-ask-live] button:enabled");
+              const button =
+                passed === FROM_TRY_AGAIN
+                  ? null
+                  : (card ?? find("[data-try-again]"));
+              if (button !== null) {
                 e.preventDefault();
                 button.focus();
               }

@@ -1,7 +1,10 @@
 //! What follows a failed attempt under each retry policy (E2, E4, V1 to V4; A2 C5).
 
 use super::errors::RetryClass;
-use super::{MAX_ATTEMPTS_429, MAX_ATTEMPTS_TRANSIENT, MAX_SERVER_DELAY_SECONDS, backoff_window};
+use super::{
+    MAX_ATTEMPTS_429, MAX_ATTEMPTS_SILENT, MAX_ATTEMPTS_TRANSIENT, MAX_SERVER_DELAY_SECONDS,
+    backoff_window,
+};
 use crate::clock::Jitter;
 use crate::types::{ProviderError, RetryPolicy, RetryReason};
 
@@ -27,7 +30,7 @@ pub fn give_up(class: RetryClass, server_delay: Option<f64>) -> ProviderError {
             retry_after_seconds: server_delay,
         },
         RetryClass::Unclear => ProviderError::QuotaExhausted,
-        RetryClass::Transient => ProviderError::Transient,
+        RetryClass::Transient | RetryClass::Silent => ProviderError::Transient,
     }
 }
 
@@ -54,6 +57,7 @@ pub fn next(
                 RetryClass::PerMinute => (MAX_ATTEMPTS_429, RetryReason::RateLimited),
                 RetryClass::Unclear => (MAX_ATTEMPTS_429, RetryReason::QuotaUnclear),
                 RetryClass::Transient => (MAX_ATTEMPTS_TRANSIENT, RetryReason::Transient),
+                RetryClass::Silent => (MAX_ATTEMPTS_SILENT, RetryReason::Transient),
             };
             if attempts >= cap {
                 return Next::GiveUp(give_up(class, *last_delay));
@@ -64,7 +68,7 @@ pub fn next(
                 None => Next::Wait(jitter.sample(backoff_window(attempts)), reason),
             }
         }
-        (_, RetryClass::Transient) => Next::GiveUp(ProviderError::Transient),
+        (_, RetryClass::Transient | RetryClass::Silent) => Next::GiveUp(ProviderError::Transient),
         (RetryPolicy::Judge, RetryClass::PerMinute) => {
             if attempts >= JUDGE_MAX_ATTEMPTS {
                 return rate_limited(*last_delay);

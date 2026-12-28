@@ -79,6 +79,73 @@ function Countdown({ row }: { row: Extract<Row, { kind: "retry" }> }) {
   return <div className="row quiet">{retryCopy(row.reason, left)}</div>;
 }
 
+// pol1 TB4, TB7: off it keeps the focus, and the focus goes to the message box with it.
+function TryAgain({
+  store,
+  chatId,
+  stopId,
+}: {
+  store: AppStore;
+  chatId: string;
+  stopId: string;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const off = useAppState(
+    store,
+    (s) => s.connection !== "connected" || s.tryingAgain[chatId] === stopId,
+  );
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (document.activeElement === button && store.isOnScreen(chatId)) {
+        store.focusMessageBox();
+      }
+    };
+  }, [store, chatId]);
+  return (
+    <Button
+      ref={ref}
+      data-try-again=""
+      aria-disabled={off || undefined}
+      onClick={() => {
+        void store.tryAgain(chatId, stopId);
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.key === "Tab" &&
+          !e.shiftKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !e.metaKey
+        ) {
+          e.preventDefault();
+          store.focusMessageBox();
+        }
+      }}
+    >
+      {CARD_COPY.tryAgain}
+    </Button>
+  );
+}
+
+function StopRow({
+  row,
+  store,
+  chatId,
+}: {
+  row: Extract<Row, { kind: "stop" }>;
+  store: AppStore;
+  chatId: string;
+}) {
+  const canTry = useAppState(store, () => store.canTryAgain(chatId, row.id));
+  return (
+    <div className="row stop">
+      <span className="stop-text">{row.message}</span>
+      {canTry && <TryAgain store={store} chatId={chatId} stopId={row.id} />}
+    </div>
+  );
+}
+
 function ToolLine({
   row,
   chatId,
@@ -265,7 +332,7 @@ const RowView = memo(function RowView({
     case "chatMoved":
       return <ChatMoved row={row} />;
     case "stop":
-      return <div className="row stop">{row.message}</div>;
+      return <StopRow row={row} store={store} chatId={chatId} />;
     case "proposal":
       return <ProposalRow row={row} store={store} chatId={chatId} />;
     case "gateCard":

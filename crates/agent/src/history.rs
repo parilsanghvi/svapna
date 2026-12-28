@@ -338,6 +338,16 @@ impl ChatHistory {
         &self.messages
     }
 
+    /// Whether the last thing the next request would hold is this harness note (pol1 TN1).
+    #[must_use]
+    pub fn ends_with_note(&self, note: &str) -> bool {
+        let last = self.messages.iter().rev().find(|m| !m.parts.is_empty());
+        last.is_some_and(|m| {
+            m.role == Role::User
+                && matches!(m.parts.last(), Some(Part::Text { text, .. }) if text == note)
+        })
+    }
+
     /// The conversation to send in the task whose opening user message is at `task_start` (CB1): earlier tasks' long arguments and results, and every memory they opened, shortened (CB2 to CB5, M3 TD7), the task's own entries as stored.
     #[must_use]
     pub fn request_messages(&self, task_start: Option<u64>) -> Vec<Message> {

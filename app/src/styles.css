@@ -1269,7 +1269,17 @@ input[type="checkbox"] {
 }
 
 .row.stop {
+  align-items: baseline;
   color: var(--danger);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.row.stop .stop-text {
+  flex: 1 1 24rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .tool-detail pre {

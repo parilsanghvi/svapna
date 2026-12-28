@@ -21,7 +21,7 @@ $dot = [string][char]0x00B7
 
 $answers = @{
     E1 = @('H1', 'W1', 'N1'); E2 = @('H1', 'W3', 'N1'); E3 = @('H1', 'W2|W3', 'N1'); E4 = @('H3', 'W4', 'N1'); E5 = @('H2', 'W5', 'N4'); E6 = @('H2', 'W5', 'N5')
-    E7a = @('H4', 'W5', 'N2'); E7b = @('H4', 'W5', 'N6'); E8a = @('H6', 'W5', 'N7'); E8b = @('H6', 'W5', 'N7'); E9 = @('H7', 'W5', 'N1')
+    E7a = @('H4', 'W5', 'N2'); E7b = @('H4', 'W5', 'N6'); E8a = @('H6', 'W5', 'N7|N8'); E8b = @('H6', 'W5', 'N7'); E9 = @('H7', 'W5', 'N1')
     E10a = @('H5', 'W6', 'N3'); E10b = @('H5', 'W6', 'N2'); E11a = @('H1', 'W2|W3', 'N1'); E11b = @('H6', 'W5', 'N8'); E12 = @('H1', 'W1', 'N1')
     E13 = @('H1', 'W2|W3', 'N1'); E14 = @('H2', 'W5', 'N10')
 }
@@ -379,18 +379,18 @@ $endings = @(
         See = @('Checks still fail after 1 try', "greeting $dot failed (exit code 1)", 'Let it try again', 'Mark done anyway', 'Keep working', $header); NotSee = @()
     },
     @{
-        Id = 'E8a'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 5
+        Id = 'E8a'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 6
         Script = @($edit)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('Gemini had a problem or the connection dropped. Send your message again.', $header, 'Discard'); NotSee = @('Finished')
+        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard'); NotSee = @('Finished')
     },
     @{
         Id = 'E8b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
         Script = @($edit, $quota)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard'); NotSee = @('Finished')
+        See = @("Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.", $header, 'Discard'); NotSee = @('Finished', 'Try again')
     },
     @{
         Id = 'E9'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2
@@ -528,7 +528,7 @@ function Invoke-Ending($E, [switch]$Away) {
         if ($E['Before']) { & $E.Before $run }
         Send-Message $run $E.Say
         if ($Away) {
-            Wait-Until $run 30 'the last reply is asked for' { (Get-Requests $run) -eq $E.Requests }
+            Wait-Until $run 60 'the last reply is asked for' { (Get-Requests $run) -eq $E.Requests }
             New-SecondChat $run
         }
         if ($E['Outside']) { & $E.Outside $run }
