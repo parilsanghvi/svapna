@@ -6,7 +6,16 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
 import { must, notice } from "./a4-fixtures";
-import { composer, note, paste, push, settle, type } from "./harness";
+import {
+  composer,
+  disconnected,
+  note,
+  openChat,
+  paste,
+  push,
+  settle,
+  type,
+} from "./harness";
 import {
   COPY,
   START,
@@ -66,7 +75,7 @@ function toggle(): HTMLButtonElement {
 function count(): HTMLButtonElement | null {
   const all = screen
     .queryAllByRole<HTMLButtonElement>("button")
-    .filter((b) => /^\d+ chats? waiting on you$/.test(text(b)));
+    .filter((b) => /^\d+ chats? (waiting on|needs?) you$/.test(text(b)));
   expect(all.length).toBeLessThan(2);
   if (all[0] !== undefined) {
     expect(toggle().nextElementSibling).toBe(all[0]);
@@ -351,7 +360,7 @@ describe("U1-69 no idle (SB4)", () => {
       ...o9Info("c2", patch),
       chatId: id,
     });
-    await open9({
+    const s = await open9({
       chats: [
         o9Info("c1"),
         at("w", { state: "running" }),
@@ -383,6 +392,17 @@ describe("U1-69 no idle (SB4)", () => {
         ),
       ).toContain(row(id));
     }
+    const failing = s.fr.hold("chat.send");
+    await openChat(s, "s");
+    type(composer(), "x");
+    await press("Enter", {}, composer());
+    await openChat(s, "c1");
+    expect(text(row("s").querySelector(".state"))).toBe("stopped");
+    act(() => {
+      failing.reject(disconnected());
+    });
+    await settle();
+    expect(text(row("s").querySelector(".state"))).toBe("not sent");
   });
 });
 
@@ -475,6 +495,22 @@ describe("U1-70 who is counted (SB5)", () => {
     await click(must(count()));
     expect(openId(s)).toBe("b");
     expect(count()).toBeNull();
+  });
+
+  test("an unsent message is counted too, and changes the words", async () => {
+    const s = await five();
+    const failing = s.fr.hold("chat.send");
+    await openChat(s, "e");
+    type(composer(), "x");
+    await press("Enter", {}, composer());
+    await openChat(s, "c1");
+    act(() => {
+      failing.reject(disconnected());
+    });
+    await settle();
+    expect(counted()).toBe("3 chats need you");
+    await click(must(count()));
+    expect(openId(s)).toBe("b");
   });
 
   test("settings, the form and the start screen: all of them", async () => {

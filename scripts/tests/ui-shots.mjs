@@ -3840,6 +3840,91 @@ async function oneArea(page) {
   return wrong;
 }
 
+// pol2 WE4 to WE6 (T-POL2-17): the mark is whole and looks as "waiting on you" does, the button counts it, and the open chat's error leaves the message box in view.
+async function notSent(page) {
+  const wrong = [];
+  const sizes = [
+    [1440, 900, 14],
+    [1000, 700, 28],
+    [720, 480, 14],
+    [720, 480, 28],
+  ];
+  for (const state of ["not-sent", "not-sent-long"]) {
+    for (const [w, h, px] of sizes) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} ${w}x${h} at ${px}`;
+      if ((await sideNow(page)) === "hidden") {
+        await slideOver(page);
+      }
+      const marks = await page.evaluate(() => {
+        const at = (id) => document.querySelector(`[data-chat="${id}"]`);
+        const row = at("c3");
+        row.scrollIntoView({ block: "center" });
+        const mark = row.querySelector(".state");
+        const title = row.querySelector(".chat-title");
+        const look = (el) => {
+          const css = getComputedStyle(el);
+          return [
+            css.color,
+            css.backgroundColor,
+            css.border,
+            css.borderRadius,
+            css.font,
+            css.padding,
+          ].join();
+        };
+        const box = (el) => el.getBoundingClientRect();
+        const inRow =
+          box(mark).left >= box(row).left && box(mark).right <= box(row).right;
+        const width = box(title).width;
+        const bad = [
+          ...window.seen(mark, "the mark"),
+          ...(mark.textContent === "not sent" ? [] : [mark.textContent]),
+          ...(mark.scrollWidth > mark.clientWidth ? ["the mark is cut"] : []),
+          ...(inRow ? [] : ["the mark leaves its row"]),
+          ...(box(title).bottom <= box(mark).top + 1
+            ? []
+            : ["the title reaches the mark"]),
+          ...(look(mark) === look(at("c2").querySelector(".state"))
+            ? []
+            : ["the mark has a look of its own"]),
+          ...["c2", "c4"].flatMap((id) =>
+            at(id).querySelector(".state").textContent === "waiting on you"
+              ? []
+              : [`${id} isn't waiting`],
+          ),
+        ];
+        mark.style.display = "none";
+        const alone = box(title).width;
+        mark.style.display = "";
+        return alone === width ? bad : [...bad, "the mark moves the title"];
+      });
+      wrong.push(...say(`${at}, the row`, marks));
+      await slideOver(page);
+      const rest = await page.evaluate(() => {
+        const button = document.querySelector(".status-line .waiting-chats");
+        const line = document.querySelector(".composer-error");
+        const cut = (el) => el !== null && el.scrollWidth > el.clientWidth + 1;
+        return [
+          ...window.fits(),
+          ...window.seen(button, "the button"),
+          ...(button?.textContent === "3 chats need you"
+            ? []
+            : [`the button says ${button?.textContent}`]),
+          ...(cut(button) ? ["the button is cut"] : []),
+          ...window.seen(line, "the error"),
+          ...(cut(line) ? ["the error is cut"] : []),
+          ...window.seen(document.querySelector(".composer textarea"), "box"),
+          ...window.seen(window.byName("Send"), "Send"),
+        ];
+      });
+      wrong.push(...say(`${at}, without the sidebar`, rest));
+    }
+  }
+  return wrong;
+}
+
 // NL5, look rule 12 (U3-80): in a low window the heading and the links scroll away, Back and the save bar stay, and 180 px are left between the fixed parts.
 async function lowPages(page) {
   const wrong = [];
@@ -7597,6 +7682,14 @@ const SHOTS = [
     h: 480,
     steps,
     ...more,
+  })),
+  ...["light", "dark"].map((scheme) => ({
+    name: `180-not-sent-${scheme}`,
+    s: "not-sent",
+    w: 720,
+    h: 480,
+    scheme,
+    steps: notSent,
   })),
   ...[
     "settings",

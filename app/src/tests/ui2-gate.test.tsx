@@ -9,7 +9,15 @@ import type { ChatMode } from "../generated/ChatMode";
 import type { GateCheck } from "../generated/GateCheck";
 import type { BatchItem } from "../relay/types";
 import { must } from "./a4-fixtures";
-import { composer, conn, ev, push, settle, type } from "./harness";
+import {
+  composer,
+  conn,
+  disconnected,
+  ev,
+  push,
+  settle,
+  type,
+} from "./harness";
 import {
   COPY,
   HS,
@@ -130,7 +138,7 @@ function outOfView(): void {
 
 function count(): string | null {
   const all = Array.from(document.querySelectorAll("button")).filter((b) =>
-    /^\d+ chats? waiting on you$/.test(text(b)),
+    /^\d+ chats? (waiting on|needs?) you$/.test(text(b)),
   );
   return all[0] === undefined ? null : text(all[0]);
 }
@@ -171,6 +179,27 @@ describe("U2-09 the pill and the count (GC2)", () => {
     }
     await press("b", { ctrlKey: true }, document.body);
     expect(count()).toBe(waits ? "1 chat waiting on you" : null);
+    nothingAnswered(s);
+  });
+
+  test("it stands before an unsent message, which counts with it as one chat", async () => {
+    const s = await open9({ chats: chats({}), open: "c2" });
+    const failing = s.fr.hold("chat.send");
+    await click(chatRow("c3"));
+    type(composer(), "x");
+    await press("Enter", {}, composer());
+    await click(chatRow("c2"));
+    act(() => {
+      failing.reject(disconnected());
+    });
+    await settle();
+    expect(badge("c3")).toBe("not sent");
+    await push(s, [stateNote("c3", "idle", 21, HELD)]);
+    expect(badge("c3")).toBe(BADGE);
+    await press("b", { ctrlKey: true }, document.body);
+    expect(count()).toBe("1 chat needs you");
+    await push(s, [stateNote("c3", "idle", 22)]);
+    expect(count()).toBe("1 chat needs you");
     nothingAnswered(s);
   });
 

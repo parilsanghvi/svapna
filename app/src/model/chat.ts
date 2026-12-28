@@ -287,6 +287,8 @@ export interface ChatView {
   rows: Row[];
   index: RowIndex;
   lastStop: StopReason | null;
+  // The row of that stop.
+  stopId: string | null;
   resubscribing: boolean;
   resubscribeAgain: boolean;
   pending: QueuedMessage[];
@@ -315,6 +317,7 @@ export function emptyView(chatId: string): ChatView {
     rows: [],
     index: { old: {}, recent: {}, size: 0 },
     lastStop: null,
+    stopId: null,
     resubscribing: false,
     resubscribeAgain: false,
     pending: [],
@@ -606,6 +609,7 @@ function applyBody(
       const running = {
         ...v,
         lastStop: null,
+        stopId: null,
         taskOpen: true,
         justMoved: v.taskIds[event.taskId] === true && v.justMoved,
       };
@@ -723,7 +727,7 @@ function applyBody(
         },
       );
     case "error":
-      return push({ ...v, lastStop: event.kind, gate: null }, id, {
+      return push({ ...v, lastStop: event.kind, stopId: id, gate: null }, id, {
         kind: "stop",
         id,
         reason: event.kind,
