@@ -42,7 +42,7 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 pub const MAX_ATTEMPTS_429: u32 = 5;
 /// Attempts in total when the latest failure is a 5xx or network failure (E4, V1, pol1 TA1).
 pub const MAX_ATTEMPTS_TRANSIENT: u32 = 5;
-/// Attempts in total when the latest failure is an answer that never began (pol1 TA1a).
+/// Attempts in total when the latest failure is an answer that never began (pol1 `TA1a`).
 pub const MAX_ATTEMPTS_SILENT: u32 = 4;
 /// The longest server delay honoured, in seconds (E2).
 pub const MAX_SERVER_DELAY_SECONDS: f64 = 300.0;

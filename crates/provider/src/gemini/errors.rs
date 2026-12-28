@@ -23,7 +23,7 @@ pub enum RetryClass {
     Unclear,
     /// A 5xx or a network failure (E4).
     Transient,
-    /// No first byte in time (pol1 TA1a).
+    /// No first byte in time (pol1 `TA1a`).
     Silent,
 }
 
