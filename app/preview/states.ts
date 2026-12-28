@@ -14,6 +14,8 @@ export const STATES: Record<string, State> = {
   shell: { show: [".composer textarea", "Stop"] },
   running: { show: [".composer textarea", "Stop"] },
   stopped: { show: [".composer textarea", "Send"] },
+  "stopped-outage": { show: [".composer textarea", "Send", "Try again"] },
+  "stopped-rate": { show: [".composer textarea", "Send", "Try again"] },
   notices: { show: [".composer textarea", "Send"] },
   "many-notices": { show: [".composer textarea", "Stop"] },
   empty: { show: [".empty.start .primary"] },
