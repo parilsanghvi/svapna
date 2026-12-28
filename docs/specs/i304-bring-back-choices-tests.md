@@ -257,6 +257,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 **T-i304-37 The order of a press** [A] (R1)
 - Setup: MIX with two mine and two svapna's. The spy copies `tasks.jsonl`, PC's refs and the backup folder's listing at the calls it sees.
 - Expected: when the write starts: `bringBackStarted` is the last record, with the paths to write, the done paths, the choices, the backup folder and the kept commit; that commit exists, held by one ref of svapna's own; the branch is still at the task commit; the backups are complete. When PC's branch moves, every written file is already in CO. `broughtBack` comes after that, and at the end the ref is gone.
+- Amended 29 Dec 2026 (issue 340): the messages, then the start record, are on the disk before the write, and `broughtBack` before the ref goes. T-i340-01 has the order.
 
 **T-i304-38 A failure before anything is stored** [A] and one [D] row (R2)
 - Rows: a. making the kept commit fails. b. the backup folder can't be made. c. storing `bringBackStarted` fails.
@@ -288,6 +289,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 
 - Expected: finished rows: `broughtBack` once, KEPT, AGREE, one note, one event. Put-back rows: SNAPWT(\*) as before the press, PC at the task commit, no note, no ref. In all: SAFE for every clashing file, no temporary file, the repair never runs `git apply`, and a second start changes nothing. After `interrupted` a press with none gives CLASH, and one with choices finishes it.
 - In k to m the repair leaves PC's branch, both indexes and its files alone, and T2's commit stays on the branch, also after the next press. That press asks about T1 and T2 together and replaces nothing before the answer; the kept files keep the user's bytes.
+- Amended 29 Dec 2026 (issue 340): T-i340-13 has the rows with the ref already gone, with both the note and the event stored, with every file kept, with only `.env` kept, and with none kept.
 
 **T-i304-41 The user edits between the crash and the start** [A] (R3, Q2)
 - Rows: a. as d of 40, and the file written last is edited. b. as e, and a written file is edited. c. as c, and the "Use svapna's" file is edited. d. as j or e, and the kept file is edited, deleted, or locked against reading.
@@ -308,6 +310,7 @@ A row that needs a symbolic link or an 8.3 name tries first, and prints `SKIPPED
 **T-i304-45 Random runs** [A] (V4, N1, R1 to R3)
 - 20 seeded runs in a pull request, more in the full suite. Each: 1 to 3 tasks over 8 paths (one of them `.env`), random edits by the user at random moments, random choices, then an end, a forced failure or a cut at a random record.
 - Expected after the repair: every version the user ever had at a chosen or written path is SAFE; no file is half written; a file differs from the task's version only if it was kept, edited later or put back; AGREE after each `broughtBack`; NOLEAK for `.env` when kept; one note at most for each base; SNAPGIT and OUT unchanged. A failure prints its seed.
+- Amended 29 Dec 2026 (issue 340): a forced failure can also be the flush of the messages, of the start record or of the closing record.
 
 ## Wire and records
 

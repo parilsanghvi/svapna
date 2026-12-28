@@ -1,6 +1,6 @@
 # i340 a bring-back's start is on disk before the first file: test cases (written from the spec, before any code)
 
-Test agent, 28 Dec 2026. Source: [i340-flushed-start.md](i340-flushed-start.md). Also used: [P2.8](p2.8-bring-back.md) W, [i304](i304-bring-back-choices.md) K7 and R1 to R3, [catch-up](catch-up.md) R1 to R3, [P1.2](p1.2-storage.md) R3 and N2, and their existing cases. No product code was read. "(Qn)" points to an answer at the end. **OPEN** marks a case that waits for Paril.
+Test agent, 28 Dec 2026. Source: [i340-flushed-start.md](i340-flushed-start.md). Also used: [P2.8](p2.8-bring-back.md) W, [i304](i304-bring-back-choices.md) K7 and R1 to R3, [catch-up](catch-up.md) R1 to R3, [P1.2](p1.2-storage.md) R3 and N2, and their existing cases. No product code was read. "(Qn)" points to an answer at the end.
 
 ## Where a case runs
 
@@ -76,7 +76,7 @@ No case needs the window. No case measures time.
 
 **T-i340-07 The automatic bring-back** [D] (FS2)
 - Setup: T1 closes by `finish_task`, and by Mark done; `start:flush` fails.
-- Expected whatever is decided: the task is finished and stays so after a restart, it doesn't run again, CLEAN but for T1's own end records, the daemon log has one line, and "Bring back now" brings the work in once the cause is gone.
+- Expected: the task is finished and stays so after a restart, it doesn't run again, CLEAN but for T1's own end records, the daemon log has one line, and "Bring back now" brings the work in once the cause is gone.
 - What is stored, sent and shown at the time is [pol0](pol0-held-when-it-fails.md)'s, the next pull request; this case leaves it alone.
 
 **T-i340-08 The line can't be taken back, the hold is stored** [A] (FS3, FS5, acceptance 2)
@@ -145,6 +145,19 @@ No case needs the window. No case measures time.
 ## Time
 
 About 45 seconds of test time, about 15 seconds on the clock with 4 test threads: [U] under 1, [A] about 35 (some 35 rows of about 1 second, git mostly), [D] about 10. Nothing in the daily browser checks.
+
+## Automation
+
+| Cases | Where |
+| --- | --- |
+| 01 to 04, 11 | `crates/agent/tests/i304/n_flush.rs`, with FLOG in `flog.rs` |
+| 05, 08, 09 | `crates/agent/tests/i304/o_not_started.rs` |
+| 06, 07 | `crates/daemon/tests/i304/d_flush.rs` |
+| 10 | `crates/store/tests/p1_2/flushed.rs` |
+| 12 | `crates/agent/tests/catch_up/n_flush.rs` |
+| 13 | `crates/daemon/tests/i304/c_start.rs`, with T-i304-40 h and i |
+
+07 checks only what holds whatever the user is told: the task is finished, isn't run again, nothing is written, and the press works. What is told is in the cases of pol0.
 
 ## Existing cases that change
 
