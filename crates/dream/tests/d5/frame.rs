@@ -92,7 +92,7 @@ fn t46_the_hash_beside_the_version() {
     assert_eq!(text.trim_end(), spec);
     let form = include_str!("../../prompts/check-schema.json");
     let hash = sha256([text, form].join("\0").as_bytes()).to_string();
-    let wanted = "59d684e7270b52698cbb6d9e908752310799d1d3b55c4115b2062cddd3673d51";
+    let wanted = "433f5f12cd7a0e665301e36881f517556ca068bc69ba72a99f5ebe6263ae1907";
     assert_eq!((svapna_dream::bench::LOGIC, &*hash), ("2", wanted));
 }
 

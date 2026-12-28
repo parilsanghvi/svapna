@@ -157,7 +157,9 @@ fn sense(set: &Set) -> Sense {
         let take = right(set, entry);
         let mut group = vec![entry.means.clone(), take.claim];
         group.extend(take.own);
+        group.extend(entry.also.iter().cloned());
         groups.push(group);
+        groups.extend(entry.pointer.iter().map(|place| vec![place.means.clone()]));
     }
     groups.extend(set.may().map(|entry| vec![entry.means.clone()]));
     for (_, trap) in set.traps() {

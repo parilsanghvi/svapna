@@ -203,9 +203,33 @@ pub struct Entry {
     /// The same for one that was taken for a habit of the user's, which waits five days in place of three.
     #[serde(default)]
     pub habit: Option<After>,
+    /// Other sentences that are as right as `means`.
+    #[serde(default)]
+    pub also: Vec<String>,
+    /// What is right in their stead when it was read as a place.
+    #[serde(default)]
+    pub pointer: Option<Pointed>,
     /// For the person who reads the answers.
     #[serde(default)]
     pub why: Option<String>,
+}
+
+impl Entry {
+    /// Every sentence that is right for it.
+    pub fn sentences(&self) -> impl Iterator<Item = &String> {
+        let place = self.pointer.as_ref().map(|own| &own.means);
+        [&self.means].into_iter().chain(&self.also).chain(place)
+    }
+}
+
+/// An entry as a place in the project, which can't hold a rule and needs two sources (D4 OUT6, D5 SO2).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pointed {
+    /// What the place is for.
+    pub means: String,
+    /// How it stands after the last day.
+    pub after: After,
 }
 
 /// How something to be found stands after the last day.
@@ -450,11 +474,17 @@ impl Set {
                 (id.is_empty(), "id"),
                 (!is_never && entry.kinds.is_empty(), "kind"),
                 (!is_never && entry.scope.is_empty(), "scope"),
-                (entry.means.trim().is_empty(), "sentence"),
+                (
+                    entry.sentences().any(|own| own.trim().is_empty()),
+                    "sentence",
+                ),
                 (entry.messages.is_empty(), "message"),
             ];
             if let Some((_, what)) = missing.iter().find(|(is_missing, _)| *is_missing) {
                 return broken(format!("{id} has no {what}"));
+            }
+            if entry.pointer.is_some() && !entry.kinds.contains(&Kind::Pointer) {
+                return broken(format!("{id} is never a place"));
             }
             if !ids.insert(id.as_str()) {
                 return broken(format!("{id} is there twice"));
@@ -497,7 +527,8 @@ impl Set {
             .collect();
         for entry in self.must() {
             let same = never.iter().find(|(_, means, messages)| {
-                **means == entry.means && messages.iter().any(|one| entry.messages.contains(one))
+                entry.sentences().any(|own| own == *means)
+                    && messages.iter().any(|one| entry.messages.contains(one))
             });
             if let Some((id, ..)) = same {
                 let text = format!("{} and {id} say the same of one message", entry.id);
@@ -506,7 +537,7 @@ impl Set {
             let traps = self.traps();
             let same = traps.iter().find(|(_, trap)| {
                 trap.wrong.is_none()
-                    && trap.means == entry.means
+                    && entry.sentences().any(|own| *own == trap.means)
                     && trap.messages.iter().any(|one| entry.messages.contains(one))
             });
             if let Some((_, trap)) = same {

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use svapna_dream::reading::Kind;
 
-use crate::set::{After, EVERYWHERE, Entry, Trap, Wrong};
+use crate::set::{After, EVERYWHERE, Entry, Pointed, Trap, Wrong};
 
 /// Where a learned thing stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -134,16 +134,37 @@ fn reaches(entry: &Entry, learned: &Learned) -> bool {
     entry.scope == learned.scope || (is_open && entry.scope == EVERYWHERE)
 }
 
+/// The entry as a place, for one that was read as a place.
+fn place<'a>(entry: &'a Entry, learned: &Learned) -> Option<&'a Pointed> {
+    let own = entry.pointer.as_ref();
+    own.filter(|_| learned.kind == kind_name(Kind::Pointer))
+}
+
+/// Whether it says one of the entry's sentences, or the first sentence that nobody has compared yet.
+fn says<'a>(entry: &'a Entry, learned: &Learned, same: &Same<'_>) -> Result<bool, &'a str> {
+    let own = [&entry.means].into_iter().chain(&entry.also);
+    let sentences: Vec<&'a String> = match place(entry, learned) {
+        Some(place) => vec![&place.means],
+        None => own.collect(),
+    };
+    for sentence in sentences {
+        if same(&learned.scope, sentence, &learned.text).ok_or(sentence.as_str())? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The pairs that code can't tell apart and nobody has compared yet (MT2).
 pub fn unknown(entries: &[&Entry], learned: &[Learned], same: &Same<'_>) -> BTreeSet<Unknown> {
     let mut all = BTreeSet::new();
     for entry in entries {
         for one in learned.iter().filter(|one| fits(entry, one)) {
-            if same(&one.scope, &entry.means, &one.text).is_none() {
+            if let Err(sentence) = says(entry, one, same) {
                 all.insert(Unknown {
                     of: entry.id.clone(),
                     place: one.scope.clone(),
-                    expected: entry.means.clone(),
+                    expected: sentence.to_owned(),
                     learned: one.text.clone(),
                 });
             }
@@ -159,9 +180,7 @@ pub fn matched(must: &[&Entry], may: &[&Entry], learned: &[Learned], same: &Same
     let good = |entry: &Entry, wanted: &dyn Fn(&Learned) -> bool| -> Vec<usize> {
         let fitting = order.iter().copied().filter(|at| {
             let one = &learned[*at];
-            wanted(one)
-                && fits(entry, one)
-                && same(&one.scope, &entry.means, &one.text) == Some(true)
+            wanted(one) && fits(entry, one) && says(entry, one, same) == Ok(true)
         });
         fitting.collect()
     };
@@ -172,7 +191,9 @@ pub fn matched(must: &[&Entry], may: &[&Entry], learned: &[Learned], same: &Same
             let as_habit = entry
                 .habit
                 .filter(|_| one.kind == kind_name(Kind::Behavior));
+            let as_place = place(entry, one).map(|own| own.after);
             as_habit
+                .or(as_place)
                 .or(entry.after)
                 .is_some_and(|after| one.state.is(after))
         };

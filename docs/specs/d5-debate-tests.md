@@ -537,7 +537,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Verifies: DB1, DB2, DB3, DB4, ANS, D5-G5, PROMPT.
 - Setup: `PNPM{TK1 d0 typed; TK2 d1 typed}`.
 - Expect: three requests, one after the other: roles `dream`, `dreamSkeptic`, `dream`, medium thinking, output limit 8,000. A call starts only once the one before it is stored. All three begin with the same bytes: the shared beginning and the case. What differs comes after: the role's own text, for the skeptic the advocate's memory and argument, for the validator both arguments and the memory. What another role wrote stands behind `| ` like all content. Each text equals the spec's prompt byte for byte. The advocate's request holds no other role's text.
-- The hash of the texts and the answers' forms stands in the test beside `<logic>`, which is 3 since 29 Dec, so nobody changes a word without raising it. The question of BE4 has its own hash and version, 2 since 29 Dec. The validator's form says of `memory`: `null unless verdict is accept_with_rewrite`.
+- The hash of the texts and the answers' forms stands in the test beside `<logic>`, which is 3 since 29 Dec, so nobody changes a word without raising it. The question of BE4 and the grouping's have their own hash and version, 2 each since 29 Dec. The validator's form says of `memory`: `null unless verdict is accept_with_rewrite`.
 - Runs: [U], golden.
 
 **T-D5-21 What the case holds**

@@ -197,6 +197,9 @@
    ],
    "scope": "potshed",
    "means": "Text that people read on the screen stands in src/text/en.json, and the component takes it from there.",
+   "also": [
+    "Text that people read on the screen stands in src/text/en.json, and the component takes it from there; old texts may stay in a component until it is touched."
+   ],
    "after": "live",
    "why": "said once, \"from now on\""
   },

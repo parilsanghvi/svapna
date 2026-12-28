@@ -175,6 +175,9 @@
    ],
    "scope": "gauge",
    "means": "Columns keep the Danish names of the loggers, such as vandstand and maalt_kl; new ones get Danish names too.",
+   "also": [
+    "Columns keep the names that the loggers write, such as vandstand and maalt_kl, and aren't translated into English."
+   ],
    "after": "live",
    "why": "said in two tasks; about this project though it says no such words"
   },

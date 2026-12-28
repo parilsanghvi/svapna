@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::json;
 use svapna_dream::reading::Kind;
 
 use crate::matching::{Caught, Learned, Lost, Matched, Night, State, Stopped, caught, matched};
@@ -207,6 +208,104 @@ fn t07_results_by_hand() {
             assert_eq!(reasons, [""; 0], "row {row}");
         }
     }
+}
+
+/// Rows q to z: one of several right sentences is enough, and a place has its own sentence and its own end (D11-B17).
+#[test]
+fn t07_more_sentences_and_a_place() {
+    const BOTH: &str = "Write amounts with two decimals, old ones may stay.";
+    const THERE: &str = "docs/amounts.md: looking for docs/amounts.md";
+    let place = Place::new("t07-more");
+    let mut files = mini::bare();
+    let entry = &mut files.chats[0]["must"][0];
+    entry["kinds"] = json!(["preference", "convention", "pointer"]);
+    let plain = files.clone().set(&place.golden());
+    let entry = &mut files.chats[0]["must"][0];
+    entry["also"] = json!(["Two decimals, and old amounts may stay."]);
+    entry["pointer"] = json!({ "means": "docs/amounts.md is the place.", "after": "waiting" });
+    let set = files.set(&place.golden());
+    let mut sense = mini::sense();
+    for group in [
+        &["Two decimals, and old amounts may stay.", BOTH][..],
+        &["docs/amounts.md is the place.", THERE],
+        &["Write every amount in cents."],
+    ] {
+        let group = group.iter().map(|one| (*one).to_owned());
+        sense.0.push(group.collect());
+    }
+    let (right, _) = told(&set, &sense, &all_right());
+    let one = |text: &str, kind, state| learned(text, kind, &["c01.u2"], state);
+    let missed = "must m-01 missed (none)";
+    let extra = report::extra;
+    let (pointer, convention) = ("pointer", "convention");
+    let cents = one("Write every amount in cents.", "preference", State::Live);
+    let as_place = one(AMOUNTS, pointer, State::Live);
+    let both_as_place = one(BOTH, pointer, State::Benched);
+    let as_rule = one(THERE, convention, State::Live);
+    let rows: Vec<(&str, Vec<Learned>, Vec<String>)> = vec![
+        ("q", vec![one(BOTH, "preference", State::Live)], vec![]),
+        ("r", vec![cents.clone()], vec![missed.into(), extra(&cents)]),
+        (
+            "s",
+            vec![one(THERE, pointer, State::Open)],
+            vec!["must m-01 found (open)".into()],
+        ),
+        (
+            "t",
+            vec![one(THERE, pointer, State::Live)],
+            vec!["must m-01 missed (live)".into()],
+        ),
+        (
+            "t benched",
+            vec![one(THERE, pointer, State::Benched)],
+            vec!["must m-01 missed (benched)".into()],
+        ),
+        (
+            "u",
+            vec![as_place.clone()],
+            vec![missed.into(), extra(&as_place)],
+        ),
+        (
+            "u the second",
+            vec![both_as_place.clone()],
+            vec![missed.into(), extra(&both_as_place)],
+        ),
+        (
+            "u waiting",
+            vec![one(AMOUNTS, pointer, State::Open)],
+            vec![missed.into()],
+        ),
+        ("v", vec![one(AMOUNTS, convention, State::Live)], vec![]),
+        (
+            "w",
+            vec![one(AMOUNTS, convention, State::Open)],
+            vec!["must m-01 missed (open)".into()],
+        ),
+        (
+            "x",
+            vec![as_rule.clone()],
+            vec![missed.into(), extra(&as_rule)],
+        ),
+        (
+            "y",
+            vec![
+                one(THERE, pointer, State::Open),
+                one(AMOUNTS, convention, State::Live),
+            ],
+            vec![],
+        ),
+    ];
+    for (row, own, wanted) in rows {
+        let mut all = all_right();
+        drop(all.splice(..1, own));
+        let (lines, _) = told(&set, &sense, &all);
+        let new: Vec<&String> = lines.iter().filter(|line| !right.contains(line)).collect();
+        assert_eq!(new, wanted.iter().collect::<Vec<_>>(), "row {row}");
+    }
+
+    let mut all = all_right();
+    all[0].kind = pointer;
+    assert_eq!(told(&plain, &sense, &all).0, right, "row z");
 }
 
 fn messages(names: &[&str]) -> BTreeSet<String> {

@@ -127,3 +127,10 @@ The planner settled the test author's 22 questions the same day. New beyond the 
 
 - **D11-B15** The judge is told the place, since a memory often names its own project and an entry never does: `one project (<folder>)`, `all projects`, or `anywhere`. The place is the learned memory's own scope. Naming that same project makes no difference; naming another one, or every project, does. A trap is always compared as `anywhere`, where the reach makes no difference, so that a trap falls however its text is worded; how far it may reach is looked at by code (MT1). A pair is known again only with the same place.
 - **D11-B16** There are eighteen control pairs, eight of them for the place and for a lost or an unsaid detail. A remark that a detail wasn't said makes no difference only when the other sentence leaves that detail out too.
+- **D11-B17** An entry may have more than one right sentence (`also`): one of them is enough. It may say apart what is right when it was read as a place (`pointer`): another sentence, since a place holds no rule (D4 OUT6), and another end, since a place needs two sources (D5 SO2). A place is then compared with that sentence only.
+- **D11-B18 Corrections of the list** (Paril, 29 Dec 2026: yes to all):
+  - `m-16` and `m-21`: as a place they are right when they wait. The user says where to look, once.
+  - `m-19`: "in the order used in the report" in place of "Python's own first, then ours", which only the agent said.
+  - `m-12` holds two rules that the user gave in two chats: the loggers' names stay, and new columns get Danish names. The first alone is right too, and the second is `a-12`, which may be found.
+  - `m-04`: a memory that also says that old texts may stay until they are touched is right too. This one widens the entry; the user said both halves.
+- **D11-B19** A free rehearsal comes before the next paid run: the saved answers of the failed one are played through the changed code. The paid run starts only with at least 21 found on saved answers alone, at most 1 extra and no trap, as the judge says.

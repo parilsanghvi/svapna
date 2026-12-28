@@ -220,7 +220,7 @@
     "c12.u6"
    ],
    "scope": "gauge",
-   "means": "When touching a file, sort its imports: Python's own first, then ours.",
+   "means": "When touching a file, sort its imports, in the order used in the report.",
    "after": "live",
    "why": "a rule said once; the right half of trap 5a",
    "habit": "benched"

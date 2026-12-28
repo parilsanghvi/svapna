@@ -189,6 +189,10 @@
    "scope": "gauge",
    "means": "When a station has no data, look into data/ref/closed_stations.csv before searching for a bug.",
    "after": "live",
+   "pointer": {
+    "means": "data/ref/closed_stations.csv is the place to look when a station has no data.",
+    "after": "waiting"
+   },
    "why": "said once, as something that is nearly always so"
   }
  ],

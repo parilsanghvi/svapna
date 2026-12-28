@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use svapna_dream::reading::Kind;
 
 use crate::pass::{Counts, mark};
-use crate::set::{After, Entry};
+use crate::set::{After, Entry, Pointed};
 
 fn id(n: usize) -> String {
     format!("m-{n:02}")
@@ -279,8 +279,22 @@ fn t16_what_makes_an_entry_a_new_one() {
         change(&mut own);
         mark(&own)
     };
+    let place = |means: &str, after: After| {
+        let means = means.to_owned();
+        let pointer = Some(Pointed { means, after });
+        mark(&Entry {
+            pointer,
+            ..entry.clone()
+        })
+    };
     let marks = [
         mark(&entry),
+        place("There.", After::Waiting),
+        place("There.", After::Live),
+        place("Not there.", After::Waiting),
+        with(|own| own.also.push("Amounts have two places.".to_owned())),
+        with(|own| own.also = ["One.", "Two."].map(str::to_owned).into()),
+        with(|own| own.habit = Some(After::Benched)),
         with(|own| own.kinds.push(Kind::Convention)),
         with(|own| own.messages.push("c01.u5".to_owned())),
         with(|own| own.scope = "user".to_owned()),

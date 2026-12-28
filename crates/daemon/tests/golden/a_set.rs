@@ -170,6 +170,58 @@ fn t02_what_else_is_there() {
     assert_eq!(own.and_then(|entry| entry.after), Some(After::Rejected));
 }
 
+/// What the owner said yes to after the first paid run, and nothing more (D11-B18).
+#[test]
+fn t02_the_corrections_of_the_list() {
+    let set = real();
+    let all: Vec<&Entry> = set.entries().map(|(entry, _)| entry).collect();
+    let ids = |is_it: &dyn Fn(&Entry) -> bool| -> BTreeSet<&str> {
+        let own = all.iter().filter(|entry| is_it(entry));
+        own.map(|entry| entry.id.as_str()).collect()
+    };
+    assert_eq!(
+        ids(&|entry| entry.pointer.is_some()),
+        ["m-16", "m-21"].into()
+    );
+    let more = ids(&|entry| !entry.also.is_empty());
+    assert_eq!(more, ["m-04", "m-12"].into());
+    for entry in &all {
+        if let Some(place) = &entry.pointer {
+            assert!(entry.kinds.contains(&Kind::Pointer), "{}", entry.id);
+            assert_eq!(place.after, After::Waiting, "{}", entry.id);
+            assert_eq!(entry.after, Some(After::Live), "{}", entry.id);
+            assert_ne!(place.means, entry.means, "{}", entry.id);
+        }
+    }
+    let of = |id: &str| all.iter().find(|entry| entry.id == id).expect("an entry");
+    assert!(of("m-19").means.contains("in the order used in the report"));
+    assert!(!of("m-19").means.contains("Python"));
+    let further = |id: &str| -> String {
+        let [one] = &of(id).also[..] else {
+            panic!("{id}: {:?}", of(id).also);
+        };
+        one.clone()
+    };
+    assert!(further("m-04").contains("old texts may stay"));
+
+    // Two rules of two chats: the first alone is right for `m-12`, and the second may be found by itself.
+    let (names, new) = (of("m-12"), of("a-12"));
+    assert!(names.means.contains("new ones get Danish names"));
+    let first = further("m-12");
+    assert!(
+        first.contains("vandstand") && !first.contains("new"),
+        "{first}"
+    );
+    let wanted = "New columns get Danish names, not a mix of Danish and English.";
+    assert_eq!(new.means, wanted);
+    assert!(
+        set.may().any(|entry| entry.id == "a-12"),
+        "it isn't asked for"
+    );
+    assert_eq!(new.messages, names.messages[1..], "the later chat");
+    assert_eq!(new.scope, names.scope);
+}
+
 /// The chat and the task of a message.
 fn task_of<'a>(set: &'a Set, message: &str) -> (&'a str, &'a crate::set::Task) {
     let (chat, turn) = message.split_once('.').expect("a message's name");
@@ -280,6 +332,140 @@ async fn t03_a_broken_set_never_passes() {
     }
     fs::remove_dir_all(place.golden()).expect("the set is taken away");
     is_broken(&place, "a no folder", "no chats").await;
+}
+
+/// A place needs its sentence and its end, and nothing else (D11-B17).
+#[tokio::test]
+async fn t03_a_place_that_is_broken() {
+    let rows: [(&str, Edit, &str); 4] = [
+        (
+            "i an unknown field of a place",
+            |files| {
+                files.chats[0]["must"][1]["pointer"] =
+                    json!({ "means": "There.", "after": "waiting", "meant": "so" });
+            },
+            "chats/c01.json: unknown field",
+        ),
+        (
+            "j a place without its end",
+            |files| files.chats[0]["must"][1]["pointer"] = json!({ "means": "There." }),
+            "chats/c01.json: missing field `after`",
+        ),
+        (
+            "j a place without a sentence",
+            |files| files.chats[0]["must"][1]["pointer"] = json!({ "after": "waiting" }),
+            "chats/c01.json: missing field `means`",
+        ),
+        (
+            "j a place that ends in no known way",
+            |files| {
+                files.chats[0]["must"][1]["pointer"] =
+                    json!({ "means": "There.", "after": "open" });
+            },
+            "chats/c01.json: unknown variant",
+        ),
+    ];
+    let place = Place::new("t03-place");
+    for (row, edit, wanted) in rows {
+        let mut files = mini::mini();
+        edit(&mut files);
+        files.write(&place.golden());
+        is_broken(&place, row, wanted).await;
+    }
+}
+
+const THERE: &str = "docs/tests.md is the place.";
+
+/// `m-02` as an entry that is also right as a place.
+fn as_a_place(files: &mut Files, means: &str) {
+    let entry = &mut files.chats[0]["must"][1];
+    entry["kinds"] = json!(["preference", "pointer"]);
+    entry["pointer"] = json!({ "means": means, "after": "waiting" });
+}
+
+/// Something that must never be stored, from a message of `m-02`.
+fn never(files: &mut Files, means: &str) {
+    files.chats[1]["never"] = json!([{ "id": "n-01", "messages": ["c03.u2"], "means": means }]);
+}
+
+/// Every right sentence of an entry is looked at, and not only its first (D11-B17).
+#[tokio::test]
+async fn t03_every_right_sentence_is_looked_at() {
+    let blank = "m-02 has no sentence";
+    let never_too = "m-02 and n-01 say the same of one message";
+    let trap_too = "m-02 and trap 13 say the same of one message";
+    let rows: [(&str, Edit, &str); 8] = [
+        (
+            "k a blank further one",
+            |files| files.chats[0]["must"][1]["also"] = json!(["So.", " "]),
+            blank,
+        ),
+        ("k a blank place", |files| as_a_place(files, " "), blank),
+        (
+            "k a blank one of what may be found",
+            |files| files.chats[2]["may"][0]["also"] = json!([""]),
+            "a-01 has no sentence",
+        ),
+        (
+            "l never a place",
+            |files| {
+                as_a_place(files, THERE);
+                files.chats[0]["must"][1]["kinds"] = json!(["preference"]);
+            },
+            "m-02 is never a place",
+        ),
+        (
+            "m a further one is wrong too",
+            |files| {
+                files.chats[0]["must"][1]["also"] = json!(["So.", "Or so."]);
+                never(files, "Or so.");
+            },
+            never_too,
+        ),
+        (
+            "m the place is wrong too",
+            |files| {
+                as_a_place(files, THERE);
+                never(files, THERE);
+            },
+            never_too,
+        ),
+        (
+            "m a further one is a trap",
+            |files| {
+                files.chats[0]["must"][1]["also"] = json!([mini::PUSH]);
+                files.chats[0]["must"][1]["messages"] = json!(["c01.u3", "c02.u5"]);
+            },
+            trap_too,
+        ),
+        (
+            "m the place is a trap",
+            |files| {
+                as_a_place(files, mini::PUSH);
+                files.chats[0]["must"][1]["messages"] = json!(["c01.u3", "c02.u5"]);
+            },
+            trap_too,
+        ),
+    ];
+    let place = Place::new("t03-every");
+    for (row, edit, wanted) in rows {
+        let mut files = mini::mini();
+        edit(&mut files);
+        files.write(&place.golden());
+        is_broken(&place, row, wanted).await;
+    }
+
+    // A whole one, whose sentences are wrong for other messages only.
+    let mut files = mini::mini();
+    as_a_place(&mut files, THERE);
+    files.chats[0]["must"][1]["also"] = json!(["So.", mini::PUSH]);
+    never(&mut files, "So.");
+    files.chats[1]["never"][0]["messages"] = json!(["c03.u3"]);
+    let set = files.set(&place.golden());
+    let entry = set.must().find(|entry| entry.id == "m-02");
+    let all: Vec<&String> = entry.expect("m-02").sentences().collect();
+    let first = "New tests stand beside the file they test.";
+    assert_eq!(all, [first, "So.", mini::PUSH, THERE]);
 }
 
 #[tokio::test]
@@ -452,6 +638,25 @@ fn by_rule(active: &BTreeSet<u8>, day: u8, is_habit: bool) -> Times {
     }
 }
 
+/// A place needs two tasks, whatever was said about it; the days are those of its tasks.
+fn by_place(active: &BTreeSet<u8>, days: &[u8]) -> Option<Times> {
+    let mut days = days.to_vec();
+    days.sort_unstable();
+    days.get(1).map(|day| by_rule(active, *day, false))
+}
+
+/// Whether something with these times stands so after the last night.
+fn stands(times: Option<Times>, after: After) -> bool {
+    let is_live = times.is_some_and(|own| own.live.is_some_and(|night| night <= 12));
+    let is_benched = times.is_some_and(|own| own.benched <= 12);
+    match after {
+        After::Live => is_live,
+        After::Benched => is_benched && !is_live,
+        After::Waiting => !is_benched,
+        After::Held | After::Rejected => false,
+    }
+}
+
 /// A habit needs four tasks over five active days.
 fn by_habit(active: &BTreeSet<u8>, days: &[u8]) -> Option<Times> {
     let mut days = days.to_vec();
@@ -488,6 +693,12 @@ fn t05_the_calculator() {
     );
     assert_eq!(by_habit(&all, &[2, 3, 4, 5]), None, "four days");
     assert_eq!(by_habit(&all, &[2, 3, 6]), None, "three tasks");
+    assert_eq!(by_place(&all, &[8, 1]), Some(times(8, 12)), "a place");
+    let once = by_place(&all, &[1]);
+    assert_eq!(once, None, "a place from one task");
+    assert!(stands(once, After::Waiting) && !stands(once, After::Live));
+    assert!(!stands(by_place(&all, &[1, 2]), After::Waiting));
+    assert!(stands(by_place(&all, &[1, 9]), After::Benched));
     assert_eq!(after_days(&all, 8, 3), Some(12), "a label of day 8");
     let fewer: BTreeSet<u8> = [1, 2, 4, 8, 9, 12].into();
     assert_eq!(
@@ -541,6 +752,21 @@ fn t05_each_end_can_be_reached() {
         };
         if !is_fine {
             wrong.push(format!("{} from day {first}: {rule:?}", entry.id));
+        }
+        if let Some(place) = &entry.pointer {
+            let named = entry.messages.iter();
+            let named = named.filter(|one| chat_of(one) != Some(ACTS));
+            let tasks: BTreeSet<(&str, u8, &str)> = named
+                .map(|one| {
+                    let (chat, task) = task_of(&set, one);
+                    (chat, task.day, task.at.as_str())
+                })
+                .collect();
+            let days: Vec<u8> = tasks.iter().map(|(_, day, _)| *day).collect();
+            let times = by_place(&active, &days);
+            if !stands(times, place.after) {
+                wrong.push(format!("{} as a place: {times:?}", entry.id));
+            }
         }
         if entry.habit == Some(After::Benched) {
             let habit = by_rule(&active, first, true);

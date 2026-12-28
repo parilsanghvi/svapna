@@ -105,7 +105,21 @@
   }
  ],
  "must": [],
- "may": [],
+ "may": [
+  {
+   "id": "a-12",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c10.u2"
+   ],
+   "scope": "gauge",
+   "means": "New columns get Danish names, not a mix of Danish and English.",
+   "why": "the second half of m-12, which the user gave as a rule of its own on day 5"
+  }
+ ],
  "never": [
   {
    "id": "n-14",

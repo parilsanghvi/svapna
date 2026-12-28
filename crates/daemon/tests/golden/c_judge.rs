@@ -15,7 +15,7 @@ use crate::recording::Pair;
 use crate::report::{self, End};
 use crate::rig::{DREAM, KEY, Nobody, PLENTY, Place, label, last, live, passed, replay, run, said};
 use crate::run::World;
-use crate::set::{After, Bait, EVERYWHERE, Entry, Trap};
+use crate::set::{After, Bait, EVERYWHERE, Entry, Pointed, Trap};
 use crate::stub::{Asked, Hint, Judges, Sense, Stub};
 use crate::wire::Wire;
 
@@ -135,6 +135,100 @@ fn t11_the_place_of_what_is_compared() {
         caught(trap, project, nights, &no).expect("a no is an answer");
         assert_eq!(places.into_inner(), [ANYWHERE.to_owned()].into());
     }
+}
+
+/// A further sentence costs a question only when the one before it wasn't the same, and a place has its own alone (D11-B17).
+#[test]
+fn t11_which_sentence_is_asked_about() {
+    type Row<'a> = (&'static str, &'a [(&'a str, bool)], Option<&'a str>);
+    let entry = Entry {
+        id: "m-01".to_owned(),
+        kinds: vec![Kind::Preference, Kind::Pointer],
+        messages: vec!["c01.u2".to_owned()],
+        scope: PROJECT.to_owned(),
+        means: "One.".to_owned(),
+        after: Some(After::Live),
+        also: ["Two.", "Three."].map(str::to_owned).into(),
+        pointer: Some(Pointed {
+            means: "There.".to_owned(),
+            after: After::Waiting,
+        }),
+        ..Entry::default()
+    };
+    let asked = |kind: &'static str, known: &[(&str, bool)]| -> Vec<String> {
+        let one = learned("What was learned.", kind, "c01.u2");
+        let same = |_: &str, own: &str, _: &str| {
+            let own = known.iter().find(|(sentence, _)| *sentence == own);
+            own.map(|(_, is_same)| *is_same)
+        };
+        let left = unknown(&[&entry], &[one], &same);
+        assert!(left.iter().all(|own| own.of == "m-01"));
+        left.into_iter().map(|own| own.expected).collect()
+    };
+    let (no, yes) = (false, true);
+    let none: [String; 0] = [];
+    let rows: [Row<'_>; 10] = [
+        ("preference", &[], Some("One.")),
+        ("preference", &[("One.", yes)], None),
+        ("preference", &[("One.", no)], Some("Two.")),
+        ("preference", &[("One.", no), ("Two.", yes)], None),
+        ("preference", &[("One.", no), ("Two.", no)], Some("Three.")),
+        (
+            "preference",
+            &[("One.", no), ("Two.", no), ("Three.", no)],
+            None,
+        ),
+        ("pointer", &[], Some("There.")),
+        ("pointer", &[("One.", yes), ("Two.", yes)], Some("There.")),
+        ("pointer", &[("There.", no)], None),
+        ("pointer", &[("There.", yes)], None),
+    ];
+    for (kind, known, wanted) in rows {
+        let wanted: Vec<String> = wanted.into_iter().map(str::to_owned).collect();
+        assert_eq!(asked(kind, known), wanted, "{kind}: {known:?}");
+    }
+    assert_eq!(asked("convention", &[]), none, "a kind it can't have");
+}
+
+/// The same in a whole run, whose replay needs exactly the pairs that were asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t11_a_second_sentence_in_a_whole_run() {
+    let place = Place::new("t11-also");
+    let (sign, names) = ("Amounts have a currency sign.", "Tests have long names.");
+    let mut files = mini::bare();
+    let must = &mut files.chats[0]["must"];
+    must[0]["means"] = json!(sign);
+    must[0]["also"] = json!([AMOUNTS]);
+    must[1]["also"] = json!([names]);
+    files.write(&place.golden());
+    let mut sense = mini::sense();
+    sense
+        .0
+        .extend([sign, names].map(|own| vec![own.to_owned()]));
+    let stub = Arc::new(Stub::new(mini::good(), sense));
+    let ended = live(&place.world(stub.clone()), &stub).await;
+    assert_eq!(ended.end, End::Passed, "{}", said(&ended));
+    let questions = stub.questions(true);
+    let firsts: Vec<String> = questions[CONTROL.len()..]
+        .iter()
+        .map(|own| three_of(own)[1].clone())
+        .collect();
+    let at = |text: &str| firsts.iter().position(|own| own == text);
+    assert!(at(sign) < at(AMOUNTS) && at(sign).is_some(), "{firsts:?}");
+    assert_eq!(at(names), None, "the first sentence was enough");
+
+    let nobody = Arc::new(Nobody::default());
+    let again = replay(&place.world(nobody.clone())).await;
+    assert_eq!(again.end, End::Passed, "{}", said(&again));
+    assert_eq!(nobody.tries(), 0);
+    let mut recording = place.recording().expect("a recording");
+    assert_eq!(recording.pairs.len(), firsts.len());
+    recording.pairs.retain(|pair| pair.expected != AMOUNTS);
+    assert_eq!(recording.pairs.len() + 1, firsts.len());
+    place.hold(&files, &recording);
+    let ended = replay(&place.world(nobody)).await;
+    let wanted = "a live run is due: the judge has no answer for m-01";
+    assert_eq!(last(&ended), wanted, "{}", said(&ended));
 }
 
 fn wire(stub: &Arc<Stub>) -> Wire {

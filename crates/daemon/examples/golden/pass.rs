@@ -19,9 +19,11 @@ pub fn mark(entry: &Entry) -> String {
         means,
         after,
         habit,
+        also,
+        pointer,
         ..
     } = entry;
-    format!("{kinds:?} {messages:?} {scope} {means} {after:?} {habit:?}")
+    format!("{kinds:?} {messages:?} {scope} {means} {after:?} {habit:?} {also:?} {pointer:?}")
 }
 
 /// What the last run that passed found (RU3).

@@ -182,11 +182,11 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 **Grouping**
 
-> You get what was observed in one project's chats, and what is already known. Say which ones say the same thing. Put items in one group only when one memory could carry all of them without losing or adding meaning. Keep different claims apart, and keep contradicting claims apart. Every new item appears in exactly one group; a group may hold one item. List pairs that contradict each other. Return ids only, no text.
+> You get what was observed in one project's chats, and what is already known. Say which ones say the same thing. Put items in one group only when one memory could carry all of them without losing or adding meaning. Keep different claims apart, and keep contradicting claims apart. Every new item appears in exactly one group; a group may hold one item. List pairs that contradict each other. A rule for one narrower case doesn't contradict a general rule that still holds everywhere else. Words that take the rule back, replace it, or say the opposite for the same case do. Return ids only, no text.
 
 **Contradicted on the bench** (BE4)
 
-> A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. Cite the words you rest on, 3 to 40 words copied exactly from one message.
+> A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. A rule for one narrower case doesn't contradict a general rule that still holds everywhere else. Words that take the rule back, replace it, or say the opposite for the same case do. Cite the words you rest on, 3 to 40 words copied exactly from one message.
 
 **The same in two projects** (US2)
 

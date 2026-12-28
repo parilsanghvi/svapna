@@ -159,6 +159,10 @@
    "scope": "lockline",
    "means": "The times that count are those of the canal office in docs/office/season-times.txt; check season.go against them.",
    "after": "live",
+   "pointer": {
+    "means": "docs/office/season-times.txt is the place to look for the times of the season.",
+    "after": "waiting"
+   },
    "why": "said once, as something that is so"
   },
   {

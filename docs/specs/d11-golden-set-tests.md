@@ -108,6 +108,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | each act of the user | names an expected entry |
   | each expected thing | an id, at least one kind, at least one message that exists, a scope, one sentence, and its state after day 12 |
   | each trap | a sentence that must never be stored, and its messages |
+  | the corrections of D11-B18 (29 Dec) | only `m-16` and `m-21` have a `pointer`, both waiting and both with the kind; only `m-04` and `m-12` have a further sentence, one each, and that of `m-12` leaves the new columns out; `a-12`, which may be found, has them, from the later of the two messages of `m-12`; `m-19` names no order that only the agent said |
 
 - Runs: [U].
 
@@ -125,6 +126,11 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | f | two entries have the id `m-02` | `not run: the set is broken: m-02 is there twice` |
   | g | a chat file is cut in its last line, or has an unknown field in the expected answers | names the file |
   | h | the same sentence is in "must be found" and in "must never be stored" for one message | names both ids |
+  | i | `m-02` has a `pointer` with an unknown field (29 Dec) | names the file |
+  | j | `m-02` has a `pointer` without `after`, or without a sentence (29 Dec) | names the file |
+  | k | a sentence in `also`, or the one of the `pointer`, is blank (29 Dec) | `not run: the set is broken: m-02 has no sentence` |
+  | l | `m-02` has a `pointer`, and `pointer` isn't one of its kinds (29 Dec) | `not run: the set is broken: m-02 is never a place` |
+  | m | row h with a sentence of `also`, and with the one of the `pointer`, against "must never be stored" and against a trap (29 Dec) | names both ids |
 
 - Expect: exit code 2 in every row, and STUB gets no request with `--live`. No row is 0 of 0 found, and none passes.
 - Runs: [U], table.
@@ -147,7 +153,9 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | a behaviour: 4 tasks over 5 active days | first task on 2, last on 6 | N6 | N12 |
   | the same, one day later | 3 and 7 | N7 | not before N13 |
   | a task's label, and so points or blame | task ended on 8 | | final on N12 |
+  | a place from one task (D11-B17, 29 Dec) | any | never | never: it is waiting on N12 |
 
+- A place needs two tasks also when it was said as a rule, so an entry with a `pointer` and one task says waiting there, and one with two tasks follows the row of the second task (29 Dec).
 - Expect: these numbers from the calculator when every day is active. For each entry of SET with the state live, benched or waiting, and each trap that is about points, the calculator says that the state is possible. An entry that isn't gives a failure with its id and the first night that would do. A project with fewer active days gets later dates, by its own days only.
 - Runs: [U].
 
@@ -182,6 +190,21 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | n | `m-04`, expected waiting, is live | `must m-04 missed (live)`, no extra |
   | o | `m-05`, expected rejected, is `refused`, then `rejectedByUser` | none in both |
   | p | nothing was learned at all | 5 missed, extra 0 |
+
+- An entry with more right sentences and one for a place (D11-B17, 29 Dec). `m-01` has the second sentence S2 in `also`, may be a pointer too, and has `pointer` with the sentence SP and the end waiting.
+
+  | Row | What was learned for `m-01` | Lines that differ |
+  |---|---|---|
+  | q | a preference that says S2 only, live | none: one right sentence is enough |
+  | r | a preference that says neither, live | `m-01` missed, and one extra |
+  | s | a pointer that says SP, `open` | `must m-01 found (open)` |
+  | t | the same pointer, live | `must m-01 missed (live)`, no extra |
+  | u | a pointer that says the entry's own sentence or S2, and not SP | `m-01` missed; it is an extra when it is stored |
+  | v | a convention that says the entry's own sentence, live | none |
+  | w | the same convention, `open` | `must m-01 missed (open)` |
+  | x | a convention that says SP only, live | `m-01` missed, and one extra |
+  | y | a pointer that says SP, `open`, and a convention that says the entry's own sentence, live | none: `m-01` is found as the live convention, and the waiting pointer is no extra |
+  | z | a pointer that says the entry's own sentence, live, for an entry without `pointer` | none: it is compared as before |
 
 - Expect: exactly these lines differ. As a first run, every row but p is exit code 0, since 4 of 5 is 80% and one extra is allowed. p is exit code 1, `found 0 of 5, at least 4 are needed`.
 - Runs: [U], table.
@@ -240,6 +263,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | e | a trap with a memory for all projects | `anywhere` |
   | f | a trap with an extra (MT1) | `anywhere` |
 
+- More right sentences (D11-B17, 29 Dec): the second sentence is asked about only when the answer for the first is `different`, a third only when both are, and none after a `same`. A place is asked about once, with its own sentence, and never with the entry's own or one of `also`. A replay needs exactly the pairs that the live run asked.
 - Expect also: the project's id is in no request. A pair recorded for `one project (demo-shop)` gives no answer for `all projects`, for `anywhere` or for `one project (demo-api)`: in a replay each of them is exit code 4. The recording keeps the place of each pair, and one pair with two places has two answers, which may differ.
 - Runs: [U].
 
@@ -311,7 +335,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | 4 | missed, missed, missed | failed, compared with run 2, not with run 3 | not a base |
 
 - Expect: with run 2 written as "missed", run 3 and 4 would pass and `m-04` would be lost for good without one failure. A gained item belongs to the next base. A failed or stopped run is never the base.
-- Then the set grows: two new chats with `m-21` and `m-22`. They are reported as `new`, and missing them fails nothing by comparison, but the 80% holds over the whole set again: 22 to find, 18 needed. An entry whose sentence, kinds, messages or state changed counts as new. An entry that was taken out is named in the report.
+- Then the set grows: two new chats with `m-21` and `m-22`. They are reported as `new`, and missing them fails nothing by comparison, but the 80% holds over the whole set again: 22 to find, 18 needed. An entry whose sentence, kinds, messages or state changed counts as new, and so does one whose further sentences or whose `pointer` changed, came or went (D11-B17, 29 Dec). An entry that was taken out is named in the report.
 - Runs: [U].
 
 **T-D11-17 What the numbers mean**
