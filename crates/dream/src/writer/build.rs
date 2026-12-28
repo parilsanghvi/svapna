@@ -455,6 +455,9 @@ impl Night<'_> {
                 _ => Fate::Gone,
             };
         }
+        if decision.is_stopped_by_yes(&self.ledger) {
+            return Fate::Gone;
+        }
         if !self.is_matched(decision) || !self.has_items(decision) {
             return Fate::Back;
         }

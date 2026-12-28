@@ -14,11 +14,11 @@ use crate::layout::{
     MEMORY_CONFIG, MEMORY_HEAD, memory_git_dir, memory_state_path, memory_tmp_dir,
 };
 
-/// `ERROR_SHARING_VIOLATION`.
-const ERROR_SHARING_VIOLATION: i32 = 32;
-/// How often a sharing violation is tried again, and how far apart (Z37).
-const SHARING_RETRIES: u32 = 3;
-const SHARING_DELAY: Duration = Duration::from_millis(50);
+/// `ERROR_ACCESS_DENIED` and `ERROR_SHARING_VIOLATION`, which another program's look at a file gives for a moment.
+const PASSING: [i32; 2] = [5, 32];
+/// How often such a refusal is tried again, and how far apart (Z37, issue 349).
+const RETRIES: u32 = 3;
+const DELAY: Duration = Duration::from_millis(50);
 /// The most of `config` that is read; svapna's own is far smaller.
 const CONFIG_READ_CAP: u64 = 1024 * 1024;
 
@@ -109,13 +109,40 @@ fn fail(check: GuardCheck) -> GitError {
     GitError::Guard { check, found: None }
 }
 
+/// Does `act` on the file or folder at `path` anew after a refusal that may pass, and logs the one that stays.
+fn patiently<T>(path: &Path, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    let mut tries = 0;
+    loop {
+        let error = match act() {
+            Ok(done) => return Ok(done),
+            Err(error) => error,
+        };
+        let code = error.raw_os_error();
+        if code.is_some_and(|code| PASSING.contains(&code)) && tries < RETRIES {
+            tries += 1;
+            thread::sleep(DELAY);
+            continue;
+        }
+        let file = inside(path).unwrap_or_default();
+        tracing::warn!(code, file = %file.display(), "a check of the memory repo couldn't read a file");
+        return Err(error);
+    }
+}
+
+/// The part of `path` inside `memory.git`; none for one beside it.
+fn inside(path: &Path) -> Option<PathBuf> {
+    let repo = memory_git_dir(Path::new(""));
+    let above = path.ancestors().find(|above| above.ends_with(&repo))?;
+    path.strip_prefix(above).ok().map(Path::to_owned)
+}
+
 /// The entry's facts, a link not followed; `None` when nothing is there.
 fn entry(path: &Path) -> io::Result<Option<EntryInfo>> {
-    match fsinfo::entry_info(path) {
+    patiently(path, || match fsinfo::entry_info(path) {
         Ok(info) => Ok(Some(info)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
-    }
+    })
 }
 
 /// Check 1.
@@ -151,8 +178,10 @@ pub(super) fn check_template(dir: &Path) -> Result<(), GitError> {
 }
 
 fn is_empty_folder(dir: &Path) -> io::Result<bool> {
-    let info = fsinfo::entry_info(dir)?;
-    Ok(info.is_directory() && !info.is_reparse_point() && fs::read_dir(dir)?.next().is_none())
+    patiently(dir, || {
+        let info = fsinfo::entry_info(dir)?;
+        Ok(info.is_directory() && !info.is_reparse_point() && fs::read_dir(dir)?.next().is_none())
+    })
 }
 
 /// Check 3.
@@ -199,8 +228,9 @@ fn not_allowed(repo: &Path) -> io::Result<Option<(PathBuf, FoundKind)>> {
     }
     let mut folders = vec![repo.clone()];
     while let Some(dir) = folders.pop() {
-        for item in fs::read_dir(&dir)? {
-            let path = item?.path();
+        let listed = patiently(&dir, || fs::read_dir(&dir)?.collect::<io::Result<Vec<_>>>())?;
+        for item in listed {
+            let path = item.path();
             // An entry that went away since the listing can redirect nothing.
             let Some(info) = entry(&path)? else {
                 continue;
@@ -228,21 +258,9 @@ struct Held {
     bytes: Vec<u8>,
 }
 
-/// Opens a regular file with one link so that nothing can change it, trying a sharing violation again (Z31, Z37).
+/// Opens a regular file with one link so that nothing can change it (Z31, Z37).
 fn hold(path: &Path, cap: u64) -> io::Result<Held> {
-    let mut tries = 0;
-    let opened = loop {
-        match fsinfo::hold(path) {
-            Ok(opened) => break opened,
-            Err(e)
-                if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && tries < SHARING_RETRIES =>
-            {
-                tries += 1;
-                thread::sleep(SHARING_DELAY);
-            }
-            Err(e) => return Err(e),
-        }
-    };
+    let opened = patiently(path, || fsinfo::hold(path))?;
     let info = opened.info;
     if info.is_directory() || info.is_reparse_point() || info.links != 1 {
         return Err(io::Error::other("not a regular file with one link"));

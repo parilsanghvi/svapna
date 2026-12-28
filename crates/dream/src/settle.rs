@@ -522,14 +522,15 @@ impl<'a> Work<'a> {
         let day = self.settling.making.day;
         let is_going = |decision: &Decision| {
             let (kind, of, _) = decision.op.key();
-            kind == OpKind::Delete && of == *id
+            let is_drop = kind == OpKind::Delete && of == *id;
+            is_drop && !decision.is_stopped_by_yes(&self.evening().state.ledger)
         };
         if self.list.iter().any(is_going) {
             return;
         }
         if let Some(why) = self.settling.found.dropped.get(id) {
             self.noted.insert(id.clone(), Noted::Dropped(*why));
-            self.drop(one, Left::NotPromoted);
+            self.drop(one, Left::NotPromoted, false);
             return;
         }
         let stands = self.evening().stands(self.settling.night, one);
@@ -541,7 +542,7 @@ impl<'a> Work<'a> {
         };
         if waits.is_some_and(|from| is_over(from, day)) {
             self.noted.insert(id.clone(), Noted::Expired);
-            self.drop(one, Left::Expired);
+            self.drop(one, Left::Expired, stands == Stands::Held);
             return;
         }
         let is_last = waits.is_some_and(|from| is_last_week(from, day));
@@ -627,7 +628,7 @@ impl<'a> Work<'a> {
     }
 
     /// Takes a memory off the bench that never was live; that isn't a rejection (BE4, BE7).
-    fn drop(&mut self, one: &Benched<'_>, why: Left) {
+    fn drop(&mut self, one: &Benched<'_>, why: Left, for_want_of_yes: bool) {
         let id = &one.node.id;
         let day = self.settling.making.day.clone();
         let mut own = vec![bench_event(id, BenchState::None, day)];
@@ -645,7 +646,10 @@ impl<'a> Work<'a> {
             back: Vec::new(),
             keep: one.record.clone().map(Self::keep_record),
             refusals: 0,
-            ties: Ties::default(),
+            ties: Ties {
+                for_want_of_yes,
+                ..Ties::default()
+            },
         };
         self.list.push(decision);
     }

@@ -42,6 +42,8 @@ struct Stored {
     back: Vec<Change>,
     refusals: u8,
     why: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    for_want_of_yes: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -112,6 +114,7 @@ impl Stored {
             back: decision.back.clone(),
             refusals: decision.refusals,
             why: why.as_str().to_owned(),
+            for_want_of_yes: decision.ties.for_want_of_yes,
             scope,
             id,
         };
@@ -186,7 +189,10 @@ impl Stored {
             back: self.back,
             keep: Some(keep),
             refusals: self.refusals,
-            ties: Ties::default(),
+            ties: Ties {
+                for_want_of_yes: self.for_want_of_yes,
+                ..Ties::default()
+            },
         })
     }
 }

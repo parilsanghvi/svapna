@@ -65,7 +65,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
 
 - **SM2** Reads show the text of evidence with its origin. They return at most 200 items and say how many are left. `dream.changed {}` goes to every window after a run is applied and after each change by one of these methods, and after the cleaning of a deleted chat. `base` is the commit the user read the text at; `dream.run` and `dream.items` give it as `commit`. When the memory's text has changed since (the fields that D3 OPS4 compares; new evidence, a link or a move don't count), the answer is `staleBase`. A reject that deletes the children too is also `staleBase` when they aren't the same ones as at `base`: the user agreed to those they saw.
 - **SM3** Everything that changes memory goes through M4's writer as the user's commit, or through D3 in a dream's. D10a adds no third way.
-- **SM4 Busy.** While a run is in doubt (D1 X4), a change is refused with `dreamStateBusy`. While a dream runs, changes go through: the run takes them in at its commit (D3 WR6).
+- **SM4 Busy.** While a run is in doubt (D1 X4), a change is refused with `dreamStateBusy`. While a dream runs, changes go through: the run takes them in at its commit (D3 WR6). So a yes that comes before the commit stops a drop that was only for want of it, also one that has waited since an earlier night: the memory stays on the bench and goes live as BE3 says. A drop because of the user's words against it stays (issue 347, fault 1).
 - **SM5 One commit point.** For reject, undo and ticked memories of a deleted chat, the memory commit is the commit point. Everything else (the events, the candidate's state, the waiting item, scores) is worked out from that commit's trailers and tombstones. It is applied at once, and again at each start, before a task opens and before each run until it is done, but never from commits before a fresh start (D1 SF3). What the commit removed is hidden from new tasks at once, so a rejected instruction is never shown again.
 - **SM6 A file on the bench on the Memory page.** M4's node read, edit, restore and delete also take an id whose file lies in `bench/`, when it is stale or `unchecked`. An edit or a restore makes it live under its kind's index, as the user's own act; a delete is like that of a live one. For one that is still being checked they answer `notAllowed`: its page is D10b's DP3.
 
@@ -94,7 +94,7 @@ Everything the user can see of a dream and do about it, as daemon methods.
   | put a new one on the bench | the same |
   | made an index that is now empty | deleted with the reason `faded` (D7 NU3), and isn't a rejection |
   | deleted a live one | comes back as it was, with a score of 50 (an index has none) |
-  | deleted one from the bench | goes back to the bench, and its days start again |
+  | deleted one from the bench | goes back to the bench, and its days start again. Its record is made again from the file, without sources; the file can't say whether it needed the user's yes, so it waits for one unless the ledger has it (Paril, 29 Dec 2026, issue 347) |
   | moved one, hid one as stale, or brought one back | stays, and is listed |
   | added evidence, changed scores | stays |
 
