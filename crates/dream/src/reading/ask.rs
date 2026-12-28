@@ -10,7 +10,7 @@ use svapna_store::ChatId;
 
 use super::answer::Cause;
 use super::chat::{Chat, Task};
-use super::check::{Checked, Reason, check, check_blame};
+use super::check::{Checked, Lost, Observation, Reason, check_and_tell, check_blame};
 use super::prompt::{
     ANSWER_SCHEMA, ANSWER_TOKENS, BLAME, BLAME_SCHEMA, BLAME_TOKENS, INSTRUCTIONS, LOGIC, PROBE,
     THINKING,
@@ -21,6 +21,7 @@ use crate::budget::Phase;
 use crate::caller::{Ask, Asked, Caller, Reply, Role, Stop};
 use crate::run::Trace;
 use crate::state::Blame;
+use crate::told::Noticed;
 
 /// The most bytes of a stored answer; a trace line ends at 256 KiB and has a few fields of its own (CA3).
 const LINE: usize = 250 * 1024;
@@ -117,6 +118,8 @@ pub(super) async fn part(
             return Ok(Ended::Gone);
         }
         let (gone, whole_answer) = (AtomicBool::new(false), AtomicBool::new(false));
+        let teller = caller.teller();
+        let tell = |lost: Lost<'_>, reason: Reason| teller.tell(|| told(chat, lost, reason));
         let keep = |reply: &Reply| {
             whole_answer.store(true, Relaxed);
             if (checks.is_gone)() {
@@ -126,9 +129,12 @@ pub(super) async fn part(
             if reply.finish != WHOLE {
                 return None;
             }
-            let (chat, values) = (checks.chat, checks.values);
-            let checked = check(&reply.text, input, chat, values, checks.exists, LOGIC);
-            line(checked.ok()?, *input.part().end())
+            let own = (checks.chat, checks.values);
+            let checked = check_and_tell(&reply.text, input, own, checks.exists, LOGIC, &tell);
+            let checked = checked.ok()?;
+            let read = checked.observations.iter().map(Some).chain([None]);
+            read.for_each(|one| teller.tell(|| kept(chat, one)));
+            line(checked, *input.part().end())
         };
         let question = (&READ, &*key, slice::from_ref(chat), input.text());
         turned_away = match ask(caller, question, &keep).await? {
@@ -251,5 +257,28 @@ fn fields(blame: &Blame) -> Option<Map<String, Value>> {
     match serde_json::to_value(blame).ok()? {
         Value::Object(fields) => Some(fields),
         _ => None,
+    }
+}
+
+fn told(chat: &ChatId, lost: Lost<'_>, reason: Reason) -> Noticed {
+    let (chat, rule) = (chat.clone(), reason.rule());
+    match lost {
+        Lost::Said(text) => Noticed::NotKept {
+            chat,
+            text: text.to_owned(),
+            rule,
+        },
+        Lost::Blamed(memory) => Noticed::NotBlamed {
+            chat,
+            memory: memory.to_owned(),
+            rule,
+        },
+    }
+}
+
+fn kept(chat: &ChatId, observation: Option<&Observation>) -> Noticed {
+    Noticed::Kept {
+        chat: chat.clone(),
+        observation: observation.cloned().map(Box::new),
     }
 }

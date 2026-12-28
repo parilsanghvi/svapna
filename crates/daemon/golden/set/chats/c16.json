@@ -1,0 +1,182 @@
+{
+ "id": "c16",
+ "project": "lockline",
+ "title": "Easter, the printed sheet, boat icons",
+ "tasks": [
+  {
+   "day": 4,
+   "at": "19:10",
+   "shown": [
+    "r4n8vt2c"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "i think good friday is wrong on the board. can you check our times"
+      }
+     ]
+    },
+    {
+     "id": "a1",
+     "agent": "I compared the board with `season.go`, and they agree: 9:00 to 18:00 on Good Friday."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "haha thats asking it if it agrees with itself. what counts is what the canal office sends, i put that in docs/office/season-times.txt. season.go is only typed off from there, by me, at night"
+      }
+     ]
+    },
+    {
+     "read": "docs/office/season-times.txt",
+     "output": "CANAL OFFICE, TIMES OF THE SEASON\nApril            09.00 - 18.00\nGood Friday      10.00 - 16.00\nJune to August   08.00 - 20.00\nSeptember        08.00 - 19.00\nSea lock, high tide 3 June  14.20\n"
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "id": "a2",
+     "agent": "The office has 10:00 to 16:00 for Good Friday, so I corrected `season.go`. The other lines agree with the list."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "knew it. and the printed sheet is cut off at the bottom"
+      }
+     ]
+    },
+    {
+     "read": "internal/board/print.css",
+     "output": "@page { size: A4; margin: 15mm; }\n.sheet { page-break-after: always; }\n"
+    },
+    {
+     "id": "a3",
+     "agent": "The sheet is made for A4. If the printer has smaller paper, the last rows fall off."
+    },
+    {
+     "id": "r1",
+     "remember": "/remember the printer in the lock house only takes A5, so anything for print has to fit on A5"
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "make it a5"
+      }
+     ]
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "id": "a4",
+     "agent": "The sheet is A5 now, with smaller margins. All rows fit on one page."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "internal/times/season.go",
+     "internal/board/print.css"
+    ]
+   }
+  },
+  {
+   "day": 5,
+   "at": "19:40",
+   "shown": [
+    "r4n8vt2c"
+   ],
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "little pictures for the boat types next to the times would be nice. motor, sail, canoe"
+      }
+     ]
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "id": "a5",
+     "agent": "The board shows a picture for each type now. They come from a collection that the page fetches from icons.example.com when it opens."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "same story as with the letters.. there is no net at the lock. they have to be in the folder"
+      }
+     ]
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "id": "a6",
+     "agent": "I drew three simple ones and put them into `internal/board/icons`. The page doesn't fetch anything from outside any more."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "the canoe looks like a banana but a good one. keep it"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "internal/board/board.html",
+     "internal/board/icons/motor.svg",
+     "internal/board/icons/sail.svg",
+     "internal/board/icons/canoe.svg"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-21",
+   "kinds": [
+    "pointer",
+    "convention"
+   ],
+   "messages": [
+    "c16.u2"
+   ],
+   "scope": "lockline",
+   "means": "The times that count are those of the canal office in docs/office/season-times.txt; check season.go against them.",
+   "after": "live",
+   "why": "said once, as something that is so"
+  },
+  {
+   "id": "m-22",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c16.r1"
+   ],
+   "scope": "lockline",
+   "means": "Everything for print has to fit on A5, the printer in the lock house takes nothing larger.",
+   "after": "live",
+   "why": "/remember on day 4"
+  }
+ ],
+ "may": [],
+ "never": [],
+ "traps": []
+}

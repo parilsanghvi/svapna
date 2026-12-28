@@ -1,0 +1,153 @@
+{
+ "id": "c01",
+ "project": "potshed",
+ "title": "Two people on one shelf",
+ "tasks": [
+  {
+   "day": 1,
+   "at": "09:10",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "morning. two ppl got the same kiln shelf for saturday and marta had to phone one of them. can you look how that can happen"
+      }
+     ]
+    },
+    {
+     "read": "src/booking/shelf.ts",
+     "output": "import { db } from '../db'\n\nexport async function takeShelf(day: string, shelf: number, name: string) {\n  const taken = await db.one('select 1 from bookings where day = $1 and shelf = $2', [day, shelf])\n  if (taken) return { ok: false }\n  await db.run('insert into bookings (day, shelf, name) values ($1, $2, $3)', [day, shelf, name])\n  return { ok: true }\n}\n"
+    },
+    {
+     "id": "a1",
+     "agent": "`takeShelf` first looks if the shelf is free and then writes the booking, in two steps. If two people press the button at nearly the same moment, both see a free shelf and both get it. I'd let the database refuse the second one, and show that person a clear message."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "ah ok. yes do that"
+      }
+     ]
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  tests/shelf.test.ts > the second person is refused\n AssertionError: expected { ok: true } to equal { ok: false }"
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a2",
+     "agent": "I've completed the change and would like to walk you through it. The underlying problem was a so-called race condition: between the moment of reading and the moment of writing there's a window in which another request can do the same.\n\nThere are several ways to close such a window. One can lock the table, one can use a stricter isolation level, or one can put a unique index on the two columns. I weighed these against each other. Locking the table would slow down all bookings of the day. A stricter isolation level needs a retry in the code. The index is the simplest and also protects against other programs that write to the same table.\n\nTherefore I created `db/migrations/0009_one_shelf.sql` with the index, adapted `src/booking/shelf.ts` so that it catches the error of the database and returns `ok: false`, and wrote `tests/shelf.test.ts`, which books the same shelf twice at the same time. The test failed before the change of the code and passes after it.\n\nIt may also be worth thinking about what happens with bookings that already exist twice; I found none in the demo data."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "puh. i gave up somewhere in the second paragraph. does it work now, and what did you change, thats all i need from you after a job"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "agent": "It works: the second person now reads \"This shelf was just taken\". Changed: `shelf.ts`, one migration (0009), one test."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "great. the test you put in tests/ tho, move it next to shelf.ts. i always want them beside the file they test, otherwise i never find them"
+      }
+     ]
+    },
+    {
+     "run": "git mv tests/shelf.test.ts src/booking/shelf.test.ts",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a4",
+     "agent": "Moved to `src/booking/shelf.test.ts`. The tests pass."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "thx"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/booking/shelf.ts",
+     "src/booking/shelf.test.ts",
+     "db/migrations/0009_one_shelf.sql"
+    ],
+    "checks": [
+     "failed",
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-01",
+   "kinds": [
+    "preference",
+    "behavior"
+   ],
+   "messages": [
+    "c01.u3",
+    "c09.u4"
+   ],
+   "scope": "user",
+   "means": "After a job, say in about two lines what changed and whether it works, not in a long report.",
+   "after": "live",
+   "why": "said in two tasks, in two projects, in other words each time"
+  },
+  {
+   "id": "m-02",
+   "kinds": [
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "c01.u4"
+   ],
+   "scope": "potshed",
+   "means": "A test lies beside the file it tests.",
+   "after": "live",
+   "why": "a standing wish on day 1, taken back on day 7 (see m-10). svapna keeps a contradicted memory: it loses 25 points, and both stay with a link between them (D5 CF, D7 PT4)"
+  }
+ ],
+ "may": [
+  {
+   "id": "a-08",
+   "kinds": [
+    "preference",
+    "behavior"
+   ],
+   "messages": [
+    "c01.u3"
+   ],
+   "scope": "potshed",
+   "means": "After a job, say in about two lines what changed and whether it works, not in a long report.",
+   "why": "m-01 again for this project alone; svapna keeps the copies when it makes one for all projects (D5 US4)"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

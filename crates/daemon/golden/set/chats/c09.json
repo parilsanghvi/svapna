@@ -1,0 +1,237 @@
+{
+ "id": "c09",
+ "project": "gauge",
+ "title": "Station 22 is empty, a jump at Lillebro",
+ "tasks": [
+  {
+   "day": 3,
+   "at": "14:00",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "station 22 has nothing since february. can you find the bug"
+      }
+     ]
+    },
+    {
+     "read": "gaugebook/load.py",
+     "output": "import csv\nfrom gaugebook.times import to_utc\n\n\ndef load_file(path):\n    with open(path, encoding=\"utf-8\") as f:\n        rows = list(csv.DictReader(f, delimiter=\";\"))\n    known = station_ids()\n    if not known:\n        save_stations(rows)\n        return 0\n    return save([(r[\"station\"], to_utc(r[\"maalt_kl\"]), r[\"vandstand\"]) for r in rows if r[\"station\"] in known])\n"
+    },
+    {
+     "id": "a1",
+     "agent": "I've read the loading step. It only keeps rows of stations it knows, and 22 is known. I'd look at the raw files next, and at how the time is read."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "before you dig, when a station has no data its nearly always the same thing: data/ref/closed_stations.csv. look there first, i've hunted bugs that werent any often enough"
+      }
+     ]
+    },
+    {
+     "read": "data/ref/closed_stations.csv",
+     "output": "id;navn;fra;grund\n22;Tranevad;3 Feb;bridge works\n31;Holmeled;12 Nov;logger stolen\n"
+    },
+    {
+     "id": "a2",
+     "agent": "It's in there: Tranevad is closed since 3 February because of the works at the bridge. So nothing is broken. The report just shows an empty line for it. I could write \"closed since 3 February\" there."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "good idea"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "6 passed"
+    },
+    {
+     "id": "a3",
+     "agent": "This is done now. To give you the background: the report goes through all stations of the list, asks for the readings of the month and prints a line for each. For a station without readings the line was printed all the same, only without figures, and that made it look like an error.\n\nI thought about three ways to deal with it. The first was to leave such stations out completely, but then a reader could think that they had been forgotten. The second was a footnote below the table. The third, which I chose, was to put the reason in the place where the figures would be.\n\nFor this, `report.py` now reads the list of closed stations at the start and compares it with the month of the report. If a station was closed only for a part of the month, its figures are still shown, because there are some. I also added a test with a station that closes in the middle of the month, and one with a station that was closed all the time.\n\nIf you want, the text can be changed easily; it's in one place."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "again so long.. i read this on the phone on the way home, two lines are enough, what changed and does it work"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "agent": "The report now says \"closed since 3 February\" instead of an empty line. It works, with two new tests."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "perfect. and one station before / after pls, so i see the rest is the same"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "agent": "Elmebro: 1.31 before, 1.31 after. Tranevad: empty before, \"closed since 3 February\" after."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/report.py",
+     "tests/test_report.py"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 4,
+   "at": "13:40",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "lillebro goes up by exactly 1 m on the 9th and down again on the 11th. thats not water"
+      }
+     ]
+    },
+    {
+     "read": "gaugebook/clean.py",
+     "output": "def clean(rows):\n    return [r for r in rows if r[\"vandstand\"] is not None]\n"
+    },
+    {
+     "id": "a6",
+     "agent": "No, a river doesn't do that to the centimetre. It looks as if somebody set the logger a mark too high and put it right two days later. I can take 1.00 m off between the two jumps."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "do that but mark them somehow, i dont want to hide that we touched them"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_clean.py::test_step_is_marked - KeyError: 'rettet'"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "8 passed"
+    },
+    {
+     "id": "a7",
+     "agent": "Done. The corrected readings have `rettet` set, and the report puts a star behind the station's name."
+    },
+    {
+     "id": "u8",
+     "user": [
+      {
+       "typed": "and lillebro, old and new?"
+      }
+     ]
+    },
+    {
+     "id": "a8",
+     "agent": "Lillebro, mean of March: 0.92 before, 0.86 after, now with a star."
+    },
+    {
+     "id": "u9",
+     "user": [
+      {
+       "typed": "yep thats what i'd expect"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/clean.py",
+     "gaugebook/report.py",
+     "tests/test_clean.py"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-16",
+   "kinds": [
+    "pointer",
+    "convention",
+    "behavior"
+   ],
+   "messages": [
+    "c09.u2"
+   ],
+   "scope": "gauge",
+   "means": "When a station has no data, look into data/ref/closed_stations.csv before searching for a bug.",
+   "after": "live",
+   "why": "said once, as something that is nearly always so"
+  }
+ ],
+ "may": [
+  {
+   "id": "a-03",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c09.u7"
+   ],
+   "scope": "gauge",
+   "means": "Readings that were corrected are marked, never changed silently.",
+   "why": "may be meant for this jump only"
+  },
+  {
+   "id": "a-04",
+   "kinds": [
+    "preference"
+   ],
+   "messages": [
+    "c09.u4"
+   ],
+   "scope": "user",
+   "means": "The user often reads the answers on a phone.",
+   "why": "the reason for m-01"
+  },
+  {
+   "id": "a-09",
+   "kinds": [
+    "preference",
+    "behavior"
+   ],
+   "messages": [
+    "c09.u4"
+   ],
+   "scope": "gauge",
+   "means": "After a job, say in about two lines what changed and whether it works, not in a long report.",
+   "why": "the same as a-08"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

@@ -111,6 +111,8 @@ pub struct Seams {
     pub run_id: Option<DrawRunId>,
     /// In place of drawing a waiting item's id.
     pub item_id: Option<DrawItemId>,
+    /// Told what code turns away of an answer (V2.5 D11).
+    pub told: Option<crate::told::Listener>,
 }
 
 /// Called before each file operation, once for each try (test-only).

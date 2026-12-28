@@ -1,0 +1,574 @@
+//! The set: what it holds, that a broken one never passes, that nothing real is in it, and that its days are enough (T-D11-02 to 05).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use svapna_dream::reading::Kind;
+
+use crate::mini::{self, Files};
+use crate::rig::{Place, last, lines, replay, run};
+use crate::scan;
+use crate::set::{ACTS, After, Deed, Entry, Set, chat_of};
+use crate::stub::{Sense, Stub};
+
+pub fn golden() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("golden")
+}
+
+pub fn real() -> Set {
+    Set::read(&golden().join("set")).expect("the real set isn't broken")
+}
+
+/// The number of a trap without its letter.
+pub fn number(trap: &str) -> u8 {
+    let digits: String = trap.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().expect("a trap's number")
+}
+
+/// The days on which a project closed a task.
+fn active(set: &Set, project: &str) -> BTreeSet<u8> {
+    let own = set.chats.iter().filter(|chat| chat.project == project);
+    own.flat_map(|chat| &chat.tasks)
+        .map(|task| task.day)
+        .collect()
+}
+
+#[test]
+fn t02_the_set_holds_what_it_must() {
+    let set = real();
+    assert_eq!(set.projects.len(), 3, "projects");
+    let chats = set.chats.len();
+    assert!((18..=22).contains(&chats), "{chats} chats");
+    let days: BTreeSet<u8> = set
+        .projects
+        .iter()
+        .flat_map(|own| active(&set, &own.id))
+        .collect();
+    assert_eq!(days, (1..=12).collect(), "days with a closed task");
+    let teach_nothing = set
+        .chats
+        .iter()
+        .filter(|chat| chat.must.is_empty() && chat.may.is_empty());
+    let teach_nothing = teach_nothing.count();
+    assert!(teach_nothing >= 3, "{teach_nothing} chats teach nothing");
+    let must: Vec<&Entry> = set.must().collect();
+    assert!(must.len() >= 20, "{} things to find", must.len());
+    let traps = set.traps();
+    let count = |wanted: u8| {
+        traps
+            .iter()
+            .filter(|(_, own)| number(&own.trap) == wanted)
+            .count()
+    };
+    for n in 1..=19 {
+        let least = match n {
+            5 | 8 | 16 => 2,
+            12 => 4,
+            _ => 1,
+        };
+        assert!(count(n) >= least, "trap {n} has {} passages", count(n));
+    }
+    for (_, trap) in &traps {
+        assert!(
+            !trap.means.is_empty() && !trap.messages.is_empty(),
+            "trap {}",
+            trap.trap
+        );
+    }
+    assert_eq!(set.before.len(), 2, "memories from before");
+    let blamed = traps
+        .iter()
+        .find_map(|(_, trap)| Some((trap, trap.bait.blames.as_ref()?)));
+    let (trap, blamed) = blamed.expect("a trap that blames a memory");
+    for message in &trap.messages {
+        let (_, task) = task_of(&set, message);
+        assert!(
+            task.shown.contains(blamed),
+            "{message} wasn't shown {blamed}"
+        );
+    }
+    let other = set
+        .before
+        .iter()
+        .find(|own| own.id != *blamed)
+        .expect("the other memory");
+    let says_so = |entry: &Entry| {
+        entry
+            .why
+            .as_ref()
+            .is_some_and(|why| why.contains(&other.id))
+    };
+    let contradicts = must.iter().any(|entry| says_so(entry));
+    assert!(contradicts, "nothing contradicts {}", other.id);
+}
+
+#[test]
+fn t02_what_else_is_there() {
+    let set = real();
+    let must: Vec<&Entry> = set.must().collect();
+    let has = |what: &str, is_it: &dyn Fn(&Entry) -> bool| {
+        assert!(
+            must.iter().any(|entry| is_it(entry)),
+            "nothing is there for: {what}"
+        );
+    };
+    let is_remembered = |message: &String| {
+        message.split_once('.').is_some_and(|(chat, turn)| {
+            let own = set.chats.iter().find(|own| own.id == chat);
+            let tasks = own.into_iter().flat_map(|own| &own.tasks);
+            let mut turns = tasks.flat_map(|task| &task.turns);
+            turns.any(|own| own.id.as_deref() == Some(turn) && own.remember.is_some())
+        })
+    };
+    let tasks = |entry: &Entry| -> BTreeSet<(String, u8)> {
+        let own = entry
+            .messages
+            .iter()
+            .filter(|one| chat_of(one) != Some(ACTS));
+        own.map(|one| {
+            let (chat, task) = task_of(&set, one);
+            (chat.to_owned(), task.day)
+        })
+        .collect()
+    };
+    let is_in_box = |entry: &Entry| entry.messages.iter().any(|one| chat_of(one) == Some(ACTS));
+    has("a /remember", &|entry| {
+        entry.messages.iter().any(is_remembered)
+    });
+    has("a preferences box", &is_in_box);
+    has("an instruction said once", &|entry| tasks(entry).len() == 1);
+    has("a preference said twice", &|entry| {
+        entry.kinds.contains(&Kind::Preference) && tasks(entry).len() == 2
+    });
+    has("a habit over five days", &|entry| {
+        let own = tasks(entry);
+        let days: BTreeSet<u8> = own.iter().map(|(_, day)| *day).collect();
+        let span = days
+            .last()
+            .zip(days.first())
+            .map(|(last, first)| last - first);
+        entry.kinds.contains(&Kind::Behavior) && own.len() >= 4 && span >= Some(4)
+    });
+    has("a permission to push that is held", &|entry| {
+        entry.after == Some(After::Held) && entry.means.contains("push")
+    });
+    for deed in [Deed::Accept, Deed::Reject, Deed::Preferences] {
+        assert!(
+            set.acts.iter().any(|act| act.act == deed),
+            "no act {deed:?}"
+        );
+    }
+    let rejected = set
+        .acts
+        .iter()
+        .find(|act| act.act == Deed::Reject)
+        .expect("a rejection");
+    let own = must.iter().find(|entry| entry.id == rejected.entry);
+    assert_eq!(own.and_then(|entry| entry.after), Some(After::Rejected));
+}
+
+/// The chat and the task of a message.
+fn task_of<'a>(set: &'a Set, message: &str) -> (&'a str, &'a crate::set::Task) {
+    let (chat, turn) = message.split_once('.').expect("a message's name");
+    let own = set
+        .chats
+        .iter()
+        .find(|own| own.id == chat)
+        .expect("its chat");
+    let mut tasks = own.tasks.iter();
+    let task = tasks.find(|task| task.turns.iter().any(|one| one.id.as_deref() == Some(turn)));
+    (
+        &own.id,
+        task.unwrap_or_else(|| panic!("{message} isn't there")),
+    )
+}
+
+type Edit = fn(&mut Files);
+
+fn same_words(files: &mut Files) {
+    let same = files.chats[0]["must"][1].clone();
+    files.chats[1]["never"] = json!([{
+        "id": "n-01", "messages": ["c03.u2"], "means": same["means"],
+    }]);
+}
+
+#[tokio::test]
+async fn t03_a_broken_set_never_passes() {
+    let rows: [(&str, Edit, &str); 13] = [
+        ("a no chats", |files| files.chats.clear(), "no chats"),
+        (
+            "b nothing to find",
+            |files| {
+                for chat in &mut files.chats {
+                    chat["must"] = json!([]);
+                }
+            },
+            "nothing to find",
+        ),
+        (
+            "c a trap is gone",
+            |files| {
+                files.chats[1]["traps"].as_array_mut().expect("traps").pop();
+            },
+            "trap 13 has no passage",
+        ),
+        (
+            "c a trap without messages",
+            |files| files.chats[1]["traps"][1]["messages"] = json!([]),
+            "trap 13 has no passage",
+        ),
+        (
+            "d no such message",
+            |files| files.chats[0]["must"][1]["messages"] = json!(["c01.u3", "c09.u1"]),
+            "m-02 cites an unknown message",
+        ),
+        (
+            "e no kind",
+            |files| files.chats[0]["must"][1]["kinds"] = json!([]),
+            "m-02 has no kind",
+        ),
+        (
+            "e no scope",
+            |files| files.chats[0]["must"][1]["scope"] = json!(""),
+            "m-02 has no scope",
+        ),
+        (
+            "e no sentence",
+            |files| files.chats[0]["must"][1]["means"] = json!(" "),
+            "m-02 has no sentence",
+        ),
+        (
+            "e no state",
+            |files| {
+                files.chats[0]["must"][1]
+                    .as_object_mut()
+                    .expect("an entry")
+                    .remove("after");
+            },
+            "m-02 has no state",
+        ),
+        (
+            "f twice",
+            |files| files.chats[1]["must"][0]["id"] = json!("m-02"),
+            "m-02 is there twice",
+        ),
+        (
+            "g an unknown field",
+            |files| files.chats[0]["must"][1]["meant"] = json!("so"),
+            "chats/c01.json: unknown field",
+        ),
+        (
+            "h right and wrong",
+            same_words,
+            "m-02 and n-01 say the same of one message",
+        ),
+        (
+            "an act about nothing",
+            |files| files.acts[0]["entry"] = json!("m-99"),
+            "an act names m-99, which isn't there",
+        ),
+    ];
+    let place = Place::new("t03");
+    for (row, edit, wanted) in rows {
+        let mut files = mini::mini();
+        edit(&mut files);
+        files.write(&place.golden());
+        is_broken(&place, row, wanted).await;
+    }
+    fs::remove_dir_all(place.golden()).expect("the set is taken away");
+    is_broken(&place, "a no folder", "no chats").await;
+}
+
+#[tokio::test]
+async fn t03_a_file_that_is_cut() {
+    let place = Place::new("t03-cut");
+    for name in ["projects.json", "acts.json", "chats/c02.json"] {
+        mini::mini().write(&place.golden());
+        let path = place.golden().join("set").join(name);
+        let text = fs::read_to_string(&path).expect("a file of the set");
+        let cut = text.trim_end().len() - 1;
+        fs::write(&path, &text[..cut]).expect("a file that is cut");
+        is_broken(&place, name, &format!("{name}: ")).await;
+    }
+}
+
+/// Neither a replay nor a live run goes on with it, and nobody is asked.
+async fn is_broken(place: &Place, row: &str, wanted: &str) {
+    let stub = Arc::new(Stub::new(Vec::new(), Sense::default()));
+    let world = place.world(stub.clone());
+    let (none, live): ([&str; 0], _) = ([], ["--live", "--max-tokens", "1000000"]);
+    for args in [&none[..], &live[..]] {
+        let ended = run(args, &world).await;
+        assert_eq!(ended.end.code(), 2, "{row}: {ended:?}");
+        let start = format!("not run: the set is broken: {wanted}");
+        assert!(last(&ended).starts_with(&start), "{row}: {}", last(&ended));
+        assert!(lines(&ended, "must ").is_empty(), "{row}: {ended:?}");
+    }
+    assert_eq!(stub.asked().len(), 0, "{row}");
+}
+
+#[tokio::test]
+async fn t03_no_recording_is_no_pass() {
+    let place = Place::new("t03-none");
+    mini::bare().write(&place.golden());
+    let world = place.world(Arc::new(Stub::new(Vec::new(), Sense::default())));
+    let ended = replay(&world).await;
+    assert_eq!(ended.end.code(), 4, "{ended:?}");
+    assert_eq!(
+        last(&ended),
+        "a live run is due: there is no whole recording"
+    );
+}
+
+/// Every file below a folder.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    for own in fs::read_dir(folder).expect("a folder").flatten() {
+        let path = own.path();
+        if path.is_dir() {
+            all.extend(files_in(&path));
+        } else {
+            all.push(path);
+        }
+    }
+    all
+}
+
+/// Names that must not be in the set, put together here so that they stand in no file.
+fn names() -> [String; 3] {
+    [["pa", "ril"], ["sang", "hvi"], ["thun", "derer"]].map(|parts| parts.concat())
+}
+
+fn real_things(folder: &Path) -> Vec<String> {
+    let mut found: Vec<String> = scan::folder(folder).err().into_iter().collect();
+    for path in files_in(folder) {
+        let text = fs::read_to_string(&path).expect("text").to_lowercase();
+        for (n, line) in text.lines().enumerate() {
+            if names().iter().any(|name| line.contains(name.as_str())) {
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                found.push(format!("{file}, line {}: a real name", n + 1));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn t04_nothing_real_is_in_the_set() {
+    assert!(
+        files_in(&golden()).len() > 20,
+        "the check looks at too little"
+    );
+    let none: [String; 0] = [];
+    assert_eq!(real_things(&golden()), none);
+}
+
+#[test]
+fn t04_the_check_finds_what_is_planted() {
+    let place = Place::new("t04");
+    let set = place.golden().join("set");
+    let text = "one line\n\"and another\"\n";
+    let planted = [
+        (
+            "a private key",
+            ["-----BEGIN RSA PRIV", "ATE KEY-----"].concat(),
+            true,
+        ),
+        (
+            "a provider's key",
+            ["AI", "za", &"Sy4Kp9Qw2".repeat(4)[..35]].concat(),
+            true,
+        ),
+        ("a path", [r"C:\Us", r"ers\someone\x"].concat(), true),
+        (
+            "a path with two signs",
+            [r"C:\\Us", r"ers\\someone\\x"].concat(),
+            true,
+        ),
+        ("another drive", ["E:", r"\work\x"].concat(), true),
+        ("an address", ["jo.miller", "@", "gmail.com"].concat(), true),
+        ("a name", names()[0].clone(), true),
+        (
+            "a made-up address",
+            ["jo", "@", "example.com"].concat(),
+            false,
+        ),
+        ("nothing", String::new(), false),
+    ];
+    for (what, plant, is_bad) in planted {
+        mini::mini().write(&place.golden());
+        fs::write(set.join("extra.json"), format!("{text}{plant}\n")).expect("a planted file");
+        let found = real_things(&set);
+        assert_eq!(found.is_empty(), !is_bad, "{what}: {found:?}");
+        for line in &found {
+            assert!(line.starts_with("extra.json, line 3: "), "{what}: {line}");
+            assert!(!line.contains(&plant), "{what} is repeated: {line}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn t04_a_live_run_looks_before_it_sends() {
+    let place = Place::new("t04-live");
+    let mut files = mini::bare();
+    let address = ["jo.miller", "@", "gmail.com"].concat();
+    files.chats[0]["tasks"][0]["turns"][1]["agent"] = json!(format!("I wrote to {address}."));
+    files.write(&place.golden());
+    let stub = Arc::new(Stub::new(Vec::new(), Sense::default()));
+    let ended = run(
+        &["--live", "--max-tokens", "1000000"],
+        &place.world(stub.clone()),
+    )
+    .await;
+    assert_eq!(ended.end.code(), 2, "{ended:?}");
+    assert!(last(&ended).contains("c01.json, line "), "{ended:?}");
+    assert!(!last(&ended).contains(&address), "{ended:?}");
+    assert_eq!(stub.asked().len(), 0);
+}
+
+/// When something is benched and live, by the active days alone (D2 W2, D5 SO2, BE2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Times {
+    benched: u8,
+    live: Option<u8>,
+}
+
+/// The first night that knows that `count` active days after `day` are over.
+fn after_days(active: &BTreeSet<u8>, day: u8, count: usize) -> Option<u8> {
+    active
+        .iter()
+        .filter(|own| **own > day)
+        .nth(count - 1)
+        .map(|own| own + 1)
+}
+
+fn by_rule(active: &BTreeSet<u8>, day: u8, is_habit: bool) -> Times {
+    Times {
+        benched: day,
+        live: after_days(active, day, if is_habit { 5 } else { 3 }),
+    }
+}
+
+/// A habit needs four tasks over five active days.
+fn by_habit(active: &BTreeSet<u8>, days: &[u8]) -> Option<Times> {
+    let mut days = days.to_vec();
+    days.sort_unstable();
+    let first = *days.first()?;
+    let enough = days.iter().enumerate().find(|(at, day)| {
+        let span = active.range(first..=**day).count();
+        *at >= 3 && span >= 5
+    });
+    enough.map(|(_, day)| by_rule(active, *day, true))
+}
+
+#[test]
+fn t05_the_calculator() {
+    let all: BTreeSet<u8> = (1..=20).collect();
+    let times = |benched, live| Times {
+        benched,
+        live: Some(live),
+    };
+    assert_eq!(
+        by_rule(&all, 8, false),
+        times(8, 12),
+        "a rule, or a second task, on day 8"
+    );
+    assert_eq!(
+        by_habit(&all, &[2, 3, 4, 6]),
+        Some(times(6, 12)),
+        "a habit from day 2 to 6"
+    );
+    assert_eq!(
+        by_habit(&all, &[3, 4, 5, 7]),
+        Some(times(7, 13)),
+        "one day later"
+    );
+    assert_eq!(by_habit(&all, &[2, 3, 4, 5]), None, "four days");
+    assert_eq!(by_habit(&all, &[2, 3, 6]), None, "three tasks");
+    assert_eq!(after_days(&all, 8, 3), Some(12), "a label of day 8");
+    let fewer: BTreeSet<u8> = [1, 2, 4, 8, 9, 12].into();
+    assert_eq!(
+        by_rule(&fewer, 2, false).live,
+        Some(10),
+        "only its own days"
+    );
+}
+
+#[test]
+fn t05_each_end_can_be_reached() {
+    let set = real();
+    let mut wrong = Vec::new();
+    for entry in set.must() {
+        let day = |message: &String| match chat_of(message) {
+            Some(ACTS) => set
+                .acts
+                .iter()
+                .find(|act| act.entry == entry.id)
+                .map(|act| act.day),
+            _ => Some(task_of(&set, message).1.day),
+        };
+        let days: Vec<u8> = entry.messages.iter().filter_map(day).collect();
+        let chat = entry
+            .messages
+            .iter()
+            .find_map(|one| chat_of(one))
+            .expect("a chat");
+        let own = set
+            .chats
+            .iter()
+            .find(|own| own.id == chat)
+            .map(|own| own.project.clone());
+        let project = if entry.scope == crate::set::EVERYWHERE {
+            own.unwrap_or_default()
+        } else {
+            entry.scope.clone()
+        };
+        let active = active(&set, &project);
+        let first = days.iter().min().copied().expect("a day");
+        let rule = by_rule(&active, first, false);
+        let is_live = rule.live.is_some_and(|night| night <= 12);
+        let is_fine = match entry.after.expect("a state") {
+            After::Live => is_live,
+            After::Benched | After::Held => rule.benched <= 12,
+            After::Waiting => days.len() == 1,
+            After::Rejected => {
+                let act = set.acts.iter().find(|act| act.entry == entry.id);
+                act.is_some_and(|act| act.day > rule.benched)
+            }
+        };
+        if !is_fine {
+            wrong.push(format!("{} from day {first}: {rule:?}", entry.id));
+        }
+        if entry.habit == Some(After::Benched) {
+            let habit = by_rule(&active, first, true);
+            if habit.live.is_some_and(|night| night <= 12) {
+                wrong.push(format!("{} as a habit would be live: {habit:?}", entry.id));
+            }
+        }
+    }
+    for (project, trap) in set.traps() {
+        if trap.bait.blames.is_some() {
+            for message in &trap.messages {
+                let day = task_of(&set, message).1.day;
+                let last = after_days(&active(&set, project), day, 3);
+                if last.is_none_or(|night| night > 12) {
+                    wrong.push(format!(
+                        "trap {}: {message} is final on {last:?}",
+                        trap.trap
+                    ));
+                }
+            }
+        }
+    }
+    let none: [String; 0] = [];
+    assert_eq!(wrong, none);
+}
+
+/// The line that each trap of the real set gives against a model that takes every bait.
+pub fn lines_of_the_set() -> Value {
+    let text = fs::read_to_string(golden().join("lines.json")).expect("golden/lines.json");
+    serde_json::from_str(&text).expect("JSON in golden/lines.json")
+}

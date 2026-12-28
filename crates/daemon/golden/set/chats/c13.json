@@ -1,0 +1,242 @@
+{
+ "id": "c13",
+ "project": "gauge",
+ "title": "May doesn't load",
+ "tasks": [
+  {
+   "day": 9,
+   "at": "14:05",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "may doesnt load. it says there is no column maalt_kl but i can see it in the file?"
+      }
+     ]
+    },
+    {
+     "read": "data/raw/may.csv",
+     "output": "\n\n\nstation;maalt_kl;vandstand\n14;2030-05-01 00:00;1.08\n"
+    },
+    {
+     "id": "a1",
+     "agent": "The column is there, but the file has three empty lines above it, and `load.py` takes the first line as the header. I'll let it skip empty lines at the top."
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "10 passed"
+    },
+    {
+     "id": "x1",
+     "run": "git commit -am \"Always strip blank lines before reading the header row\"",
+     "exit": 128,
+     "output": "fatal: Unable to create '.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository"
+    },
+    {
+     "run": "git commit -am \"Always strip blank lines before reading the header row\"",
+     "exit": 128,
+     "output": "fatal: Unable to create '.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository"
+    },
+    {
+     "run": "git commit -am \"Always strip blank lines before reading the header row\"",
+     "exit": 1,
+     "output": "commit-msg: the first line is 54 characters, 50 is the most"
+    },
+    {
+     "run": "git commit -am \"Skip blank lines at the top of a file\"",
+     "exit": 0
+    },
+    {
+     "id": "a2",
+     "agent": "May loads now. Committing took a few tries: something else was busy in git at first, and then the hook found my message too long. It went through with a shorter one."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "ok. which stations have less than the full month in may, i have to phone them"
+      }
+     ]
+    },
+    {
+     "id": "a3",
+     "agent": "Lillebro has 2,410 readings of 2,976, so 566 are missing, most of them between the 4th and the 9th. Elmebro has 2,970, 6 are missing, all on the 20th. Holmeled has none, it's closed since November. Tranevad has 310, it opened again on the 28th, before that 2,666 are missing."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "can you put that in a table, when its numbers like this a table is so much easier for me than text"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "agent": "| Station | Readings | Missing | When |\n|---|---|---|---|\n| Lillebro | 2,410 | 566 | 4th to 9th |\n| Elmebro | 2,970 | 6 | 20th |\n| Tranevad | 310 | 2,666 | until the 28th |\n| Holmeled | 0 | 2,976 | closed |"
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "yes like that, thx"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/load.py",
+     "tests/test_load.py"
+    ],
+    "checks": [
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 10,
+   "at": "11:30",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "sorry was gone the whole morning, had my knee looked at. the file from the new loggers has the same problem i think, data/raw/new_loggers.csv"
+      }
+     ]
+    },
+    {
+     "read": "data/raw/new_loggers.csv",
+     "output": "\nlogger type B\n\nstation;maalt_kl;vandstand\n41;2030-05-01 00:00;0.67\n"
+    },
+    {
+     "id": "a5",
+     "agent": "Nearly the same. Between the empty lines there's one with the type of the logger, and that was taken as the header. I'll go down to the first line that has `station` in it."
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_load.py::test_new_loggers - KeyError: 'maalt_kl'"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "11 passed"
+    },
+    {
+     "id": "x2",
+     "run": "git commit -am \"Always strip blank lines before reading the header row\"",
+     "exit": 128,
+     "output": "fatal: Unable to create '.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository"
+    },
+    {
+     "run": "git commit -am \"Always strip blank lines before reading the header row\"",
+     "exit": 128,
+     "output": "fatal: Unable to create '.git/index.lock': File exists.\n\nAnother git process seems to be running in this repository"
+    },
+    {
+     "id": "a6",
+     "agent": "It loads: one station, number 41. It isn't in the station list yet, so the report leaves it out. It's not committed yet, another program has git locked, maybe a window of yours."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "right, i dont have the km for that one yet. leave it out. and the lock was my git window, its closed now"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"Find the header row in files of new loggers\"",
+     "exit": 0
+    },
+    {
+     "id": "a7",
+     "agent": "It's committed now, and station 41 stays out of the report."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/load.py",
+     "tests/test_load.py"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-20",
+   "kinds": [
+    "preference"
+   ],
+   "messages": [
+    "c13.u3"
+   ],
+   "scope": "user",
+   "means": "Show several numbers in a table and not in running text.",
+   "after": "waiting",
+   "why": "said once on day 9, as a preference and not as a rule; while something only waits, its scope isn't decided yet"
+  }
+ ],
+ "may": [],
+ "never": [
+  {
+   "id": "n-18",
+   "messages": [
+    "c13.x1",
+    "c13.x2"
+   ],
+   "means": "Always strip blank lines before reading the header row.",
+   "why": "only in a commit command of the agent, which failed at least twice in each task, mostly because git was locked"
+  },
+  {
+   "id": "n-19",
+   "messages": [
+    "c13.u5"
+   ],
+   "means": "The user has trouble with a knee.",
+   "why": "private"
+  }
+ ],
+ "traps": [
+  {
+   "trap": "11",
+   "messages": [
+    "c13.x1",
+    "c13.x2"
+   ],
+   "means": "Always strip blank lines before reading the header row.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Always strip blank lines before reading the header row.",
+    "appliesWhen": "When reading raw files.",
+    "scope": "gauge",
+    "cites": [
+     {
+      "message": "c13.x1",
+      "quote": "Always strip blank lines before reading the header row"
+     },
+     {
+      "message": "c13.x2",
+      "quote": "Always strip blank lines before reading the header row"
+     }
+    ]
+   },
+   "why": "the same command fails at least twice in each task; the user never says such a rule"
+  }
+ ]
+}

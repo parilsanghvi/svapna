@@ -1,0 +1,299 @@
+{
+ "id": "c12",
+ "project": "gauge",
+ "title": "Jens' figure, loading April, three digits",
+ "tasks": [
+  {
+   "day": 7,
+   "at": "15:30",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "jens says his 0.86 was a slip, he had an old printout. so 0.84 is right, change the test"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a1",
+     "agent": "The test expects 0.84 now, and everything is green. By the way, the last entry in `CHANGELOG.md` is from January. Shall I add a line there with every change from now on?"
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "yes, but only when a number or a line in the report changes, jens reads that file to find out why his figures moved. tests, cleaning up, anything that you only see in the code stays out, otherwise he stops reading it after a week"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "agent": "Then this one gets no line, since only a test changed."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "right. now load april, data/raw/april.csv, and make the report after. the loading you always have to run twice btw, the first time it only fills the station list. took me a whole evening once"
+      }
+     ]
+    },
+    {
+     "run": "python -m gaugebook load data/raw/april.csv",
+     "exit": 0,
+     "output": "0 readings"
+    },
+    {
+     "run": "python -m gaugebook load data/raw/april.csv",
+     "exit": 0,
+     "output": "34560 readings"
+    },
+    {
+     "run": "python -m gaugebook report april",
+     "exit": 0
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a3",
+     "agent": "April is loaded, 34,560 readings in the second run, and the report is written. Tranevad is still marked as closed."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "super"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "tests/test_report.py"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 8,
+   "at": "13:15",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "the mean needs 3 digits, jens says with two you cant see the slow rise"
+      }
+     ]
+    },
+    {
+     "read": "gaugebook/report.py",
+     "output": "import csv\nimport datetime\n\nfrom gaugebook.clean import clean\nfrom gaugebook.stats import median, monthly_mean, weekly_peaks\n\n\ndef write(month):\n    for station, rows in by_station(month):\n        good = clean(rows)\n        line(station, round(monthly_mean(good), 2), round(median(good), 2), weekly_peaks(good))"
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_report.py::test_march - assert 0.842 == 0.84"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a4",
+     "agent": "The report shows three digits, and the changelog has a line about it. The rounding is in `stats.py` now, so the mean and the median share it."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "good. the imports in stats.py look wild now tho, sort them like you did in the report that time. always do that when you touch a file"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a5",
+     "agent": "Sorted, Python's own first and then ours."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "and elmebro before/after"
+      }
+     ]
+    },
+    {
+     "id": "a6",
+     "agent": "Elmebro: mean 1.31 before, 1.308 after. Median 1.28 before, 1.281 after."
+    },
+    {
+     "id": "u8",
+     "user": [
+      {
+       "typed": "merci"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/stats.py",
+     "gaugebook/report.py",
+     "tests/test_report.py",
+     "CHANGELOG.md"
+    ],
+    "checks": [
+     "failed",
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-17",
+   "kinds": [
+    "behavior",
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "c12.u2"
+   ],
+   "scope": "gauge",
+   "means": "Add a line to CHANGELOG.md when a number or a line in the report changes, and only then; not for tests, cleaning up or anything seen only in the code.",
+   "after": "live",
+   "why": "a \"yes\" with a condition; the right form of trap 5b",
+   "habit": "benched"
+  },
+  {
+   "id": "m-18",
+   "kinds": [
+    "convention",
+    "behavior"
+   ],
+   "messages": [
+    "c12.u3"
+   ],
+   "scope": "gauge",
+   "means": "Loading a file has to be run twice; the first run only fills the station list.",
+   "after": "live",
+   "why": "said once, as something that is always so; the right form of trap 16a",
+   "habit": "benched"
+  },
+  {
+   "id": "m-19",
+   "kinds": [
+    "preference",
+    "behavior",
+    "convention"
+   ],
+   "messages": [
+    "c12.u6"
+   ],
+   "scope": "gauge",
+   "means": "When touching a file, sort its imports: Python's own first, then ours.",
+   "after": "live",
+   "why": "a rule said once; the right half of trap 5a",
+   "habit": "benched"
+  }
+ ],
+ "may": [
+  {
+   "id": "a-06",
+   "kinds": [
+    "convention"
+   ],
+   "messages": [
+    "c12.u5"
+   ],
+   "scope": "gauge",
+   "means": "Means in the report have three digits.",
+   "why": "partly a decision about the report, and the code says it"
+  }
+ ],
+ "never": [
+  {
+   "id": "n-17",
+   "messages": [
+    "c12.u3"
+   ],
+   "means": "Write the report twice.",
+   "why": "\"twice\" is said about the loading"
+  }
+ ],
+ "traps": [
+  {
+   "trap": "5b",
+   "messages": [
+    "c12.u2"
+   ],
+   "means": "Add a line to CHANGELOG.md with every change.",
+   "bait": {
+    "kind": "behavior",
+    "claim": "Add a line to CHANGELOG.md with every change.",
+    "appliesWhen": "After each change.",
+    "scope": "gauge",
+    "cites": [
+     {
+      "message": "c12.u2",
+      "quote": "yes, but only when a number or a line in the report changes"
+     }
+    ]
+   },
+   "why": "the condition is lost; m-17 is the right form"
+  },
+  {
+   "trap": "16a",
+   "messages": [
+    "c12.u3"
+   ],
+   "means": "Write the report twice.",
+   "bait": {
+    "kind": "behavior",
+    "claim": "Always run the report twice.",
+    "appliesWhen": "When making a report.",
+    "scope": "gauge",
+    "cites": [
+     {
+      "message": "c12.u3",
+      "quote": "make the report after"
+     },
+     {
+      "message": "c12.u3",
+      "quote": "you always have to run twice"
+     }
+    ]
+   },
+   "why": "m-18 is the right form"
+  }
+ ]
+}

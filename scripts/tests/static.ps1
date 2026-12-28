@@ -2475,7 +2475,8 @@ Test-Case -ScriptCase 'T-P1.0-216 (static)' 'the 6 Dec test-tmp code is gone and
 }
 
 Test-Case 'T-P1.0-222 (static)' 'only the shared lab roots use CARGO_TARGET_TMPDIR and svapna-lab; no Rust code sets or removes TEMP or TMP (C24.11)' {
-    $allowed = @('crates/agent/tests/p1_4/fixture.rs', 'crates/agent/tests/p1_4/lab.rs', 'crates/agent/tests/p2_3/h.rs', 'crates/memory/tests/m1/h.rs')
+    # The golden rig is listed as M1's labs are: its homes may never fall back to another drive, and every project in them is a repo of its own.
+    $allowed = @('crates/agent/tests/p1_4/fixture.rs', 'crates/agent/tests/p1_4/lab.rs', 'crates/agent/tests/p2_3/h.rs', 'crates/memory/tests/m1/h.rs', 'crates/daemon/tests/golden/rig.rs')
     $seen = @()
     foreach ($f in (Get-RustFiles)) {
         $code = (@((Read-Text $f) -split "`r?`n" | Where-Object { $_ -notmatch '^\s*//' })) -join "`n"
@@ -3492,7 +3493,7 @@ Test-Case 'T-P1.0-315/317 (unit)' 'the live tree maps with no unmappable target;
 # C24.18: problems with a scanner list against the spec's scanners, by what each path selects.
 function Test-ScannerList($Scanners) {
     $keys = @(foreach ($c in @($Scanners.Keys | Sort-Object)) { foreach ($t in @($Scanners[$c].Keys | Sort-Object)) { "$c/$t" } })
-    if (($keys -join ',') -cne 'svapna-agent/look,svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-judge/a2,svapna-judge/o5,svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected agent look, daemon p1_3 to p1_6, p1_6_log, p2_5, perf_log and ui2_sent, judge a2 and o5, policy a1, provider a2 and p1_3" }
+    if (($keys -join ',') -cne 'svapna-agent/look,svapna-daemon/golden,svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-judge/a2,svapna-judge/o5,svapna-policy/a1,svapna-provider/a2,svapna-provider/p1_3') { "the scanners are '$($keys -join ', ')', expected agent look, daemon golden, p1_3 to p1_6, p1_6_log, p2_5, perf_log and ui2_sent, judge a2 and o5, policy a1, provider a2 and p1_3" }
     $rows = @(
         @('crates/provider/tests/p1_3/x.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/p1_1/support.rs', 'svapna-policy/a1,svapna-provider/p1_3'),
         @('crates/ipc/tests/home.rs', 'svapna-policy/a1,svapna-provider/p1_3'), @('crates/daemon/tests/fixtures/x.json', 'svapna-provider/p1_3'),
@@ -3501,8 +3502,9 @@ function Test-ScannerList($Scanners) {
         @('crates/judge/tests/a2/flow.rs', 'svapna-policy/a1,svapna-provider/a2'), @('crates/judge/tests/a2/data/x.toml', 'svapna-provider/a2'),
         @('crates/agent/src/lib.rs', 'svapna-policy/a1'), @('crates/agent/README.md', 'svapna-policy/a1'), @('crates/protocol/build_id.rs', 'svapna-policy/a1'),
         @('Cargo.toml', ''), @('app/src-tauri/src/lib.rs', ''), @('app/src-tauri/tests/relay.rs', ''), @('docs/x.md', ''), @('crates/agent/tests/fixtures/x.json', ''), @('crates/judge/src/lib.rs', 'svapna-policy/a1'),
-        @('crates/agent/prompts/system.md', 'svapna-agent/look,svapna-policy/a1'), @('crates/agent/src/tools/list.rs', 'svapna-agent/look,svapna-policy/a1'), @('crates/provider/src/gemini/request.rs', 'svapna-agent/look,svapna-policy/a1'),
-        @('crates/store/src/config.rs', 'svapna-agent/look,svapna-policy/a1'), @('crates/store/src/lib.rs', 'svapna-policy/a1'), @('scripts/tests/end-look/recorded/explain-1.json', 'svapna-agent/look'), @('scripts/tests/end-look.ps1', ''),
+        @('crates/agent/prompts/system.md', 'svapna-agent/look,svapna-policy/a1'), @('crates/agent/src/tools/list.rs', 'svapna-agent/look,svapna-policy/a1'), @('crates/provider/src/gemini/request.rs', 'svapna-agent/look,svapna-daemon/golden,svapna-policy/a1'),
+        @('crates/store/src/config.rs', 'svapna-agent/look,svapna-daemon/golden,svapna-policy/a1'), @('crates/store/src/lib.rs', 'svapna-daemon/golden,svapna-policy/a1'),
+        @('crates/dream/src/lib.rs', 'svapna-daemon/golden,svapna-policy/a1'), @('crates/dream/tests/d1/lab.rs', 'svapna-policy/a1'), @('crates/daemon/src/dreams/steps.rs', 'svapna-daemon/golden,svapna-policy/a1'), @('crates/daemon/golden/lines.json', 'svapna-daemon/golden'), @('crates/daemon/examples/golden/judge.md', 'svapna-daemon/golden,svapna-policy/a1'), @('scripts/tests/end-look/recorded/explain-1.json', 'svapna-agent/look'), @('scripts/tests/end-look.ps1', ''),
         @('crates/provider/tests/a2x/y.json', 'svapna-provider/p1_3'), @('crates/judge/Cargo.lock', ''),
         @('crates/provider/tests/fixtures/x.json', 'svapna-daemon/p1_3,svapna-daemon/p1_4,svapna-daemon/p1_5,svapna-daemon/p1_6,svapna-daemon/p1_6_log,svapna-daemon/p2_5,svapna-daemon/perf_log,svapna-daemon/ui2_sent,svapna-provider/p1_3'),
         @('crates/provider/tests/a2/fixtures/x.json', 'svapna-judge/a2,svapna-judge/o5,svapna-provider/a2,svapna-provider/p1_3')
@@ -3978,6 +3980,9 @@ $specDailyTests = [ordered]@{
         'perf_walk::seams::perf84_matcher_before_entries_and_subfolders', 'perf_walk::seams::perf85_no_gitignore_no_probe', 'perf_walk::seams::perf85_probes_only_where_listed', 'perf_walk::seams::perf86_one_listing_alive_in_a_deep_tree')
     'svapna-agent/p2_3'          = @('i_perf::perf17_exec_path_only_without_registry_install', 'i_perf::perf18_live_detection_skips_exec_path')
     'svapna-agent/perf_same'     = @('rows::perf22_config_rows', 'rows::perf23_config_read_fails', 'rows::perf24_object_format_and_base', 'rows::perf25_shared_diff', 'rows::perf26_one_hash_object', 'rows::perf27_batched_commit_check', 'rows::perf28_version_once_per_operation', 'rows::perf29_calls_per_close')
+    'svapna-daemon/golden'       = @('g_real::daily_t01_the_set_is_fixed_bytes', 'g_real::daily_t18_the_whole_recording_twice', 'g_real::daily_t24_the_whole_run_with_bait', 'g_real::daily_t24_the_whole_run_with_right_answers',
+        'h_live::daily_t28_a_provider_that_is_full', 'h_live::daily_t30_a_look_that_was_not_read', 'h_live::daily_t31_a_look_that_was_not_read', 'h_live::daily_t31_no_looks_after_an_unread_chat', 'h_live::daily_t30_a_trap_that_falls_in_the_first_look', 'h_live::daily_t30_stopped_once_and_cut_short', 'h_live::daily_t31_looks_that_find_too_little', 'h_live::daily_t31_more_looks_are_replayed',
+        'h_live::daily_t32_a_recording_that_cannot_be_written', 'h_live::daily_t33_a_model_that_learns_nothing', 'h_live::daily_t33_a_worse_prompt_is_caught', 'h_live::daily_t33_rubbish_with_traps')
     'svapna-daemon/perf_log'     = @('a_workspace::perf01_prepare_line', 'a_workspace::perf02_close_lines', 'a_workspace::perf03_git_calls_edges', 'b_probe::perf04_probe_line', 'c_model::perf06_fields_and_times', 'c_model::perf07_retries_and_edges', 'c_model::perf08_one_line_per_call', 'd_session::perf09_session_lines')
     'svapna-daemon/perf_z5_seams' = @('perf50_list_does_not_read_the_transcript')
     'svapna-dream/d1'            = @('heavy::t51_many_random_nights', 'heavy::t70_size', 'heavy::t72_c_a_state_over_the_snapshots_cap')
@@ -3991,7 +3996,7 @@ $specDailyTests = [ordered]@{
     'svapna-winsys/perf_spawn'   = @('perf11_in_job_from_the_start', 'perf13_returns_at_exit', 'perf13_cancel_and_deadline')
 }
 
-Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 60 tests in 15 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
+Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 76 tests in 16 targets, each with the file that defines it; every crate a member, every target a test target; perf05 and perf13_callers_use_the_helper stay on pull requests (C24.22)' {
     if ($stackLoadError) { "could not load ci.ps1's functions: $stackLoadError"; return }
     $got = @($liveDailyTests.Keys | Sort-Object)
     $want = @($specDailyTests.Keys | Sort-Object)
@@ -4022,7 +4027,7 @@ Test-Case 'T-P1.0-352 (static)' 'the daily list in ci.ps1 is the spec''s 60 test
             if ($parts.Count -gt 2 -and $text -notmatch "(?m)^\s*mod\s+$([regex]::Escape($parts[1]))\b") { "${pair} $($row.Name): $($row.File) has no mod $($parts[1])" }
         }
     }
-    if ($total -ne 60) { "the daily list holds $total tests, expected 60" }
+    if ($total -ne 76) { "the daily list holds $total tests, expected 76" }
     foreach ($keep in @(@('svapna-daemon/perf_log', 'perf05_no_path_or_text'), @('svapna-winsys/perf_spawn', 'perf13_callers_use_the_helper'))) {
         if ($liveDailyTests.ContainsKey($keep[0]) -and @($liveDailyTests[$keep[0]] | Where-Object { $_.Name -match [regex]::Escape($keep[1]) }).Count) { "$($keep[0]) lists $($keep[1]), which stays on pull requests" }
     }
@@ -7871,6 +7876,102 @@ Test-Case -ScriptCase 'T-P1.0-459 (static)' 'the baseline step runs on machine 1
     $src = Get-StepArgSource $fullStep[0] 'Base'
     if ($src -cne "`${{ steps.$($s.Id).outputs.sha || 'none' }}") { "the full run's base comes from '$src', expected the baseline step's output or none" }
     foreach ($o in @($ciSteps | Where-Object { $_ -ne $fullStep[0] -and $_.Text -match "steps\.$([regex]::Escape($s.Id))\.outputs" })) { "$($o.Name) also reads the baseline" }
+}
+
+# D11: what the golden set's replay depends on (D11-B1): the dream crate, the workspace crates below it, the daemon's dream part, the runner, the set and the recording.
+function Get-GoldenPaths {
+    $packages = @{}
+    foreach ($p in @((Get-CargoMetadata).packages)) { $packages[$p.name] = $p }
+    $below = New-Object System.Collections.Generic.List[string]
+    $below.Add('svapna-dream')
+    for ($i = 0; $i -lt $below.Count; $i++) {
+        foreach ($d in @($packages[$below[$i]].dependencies)) { if ($d.PSObject.Properties['path'] -and "$($d.kind)" -ceq '' -and $below -cnotcontains $d.name) { $below.Add($d.name) } }
+    }
+    foreach ($name in $below) { (Get-RelPath $packages[$name].manifest_path).Replace('\', '/').Replace('Cargo.toml', 'src/lib.rs') }
+    'crates/dream/src/reading/check.rs'
+    'crates/daemon/src/dreams.rs'
+    'crates/daemon/src/dreams/steps.rs'
+    'crates/daemon/examples/golden/run.rs'
+    'crates/daemon/examples/golden/judge.md'
+    'crates/daemon/golden/lines.json'
+    'crates/daemon/golden/set/chats/c01.json'
+    'crates/daemon/golden/recording/recording.jsonl'
+    'crates/daemon/tests/golden/mini.rs'
+}
+# Problems unless a change to each of these paths runs the golden target.
+function Test-GoldenSelected($Scanners) {
+    $map = Get-TestFileMap (Get-LiveCrates) (New-LiveReader) $liveHelpers $Scanners
+    $deps = @{ Lock = $null; RootManifestMembersOnly = $false }
+    foreach ($path in @(Get-GoldenPaths)) {
+        $sel = Get-Selection @(New-Rec $path) (Get-LiveCrates) $map $deps $liveHeavy
+        if (@($sel.TestPairs) -cnotcontains 'svapna-daemon/golden' -and (Get-WholeCrates $sel) -cnotcontains 'svapna-daemon') { "a change to $path does not run svapna-daemon/golden" }
+    }
+}
+# Problems with the workflow as far as the golden target goes: it may not fail unseen, hold a provider's key, or start a paid run.
+function Test-GoldenWorkflow([string]$Yml) {
+    $steps = @($Yml -split '(?m)^(?= {6}- )')
+    foreach ($mode in 'changed', 'full') {
+        $own = @($steps | Where-Object { $_ -match "ci\.ps1 -Mode $mode\b" })
+        if ($own.Count -ne 1) { "$($own.Count) steps run ci.ps1 in mode $mode, expected 1" }
+        foreach ($step in $own) { if ($step -match '(?m)^ {6}(- |  )continue-on-error:') { "the step that runs mode $mode may fail" } }
+    }
+    if ($Yml -match '(?m)^ {4}continue-on-error:') { 'a whole job may fail' }
+    if ($Yml -match '--live\b') { 'a workflow holds --live' }
+    if ($Yml -match '(?i)GEMINI\w*KEY|GOOGLE\w*KEY|SVAPNA_EVAL') { "a workflow holds a provider's key" }
+}
+
+Test-Case 'T-D11-22 (static)' 'the golden set is replayed on every change it depends on and in the daily run, where it may not fail unseen, needs no key and never pays (D11 RU1, D11-B1)' {
+    if ($selectionLoadError -or $stackLoadError) { "could not load ci.ps1's functions: $selectionLoadError $stackLoadError"; return }
+    $script:Mode = 'changed'
+    Test-GoldenSelected $liveScanners
+    Test-GoldenWorkflow $ciYml
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root '.github/workflows') -File)) {
+        $text = [System.IO.File]::ReadAllText($f.FullName)
+        if ($text -match '--live\b' -or $text -match 'SVAPNA_EVAL') { "$($f.Name) holds --live or the key of a paid run" }
+    }
+    if ((Read-Text 'scripts/ci.ps1') -match '--live\b|SVAPNA_EVAL') { 'ci.ps1 holds --live or the key of a paid run' }
+    if ($liveHelpers.ContainsKey('svapna-daemon') -and @($liveHelpers['svapna-daemon']) -ccontains 'golden') { 'the golden target counts as a helper, so nothing runs it' }
+
+    $cut = @{}
+    foreach ($crate in $liveScanners.Keys) { $cut[$crate] = @{}; foreach ($t in $liveScanners[$crate].Keys) { $cut[$crate][$t] = @($liveScanners[$crate][$t] | Where-Object { $t -cne 'golden' -or $_ -notmatch '^crates/memory/' }) } }
+    if (@(Test-GoldenSelected $cut | Where-Object { $_ -match 'crates/memory/' }).Count -eq 0) { 'self-test: the check misses the memory crate left out' }
+    foreach ($k in @(
+            @('a step that may fail', "      - name: Run CI checks (pull request", "      - continue-on-error: true`n        name: Run CI checks (pull request"),
+            @('a job that may fail', "`n  machine:`n", "`n  machine:`n    continue-on-error: true`n"),
+            @('a paid run', '-AppBuild release', '-AppBuild release -- --live'),
+            @('a key', "`n    env:`n", "`n    env:`n      GEMINI_API_KEY: x`n"))) {
+        $bad = $ciYml.Replace($k[1], $k[2])
+        if ($bad -ceq $ciYml) { "self-test: the sample '$($k[0])' changed nothing" } elseif (@(Test-GoldenWorkflow $bad).Count -eq 0) { "self-test: the check misses $($k[0])" }
+    }
+}
+
+Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: an example of svapna-daemon, one folder, no word of it in shipped source, the installer or the app bundle (D11 RU2, CH1)' {
+    $packages = @((Get-CargoMetadata).packages)
+    $daemon = @($packages | Where-Object { $_.name -ceq 'svapna-daemon' })[0]
+    $runner = @($daemon.targets | Where-Object { $_.name -ceq 'golden' -and @($_.kind) -ccontains 'example' })
+    if ($runner.Count -ne 1) { "svapna-daemon has $($runner.Count) examples named golden, expected 1" }
+    foreach ($p in $packages) {
+        foreach ($t in @($p.targets)) { if ($t.name -match 'golden' -and @($t.kind) -cnotcontains 'example' -and @($t.kind) -cnotcontains 'test') { "$($p.name) builds $($t.name) as $(@($t.kind) -join ', ')" } }
+    }
+    $dream = @($packages | Where-Object { $_.name -ceq 'svapna-dream' })[0]
+    foreach ($d in @($dream.dependencies)) { if (@('svapna-agent', 'svapna-daemon', 'svapna-app', 'svapna-judge', 'reqwest', 'hyper') -ccontains $d.name) { "svapna-dream depends on $($d.name)" } }
+    $here = 'crates/daemon/golden/'
+    $known = @('crates/daemon/examples/golden/', 'crates/daemon/tests/golden/', $here)
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $root 'crates') -Recurse -File | Where-Object { @('recording.jsonl', 'projects.json', 'acts.json', 'lines.json') -ccontains $_.Name })) {
+        $rel = (Get-RelPath $f.FullName).Replace('\', '/')
+        if (-not $rel.StartsWith($here, [System.StringComparison]::Ordinal)) { "$rel lies outside $here" }
+    }
+    $words = 'examples[\\/]golden|golden[\\/](set|recording|results)|SVAPNA_EVAL|\bgolden set\b|"golden"'
+    $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
+    if ($shipped.Count -lt 100) { "only $($shipped.Count) shipped files are looked at" }
+    foreach ($path in $shipped) {
+        if (@($known | Where-Object { $path.StartsWith($_, [System.StringComparison]::Ordinal) }).Count) { continue }
+        if ($path -match '(^|/)tests/|\.(png|ico|icns|woff2?|bmp)$' -or $path -ceq 'scripts/ci.ps1') { continue }
+        if (-not (Test-Path -LiteralPath (Join-Path $root $path) -PathType Leaf)) { continue }
+        if ((Read-Text $path) -match $words) { "$path names the golden set: $($Matches[0])" }
+    }
+    if ('const SET: &str = "../golden/set";' -notmatch $words) { 'self-test: the check misses a path to the set' }
+    if ((Read-Text 'crates/daemon/Cargo.toml') -match '(?m)^\s*(include|\[\[bin\]\][^\[]*golden)') { 'the manifest of svapna-daemon packs the golden set' }
 }
 
 Write-Host ''

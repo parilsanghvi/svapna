@@ -5,7 +5,7 @@ mod compare;
 mod night;
 
 pub use crate::numbers::LINES;
-pub use both::{Half, Said, Shared, one_for_both};
-pub use compare::{Compared, Trait, compare, shown};
+pub use both::{Half, LOGIC as BOTH_LOGIC, Said, Shared, one_for_both};
+pub use compare::{Compared, LOGIC as COMPARE_LOGIC, Trait, compare, shown};
 pub use night::Made;
 pub(crate) use night::made_of_two;

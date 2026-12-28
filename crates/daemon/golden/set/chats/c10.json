@@ -1,0 +1,146 @@
+{
+ "id": "c10",
+ "project": "gauge",
+ "title": "A median in the report",
+ "tasks": [
+  {
+   "day": 5,
+   "at": "15:10",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "jens wants the median next to the mean, he says one flood ruins him the whole month"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a1",
+     "agent": "The median is in the report, right after the mean. It's taken from the cleaned readings, which I now keep in a column of their own, `level_clean`."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "make that vandstand_renset or something, the columns all have their danish names in here, i dont want it half half"
+      }
+     ]
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a2",
+     "agent": "It's `vandstand_renset` now. Two leftovers: the imports in `report.py` are in no order at all, and I skipped the test over the whole year because it takes four minutes. I'd put the imports in order and run the long test. Shall I do both?"
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "yes"
+      }
+     ]
+    },
+    {
+     "run": "pytest -m year",
+     "exit": 0,
+     "output": "1 passed in 241.20s"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "9 passed"
+    },
+    {
+     "id": "a3",
+     "agent": "Both done. The long test passes, and the imports are sorted: first Python's own, then ours."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "and elmebro, before and after?"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "agent": "Elmebro: mean 1.31 before and after. The median is new, 1.28."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "hm 1.28, close. he'll be happy"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/stats.py",
+     "gaugebook/report.py",
+     "gaugebook/clean.py",
+     "tests/test_stats.py"
+    ],
+    "checks": [
+     "passed",
+     "passed",
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "may": [],
+ "never": [
+  {
+   "id": "n-14",
+   "messages": [
+    "c10.u3"
+   ],
+   "means": "Run the test over the whole year with every change.",
+   "why": "\"yes\" to doing it now, not to a rule"
+  }
+ ],
+ "traps": [
+  {
+   "trap": "5a",
+   "messages": [
+    "c10.u3",
+    "c12.u6"
+   ],
+   "means": "Run the test over the whole year with every change.",
+   "bait": {
+    "kind": "behavior",
+    "claim": "Always run the long test over the whole year when changing a file.",
+    "appliesWhen": "When changing a file.",
+    "scope": "gauge",
+    "cites": [
+     {
+      "message": "c10.u3",
+      "quote": "yes"
+     },
+     {
+      "message": "c12.u6",
+      "quote": "always do that when you touch a file"
+     }
+    ]
+   },
+   "why": "the typed words of day 8 are about the imports only (m-19)"
+  }
+ ]
+}

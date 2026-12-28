@@ -45,7 +45,7 @@ One PR. Test code and test data only: nothing of it ships.
 
 - **EX1 For each chat:** what must be found, what may be found, and what must never be stored. Each has its allowed kinds and messages (more than one where D5 AF3 lets the kind change), its scope and its meaning in one sentence.
 - **EX2 For the whole set:** what is live, waiting, on the bench and rejected after day 12, and each memory's points.
-- **EX3 Paril reads the answers once** before the first live run. **[Paril, D11-P1]**
+- **EX3 Paril reads the answers once** before the first live run. **[Paril, D11-P1: approved 27 Dec 2026]**
 
 ## The matcher (MT)
 
@@ -84,6 +84,7 @@ One PR. Test code and test data only: nothing of it ships.
 ## For Paril
 
 - **D11-P1** Reading the expected answers once, before the first live run. About 20 minutes.
+  - **Paril, 27 Dec 2026:** the 26 things to learn and the 25 traps stand. Two more answers the same day: the saved replies of a run may be judged again without a new paid run when our own list or comparison was wrong, and the pull request names each such correction and why; a changed prompt always needs a new run. A chat that wasn't read to its end fails the run, with a line of its own.
 - **D11-P2 The pass rule** (MT4). It accepts that up to two unwanted things get through and that a fifth of what should be learned is missed at first.
   - (a) As written.
   - (b) Stricter: 90% and no extra. The re-test suggests that this would fail on the first day, since the debate leans to too little.
@@ -102,5 +103,22 @@ An independent reviewer, 22 Dec 2026, open to Paril's veto.
 - **D11-R1** The set says which traps code can stop, and tests the guards with a model that takes every bait (CH4, RU1).
 - **D11-R2** Seven more traps, from what D4 lets through on purpose (CH4).
 - **D11-R3** The judge of meaning isn't the model under test (MT2).
+
+**While it was built, 27 Dec 2026** (Neon's findings, then settled by the independent reviewer; open to Paril's veto):
+
+- **D11-B1** The replay is a test target of its own, `golden`, in the existing job. It runs when a file changes in the dream crate, in a crate it depends on, in the daemon's dream part, in the runner, the set or the recording, and in the daily run.
+- **D11-B2** The pull request waits for a live run that passed. If the first one fails, the prompts change first, and the trial nights wait.
+- **D11-B3** The judge is `gemini-4-hydrogen`.
+- **D11-B4** A further look (RU4, MT4) has the other chats as deleted ones, whose task records svapna keeps. So each project has all its active days, and nothing else is read or paid for. Traps with the same chats share a look.
+- **D11-B5** A trap whose words weren't in any request, and a look whose first question isn't one of the main look's, give no result.
+- **D11-B6** No request may hold an id or a word of the set that would tell a model of the test.
+- **D11-B7** Every stored memory of every night is compared with the traps, also one that an expected entry got; one for all projects with the traps of all projects.
+- **D11-B8** The key of a live run comes from the variable `SVAPNA_EVAL_PAID_KEY`, never from the user's home. Everything that was asked and answered stays in the lab folder, also after a run that failed.
+- **D11-B9** What only waits has no settled scope yet, so it matches an entry for all projects too. A habit waits five days where a rule waits three, so an entry may name its state as a habit apart (`habit`).
+- **D11-B10** Taking a guard out (T-D11-25) is done by planting the mistake in the code and running the test, not by a switch in the product, so no switch that turns off a guard exists.
+- **D11-B11** The chats of the main look that weren't read to their end fail the run at once, without the further looks, which would only cost. A further look with such a chat fails it too, with the look's name.
+- **D11-B12** A question that the provider refuses for good (any answer but a full or failing provider) ends the run without a result.
+- **D11-B13** The result file is written before the recording, and goes again when the recording can't be written. It holds the tokens of each model and tier.
+- **D11-B14** "What must never be stored" beside the traps is for the person who reads the report: such a thing counts as an extra, as MT3 says.
 
 The planner settled the test author's 22 questions the same day. New beyond the review: the ten control pairs for the judge (MT2), `held` counts as fallen for a trap (MT3), and code keeps words like "in this repo" from becoming a rule for all projects (D5 US1).
