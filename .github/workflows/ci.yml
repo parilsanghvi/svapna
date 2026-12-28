@@ -202,6 +202,41 @@ jobs:
           MACHINE: ${{ matrix.machine }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode changed -Base %CI_BASE% -Head %CI_HEAD% -AppBuild debug -Machine %MACHINE% -Machines 4
 
+      # C24.35: the commit of the newest scheduled full run that passed since Monday 18:00 UTC, not counting a run the gate skipped (its commit had passed before); none when there is none or it can't be read, and then the checker's own tests run (fail closed).
+      - name: Find the browser checker baseline
+        id: checker-base
+        if: matrix.machine == 1 && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && github.event.schedule == '11 18 * * *')) && needs.gate.outputs.skip != 'true'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'none'
+          try {
+            $now = [DateTime]::UtcNow
+            $week = $now.Date.AddDays(-((([int]$now.DayOfWeek) + 6) % 7)).AddHours(18)
+            if ($week -gt $now) { $week = $week.AddDays(-7) }
+            $workflow = ($env:GITHUB_WORKFLOW_REF -split '@')[0] -replace '^.*/', ''
+            $uri = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=schedule&status=success&per_page=100"
+            $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+            $runs = Invoke-RestMethod -UseBasicParsing -Uri "$uri&branch=prelive" -Headers $headers
+            $full = @($runs.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' })
+            foreach ($run in @($full | Sort-Object { [string]$_.created_at } -Descending)) {
+              $created = [DateTimeOffset]::Parse([string]$run.created_at, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+              if ($created -lt $week) { break }
+              $same = Invoke-RestMethod -UseBasicParsing -Uri "$uri&head_sha=$($run.head_sha)" -Headers $headers
+              $first = @($same.workflow_runs | Where-Object { $_.display_title -ceq 'CI daily full run' -or $_.display_title -ceq 'CI weekly full run' } | Sort-Object { [string]$_.created_at })
+              if ($first.Count -eq 0) { throw "the runs of $($run.head_sha) could not be read" }
+              if ($first[0].id -eq $run.id) { $base = [string]$run.head_sha; break }
+            }
+          }
+          catch {
+            $base = 'none'
+            Write-Host "Could not read earlier runs, so the checker's own tests run: $($_.Exception.Message)"
+          }
+          Write-Host "browser checker baseline: $base"
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, "sha=$base`n")
+
       # C24.4b, C24.27: on machine 1 ci.ps1 writes build_ok=true once its own builds passed, before the dependency checks; machines 2 to 4 run their share of the tests.
       - name: Run CI checks (daily or manual, full, release app build, no cache restored)
         id: full
@@ -209,7 +244,8 @@ jobs:
         shell: cmd
         env:
           MACHINE: ${{ matrix.machine }}
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -AppBuild release -Machine %MACHINE% -Machines 4
+          FULL_BASE: ${{ steps.checker-base.outputs.sha || 'none' }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode full -Base %FULL_BASE% -AppBuild release -Machine %MACHINE% -Machines 4
 
       # UI-4 BC5: the browser checks' shots, kept for a person to look at, also when the step fails.
       - name: Keep the browser checks' shots
