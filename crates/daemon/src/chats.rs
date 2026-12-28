@@ -13,7 +13,7 @@ use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartM
 use svapna_agent::task::{self, CloseError, CloseKind};
 use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
 use svapna_agent::workspace::{
-    BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back, bring_back_with,
+    BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back_unasked, bring_back_with,
     check_choices,
 };
 use svapna_agent::{
@@ -2642,7 +2642,7 @@ fn repair_reviews(
             task_ids: &answer.task_ids,
             consented_risky_paths: &answer.risky_paths,
         };
-        let events = bring_back(env, store, chat, trigger)?.events();
+        let events = bring_back_unasked(env, store, chat, trigger)?.events();
         append_events(store, hub, chat, events, false)?;
     }
     if let Some(card) = review::missing_card(services, store, chat, hub.mode(chat))? {
