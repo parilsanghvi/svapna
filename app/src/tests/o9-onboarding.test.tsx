@@ -717,7 +717,7 @@ describe("B4: the draft's row", () => {
     }
   });
 
-  test("T-O9-76 it opens the form any number of times and sends only the read", async () => {
+  test("T-O9-76 it opens the form any number of times and sends only the reads", async () => {
     const s = await openO1({
       configure: (_fr, srv) => {
         srv.configs.p1 = { status: status("p1", "ok"), config: DEF };
@@ -735,6 +735,7 @@ describe("B4: the draft's row", () => {
       ).toHaveLength(0);
       expect(s.fr.calls.flatMap((c) => c.method ?? [])).toEqual([
         "projectConfig.get",
+        "project.preferences",
       ]);
       expect(sent(s, "projectConfig.get")).toEqual([{ projectId: "p1" }]);
       await click(button(page(), COPY.F9[2]));

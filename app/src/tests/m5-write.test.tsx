@@ -199,7 +199,7 @@ describe("T-M5-01 and 03 Nothing runs, is stored or is timed", () => {
     for (const x of s.fr.calls) {
       if (x.cmd === "daemon_request") {
         expect(x.method).toMatch(
-          /^memory\.|^projectConfig\.get$|^rules\.list$/,
+          /^memory\.|^(projectConfig\.get|rules\.list|project\.preferences|pending\.list|dream\.marks)$/,
         );
       }
     }

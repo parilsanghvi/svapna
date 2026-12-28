@@ -25,7 +25,7 @@ import type { MemoryStatus } from "../generated/MemoryStatus";
 import type { MemoryVersion } from "../generated/MemoryVersion";
 import type { AllowedMethod } from "../relay/types";
 import { must, overclaims } from "./a4-fixtures";
-import { RelayFailure, note, push, shownText } from "./harness";
+import { type FakeRelay, RelayFailure, note, push, shownText } from "./harness";
 import { type CopyId, c } from "./m5-copy";
 import {
   type Opts,
@@ -582,7 +582,7 @@ let acting = false;
 export interface Opts5 extends Omit<Opts, "configure"> {
   status?: MemoryStatus;
   world?: Partial<World>;
-  more?: (w: World) => Partial<Record<AllowedMethod, Answer>>;
+  more?: (w: World, fr: FakeRelay) => Partial<Record<AllowedMethod, Answer>>;
 }
 
 // The window with chats c1 (no task), c2 and c3, and memory as `status` says.
@@ -617,6 +617,12 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
       }));
       on("memory.node", (p) => {
         const id = p.id as string;
+        if (
+          w.deleted.some((one) => one.id === id) &&
+          ![...w.graphs.values()].some((g) => g.items.some((i) => i.id === id))
+        ) {
+          throw refuse("deletedMemory");
+        }
         return {
           ...now(),
           node: w.nodes.get(id) ?? nodeOf(w, id),
@@ -668,7 +674,7 @@ export async function open5(o: Opts5 = {}): Promise<S5> {
         return (w.status = OK(C2));
       });
       on("memory.recheck", () => w.status);
-      for (const [m, does] of Object.entries(more?.(w) ?? {})) {
+      for (const [m, does] of Object.entries(more?.(w, fr) ?? {})) {
         on(m as AllowedMethod, does);
       }
       const send = fr.daemonRequest.bind(fr);
@@ -833,6 +839,8 @@ export const reconnect = (s: S5): Promise<void> => arrives(s, UP);
 // Holds the next call of a method; `release` gives it the world's answer, or the one it is told.
 export function hold(s: S5, method: AllowedMethod) {
   const d = s.fr.hold(method);
+  // A call that was never made leaves nobody to take the refusal; what was sent is the case's own check.
+  d.promise.catch(() => undefined);
   const params = () => must(sent(s, method).at(-1));
   return {
     release: (value?: unknown) =>
@@ -1103,12 +1111,12 @@ export function useM5Env(commands: string[] = []): void {
   });
   afterEach(() => {
     vi.unstubAllEnvs();
-    expect(unasked).toEqual([]);
-    for (const s of worlds) {
-      expect(s.most()).toBeLessThanOrEqual(6);
-      expect(s.asked(), "the window keeps on asking").toBeLessThan(600);
-    }
     try {
+      expect(unasked).toEqual([]);
+      for (const s of worlds) {
+        expect(s.most()).toBeLessThanOrEqual(6);
+        expect(s.asked(), "the window keeps on asking").toBeLessThan(600);
+      }
       if (worlds.length > 0) {
         sweep();
       }

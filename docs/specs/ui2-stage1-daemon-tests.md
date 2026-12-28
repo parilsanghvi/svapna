@@ -458,6 +458,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 | another connection was subscribed and left, or dropped | true |
 
 - After true: the answer comes with `chat.deleted` on every connection; no entry is left in `pending-delete.json`; `chat.list`, `chats/<id>/messages.jsonl` and the folder under `svwt` are gone; the user's repo is byte for byte the same.
+- In every row the chat's whole folder is gone, with no `deleted.json` in it, also when a `modeChanged` record was there (UC3).
 
 **U2-66 What stays** (N2) [D]
 - Rows: one `userMessage`; the same with its run stopped at once; a first message of only bidi characters, so no title; the only message queued; a message sent as the copy was being made; a permission waiting; another connection subscribed; kind `onboarding`, preparing, running and ended; unknown id; already deleted.
@@ -545,6 +546,7 @@ Test agent, 23 Dec 2026. Source: [ui2-stage1-daemon.md](ui2-stage1-daemon.md) as
 
 **U2-72 Plain delete is as before** [D]
 - Expect: without `ifUnused`, or with `false`: `chatBusy`, `unknownChat`, the kept copy's path and reason, and a chat with a message deleted, all as P2.2 X1 has it. `deleted` is true whenever the call removed the chat, a kept copy included, and the other fields are unchanged (Q2).
+- A chat with only a `modeChanged` record, deleted without `ifUnused` or with `false`: its `deleted.json` stays, with its project and the `shape` `{ messages: 1, spans: 1, tasks: [] }` (V2.5 D10a CD4).
 
 **U2-73 Many at once** [D]
 - Do: 50 deletes sent together while another chat's answer streams.

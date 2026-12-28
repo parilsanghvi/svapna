@@ -45,6 +45,18 @@ day?: string,
  */
 held: boolean, 
 /**
+ * The active days it still waits on the bench; none for one that isn't on its way to go live.
+ */
+daysLeft?: number, 
+/**
+ * Its one-line summary; none for one that is no memory.
+ */
+summary?: string, 
+/**
+ * When the agent is to open it; none for one that is no memory.
+ */
+openWhen?: string, 
+/**
  * Its text.
  */
 body?: string, 

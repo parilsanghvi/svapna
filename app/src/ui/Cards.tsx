@@ -3,6 +3,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DELETE_COPY, KEY_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
+import { ChatRests } from "./dreams/ChatRests";
+import { useOffline } from "./memory/Writes";
 import { Button } from "./parts/Button";
 
 const openCards: HTMLDialogElement[] = [];
@@ -84,6 +86,10 @@ export function Card({
       dialog.querySelector<HTMLElement>("input") ??
       dialog.querySelector<HTMLElement>("button")
     )?.focus();
+    // Buttons that stay in view need no scrolling, and the question is read from its start.
+    if (dialog.querySelector(":scope > .memory-dialog-foot") !== null) {
+      dialog.scrollTop = 0;
+    }
     let mounted = true;
     const onCancel = (e: Event) => {
       e.preventDefault();
@@ -340,8 +346,11 @@ export function KeyCard({ store }: { store: AppStore }) {
 // X1, Q22: Delete chat confirms once; Esc closes it; the confirm button waits while disconnected.
 export function DeleteCard({ store }: { store: AppStore }) {
   const chatId = useAppState(store, (s) => s.deleteConfirm);
+  const ask = useAppState(store, (s) => s.deleteAsk);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const cancel = useRef<HTMLButtonElement>(null);
+  const waits = ask.phase === "reading" || ask.busy;
   if (chatId === null) {
     return null;
   }
@@ -353,26 +362,35 @@ export function DeleteCard({ store }: { store: AppStore }) {
         store.closeDelete();
       }}
     >
-      <p>{DELETE_COPY.confirm}</p>
-      <div className="actions">
-        <Button
-          ref={cancel}
-          kind="ghost"
-          onClick={() => {
-            store.closeDelete();
-          }}
-        >
-          {DELETE_COPY.cancel}
-        </Button>
-        <Button
-          kind="danger"
-          disabled={!connected}
-          onClick={() => {
-            void store.confirmDelete();
-          }}
-        >
-          {DELETE_COPY.delete}
-        </Button>
+      <div className="memory-dialog-body">
+        <p>{DELETE_COPY.confirm}</p>
+        <ChatRests store={store} ask={ask} />
+        {ask.error !== null && <div className="ask-error">{ask.error}</div>}
+      </div>
+      <div className="memory-dialog-foot">
+        <div className="actions">
+          <Button
+            ref={cancel}
+            onClick={() => {
+              store.closeDelete();
+            }}
+          >
+            {DELETE_COPY.cancel}
+          </Button>
+          <Button
+            kind="danger"
+            disabled={!connected}
+            aria-disabled={waits || undefined}
+            aria-describedby={offline}
+            onClick={() => {
+              if (!waits) {
+                void store.confirmDelete();
+              }
+            }}
+          >
+            {DELETE_COPY.delete}
+          </Button>
+        </div>
       </div>
     </Card>
   );

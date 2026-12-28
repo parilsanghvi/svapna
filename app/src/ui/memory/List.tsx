@@ -1,5 +1,5 @@
 // The list: the tree from the top, the filter over it, and the projects with no chats (M5 TR, PG6).
-import { useId, useMemo } from "react";
+import { useMemo } from "react";
 import type { MemoryGraphResult } from "../../generated/MemoryGraphResult";
 import type { MemoryScopesResult } from "../../generated/MemoryScopesResult";
 import { capText } from "../../model/copy";
@@ -27,6 +27,7 @@ import { WRITE_COPY } from "../../model/memoryFormCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { folderName } from "../Chrome";
 import { announce } from "../Live";
+import { StaleList, useRowMarks, useWatchedMarks } from "../dreams/Score";
 import { Button } from "../parts/Button";
 import { TextField } from "../parts/Field";
 import { Icon } from "../parts/Icon";
@@ -165,14 +166,17 @@ function Tree({
   const flat = flatRows(rows);
   const active =
     flat.find((r) => r.key === visit.row)?.key ?? flat[0]?.key ?? null;
-  const marks = (row: TreeRow) =>
-    marksOf(row.item, {
+  const dreamt = useRowMarks(store, visit.scope);
+  const marks = (row: TreeRow) => [
+    ...dreamt(row.item),
+    ...marksOf(row.item, {
       project: visit.scope.kind === "project",
       shared: row.shared,
       stale: stale.has(row.item.id),
       unsaved: hasDraft(drafts, saving, row.item.scope, row.item.id),
       above: row.state === "above",
-    });
+    }),
+  ];
   const open = (row: TreeRow) => {
     store.memory.setRow(row.key);
     go(
@@ -370,20 +374,18 @@ export function MemoryList({
   go: Go;
 }) {
   const { filter, opened, scope } = visit;
-  const lead = useId();
   const rows = useMemo(
     () => (filter === "" ? treeRows(graph, opened) : filterRows(graph, filter)),
     [graph, opened, filter],
   );
   const adding = useDraft(store, visit, ADD);
+  useWatchedMarks(store, scope);
   const flat = graph.root.length === 0;
   const none = graph.items.length + graph.linked.length === 0;
   const user = scope.kind === "user";
   return (
     <>
-      <p id={lead} className="memory-lead">
-        {user ? PAGE_COPY.userLead : PAGE_COPY.projectLead}
-      </p>
+      {user && <p className="memory-lead">{PAGE_COPY.userLead}</p>}
       {none && <p>{user ? LOAD_COPY.emptyUser : LOAD_COPY.emptyProject}</p>}
       <div className="memory-bar">
         <span className="memory-add-mark">
@@ -460,6 +462,7 @@ export function MemoryList({
           go={go}
         />
       )}
+      {filter === "" && <StaleList store={store} scope={scope} go={go} />}
       {scopes !== null && (
         <OtherProjects store={store} scopes={scopes} go={go} />
       )}

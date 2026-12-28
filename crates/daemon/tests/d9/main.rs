@@ -1,4 +1,4 @@
-//! D9 PR1 tests on the whole daemon (T-D9-01 to 07, 10 to 16, 18, 20 to 23, 35 to 38 and 45 to 47, and N5, N6, N12, N19 and N21), written by the test agent from d9-waiting-list-tests.md: the waiting list and the preferences box over the pipe, on temp homes with real git; never the real profile, home, keychain or global git config, and no model call.
+//! D9 PR1 tests on the whole daemon (T-D9-01 to 07, 10 to 16, 18, 20 to 23, 35 to 38 and 45 to 47 and 50, T-D10b-63, and N5, N6, N12, N19 and N21), written by the test agent from d9-waiting-list-tests.md: the waiting list and the preferences box over the pipe, on temp homes with real git; never the real profile, home, keychain or global git config, and no model call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,

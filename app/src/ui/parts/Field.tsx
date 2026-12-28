@@ -1,5 +1,11 @@
 // The fields (UI-3 SP1), each with its error line and an escaped copy of a value that holds hidden characters (O9 E3, S8).
-import { type KeyboardEvent, type ReactNode, type Ref, useId } from "react";
+import {
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  useId,
+} from "react";
 import { SETTINGS_COPY } from "../../model/copy";
 import { escapePieces } from "../../model/escape";
 import { Escaped } from "../AskCard";
@@ -127,6 +133,42 @@ export function TextField({
       )}
       <Help>{help}</Help>
     </div>
+  );
+}
+
+// V2.5 D10b PB1: a text whose lines are numbered and marked one by one; `lines` draws them behind it.
+export function LinedText({
+  lines,
+  ...rest
+}: ComponentProps<"textarea"> & { lines?: ReactNode }) {
+  const field = <textarea rows={1} {...rest} />;
+  return lines === undefined ? (
+    field
+  ) : (
+    <div className="dream-lined">
+      {lines}
+      {field}
+    </div>
+  );
+}
+
+// V2.5 D10b CS3: a number as the user types it, with a button beside it.
+export function TypedNumber({
+  onEnter,
+  ...rest
+}: Omit<ComponentProps<"input">, "type"> & { onEnter: () => void }) {
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      {...rest}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          onEnter();
+        }
+      }}
+    />
   );
 }
 

@@ -1354,7 +1354,7 @@ describe("U2-81 Delete chat by hand is as before (P2.6 X1, X2)", () => {
     expect(deletes(s)).toEqual([]);
     const dialog = must(document.querySelector("dialog[open]"));
     await click(button(dialog, "Delete"));
-    expect(deletes(s)).toEqual([{ chatId: "c1" }]);
+    expect(deletes(s)).toEqual([{ chatId: "c1", memories: [], items: [] }]);
     expect(listed()).not.toContain("c1");
     if (words === null) {
       expect(shownText()).not.toContain("finishes deleting");

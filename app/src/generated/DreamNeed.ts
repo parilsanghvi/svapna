@@ -18,6 +18,10 @@ ids: Array<string>,
  */
 titles: Array<string | null>, 
 /**
+ * Their scopes, in the same order: `user`, or the project; null for one that isn't there any more.
+ */
+scopes: Array<string | null>, 
+/**
  * Present, and true, when one of them isn't there any more.
  */
 gone?: boolean, 

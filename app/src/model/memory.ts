@@ -42,6 +42,7 @@ import {
   problemLine,
   wordsText,
 } from "./memoryCopy";
+import type { DreamsLeft } from "./dreams";
 import { type Draft, draftKey, draftLine } from "./memoryDrafts";
 import { refusedTitles } from "./memoryEdits";
 import { REMOVE_COPY, WRITE_COPY } from "./memoryFormCopy";
@@ -99,12 +100,15 @@ export type MemoryOrigin =
   | { kind: "chat"; place: ChatPlace | null }
   | { kind: "settings"; projectId: string; back: SettingsReturn }
   | { kind: "form" }
-  | { kind: "start" };
+  | { kind: "start" }
+  | { kind: "dreams"; left: DreamsLeft }
+  | { kind: "memory"; left: MemoryLeft };
 
 // PG3: a memory page as it was left, with its whole way back.
 export type MemoryLeft = Pick<MemoryState, "trail" | "origin" | "card">;
 
-export type SettingsReturn = "chat" | "form" | "start" | MemoryLeft;
+export type SettingsReturn =
+  "chat" | "form" | "start" | MemoryLeft | DreamsLeft;
 
 // `gone` is LD-6; `entry` adds LD-6b.
 export interface PageError {
@@ -186,6 +190,7 @@ export interface MemoryVisit {
   row: string | null;
   filter: string;
   busy: boolean;
+  isChanged: boolean;
   reads: number;
   data: PageData | null;
   error: PageError | null;

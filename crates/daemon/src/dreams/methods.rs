@@ -325,7 +325,7 @@ fn judge(call: &Call, params: &DreamRejectParams) -> Result<DreamRejectResult, R
             Ok(DreamRejectResult {
                 commit: Some(commit.to_string()),
                 ids: names(&ready.ids),
-                made_from: (!made_from.is_empty()).then(|| names(&made_from)),
+                made_from: (!made_from.is_empty()).then_some(made_from),
             })
         }
     }

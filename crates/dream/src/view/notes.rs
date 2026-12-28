@@ -210,7 +210,7 @@ impl View<'_> {
             let (title, gone) = if one.why == GoneWhy::RejectedBefore {
                 self.rejected_title(&one.id)
             } else {
-                self.title(&one.id)
+                self.title_or_buried(&one.id)
             };
             DreamGone {
                 id: one.id.to_string(),
@@ -249,6 +249,7 @@ impl View<'_> {
             ids: need.ids.iter().map(ToString::to_string).collect(),
             gone: titled.iter().find_map(|(_, gone)| *gone),
             titles: titled.into_iter().map(|(title, _)| title).collect(),
+            scopes: need.ids.iter().map(|id| self.scope(id)).collect(),
             later: None,
         }
     }

@@ -24,6 +24,7 @@ import {
   push,
   rpcError,
   settle,
+  D10B_METHODS,
 } from "./harness";
 import {
   CFG_A,
@@ -75,6 +76,7 @@ import {
   text,
   useO9Env,
 } from "./o9-fixtures";
+import { w } from "./d10b-copy";
 
 useO9Env();
 
@@ -83,7 +85,7 @@ const [NAME, COMMAND, FOLDER, MINUTES] = COPY.S8;
 const [TESTS, CONSTRAINTS] = COPY.S7;
 const [ADD, REMOVE, MOVE_UP, MOVE_DOWN] = COPY.S9;
 const [TEST_FILES, CHECK_CONFIG] = COPY.S13;
-const [SAVE, DISCARD] = COPY.S34;
+const [, DISCARD] = COPY.S34;
 const [ASK, ACCEPT_EDITS, AUTO] = COPY.S22;
 
 function gets(s: Setup9, projectId: string): number {
@@ -178,36 +180,10 @@ describe("Hygiene", () => {
       consts.matchAll(/method::(\w+),/g),
       (m) => m[1],
     );
-    // V2.5 D6 PV4, D9 and D10a: what the relay lets through and no window sends until D10b.
-    const later = [
-      "CHAT_DELETE_PREVIEW",
-      "DREAM_ACCEPT",
-      "DREAM_CONSENT",
-      "DREAM_DROP_REJECTION",
-      "DREAM_ITEMS",
-      "DREAM_MARKS",
-      "DREAM_MEMORY",
-      "DREAM_NOTE_SEEN",
-      "DREAM_NOTES",
-      "DREAM_NOW",
-      "DREAM_REJECT",
-      "DREAM_REPORT",
-      "DREAM_RUN",
-      "DREAM_RUNS",
-      "DREAM_SET_SETTINGS",
-      "DREAM_SETTINGS",
-      "DREAM_START_FRESH",
-      "DREAM_STATUS",
-      "DREAM_STOP",
-      "DREAM_UNDO",
-      "DREAM_UNDO_PREVIEW",
-      "PENDING_ADD",
-      "PENDING_DROP",
-      "PENDING_LIST",
-      "PROJECT_PREFERENCES",
-      "PROJECT_SET_PREFERENCES",
-    ];
-    expect(rustNames.sort()).toEqual([...names, ...later].sort());
+    for (const m of D10B_METHODS) {
+      expect(list).toContain(m);
+    }
+    expect(rustNames.sort()).toEqual(names.sort());
   });
 
   test("T-O9-03 nothing is stored, timed or polled", async () => {
@@ -267,6 +243,7 @@ describe("Hygiene", () => {
         "chat.list",
         "chat.subscribe",
         "memory.chatNotices",
+        "project.preferences",
         "projectConfig.get",
         "rules.list",
         "provider.hasKey",
@@ -299,7 +276,7 @@ describe("S1 to S4: the page", () => {
     expect(head.querySelectorAll("input, textarea")).toHaveLength(0);
     expect(
       Array.from(head.querySelectorAll("button, a")).map((b) => text(b)),
-    ).toEqual([COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
+    ).toEqual([COPY.S3, COPY.S4, COPY.S5, w("PB1.link"), COPY.S6]);
     expect(text(root)).not.toMatch(/rename/i);
     const stops = Array.from(
       root.querySelectorAll<HTMLElement>(
@@ -431,7 +408,7 @@ describe("S1 to S4: the page", () => {
     expect(save().disabled).toBe(false);
   });
 
-  test("T-O9-10 an unreadable config shows nothing editable", async () => {
+  test("T-O9-10 an unreadable config shows nothing of its own to edit", async () => {
     await open9({
       configure: (_fr, srv) => {
         srv.configs.p1 = {
@@ -442,20 +419,29 @@ describe("S1 to S4: the page", () => {
     });
     await openPage("alpha");
     expect(before(must(held()), must(page().querySelector("h2")))).toBe(true);
-    expect(headings()).toEqual([COPY.S6]);
-    expect(buttons(page(), SAVE)).toEqual([]);
+    expect(headings()).toEqual([w("PB1.title"), COPY.S6]);
+    expect(page().querySelector(".save-bar")).toBeNull();
     expect(button(page(), COPY.S43).disabled).toBe(false);
     expect(page().querySelectorAll("input[type=number]")).toHaveLength(0);
-    const rules = must(page().querySelector("h2")?.closest("section"));
+    const own = Array.from(page().querySelectorAll("h2"), (h) =>
+      must(h.closest("section")),
+    );
+    expect(own).toHaveLength(2);
     for (const el of page().querySelectorAll("textarea, input")) {
-      expect(rules.contains(el)).toBe(true);
+      expect(own.some((part) => part.contains(el))).toBe(true);
     }
   });
 
   test("T-O9-11 the sections and their parts are in deep dive 1's order", async () => {
     await open9();
     await openPage("alpha");
-    expect(headings()).toEqual([COPY.S3, COPY.S4, COPY.S5, COPY.S6]);
+    expect(headings()).toEqual([
+      COPY.S3,
+      COPY.S4,
+      COPY.S5,
+      w("PB1.title"),
+      COPY.S6,
+    ]);
     const again = button(page(), COPY.S43);
     const rules = must(
       Array.from(page().querySelectorAll("h2")).find(
@@ -637,7 +623,9 @@ describe("S7 to S9: draft, checks and Save", () => {
         config: state === "unreadable" ? null : CFG_A,
       };
       await push(s, [note("projectConfig.status", now)]);
-      expect(buttons(page(), SAVE).filter((b) => !b.disabled)).toEqual([]);
+      expect(
+        page().querySelectorAll(".save-bar button.primary:enabled"),
+      ).toHaveLength(0);
     }
   });
 

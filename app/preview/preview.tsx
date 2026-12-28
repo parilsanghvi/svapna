@@ -29,6 +29,7 @@ import {
 } from "./folder";
 import { soon, tellWhenReady } from "./ready";
 import { STATES } from "./states";
+import { DreamWorld, dreamChats, dreamEvents, isDreams } from "./dreams";
 import { MemoryWorld, isMemory, memoryChats, memoryTasks } from "./memory";
 
 const query = new URLSearchParams(location.search);
@@ -127,80 +128,84 @@ const onboarding = ["setup", "onboarding", "draft", "form"].some((s) =>
 
 const chats: ChatInfo[] = isMemory(scenario)
   ? memoryChats(scenario, info)
-  : onboarding
-    ? [
-        info("c1", "E:\\svapna", "idle", "2026-12-06T17:40:00Z"),
-        ...(scenario === "setup"
-          ? []
-          : [
-              info(
-                "ob",
-                "E:\\svapna",
-                scenario === "onboarding"
-                  ? "running"
-                  : scenario === "onboarding-limit"
-                    ? "stopped"
-                    : "idle",
-                "2026-12-06T17:30:00Z",
-                { kind: "onboarding" as const, lastSeq: 6, mode: "ask" },
-              ),
-            ]),
-        info("c2", "E:\\svapna", "idle", "2026-12-05T11:02:00Z"),
-      ]
-    : scenario === "empty" || scenario === "key"
-      ? []
-      : [
-          info(
-            "c1",
-            longPath
-              ? LONG_PATH
-              : scenario === "folder-long"
-                ? FOLDER_PATH_LONG
-                : inFolder
-                  ? FOLDER_PATH
-                  : "E:\\svapna",
-            busy ? "running" : "idle",
-            "2026-12-06T17:40:00Z",
-            {
-              pendingAsk:
-                ["chat", "init"].includes(scenario) ||
-                scenario.startsWith("ask-tall"),
-              openTask:
-                !scenario.startsWith("review") &&
-                !scenario.startsWith("clash-") &&
-                (!inFolder || openInFolder) &&
-                scenario !== "new-ready",
-              pendingReviewId: reviews ? "r1" : null,
-              pendingGateCardId: gateCardWaits ? "card1" : null,
-            },
-          ),
-          info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
-            pendingReviewId: scenario === "review" ? "r9" : null,
-          }),
-          info(
-            "c3",
-            "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
-            "stopped",
-            "2026-12-05T21:15:00Z",
-          ),
-          info(
-            "c4",
-            "D:\\work\\payments-service",
-            "interrupted",
-            "2026-12-04T09:30:00Z",
-          ),
-          info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
-            workspaceState: "readOnly",
-          }),
-          ...Array.from({ length: scroll ? 40 : manyChats ? 60 : 0 }, (_, i) =>
+  : isDreams(scenario)
+    ? dreamChats(scenario, info)
+    : onboarding
+      ? [
+          info("c1", "E:\\svapna", "idle", "2026-12-06T17:40:00Z"),
+          ...(scenario === "setup"
+            ? []
+            : [
+                info(
+                  "ob",
+                  "E:\\svapna",
+                  scenario === "onboarding"
+                    ? "running"
+                    : scenario === "onboarding-limit"
+                      ? "stopped"
+                      : "idle",
+                  "2026-12-06T17:30:00Z",
+                  { kind: "onboarding" as const, lastSeq: 6, mode: "ask" },
+                ),
+              ]),
+          info("c2", "E:\\svapna", "idle", "2026-12-05T11:02:00Z"),
+        ]
+      : scenario === "empty" || scenario === "key"
+        ? []
+        : [
             info(
-              `s${String(i)}`,
-              `D:\\work\\repo-${String(i)}`,
-              "idle",
-              "2026-11-30T08:00:00Z",
+              "c1",
+              longPath
+                ? LONG_PATH
+                : scenario === "folder-long"
+                  ? FOLDER_PATH_LONG
+                  : inFolder
+                    ? FOLDER_PATH
+                    : "E:\\svapna",
+              busy ? "running" : "idle",
+              "2026-12-06T17:40:00Z",
+              {
+                pendingAsk:
+                  ["chat", "init"].includes(scenario) ||
+                  scenario.startsWith("ask-tall"),
+                openTask:
+                  !scenario.startsWith("review") &&
+                  !scenario.startsWith("clash-") &&
+                  (!inFolder || openInFolder) &&
+                  scenario !== "new-ready",
+                pendingReviewId: reviews ? "r1" : null,
+                pendingGateCardId: gateCardWaits ? "card1" : null,
+              },
             ),
-          ),
-        ];
+            info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
+              pendingReviewId: scenario === "review" ? "r9" : null,
+            }),
+            info(
+              "c3",
+              "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
+              "stopped",
+              "2026-12-05T21:15:00Z",
+            ),
+            info(
+              "c4",
+              "D:\\work\\payments-service",
+              "interrupted",
+              "2026-12-04T09:30:00Z",
+            ),
+            info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
+              workspaceState: "readOnly",
+            }),
+            ...Array.from(
+              { length: scroll ? 40 : manyChats ? 60 : 0 },
+              (_, i) =>
+                info(
+                  `s${String(i)}`,
+                  `D:\\work\\repo-${String(i)}`,
+                  "idle",
+                  "2026-11-30T08:00:00Z",
+                ),
+            ),
+          ];
 
 const LONG_MARKDOWN = `I looked at the retry loop in \`crates/daemon/src/model.rs\`. Three things stand out:
 
@@ -1261,6 +1266,9 @@ function events(): ChatEvent[] {
   if (scenario === "memory-tasks") {
     return memoryTasks();
   }
+  if (isDreams(scenario)) {
+    return dreamEvents(scenario);
+  }
   if (scenario.startsWith("long-chat")) {
     return longChat();
   }
@@ -1806,6 +1814,10 @@ class MockRelay implements Relay {
     if (isMemory(scenario) && method.startsWith("memory.")) {
       return world.request(method, params);
     }
+    const dreamt = dreams?.request(method, params);
+    if (dreamt !== undefined) {
+      return dreamt;
+    }
     switch (method) {
       case "chat.list":
         return Promise.resolve({
@@ -2138,7 +2150,12 @@ const relay = new MockRelay();
 const world = new MemoryWorld(scenario, (method, params) => {
   relay.push([note(method, params)]);
 });
-const store = new AppStore(relay);
+const dreams = isDreams(scenario)
+  ? new DreamWorld(scenario, (method, params) => {
+      relay.push([note(method, params)]);
+    })
+  : null;
+const store = new AppStore(relay, { dreams: dreams !== null });
 let projectAsked = scenario.startsWith("project-question");
 function askProject(): void {
   projectAsked = true;
@@ -2199,7 +2216,10 @@ Object.assign(window, {
   },
 });
 createRoot(root).render(<App store={store} />);
-if (!["empty", "key", "died", "connect-error"].includes(scenario)) {
+if (
+  !["empty", "key", "died", "connect-error"].includes(scenario) &&
+  !scenario.startsWith("dreams-note-start")
+) {
   soon(60, () => {
     const chat = /^(onboarding|draft|form)/.test(scenario) ? "ob" : "c1";
     store.openChat(query.get("chat") ?? chat);
@@ -2262,6 +2282,9 @@ if (scenario === "many-notices") {
 }
 if (isMemory(scenario)) {
   soon(200, () => world.start(store));
+}
+if (dreams !== null) {
+  soon(300, () => dreams.start(store));
 }
 if (scenario === "auto-notice") {
   soon(300, () => {

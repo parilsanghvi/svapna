@@ -240,7 +240,9 @@ describe("U3-08 one place for the styles, and no spare kinds (SP1, SP6)", () => 
   });
 
   const screens = Object.entries(files)
-    .filter(([path]) => /^ui\/[^/]+\.tsx?$/.test(path))
+    .filter(
+      ([path]) => /^ui\/.+\.tsx?$/.test(path) && !path.startsWith("ui/parts/"),
+    )
     .map(([, code]) => code)
     .join("\n");
 

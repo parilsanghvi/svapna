@@ -27,6 +27,7 @@ import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { folderOf } from "./Chrome";
 import { Confirm } from "./Confirm";
+import { PreferencesBox } from "./dreams/Preferences";
 import { HeldConfigLine } from "./HeldConfig";
 import { Button } from "./parts/Button";
 import { Entry, EntryForm, useRowFocus } from "./parts/Entry";
@@ -566,6 +567,7 @@ function DraftFields({
           SETTINGS_COPY.copyIgnoredHelp,
         )}
       </section>
+      <PreferencesBox store={store} projectId={projectId} />
       <section>
         <Fold
           line={FORM_COPY.more}

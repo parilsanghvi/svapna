@@ -66,6 +66,7 @@ import {
   text,
   useO9Env,
 } from "./o9-fixtures";
+import { w } from "./d10b-copy";
 
 useO9Env();
 
@@ -901,6 +902,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
       expect([
         "chat.list",
         "chat.subscribe",
+        "project.preferences",
         "projectConfig.get",
         "provider.hasKey",
       ]).toContain(method);
@@ -909,7 +911,7 @@ describe("F8, F9: Accept, Reload, Skip and Close", () => {
 });
 
 describe("F10, E: what the form leaves out and how it reads", () => {
-  test("T-O9-93 no preferences box and no tick about asking", async () => {
+  test("T-O9-93 the preferences box of D10b and no other, and no tick about asking", async () => {
     await firstRun();
     await more();
     for (const label of page().querySelectorAll("label")) {
@@ -917,6 +919,7 @@ describe("F10, E: what the form leaves out and how it reads", () => {
     }
     expect(Array.from(page().querySelectorAll("textarea"))).toEqual([
       criteria(),
+      field(w("PB1.title")),
     ]);
   });
 

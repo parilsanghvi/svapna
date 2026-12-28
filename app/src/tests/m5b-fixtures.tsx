@@ -252,9 +252,12 @@ function answers(w: World, b: Changes): Partial<Record<AllowedMethod, Answer>> {
 export const into: Element[] = [];
 
 export async function openB(
-  o: Opts5 & { changes?: Partial<Changes> } = {},
+  o: Opts5 & {
+    changes?: Partial<Changes>;
+    also?: (w: World, fr: S5["fr"]) => Partial<Record<AllowedMethod, Answer>>;
+  } = {},
 ): Promise<SB> {
-  const { changes, ...others } = o;
+  const { changes, also, ...others } = o;
   const b: Changes = {
     preview: {},
     restore: {},
@@ -265,7 +268,10 @@ export async function openB(
   Element.prototype.scrollIntoView = function (this: Element) {
     into.push(this);
   };
-  const s = await open5({ ...others, more: (w) => answers(w, b) });
+  const s = await open5({
+    ...others,
+    more: (w, fr) => ({ ...answers(w, b), ...also?.(w, fr) }),
+  });
   return Object.assign(s, { b });
 }
 

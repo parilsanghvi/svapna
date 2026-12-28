@@ -54,3 +54,30 @@ async fn u72_the_plain_delete() {
         assert_eq!(pending(&l.d), [] as [String; 0]);
     }
 }
+
+/// U2-72: a chat with nothing but a mode change, deleted by hand, keeps its `deleted.json` with how much it held; with `ifUnused` it leaves nothing (U2-65).
+#[tokio::test]
+async fn u72_a_mode_change_alone() {
+    let l = L::new("u72m");
+    let mut c = l.d.client().await;
+    for named in [false, true] {
+        let (chat, project) = new_chat(&mut c, &l.w.plain).await;
+        assert_eq!(settled(&l.d, &chat).await, "readOnly");
+        went_well(&set_mode(&mut c, &chat, "acceptEdits").await);
+        assert_eq!(info(&mut c, &chat).await["lastSeq"], 1);
+        let r = delete(&mut c, &plain(&chat, named)).await;
+        assert_eq!(r["result"]["deleted"], true, "{r}");
+        nothing_left(&l, &mut c, &chat, None, "a mode change alone").await;
+        let file = l.d.chat_dir(&chat).join("deleted.json");
+        let mut kept = Value::Null;
+        until(10, "its deleted.json", || {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            kept = serde_json::from_str(&text).unwrap_or_default();
+            !kept.is_null()
+        })
+        .await;
+        let shape = json!({ "messages": 1, "spans": 1, "tasks": [] });
+        assert_eq!(kept["shape"], shape, "{kept}");
+        assert_eq!(kept["projectId"], json!(project), "{kept}");
+    }
+}

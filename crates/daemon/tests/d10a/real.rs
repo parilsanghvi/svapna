@@ -42,8 +42,16 @@ async fn a_day_of_work(dd: &mut Dd, day: u32) -> String {
     result(dd.a.answer(asked).await);
     until("the task's request", || dd.tf.bodies().len() > before).await;
     let opening = dd.tf.bodies()[before].clone();
-    until("the task's end", || {
-        dd.fc.advance(Duration::from_secs(10));
+    let limit = format!("{day} 13:00");
+    let last = crate::fc::at(&limit);
+    let what = format!("the task's end, with the clock no further than {limit}");
+    until(&what, || {
+        // An answer takes two minutes at most, so a longer timer isn't the task's.
+        let left = last.duration_since(dd.fc.wall()).unwrap_or_default();
+        let most = left.min(Duration::from_mins(2));
+        if let Some(next) = dd.fc.next().filter(|next| *next <= most) {
+            dd.fc.advance(next);
+        }
         dd.running() == 0
     })
     .await;
@@ -190,13 +198,8 @@ async fn t44_deleted_while_a_dream_reads_it() {
             );
         }
         if let Some(gate) = &gate {
-            let mut waited = 0;
-            while !gate.reached() {
-                dd.fc.advance(Duration::from_secs(20));
-                tokio::time::sleep(Duration::from_millis(40)).await;
-                waited += 1;
-                assert!(waited < 200, "{row}: the gate isn't reached");
-            }
+            let what = format!("{row}: the gate");
+            until_by(&dd, "22 23:30", &what, || gate.reached()).await;
         }
         let (chat, words) = (chats[gone].clone(), format!("MARK-CHAT{gone}"));
         let sent = dd.tf.bodies().len();
@@ -329,18 +332,13 @@ fn read_so_far(dd: &Dd) -> usize {
     traces(dd).matches("\"key\":\"a:").count()
 }
 
-/// Lets the night go on until reading has stored this many answers, and holds it there.
-async fn held_after(dd: &Dd, answers: usize) -> crate::own::Gate {
+/// Lets the night go on until reading has stored this many answers, no further than `limit`, and holds it there.
+async fn held_after(dd: &Dd, answers: usize, limit: &str) -> crate::own::Gate {
     let line = "appended runs/R/observations.jsonl";
     let mut gate = dd.seam.gate(line);
     loop {
-        let mut waited = 0;
-        while !gate.reached() {
-            dd.fc.advance(Duration::from_secs(20));
-            tokio::time::sleep(Duration::from_millis(40)).await;
-            waited += 1;
-            assert!(waited < 400, "only {} answers", read_so_far(dd));
-        }
+        let what = format!("one more answer than {}", read_so_far(dd));
+        until_by(dd, limit, &what, || gate.reached()).await;
         if read_so_far(dd) == answers {
             return gate;
         }
@@ -392,7 +390,7 @@ async fn t41_a_stopped_night_goes_on() {
     let (off, chats) = some_chats::<3>("t41n");
     off.tf.always(A::Good(60));
     let mut dd = off.start(&real()).await;
-    let gate = held_after(&dd, 2).await;
+    let gate = held_after(&dd, 2, "22 23:59").await;
     set(&mut dd, json!({ "enabled": false })).await;
     gate.open();
     dd.settle().await;
@@ -453,16 +451,10 @@ async fn t44_what_was_due_that_night() {
     for row in ["f", "j", "never"] {
         let mut dd = started(due_tonight(), "t44f", "25 21:55").await;
         let gate = match row {
-            "f" => Some(held_after(&dd, 3).await),
+            "f" => Some(held_after(&dd, 3, "26 03:00").await),
             "j" => {
                 let gate = dd.seam.gate("placed runs/R/applied");
-                let mut waited = 0;
-                while !gate.reached() {
-                    dd.fc.advance(Duration::from_secs(20));
-                    tokio::time::sleep(Duration::from_millis(40)).await;
-                    waited += 1;
-                    assert!(waited < 400, "{row}: {}", dd.status().await);
-                }
+                until_by(&dd, "26 03:00", "the run is applied", || gate.reached()).await;
                 Some(gate)
             }
             _ => None,

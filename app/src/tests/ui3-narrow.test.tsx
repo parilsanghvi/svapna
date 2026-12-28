@@ -344,7 +344,9 @@ describe("U3-57 what closes it (NL2)", () => {
       await click(button(must(document.querySelector("dialog[open]")), answer));
       expect(side()).toBe("over");
     }
-    expect(sent(s, "chat.delete")).toEqual([{ chatId: "c3" }]);
+    expect(sent(s, "chat.delete")).toEqual([
+      { chatId: "c3", memories: [], items: [] },
+    ]);
     expect(openId(s)).toBe("c1");
   });
 });
@@ -684,7 +686,9 @@ describe("U3-108 a double click on Delete in the dialog (NL2a)", () => {
     expect(got).toEqual([]);
     await mouse(under, 1);
     expect(got).toEqual(["mousedown", "click"]);
-    expect(sent(s, "chat.delete")).toEqual([{ chatId: "c1" }]);
+    expect(sent(s, "chat.delete")).toEqual([
+      { chatId: "c1", memories: [], items: [] },
+    ]);
   });
 
   test("another chat: the sidebar stays, and the second press counts", async () => {
@@ -699,7 +703,9 @@ describe("U3-108 a double click on Delete in the dialog (NL2a)", () => {
     await mouse(fold, 2);
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(side()).toBe("over");
-    expect(sent(s, "chat.delete")).toEqual([{ chatId: "c3" }]);
+    expect(sent(s, "chat.delete")).toEqual([
+      { chatId: "c3", memories: [], items: [] },
+    ]);
   });
 });
 

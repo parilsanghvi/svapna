@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use crate::home::Home;
 use crate::led::{Led, On, at, night, said};
-use crate::w::{How, Off, until};
+use crate::w::{How, Off};
 use crate::x::*;
 
 /// The daemon's answer in the words that REPORT's table has.
@@ -146,12 +146,7 @@ async fn t28_the_question_waits_for_nothing() {
     let soon = Duration::from_secs(20);
     dd.to("22 21:59:59").await;
     dd.script.hold("build");
-    dd.fc.advance(Duration::from_mins(20));
-    until("the build", || {
-        dd.fc.advance(Duration::from_secs(5));
-        dd.script.is_held()
-    })
-    .await;
+    until_by(&dd, "22 23:59", "the build", || dd.script.is_held()).await;
     let asked = ok(&mut dd.a, "dream.report", json!({}));
     let now = tokio::time::timeout(soon, asked).await.expect("at once");
     assert_eq!(now, first, "a dream holds the run lock");

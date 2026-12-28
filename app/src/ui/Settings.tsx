@@ -27,10 +27,12 @@ import {
   RULES_LIST_COPY,
   SETTINGS_COPY,
 } from "../model/copy";
+import { DREAM_COPY } from "../model/dreamCopy";
 import { type AppStore, useAppState } from "../model/store";
 import { Escaped } from "./AskCard";
 import { covered } from "./Cards";
 import { folderOf, projectPathOf } from "./Chrome";
+import { PreferencesBox } from "./dreams/Preferences";
 import { HeldConfig } from "./HeldConfig";
 import { Button } from "./parts/Button";
 import { Entry, EntryForm, useRowFocus } from "./parts/Entry";
@@ -779,6 +781,7 @@ export function SettingsPage({
                       { id: "review", label: SETTINGS_COPY.review },
                       { id: "newChats", label: SETTINGS_COPY.newChats },
                     ]),
+                { id: "work", label: DREAM_COPY["PB1.link"] },
                 { id: "rules", label: RULES_LIST_COPY.title },
               ]}
             />
@@ -799,6 +802,7 @@ export function SettingsPage({
                 errorAt={errorAt}
               />
             )}
+            <PreferencesBox store={store} projectId={projectId} />
             <RulesSection store={store} projectId={projectId} />
             {path !== null && (
               <RunAgain store={store} projectId={projectId} folder={path} />

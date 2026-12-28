@@ -6,13 +6,14 @@ use svapna_memory::{Author, DeleteReason, NodeFile, NodeId, Scope};
 use svapna_protocol::{DreamLearningNow, DreamOutcome, DreamSource, MemoryKind};
 use svapna_store::RunId;
 
-use super::{View, candidate_title, kind_word, source};
+use super::{View, candidate_title, kind_word, number, source};
 use crate::DreamError;
 use crate::bench::file_kind;
 use crate::debate::{LEFT_OUT, Line, Written, read_line};
 use crate::files::Dir;
 use crate::grouping::{Rejected, Standing};
 use crate::run::{Trace, read_answers};
+use crate::writer::days_left;
 
 /// The word for a debate that ended without a reason to give.
 pub(super) const NO_REASON: &str = "none";
@@ -35,6 +36,9 @@ pub(super) struct Now {
     pub(super) kind: Option<MemoryKind>,
     pub(super) scope: Option<Scope>,
     pub(super) held: bool,
+    pub(super) days_left: Option<u32>,
+    pub(super) summary: Option<String>,
+    pub(super) open_when: Option<String>,
     pub(super) body: Option<String>,
     pub(super) sources: Vec<DreamSource>,
 }
@@ -92,6 +96,11 @@ impl View<'_> {
             kind: Some(kind_word(node.kind)),
             scope: Some(scope.clone()),
             held: is_benched && self.is_held(&node.id),
+            days_left: days_left(self.ledger(), scope, &node.id, node.kind)
+                .filter(|_| is_benched)
+                .map(|(left, _)| number(left)),
+            summary: self.text(&node.summary),
+            open_when: self.text(&node.open_when),
             body: self.text(&node.body),
             sources: self.of_file(node),
         }
@@ -128,8 +137,8 @@ impl View<'_> {
                 kind: Some(kind_word(file_kind(candidate.kind))),
                 scope: Some(scope.clone()),
                 held: self.is_held(id),
-                body: None,
                 sources: self.of_proofs(&candidate.proofs),
+                ..gone()
             };
         }
         let mut items = self.state.candidates.iter();
@@ -152,6 +161,9 @@ fn gone() -> Now {
         kind: None,
         scope: None,
         held: false,
+        days_left: None,
+        summary: None,
+        open_when: None,
         body: None,
         sources: Vec::new(),
     }
@@ -172,7 +184,9 @@ pub(super) fn is_the_users(node: &NodeFile) -> bool {
 }
 
 /// How many bytes of text a learning has.
-pub(super) fn size(texts: &[&Option<String>], sources: &[DreamSource]) -> usize {
-    let texts = texts.iter().filter_map(|text| text.as_ref());
-    texts.map(String::len).sum::<usize>() + source::size(sources)
+pub(super) fn size<'a>(
+    texts: impl Iterator<Item = &'a Option<String>>,
+    sources: &[DreamSource],
+) -> usize {
+    texts.flatten().map(String::len).sum::<usize>() + source::size(sources)
 }

@@ -65,7 +65,7 @@ async fn t51_b_a_pair_rejected_on_the_bench() {
     eve.rig.at(&at(1, "10:00"));
     let made_from = |id: &str| match rejects(eve.world(), id) {
         Ok(Judged::Memory { made_from, .. }) => {
-            let ids = made_from.iter().map(ToString::to_string);
+            let ids = made_from.into_iter().map(|one| one.id);
             ids.collect::<BTreeSet<String>>()
         }
         other => panic!("{id}: {other:?}"),

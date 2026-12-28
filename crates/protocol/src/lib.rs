@@ -94,13 +94,13 @@ pub use nights::{
     DreamGoneWhy, DreamItem, DreamItemState, DreamItemsParams, DreamItemsResult, DreamLearned,
     DreamLearning, DreamLearningNow, DreamMark, DreamMarksParams, DreamMarksResult,
     DreamMemoryParams, DreamMemoryResult, DreamModels, DreamModelsChange, DreamMoment,
-    DreamMomentWhy, DreamNeed, DreamNeedWhat, DreamNoRate, DreamNotDone, DreamNotDoneWhy,
-    DreamNote, DreamNoteSeenParams, DreamNoteSeenResult, DreamNotesParams, DreamNotesResult,
-    DreamOutcome, DreamPart, DreamRefusal, DreamRefusedData, DreamRejectParams, DreamRejectResult,
-    DreamReportParams, DreamReportResult, DreamRunEnd, DreamRunEntry, DreamRunParams,
-    DreamRunResult, DreamRunsParams, DreamRunsResult, DreamSetSettingsParams,
+    DreamMomentWhy, DreamNamed, DreamNeed, DreamNeedWhat, DreamNoRate, DreamNotDone,
+    DreamNotDoneWhy, DreamNote, DreamNoteSeenParams, DreamNoteSeenResult, DreamNotesParams,
+    DreamNotesResult, DreamOutcome, DreamPart, DreamRefusal, DreamRefusedData, DreamRejectParams,
+    DreamRejectResult, DreamReportParams, DreamReportResult, DreamRunEnd, DreamRunEntry,
+    DreamRunParams, DreamRunResult, DreamRunsParams, DreamRunsResult, DreamSetSettingsParams,
     DreamSetSettingsResult, DreamSettingsParams, DreamSettingsResult, DreamShare, DreamSource,
-    DreamStale, DreamStartFreshParams, DreamStartFreshResult, DreamStateFault, DreamStopParams,
+    DreamStartFreshParams, DreamStartFreshResult, DreamStateFault, DreamStopParams,
     DreamStopResult, DreamUndoLists, DreamUndoParams, DreamUndoPreviewParams,
     DreamUndoPreviewResult, DreamUndoResult, DreamUndoStays, DreamUndoWhy, DreamUndone,
     DreamWindow,
@@ -149,8 +149,8 @@ pub use workspace::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 20 since the user can read, judge and undo what dreams did.
-pub const PROTOCOL_VERSION: u32 = 20;
+/// The protocol version, raised on any incompatible wire change: 21 since the app shows all of what a dream learned before the user's yes.
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;

@@ -235,6 +235,44 @@ export class FakeRelay implements Relay {
         return { taskId: "t1" };
       case "projectConfig.get":
         return configAnswer(p.projectId as string);
+      // D10b: a home where nothing was noted or learned, and dreams that nobody can answer for yet.
+      case "pending.list":
+        return { items: [] };
+      case "project.preferences":
+        return { spans: [] };
+      case "chat.deletePreview":
+        return {
+          memories: [],
+          items: [],
+          goes: { candidates: 0, benched: 0, lines: 0 },
+          stays: [],
+          left: 0,
+        };
+      case "dream.marks":
+        return { stale: [], fading: [], notWorking: [], left: 0 };
+      case "dream.memory":
+        return {
+          id: p.id,
+          score: null,
+          confidence: null,
+          state: null,
+          lastUsed: null,
+          history: [],
+          left: 0,
+        };
+      case "dream.notes":
+        return { notes: [], needsYou: [], left: 0 };
+      case "dream.settings":
+        return {
+          enabled: null,
+          ask: false,
+          nightlyTokens: 150_000,
+          usualTokens: 80_000,
+          keepAwake: false,
+          models: { dream: "gemini-helium", dreamSkeptic: "gemini-helium" },
+          providers: ["gemini"],
+          agreed: [],
+        };
       default:
         return {};
     }
@@ -295,6 +333,36 @@ export class FakeRelay implements Relay {
     return Promise.resolve();
   }
 }
+
+// V2.5 D10b: the methods the window's list gains with the dream screens.
+export const D10B_METHODS = [
+  "chat.deletePreview",
+  "dream.accept",
+  "dream.consent",
+  "dream.dropRejection",
+  "dream.items",
+  "dream.marks",
+  "dream.memory",
+  "dream.noteSeen",
+  "dream.notes",
+  "dream.now",
+  "dream.reject",
+  "dream.report",
+  "dream.run",
+  "dream.runs",
+  "dream.setSettings",
+  "dream.settings",
+  "dream.startFresh",
+  "dream.status",
+  "dream.stop",
+  "dream.undo",
+  "dream.undoPreview",
+  "pending.add",
+  "pending.drop",
+  "pending.list",
+  "project.preferences",
+  "project.setPreferences",
+] as const;
 
 export const KNOWN_COMMANDS = [
   "daemon_request",
@@ -370,10 +438,12 @@ export interface Setup {
 
 export async function setup(
   configure?: (fr: FakeRelay) => void,
+  options?: { dreams: boolean },
 ): Promise<Setup> {
   const fr = new FakeRelay();
   configure?.(fr);
-  const store = new AppStore(fr);
+  const store =
+    options === undefined ? new AppStore(fr) : new AppStore(fr, options);
   render(<App store={store} />);
   await settle();
   return { fr, store };

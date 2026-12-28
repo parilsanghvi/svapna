@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 
 use crate::nodes::{PA, PB};
 use crate::support::jsonl;
-use crate::w::until;
 use crate::x::*;
 
 fn refused(why: &str) -> Value {
@@ -195,12 +194,8 @@ async fn t11_unknown_names() {
     let gone = x.w.chat(&mut c, "pa").await;
     let r = x.a.on("chat.delete", &gone).await;
     assert!(r.get("result").is_some(), "{r}");
-    let record = x.w.d().chat_dir(&gone).join("deleted.json");
-    until("dreams are done with the deleted chat", || {
-        let text = std::fs::read_to_string(&record).expect("its record");
-        !text.contains("purge")
-    })
-    .await;
+    let folder = x.w.d().chat_dir(&gone);
+    assert!(!folder.exists(), "a chat that held nothing leaves nothing");
     x.add(&ch1, PNPM).await;
     let calls = told(&x.a).len();
     let before = x.files();
@@ -429,5 +424,66 @@ async fn n05_a_window_that_went_away() {
     x.settle().await;
     assert_eq!(x.items().await, want(&[(W1, "Use tabs.")]));
     assert_eq!(x.files(), before);
+    x.w.stop().await;
+}
+
+/// T-D9-50 on the whole daemon: the three spans are stored as sent, the next task has the item, and a start finds it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn t50_picked_from_the_list() {
+    let mut x = X::new("t50").await;
+    let ch1 = x.at.ch1.clone();
+    let spans = json!([typed("/"), pasted("remember "), typed("Use tabs.")]);
+    let params = json!({ "chatId": ch1, "spans": spans });
+    let r = x.a.call("pending.add", params).await;
+    assert_eq!(X::added(&r), (W1.to_owned(), true));
+    assert_eq!(r["result"]["item"]["text"], "Use tabs.");
+    assert_eq!(x.records(&ch1)[0]["spans"], spans);
+    let file = x.home().join("dreams").join("pending");
+    let file = std::fs::read_to_string(file.join(format!("{PA}.json"))).expect("the list");
+    let file: Value = serde_json::from_str(&file).expect("json");
+    assert_eq!(file["items"][W1]["source"][0]["span"], 2);
+
+    let items = want(&[(W1, "Use tabs.")]);
+    let off = x.stop().await;
+    std::fs::remove_file(off.pending_file(PA)).expect("the file");
+    let mut x = off.start().await;
+    assert_eq!(x.items().await, items, "with the same id");
+    let mut x = x.restart().await;
+    assert_eq!(x.items().await, items);
+
+    let before = x.files();
+    for spans in [
+        json!([pasted("/"), pasted("remember "), typed("Use spaces.")]),
+        json!([typed("/"), pasted("remember "), pasted("Use spaces.")]),
+        json!([typed("/"), pasted("remember Use "), typed("spaces.")]),
+    ] {
+        let params = json!({ "chatId": ch1, "spans": spans });
+        let r = x.a.call("pending.add", params).await;
+        assert_refused("t50", &r, &refused("pasted"));
+    }
+    assert_eq!(x.files(), before);
+    x.w.stop().await;
+}
+
+/// T-D10b-63: a chat with nothing in it but a `/remember` isn't unused, also after a start.
+#[tokio::test(flavor = "multi_thread")]
+async fn t63_a_noted_line_keeps_its_chat() {
+    let mut x = X::new("t63").await;
+    let (ch2, ch3) = (x.at.ch2.clone(), x.at.ch3.clone());
+    x.add(&ch2, PNPM).await;
+    let long = "a".repeat(301);
+    let r = x.a.call("pending.add", X::rem(&ch3, &long)).await;
+    assert_refused("ch3", &r, &refused("tooLong"));
+    let leave = |chat: &str| json!({ "chatId": chat, "ifUnused": true });
+    let stays = json!({ "deleted": false, "cloneDeleted": false });
+    for at in ["at once", "after a start"] {
+        let r = x.a.call("chat.delete", leave(&ch2)).await;
+        assert_eq!(r["result"], stays, "{at}");
+        assert_eq!(x.records(&ch2).len(), 1, "{at}");
+        assert_eq!(x.items().await, want(&[(W1, PNPM)]), "{at}");
+        x = x.restart().await;
+    }
+    let r = x.a.call("chat.delete", leave(&ch3)).await;
+    assert_eq!(r["result"]["deleted"], true, "a refused one is no use: {r}");
     x.w.stop().await;
 }

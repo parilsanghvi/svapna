@@ -132,6 +132,8 @@ pub struct DreamNeed {
     pub ids: Vec<String>,
     /// Their titles now, in the same order; null for one that can't be sent.
     pub titles: Vec<Option<String>>,
+    /// Their scopes, in the same order: `user`, or the project; null for one that isn't there any more.
+    pub scopes: Vec<Option<String>>,
     /// Present, and true, when one of them isn't there any more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -441,6 +443,10 @@ pub struct DreamMoment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub task: Option<String>,
+    /// The chat of that task, which may be deleted by now; none before the task has its label.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub chat: Option<String>,
     /// The day it counts on.
     pub day: String,
 }
@@ -491,7 +497,7 @@ pub struct DreamMarksParams {
 #[ts(export)]
 pub struct DreamMarksResult {
     /// On the bench since their code is gone.
-    pub stale: Vec<DreamStale>,
+    pub stale: Vec<DreamNamed>,
     /// Below the line.
     pub fading: Vec<DreamMark>,
     /// Tasks had them and were corrected in what they say.
@@ -500,11 +506,11 @@ pub struct DreamMarksResult {
     pub left: u32,
 }
 
-/// A stale memory, which isn't in the graph.
+/// A memory by its name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct DreamStale {
+pub struct DreamNamed {
     /// The memory.
     pub id: String,
     /// `user`, or the project.
@@ -584,6 +590,18 @@ pub struct DreamLearning {
     pub day: Option<String>,
     /// Whether it goes live only with the user's yes.
     pub held: bool,
+    /// The active days it still waits on the bench; none for one that isn't on its way to go live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub days_left: Option<u32>,
+    /// Its one-line summary; none for one that is no memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub summary: Option<String>,
+    /// When the agent is to open it; none for one that is no memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub open_when: Option<String>,
     /// Its text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -704,10 +722,22 @@ pub struct DreamItem {
     pub day: String,
     /// Whether it goes live only with the user's yes.
     pub held: bool,
+    /// The active days it still waits on the bench; none for one that isn't on its way to go live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub days_left: Option<u32>,
     /// How its last debate ended; null without one.
     pub outcome: Option<DreamOutcome>,
     /// Why: a word of the debate.
     pub reason: Option<String>,
+    /// Its one-line summary; none for one that is no memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub summary: Option<String>,
+    /// When the agent is to open it; none for one that is no memory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub open_when: Option<String>,
     /// Its text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -785,7 +815,7 @@ pub struct DreamRejectResult {
     /// The two memories of projects that a user memory was made from, as far as they are there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub made_from: Option<Vec<String>>,
+    pub made_from: Option<Vec<DreamNamed>>,
 }
 
 /// Params of `dream.dropRejection` (D10a RJ6).

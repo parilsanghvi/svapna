@@ -1,10 +1,10 @@
 //! `dream.reject` and `dream.dropRejection`: the user's word that something is wrong, and that word taken back (V2.5 D10a RJ).
 
 use svapna_memory::{Author, CommitId, Kind, NodeId, Scope};
-use svapna_protocol::{DreamDropRejectionParams, DreamRefusal, DreamRejectParams};
+use svapna_protocol::{DreamDropRejectionParams, DreamNamed, DreamRefusal, DreamRejectParams};
 use svapna_store::ProjectId;
 
-use super::{Refused, View, id_of};
+use super::{Refused, View, id_of, scope_word};
 use crate::DreamError;
 use crate::change::{By, Change, ItemStore, Left};
 use crate::grouping::{Candidate, Rejected, Standing, observed};
@@ -29,7 +29,7 @@ pub enum Judged {
         /// The waiting items it came from, each with its project.
         items: Vec<(ProjectId, NodeId)>,
         /// The two memories of projects it was made from, as far as they are there (RJ2).
-        made_from: Vec<NodeId>,
+        made_from: Vec<DreamNamed>,
     },
 }
 
@@ -62,12 +62,19 @@ impl View<'_> {
             self.is_as_read(base, scope, node)?;
             let made = self.ledger().made.get(id.as_str());
             let made = made.map_or_else(Vec::new, |pair| vec![&pair.one, &pair.other]);
-            let made = made.into_iter().filter(|id| files.find(id).is_some());
+            let made = made.into_iter().filter_map(|id| {
+                let (scope, _, node) = files.find(id)?;
+                Some(DreamNamed {
+                    id: id.to_string(),
+                    scope: scope_word(scope),
+                    title: self.text(&node.title),
+                })
+            });
             return Ok(Judged::Memory {
                 scope: scope.clone(),
                 head: files.commit(),
                 items: items_of(&self.state, &id),
-                made_from: made.cloned().collect(),
+                made_from: made.collect(),
                 id,
             });
         }

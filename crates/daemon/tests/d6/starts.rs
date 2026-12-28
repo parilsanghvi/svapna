@@ -110,7 +110,10 @@ async fn t02_a_failed_repair_stops_dreams_and_nothing_else() {
         let write = pin(&dd, crate::lab::K3);
         let r = dd.a.call("memory.pin", write).await;
         assert!(r.get("result").is_some(), "{what}: {r}");
-        let gone = dd.chat().await;
+        // Only a chat that held something has to be cleaned after.
+        let task = dd.task().await;
+        let gone = task.chat.clone();
+        dd.end(task).await;
         let r = dd.a.on("chat.delete", &gone).await;
         assert!(r.get("result").is_some(), "{what}: {r}");
         let home = &dd.off().home;

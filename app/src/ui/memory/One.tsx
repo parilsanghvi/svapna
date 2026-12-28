@@ -34,9 +34,11 @@ import {
   sourceCopy,
   timeCopy,
 } from "../../model/memoryCopy";
+import { DREAM_COPY } from "../../model/dreamCopy";
 import { WRITE_COPY } from "../../model/memoryFormCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { Escaped } from "../AskCard";
+import { Score, isDreamt } from "../dreams/Score";
 import { Button } from "../parts/Button";
 import { Fold } from "../parts/Fold";
 import { Icon } from "../parts/Icon";
@@ -524,6 +526,9 @@ function TopButtons({
   const adding = useDraft(store, visit, add) !== null;
   const grouping = useDraft(store, visit, group) !== null;
   const id = useId();
+  const meansId = useId();
+  const base = visit.data?.commit ?? null;
+  const canReject = base !== null && isDreamt(node);
   if (visit.page.kind !== "memory") {
     return <RestoreButton store={store} visit={visit} id={node.id} go={go} />;
   }
@@ -553,6 +558,26 @@ function TopButtons({
         >
           {node.pinned ? WRITE_COPY.unpin : WRITE_COPY.pin}
         </Button>
+        {canReject && (
+          <Button
+            aria-disabled={off}
+            aria-describedby={refersTo(about, meansId)}
+            onClick={() => {
+              if (!off) {
+                store.dreaming.openWrong({
+                  id: node.id,
+                  scope: node.scope,
+                  title: node.title,
+                  base,
+                  inUse: true,
+                  onMemoryPage: true,
+                });
+              }
+            }}
+          >
+            {DREAM_COPY["NT5.button"]}
+          </Button>
+        )}
         <span className="memory-more">
           <Button
             ref={opener}
@@ -608,6 +633,11 @@ function TopButtons({
           )}
         </span>
       </div>
+      {canReject && (
+        <p id={meansId} className="memory-note">
+          {DREAM_COPY["MP2.onPage"]}
+        </p>
+      )}
       {refused !== null && (
         <p id={id} className="memory-danger memory-refused-line">
           <Sentence words={refused} />
@@ -650,6 +680,7 @@ export function OneMemory({
         </p>
       </section>
       <BodySection text={node.body} outside={outside} />
+      {now !== null && isDreamt(node) && <Score store={store} node={node} />}
       <section>
         <div className="memory-section-head">
           <h2>{NODE_COPY.links}</h2>

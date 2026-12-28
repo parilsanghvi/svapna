@@ -591,6 +591,8 @@ test("T-M5-01 a walk through every page starts no run", async () => {
     s.fr.calls.filter((x) => x.cmd === "daemon_request").map((x) => x.method),
   );
   for (const m of methods) {
-    expect(m).toMatch(/^memory\.|^projectConfig\.get$|^rules\.list$/);
+    expect(m).toMatch(
+      /^memory\.|^(projectConfig\.get|rules\.list|project\.preferences|pending\.list|dream\.marks)$/,
+    );
   }
 });

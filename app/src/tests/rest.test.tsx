@@ -1043,7 +1043,9 @@ describe("X: Delete chat", () => {
       await click(
         buttonNamed("Delete", must(document.querySelector('[role="dialog"]'))),
       );
-      expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+      expect(s.fr.requests("chat.delete")).toEqual([
+        { chatId: "c2", memories: [], items: [] },
+      ]);
       expect(s.store.getSnapshot().sidebar.c2 !== undefined).toBe(stays);
       const body = document.body.textContent.replace(/\s+/g, " ");
       if (notice !== null) {

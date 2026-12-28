@@ -10,7 +10,7 @@ use crate::build::{Files, code_ref, opens};
 use crate::cast::*;
 use crate::home::{CH1, CH2, CH3};
 use crate::n::*;
-use crate::nodes::{PA, id};
+use crate::nodes::{PA, PB, id};
 use crate::support::canary_key;
 use crate::w::{Dd, lock, until};
 use crate::x::*;
@@ -1233,7 +1233,10 @@ async fn t51_made_from_two() {
     let mut s = setup.on("t51", "26 08:00").await;
     let params = about(&s, made);
     let done = ok(&mut s.dd.a, "dream.reject", params).await;
-    assert_eq!(done["madeFrom"], json!([pair[0].1, pair[1].1]), "{done}");
+    let named =
+        |scope: &str, node: &str| json!({ "id": node, "scope": scope, "title": "Use pnpm always" });
+    let both = json!([named(PA, pair[0].1), named(PB, pair[1].1)]);
+    assert_eq!(done["madeFrom"], both, "{done}");
     for (scope, node, _, _) in pair {
         assert!(
             s.text(&format!("{scope}/nodes/{node}")).is_some(),

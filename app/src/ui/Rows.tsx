@@ -44,6 +44,7 @@ import {
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
+import { NotedRow } from "./dreams/Noted";
 import { Helped, TaskNotice } from "./memory/Helped";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
@@ -253,6 +254,8 @@ const RowView = memo(function RowView({
       );
     case "note":
       return <div className="row quiet">{row.text}</div>;
+    case "noted":
+      return <NotedRow store={store} chatId={chatId} row={row} />;
     case "pickedUp":
       return <PickedUp row={row} store={store} chatId={chatId} />;
     case "notPickedUp":

@@ -58,6 +58,7 @@ import {
   text,
   useO9Env,
 } from "./o9-fixtures";
+import { w } from "./d10b-copy";
 
 useO9Env(["set_key"]);
 
@@ -190,9 +191,15 @@ function kindOf(b: Element): string {
   return named[0] ?? "secondary";
 }
 
+const BOX = ".dream-box";
+
+// A form's own buttons; the preferences box has its own Save, which is looked at by itself.
 function kinds(root: ParentNode = page()): Record<string, string> {
   const all: Record<string, string> = {};
   for (const b of root.querySelectorAll("button")) {
+    if (root === page() && b.closest(BOX) !== null) {
+      continue;
+    }
     expect(b.type, text(b)).toBe("button");
     const name = b.getAttribute("aria-label") ?? text(b);
     const kind = kindOf(b);
@@ -203,6 +210,15 @@ function kinds(root: ParentNode = page()): Record<string, string> {
 }
 
 describe("U3-09 each button's kind (SP1, N1, N2)", () => {
+  const onePrimary = (name: string) => {
+    expect(kinds(must(page().querySelector(BOX)))).toEqual({
+      [w("RU3.save")]: "secondary",
+    });
+    expect(
+      Array.from(page().querySelectorAll("button.primary")).map(text),
+    ).toEqual([name]);
+  };
+
   test("the settings page", async () => {
     const s = await open9({
       p1: { ...CFG_A, defaultMode: "auto" },
@@ -217,6 +233,7 @@ describe("U3-09 each button's kind (SP1, N1, N2)", () => {
       [COPY.S3]: "link",
       [COPY.S4]: "link",
       [COPY.S5]: "link",
+      [w("PB1.link")]: "link",
       [COPY.S6]: "link",
       [COPY.S9[0]]: "secondary",
       [COPY.S9[1]]: "ghost",
@@ -227,6 +244,7 @@ describe("U3-09 each button's kind (SP1, N1, N2)", () => {
       [COPY.S34[0]]: "primary",
       [COPY.S34[1]]: "ghost",
     });
+    onePrimary(COPY.S34[0]);
     nothingWritten(s);
   });
 
@@ -242,6 +260,7 @@ describe("U3-09 each button's kind (SP1, N1, N2)", () => {
       [COPY.F9[0]]: "primary",
       [COPY.F9[1]]: "ghost",
     });
+    onePrimary(COPY.F9[0]);
   });
 
   test("a rule's Remove, and its confirmation", async () => {

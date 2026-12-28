@@ -436,6 +436,16 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "noted",
+        [
+          {
+            type: "remembered",
+            itemId: "w0000001",
+            spans: [{ text: "/remember a", origin: "typed" }],
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -469,6 +479,7 @@ describe("TF1: what folds [CM]", () => {
       notPickedUp: true,
       otherBranch: true,
       chatMoved: true,
+      noted: true,
     };
     const rowKinds = Object.keys(every);
     expect(rowKinds.filter((k) => k !== "tool" && k !== "ask")).toEqual(
@@ -1446,14 +1457,19 @@ describe("T-CB-24: the handoff note [CM]", () => {
 });
 
 describe("T-D9-45: a /remember [CM]", () => {
-  test("it is one line in the chat, and none of its words", () => {
+  test("it is one row of its own in the chat", () => {
     const said = {
       type: "remembered",
       itemId: "w0000001",
       spans: [{ text: "/remember Use pnpm, not npm.", origin: "typed" }],
     } as ChatEvent;
     expect(rowsOf([said])).toEqual([
-      { kind: "note", id: "s1", text: "Noted for the next task." },
+      {
+        kind: "noted",
+        id: "s1",
+        itemId: "w0000001",
+        text: "Use pnpm, not npm.",
+      },
     ]);
   });
 });

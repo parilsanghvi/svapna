@@ -2125,7 +2125,7 @@ async fn d6_s8_each_connection_says_that_a_window_is_open() {
     task.abort();
 }
 
-/// T-P2.6-50, 61, T-O9-02 (P2.6 L1, N2, O9 L3): the window's allow-list and the relay's hold the same methods, but for those no screen sends yet.
+/// T-P2.6-50, 61, T-O9-02 (P2.6 L1, N2, O9 L3): the window's allow-list and the relay's hold the same methods.
 #[test]
 fn t_p26_50_lists_agree() {
     let ts = std::fs::read_to_string(
@@ -2147,42 +2147,11 @@ fn t_p26_50_lists_agree() {
     let rust_only = relay.iter().filter(|m| !window.contains(m));
     let mut rust_only: Vec<&str> = rust_only.copied().collect();
     rust_only.sort_unstable();
-    assert_eq!(
-        rust_only,
-        [
-            "chat.deletePreview",
-            "dream.accept",
-            "dream.consent",
-            "dream.dropRejection",
-            "dream.items",
-            "dream.marks",
-            "dream.memory",
-            "dream.noteSeen",
-            "dream.notes",
-            "dream.now",
-            "dream.reject",
-            "dream.report",
-            "dream.run",
-            "dream.runs",
-            "dream.setSettings",
-            "dream.settings",
-            "dream.startFresh",
-            "dream.status",
-            "dream.stop",
-            "dream.undo",
-            "dream.undoPreview",
-            "pending.add",
-            "pending.drop",
-            "pending.list",
-            "project.preferences",
-            "project.setPreferences",
-        ],
-        "V2.5 D9's five, D6's two and D10a's 19 wait for their screens"
-    );
+    assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        62,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, and M4 WT5's 28 memory methods"
+        88,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, and V2.5 D10b's 26 for the dream screens"
     );
     for m in [
         "permission.answer",

@@ -4108,7 +4108,10 @@ fn remove_record(
         }
         hub.delete_step(chat, DeleteStep::Recorded);
         end_open_task(store, chat)?;
-        store.delete_chat_with(chat, purge)
+        match purge {
+            Some(purge) => store.delete_chat_with(chat, Some(purge)),
+            None => store.delete_unused_chat(chat),
+        }
     };
     let removed = remove();
     if removed.is_err()
@@ -4135,11 +4138,13 @@ fn with_marks(
         dreams.mark_deleted(chat, purge);
     }
     let removed = remove();
-    // What is written down counts: the choice of an earlier delete that was cut, and also one whose delete failed later.
+    // What is written down counts: also the choice of an earlier delete that was cut.
     let written = shared.store.purge_of(chat);
     let chosen = written.or_else(|| removed.is_ok().then(|| purge.clone()));
+    // Of a chat that never held anything not even its folder is left, so nothing has to go with it.
+    let is_gone = removed.is_ok() && !shared.store.is_being_deleted(chat);
     if let Some(dreams) = &dreams {
-        match chosen {
+        match chosen.filter(|_| !is_gone) {
             Some(chosen) => dreams.mark_deleted(chat, &chosen),
             None => dreams.unmark(chat),
         }
@@ -4264,11 +4269,14 @@ fn being_set_up(shared: &Shared, project: &ProjectId) -> bool {
     })
 }
 
-/// The meta of a chat of kind `chat` with no message stored or queued, all read from disk; an error is a file that can't be read (UI-2 UC3). Blocking.
+/// The meta of a chat of kind `chat` with no message or `/remember` stored and none queued, all read from disk; an error is a file that can't be read (UI-2 UC3). Blocking.
 fn unused_meta(store: &Store, chat: &ChatId) -> Result<Option<ChatMeta>, StoreError> {
     let mut used = false;
     store.scan_messages(chat, |record| {
-        used = record.get("type").and_then(Value::as_str) == Some(USER_MESSAGE_TYPE);
+        used = matches!(
+            record.get("type").and_then(Value::as_str),
+            Some(USER_MESSAGE_TYPE | records::REMEMBERED_TYPE)
+        );
         if used {
             ControlFlow::Break(())
         } else {
