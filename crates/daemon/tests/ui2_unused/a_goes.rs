@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde_json::json;
 use svapna_protocol::WorkspaceState;
 
+use crate::process::Process;
 use crate::u::*;
 
 /// The delete answers true, `chat.deleted` reaches every connection, and nothing of the chat is left.
@@ -126,23 +127,13 @@ async fn u65_a_copy_being_made_stops() {
     .await;
     let pid = std::fs::read_to_string(&pid_file).expect("pid");
     let pid: u32 = pid.trim().parse().expect("a process id");
-    assert!(alive(pid), "the install runs");
+    let process = Process::with(pid).expect("the install runs");
     let r = leave(&mut c, &chat).await;
     assert_eq!(r["deleted"], true, "{r}");
-    until(30, "the install is gone", || !alive(pid)).await;
+    until(30, "the install is gone", || !process.runs()).await;
     nothing_left(&l, &mut c, &chat, None, "during its install").await;
     assert_eq!(clones(&l.w).len(), 1, "the other chat's copy alone");
     assert!(is_listed(&mut c, &keep).await);
-}
-
-/// Whether a process with this id runs.
-fn alive(pid: u32) -> bool {
-    let filter = format!("PID eq {pid}");
-    let out = std::process::Command::new("tasklist")
-        .args(["/NH", "/FO", "CSV", "/FI", &filter])
-        .output()
-        .expect("tasklist");
-    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
 }
 
 /// U2-65: another connection that had the chat open and left it, or dropped, no longer keeps it.

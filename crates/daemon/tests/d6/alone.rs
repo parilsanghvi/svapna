@@ -17,6 +17,8 @@ fn behind() -> String {
 
 #[test]
 fn t52_the_thread_and_the_log() {
+    // Both processes set up the shared lab folder; done here first, or they meet at git's config lock (#353).
+    drop(Off::new("t52-first", "22 21:55"));
     let own = std::env::current_exe().expect("this program");
     let out = Command::new(own)
         .args(["--exact", "alone::t52_child", "--ignored", "--nocapture"])

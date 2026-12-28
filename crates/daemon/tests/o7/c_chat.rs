@@ -37,6 +37,15 @@ async fn no_mode_or_message(l: &L, c: &mut Client, chat: &str, state: &str) {
     assert_eq!(info(c, chat).await["mode"], "ask", "{state}");
 }
 
+/// Waits until the held second answer has begun: the run stores its start a moment after the request (#332).
+async fn second_answer(l: &L, chat: &str) {
+    requested(l, 2).await;
+    until(120, "the second message's start stored", || {
+        of(&l.d.messages(chat), "messageStarted").len() == 2
+    })
+    .await;
+}
+
 /// T-O7-17, 18: `chat.setMode`, `chat.send` and `chat.queue` are refused while `preparing`, while running, after a proposal and after a stop, and no request holds the refused text (H3, H4).
 #[tokio::test]
 async fn t17_18_no_mode_change_or_message() {
@@ -49,7 +58,7 @@ async fn t17_18_no_mode_change_or_message() {
     let (chat, _) = ob(&mut c, &l.w.repo).await;
     no_mode_or_message(&l, &mut c, &chat, "preparing").await;
     hold.release();
-    requested(&l, 2).await;
+    second_answer(&l, &chat).await;
     no_mode_or_message(&l, &mut c, &chat, "running").await;
     open(&g);
     ended(&l.d, &chat).await;
@@ -154,11 +163,7 @@ async fn t20_no_task_actions() {
     let g = gate();
     l.d.tt.push_all([rf("README.md"), held(pr(&pv()), &g)]);
     let (chat, _) = ob(&mut c, &l.w.repo).await;
-    requested(&l, 2).await;
-    until(120, "the second message's start stored", || {
-        of(&l.d.messages(&chat), "messageStarted").len() == 2
-    })
-    .await;
+    second_answer(&l, &chat).await;
     no_task_action(&l, &mut c, &chat, "running").await;
     open(&g);
     ended(&l.d, &chat).await;

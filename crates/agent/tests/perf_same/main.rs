@@ -31,7 +31,7 @@ mod z7;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 use svapna_agent::CancelToken;
@@ -78,10 +78,22 @@ struct Run {
     git_calls: BTreeMap<String, u64>,
 }
 
+/// While there is only one subscriber, a line first reached on a thread without one is switched off for all; this one hears nothing (#359).
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+
 /// The `workspace timing` lines' op and `git_calls`.
 #[derive(Clone, Default)]
 struct Capture {
     lines: Arc<Mutex<Vec<(String, u64)>>>,
+}
+
+impl Capture {
+    /// Keeps what `f` logs on this thread.
+    fn during<T>(self, f: impl FnOnce() -> T) -> T {
+        LazyLock::force(&SECOND);
+        tracing::subscriber::with_default(self, f)
+    }
 }
 
 #[derive(Default)]
@@ -356,7 +368,7 @@ fn run_with(case: &Case<'_>, make: &dyn Fn(&Lab, &str, &Value) -> Spy) -> Run {
     let mut calls = BTreeMap::new();
     let mut digest = serde_json::Map::new();
     let mut scrub = Scrub::new(&lab, &chat);
-    tracing::subscriber::with_default(cap, || {
+    cap.during(|| {
         let mut at = spy.calls().len();
         let mut take = |name: &'static str, calls: &mut BTreeMap<&'static str, Vec<Value>>| {
             let all = spy.calls();

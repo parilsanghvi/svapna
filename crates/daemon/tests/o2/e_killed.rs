@@ -139,14 +139,13 @@ async fn t54_daemon_killed_outright() {
     assert_eq!(r["result"], json!({}), "{r}");
 
     let (chat, _) = new_chat(&mut c, &w.repo).await;
-    let pid = s.reached("started").await;
-    let child = std::fs::read_to_string(s.sig("child")).expect("child");
-    let child: u32 = child.trim().parse().expect("a process id");
-    assert!(alive(pid) && alive(child));
+    let install = s.reached("started").await;
+    let child = s.process("child");
+    assert!(install.runs() && child.runs());
     daemon.kill();
     drop(c);
-    gone(pid).await;
-    gone(child).await;
+    install.gone().await;
+    child.gone().await;
     let cut = daemon.record(&chat);
     assert_eq!(
         (&cut["state"], &cut["stage"]),
