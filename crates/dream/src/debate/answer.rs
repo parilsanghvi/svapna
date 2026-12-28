@@ -292,11 +292,10 @@ pub(super) fn keep(
 
 /// Whether a validator only gave the advocate's text back, which may have lost its backticks on the way (DB7).
 fn is_same(own: &Written, given: &Written) -> bool {
-    let bare = |memory: &Written| {
-        let texts = memory.texts();
-        texts.each().map(|text| text.replace('`', ""))
-    };
-    (own.kind, own.scope) == (given.kind, given.scope) && bare(own) == bare(given)
+    let (texts, before) = (own.texts(), given.texts());
+    let mut pairs = texts.each().into_iter().zip(before.each());
+    (own.kind, own.scope) == (given.kind, given.scope)
+        && pairs.all(|(text, before)| text == before || text == before.replace('`', ""))
 }
 
 /// Whether a verdict has its text, and names only what stands in the case (DB7).

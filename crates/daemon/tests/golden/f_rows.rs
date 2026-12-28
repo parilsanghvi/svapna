@@ -666,7 +666,7 @@ async fn compare(name: &str, projects: &[&str]) {
     let stub = Arc::new(Stub::new(takes, sense.clone()));
     let (played, _) = look(&place, &set, &sense, &stub).await;
     let nights = for_traps(&set, &sense, &played);
-    let same = |one: &str, other: &str| sense.same(one, other);
+    let same = |_: &str, one: &str, other: &str| sense.same(one, other);
     let mut wrong = Vec::new();
     for (project, trap) in set.traps() {
         let said = caught(trap, project, &nights, &same);

@@ -1,12 +1,15 @@
 //! What each role is asked: the prompts, the case and what other roles said, byte for byte (T-D5-20 to 22).
 
 use serde_json::{Value, json};
-use svapna_dream::debate::{Case, Facing, Given, Rejected, Speaker, form, instructions};
+use svapna_dream::debate::{
+    Case, Facing, Given, LOGIC, Rejected, Speaker, form, instructions, request,
+};
 use svapna_dream::grouping::{Candidate, Proof, RejectedBefore, Texts};
 
 use crate::cast::*;
 use crate::golden::{from_the_spec, quoted_in};
 use crate::lab::node_id;
+use crate::nodes::sha256;
 use crate::rig::*;
 use crate::say::*;
 
@@ -62,11 +65,35 @@ fn beginning() -> String {
 #[test]
 fn t20_the_prompts_are_the_specs() {
     assert_eq!(instructions().trim_end(), beginning());
-    let texts = Speaker::ALL.map(|speaker| svapna_dream::debate::request(speaker, None, None));
+    let texts = Speaker::ALL.map(|speaker| request(speaker, None, None));
     let names = ["**Advocate**", "**Skeptic**", "**Validator**"];
     for (text, name) in texts.iter().zip(names) {
         assert_eq!(text.trim_end(), from_the_spec(name), "{name}");
     }
+}
+
+/// Whoever changes a word or a form raises `LOGIC` and measures again (D11).
+#[test]
+fn t20_the_hash_beside_the_version() {
+    let texts = Speaker::ALL.map(|speaker| request(speaker, None, None));
+    let mut all = vec![instructions()];
+    all.extend(texts.iter().map(String::as_str));
+    all.extend(Speaker::ALL.map(form));
+    let hash = sha256(all.join("\0").as_bytes()).to_string();
+    let wanted = "daf1c8361caf7eaec9bef862e0b628b6d43dd2c2134d758c9a43e710c11de296";
+    assert_eq!((LOGIC, &*hash), ("3", wanted));
+}
+
+/// The same for the question about a memory on the bench (BE4).
+#[test]
+fn t46_the_hash_beside_the_version() {
+    let text = include_str!("../../prompts/check.md");
+    let spec = from_the_spec("**Contradicted on the bench** (BE4)");
+    assert_eq!(text.trim_end(), spec);
+    let form = include_str!("../../prompts/check-schema.json");
+    let hash = sha256([text, form].join("\0").as_bytes()).to_string();
+    let wanted = "59d684e7270b52698cbb6d9e908752310799d1d3b55c4115b2062cddd3673d51";
+    assert_eq!((svapna_dream::bench::LOGIC, &*hash), ("2", wanted));
 }
 
 /// The names that an object of a schema needs, which must be all it has.
@@ -122,6 +149,8 @@ fn t20_the_forms_are_the_specs() {
         );
     }
     assert_eq!(own["memory"]["type"], json!(["object", "null"]));
+    let when = "null unless verdict is accept_with_rewrite";
+    assert_eq!(own["memory"]["description"], when);
     assert_eq!(fields(&own["citations"]["items"]), ["message", "quote"]);
     let verdicts = ["accept", "accept_with_rewrite", "not_yet", "reject"];
     assert_eq!(own["verdict"]["enum"], json!(verdicts));

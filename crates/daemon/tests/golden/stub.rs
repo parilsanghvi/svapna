@@ -431,18 +431,25 @@ impl Stub {
 
     fn judged(&self, asked: &Value) -> Value {
         let word = |name: &str| asked[name].as_str().unwrap_or_default();
-        let (first, second) = (word("first"), word("second"));
+        let (place, first, second) = (word("place"), word("first"), word("second"));
         let pairs = judge::CONTROL.iter();
         let control = pairs
             .enumerate()
-            .find(|(_, pair)| pair.0 == first && pair.1 == second);
-        let known = control.map(|(_, pair)| pair.2);
+            .find(|(_, pair)| (pair.0, pair.1, pair.2) == (place, first, second));
+        let known = control.map(|(_, pair)| pair.3);
         let right = known.or_else(|| self.sense.same(first, second));
         let right = right.unwrap_or_else(|| {
             let pair = format!("the judge about: {first} / {second}");
             self.kept().strange.push(pair);
             false
         });
+        let is_place = place == "all projects"
+            || place == "anywhere"
+            || (place.starts_with("one project (") && place.ends_with(')'));
+        if !is_place {
+            let place = format!("the judge about a place: {place}");
+            self.kept().strange.push(place);
+        }
         let same = match self.judges {
             Judges::AlwaysSame => true,
             Judges::AlwaysDifferent => false,

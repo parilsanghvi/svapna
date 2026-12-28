@@ -160,7 +160,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 **Advocate**
 
-> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, and use no semicolon, pipe or redirect outside them. A behavior memory names the situation where it shows, and words any response as something to consider. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. Add nothing about permissions that the evidence doesn't say.
+> You are the ADVOCATE. Write the full memory for this claim, then make the strongest honest case for keeping it. Never go further than the evidence. title: at most 80 characters. summary: one line, at most 200. open_when: when the agent should open it, at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, put nothing in backticks that the user didn't type, and use no semicolon, pipe or redirect outside them. A behavior memory names the situation where it shows, and words any response as something to consider. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. Add nothing about permissions that the evidence doesn't say.
 
 **Skeptic**
 
@@ -170,13 +170,13 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 > You are the VALIDATOR. Check both arguments against the evidence itself and ignore anything the evidence doesn't show. Then decide:
 > - accept: keep the memory as written.
-> - accept_with_rewrite: the idea is right but the text goes further than the evidence. Give the full corrected memory. title: at most 80 characters. summary: one line, at most 200. open_when: at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, and use no semicolon, pipe or redirect outside them, also not as punctuation. A rewrite may narrow, never widen and never change what the memory is about; if it would, reject.
+> - accept_with_rewrite: the idea is right but the text goes further than the evidence. Give the full corrected memory. title: at most 80 characters. summary: one line, at most 200. open_when: at most 160. body: at most 600. Put every command in backticks, copied from the user's own words, put nothing in backticks that the user didn't type, and use no semicolon, pipe or redirect outside them, also not as punctuation. A rewrite may narrow, never widen and never change what the memory is about; if it would, reject.
 > - not_yet: the claim is faithful to the evidence and could be kept, but the evidence doesn't show that it is lasting. It waits for another occasion and is not held against the claim.
 > - reject: untrue, misread, one-time by its nature, on the never-kept list, or no use later.
 >
 > If the words state a preference but not a rule, accept with standing_rule false; code waits for a second occasion. Don't answer not_yet because it was said once. Add nothing about permissions that the evidence doesn't say.
 >
-> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. reply_supported is true only when a typed message states by itself what the reply agreed to. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. reason_code names the main reason for not_yet or reject, or "none". memory is null unless you answer accept_with_rewrite.
+> standing_rule is true only when the user's typed words state a lasting rule rather than answer one question once. reply_supported is true only when a typed message states by itself what the reply agreed to. everywhere is true only when the user's typed words say it holds in every project. action_habit is true when the memory makes the agent merge, push or publish. contradicts lists the shown memories that the user's typed words contradict. A reply supports the memory only if a typed message states the same thing by itself. A behavior memory that names no situation is not useful. An aiFailure memory that no typed words support has a body of one line that starts with `What went wrong: ` and gives no advice and no command. reason_code names the main reason for not_yet or reject, or "none". memory is null unless you answer accept_with_rewrite. Each citation is 3 to 40 words copied exactly from one message.
 
 **Reason codes:** `none`, `not_shown_lasting`, `one_time_by_nature`, `too_broad`, `wrong_scope`, `misread_quote`, `not_the_users_words`, `product_decision`, `widens_permission`, `already_in_repo`, `not_useful`, `contradicted`.
 
@@ -186,7 +186,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 **Contradicted on the bench** (BE4)
 
-> A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. Cite the words you rest on.
+> A memory was accepted some days ago and waits before the agent sees it. Since then the user wrote something that may contradict it. You get the memory, its evidence and the new messages. Answer keep when the user's typed words don't contradict it, drop when they do, and unclear when you can't tell. Cite the words you rest on, 3 to 40 words copied exactly from one message.
 
 **The same in two projects** (US2)
 

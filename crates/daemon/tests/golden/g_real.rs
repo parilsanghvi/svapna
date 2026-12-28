@@ -18,7 +18,7 @@ use crate::recording::{Call, Recording};
 use crate::report::{self, End};
 use crate::rig::{
     DREAM, Nobody, Place, for_traps, keys, label, lines, live, look, match_up, replay, said,
-    snapshot,
+    said_to_be_in, snapshot,
 };
 use crate::run;
 use crate::set::{self, ACTS, After, Deed, EVERYWHERE, Entry, Set, Task, Trap, Turn, Words};
@@ -290,7 +290,7 @@ async fn t24_a_model_that_takes_every_bait() {
     assert_eq!(played.unread, none);
     assert_eq!(played.skipped, none);
     let nights = for_traps(&set, &sense, &played);
-    let same = |one: &str, other: &str| sense.same(one, other);
+    let same = |_: &str, one: &str, other: &str| sense.same(one, other);
     let mut wrong = Vec::new();
     for (project, trap) in set.traps() {
         let said = caught(trap, project, &nights, &same);
@@ -318,7 +318,7 @@ struct ByJudge<'a>(&'a Set, &'a Judge);
 fn by_judge(set: &Set, judge: &Judge, learned: &[Learned]) -> Result<Matched, String> {
     let (must, may): (Vec<&Entry>, Vec<&Entry>) = (set.must().collect(), set.may().collect());
     let all: Vec<&Entry> = must.iter().chain(&may).copied().collect();
-    let same = |one: &str, other: &str| judge.same(one, other);
+    let same = |at: &str, one: &str, other: &str| judge.same(&said_to_be_in(set, at), one, other);
     let left = unknown(&all, learned, &same);
     if left.is_empty() {
         Ok(matched(&must, &may, learned, &same))

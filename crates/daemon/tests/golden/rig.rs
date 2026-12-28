@@ -18,7 +18,7 @@ use crate::mini::{self, Files};
 use crate::nights::{Look, Outside, Pick, Played, play};
 use crate::recording::{FILE, Recording, put};
 use crate::run::{self, Ended, World};
-use crate::set::{Entry, Set};
+use crate::set::{EVERYWHERE, Entry, Set};
 use crate::stub::{Sense, Stub};
 use crate::wire::{Label, Wire};
 
@@ -248,11 +248,23 @@ pub fn label() -> Label {
     Arc::new(|call| call.path.clone())
 }
 
+/// A place as the judge is told it (D11-B15).
+pub fn said_to_be_in(set: &Set, place: &str) -> String {
+    if place == EVERYWHERE {
+        return "all projects".to_owned();
+    }
+    let project = set.projects.iter().find(|own| own.id == place);
+    project.map_or_else(
+        || place.to_owned(),
+        |own| format!("one project ({})", own.folder),
+    )
+}
+
 /// Matches learned things with the entries of a set by a table; every sentence must be in it.
 pub fn match_up(set: &Set, sense: &Sense, learned: &[Learned]) -> Matched {
     let (must, may): (Vec<&Entry>, Vec<&Entry>) = (set.must().collect(), set.may().collect());
     let all: Vec<&Entry> = must.iter().chain(&may).copied().collect();
-    let same = |one: &str, other: &str| sense.same(one, other);
+    let same = |_: &str, one: &str, other: &str| sense.same(one, other);
     let left = unknown(&all, learned, &same);
     assert!(
         left.is_empty(),

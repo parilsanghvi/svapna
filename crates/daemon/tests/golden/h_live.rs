@@ -67,7 +67,7 @@ fn file_is_right(place: &Place, stub: &Stub, ended: &Ended) {
     let judge = count(true, false);
     assert_eq!(count(true, true), 0, "the judge asks at the standard price");
     let dream = flex + standard;
-    assert!(dream > 10 && judge >= 10, "{dream} and {judge} questions");
+    assert!(dream > 10 && judge >= 18, "{dream} and {judge} questions");
     let used = |calls: u32| {
         let calls = u64::from(calls);
         json!([calls * INPUT, calls * OUTPUT])
@@ -592,16 +592,16 @@ async fn t32_a_stopped_run_writes_nothing() {
     let place = Place::new("t32-stopped");
     place.hold(&own.files, &own.recording);
     let stub = stub_of(all_good());
-    // Enough for the ten control pairs and a little of the first night.
+    // Enough for the control pairs and a little of the first night.
     let world = place.world(stub.clone());
-    let ended = run(&["--live", "--max-tokens", "40000"], &world).await;
+    let ended = run(&["--live", "--max-tokens", "52000"], &world).await;
     assert_eq!(ended.end.code(), 3, "{}", said(&ended));
     let line = last(&ended);
     assert!(
         line.starts_with("no result: stopped at the limit, "),
         "{line}"
     );
-    assert!(line.ends_with(" of 40,000 tokens used. Nothing was replaced."));
+    assert!(line.ends_with(" of 52,000 tokens used. Nothing was replaced."));
     assert!(!stub.questions(false).is_empty(), "no dream was under way");
     assert!(!place.golden().join("results").exists());
     let before = own.recording.bytes().expect("bytes");

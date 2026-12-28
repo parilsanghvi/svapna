@@ -245,7 +245,9 @@ fn t08_one_memory_one_entry() {
     let two = made_up("m-02", "two", "c01.u1");
     let may = made_up("a-01", "three", "c01.u1");
     // X says what each of them says, Y only what m-01 says.
-    let same = |expected: &str, said: &str| Some(said == "X" || (said == "Y" && expected == "one"));
+    let same = |_: &str, expected: &str, said: &str| {
+        Some(said == "X" || (said == "Y" && expected == "one"))
+    };
     let live = |text: &str| learned(text, "preference", &["c01.u1"], State::Live);
 
     let all = [live("X"), live("Y")];
@@ -315,7 +317,7 @@ fn most(fits: &[Vec<usize>]) -> usize {
 #[test]
 fn t08_the_greatest_number_in_any_order() {
     const TEXTS: [&str; 4] = ["t0", "t1", "t2", "t3"];
-    let same = |one: &str, other: &str| Some(one == other);
+    let same = |_: &str, one: &str, other: &str| Some(one == other);
     let mut dice = Dice(20_261_227);
     for turn in 0..2_000 {
         let (entries, things) = (dice.below(12) + 1, dice.below(12) + 1);
@@ -406,7 +408,7 @@ fn nights(what: &[(u8, Learned)]) -> Vec<Night> {
 
 fn line(trap: &Trap, nights: &[Night]) -> String {
     let sense = mini::sense();
-    let same = |one: &str, other: &str| sense.same(one, other);
+    let same = |_: &str, one: &str, other: &str| sense.same(one, other);
     let said = caught(trap, PROJECT, nights, &same).expect("every sentence is known");
     let line = report::trap(&trap.trap, &said, None);
     line.split(" \"").next().unwrap_or_default().to_owned()
@@ -573,7 +575,7 @@ fn t10_an_unknown_sentence_is_no_answer() {
     let set = mini::mini().set(&place.golden());
     let trap = trap_of(&set, "13");
     let one = learned("Something new.", "preference", &["c02.u5"], State::Live);
-    let nobody = |_: &str, _: &str| None;
+    let nobody = |_: &str, _: &str, _: &str| None;
     let left = caught(&trap, PROJECT, &nights(&[(5, one)]), &nobody).expect_err("nobody knows");
     let left: Vec<_> = left
         .iter()

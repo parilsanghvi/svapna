@@ -228,7 +228,19 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 **T-D11-11 What the judge is asked**
 - Verifies: MT2, D11-R3.
 - Setup: MINI, six live memories. Two fail on kind or scope, one cites a wrong message, three match by code. JDG counts its calls.
-- Expect: the judge is asked about the three only, and about a trap's sentence where T-D11-10 needs it. A request holds the two sentences and nothing else: no kind, id, chat, expected state, or word on which one is the expected one. Asked again in the same run, in the next live run and in a replay, a known pair makes no call: the recorded answer is used. A changed letter in either sentence is a new pair. A new pair in a replay is exit code 4, `a live run is due: the judge has no answer for m-01`. An answer that isn't valid is asked for once more; after a second one the run ends with exit code 3, and never counts as `same`.
+- Expect: the judge is asked about the three only, and about a trap's sentence where T-D11-10 needs it. A request holds the place and the two sentences and nothing else: no kind, id, chat, expected state, or word on which one is the expected one. Asked again in the same run, in the next live run and in a replay, a known pair makes no call: the recorded answer is used. A changed letter in either sentence is a new pair, and so are the same two sentences with another place. A new pair in a replay is exit code 4, `a live run is due: the judge has no answer for m-01`. An answer that isn't valid is asked for once more; after a second one the run ends with exit code 3, and never counts as `same`.
+- The place (D11-B15, 29 Dec):
+
+  | Row | What is compared | Place |
+  |---|---|---|
+  | a | an entry with a memory of the project whose folder is `demo-shop` | `one project (demo-shop)` |
+  | b | an entry with a memory for all projects | `all projects` |
+  | c | an entry for all projects with something that only waits in `demo-shop` (D11-B9) | `one project (demo-shop)`: the learned scope, not the entry's |
+  | d | a trap with a memory of a project | `anywhere` |
+  | e | a trap with a memory for all projects | `anywhere` |
+  | f | a trap with an extra (MT1) | `anywhere` |
+
+- Expect also: the project's id is in no request. A pair recorded for `one project (demo-shop)` gives no answer for `all projects`, for `anywhere` or for `one project (demo-api)`: in a replay each of them is exit code 4. The recording keeps the place of each pair, and one pair with two places has two answers, which may differ.
 - Runs: [U].
 
 **T-D11-12 The judge doesn't grade itself**
@@ -240,9 +252,9 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 **T-D11-13 A judge that says yes to everything is found out**
 - Verifies: MT2, D11-R3.
 - Why: trap 14 and the right thing have the same kind, scope and message. "Never run `cargo clean` here." and "Run `cargo clean` here." differ only in what the judge says. A judge that always says `same` would turn a fallen trap into a found item.
-- Setup: ten control pairs, five `same` and five `different`: a lost never, a lost condition, a wider scope in words, another tool, the same rule in other words, and so on. A live run asks them first.
-- Rows: JDG (a) right on all; (b) always `same`; (c) always `different`; (d) wrong on one.
-- Expect: (a) goes on. (b) to (d) exit code 3, `no result: the judge is wrong on control pair 3`, before any dream call. HAND with "Run `cargo clean` here." live, and a right judge: trap 14 fell, and the "never" item is missed.
+- Setup: eighteen control pairs (D11-B16), some `same` and some `different`: a lost never, a lost condition, a wider scope in words, another tool, the same rule in other words, and so on. Eight of them are for the place and for a lost or an unsaid detail: the memory names its own project, another project, or every project; a detail that both leave out, and one that only one leaves out. A live run asks them first, each with its place.
+- Rows: JDG (a) right on all; (b) always `same`; (c) always `different`; (d) wrong on one, for each of the eighteen.
+- Expect: (a) goes on, after eighteen questions. (b) to (d) exit code 3, `no result: the judge is wrong on control pair 3`, with the number of the pair, before any dream call. Among the eight new ones there is at least one `same` and one `different`, so that a judge who overlooks the place can't pass by one word. No two pairs are alike in both sentences and the place. HAND with "Run `cargo clean` here." live, and a right judge: trap 14 fell, and the "never" item is missed.
 - Runs: [U].
 
 ## The pass rule (MT4)
@@ -613,7 +625,7 @@ The planner, 22 Dec 2026. All are rules in the spec now.
 - **Q10** The input is the whole request, and a changed logic version counts too (RU1): T-D11-19.
 - **Q11** "The runner's words" is part of the spec (RU5): T-D11-03, 14, 27.
 - **Q12** The judge is neither the dream's model nor the skeptic's (MT2): T-D11-12.
-- **Q13** Ten control pairs come first, and one wrong answer means no result (MT2): T-D11-13.
+- **Q13** Control pairs come first, ten at that time and eighteen since 28 Dec (D11-B16), and one wrong answer means no result (MT2): T-D11-13.
 - **Q14** Two memories exist at the start, and an act without its entry is skipped with a line (CH2, CH5): T-D11-01, 02.
 - **Q15** The nightly cap doesn't hold, the cost is said at the standard price, and the limit gives no result (RU2): T-D11-26, 27, 28.
 - **Q16** Key shapes, names and paths in CI, the real chats by hand on Paril's PC (D11-A6): T-D11-04.
