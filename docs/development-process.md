@@ -68,7 +68,7 @@ Three times svapna said a task was finished and Paril saw nothing. So a change t
 For the next five features with an approved plan, one row each goes into [What a feature costs](https://claude.ai/artifact/4iz7xJNbMoUPB8nQYasdiW): tokens at list price, test hours on the PC and on GitHub, and the faults found. After the fifth, Paril decides whether to keep it.
 
 - **Each reviewer and test agent ends its final report with one line:** `Faults found in svapna: N`. It counts faults in the product or its screens, not wrong tests and not remarks on a plan or a picture. Put this in its brief.
-- **The nightly review adds the row** the night after the merge. Small fixes get none.
+- **The coordinator asks for the row** once the feature has merged; a thread on the PC adds it, since the logs are there. Small fixes get none.
 
 ## Fable reviewer gate
 
