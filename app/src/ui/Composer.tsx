@@ -208,8 +208,8 @@ export function setCaret(
   el.setSelectionRange(caret, caret);
 }
 
-// What the focus came back from by Tab, when that was Try again and no card.
-const FROM_TRY_AGAIN = "tryAgain";
+// Where the focus came back from by Tab, when that was the chat's rows and no card.
+const FROM_ROWS = "rows";
 
 const askOnPage = (): string | null =>
   document.querySelector("[data-ask-live]")?.getAttribute("data-ask-live") ??
@@ -417,11 +417,11 @@ export function Composer({
               "[data-ask-live], .waiting-slot",
             );
             fromCard.current =
-              e.relatedTarget?.closest("[data-try-again]") != null
-                ? FROM_TRY_AGAIN
-                : from == null
-                  ? null
-                  : askOnPage();
+              from != null
+                ? askOnPage()
+                : e.relatedTarget?.closest(".rows") != null
+                  ? FROM_ROWS
+                  : null;
           }}
           onClick={() => {
             fromCard.current = null;
@@ -487,11 +487,15 @@ export function Composer({
                 askOnPage() === passed
                   ? null
                   : find("[data-ask-live] button:enabled");
-              const button =
-                passed === FROM_TRY_AGAIN
-                  ? null
-                  : (card ?? find("[data-try-again]"));
-              if (button !== null) {
+              const stopId = store.stopToTry(chatId);
+              if (passed === FROM_ROWS || (card === null && stopId === null)) {
+                return;
+              }
+              const button = card ?? find("[data-try-again]");
+              if (button === null && stopId !== null) {
+                e.preventDefault();
+                store.goToRow(chatId, stopId);
+              } else if (button !== null) {
                 e.preventDefault();
                 button.focus();
               }

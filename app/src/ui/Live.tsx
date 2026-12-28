@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { CARD_COPY, LIVE_COPY } from "../model/copy";
 import { CATCH_UP_COPY, folderLineCopy } from "../model/catchUpCopy";
 import { folderLine, isReplayed } from "../model/chat";
-import { memoryErrors } from "../model/memory";
+import { visitNow } from "../model/dreams";
+import { memoryErrors, visitOf } from "../model/memory";
 import { isWaiting } from "../model/review";
 import { escapedText } from "../model/escape";
 import { wordsText } from "../model/memoryCopy";
@@ -52,26 +53,23 @@ interface Held {
 
 const NOTHING: Held = { problems: [], isSaid: false, isTrue: () => true };
 
-const placeOf = (s: AppState): string =>
-  `${s.mainView.kind} ${s.openChatId ?? ""}`;
-
-const lastStopOf = (s: AppState): string | null => {
-  const rows = s.views[s.openChatId ?? ""]?.rows ?? [];
-  const last = rows[rows.length - 1];
-  return last?.kind === "stop" ? last.id : null;
+// The page, or the chat, that is on screen.
+const placeOf = (s: AppState): string => {
+  const { mainView } = s;
+  const visit =
+    mainView.kind === "memory"
+      ? visitOf(s.memory)
+      : mainView.kind === "dreams"
+        ? visitNow(s.dreams)
+        : null;
+  return `${mainView.kind} ${String(visit?.key ?? s.openChatId ?? "")}`;
 };
 
 // Until the page or the chat is left, or the chat runs again.
 function stopIsTrue(from: AppState, id: string): (s: AppState) => boolean {
   const place = placeOf(from);
-  let hasEnded = false;
-  return (s) => {
-    const isRunning = s.sidebar[s.openChatId ?? ""]?.info.state === "running";
-    hasEnded ||= !isRunning;
-    return (
-      placeOf(s) === place && lastStopOf(s) === id && !(hasEnded && isRunning)
-    );
-  };
+  return (s) =>
+    placeOf(s) === place && s.views[s.openChatId ?? ""]?.stopId === id;
 }
 
 // Until the page is left; what a command answered goes with its line.

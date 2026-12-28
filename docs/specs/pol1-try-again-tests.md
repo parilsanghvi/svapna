@@ -159,12 +159,13 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 | BUTTON shown | BUTTON |
 | BUTTON and a waiting card | the card, then BUTTON (Q3) |
 | BUTTON is off after a press | BUTTON, which keeps the focus |
-| the focus came back from BUTTON by Tab (Q4) | the control after the box, so nobody is held |
+| the focus came by Tab from BUTTON or anything else in the rows (Q4) | the control after the box, so nobody is held |
 | then a letter or a click in the box | BUTTON again |
-| BUTTON scrolled out of view | BUTTON, scrolled into view |
+| BUTTON scrolled out of view, also so far that its row isn't drawn | BUTTON, scrolled into view |
 | the list of commands is open after `/` | the command is filled in, as today |
 | no BUTTON | as today |
 
+- From BUTTON Tab is left to the browser: Mark done, Close task, Discard, the message box, then the control after it.
 - Shift+Tab changes the mode and doesn't move the focus.
 
 **T-POL1-18 The lines of a resumed chat** [C] (TN4)
@@ -176,7 +177,7 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 **T-POL1-19 Two preview states** [B] (TB6, worst cases, acceptance 9)
 - States: a chat stopped `transient` after a long answer that broke off; one stopped `rateLimited` with an error line above the message box.
 - Sizes: those of the daily checks, and 720x480 with double-size text in light and dark.
-- Expected: with the chat at its end, the stop line's text, BUTTON and the message box are in view, whole and uncovered. BUTTON is beside or after the text in a wide window and under it in a narrow one. It is a plain button; the screen's primary button is the one it was. Off, it can still be told from on, and has 4.5:1 or is exempt as a button that is off.
+- Expected: with the chat at its end, the stop line's text, BUTTON and the message box are in view, whole and uncovered. BUTTON is beside the text where it fits, and else under it. It is a plain button; the screen's primary button is the one it was. Off, it can still be told from on, and has 4.5:1 or is exempt as a button that is off.
 - A real Tab from the message box reaches BUTTON, and a real Tab from there goes on. The focus ring shows. The daily checks pass with no new exception.
 
 **T-POL1-20 The look, the model can't be reached** [R] (acceptance 8)
@@ -240,7 +241,7 @@ All readings stand, and the spec has them.
 | Q1 | Mixed failures with a timeout last | The latest failure decides: 503 x3 and a timeout stop at 4. A connection that can't be made in time is a network failure (5); an answer whose body never starts is a first-byte timeout | 02 |
 | Q2 | An answer that broke off with nothing but thinking | No new text, so no new note | 07 |
 | Q3 | Tab with a card | A card that Tab reaches today, then Try again, then the next control | 17 |
-| Q4 | Tab from Try again | Back to the message box, as from a card's last button | 17 |
+| Q4 | Tab from Try again | On in the page's order, over the task's buttons, to the message box (changed 29 Dec: going straight back left those buttons out of reach) | 17 |
 | Q5 | A setup run | Five attempts, like a chat | 05 |
 | Q6 | The amended specs | P1.3 G7, P2.6 P3 and the look's E8 are named now | the table above |
 

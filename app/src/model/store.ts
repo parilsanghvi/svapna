@@ -571,6 +571,8 @@ export class AppStore {
   private readonly sending = new Set<string>();
   private clearing = false;
   private failures = 0;
+  // How often each chat was seen to begin running.
+  private readonly runs = new Map<string, number>();
   private readonly left = new Set<string>();
   private swept = false;
   private connectionNo = 0;
@@ -731,6 +733,23 @@ export class AppStore {
     this.clearing = false;
   }
 
+  // pol2 WE2: a run that begins ends the chat's error.
+  private noteRun(chatId: string, before: SidebarEntry | undefined): void {
+    if (startsRun(before, this.state.sidebar[chatId])) {
+      this.runs.set(chatId, this.runsOf(chatId) + 1);
+      this.settle(chatId, null);
+    }
+  }
+
+  private runsOf(chatId: string): number {
+    return this.runs.get(chatId) ?? 0;
+  }
+
+  // Only the answer was lost: the chat began to run after the request went out.
+  private hasArrived(chatId: string, e: unknown, runs: number): boolean {
+    return relayTag(e) === "disconnected" && this.runsOf(chatId) !== runs;
+  }
+
   // pol2 WE1, WE4: the error stays with its chat, and an unsent message out of sight marks its row.
   private fail(chatId: string, kind: RequestKind, e: unknown): void {
     const isAway = this.shownChat() !== chatId;
@@ -847,6 +866,7 @@ export class AppStore {
     if (item.state !== "connected" && was === "connected") {
       patch.answers = this.revertUnsent();
       patch.leaving = {};
+      patch.tryingAgain = {};
       this.connectionNo += 1;
     }
     this.set(patch);
@@ -1070,10 +1090,12 @@ export class AppStore {
       });
       const { composerErrors, unsent, openChatId } = this.state;
       for (const id of Object.keys({ ...composerErrors, ...unsent })) {
-        const isGone = sidebar[id] === undefined && id !== openChatId;
-        if (isGone || startsRun(before[id], sidebar[id])) {
+        if (sidebar[id] === undefined && id !== openChatId) {
           this.settle(id, null);
         }
+      }
+      for (const id of Object.keys(sidebar)) {
+        this.noteRun(id, before[id]);
       }
       this.draftLookFailed = false;
       for (const chatId of [...this.held.keys()]) {
@@ -1226,9 +1248,7 @@ export class AppStore {
         [p.chatId]: { info, source: "note" },
       },
     });
-    if (startsRun(known, this.state.sidebar[p.chatId])) {
-      this.settle(p.chatId, null);
-    }
+    this.noteRun(p.chatId, known);
     this.checkHeld(p.chatId);
     this.checkSetupCard();
   }
@@ -2207,25 +2227,27 @@ export class AppStore {
   }
 
   async resume(chatId: string): Promise<void> {
+    const runs = this.runsOf(chatId);
     try {
       await this.req("chat.resume", { chatId });
       this.settle(chatId, "resume");
     } catch (e) {
-      this.fail(chatId, "resume", e);
+      if (!this.hasArrived(chatId, e, runs)) {
+        this.fail(chatId, "resume", e);
+      }
     }
   }
 
   // pol1 TB1, TB2, TB8: the stops that trying again can help, while they are the chat's newest and the chat is stopped.
-  canTryAgain(chatId: string, stopId: string): boolean {
+  stopToTry(chatId: string): string | null {
     const info = this.state.sidebar[chatId]?.info;
     const view = this.state.views[chatId];
-    return (
+    const canHelp =
       info?.kind === "chat" &&
       info.state === "stopped" &&
-      view?.stopId === stopId &&
-      view.taskOpen === true &&
-      (view.lastStop === "transient" || view.lastStop === "rateLimited")
-    );
+      view?.taskOpen === true &&
+      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+    return canHelp ? view.stopId : null;
   }
 
   // pol1 TB3 to TB5: one press, one chat.resume; a chat that already runs or was closed is no error.
@@ -2233,10 +2255,11 @@ export class AppStore {
     if (
       this.state.connection !== "connected" ||
       this.state.tryingAgain[chatId] === stopId ||
-      !this.canTryAgain(chatId, stopId)
+      this.stopToTry(chatId) !== stopId
     ) {
       return;
     }
+    const runs = this.runsOf(chatId);
     this.set({ tryingAgain: { ...this.state.tryingAgain, [chatId]: stopId } });
     try {
       await this.req("chat.resume", { chatId });
@@ -2245,7 +2268,7 @@ export class AppStore {
       if (this.state.tryingAgain[chatId] === stopId) {
         this.set({ tryingAgain: without(this.state.tryingAgain, chatId) });
       }
-      if (reasonOf(e) !== "notResumable") {
+      if (reasonOf(e) !== "notResumable" && !this.hasArrived(chatId, e, runs)) {
         this.fail(chatId, "resume", e);
       }
     }
@@ -2289,6 +2312,7 @@ export class AppStore {
     }
     const sent = draft.display();
     const queue = state === "running" || state === "interrupted";
+    const runs = this.runsOf(chatId);
     this.sending.add(chatId);
     try {
       if (queue) {
@@ -2308,7 +2332,7 @@ export class AppStore {
       }
       this.settle(chatId, "send");
     } catch (e) {
-      if (reasonOf(e) === "stopped") {
+      if (reasonOf(e) === "stopped" || this.hasArrived(chatId, e, runs)) {
         this.settle(chatId, "send");
       } else {
         this.fail(chatId, "send", e);
@@ -3411,6 +3435,7 @@ export class AppStore {
     sidebar = without(sidebar, chatId);
     this.waitingSince.delete(chatId);
     this.runningNow.delete(chatId);
+    this.runs.delete(chatId);
     this.held.get(chatId)?.();
     this.held.delete(chatId);
     const patch: Partial<AppState> = {

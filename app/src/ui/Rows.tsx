@@ -106,21 +106,10 @@ function TryAgain({
     <Button
       ref={ref}
       data-try-again=""
+      data-row={stopId}
       aria-disabled={off || undefined}
       onClick={() => {
         void store.tryAgain(chatId, stopId);
-      }}
-      onKeyDown={(e) => {
-        if (
-          e.key === "Tab" &&
-          !e.shiftKey &&
-          !e.ctrlKey &&
-          !e.altKey &&
-          !e.metaKey
-        ) {
-          e.preventDefault();
-          store.focusMessageBox();
-        }
       }}
     >
       {CARD_COPY.tryAgain}
@@ -137,7 +126,7 @@ function StopRow({
   store: AppStore;
   chatId: string;
 }) {
-  const canTry = useAppState(store, () => store.canTryAgain(chatId, row.id));
+  const canTry = useAppState(store, () => store.stopToTry(chatId) === row.id);
   return (
     <div className="row stop">
       <span className="stop-text">{row.message}</span>

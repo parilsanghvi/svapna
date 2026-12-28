@@ -16,9 +16,9 @@
 - **TB3 What.** One press sends `chat.resume`. The task goes on from its finished steps; nothing the user wrote is sent again.
 - **TB4 Once.** From the press the button is off until the chat runs, the press fails or the connection drops. A second press, a double click or a held Enter does nothing. It is also off while the window isn't connected. While it is off it keeps the focus.
 - **TB5 A refusal** shows in the chat's own error line (pol2 WE1), and the button is on again if the chat is still stopped. `notResumable` shows no error, since the chat already runs or was closed.
-- **TB6 Look.** A plain button, never the primary one. In a narrow window it goes under the text, and neither is cut.
+- **TB6 Look.** A plain button, never the primary one. Where it doesn't fit beside the text it goes under it, and neither is cut.
 - **TB7 Keyboard and screen reader.** Its name is "Try again". When it goes away while it has the focus, the focus goes to the message box. The stop is said once, as today, and the button isn't said on its own.
-- **TB7b Tab.** Tab in the message box goes to Try again when it is shown, as it does to a waiting permission card. A card that Tab reaches today comes first, then Try again, then the next control. From Try again Tab goes back to the message box, as from a card's last button. Shift+Tab still changes the mode.
+- **TB7b Tab.** Tab in the message box goes to Try again when it is shown, as it does to a waiting permission card. A card that Tab reaches today comes first, then Try again, then the next control. From Try again Tab goes on in the page's order, over Mark done, Close task and Discard, to the message box, and from there to the next control. Try again is reached also when it is scrolled out of view. Shift+Tab still changes the mode.
 - **TB8 Not in a setup run.** A setup chat has no such button; it has its own words.
 - **TB9 Nothing by itself.** svapna never presses it, and Enter in an empty message box doesn't either.
 

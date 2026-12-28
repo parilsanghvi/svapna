@@ -215,6 +215,10 @@ describe("T-D10b-07 what a screen reader gets", () => {
     failNext(s, "dream.report", inside());
     await tap(button(w("DP6.title"), main()));
     expect(ASSERT().join(" ")).toContain(w("RU3.failed"));
+    const region = must(document.querySelector('[aria-live="assertive"]'));
+    expect(region.textContent).toContain(w("RU3.failed"));
+    await openMemoryPage();
+    expect(region.textContent).toBe("");
   });
 
   test("the score's lines are words, and its fold says that it is one", async () => {

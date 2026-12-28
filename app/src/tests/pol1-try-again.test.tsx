@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // "Try again" on a stop line (pol1-try-again-tests.md T-POL1-10 to 18).
-import { act, fireEvent, within } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
@@ -21,6 +21,7 @@ import {
 import {
   type Setup9,
   byUser,
+  chatPane,
   chatRow,
   click,
   next,
@@ -701,14 +702,29 @@ describe("T-POL1-17 Tab (TB7b, P2.6 P3)", () => {
     return composer();
   };
 
-  test("from the box to the button, back to the box, then on", async () => {
-    await openStopped();
+  // The browser's own Tab from Try again, in the page's order, up to the message box.
+  const roundToBox = async (): Promise<void> => {
+    for (const name of ["Try again", "Mark done", "Close task", "Discard"]) {
+      expect(text(at())).toBe(name);
+      expect(await tab(must(at()))).toBe(true);
+      const stops = Array.from(
+        chatPane().querySelectorAll<HTMLElement>(
+          ".rows button:enabled, .composer textarea",
+        ),
+      );
+      focus(must(stops[stops.indexOf(at() as HTMLElement) + 1]));
+    }
+    expect(at()).toBe(composer());
+  };
+
+  test("from the box to the button, over the task's buttons to the box, then on", async () => {
+    const s = await openStopped();
     expect(await tab(inBox())).toBe(false);
     expect(at()).toBe(BUTTON());
-    expect(await tab(BUTTON())).toBe(false);
-    expect(at()).toBe(composer());
+    await roundToBox();
     expect(await tab(composer())).toBe(true);
     expect(at()).toBe(composer());
+    asked(s, {});
   });
 
   test.each<[string, () => void]>([
@@ -717,7 +733,7 @@ describe("T-POL1-17 Tab (TB7b, P2.6 P3)", () => {
   ])("%s after that, and Tab reaches the button again", async (_, does) => {
     await openStopped();
     await tab(inBox());
-    await tab(BUTTON());
+    await roundToBox();
     does();
     expect(await tab(composer())).toBe(false);
     expect(at()).toBe(BUTTON());
@@ -738,8 +754,9 @@ describe("T-POL1-17 Tab (TB7b, P2.6 P3)", () => {
     focus(composer());
     expect(await tab(composer())).toBe(false);
     expect(at()).toBe(BUTTON());
-    await tab(BUTTON());
-    expect(at()).toBe(composer());
+    expect(await tab(BUTTON())).toBe(true);
+    focus(must(taskActions().at(-1)));
+    focus(composer());
     expect(await tab(composer())).toBe(true);
   });
 
@@ -759,6 +776,14 @@ describe("T-POL1-17 Tab (TB7b, P2.6 P3)", () => {
     ["just", 18],
     ["far", 60],
   ])("scrolled %s out of view: the button", async (_, count) => {
+    Element.prototype.scrollTo = function (this: Element, to?: unknown) {
+      this.scrollTop = (to as ScrollToOptions).top ?? 0;
+      this.dispatchEvent(new Event("scroll"));
+    };
+    // jsdom has no heights, so the list couldn't scroll any further than 0.
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(
+      100_000,
+    );
     const long = Array.from({ length: count }, (_, i) =>
       answer(`m${String(i)}`, `Answer ${String(i)}.`),
     ).flat();
@@ -770,9 +795,11 @@ describe("T-POL1-17 Tab (TB7b, P2.6 P3)", () => {
     });
     await settle();
     expect(rowTexts()[0]).toBe("ask u1");
+    expect(maybe() === null).toBe(count === 60);
     expect(await tab(inBox())).toBe(false);
-    await settle();
-    expect(at()).toBe(BUTTON());
+    await waitFor(() => {
+      expect(at()).toBe(BUTTON());
+    });
   });
 
   test("with the list of commands open, Tab fills in the command", async () => {
