@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
 
 use svapna_agent::seams;
@@ -267,6 +267,10 @@ fn o2_heavy_file_cap() {
     assert_eq!(calls(&spy, "check-ignore").len(), 2);
 }
 
+/// While there is only one subscriber, a line first reached on a thread without one is switched off for all; this one hears nothing (#359).
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+
 /// When preparation logged that the ignored copy was over, its first line after the copy.
 #[derive(Clone, Default)]
 struct CopyEnd(Arc<Mutex<Option<Instant>>>);
@@ -324,6 +328,7 @@ fn o2_heavy_times() {
     ] {
         let time = |_| {
             let from = Cell::new(None);
+            LazyLock::force(&SECOND);
             let end = CopyEnd::default();
             let done = tracing::subscriber::with_default(end.clone(), || {
                 w.attempt_for(&w.lab.env, &w.lab.chat(), 0, &|| {

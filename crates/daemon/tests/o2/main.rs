@@ -44,6 +44,7 @@ mod h25;
 #[path = "../a3/h.rs"]
 mod ha3;
 mod i;
+mod process;
 
 mod a_copy;
 mod b_stop;

@@ -275,14 +275,16 @@ fn t18_a_running_session_is_not_redirected() {
     assert_found("the next session", next.map(drop), &lab, &either);
 }
 
-/// Ends one process this test started, and its children.
+/// Ends one git this test started, and its children; once its child is gone it may end before taskkill gets to it (#322).
 fn kill(pid: u32) {
+    assert!(crate::h::git_runs(pid), "{pid} runs before it is ended");
     let out = std::process::Command::new("taskkill")
         .args(["/F", "/T", "/PID", &pid.to_string()])
         .output()
         .expect("taskkill");
-    assert!(out.status.success(), "{out:?}");
-    crate::h::wait_gone(&[pid]);
+    crate::h::wait_until(&format!("{pid} is gone: {out:?}"), || {
+        !crate::h::git_runs(pid)
+    });
 }
 
 /// The lab before any row's change passes every check, so a row can't pass for another reason.

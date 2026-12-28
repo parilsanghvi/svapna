@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 pub use crate::h24::posix;
+use crate::process::Process;
 
 /// In every install command, and never in anything svapna writes or sends (N9, D4).
 pub const CANARY: &str = "CMD-CANARY-4e7b";
@@ -63,15 +64,21 @@ impl Scripts {
         text.lines().map(str::to_owned).collect()
     }
 
-    /// Waits for a signal and returns the script's process id.
-    pub async fn reached(&self, name: &str) -> u32 {
+    /// Waits for a signal and returns the script's process.
+    pub async fn reached(&self, name: &str) -> Process {
         let end = Instant::now() + Duration::from_secs(60);
         while !self.sig(name).exists() {
             assert!(Instant::now() < end, "the install never reached {name}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let pid = std::fs::read_to_string(self.sig("pid")).expect("pid");
-        pid.trim().parse().expect("a process id")
+        self.process("pid")
+    }
+
+    /// The running process whose id a script wrote to this file.
+    pub fn process(&self, name: &str) -> Process {
+        let pid = std::fs::read_to_string(self.sig(name)).expect("pid");
+        let pid = pid.trim().parse().expect("a process id");
+        Process::with(pid).expect("it runs")
     }
 
     pub fn login(&self) -> String {
@@ -99,24 +106,6 @@ pub fn installing(globs: &[&str], command: &str) -> String {
 /// The same config with Auto as the first mode of new chats (O8).
 pub fn in_auto(config: &str) -> String {
     config.replacen("v = 1\n", "v = 1\ndefaultMode = \"auto\"\n", 1)
-}
-
-/// Whether a process with this id runs.
-pub fn alive(pid: u32) -> bool {
-    let filter = format!("PID eq {pid}");
-    let out = std::process::Command::new("tasklist")
-        .args(["/NH", "/FO", "CSV", "/FI", &filter])
-        .output()
-        .expect("tasklist");
-    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
-}
-
-pub async fn gone(pid: u32) {
-    let end = Instant::now() + Duration::from_secs(10);
-    while alive(pid) {
-        assert!(Instant::now() < end, "the install still runs");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
 }
 
 /// The `install` records of a `log.jsonl`.

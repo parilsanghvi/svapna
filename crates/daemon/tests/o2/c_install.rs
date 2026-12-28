@@ -203,7 +203,7 @@ async fn t52_stop() {
         let asked = d.tt.model_requests().len();
         s.clear();
         let (id, project) = new_chat(&mut c, &w.repo).await;
-        let pid = s.reached("started").await;
+        let install = s.reached("started").await;
         if waiting {
             let r = d.send(&mut c, &id, "hi").await;
             assert!(r.get("result").is_some(), "{r}");
@@ -213,8 +213,8 @@ async fn t52_stop() {
             assert_eq!(r["result"], json!({}), "{r}");
         }
         let note = notes(&mut c, &id).await.pop().expect("a note");
-        gone(pid).await;
-        assert_eq!(outcome(&note), ("stopped", None));
+        assert_eq!(outcome(&note), ("stopped", None), "{note}");
+        install.gone().await;
         assert_eq!(note["install"]["reset"][0]["path"], "src/app.js");
         let chat = Chat { id, project, note };
         let clone = chat.clone();
@@ -253,21 +253,21 @@ async fn t55_delete_and_quit() {
     accept(&d, &mut c, &first.project, &text).await;
 
     let (id, _) = new_chat(&mut c, &w.repo).await;
-    let pid = s.reached("started").await;
+    let install = s.reached("started").await;
     let r = c.call("chat.delete", json!({ "chatId": id })).await;
     assert!(r.get("result").is_some(), "{r}");
-    gone(pid).await;
+    install.gone().await;
     assert!(clones(&w).iter().eq([short(&first.id)]), "{:?}", clones(&w));
     assert!(!d.chat_dir(&id).exists());
 
     s.clear();
     let (id, project) = new_chat(&mut c, &w.repo).await;
-    let pid = s.reached("started").await;
+    let install = s.reached("started").await;
     drop(c);
     let began = Instant::now();
     let d = crate::h24::restart(&w, d, &Opts::default()).await;
     assert!(began.elapsed() < Duration::from_secs(30), "Quit waited");
-    gone(pid).await;
+    install.gone().await;
     let mut c = d.ready().await;
     d.tt.push(say("ok"));
     d.run(&mut c, &id, "hi").await;

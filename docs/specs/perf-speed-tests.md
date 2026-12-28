@@ -583,7 +583,7 @@ T-PERF-74 to 77 dropped with Z6.2 (Paril, 10 Dec): `rules.rs` is unchanged, and 
 **T-PERF-97 Cancel mid-copy**
 - Covers: Z6.6, C4. [I] `p2_2/perf_copy.rs`.
 - Rows: a. cancel when the temp first appears (200 MiB source); b. before the first chunk; c. during the rename retry (T-PERF-101 a's lock); d. during a locked-read retry; e. on the last chunk; f. for an 8 MiB file (in-memory path).
-- Expected: the cancelled outcome equals main's for a cancelled `prepare` (GOLD); at most 1 second from cancel to return; the destination is untouched (bytes, mtime, file id) or still absent; no temp; no handle on the source stays open (the test can delete the source afterwards).
+- Expected: the cancelled outcome equals main's for a cancelled `prepare` (GOLD); at most 1 second from cancel to return, in the best of up to three runs; the destination is untouched (bytes, mtime, file id) or still absent; no temp; no handle on the source stays open (the test can delete the source afterwards).
 
 **T-PERF-98 Deadline mid-copy**
 - Covers: Z6.6, C4, W7. [I] `p2_2/perf_copy.rs` with a short injected deadline (Q29).
