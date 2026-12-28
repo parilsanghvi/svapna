@@ -40,7 +40,7 @@ No fault, switch or test hook goes into the shipped app.
 
 **U4-02 The real page passes** (A2, BC6) [H]
 - Do: three runs in a row on the runner from the "Run workflow" button.
-- Expect: each passes, and the step takes under 4 minutes each time, 10 from step 2 on (U4-94). The pull request links the three.
+- Expect: each passes, and the step takes under 4 minutes each time, 10 from step 2 on (U4-94), 15 with the dream screens. The pull request links the three.
 
 **U4-03 Two runs at once** (BC1) [N]
 - Do: start two runs at the same moment.
@@ -512,7 +512,7 @@ Written on 24 Dec 2026 from AC1 to AC4 and A1, before any of the step's code; st
 **U4-94 The real page passes** (A2) [N], and [H] for the time
 - Do: every state of the list on the real preview page, with the real exceptions.
 - Expect: no fault. A state that opens a dialog, a narrow one with its sidebar, the tree of the Memory page, a radio group and the long chat are among those walked.
-- By hand: the three runs of U4-02 again, now with AC in them, each under 10 minutes.
+- By hand: the three runs of U4-02 again, now with AC in them, each under 10 minutes (15 since the dream screens).
 
 **U4-95 AC faults and the second try** (BC6) [N]
 - Rows: a trap that is gone on the second try, which is listed as passed only alone; six states with an unlabelled button, of which none is loaded again.
@@ -624,6 +624,6 @@ Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with th
 - **Q2 The code when it can't start:** whatever node gives an uncaught error, so "not 0".
 - **Q3 Controls that depend on the look:** `show` names those of every size, `wide` those of the wide layout only.
 - **Q4 Do the motion checks count as states?** Yes, for the five and the retry. They are named `motion-...`, and `--only` takes them.
-- **Q5 The deadline:** 240 s from the start of `check`, 10 minutes from step 2 on. The build comes before it and takes about a second.
+- **Q5 The deadline:** 240 s from the start of `check`, 10 minutes from step 2 on, 15 since the dream screens (Paril, 28 Dec 2026). The build comes before it and takes about a second.
 - **Q6 Before or after the dependency checks?** After them, just before the clean tree check.
 - **Q7 When do the [N] cases run?** Before a push that changes the checker, and daily outside the 4 minutes, never on a pull request. Since 27 Dec 2026 a full run on GitHub runs them only when a checker file changed or in the week's first full run (P1.0 C24.35, T-P1.0-456 to 459).

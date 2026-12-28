@@ -755,6 +755,11 @@ test("U4-53 a control that doesn't scroll, absent at one end", async () => {
   fails(r, [["send-absent-at-end", "Send: not on the page"]]);
 });
 
+test("U4-53 a name that two controls have", async () => {
+  const r = await run(["good", "send-twice"]);
+  fails(r, [["send-twice", "Send: 2 controls have this name"]]);
+});
+
 test("U4-53 a box that scrolls at some sizes only", async () => {
   const reset = { show: [...GOOD.show, "Reset"] };
   const r = await run({ good: GOOD, "reset-covered-at-end": reset });
@@ -1667,6 +1672,22 @@ test("U4-76 one stop for a group", async () => {
     ["group-picked", "group-none", "group-two", "group-disabled", "tree-one"],
   );
   for (const name of ["tree-all", "tree-no-row", "group-skipped"]) {
+    only(r, name, "tab-order");
+  }
+});
+
+test("U4-76 a list worked from a text field", async () => {
+  const none = 'tab-order: div.trees "Trees" has 0 stops, not one';
+  const r = await judged(
+    [
+      ["list-typed-alone", none],
+      ["list-typed-undeclared", none],
+      ["list-typed-off", none],
+      ["list-typed-all", 'tab-order: div.trees "Trees" has 3 stops, not one'],
+    ],
+    ["list-typed"],
+  );
+  for (const name of ["list-typed-undeclared", "list-typed-all"]) {
     only(r, name, "tab-order");
   }
 });
