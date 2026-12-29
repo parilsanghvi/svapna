@@ -167,6 +167,9 @@ impl KeyStore for Keys {
 pub struct Moved {
     clock: ManualClock,
     waits: Arc<AtomicUsize>,
+    /// How often memory's own check began to wait for its next look.
+    checks: Arc<AtomicUsize>,
+    next_check: Arc<Mutex<Duration>>,
 }
 
 impl Clock for Moved {
@@ -179,11 +182,32 @@ impl Clock for Moved {
         if duration == Duration::from_mins(10) {
             self.waits.fetch_add(1, Ordering::SeqCst);
         }
+        if duration == Duration::from_secs(20) {
+            *self.next_check.lock().expect("a time") = self.clock.now() + duration;
+            self.checks.fetch_add(1, Ordering::SeqCst);
+        }
         sleep
     }
 }
 
 impl Moved {
+    /// Moves the time on, and waits until the look at memory that this makes due is over.
+    pub async fn tick(&self, by: Duration) {
+        until("the first wait of memory's own check", || {
+            self.checks.load(Ordering::SeqCst) > 0
+        })
+        .await;
+        let before = self.checks.load(Ordering::SeqCst);
+        let is_due = *self.next_check.lock().expect("a time") <= self.now() + by;
+        self.clock.advance(by);
+        if is_due {
+            until("memory's own check waits again", || {
+                self.checks.load(Ordering::SeqCst) > before
+            })
+            .await;
+        }
+    }
+
     /// Moves the time on once the tidy waits for its next look.
     pub async fn on(&self, steps: &Steps, by: Duration) {
         let looks = looks(steps).len();

@@ -211,7 +211,7 @@ fn is_waiting(item: &Item) -> bool {
 }
 
 /// The records of memories that a chat took from the bench; a claim with other sources gets a new id, since the old one is a deleted memory's.
-pub(super) fn reopened(state: &State, dropped: &HashSet<NodeId>) -> Vec<Change> {
+pub(crate) fn reopened(state: &State, dropped: &HashSet<NodeId>) -> Vec<Change> {
     let mut changes = Vec::new();
     for (scope, items) in &state.candidates {
         for (id, item) in items.iter().filter(|(id, _)| dropped.contains(id)) {

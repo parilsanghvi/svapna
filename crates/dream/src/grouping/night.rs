@@ -31,7 +31,7 @@ use crate::state::{Days, State};
 use crate::writer::{Taken, WAITING};
 
 /// The version of the text, the lines and the rules here.
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 
 /// The instructions (D5 "The prompts").
 pub const GROUPING: &str = include_str!("../../prompts/group.md");
@@ -153,7 +153,9 @@ impl Grouping<'_> {
 
     /// Everything to group, by project; those that waited for an earlier night first (D4 R2).
     fn projects(&self, night: &mut Night) -> Vec<Project> {
-        let mut taken = BTreeSet::new();
+        // An id the ledger knows brings its old lines with it, such as a yes for another text.
+        let known = self.state.ledger.nodes.keys();
+        let mut taken: BTreeSet<NodeId> = known.cloned().collect();
         let mut all: BTreeMap<ProjectId, Project> = BTreeMap::new();
         for (scope, items) in &self.state.candidates {
             let Scope::Project(project) = scope else {
@@ -767,6 +769,38 @@ impl Night {
         let tonight = tonight.filter(|(_, (_, place))| matches!(place, Moved::To(to) if to == id));
         all.extend(tonight.map(|(item, (project, _))| (item, project)));
         all
+    }
+
+    /// The instructions of a project behind a memory that say one of tonight's sources.
+    pub(crate) fn said_tonight(
+        &self,
+        state: &State,
+        (id, project): (&NodeId, &ProjectId),
+        proofs: &[Proof],
+    ) -> Vec<NodeId> {
+        let behind = self.items_of(state, id);
+        let all = waiting(state, project).into_iter();
+        let all = all.filter(|item| behind.contains_key(&item.id));
+        let said = all.filter(|item| {
+            proofs.iter().any(|proof| match &proof.place {
+                Place::Chat { chat, message, .. } => {
+                    let mut said = item.said.iter();
+                    said.any(|(of, at, _)| of == chat && at == message)
+                }
+                Place::Line { item: line } => *line == item.id,
+            })
+        });
+        said.map(|item| item.id).collect()
+    }
+
+    /// The change that puts an instruction behind this claim instead.
+    pub(crate) fn put_behind(
+        &self,
+        state: &State,
+        (project, item): (&ProjectId, &NodeId),
+        claim: &NodeId,
+    ) -> Option<Change> {
+        to_candidate(state, (project, item), claim, self.hidden.contains(item))
     }
 
     /// Takes the instructions of a candidate that is done off the list (D9 E2).

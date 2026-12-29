@@ -558,7 +558,20 @@ pub fn assert_unavailable_error<T: std::fmt::Debug>(
 
 /// Why memory can't be used once a check fails that names nothing.
 pub const fn guard(check: GuardCheck) -> UnavailableReason {
-    UnavailableReason::GuardFailed { check, found: None }
+    UnavailableReason::GuardFailed {
+        check,
+        found: None,
+        is_unread: false,
+    }
+}
+
+/// Why memory can't be used once Windows refuses the file that a check wants to look at.
+pub const fn unread(check: GuardCheck) -> UnavailableReason {
+    UnavailableReason::GuardFailed {
+        check,
+        found: None,
+        is_unread: true,
+    }
 }
 
 /// Why memory can't be used once check 3 finds this entry of `memory.git`.
@@ -571,6 +584,7 @@ pub fn found(lab: &Lab, inside: impl AsRef<Path>, what: FoundKind) -> Unavailabl
             inside,
             what,
         }),
+        is_unread: false,
     }
 }
 

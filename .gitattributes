@@ -27,3 +27,6 @@
 # body included). A fixture is any file under a fixtures/ folder, the same
 # set scripts/check-fixtures.ps1 scans (F3).
 **/fixtures/** -text
+
+# The golden set of dreams (V2.5 D11): a replay compares requests byte by byte.
+crates/daemon/golden/** -text

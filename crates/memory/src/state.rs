@@ -47,6 +47,8 @@ pub enum UnavailableReason {
         check: GuardCheck,
         /// What it found, when it could name it.
         found: Option<GuardFound>,
+        /// Whether Windows refused to open a file for now, so that another look may go well (issue 349).
+        is_unread: bool,
     },
     /// svapna recorded a commit, but the repo is gone (K3).
     RepoMissing,
@@ -69,6 +71,18 @@ pub enum UnavailableReason {
 }
 
 impl UnavailableReason {
+    /// Whether only a file that couldn't be opened stands in the way, and nothing wrong was read.
+    #[must_use]
+    pub const fn is_unread(&self) -> bool {
+        matches!(
+            self,
+            Self::GuardFailed {
+                is_unread: true,
+                ..
+            }
+        )
+    }
+
     /// Its name, with nothing of what it holds.
     #[must_use]
     pub const fn name(&self) -> &'static str {
@@ -463,10 +477,19 @@ impl StateCell {
         self.fail(match error {
             GitError::NotFound => UnavailableReason::GitMissing,
             GitError::TooOld => UnavailableReason::GitTooOld,
-            GitError::Guard { check, found } => UnavailableReason::GuardFailed { check, found },
+            GitError::Guard {
+                check,
+                found,
+                is_unread,
+            } => UnavailableReason::GuardFailed {
+                check,
+                found,
+                is_unread,
+            },
             GitError::NeedsExclusive => UnavailableReason::GuardFailed {
                 check: GuardCheck::Config,
                 found: None,
+                is_unread: false,
             },
             GitError::NewerFormat => UnavailableReason::NewerFormat {
                 path: "config".to_owned(),

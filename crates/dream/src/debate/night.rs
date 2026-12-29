@@ -13,7 +13,7 @@ use super::answer::{Advocated, Doubted, Judged, Kept, Speaker, keep};
 use super::case::{Case, Facing, Given, Rejected, texts};
 use super::prompt::{LOGIC, THINKING, form, instructions, request};
 use super::text::holds_secret;
-use super::verdict::{Came, Judging, Outcome, decide};
+use super::verdict::{Came, Judging, Outcome, decide_and_tell};
 use crate::DreamError;
 use crate::budget::Phase;
 use crate::caller::{Ask, Asked, Caller, Reply, Role, Stop};
@@ -24,6 +24,7 @@ use crate::numbers::{ANSWER_TOKENS, BYTES_A_TOKEN, MOST, NIGHTS};
 use crate::reading::WHOLE;
 use crate::run::Trace;
 use crate::state::{Days, State};
+use crate::told::Noticed;
 
 /// The verdict and the reason of a candidate that a check of code ended (AF3, DB7).
 const FAILED: &str = "failedCheck";
@@ -391,7 +392,15 @@ impl Debate<'_> {
             Some(Kept::Secret) => return Ok(Ended::Secret),
             None => return Ok(Ended::Failed),
         };
-        let outcome = decide(&self.judging, &advocated.memory, &judged);
+        let teller = caller.teller();
+        let id = &self.judging.candidate.id;
+        let tell = |rule| {
+            teller.tell(|| Noticed::NotLet {
+                candidate: id.clone(),
+                rule,
+            });
+        };
+        let outcome = decide_and_tell(&self.judging, &advocated.memory, &judged, &tell);
         Ok(Ended::Judged(outcome))
     }
 
@@ -434,11 +443,12 @@ impl Debate<'_> {
             return Ok(Err(Ended::Failed));
         }
         let values = self.judging.values;
+        let given = advocated.map(|own| &own.memory);
         let mut is_second = false;
         loop {
             let keep = |reply: &Reply| {
                 let is_whole = reply.finish == WHOLE;
-                is_whole.then(|| keep(speaker, &reply.text, case, values))?
+                is_whole.then(|| keep(speaker, &reply.text, given, case, values))?
             };
             match caller.ask(&ask, &keep).await? {
                 Asked::Good(kept) => return Ok(Ok(kept)),

@@ -1058,7 +1058,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 **T-D3-76 An operation on a memory that left in the same build**
 - Verifies: WR4, WR10, WR12.
 - Rows: a `delete` of a memory, and in the same night each other operation on it.
-- Expect: the `delete` alone is applied. The other has no event, nothing of it waits, and it isn't an error.
+- Expect: the `delete` alone is applied. The other has no event, nothing of it waits, and it isn't an error. One row is different since 29 Dec 2026 (issue 347): when the night drops the memory from the bench, tonight's evidence for it becomes a claim (T-D3-86).
 - Runs: [U].
 
 **T-D3-77 Root, swap, index: one promotion after the other**
@@ -1112,6 +1112,51 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Verifies: OPS4, OPS5, D1 L2, L6.
 - Expect: `approved:<id>` sets the hash once, and the same key does nothing the second time; any other key for it is refused. `placedByUser` keeps the last day. Neither gives a memory a score or a bench state. Both are the same after a restart.
 - Runs: [U], in D1's target.
+
+**T-D3-86 Tonight's words for a memory that leaves the bench in the same build**
+- Verifies: WR12, WR10, WR13 (issue 347, fault 5).
+- Setup: `pc000004` is on the bench, with an older source and the older item `w1`. Tonight's evidence for it has a new source and the new item `w2`.
+
+  | Row | How the memory leaves | Tonight's words |
+  |---|---|---|
+  | a | this night drops it (`delete`, `dropped`) | a claim with a new id: tonight's sources only, no verdict; `w2` stays, `w1` leaves |
+  | b | the file is gone from memory, and there is no tombstone | the same |
+  | c | the user rejected it during the run | nothing comes back |
+  | d | an undo of the user took it away | nothing comes back |
+  | e | another tombstone: `userDeleted`, `faded` | nothing comes back |
+  | a2 | as a, with words of two projects for one memory of every project | both claims are there, each with its own instruction behind it |
+  | f | it didn't leave: the drop couldn't be applied and waits | a claim at once, as in a, and no evidence for the memory; the later night that applies the drop leaves the claim alone. A drop that the user's yes stops doesn't wait: the words are evidence |
+  | g | a live memory that this night deletes as `faded` | as before the change: nothing of it waits |
+  | h | the run finds its own commit after a cut (WR13), and that commit dropped the memory | as a, once, also after a second restart |
+  | i | as h, but the commit found doesn't touch the memory | the evidence waits as before |
+
+- Expect in a, b and h: no `source` event for the memory that left. The claim is in the project's list where the words were said. The next night groups it.
+- Runs: [U].
+
+**T-D3-87 A decision that can't be read stays as it is**
+- Verifies: WR12 (issue 347, fault 10).
+- Setup: a record with two entries in `waiting`: one good, one that this svapna can't read (an operation with a name of a later version, with fields, numbers and characters of its own).
+
+  | Row | What happens | The unreadable entry |
+  |---|---|---|
+  | a | the good one is applied tonight | there, byte for byte; the good one is gone |
+  | b | the good one waits again, with one more refusal | there, byte for byte, beside it |
+  | c | new evidence is added to the record; its bench state changes | there, byte for byte |
+  | d | three nights and a restart after each | there, once |
+  | e | the memory is live, and evidence waits under its id in the list | there, byte for byte, after the evidence is applied |
+  | f | an open claim whose accepted text waited in the unreadable entry | the claim is open without a verdict and is debated once; its new text goes on the bench |
+  | g | the memory goes | goes with the record |
+  | h | the night also adds evidence to the memory, and the user typed against it | what speaks against it is in the record, as without the entry |
+
+- Expect: the count for the diagnostics stays as T-D3-81 says. A row f claim isn't debated a second time on the night after for the same reason.
+- Runs: [U].
+
+**T-D3-88 The ids of new indexes**
+- Verifies: WR2, PL2. Added on 29 Dec 2026, when a replay of the golden set gave two homes with different ids.
+- Setup: MEM-D and a night that makes a new index in PA and changes the user scope too.
+- Rows: (a) one night with the same run id in two homes with other paths; (b) the scopes of one run; (c) the same tree under two run ids; (d) a tree that already holds six of the ten ids of PA that this run would get, one each in `nodes/`, `bench/` and `tombstones/` of PA and of PB, and one that holds all ten; (e) a run that goes on with stored ids that aren't those it would make.
+- Expect: there are always ten valid ids for each scope, none twice. (a) the same ids, and the memory tree of both homes has the same bytes. (b), (c) no id in common. (d) a taken id is never among the ten, and another one is there in its place; those that are free stay. (e) the stored ids as they are, and the new index has the first of them.
+- Runs: [U], git.
 
 ---
 
@@ -1282,7 +1327,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | CK9 | 12, 15, 66, 82 |
 | CK10 | none: a rule for later releases |
 | PL1 | 16, 32 |
-| PL2 | 16, 20, 24, 68, 82 |
+| PL2 | 16, 20, 24, 68, 82, 88 |
 | PL3 | 19, 24, 27, 29, 30 |
 | PL4 | 17, 18, 33, 51 |
 | PL5 | 17, 18, 19, 20, 51 |
@@ -1297,7 +1342,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | OPS6 | 24, 29, 65 |
 | OPS7 | 25, 31, 64, 65, 66, 75 |
 | WR1 | 24, 48, 58 |
-| WR2 | 24, 32, 60, 83 |
+| WR2 | 24, 32, 60, 83, 88 |
 | WR3 | 29, 35, 63, 79 |
 | WR4 | 24, 27, 32, 33, 76, 77 |
 | WR5 | 34, 51, 60, 64 |
@@ -1307,7 +1352,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | WR9 | 43, 84 |
 | WR10 | 24, 37, 44, 48, 73, 76 |
 | WR11 | 45, 65 |
-| WR12 | 23, 34, 35, 39, 40, 41, 46, 68, 69, 71, 74, 76, 79, 80, 81, 84 |
+| WR12 | 23, 34, 35, 39, 40, 41, 46, 68, 69, 71, 74, 76, 79, 80, 81, 84, 86, 87 |
 | WR13 | 37, 47, 52, 73 |
 | UE1 | 03, 09, 15, 19, 25, 30, 36, 37, 49, 51, 67, 70 |
 | UE2 | 14, 37, 50 |

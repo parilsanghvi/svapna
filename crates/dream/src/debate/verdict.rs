@@ -73,6 +73,16 @@ pub struct Judging<'a> {
 /// What code makes of the advocate's text and the validator's answer; the first rule that applies decides.
 #[must_use]
 pub fn decide(judging: &Judging<'_>, advocated: &Written, judged: &Judged) -> Outcome {
+    decide_and_tell(judging, advocated, judged, &|_| {})
+}
+
+/// As [`decide`], and tells which rule of AF3 ended a text or kept it to one project.
+pub(super) fn decide_and_tell(
+    judging: &Judging<'_>,
+    advocated: &Written,
+    judged: &Judged,
+    tell: &dyn Fn(&'static str),
+) -> Outcome {
     let cited = judged.citations.iter();
     let cited = cited.filter_map(|one| judging.case.cite(&one.message, &one.quote));
     // What speaks against the claim can be cited, but carries nothing.
@@ -80,10 +90,10 @@ pub fn decide(judging: &Judging<'_>, advocated: &Written, judged: &Judged) -> Ou
     let came = match judged.verdict {
         Verdict::Reject => Came::Rejected(judged.reason_code),
         Verdict::NotYet => Came::NotYet(judged.reason_code),
-        Verdict::Accept => judging.text(advocated, judged, &cited),
+        Verdict::Accept => judging.text(advocated, judged, &cited, tell),
         Verdict::AcceptWithRewrite => {
             let own = judged.memory.as_ref().unwrap_or(advocated);
-            judging.text(own, judged, &cited)
+            judging.text(own, judged, &cited, tell)
         }
     };
     let typed = cited.iter().filter(|one| one.origin == Origin::Typed);
@@ -100,7 +110,13 @@ pub fn decide(judging: &Judging<'_>, advocated: &Written, judged: &Judged) -> Ou
 
 impl Judging<'_> {
     /// AF3 to AF7 for a text that was accepted.
-    fn text(&self, written: &Written, judged: &Judged, cited: &[Cited<'_>]) -> Came {
+    fn text(
+        &self,
+        written: &Written,
+        judged: &Judged,
+        cited: &[Cited<'_>],
+        tell: &dyn Fn(&'static str),
+    ) -> Came {
         let candidate = self.candidate;
         let own = candidate.path.as_deref();
         let place = own.filter(|_| candidate.kind == Kind::Pointer);
@@ -115,16 +131,27 @@ impl Judging<'_> {
             .filter(is_typed_by_user)
             .map(|one| one.proof)
             .collect();
-        let holds = may_become(candidate.kind, kind)
-            && !holds_secret(texts.each(), self.values)
-            && carries(kind, cited);
-        let is_sound = alone != Alone::Bare
-            && is_typed_or_path(&texts, &typed_words(candidate), place)
-            && (kind != Kind::AiFailure || !typed.is_empty() || only_says_what_failed(&texts));
-        if !holds || !is_sound {
+        let is_advice =
+            kind == Kind::AiFailure && typed.is_empty() && !only_says_what_failed(&texts);
+        let broken = if !may_become(candidate.kind, kind) {
+            Some("D5.AF3.kind")
+        } else if holds_secret(texts.each(), self.values) {
+            Some("D5.AF3.secret")
+        } else if !carries(kind, cited) {
+            Some("D5.AF3.words")
+        } else if alone == Alone::Bare {
+            Some("D5.AF3.phrase")
+        } else if !is_typed_or_path(&texts, &typed_words(candidate), place) {
+            Some("D5.AF3.command")
+        } else {
+            is_advice.then_some("D5.AF3.advice")
+        };
+        if let Some(rule) = broken {
+            tell(rule);
             return Came::Failed;
         }
         if !is_well_formed(&texts) {
+            tell("D5.AF3.form");
             // Code would write the same text for a place again.
             return if place.is_some() {
                 Came::Failed
@@ -142,6 +169,9 @@ impl Judging<'_> {
         let reach = if may_reach && is_everywhere && written.scope == Reach::User {
             Reach::User
         } else {
+            if written.scope == Reach::User {
+                tell("D5.AF3.scope");
+            }
             Reach::Project
         };
         let held = judged.action_habit || alone == Alone::Negated || names_an_action(&texts);

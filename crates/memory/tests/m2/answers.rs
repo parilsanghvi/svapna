@@ -215,6 +215,7 @@ fn t72_a_git_that_cannot_be_used() {
                 _ => GitError::Guard {
                     check: local,
                     found: None,
+                    is_unread: false,
                 },
             }))
         });

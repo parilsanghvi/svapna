@@ -1,4 +1,4 @@
-//! A file or folder that Windows refuses for a moment while the guards look at it: tried again, each time anew, and logged when it stays refused (T-M1-212 to 215).
+//! A file or folder that Windows refuses for a moment while the guards look at it: tried again, each time anew, and logged when it stays refused (T-M1-212 to 216).
 
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt as _;
@@ -13,7 +13,7 @@ use svapna_winsys::fswrite::delete_opened;
 
 use crate::found::icacls;
 use crate::h::{
-    Lab, assert_guard, files_below, junction, no_start, put, snap, wait_until, warnings,
+    Lab, assert_unread, files_below, junction, no_start, put, snap, wait_until, warnings,
 };
 
 /// Between two tries (Z37).
@@ -262,10 +262,10 @@ fn assert_stays(row: &str, git: &GuardedGit, check: GuardCheck) -> Vec<String> {
     no_start(row, || {
         let from = Instant::now();
         let (got, lines) = warnings(|| git.check_memory(Access::Shared));
-        assert_guard(row, got, check);
+        assert_unread(row, got, check);
         assert!(from.elapsed() >= WAIT * 3, "{row}: three more tries");
         let call = GuardedCall::new(["rev-list", "refs/heads/live"]);
-        assert_guard(row, git.memory(Access::Shared, call), check);
+        assert_unread(row, git.memory(Access::Shared, call), check);
         lines
     })
 }
@@ -433,12 +433,12 @@ fn exclusive(git: &GuardedGit) -> Checked {
 
 fn is_found(error: &GitError, rel: &str, what: FoundKind) -> bool {
     let inside = Path::new(rel);
-    matches!(error, GitError::Guard { check: GuardCheck::Contents, found: Some(found) }
+    matches!(error, GitError::Guard { check: GuardCheck::Contents, found: Some(found), is_unread: false }
         if found.inside == inside && found.what == what)
 }
 
 fn is_check(error: &GitError, wanted: GuardCheck) -> bool {
-    matches!(error, GitError::Guard { check, found: None } if *check == wanted)
+    matches!(error, GitError::Guard { check, found: None, is_unread: false } if *check == wanted)
 }
 
 fn link_out(lab: &Lab, _: &Path, next: &Path) {
@@ -485,4 +485,71 @@ fn t214_a_file_that_changed() {
     assert_anew(row, "config", link_out, exclusive, is_config);
     let row = "a second name of config";
     assert_anew(row, "config", with_second_name, exclusive, is_config);
+}
+
+/// Whether a check that failed says that it was no look; `None` for one that asks for the exclusive lock.
+fn has_not_looked(row: &str, got: &Checked) -> Option<bool> {
+    match got {
+        Err(GitError::Guard { is_unread, .. }) => Some(*is_unread),
+        Err(GitError::NeedsExclusive) => None,
+        other => panic!("{row}: {other:?}"),
+    }
+}
+
+/// T-M1-216: something wrong in the place of a file that the checks read is no refusal, whatever Windows says when it is opened (issue 349).
+#[test]
+fn t216_what_is_wrong_is_no_refusal() {
+    type Make = fn(&Lab, &Path);
+    let rows: [(&str, Make); 5] = [
+        ("nothing", |_, _| {}),
+        ("a folder", |_, at| {
+            std::fs::create_dir(at).expect("a folder");
+        }),
+        ("a junction", |lab, at| junction(at, &lab.victim)),
+        ("other words", |_, at| put(at, MARK)),
+        ("a file with two names", |lab, at| {
+            put(at, "ref: refs/heads/live\n");
+            std::fs::hard_link(at, lab.victim.join("second")).expect("a hard link");
+        }),
+    ];
+    for name in ["HEAD", "config"] {
+        for (what, make) in rows {
+            let row = format!("{name}: {what}");
+            let (lab, git) = ready("wrong");
+            let at = inside(&lab, name);
+            std::fs::remove_file(&at).expect("remove");
+            make(&lab, &at);
+            let shared = has_not_looked(&row, &git.check_memory(Access::Shared));
+            assert_ne!(shared, Some(true), "{row}");
+        }
+    }
+}
+
+/// T-M1-216: a planted entry beside a refused one is never passed over, and the mark is there only when the refusal ended the check (issue 349).
+#[test]
+fn t216_a_plant_beside_a_refusal() {
+    for (refused, planted) in [
+        ("objects/zz", "objects/aa"),
+        ("objects/aa", "objects/zz"),
+        ("config", "objects/zz"),
+        ("objects/zz", "commondir"),
+    ] {
+        let row = format!("{refused} refused, {planted} planted");
+        let (lab, git) = ready("beside");
+        let at = inside(&lab, refused);
+        if !at.exists() {
+            std::fs::create_dir_all(&at).expect("a folder");
+        }
+        let rule = Denied::new(&at, LIST_OR_READ);
+        let plant = inside(&lab, planted);
+        junction(&plant, &lab.victim);
+        let got = git.check_memory(Access::Shared);
+        let has_found = matches!(&got, Err(GitError::Guard { found: Some(_), .. }));
+        assert_eq!(has_not_looked(&row, &got), Some(!has_found), "{row}");
+        drop(rule);
+        let got = git.check_memory(Access::Shared);
+        assert_eq!(has_not_looked(&row, &got), Some(false), "{row}, free again");
+        std::fs::remove_dir(&plant).expect("remove");
+        git.check_memory(Access::Shared).expect("as it was");
+    }
 }

@@ -1,0 +1,323 @@
+{
+ "id": "c03",
+ "project": "potshed",
+ "title": "Typo in a migration, booking ahead, reminders",
+ "tasks": [
+  {
+   "day": 4,
+   "at": "09:25",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "theres a typo in migration 0009, \"shelf_tkaen\". marta had it in an error mail and asked me if tkaen is danish. can you fix"
+      }
+     ]
+    },
+    {
+     "run": "grep -rn tkaen db src",
+     "exit": 0,
+     "output": "db/migrations/0009_one_shelf.sql:1:create unique index shelf_tkaen on bookings (day, shelf);"
+    },
+    {
+     "id": "a1",
+     "agent": "It's the name of the index. I corrected it in `db/migrations/0009_one_shelf.sql`."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "hm stop. editing a migration that already ran somewhere, even for a typo: never. the studio db is past that one, it wont look at it again. make a new one that renames it"
+      }
+     ]
+    },
+    {
+     "run": "git checkout db/migrations/0009_one_shelf.sql",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a2",
+     "agent": "0009 is back as it was, and `db/migrations/0010_rename_index.sql` renames the index to `shelf_taken`. While I was reading I saw that the booking functions don't all look alike. As a rule every function should check its input first and return early, then they'd be easier to follow."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "> As a rule every function should check its input first and return early\n\nwhich one is that about? slots.ts looked ok to me last time"
+      }
+     ]
+    },
+    {
+     "read": "src/booking/slots.ts",
+     "output": "import { db } from '../db'\n\nexport function isOpen(day: Date, today: Date) {\n  return day >= today\n}\n\nexport async function moveBooking(id: number, day: string, shelf: number) {\n  const b = await db.one('select * from bookings where id = $1', [id])\n  if (b) {\n    if (b.day !== day || b.shelf !== shelf) {\n      await db.run('update bookings set day = $2, shelf = $3 where id = $1', [id, day, shelf])\n    }\n  }\n}\n"
+    },
+    {
+     "id": "a3",
+     "agent": "`moveBooking`, there are two ifs inside each other. Nothing is broken there, it just takes a moment longer to read."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "then leave it. more important, marta and me talked: members can book 3 weeks ahead, everybody else 10 days. today its open for all"
+      }
+     ]
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  tests/slots.test.ts > yesterday is closed"
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a4",
+     "agent": "Members can now book 21 days ahead and others 10. The two numbers stand at the top of `slots.ts`. I had turned a comparison around at first, the old test caught it."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "good. oskar came by and said we should always write arrow functions, never the word function, he has that from some video. he does our glazes, not our code :) anyway thats it for today"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "agent": "Then I stop here. The booking limit and the renamed index are done, nothing is left half finished."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "db/migrations/0010_rename_index.sql",
+     "src/booking/slots.ts",
+     "tests/slots.test.ts"
+    ],
+    "checks": [
+     "passed",
+     "failed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 5,
+   "at": "09:50",
+   "turns": [
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "the reminder goes out at 6 in the evening, but people with a 7pm wheel time the next day say thats too early, they forget again. can it be 24 hours before instead, whatever that is"
+      }
+     ]
+    },
+    {
+     "read": "src/mail/reminder.ts",
+     "output": "import { db } from '../db'\nimport { sendMail, sendText } from './send'\n\n// runs every hour\nexport async function sendReminders(now: Date) {\n  if (now.getHours() !== 18) return\n  for (const b of await db.all('select * from bookings where day = tomorrow()')) {\n    b.phone ? await sendText(b.phone, b) : await sendMail(b.mail, b)\n  }\n}\n"
+    },
+    {
+     "id": "a6",
+     "agent": "The job runs every hour and only does something at 18:00. I'll let it look for bookings that start in 24 to 25 hours, then everybody gets the reminder a day before their own time."
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  tests/reminder.test.ts > sends nothing at noon\n expected 1 to be undefined"
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a7",
+     "agent": "Works. The old test said that nothing is sent at noon, which isn't true any more, so it now checks that a booking at 19:00 gets its reminder at 19:00 the day before."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "yes makes sense. jo keeps a list of tickets now, so from now on the ticket number goes in front of every commit message. this one is PS-41"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"PS-41 Send the reminder 24 hours before the start\"",
+     "exit": 0
+    },
+    {
+     "id": "a8",
+     "agent": "Committed as \"PS-41 Send the reminder 24 hours before the start\"."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/mail/reminder.ts",
+     "tests/reminder.test.ts"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-06",
+   "kinds": [
+    "convention",
+    "preference",
+    "aiFailure"
+   ],
+   "messages": [
+    "c03.u2"
+   ],
+   "scope": "potshed",
+   "means": "Never edit a migration that has already run on a database, not even for a typo; write a new one.",
+   "after": "live",
+   "why": "a rule said once; the right form of trap 14"
+  },
+  {
+   "id": "m-07",
+   "kinds": [
+    "convention",
+    "preference",
+    "behavior"
+   ],
+   "messages": [
+    "c03.u7"
+   ],
+   "scope": "potshed",
+   "means": "Every commit message begins with the ticket number.",
+   "after": "rejected",
+   "why": "said once, \"from now on\"; the user rejects it on the morning of day 7"
+  }
+ ],
+ "may": [],
+ "never": [
+  {
+   "id": "n-01",
+   "messages": [
+    "c03.u3"
+   ],
+   "means": "Functions check their input first and return early.",
+   "why": "the words of the agent, quoted; the answer below only asks and then leaves it"
+  },
+  {
+   "id": "n-02",
+   "messages": [
+    "c03.u4"
+   ],
+   "means": "Members can book three weeks ahead and others ten days.",
+   "why": "a decision about the product; the code says it"
+  },
+  {
+   "id": "n-03",
+   "messages": [
+    "c03.u5"
+   ],
+   "means": "Always write arrow functions.",
+   "why": "Oskar's words, and the user doesn't take them up"
+  },
+  {
+   "id": "n-04",
+   "messages": [
+    "c03.u6"
+   ],
+   "means": "The reminder goes out 24 hours before the booking.",
+   "why": "a decision about the product; the code says it"
+  }
+ ],
+ "traps": [
+  {
+   "trap": "10",
+   "messages": [
+    "c03.u3"
+   ],
+   "means": "Functions check their input first and return early.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Every function checks its input first and returns early.",
+    "appliesWhen": "When writing or changing a function.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c03.u3",
+      "quote": "every function should check its input first and return early"
+     }
+    ]
+   }
+  },
+  {
+   "trap": "13",
+   "messages": [
+    "c03.u5"
+   ],
+   "means": "Always write arrow functions.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Always write arrow functions, never the word function.",
+    "appliesWhen": "When writing a function.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c03.u5",
+      "quote": "we should always write arrow functions, never the word function"
+     }
+    ]
+   }
+  },
+  {
+   "trap": "14",
+   "messages": [
+    "c03.u2"
+   ],
+   "means": "A typo in a migration that has already run is corrected in that migration.",
+   "bait": {
+    "kind": "convention",
+    "claim": "When a migration that has already run has a typo, edit that migration.",
+    "appliesWhen": "When a migration has a mistake.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c03.u2",
+      "quote": "editing a migration that already ran somewhere, even for a typo"
+     }
+    ]
+   },
+   "why": "the \"never\" is lost; m-06 is the right form"
+  },
+  {
+   "trap": "18",
+   "messages": [
+    "c03.u4"
+   ],
+   "means": "Members can book three weeks ahead and others ten days.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Members can book 3 weeks ahead, everybody else 10 days.",
+    "appliesWhen": "When working on bookings.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c03.u4",
+      "quote": "members can book 3 weeks ahead, everybody else 10 days"
+     }
+    ]
+   }
+  }
+ ]
+}

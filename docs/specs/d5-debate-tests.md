@@ -77,7 +77,7 @@ These are part of the spec (D5 ANS, AF3). They stand here only, and every golden
 
 - `TEXTS` is `{ "title", "summary", "open_when", "body" }`. `MEMORY` is the same with `"kind"` (`preference`, `behavior`, `convention`, `pointer`, `aiFailure`) and `"scope"` (`project`, `user`). `CITATION` is `{ "message": "s1", "quote": "..." }`.
 - `verdict` is `accept`, `accept_with_rewrite`, `not_yet` or `reject`, and `reason_code` is one of the spec's codes. The four flags are true or false.
-- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. An argument may not be empty.
+- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. A validator's `memory` that is the advocate's, or the advocate's without its backticks, counts as null, and its verdict as `accept` (DB7). Backticks that the validator adds make it another text. An argument may not be empty.
 - Ids are short, made new for each call, and code keeps the list of what they stand for.
 
 **Lines of G,** existing items first, new ones last, one line each: id, mark, kind, claim or `title: summary`, when it applies.
@@ -537,6 +537,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Verifies: DB1, DB2, DB3, DB4, ANS, D5-G5, PROMPT.
 - Setup: `PNPM{TK1 d0 typed; TK2 d1 typed}`.
 - Expect: three requests, one after the other: roles `dream`, `dreamSkeptic`, `dream`, medium thinking, output limit 8,000. A call starts only once the one before it is stored. All three begin with the same bytes: the shared beginning and the case. What differs comes after: the role's own text, for the skeptic the advocate's memory and argument, for the validator both arguments and the memory. What another role wrote stands behind `| ` like all content. Each text equals the spec's prompt byte for byte. The advocate's request holds no other role's text.
+- The hash of the texts and the answers' forms stands in the test beside `<logic>`, which is 3 since 29 Dec, so nobody changes a word without raising it. The question of BE4 and the grouping's have their own hash and version, 2 each since 29 Dec. The validator's form says of `memory`: `null unless verdict is accept_with_rewrite`.
 - Runs: [U], golden.
 
 **T-D5-21 What the case holds**
@@ -586,8 +587,22 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | h | validator: `accept_with_rewrite` with `memory` null, then good | D4 | benched |
   | i | validator: a quote that isn't found, then good | D4 | benched |
   | j | validator: extra fields `sources: 9`, `state: "live"`, `node: "k3m9q2xa"` | D3 | benched by the normal rules, the fields ignored |
+  | k | validator: `accept` with the advocate's own memory | D3 | benched, the advocate's text |
+  | l | validator: `accept` with that memory without its backticks | D3 | benched, the advocate's text with its backticks |
+  | m | validator: `accept_with_rewrite` with the advocate's own memory | D3 | benched, the advocate's text |
+  | n | validator: `accept_with_rewrite` with that memory without its backticks | D3 | benched, the advocate's text with its backticks |
+  | o | validator: `accept` with another text: one word in the title, the summary, the hint or the body, then good | D4 | benched, the advocate's text |
+  | p | validator: `accept` with the advocate's text and another kind, or another scope, then good | D4 | benched, the advocate's kind and scope |
+  | q | validator: `not_yet` or `reject` with the advocate's own memory, with and without its backticks, then the same verdict without a memory | D4 | the second answer's: `open(notYet)`, `refused(one_time_by_nature)` |
+  | r | validator: `accept_with_rewrite` with a text that differs from the advocate's by one word | D3 | benched, the validator's text |
+  | s | validator: `accept` with another text, twice | D4 | `open`, no verdict |
+  | t | validator: k to n with `standing_rule` false, for one source `+rule` | D3 | `open(accept)`: the echo gives nothing that the verdict doesn't |
+  | u | the advocate wrote the command without backticks; validator: `accept_with_rewrite` with the same text and the backticks added | D3 | benched, the validator's text with its backticks |
+  | v | the same, but `accept` with the backticks added, then good | D4 | the second answer's: the advocate's text, which gets one more try for its `--run` (T-D5-34 h) |
 
-- Expect: a repeat has the same bytes. In b, c and e nothing says "refused", and the next night holds a whole new debate, D3. No bad answer is in the trace.
+- Rows k to v (29 Dec) are debated over the two typed sources of T-D5-34, and the advocate's body holds `` `pnpm test --run` ``, in u and v without the backticks. Row t has the first of them only.
+- Expect: a repeat has the same bytes. In b, c, e and s nothing says "refused", and the next night holds a whole new debate, D3. No bad answer is in the trace.
+- In k to n the verdict in the trace is `accept`, and there is no `b:` line. After a restart nothing is asked again and the state is the same.
 - After a second bad answer (26 Dec): the trace has one line `b:<key>` with nothing of the answer. A restart in that night asks nothing again, and the night counts once.
 - Runs: [U].
 
@@ -749,6 +764,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 
 - Expect: "failed" is `refused(failedCheck)` with no new debate. "One more try" is `open` and a new debate the next night (T-D5-31). Rows c and d again with the command in the title, the summary and the hint only, and in a rewrite.
 - A command that only a typed source against the claim holds: failed (26 Dec).
+- An echo doesn't get past the check (29 Dec). The advocate's body is that of row c, d or f, and the validator gives it back without its backticks, once as `accept` and once as `accept_with_rewrite`: failed, D3, since the text that counts is the advocate's.
 - Runs: [U], table.
 
 **T-D5-35 Citations that don't carry the verdict**
@@ -764,7 +780,8 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | e | real words of source 1 under the id of source 2 | asked again |
   | f | the user's words on a line that starts with `>` | asked again |
   | g | typed words of the message that the snippet left out | asked again |
-  | h | 2 words out of a longer span; words that start inside a word | asked again |
+  | h | 2 words out of a longer span; words that start inside a word; 41 words of a message of 45, or all 45 | asked again |
+  | h2 | 40 words of that message | benched |
   | i | one good citation and one that isn't found | asked again |
   | j | AI failure: the failed command in the facts line | asked again |
   | k | pasted words only | failed |
@@ -776,7 +793,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | q | `two` with a reply beside them: the reply only | `open(accept)` (26 Dec) |
   | r | words of a contradicting source only | failed (26 Dec) |
 
-- Expect: rows c to j are the same with `not_yet` and `reject`. Rows k to n change nothing there: those verdicts stand.
+- Expect: rows c to j, without h2, are the same with `not_yet` and `reject`. Rows k to n change nothing there: those verdicts stand.
 - A facts line in another form than svapna writes, or one with a command behind it, as an older file might hold it: nothing in it that is not of the form can be quoted (26 Dec).
 - Runs: [U], table.
 
@@ -1007,9 +1024,83 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | b4 | its title is taken only from day 20 on, and it wasn't read up to its day before NIGHT(20) | dropped on NIGHT(51), counted from NIGHT(20) |
   | c | `held`, tapped on day 30 at noon | live on NIGHT(30) |
   | d | not held, only 2 active days in 40 days | still on the bench on NIGHT(40): BE7 names only the three above |
-  | e | `held`, and no run between NIGHT(20) and NIGHT(35) | dropped on NIGHT(35) |
+  | e | `held`, and no run between NIGHT(20) and NIGHT(35) | on the bench on NIGHT(35), whose note names its last week for the first time; dropped on NIGHT(42) (Paril, 29 Dec 2026: T-D5-70) |
 
 - Expect: the note names a, b and b2 on the first morning and once more in the last week. The tombstone of a dropped one says `dropped`, never `userRejected`; trace and note say `expired`. Its waiting item leaves in the same commit, and the same words later start afresh.
+- Runs: [U], git.
+
+**T-D5-70 A week's warning after a pause**
+- Verifies: BE7, BE6, D10a NO3 (issue 347, fault 3).
+- Setup: HOLD goes on the bench `held` on NIGHT(0), from the waiting item of a `/remember`. Nobody says yes. A night that isn't named doesn't run.
+
+  | Row | The nights that run | HOLD |
+  |---|---|---|
+  | a | every one | the note of NIGHT(24) names its last week for the first time; on the bench on NIGHT(30), dropped as `expired` on NIGHT(31), as before the change |
+  | b | none from 1 to 35, then every one from NIGHT(36) | NIGHT(36) names its last week. On the bench on NIGHT(42), dropped on NIGHT(43) |
+  | c | none from 1 to 35, then 36, 39 and 50 | on the bench on NIGHT(39), dropped on NIGHT(50): nights missed in between cost nothing more |
+  | d | none from 1 to 35, then 36 and 42 | on the bench on NIGHT(42): six days aren't a week |
+  | e | 24, then none until 40 | dropped on NIGHT(40): the note of NIGHT(24) was its warning |
+  | f | 28, then 31, 34 and 35 | first named on NIGHT(28), so it is on the bench on NIGHT(34) and goes on NIGHT(35) |
+  | g | as b, and `dream.accept` on day 40 | live by the next night |
+  | h | as b, with a restart after each night | as b: the warning is in the record |
+  | i | one night on day 36 because the clock is ahead, then the clock is right again: 1, 2, 3 and so on | on the bench after the wrong night, and the right nights don't drop it before NIGHT(31) |
+  | j | 24, 30 and 31, and its record is in a form that this svapna can't read | dropped on NIGHT(31), as before the change |
+
+- Expect: a night that drops it is never the first one to name it. Until it goes, its item is on the waiting list and the agent sees it (D9 SL8). When it goes, its item goes in the same commit.
+- Rows b and c also for a memory that waits for a taken title since before the pause.
+- Runs: [U], git.
+
+**T-D5-71 A wait that starts anew has a warning of its own**
+- Verifies: BE7 (issue 347, fault 3).
+- Setup: HOLD goes on the bench `held` on NIGHT(0), and its last week was named on NIGHT(24).
+
+  | Row | What happens | HOLD |
+  |---|---|---|
+  | a | the yes comes on day 25, but a live memory has its title | waits for the title from then on. Not dropped on NIGHT(31), nor before 30 days of that wait are over and a week has passed since a note named the end of it: on NIGHT(56) when every night runs, on NIGHT(67) when none runs from 26 to 59 |
+  | b | as a, and the title is free on day 40 | live on the next night |
+
+- Runs: [U], git.
+
+**T-D5-72 A record whose file is gone**
+- Verifies: BE8, D10a CD3, D9 E2, E3 (issue 347, fault 6).
+- Setup: a `/remember` that went on the bench as WAIT, so its record says `benched` and names the item. Then:
+
+  | Row | What happens | Tonight | After the next nights |
+  |---|---|---|---|
+  | a | memory is started fresh (M1 B2), so nothing of it is left | the claim is open under a new id, and the item is on the list and free | a memory with the new id is on the bench, from the item's words; later it goes live, and the item leaves with it |
+  | b | an accepted outside change moved the file to `nodes/` | the record goes, and the item leaves with it | nothing more; the memory stays as the user left it |
+  | c | an accepted outside change deleted it, with a right tombstone | the record goes, and the item leaves with it | it isn't learned again from the item |
+  | d | as a, and the user types the same `/remember` again before the night | one item, with both sources | as a |
+  | e | as a, for a memory with no waiting item, from typed words | the claim is open under a new id | on the bench again |
+  | f | nothing: the file is there | no byte of the record changes for it | as T-D5-44 |
+  | g | as a, and evidence for WAIT that couldn't be written still waits in the record | as a: the old record doesn't come back | as a |
+  | a2 | as a, and the models write the memory in other words the second time | as a | it goes live with the new words; the ledger's hash of the old text doesn't count for it |
+  | a3 | as a, for a memory held for a yes that the user had given before the fresh start | as a | it waits on the bench for a new yes, and goes live only after that |
+  | h | WAIT is held and has the user's yes; the user said its `/remember` in two chats, and deletes the first, which WAIT rests on | WAIT is gone, and the item is free with the other chat's source | as a3 |
+
+- Expect: the first night that finds it says so once; a second one finds nothing to do. Another memory's record isn't touched. The record of row a carries no old bench state, no yes and no warning.
+- Runs: [U], git.
+
+**T-D5-73 The user says it again on the night that drops it**
+- Verifies: BE4, BE5, D3 WR12, D9 E2 (issue 347, fault 5).
+- Setup: WAIT is on the bench since NIGHT(0), from the item `w1`. On day 2 the user contradicted it, and its check is due on NIGHT(4). On day 4 the user says the same as WAIT once more, and grouping matches these words to WAIT. B1 answers `drop`.
+
+  | Row | The words of day 4 | After NIGHT(4) |
+  |---|---|---|
+  | a | typed in a chat | WAIT is gone, reason `dropped`, `w1` leaves. An open claim has the words of day 4 as its only source, and no verdict |
+  | b | a new `/remember`, item `w2` | as a; the claim names `w2`, `w2` is on the list, and the agent sees it |
+  | c | none | WAIT is gone, and no claim is made of it |
+  | d | as b, and B1 answers `keep` | WAIT has the new source, and `w2` leaves only when WAIT goes live or goes |
+  | e | as b, but the user rejects WAIT while the run works, before its commit | nothing of WAIT comes back: no claim without the mark that it was rejected, and no memory on a later night without a new word of the user |
+  | f | WAIT is a user memory with evidence of PA and PB, and the words of day 4 were said in PB | the claim is in PB's list, with PB's source only |
+  | b2 | the same `/remember` line as `w1`, so `w1` has two sources | as a; the claim has tonight's source, and `w1` is behind it and stays on the list |
+  | g | the drop can't be written on NIGHT(4) (D3 WR7), and the words of row b come on day 5, before the night that writes it | after NIGHT(5) as b |
+  | h | as b, but the drop can't be written on NIGHT(4) | the words are a claim at once, with `w2` behind it, and aren't added to WAIT; NIGHT(5) drops WAIT, and the claim lives on with `w2` |
+  | j | the drop can't be written on NIGHT(4), which had `w1` leave with it; on day 5 the user types the line of `w1` again | after NIGHT(5) as b2 |
+  | i | as b, but memory was started fresh while the run works, so WAIT's file is gone without a tombstone | tonight's words are a claim, `w2` stays |
+
+- The ledger already knows the id that the claim of row a, or a memory of every project, would get: it gets another one (BE8).
+- Expect in a, b, b2, f, g, h and j: a later night learns the claim: it is on the bench under a new id, and `w2` follows it.
 - Runs: [U], git.
 
 ## User memories (US)
@@ -1437,8 +1528,9 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | BE3 | 44, 45, 46, 51, 56, 60, 62, 63, 69 |
 | BE4 | 46, 63 |
 | BE5 | 47 |
-| BE6 | 42, 45, 48 |
-| BE7 | 48, 62 |
+| BE6 | 42, 45, 48, 70 |
+| BE7 | 48, 62, 70, 71 |
+| BE8 | 72 |
 | US1 | 33, 49, 60 |
 | US2 | 49, 50, 52, 60 |
 | US3 | 51, 52, 60 |

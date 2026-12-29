@@ -1,7 +1,7 @@
-//! Nothing paid for is lost: what waits, how it is kept, and that it is applied later (T-D3-46, 74, 80, 81).
+//! Nothing paid for is lost: what waits, how it is kept, and that it is applied later (T-D3-46, 74, 80, 81, 87).
 
 use serde_json::{Value, json};
-use svapna_dream::{Decision, Item, ItemStore, Keep, Op, kept};
+use svapna_dream::{Change, Decision, Item, ItemStore, Keep, Op, kept};
 use svapna_memory::{Kind, NodeFile, RefResult, Source};
 
 use crate::build::*;
@@ -347,4 +347,117 @@ fn t81_a_value_that_is_no_list() {
     for value in [json!(5), json!("x"), json!({}), a_good_one()] {
         assert_eq!(read(value.clone()), (0, 1), "{value}");
     }
+}
+
+// T-D3-87: what another svapna stored stays as it is
+
+/// A decision with a name, fields and a number that this svapna doesn't know.
+fn of_a_later_one() -> Value {
+    json!({
+        "op": "split", "id": "pc000004", "into": ["a1", "b2"], "share": 0.25,
+        "words": "\u{8A9E} \"quoted\" \\ and\nmore", "deep": { "z": 1, "a": [null, true] },
+    })
+}
+
+fn put_waiting(mem: &mut Mem, at: &str, waiting: Vec<Value>) {
+    let (scope, id) = name(at);
+    let items = mem.state.candidates.entry(scope).or_default();
+    let item = items.entry(id.clone()).or_insert_with(|| {
+        let item = json!({ "id": id.as_str(), "chats": [CH1] });
+        item.as_object().expect("an object").clone()
+    });
+    item.insert("waiting".to_owned(), waiting.into());
+}
+
+/// The entries of the item that can't be read, as they are stored.
+fn odd_ones(mem: &Mem, at: &str) -> Vec<String> {
+    let known = mem.item(at).and_then(|item| item.get("waiting"));
+    let all = known.and_then(Value::as_array).cloned().unwrap_or_default();
+    let odd = all.into_iter().filter(|one| one.get("share").is_some());
+    odd.map(|one| one.to_string()).collect()
+}
+
+/// The decision that a night without memory stores.
+fn stored_for(mem: &Mem, op: Op) -> Value {
+    let at = format!("PA/{}", op.key().1);
+    let mut night = mem.night([op]);
+    night.without_memory = true;
+    stored(&night.just_build().mem, &at)[0].clone()
+}
+
+#[test]
+fn t87_a_b_e_beside_a_good_one() {
+    let odd = of_a_later_one();
+    let rows = [
+        ("a", FOUR, promote(FOUR)),
+        ("a, evidence", FOUR, learn(FOUR, [typed(1)])),
+        ("e", "PA/pc000002", learn("PA/pc000002", [typed(1)])),
+    ];
+    for (row, at, op) in rows {
+        let good = stored_for(&Mem::d(), op.clone());
+        for order in [vec![good.clone(), odd.clone()], vec![odd.clone(), good]] {
+            let mut mem = Mem::d();
+            put_waiting(&mut mem, at, order);
+            let (mut list, bad) = kept(&mem.state);
+            assert_eq!((list.len(), bad), (1, 1), "{row}");
+            if row == "e" {
+                // A real night doesn't take the item away itself, as `decide` has it.
+                let own = &mut list[0].own;
+                own.retain(|change| !matches!(change, Change::Remove { .. }));
+            }
+
+            let mut night = mem.night_of(list.clone());
+            night.without_memory = true;
+            let out = night.just_build();
+            assert_eq!(kept(&out.mem.restart().state).0.len(), 1, "{row}: it waits");
+            assert_eq!(odd_ones(&out.mem, at), [odd.to_string()], "{row}: b");
+
+            let out = mem.night_of(list).just_build();
+            assert_eq!(out.applied(), [said_of(&op.key())], "{row}");
+            // A promoted memory has no record any more.
+            if matches!(op, Op::Promote { .. }) {
+                continue;
+            }
+            let after = out.mem.restart();
+            assert_eq!(kept(&after.state).0, [], "{row}: the good one is done");
+            assert_eq!(odd_ones(&after, at), [odd.to_string()], "{row}");
+        }
+    }
+}
+
+#[test]
+fn t87_c_d_g_other_changes_of_the_record() {
+    let odd = of_a_later_one();
+    let mut mem = Mem::d();
+    put_waiting(&mut mem, FOUR, vec![odd.clone(), json!(5)]);
+    for n in 1..4 {
+        let mut night = mem.night([learn(FOUR, [typed(n)])]);
+        let mut now = item("pc000004", "benched");
+        now.insert("round".to_owned(), n.into());
+        night.events = vec![put(&scope_of("PA"), "pc000004", now)];
+        let out = night.just_build();
+        assert_eq!(out.applied(), ["AddEvidence pc000004"], "{n}");
+        mem = out.mem.restart();
+        assert_eq!(mem.item(FOUR).expect("the record")["round"], json!(n));
+        assert_eq!(*stored(&mem, FOUR), json!([odd, 5]), "{n}");
+        assert_eq!(kept(&mem.state).1, 2, "{n}: both are counted");
+    }
+    let drop_it = delete(FOUR, svapna_memory::DeleteReason::Dropped);
+    let out = mem.night([drop_it]).just_build();
+    assert_eq!(out.mem.item(FOUR), None, "g: it goes with the memory");
+}
+
+/// A `waiting` that is no list stays too, as an entry of one.
+#[test]
+fn t87_a_value_that_is_no_list() {
+    let mut mem = Mem::d();
+    let (scope, id) = name(FOUR);
+    let items = mem.state.candidates.get_mut(&scope).expect("items");
+    let record = items.get_mut(&id).expect("the record");
+    record.insert("waiting".to_owned(), json!({ "later": 1 }));
+    let mut night = mem.night([learn(FOUR, [typed(1)])]);
+    night.events = vec![put(&scope, "pc000004", item("pc000004", "benched"))];
+    let out = night.just_build();
+    let text = stored(&out.mem, FOUR).to_string();
+    assert!(text.contains("{\"later\":1}"), "{text}");
 }

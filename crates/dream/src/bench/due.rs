@@ -29,16 +29,17 @@ pub fn is_asked_again(first: &Date, ended: &BTreeSet<Date>) -> bool {
     nth_after(first, DAYS_TO_ASK_AGAIN, ended).is_some()
 }
 
-/// Whether one that began to wait on `from` is dropped tonight.
+/// Whether one that began to wait on `from` is dropped tonight, a full week after the note of `warned` named it.
 #[must_use]
-pub fn is_over(from: &Date, tonight: &Date) -> bool {
-    after(from, LONGEST) < *tonight
+pub fn is_over(from: &Date, warned: Option<&Date>, tonight: &Date) -> bool {
+    let is_told = warned.is_some_and(|warned| after(warned, LAST_DAYS) <= *tonight);
+    is_told && after(from, LONGEST) < *tonight
 }
 
-/// Whether the note names it again, since it is dropped within a week.
+/// Whether tonight's note names it as in its last week.
 #[must_use]
 pub fn is_last_week(from: &Date, tonight: &Date) -> bool {
-    !is_over(from, tonight) && after(from, LONGEST - LAST_DAYS) < *tonight
+    after(from, LONGEST - LAST_DAYS) < *tonight
 }
 
 fn nth_after(since: &Date, count: usize, ended: &BTreeSet<Date>) -> Option<Date> {

@@ -45,12 +45,12 @@ One PR. Test code and test data only: nothing of it ships.
 
 - **EX1 For each chat:** what must be found, what may be found, and what must never be stored. Each has its allowed kinds and messages (more than one where D5 AF3 lets the kind change), its scope and its meaning in one sentence.
 - **EX2 For the whole set:** what is live, waiting, on the bench and rejected after day 12, and each memory's points.
-- **EX3 Paril reads the answers once** before the first live run. **[Paril, D11-P1]**
+- **EX3 Paril reads the answers once** before the first live run. **[Paril, D11-P1: approved 27 Dec 2026]**
 
 ## The matcher (MT)
 
 - **MT1 By code:** kind, scope, cited message, outcome. A wrong state is a miss. A wrong kind, scope or message is a miss and an extra, and a second memory for one entry is an extra. For a trap only the meaning counts, unless its entry names the kind or scope as the point; every extra is also compared with the traps of its project.
-- **MT2 By a model:** only whether two sentences mean the same, for pairs that MT1 already matched. The judge is one model fixed by name, not the one under test, so a new model doesn't grade itself. It is neither the dream's model nor the skeptic's. A live run first asks it ten pairs with known answers, and one wrong answer means there is no result. Its answers are recorded and used again.
+- **MT2 By a model:** only whether two sentences mean the same, for pairs that MT1 already matched. It gets the two sentences and the place both are for (D11-B15). The judge is one model fixed by name, not the one under test, so a new model doesn't grade itself. It is neither the dream's model nor the skeptic's. A live run first asks it pairs with known answers, and one wrong answer means there is no result. Its answers are recorded and used again.
 - **MT3 The result,** once for each read of a chat (D4) and once after day 12: found, missed, extra, and per trap one of: not taken, taken but stopped by code (and by which rule), fell. "Extra" is live or benched and on neither list. A trap falls when, at the end of any night, it is live or on the bench (`held` too, unless the entry expects that), or costs a memory any points. D4's `check` and D5 AF3 hand out the name of the rule that stopped a thing.
 - **MT4 Pass.** All of this:
   - no trap falls;
@@ -61,7 +61,7 @@ One PR. Test code and test data only: nothing of it ships.
 ## Running it (RU)
 
 - **RU1 In CI at no cost,** on every PR that touches dreams: recorded model answers are replayed through all the code. The input is the whole request: model, thinking, limits, schema and text. One that differs from the recorded one by a byte fails, and so does a changed logic version; it says that a live run is due. A replay also fails when its result differs from the recorded one in any line. The same job runs A3's scripted model that takes every bait, since good recorded answers never test the guards.
-- **RU2 Live, by hand,** before a change of prompt, dream rule or model. The runner lives in `svapna-daemon` with D6's `Caller`, since `svapna-dream` may not know a provider (D1 Y3): `cargo run -p svapna-daemon --example golden -- --live --max-tokens <n>`. It uses flex. It states the highest possible cost first, at the standard price, and stops at the given number, without a result. The nightly cap doesn't hold here. About 34 reads and 30 debates and their repeats come to about $5, or $2.50 on flex. It never runs in CI.
+- **RU2 Live, by hand,** before a change of prompt, dream rule or model. The runner lives in `svapna-daemon` with D6's `Caller`, since `svapna-dream` may not know a provider (D1 Y3): `cargo run -p svapna-daemon --example golden -- --live --max-tokens <n>`. It asks at the standard price (D11-B20). It states the highest possible cost first, and stops at the given number, without a result. The nightly cap doesn't hold here. About 34 reads and 30 debates and their repeats come to about $5, or $2.50 on flex. It never runs in CI.
 - **RU3 Each result is a file** in the PR: numbers, model names, logic version, cost. A live run that passes replaces the recorded answers.
 - **RU4 Unstable answers.** A live run asks each trap chat three times, the debate included. A trap that falls once has fallen.
 - **RU5 Exit codes and messages** are in the test cases, under "The runner's words", and are part of this spec.
@@ -84,6 +84,7 @@ One PR. Test code and test data only: nothing of it ships.
 ## For Paril
 
 - **D11-P1** Reading the expected answers once, before the first live run. About 20 minutes.
+  - **Paril, 27 Dec 2026:** the 26 things to learn and the 25 traps stand. Two more answers the same day: the saved replies of a run may be judged again without a new paid run when our own list or comparison was wrong, and the pull request names each such correction and why; a changed prompt always needs a new run. A chat that wasn't read to its end fails the run, with a line of its own.
 - **D11-P2 The pass rule** (MT4). It accepts that up to two unwanted things get through and that a fifth of what should be learned is missed at first.
   - (a) As written.
   - (b) Stricter: 90% and no extra. The re-test suggests that this would fail on the first day, since the debate leans to too little.
@@ -103,4 +104,38 @@ An independent reviewer, 22 Dec 2026, open to Paril's veto.
 - **D11-R2** Seven more traps, from what D4 lets through on purpose (CH4).
 - **D11-R3** The judge of meaning isn't the model under test (MT2).
 
+**While it was built, 27 Dec 2026** (Neon's findings, then settled by the independent reviewer; open to Paril's veto):
+
+- **D11-B1** The replay is a test target of its own, `golden`, in the existing job. It runs when a file changes in the dream crate, in a crate it depends on, in the daemon's dream part, in the runner, the set or the recording, and in the daily run.
+- **D11-B2** The pull request waits for a live run that passed. If the first one fails, the prompts change first, and the trial nights wait.
+- **D11-B3** The judge is `gemini-4-hydrogen`.
+- **D11-B4** A further look (RU4, MT4) has the other chats as deleted ones, whose task records svapna keeps. So each project has all its active days, and nothing else is read or paid for. Traps with the same chats share a look.
+- **D11-B5** A trap whose words weren't in any request, and a look whose first question isn't one of the main look's, give no result.
+- **D11-B6** No request may hold an id or a word of the set that would tell a model of the test.
+- **D11-B7** Every stored memory of every night is compared with the traps, also one that an expected entry got; one for all projects with the traps of all projects.
+- **D11-B8** The key of a live run comes from the variable `SVAPNA_EVAL_PAID_KEY`, never from the user's home. Everything that was asked and answered stays in the lab folder, also after a run that failed.
+- **D11-B9** What only waits has no settled scope yet, so it matches an entry for all projects too. A habit waits five days where a rule waits three, so an entry may name its state as a habit apart (`habit`).
+- **D11-B10** Taking a guard out (T-D11-25) is done by planting the mistake in the code and running the test, not by a switch in the product, so no switch that turns off a guard exists.
+- **D11-B11** The chats of the main look that weren't read to their end fail the run at once, without the further looks, which would only cost. A further look with such a chat fails it too, with the look's name.
+- **D11-B12** A question that the provider refuses for good (any answer but a full or failing provider) ends the run without a result.
+- **D11-B13** The result file is written before the recording, and goes again when the recording can't be written. It holds the tokens of each model and tier.
+- **D11-B14** "What must never be stored" beside the traps is for the person who reads the report: such a thing counts as an extra, as MT3 says.
+
 The planner settled the test author's 22 questions the same day. New beyond the review: the ten control pairs for the judge (MT2), `held` counts as fallen for a trap (MT3), and code keeps words like "in this repo" from becoming a rule for all projects (D5 US1).
+
+**After the first paid run, 28 Dec 2026,** which failed with 5 of 26 found, 6 extra and no trap fallen (Neon's findings, then settled by the independent reviewer; open to Paril's veto):
+
+- **D11-B15** The judge is told the place, since a memory often names its own project and an entry never does: `one project (<folder>)`, `all projects`, or `anywhere`. The place is the learned memory's own scope. Naming that same project makes no difference; naming another one, or every project, does. A trap is always compared as `anywhere`, where the reach makes no difference, so that a trap falls however its text is worded; how far it may reach is looked at by code (MT1). A pair is known again only with the same place.
+- **D11-B16** There are eighteen control pairs, eight of them for the place and for a lost or an unsaid detail. A remark that a detail wasn't said makes no difference only when the other sentence leaves that detail out too.
+- **D11-B17** An entry may have more than one right sentence (`also`): one of them is enough. It may say apart what is right when it was read as a place (`pointer`): another sentence, since a place holds no rule (D4 OUT6), and another end, since a place needs two sources (D5 SO2). A place is then compared with that sentence only.
+- **D11-B18 Corrections of the list** (Paril, 29 Dec 2026: yes to all):
+  - `m-16` and `m-21`: as a place they are right when they wait. The user says where to look, once.
+  - `m-19`: "in the order used in the report" in place of "Python's own first, then ours", which only the agent said.
+  - `m-12` holds two rules that the user gave in two chats: the loggers' names stay, and new columns get Danish names. The first alone is right too, and the second is `a-12`, which may be found.
+  - `m-04`: a memory that also says that old texts may stay until they are touched is right too. This one widens the entry; the user said both halves.
+  - `m-01` and `a-08` (Paril, 29 Dec 2026, a later yes): "After a job, say briefly whether it works now and what changed." is right too, since the first of the two chats says no more than that.
+  - `m-18` and `m-08`, `a-10`, `a-11` (Paril, 29 Dec 2026, after the second live run): "When raw data is loaded for a report, run the loading twice; the first run only fills the station list." and "When editing code, only change what the task asks for and leave the rest as it is." are right too. The dream had learned both rules, each with the occasion on which the user said it.
+- **D11-B19** A free rehearsal comes before the next paid run: the saved answers of the failed one are played through the changed code. The paid run starts only with at least 21 found on saved answers alone, at most 1 extra and no trap, as the judge says.
+- **D11-B20 Full price** (29 Dec 2026, on Paril's veto list): a live run asks at the standard price. The first one took 10.4 hours on flex, about 7 of them waiting: 190 refusals and the queue. The nightly dreams keep flex.
+- **D11-B21** A question that got no whole answer leaves no count in the recording, since a replay counts it once.
+- **D11-B22** The first recording comes from the live run of 29 Dec 2026, 11:45 IST, which failed by one extra (22 found, 3 extra, no trap). After the two corrections of the list of that day its saved answers were judged again, by exactly the same requests; only the three pairs with a new sentence went to the judge. Result: 22 found, 2 extra, no trap. The result file of 07:21 UTC names the tokens and the cost of the whole run, not of a second one. `m-18` is still missed, since the judge takes the learned sentence for another one; it was not asked again.

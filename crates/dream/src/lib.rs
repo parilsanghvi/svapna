@@ -35,6 +35,7 @@ pub mod scores;
 mod settle;
 mod state;
 mod text;
+mod told;
 pub mod view;
 mod writer;
 
@@ -86,6 +87,9 @@ pub use state::{
     Bench, Blame, Day, Days, FailedPart, Fresh, Labelled, LedgerState, NodeState, Paired, Runs,
     SeenTask, SkippedPart, Source, State, Strike,
 };
+#[cfg(feature = "test-support")]
+pub use told::Listener;
+pub use told::Noticed;
 pub use writer::without as without_chat;
 pub use writer::{
     After, Asking, Built, Decision, Decisions, Earlier, Given, Keep, Lent, NightEnd, Op, OpKey,
@@ -97,6 +101,7 @@ use desk::{Desk, Shared};
 use files::{Dir, Disk, Folders};
 use folder::{NOTE, NOTE_CAP};
 use ledger::Ledger;
+use told::Teller;
 
 /// Whether dream state can be used (I).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -197,6 +202,17 @@ impl DreamState {
             shown: Mutex::default(),
             previewed: Mutex::default(),
             tokens: Mutex::default(),
+        }
+    }
+
+    #[cfg_attr(
+        not(feature = "test-support"),
+        expect(clippy::unused_self, reason = "only a test build listens")
+    )]
+    pub(crate) fn teller(&self) -> Teller {
+        Teller {
+            #[cfg(feature = "test-support")]
+            to: self.shared.disk.seams.told.clone(),
         }
     }
 
