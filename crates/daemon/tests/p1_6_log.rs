@@ -284,15 +284,15 @@ async fn t180_t187_failure_detail() {
     // T-P1.6-181: a transient failure on every attempt.
     let (chat, _) = r
         .case(
-            (0..4).map(|_| Reply::fixture("synthetic-503")).collect(),
+            (0..5).map(|_| Reply::fixture("synthetic-503")).collect(),
             "hi",
         )
         .await;
-    let wants: Vec<Want<'_>> = (1..=4)
+    let wants: Vec<Want<'_>> = (1..=5)
         .map(|n| said(n, 503, "UNAVAILABLE", &overloaded))
         .collect();
     let rec = r.expect("181", &chat, &wants).await;
-    assert_eq!(rec["attempts"], json!(4), "{rec}");
+    assert_eq!(rec["attempts"], json!(5), "{rec}");
     assert_eq!(rec["endedWith"], json!("transient"), "{rec}");
 
     // T-P1.6-182: 429 retried (7 s on the injected clock), final, and unclassifiable.
@@ -346,7 +346,7 @@ async fn t180_t187_failure_detail() {
 
     // T-P1.6-183: no response (refused on every attempt), and a 2xx whose first byte never comes.
     let (chat, _) = r.case(vec![], "hi").await;
-    let wants: Vec<Want<'_>> = (1..=4)
+    let wants: Vec<Want<'_>> = (1..=5)
         .map(|n| want(n, json!("network"), Some("connect")))
         .collect();
     r.expect("183 (a)", &chat, &wants).await;

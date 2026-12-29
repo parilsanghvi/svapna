@@ -1546,6 +1546,46 @@ function events(): ChatEvent[] {
   if (scenario.startsWith("ask-tall")) {
     list.push(tallAsk(/^ask-tall-(.+)$/.exec(scenario)?.[1] ?? "80"));
   }
+  if (scenario === "stopped-outage" || scenario === "stopped-rate") {
+    const reason =
+      scenario === "stopped-rate"
+        ? ("rateLimited" as const)
+        : ("transient" as const);
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      ...(reason === "transient"
+        ? [
+            {
+              type: "messageStarted" as const,
+              messageId: "cut",
+              role: "model" as const,
+            },
+            {
+              type: "textDelta" as const,
+              messageId: "cut",
+              partIndex: 0,
+              text: `${LONG_MARKDOWN}\n\nThe last thing to change is`,
+            },
+            { type: "partEnd" as const, messageId: "cut", partIndex: 0 },
+          ]
+        : []),
+      {
+        type: "error",
+        kind: reason,
+        message:
+          reason === "rateLimited"
+            ? "Gemini is rate-limiting this key. Finished steps are kept. Wait a minute, then press Try again or send a message."
+            : "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
+      },
+      { type: "taskState", taskId: "t2", state: "stopped", reason },
+    );
+  }
   if (scenario === "stopped") {
     list.push(
       {
@@ -1918,7 +1958,7 @@ class MockRelay implements Relay {
         return Promise.resolve(NOTHING_LEARNED);
       case "chat.send":
       case "chat.queue":
-        return notSent
+        return notSent || scenario === "stopped-rate"
           ? new Promise((_, reject) => {
               window.setTimeout(() => {
                 reject(
@@ -1948,7 +1988,7 @@ class MockRelay implements Relay {
     const list = (this.log ??= onboarding ? onboardingEvents() : events());
     const state = onboarding
       ? (chats.find((c) => c.chatId === "ob")?.state ?? "idle")
-      : scenario === "stopped"
+      : scenario.startsWith("stopped")
         ? "stopped"
         : busy
           ? "running"
@@ -2293,6 +2333,12 @@ if (scenario.startsWith("folder-list")) {
 if (scenario === "folder-list-all") {
   soon(600, () => {
     document.querySelector<HTMLElement>(".picked-files .link")?.click();
+  });
+}
+if (scenario === "stopped-rate") {
+  soon(300, () => {
+    store.draft("c1").appendRestored([{ origin: "typed", text: "Go on" }]);
+    return store.submit("c1");
   });
 }
 if (notSent) {

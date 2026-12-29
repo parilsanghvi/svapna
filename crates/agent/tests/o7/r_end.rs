@@ -224,27 +224,32 @@ async fn t39_no_gate() {
     ran.proposed(&pv(), 1);
 }
 
+/// What a chat that takes no message must not say, in any letter case; the quota's own "try again later" names no button.
 const NEVER: [&str; 4] = [
-    "Send a message",
+    "send a message",
     "send your message",
-    "Send your message",
-    "tart a new chat",
+    "press try again",
+    "start a new chat",
 ];
+
+fn tells_to_write(copy: &str) -> bool {
+    let lower = copy.to_lowercase();
+    copy.contains("Try again") || NEVER.iter().any(|n| lower.contains(n))
+}
 
 #[track_caller]
 fn fits_the_chat(copy: &str) {
-    for bad in NEVER {
-        assert!(!copy.contains(bad), "{bad:?} in {copy:?}");
-    }
+    assert!(!tells_to_write(copy), "{copy:?}");
 }
 
-/// T-O7-40 (R9, P1.4 L7): each provider error stops the run with its reason and copy that fits a chat taking no message.
+/// T-O7-40 (R9, P1.4 L7), T-POL1-05 (TB8): each provider error stops the run with its reason and copy that fits a chat taking no message, after five attempts where it is retried.
 #[tokio::test]
 async fn t40_provider_errors() {
     let w = W::r("t40");
     let repeat = |r: fn() -> Reply| vec![r(), r(), r(), r(), r(), r(), r(), r()];
-    let rows: [(&str, Vec<Reply>, &str); 6] = [
+    let rows: [(&str, Vec<Reply>, &str); 8] = [
         ("quotaExhausted", vec![day_limit()], "try again later"),
+        ("quotaExhausted", repeat(unnamed_limit), "try again later"),
         (
             "rateLimited",
             repeat(minute_limit),
@@ -253,6 +258,11 @@ async fn t40_provider_errors() {
         (
             "transient",
             repeat(unavailable),
+            "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from this project's settings.",
+        ),
+        (
+            "transient",
+            vec![broken_off("Hel")],
             "Gemini had a problem or the connection dropped, so the setup run stopped. You can run it again from this project's settings.",
         ),
         (
@@ -276,7 +286,9 @@ async fn t40_provider_errors() {
             extra_attempts: replies.len(),
             ..Opts::spare()
         };
+        let tries = replies.len().min(5);
         let ran = w.ob_with([warm(2), replies].concat(), opts).await;
+        assert_eq!(ran.seen.requests.len(), 2 + tries, "{reason}");
         let (kind, message) = ran.error();
         assert_eq!(kind, reason);
         assert!(message.contains(copy), "{message}");
@@ -407,7 +419,7 @@ fn t40_every_provider_copy() {
     for e in errors {
         let (copy, plain) = (onboarding_provider_copy(&e, "m"), provider_copy(&e, "m"));
         fits_the_chat(&copy);
-        let instructs = NEVER.iter().any(|n| plain.contains(n));
+        let instructs = tells_to_write(&plain);
         assert_eq!(copy == plain, !instructs, "{e:?}: {copy}");
         if instructs {
             assert!(copy.ends_with("from this project's settings."), "{copy}");

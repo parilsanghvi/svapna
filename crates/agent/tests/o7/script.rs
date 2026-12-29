@@ -253,6 +253,20 @@ pub fn day_limit() -> Reply {
     )
 }
 
+/// A 429 that names no quota and may be retried at once.
+pub fn unnamed_limit() -> Reply {
+    api_error(
+        429,
+        "RESOURCE_EXHAUSTED",
+        &json!([{ "@type": RETRY_INFO, "retryDelay": "0s" }]),
+    )
+}
+
+/// An answer that breaks off after `text`.
+pub fn broken_off(text: &str) -> Reply {
+    Reply::sse(&[chunk(&[json!({ "text": text })], None)])
+}
+
 /// The answer of a token count.
 pub fn counted(tokens: u64) -> Reply {
     Reply::error(200, &json!({ "totalTokens": tokens }))

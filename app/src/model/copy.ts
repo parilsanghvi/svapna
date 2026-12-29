@@ -370,6 +370,7 @@ export const CARD_COPY = {
   waiting: "waiting for your answer",
   badge: "waiting on you",
   unsent: "not sent",
+  tryAgain: "Try again",
   ruleRemoved: "Rule removed",
   ruleGone: "That rule was already removed.",
 };

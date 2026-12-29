@@ -3925,6 +3925,91 @@ async function notSent(page) {
   return wrong;
 }
 
+// pol1 TB6, TB7b (T-POL1-19): with the chat at its end the plain Try again and the message box are whole and in view, the stop's text too but in the smallest window with double-size text, and a real Tab goes from the box to the button, on through the task's buttons and past the box.
+async function tryAgain(page) {
+  const wrong = [];
+  const sizes = [
+    [1440, 900, 14],
+    [1000, 700, 14],
+    [720, 480, 14],
+    [720, 480, 28],
+  ];
+  for (const state of ["stopped-outage", "stopped-rate"]) {
+    for (const [w, h, px] of sizes) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} ${w}x${h} at ${px}`;
+      await page.evaluate(() => {
+        const rows = document.querySelector(".rows");
+        rows.scrollTop = rows.scrollHeight;
+      });
+      await page.waitForTimeout(250);
+      const got = await page.evaluate((isLarge) => {
+        const words = document.querySelector(".row.stop .stop-text");
+        const button = window.byName("Try again");
+        const [t, b] = [words, button].map((el) => el.getBoundingClientRect());
+        const under = b.top >= t.bottom - 1;
+        const beside = b.left >= t.right - 1;
+        const line = document.querySelector(".composer-error");
+        const cut = [words, button, ...(line === null ? [] : [line])].filter(
+          (el) => el.scrollWidth > el.clientWidth + 1,
+        );
+        return [
+          ...window.fits(),
+          ...(isLarge ? [] : window.seen(words, "the text")),
+          ...window.seen(button, "Try again"),
+          ...window.seen(document.querySelector(".composer textarea"), "box"),
+          ...window.seen(window.byName("Send"), "Send"),
+          ...(line === null ? [] : window.seen(line, "the error")),
+          ...cut.map((el) => `${el.className || el.textContent} is cut`),
+          ...((isLarge ? under : beside)
+            ? []
+            : [`the button isn't ${isLarge ? "under" : "beside"} the text`]),
+          ...(button.classList.contains("primary") ? ["it is primary"] : []),
+        ];
+      }, px === 28);
+      wrong.push(...say(at, got));
+      if (state === "stopped-rate") {
+        const errors = await page.locator(".composer-error").count();
+        wrong.push(...(errors === 1 ? [] : [`${at}: ${errors} error lines`]));
+      }
+      const focused = () =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          return el.matches(".composer textarea") ? "box" : el.textContent;
+        });
+      await page.locator(".composer textarea").click();
+      for (const due of [
+        "Try again",
+        "Mark done",
+        "Close task",
+        "Discard",
+        "box",
+        "Ask",
+      ]) {
+        await page.keyboard.press("Tab");
+        await page.waitForTimeout(100);
+        const on = await focused();
+        if (on !== due) {
+          wrong.push(`${at}: Tab reached ${on}, not ${due}`);
+        }
+      }
+    }
+    const look = () =>
+      page.evaluate(() => {
+        const css = getComputedStyle(window.byName("Try again"));
+        return [css.color, css.backgroundColor, css.opacity].join();
+      });
+    const on = await look();
+    await page.evaluate(() => window.setConnection("reconnecting"));
+    await page.waitForTimeout(300);
+    if ((await look()) === on) {
+      wrong.push(`${state}: off it looks as it does when it is on`);
+    }
+  }
+  return wrong;
+}
+
 // NL5, look rule 12 (U3-80): in a low window the heading and the links scroll away, Back and the save bar stay, and 180 px are left between the fixed parts.
 async function lowPages(page) {
   const wrong = [];
@@ -7690,6 +7775,14 @@ const SHOTS = [
     h: 480,
     scheme,
     steps: notSent,
+  })),
+  ...["light", "dark"].map((scheme) => ({
+    name: `181-try-again-${scheme}`,
+    s: "stopped-outage",
+    w: 720,
+    h: 480,
+    scheme,
+    steps: tryAgain,
   })),
   ...[
     "settings",

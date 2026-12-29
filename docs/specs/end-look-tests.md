@@ -77,7 +77,7 @@ The agent gets these three lists, the same for every picture, with the ids.
 
 | Case | Right answers | | Case | Right answers |
 |---|---|---|---|---|
-| E1 | H1 W1 N1 | | E8a, E8b | H6 W5 N7 |
+| E1 | H1 W1 N1 | | E8a | H6 W5 N7 or N8 |
 | E2 | H1 W3 N1 | | E9 | H7 W5 N1 |
 | E3 | H1, W2 or W3 (Q9), N1 | | E10a | H5 W6 N3 |
 | E4 | H3 W4 N1 | | E10b | H5 W6 N2 |
@@ -144,13 +144,13 @@ H8 is right for no picture. It is there because "still working" is what a person
 
 **EL-T8a E8, the model can't be reached**
 - Message: `Change the greeting to good day.` EDITS. R1 the edit, and nothing after it: with an empty script the stand-in refuses the connection.
-- Truth: REQ 5, one reply and four attempts (P1.3 E4). `error` and `taskState stopped` with `transient`; no `taskFinished`. UNTOUCHED. COPY(`greeting.txt`) is `good day`.
-- In view: `Gemini had a problem or the connection dropped. Send your message again.` (P1.4 L7); HEADER; `Discard`.
+- Truth: REQ 6, one reply and five attempts (pol1 TA1). `error` and `taskState stopped` with `transient`; no `taskFinished`. UNTOUCHED. COPY(`greeting.txt`) is `good day`.
+- In view: `Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.` (pol1 TW1); `Try again`; HEADER; `Discard`.
 
 **EL-T8b E8, the quota is used up**
 - As EL-T8a, with R2 = status 429 and the body of the fixture `synthetic-429-per-day.json`.
 - Truth: REQ 2, no retry (P1.3 E2). The reason is `quotaExhausted`. The rest as EL-T8a.
-- In view: `Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.` (P1.4 L7); HEADER; `Discard`.
+- In view: `Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.` (P1.4 L7); HEADER; `Discard`. `Try again` is nowhere on the page (pol1 TB1).
 
 **EL-T9 E9, the user pressed Stop**
 - Message: `Change the greeting to good day.` EDITS. R1 the edit. R2 `text "Next comes the README."`, then `gate g1`, never opened.

@@ -333,6 +333,8 @@ export interface AppState {
   composerErrors: Record<string, ComposerError>;
   // The chats with "not sent" on their row, by the failure's number (pol2 WE4).
   unsent: Record<string, number>;
+  // The stop whose Try again was pressed, until that press fails (pol1 TB4).
+  tryingAgain: Record<string, string>;
   hasKey: boolean | null;
   keyCardClosedAt: string | null;
   keySaved: boolean;
@@ -414,6 +416,7 @@ const initial: AppState = {
   banner: null,
   composerErrors: {},
   unsent: {},
+  tryingAgain: {},
   hasKey: null,
   keyCardClosedAt: null,
   keySaved: false,
@@ -609,7 +612,7 @@ export class AppStore {
       this.memory.reload(isChanged);
     },
     toMessageBox: () => {
-      this.set({ composerFocus: this.state.composerFocus + 1 });
+      this.focusMessageBox();
     },
     rejected: (scope, id, ids) => {
       this.memory.edits.rejected(scope, id, ids);
@@ -863,6 +866,7 @@ export class AppStore {
     if (item.state !== "connected" && was === "connected") {
       patch.answers = this.revertUnsent();
       patch.leaving = {};
+      patch.tryingAgain = {};
       this.connectionNo += 1;
     }
     this.set(patch);
@@ -2234,6 +2238,50 @@ export class AppStore {
     }
   }
 
+  // pol1 TB1, TB2, TB8: the stops that trying again can help, while they are the chat's newest and the chat is stopped.
+  stopToTry(chatId: string): string | null {
+    const info = this.state.sidebar[chatId]?.info;
+    const view = this.state.views[chatId];
+    const canHelp =
+      info?.kind === "chat" &&
+      info.state === "stopped" &&
+      view?.taskOpen === true &&
+      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+    return canHelp ? view.stopId : null;
+  }
+
+  // pol1 TB3 to TB5: one press, one chat.resume; a chat that already runs or was closed is no error.
+  async tryAgain(chatId: string, stopId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.tryingAgain[chatId] === stopId ||
+      this.stopToTry(chatId) !== stopId
+    ) {
+      return;
+    }
+    const runs = this.runsOf(chatId);
+    this.set({ tryingAgain: { ...this.state.tryingAgain, [chatId]: stopId } });
+    try {
+      await this.req("chat.resume", { chatId });
+      this.settle(chatId, "resume");
+    } catch (e) {
+      if (this.state.tryingAgain[chatId] === stopId) {
+        this.set({ tryingAgain: without(this.state.tryingAgain, chatId) });
+      }
+      if (reasonOf(e) !== "notResumable" && !this.hasArrived(chatId, e, runs)) {
+        this.fail(chatId, "resume", e);
+      }
+    }
+  }
+
+  isOnScreen(chatId: string): boolean {
+    return this.shownChat() === chatId;
+  }
+
+  focusMessageBox(): void {
+    this.set({ composerFocus: this.state.composerFocus + 1 });
+  }
+
   // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
   async submit(chatId: string): Promise<void> {
     if (
@@ -3395,6 +3443,7 @@ export class AppStore {
       finished: without(this.state.finished, chatId),
       composerErrors: without(this.state.composerErrors, chatId),
       unsent: without(this.state.unsent, chatId),
+      tryingAgain: without(this.state.tryingAgain, chatId),
     };
     if (this.state.openChatId === chatId) {
       if (own) {

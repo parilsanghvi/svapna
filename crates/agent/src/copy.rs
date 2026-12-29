@@ -28,7 +28,7 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
     match error {
         ProviderError::QuotaExhausted => "Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.".to_owned(),
         ProviderError::RateLimited { .. } => {
-            "Gemini is rate-limiting this key. Wait a minute and send your message again.".to_owned()
+            "Gemini is rate-limiting this key. Finished steps are kept. Wait a minute, then press Try again or send a message.".to_owned()
         }
         ProviderError::RequestTooLarge {
             input_tokens, max, ..
@@ -52,7 +52,7 @@ pub fn provider_copy(error: &ProviderError, model: &str) -> String {
             "Gemini rejected the request: malformed decision.".to_owned()
         }
         ProviderError::Transient | ProviderError::Timeout | ProviderError::Overloaded => {
-            "Gemini had a problem or the connection dropped. Send your message again.".to_owned()
+            "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.".to_owned()
         }
     }
 }

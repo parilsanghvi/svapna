@@ -208,6 +208,9 @@ export function setCaret(
   el.setSelectionRange(caret, caret);
 }
 
+// Where the focus came back from by Tab, when that was the chat's rows and no card.
+const FROM_ROWS = "rows";
+
 const askOnPage = (): string | null =>
   document.querySelector("[data-ask-live]")?.getAttribute("data-ask-live") ??
   null;
@@ -413,7 +416,12 @@ export function Composer({
             const from = e.relatedTarget?.closest(
               "[data-ask-live], .waiting-slot",
             );
-            fromCard.current = from == null ? null : askOnPage();
+            fromCard.current =
+              from != null
+                ? askOnPage()
+                : e.relatedTarget?.closest(".rows") != null
+                  ? FROM_ROWS
+                  : null;
           }}
           onClick={() => {
             fromCard.current = null;
@@ -472,11 +480,22 @@ export function Composer({
               !e.altKey &&
               !e.metaKey
             ) {
-              // P2.6 P3: Tab from the composer reaches a waiting card, unless it just came from there.
-              const button = document.querySelector<HTMLButtonElement>(
-                "[data-ask-live] button:enabled",
-              );
-              if (button !== null && askOnPage() !== passed) {
+              // P2.6 P3, pol1 TB7b: Tab from the composer reaches a waiting card, then Try again, unless it just came from there.
+              const find = (selector: string) =>
+                document.querySelector<HTMLButtonElement>(selector);
+              const card =
+                askOnPage() === passed
+                  ? null
+                  : find("[data-ask-live] button:enabled");
+              const stopId = store.stopToTry(chatId);
+              if (passed === FROM_ROWS || (card === null && stopId === null)) {
+                return;
+              }
+              const button = card ?? find("[data-try-again]");
+              if (button === null && stopId !== null) {
+                e.preventDefault();
+                store.goToRow(chatId, stopId);
+              } else if (button !== null) {
                 e.preventDefault();
                 button.focus();
               }

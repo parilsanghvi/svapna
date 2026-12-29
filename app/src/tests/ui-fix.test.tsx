@@ -2022,7 +2022,8 @@ describe("U6: live regions and card labels", () => {
       ev("c1", 3, {
         type: "error",
         kind: "transient",
-        message: "Gemini had a temporary problem.",
+        message:
+          "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
       }),
       ev("c1", 4, {
         type: "taskState",

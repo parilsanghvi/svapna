@@ -50,7 +50,7 @@ async function withChat(
 function stop(
   chatId: string,
   seq: number,
-  reason: "authFailed" | "interruptedByRestart" | "userStopped",
+  reason: "authFailed" | "interruptedByRestart" | "transient" | "userStopped",
   message: string,
 ): ReturnType<typeof ev>[] {
   return [
@@ -855,6 +855,7 @@ describe("resume on Enter (S7, A11)", () => {
       fr.chats = [
         chatInfo("cut", "stopped", 2),
         chatInfo("user", "stopped", 2),
+        chatInfo("outage", "stopped", 3),
         chatInfo("old", "idle", 6),
       ];
     });
@@ -885,6 +886,17 @@ describe("resume on Enter (S7, A11)", () => {
     fireEvent.keyDown(composer(), { key: "Enter" });
     await settle();
     expect(s.fr.requests("chat.resume")).toHaveLength(1);
+    await openChat(s, "outage");
+    await push(s, [
+      ev("outage", 1, { type: "taskState", taskId: "t1", state: "running" }),
+      ...stop("outage", 2, "transient", "Gemini had a problem."),
+    ]);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(composer().placeholder).not.toBe("Press Enter to resume");
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await settle();
+    expect(s.fr.requests("chat.resume")).toHaveLength(1);
+    expect(s.fr.requests("chat.send")).toEqual([]);
     await openChat(s, "old");
     await push(s, [
       ...stop("old", 1, "interruptedByRestart", "x"),

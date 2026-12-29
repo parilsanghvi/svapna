@@ -28,3 +28,4 @@ mod info;
 mod queue;
 mod seeds;
 mod sidebar;
+mod try_again;

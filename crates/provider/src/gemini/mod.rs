@@ -40,8 +40,10 @@ pub const FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(300);
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(120);
 /// Attempts in total when the latest failure is a 429 (E2, V1).
 pub const MAX_ATTEMPTS_429: u32 = 5;
-/// Attempts in total when the latest failure is a 5xx or network failure (E4, V1).
-pub const MAX_ATTEMPTS_TRANSIENT: u32 = 4;
+/// Attempts in total when the latest failure is a 5xx or network failure (E4, V1, pol1 TA1).
+pub const MAX_ATTEMPTS_TRANSIENT: u32 = 5;
+/// Attempts in total when the latest failure is an answer that never began (pol1 `TA1a`).
+pub const MAX_ATTEMPTS_SILENT: u32 = 4;
 /// The longest server delay honoured, in seconds (E2).
 pub const MAX_SERVER_DELAY_SECONDS: f64 = 300.0;
 /// The cap of the jittered back-off window, in seconds (E2).
@@ -474,7 +476,9 @@ impl CallDriver {
             );
             let (wait, reason) = match step {
                 Next::GiveUp(e) => {
-                    if self.request.retry == RetryPolicy::None && class == RetryClass::Transient {
+                    if self.request.retry == RetryPolicy::None
+                        && matches!(class, RetryClass::Transient | RetryClass::Silent)
+                    {
                         self.usage.update(|u| {
                             if let Some(last) = u.failures.last_mut() {
                                 last.retry_after_ms = delay.and_then(whole_millis);
@@ -522,9 +526,14 @@ impl CallDriver {
                 );
             }
             Sent::Network(failure) => {
+                let class = if failure.error_kind == Some(AttemptErrorKind::FirstByteTimeout) {
+                    RetryClass::Silent
+                } else {
+                    RetryClass::Transient
+                };
                 self.record_failure(failure);
                 Classified::Retry {
-                    class: RetryClass::Transient,
+                    class,
                     server_delay: None,
                 }
             }
@@ -562,7 +571,7 @@ impl CallDriver {
         self.request.options.tier == Tier::Flex
             && match class {
                 RetryClass::Unclear => true,
-                RetryClass::PerMinute => false,
+                RetryClass::PerMinute | RetryClass::Silent => false,
                 RetryClass::Transient => status() == Some(503),
             }
     }

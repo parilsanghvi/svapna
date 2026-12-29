@@ -322,6 +322,33 @@ describe("chat view (S4)", () => {
       ]);
       expect(rowTexts()).toEqual([`copy for ${r}`]);
     }
+    for (const [r, words] of [
+      [
+        "transient",
+        "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
+      ],
+      [
+        "rateLimited",
+        "Gemini is rate-limiting this key. Finished steps are kept. Wait a minute, then press Try again or send a message.",
+      ],
+    ] as const) {
+      const id = r.toLowerCase();
+      await openChat(s, id);
+      await push(s, [
+        ev(id, 3, { type: "taskState", taskId: "t", state: "running" }),
+        ev(id, 4, { type: "error", kind: r, message: words }),
+        ev(id, 5, {
+          type: "taskState",
+          taskId: "t",
+          state: "stopped",
+          reason: r,
+        }),
+      ]);
+      expect(rowTexts()).toEqual([`copy for ${r}`, `${words}Try again`]);
+      expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(
+        1,
+      );
+    }
     await openChat(s, "userstopped");
     await push(s, [
       ev("userstopped", 3, {
