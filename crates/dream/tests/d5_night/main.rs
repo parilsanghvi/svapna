@@ -56,5 +56,6 @@ mod stories;
 mod stuck;
 mod taken_back;
 mod traps;
+mod trial_pages;
 mod unreadable;
 mod warnings;

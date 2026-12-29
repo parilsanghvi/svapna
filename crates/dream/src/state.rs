@@ -82,6 +82,13 @@ pub struct LedgerState {
     pub nodes: BTreeMap<NodeId, NodeState>,
     /// The fresh start this ledger began with, if any (SF3).
     pub fresh: Option<Fresh>,
+    /// The newest dream's commit when this ledger began beside a memory that had one, if it did; what lies before it is over as before a fresh start (SF3).
+    #[serde(
+        default,
+        with = "text::or_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub begun: Option<CommitId>,
     /// Ended tasks without a label yet, by id (D2 E2).
     pub tasks: BTreeMap<String, SeenTask>,
     /// The labels, by task id (D2 E2).
@@ -468,8 +475,12 @@ impl LedgerState {
             | Event::PendingLeft { .. }
             | Event::TaskMemory { .. }
             | Event::Dreamed { .. }
-            | Event::UserChanged { .. }
-            | Event::PlacesRead { .. } => {}
+            | Event::UserChanged { .. } => {}
+            Event::PlacesRead { base } => {
+                if self.fresh.is_none() {
+                    self.begun = Some(base);
+                }
+            }
             Event::NoteSeen { run } => drop(self.seen.0.insert(run)),
             Event::Undone { run } => drop(self.undone.0.insert(run)),
             Event::Stopped { night, .. } => {

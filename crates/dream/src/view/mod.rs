@@ -224,7 +224,7 @@ impl View<'_> {
         self.state.ledger.nodes.get(id)
     }
 
-    fn shelf(&self) -> Option<&Shelf> {
+    pub(crate) fn shelf(&self) -> Option<&Shelf> {
         self.kept.as_ref().map(|kept| &kept.shelf)
     }
 

@@ -586,8 +586,31 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | s | the user moves CONV, rewords it, and restores its old text later | yes |
 
 - Then, with row a: CONV's score falls to 0, and 30 active days pass. It is still in the root, and not deleted; another memory with the same score is.
-- Expect: the line `placesRead` with the `base` of the fresh start is written once, with or without a place found, and no later night reads the history again: a commit of the user's before `base` stays unread otherwise. No `cleared`, `restore`, strike, reject or item comes from before `base`. A home that was never started fresh has no such line. A second fresh start reads the places once more.
+- Expect: the line `placesRead` with the `base` of the fresh start is written once, with or without a place found, and no later night reads the history again: a commit of the user's before `base` stays unread otherwise. No `cleared`, `restore`, strike, reject or item comes from before `base`. A home that was never started fresh has no such line, but for T-D7-65. A second fresh start reads the places once more.
 - The places hold in NIGHT(5) itself: a move of CONV out of the root that the night decided on is left out, while one of another memory is made.
+- Cuts: NIGHT(5) is cut before its commit, or between memory's commit and the ledger, and done again: `placedByUser` and `placesRead` are there once each.
+- Runs: [U], git.
+
+**T-D7-65 The user's places after the whole `dreams\` folder was deleted**
+- Verifies: D1 SF3 (`placesRead`), D3 OPS5, US1. Added on 29 Dec 2026.
+- Setup: memory's history as in T-D7-64. Then `dreams\` is deleted by hand on DAY(5) at 12:00, with no fresh start, and NIGHT(5) runs on a new, empty ledger.
+
+  | Row | Memory's history | `placedByUser` | `placesRead` |
+  |---|---|---|---|
+  | a | the user moves CONV, a dream moves another memory later | yes | with the dream's commit as `base` |
+  | b | a dream's commit, then the user moves CONV | yes, one line | with that commit |
+  | c | the user moves CONV, a dream moves CONV later: a night later, and in the night of the same day | no | with the dream's commit |
+  | d | the user moves CONV, a dream's commit, the user moves CONV again | yes, one line for each of the two moves and no commit twice | with the dream's commit |
+  | e | two dreams' commits, the user moves CONV between them | yes | with the newer one |
+  | f | a dream's commit, and the user placed nothing | no | with that commit |
+  | g | the user moves CONV, and no dream ever wrote to memory | as on any first night | none |
+  | h | the only dream's commit is the run's own, cut before the ledger heard of it (T-D7-62) | as on any first night | none |
+
+- Then, with rows a and b: CONV's score falls to 0 and 30 active days pass. It is still in the root, not hidden and not deleted; another memory with the same score is.
+- Expect: the line is written once, and NIGHT(6) reads the history no second time: it has no second `placedByUser` and no second `placesRead`. No `cleared`, `restore`, strike, reject or item comes from before `base`. In NIGHT(5) itself a move of CONV out of the root is left out.
+- `dreams\` deleted once more on DAY(8): NIGHT(8) reads the places once more.
+- A FRESH after the deletion goes by the fresh start's own `base`, as in T-D7-64.
+- With row c in the night of the same day: NIGHT(5) changes nothing in memory, so NIGHT(6) and NIGHT(7) look back to the same dream's commit. They read nothing from before `base` either, also after a restart.
 - Cuts: NIGHT(5) is cut before its commit, or between memory's commit and the ledger, and done again: `placedByUser` and `placesRead` are there once each.
 - Runs: [U], git.
 
@@ -998,7 +1021,7 @@ In T-D7-43 to T-D7-49 PTR has 40.0 at the end of DAY(0) and isn't declared. "Gon
 | NU2 | 14, 17, 20 |
 | NU3 | 03, 04, 27 |
 | NU4 | 02, 03, 13, 27, 58 |
-| US1 | 28, 29, 32, 58, 62, 63, 64 |
+| US1 | 28, 29, 32, 58, 62, 63, 64, 65 |
 | US2 | 28, 30, 31, 32, 40, 61, 63 |
 | US3 | 31 |
 | PT1 | 06, 13 |

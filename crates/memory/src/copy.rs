@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::io;
 use std::os::windows::fs::MetadataExt as _;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use svapna_store::layout::{memory_git_dir, memory_state_path};
 
@@ -12,6 +13,8 @@ use crate::repo::MemoryRepo;
 use crate::state::StateName;
 
 const REPARSE_POINT: u32 = 0x400;
+/// How long the look at where memory stands may take.
+const LOOK: Duration = Duration::from_secs(10);
 
 impl MemoryRepo {
     /// Copies memory and its state file, as they are at one moment, into the home `to`, which has neither yet; a write waits until it is done.
@@ -20,18 +23,29 @@ impl MemoryRepo {
     pub fn copy_to(&self, to: &Path) -> Result<(), MemoryError> {
         let reader = &self.core.reader;
         reader.state.wait(None);
-        let _lock = reader.lock.exclusive_wait();
-        let state = reader.state.status().state;
-        if state != StateName::Ok {
-            let reason = NotNow::State(state);
-            return Err(MemoryError::NotNow { reason });
+        let lock = reader.lock.exclusive_wait();
+        self.is_ok()?;
+        let held = self.core.begin(lock)?;
+        // Someone else may have moved it since svapna last looked, and a copy of that would be on hold for ever.
+        if let Some(live) = reader.live_under(&held.hold, Instant::now() + LOOK)? {
+            reader.state.saw(live);
         }
+        self.is_ok()?;
         if self.has_pending() {
             let reason = NotNow::Pending;
             return Err(MemoryError::NotNow { reason });
         }
         copy_folder(&memory_git_dir(&reader.home), &memory_git_dir(to))?;
         copy_file(&memory_state_path(&reader.home), &memory_state_path(to))
+    }
+
+    fn is_ok(&self) -> Result<(), MemoryError> {
+        let state = self.core.reader.state.status().state;
+        if state == StateName::Ok {
+            return Ok(());
+        }
+        let reason = NotNow::State(state);
+        Err(MemoryError::NotNow { reason })
     }
 }
 

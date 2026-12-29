@@ -1,4 +1,4 @@
-//! The places that the user gave before dreams were started fresh (T-D7-64).
+//! The places that the user gave before dreams were started fresh (T-D7-64), or before the whole folder of dream state was deleted (T-D7-65).
 
 use std::collections::BTreeSet;
 
@@ -114,6 +114,24 @@ impl Past {
         base
     }
 
+    /// Someone deletes all of `dreams\\` on DAY(n) at noon.
+    fn deleted(&mut self, n: i64) {
+        self.real.close();
+        crate::h::remove_folder(&self.real.folder.d());
+        self.real.open();
+        self.real.set(on(n, COMMIT));
+        assert_eq!(self.real.w().status(), Status::Ready);
+        let world = self.real.twin.world.clone();
+        let mem = crate::built::memories(&self.real.files());
+        self.real.twin = Home::anew(world, mem, on(n, COMMIT));
+        assert!(self.real.state().fresh.is_none());
+        assert_eq!(self.placed(), BTreeSet::new(), "before the first night");
+    }
+
+    fn live(&self) -> CommitId {
+        self.real.folder.lab.live()
+    }
+
     /// The memories that the ledger says the user placed.
     fn placed(&self) -> BTreeSet<String> {
         let nodes = self.real.state().nodes.into_iter();
@@ -181,6 +199,7 @@ fn each_row(rows: &[(&str, Make, &[&str])]) {
             past.real.alone(n);
             knows_only_places(row, &past, base, wanted);
         }
+        assert_eq!(past.real.state().begun, None, "{row}: a fresh start");
     }
 }
 
@@ -526,5 +545,224 @@ fn t64_a_night_that_is_cut() {
             let bench = bench.filter_map(|node| node.bench);
             assert!(bench.into_iter().all(|one| one.state != BenchState::Stale));
         }
+    }
+}
+
+/// A dream moves another memory, and gives its commit.
+fn dreams(past: &mut Past) -> CommitId {
+    past.dream(|t| to_root(t, CONV2));
+    past.live()
+}
+
+/// T-D7-65: which places the first night of a new ledger finds, and that no later night looks again.
+#[test]
+fn t65_after_the_folder_was_deleted() {
+    type Own = fn(&mut Past) -> CommitId;
+    let rows: [(&str, Own, &[&str]); 4] = [
+        (
+            "a",
+            |past| {
+                moves(past);
+                dreams(past)
+            },
+            &[CONV],
+        ),
+        (
+            "b",
+            |past| {
+                let base = dreams(past);
+                moves(past);
+                base
+            },
+            &[CONV],
+        ),
+        (
+            "e",
+            |past| {
+                dreams(past);
+                moves(past);
+                past.dream(|t| to_root(t, CONV3));
+                past.live()
+            },
+            &[CONV],
+        ),
+        ("f", dreams, &[]),
+    ];
+    for (row, make, wanted) in rows {
+        let mut past = Past::plain();
+        let base = make(&mut past);
+        past.deleted(5);
+        past.real.alone(5);
+        knows_only_places(row, &past, base, wanted);
+        for n in 6..=7 {
+            past.real.alone(n);
+            knows_only_places(row, &past, base, wanted);
+        }
+    }
+}
+
+/// T-D7-65 c: a dream moved it after the user did, a night later or in the night of the same day.
+#[test]
+fn t65_c_a_dream_moved_it_later() {
+    let mut past = Past::plain();
+    moves(&mut past);
+    past.minute = on(5, NIGHT);
+    past.dream(|t| under(t, CONV, IDX));
+    let base = past.live();
+    past.deleted(6);
+    past.real.alone(6);
+    knows_only_places("a night later", &past, base, &[]);
+}
+
+#[test]
+fn t65_c_a_dream_moved_it_in_the_same_night() {
+    let mut past = Past::plain();
+    moves(&mut past);
+    past.minute = on(4, NIGHT);
+    past.dream(|t| under(t, CONV, IDX));
+    let base = past.live();
+    past.deleted(5);
+    for n in 5..=7 {
+        past.real.alone(n);
+        assert_eq!(past.live(), base, "NIGHT({n}) changed memory");
+        knows_only_places("the same day", &past, base, &[]);
+        assert_eq!(past.real.state().begun, Some(base));
+        past.real.close();
+        past.real.open();
+    }
+}
+
+/// T-D7-65 d: a place from before the newest dream and one from after it.
+#[test]
+fn t65_d_placed_before_and_after() {
+    let mut past = Past::plain();
+    moves(&mut past);
+    past.minute = on(5, NIGHT);
+    let base = dreams(&mut past);
+    past.minute = on(6, 60);
+    past.user(Action::Relink, |t| under(t, CONV, IDX));
+    past.deleted(6);
+    for n in 6..=8 {
+        past.real.alone(n);
+        assert_eq!(past.placed(), BTreeSet::from([CONV.to_owned()]));
+        let mut keys = past.real.keys();
+        keys.retain(|key| key.starts_with("placedByUser:"));
+        let once: BTreeSet<&String> = keys.iter().collect();
+        assert_eq!((keys.len(), once.len()), (2, 2), "{keys:?}");
+        assert_eq!(marks(&past.real), [format!("placesRead:{base}")]);
+    }
+}
+
+/// T-D7-65 g: memory that no dream has written to is read as on any first night.
+#[test]
+fn t65_g_a_memory_without_a_dream() {
+    let mut past = Past::plain();
+    moves(&mut past);
+    past.deleted(5);
+    past.real.alone(5);
+    past.real.alone(6);
+    assert_eq!(marks(&past.real), [""; 0]);
+}
+
+/// T-D7-65: what the user placed before or after the newest dream stays, and another memory with the same score goes.
+#[test]
+fn t65_it_stays_where_it_was_put() {
+    for is_before in [true, false] {
+        let against = |world: World, node: &str, task: usize| {
+            let world = world.against(on(6, WORDS), node, task);
+            world.against(on(7, WORDS), node, task + 1)
+        };
+        let world = against(against(world(), CONV, 11), CONV2, 13);
+        let mut past = Past::new(world);
+        if is_before {
+            moves(&mut past);
+        }
+        past.dream(|t| to_root(t, CONV3));
+        if !is_before {
+            moves(&mut past);
+        }
+        past.deleted(5);
+        for n in 5..=41 {
+            past.real.alone(n);
+        }
+        assert_eq!(past.real.score(CONV), Some(0), "{is_before}");
+        assert!(past.in_root(CONV), "{is_before}");
+        let files = past.real.files();
+        let has = |node: &str| files.0.contains_key(&crate::build::full(&at(node)));
+        assert!(has(CONV) && !has(CONV2), "{is_before}");
+        assert_eq!(marks(&past.real).len(), 1, "{is_before}");
+    }
+}
+
+/// T-D7-65: a second deletion, and a fresh start after one.
+#[test]
+fn t65_deleted_again_and_started_fresh() {
+    let mut past = Past::plain();
+    moves(&mut past);
+    let base = dreams(&mut past);
+    past.deleted(5);
+    past.real.alone(5);
+    past.real.alone(6);
+    past.deleted(8);
+    past.real.alone(8);
+    knows_only_places("again", &past, base, &[CONV]);
+    let fresh = past.fresh(9);
+    past.real.alone(9);
+    knows_only_places("fresh", &past, fresh, &[CONV]);
+}
+
+/// T-D7-65: the first night moves none of them, also when it is cut and done again.
+#[test]
+fn t65_the_first_night_and_a_cut() {
+    for line in [
+        None,
+        Some("write runs/R/result.json"),
+        Some("append ledger.jsonl"),
+        Some("write runs/R/applied"),
+    ] {
+        let mut past = Past::plain();
+        moves(&mut past);
+        let base = dreams(&mut past);
+        past.deleted(5);
+        let ready = |past: &mut Past| {
+            let (mut decisions, around) = past.real.ready(5);
+            decisions.list = vec![demotes(past, CONV), demotes(past, CONV2)];
+            past.real.begin();
+            (decisions, around)
+        };
+        let (decisions, around) = ready(&mut past);
+        if let Some(line) = line {
+            past.real.w().seam.refuse(line);
+            let end = past.real.commit(decisions, &around);
+            let is_cut = matches!(
+                end,
+                Err(DreamError::Unapplied { .. } | DreamError::Io { .. })
+            );
+            assert!(is_cut, "{line}: {end:?}");
+            past.real.close();
+            past.real.open();
+            let found = past.real.w().recover().expect("recover");
+            if !matches!(found, Recovery::Applied { .. }) {
+                let (decisions, around) = ready(&mut past);
+                let end = past.real.commit(decisions, &around);
+                end.unwrap_or_else(|e| panic!("{line}: {e}"));
+                past.real.run = None;
+            }
+        } else {
+            past.real.commit(decisions, &around).expect("NIGHT(5)");
+            past.real.run = None;
+        }
+        assert!(past.in_root(CONV), "{line:?}: the user's");
+        assert!(!past.in_root(CONV2), "{line:?}: a dream's");
+        past.real.alone(6);
+        let keys = past.real.keys();
+        let of = |start: &str| keys.iter().filter(|key| key.starts_with(start)).count();
+        assert_eq!((of("placedByUser:"), of("placesRead:")), (1, 1), "{line:?}");
+        assert_eq!(
+            marks(&past.real),
+            [format!("placesRead:{base}")],
+            "{line:?}"
+        );
+        assert_eq!(past.placed(), BTreeSet::from([CONV.to_owned()]), "{line:?}");
     }
 }

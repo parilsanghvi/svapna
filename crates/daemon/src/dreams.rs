@@ -142,8 +142,8 @@ struct Known {
     finish: bool,
     doing: Doing,
     counted: Option<(Date, u64)>,
-    /// The nights on which a trial asked a model.
-    trial_nights: BTreeSet<Date>,
+    /// The nights on which a trial asked a model; none while they can't be counted.
+    trial_nights: Option<BTreeSet<Date>>,
     /// How many runs were applied at the last look.
     applied: Option<usize>,
     /// When notes that may not be shown yet may be (D10a NO7).
@@ -227,7 +227,7 @@ impl Dreams {
             finish: false,
             doing: Doing::Nothing,
             counted: None,
-            trial_nights: BTreeSet::new(),
+            trial_nights: Some(BTreeSet::new()),
             applied: None,
             notes: BTreeSet::new(),
             awake: None,
@@ -272,9 +272,9 @@ impl Dreams {
         });
     }
 
-    /// Whether the user has switched dreams on.
+    /// Whether the user has switched dreams on; a trial's yes isn't about their own memory.
     pub fn agreed(&self) -> bool {
-        self.board.known().settings.enabled == Some(true)
+        !self.board.is_trial && self.board.known().settings.enabled == Some(true)
     }
 
     /// Ends the model steps of tonight's dream, also of one that only waits; does nothing when there is none (D10a SM1). Blocking.
@@ -434,10 +434,22 @@ impl Board {
         self.switched_on || (self.is_trial && !self.is_trial_over(known))
     }
 
+    /// Whether its nights are used up, or nobody can say (T9).
     fn is_trial_over(&self, known: &Known) -> bool {
+        let Some(nights) = &known.trial_nights else {
+            return true;
+        };
         let tonight = night_of(self.wall(), self.wall().now());
-        let is_new = tonight.is_none_or(|night| !known.trial_nights.contains(&night));
-        is_new && known.trial_nights.len() >= MOST_NIGHTS
+        let is_new = tonight.is_none_or(|night| !nights.contains(&night));
+        is_new && nights.len() >= MOST_NIGHTS
+    }
+
+    /// Counts tonight for a run that may ask now, so that it stops when a night begins that is one too many.
+    fn asks_tonight(&self, known: &mut Known) {
+        let tonight = night_of(self.wall(), self.wall().now());
+        if let Some(nights) = known.trial_nights.as_mut().filter(|_| self.is_trial) {
+            nights.extend(tonight);
+        }
     }
 
     fn wall(&self) -> &dyn svapna_store::Clock {
@@ -724,8 +736,11 @@ impl Board {
         let nights = self.is_trial.then(|| state.nights_spent());
         let mut known = self.known();
         match nights {
-            Some(Ok(nights)) => known.trial_nights = nights,
-            Some(Err(error)) => tracing::warn!(%error, "the trial's nights can't be counted"),
+            Some(Ok(nights)) => known.trial_nights = Some(nights),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "the trial's nights can't be counted, so none begins");
+                known.trial_nights = None;
+            }
             None => {}
         }
         known.usable = usable;

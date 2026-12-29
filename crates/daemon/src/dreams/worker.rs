@@ -125,6 +125,11 @@ async fn live(shared: &Arc<Shared>) {
             }
             board.known().clean = true;
         }
+        if board.known().trial_nights.is_none()
+            && let Some(copy) = shared.dreams.state(shared)
+        {
+            board.count(&copy);
+        }
         clean_up(shared, &real);
         board.answered();
         if board.is_stopping() {
@@ -324,6 +329,7 @@ impl PauseCheck for Gate {
         drop(known);
         let mut way = locked(&self.way);
         *way = go_on(board.wall(), &facts, *way)?;
+        board.asks_tonight(&mut board.known());
         // Dream state is repaired after each change of memory's state, also one that is over; the worker does it and goes on.
         if moved { Err(Pause::Memory) } else { Ok(()) }
     }

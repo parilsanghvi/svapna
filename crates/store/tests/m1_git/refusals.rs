@@ -1,4 +1,4 @@
-//! A file or folder that Windows refuses for a moment while the guards look at it: tried again, each time anew, and logged when it stays refused (T-M1-212 to 216).
+//! A file or folder that Windows refuses for a moment while the guards look at it: tried again, each time anew, and logged when it stays refused (T-M1-212 to 217).
 
 use std::fs::{File, OpenOptions};
 use std::os::windows::fs::OpenOptionsExt as _;
@@ -31,6 +31,7 @@ const SHARE_ALL: u32 = 7;
 
 const ACCESS_DENIED: i32 = 5;
 const SHARING_VIOLATION: i32 = 32;
+const LOCK_VIOLATION: i32 = 33;
 
 /// How the log tells of a refusal that stayed.
 const UNREAD: &str = "couldn't read";
@@ -226,17 +227,40 @@ fn held(lab: &Lab, rel: &str) -> File {
     file.expect("a handle")
 }
 
+/// Opened as anyone may, with its bytes locked, so that it opens and no other handle can read it.
+fn locked(lab: &Lab, rel: &str) -> File {
+    let at = inside(lab, rel);
+    let file = File::open(&at).expect("the file");
+    file.lock().expect("a lock");
+    let read = std::fs::read(&at).err().and_then(|e| e.raw_os_error());
+    assert_eq!(read, Some(LOCK_VIOLATION), "the control: {rel}");
+    file
+}
+
 /// T-M1-212: a file whose delete is pending, and one that another program holds (G5, Z37).
 #[test]
 fn t212_a_handle_that_closes() {
-    type Take = fn(&Lab, &str) -> File;
     let rows: [(&str, Take); 4] = [
         ("objects/zz/x", going),
         ("commondir", going),
         ("HEAD", held),
         ("config", held),
     ];
-    for (rel, take) in rows {
+    each_passes(&rows);
+}
+
+/// T-M1-217 a: a lock on the bytes of a file that ends (G5, Z37).
+#[test]
+fn t217_a_lock_that_ends() {
+    each_passes(&[("HEAD", locked), ("config", locked)]);
+}
+
+type Take = fn(&Lab, &str) -> File;
+
+/// Each check meets a refusal that ends, and passes without a word.
+#[track_caller]
+fn each_passes(rows: &[(&str, Take)]) {
+    for &(rel, take) in rows {
         let lab = Lab::new("handle");
         let git = lab.runner();
         let has_passed = (0..TRIES).any(|_| {
@@ -362,14 +386,27 @@ fn t213_t215_a_look_that_stays_refused_in_check_1() {
 /// T-M1-213, 215: a handle that stays open (G5, D2, Z37).
 #[test]
 fn t213_t215_a_handle_that_stays() {
-    type Take = fn(&Lab, &str) -> File;
     let rows: [(&str, Take, i32, GuardCheck); 4] = [
         ("objects/zz/x", going, ACCESS_DENIED, GuardCheck::Contents),
         ("commondir", going, ACCESS_DENIED, GuardCheck::Contents),
         ("HEAD", held, SHARING_VIOLATION, GuardCheck::Head),
         ("config", held, SHARING_VIOLATION, GuardCheck::Config),
     ];
-    for (rel, take, code, check) in rows {
+    each_stays(&rows);
+}
+
+/// T-M1-217 b: a lock that stays (G5, D2, Z37).
+#[test]
+fn t217_a_lock_that_stays() {
+    each_stays(&[
+        ("HEAD", locked, LOCK_VIOLATION, GuardCheck::Head),
+        ("config", locked, LOCK_VIOLATION, GuardCheck::Config),
+    ]);
+}
+
+#[track_caller]
+fn each_stays(rows: &[(&str, Take, i32, GuardCheck)]) {
+    for &(rel, take, code, check) in rows {
         let (lab, git) = ready("open");
         let file = take(&lab, rel);
         let lines = assert_stays(rel, &git, check);
@@ -485,6 +522,32 @@ fn t214_a_file_that_changed() {
     assert_anew(row, "config", link_out, exclusive, is_config);
     let row = "a second name of config";
     assert_anew(row, "config", with_second_name, exclusive, is_config);
+}
+
+/// T-M1-217 c: what comes in the place of a locked file is read, and judged.
+#[test]
+fn t217_another_file_after_a_lock() {
+    for (rel, check) in [("HEAD", GuardCheck::Head), ("config", GuardCheck::Config)] {
+        let (lab, git) = ready("locked");
+        let (at, kept) = (inside(&lab, rel), lab.dir.join("kept"));
+        let file = locked(&lab, rel);
+        let got = std::thread::scope(|all| {
+            all.spawn(|| {
+                std::thread::sleep(MOMENT);
+                moved(&at, &kept);
+                put(&at, MARK);
+            });
+            git.check_memory(Access::Shared)
+        });
+        assert!(got.is_err(), "{rel}: what was there before passed");
+        drop(file);
+        let got = git.check_memory(Access::Shared);
+        let is_read = matches!(got, Err(GitError::NeedsExclusive));
+        assert!(
+            is_read || got.is_err_and(|error| is_check(&error, check)),
+            "{rel}"
+        );
+    }
 }
 
 /// Whether a check that failed says that it was no look; `None` for one that asks for the exclusive lock.

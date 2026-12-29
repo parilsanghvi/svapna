@@ -1,5 +1,6 @@
 //! STEPS: a dream whose steps make the standard calls, and that a test can hold at any step.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,7 @@ use svapna_dream::{
     Ask, Asked, Caller, Committed, DreamError, EndReason, Night, NightEnd, Over, Phase, Role, Run,
     StepResult, Steps, Stop, Trace,
 };
-use svapna_memory::MemoryRepo;
+use svapna_memory::{CommitId, MemoryRepo};
 use svapna_provider::clock::BoxFuture;
 use svapna_provider::{Message, Part};
 
@@ -37,6 +38,8 @@ struct State {
     log: Vec<String>,
     held: Vec<&'static str>,
     waiting: Option<&'static str>,
+    /// What the next build commits in place of its end.
+    own: Option<Night>,
 }
 
 /// The script; clones share it, and a new run starts it anew.
@@ -46,6 +49,8 @@ pub struct Script {
     state: Arc<(Mutex<State>, Condvar)>,
     /// Weak, since memory that is held keeps git in a home that is to be deleted.
     pub memory: Arc<OnceLock<Weak<MemoryRepo>>>,
+    /// The home of the copy that a trial's nights work on.
+    pub copy: Arc<OnceLock<PathBuf>>,
 }
 
 impl Script {
@@ -59,11 +64,13 @@ impl Script {
             log: Vec::new(),
             held: Vec::new(),
             waiting: None,
+            own: None,
         };
         Self {
             fc: fc.clone(),
             state: Arc::new((Mutex::new(state), Condvar::new())),
             memory: Arc::default(),
+            copy: Arc::default(),
         }
     }
 
@@ -71,6 +78,7 @@ impl Script {
     pub fn elsewhere(&self) -> Self {
         Self {
             memory: Arc::default(),
+            copy: Arc::default(),
             ..self.clone()
         }
     }
@@ -99,6 +107,23 @@ impl Script {
 
     pub fn ends(&self, end: End) {
         self.state().end = end;
+    }
+
+    /// The next build commits this, with a note.
+    pub fn commits(&self, own: Night) {
+        self.state().own = Some(own);
+    }
+
+    /// The commit that the nights' memory is at.
+    fn base(&self) -> CommitId {
+        if let Some(copy) = self.copy.get() {
+            let live = copy.join("memory.git").join("refs/heads/live");
+            let live = std::fs::read_to_string(live).expect("the copy's memory");
+            return CommitId::parse(live.trim()).expect("a commit");
+        }
+        let memory = self.memory.get().and_then(Weak::upgrade);
+        let memory = memory.expect("the daemon's memory");
+        memory.status().last.expect("a trusted commit")
     }
 
     /// Each step's begin so far, such as `read 22 23:00:00`, and `built` once a build is through.
@@ -248,8 +273,15 @@ impl Steps for Scripted {
 
     fn build(&mut self, run: &Run) -> Result<NightEnd, DreamError> {
         self.0.pass("build");
-        let end = self.0.state().end;
+        let (end, own) = {
+            let mut state = self.0.state();
+            (state.end, state.own.take())
+        };
         let wanted = match end {
+            _ if own.is_some() => Night {
+                note: Some(note()),
+                ..own.unwrap_or_default()
+            },
             End::Empty => {
                 run.drop_run(EndReason::Empty)?;
                 self.0.pass("built");
@@ -265,9 +297,7 @@ impl Steps for Scripted {
             },
             End::Night => night(true),
         };
-        let memory = self.0.memory.get().and_then(Weak::upgrade);
-        let memory = memory.expect("the daemon's memory");
-        let base = memory.status().last.expect("a trusted commit");
+        let base = self.0.base();
         let done = run.commit(base, |_| Ok(wanted))?;
         self.0.pass("built");
         Ok(match done {

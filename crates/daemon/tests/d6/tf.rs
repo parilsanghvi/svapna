@@ -28,6 +28,10 @@ pub struct Seen {
     pub at: String,
     pub night: String,
     pub key: String,
+    /// The provider's key it carried.
+    pub api: String,
+    /// Where it went, the model's name included.
+    pub path: String,
     pub count: bool,
     pub reserved: u64,
     pub cost: u64,
@@ -308,6 +312,8 @@ impl Tf {
             at: label(now),
             night: night(now),
             key,
+            api: request.api_key.expose().to_owned(),
+            path: request.path.clone(),
             count,
             reserved: 0,
             cost: 0,

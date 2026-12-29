@@ -157,7 +157,9 @@ pub struct Compared {
 /// # Errors
 /// The candidate that no report has an outcome for.
 pub fn compare(nights: &[NightRead], own: &BTreeMap<String, Mark>) -> Result<Compared, String> {
-    let last = nights.last().map(|(_, outcomes)| outcomes);
+    // One that couldn't be written says nothing.
+    let mut reports = nights.iter().map(|(_, outcomes)| outcomes).rev();
+    let last = reports.find(|outcomes| !outcomes.is_empty());
     let mut pairs = BTreeMap::new();
     let (mut broken, mut vanished) = (BTreeSet::new(), BTreeSet::new());
     for (at, (marks, _)) in nights.iter().enumerate() {
@@ -296,6 +298,18 @@ impl View<'_> {
             let outcome = Outcome::of(one.state).word();
             let _ = writeln!(report, "- {}: {outcome}", one.id);
         }
+        for id in &listed {
+            let id = NodeId::parse(id).filter(|id| !all.contains_key(id));
+            let Some(id) = id else { continue };
+            // Its record went when it was promoted.
+            let is_live = self.shelf().is_some_and(|files| files.find(&id).is_some());
+            let word = if is_live {
+                Outcome::Stored.word()
+            } else {
+                "gone"
+            };
+            let _ = writeln!(report, "- {id}: {word}");
+        }
         let note = dreams.note(run)?.map(Value::Object);
         let note = note.and_then(|note| serde_json::to_string_pretty(&note).ok());
         let note = note.as_deref().unwrap_or("none");
@@ -313,13 +327,13 @@ fn word(value: &impl serde::Serialize) -> String {
 
 fn entry(one: &Candidate, name: &dyn Fn(&ProjectId) -> String) -> String {
     let claim = one.claim.as_ref().or(one.path.as_ref());
-    let claim = claim.map_or("", String::as_str);
+    let claim = claim.map_or_else(String::new, |claim| one_line(claim));
     let mut text = format!(
         "## {}\n\n{}, in {}\n\nSays: {claim}\n\nWhen: {}\n\n",
         one.id,
         word(&one.kind),
         name(&one.project),
-        one.applies_when,
+        one_line(&one.applies_when),
     );
     for proof in &one.proofs {
         let _ = writeln!(text, "* {}", source(proof));
@@ -344,10 +358,14 @@ fn source(proof: &Proof) -> String {
     format!("{day}, {place}, {origin}: \"{words}\"")
 }
 
-/// The words on one line, so that none of them can look like a box or a heading.
+/// On one line nothing can look like a box or a heading.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn plain(excerpt: &Excerpt) -> String {
     let pieces = excerpt.0.iter().map(|piece| match piece {
-        Piece::Text(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
+        Piece::Text(text) => one_line(text),
         Piece::LeftOut(_) => "...".to_owned(),
     });
     pieces.collect::<Vec<_>>().join(" ")
