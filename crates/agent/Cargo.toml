@@ -21,7 +21,7 @@ getrandom = "0.4.4"
 ignore = "0.4.35"
 # Layer 1: checking tool arguments against their JSON Schema (P1.4 V1).
 # Default features off: no remote or file schema resolution (N1).
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 # `search` patterns (P1.4 R1).
 regex = "1.13.2"
 # The tools' JSON Schemas, also sent as `parametersJsonSchema` (P1.4 V1).
