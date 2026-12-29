@@ -74,8 +74,8 @@ async fn t66_t68_attempts_and_cuts() {
     let mut c = d.ready().await;
     let cases: Vec<(Vec<Reply>, u64, Value, Value, bool)> = vec![
         (
-            (0..4).map(|_| quick_503()).collect(),
-            4,
+            (0..5).map(|_| quick_503()).collect(),
+            5,
             Value::Null,
             Value::Null,
             false,

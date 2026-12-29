@@ -383,7 +383,7 @@ $endings = @(
         Script = @($edit)
         Until = { param($run, $all) (Get-LastState $all).state -eq 'stopped' }
         Truth = $inCopy
-        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard'); NotSee = @('Finished')
+        See = @('Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.', 'Try again', $header, 'Discard'); NotSee = @("Finished $dot")
     },
     @{
         Id = 'E8b'; Say = 'Change the greeting to good day.'; Edits = $true; Requests = 2

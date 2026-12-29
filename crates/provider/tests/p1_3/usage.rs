@@ -260,7 +260,7 @@ async fn t107_usage_without_stream() {
     for (script, attempts) in [
         (vec![respond("synthetic-429-per-day")], 1),
         (vec![respond("synthetic-401")], 1),
-        ((0..4).map(|_| respond("synthetic-503")).collect(), 4),
+        ((0..5).map(|_| respond("synthetic-503")).collect(), 5),
     ] {
         let h = H::build(script, GeminiOptions::default(), true, 0.0);
         let (events, _) = h.run_simple().await;

@@ -66,7 +66,7 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 
 **T-POL1-05 The texts** [D] (TW1, TW2, TB8)
 - Rows: OUTAGE; five 429; a stream cut after text; five unclassifiable 429s (`quotaExhausted`); the same first four in a setup run, which also gets five attempts (Q5).
-- Expected: TW1, TW2, TW1, today's quota text. The setup run has its own words, and none of them holds "Try again", "send a message" or "Send your message", in any letter case. Every other text of P1.4 L7 is byte for byte as before.
+- Expected: TW1, TW2, TW1, today's quota text. The setup run has its own words, and none of them holds "Try again" or, in any letter case, "press Try again", "send a message" or "send your message". (The quota's text ends on "try again later", in both chats: it names no button.) Every other text of P1.4 L7 is byte for byte as before.
 
 **T-POL1-06 Three failed presses, then one that works** [D] (TB3, TN1 to TN3, acceptance 4)
 - Setup: the task edits a file, then OUTAGE. PRESS with OUTAGE three times, then PRESS with ok. Run twice: without, and with a restart of the daemon between the second and third press.
@@ -90,6 +90,7 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 | a re-ask for a malformed call | again |
 | a restart in the middle, with RN stored | again, after RN |
 | an answer that broke off with nothing, or with nothing but thinking | not again (Q2) |
+| an answer that broke off with thinking that Gemini signed | again (TN1: it goes back with the next request) |
 
 - The kind of the stop doesn't matter: a stop on a rejected key, Continue on the key card (PN is stored), then OUTAGE and PRESS: not again.
 - In every row the request doesn't end on a model turn.
@@ -203,6 +204,17 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 | [B] two states, daily run only | about 40 |
 | [R] the look, daily run only | about 8 more than today, 16 at worst |
 
+## Automation of [U] and [D]
+
+| Cases | Where |
+| --- | --- |
+| 01, 02 | `crates/provider/tests/p1_3/retry.rs`, `pol1_t01_*` and `pol1_t02_*`; they replace the tests of T-P1.3-37, 38, 40 and 118 and the last rows of 44 and 116 |
+| 03 | the existing tests, unchanged: T-P1.3-19, 41, 42 and 46 (a day's limit, a cut stream, an error in the stream, 400, 401 and 404), T-P1.3-30 (`countTokens`), T-A2-09 and 10 (the judges), T-D6-38 and 39 (a dream) |
+| 04, 07, 08, 09 | `crates/daemon/tests/p1_6/try_again.rs` |
+| 05 | T-P1.4-71 in `crates/daemon/tests/p1_4/errors.rs`; the setup run is T-O7-40 in `crates/agent/tests/o7/r_end.rs` |
+| 06 | `crates/daemon/tests/p2_5/z_try_again.rs` |
+| 22 | `scripts/tests/static.ps1`, which runs `end-look.ps1 -Judge` on its own table of right answers |
+
 ## Existing cases that change
 
 | Case | Change |
@@ -225,7 +237,7 @@ No case waits for a real back-off but T-POL1-20, and none asserts a time that wa
 | T-P1.5-52 | none: "one note" for each resume after a restart stays; T-POL1-07 has the provider errors |
 | T-P2.6-99 to 101 | stay for the card; T-POL1-17 adds the button |
 | T-D6-38 | "still retries a 503 up to 4 attempts" becomes 5 |
-| T-O7-40 | the list of endings a setup run never shows gains "Try again" and "send a message" in any letter case |
+| T-O7-40 | the list of endings a setup run never shows gains "Try again", and "press Try again" and "send a message" in any letter case |
 | T-UI-U6-12 | TW1 |
 | EL-T8a, EL-T8b, the table of right answers, EL-T21 | T-POL1-20 to 22: E8a N7 or N8, E8b N7 |
 

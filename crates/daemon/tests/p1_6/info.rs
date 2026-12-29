@@ -457,10 +457,7 @@ async fn t85_resume_after_provider_errors() {
             vec![Reply::fixture("synthetic-429-per-day")],
             "quotaExhausted",
         ),
-        (
-            vec![quick_503(), quick_503(), quick_503(), quick_503()],
-            "transient",
-        ),
+        ((0..5).map(|_| quick_503()).collect(), "transient"),
         ((0..5).map(|_| quick_429("0s")).collect(), "rateLimited"),
         (
             vec![Reply::error(

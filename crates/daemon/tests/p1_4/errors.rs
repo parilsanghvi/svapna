@@ -8,9 +8,9 @@ use crate::support::{
 };
 
 const Q: &str = "Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.";
-const RL: &str = "Gemini is rate-limiting this key. Wait a minute and send your message again.";
+const RL: &str = "Gemini is rate-limiting this key. Finished steps are kept. Wait a minute, then press Try again or send a message.";
 const AUTH: &str = "The Gemini key is missing or was rejected. Set it again.";
-const TR: &str = "Gemini had a problem or the connection dropped. Send your message again.";
+const TR: &str = "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.";
 
 struct Row {
     label: &'static str,
@@ -107,8 +107,8 @@ fn rows() -> Vec<Row> {
             "Gemini rejected the request: missing thought signature (svapna bug).",
         ),
         row(
-            "503 x4",
-            (0..4).map(|_| quick_503()).collect(),
+            "503 x5",
+            (0..5).map(|_| quick_503()).collect(),
             "transient",
             TR,
         ),
@@ -188,7 +188,7 @@ async fn stop_then_continue(
     ev
 }
 
-/// T-P1.4-71, 74, 147 (first rows): each provider error kind stops the task with its reason and copy, and the task continues.
+/// T-P1.4-71, 74, 147 (first rows), T-POL1-05 (TW1, TW2): each provider error kind stops the task with its reason and copy, and the task continues.
 #[tokio::test]
 async fn t71_t74_error_kinds() {
     let f = F0::new("t71");
