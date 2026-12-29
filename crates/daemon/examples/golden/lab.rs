@@ -2,12 +2,12 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use svapna_daemon_lib::{Held, Pc};
+use svapna_store::git::run::{At, Call, Git};
 use svapna_store::{ProjectId, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
 
@@ -16,6 +16,8 @@ use crate::set::{Project, Set};
 
 /// Midnight of the first day in the set's zone, a Monday.
 const FIRST_DAY: &str = "2026-05-31T18:30:00.000Z";
+/// When the projects' first commits were made.
+const MADE: &str = "2026-05-30T09:00:00+0000";
 /// The set's zone.
 const OFFSET: i32 = 19_800;
 const DAY: Duration = Duration::from_hours(24);
@@ -182,13 +184,18 @@ impl Lab {
             fs::create_dir_all(above).map_err(text)?;
             fs::write(&file, content).map_err(text)?;
         }
-        self.git(&folder, &["init", "-q", "-b", "main"])?;
-        self.git(&folder, &["add", "-A"])?;
-        self.git(&folder, &["commit", "-q", "-m", "Start"])?;
-        let root = self.git(&folder, &["rev-parse", "HEAD"])?;
+        let at = At::Clone {
+            root: &folder,
+            index: None,
+        };
+        let path = folder.to_str().ok_or("a folder that isn't Unicode")?;
+        self.git(At::Nowhere, &["init", "-q", "-b", "main", path])?;
+        self.git(at, &["add", "-A"])?;
+        self.git(at, &["commit", "-q", "-m", "Start"])?;
+        let root = self.git(at, &["rev-parse", "HEAD"])?;
         let id = project_id(&project.id)?;
         let file = json!({
-            "v": 1, "projectId": id.as_str(), "rootCommits": [root.trim()],
+            "v": 1, "projectId": id.as_str(), "rootCommits": [root],
             "lastKnownPath": folder, "createdAt": rfc3339_utc(moment(1, Duration::ZERO)),
         });
         let name = format!("{}.json", id.as_str());
@@ -196,30 +203,24 @@ impl Lab {
     }
 
     /// Git with nothing of this PC's own settings, and always the same names and dates.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the runner ships with nothing and makes its projects with git"
-    )]
-    fn git(&self, folder: &Path, args: &[&str]) -> Result<String, String> {
-        let above = folder.parent().unwrap_or(folder);
-        let mut git = Command::new(&self.git);
-        git.current_dir(folder)
-            .args(["-c", "core.autocrlf=false", "-c", "commit.gpgsign=false"])
-            .args(args)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "NUL")
-            .env("GIT_CEILING_DIRECTORIES", above);
-        for who in ["AUTHOR", "COMMITTER"] {
-            git.env(format!("GIT_{who}_NAME"), "Someone")
-                .env(format!("GIT_{who}_EMAIL"), "someone@example.com")
-                .env(format!("GIT_{who}_DATE"), "2026-05-30T09:00:00+0000");
+    fn git(&self, at: At<'_>, args: &[&str]) -> Result<String, String> {
+        let no_hooks = self.work.join("no-hooks");
+        let git = Git::new(self.git.clone(), self.home.clone(), no_hooks, None);
+        let call = Call::new(args)
+            .config("core.autocrlf=false")
+            .config("commit.gpgsign=false")
+            .timeout(Duration::from_mins(1))
+            .env("GIT_AUTHOR_NAME", "Someone")
+            .env("GIT_AUTHOR_EMAIL", "someone@example.com")
+            .env("GIT_AUTHOR_DATE", MADE)
+            .env("GIT_COMMITTER_NAME", "Someone")
+            .env("GIT_COMMITTER_EMAIL", "someone@example.com")
+            .env("GIT_COMMITTER_DATE", MADE);
+        let done = git.run(at, call).map_err(text)?;
+        if !done.ok {
+            return Err(format!("git {}: {}", args.join(" "), done.stderr.trim()));
         }
-        let done = git.output().map_err(text)?;
-        if !done.status.success() {
-            let why = String::from_utf8_lossy(&done.stderr).into_owned();
-            return Err(format!("git {}: {}", args.join(" "), why.trim()));
-        }
-        String::from_utf8(done.stdout).map_err(text)
+        Ok(done.text())
     }
 }
 
