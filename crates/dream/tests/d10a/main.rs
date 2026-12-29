@@ -57,6 +57,7 @@ mod cleaning;
 mod commits;
 mod cuts;
 mod judging;
+mod lost;
 mod note;
 mod older;
 mod random;

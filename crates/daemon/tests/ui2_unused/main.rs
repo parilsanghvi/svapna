@@ -42,6 +42,9 @@ mod h;
 )]
 #[path = "../p2_4/h.rs"]
 mod h24;
+#[expect(dead_code, reason = "O2's tests also wait for its end")]
+#[path = "../o2/process.rs"]
+mod process;
 #[expect(
     dead_code,
     unused_imports,

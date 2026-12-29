@@ -245,12 +245,7 @@ fn perf02_close_lines() {
     let spy = world.lab.spy(&json!({ "version": "<fail>" }));
     let env = world.lab.env_with_git(Some(spy.exe.clone()));
     let mark = Mark::now();
-    let r = workspace::bring_back(
-        &env,
-        &world.lab.store,
-        &world.chat,
-        BringTrigger::Closed(w::T1),
-    );
+    let r = workspace::bring_back(&env, &world.lab.store, &world.chat, BringTrigger::Click);
     assert!(r.is_err(), "an unreadable git version: {r:?}");
     let line = one_line(&mark, &world.chat, "bring_back");
     assert_eq!(line["outcome"], "error", "{line}");

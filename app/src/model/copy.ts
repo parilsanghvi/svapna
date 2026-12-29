@@ -369,6 +369,8 @@ export const CARD_COPY = {
   initWhere: ["A ", ".git", " folder will be created in ", "."] as const,
   waiting: "waiting for your answer",
   badge: "waiting on you",
+  unsent: "not sent",
+  tryAgain: "Try again",
   ruleRemoved: "Rule removed",
   ruleGone: "That rule was already removed.",
 };
@@ -1402,6 +1404,8 @@ export const SIDEBAR_COPY = {
   show: "Show sidebar (Ctrl+B)",
   waiting: (n: number) =>
     n === 1 ? "1 chat waiting on you" : `${String(n)} chats waiting on you`,
+  needs: (n: number) =>
+    n === 1 ? "1 chat needs you" : `${String(n)} chats need you`,
   newHere: "New chat in this folder",
   more: (title: string) => `More for ${title}`,
   finished: "finished",

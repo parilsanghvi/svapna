@@ -123,8 +123,18 @@ impl Ledger {
         Ok(())
     }
 
+    /// Refuses a file that lost lines since they were read, which new ones would hide (F6).
+    pub(crate) fn check_whole(&self, folders: &Folders<'_>) -> Result<(), DreamError> {
+        let there = folders.stamp(&Dir::Dreams, LEDGER)?;
+        if there.map_or(0, |ledger| ledger.len) < self.len {
+            return Err(DreamError::damaged(&folders.path(&Dir::Dreams, LEDGER)));
+        }
+        Ok(())
+    }
+
     /// Reads the whole file once, so that every key is known (L8).
     pub(crate) fn know_keys(&mut self, folders: &Folders<'_>) -> Result<(), DreamError> {
+        self.check_whole(folders)?;
         if self.keys.is_none() {
             (*self, _) = Self::load_whole(folders)?;
         }
@@ -185,6 +195,7 @@ impl Ledger {
         let Some((last, _)) = events.last() else {
             return Ok(());
         };
+        self.check_whole(folders)?;
         let lines: Vec<_> = events
             .iter()
             .map(|(key, event)| Line {
@@ -230,19 +241,29 @@ impl Ledger {
     }
 }
 
-/// The snapshot when it can be used; a newer one and a link are errors (F3, F5).
+/// The snapshot when it can be used; a newer one, a link, and a ledger that lost lines the snapshot has are errors (F3, F5, F6).
 fn read_snapshot(folders: &Folders<'_>) -> Result<Option<(Ledger, LedgerState)>, DreamError> {
+    let ledger = folders.stamp(&Dir::Dreams, LEDGER)?;
+    let lost = || DreamError::damaged(&folders.path(&Dir::Dreams, LEDGER));
     let found = match read_fields(folders) {
         Ok(None) => {
-            if folders.stamp(&Dir::Dreams, LEDGER)?.is_none() {
+            if ledger.is_none() {
                 return Ok(None);
             }
             None
         }
-        Ok(Some(found)) => ends_at(folders, &found)?.then_some(found),
+        Ok(Some(found)) => {
+            if ledger.is_none_or(|ledger| ledger.len < found.len) {
+                return Err(lost());
+            }
+            ends_at(folders, &found)?.then_some(found)
+        }
         Err(DreamError::Unavailable {
             reason: Reason::Damaged { .. },
-        }) => None,
+        }) if ledger.is_some() => None,
+        Err(DreamError::Unavailable {
+            reason: Reason::Damaged { .. },
+        }) => return Err(lost()),
         Err(error) => return Err(error),
     };
     if found.is_none() {
@@ -273,10 +294,6 @@ fn read_fields(folders: &Folders<'_>) -> Result<Option<Snapshot<LedgerState>>, D
 /// Whether the ledger has a line that ends at the snapshot's `len` and has its key.
 fn ends_at(folders: &Folders<'_>, snapshot: &Snapshot<LedgerState>) -> Result<bool, DreamError> {
     let most = LINE_CAP as u64 + 3;
-    let ledger = folders.stamp(&Dir::Dreams, LEDGER)?;
-    if ledger.is_none_or(|ledger| ledger.len < snapshot.len) {
-        return Ok(false);
-    }
     let start = snapshot.len.saturating_sub(most);
     let Some((mut file, _)) = folders.open(&Dir::Dreams, LEDGER, start)? else {
         return Ok(false);

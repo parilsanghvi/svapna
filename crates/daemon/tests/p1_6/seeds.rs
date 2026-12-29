@@ -659,8 +659,7 @@ async fn t87_provider_error_resume_cut_resumes() {
     let d0 = start("p16t87", &Opts::default());
     let mut c = d0.client().await;
     let chat = d0.create(&mut c, &f.repo).await;
-    d0.tt
-        .push_all([quick_503(), quick_503(), quick_503(), quick_503()]);
+    d0.tt.push_all((0..5).map(|_| quick_503()));
     let _ = d0.run(&mut c, &chat, "hi").await;
     settle(&d0, &chat).await;
     let g = gate();

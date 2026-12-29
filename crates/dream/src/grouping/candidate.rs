@@ -5,9 +5,10 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use svapna_memory::{Date, NodeFile, NodeId, Scope};
+use svapna_memory::{Date, NodeFile, NodeId, Rel, Scope};
 use svapna_store::{ChatId, ProjectId};
 
+use crate::bench::kind_of;
 use crate::change::{Change, Item, ItemStore, Origin};
 use crate::debate::{Came, Reach, Ready};
 use crate::numbers::{AGAINST, AGAINST_MEMORY, WITH_WORDS};
@@ -522,6 +523,48 @@ impl Candidate {
         candidate.text = Some(accepted);
         candidate.bench = Some(bench);
         Some(candidate)
+    }
+
+    /// What can be told of a memory on the bench from its file alone; none when nothing says whose project it is from.
+    pub(crate) fn of_file(
+        scope: &Scope,
+        node: &NodeFile,
+        since: &Date,
+        held: bool,
+    ) -> Option<Self> {
+        let project = match scope {
+            Scope::Project(project) => project.clone(),
+            Scope::User => node.evidence.first()?.project.clone(),
+        };
+        let kind = kind_of(node.kind)?;
+        let texts = Texts::of(node);
+        let path = node.code_refs.first().map(|code| code.path.clone());
+        let path = path.filter(|_| kind == Kind::Pointer);
+        let says = format!("{}: {}", texts.title, texts.summary);
+        let claim = Claim {
+            kind,
+            text: path.is_none().then_some(says),
+            path,
+            applies_when: texts.open_when.clone(),
+        };
+        let conflicts = node.targets(Rel::Conflicts).map(ToString::to_string);
+        let bench = OnBench {
+            reach: match scope {
+                Scope::Project(_) => Reach::Project,
+                Scope::User => Reach::User,
+            },
+            held,
+            waits: None,
+            against: Vec::new(),
+            seen: BTreeSet::new(),
+            unclear: None,
+            conflicts: conflicts.collect(),
+            sides: Vec::new(),
+        };
+        let made = (node.created.as_str(), since);
+        let mut candidate = Self::new(node.id.clone(), project, claim, made);
+        candidate.text = Some(Accepted { texts, kind, held });
+        Some(candidate.benched(bench))
     }
 
     /// The same as a memory on the bench.

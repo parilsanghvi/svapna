@@ -2,20 +2,16 @@
 
 use std::collections::VecDeque;
 use std::fmt;
-use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use svapna_store::git::modes::GitError;
-use svapna_store::git::{GuardCheck, GuardFound};
+use svapna_store::git::{GuardCheck, GuardFound, logged_path};
 use svapna_store::memory_state::Pending;
 
 use crate::check::Problem;
 use crate::error::MemoryError;
 use crate::ids::CommitId;
-
-/// The most of a path one log line holds (D2).
-const LOGGED_PATH_BYTES: usize = 1024;
 
 /// What `refs/heads/live` holds (E8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -249,13 +245,6 @@ impl Inner {
         }
         self.news.push_back((status, self.listeners.clone()));
     }
-}
-
-/// A path as a log line holds it: escaped, and cut at 1,024 bytes (D2).
-fn logged_path(path: &Path) -> String {
-    let mut text = path.to_string_lossy().escape_debug().to_string();
-    text.truncate(text.floor_char_boundary(LOGGED_PATH_BYTES));
-    text
 }
 
 /// The state, shared by everything that works on one repo.

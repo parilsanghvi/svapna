@@ -55,8 +55,17 @@ mod support;
 #[path = "../o6/l.rs"]
 mod l;
 
+#[expect(
+    dead_code,
+    reason = "the seams' log serves the agent's own target; this one uses part of it"
+)]
+#[path = "../../../agent/tests/i304/flog.rs"]
+mod flog;
+
 mod x;
 
 mod a_press;
 mod b_after;
 mod c_start;
+mod d_flush;
+mod e_held;

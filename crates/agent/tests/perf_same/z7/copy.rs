@@ -27,7 +27,7 @@ fn counted(z: &Z, what: &str, op: &str, run: impl FnOnce()) -> usize {
     z.git.clear();
     let cap = Capture::default();
     let lines = Arc::clone(&cap.lines);
-    tracing::subscriber::with_default(cap, run);
+    cap.during(run);
     let calls = z.git.calls();
     one_version(&calls, what);
     let lines = lines.lock().unwrap_or_else(PoisonError::into_inner);

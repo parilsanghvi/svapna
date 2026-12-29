@@ -190,7 +190,8 @@ fn t84_the_old_folder_goes_after_30_days() {
     assert_eq!(snap(&first), old, "b: a restart on day 29");
 
     home.fc.set("2026-12-23T18:30:00Z");
-    home.write("ledger.jsonl", "{\"v\":1}\n");
+    let ledger = home.text("ledger.jsonl");
+    home.write("ledger.jsonl", "{\"v\":1}\n".to_owned() + &ledger);
     let reason = home.damaged_line("ledger.jsonl", 1);
     assert_unavailable("damaged again", w.recover(), &reason);
     w.start_fresh(&reason)

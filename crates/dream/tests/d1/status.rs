@@ -28,7 +28,7 @@ fn t69_the_first_calls_after_open() {
                     };
                 }
                 "damaged" => {
-                    home.write("ledger.jsonl", "{\"v\":1}\n");
+                    home.write("ledger.jsonl", "{\"v\":1}\n".to_owned() + &seed_lines());
                     want = unavailable(&home.damaged_line("ledger.jsonl", 1));
                 }
                 "linked" => {

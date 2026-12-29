@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::types::{CallRequest, Message, Part, Role, Tier, ToolDeclaration, ToolOutcome};
 
 /// The API version path prefix.
-const API_PREFIX: &str = "/v1beta/models/";
+const API_PREFIX: &str = "/v1/models/";
 
 /// The streaming path for a (validated) model name (G1).
 #[must_use]
@@ -24,7 +24,7 @@ pub fn count_tokens_path(model: &str) -> String {
 /// The Decisions API path (A2 G1), pinned to v1beta.
 pub const DECISIONS_PATH: &str = "/v1beta/decisions";
 
-/// The `generateContent` body; `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level, an output limit or an answer's schema (TH1, D6 B3, D4 CA1), `serviceTier` only for flex (D6 C3).
+/// The `generateContent` body with `store: false` (GS1); `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level, an output limit or an answer's schema (TH1, D6 B3, D4 CA1), `serviceTier` only for flex (D6 C3).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -68,15 +68,17 @@ pub fn request_body(request: &CallRequest) -> Value {
     if request.options.tier == Tier::Flex {
         body.insert("serviceTier".to_owned(), json!(Tier::Flex.as_str()));
     }
+    body.insert("store".to_owned(), Value::Bool(false));
     Value::Object(body)
 }
 
-/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3); never `generationConfig` (TH1) or `serviceTier`.
+/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3); never `generationConfig` (TH1), `serviceTier` or `store` (GS2).
 #[must_use]
 pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     let mut inner = body.as_object().cloned().unwrap_or_default();
     inner.remove("generationConfig");
     inner.remove("serviceTier");
+    inner.remove("store");
     inner.insert("model".to_owned(), Value::String(format!("models/{model}")));
     json!({ "generateContentRequest": Value::Object(inner) })
 }

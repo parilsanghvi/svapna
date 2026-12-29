@@ -420,11 +420,12 @@ async fn t32_error_on_reask() {
         quick_503(),
         quick_503(),
         quick_503(),
+        quick_503(),
         say("ok"),
     ]);
     let ev = d.run(&mut c, &chat, "go").await;
     grammar(&ev);
-    assert_eq!(of_type(&ev, "retrying").len(), 3);
+    assert_eq!(of_type(&ev, "retrying").len(), 4);
     assert_eq!(
         ev.last().map(|e| e.1["reason"].clone()),
         Some(json!("transient"))

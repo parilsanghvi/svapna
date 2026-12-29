@@ -5,7 +5,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Value, json};
@@ -848,8 +848,13 @@ fn assert_env(call: &Logged, want: &[(&str, String)]) {
     assert_eq!(call.env, want, "{:?}", call.args);
 }
 
+/// While there is only one subscriber, a line first reached on a thread without one is switched off for all; this one hears nothing (#359).
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+
 /// The warnings `f` logs on this thread.
 pub fn warnings<T>(f: impl FnOnce() -> T) -> (T, Vec<String>) {
+    LazyLock::force(&SECOND);
     let lines = Lines::default();
     let out = tracing::subscriber::with_default(lines.clone(), f);
     let got = lines.0.lock().expect("lines").clone();

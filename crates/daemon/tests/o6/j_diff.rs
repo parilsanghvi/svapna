@@ -1,6 +1,5 @@
 //! `review.diff` (K4, P4): T-O6-53 to 56, with Fable's items 36 to 38 and 47.
 
-use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -58,28 +57,6 @@ fn text_of(diff: &Value) -> String {
         .as_str()
         .unwrap_or_else(|| panic!("no text: {diff}"))
         .to_owned()
-}
-
-/// A folder or file moved aside, and back when dropped.
-struct Aside(PathBuf, PathBuf);
-
-impl Aside {
-    fn new(path: PathBuf) -> Self {
-        let to = path.with_extension("aside");
-        std::fs::rename(&path, &to).expect("aside");
-        Self(path, to)
-    }
-
-    fn blob(clone: &Path, commit: &str, path: &str) -> Self {
-        let blob = gout(clone, &["rev-parse", &format!("{commit}:{path}")]);
-        Self::new(clone.join(".git/objects").join(&blob[..2]).join(&blob[2..]))
-    }
-}
-
-impl Drop for Aside {
-    fn drop(&mut self) {
-        let _ = std::fs::rename(&self.1, &self.0);
-    }
 }
 
 /// T-O6-53 a, b, c, g (K4, item 38): git's whole patch between the card's commits, whatever the work tree and the index hold, during the next task too, and nothing is written.

@@ -80,6 +80,8 @@ const filterBox = () =>
   must(memory().querySelector<HTMLElement>('[data-focus="memory-filter"]'));
 const oldVersion = () =>
   tap(must(section(nd1(7)).querySelectorAll("button")[1]));
+const assertiveNow = (): string | null =>
+  must(document.querySelector('[aria-live="assertive"]')).textContent;
 const checkAgain = () => btn(c("HC-17", {}, 1), card());
 
 type Go = (s: S5) => Promise<void>;
@@ -343,6 +345,10 @@ describe("T-M5-99 announced at once (KB5, PB1)", () => {
     failing(s, "memory.graph", refuse("busy"));
     await openP();
     expect(ASSERT()).toEqual([c("LD-3")]);
+    expect(assertiveNow()).toBe(c("LD-3"));
+    working(s, "memory.graph");
+    await tap(btn(c("LD-5")));
+    expect(assertiveNow()).toBe("");
   });
 
   test.each([

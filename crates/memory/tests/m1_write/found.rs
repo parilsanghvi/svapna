@@ -1,8 +1,9 @@
-//! What check 3 found, as it follows the disk, and as the log has it (T-M1-210, 211).
+//! What a check found, as it follows the disk, and as the log has it (T-M1-210, 211, 213).
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use svapna_memory::{LiveRef, MemoryStatus, StateName};
 use svapna_store::git::{FoundKind, GuardCheck};
@@ -179,4 +180,27 @@ fn t211_nothing_named_nothing_said() {
     assert!(!line.contains("found="), "{line}");
     assert_eq!(path, None);
     mem.assert_unavailable("HEAD", &guard(GuardCheck::Head));
+}
+
+#[test]
+fn t213_a_file_that_stays_refused() {
+    let everyone = "*S-1-1-0";
+    for (name, check) in [("HEAD", GuardCheck::Head), ("config", GuardCheck::Config)] {
+        let lab = Lab::trusted("stays-refused");
+        let mem = lab.open();
+        mem.assert_ok(name, lab.mem.commit);
+        let icacls = |args: &[&str]| {
+            let path = lab.repo().join(name);
+            let ran = Command::new("icacls").arg(path).args(args).output();
+            assert!(ran.expect("icacls").status.success(), "{args:?}");
+        };
+        icacls(&["/deny", &format!("{everyone}:(RD)")]);
+        let refused = mem.repo.recheck(None);
+        icacls(&["/remove:d", everyone]);
+        assert_eq!(refused.state, StateName::Unavailable, "{name}");
+        assert_eq!(refused.reason, Some(guard(check)), "{name}");
+        mem.assert_unavailable(name, &guard(check));
+        let _ = mem.repo.recheck(None);
+        mem.assert_ok(name, lab.mem.commit);
+    }
 }

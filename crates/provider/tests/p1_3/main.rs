@@ -5,6 +5,7 @@ mod support;
 
 mod dream;
 mod errors;
+mod gv;
 mod keychain;
 mod keys;
 mod limits;

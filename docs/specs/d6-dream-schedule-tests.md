@@ -659,7 +659,7 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 - Verifies: C3, B3, C7, PV1, D6-P5
 - Expect, for each of SHORT's requests: its body has `"serviceTier":"flex"` once, at the top level and not inside `generationConfig`, as the live check of 23 Dec 2026 showed (D6-P5). Its output limit is exactly the step's, 16,000 or 8,000, and the same number was reserved. There is one HTTP request per call: P1.3 doesn't retry.
 - Rows, time to the first byte: flex, 14 min 59 s: a good answer. Flex, 15 min: `timeout`, counted in full. Standard tier, 4 min 59 s: good. Standard, 5 min: `timeout`. After the first byte, 120 seconds without a byte: `cut`.
-- The other callers don't change: a chat request and a judge request are byte-identical to today's golden bodies, with neither field. A chat request still retries a 503 up to 4 attempts, and still waits 300 seconds for its first byte.
+- The other callers don't change: a chat request and a judge request are byte-identical to today's golden bodies, with neither field. A chat request still retries a 503 up to 5 attempts (pol1 TA1), and still waits 300 seconds for its first byte.
 - Runs: [U].
 
 **T-D6-39 Refused under load**

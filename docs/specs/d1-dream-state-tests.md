@@ -282,9 +282,64 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 
 **T-D1-26 A snapshot that doesn't fit is rebuilt**
 - Verifies: L6, F6, D1-A5.
-- Rows: missing; empty; not JSON; `len` past the ledger's end, by one byte and by as much as a number can hold; `len` in the middle of a line; the right `len` with another key; `len` 0 with a key; a snapshot from another home; the ledger deleted and the snapshot left.
-- Expect: the state is the whole ledger's (empty in the last row), one diagnostics line for the rebuild, no error. After the next change the snapshot fits again. An older snapshot that fits is used and only the later lines are applied.
+- Rows, each beside a whole ledger that is at least `len` long: missing; empty; not JSON; `len` in the middle of a line; the right `len` with another key; `len` 0 with a key; a snapshot from another home whose ledger was shorter. A ledger that is missing or shorter than `len` is T-D1-87's.
+- Expect: the state is the whole ledger's, one diagnostics line for the rebuild, no error. After the next change the snapshot fits again. An older snapshot that fits is used and only the later lines are applied.
 - Runs: [U], no git.
+
+**T-D1-87 A ledger that lost lines is damage**
+- Verifies: F6, L6, SF1, D1-A5, must not 5 (Paril, 29 Dec 2026, issue 347).
+- Setup: SEED written by a `change`, so the ledger has a snapshot that fits, and an open run with two stored answers (row g is in every row). The app is closed, and the test changes files:
+
+  | Row | On the disk |
+  |---|---|
+  | a | the ledger is gone, its snapshot is there |
+  | b | the ledger is an empty file |
+  | c | the ledger ends one whole line earlier, as an older copy that was put back does |
+  | d | the ledger is one byte shorter than `len` |
+  | e | the snapshot's `len` is one byte past the ledger's end; as large as a number can be |
+  | f | a, and the snapshot is empty; isn't JSON; is one byte over its cap |
+
+- Steps: `status()`, `read()`, `recover()`, `begin`, `change`; then a restart and the same again. Then the test puts back the file it changed, while svapna runs; in another home FRESH with the reason that `status()` gives.
+- Expect:
+  - `unavailable { damaged { path } }` with the path of `ledger.jsonl`, never the snapshot's, from every call after a start. SNAP(D) is unchanged: no new ledger, no new snapshot, no `.torn`.
+  - With the file back, the next `status()` is `ready` without another call, the state is the one from before, and the run is open with its answers (g).
+  - FRESH works from each row as in T-D1-75: the whole old folder is set aside, the snapshot in it, and `status()` is `ready`.
+- Runs: [U]; the refusals need no git.
+- A ledger that loses lines while svapna runs is T-D1-89.
+
+**T-D1-88 What isn't a lost line**
+- Verifies: F6, L6, L7, D1-A5.
+- Rows:
+
+  | Row | On the disk | `status()` and state |
+  |---|---|---|
+  | a | no ledger and no snapshot, but candidates and waiting instructions | `ready`, an empty ledger state, the items there |
+  | b | no `dreams\` | `ready`, empty |
+  | c | a fitting snapshot, and half a line after it | `ready`; the half line is skipped, and cut at the next `change` |
+  | d | c, once the next `change` has cut the half line and added its own | `ready` after each restart |
+  | e | the ledger is as long as `len` or longer, and the key there is another one | the state of the whole ledger, one diagnostics line (T-D1-26) |
+  | f | the snapshot is gone, its ledger is there | the same |
+  | g | a home where every `change` so far only put or removed items, so no ledger line was ever written | `ready` after a restart, the items there, and the next `change` works |
+  | h | a cut at `A.led-half`, at `A.led` and at `A.snap-t` of a night | as T-D1-46: applied once, never `damaged` |
+
+- Runs: [U], no git; h [I].
+
+**T-D1-89 A ledger that loses lines while svapna runs**
+- Verifies: F6, L7, C4, C7, SF1, D1-A2, D1-A5, must not 5 (Q28, 29 Dec 2026, issue 347).
+- Setup: the home of T-D1-87 with svapna running on it. Each row twice: as a start leaves it, with only the snapshot read; and after a `change` that has read every line.
+- What another program does to the ledger, in every row: deletes it; cuts its last line; cuts its last byte.
+
+  | Row | Then | Expect |
+  |---|---|---|
+  | a | a `change` with an event, twice | both refused |
+  | b | FRESH with the reason of a | works as in T-D1-75, and so does the next `change` |
+  | c | the open run's `commit`, NIGHT-0 and NIGHT-M | refused; `live` hasn't moved and there is no `result.json`, so the run is open with its answers |
+  | d | the ledger loses the lines during `commit`: right after memory's commit (NIGHT-M), or once `result.json` is in its place (NIGHT-0); with and without a restart | `unapplied { run }`; then `recover`, `change` and `begin` are refused |
+
+- Expect also:
+  - Refused is `unavailable { damaged { path } }` with the path of `ledger.jsonl`. After it SNAP(D) is what it was: no new ledger, the old snapshot, no temporary file.
+  - With the old ledger back, `status()` is `ready` without another call (d: `inDoubt`). In a the same `change` works and follows the old lines. In c the same `commit` gives `applied`. In d `recover()` gives `applied`, each file is AFTER, memory has one commit of the run, and the next `recover()` finds nothing.
+- Runs: [U].
 
 **T-D1-27 The snapshot is a help, never a condition**
 - Verifies: L6 (failure only logged), L8, C5.
@@ -483,7 +538,7 @@ Needs **DM** after a tag: a file symbolic link needs Developer Mode or elevation
 
 **T-D1-50 Twice is once**
 - Verifies: D1-A2, N3, L2, X5.
-- Steps: for each step *s* of C5: run NIGHT-M, take the files, then put `result.json` back and remove `applied`, so that C5 runs again over files already changed up to *s*. Then call `recover()` three times. [P] the same with 200 random change lists.
+- Steps: for each step *s* of C5: run NIGHT-M, take the files, then put `result.json` and the snapshot from before the night back and remove `applied`, so that C5 runs again over files already changed up to *s*. The snapshot is C5's last file, so no cut leaves the new one beside an older ledger; that is damage (T-D1-87). Then call `recover()` three times. [P] the same with 200 random change lists.
 - Expect: ledger, candidates and pending are byte-identical to the first apply after each repeat. The second and third `recover()` give `nothing` and write no file.
 - Runs: [U] + [P].
 
@@ -868,7 +923,7 @@ PR2, 24 Dec: one target, `crates/dream/tests/d1`, which borrows the same helpers
 | 10, 11, 13, 14 (one process), 16, 19 | `runs.rs` |
 | 17, 18, 84 | `trim.rs` |
 | 20 to 24, 28 | `ledger.rs` |
-| 25 to 27 | `snapshot.rs` |
+| 25 to 27, 87, 88 (a to g), 89 | `snapshot.rs`; 88 (h) is T-D1-46's |
 | 29 to 31 | `items.rs` |
 | 32 to 37, 39 to 41, 43, 73 (a, b, d) | `commit.rs` |
 | 12, 14, 15, 44, 46 to 49, 73 (c) | `cuts.rs` |
@@ -893,7 +948,7 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | F3 | 04 |
 | F4 | 05, 06, 72 |
 | F5 | 07, 08, 12, 18, 71, 83, 84 |
-| F6 | 01, 13, 26, 29, 72 |
+| F6 | 01, 13, 26, 29, 72, 87, 88, 89 |
 | F7 | 09, 22, QUIET |
 | R1 | 10, 12, 60 |
 | R2 | 02, 16, 39 |
@@ -905,8 +960,8 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | L3 | 20, 22, 75 |
 | L4 | 20, 22, 24 |
 | L5 | 19, 20, 22, 24, 25 |
-| L6 | 02, 25, 26, 27, 70, 72 |
-| L7 | 23, 24, 28, 49, 78 |
+| L6 | 02, 25, 26, 27, 70, 72, 87, 88 |
+| L7 | 23, 24, 28, 49, 78, 88, 89 |
 | L8 | 27, 70 |
 | N1 | 02, 22, 29 |
 | N2 | 22, 30, 31 |
@@ -915,10 +970,10 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | C1 | 10, 35, 40, 53 |
 | C2 | 41, 63 |
 | C3 | 02, 32, 33 |
-| C4 | 22, 32, 33, 34, 35, 39, 46, 73 |
+| C4 | 22, 32, 33, 34, 35, 39, 46, 73, 89 |
 | C5 | 02, 18, 27, 32, 45, 46, 49, 54 |
 | C6 | 36, 37, 38, 48, 73 |
-| C7 | 08, 28, 45, 49 |
+| C7 | 08, 28, 45, 49, 89 |
 | C8 | 16, 42 |
 | C9 | 11, 32, 39, 46, 53 |
 | C10 | 22, 35, 43, 44, 68 |
@@ -929,7 +984,7 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | X5 | 50, 54 |
 | X6 | 60 |
 | X7 | 85 |
-| SF1 | 75, 76, 79, 85, 86 |
+| SF1 | 75, 76, 79, 85, 86, 87, 89 |
 | SF2 | 75, 77, 78, 79 |
 | SF3 | 75, 78, 79, 80 |
 | SF4 | 81 |
@@ -948,12 +1003,12 @@ The target takes about 2 minutes on 4 CPUs without the heavy tests. 24 Dec: 41 f
 | D1-P1 | 31, 69, 75 |
 | D1-P2 | 84 |
 | D1-P3 | 86 |
-| Must nots 1, 2, 3, 4, 5 (in the spec's order) | 1: 32, 68, ONEWAY; 2: 32, ONEWAY; 3: 32, ONEWAY; 4: 54; 5: 04, 06, 08, 13, 24, 31, its exception 83, 84 |
+| Must nots 1, 2, 3, 4, 5 (in the spec's order) | 1: 32, 68, ONEWAY; 2: 32, ONEWAY; 3: 32, ONEWAY; 4: 54; 5: 04, 06, 08, 13, 24, 31, 87, 89, its exception 83, 84 |
 | D1-A1 | 12, 44, 46, 47, 48, 51 |
-| D1-A2 | 49, 50, 51 |
+| D1-A2 | 49, 50, 51, 89 |
 | D1-A3 | 35, 36, 43, 51 |
 | D1-A4 | 51, 55, 56, 57, 58 |
-| D1-A5 | 20, 21, 23, 24, 25, 26 |
+| D1-A5 | 20, 21, 23, 24, 25, 26, 87, 88, 89 |
 | D1-A6 | 05, 07 |
 | D1-A7 | 28, 40, 42, 44, 45 |
 | D1-A8 | 14, 15 |
@@ -1003,3 +1058,4 @@ On "Starting fresh", 23 Dec 2026. All accepted, and rules in the spec now.
 
 - **Q18** `moved` has no value for a swap lost at W4 step 12 to an outside commit: `live` was read, and is neither `base` nor the dream's commit. Used in T-D1-38 (e): `unknown`, so the run waits while memory is held. Settled: MA1 says so.
 - **Q19** X3 reopens the run for `unclear` "for any other reason", which includes a commit that can't be read. T-D1-74 (c) uses that for a damaged object. Settled: a read that fails only for now (a deadline, a locked file, a reader that died) waits (X3).
+- **Q28** (29 Dec) Who notices a ledger that is deleted or cut while svapna runs? Settled: it is damage as soon as the next line would be added, and nothing is written (F6): 89.

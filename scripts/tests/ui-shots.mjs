@@ -3840,6 +3840,176 @@ async function oneArea(page) {
   return wrong;
 }
 
+// pol2 WE4 to WE6 (T-POL2-17): the mark is whole and looks as "waiting on you" does, the button counts it, and the open chat's error leaves the message box in view.
+async function notSent(page) {
+  const wrong = [];
+  const sizes = [
+    [1440, 900, 14],
+    [1000, 700, 28],
+    [720, 480, 14],
+    [720, 480, 28],
+  ];
+  for (const state of ["not-sent", "not-sent-long"]) {
+    for (const [w, h, px] of sizes) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} ${w}x${h} at ${px}`;
+      if ((await sideNow(page)) === "hidden") {
+        await slideOver(page);
+      }
+      const marks = await page.evaluate(() => {
+        const at = (id) => document.querySelector(`[data-chat="${id}"]`);
+        const row = at("c3");
+        row.scrollIntoView({ block: "center" });
+        const mark = row.querySelector(".state");
+        const title = row.querySelector(".chat-title");
+        const look = (el) => {
+          const css = getComputedStyle(el);
+          return [
+            css.color,
+            css.backgroundColor,
+            css.border,
+            css.borderRadius,
+            css.font,
+            css.padding,
+          ].join();
+        };
+        const box = (el) => el.getBoundingClientRect();
+        const inRow =
+          box(mark).left >= box(row).left && box(mark).right <= box(row).right;
+        const width = box(title).width;
+        const bad = [
+          ...window.seen(mark, "the mark"),
+          ...(mark.textContent === "not sent" ? [] : [mark.textContent]),
+          ...(mark.scrollWidth > mark.clientWidth ? ["the mark is cut"] : []),
+          ...(inRow ? [] : ["the mark leaves its row"]),
+          ...(box(title).bottom <= box(mark).top + 1
+            ? []
+            : ["the title reaches the mark"]),
+          ...(look(mark) === look(at("c2").querySelector(".state"))
+            ? []
+            : ["the mark has a look of its own"]),
+          ...["c2", "c4"].flatMap((id) =>
+            at(id).querySelector(".state").textContent === "waiting on you"
+              ? []
+              : [`${id} isn't waiting`],
+          ),
+        ];
+        mark.style.display = "none";
+        const alone = box(title).width;
+        mark.style.display = "";
+        return alone === width ? bad : [...bad, "the mark moves the title"];
+      });
+      wrong.push(...say(`${at}, the row`, marks));
+      await slideOver(page);
+      const rest = await page.evaluate(() => {
+        const button = document.querySelector(".status-line .waiting-chats");
+        const line = document.querySelector(".composer-error");
+        const cut = (el) => el !== null && el.scrollWidth > el.clientWidth + 1;
+        return [
+          ...window.fits(),
+          ...window.seen(button, "the button"),
+          ...(button?.textContent === "3 chats need you"
+            ? []
+            : [`the button says ${button?.textContent}`]),
+          ...(cut(button) ? ["the button is cut"] : []),
+          ...window.seen(line, "the error"),
+          ...(cut(line) ? ["the error is cut"] : []),
+          ...window.seen(document.querySelector(".composer textarea"), "box"),
+          ...window.seen(window.byName("Send"), "Send"),
+        ];
+      });
+      wrong.push(...say(`${at}, without the sidebar`, rest));
+    }
+  }
+  return wrong;
+}
+
+// pol1 TB6, TB7b (T-POL1-19): with the chat at its end the plain Try again and the message box are whole and in view, the stop's text too but in the smallest window with double-size text, and a real Tab goes from the box to the button, on through the task's buttons and past the box.
+async function tryAgain(page) {
+  const wrong = [];
+  const sizes = [
+    [1440, 900, 14],
+    [1000, 700, 14],
+    [720, 480, 14],
+    [720, 480, 28],
+  ];
+  for (const state of ["stopped-outage", "stopped-rate"]) {
+    for (const [w, h, px] of sizes) {
+      await resize(page, w, h);
+      await goTo(page, state, px);
+      const at = `${state} ${w}x${h} at ${px}`;
+      await page.evaluate(() => {
+        const rows = document.querySelector(".rows");
+        rows.scrollTop = rows.scrollHeight;
+      });
+      await page.waitForTimeout(250);
+      const got = await page.evaluate((isLarge) => {
+        const words = document.querySelector(".row.stop .stop-text");
+        const button = window.byName("Try again");
+        const [t, b] = [words, button].map((el) => el.getBoundingClientRect());
+        const under = b.top >= t.bottom - 1;
+        const beside = b.left >= t.right - 1;
+        const line = document.querySelector(".composer-error");
+        const cut = [words, button, ...(line === null ? [] : [line])].filter(
+          (el) => el.scrollWidth > el.clientWidth + 1,
+        );
+        return [
+          ...window.fits(),
+          ...(isLarge ? [] : window.seen(words, "the text")),
+          ...window.seen(button, "Try again"),
+          ...window.seen(document.querySelector(".composer textarea"), "box"),
+          ...window.seen(window.byName("Send"), "Send"),
+          ...(line === null ? [] : window.seen(line, "the error")),
+          ...cut.map((el) => `${el.className || el.textContent} is cut`),
+          ...((isLarge ? under : beside)
+            ? []
+            : [`the button isn't ${isLarge ? "under" : "beside"} the text`]),
+          ...(button.classList.contains("primary") ? ["it is primary"] : []),
+        ];
+      }, px === 28);
+      wrong.push(...say(at, got));
+      if (state === "stopped-rate") {
+        const errors = await page.locator(".composer-error").count();
+        wrong.push(...(errors === 1 ? [] : [`${at}: ${errors} error lines`]));
+      }
+      const focused = () =>
+        page.evaluate(() => {
+          const el = document.activeElement;
+          return el.matches(".composer textarea") ? "box" : el.textContent;
+        });
+      await page.locator(".composer textarea").click();
+      for (const due of [
+        "Try again",
+        "Mark done",
+        "Close task",
+        "Discard",
+        "box",
+        "Ask",
+      ]) {
+        await page.keyboard.press("Tab");
+        await page.waitForTimeout(100);
+        const on = await focused();
+        if (on !== due) {
+          wrong.push(`${at}: Tab reached ${on}, not ${due}`);
+        }
+      }
+    }
+    const look = () =>
+      page.evaluate(() => {
+        const css = getComputedStyle(window.byName("Try again"));
+        return [css.color, css.backgroundColor, css.opacity].join();
+      });
+    const on = await look();
+    await page.evaluate(() => window.setConnection("reconnecting"));
+    await page.waitForTimeout(300);
+    if ((await look()) === on) {
+      wrong.push(`${state}: off it looks as it does when it is on`);
+    }
+  }
+  return wrong;
+}
+
 // NL5, look rule 12 (U3-80): in a low window the heading and the links scroll away, Back and the save bar stay, and 180 px are left between the fixed parts.
 async function lowPages(page) {
   const wrong = [];
@@ -7597,6 +7767,22 @@ const SHOTS = [
     h: 480,
     steps,
     ...more,
+  })),
+  ...["light", "dark"].map((scheme) => ({
+    name: `180-not-sent-${scheme}`,
+    s: "not-sent",
+    w: 720,
+    h: 480,
+    scheme,
+    steps: notSent,
+  })),
+  ...["light", "dark"].map((scheme) => ({
+    name: `181-try-again-${scheme}`,
+    s: "stopped-outage",
+    w: 720,
+    h: 480,
+    scheme,
+    steps: tryAgain,
   })),
   ...[
     "settings",

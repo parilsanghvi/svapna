@@ -80,6 +80,8 @@ const longText = ["long", "long-text"].includes(scenario);
 // UI-1 LY7, CO4: enough chats and command to scroll, and a changed script's diff on the card.
 const scroll = scenario === "scroll";
 const manyChats = scenario === "many-chats";
+// pol2 T-POL2-17: messages that couldn't be sent, in chats elsewhere and in the open one.
+const notSent = scenario.startsWith("not-sent");
 const inFolder = scenario.startsWith("folder-");
 const openInFolder = [
   "folder-picked",
@@ -179,25 +181,35 @@ const chats: ChatInfo[] = isMemory(scenario)
               },
             ),
             info("c2", "E:\\svapna", "idle", "2026-12-06T11:02:00Z", {
-              pendingReviewId: scenario === "review" ? "r9" : null,
+              pendingReviewId: scenario === "review" || notSent ? "r9" : null,
             }),
             info(
               "c3",
               "C:\\Users\\paril\\code\\portfolio-site-nextjs-with-a-really-long-name",
               "stopped",
               "2026-12-05T21:15:00Z",
+              scenario === "not-sent-long" ? { title: LONG_TEXT } : {},
             ),
             info(
               "c4",
               "D:\\work\\payments-service",
               "interrupted",
               "2026-12-04T09:30:00Z",
+              { pendingReviewId: notSent ? "r8" : null },
             ),
             info("c5", "D:\\work\\notes", "idle", "2026-12-01T08:00:00Z", {
               workspaceState: "readOnly",
             }),
             ...Array.from(
-              { length: scroll ? 40 : manyChats ? 60 : 0 },
+              {
+                length: scroll
+                  ? 40
+                  : manyChats
+                    ? 60
+                    : scenario === "not-sent-long"
+                      ? 300
+                      : 0,
+              },
               (_, i) =>
                 info(
                   `s${String(i)}`,
@@ -1534,6 +1546,46 @@ function events(): ChatEvent[] {
   if (scenario.startsWith("ask-tall")) {
     list.push(tallAsk(/^ask-tall-(.+)$/.exec(scenario)?.[1] ?? "80"));
   }
+  if (scenario === "stopped-outage" || scenario === "stopped-rate") {
+    const reason =
+      scenario === "stopped-rate"
+        ? ("rateLimited" as const)
+        : ("transient" as const);
+    list.push(
+      {
+        type: "toolResult",
+        callId: "k4",
+        name: "edit_file",
+        outcome: "ok",
+        display: "edit crates/daemon/src/model.rs (+12 -3)",
+      },
+      ...(reason === "transient"
+        ? [
+            {
+              type: "messageStarted" as const,
+              messageId: "cut",
+              role: "model" as const,
+            },
+            {
+              type: "textDelta" as const,
+              messageId: "cut",
+              partIndex: 0,
+              text: `${LONG_MARKDOWN}\n\nThe last thing to change is`,
+            },
+            { type: "partEnd" as const, messageId: "cut", partIndex: 0 },
+          ]
+        : []),
+      {
+        type: "error",
+        kind: reason,
+        message:
+          reason === "rateLimited"
+            ? "Gemini is rate-limiting this key. Finished steps are kept. Wait a minute, then press Try again or send a message."
+            : "Gemini had a problem or the connection dropped. Finished steps are kept. Press Try again, or send a message.",
+      },
+      { type: "taskState", taskId: "t2", state: "stopped", reason },
+    );
+  }
   if (scenario === "stopped") {
     list.push(
       {
@@ -1904,6 +1956,20 @@ class MockRelay implements Relay {
         return Promise.resolve({ items: [] });
       case "chat.deletePreview":
         return Promise.resolve(NOTHING_LEARNED);
+      case "chat.send":
+      case "chat.queue":
+        return notSent || scenario === "stopped-rate"
+          ? new Promise((_, reject) => {
+              window.setTimeout(() => {
+                reject(
+                  Object.assign(new Error("disconnected"), {
+                    code: -32000,
+                    data: { relay: "disconnected" },
+                  }),
+                );
+              }, 60);
+            })
+          : Promise.resolve({});
       default:
         return Promise.resolve({});
     }
@@ -1922,7 +1988,7 @@ class MockRelay implements Relay {
     const list = (this.log ??= onboarding ? onboardingEvents() : events());
     const state = onboarding
       ? (chats.find((c) => c.chatId === "ob")?.state ?? "idle")
-      : scenario === "stopped"
+      : scenario.startsWith("stopped")
         ? "stopped"
         : busy
           ? "running"
@@ -2267,6 +2333,26 @@ if (scenario.startsWith("folder-list")) {
 if (scenario === "folder-list-all") {
   soon(600, () => {
     document.querySelector<HTMLElement>(".picked-files .link")?.click();
+  });
+}
+if (scenario === "stopped-rate") {
+  soon(300, () => {
+    store.draft("c1").appendRestored([{ origin: "typed", text: "Go on" }]);
+    return store.submit("c1");
+  });
+}
+if (notSent) {
+  const send = (chatId: string, text: string) => {
+    store.openChat(chatId);
+    store.draft(chatId).appendRestored([{ origin: "typed", text }]);
+    return store.submit(chatId);
+  };
+  soon(300, () => {
+    const elsewhere = [
+      send("c3", "Use the new logo"),
+      send("c4", "Round to cents"),
+    ];
+    return Promise.all([...elsewhere, send("c1", "Also add a test")]);
   });
 }
 if (scenario === "clash-brought") {

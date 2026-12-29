@@ -494,6 +494,22 @@ fn store_held(
     Ok(Outcome::Held(held))
 }
 
+/// Stores the record that closes a `bringBackStarted`, and whether it is on the disk, so that the backups and the ref may go (issue 340 FS5).
+fn close(store: &Store, chat: &ChatId, record: &Map<String, Value>) -> Result<bool, StoreError> {
+    store.append_task(chat, record)?;
+    let flushed = store.flush_tasks(chat);
+    if let Err(e) = &flushed {
+        tracing::warn!(chat = %chat, error = %e, "the end of a bring-back isn't on the disk yet; its backups stay until the next start");
+    }
+    Ok(flushed.is_ok())
+}
+
+/// As [`store_held`], for a hold that closes a `bringBackStarted`; whether it is on the disk (issue 340 FS5).
+fn close_held(store: &Store, chat: &ChatId, held: Held) -> Result<(Outcome, bool), StoreError> {
+    let on_disk = close(store, chat, &held_record(store, &held))?;
+    Ok((Outcome::Held(held), on_disk))
+}
+
 /// What a finished write left, from the plan or from its `bringBackStarted` record.
 struct Finish<'a> {
     task_ids: Vec<String>,
@@ -509,7 +525,8 @@ struct Finish<'a> {
     base: Option<String>,
 }
 
-fn store_brought(store: &Store, chat: &ChatId, end: Finish<'_>) -> Result<Outcome, StoreError> {
+/// The `broughtBack` record of a finished write, and its outcome.
+fn brought(store: &Store, end: Finish<'_>) -> (Map<String, Value>, Outcome) {
     let mut all: Vec<&Change> = end.written.iter().chain(end.done).collect();
     all.sort_by(|a, b| a.path.cmp(&b.path));
     let paths: Vec<String> = all.iter().map(|c| c.path.clone()).collect();
@@ -552,13 +569,13 @@ fn store_brought(store: &Store, chat: &ChatId, end: Finish<'_>) -> Result<Outcom
     if let Some(base) = &end.base {
         record.insert(BASE_FIELD.to_owned(), json!(base));
     }
-    store.append_task(chat, &record)?;
-    Ok(Outcome::Brought {
+    let outcome = Outcome::Brought {
         task_ids: end.task_ids,
         paths,
         branch: end.branch,
         chosen: end.chosen,
-    })
+    };
+    (record, outcome)
 }
 
 /// The choices' outcome as a stored record has it.
@@ -627,10 +644,28 @@ pub fn bring_back_with(
     trigger: Trigger<'_>,
     choices: &[BringBackChoice],
 ) -> Result<Outcome, BringError> {
+    let unasked = matches!(trigger, Trigger::Closed(_));
     super::timed(
         chat,
         "bring_back",
-        || bring_back_inner(env, store, chat, trigger, choices),
+        || bring_back_inner(env, store, chat, trigger, choices, unasked),
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+/// As [`bring_back`] for a trigger nobody waits on an answer for, so a failure holds the tasks (pol0 HF1). Blocking.
+/// # Errors
+/// As for [`bring_back`], when the tasks can't be held for it either (HF3, HF4).
+pub fn bring_back_unasked(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    trigger: Trigger<'_>,
+) -> Result<Outcome, BringError> {
+    super::timed(
+        chat,
+        "bring_back",
+        || bring_back_inner(env, store, chat, trigger, &[], true),
         |result| if result.is_ok() { "ok" } else { "error" },
     )
 }
@@ -673,6 +708,7 @@ fn bring_back_inner(
     chat: &ChatId,
     trigger: Trigger<'_>,
     choices: &[BringBackChoice],
+    unasked: bool,
 ) -> Result<Outcome, BringError> {
     let record = store.read_workspace(chat)?;
     let Some(ready) = crate::task::ready_clone(record.as_ref()) else {
@@ -735,21 +771,65 @@ fn bring_back_inner(
         .filter_map(|f| f.commit.clone())
         .next_back()
         .ok_or(BringError::ReadOnly)?;
-    let mut op = InClone::open(env, store, chat)?;
-    let mut needed: Vec<&str> = vec![to.as_str()];
-    needed.extend(from.as_deref());
-    op.guard(&needed)?;
-    let outcome = Attempt {
-        op: &mut op,
-        store,
-        chat,
-        checkout: &checkout,
-        chat_branch: ChatBranch::of(&tasks, ready),
-        task_ids,
-    }
-    .run(from.as_deref(), &to, consent, choices)?;
+    let failed_for = unasked.then(|| task_ids.clone());
+    let attempt = || {
+        let mut op = InClone::open(env, store, chat)?;
+        let mut needed: Vec<&str> = vec![to.as_str()];
+        needed.extend(from.as_deref());
+        op.guard(&needed)?;
+        Attempt {
+            op: &mut op,
+            store,
+            chat,
+            checkout: &checkout,
+            chat_branch: ChatBranch::of(&tasks, ready),
+            task_ids,
+        }
+        .run(from.as_deref(), &to, consent, choices)
+    };
+    let outcome = match (attempt(), failed_for) {
+        (Err(e), Some(task_ids)) if can_hold(&e) => {
+            let changes = super::commit::whole_change(env, store, chat, from.as_deref(), &to);
+            let paths = changes.map(|(c, _)| c.into_iter().map(|c| c.path).collect());
+            hold_failed(store, chat, task_ids, paths.unwrap_or_default(), e)?
+        }
+        (result, _) => result?,
+    };
     sweep_backups(store);
     Ok(outcome)
+}
+
+/// Whether a failed bring-back can be tried again from the held line: a private copy that is damaged or gone has its own notice (pol0 HF3).
+fn can_hold(e: &BringError) -> bool {
+    match e {
+        BringError::Store(_) => true,
+        BringError::Workspace(e) => !matches!(
+            e,
+            WorkspaceError::NoClone
+                | WorkspaceError::Damaged { .. }
+                | WorkspaceError::Unclaimed(_)
+                | WorkspaceError::Cancelled
+        ),
+        _ => false,
+    }
+}
+
+/// Holds the tasks of a bring-back that failed with no one waiting for its answer; the failure itself when that can't be stored either (pol0 HF1, HF4).
+fn hold_failed(
+    store: &Store,
+    chat: &ChatId,
+    task_ids: Vec<String>,
+    paths: Vec<String>,
+    why: BringError,
+) -> Result<Outcome, BringError> {
+    let failed = held(task_ids, BringBackHeldReason::ApplyFailed, paths);
+    match store_held(store, chat, failed, true) {
+        Ok(outcome) => {
+            tracing::warn!(chat = %chat, error = %why, "a finished task could not be brought back, so it is held");
+            Ok(outcome)
+        }
+        Err(_) => Err(why),
+    }
 }
 
 /// One bring-back of one change, under the checkout's lock.
@@ -830,7 +910,9 @@ impl Attempt<'_, '_> {
                 chosen: Chosen::default(),
                 base: None,
             };
-            return Ok(store_brought(self.store, self.chat, end)?);
+            let (record, outcome) = brought(self.store, end);
+            self.store.append_task(self.chat, &record)?;
+            return Ok(outcome);
         }
         let backup = new_backup_dir(self.store, self.chat);
         let ready = match self.prepare(&checked, decided, &backup) {
@@ -856,9 +938,8 @@ impl Attempt<'_, '_> {
         };
         let mut started = self.started_record(&ready, choices, to, &backup);
         started.insert(HEAD_FIELD.to_owned(), json!(folder.head_commit));
-        if let Err(e) = self.store.append_task(self.chat, &started) {
-            self.give_up(&backup);
-            return Err(e.into());
+        if let Err(e) = self.store_start(&started) {
+            return self.not_started(&ready, &backup, e);
         }
         let moved = apply::restat(&ready.plan);
         let BranchAt {
@@ -866,16 +947,12 @@ impl Attempt<'_, '_> {
             head_commit: head,
         } = match self.on_branch() {
             Ok(folder) => folder,
-            Err(hold) => {
-                self.give_up(&backup);
-                return self.hold(hold, false);
-            }
+            Err(hold) => return self.hold_started(hold, &backup),
         };
         if !moved.is_empty() {
             let hold =
                 Look::take(self.op, &checked).map_or_else(|hold| hold, |look| look.again(moved));
-            self.give_up(&backup);
-            return self.hold(hold, false);
+            return self.hold_started(hold, &backup);
         }
         if let Err(why) = place::write(self.op, &ready.plan, &backup) {
             tracing::info!(chat = %self.chat, reason = %why, "a bring-back did not apply; the checkout is put back");
@@ -898,11 +975,59 @@ impl Attempt<'_, '_> {
             base: ready.kept_commit,
         };
         let has_ref = end.base.is_some();
-        let outcome = store_brought(self.store, self.chat, end)?;
-        if has_ref {
+        let (record, outcome) = brought(self.store, end);
+        if close(self.store, self.chat, &record)? && has_ref {
             keep::drop_ref(self.op, KEPT_REF);
         }
         Ok(outcome)
+    }
+
+    /// Holds the tasks when the start record is stored but nothing is written yet.
+    fn hold_started(mut self, hold: Hold, backup: &Path) -> Result<Outcome, BringError> {
+        let stopped = held_by(std::mem::take(&mut self.task_ids), hold);
+        let (outcome, on_disk) = close_held(self.store, self.chat, stopped)?;
+        if on_disk {
+            self.give_up(backup);
+        }
+        Ok(outcome)
+    }
+
+    /// The messages, then the start record, on the disk (issue 340 FS1).
+    fn store_start(&self, started: &Map<String, Value>) -> Result<(), StoreError> {
+        self.store.flush_messages(self.chat)?;
+        self.store.append_task_flushed(self.chat, started)
+    }
+
+    /// Nothing is written; a start record still in the file is closed by a hold, else the next start's repair needs the backups (issue 340 FS2, FS3).
+    fn not_started(
+        mut self,
+        ready: &Ready,
+        backup: &Path,
+        why: StoreError,
+    ) -> Result<Outcome, BringError> {
+        if !matches!(why, StoreError::LeftBehind { .. }) {
+            self.give_up(backup);
+            return Err(why.into());
+        }
+        let paths = ready.plan.changes.iter().map(|c| c.path.clone()).collect();
+        let held = held(
+            std::mem::take(&mut self.task_ids),
+            BringBackHeldReason::ApplyFailed,
+            paths,
+        );
+        match close_held(self.store, self.chat, held) {
+            Ok((outcome, on_disk)) => {
+                tracing::warn!(chat = %self.chat, error = %why, "a bring-back could not start");
+                if on_disk {
+                    self.give_up(backup);
+                }
+                Ok(outcome)
+            }
+            Err(e) => {
+                tracing::error!(chat = %self.chat, error = %e, "a bring-back that could not start could not be held either");
+                Err(why.into())
+            }
+        }
     }
 
     /// R1's first step: the backups and the kept commit; nothing of the user's changes.
@@ -964,6 +1089,8 @@ impl Attempt<'_, '_> {
     /// Drops what R1's first step made for a write that never began.
     fn give_up(&self, backup: &Path) {
         let _ = remove_entry(backup);
+        #[cfg(feature = "test-support")]
+        crate::seams::bring(crate::seams::BringStep::BackupsGone);
         if keep::has_ref(&self.op.root, KEPT_REF) {
             keep::drop_ref(self.op, KEPT_REF);
         }
@@ -987,15 +1114,16 @@ impl Attempt<'_, '_> {
         reason: BringBackHeldReason,
     ) -> Result<Outcome, BringError> {
         let saved_to = place::restore_with(&self.op.git, plan, backup, false);
-        if keep::has_ref(&self.op.root, KEPT_REF) {
-            keep::drop_ref(self.op, KEPT_REF);
-        }
         let paths = plan.changes.iter().map(|c| c.path.clone()).collect();
         let held = Held {
             saved_to,
             ..held(self.task_ids, reason, paths)
         };
-        Ok(store_held(self.store, self.chat, held, false)?)
+        let (outcome, on_disk) = close_held(self.store, self.chat, held)?;
+        if on_disk && keep::has_ref(&self.op.root, KEPT_REF) {
+            keep::drop_ref(self.op, KEPT_REF);
+        }
+        Ok(outcome)
     }
 
     fn started_record(
@@ -1191,8 +1319,10 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
                     chosen: chosen_of(&started),
                     base: text(KEPT_COMMIT_FIELD).map(str::to_owned),
                 };
-                let outcome = store_brought(store, chat, end)?;
-                if let Some((op, _)) = &op {
+                let (record, outcome) = brought(store, end);
+                if close(store, chat, &record)?
+                    && let Some((op, _)) = &op
+                {
                     keep::drop_ref(op, KEPT_REF);
                 }
                 return Ok(outcome);
@@ -1202,11 +1332,10 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
             }
         }
     }
-    if let (Some((op, _)), Some(to)) = (&mut op, text("taskCommit")) {
-        if let Err(e) = keep::move_to(op, Some(to), &kept) {
-            let _ = op.damage(format!("its files could not be put back: {e}"));
-        }
-        keep::drop_ref(op, KEPT_REF);
+    if let (Some((op, _)), Some(to)) = (&mut op, text("taskCommit"))
+        && let Err(e) = keep::move_to(op, Some(to), &kept)
+    {
+        let _ = op.damage(format!("its files could not be put back: {e}"));
     }
     let saved_to = place::restore_with(&git, &plan, &backup, elsewhere);
     let paths = plan.changes.iter().map(|c| c.path.clone()).collect();
@@ -1214,7 +1343,11 @@ pub fn repair(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Result<Outcom
         saved_to,
         ..held(task_ids, BringBackHeldReason::Interrupted, paths)
     };
-    Ok(store_held(store, chat, held, false)?)
+    let (outcome, on_disk) = close_held(store, chat, held)?;
+    if on_disk && let (Some((op, _)), Some(_)) = (&op, text("taskCommit")) {
+        keep::drop_ref(op, KEPT_REF);
+    }
+    Ok(outcome)
 }
 
 /// The branch the chat's last write into the folder went to, and whether the folder is on another one by now.

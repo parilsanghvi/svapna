@@ -293,6 +293,9 @@ describe("spans (S6, A2)", () => {
         selector: ".composer-error",
       }),
     ).toBeTruthy();
+    await openChat(s, "c2");
+    expect(document.querySelector(".composer-error")).toBeNull();
+    await openChat(s, "c1");
     s.fr.on("chat.send", () => {
       throw disconnected();
     });
@@ -313,8 +316,18 @@ describe("spans (S6, A2)", () => {
       spans(["aa", "typed"], ["PP", "pasted"]),
     );
     s.fr.on("chat.send", () => ({ seq: 1, taskId: "t" }));
+    await openChat(s, "c2");
+    expect(document.querySelector(".composer-error")).toBeNull();
+    await openChat(s, "c1");
+    expect(
+      screen.getByText(
+        "svapna's daemon isn't connected. Try again once it reconnects.",
+        { selector: ".composer-error" },
+      ),
+    ).toBeTruthy();
     await enter(composer());
     expect(composer().value).toBe("");
+    expect(document.querySelector(".composer-error")).toBeNull();
     await openChat(s, "c2");
     expect(composer().value).toBe("bb");
   });
@@ -512,9 +525,14 @@ describe("Enter routing and the queue (Q9, C18)", () => {
     });
     await enter(el);
     expect(el.value).toBe("x");
+    await openChat(s, "c2");
+    expect(document.querySelector(".composer-error")).toBeNull();
+    await openChat(s, "c1");
+    expect(document.querySelector(".composer-error")).not.toBeNull();
     s.fr.on("chat.queue", () => ({ queueId: "qz", delivered: true }));
-    await enter(el);
-    expect(el.value).toBe("");
+    await enter(composer());
+    expect(composer().value).toBe("");
+    expect(document.querySelector(".composer-error")).toBeNull();
   });
 
   test("T-P1.6-134 Enter with an empty or newline-only composer sends nothing", async () => {

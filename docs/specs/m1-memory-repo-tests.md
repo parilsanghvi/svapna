@@ -432,6 +432,53 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: (a) and (b) the call goes on and succeeds, after at least 50 ms per retry, and the state stays `ok`. (c) four opens over at least 150 ms, then `unavailable { guardFailed { check: 5 } }` with a diagnostics line; no process starts and nothing is written; after the helper closes, `recheck()` gives `ok` (Z37).
 - Runs: [U] needs git.
 
+**T-M1-212 "Access denied" that passes**
+- Verifies: G5 checks 1, 3, 4 and 5, G6, Z37 as of 29 Dec 2026 (issue 349).
+- The refusal is real: an access rule that denies everyone the list or the read of the entry, or a file whose delete is pending because another handle is still open. No seam fakes it. The 50 ms waits are real time. A rule can't be taken away fast enough, so a second thread renames the refused entry away and an equal one into its place.
+- Rows on MR-3, each entry refused when the check begins and free again well inside the tries:
+
+  | Row | Refused | Check |
+  |---|---|---|
+  | a | a look at a file in `objects/<xx>`, whose delete is pending; it is gone at the next look | 3 |
+  | b | the listing of `objects/<xx>`; of `refs/heads` | 3 |
+  | c | the listing of `hooks/`, which is empty | 3 |
+  | d | `HEAD` | 4 |
+  | e | `config` | 5 |
+  | f | as a, at `commondir`, one of the fixed names | 3 |
+  | g | `HEAD` and `config`, held by another handle without sharing (code 32) | 4 and 5 |
+
+- Steps: the guards alone, at the runner. Since a slow machine can miss the moment, a row is tried again up to 20 times, and one try that met the refusal and passed is enough. A try counts as having met it only when the check took at least one wait.
+- Expect: the check passes. Nothing below `memory.git` was changed by svapna, `config` and `HEAD` included, and there is no diagnostics line for a refusal that passed.
+- Runs: [U] needs git.
+
+**T-M1-213 "Access denied" that stays**
+- Verifies: the same, S3, S7, "What it found".
+- Rows: a to g of T-M1-212 with nothing that ends the refusal; the listing of `memory.git` itself; and a look at each of check 1's three paths (`memory.git`, `memory-tmp`, `memory.state.json`), which needs a rule on the home's listing too.
+- Expect: `guardFailed` with the check's own number (1, 3, 4 or 5), as before the change, and no `found`. No process starts. Three waits of 50 ms went by; no upper bound. The rule taken away, the next check passes. Through `MemoryRepo`: `unavailable` with that check, a node read gives the same, `recheck()` gives `ok` after it.
+- An entry that isn't there isn't a refusal: a missing `HEAD` and a missing `config` fail with 4 and 5 as before, and a missing fixed name passes.
+- Runs: [U] needs git.
+
+**T-M1-214 Each try looks anew**
+- Verifies: the same; G5 checks 3 to 5 ("nothing is a reparse point", one link), N1.
+- Rows, what the refused entry is when the refusal ends:
+
+  | Row | Refused | Meanwhile it became | Result |
+  |---|---|---|---|
+  | a | `objects/ab`, a folder | a junction to a folder in V | check 3, `objects/ab`, `link` |
+  | b | `HEAD` | a file with other bytes; one with a second hard link | check 4 |
+  | c | `config`, in a call that may write it again | a junction to a folder in V; a file with a second hard link | check 5, never rewritten |
+  | d | `hooks/`, empty | `hooks/` with one file; a junction to a folder in V | check 3, `hooks`, `extra`; `link` |
+
+- The change is made while the entry is refused, so no try can have seen the good one first. On a slow machine the check may begin after the change; it must fail then too.
+- Expect: never a pass. SNAP(V) is unchanged, and nothing is listed or read through a link. No process starts.
+- Runs: [U] needs git.
+
+**T-M1-215 What the log says about a refusal**
+- Verifies: D2, Z37 as of 29 Dec 2026, N6.
+- Rows: each of T-M1-213; a refused entry whose name holds U+202E and one whose relative path is over 1,024 bytes; a refusal that passed.
+- Expect: for one that stays, a line with Windows' own code (5, or 32) and the path relative to `memory.git`. It never holds the path of the svapna home or of TR, a drive letter, the user's folder or a byte of the entry's content: the file's marker is in no line. For what lies beside `memory.git` the code stands without any path or name of it. The odd names are escaped and cut as in T-M1-211, and a line is one line. One that passed leaves no line of a failure.
+- Runs: [U] needs git.
+
 **T-M1-166 The session form has no total output cap**
 - Verifies: G3 (caps on one-shot calls only), G7 (no total cap on a session's stream; stderr drained, last 64 KiB kept) (Z9), E5.
 - Steps: through one session, read 320 distinct node blobs of 60 KiB each (about 19 MiB of stdout in all). Then SG makes the session write 1 MiB to stderr, ending with a line `TAIL-MARK`, while it keeps serving; read another node; then SG makes the session die.
@@ -1543,7 +1590,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 ## Count
 
-211 cases, T-M1-01 to T-M1-211 (207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+215 cases, T-M1-01 to T-M1-215 (212 to 215 follow T-M1-165, 207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1553,12 +1600,12 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | G2 | 04, 23, 24, 101 |
 | G3 | 05, 06, 07, 09, 166, GM, GK |
 | G4 | 08, 09, 10, 11, 12, 13, 14, 146, GM |
-| G5 check 1 | 16, 209, 113 (home may be a link) |
+| G5 check 1 | 16, 209, 113 (home may be a link), 215 |
 | G5 check 2 (deleted) | 11 (no no-hooks folder in Memory mode) |
-| G5 check 3 | 11, 17, 18, 78, 100, 118, 207, 208, 209, 210 |
+| G5 check 3 | 11, 17, 18, 78, 100, 118, 207, 208, 209, 210, 212, 213, 214 |
 | G5 check 3, "What it found" | 207, 208, 209, 210, 211 |
-| G5 check 4 | 19, 209 |
-| G5 check 5 | 20, 21, 100, 146, 12, 22, 164, 165, HC |
+| G5 check 4 | 19, 209, 212, 213, 214 |
+| G5 check 5 | 20, 21, 100, 146, 12, 22, 164, 165, 212, 213, 214, HC |
 | G5 order, frequency, no re-locking | 15, 34, GM |
 | G6 | 12, 22, 146 |
 | G7 | 23, 14, 166 |
@@ -1649,7 +1696,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | I6 | SH in every write case |
 | I7 | 156, 24 |
 | I8 | 182 |
-| D1, D2 | 157, 143, 211, DG |
+| D1, D2 | 157, 143, 211, 215, DG |
 | N1 | 15, 17, GM |
 | N2 | 98, 99, 102 |
 | N3 | 158, 104, 137 (the foreign-file exception), NS |
@@ -1683,7 +1730,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | M1-P4 (a), decided 19 Dec | 161, 162, 163, 169, 170, 171, 172, 177 |
 | Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175, 179, 186; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168, 179, 180; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95, 181; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
-| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165 |
+| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165, 212 to 215 |
 | Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185; MR33 206 |
 | Rulings MR23, MR25, MR26, MR28 to MR30, MR35 to MR37 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187; MR35 194 to 201; MR36 62, 64, 66, 172; MR37 118, 119, 187 |
 
@@ -1826,6 +1873,8 @@ H3, 22 Dec, on the repair as built. The cases are in a target of their own, `m1_
 Not automated: a cancelled test (M1-A12), since `gc()` takes no cancel. T-M1-28 covers a cancelled call at the runner, and T-M1-199 every other call that gives no answer.
 
 Issue 302, 24 Dec: 17 and 207 to 209 are in `m1_git/found.rs`, and 210 and 211 in `m1_write/found.rs`. 211 uses files with a second link for its odd and long names, since the path is made the same way for every word.
+
+Issue 349, 29 Dec: 212 to 215 are in `m1_git/refusals.rs`, and the rows of 213 through `MemoryRepo` in `m1_write/found.rs`. Not automated: a loose object that is refused and then has a second link, since a rule can only refuse a look at an entry when its folder can't be listed either.
 
 M4 PR2, 23 Dec: 206 is in `m1_write/states.rs`, with the view over a cap in `m1/caps.rs`, and 182's list names what MR33 added.
 

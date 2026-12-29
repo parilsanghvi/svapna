@@ -936,7 +936,7 @@ async fn noted(path: &str, status: u16, headers: &[(&str, &str)]) -> bool {
 
 #[tokio::test(start_paused = true)]
 async fn t_a5_118_the_served_tier_is_read_from_the_answer() {
-    let generate = format!("/v1beta/models/{STRONG}:streamGenerateContent?alt=sse");
+    let generate = format!("/v1/models/{STRONG}:streamGenerateContent?alt=sse");
     for (headers, off) in [
         (vec![], true),
         (vec![(TIER, "standard")], true),

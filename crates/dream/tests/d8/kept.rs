@@ -100,6 +100,8 @@ fn t24_the_same_night_without_the_lines() {
                 assert_ne!(less, ledger);
                 place.close();
                 place.home.write("ledger.jsonl", less);
+                std::fs::remove_file(place.home.file("ledger.snapshot.json"))
+                    .expect("the snapshot");
                 place.open();
             }
             place.home.fc.set("2026-12-23T22:00:00Z");
