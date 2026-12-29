@@ -211,6 +211,11 @@ impl DreamState {
 type Titled = (Option<String>, Option<bool>);
 
 impl View<'_> {
+    /// Dream state itself, and what was read of it.
+    pub(crate) fn whole(&self) -> (&DreamState, &State) {
+        (self.dreams, &self.state)
+    }
+
     fn ledger(&self) -> &LedgerState {
         &self.state.ledger
     }

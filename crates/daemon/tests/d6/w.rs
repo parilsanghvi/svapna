@@ -231,6 +231,7 @@ impl Off {
             .unwrap_or_else(|| Arc::new(move || script.steps()));
         let exits = Arc::clone(exits);
         let seams = DreamSeams {
+            trial: Some(false),
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
             pc: Some(Arc::new(self.pc.clone())),

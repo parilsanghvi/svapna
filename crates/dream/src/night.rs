@@ -1,6 +1,6 @@
 //! What one night has spent, and what old runs may forget (D1 R5, SF4, I).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
@@ -148,6 +148,27 @@ impl DreamState {
     /// `Unavailable` or `Io`.
     pub fn budget(&self, night: &Date, cap: u64) -> Result<Budget, DreamError> {
         Ok(Budget::of(cap, self.spending(night)?))
+    }
+
+    /// Every night on which a run asked a model, runs called off too (T6).
+    /// # Errors
+    /// `Unavailable` or `Io`.
+    pub fn nights_spent(&self) -> Result<BTreeSet<Date>, DreamError> {
+        self.shared.call("nights", |desk| {
+            let runs: Vec<_> = desk.held()?.runs.keys().cloned().collect();
+            let mut nights = BTreeSet::new();
+            for run in runs {
+                for trace in Trace::ALL {
+                    read_answers(&desk.folders, &run, trace, |answer| {
+                        let night = answer.fields.get("night").and_then(Value::as_str);
+                        let night = night.filter(|_| answer.key.starts_with(SPEND));
+                        nights.extend(night.and_then(Date::parse));
+                    })?;
+                }
+                desk.folders.let_go(&Dir::Run(run));
+            }
+            Ok(nights)
+        })
     }
 
     pub(crate) fn spending(&self, night: &Date) -> Result<Spending, DreamError> {

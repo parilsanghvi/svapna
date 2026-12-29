@@ -1,6 +1,7 @@
 //! The one thread that dreams (V2.5 D6 ST, S6, P).
 
 use std::pin::pin;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -18,8 +19,10 @@ use tokio::sync::oneshot;
 
 use super::purge::clean;
 use super::steps::Dreaming;
-use super::{Board, CLEAN_AGAIN, Doing, locked, memory_is, not_usable, with};
+use super::trial::Trial;
+use super::{Board, CLEAN_AGAIN, Doing, Known, locked, memory_is, not_usable, with};
 use crate::conn::Shared;
+use crate::memory::MemoryHub;
 
 /// Starts the worker, which ends with [`super::Dreams::stop`].
 pub fn start(shared: &Arc<Shared>) {
@@ -74,38 +77,68 @@ async fn live(shared: &Arc<Shared>) {
         _ = stop.wait_for(|stop| *stop) => return,
         () = shared.pending.ready() => {}
     }
-    let Some(state) = shared.pending.dreams() else {
+    let Some(real) = shared.pending.dreams() else {
         return;
     };
+    let trial = shared.dreams.trial.as_ref();
     let weak = Arc::downgrade(board);
-    let moved = move |status: MemoryStatus| with(&weak, |board| board.memory_moved(status.state));
+    let has_copy = Arc::new(AtomicBool::new(false));
+    let is_copy_asked = Arc::clone(&has_copy);
+    let moved = move |status: MemoryStatus| {
+        with(&weak, |board| {
+            if is_copy_asked.load(Relaxed) {
+                // Whether a dream may work is up to the copy; the real dream state is still looked at (T2).
+                board.write(|known, _| known.memory_moved = true);
+            } else {
+                board.memory_moved(status.state);
+            }
+        });
+    };
     shared.memory.on_change(moved);
     if let Some(status) = shared.memory.state_now() {
         board.memory_moved(status);
+    }
+    if let Some(trial) = trial {
+        trial.open_earlier(shared);
+        follow_copy(shared, &has_copy);
     }
     let weak = Arc::downgrade(board);
     let listen = || {
         let notify = move |notice| with(&weak, |board| board.power(notice));
         board.pc.listen(Box::new(notify))
     };
-    let _notices = board.switched_on.then(listen).flatten();
+    let _notices = (board.switched_on || board.is_trial).then(listen).flatten();
     board.at_login();
     loop {
         if std::mem::take(&mut board.known().memory_moved) {
-            if let Err(error) = state.recover() {
+            if let Err(error) = real.recover() {
                 tracing::warn!(%error, "dream state isn't settled");
             }
-            board.count(&state);
+            let state = shared.dreams.state(shared);
+            if let Some(copy) = state.as_ref().filter(|_| board.is_trial)
+                && let Err(error) = copy.recover()
+            {
+                tracing::warn!(%error, "the trial's dream state isn't settled");
+            }
+            if let Some(state) = state {
+                board.count(&state);
+            }
             board.known().clean = true;
         }
-        clean_up(shared, &state);
+        clean_up(shared, &real);
         board.answered();
         if board.is_stopping() {
             return;
         }
         let facts = board.refresh();
         if let Due::Start(way) = due(board.wall(), &facts) {
-            dream(shared, &state, way).await;
+            if let Some(state) = shared.dreams.state(shared) {
+                dream(shared, &state, way).await;
+            } else if trial.is_some_and(|trial| trial.make(shared)) {
+                follow_copy(shared, &has_copy);
+            } else {
+                board.known().failed(board);
+            }
             continue;
         }
         let next = {
@@ -130,6 +163,31 @@ async fn live(shared: &Arc<Shared>) {
     }
 }
 
+/// From now on the copy's memory says whether a dream may work, if there is a copy (S4).
+fn follow_copy(shared: &Shared, has_copy: &AtomicBool) {
+    let copy = shared.dreams.trial.as_ref().and_then(Trial::memory);
+    let Some(memory) = copy else {
+        return;
+    };
+    let board = &shared.dreams.board;
+    let weak = Arc::downgrade(board);
+    memory.on_change(move |status| with(&weak, |board| board.memory_moved(status.state)));
+    has_copy.store(true, Relaxed);
+    if let Some(state) = memory.state_now() {
+        board.memory_moved(state);
+    }
+}
+
+impl Known {
+    /// Counts a try that failed, for S7's waits.
+    fn failed(&mut self, board: &Board) {
+        let night = night_of(board.wall(), board.wall().now());
+        self.failures.add(board.clock.now(), night);
+        self.doing = Doing::Nothing;
+        self.wish = false;
+    }
+}
+
 /// Takes out what still has to go with deleted chats, when it is time to try (D10a CD4).
 fn clean_up(shared: &Arc<Shared>, state: &DreamState) {
     let board = &shared.dreams.board;
@@ -143,7 +201,8 @@ fn clean_up(shared: &Arc<Shared>, state: &DreamState) {
     }
     let waits = state.purge_waits();
     let mut known = board.known();
-    known.purge = waits;
+    // Nothing is cleaned in a copy, so nothing holds its dreams back (T2).
+    known.purge = waits && !board.is_trial;
     if !waits {
         known.clean_at = None;
     } else if is_time {
@@ -198,9 +257,15 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         }
     };
     behind(true);
+    if let (Some(trial), Ending::Applied | Ending::Empty) = (&shared.dreams.trial, &ending)
+        && let Some(run) = state.ended().ok().and_then(|runs| runs.last().cloned())
+    {
+        trial.write_pages(shared, state, &run.run);
+    }
     board.count(state);
     board.known().clean = true;
-    let memory = shared.memory.state_now().map(memory_is);
+    let memory = shared.dreams.memory(shared).and_then(MemoryHub::state_now);
+    let memory = memory.map(memory_is);
     let mut known = board.known();
     // Memory refused although it says it can be used, so another try at once would never end.
     let refused =
@@ -229,10 +294,7 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         Ending::Failed(_) => true,
     };
     if failed {
-        let night = night_of(board.wall(), board.wall().now());
-        known.failures.add(board.clock.now(), night);
-        known.doing = Doing::Nothing;
-        known.wish = false;
+        known.failed(board);
     }
 }
 

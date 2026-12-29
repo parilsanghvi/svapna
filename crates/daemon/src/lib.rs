@@ -586,6 +586,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
             while connections.join_next().await.is_some() {}
         }),
         shared.memory.close(close_wait),
+        shared.dreams.close_copy(close_wait),
     );
     connections.abort_all();
     tracing::info!("daemon stopped");

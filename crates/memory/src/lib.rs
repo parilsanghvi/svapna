@@ -6,6 +6,7 @@ mod gc;
 #[macro_use]
 mod header;
 mod check;
+mod copy;
 mod ids;
 mod index;
 pub mod layout;

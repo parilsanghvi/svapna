@@ -5,6 +5,7 @@ mod pc;
 mod purge;
 mod settings;
 mod steps;
+mod trial;
 mod worker;
 
 use std::collections::{BTreeSet, HashSet};
@@ -15,6 +16,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 use svapna_dream::note::{NotDoneWhy, shown_from};
+use svapna_dream::trial::MOST_NIGHTS;
 use svapna_dream::{
     By, Change, DreamFacts, DreamState, DreamStep, Due, Event, Failures, MemoryIs, Models,
     NowAnswer, RunEnd, RunSummary, Standing, Status, Steps, Trigger, WaitingFor, answer_now, due,
@@ -39,6 +41,7 @@ pub use methods::METHODS;
 pub use pc::{AtLogin, Held, Pc, ThisPc, at_login, is_installed};
 pub use purge::ticked;
 pub use settings::DreamChoice;
+use trial::Trial;
 pub use worker::start;
 
 /// Whether dreams may run at all; the PR that switches them on makes it true (T1).
@@ -73,6 +76,8 @@ pub type StepsMaker = Arc<dyn Fn() -> Box<dyn Steps> + Send + Sync>;
 pub struct DreamSeams {
     /// Whether dreams may run at all, in place of the constant.
     pub switched_on: Option<bool>,
+    /// Whether they run on a copy of memory, in place of the variable.
+    pub trial: Option<bool>,
     /// The wall clock.
     pub wall: Option<Arc<dyn svapna_store::Clock>>,
     /// The PC.
@@ -135,6 +140,8 @@ struct Known {
     finish: bool,
     doing: Doing,
     counted: Option<(Date, u64)>,
+    /// The nights on which a trial asked a model.
+    trial_nights: BTreeSet<Date>,
     /// How many runs were applied at the last look.
     applied: Option<usize>,
     /// When notes that may not be shown yet may be (D10a NO7).
@@ -151,6 +158,8 @@ struct Board {
     chats: Arc<ChatHub>,
     pc: Arc<dyn Pc>,
     switched_on: bool,
+    /// Whether dreams run on a copy of memory (T1).
+    is_trial: bool,
     provider_of: ProviderOf,
     standing: Arc<Standing>,
     known: Mutex<Known>,
@@ -169,6 +178,7 @@ pub struct Dreams {
     choosing: Mutex<()>,
     stopping: OnceLock<Instant>,
     ended: Mutex<Option<oneshot::Receiver<()>>>,
+    trial: Option<Trial>,
     seams: DreamSeams,
 }
 
@@ -209,18 +219,26 @@ impl Dreams {
             finish: false,
             doing: Doing::Nothing,
             counted: None,
+            trial_nights: BTreeSet::new(),
             applied: None,
             notes: BTreeSet::new(),
             awake: None,
             told: idle(settings.nightly_tokens),
         };
+        let switched_on = seams.switched_on.unwrap_or(SWITCHED_ON);
+        let is_wanted = seams.trial.unwrap_or_else(trial::is_wanted);
+        if is_wanted && switched_on {
+            tracing::warn!("dreams are switched on, so there is no trial");
+        }
+        let is_trial = is_wanted && !switched_on;
         let only: ProviderOf = Arc::new(|_| Provider::Gemini.as_str().to_owned());
         let board = Arc::new(Board {
             clock,
             store: Arc::clone(store),
             chats: Arc::clone(chats),
             pc,
-            switched_on: seams.switched_on.unwrap_or(SWITCHED_ON),
+            switched_on,
+            is_trial,
             provider_of: seams.provider_of.clone().unwrap_or(only),
             standing: Arc::default(),
             known: Mutex::new(known),
@@ -236,6 +254,7 @@ impl Dreams {
             choosing: Mutex::new(()),
             stopping: OnceLock::new(),
             ended: Mutex::new(None),
+            trial: is_trial.then(|| Trial::new(store.root())),
             seams,
         }
     }
@@ -348,7 +367,9 @@ impl Dreams {
 pub async fn now(shared: Arc<Shared>, params: Option<Value>) -> Result<Value, ChatError> {
     let DreamNowParams {} = params_as(params.as_ref())?;
     let answer = blocking(move || {
-        let state = shared.pending.dreams();
+        // Before the copy is there, the answer goes by the real state, which is only read.
+        let state = shared.dreams.state(&shared);
+        let state = state.or_else(|| shared.pending.dreams());
         shared.dreams.board.wished(state.as_deref())
     })
     .await?;
@@ -388,6 +409,17 @@ pub fn status(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatErro
 impl Board {
     fn known(&self) -> MutexGuard<'_, Known> {
         locked(&self.known)
+    }
+
+    /// Whether dreams may run at all, on memory itself or on a copy while the trial lasts (T1).
+    fn may_dream(&self, known: &Known) -> bool {
+        self.switched_on || (self.is_trial && !self.is_trial_over(known))
+    }
+
+    fn is_trial_over(&self, known: &Known) -> bool {
+        let tonight = night_of(self.wall(), self.wall().now());
+        let is_new = tonight.is_none_or(|night| !known.trial_nights.contains(&night));
+        is_new && known.trial_nights.len() >= MOST_NIGHTS
     }
 
     fn wall(&self) -> &dyn svapna_store::Clock {
@@ -514,7 +546,7 @@ impl Board {
         DreamFacts {
             now: self.wall().now(),
             tick,
-            on: settings.enabled.filter(|_| self.switched_on),
+            on: settings.enabled.filter(|_| self.may_dream(known)),
             agreed_at: settings.agreed_at,
             keep_awake: settings.keep_awake,
             ended: known.ended.clone(),
@@ -618,7 +650,7 @@ impl Board {
 
     /// The answer to `/dream now`, which it also carries out (N1 to N3). Blocking.
     fn wished(&self, state: Option<&DreamState>) -> NowAnswer {
-        if !self.switched_on {
+        if !self.may_dream(&self.known()) {
             return NowAnswer::Off;
         }
         if self.known().settings.enabled == Some(true) {
@@ -671,7 +703,13 @@ impl Board {
         let usable = is_usable(state);
         let notes = self.notes_to_come(state);
         let (stopped, finish) = last_stop(state);
+        let nights = self.is_trial.then(|| state.nights_spent());
         let mut known = self.known();
+        match nights {
+            Some(Ok(nights)) => known.trial_nights = nights,
+            Some(Err(error)) => tracing::warn!(%error, "the trial's nights can't be counted"),
+            None => {}
+        }
         known.usable = usable;
         known.counted = counted;
         known.notes.extend(notes);
