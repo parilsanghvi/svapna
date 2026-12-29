@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use serde_json::json;
 use svapna_agent::workspace::{BringOutcome, BringTrigger};
 
+use crate::flog::*;
 use crate::m::*;
+use crate::n_flush::said;
 
 const PATHS: [&str; 8] = [
     ".env",
@@ -72,6 +74,38 @@ impl Sim {
         }
     }
 
+    /// A press that may fail to apply or to flush; `None` when it answered an error, with nothing written or stored.
+    fn press(&mut self, choices: &[BringBackChoice], before: &Files) -> Option<BringOutcome> {
+        let records = self.w.tasks().len();
+        let hooks = if self.rng.below(4) == 0 {
+            json!([{ "sub": "apply", "exit": 1 }])
+        } else {
+            json!([])
+        };
+        let fails: &[Fail] = match self.rng.below(8) {
+            0 => &[Fail::Messages],
+            1 => &[Fail::Flush(START)],
+            2 => &[Fail::Flush(BROUGHT), Fail::Flush(HELD)],
+            _ => &[],
+        };
+        let spy = self.w.lab.spy(&json!({ "hooks": hooks }));
+        let env = self.w.lab.env_with_git(Some(spy.exe.clone()));
+        let log = Flog::on(&self.w.lab.home, fails);
+        let pressed = self.w.press_with(&env, choices);
+        drop(log);
+        let what = &self.what;
+        let Ok(o) = pressed else {
+            assert_eq!(fails.len(), 1, "{what}: {pressed:?}");
+            assert_eq!(&self.w.work_snap(), before, "{what}");
+            assert_eq!(self.w.tasks().len(), records, "{what}");
+            return None;
+        };
+        if fails.len() == 2 {
+            assert_eq!(self.w.repair(), BringOutcome::Nothing, "{what}");
+        }
+        Some(o)
+    }
+
     /// After any call: what left the folder is backed up, what came is svapna's, nothing is half written, and no secret of the user's is in the copy.
     fn check(&self, before: &Files, tip: &str, o: Option<&BringOutcome>) {
         let what = &self.what;
@@ -136,6 +170,7 @@ fn one_run(seed: u64) {
         what: format!("seed {seed}"),
         secrets: Vec::new(),
     };
+    said(&sim.w);
     let (git, out) = (sim.w.git_snap(), sim.w.out_snap());
     let ids = [T1, T2, T3];
     let tasks = usize::try_from(sim.rng.below(3)).expect("small") + 1;
@@ -168,12 +203,10 @@ fn one_run(seed: u64) {
             }
             let before = sim.w.work_snap();
             let records = sim.w.tasks().len();
-            let hooks = if sim.rng.below(4) == 0 {
-                json!([{ "sub": "apply", "exit": 1 }])
-            } else {
-                json!([])
+            let Some(o) = sim.press(&choices, &before) else {
+                sim.check(&before, &tip, None);
+                continue;
             };
-            let (o, _) = sim.w.press_hooked(&hooks, &choices);
             sim.check(&before, &tip, Some(&o));
             let brought = matches!(o, BringOutcome::Brought { .. });
             if brought && sim.w.kinds()[records..] == ["bringBackStarted", "broughtBack"] {
