@@ -149,77 +149,88 @@ async fn t02_f_a_read_only_chat() {
 }
 
 /// T-CU-03 a, b, 17 a: during the look the chat is busy; a Stop ends it with nothing stored and the message refused, and the next one takes everything in.
-#[tokio::test]
-async fn t03_busy_and_stopped() {
-    let l = L::new("cu03").await;
-    let on = copy_head(&l);
-    many(&l);
-    let before = state(&l);
-    let at = here(&l);
-    let (mut sender, mut other) = (l.listen().await, l.listen().await);
-    let sent = async { l.g.d.send_once(&mut sender, l.id(), "go").await };
-    let stop = async {
-        announced(&mut other, l.id()).await;
-        let one = json!({ "chatId": l.id() });
-        for method in ["task.markDone", "chat.delete"] {
-            let r = other.call(method, one.clone()).await;
-            assert_eq!(reason(&r), Some("chatBusy"), "{method}: {r}");
-        }
-        let r = l.g.d.send_once(&mut other, l.id(), "more").await;
-        assert_eq!(reason(&r), Some("chatBusy"), "{r}");
-        let mut named = at.clone();
-        named["chatId"] = json!(l.id());
-        let r = other.call("chat.moveBranch", named).await;
-        assert_eq!(reason(&r), Some("chatBusy"), "{r}");
-        other.call("chat.cancel", one).await
-    };
-    let (sent, stopped) = tokio::join!(sent, stop);
-    assert!(stopped.get("result").is_some(), "{stopped}");
-    assert_eq!(reason(&sent), Some("stopped"), "{sent}");
-    assert_eq!(state(&l), before, "nothing is stored");
-    assert!(workspace(&l).await.get("catchingUp").is_none(), "it ended");
-    std::fs::remove_dir_all(l.g.w.repo.join("many")).expect("remove");
-    edits(&l);
-    open(&l).await;
-    taken(&l, &on, &[NEW], &[DOC], &[GONE]);
-    assert_eq!(notes(&l, "caughtUp").len(), 1);
+#[test]
+fn t03_busy_and_stopped() {
+    held(reading, async |hold| {
+        let l = L::new("cu03").await;
+        let on = copy_head(&l);
+        many(&l);
+        let before = state(&l);
+        let at = here(&l);
+        let (mut sender, mut other) = (l.listen().await, l.listen().await);
+        let sent = async { l.g.d.send_once(&mut sender, l.id(), "go").await };
+        let stop = async {
+            announced(&mut other, l.id()).await;
+            let one = json!({ "chatId": l.id() });
+            for method in ["task.markDone", "chat.delete"] {
+                let r = other.call(method, one.clone()).await;
+                assert_eq!(reason(&r), Some("chatBusy"), "{method}: {r}");
+            }
+            let r = l.g.d.send_once(&mut other, l.id(), "more").await;
+            assert_eq!(reason(&r), Some("chatBusy"), "{r}");
+            let mut named = at.clone();
+            named["chatId"] = json!(l.id());
+            let r = other.call("chat.moveBranch", named).await;
+            assert_eq!(reason(&r), Some("chatBusy"), "{r}");
+            let r = other.call("chat.cancel", one).await;
+            drop(hold);
+            r
+        };
+        let (sent, stopped) = tokio::join!(sent, stop);
+        assert!(stopped.get("result").is_some(), "{stopped}");
+        assert_eq!(reason(&sent), Some("stopped"), "{sent}");
+        assert_eq!(state(&l), before, "nothing is stored");
+        assert!(workspace(&l).await.get("catchingUp").is_none(), "it ended");
+        std::fs::remove_dir_all(l.g.w.repo.join("many")).expect("remove");
+        edits(&l);
+        open(&l).await;
+        taken(&l, &on, &[NEW], &[DOC], &[GONE]);
+        assert_eq!(notes(&l, "caughtUp").len(), 1);
+    });
 }
 
 /// T-CU-03 b: a Stop during the look of a queued message leaves it in the queue.
-#[tokio::test]
-async fn t03_b_a_queued_message_stays() {
-    let l = L::new("cu03q").await;
-    many(&l);
-    let before = state(&l);
-    let (mut sender, mut other) = (l.listen().await, l.listen().await);
-    let spans = json!([{ "text": "later", "origin": "typed" }]);
-    let queued = json!({ "chatId": l.id(), "spans": spans });
-    let sent = sender.call("chat.queue", queued);
-    let stop = async {
-        announced(&mut other, l.id()).await;
-        other.call("chat.cancel", json!({ "chatId": l.id() })).await
-    };
-    let (sent, stopped) = tokio::join!(sent, stop);
-    assert!(stopped.get("result").is_some(), "{stopped}");
-    assert_eq!(reason(&sent), Some("stopped"), "{sent}");
-    assert_eq!(state(&l), before, "nothing is stored");
+#[test]
+fn t03_b_a_queued_message_stays() {
+    held(reading, async |hold| {
+        let l = L::new("cu03q").await;
+        many(&l);
+        let before = state(&l);
+        let (mut sender, mut other) = (l.listen().await, l.listen().await);
+        let spans = json!([{ "text": "later", "origin": "typed" }]);
+        let queued = json!({ "chatId": l.id(), "spans": spans });
+        let sent = sender.call("chat.queue", queued);
+        let stop = async {
+            announced(&mut other, l.id()).await;
+            let r = other.call("chat.cancel", json!({ "chatId": l.id() })).await;
+            drop(hold);
+            r
+        };
+        let (sent, stopped) = tokio::join!(sent, stop);
+        assert!(stopped.get("result").is_some(), "{stopped}");
+        assert_eq!(reason(&sent), Some("stopped"), "{sent}");
+        assert_eq!(state(&l), before, "nothing is stored");
+    });
 }
 
 /// T-CU-03 f: a daemon that quits during the look stores nothing of the message.
-#[tokio::test]
-async fn t03_f_the_daemon_quits() {
-    let l = L::new("cu03f").await;
-    many(&l);
-    let before = state(&l);
-    let (mut sender, mut other) = (l.listen().await, l.listen().await);
-    let id = l.id().to_owned();
-    let params = json!({ "chatId": id, "message": [{ "text": "go", "origin": "typed" }] });
-    let sent = tokio::spawn(async move { sender.try_call("chat.send", params).await });
-    announced(&mut other, &id).await;
-    let l = l.restart().await;
-    let sent = sent.await.expect("the sender");
-    assert!(sent.is_none_or(|r| r.get("error").is_some()), "not taken");
-    assert_eq!(state(&l), before, "nothing is stored");
+#[test]
+fn t03_f_the_daemon_quits() {
+    held(reading, async |hold| {
+        let l = L::new("cu03f").await;
+        many(&l);
+        let before = state(&l);
+        let (mut sender, mut other) = (l.listen().await, l.listen().await);
+        let id = l.id().to_owned();
+        let params = json!({ "chatId": id, "message": [{ "text": "go", "origin": "typed" }] });
+        let sent = tokio::spawn(async move { sender.try_call("chat.send", params).await });
+        announced(&mut other, &id).await;
+        drop(hold);
+        let l = l.restart().await;
+        let sent = sent.await.expect("the sender");
+        assert!(sent.is_none_or(|r| r.get("error").is_some()), "not taken");
+        assert_eq!(state(&l), before, "nothing is stored");
+    });
 }
 
 /// T-CU-06 a: work held on a clash keeps the folder's changes out until it is brought in.

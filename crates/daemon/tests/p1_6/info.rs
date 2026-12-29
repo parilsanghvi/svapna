@@ -13,15 +13,24 @@ fn usage_of(notes: &[Value]) -> Vec<Value> {
     of(notes, "usage.totals", None)
 }
 
+/// The next `usage.totals`, however late it comes, and those that follow it within `wait`.
+async fn usages(c: &mut Client, wait: Duration) -> Vec<Value> {
+    let mut got = Vec::new();
+    while got.is_empty() {
+        got = usage_of(&[c.next_note(WAIT).await.expect("usage.totals")]);
+    }
+    got.extend(usage_of(&pull(c, wait).await));
+    got
+}
+
 /// T-P1.6-74 (I4, P1.2 U1): usage.totals follows a successful hello with today's totals for every configured provider; a -32003 connection gets none.
 #[tokio::test]
 async fn t74_usage_after_hello() {
     let f = F0::new("p16t74");
     let d = start("p16t74", &Opts::default());
     let mut c = d.client().await;
-    let first = pull(&mut c, Duration::from_millis(300)).await;
-    let u = usage_of(&first);
-    assert_eq!(u.len(), 1, "{first:?}");
+    let u = usages(&mut c, Duration::from_millis(300)).await;
+    assert_eq!(u.len(), 1, "{u:?}");
     let day = u[0]["day"].as_str().expect("day").to_owned();
     assert_eq!(day.len(), 10, "{day}");
     assert_eq!(
@@ -35,9 +44,9 @@ async fn t74_usage_after_hello() {
     let _ = d.run(&mut c, &chat, "b").await;
     settle(&d, &chat).await;
     let mut c2 = d.client().await;
-    let u = usage_of(&pull(&mut c2, Duration::from_millis(300)).await);
+    let u = usages(&mut c2, Duration::from_millis(300)).await;
     // P2.2 W1 makes runs slower to start, so a push kicked by the last model call can land just after the hello push.
-    assert!(!u.is_empty() && u.len() <= 2, "{u:?}");
+    assert!(u.len() <= 2, "{u:?}");
     let u = &u[u.len() - 1..];
     assert_eq!(u[0]["day"], json!(day));
     let p = &u[0]["providers"][0];
@@ -77,21 +86,22 @@ async fn t75_usage_throttled() {
     let mut c = d.client().await;
     let mut w = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
-    let _ = pull(&mut w, Duration::from_millis(200)).await;
+    let hello = usages(&mut w, Duration::from_millis(200)).await;
+    assert_eq!(hello.len(), 1, "the hello push: {hello:?}");
     for _ in 0..9 {
         d.tt.push(turn(&[call("list", &json!({}))], "STOP"));
     }
     d.tt.push(say("done"));
     let _ = d.run(&mut c, &chat, "go").await;
     settle(&d, &chat).await;
-    let during = usage_of(&pull(&mut w, Duration::from_millis(400)).await);
+    let during = usages(&mut w, Duration::from_millis(400)).await;
     assert_eq!(
         during.len(),
         1,
         "one push while the clock stands still: {during:?}"
     );
     clock.advance(Duration::from_millis(1_000));
-    let after = usage_of(&pull(&mut w, Duration::from_millis(400)).await);
+    let after = usages(&mut w, Duration::from_millis(400)).await;
     assert_eq!(after.len(), 1, "the final push: {after:?}");
     let p = &after[0]["providers"][0];
     assert_eq!(p["calls"], json!(10), "{p}");
@@ -113,9 +123,10 @@ async fn t76_usage_midnight_timer() {
     let clock = ManualClock::default();
     let d = start("p16t76", &Opts::clock(&clock));
     let mut w = d.client().await;
-    let _ = pull(&mut w, Duration::from_millis(200)).await;
+    let hello = usages(&mut w, Duration::from_millis(200)).await;
+    assert_eq!(hello.len(), 1, "the hello push: {hello:?}");
     clock.advance(Duration::from_hours(25));
-    let got = usage_of(&pull(&mut w, Duration::from_millis(500)).await);
+    let got = usages(&mut w, Duration::from_millis(500)).await;
     assert_eq!(got.len(), 1, "a midnight push: {got:?}");
     assert_eq!(got[0]["providers"][0]["provider"], json!("gemini"));
     assert_eq!(got[0]["providers"][0]["calls"], json!(0));
