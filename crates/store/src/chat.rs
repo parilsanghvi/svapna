@@ -1374,6 +1374,7 @@ impl Store {
         id: &ChatId,
         file: &Path,
         body: &Map<String, Value>,
+        flushed: bool,
     ) -> Result<(), StoreError> {
         let slot = self.chat_slot(id);
         let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1384,36 +1385,46 @@ impl Store {
             v: SCHEMA_VERSION,
             body: &body,
         };
-        jsonl::append(&self.checked, file, &line, self.now())
+        jsonl::append_with(&self.checked, file, &line, self.now(), flushed)
     }
 
     /// Appends a task record to `tasks.jsonl` (no `seq`, S9).
     /// # Errors
     /// As for [`Store::append_message`].
     pub fn append_task(&self, id: &ChatId, body: &Map<String, Value>) -> Result<(), StoreError> {
-        self.append_plain(id, &tasks_path(self.root(), id), body)
+        self.append_plain(id, &tasks_path(self.root(), id), body, false)
     }
 
-    /// As [`Store::append_task`], and on disk before it returns.
+    /// As [`Store::append_task`], and on disk before it returns (issue 340 FS1, FS2).
     /// # Errors
-    /// As for [`Store::append_message`].
+    /// As for [`Store::append_message`]; then the record isn't in the file, unless the error is `LeftBehind`.
     pub fn append_task_flushed(
         &self,
         id: &ChatId,
         body: &Map<String, Value>,
     ) -> Result<(), StoreError> {
-        self.append_task(id, body)?;
-        let file = tasks_path(self.root(), id);
-        let open = std::fs::OpenOptions::new().append(true).open(&file);
-        open.and_then(|f| f.sync_data())
-            .map_err(|e| StoreError::io(&file, e))
+        self.append_plain(id, &tasks_path(self.root(), id), body, true)
+    }
+
+    /// Puts the chat's task records on the disk.
+    /// # Errors
+    /// The file can't be opened or flushed; its records stay in it.
+    pub fn flush_tasks(&self, id: &ChatId) -> Result<(), StoreError> {
+        jsonl::flush_file(&tasks_path(self.root(), id))
+    }
+
+    /// Puts the chat's messages on the disk (issue 340 FS1).
+    /// # Errors
+    /// As for [`Store::flush_tasks`].
+    pub fn flush_messages(&self, id: &ChatId) -> Result<(), StoreError> {
+        jsonl::flush_file(&messages_path(self.root(), id))
     }
 
     /// Appends a record to the chat's product log, `log.jsonl` (no `seq`, S9).
     /// # Errors
     /// As for [`Store::append_message`].
     pub fn append_log(&self, id: &ChatId, body: &Map<String, Value>) -> Result<(), StoreError> {
-        self.append_plain(id, &log_path(self.root(), id), body)
+        self.append_plain(id, &log_path(self.root(), id), body, false)
     }
 
     /// The chat's task records, which outlive a chat delete (R3-3).

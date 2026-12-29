@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::x::*;
 
-const START: &str = "[svapna harness note, not from the user]";
+pub const START: &str = "[svapna harness note, not from the user]";
 
 fn start_commit(l: &L, task: &str) -> Value {
     start_of(&l.g.d, l.id(), task).expect("a start commit")
@@ -68,10 +68,10 @@ async fn t28_d_deleted() {
     assert_eq!(l.snap(), before);
 }
 
-const OWN: &str = "docs/own.md";
+pub const OWN: &str = "docs/own.md";
 
 /// The user's folder ignores `OWN` from now on; the private copy doesn't know it.
-fn ignore_own(l: &L) {
+pub fn ignore_own(l: &L) {
     l.user(".gitignore", "docs/own.md\n");
 }
 
@@ -81,14 +81,14 @@ fn taken(paths: &str) -> String {
     )
 }
 
-fn unseen(paths: &str) -> String {
+pub fn unseen(paths: &str) -> String {
     format!(
         " The user kept their own version of these files, and you can't see it: {paths}. Don't create or change them again unless the user asks."
     )
 }
 
 /// How many text parts of the last model request are exactly `note`, and whether the one before the last user message is, a catch-up's note aside.
-fn told(l: &L, note: &str) -> (usize, bool) {
+pub fn told(l: &L, note: &str) -> (usize, bool) {
     let requests = l.g.d.tt.model_requests();
     let contents = requests.last().expect("a request").body["contents"].clone();
     let texts: Vec<String> = contents

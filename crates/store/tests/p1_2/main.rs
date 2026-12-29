@@ -8,6 +8,7 @@ mod config;
 mod crash;
 mod d10a;
 mod deletes;
+mod flushed;
 mod git_seams;
 mod ids;
 mod jsonl;

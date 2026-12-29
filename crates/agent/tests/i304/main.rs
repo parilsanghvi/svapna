@@ -16,6 +16,7 @@ mod fixture;
 #[macro_use]
 #[path = "../p2_2/rows.rs"]
 mod rows;
+mod flog;
 #[expect(
     dead_code,
     reason = "the P2.2 harness serves its own target; this one uses part of it"
@@ -44,3 +45,5 @@ mod g_order;
 mod i_crash;
 mod j_random;
 mod k_head;
+mod n_flush;
+mod o_not_started;

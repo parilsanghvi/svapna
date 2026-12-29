@@ -13,6 +13,8 @@ pub mod layout;
 pub mod memory_state;
 mod project;
 mod queue;
+#[cfg(feature = "test-support")]
+pub mod seams;
 mod store;
 mod usage;
 mod workspace;

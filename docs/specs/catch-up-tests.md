@@ -438,13 +438,14 @@ A row that needs a symbolic link tries first and prints `SKIPPED` with the reaso
 **T-CU-42 The order of a take** [A] PM (R1)
 - Setup: USER; the spy and a store seam copy `tasks.jsonl`, `messages.jsonl` and PC's refs at each step.
 - Expected: `refs/svapna/caught-up` holds the finished commit before `catchUpStarted` is stored; `catchUpStarted` is stored before the branch, an index or a file in PC moves; all four moved before the note; the note before `caughtUp`; then the event; the ref goes last. T6's check and every read of the folder come before the first of these.
+- Amended 29 Dec 2026 (issue 340): `catchUpStarted` is flushed before anything in PC moves.
 
 **T-CU-43 A failure at each step** [A] PM (R2)
 
 | Row | What fails | Expected |
 | --- | --- | --- |
 | a | making the commit; making the ref | SKIP(`failed`); a stray ref is dropped |
-| b | storing `catchUpStarted` | the same, or only a daemon log line when nothing can be stored |
+| b | storing `catchUpStarted` | the same, or only a daemon log line when nothing can be stored; a line that can't be taken back is closed by the skip (issue 340, T-i340-12) |
 | c | step 4: the branch can't move; an index can't be written; a file in PC is locked, the third of five | branch, both indexes and all files are back at the start; `catchUpSkipped` `failed` after `catchUpStarted`; no ref, no note |
 | d | c, and putting it back fails too | the copy is `damaged`; `catchUpSkipped` stored |
 | e | storing the note; storing `caughtUp` | the message isn't stored and its call answers with an error; the next message repairs, with one note **(Q16)** |

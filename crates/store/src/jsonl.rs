@@ -13,6 +13,8 @@ use serde_json::{Map, Value};
 use crate::clock::rfc3339_utc;
 use crate::error::StoreError;
 use crate::fsx::{self, Op, retry};
+#[cfg(feature = "test-support")]
+use crate::seams::{self, FileStep};
 
 /// The schema version this build writes (R1).
 pub const SCHEMA_VERSION: u64 = 1;
@@ -359,7 +361,7 @@ pub(crate) fn append(
     append_with(checked, file, record, now, false)
 }
 
-/// As [`append`], with the line on the disk itself when `flushed`; a line that can't be flushed is taken back (V2.5 D9 M1).
+/// As [`append`], with the line on the disk itself when `flushed`; then a line that can't be written or flushed is taken back, or the error is `LeftBehind` (V2.5 D9 M1, issue 340 FS2).
 pub(crate) fn append_with(
     checked: &Checked,
     file: &Path,
@@ -411,15 +413,84 @@ pub(crate) fn append_with(
     let mut out = Vec::with_capacity(prefix.len() + line.len());
     out.extend_from_slice(prefix);
     out.extend_from_slice(&line);
-    handle.write_all(&out).map_err(io_err)?;
-    if flushed && let Err(e) = handle.sync_data() {
+    let written = write_out(&mut handle, file, &out);
+    if !flushed {
+        written.map_err(io_err)?;
+    } else if let Err(e) = written.and_then(|()| flush(&handle, file)) {
         checked.forget(file);
-        handle.set_len(end).map_err(io_err)?;
-        return Err(io_err(e));
+        return Err(match take_back(&handle, file, end) {
+            Ok(()) => io_err(e),
+            Err(left) => {
+                tracing::error!(file = %file.display(), error = %left, "a line that couldn't be flushed is still in its file");
+                StoreError::LeftBehind {
+                    file: file.to_path_buf(),
+                    source: e,
+                }
+            }
+        });
     }
     let new_len = handle.stream_position().map_err(io_err)?;
     checked.set(file, Some(new_len));
     Ok(())
+}
+
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unused_variables, reason = "only the test hook names the file")
+)]
+fn write_out(handle: &mut File, file: &Path, out: &[u8]) -> std::io::Result<()> {
+    #[cfg(feature = "test-support")]
+    if let Some(fault) = seams::file_step(file, FileStep::Write(out)) {
+        handle.write_all(&out[..fault.written.min(out.len())])?;
+        return Err(fault.error);
+    }
+    handle.write_all(out)?;
+    #[cfg(feature = "test-support")]
+    let _ = seams::file_step(file, FileStep::Written(out));
+    Ok(())
+}
+
+/// Puts what was written to `file` on the disk.
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unused_variables, reason = "only the test hook names the file")
+)]
+fn flush(handle: &File, file: &Path) -> std::io::Result<()> {
+    #[cfg(feature = "test-support")]
+    if let Some(fault) = seams::file_step(file, FileStep::Flush) {
+        return Err(fault.error);
+    }
+    handle.sync_data()?;
+    #[cfg(feature = "test-support")]
+    let _ = seams::file_step(file, FileStep::Flushed);
+    Ok(())
+}
+
+/// Cuts `file` back to its first `end` bytes, on the disk too.
+#[cfg_attr(
+    not(feature = "test-support"),
+    expect(unused_variables, reason = "only the test hook names the file")
+)]
+fn take_back(handle: &File, file: &Path, end: u64) -> std::io::Result<()> {
+    #[cfg(feature = "test-support")]
+    if let Some(fault) = seams::file_step(file, FileStep::TakeBack) {
+        return Err(fault.error);
+    }
+    handle.set_len(end)?;
+    handle.sync_data()?;
+    #[cfg(feature = "test-support")]
+    let _ = seams::file_step(file, FileStep::TakenBack);
+    Ok(())
+}
+
+/// Puts everything appended to `file` so far on the disk; a file that isn't there has nothing to flush.
+pub(crate) fn flush_file(file: &Path) -> Result<(), StoreError> {
+    let handle = match retry(Op::Open, || OpenOptions::new().append(true).open(file)) {
+        Ok(handle) => handle,
+        Err(e) if e.is_not_found() => return Ok(()),
+        Err(e) => return Err(e.into_store(file)),
+    };
+    flush(&handle, file).map_err(|e| StoreError::io(file, e))
 }
 
 /// Appends `records` to the open `file` at `path` in one write and flushes it to disk, with at most `cap` bytes in a line; a torn last line first goes to the file `open_torn` gives, and nothing before the last line is checked (V2.5 D1 MA4).
