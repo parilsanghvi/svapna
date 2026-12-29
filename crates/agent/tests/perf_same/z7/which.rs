@@ -218,7 +218,7 @@ fn z7_new_125_version_in_use() {
     refused(r.is_ok(), "commit_task");
     let r = workspace::discard_task(&env, store, &chat, commit, None);
     refused(r.is_ok(), "discard_task");
-    let r = workspace::bring_back(&env, store, &chat, BringTrigger::Closed(TASK));
+    let r = workspace::bring_back(&env, store, &chat, BringTrigger::Click);
     refused(r.is_ok(), "bring_back");
 }
 

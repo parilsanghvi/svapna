@@ -1,8 +1,8 @@
-//! A bring-back whose start can't be stored, over the pipe: T-i340-06 and 07.
+//! A bring-back whose start can't be stored, over the pipe: T-i340-06; what follows at the end of a task is T-POL0-01's.
 
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::flog::*;
 use crate::x::*;
@@ -67,45 +67,4 @@ async fn t06_b_held() {
 
 fn s(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| (*x).to_owned()).collect()
-}
-
-/// T-i340-07: a task whose own bring-back can't start stays finished, isn't run again, and goes in by a press; what the user is told is another issue's.
-#[tokio::test]
-async fn t07_at_the_end_of_a_task() {
-    for by_user in [false, true] {
-        let l = L::new(if by_user { "i07u" } else { "i07a" }).await;
-        if by_user {
-            l.leave(&[m(APP)]).await;
-        }
-        let snap = l.snap();
-        let log = failing(&l, &[Fail::Flush(START)]);
-        if by_user {
-            l.act_ok("markDone").await;
-        } else {
-            let ev = l.run(vec![calls(&[m(APP), finish("did it")])]).await;
-            assert_eq!(end_state(&ev)["state"], "finished", "{ev:#?}");
-        }
-        eventually("the start is taken back", || {
-            log.entries().iter().any(|e| e == "taken back")
-        })
-        .await;
-        eventually("the log line", || {
-            let said = diagnosed(l.chat());
-            said.iter().any(|t| t.contains("a planted fault"))
-        })
-        .await;
-        drop(log);
-        let task = l.g.task_id(l.chat());
-        l.finished(&task);
-        let asked = l.g.d.tt.model_requests().len();
-        let l = l.restart().await;
-        assert_eq!(l.snap(), snap, "{by_user}: the folder");
-        let none: Vec<Value> = Vec::new();
-        assert_eq!((l.trecs(START), l.trecs(BROUGHT)), (none.clone(), none));
-        assert_eq!(l.g.d.tt.model_requests().len(), asked, "not run again");
-        let r = l.click().await;
-        assert_eq!(r, json!({ "taskIds": [task], "broughtBack": true }));
-        assert_eq!(l.text(APP).as_deref(), Some("v2\n"));
-        l.audit().await;
-    }
 }
