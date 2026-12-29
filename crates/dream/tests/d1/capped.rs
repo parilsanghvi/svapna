@@ -15,7 +15,7 @@ const SMALL: usize = 64 * 1024;
 const NOTE: usize = 1024 * 1024;
 const ITEMS: usize = 8 * 1024 * 1024;
 const LINE: usize = 256 * 1024;
-const SNAPSHOT: usize = 64 * 1024 * 1024;
+pub const SNAPSHOT: usize = 64 * 1024 * 1024;
 
 /// A put of an item whose words are this long.
 fn long(store: ItemStore, scope: Scope, id: &str, len: usize) -> Change {
@@ -204,7 +204,7 @@ fn t05_e_a_trace_line() {
 }
 
 /// Valid JSON, padded with spaces to this many bytes.
-fn padded(text: &str, len: usize) -> String {
+pub fn padded(text: &str, len: usize) -> String {
     let body = text.trim_end().strip_suffix('}').expect("an object");
     format!("{body}{}}}", " ".repeat(len - body.len() - 1))
 }

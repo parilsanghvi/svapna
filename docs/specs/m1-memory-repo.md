@@ -948,7 +948,7 @@ All checks run in temporary svapna homes and fixture repos, with no model calls.
 - **Z34** Followed M1-P4, which Paril decided as (a) on 19 Dec: how "Start memory fresh" handles a refused rename (B5).
 - **Z35** `history` takes a `MemoryPath`; anything else is `invalidPath` (E6).
 - **Z36** `"v":1.0` in the state file is not usable (S2).
-- **Z37** A sharing violation opening `config`'s handle is retried up to 3 times, 50 ms apart, then gives `guardFailed { check: 5 }` with no process started (G5; test agent's Q37, Fable 18 Dec).
+- **Z37** A sharing violation opening `config`'s handle is retried up to 3 times, 50 ms apart, then gives `guardFailed { check: 5 }` with no process started (G5; test agent's Q37, Fable 18 Dec). Since 29 Dec 2026 every look of G5 and G6 at a file or folder is tried again like this, after "access denied" too, and each try reads anew (Paril, issue 349). What stays refused is logged with Windows' error code and the file's path inside `memory.git`; a path beside it isn't named.
 
 ### From the M2 and M3 review (Fable 19 Dec, `fable-m2m3.md`; Paril may veto)
 

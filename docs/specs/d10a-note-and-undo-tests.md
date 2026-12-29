@@ -585,7 +585,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   |---|---|---|
   | a | 26 Dec | promoted on 31 Dec, not before |
   | b | 2 Jan | promoted that night |
-  | c | during the run of 2 Jan, before its commit | promoted by that run or the next, never twice |
+  | c | during the run of 2 Jan, before its commit; during the run that would drop it, T-D10a-86 | promoted by that run or the next, never twice |
   | d | never | on the bench on the night of 24 Jan (day 30), dropped as `expired` on the night of 25 Jan |
   | e | 24 Jan at noon | promoted that night |
   | f | 26 Dec, then dreams are off until 3 Mar | promoted by the first dream after, if BE3 holds |
@@ -769,7 +769,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
   | d | it holds a value that is a secret since today | stays deleted, `secret`, with no title |
   | e | the commit of its code reference is gone (M2 CR5) | stays deleted, `codeRefGone` |
   | f | it was deleted from `bench/`, after 30 days as stale | back in `bench/` as stale, its 30 days start again (Q17) |
-  | g | a benched memory was dropped by that night (D5 BE4, reason `dropped`) | back in `bench/`, not live, 3 active days again (Q17) |
+  | g | a benched memory was dropped by that night (D5 BE4, reason `dropped`), its record with it | back in `bench/`, not live, 3 active days again (Q17), with a record that waits for the yes (T-D10a-89) |
   | h | CH1, one of its two typed sources, was deleted | back, without CH1's snippet (Q19) |
   | i | CH1, its only typed source, was deleted | stays deleted, `evidenceGone` (Q19) |
 
@@ -1216,7 +1216,101 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 
 - Runs: [I] for a + the store's own tests, PR2.
 
+## What a review of lost memories added (issue 347)
+
+Written on 29 Dec 2026 from the spec as Paril's answers of that day changed it.
+
+**T-D10a-86 A yes that comes while the dream is already dropping the memory**
+- Verifies: SM4, AC1, AC2, D10a-A3, D5 BE3, D5 BE7, D9 SL8 (issue 347, fault 1).
+- Setup: HOLD went on the bench on NIGHT(3) and nobody answered. It came from the waiting item `w0000005`, so the record names it. NIGHT(34), 25 Jan, is the night that drops it. The run has read its state, so it plans the drop.
+- Rows, the act between that read and the run's memory commit:
+
+  | Row | The act | HOLD |
+  |---|---|---|
+  | a | `dream.accept` | on the bench, byte-identical, no tombstone; live by the next night, once |
+  | b | none | deleted, reason `dropped`; the note has it under `gone` as `expired`, and `w0000005` leaves |
+  | c | `dream.accept` on another held memory whose last day it isn't | HOLD as b, the other one as T-D10a-18 |
+  | d | a, and the user pins OWN in between, so memory isn't where the run began | as a |
+  | e | a, and HOLD's day has come but D5 BE3 doesn't hold: a live memory has its title | on the bench as `titleTaken`; live once the title is free, without a second tap |
+  | f | a, and the user has contradicted HOLD: nobody asks about that while it is held (BE4) | as a that night; the next night BE4 asks, says `drop`, and it is deleted, noted as `contradicted` |
+  | f2 | a, and the night drops HOLD for the user's words, not for want of the yes | deleted, reason `dropped`; the note says `contradicted` |
+  | g | the yes comes after the commit | `notWaiting`; HOLD is gone as in b |
+  | h | the yes came on NIGHT(4), and it has waited 30 days for a taken title since | deleted, reason `dropped`: a yes is no shield against BE7 |
+
+- Expect for a, d and e: `dream.accept` answers `{}`, and there is one `accepted` line. The record is there with `held` false. The note of that night doesn't name HOLD under `gone`, in no words, and `dream.run` doesn't list it as `dropped`. `w0000005` is still on the list, with no `pendingLeft` for it, and the agent sees it in the next task until HOLD is live. Everything else of that night is there, in one commit.
+- Runs: [U]; all but f2 and what the note says through the real steps of a night.
+
+**T-D10a-87 A yes for a memory whose drop has waited since an earlier night**
+- Verifies: SM4, AC1, D3 WR12 (issue 347, fault 1).
+- Setup: NIGHT(34) decided to drop HOLD for want of the yes, and couldn't write it (D3 WR5: more than 50 memories; D3 WR7: the checker refused it). HOLD is in `bench/`, and the drop waits in its record.
+- Rows, before NIGHT(35):
+
+  | Row | The act | After NIGHT(35), with nothing in the way any more |
+  |---|---|---|
+  | a | `dream.accept` by day | HOLD isn't deleted; the record holds no waiting decision any more |
+  | b | `dream.accept` while NIGHT(35) works, before its commit | the same |
+  | c | none | deleted, reason `dropped` |
+  | d | a, and the drop that waits is one for the user's words against HOLD (BE4 said `drop`) | deleted, reason `dropped` |
+  | e | a, and a restart between the yes and the night | as a |
+
+- Expect also for a, b and e: HOLD goes live by NIGHT(36) and isn't dropped on a later night. No model call is made to drop or keep it.
+- Runs: [U].
+
+**T-D10a-88 A waiting decision from before the change**
+- Verifies: SM4, D3 WR12.
+- Rows, the drop in the record: (a) as an older svapna stored it, without the word that says why it was dropped; (b) as stored now, for want of the yes; (c) as stored now, for the user's words.
+- Expect: all three read back, and none counts as one that can't be read (T-D3-81). Without a yes all three are carried out. (b) and (c) come back from a restart as they were stored. Only (b) has the new field: the bytes of (c), and of any other decision, are those of before.
+- Runs: [U].
+
+**T-D10a-89 The undo of a night that dropped a benched memory**
+- Verifies: UD2, UD4, SM5, D5 BE1, BE2, BE3, D9 (issue 347, fault 2).
+- Setup: the chats WAIT rests on are in the store (UD4: the words of a deleted chat don't come back, T-D10a-33 h and i). A real night drops WAIT: BE4 said `drop`, so the memory's file and its record go in that commit. Then `undoPreview` and `undo`. WAIT isn't `held` and has no yes in the ledger.
+- Expect after the undo: WAIT is in `bench/`, byte-identical, and in no task. The ledger has its bench line of the undo, from that day on. It has a record again under its own id: state `benched`, its title, texts, kind and scope as in the file, `held`, and no sources. The record passes D5 CA1's reader after a restart.
+- Then:
+
+  | Row | Next | WAIT |
+  |---|---|---|
+  | a | a night | on the bench; `dream.notes` has it in `needsYou` as `accept`, and `dream.items` with `held: true` |
+  | b | `dream.accept` at once, then a night a day | not live before 3 active days are over, live right after them |
+  | c | 5 active days, then `dream.accept` | live by the next night |
+  | d | nobody answers | asked for in its last week, and dropped as `expired` after 30 days from the undo |
+  | e | the user rejects it | gone as in T-D10a-22: `userRejected`, the record's text gone |
+  | f | HOLD in WAIT's place, and the user had said yes before the drop, so the ledger has `accepted` | the record has `held` false; nobody is asked again; live after its 5 active days |
+  | g | the second night after it, without an act | the record isn't made a second time, and no byte of it changes but by that night's own work |
+
+- Expect also: the undo itself works as in T-D10a-33 row g. T-D10a-33 f, what was stale comes back as stale, without a record.
+- Runs: [U].
+
+**T-D10a-90 Which file on the bench gets a record, and what it says**
+- Verifies: UD2, SM5, D1 SF5, SM6 (issue 347, fault 2).
+- Rows, each a file with no record; then a start:
+
+  | Row | The file | Record |
+  |---|---|---|
+  | a | a convention of PA, on probation by the ledger | yes, in PA's list |
+  | b | a pointer of PA, with its code reference | yes, and what a promotion needs of the reference is there: it goes live after the yes and its days |
+  | c | a memory of the user's scope, with sources of PA in the ledger | yes, in the user's list; live after the yes and its days |
+  | d | a memory of the user's scope, and nothing says which project it came from | open: the spec is silent. No error, and the others get theirs |
+  | e | hidden as stale | none |
+  | f | a live one | none |
+  | g | on the bench from before a fresh start (D1 SF5) | none: the next dream takes it as T-D3-65 says |
+  | h | on probation, and its record is there | that record, byte-identical |
+  | i | the ledger has it on probation, and the user or an outside change removed the file | none |
+  | j | from outside or edited by the user, so `unchecked` | none, and it stays in `needsYou` as `unchecked` |
+
+- Expect: rows e to j change no byte below `dreams\`. When the claims file of PA is missing beside the ledger, a comes back the same way, with every benched memory of PA.
+- Runs: [U].
+
+**T-D10a-91 A cut between the undo's commit and its record**
+- Verifies: SM5, UD2 (issue 347, fault 2).
+- Setup: as T-D10a-89, HOLD with a yes and WAIT without one, both dropped by the same real night.
+- Rows: the undo is cut (a) after memory's commit, with nothing written to dream state; (b) after the ledger's lines, before the record; (c) with one of the two records written.
+- Expect: after the next start both have their bench line and their record, as without the cut: WAIT `held`, HOLD not. Memory has one undo commit. A second start changes no byte below H. A task that opens before the start has finished sees neither.
+- Runs: [U]; [I] with a real child process.
+
 ---
+
+**Automation of 86 to 91 (29 Dec).** In `crates/dream/tests/d5_night`, through the real steps of a night with scripted answers: `late_yes.rs` has 86 to 88, `taken_back.rs` 89 (a to d, f, g) and 90 (b, c). In `crates/dream/tests/d10a`: `lost.rs` has what the note says in 86 (a, b, f2) and 90 (a, e to j, and the lost claims file), `cuts.rs` has 91, and `undo.rs` checks the record in 33 (f, g). Not automated: 89 e, which is T-D10a-22 on a record; 90 d; and 91's real child process and task that opens too early, which T-D10a-36 and 41 do for every undo.
 
 ## Coverage map (spec rule to cases)
 
@@ -1237,11 +1331,11 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | SM1 | 15, 49, 53, 54, 55, 57, 58, 62, 63, 80 |
 | SM2 | 06, 16, 38, 53, 54, 56, 57, 58, 60, 62, 63, 73 |
 | SM3 | 17, 21, 33, 42, 49, 63, 67 |
-| SM4 | 17, 28, 35, 44, 50, 55, 78 |
-| SM5 | 21, 27, 36, 41, 48, 50, 64, 68, 77 |
+| SM4 | 17, 28, 35, 44, 50, 55, 78, 86, 87, 88 |
+| SM5 | 21, 27, 36, 41, 48, 50, 64, 68, 77, 89, 90, 91 |
 | SM6 | 67 |
-| AC1 | 18, 19, 20, 56 |
-| AC2 | 18 |
+| AC1 | 18, 19, 20, 56, 86, 87 |
+| AC2 | 18, 86 |
 | RJ1 | 21, 22, 23, 24, 56 |
 | RJ2 | 21, 22, 51, 73 |
 | RJ3 | 23, 45, 68, 78 |
@@ -1249,7 +1343,7 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | RJ5 | 22, 23, 27, 36, 68 |
 | RJ6 | 26, 52, 76 |
 | UD1 | 29, 48, 82 |
-| UD2 | 30, 33, 36, 37, 45, 51, 52, 75 |
+| UD2 | 30, 33, 36, 37, 45, 51, 52, 75, 89, 90, 91 |
 | UD3 | 32, 37, 45, 48, 75 |
 | UD4 | 31, 33, 34, 36, 52, 70, 74 |
 | UD5 | 30, 34, 74 |
@@ -1268,9 +1362,9 @@ These are part of the spec (D10a I). A part or field that is empty is left out, 
 | MN3 | 43, 48, 65, 72 |
 | D10a-A1 | 01, 02, 05, 06 |
 | D10a-A2 | 08, 09, 10, 11, 12, 13, 61 |
-| D10a-A3 | 18, 19, 20 |
+| D10a-A3 | 18, 19, 20, 86, 87 |
 | D10a-A4 | 21, 22, 23, 25, 26 |
-| D10a-A5 | 29, 30, 32, 34, 36 |
+| D10a-A5 | 29, 30, 32, 34, 36, 89, 91 |
 | D10a-A6 | 39, 40, 41, 43, 44 |
 | D10a-A7 | 46 |
 | D10a-A8 | 15 |

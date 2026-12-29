@@ -12,6 +12,7 @@ use svapna_store::ProjectId;
 use crate::change::{Change, Item, ItemStore};
 use crate::grouping::Place;
 use crate::scores::Facts;
+use crate::state::LedgerState;
 
 /// One operation; nothing else exists (OPS).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +171,15 @@ pub struct Decision {
     pub ties: Ties,
 }
 
+impl Decision {
+    /// Whether it would drop a memory for want of a yes that the user has given by now.
+    pub(crate) fn is_stopped_by_yes(&self, ledger: &LedgerState) -> bool {
+        let (_, id) = self.op.subject();
+        let is_accepted = || ledger.nodes.get(id).is_some_and(|node| node.accepted);
+        self.ties.for_want_of_yes && is_accepted()
+    }
+}
+
 /// What ties a decision to other things of its night.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Ties {
@@ -181,6 +191,8 @@ pub struct Ties {
     pub after: Option<OpKey>,
     /// Whether a promotion puts it under its index, never in the root (D5 US4).
     pub under_index: bool,
+    /// Whether it drops a memory only because the user's yes never came, so a yes that is there by now stops it (D10a SM4).
+    pub for_want_of_yes: bool,
 }
 
 /// A candidate that went into another one, which counts only while the user hasn't rejected it (D10a RJ3).

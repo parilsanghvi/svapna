@@ -120,6 +120,44 @@ fn t36_an_undo_cut_at_each_step() {
     assert!(count > 5, "{count}");
 }
 
+/// T-D10a-91: the night dropped two from the bench with their records, one of them with the user's yes.
+#[test]
+fn t91_the_undo_of_a_drop_cut_at_each_step() {
+    let (hold, wait) = ([hold_said()], [wait_said()]);
+    let files = base().with(|t| {
+        let node = memory("Push after the tests pass", Kind::Behavior, &hold);
+        t.add(&bench(HOLD), node);
+        t.add(&bench(WAIT), preference("Short commit messages", &wait));
+    });
+    let mut seed = base_seed();
+    for (node, kind, said) in [(HOLD, "behavior", &hold), (WAIT, "preference", &wait)] {
+        let file = files.node(&bench(node));
+        seed.extend(crate::rig::on_the_bench(node, &file, said));
+        let claim = Claim::new(node, kind, "MARK-CL a claim", said);
+        seed.push(claim.benched(node == HOLD).put("PA"));
+    }
+    let mut pc = Pc::of("t91c", &files, seed);
+    crate::lost::accept(&pc, HOLD).expect("the yes");
+    let run = pc.night(3, |t| {
+        t.delete("PA/psh00001", DeleteReason::Dropped);
+        t.delete("PA/cmmt0001", DeleteReason::Dropped);
+    });
+    let own = ["PA/psh00001", "PA/cmmt0001"];
+    assert!(own.iter().all(|at| pc.record(at).is_none()), "the control");
+    pc.set("2026-12-26T02:30:00Z");
+    let count = cut_everywhere(&mut pc, &[run], |pc| pc.undo().is_ok());
+    assert!(count > 3, "{count}");
+
+    pc.open();
+    pc.undo().expect("the undo");
+    pc.restart();
+    let needs_yes = own.map(|at| pc.record(at).expect("its record")["bench"]["held"].clone());
+    assert_eq!(needs_yes, [json!(false), json!(true)]);
+    let texts = pc.home.files();
+    pc.restart();
+    assert_eq!(pc.home.files(), texts, "a second start changes nothing");
+}
+
 #[test]
 fn t27_a_reject_cut_at_each_step() {
     let mut pc = Pc::new("t27c");

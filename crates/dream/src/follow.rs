@@ -14,7 +14,7 @@ use crate::DreamState;
 use crate::change::{BenchState, By, Change, Event, ItemStore, Left};
 use crate::desk::Desk;
 use crate::error::DreamError;
-use crate::grouping::Rejected;
+use crate::grouping::{Candidate, Rejected};
 use crate::labels::day_of;
 use crate::pending::left_with;
 use crate::recover::SHORT_WALK;
@@ -83,6 +83,9 @@ impl Desk<'_> {
         let accepted = nodes.filter(|(_, known)| known.accepted);
         changes.extend(accepted.flat_map(|(id, _)| rest_of_yes(&state, id)));
         self.make(changes, By::User)?;
+        let state = Arc::clone(&self.held()?.state);
+        let records = without_record(&state, &reader.tree_view(head, deadline)?)?;
+        self.make(records, By::User)?;
         self.held()?.followed = Some(head);
         self.shared.set_followed();
         Ok(())
@@ -138,6 +141,33 @@ fn rejected(state: &State, tree: &dyn TreeView) -> Result<Vec<Change>, MemoryErr
         }
     }
     Ok(seen)
+}
+
+/// A record for each memory whose days on the bench count and that has none, such as one an undo brought back; without it, it could never go live.
+fn without_record(state: &State, tree: &dyn TreeView) -> Result<Vec<Change>, MemoryError> {
+    let kept: BTreeSet<&NodeId> = state.candidates.values().flat_map(BTreeMap::keys).collect();
+    let mut changes = Vec::new();
+    for path in tree
+        .files()
+        .keys()
+        .filter(|path| path.kind() == PathKind::Bench)
+    {
+        let known = state.ledger.nodes.get(path.id());
+        let bench = known.and_then(|known| Some((known.bench.as_ref()?, known.accepted)));
+        let Some((bench, is_accepted)) = bench else {
+            continue;
+        };
+        if bench.state != BenchState::Probation || kept.contains(path.id()) {
+            continue;
+        }
+        let Some(Record::Node(node)) = tree.record(path)? else {
+            continue;
+        };
+        // Nobody can tell from the file whether it needed the user's yes.
+        let record = Candidate::of_file(path.scope(), &node, &bench.since, !is_accepted);
+        changes.extend(record.and_then(Candidate::put));
+    }
+    Ok(changes)
 }
 
 /// The word with which its waiting item leaves; none for a memory that is gone for another reason.

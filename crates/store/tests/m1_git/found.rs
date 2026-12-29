@@ -274,7 +274,7 @@ fn t208_more_than_one() {
     });
 }
 
-fn icacls(dir: &Path, args: &[&str]) {
+pub fn icacls(dir: &Path, args: &[&str]) {
     let ran = Command::new("icacls").arg(dir).args(args).output();
     let ran = ran.expect("icacls");
     assert!(ran.status.success(), "{ran:?}");

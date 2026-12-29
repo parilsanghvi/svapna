@@ -59,6 +59,7 @@ fn t54_an_applied_run_is_never_applied_again() {
         drop((run, w));
         if lines_gone {
             home.write("ledger.jsonl", seed_lines());
+            std::fs::remove_file(home.file("ledger.snapshot.json")).expect("the snapshot");
         }
         let before = home.files();
         let w = home.open();

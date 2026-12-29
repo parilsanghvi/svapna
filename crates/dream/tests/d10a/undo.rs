@@ -538,11 +538,12 @@ fn t33_f_g_what_was_on_the_bench_comes_back_there() {
     seed.extend(on_the_bench("drpd0001", &file, &[wait_said()]));
     let claim = Claim::new("drpd0001", "convention", "MARK-D drop", &[wait_said()]);
     seed.push(claim.benched(false).put("PA"));
-    let pc = Pc::of("t33f", &files, seed);
+    let mut pc = Pc::of("t33f", &files, seed);
     pc.night(3, |t| {
         t.delete("PA/ptrz0001", DeleteReason::Stale);
         t.delete("PA/drpd0001", DeleteReason::Dropped);
     });
+    assert!(pc.record("PA/drpd0001").is_none(), "it went with its file");
     pc.set("2026-12-26T02:30:00Z");
     assert_eq!(lists(&pc)[1], ["drpd0001", PTR]);
     pc.undo().expect("the undo");
@@ -559,6 +560,17 @@ fn t33_f_g_what_was_on_the_bench_comes_back_there() {
         assert_eq!(own.state, want, "{node}");
         assert_eq!(own.since.as_str(), "2026-12-26", "{node}: anew");
     }
+    let record = pc.record("PA/drpd0001").expect("a record again");
+    assert_eq!(record["state"], "benched");
+    assert_eq!(record["bench"]["held"], true, "it asks for the yes");
+    assert_eq!(record["proofs"], serde_json::json!([]));
+    assert_eq!(record["text"]["texts"]["title"], file.title);
+    assert_eq!(record["text"]["texts"]["summary"], file.summary);
+    assert!(pc.record("PA/ptrz0001").is_none(), "a stale one has none");
+    let texts = pc.home.files();
+    pc.restart();
+    assert_eq!(pc.home.files(), texts, "a start changes nothing more");
+    assert_eq!(pc.record("PA/drpd0001"), Some(record));
 }
 
 #[test]

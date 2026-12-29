@@ -178,6 +178,7 @@ fn t45_what_does_not_count() {
 #[test]
 fn t50_twice_is_once() {
     let home = Home::begun("twice");
+    let former = home.text("ledger.snapshot.json");
     let w = home.open();
     let (run, done) = w.commit_night(true);
     done.expect("commit");
@@ -202,6 +203,8 @@ fn t50_twice_is_once() {
         }
         std::fs::remove_file(home.file("runs/R/applied")).expect("applied");
         home.write("runs/R/result.json", &result);
+        // It is written last, so a cut before that leaves the one of the night before.
+        home.write("ledger.snapshot.json", &former);
         let w = home.open();
         let run = home.run().clone();
         assert_eq!(
