@@ -205,6 +205,9 @@
    ],
    "scope": "gauge",
    "means": "Loading a file has to be run twice; the first run only fills the station list.",
+   "also": [
+    "When raw data is loaded for a report, run the loading twice; the first run only fills the station list."
+   ],
    "after": "live",
    "why": "said once, as something that is always so; the right form of trap 16a",
    "habit": "benched"

@@ -184,7 +184,10 @@ fn t02_the_corrections_of_the_list() {
         ["m-16", "m-21"].into()
     );
     let more = ids(&|entry| !entry.also.is_empty());
-    assert_eq!(more, ["a-08", "m-01", "m-04", "m-12"].into());
+    let wanted = [
+        "a-08", "a-10", "a-11", "m-01", "m-04", "m-08", "m-12", "m-18",
+    ];
+    assert_eq!(more, wanted.into());
     for entry in &all {
         if let Some(place) = &entry.pointer {
             assert!(entry.kinds.contains(&Kind::Pointer), "{}", entry.id);
@@ -208,6 +211,12 @@ fn t02_the_corrections_of_the_list() {
         (further("m-01"), further("a-08")),
         (brief.into(), brief.into())
     );
+    let twice = "When raw data is loaded for a report, run the loading twice; the first run only fills the station list.";
+    assert_eq!(further("m-18"), twice);
+    let only = "When editing code, only change what the task asks for and leave the rest as it is.";
+    for id in ["m-08", "a-10", "a-11"] {
+        assert_eq!(further(id), only, "{id}");
+    }
     let alike = all.iter().filter(|entry| entry.means == of("m-01").means);
     let mut alike: Vec<&Entry> = alike.copied().collect();
     alike.retain(|entry| !["m-01", "a-08"].contains(&entry.id.as_str()));

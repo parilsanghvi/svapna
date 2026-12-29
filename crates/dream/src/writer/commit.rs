@@ -23,6 +23,7 @@ use crate::commit::{Committed, MemoryChanges, Night};
 use crate::error::DreamError;
 use crate::ledger::Ledger;
 use crate::night::night_of;
+use crate::reading::item_id;
 use crate::run::{Run, Trace};
 use crate::scores::{
     Answers, Did, gave, is_users, pinned_in, scopes_changed, to_look_at, user_acts,
@@ -521,9 +522,15 @@ impl Attempts<'_> {
             let ids = ids.flatten().filter_map(Value::as_str);
             return Ok(ids.filter_map(NodeId::parse).collect());
         }
+        let files = Shelf::read(base, &reader.tree_view(base, deadline())?)?;
         let mut ids = BTreeSet::new();
-        while ids.len() < INDEX_IDS {
-            ids.insert(reader.new_id(base, deadline())?);
+        for turn in 0..INDEX_IDS {
+            let seed = format!("i:{}:{}:{turn}", self.run.id(), scope.text());
+            // The same night played again gives the same bytes (WR2).
+            let is_buried = |id: &NodeId| files.stones().any(|stone| stone.id == *id);
+            let in_use = |id: &NodeId| ids.contains(id) || files.has(id) || is_buried(id);
+            let new = item_id(&seed, in_use);
+            ids.extend(new);
         }
         let list = ids.iter().map(|id| Value::String(id.to_string())).collect();
         let fields = Map::from_iter([(IDS.to_owned(), Value::Array(list))]);

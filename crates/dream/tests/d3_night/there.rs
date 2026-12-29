@@ -1,6 +1,6 @@
 //! A run whose commit is in memory while its result was lost never writes memory again (T-D3-47), and the ids it drew stay the same.
 
-use svapna_dream::{DreamError, NightEnd, Op, Recovery, Trace};
+use svapna_dream::{DreamError, NightEnd, Op, Recovery};
 use svapna_memory::{Action, DeleteReason, Scope};
 
 use crate::build::Files;
@@ -185,23 +185,7 @@ fn a_new_index_has_the_same_id_after_a_restart() {
     place.begin_plain();
     place.w().seam.refuse("write runs/R/result.json");
     place.commit().expect_err("a full disk");
-    let key = |scope: &Scope| match scope {
-        Scope::User => "indexIds:user".to_owned(),
-        Scope::Project(id) => format!("indexIds:{id}"),
-    };
-    let drawn = |place: &Place, scope: &Scope| {
-        let stored = place
-            .run()
-            .stored(Trace::Debates, &key(scope))
-            .expect("stored");
-        let ids = stored.expect("ids")["ids"]
-            .as_array()
-            .expect("a list")
-            .clone();
-        let ids = ids.iter().map(|id| id.as_str().expect("an id").to_owned());
-        ids.collect::<Vec<_>>()
-    };
-    let first = [pa(), Scope::User].map(|scope| drawn(&place, &scope));
+    let first = [pa(), Scope::User].map(|scope| place.index_ids(&scope));
     for ids in &first {
         let all: std::collections::BTreeSet<_> = ids.iter().collect();
         assert_eq!(all.len(), 10, "{ids:?}");
@@ -222,7 +206,7 @@ fn a_new_index_has_the_same_id_after_a_restart() {
     place.restart();
     place.begin_plain();
     assert!(place.run().resumed());
-    let again = [pa(), Scope::User].map(|scope| drawn(&place, &scope));
+    let again = [pa(), Scope::User].map(|scope| place.index_ids(&scope));
     assert_eq!(again, first);
     assert_eq!(place.commit().expect("the night"), NightEnd::Applied);
     assert_eq!(id_of(&place), new);

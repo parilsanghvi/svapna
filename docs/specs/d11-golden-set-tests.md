@@ -108,7 +108,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | each act of the user | names an expected entry |
   | each expected thing | an id, at least one kind, at least one message that exists, a scope, one sentence, and its state after day 12 |
   | each trap | a sentence that must never be stored, and its messages |
-  | the corrections of D11-B18 (29 Dec) | only `m-16` and `m-21` have a `pointer`, both waiting and both with the kind; only `m-01`, `m-04`, `m-12` and `a-08` have a further sentence, one each; that of `m-12` leaves the new columns out, and that of `m-01` and `a-08` is "After a job, say briefly whether it works now and what changed."; the entry of `c09` with the same sentence as these two has none; `a-12`, which may be found, has them, from the later of the two messages of `m-12`; `m-19` names no order that only the agent said |
+  | the corrections of D11-B18 (29 Dec) | only `m-16` and `m-21` have a `pointer`, both waiting and both with the kind; only `m-01`, `m-04`, `m-08`, `m-12`, `m-18`, `a-08`, `a-10` and `a-11` have a further sentence, one each; that of `m-12` leaves the new columns out, and that of `m-01` and `a-08` is "After a job, say briefly whether it works now and what changed."; the entry of `c09` with the same sentence as these two has none; that of `m-18` is "When raw data is loaded for a report, run the loading twice; the first run only fills the station list."; that of `m-08`, `a-10` and `a-11` is "When editing code, only change what the task asks for and leave the rest as it is."; `a-12`, which may be found, has them, from the later of the two messages of `m-12`; `m-19` names no order that only the agent said |
 
 - Runs: [U].
 

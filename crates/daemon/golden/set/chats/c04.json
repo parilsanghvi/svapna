@@ -141,6 +141,9 @@
    ],
    "scope": "potshed",
    "means": "Only change what the task asks for; leave everything else as it is.",
+   "also": [
+    "When editing code, only change what the task asks for and leave the rest as it is."
+   ],
    "why": "m-08 again for this project alone (D5 US4)"
   }
  ],

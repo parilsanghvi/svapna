@@ -1,4 +1,4 @@
-//! D3 tests of one whole night over a real memory (T-D3-24, 35 to 38, 40 to 43, 47, 48, 50, 52, 53, 58, 59, 65), written by the test agent from d3-memory-changes-tests.md: real git on temp homes, never the real profile, home or global git config, and no model call.
+//! D3 tests of one whole night over a real memory (T-D3-24, 35 to 38, 40 to 43, 47, 48, 50, 52, 53, 58, 59, 65, 86), written by the test agent from d3-memory-changes-tests.md: real git on temp homes, never the real profile, home or global git config, and no model call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[path = "../../../memory/tests/m2/build.rs"]
@@ -54,6 +54,7 @@ mod door;
 mod fresh;
 mod golden;
 mod held;
+mod ids;
 mod meanwhile;
 mod random;
 mod references;
