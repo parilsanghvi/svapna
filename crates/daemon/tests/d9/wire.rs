@@ -237,8 +237,10 @@ fn t14_d_t45_the_sources() {
     let flushed = flushed.expect("it").1.split("\n    }\n").next();
     let call = "self.append_message_with(id, body, false, true, true)";
     assert!(flushed.expect("its body").contains(call));
-    let append = body(&read("../store/src/jsonl.rs"), "fn append_with(");
-    assert!(append.contains("if flushed && let Err(e) = handle.sync_data()"));
+    let jsonl = read("../store/src/jsonl.rs");
+    let append = body(&jsonl, "fn append_with(");
+    assert!(append.contains("written.and_then(|()| flush(&handle, file))"));
+    assert!(body(&jsonl, "\nfn flush(").contains("handle.sync_data()?"));
     let relay = read("../../app/src-tauri/src/relay.rs");
     let names = [
         "PENDING_ADD",

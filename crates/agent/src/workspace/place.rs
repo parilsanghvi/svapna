@@ -354,6 +354,8 @@ fn stage_and_place(
             return Err(format!("{} does not hold the change", c.path));
         }
     }
+    #[cfg(feature = "test-support")]
+    crate::seams::bring(crate::seams::BringStep::Folder);
     for c in in_order(&plan.changes) {
         let chain = reach(top, &c.path, c.kind == Kind::Added).map_err(|e| e.to_string())?;
         if c.kind == Kind::Added
