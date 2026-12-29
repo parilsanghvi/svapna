@@ -73,6 +73,13 @@ impl Eve {
         json!(own.unwrap_or_else(|| panic!("no {id}")).1)
     }
 
+    /// The same, when there is one.
+    pub fn record_of(&self, id: &NodeId) -> Option<Value> {
+        let state = self.rig.state();
+        let mut all = state.candidates.values();
+        all.find_map(|items| items.get(id)).map(|item| json!(item))
+    }
+
     #[track_caller]
     fn is_rejected(&self, id: &str, n: usize) {
         let one = self.record(id);

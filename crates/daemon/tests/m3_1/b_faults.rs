@@ -27,6 +27,7 @@ async fn t06_the_nine_names() {
                     inside: "NODE-TEXT".into(),
                     what: FoundKind::Extra,
                 }),
+                is_unread: false,
             },
             "guardFailed",
         ),

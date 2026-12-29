@@ -469,7 +469,8 @@ fn t58_what_came_before_a_fresh_start() {
         for n in 5..=8 {
             real.alone(n);
             real.twin.night(n);
-            assert_first(row, &real, &[]);
+            let want = row.starts_with('a').then(|| placed(CONV, 1));
+            assert_first(row, &real, want.as_slice());
         }
     }
     let mut real = started_fresh("fresh-outside", fresh_world(), |real| {
@@ -480,8 +481,9 @@ fn t58_what_came_before_a_fresh_start() {
         real.set(on(5, 11 * 60));
         real.accept();
     });
+    let accepted = real.folder.lab.live();
     real.alone(5);
-    assert_first("d", &real, &[]);
+    assert_first("d", &real, &[format!("placedByUser:{CONV}:{accepted}")]);
 }
 
 #[test]

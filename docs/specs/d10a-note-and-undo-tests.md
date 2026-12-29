@@ -1308,9 +1308,25 @@ Written on 29 Dec 2026 from the spec as Paril's answers of that day changed it.
 - Expect: after the next start both have their bench line and their record, as without the cut: WAIT `held`, HOLD not. Memory has one undo commit. A second start changes no byte below H. A task that opens before the start has finished sees neither.
 - Runs: [U]; [I] with a real child process.
 
+**T-D10a-92 One night with the clock ahead**
+- Verifies: NO5, NO3, NO7, SM2 (issue 347, fault 9).
+- Setup: NIGHT(0) and NIGHT(1), then a night whose clock is 10 days ahead, then the clock is right again: NIGHT(2), NIGHT(3), NIGHT(4). Each has a note.
+
+  | Row | What the user marks | Unseen afterwards |
+  |---|---|---|
+  | a | the note of the wrong night, before NIGHT(2) | NIGHT(2), (3) and (4), each from its own run on |
+  | b | as a, then NIGHT(3)'s | NIGHT(4) |
+  | c | NIGHT(1)'s | the wrong night's, NIGHT(2), (3) and (4) |
+  | d | nothing | all |
+
+- Expect: `dream.notes` gives the notes in the order in which the nights ran, newest first: NIGHT(4), (3), (2), the wrong night, (1), (0). With `limit` 2 and `before` with the last run of each answer, every note comes once, none twice and none is missing, and `left` counts down to 0. The same after a restart. A need that was open in the note of NIGHT(2) isn't news in that of NIGHT(3): the last note is the one of the night before, not the wrong night's.
+- Runs: [U].
+
 ---
 
 **Automation of 86 to 91 (29 Dec).** In `crates/dream/tests/d5_night`, through the real steps of a night with scripted answers: `late_yes.rs` has 86 to 88, `taken_back.rs` 89 (a to d, f, g) and 90 (b, c). In `crates/dream/tests/d10a`: `lost.rs` has what the note says in 86 (a, b, f2) and 90 (a, e to j, and the lost claims file), `cuts.rs` has 91, and `undo.rs` checks the record in 33 (f, g). Not automated: 89 e, which is T-D10a-22 on a record; 90 d; and 91's real child process and task that opens too early, which T-D10a-36 and 41 do for every undo.
+
+**Automation of 92 (29 Dec).** `crates/dream/tests/d10a/note.rs`, with one night whose clock is ten days ahead between nights 1 and 2.
 
 ## Coverage map (spec rule to cases)
 
@@ -1320,7 +1336,7 @@ Written on 29 Dec 2026 from the spec as Paril's answers of that day changed it.
 | NO2 | 01, 07, 47, 81 |
 | NO3 | 02, 53, 69 |
 | NO4 | 05, 16, 57 |
-| NO5 | 06 |
+| NO5 | 06, 92 |
 | NO6 | 07, 69, 81 |
 | NO7 | 59, 60 |
 | CO1 | 08, 09, 61, 79 |

@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use svapna_dream::note::{Cost, NotDoneWhy};
 use svapna_dream::{Change, Event, ItemStore, Left, NightEnd, Noted, Pair, RunEnd};
 use svapna_memory::{Action, DeleteReason, NodeFile, RedactionValues};
-use svapna_protocol::{DreamNeedWhat, DreamNote, DreamNoteSeenParams};
+use svapna_protocol::{DreamNeedWhat, DreamNote, DreamNoteSeenParams, DreamNotesParams};
 use svapna_store::RunId;
 
 use crate::build::{Files, opens as links, project_id};
@@ -799,4 +799,112 @@ fn t06_five_unseen_nights() {
         t.not_done.insert(NotDoneWhy::AuthFailed);
     });
     assert_eq!(seen(&pc), [false, true, true, true, true, true]);
+}
+
+/// Nights 0 and 1, one whose clock is ten days ahead, then nights 2 to 4, each with a note; in the order they ran.
+fn one_night_ahead(label: &str) -> (Pc, Vec<RunId>) {
+    let pc = Pc::new(label);
+    let nights = [0, 1, 12, 2, 3, 4].into_iter().enumerate();
+    let runs = nights.map(|(at, n)| {
+        pc.night(n, |t| {
+            let kinds = [NotDoneWhy::Budget, NotDoneWhy::QuotaExhausted];
+            t.not_done.insert(kinds[at % 2]);
+        })
+    });
+    let runs = runs.collect();
+    pc.set("2026-12-27T02:30:00Z");
+    (pc, runs)
+}
+
+fn sees(pc: &Pc, run: &RunId) {
+    let run = run.to_string();
+    let mark = pc.view(|view| view.note_seen(&DreamNoteSeenParams { run }));
+    assert!(mark.expect("the mark"), "a new mark");
+}
+
+/// The places in `runs` of the notes that are unseen, oldest first.
+fn unseen(pc: &Pc, runs: &[RunId]) -> Vec<usize> {
+    let notes = pc.notes().notes.into_iter().rev();
+    let notes = notes.filter(|note| !note.seen);
+    let place = |note: DreamNote| {
+        let mut all = runs.iter();
+        all.position(|run| run.to_string() == note.run)
+    };
+    notes.map(|note| place(note).expect("a run")).collect()
+}
+
+/// T-D10a-92: what is seen goes by the order in which the nights ran.
+#[test]
+fn t92_a_seen_note_of_a_night_ahead_of_its_time() {
+    const AHEAD: usize = 2;
+    let (mut pc, runs) = one_night_ahead("t92a");
+    assert!(runs[AHEAD] > runs[5], "its id is the greatest");
+    let all: Vec<usize> = (0..6).collect();
+    assert_eq!(unseen(&pc, &runs), all, "d");
+    sees(&pc, &runs[1]);
+    assert_eq!(unseen(&pc, &runs), [2, 3, 4, 5], "c");
+    sees(&pc, &runs[AHEAD]);
+    assert_eq!(unseen(&pc, &runs), [3, 4, 5], "a");
+    sees(&pc, &runs[4]);
+    assert_eq!(unseen(&pc, &runs), [5], "b");
+    pc.restart();
+    pc.set("2026-12-27T02:30:00Z");
+    assert_eq!(unseen(&pc, &runs), [5], "b, a restart");
+    sees(&pc, &runs[5]);
+    assert_eq!(unseen(&pc, &runs), [0; 0]);
+
+    // Seen before the clock was right again.
+    let pc = Pc::new("t92s");
+    let ahead = pc.night(12, |t| {
+        t.not_done.insert(NotDoneWhy::Budget);
+    });
+    sees(&pc, &ahead);
+    let next = pc.night(2, |t| {
+        t.not_done.insert(NotDoneWhy::QuotaExhausted);
+    });
+    let note = shown(&pc);
+    assert_eq!((note.run, note.seen), (next.to_string(), false));
+}
+
+/// T-D10a-92: the pages of the notes, newest first by the ledger, each note once.
+#[test]
+fn t92_pages_of_notes() {
+    let (mut pc, runs) = one_night_ahead("t92p");
+    let want: Vec<String> = runs.iter().rev().map(ToString::to_string).collect();
+    for is_restarted in [false, true] {
+        if is_restarted {
+            pc.restart();
+        }
+        for limit in 1..=4 {
+            let (mut got, mut before) = (Vec::new(), None);
+            loop {
+                let params = DreamNotesParams { before, limit };
+                let page = pc.view(|view| view.notes(&params)).expect("a page");
+                got.extend(page.notes.into_iter().map(|note| note.run));
+                assert_eq!(got.len() + page.left as usize, want.len(), "{limit}");
+                if page.left == 0 {
+                    break;
+                }
+                before = got.last().cloned();
+            }
+            assert_eq!(got, want, "{limit}");
+        }
+    }
+}
+
+/// T-D10a-92: a need is news against the note of the night before, not against the one with the greatest id.
+#[test]
+fn t92_what_was_said_last() {
+    let quiet: Decide = |t| t.evidence("PA/tests001", &[typed(CH2, 9, "MARK-T3 snapshots")]);
+    let pc = Pc::new("t92n");
+    told(&pc, 0);
+    pc.night(12, |t| {
+        t.not_done.insert(NotDoneWhy::Budget);
+    });
+    let run = pc.night(2, Tonight::bench_hold);
+    assert_eq!(says(&pc, &run), ["checking psh00001", "accept psh00001"]);
+    let run = pc.night(3, |t| t.promote("PA/pnpm0001"));
+    assert_eq!(says(&pc, &run), ["learned pnpm0001"], "said last night");
+    let run = pc.night(4, quiet);
+    assert_eq!(says(&pc, &run), [""; 0]);
 }

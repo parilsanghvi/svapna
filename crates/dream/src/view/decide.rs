@@ -94,8 +94,7 @@ impl View<'_> {
             return Err(Refused::UnknownRun);
         }
         self.dreams.change_with(By::User, |now| {
-            let seen = &now.state.ledger.seen.0;
-            if seen.last().is_some_and(|seen| run <= *seen) {
+            if now.state.ledger.is_seen(&run) {
                 return Ok((Vec::new(), false));
             }
             let mark = Change::Event {

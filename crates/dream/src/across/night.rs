@@ -425,7 +425,8 @@ impl Evening<'_> {
 
     fn is_in_use(&self, night: &Night, id: &NodeId) -> bool {
         let is_buried = self.library.rejected.iter().any(|one| one.id == *id);
-        is_buried || self.shelf.has(id) || night.one(self.state, id).is_some()
+        let is_known = self.state.ledger.nodes.contains_key(id);
+        is_buried || is_known || self.shelf.has(id) || night.one(self.state, id).is_some()
     }
 
     /// Everything of the projects that could stand in a pair.

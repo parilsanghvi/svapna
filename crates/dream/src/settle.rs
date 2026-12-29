@@ -1,6 +1,6 @@
 //! What a night's results become: decisions about memory, and the lines that count whatever happens to those (V2.5 D5 BE, US4, CF2, CF3, D3 WR).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{Map, Value};
 use svapna_memory::{Author, CodeRef, Date, DeleteReason, NodeFile, NodeId, Scope, ScopeKind};
@@ -13,14 +13,16 @@ use crate::bench::{
 use crate::change::{BenchState, Change, Event, Item, ItemStore, Left, Origin, Pair};
 use crate::debate::{Came, Outcome, Reach, Ready};
 use crate::evening::{Dropped, Evening, Found};
+use crate::follow::left_by;
 use crate::grouping::{Accepted, Candidate, Night, OnBench, Proof, Standing, source};
 use crate::pending::off_the_list;
+use crate::purge::reopened;
 use crate::reading::{Kind, item_id};
 use crate::scores::{FIRST_SCORE, Facts, Said};
 use crate::state::Source;
 use crate::writer::{
     Decision, Decisions, Keep, Op, OpKey, OpKind, Ties, approved_hash, bench_event, kept,
-    probation, with_evidence,
+    probation, unread, with_evidence,
 };
 
 /// What the note can say of a memory (BE6, BE7).
@@ -115,6 +117,7 @@ impl Settling<'_> {
             noted: BTreeMap::new(),
             refusals: BTreeMap::new(),
         };
+        work.free_stuck();
         work.keep_on();
         work.contradictions();
         for (id, outcome) in &self.found.debated.outcomes {
@@ -161,11 +164,59 @@ impl<'a> Work<'a> {
         self.settling.night.items_of(self.evening().state, id)
     }
 
+    /// Lets go of records that say `benched` while no file is on the bench, as after memory was started fresh; one that is nowhere becomes a claim again, and its instruction is free.
+    fn free_stuck(&mut self) {
+        let evening = self.evening();
+        let (state, memory) = (evening.state, evening.shelf);
+        let records = state.candidates.values().flatten();
+        let records = records.filter_map(|(id, item)| Candidate::read(id, item));
+        let mut nowhere = HashSet::new();
+        for record in records.filter(|record| record.state == Standing::Benched) {
+            let id = &record.id;
+            let why = match (memory.find(id), memory.buried(id)) {
+                (Some((_, true, _)), _) => continue,
+                (Some(_), _) => Left::Promoted,
+                (None, Some((_, stone))) => left_by(stone).unwrap_or(Left::NotPromoted),
+                (None, None) => {
+                    nowhere.insert(id.clone());
+                    continue;
+                }
+            };
+            self.events.push(removed(&record));
+            self.events.extend(off(&self.items_of(id), why));
+        }
+        self.events.extend(reopened(state, &nowhere));
+    }
+
+    /// Takes the verdict from a claim whose text was accepted and waits in a form that can't be read, so that it is debated again (WR12).
+    fn debate_again(&mut self, waiting: &[Decision]) {
+        let state = self.evening().state;
+        let mut again = Vec::new();
+        for (scope, items) in &state.candidates {
+            for id in items.keys() {
+                let is_known = waiting.iter().any(|one| {
+                    let keep = one.keep.as_ref();
+                    keep.is_some_and(|keep| keep.id == *id) && one.op.key().0 == OpKind::Bench
+                });
+                if is_known || unread(state, ItemStore::Candidates, scope, id).is_empty() {
+                    continue;
+                }
+                let claim = self.now(id).filter(|claim| {
+                    let is_new = self.settling.found.debated.outcomes.contains_key(id);
+                    claim.state == Standing::Open && claim.text.is_some() && !is_new
+                });
+                again.extend(claim.and_then(|claim| claim.without_verdict().put()));
+            }
+        }
+        self.events.extend(again);
+    }
+
     /// The decisions of earlier nights that waited, looked at again (WR12, N15).
     fn keep_on(&mut self) {
         let (waiting, bad) = kept(self.evening().state);
         if bad > 0 {
             tracing::warn!(bad, "some decisions of earlier nights can't be read");
+            self.debate_again(&waiting);
         }
         for mut decision in waiting {
             let (kind, id, _) = decision.op.key();
@@ -293,6 +344,7 @@ impl<'a> Work<'a> {
             reach: ready.reach,
             held: ready.held,
             waits: None,
+            warned: None,
             against: Vec::new(),
             seen: candidate.against.iter().map(Proof::mark).collect(),
             unclear: None,
@@ -387,6 +439,7 @@ impl<'a> Work<'a> {
             reach: Reach::User,
             held: made.shared.held,
             waits: None,
+            warned: None,
             against: Vec::new(),
             seen: BTreeSet::new(),
             unclear: None,
@@ -455,6 +508,35 @@ impl<'a> Work<'a> {
         all
     }
 
+    /// Puts what tonight's instructions of a project say of a memory behind the claim that takes its place.
+    fn behind(
+        &self,
+        claim: &Change,
+        (id, project): (&NodeId, &ProjectId),
+        proofs: &[Proof],
+    ) -> Vec<Change> {
+        let Change::Put { id: claim, .. } = claim else {
+            return Vec::new();
+        };
+        let night = self.settling.night;
+        let state = self.evening().state;
+        let items = night.said_tonight(state, (id, project), proofs);
+        items
+            .iter()
+            .filter_map(|item| night.put_behind(state, (project, item), claim))
+            .collect()
+    }
+
+    /// The instructions behind a memory but for tonight's, whose words become a claim again when it is dropped.
+    fn older_items(&self, id: &NodeId) -> BTreeMap<NodeId, ProjectId> {
+        let again = self.list.iter().filter(|one| one.op.key().1 == *id);
+        let again = again.filter_map(|one| one.ties.again.as_ref()).flatten();
+        let again: BTreeSet<&NodeId> = again.filter_map(item_in).collect();
+        let mut items = self.items_of(id);
+        items.retain(|item, _| !again.contains(item));
+        items
+    }
+
     /// What was said again of memories that are there (BE5, D3 OPS2).
     fn add_evidence(&mut self) {
         let settling = self.settling;
@@ -475,11 +557,21 @@ impl<'a> Work<'a> {
             let claim = format!("{}: {}", node.title, node.summary);
             let seed = format!("e:{id}:{}", items[0].hash);
             let when = (settling.making.at.as_str(), settling.making.day);
-            let again = item_id(&seed, |id| self.now(id).is_some() || evening.shelf.has(id));
+            let nodes = &evening.state.ledger.nodes;
+            let is_in_use = |id: &NodeId| {
+                self.now(id).is_some() || evening.shelf.has(id) || nodes.contains_key(id)
+            };
+            let again = item_id(&seed, is_in_use);
             let again = again.and_then(|id| {
                 let place = (id, project.clone());
                 Candidate::again(place, (kind, claim), proofs.clone(), when).put()
             });
+            let ties = Ties {
+                again: again
+                    .as_ref()
+                    .map(|claim| self.behind(claim, (id, project), proofs)),
+                ..Ties::default()
+            };
             let decision = Decision {
                 op: Op::AddEvidence {
                     scope: scope.clone(),
@@ -492,7 +584,7 @@ impl<'a> Work<'a> {
                 back: again.into_iter().collect(),
                 keep: Some(self.keep_for(scope, id, proofs)),
                 refusals: 0,
-                ties: Ties::default(),
+                ties,
             };
             self.list.push(decision);
         }
@@ -525,7 +617,19 @@ impl<'a> Work<'a> {
             let is_drop = kind == OpKind::Delete && of == *id;
             is_drop && !decision.is_stopped_by_yes(&self.evening().state.ledger)
         };
-        if self.list.iter().any(is_going) {
+        if let Some(at) = self.list.iter().position(is_going) {
+            // Whose words stand behind it may have changed since the night that decided this.
+            let items = self.older_items(id);
+            let own = &mut self.list[at].own;
+            let why = own.iter().find_map(|change| match change {
+                Change::Event {
+                    event: Event::PendingLeft { why, .. },
+                    ..
+                } => Some(*why),
+                _ => None,
+            });
+            own.retain(|change| item_in(change).is_none());
+            own.extend(off(&items, why.unwrap_or(Left::NotPromoted)));
             return;
         }
         if let Some(why) = self.settling.found.dropped.get(id) {
@@ -540,19 +644,34 @@ impl<'a> Work<'a> {
         } else {
             bench.and_then(|bench| bench.waits.as_ref())
         };
-        if waits.is_some_and(|from| is_over(from, day)) {
+        // A warning from before it began to wait for this speaks of another wait.
+        let warned = bench.and_then(|bench| bench.warned.as_ref());
+        let warned = waits.and_then(|from| warned.filter(|warned| *warned > from));
+        // One without a record can't keep the day of its warning.
+        let told = warned.or_else(|| waits.filter(|_| bench.is_none()));
+        if waits.is_some_and(|from| is_over(from, told, day)) {
             self.noted.insert(id.clone(), Noted::Expired);
             self.drop(one, Left::Expired, stands == Stands::Held);
             return;
         }
         let is_last = waits.is_some_and(|from| is_last_week(from, day));
+        let mut record = one.record.clone();
+        let own = record.as_mut().and_then(|record| record.bench.as_mut());
+        if is_last
+            && warned.is_none()
+            && let Some(bench) = own
+        {
+            // The night whose note names it so.
+            bench.warned = Some(day.clone());
+            self.events.extend(record.clone().and_then(Candidate::put));
+        }
         let noted = match stands {
             Stands::Early => None,
             Stands::Held => Some(Noted::Held),
             Stands::Unheard(project) => Some(Noted::Unheard(project)),
             Stands::Doubted => Some(Noted::Doubted),
             Stands::Ready => {
-                self.promote(one);
+                self.promote(one, record);
                 Some(Noted::Promoted)
             }
         };
@@ -561,9 +680,9 @@ impl<'a> Work<'a> {
     }
 
     /// Its days are over and nothing speaks against it, so it goes live (BE3, CF3).
-    fn promote(&mut self, one: &Benched<'_>) {
+    fn promote(&mut self, one: &Benched<'_>, record: Option<Candidate>) {
         let evening = self.evening();
-        let Some(record) = one.record.clone() else {
+        let Some(record) = record else {
             return;
         };
         let Some(bench) = &record.bench else {
@@ -633,7 +752,7 @@ impl<'a> Work<'a> {
         let day = self.settling.making.day.clone();
         let mut own = vec![bench_event(id, BenchState::None, day)];
         own.extend(one.record.as_ref().map(removed));
-        own.extend(off(&self.items_of(id), why));
+        own.extend(off(&self.older_items(id), why));
         let decision = Decision {
             op: Op::Delete {
                 scope: one.scope.clone(),
@@ -726,6 +845,27 @@ fn only_chats(id: &NodeId, chats: BTreeSet<String>) -> Item {
         ("id".to_owned(), Value::String(id.to_string())),
         ("chats".to_owned(), Value::Array(chats)),
     ])
+}
+
+/// The item of the waiting list that a change is about.
+fn item_in(change: &Change) -> Option<&NodeId> {
+    match change {
+        Change::Put {
+            store: ItemStore::Pending,
+            id,
+            ..
+        }
+        | Change::Remove {
+            store: ItemStore::Pending,
+            id,
+            ..
+        } => Some(id),
+        Change::Event {
+            event: Event::PendingLeft { item, .. },
+            ..
+        } => Some(item),
+        _ => None,
+    }
 }
 
 fn chat_of(change: &Change) -> Option<String> {

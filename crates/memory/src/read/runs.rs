@@ -87,6 +87,13 @@ impl MemoryReader {
         self.line_of(head, |id| id == base, |_| false, deadline)
     }
 
+    /// svapna's commits from `head` back to the first one (V2.5 D1 SF3).
+    /// # Errors
+    /// [`MemoryError`], when a read failed that may work later.
+    pub fn whole_line(&self, head: CommitId, deadline: Instant) -> Result<Line, MemoryError> {
+        self.line_of(head, |_| false, |_| false, deadline)
+    }
+
     /// svapna's commits from `head` back to the newest one of a dream, which is the last of them; to the first one when no dream has changed that memory. The commit of `but` counts as nobody's (V2.5 D7 US1, D8 RE1).
     /// # Errors
     /// [`MemoryError`], when a read failed that may work later.

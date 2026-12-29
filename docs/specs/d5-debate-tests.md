@@ -1007,9 +1007,83 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | b4 | its title is taken only from day 20 on, and it wasn't read up to its day before NIGHT(20) | dropped on NIGHT(51), counted from NIGHT(20) |
   | c | `held`, tapped on day 30 at noon | live on NIGHT(30) |
   | d | not held, only 2 active days in 40 days | still on the bench on NIGHT(40): BE7 names only the three above |
-  | e | `held`, and no run between NIGHT(20) and NIGHT(35) | dropped on NIGHT(35) |
+  | e | `held`, and no run between NIGHT(20) and NIGHT(35) | on the bench on NIGHT(35), whose note names its last week for the first time; dropped on NIGHT(42) (Paril, 29 Dec 2026: T-D5-70) |
 
 - Expect: the note names a, b and b2 on the first morning and once more in the last week. The tombstone of a dropped one says `dropped`, never `userRejected`; trace and note say `expired`. Its waiting item leaves in the same commit, and the same words later start afresh.
+- Runs: [U], git.
+
+**T-D5-70 A week's warning after a pause**
+- Verifies: BE7, BE6, D10a NO3 (issue 347, fault 3).
+- Setup: HOLD goes on the bench `held` on NIGHT(0), from the waiting item of a `/remember`. Nobody says yes. A night that isn't named doesn't run.
+
+  | Row | The nights that run | HOLD |
+  |---|---|---|
+  | a | every one | the note of NIGHT(24) names its last week for the first time; on the bench on NIGHT(30), dropped as `expired` on NIGHT(31), as before the change |
+  | b | none from 1 to 35, then every one from NIGHT(36) | NIGHT(36) names its last week. On the bench on NIGHT(42), dropped on NIGHT(43) |
+  | c | none from 1 to 35, then 36, 39 and 50 | on the bench on NIGHT(39), dropped on NIGHT(50): nights missed in between cost nothing more |
+  | d | none from 1 to 35, then 36 and 42 | on the bench on NIGHT(42): six days aren't a week |
+  | e | 24, then none until 40 | dropped on NIGHT(40): the note of NIGHT(24) was its warning |
+  | f | 28, then 31, 34 and 35 | first named on NIGHT(28), so it is on the bench on NIGHT(34) and goes on NIGHT(35) |
+  | g | as b, and `dream.accept` on day 40 | live by the next night |
+  | h | as b, with a restart after each night | as b: the warning is in the record |
+  | i | one night on day 36 because the clock is ahead, then the clock is right again: 1, 2, 3 and so on | on the bench after the wrong night, and the right nights don't drop it before NIGHT(31) |
+  | j | 24, 30 and 31, and its record is in a form that this svapna can't read | dropped on NIGHT(31), as before the change |
+
+- Expect: a night that drops it is never the first one to name it. Until it goes, its item is on the waiting list and the agent sees it (D9 SL8). When it goes, its item goes in the same commit.
+- Rows b and c also for a memory that waits for a taken title since before the pause.
+- Runs: [U], git.
+
+**T-D5-71 A wait that starts anew has a warning of its own**
+- Verifies: BE7 (issue 347, fault 3).
+- Setup: HOLD goes on the bench `held` on NIGHT(0), and its last week was named on NIGHT(24).
+
+  | Row | What happens | HOLD |
+  |---|---|---|
+  | a | the yes comes on day 25, but a live memory has its title | waits for the title from then on. Not dropped on NIGHT(31), nor before 30 days of that wait are over and a week has passed since a note named the end of it: on NIGHT(56) when every night runs, on NIGHT(67) when none runs from 26 to 59 |
+  | b | as a, and the title is free on day 40 | live on the next night |
+
+- Runs: [U], git.
+
+**T-D5-72 A record whose file is gone**
+- Verifies: BE8, D10a CD3, D9 E2, E3 (issue 347, fault 6).
+- Setup: a `/remember` that went on the bench as WAIT, so its record says `benched` and names the item. Then:
+
+  | Row | What happens | Tonight | After the next nights |
+  |---|---|---|---|
+  | a | memory is started fresh (M1 B2), so nothing of it is left | the claim is open under a new id, and the item is on the list and free | a memory with the new id is on the bench, from the item's words; later it goes live, and the item leaves with it |
+  | b | an accepted outside change moved the file to `nodes/` | the record goes, and the item leaves with it | nothing more; the memory stays as the user left it |
+  | c | an accepted outside change deleted it, with a right tombstone | the record goes, and the item leaves with it | it isn't learned again from the item |
+  | d | as a, and the user types the same `/remember` again before the night | one item, with both sources | as a |
+  | e | as a, for a memory with no waiting item, from typed words | the claim is open under a new id | on the bench again |
+  | f | nothing: the file is there | no byte of the record changes for it | as T-D5-44 |
+  | g | as a, and evidence for WAIT that couldn't be written still waits in the record | as a: the old record doesn't come back | as a |
+  | a2 | as a, and the models write the memory in other words the second time | as a | it goes live with the new words; the ledger's hash of the old text doesn't count for it |
+  | a3 | as a, for a memory held for a yes that the user had given before the fresh start | as a | it waits on the bench for a new yes, and goes live only after that |
+  | h | WAIT is held and has the user's yes; the user said its `/remember` in two chats, and deletes the first, which WAIT rests on | WAIT is gone, and the item is free with the other chat's source | as a3 |
+
+- Expect: the first night that finds it says so once; a second one finds nothing to do. Another memory's record isn't touched. The record of row a carries no old bench state, no yes and no warning.
+- Runs: [U], git.
+
+**T-D5-73 The user says it again on the night that drops it**
+- Verifies: BE4, BE5, D3 WR12, D9 E2 (issue 347, fault 5).
+- Setup: WAIT is on the bench since NIGHT(0), from the item `w1`. On day 2 the user contradicted it, and its check is due on NIGHT(4). On day 4 the user says the same as WAIT once more, and grouping matches these words to WAIT. B1 answers `drop`.
+
+  | Row | The words of day 4 | After NIGHT(4) |
+  |---|---|---|
+  | a | typed in a chat | WAIT is gone, reason `dropped`, `w1` leaves. An open claim has the words of day 4 as its only source, and no verdict |
+  | b | a new `/remember`, item `w2` | as a; the claim names `w2`, `w2` is on the list, and the agent sees it |
+  | c | none | WAIT is gone, and no claim is made of it |
+  | d | as b, and B1 answers `keep` | WAIT has the new source, and `w2` leaves only when WAIT goes live or goes |
+  | e | as b, but the user rejects WAIT while the run works, before its commit | nothing of WAIT comes back: no claim without the mark that it was rejected, and no memory on a later night without a new word of the user |
+  | f | WAIT is a user memory with evidence of PA and PB, and the words of day 4 were said in PB | the claim is in PB's list, with PB's source only |
+  | b2 | the same `/remember` line as `w1`, so `w1` has two sources | as a; the claim has tonight's source, and `w1` is behind it and stays on the list |
+  | g | the drop can't be written on NIGHT(4) (D3 WR7), and the words of row b come on day 5, before the night that writes it | after NIGHT(5) as b |
+  | h | as b, but the drop can't be written on NIGHT(4) | the words are a claim at once, with `w2` behind it, and aren't added to WAIT; NIGHT(5) drops WAIT, and the claim lives on with `w2` |
+  | j | the drop can't be written on NIGHT(4), which had `w1` leave with it; on day 5 the user types the line of `w1` again | after NIGHT(5) as b2 |
+  | i | as b, but memory was started fresh while the run works, so WAIT's file is gone without a tombstone | tonight's words are a claim, `w2` stays |
+
+- The ledger already knows the id that the claim of row a, or a memory of every project, would get: it gets another one (BE8).
+- Expect in a, b, b2, f, g, h and j: a later night learns the claim: it is on the bench under a new id, and `w2` follows it.
 - Runs: [U], git.
 
 ## User memories (US)
@@ -1437,8 +1511,9 @@ MN1 to MN3 are the must nots in the spec's order. PROMPT is the section "The pro
 | BE3 | 44, 45, 46, 51, 56, 60, 62, 63, 69 |
 | BE4 | 46, 63 |
 | BE5 | 47 |
-| BE6 | 42, 45, 48 |
-| BE7 | 48, 62 |
+| BE6 | 42, 45, 48, 70 |
+| BE7 | 48, 62, 70, 71 |
+| BE8 | 72 |
 | US1 | 33, 49, 60 |
 | US2 | 49, 50, 52, 60 |
 | US3 | 51, 52, 60 |

@@ -10,7 +10,7 @@ mod night;
 mod numbers;
 mod read;
 
-pub(crate) use acts::{is_users, scopes_changed};
+pub(crate) use acts::{is_users, live, moved, scopes_changed};
 pub use acts::{pinned_in, user_acts};
 pub use confidence::{Level, Rests, confidence};
 pub use days::{Again, Step, Tonight, Worked, days};

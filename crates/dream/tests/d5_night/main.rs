@@ -1,4 +1,4 @@
-//! D5 tests of what an accepted claim becomes: the bench, promotion, the user's own memories, conflicts and the night's one commit (T-D5-42 to 64, 67 to 69, and the file's rows of 27, 30, 32, 33, 36, 39 and 40), written by the test agent from d5-debate-tests.md: scripted answers, real git on temp homes, no network and no paid call.
+//! D5 tests of what an accepted claim becomes: the bench, promotion, the user's own memories, conflicts and the night's one commit (T-D5-42 to 64, 67 to 73, and the file's rows of 27, 30, 32, 33, 36, 39 and 40), written by the test agent from d5-debate-tests.md: scripted answers, real git on temp homes, no network and no paid call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::type_complexity,
@@ -49,8 +49,12 @@ mod pairs;
 mod ready;
 mod remembered;
 mod returns;
+mod said_again;
 mod shared;
 mod statics;
 mod stories;
+mod stuck;
 mod taken_back;
 mod traps;
+mod unreadable;
+mod warnings;

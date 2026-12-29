@@ -58,6 +58,8 @@ async fn t48_e_no_run_for_two_weeks() {
     eve.quiet(1, 20).await;
     assert_eq!(eve.place("PA", "SHIP"), "bench");
     eve.quiet(35, 35).await;
+    assert_eq!(eve.place("PA", "SHIP"), "bench", "its warning came tonight");
+    eve.quiet(42, 42).await;
     assert_eq!(eve.place("PA", "SHIP"), "gone dropped");
 }
 

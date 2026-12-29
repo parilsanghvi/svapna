@@ -130,6 +130,7 @@ fn t182_what_the_reader_offers() {
         "find_run",
         "commits_since",
         "commits_since_dream",
+        "whole_line",
         "commit_of",
         "is_on_line",
         "new_id",

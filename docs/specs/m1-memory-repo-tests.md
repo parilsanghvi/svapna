@@ -479,6 +479,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: for one that stays, a line with Windows' own code (5, or 32) and the path relative to `memory.git`. It never holds the path of the svapna home or of TR, a drive letter, the user's folder or a byte of the entry's content: the file's marker is in no line. For what lies beside `memory.git` the code stands without any path or name of it. The odd names are escaped and cut as in T-M1-211, and a line is one line. One that passed leaves no line of a failure.
 - Runs: [U] needs git.
 
+**T-M1-216 A failure that was no look**
+- Verifies: G5, G6, S7, Z37, M4 OP15 (issue 349).
+- Rows: (a) each row of T-M1-213, "access denied" that stays; (b) `config` held by another program for the whole call, code 32; (c) a wrong file that was read: a hook, `commondir`, `info/alternates`, a changed `HEAD`, another `config`; (d) a junction in `memory.git`; (e) a missing `config` and a missing `HEAD`; (f) a refused file beside a planted one, in either order; (g) memory unavailable for another reason: git missing, git too old, `repoMissing`, `newerFormat`; (h) `held`, and `ok`.
+- Expect: the failure is marked as unread in a and b only. In f the mark is there only when the refusal is what ended the check. The number of the check and all that the app is told are as before the change. Through `MemoryRepo` the mark is there while memory is unavailable for it, and gone after a `recheck()` that ends `ok` or finds something else.
+- Runs: [U], [I].
+
+
 **T-M1-166 The session form has no total output cap**
 - Verifies: G3 (caps on one-shot calls only), G7 (no total cap on a session's stream; stderr drained, last 64 KiB kept) (Z9), E5.
 - Steps: through one session, read 320 distinct node blobs of 60 KiB each (about 19 MiB of stdout in all). Then SG makes the session write 1 MiB to stderr, ending with a line `TAIL-MARK`, while it keeps serving; read another node; then SG makes the session die.
@@ -1590,7 +1597,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 ## Count
 
-215 cases, T-M1-01 to T-M1-215 (212 to 215 follow T-M1-165, 207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+216 cases, T-M1-01 to T-M1-216 (212 to 216 follow T-M1-165, 207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1874,7 +1881,7 @@ Not automated: a cancelled test (M1-A12), since `gc()` takes no cancel. T-M1-28 
 
 Issue 302, 24 Dec: 17 and 207 to 209 are in `m1_git/found.rs`, and 210 and 211 in `m1_write/found.rs`. 211 uses files with a second link for its odd and long names, since the path is made the same way for every word.
 
-Issue 349, 29 Dec: 212 to 215 are in `m1_git/refusals.rs`, and the rows of 213 through `MemoryRepo` in `m1_write/found.rs`. Not automated: a loose object that is refused and then has a second link, since a rule can only refuse a look at an entry when its folder can't be listed either.
+Issue 349, 29 Dec: 212 to 216 are in `m1_git/refusals.rs`, and the rows of 213 and 216 through `MemoryRepo` in `m1_write/found.rs`. Not automated: a loose object that is refused and then has a second link, since a rule can only refuse a look at an entry when its folder can't be listed either.
 
 M4 PR2, 23 Dec: 206 is in `m1_write/states.rs`, with the view over a cap in `m1/caps.rs`, and 182's list names what MR33 added.
 

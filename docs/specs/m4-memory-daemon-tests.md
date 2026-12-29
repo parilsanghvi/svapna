@@ -1253,10 +1253,30 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 **T-M4-165 svapna never decides for the user**
 - Verifies: XN8, XN2, B2.
-- [I] A daemon left for 48 hours of FC with memory held, then with `startCheckFailed`, with tasks running and windows coming and going.
+- [I] A daemon left for 48 hours of FC with memory held, then with `startCheckFailed` (for a file that Windows refuses: T-M4-171), with tasks running and windows coming and going.
 - Expect: no `acknowledge`, `revert`, `start_fresh`, `recheck` or `write` reaches M1, and no memory is deleted.
 - [S] Each of the five is called from one place, its own method's handler. No `write` call site lacks a `base` from the request.
 - Runs: [I] + [S], PR2.
+
+**T-M4-171 svapna checks memory again by itself**
+- Verifies: OP15, OP13, XN2 (issue 349).
+- Setup: a daemon on FC, with a file in `memory.git` that Windows refuses, so memory is `unavailable { guardFailed }`. "Checked" means that M1's `recheck` ran.
+
+  | Row | What happens | Checked |
+  |---|---|---|
+  | a | the file is refused all the time | 1 minute after the failure was seen, 5 minutes after that, 15 minutes after that, and never again in 48 hours |
+  | b | the file is free again before the first check | once; memory is `ok`, and every window gets `memory.changed` |
+  | c | free again after the first, and after the second check | twice; three times |
+  | d | something wrong was read (a planted hook), or a junction | never |
+  | e | no git, an old git, `repoMissing`, `startCheckFailed` | never |
+  | f | `held` | never |
+  | g | b, and an hour later the file is refused again | the count is new: after 1, 5 and 15 minutes |
+  | h | a, and after the third check the user presses "Check again" while the file is free | the user's check gives `ok`; a new refusal starts a new count |
+  | i | a, but before the second check a hook is planted and the file is free | the second check finds the hook, and there is no third |
+  | j | the daemon stops between two checks | it ends at once |
+
+- Expect: a check looks at everything, as "Check again" does, and looks for no other git. Nothing is accepted, reverted, written or started fresh by it (T-M4-165). In b a task that starts after the good check has memory in its wake, and a task from before it stays without.
+- Runs: [I]; the times on FC.
 
 **T-M4-166 The safety rules are M4's to state**
 - Verifies: DI1 to DI7, P-S15, M4-16.
@@ -1272,7 +1292,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 
 ## Count
 
-170 cases, T-M4-01 to T-M4-170 (168 follows T-M4-162, 169 and 170 follow T-M4-42). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
+171 cases, T-M4-01 to T-M4-171 (168 follows T-M4-162, 169 and 170 follow T-M4-42, 171 follows T-M4-165). Heavy: 04, 68, 114. [P]: 113, and parts of 46, 52, 73, 107, 125. Review only: 166, and parts of 36, 141, 167. Wall clock: 62 only.
 
 ## Coverage map (spec rule to cases)
 
@@ -1341,6 +1361,7 @@ Cases 97 to 121 check each change set twice: [U] the pure builder against a gold
 | OP11 | 121, 122, 78 |
 | OP12 | 123, 88 |
 | OP13 | 09, 10, 124, 88 |
+| OP15 | 171 |
 | OP14 | 25, 91, 121, 64, 88 |
 | NT1 | 125 |
 | NT2 | 126, 83 |
@@ -1434,6 +1455,7 @@ PR1 to PR3 run in `crates/daemon/tests/m4`, one file per group, with the wire's 
 | 21, 167 | `s_static.rs` | the [S] parts |
 | 31, 34, 156 [U] | `crates/protocol/tests/m4.rs` | golden JSON and the generated types |
 | 22 | `relay.rs`, `cards.test.tsx`, `a4-lines.test.tsx`, `bringback.test.tsx`, T-P1.6-173 | all 28 methods on both lists |
+| 171 | `u_again.rs` | the real loop on the moved clock; the file is held open with no sharing |
 
 | Issue 302's cases | File | How |
 | --- | --- | --- |

@@ -229,7 +229,7 @@ fn wire_reason(reason: &UnavailableReason, store: &Store) -> MemoryReason {
     match reason {
         UnavailableReason::GitMissing => plain(MemoryReasonKind::GitMissing),
         UnavailableReason::GitTooOld => plain(MemoryReasonKind::GitTooOld),
-        UnavailableReason::GuardFailed { check, found } => {
+        UnavailableReason::GuardFailed { check, found, .. } => {
             let path = found.as_ref().map(|f| found_path(&f.path));
             MemoryReason {
                 check: word(&check.to_string()),
