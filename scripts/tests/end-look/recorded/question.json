@@ -1,0 +1,70 @@
+{
+  "costNanoUsd": 19116825,
+  "cutByLimit": false,
+  "date": "2026-12-25",
+  "fingerprint": "8a330e33f53d104a8add3990f5d58e4f5da53961a719ba00005990acf7464d32",
+  "maxOutputTokens": 8192,
+  "model": "gemini-helium",
+  "replies": [
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"List files in the repository\"},\"id\":\"call_15034694175543866270\",\"name\":\"list\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"candidatesTokenCount\":21,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":21}],\"promptTokenCount\":3861,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3861}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":58,\"totalTokenCount\":3940}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"candidatesTokenCount\":21,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":21}],\"promptTokenCount\":3861,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3861}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":58,\"totalTokenCount\":3940}}\r\n\r\n"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"Read greeting.txt\",\"path\":\"greeting.txt\"},\"id\":\"call_6818287441472561967\",\"name\":\"read_file\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":53,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":53}],\"promptTokenCount\":3984,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3984}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":25,\"totalTokenCount\":4062}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"Read README.md\",\"path\":\"README.md\"},\"id\":\"call_6818287441472564520\",\"name\":\"read_file\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":77,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":77}],\"promptTokenCount\":3984,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3984}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":25,\"totalTokenCount\":4086}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"Read src/print.js\",\"path\":\"src/print.js\"},\"id\":\"call_6818287441472562977\",\"name\":\"read_file\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":92,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":92}],\"promptTokenCount\":3984,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3984}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":25,\"totalTokenCount\":4101}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":92,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":92}],\"promptTokenCount\":3984,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3984}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":25,\"totalTokenCount\":4101}}\r\n\r\n"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Right now `greeting.txt:1` just says `hello`, and `src/print.js:2` prints it as\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":28,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":28}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4734}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"-is. I haven't changed anything yet.\\n\\nHere are two ways to make it friendlier:\\n\\n1. **Update `\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":56,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":56}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4762}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"greeting.txt` only** (minimal change) — replace `hello` with warmer text, such as:\\n   ```text\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":82,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":82}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4788}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\\n   Hello, friend! Great to see you!\\n   ```\\n   `src/print.js` stays\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":106,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":106}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4812}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" unchanged.\\n\\n2. **Make `src/print.js` dynamic** — format the greeting from `greeting.txt` with a time\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":135,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":135}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4841}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"-of-day message and/or the current user's name (for example, `Good morning, <name>!\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":160,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":160}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4866}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"` or falling back cleanly if no name env var is set).\\n\\nWhich option would you like? (Or let me know\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":185,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":185}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4891}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" if you prefer specific wording.)\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":191,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":191}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4897}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1935}],\"cachedContentTokenCount\":1935,\"candidatesTokenCount\":191,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":191}],\"promptTokenCount\":4260,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4260}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":446,\"totalTokenCount\":4897}}\r\n\r\n"
+        }
+      ]
+    }
+  ]
+}

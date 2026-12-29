@@ -1,12 +1,16 @@
 //! Making a chat's clone: the checks, a non-local single-branch clone with svapna's own config, the user's changes copied in, and the baseline commit (P2.2 W1 to W7, C1 to C6, N3, Y1, Y6, Y9, Y10).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use svapna_protocol::{CopyReport, CopySkip, CopySkipReason, WorkspaceKind, WorkspaceState};
+use svapna_protocol::{
+    CopyReport, CopySkip, CopySkipReason, IgnoredCopyReport, InstallResult, ReadOnlyReason,
+    WorkspaceKind, WorkspaceState,
+};
 use svapna_store::{ChatId, CloneConfig, Store, WorkspaceRecord, rfc3339_utc};
 use svapna_winsys::fsinfo;
 
@@ -17,12 +21,24 @@ use super::fsops::{
 };
 use super::git::{At, CLONE_TIMEOUT, Call, Git, GitFail, WRITE_TIMEOUT};
 use super::guard::config_text;
+use super::ignored::{IgnoredCopy, copy_ignored};
+use super::install::{InstallServices, Job, Settled, install};
 use super::{WorkspaceEnv, branch_name, resolve_identity};
 use crate::cancel::CancelToken;
+use crate::project_config::ProjectConfigView;
 use crate::tools::paths::is_secret_name;
 
 /// The copy's limit (C4).
 const COPY_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// A file up to this size is copied through memory as before; a larger one streams through a temp file (perf Z6.6).
+const IN_MEMORY_MAX: usize = 8 * 1024 * 1024;
+
+/// The streamed copy's read and write size.
+const COPY_CHUNK: usize = 64 * 1024;
+
+/// The option of the one call that writes the copy's files (perf Z7.7).
+const CHECKOUT_WORKERS: &str = "checkout.workers=4";
 
 /// How many failed attempts leave a chat `failed` for good (W7).
 pub const MAX_ATTEMPTS: u32 = 2;
@@ -32,7 +48,7 @@ pub const MAX_ATTEMPTS: u32 = 2;
 pub enum Prepared {
     /// The record as written: `ready`, `readOnly` or `failed`.
     Done(Box<WorkspaceRecord>),
-    /// Cancelled by a delete (X1); the partial folder is gone or recorded for deletion.
+    /// Cancelled by a delete (X1), the partial folder gone or recorded for deletion; or cut off in its install by Quit, the clone left for the next start (O2 R2).
     Cancelled,
 }
 
@@ -76,15 +92,15 @@ fn require(out: &super::git::Out, what: &str) -> Result<(), Fail> {
 }
 
 /// A clone being made.
-struct Making<'a> {
-    git: &'a Git,
-    env: &'a WorkspaceEnv,
-    root: PathBuf,
-    cancel: &'a CancelToken,
+pub(super) struct Making<'a> {
+    pub(super) git: &'a Git,
+    pub(super) env: &'a WorkspaceEnv,
+    pub(super) root: PathBuf,
+    pub(super) cancel: &'a CancelToken,
 }
 
 impl Making<'_> {
-    fn at(&self) -> At<'_> {
+    pub(super) fn at(&self) -> At<'_> {
         At::Clone {
             root: &self.root,
             index: None,
@@ -141,7 +157,7 @@ fn free_path(root: &Path, chat: &ChatId) -> PathBuf {
 }
 
 /// Makes and checks the clone folder: a new real folder directly under the clones folder (Y10).
-fn make_folder(root: &Path, path: &Path) -> Result<(), String> {
+pub(super) fn make_folder(root: &Path, path: &Path) -> Result<(), String> {
     fs::create_dir(path).map_err(|e| format!("{} can't be made: {e}", path.display()))?;
     let info = fsinfo::entry_info(path).map_err(|e| e.to_string())?;
     let final_path = fsinfo::final_path(path).map_err(|e| e.to_string())?;
@@ -190,7 +206,7 @@ fn make_clone(
         .run(At::Nowhere, Call::new(init).cancel(Some(m.cancel)))?;
     require(&out, "git init failed")?;
     let branch = format!("refs/heads/{}", branch_name(chat));
-    if let Some(base) = &info.base {
+    if info.base.is_some() {
         // W3: the checkout's HEAD fetched over git's non-local transport straight into svapna's branch; no remote, no tags, no tag objects (include-tag is off with --no-tags).
         let mut refspec = std::ffi::OsString::from("+HEAD:");
         refspec.push(&branch);
@@ -205,6 +221,7 @@ fn make_clone(
             info.top_path.as_os_str().to_owned(),
             refspec,
         ];
+        m.git.check_local(&info.top_path)?;
         let out = m.git.run(
             m.at(),
             Call::new(fetch)
@@ -212,20 +229,6 @@ fn make_clone(
                 .cancel(Some(m.cancel)),
         )?;
         require(&out, "the clone failed")?;
-        let tip = m.run(
-            &[
-                "rev-parse",
-                "-q",
-                "--verify",
-                &format!("{branch}^{{commit}}"),
-            ],
-            "the clone has no commit",
-        )?;
-        if tip.text() != *base {
-            return Err(Fail::Msg(
-                "the checkout's HEAD moved while it was copied".to_owned(),
-            ));
-        }
     }
     let config = CloneConfig {
         autocrlf: info.autocrlf.clone(),
@@ -240,19 +243,25 @@ fn make_clone(
         remove_entry(&under(&dot_git, leftover))?;
     }
     m.run(&["symbolic-ref", "HEAD", &branch], "HEAD could not be set")?;
-    let refs = m.run(
-        &["for-each-ref", "--format=%(refname)"],
-        "the refs could not be listed",
-    )?;
+    let refs = list_refs(m)?;
+    if let Some(base) = &info.base
+        && !refs.contains(&format!("{base} commit {branch}"))
+    {
+        return Err(Fail::Msg(
+            "the checkout's HEAD moved while it was copied".to_owned(),
+        ));
+    }
     let mut commands = String::new();
-    for name in refs.text().lines().map(str::trim) {
-        if !name.is_empty() && name != branch {
+    for name in refs.iter().map(|line| ref_name(line)) {
+        if name != branch {
             commands.push_str("option no-deref\ndelete ");
             commands.push_str(name);
             commands.push('\n');
         }
     }
-    if !commands.is_empty() {
+    let left = if commands.is_empty() {
+        refs
+    } else {
         let file = TempFile::new(&m.env.tmp(), commands.as_bytes())?;
         let out = m.git.run(
             m.at(),
@@ -262,32 +271,45 @@ fn make_clone(
                 .cancel(Some(m.cancel)),
         )?;
         require(&out, "the clone's other refs could not be removed")?;
-    }
-    let left = m.run(
-        &["for-each-ref", "--format=%(refname)"],
-        "the refs could not be listed",
-    )?;
-    let expected = if info.base.is_some() {
-        branch.as_str()
-    } else {
-        ""
+        list_refs(m)?
     };
-    if left.text() != expected {
+    let expected = info.base.as_ref().map(|_| branch.as_str());
+    if !left.iter().map(|line| ref_name(line)).eq(expected) {
         return Err(Fail::Msg(
             "the clone holds refs other than its branch".to_owned(),
         ));
     }
     if info.base.is_some() {
-        m.run(
-            &["read-tree", "--reset", "-u", "HEAD"],
-            "the clone could not be checked out",
-        )?;
+        let mut checkout = Call::new(["read-tree", "--reset", "-u", "HEAD"])
+            .timeout(WRITE_TIMEOUT)
+            .cancel(Some(m.cancel));
+        if !info.case_twins {
+            checkout = checkout.config(CHECKOUT_WORKERS);
+        }
+        let out = m.git.run(m.at(), checkout)?;
+        require(&out, "the clone could not be checked out")?;
     }
     Ok(())
 }
 
+/// The clone's refs, each as `<object id> <type> <name>` (perf Z7.3).
+fn list_refs(m: &Making<'_>) -> Result<Vec<String>, Fail> {
+    let out = m.run(
+        &[
+            "for-each-ref",
+            "--format=%(objectname) %(objecttype) %(refname)",
+        ],
+        "the refs could not be listed",
+    )?;
+    Ok(out.text().lines().map(|l| l.trim().to_owned()).collect())
+}
+
+fn ref_name(line: &str) -> &str {
+    line.rsplit(' ').next().unwrap_or(line)
+}
+
 /// One porcelain v2 status entry of the checkout (C1).
-enum Entry {
+pub(super) enum Entry {
     /// Present in the working tree: copy it, unless a skip rule applies.
     Copy(String),
     /// Missing from the working tree: delete it in the clone.
@@ -295,8 +317,12 @@ enum Entry {
     Skip(String, CopySkipReason),
 }
 
-fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
+/// Each parent folder's exact names, listed at most once in one `parse_status` call and keyed by the exact parent path; `None` when the listing failed (perf Z6.5).
+type Listings = HashMap<OsString, Option<HashSet<String>>>;
+
+pub(super) fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
     let mut out = Vec::new();
+    let mut listings = Listings::new();
     let mut fields = stdout.split(|b| *b == 0).filter(|f| !f.is_empty());
     while let Some(raw) = fields.next() {
         let line = String::from_utf8_lossy(raw).into_owned();
@@ -322,7 +348,7 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
                     && parts.iter().skip(3).take(3).any(|mode| *mode == "160000");
                 if submodule {
                     out.push(Entry::Skip(path, CopySkipReason::Submodule));
-                } else if file_as_spelled(top, &path) {
+                } else if file_as_spelled(top, &path, &mut listings) {
                     out.push(Entry::Copy(path));
                 } else {
                     out.push(Entry::Delete(path));
@@ -336,8 +362,10 @@ fn parse_status(stdout: &[u8], top: &Path) -> Result<Vec<Entry>, Fail> {
 }
 
 /// Whether `rel` is in the checkout as an entry that is not a folder, its last component spelled exactly so (a case-only rename leaves the old spelling resolvable on a case-insensitive disk).
-fn file_as_spelled(top: &Path, rel: &str) -> bool {
+fn file_as_spelled(top: &Path, rel: &str, listings: &mut Listings) -> bool {
     let path = under(top, rel);
+    #[cfg(feature = "test-support")]
+    crate::seams::status_count(|c| c.symlink_metadata += 1);
     let Ok(meta) = fs::symlink_metadata(&path) else {
         return false;
     };
@@ -347,15 +375,37 @@ fn file_as_spelled(top: &Path, rel: &str) -> bool {
     let (Some(parent), Some(name)) = (path.parent(), rel.rsplit('/').next()) else {
         return false;
     };
-    fs::read_dir(parent).is_ok_and(|entries| {
+    listings
+        .entry(parent.as_os_str().to_os_string())
+        .or_insert_with(|| names_in(parent))
+        .as_ref()
+        .is_some_and(|names| names.contains(name))
+}
+
+/// A folder's entry names exactly as listed; `None` when it can't be listed.
+pub(super) fn names_in(folder: &Path) -> Option<HashSet<String>> {
+    let names: Option<HashSet<String>> = fs::read_dir(folder).ok().map(|entries| {
         entries
             .filter_map(Result::ok)
-            .any(|e| e.file_name().to_string_lossy() == name)
-    })
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    #[cfg(feature = "test-support")]
+    crate::seams::status_count(|c| {
+        c.listings += 1;
+        if names.is_none() {
+            c.failed_listings += 1;
+        }
+    });
+    names
 }
 
 /// The first folder above `rel` in the checkout holding a `.git` entry of any kind: a nested repository (C2, G6).
-fn nested_above(top: &Path, rel: &str, cache: &mut HashMap<String, bool>) -> Option<String> {
+pub(super) fn nested_above(
+    top: &Path,
+    rel: &str,
+    cache: &mut HashMap<String, bool>,
+) -> Option<String> {
     let parts: Vec<&str> = rel.split('/').collect();
     for depth in 1..parts.len() {
         let dir = parts[..depth].join("/");
@@ -394,13 +444,212 @@ struct CopyIn {
 }
 
 /// Why a source file can't be copied, if a skip rule applies (C2, C3, Y3, Y5).
-enum CopyOutcome {
+pub(super) enum CopyOutcome {
     Copied(u64),
     Skipped(CopySkipReason),
 }
 
-/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape.
-fn copy_file(src: &Path, dst: &Path) -> Result<CopyOutcome, Fail> {
+/// What stops a copy between reads: a cancel, or the copy's deadline passing (C4).
+#[derive(Clone, Copy)]
+pub(super) struct Halt<'a> {
+    pub(super) cancel: &'a CancelToken,
+    pub(super) deadline: Instant,
+}
+
+impl Halt<'_> {
+    pub(super) fn halted(self) -> bool {
+        self.cancel.is_cancelled() || Instant::now() > self.deadline
+    }
+
+    fn check(self) -> Result<(), Fail> {
+        if self.cancel.is_cancelled() {
+            return Err(Fail::Msg("cancelled".to_owned()));
+        }
+        if Instant::now() > self.deadline {
+            return Err(Fail::Msg(
+                "copying the changes took more than 10 minutes".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn byte_count(n: usize) -> u64 {
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// Reads once into `buf`, a locked read retried as before unless the copy is halted meanwhile; `None` when it stayed locked.
+fn read_chunk(
+    file: &mut fs::File,
+    buf: &mut [u8],
+    src: &Path,
+    halt: Halt<'_>,
+) -> Result<Option<usize>, Fail> {
+    let read = retry(false, || {
+        if halt.halted() {
+            return Err(io::Error::other("the copy was stopped"));
+        }
+        loop {
+            match file.read(buf) {
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                other => return other,
+            }
+        }
+    });
+    match read {
+        Ok(n) => Ok(Some(n)),
+        Err(e) => {
+            halt.check()?;
+            if super::fsops::is_locked(&e, false) {
+                Ok(None)
+            } else {
+                Err(Fail::Msg(format!("{}: {e}", src.display())))
+            }
+        }
+    }
+}
+
+/// A copy's temp file outside the clone's work tree, removed when dropped unless it was renamed over its destination (perf Z6.6).
+struct CopyTemp {
+    path: PathBuf,
+    file: Option<fs::File>,
+    #[cfg(feature = "test-support")]
+    written: u64,
+    renamed: bool,
+}
+
+impl CopyTemp {
+    fn create(dir: &Path) -> io::Result<Self> {
+        let path = dir.join(format!(
+            "svapna-copy-{}-{}.tmp",
+            std::process::id(),
+            uuid::Uuid::now_v7().simple()
+        ));
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        let temp = Self {
+            path,
+            file: Some(file),
+            #[cfg(feature = "test-support")]
+            written: 0,
+            renamed: false,
+        };
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_temp(&temp.path);
+        Ok(temp)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        #[cfg(feature = "test-support")]
+        if let Some(e) = crate::seams::copy_write_fault(self.written) {
+            return Err(e);
+        }
+        let file = self
+            .file
+            .as_mut()
+            .ok_or_else(|| io::Error::other("the temp file is closed"))?;
+        file.write_all(bytes)?;
+        #[cfg(feature = "test-support")]
+        {
+            self.written += byte_count(bytes.len());
+        }
+        Ok(())
+    }
+
+    /// Closes the temp and renames it over `dst` with lock retries; an existing file's read-only attribute is cleared first and put back if the rename gives up.
+    fn replace(mut self, dst: &Path, halt: Halt<'_>) -> Result<(), Fail> {
+        drop(self.file.take());
+        let kept = match fs::symlink_metadata(dst) {
+            Ok(meta) if meta.is_file() && meta.permissions().readonly() => {
+                let mut perms = meta.permissions();
+                #[expect(
+                    clippy::permissions_set_readonly_false,
+                    reason = "Windows: clears the read-only attribute of the clone's file a copy replaces"
+                )]
+                perms.set_readonly(false);
+                fs::set_permissions(dst, perms)?;
+                Some(meta.permissions())
+            }
+            _ => None,
+        };
+        #[cfg(feature = "test-support")]
+        let mut attempt = 0;
+        let renamed = retry(true, || {
+            if halt.halted() {
+                return Err(io::Error::other("the copy was stopped"));
+            }
+            #[cfg(feature = "test-support")]
+            {
+                attempt += 1;
+                if let Some(e) = crate::seams::copy_rename_fault(attempt) {
+                    return Err(e);
+                }
+            }
+            fs::rename(&self.path, dst)
+        });
+        match renamed {
+            Ok(()) => {
+                self.renamed = true;
+                Ok(())
+            }
+            Err(e) => {
+                if let Some(perms) = kept {
+                    let _ = fs::set_permissions(dst, perms);
+                }
+                halt.check()?;
+                Err(e.into())
+            }
+        }
+    }
+}
+
+impl Drop for CopyTemp {
+    fn drop(&mut self) {
+        drop(self.file.take());
+        if !self.renamed {
+            let _ = retry(true, || match fs::remove_file(&self.path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+                other => other,
+            });
+        }
+    }
+}
+
+/// The clone folders one `copy_in` call has made, each made once (perf Z6.7).
+pub(super) type MadeDirs = HashSet<PathBuf>;
+
+/// Makes `dst`'s parent folder the first time this copy-in sees it, marking it only once made; a failure fails as before.
+fn make_parent(dst: &Path, made: &mut MadeDirs) -> io::Result<()> {
+    if let Some(dir) = dst.parent()
+        && !made.contains(dir)
+    {
+        #[cfg(feature = "test-support")]
+        {
+            crate::seams::copy_count(|c| c.create_dir_all += 1);
+            if let Some(e) = crate::seams::dir_create_fault(dir) {
+                return Err(e);
+            }
+        }
+        fs::create_dir_all(dir)?;
+        #[cfg(feature = "test-support")]
+        crate::seams::dir_marked(dir);
+        made.insert(dir.to_path_buf());
+    }
+    Ok(())
+}
+
+/// Copies one file byte for byte, checking the opened handle so a swap after the check can't escape; up to 8 MiB through memory, a larger file streamed through a temp file in `temp_dir`, so the destination is untouched on any skip or failure (C3, perf Z6.6); with `limit`, always through the temp file, and a file over it is a `sizeCap` skip (O2 L2).
+pub(super) fn copy_file(
+    src: &Path,
+    dst: &Path,
+    temp_dir: &Path,
+    made: &mut MadeDirs,
+    limit: Option<u64>,
+    halt: Halt<'_>,
+) -> Result<CopyOutcome, Fail> {
+    let over = |bytes: u64| limit.is_some_and(|limit| bytes > limit);
     let info = match fsinfo::entry_info(src) {
         Ok(info) => info,
         Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
@@ -433,23 +682,65 @@ fn copy_file(src: &Path, dst: &Path) -> Result<CopyOutcome, Fail> {
     if opened.info.is_online_only() {
         return Ok(CopyOutcome::Skipped(CopySkipReason::OnlineOnly));
     }
-    let mut bytes = Vec::new();
+    if over(opened.info.size) {
+        return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+    }
+    let head_max = IN_MEMORY_MAX + 1;
+    let sized = usize::try_from(opened.info.size).unwrap_or(usize::MAX);
+    let mut head = Vec::with_capacity(sized.min(IN_MEMORY_MAX) + 1);
     let mut file = opened.file;
-    match retry(false, || file.read_to_end(&mut bytes)) {
-        Ok(_) => {}
-        Err(e) if super::fsops::is_locked(&e, false) => {
-            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+    while head.len() < head_max {
+        halt.check()?;
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_chunk(src, byte_count(head.len()));
+        let filled = head.len();
+        let end = (filled + COPY_CHUNK).min(head_max);
+        if end > head.capacity() {
+            head.reserve_exact((head.capacity() * 2).clamp(end, head_max) - filled);
         }
-        Err(e) => return Err(Fail::Msg(format!("{}: {e}", src.display()))),
+        head.resize(end, 0);
+        let Some(n) = read_chunk(&mut file, &mut head[filled..], src, halt)? else {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+        };
+        head.truncate(filled + n);
+        if over(byte_count(head.len())) {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+        }
+        if n == 0 && limit.is_some() {
+            break;
+        }
+        if n == 0 {
+            make_parent(dst, made)?;
+            let mut out = fs::File::create(dst)?;
+            out.write_all(&head)?;
+            return Ok(CopyOutcome::Copied(byte_count(head.len())));
+        }
     }
-    if let Some(dir) = dst.parent() {
-        fs::create_dir_all(dir)?;
+    let mut temp = CopyTemp::create(temp_dir)?;
+    temp.write(&head)?;
+    let mut copied = byte_count(head.len());
+    drop(head);
+    let mut chunk = vec![0; COPY_CHUNK];
+    loop {
+        halt.check()?;
+        #[cfg(feature = "test-support")]
+        crate::seams::copy_chunk(src, copied);
+        let Some(n) = read_chunk(&mut file, &mut chunk, src, halt)? else {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::Locked));
+        };
+        if n == 0 {
+            break;
+        }
+        copied += byte_count(n);
+        if over(copied) {
+            return Ok(CopyOutcome::Skipped(CopySkipReason::SizeCap));
+        }
+        temp.write(&chunk[..n])?;
     }
-    let mut out = fs::File::create(dst)?;
-    out.write_all(&bytes)?;
-    Ok(CopyOutcome::Copied(
-        u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-    ))
+    drop(file);
+    make_parent(dst, made)?;
+    temp.replace(dst, halt)?;
+    Ok(CopyOutcome::Copied(copied))
 }
 
 /// Copies the checkout's changes against the base commit into the clone (C1 to C5); returns the report and the paths it changed.
@@ -469,6 +760,7 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             "--ignore-submodules=all",
             "--no-renames",
         ])
+        .filter_drivers(&checks::driver_names(info))
         .cancel(Some(m.cancel)),
     )?;
     require(&status, "the checkout's status could not be read")?;
@@ -507,16 +799,21 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
         links.insert(parent, found);
         Ok(link)
     };
+    let halt = Halt {
+        cancel: m.cancel,
+        deadline,
+    };
+    let temp_dir = m.root.join(".git");
+    let mut made = MadeDirs::new();
     let mut to_copy = Vec::new();
     for entry in entries {
         match entry {
-            Entry::Skip(path, reason) => report.skipped.push(CopySkip { path, reason }),
+            Entry::Skip(path, reason) => report.skipped.push(CopySkip::new(path, reason)),
             Entry::Delete(path) => {
                 if checkout_link(&path)? {
-                    report.skipped.push(CopySkip {
-                        path,
-                        reason: CopySkipReason::Link,
-                    });
+                    report
+                        .skipped
+                        .push(CopySkip::new(path, CopySkipReason::Link));
                 } else if remove_under(&m.root, &path)? {
                     prune_empty_parents(&m.root, &path);
                     report.deleted += 1;
@@ -527,24 +824,13 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
         }
     }
     for path in to_copy {
-        if m.cancel.is_cancelled() {
-            return Err(Fail::Msg("cancelled".to_owned()));
-        }
-        if Instant::now() > deadline {
-            return Err(Fail::Msg(
-                "copying the changes took more than 10 minutes".to_owned(),
-            ));
-        }
-        let skip = |reason| CopySkip {
-            path: path.clone(),
-            reason,
-        };
+        halt.check()?;
+        let skip = |reason| CopySkip::new(path.clone(), reason);
         if let Some(dir) = nested_above(top, &path, &mut nested) {
             if nested_listed.insert(dir.clone()) {
-                report.skipped.push(CopySkip {
-                    path: dir,
-                    reason: CopySkipReason::NestedRepo,
-                });
+                report
+                    .skipped
+                    .push(CopySkip::new(dir, CopySkipReason::NestedRepo));
             }
             continue;
         }
@@ -556,7 +842,14 @@ fn copy_in(m: &Making<'_>, info: &CheckoutInfo, deadline: Instant) -> Result<Cop
             report.skipped.push(skip(CopySkipReason::Link));
             continue;
         }
-        match copy_file(&under(top, &path), &under(&m.root, &path))? {
+        match copy_file(
+            &under(top, &path),
+            &under(&m.root, &path),
+            &temp_dir,
+            &mut made,
+            None,
+            halt,
+        )? {
             CopyOutcome::Copied(bytes) => {
                 report.copied += 1;
                 report.bytes += bytes;
@@ -707,22 +1000,29 @@ fn make_start_folder(m: &Making<'_>, start: &str) -> Result<(), Fail> {
     Ok(())
 }
 
-/// Points the clone's own index at the baseline and gives svapna's index the same content (G9).
-fn sync_indexes(m: &Making<'_>, baseline: Option<&str>, own_index: &Path) -> Result<(), Fail> {
+/// Points the clone's own index at the baseline, unless the checkout just wrote that index, and gives svapna's index the same content (G9, perf Z7.4).
+fn sync_indexes(
+    m: &Making<'_>,
+    baseline: Option<&str>,
+    own_index: &Path,
+    as_checked_out: bool,
+) -> Result<(), Fail> {
     let Some(baseline) = baseline else {
         return Ok(());
     };
-    m.run(
-        &["read-tree", "--reset", baseline],
-        "the clone's index could not be updated",
-    )?;
-    // A fresh clone holds only svapna's files, so refreshing its stat data reads nothing outside it.
-    let _ = m.git.run(
-        m.at(),
-        Call::new(["update-index", "-q", "--refresh"])
-            .timeout(WRITE_TIMEOUT)
-            .cancel(Some(m.cancel)),
-    );
+    if !as_checked_out {
+        m.run(
+            &["read-tree", "--reset", baseline],
+            "the clone's index could not be updated",
+        )?;
+        // A fresh clone holds only svapna's files, so refreshing its stat data reads nothing outside it.
+        let _ = m.git.run(
+            m.at(),
+            Call::new(["update-index", "-q", "--refresh"])
+                .timeout(WRITE_TIMEOUT)
+                .cancel(Some(m.cancel)),
+        );
+    }
     fs::copy(m.root.join(".git").join("index"), own_index)?;
     Ok(())
 }
@@ -747,10 +1047,16 @@ pub(crate) fn discard_folder(env: &WorkspaceEnv, store: &Store, path: &Path) {
     }
 }
 
-fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
+pub(super) fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
     record.state = WorkspaceState::Failed;
     record.attempts += 1;
     record.path = None;
+    record.copied_items = None;
+    record.report = None;
+    record.baseline_commit = None;
+    record.stage = None;
+    record.config_hash = None;
+    record.install_commit = None;
     record.message = Some(format!(
         "svapna couldn't make this chat's copy of the repo: {message}"
     ));
@@ -758,13 +1064,68 @@ fn failed(mut record: WorkspaceRecord, message: &str) -> WorkspaceRecord {
 }
 
 /// Writes a record, logging a failure (the chat may have been deleted meanwhile).
-fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
+pub(super) fn save(store: &Store, chat: &ChatId, record: &WorkspaceRecord) {
     if let Err(e) = store.write_workspace(chat, record) {
         tracing::warn!(chat = %chat, error = %e, "the workspace record could not be written");
     }
 }
 
-/// Makes the chat's workspace: a read-only record, or a clone with the user's changes copied in; `on_path` sees the `preparing` record once the clone's path is chosen (W1, Y9). Blocking.
+/// The copy's limit: C4's 10 minutes, or a test's own (Q29).
+fn copy_timeout() -> Duration {
+    #[cfg(feature = "test-support")]
+    if let Some(timeout) = crate::seams::copy_timeout() {
+        return timeout;
+    }
+    COPY_TIMEOUT
+}
+
+/// One diagnostics line for a preparation that used the project config, with no path and no command (O2 D5).
+fn log_config_use(
+    chat: &ChatId,
+    ignored: Option<&IgnoredCopyReport>,
+    install: Option<&InstallResult>,
+) {
+    if ignored.is_none() && install.is_none() {
+        return;
+    }
+    let none = IgnoredCopyReport::default();
+    let report = ignored.unwrap_or(&none);
+    let left_out = |reason| report.skipped.iter().any(|skip| skip.reason == reason);
+    tracing::info!(
+        chat = %chat,
+        install = ?install.map(|i| i.outcome),
+        install_reason = ?install.and_then(|i| i.reason),
+        files = report.copied,
+        bytes = report.bytes,
+        held = report.held,
+        cap_skipped = report.cap_skipped,
+        count_cap = left_out(CopySkipReason::CountCap),
+        size_cap = left_out(CopySkipReason::SizeCap),
+        timed_out = report.timed_out,
+        list_failed = report.list_failed,
+        "the project config was used for a clone"
+    );
+}
+
+/// Reads the chat's project config when preparation needs it, never before (O2 L4, F1).
+pub type ReadConfig<'a> = &'a dyn Fn() -> ProjectConfigView;
+
+/// What one preparation is made from.
+#[derive(Clone, Copy)]
+pub struct PrepareRequest<'a> {
+    /// The folder the user picked.
+    pub folder: &'a Path,
+    /// The attempts that have failed so far (W7).
+    pub attempts: u32,
+    /// Stops it (X1).
+    pub cancel: &'a CancelToken,
+    /// The project config's reader; `None` for a clone that takes nothing from the config (O2 F4).
+    pub config: Option<ReadConfig<'a>>,
+    /// What running the config's install takes; `None` runs none (O2 F4).
+    pub install: Option<InstallServices<'a>>,
+}
+
+/// As [`prepare_clone`], taking nothing from the project config. Blocking.
 pub fn prepare(
     env: &WorkspaceEnv,
     store: &Store,
@@ -774,10 +1135,46 @@ pub fn prepare(
     cancel: &CancelToken,
     on_path: &mut dyn FnMut(&WorkspaceRecord),
 ) -> Prepared {
+    let request = PrepareRequest {
+        folder,
+        attempts,
+        cancel,
+        config: None,
+        install: None,
+    };
+    prepare_clone(env, store, chat, &request, on_path)
+}
+
+/// Whether the folder would get a clone by N1's checks, with nothing made or written (O7 G2). Blocking.
+/// # Errors
+/// The reason it would be read-only.
+pub fn clone_check(env: &WorkspaceEnv, folder: &Path) -> Result<(), ReadOnlyReason> {
+    let deadline = Instant::now() + WRITE_TIMEOUT;
+    check_folder(
+        env,
+        env.runner().as_ref(),
+        folder,
+        None,
+        None,
+        deadline,
+        false,
+    )
+    .map(|_| ())
+    .map_err(|ro| ro.reason)
+}
+
+/// Makes the chat's workspace: a read-only record, or a clone with the user's changes and listed ignored files copied in and the project's install run; `on_path` sees the `preparing` record once the clone's path is chosen, and again when the install starts (W1, Y9; O2 F, I, J). Blocking.
+pub fn prepare_clone(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    request: &PrepareRequest<'_>,
+    on_path: &mut dyn FnMut(&WorkspaceRecord),
+) -> Prepared {
     super::timed(
         chat,
         "prepare",
-        || prepare_inner(env, store, chat, folder, attempts, cancel, on_path),
+        || prepare_inner(env, store, chat, request, on_path),
         |prepared| match prepared {
             Prepared::Cancelled => "cancelled",
             Prepared::Done(record) => match record.state {
@@ -799,16 +1196,31 @@ fn prepare_inner(
     env: &WorkspaceEnv,
     store: &Store,
     chat: &ChatId,
-    folder: &Path,
-    attempts: u32,
-    cancel: &CancelToken,
+    request: &PrepareRequest<'_>,
     on_path: &mut dyn FnMut(&WorkspaceRecord),
 ) -> Prepared {
+    let PrepareRequest {
+        folder,
+        attempts,
+        cancel,
+        config,
+        install: services,
+    } = *request;
     let now = rfc3339_utc(store.clock().now());
     let git = env.runner();
     let _ = fs::create_dir_all(svapna_store::layout::no_hooks_dir(&env.home));
-    let info = match check_folder(env, git.as_ref(), folder, None) {
+    let checks_end = Instant::now() + WRITE_TIMEOUT;
+    let info = match check_folder(
+        env,
+        git.as_ref(),
+        folder,
+        None,
+        Some(cancel),
+        checks_end,
+        false,
+    ) {
         Ok(info) => info,
+        Err(_) if cancel.is_cancelled() => return Prepared::Cancelled,
         Err(ro) => {
             let mut record =
                 WorkspaceRecord::new(WorkspaceKind::ReadOnly, WorkspaceState::ReadOnly, now);
@@ -840,7 +1252,14 @@ fn prepare_inner(
         eol: info.eol.clone(),
         object_format: info.object_format.clone(),
     });
-    let exclude = checks::exclude_text(env, &git, &info);
+    let exclude = match checks::exclude_text(env, &git, &info) {
+        Ok(exclude) => exclude,
+        Err(e) => {
+            let record = failed(record, &e.to_string());
+            save(store, chat, &record);
+            return Prepared::Done(Box::new(record));
+        }
+    };
     record.exclude = Some(exclude.clone());
     let root = match clones_root(env) {
         Ok(root) => root,
@@ -875,21 +1294,60 @@ fn prepare_inner(
         cancel,
     };
     let own_index = svapna_store::layout::workspace_index_path(store.root(), chat);
-    let deadline = Instant::now() + COPY_TIMEOUT;
+    let deadline = Instant::now() + copy_timeout();
+    let mut ignored_report = None;
     let made = make_clone(&making, &info, chat, &exclude)
         .and_then(|()| copy_in(&making, &info, deadline))
         .and_then(|copied| {
+            let view = config.map(|read| read());
+            let ignored = match &view {
+                Some(view) => copy_ignored(&making, store, &info, view, &copied.copied, deadline)?,
+                None => IgnoredCopy::default(),
+            };
+            ignored_report.clone_from(&ignored.report);
+            if !ignored.items.is_empty() {
+                record.copied_items = Some(ignored.items);
+                store
+                    .write_workspace(chat, &record)
+                    .map_err(|e| Fail::Msg(e.to_string()))?;
+            }
             make_start_folder(&making, &info.start_folder)?;
             let baseline = baseline(&making, &info, chat, &copied, &own_index)?;
-            let report = copied.report;
-            sync_indexes(&making, baseline.as_deref(), &own_index)?;
-            Ok((report, baseline))
+            let as_checked_out =
+                copied.copied.is_empty() && copied.deleted.is_empty() && !ignored.wrote;
+            let mut report = copied.report;
+            report.ignored = ignored.report;
+            sync_indexes(&making, baseline.as_deref(), &own_index, as_checked_out)?;
+            Ok((report, baseline, view))
         });
-    match made {
-        Ok((report, baseline)) if !cancel.is_cancelled() => {
-            record.state = WorkspaceState::Ready;
+    let settled = match made {
+        Ok(_) if cancel.is_cancelled() => Settled::Cancelled,
+        Ok((report, baseline, view)) => {
             record.report = Some(report);
             record.baseline_commit = baseline;
+            let job = Job {
+                env,
+                store,
+                chat,
+                cancel: Some(cancel),
+            };
+            if let (Some(view), Some(services)) = (&view, &services) {
+                install(job, services, view, record, on_path)
+            } else {
+                record.state = WorkspaceState::Ready;
+                Settled::Kept(record)
+            }
+        }
+        Err(fail) => Settled::Failed(record, fail.message()),
+    };
+    let ran = match &settled {
+        Settled::Kept(record) | Settled::Failed(record, _) => record.install.as_ref(),
+        Settled::Cancelled | Settled::CutOff => None,
+    };
+    log_config_use(chat, ignored_report.as_ref(), ran);
+    match settled {
+        Settled::CutOff => Prepared::Cancelled,
+        Settled::Kept(record) if !cancel.is_cancelled() => {
             if let Err(e) = store.write_workspace(chat, &record) {
                 tracing::warn!(chat = %chat, error = %e, "the ready record could not be written");
                 discard_folder(env, store, &path);
@@ -897,21 +1355,15 @@ fn prepare_inner(
             }
             Prepared::Done(Box::new(record))
         }
-        Ok(_) => {
+        Settled::Failed(record, why) if !cancel.is_cancelled() => {
+            let record = failed(record, &why);
+            save(store, chat, &record);
+            discard_folder(env, store, &path);
+            Prepared::Done(Box::new(record))
+        }
+        Settled::Kept(_) | Settled::Failed(..) | Settled::Cancelled => {
             discard_folder(env, store, &path);
             Prepared::Cancelled
-        }
-        Err(fail) => {
-            let record = failed(record, &fail.message());
-            if !cancel.is_cancelled() {
-                save(store, chat, &record);
-            }
-            discard_folder(env, store, &path);
-            if cancel.is_cancelled() {
-                Prepared::Cancelled
-            } else {
-                Prepared::Done(Box::new(record))
-            }
         }
     }
 }

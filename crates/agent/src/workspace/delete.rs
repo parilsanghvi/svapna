@@ -5,13 +5,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use svapna_protocol::WorkspaceState;
-use svapna_store::{ChatId, Store};
+use svapna_protocol::{WorkspaceStage, WorkspaceState};
+use svapna_store::{ChatId, Store, StoreError};
 use svapna_winsys::fsinfo;
 
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_link, path_key, remove_entry, same_path};
 use super::git::{At, Call};
+use super::ignored::is_staging_name;
+use super::install::{Job, Settled, cut_off};
+use super::prepare::{discard_folder, failed, save};
 use super::{
     SkipKind, TASK_COMMIT_FIELD, TASK_PATCH_ID_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
 };
@@ -63,7 +66,14 @@ fn read_records(
     let mut open: HashMap<String, String> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut last_result: Option<Option<String>> = None;
-    for record in tasks {
+    // A catch-up's own commit holds only the user's edits, never a task's work (catch-up K2).
+    let is_taking = |r: &&serde_json::Map<String, Value>| {
+        super::bring::type_of(r) == Some(super::catch_up::TAKING_TYPE)
+    };
+    for record in tasks.iter().filter(|r| !is_taking(r)) {
+        if let Some(base) = super::bring::base_of(record) {
+            last_result = Some(Some(base.to_owned()));
+        }
         let Some(task) = record.get("taskId").and_then(Value::as_str) else {
             continue;
         };
@@ -99,6 +109,33 @@ fn read_records(
     (commits, reference)
 }
 
+/// Whether git opens the checkout; the error says why not (X2, G2).
+fn probe_checkout(op: &InClone<'_>, checkout: &Path) -> Result<(), String> {
+    let probe = op
+        .call(
+            At::Checkout(checkout),
+            Call::new(["rev-parse", "--git-dir"]),
+        )
+        .map_err(|e| format!("the checkout can't be read: {e}"))?;
+    if probe.ok {
+        Ok(())
+    } else {
+        Err("the checkout is gone or git refuses it".to_owned())
+    }
+}
+
+/// Whether the project folder the chat's clone was made from is there and git opens it (UI-2 UC4). Blocking.
+#[must_use]
+pub fn checkout_opens(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> bool {
+    let Ok(op) = InClone::open(env, store, chat) else {
+        return false;
+    };
+    op.record
+        .checkout
+        .as_deref()
+        .is_some_and(|checkout| probe_checkout(&op, Path::new(checkout)).is_ok())
+}
+
 /// The patch ids of every commit on the checkout's local and remote-tracking branches after `base`, read only (X2, G2, K7).
 fn checkout_patch_ids(
     op: &InClone<'_>,
@@ -106,12 +143,7 @@ fn checkout_patch_ids(
     base: Option<&str>,
 ) -> Result<HashSet<String>, String> {
     let at = At::Checkout(checkout);
-    let probe = op
-        .call(at, Call::new(["rev-parse", "--git-dir"]))
-        .map_err(|e| format!("the checkout can't be read: {e}"))?;
-    if !probe.ok {
-        return Err("the checkout is gone or git refuses it".to_owned());
-    }
+    probe_checkout(op, checkout)?;
     let mut range = vec!["--branches".to_owned(), "--remotes".to_owned()];
     if let Some(base) = base {
         let present = op
@@ -191,26 +223,35 @@ pub fn check_unbrought(env: &WorkspaceEnv, store: &Store, chat: &ChatId) -> Unbr
     };
     let tasks = match store.read_tasks(chat) {
         Ok(tasks) => tasks,
-        Err(svapna_store::StoreError::ChatNotFound(_)) => Vec::new(),
+        Err(StoreError::ChatNotFound(_)) => Vec::new(),
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
-    let (commits, reference) = read_records(&tasks, op.record.baseline_commit.as_deref());
+    let (commits, reference) = read_records(&tasks, op.record.start_base());
     let mut needed: Vec<&str> = reference.as_deref().into_iter().collect();
     needed.extend(commits.iter().map(|c| c.commit.as_str()));
     if let Err(e) = op.guard(&needed) {
         return Unbrought::Unknown(e.to_string());
     }
     let uncommitted = match op.stage(reference.as_deref()) {
-        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too.
-        Ok(staged) => {
-            staged.tree != staged.start_tree
-                || staged.skipped.iter().any(|s| {
+        // Y14 on Q14: a link or nested repository left out of the tree is work the clone holds too, unless it is inside a copied item (O2 I12).
+        Ok(staged) if staged.tree == staged.start_tree => {
+            let left: Vec<String> = staged
+                .skipped
+                .into_iter()
+                .filter(|s| {
                     matches!(
                         s.reason,
                         SkipKind::NestedRepo | SkipKind::Link | SkipKind::HardLink
                     )
                 })
+                .map(|s| s.path)
+                .collect();
+            match op.split_copied(left) {
+                Ok((own, _)) => !own.is_empty(),
+                Err(e) => return Unbrought::Unknown(e.to_string()),
+            }
         }
+        Ok(_) => true,
         Err(e) => return Unbrought::Unknown(e.to_string()),
     };
     let mut ids = Vec::with_capacity(commits.len());
@@ -310,6 +351,24 @@ pub fn delete_clone_folder(env: &WorkspaceEnv, store: &Store, path: &Path) -> De
     }
 }
 
+/// Drops a clone folder that stays from `pending-delete.json`, however its entry is spelled (UI-2 UC4); a list that can't be understood sweeps nothing.
+/// # Errors
+/// The list can't be read or written.
+pub fn drop_pending_delete(store: &Store, path: &Path) -> Result<(), StoreError> {
+    let paths = match store.read_pending_deletes() {
+        Ok(paths) => paths,
+        Err(StoreError::Damaged { .. } | StoreError::NewerFormat { .. }) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let kept = path_key(path);
+    for entry in paths {
+        if path_key(Path::new(&entry)) == kept {
+            store.remove_pending_delete(&entry)?;
+        }
+    }
+    Ok(())
+}
+
 /// Every clone path a live chat's record names; `None` if any record can't be read, since it could name any path (Y10).
 fn live_paths(store: &Store) -> Option<Vec<String>> {
     let mut out = Vec::new();
@@ -343,6 +402,10 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     };
     for path in paths {
         if live.contains(&path_key(Path::new(&path))) {
+            // UI-2 UC4: left in the list, it would take the work the chat makes later.
+            if let Err(e) = store.remove_pending_delete(&path) {
+                tracing::warn!(path = %path, error = %e, "a live chat's clone could not be dropped from pending-delete.json");
+            }
             continue;
         }
         let folder = PathBuf::from(&path);
@@ -356,9 +419,22 @@ pub fn sweep_pending_deletes(env: &WorkspaceEnv, store: &Store) {
     }
 }
 
-/// At daemon start: a chat found `preparing` counts as a failed attempt; its partial folder is recorded for the sweep (W7, Y9). Blocking.
+/// Deletes the staging folders a crash left, whichever chat they were for: nothing is being copied yet (O2 L2).
+fn discard_staging(env: &WorkspaceEnv, store: &Store) {
+    let Ok(entries) = fs::read_dir(&env.clones_root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(is_staging_name) {
+            discard_folder(env, store, &entry.path());
+        }
+    }
+}
+
+/// At daemon start: a chat found `preparing` counts as a failed attempt, its partial folder recorded for the sweep; one whose install was cut off is put back to its baseline instead (W7, Y9; O2 R2). Blocking.
 pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
     let _ = fs::remove_dir_all(env.tmp());
+    discard_staging(env, store);
     let Ok(chats) = store.list_chats() else {
         return 0;
     };
@@ -370,6 +446,26 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
         if record.state != WorkspaceState::Preparing {
             continue;
         }
+        let mut why = "svapna was restarted while making it".to_owned();
+        if record.stage == Some(WorkspaceStage::Installing) {
+            let job = Job {
+                env,
+                store,
+                chat: &chat,
+                cancel: None,
+            };
+            match cut_off(job, record) {
+                Settled::Failed(record_then, reason) => {
+                    record = record_then;
+                    why = reason;
+                }
+                Settled::Kept(kept) => {
+                    save(store, &chat, &kept);
+                    continue;
+                }
+                Settled::Cancelled | Settled::CutOff => continue,
+            }
+        }
         if let Some(path) = record.path.take()
             && let Err(e) = store.add_pending_delete(&path)
         {
@@ -377,13 +473,7 @@ pub fn recover_at_start(env: &WorkspaceEnv, store: &Store) -> usize {
             record.path = Some(path);
             continue;
         }
-        record.state = WorkspaceState::Failed;
-        record.attempts += 1;
-        record.message = Some(
-            "svapna couldn't make this chat's copy of the repo: svapna was restarted while making it"
-                .to_owned(),
-        );
-        match store.write_workspace(&chat, &record) {
+        match store.write_workspace(&chat, &failed(record, &why)) {
             Ok(()) => recovered += 1,
             Err(e) => {
                 tracing::warn!(chat = %chat, error = %e, "a preparing chat could not be marked failed");

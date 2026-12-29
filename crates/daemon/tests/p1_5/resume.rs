@@ -7,7 +7,7 @@ use svapna_daemon_lib::ResumeGate;
 
 use crate::h::*;
 
-/// The records of a resume that answers `say(text)` (R3, W4, W21).
+/// The records of a resume that answers `cut_off(text)`, which leaves its task open (R3, W4, W21; P2.5 AO1).
 fn resume_records(text: &str) -> Vec<String> {
     vec![
         "resumed".to_owned(),
@@ -16,7 +16,7 @@ fn resume_records(text: &str) -> Vec<String> {
         "messageStarted".to_owned(),
         format!("textDelta {text}"),
         format!("partEnd {text}"),
-        "messageEnded STOP".to_owned(),
+        "messageEnded MAX_TOKENS".to_owned(),
         "taskState waiting".to_owned(),
     ]
 }
@@ -48,7 +48,7 @@ async fn state_in_list(c: &mut Client, chat: &str) -> Value {
         .map_or(Value::Null, |x| x["state"].clone())
 }
 
-/// Checks a finished resume of RA cut at 10 that answered `say(text)`.
+/// Checks a finished resume of RA cut at 10 that answered `cut_off(text)`.
 fn check_resumed(d: &D, r: &Ref, k: usize, text: &str, label: &str) {
     let recs = d.messages(&r.chat);
     let mut want = cutoff();
@@ -106,7 +106,7 @@ fn check_resumed(d: &D, r: &Ref, k: usize, text: &str, label: &str) {
 async fn t45_auto_resume() {
     let r = ref_ra("p15t45").await;
     let tt = Tt::default();
-    tt.push(say("Done."));
+    tt.push(cut_off("Done."));
     let d = start_on(
         cut(&r, 10, Usage::Dropped, false),
         tt,
@@ -264,7 +264,7 @@ async fn t48_two_cut_offs() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(d.messages(&rr.chat).len(), n + 4, "IDEM");
     assert!(d.tt.requests().is_empty());
-    d.tt.push(say("again"));
+    d.tt.push(cut_off("again"));
     let mut c = d.client().await;
     let res = c.call("chat.resume", json!({ "chatId": rr.chat })).await;
     assert!(res["result"]["taskId"].is_string(), "W9: {res}");
@@ -316,7 +316,7 @@ async fn t49_send_takes_over_a_queued_resume() {
     let r = ref_ra("p15t49").await;
     let gate = ResumeGate::new();
     let tt = Tt::default();
-    tt.push(say("ok"));
+    tt.push(cut_off("ok"));
     let d = start_on(
         cut(&r, 10, Usage::Dropped, false),
         tt,
@@ -515,7 +515,7 @@ async fn t53_invalid_setting() {
 async fn t80_chat_resume() {
     let r = ref_ra("p15t80").await;
     let d = seeded(&r, 10, Usage::Dropped, &Opts::no_resume());
-    d.tt.push(say("Done."));
+    d.tt.push(cut_off("Done."));
     let mut c = d.client().await;
     let res = c.call("chat.resume", json!({ "chatId": r.chat })).await;
     let task = d.tasks(&r.chat)[0]["taskId"].clone();
@@ -531,7 +531,7 @@ async fn t80_chat_resume() {
 async fn t81_typing_continues() {
     let r = ref_ra("p15t81").await;
     let d = seeded(&r, 10, Usage::Dropped, &Opts::no_resume());
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let mut c = d.client().await;
     let task = d.tasks(&r.chat)[0]["taskId"].clone();
     let res = d.send(&mut c, &r.chat, "keep going").await;

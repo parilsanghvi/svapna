@@ -83,6 +83,7 @@ pub fn call(provider: Provider, role: &str, input: Option<u64>, output: Option<u
         role: role.to_owned(),
         owner: "task-1".to_owned(),
         chat_id: None,
+        tier: None,
     }
 }
 

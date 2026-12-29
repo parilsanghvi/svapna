@@ -3,8 +3,8 @@
 use serde_json::{Value, json};
 
 use crate::support::{
-    Client, D, F0, Reply, call, call_signed, chunk, grammar, of_type, quick_429, quick_503, say,
-    text, types,
+    Client, D, F0, Reply, call, call_signed, chunk, cut_off, grammar, of_type, quick_429,
+    quick_503, text, types,
 };
 
 const Q: &str = "Gemini's quota for this key is used up. A per-day limit resets at midnight Pacific time; try again later.";
@@ -80,7 +80,7 @@ fn rows() -> Vec<Row> {
             "404",
             vec![Reply::fixture("synthetic-404")],
             "modelNotFound",
-            "Gemini doesn't know the model gemini-4-hydrogen. Check models.wake in your config.",
+            "Gemini doesn't know the model gemini-helium. Check models.wake in your config.",
         ),
         row(
             "SAFETY",
@@ -165,7 +165,7 @@ async fn stop_then_continue(
     d.wait_idle(chat).await;
     let task = ev[1].1["taskId"].clone();
     let tasks_before = d.tasks(chat).len();
-    d.tt.push(say("recovered"));
+    d.tt.push(cut_off("recovered"));
     let r = d.send(c, chat, "continue").await;
     assert_eq!(r["result"]["taskId"], task, "{label}: F4");
     let ev2 = d.collect(c, chat).await;
@@ -225,7 +225,7 @@ async fn t71_zero_attempt_rows() {
     assert!(d.tt.requests().is_empty());
     let d = D::with_config(
         "t71t",
-        "[providers.gemini.input_tpm]\n\"gemini-4-hydrogen\" = 10\n",
+        "[providers.gemini.input_tpm]\n\"gemini-helium\" = 10\n",
     );
     d.tt.push(Reply::fixture("synthetic-count-tokens-ok"));
     let mut c = d.ready().await;
@@ -376,7 +376,7 @@ async fn t74_new_task_after_waiting() {
     let chat = d.create(&mut c, &f.repo).await;
     d.tt.push(Reply::fixture("synthetic-429-per-day"));
     let ev = stop_then_continue(&d, &mut c, &chat, "quotaExhausted", Some(Q), "quota").await;
-    d.tt.push(say("fresh"));
+    d.tt.push(cut_off("fresh"));
     let r = d.send(&mut c, &chat, "new").await;
     assert_eq!(r["result"]["taskId"], ev[1].1["taskId"]);
     let _ = d.collect(&mut c, &chat).await;

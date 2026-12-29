@@ -1,5 +1,6 @@
 //! The thin relay between the window and the daemon (P1.6 A1 to A9, S9 to S11, C3, C23, C24, C26, C27).
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -13,15 +14,15 @@ use svapna_ipc::{
 };
 use svapna_protocol::{
     ChatListParams, ChatListResult, ChatState, ErrorObject, HelloResult, Notification,
-    ProviderSetKeyParams, Secret, ShutdownReason, method,
+    ProviderSetKeyParams, Secret, ShutdownReason, WindowOpenParams, WindowOpenResult, method,
 };
 use tokio::sync::mpsc;
 
 /// A boxed future, so the injectable parts stay object-safe.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2).
-pub const ALLOWED_METHODS: [&str; 22] = [
+/// The only methods `daemon_request` forwards (A2, P2.6 L1, P2.8 A2, O1 P7, O6 P8, O7 P6, O9 RW4, M4 WT5, V2.5 D9 E4).
+pub const ALLOWED_METHODS: [&str; 88] = [
     method::PROJECT_RESOLVE,
     method::PROJECT_ANSWER,
     method::CHAT_CREATE,
@@ -35,15 +36,81 @@ pub const ALLOWED_METHODS: [&str; 22] = [
     method::CHAT_UNQUEUE,
     method::CHAT_TOOL_RESULT,
     method::CHAT_DELETE,
+    method::CHAT_DELETE_PREVIEW,
     method::CHAT_SET_MODE,
     method::PERMISSION_ANSWER,
+    method::RULES_LIST,
+    method::RULES_ADD,
     method::RULES_REMOVE,
     method::RULES_ACKNOWLEDGE,
     method::TASK_MARK_DONE,
     method::TASK_CLOSE,
     method::TASK_DISCARD,
     method::TASK_BRING_BACK,
+    method::CHAT_MOVE_BRANCH,
+    method::GATE_ANSWER,
+    method::REVIEW_ANSWER,
+    method::REVIEW_DIFF,
     method::PROVIDER_HAS_KEY,
+    method::AUTO_NOTICE_ACKNOWLEDGE,
+    method::PERMISSION_SCRIPT_TEXT,
+    method::PROJECT_CONFIG_GET,
+    method::PROJECT_CONFIG_SET,
+    method::PROJECT_CONFIG_ACKNOWLEDGE,
+    method::ONBOARDING_START,
+    method::MEMORY_GET_STATUS,
+    method::MEMORY_SCOPES,
+    method::MEMORY_GRAPH,
+    method::MEMORY_NODE,
+    method::MEMORY_HISTORY,
+    method::MEMORY_VERSION,
+    method::MEMORY_DELETED,
+    method::MEMORY_OUTSIDE_CHANGE,
+    method::MEMORY_OUTSIDE_FILE,
+    method::MEMORY_CHECK_OUTSIDE,
+    method::MEMORY_CREATE,
+    method::MEMORY_EDIT,
+    method::MEMORY_PIN,
+    method::MEMORY_RELINK,
+    method::MEMORY_GROUP,
+    method::MEMORY_DELETE_PREVIEW,
+    method::MEMORY_DELETE,
+    method::MEMORY_RESTORE_PREVIEW,
+    method::MEMORY_RESTORE,
+    method::MEMORY_ACKNOWLEDGE,
+    method::MEMORY_REVERT,
+    method::MEMORY_START_FRESH,
+    method::MEMORY_RECHECK,
+    method::MEMORY_CHECK_CODE_REFS,
+    method::MEMORY_CANCEL_CHECK,
+    method::MEMORY_HEAD,
+    method::MEMORY_COUNTS,
+    method::MEMORY_CHAT_NOTICES,
+    method::PENDING_ADD,
+    method::PENDING_LIST,
+    method::PENDING_DROP,
+    method::PROJECT_SET_PREFERENCES,
+    method::PROJECT_PREFERENCES,
+    method::DREAM_NOW,
+    method::DREAM_STATUS,
+    method::DREAM_NOTES,
+    method::DREAM_RUNS,
+    method::DREAM_RUN,
+    method::DREAM_ITEMS,
+    method::DREAM_MEMORY,
+    method::DREAM_MARKS,
+    method::DREAM_REPORT,
+    method::DREAM_NOTE_SEEN,
+    method::DREAM_ACCEPT,
+    method::DREAM_REJECT,
+    method::DREAM_UNDO_PREVIEW,
+    method::DREAM_UNDO,
+    method::DREAM_DROP_REJECTION,
+    method::DREAM_STOP,
+    method::DREAM_START_FRESH,
+    method::DREAM_CONSENT,
+    method::DREAM_SETTINGS,
+    method::DREAM_SET_SETTINGS,
 ];
 
 /// How long the pipe may stay absent after a drop before the daemon-died card (S10).
@@ -92,6 +159,67 @@ pub trait Opener: Send + Sync {
     fn open_url(&self, url: &str) -> std::io::Result<()>;
     /// Opens a file with its default handler.
     fn open_path(&self, path: &std::path::Path) -> std::io::Result<()>;
+}
+
+/// The waiting notification's parts (A4 W1, W2): the main window's focus and the system notifier.
+pub trait Notifier: Send + Sync {
+    /// Whether the main window is focused; minimised or hidden counts as not focused.
+    fn focused(&self) -> bool;
+    /// Shows one notification; `number` comes back with a click on it.
+    fn show(&self, number: i32, title: &str, body: &str);
+}
+
+/// The waiting notification's fixed title (A4 W4, X6).
+pub const WAITING_TITLE: &str = "svapna is waiting for you";
+/// The waiting notification's fixed body (A4 W4, X6).
+pub const WAITING_BODY: &str = "An Auto task needs your answer.";
+
+/// `notify_waiting` (A4 W2, W3, W4): one notification per pending ask id, however many windows ask, never while the window is focused.
+pub struct WaitingNotice {
+    notifier: Arc<dyn Notifier>,
+    seen: Mutex<HashSet<String>>,
+    shown: Mutex<HashMap<i32, String>>,
+}
+
+impl WaitingNotice {
+    /// A notice built on its notifier.
+    #[must_use]
+    pub fn new(notifier: Arc<dyn Notifier>) -> Self {
+        Self {
+            notifier,
+            seen: Mutex::new(HashSet::new()),
+            shown: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Shows W4's fixed text for an id not asked before while the window isn't focused; true when shown.
+    pub fn notify(&self, pending_ask_id: &str) -> bool {
+        let first = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(pending_ask_id.to_owned());
+        if !first || self.notifier.focused() {
+            return false;
+        }
+        let number = {
+            let mut shown = self.shown.lock().unwrap_or_else(PoisonError::into_inner);
+            let number = i32::try_from(shown.len()).map_or(i32::MAX, |n| n.saturating_add(1));
+            shown.insert(number, pending_ask_id.to_owned());
+            number
+        };
+        self.notifier.show(number, WAITING_TITLE, WAITING_BODY);
+        true
+    }
+
+    /// A click on notification `number` (A4 W4): the pending ask id it was shown for, if this notice showed it.
+    pub fn clicked(&self, number: i32) -> Option<String> {
+        self.shown
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&number)
+            .cloned()
+    }
 }
 
 /// Where batches go: the window's Channel, or a test's sink (A3, C26). False when it is gone.
@@ -214,6 +342,7 @@ struct State {
     closes_with_app: bool,
     config_warning: Option<Value>,
     usage: Option<Value>,
+    memory: Option<Value>,
     last_error: Option<ConnectError>,
     queue: NotificationQueue,
     connection_pending: bool,
@@ -222,6 +351,7 @@ struct State {
     next_batch: u64,
     first_batch: bool,
     quitting: bool,
+    clicked: Option<String>,
 }
 
 impl State {
@@ -304,6 +434,7 @@ impl Relay {
                 closes_with_app: false,
                 config_warning: None,
                 usage: None,
+                memory: None,
                 last_error: None,
                 queue: NotificationQueue::default(),
                 connection_pending: false,
@@ -312,6 +443,7 @@ impl Relay {
                 next_batch: 1,
                 first_batch: false,
                 quitting: false,
+                clicked: None,
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -364,12 +496,18 @@ impl Relay {
                 if let Some(usage) = &st.usage {
                     items.push(json!({ "kind": "notification", "method": method::USAGE_TOTALS, "params": usage }));
                 }
+                if let Some(memory) = &st.memory {
+                    items.push(json!({ "kind": "notification", "method": method::MEMORY_STATUS, "params": memory }));
+                }
                 if let Some(warning) = &st.config_warning {
                     items.push(json!({ "kind": "notification", "method": method::CONFIG_WARNING, "params": warning }));
                 }
             } else if st.connection_pending {
                 st.connection_pending = false;
                 items.push(st.connection.clone());
+            }
+            if let Some(id) = st.clicked.take() {
+                items.push(json!({ "kind": "waitingClicked", "pendingAskId": id }));
             }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
@@ -400,6 +538,7 @@ impl Relay {
             let mut st = self.lock();
             match n.method.as_str() {
                 method::USAGE_TOTALS => st.usage.clone_from(&n.params),
+                method::MEMORY_STATUS => st.memory.clone_from(&n.params),
                 method::CONFIG_WARNING => st.config_warning.clone_from(&n.params),
                 _ => {}
             }
@@ -416,6 +555,12 @@ impl Relay {
             st.in_flight = None;
             st.first_batch = true;
         }
+        self.flush();
+    }
+
+    /// A4 W4: a click on the waiting notification for `pending_ask_id`; the window opens that chat as Ctrl+J does, the latest click only.
+    pub fn waiting_clicked(&self, pending_ask_id: String) {
+        self.lock().clicked = Some(pending_ask_id);
         self.flush();
     }
 
@@ -701,6 +846,14 @@ impl Relay {
             st.notices().first().copied()
         };
         self.set_connection("connected", &json!({ "daemon": daemon, "notice": notice }));
+        let window = Arc::clone(&client);
+        tokio::spawn(async move {
+            let said =
+                window.request::<_, WindowOpenResult>(method::WINDOW_OPEN, &WindowOpenParams {});
+            if let Err(error) = said.await {
+                tracing::warn!(%error, "the daemon wasn't told that the window is open");
+            }
+        });
         let (done_tx, mut done_rx) = tokio::sync::oneshot::channel::<()>();
         let pump = tokio::spawn(Arc::clone(self).pump(notes, done_tx));
         loop {
@@ -745,7 +898,7 @@ impl Relay {
         let _ = done.send(());
     }
 
-    /// S9, S10, C23: `connect_existing` with back-off; an absent pipe past the grace is the died card, anything else S11's card.
+    /// S9, S10, C23: `connect_existing` with back-off; no daemon or a plain pipe error past the grace is the died card, anything else S11's card.
     async fn reconnect(&self) -> Phase {
         self.set_connection("reconnecting", &Value::Null);
         let dropped = self.parts.clock.now();
@@ -753,7 +906,14 @@ impl Relay {
         loop {
             match self.parts.connector.connect_existing().await {
                 Ok(c) => return Phase::Serve(c),
-                Err(ConnectError::NotRunning) => {
+                Err(
+                    e @ (ConnectError::NotRunning
+                    | ConnectError::Io(_)
+                    | ConnectError::Disconnected),
+                ) => {
+                    if !matches!(e, ConnectError::NotRunning) {
+                        tracing::warn!(error = %e, "reconnect attempt failed");
+                    }
                     if self.parts.clock.now().saturating_sub(dropped) >= DIED_GRACE {
                         self.set_connection("died", &Value::Null);
                         return Phase::Wait;

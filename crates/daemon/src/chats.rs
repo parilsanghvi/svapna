@@ -2,36 +2,57 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use serde_json::{Map, Value};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+use svapna_agent::gate::ReviewServices;
+use svapna_agent::memory::{self, FinishedMemory, OpenedMemory, RunMemory, StartMemory};
 use svapna_agent::task::{self, CloseError, CloseKind};
-use svapna_agent::workspace::{BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back};
-use svapna_agent::{
-    AnswerRequest, CancelToken, ChatHistory, EventSink, OpenAsk, RepairSettings, RulesError,
-    RunOutcome, RunSettings, Tail, TaskRun, continued_record, new_message_id, new_task_id, records,
-    repair_history, repair_tail, run_task, state_of, system_prompt, task_record,
+use svapna_agent::workspace::review::{self, Clicked, Closed, NewCard, ReviewBook};
+use svapna_agent::workspace::{
+    BringError, BringOutcome, BringTrigger, WorkspaceError, bring_back, bring_back_with,
+    check_choices,
 };
+use svapna_agent::{
+    AnswerRequest, CancelToken, ChatHistory, EventSink, MarkDone, MarkDoneFault, OpenAsk,
+    RepairSettings, RulesError, RunMode, RunOutcome, RunSettings, Tail, TaskMark, TaskRun,
+    continued_record, gate, new_message_id, new_task_id, onboarding_prompt, records,
+    repair_history, repair_onboarding, repair_tail, run_task, state_of, system_prompt, task_record,
+};
+use svapna_dream::{Records, Remembered};
+use svapna_memory::NodeId;
 use svapna_protocol::{
-    ChatCancelResult, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatEventParams,
-    ChatGetResult, ChatInfo, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult,
-    ChatResumeResult, ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
+    AutoDegraded, BranchAt, BringBackChoice, BringBackHeldReason, ChatCancelResult,
+    ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatEvent, ChatGetResult, ChatInfo,
+    ChatKind, ChatListResult, ChatMode, ChatQueueChangedParams, ChatQueueResult, ChatResumeResult,
+    ChatSendResult, ChatSetModeParams, ChatSetModeResult, ChatStateChangedParams,
     ChatSubscribeResult, ChatToolResultResult, ChatUnqueueResult, ChatUnsubscribeResult,
-    InvalidParamsReason, JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice,
-    QueuedMessage, ResumeCause, RulesAcknowledgeParams, RulesAcknowledgeResult, RulesRemoveParams,
-    RulesRemoveResult, RulesStatusParams, StopReason, StoredChatEvent, SubscriptionEndedParams,
-    SubscriptionEndedReason, TaskActionResult, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
+    GateAnswerParams, GateAnswerResult, GateCardAnswer, InvalidParamsData, InvalidParamsReason,
+    JsonRpcVersion, Notification, PermissionAnswerParams, QueueNotice, QueuedMessage, ResumeCause,
+    ReviewAnswer, ReviewAnswerParams, ReviewDiffParams, ReviewDiffResult, RulesAcknowledgeParams,
+    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesStatusParams, ShellName,
+    StopReason, StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskClosedAs, TaskClosedBy,
     TaskRunState, UserMessageSpan, method,
 };
 use svapna_store::{
-    ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, QUEUE_ID_FIELD,
-    QueueEntry, Store, StoreError, WorkspaceRecord, rfc3339_utc, user_message_from_wire,
+    Appended, ChatId, ChatMeta, ChatQueue, ChatState, ProjectId, Provider as MeterProvider, Purge,
+    QUEUE_ID_FIELD, QueueEntry, Store, StoreError, USER_MESSAGE_TYPE, WorkspaceRecord, rfc3339_utc,
+    user_message_from_wire,
 };
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 
+mod take_in;
+
+pub use take_in::move_branch;
+use take_in::{seen_by_bring_back, take_in};
+
+use crate::auto::{self, DefaultNotTaken, FirstMode, NewChatKind};
 use crate::conn::Shared;
+use crate::dreams;
 use crate::outbox::{MAX_BYTES, MAX_EVENTS, Outbox, PushError};
 use crate::workspaces;
 
@@ -67,6 +88,17 @@ struct RunRt {
     task_id: Option<String>,
     /// A user's close or discard holds the lock: no run goes, so `chat.cancel` leaves it be and `chat.queue` waits for it (P2.5 Q10, Q11).
     close: bool,
+    /// A Stop has claimed the run, perhaps before its record is stored; Mark done is then refused (O3 M2).
+    stopping: bool,
+    /// The gate run going, which Mark done may cancel (O3 M2).
+    gate: Option<GateSlot>,
+}
+
+/// A gate run as Mark done finds it (O3 M2).
+#[derive(Debug)]
+struct GateSlot {
+    cancel: Arc<CancelToken>,
+    mark: Option<MarkDone>,
 }
 
 /// A prompt the running loop waits on (P2.4 A1, A2).
@@ -74,6 +106,10 @@ struct RunRt {
 struct PendingAsk {
     ask_id: String,
     always_allow: bool,
+    /// The answers offered (A3 P1); empty takes every answer but Always allow and allow for this task.
+    offers: Vec<svapna_protocol::PermissionAnswer>,
+    /// The chat's mode when it was raised (A3 P10).
+    mode: ChatMode,
     /// Taken by the first valid answer (A3).
     tx: Option<oneshot::Sender<AnswerRequest>>,
 }
@@ -84,18 +120,34 @@ struct ChatRt {
     ask: Option<PendingAsk>,
     /// The chat's mode from its records; `None` for a chat with no `modeChanged`, which is `ask` (P2.4 M1, M2).
     mode: Option<ChatMode>,
+    /// The mode as it changes, for a judge call in flight (A3 M9).
+    mode_tx: Option<watch::Sender<ChatMode>>,
     run: Option<RunRt>,
     /// A queued resume, with its task (R3, R5).
     queued: Option<String>,
     subs: Vec<Sub>,
     /// Held across each append and its publish, so subscribers get events in `seq` order (P2, W1).
     write: Arc<Mutex<()>>,
+    /// Held across each review step, from its reads to its card or bring-back, so two never act on the same tasks (O6 U1).
+    review: Arc<Mutex<()>>,
+    /// The pending review card's id and the mode it was stored in (O6 R4, W1).
+    review_card: Option<(String, ChatMode)>,
+    /// The pending gate card's id (UI-2 GC1).
+    gate_card: Option<String>,
+    /// The connection that made the chat, which has it open until it subscribes, unsubscribes or drops (UI-2 UC3).
+    maker: Option<u64>,
+    /// Whether the run lock is held by the delete of an unused chat, which a message or subscribe waits for (UI-2 UC3).
+    leaving: bool,
     /// Messages queued mid-answer (P1.6 Q).
     queue: QueueState,
-    /// Pending messages that become the next turn once an answer ends `waiting`; the run's claim already holds the chat (P1.6 Q5).
-    next_turn: Option<Vec<QueueEntry>>,
+    /// The pending messages, by queue id, that become the next turn once an answer ends `waiting`; the run's claim already holds the chat (P1.6 Q5).
+    next_turn: Option<Vec<String>>,
     /// Whether the chat has an open task, from its last `taskState`; `None` until read (P2.5 PR1).
     open_task: Option<bool>,
+    /// An onboarding run waiting for its clone; a Stop or delete drops it (O7 G4).
+    launch: Option<Arc<CancelToken>>,
+    /// Where the chat and its folder are, as last read (catch-up A6).
+    places: workspaces::Places,
 }
 
 #[derive(Debug, Default)]
@@ -109,6 +161,10 @@ struct QueueState {
 }
 
 impl QueueState {
+    fn pending_ids(&self) -> Vec<String> {
+        self.pending.iter().map(|e| e.queue_id.clone()).collect()
+    }
+
     fn return_pending(&mut self) {
         if !self.pending.is_empty() {
             self.returned.append(&mut self.pending);
@@ -123,13 +179,16 @@ enum QueueOrClaim {
     Queued,
     /// A user's close or discard holds the lock: the call waits for it, then tries again (P2.5 Q11).
     Closing,
-    /// No run: claimed for an at-once delivery, with any pending entries to deliver first.
+    /// No run: claimed for an at-once delivery, with the ids of the entries typed before it.
     Claimed {
         claim: u64,
         cancel: Arc<CancelToken>,
-        pending: Vec<QueueEntry>,
+        queued: Vec<String>,
     },
 }
+
+/// A `chat.send` claim: its id, its Stop, and the ids of the entries to deliver first.
+type SendClaim = (u64, Arc<CancelToken>, Vec<String>);
 
 #[derive(Debug, Default)]
 struct HubState {
@@ -137,6 +196,10 @@ struct HubState {
     next_id: u64,
     /// Set by an accepted `replace`, and by Quit (T2, T3).
     shutting_down: bool,
+    /// How many ended runs are still in their review step (O6 S1).
+    reviewing: usize,
+    /// Whether a task was at work when this was last unlocked (V2.5 D6 S3).
+    at_work: bool,
 }
 
 impl HubState {
@@ -151,15 +214,150 @@ impl HubState {
             .filter(|c| c.run.is_some() || c.queued.is_some())
             .count()
     }
+
+    /// Whether a task runs or is queued; one that waits for the user's answer doesn't count (V2.5 D6 S3).
+    fn has_task_at_work(&self) -> bool {
+        self.chats.values().any(|chat| {
+            let asks = chat.ask.as_ref().is_some_and(|ask| ask.tx.is_some());
+            chat.queued.is_some() || (chat.run.is_some() && !asks)
+        })
+    }
+}
+
+/// The locked state; once it is unlocked again, [`ChatHub::set_tasks_hook`]'s hook hears whether tasks began or stopped being at work.
+struct Locked<'a> {
+    state: std::sync::MutexGuard<'a, HubState>,
+    turned: Turned<'a>,
+}
+
+/// Calls the hook when dropped, which the order of [`Locked`]'s fields puts after the unlocking.
+struct Turned<'a> {
+    hub: &'a ChatHub,
+    changed: bool,
+    flipped: bool,
+}
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = HubState;
+
+    fn deref(&self) -> &HubState {
+        &self.state
+    }
+}
+
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut HubState {
+        self.turned.changed = true;
+        &mut self.state
+    }
+}
+
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        if self.turned.changed {
+            let at_work = self.state.has_task_at_work();
+            self.turned.flipped = std::mem::replace(&mut self.state.at_work, at_work) != at_work;
+        }
+    }
+}
+
+impl Drop for Turned<'_> {
+    fn drop(&mut self) {
+        if self.flipped
+            && let Some(hook) = self.hub.tasks_hook.get()
+        {
+            hook();
+        }
+    }
 }
 
 /// The chats' runs and subscriptions.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ChatHub {
     state: Mutex<HubState>,
     runs_done: Notify,
     /// Every handshaken connection's outbox, for broadcasts (P1.6 I4, I7, Q4).
     listeners: Mutex<HashMap<u64, Weak<Outbox>>>,
+    /// Run when a chat's workspace record is sent (A3 D3).
+    workspace_hook: std::sync::OnceLock<WorkspaceHook>,
+    /// Chats whose first mode isn't set yet; no connection sees them (O8 F1).
+    creating: Mutex<HashSet<ChatId>>,
+    /// Test-only: run once a new chat's folder exists, before its first mode is decided.
+    creating_hook: std::sync::OnceLock<WorkspaceHook>,
+    /// Test-only: run at each step of a chat's delete.
+    delete_hook: std::sync::OnceLock<DeleteHook>,
+    /// Run when a chat's loop ends (M4 HK2).
+    loop_hook: std::sync::OnceLock<LoopHook>,
+    /// Run when tasks begin or stop being at work, with nothing locked (V2.5 D6 S6).
+    tasks_hook: std::sync::OnceLock<LoopHook>,
+}
+
+/// The steps of a chat's delete, in order (P2.2 Y9, UI-2 UC4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteStep {
+    /// The claim is held and nothing is checked yet.
+    Claimed,
+    /// The copy is judged.
+    Checked,
+    /// The copy is in `pending-delete.json`.
+    Recorded,
+    /// The chat's record is gone.
+    RecordGone,
+    /// The copy's folder is gone.
+    FolderGone,
+}
+
+/// What runs at each step of a delete.
+pub type DeleteHook = Arc<dyn Fn(&ChatId, DeleteStep) + Send + Sync>;
+
+/// Hides a chat from every connection until dropped (O8 F1).
+struct Creating<'a> {
+    hub: &'a ChatHub,
+    chat: &'a ChatId,
+}
+
+impl<'a> Creating<'a> {
+    fn new(hub: &'a ChatHub, chat: &'a ChatId) -> Self {
+        hub.creating_set().insert(chat.clone());
+        Self { hub, chat }
+    }
+}
+
+impl Drop for Creating<'_> {
+    fn drop(&mut self) {
+        self.hub.creating_set().remove(self.chat);
+    }
+}
+
+/// An ended run's review step, counted until dropped (O6 S1).
+struct Reviewing(Arc<ChatHub>);
+
+impl Reviewing {
+    fn new(hub: &Arc<ChatHub>) -> Self {
+        hub.lock().reviewing += 1;
+        Self(Arc::clone(hub))
+    }
+}
+
+impl Drop for Reviewing {
+    fn drop(&mut self) {
+        self.0.lock().reviewing -= 1;
+        self.0.runs_done.notify_waiters();
+    }
+}
+
+/// What runs when a chat's workspace record is sent.
+pub type WorkspaceHook = Arc<dyn Fn(&ChatId) + Send + Sync>;
+
+/// What runs when a chat's loop ends.
+pub type LoopHook = Arc<dyn Fn() + Send + Sync>;
+
+impl std::fmt::Debug for ChatHub {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatHub")
+            .field("state", &self.state)
+            .finish_non_exhaustive()
+    }
 }
 
 fn queued_messages(entries: &[QueueEntry]) -> Vec<QueuedMessage> {
@@ -204,14 +402,56 @@ pub(crate) fn notification_line(name: &str, params: Option<Value>) -> String {
     serde_json::to_string(&notification).unwrap_or_default()
 }
 
-/// The `chat.event` line for one stored event.
-fn event_line(chat: &ChatId, seq: u64, event: &ChatEvent) -> String {
-    let params = ChatEventParams {
-        chat_id: chat.as_str().to_owned(),
-        seq,
-        event: event.clone(),
-    };
-    notification_line(method::CHAT_EVENT, serde_json::to_value(params).ok())
+/// A `chat.event` notification that borrows its event, with `Notification`'s fields in their order.
+#[derive(Serialize)]
+struct EventLine<'a, E: ?Sized> {
+    jsonrpc: JsonRpcVersion,
+    method: &'static str,
+    params: EventLineParams<'a, E>,
+}
+
+/// `ChatEventParams` by reference, its fields in their order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EventLineParams<'a, E: ?Sized> {
+    chat_id: &'a str,
+    seq: u64,
+    event: &'a E,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stored_at: Option<&'a str>,
+}
+
+/// The `chat.event` line for one stored event, serialized straight from it (perf Z5.5); `None` when it can't be.
+fn event_line<E: Serialize + ?Sized>(
+    chat: &ChatId,
+    stored: &Appended,
+    event: &E,
+) -> Option<String> {
+    serde_json::to_string(&EventLine {
+        jsonrpc: JsonRpcVersion::V2,
+        method: method::CHAT_EVENT,
+        params: EventLineParams {
+            chat_id: chat.as_str(),
+            seq: stored.seq,
+            event,
+            stored_at: stored.stored_at.as_deref(),
+        },
+    })
+    .ok()
+}
+
+/// The event's variant name, for a warning that must not carry its content.
+fn event_kind(event: &ChatEvent) -> String {
+    format!("{event:?}")
+        .split([' ', '{', '('])
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Logs a chat event whose line could not be serialized, by kind only.
+fn warn_unsent(chat: &ChatId, seq: u64, event: &ChatEvent) {
+    tracing::warn!(chat = %chat, seq, kind = %event_kind(event), "a chat event could not be serialized and was not sent");
 }
 
 /// Ends a slow client's subscription (P5): the notice goes past the queue's bound.
@@ -271,19 +511,104 @@ enum Cancelled {
     },
     /// A cancelled queued resume; the claim holds the chat while the Stop's records are stored.
     Queued { claim: u64, task_id: String },
+    /// An onboarding run that was waiting for its clone, now dropped (O7 H7).
+    Launch,
     /// Nothing to stop.
     NotRunning,
 }
 
+/// Follows a stored event: a new gate card is the pending one until its answer, a new gate run or the task's end (UI-2 GC1).
+fn follow_gate(state: &mut HubState, chat: &ChatId, event: &ChatEvent) {
+    let card = match event {
+        ChatEvent::GateCard { card_id, .. } => Some(card_id.clone()),
+        ChatEvent::GateCardAnswered { .. }
+        | ChatEvent::GateStarted { .. }
+        | ChatEvent::TaskFinished { .. }
+        | ChatEvent::TaskDiscarded { .. } => None,
+        _ => return,
+    };
+    state.chats.entry(chat.clone()).or_default().gate_card = card;
+}
+
 impl ChatHub {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HubState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> Locked<'_> {
+        Locked {
+            state: self.state.lock().unwrap_or_else(PoisonError::into_inner),
+            turned: Turned {
+                hub: self,
+                changed: false,
+                flipped: false,
+            },
+        }
+    }
+
+    /// Calls `hook` each time tasks begin or stop being at work; only the first hook set counts (V2.5 D6 S6).
+    pub fn set_tasks_hook(&self, hook: LoopHook) {
+        let _ = self.tasks_hook.set(hook);
+    }
+
+    /// Whether a task runs or is queued and doesn't wait for the user's answer (V2.5 D6 S3).
+    #[must_use]
+    pub fn has_task_at_work(&self) -> bool {
+        self.lock().has_task_at_work()
+    }
+
+    fn creating_set(&self) -> std::sync::MutexGuard<'_, HashSet<ChatId>> {
+        self.creating.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the chat is still being created (O8 F1).
+    pub fn is_creating(&self, chat: &ChatId) -> bool {
+        self.creating_set().contains(chat)
+    }
+
+    /// Fails with `unknownChat` for a chat still being created (O8 F1).
+    pub fn check_created(&self, chat: &ChatId) -> Result<(), ChatError> {
+        if self.is_creating(chat) {
+            return Err(ChatError::Reason(InvalidParamsReason::UnknownChat));
+        }
+        Ok(())
+    }
+
+    /// Sets what runs at each step of a delete; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_delete_hook(&self, hook: DeleteHook) {
+        let _ = self.delete_hook.set(hook);
+    }
+
+    fn delete_step(&self, chat: &ChatId, step: DeleteStep) {
+        if let Some(hook) = self.delete_hook.get() {
+            hook(chat, step);
+        }
+    }
+
+    /// Sets what runs while a new chat is still hidden; only the first call counts.
+    #[cfg(feature = "test-support")]
+    pub fn set_creating_hook(&self, hook: WorkspaceHook) {
+        let _ = self.creating_hook.set(hook);
     }
 
     /// How many tasks are running or queued to resume (T1, R5).
     #[must_use]
     pub fn running_tasks(&self) -> u32 {
         u32::try_from(self.lock().running_tasks()).unwrap_or(u32::MAX)
+    }
+
+    /// Whether Quit or an accepted `replace` has begun (T2, T3).
+    #[must_use]
+    pub fn is_shutting_down(&self) -> bool {
+        self.lock().shutting_down
+    }
+
+    /// Calls `hook` each time a chat's loop ends; only the first hook set counts (M4 HK2).
+    pub fn set_loop_hook(&self, hook: LoopHook) {
+        let _ = self.loop_hook.set(hook);
+    }
+
+    fn loop_ended(&self) {
+        if let Some(hook) = self.loop_hook.get() {
+            hook();
+        }
     }
 
     /// `replace` (T2): accepted only with nothing running or queued, and then nothing more starts.
@@ -297,17 +622,17 @@ impl ChatHub {
         }
     }
 
-    /// Claims a chat for a `chat.send` run (M2, R5, T2), cancelling a queued resume and taking pending entries to deliver first (P1.6 Q8).
-    fn claim_send(
-        &self,
-        chat: &ChatId,
-    ) -> Result<(u64, Arc<CancelToken>, Vec<QueueEntry>), InvalidParamsReason> {
+    /// Claims a chat for a `chat.send` run (M2, R5, T2), cancelling a queued resume; gives the ids of the entries to deliver first (P1.6 Q8), which stay pending until stored (M3 PN4). `None` while the chat may be going (UI-2 UC3).
+    fn claim_send(&self, chat: &ChatId) -> Result<Option<SendClaim>, InvalidParamsReason> {
         let mut state = self.lock();
         if state.shutting_down {
             return Err(InvalidParamsReason::ShuttingDown);
         }
         let claim = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.leaving {
+            return Ok(None);
+        }
         if rt.run.is_some() {
             return Err(InvalidParamsReason::ChatBusy);
         }
@@ -315,12 +640,13 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
         });
-        let pending = std::mem::take(&mut rt.queue.pending);
-        Ok((claim, cancel, pending))
+        Ok(Some((claim, cancel, rt.queue.pending_ids())))
     }
 
     /// `chat.queue`, decided under the run lock (P1.6 Q1).
@@ -346,15 +672,16 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
         });
-        let pending = std::mem::take(&mut rt.queue.pending);
         Ok(QueueOrClaim::Claimed {
             claim,
             cancel,
-            pending,
+            queued: rt.queue.pending_ids(),
         })
     }
 
@@ -410,15 +737,37 @@ impl ChatHub {
         None
     }
 
-    /// Puts entries back as returned, after a delivery that could not be stored.
-    fn return_entries(&self, chat: &ChatId, mut entries: Vec<QueueEntry>) {
-        if entries.is_empty() {
-            return;
-        }
+    /// The entries a claimed turn stores, still pending: those of `queued`, or the newer ones when it has nothing else. A Stop or Quit returns every entry instead (P1.6 Q7), and a turn with nothing to store is released (M3 PN4).
+    fn turn_entries(
+        &self,
+        chat: &ChatId,
+        claim: u64,
+        stopped: bool,
+        own_message: bool,
+        queued: &[String],
+    ) -> Option<Vec<QueueEntry>> {
         let mut state = self.lock();
+        let stopped = stopped || state.shutting_down;
         let rt = state.chats.entry(chat.clone()).or_default();
-        rt.queue.returned.append(&mut entries);
-        rt.queue.dirty = true;
+        if stopped {
+            rt.queue.return_pending();
+        }
+        let pending = &rt.queue.pending;
+        let first: Vec<QueueEntry> = pending
+            .iter()
+            .filter(|e| queued.contains(&e.queue_id))
+            .cloned()
+            .collect();
+        if own_message || !first.is_empty() {
+            return Some(first);
+        }
+        if !pending.is_empty() {
+            return Some(pending.clone());
+        }
+        self.release_held(rt, claim);
+        drop(state);
+        self.runs_done.notify_waiters();
+        None
     }
 
     /// The chat's queue as sent in `chat.queueChanged` (its unread notice taken, P1.6 C15), and as written; `None` while unread.
@@ -462,14 +811,17 @@ impl ChatHub {
             // P2.4 A2: a run that ends holds no prompt.
             rt.ask = None;
             if ended == ChatState::Idle && !shutting_down && !rt.queue.pending.is_empty() {
-                rt.next_turn = Some(std::mem::take(&mut rt.queue.pending));
+                rt.next_turn = Some(rt.queue.pending_ids());
                 rt.run = Some(RunRt {
                     close: false,
+                    stopping: false,
+                    gate: None,
                     claim: next,
                     cancel: Arc::new(CancelToken::new()),
                     task_id: None,
                 });
             } else {
+                self.loop_ended();
                 rt.run = None;
                 rt.queue.return_pending();
             }
@@ -478,13 +830,13 @@ impl ChatHub {
         self.runs_done.notify_waiters();
     }
 
-    /// The next turn [`ChatHub::end_run`] set up: its claim, Stop signal and entries.
-    fn take_next_turn(&self, chat: &ChatId) -> Option<(u64, Arc<CancelToken>, Vec<QueueEntry>)> {
+    /// The next turn [`ChatHub::end_run`] set up: its claim, Stop signal and entries' ids.
+    fn take_next_turn(&self, chat: &ChatId) -> Option<(u64, Arc<CancelToken>, Vec<String>)> {
         let mut state = self.lock();
         let rt = state.chats.get_mut(chat)?;
-        let entries = rt.next_turn.take()?;
+        let queued = rt.next_turn.take()?;
         let run = rt.run.as_ref()?;
-        Some((run.claim, Arc::clone(&run.cancel), entries))
+        Some((run.claim, Arc::clone(&run.cancel), queued))
     }
 
     /// Registers a handshaken connection for broadcasts.
@@ -510,12 +862,27 @@ impl ChatHub {
     }
 
     /// `chat.stateChanged` to every connection (P1.6 I7), with whether a prompt is pending (P2.4 A2).
-    fn broadcast_state(&self, chat: &ChatId, state: ChatState, last_seq: u64) {
+    fn broadcast_state(
+        &self,
+        chat: &ChatId,
+        state: ChatState,
+        last_seq: u64,
+        (last_activity_at, title): (Option<String>, Option<String>),
+    ) {
+        let pending = self.pending_ask_info(chat);
+        let (pending_review_id, pending_review_mode) = self.pending_review_info(chat).unzip();
         let params = ChatStateChangedParams {
             chat_id: chat.as_str().to_owned(),
             state: wire_state(state),
             last_seq,
-            pending_ask: self.pending_ask(chat),
+            pending_ask: pending.is_some(),
+            last_activity_at,
+            title,
+            pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
+            pending_ask_mode: pending.map(|(_, mode)| mode),
+            pending_review_id,
+            pending_review_mode,
+            pending_gate_card_id: self.pending_gate(chat),
         };
         let line = notification_line(
             method::CHAT_STATE_CHANGED,
@@ -532,8 +899,62 @@ impl ChatHub {
             .is_some_and(|rt| rt.ask.is_some())
     }
 
+    /// The pending prompt's id and the mode it was raised in (A3 P10).
+    fn pending_ask_info(&self, chat: &ChatId) -> Option<(String, ChatMode)> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.ask.as_ref())
+            .map(|a| (a.ask_id.clone(), a.mode))
+    }
+
+    /// The pending review card's id and the mode it was stored in (O6 W1).
+    fn pending_review_info(&self, chat: &ChatId) -> Option<(String, ChatMode)> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.review_card.clone())
+    }
+
+    fn set_pending_review(&self, chat: &ChatId, card: Option<(String, ChatMode)>) {
+        self.lock()
+            .chats
+            .entry(chat.clone())
+            .or_default()
+            .review_card = card;
+    }
+
+    /// The pending gate card's id (UI-2 GC1).
+    fn pending_gate(&self, chat: &ChatId) -> Option<String> {
+        self.lock()
+            .chats
+            .get(chat)
+            .and_then(|rt| rt.gate_card.clone())
+    }
+
+    fn set_pending_gate(&self, chat: &ChatId, card: Option<String>) {
+        self.lock().chats.entry(chat.clone()).or_default().gate_card = card;
+    }
+
+    /// Follows a stored event: a new review card is the pending one, its answer clears it (O6 U1, R4); whether anything changed.
+    fn follow_review(&self, chat: &ChatId, event: &ChatEvent) -> bool {
+        let card = match event {
+            ChatEvent::ReviewCard { card_id, mode, .. } => Some((card_id.clone(), *mode)),
+            ChatEvent::ReviewCardAnswered { card_id, .. }
+                if self
+                    .pending_review_info(chat)
+                    .is_some_and(|(id, _)| id == *card_id) =>
+            {
+                None
+            }
+            _ => return false,
+        };
+        self.set_pending_review(chat, card);
+        true
+    }
+
     /// The chat's mode (P2.4 M1, M2).
-    fn mode(&self, chat: &ChatId) -> ChatMode {
+    pub(crate) fn mode(&self, chat: &ChatId) -> ChatMode {
         self.lock()
             .chats
             .get(chat)
@@ -542,7 +963,50 @@ impl ChatHub {
     }
 
     fn set_mode(&self, chat: &ChatId, mode: ChatMode) {
-        self.lock().chats.entry(chat.clone()).or_default().mode = Some(mode);
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        rt.mode = Some(mode);
+        if let Some(tx) = &rt.mode_tx {
+            tx.send_replace(mode);
+        }
+    }
+
+    /// The chat's mode as it changes (A3 M9).
+    fn mode_watch(&self, chat: &ChatId) -> watch::Receiver<ChatMode> {
+        let mut state = self.lock();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let mode = rt.mode.unwrap_or_default();
+        rt.mode_tx
+            .get_or_insert_with(|| watch::Sender::new(mode))
+            .subscribe()
+    }
+
+    /// Called whenever a chat's workspace record is sent, so Auto's causes follow it (A3 D3).
+    pub fn set_workspace_hook(&self, hook: WorkspaceHook) {
+        let _ = self.workspace_hook.set(hook);
+    }
+
+    /// Where the chat and its folder are, as last read (catch-up A6).
+    fn places(&self, chat: &ChatId) -> workspaces::Places {
+        let state = self.lock();
+        let rt = state.chats.get(chat);
+        rt.map_or_else(workspaces::Places::default, |rt| rt.places.clone())
+    }
+
+    /// Whether `change` changed what is known of the chat's and its folder's places.
+    fn change_places(&self, chat: &ChatId, change: impl FnOnce(&mut workspaces::Places)) -> bool {
+        let mut state = self.lock();
+        let places = &mut state.chats.entry(chat.clone()).or_default().places;
+        let before = places.clone();
+        change(places);
+        *places != before
+    }
+
+    /// Runs the workspace hook for the chat.
+    pub fn workspace_moved(&self, chat: &ChatId) {
+        if let Some(hook) = self.workspace_hook.get() {
+            hook(chat);
+        }
     }
 
     /// Holds a prompt for `permission.answer` (P2.4 A1, A2).
@@ -551,6 +1015,8 @@ impl ChatHub {
         self.lock().chats.entry(chat.clone()).or_default().ask = Some(PendingAsk {
             ask_id: ask.ask_id,
             always_allow: ask.always_allow,
+            offers: ask.offers,
+            mode: ask.mode,
             tx: Some(tx),
         });
         rx
@@ -578,10 +1044,102 @@ impl ChatHub {
             .and_then(|rt| rt.ask.as_mut())
             .filter(|a| a.ask_id == ask_id && a.tx.is_some())
             .ok_or(InvalidParamsReason::NotPending)?;
-        if answer == svapna_protocol::PermissionAnswer::AlwaysAllow && !pending.always_allow {
+        let offered = if pending.offers.is_empty() {
+            match answer {
+                svapna_protocol::PermissionAnswer::AlwaysAllow => pending.always_allow,
+                svapna_protocol::PermissionAnswer::AllowForTask => false,
+                _ => true,
+            }
+        } else {
+            pending.offers.contains(&answer)
+        };
+        if !offered {
             return Err(InvalidParamsReason::NotOffered);
         }
         pending.tx.take().ok_or(InvalidParamsReason::NotPending)
+    }
+
+    /// Lets Mark done cancel the run's gate from now on (O3 M2).
+    fn open_gate(&self, chat: &ChatId, claim: u64, cancel: Arc<CancelToken>) {
+        if let Some(run) = self
+            .lock()
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+        {
+            run.gate = Some(GateSlot { cancel, mark: None });
+        }
+    }
+
+    /// Takes no more Mark done for the gate, and answers the one that came (O3 M2, M4).
+    fn close_gate(&self, chat: &ChatId, claim: u64) -> Option<MarkDone> {
+        self.lock()
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+            .and_then(|run| run.gate.take())
+            .and_then(|slot| slot.mark)
+    }
+
+    /// `task.markDone` during a gate run (O3 M2): cancels it, and the run is the user's close from here on; `None` when no gate can be cancelled.
+    fn cancel_gate(
+        &self,
+        chat: &ChatId,
+    ) -> Result<
+        Option<oneshot::Receiver<Result<TaskActionResult, MarkDoneFault>>>,
+        InvalidParamsReason,
+    > {
+        let mut state = self.lock();
+        if state.shutting_down {
+            return Err(InvalidParamsReason::ShuttingDown);
+        }
+        let Some(run) = state.chats.get_mut(chat).and_then(|rt| rt.run.as_mut()) else {
+            return Ok(None);
+        };
+        if run.stopping || run.cancel.is_cancelled() {
+            return Ok(None);
+        }
+        let Some(slot) = run.gate.as_mut().filter(|s| s.mark.is_none()) else {
+            return Ok(None);
+        };
+        let (reply, answer) = oneshot::channel();
+        slot.mark = Some(MarkDone { reply });
+        slot.cancel.cancel();
+        run.close = true;
+        Ok(Some(answer))
+    }
+
+    /// Claims the run for a Stop; false when it is the user's close, which only Quit stops (P2.5 Q10, O3 M2).
+    fn claim_stop(&self, chat: &ChatId, claim: u64) -> bool {
+        let mut state = self.lock();
+        let quitting = state.shutting_down;
+        if let Some(run) = state
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+        {
+            if run.close && !quitting {
+                return false;
+            }
+            run.stopping = true;
+        }
+        true
+    }
+
+    /// The run stored its task's close, so only Quit stops it from here on (P2.5 AO1).
+    fn closing(&self, chat: &ChatId, claim: u64) {
+        let mut state = self.lock();
+        if let Some(run) = state
+            .chats
+            .get_mut(chat)
+            .and_then(|rt| rt.run.as_mut())
+            .filter(|r| r.claim == claim)
+        {
+            run.close = true;
+        }
     }
 
     /// Records the task of a claimed run (W1).
@@ -616,6 +1174,11 @@ impl ChatHub {
         Arc::clone(&self.lock().chats.entry(chat.clone()).or_default().write)
     }
 
+    /// The chat's review lock, always taken before its write lock (O6 U1).
+    fn review_lock(&self, chat: &ChatId) -> Arc<Mutex<()>> {
+        Arc::clone(&self.lock().chats.entry(chat.clone()).or_default().review)
+    }
+
     /// Claims a chat for a resume (R3); `from_queue` needs a queued resume, otherwise none may be queued.
     fn claim_resume(
         &self,
@@ -635,6 +1198,8 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::clone(&cancel),
             task_id,
@@ -664,6 +1229,8 @@ impl ChatHub {
         let cancel = Arc::new(CancelToken::new());
         rt.run = Some(RunRt {
             close: true,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::clone(&cancel),
             task_id: None,
@@ -682,8 +1249,14 @@ impl ChatHub {
         if rt.run.is_some() || rt.queued.is_some() {
             return Err(InvalidParamsReason::ChatBusy);
         }
+        // O7 H8: an onboarding run waiting for its clone is dropped.
+        if let Some(launch) = rt.launch.take() {
+            launch.cancel();
+        }
         rt.run = Some(RunRt {
             close: true,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::new(CancelToken::new()),
             task_id: None,
@@ -718,11 +1291,41 @@ impl ChatHub {
         }
         rt.run = Some(RunRt {
             close: false,
+            stopping: false,
+            gate: None,
             claim,
             cancel: Arc::new(CancelToken::new()),
             task_id: None,
         });
         Ok(claim)
+    }
+
+    /// Claims an unused chat for its delete by `conn`; `None` when anything goes on in it or another connection has it open (UI-2 UC3).
+    fn claim_unused(&self, chat: &ChatId, conn: u64) -> Option<u64> {
+        let mut state = self.lock();
+        if state.shutting_down {
+            return None;
+        }
+        let claim = state.next();
+        let rt = state.chats.entry(chat.clone()).or_default();
+        let open =
+            rt.subs.iter().any(|s| s.conn != conn) || rt.maker.is_some_and(|maker| maker != conn);
+        let busy = rt.run.is_some() || rt.queued.is_some() || rt.launch.is_some();
+        let queue = &rt.queue;
+        let held = queue.unreadable || !queue.pending.is_empty() || !queue.returned.is_empty();
+        if open || busy || held {
+            return None;
+        }
+        rt.leaving = true;
+        rt.run = Some(RunRt {
+            close: true,
+            stopping: false,
+            gate: None,
+            claim,
+            cancel: Arc::new(CancelToken::new()),
+            task_id: None,
+        });
+        Some(claim)
     }
 
     /// Drops a deleted chat's runs, subscriptions and queue.
@@ -743,15 +1346,22 @@ impl ChatHub {
     /// Releases a claim and returns its pending entries (P1.6 Q7); a claim already replaced by a newer run's is left alone.
     fn release(&self, chat: &ChatId, claim: u64) {
         let mut state = self.lock();
-        if let Some(rt) = state.chats.get_mut(chat)
-            && rt.run.as_ref().is_some_and(|r| r.claim == claim)
-        {
-            rt.run = None;
-            rt.ask = None;
-            rt.queue.return_pending();
+        if let Some(rt) = state.chats.get_mut(chat) {
+            self.release_held(rt, claim);
         }
         drop(state);
         self.runs_done.notify_waiters();
+    }
+
+    fn release_held(&self, rt: &mut ChatRt, claim: u64) {
+        if let Some(run) = rt.run.take_if(|r| r.claim == claim) {
+            if !run.close {
+                self.loop_ended();
+            }
+            rt.leaving = false;
+            rt.ask = None;
+            rt.queue.return_pending();
+        }
     }
 
     /// `chat.cancel` (S1).
@@ -773,13 +1383,55 @@ impl ChatHub {
         if let Some(task_id) = rt.queued.take() {
             rt.run = Some(RunRt {
                 close: false,
+                stopping: false,
+                gate: None,
                 claim,
                 cancel: Arc::new(CancelToken::new()),
                 task_id: Some(task_id.clone()),
             });
             return Cancelled::Queued { claim, task_id };
         }
+        if let Some(launch) = rt.launch.take() {
+            launch.cancel();
+            return Cancelled::Launch;
+        }
         Cancelled::NotRunning
+    }
+
+    /// Holds an onboarding chat's run until its clone is ready (O7 G4); the token ends the wait.
+    pub(crate) fn set_launch(&self, chat: &ChatId) -> Arc<CancelToken> {
+        let token = Arc::new(CancelToken::new());
+        self.lock().chats.entry(chat.clone()).or_default().launch = Some(Arc::clone(&token));
+        token
+    }
+
+    /// Drops an onboarding chat's waiting run.
+    fn take_launch(&self, chat: &ChatId) {
+        if let Some(rt) = self.lock().chats.get_mut(chat) {
+            rt.launch = None;
+        }
+    }
+
+    /// Claims an onboarding chat for its run once its clone is ready (O7 G4); `None` when a Stop or delete dropped it, or Quit began.
+    fn claim_launch(&self, chat: &ChatId) -> Option<(u64, Arc<CancelToken>)> {
+        let mut state = self.lock();
+        let claim = state.next();
+        let shutting_down = state.shutting_down;
+        let rt = state.chats.get_mut(chat)?;
+        rt.launch.take()?;
+        if shutting_down || rt.run.is_some() {
+            return None;
+        }
+        let cancel = Arc::new(CancelToken::new());
+        rt.run = Some(RunRt {
+            close: false,
+            stopping: false,
+            gate: None,
+            claim,
+            cancel: Arc::clone(&cancel),
+            task_id: None,
+        });
+        Some((claim, cancel))
     }
 
     /// Quit (T3): stops every running loop and returns every queued resume, with a claim, for its Stop records.
@@ -807,6 +1459,8 @@ impl ChatHub {
             if let Some(rt) = state.chats.get_mut(&chat) {
                 rt.run = Some(RunRt {
                     close: false,
+                    stopping: false,
+                    gate: None,
                     claim,
                     cancel: Arc::new(CancelToken::new()),
                     task_id: Some(task_id.clone()),
@@ -817,7 +1471,7 @@ impl ChatHub {
         (running, out)
     }
 
-    /// Waits until the chat's lock is no longer held by a user's close or discard (P2.5 Q11).
+    /// Waits until the chat's lock is no longer held by a user's close or discard (P2.5 Q11), or by an unused chat's delete (UI-2 UC3).
     async fn wait_close(&self, chat: &ChatId) {
         loop {
             let notified = self.runs_done.notified();
@@ -830,6 +1484,19 @@ impl ChatHub {
                 .and_then(|rt| rt.run.as_ref())
                 .is_some_and(|r| r.close);
             if !closing {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    /// Waits until no ended run is in its review step, so the next daemon's start-up repair never runs beside one (O6 S1, R).
+    pub async fn wait_reviews_done(&self) {
+        loop {
+            let notified = self.runs_done.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.lock().reviewing == 0 {
                 return;
             }
             notified.await;
@@ -852,11 +1519,15 @@ impl ChatHub {
         .await;
     }
 
-    /// Replaces the connection's subscription to the chat (P4); it replays until [`ChatHub::set_upto`].
-    fn subscribe(&self, chat: &ChatId, conn: u64, outbox: &Arc<Outbox>) -> u64 {
+    /// Replaces the connection's subscription to the chat (P4); it replays until [`ChatHub::set_upto`]. `None` while the chat may be going (UI-2 UC3).
+    fn subscribe(&self, chat: &ChatId, conn: u64, outbox: &Arc<Outbox>) -> Option<u64> {
         let mut state = self.lock();
         let id = state.next();
         let rt = state.chats.entry(chat.clone()).or_default();
+        if rt.leaving {
+            return None;
+        }
+        rt.maker.take_if(|maker| *maker == conn);
         rt.subs.retain(|s| {
             let keep = s.conn != conn;
             if !keep {
@@ -874,7 +1545,7 @@ impl ChatHub {
                 bytes: 0,
             },
         });
-        id
+        Some(id)
     }
 
     /// Sets a replaying subscription's high-water mark, dropping buffered events up to it.
@@ -961,6 +1632,7 @@ impl ChatHub {
     fn unsubscribe(&self, chat: &ChatId, conn: u64) {
         let mut state = self.lock();
         if let Some(rt) = state.chats.get_mut(chat) {
+            rt.maker.take_if(|maker| *maker == conn);
             rt.subs.retain(|s| {
                 let keep = s.conn != conn;
                 if !keep {
@@ -990,6 +1662,7 @@ impl ChatHub {
     pub fn drop_connection(&self, conn: u64) {
         let mut state = self.lock();
         for rt in state.chats.values_mut() {
+            rt.maker.take_if(|maker| *maker == conn);
             rt.subs.retain(|s| s.conn != conn);
         }
         drop(state);
@@ -1000,15 +1673,33 @@ impl ChatHub {
     }
 
     /// Sends one stored event to the chat's subscriptions (P1, P2).
-    pub fn publish_event(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent) {
-        let line = event_line(chat_id, seq, event);
+    pub fn publish_event(&self, chat_id: &ChatId, stored: &Appended, event: &ChatEvent) {
+        self.publish_as(chat_id, stored, event, event);
+    }
+
+    /// Sends `payload` as event `seq`'s line while `event` keeps the run state; a line that can't be serialized is not sent (perf Z5.5).
+    pub(crate) fn publish_as<E: Serialize + ?Sized>(
+        &self,
+        chat_id: &ChatId,
+        stored: &Appended,
+        event: &ChatEvent,
+        payload: &E,
+    ) {
+        let seq = stored.seq;
+        let line = event_line(chat_id, stored, payload);
         let mut state = self.lock();
+        follow_gate(&mut state, chat_id, event);
         if let ChatEvent::TaskState { state: task, .. } = event {
             state.chats.entry(chat_id.clone()).or_default().open_task = Some(matches!(
                 task,
                 TaskRunState::Running | TaskRunState::Waiting | TaskRunState::Stopped
             ));
         }
+        let Some(line) = line else {
+            drop(state);
+            warn_unsent(chat_id, seq, event);
+            return;
+        };
         if let Some(rt) = state.chats.get_mut(chat_id) {
             rt.subs.retain_mut(|sub| deliver(chat_id, sub, seq, &line));
         }
@@ -1020,11 +1711,14 @@ struct RunSink {
     hub: Arc<ChatHub>,
     store: Arc<Store>,
     claim: u64,
+    shared: Arc<Shared>,
+    /// The task an onboarding run opens once it is `running`, for `cancelRequested` (O7 H5, H7).
+    opens: Option<String>,
 }
 
 impl EventSink for RunSink {
-    fn publish(&self, chat_id: &ChatId, seq: u64, event: &ChatEvent) {
-        self.hub.publish_event(chat_id, seq, event);
+    fn publish(&self, chat_id: &ChatId, stored: &Appended, event: &ChatEvent) {
+        self.hub.publish_event(chat_id, stored, event);
     }
 
     fn finish(&self, chat_id: &ChatId) {
@@ -1033,6 +1727,10 @@ impl EventSink for RunSink {
 
     fn run_ended(&self, chat_id: &ChatId, state: ChatState) {
         self.hub.end_run(chat_id, self.claim, state);
+    }
+
+    fn closing(&self, chat_id: &ChatId) {
+        self.hub.closing(chat_id, self.claim);
     }
 
     fn write_lock(&self, chat_id: &ChatId) -> Option<Arc<Mutex<()>>> {
@@ -1060,7 +1758,13 @@ impl EventSink for RunSink {
     }
 
     fn state_changed(&self, chat_id: &ChatId, state: ChatState, last_seq: u64) {
-        self.hub.broadcast_state(chat_id, state, last_seq);
+        if state == ChatState::Running
+            && let Some(task_id) = &self.opens
+        {
+            self.hub.set_run_task(chat_id, self.claim, task_id);
+        }
+        self.hub
+            .broadcast_state(chat_id, state, last_seq, self.store.sidebar_fields(chat_id));
     }
 
     fn mode(&self, chat_id: &ChatId) -> ChatMode {
@@ -1077,8 +1781,34 @@ impl EventSink for RunSink {
 
     fn pending_ask_changed(&self, chat_id: &ChatId, pending: bool, last_seq: u64) {
         let _ = pending;
-        self.hub
-            .broadcast_state(chat_id, ChatState::Running, last_seq);
+        self.hub.broadcast_state(
+            chat_id,
+            ChatState::Running,
+            last_seq,
+            self.store.sidebar_fields(chat_id),
+        );
+    }
+
+    fn auto_degraded(&self, chat_id: &ChatId) -> Vec<AutoDegraded> {
+        match self.store.chat_meta(chat_id) {
+            Ok(meta) => crate::auto::causes_of(&self.shared, chat_id, &meta.project_id),
+            Err(e) => {
+                tracing::warn!(chat = %chat_id, error = %e, "the chat's meta could not be read; Auto acts like Ask");
+                vec![AutoDegraded::NoClone]
+            }
+        }
+    }
+
+    fn open_gate(&self, chat_id: &ChatId, cancel: Arc<CancelToken>) {
+        self.hub.open_gate(chat_id, self.claim, cancel);
+    }
+
+    fn close_gate(&self, chat_id: &ChatId) -> Option<MarkDone> {
+        self.hub.close_gate(chat_id, self.claim)
+    }
+
+    fn mode_watch(&self, chat_id: &ChatId) -> Option<watch::Receiver<ChatMode>> {
+        Some(self.hub.mode_watch(chat_id))
     }
 }
 
@@ -1135,7 +1865,7 @@ fn queue_ids(queue: &ChatQueue) -> HashSet<String> {
 
 /// The queue id of a user message record whose id is in `ids`.
 fn recorded_queue_id(record: &Map<String, Value>, ids: &HashSet<String>) -> Option<String> {
-    if record.get("type").and_then(Value::as_str) != Some(svapna_store::USER_MESSAGE_TYPE) {
+    if record.get("type").and_then(Value::as_str) != Some(USER_MESSAGE_TYPE) {
         return None;
     }
     record
@@ -1208,13 +1938,115 @@ fn append_and_publish(
     chat: &ChatId,
     events: Vec<ChatEvent>,
 ) -> Result<(), StoreError> {
+    append_events(store, hub, chat, events, true)
+}
+
+/// Appends and publishes `events`; a start-up repair passes `activity: false` so the chat keeps its place (sidebar T2).
+fn append_events(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    events: Vec<ChatEvent>,
+    activity: bool,
+) -> Result<(), StoreError> {
+    let events = events.into_iter().map(|event| (event, Map::new()));
+    append_records(store, hub, chat, events, activity)
+}
+
+/// As [`append_events`], each event with its stored-only fields.
+fn append_records(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    events: impl IntoIterator<Item = (ChatEvent, Map<String, Value>)>,
+    activity: bool,
+) -> Result<(), StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    for event in events {
-        let seq = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
-        hub.publish_event(chat, seq, &event);
+    let mut review_moved = None;
+    for (event, stored_only) in events {
+        let body = records::record_body(&event, stored_only);
+        let stored = if activity {
+            store.append_message_quiet(chat, &body)?
+        } else {
+            store.append_repair_quiet(chat, &body)?
+        };
+        if hub.follow_review(chat, &event) {
+            review_moved = Some(stored.seq);
+        }
+        hub.publish_event(chat, &stored, &event);
+    }
+    if let Some(seq) = review_moved {
+        match store.chat_meta(chat) {
+            Ok(meta) => {
+                hub.broadcast_state(chat, meta.state, seq, store.sidebar_fields(chat));
+            }
+            Err(e) => {
+                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be sent for its review card");
+            }
+        }
     }
     Ok(())
+}
+
+/// Stores a `/remember` in its chat, on the disk itself before it returns, sends it out, and gives the chat's latest task (V2.5 D9 M1). Blocking.
+/// # Errors
+/// As for [`Store::append_message`]; then the chat hasn't got it.
+pub fn store_remembered(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    item: &NodeId,
+    spans: &[UserMessageSpan],
+) -> Result<(Appended, Option<String>), StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let task = store.last_task_mark(chat)?.map(|(task, _)| task);
+    let event = ChatEvent::Remembered {
+        item_id: item.to_string(),
+        spans: spans.to_vec(),
+    };
+    let task_field = task
+        .iter()
+        .map(|task| (records::REMEMBERED_TASK_FIELD.to_owned(), json!(task)));
+    let body = records::record_body(&event, task_field.collect());
+    let stored = store.append_message_flushed(chat, &body)?;
+    hub.publish_event(chat, &stored, &event);
+    Ok((stored, task))
+}
+
+/// The `/remember` a record holds; `None` for one svapna didn't write.
+fn remembered_in(
+    chat: &ChatId,
+    project: &ProjectId,
+    record: &Map<String, Value>,
+) -> Option<Remembered> {
+    let Some(ChatEvent::Remembered { item_id, spans }) = records::event_of_record(record) else {
+        return None;
+    };
+    let task = record.get(records::REMEMBERED_TASK_FIELD);
+    Some(Remembered {
+        chat: chat.clone(),
+        project: project.clone(),
+        seq: records::seq_of_record(record)?,
+        at: records::stored_at_of_record(record)?,
+        task: task.and_then(Value::as_str).map(str::to_owned),
+        item: NodeId::parse(&item_id)?,
+        spans,
+    })
+}
+
+/// Every `/remember` of a chat, in order. Blocking.
+/// # Errors
+/// The chat can't be read.
+pub fn all_remembered(store: &Store, chat: &ChatId) -> Result<Vec<Remembered>, StoreError> {
+    let project = store.chat_meta(chat)?.project_id;
+    let mut said = Vec::new();
+    store.scan_messages(chat, |record| {
+        said.extend(remembered_in(chat, &project, &record));
+        ControlFlow::Continue(())
+    })?;
+    Ok(said)
 }
 
 /// Releases a chat's claim when dropped, a panic included.
@@ -1241,8 +2073,14 @@ pub enum ChatError {
     SeqAhead(u64),
     /// A store failure: -32010 or -32603.
     Store(StoreError),
+    /// -32602 with a reason and more of its data (V2.5 D9 M5).
+    Data(Box<InvalidParamsData>),
     /// -32602 with a reason and `data.message` (P2.5 C5, X5).
     Failed(InvalidParamsReason, String),
+    /// -32602 `branchChanged`, with where the folder is now (catch-up M2).
+    BranchChanged(BranchAt),
+    /// -32602 `invalidConfig`, with `data.field` when one field is at fault (O1 W5).
+    InvalidConfig(Option<String>),
     /// -32603.
     Internal,
 }
@@ -1256,7 +2094,7 @@ impl From<StoreError> for ChatError {
     }
 }
 
-async fn blocking<T: Send + 'static>(
+pub async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, ChatError> {
     tokio::task::spawn_blocking(f)
@@ -1265,7 +2103,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// The `chatId` of a request (H33, H40).
-fn chat_id_param(params: Option<&Value>) -> Result<ChatId, ChatError> {
+pub fn chat_id_param(params: Option<&Value>) -> Result<ChatId, ChatError> {
     let id = params
         .filter(|p| p.is_object())
         .and_then(|p| p.get("chatId"))
@@ -1286,10 +2124,13 @@ fn wire_state(state: ChatState) -> svapna_protocol::ChatState {
 /// A chat's meta on the wire (M3), with its mode and whether a prompt is pending (P2.4 M2, A2).
 #[must_use]
 pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
+    let pending = hub.pending_ask_info(&meta.chat_id);
+    let (pending_review_id, pending_review_mode) = hub.pending_review_info(&meta.chat_id).unzip();
     ChatInfo {
         chat_id: meta.chat_id.as_str().to_owned(),
         project_id: meta.project_id.as_str().to_owned(),
         folder: meta.folder.clone(),
+        kind: meta.kind,
         state: wire_state(meta.state),
         created_at: meta.created_at.clone(),
         last_seq: meta.last_seq,
@@ -1297,20 +2138,51 @@ pub fn chat_info(meta: &ChatMeta, hub: &ChatHub) -> ChatInfo {
         mode: hub.mode(&meta.chat_id),
         pending_ask: hub.pending_ask(&meta.chat_id),
         open_task: hub.open_task_known(&meta.chat_id).unwrap_or(false),
+        title: meta.title.clone(),
+        last_activity_at: meta.last_activity_at.clone(),
+        project_path: None,
+        auto_notice_version: None,
+        auto_degraded: Vec::new(),
+        pending_ask_id: pending.as_ref().map(|(id, _)| id.clone()),
+        pending_ask_mode: pending.map(|(_, mode)| mode),
+        pending_review_id,
+        pending_review_mode,
+        pending_gate_card_id: hub.pending_gate(&meta.chat_id),
     }
 }
 
-/// Whether the chat has an open task (P2.5 PR1), read from its records once and then kept from its `taskState` events. Blocking.
+/// The Auto fields of a chat's info: its project's acknowledged notice and its degraded causes, remembered as shown (A3 M8, D3). Blocking.
+fn fill_auto(shared: &Shared, info: &mut ChatInfo, meta: &ChatMeta) {
+    info.auto_notice_version = shared.auto.acknowledged(&meta.project_id);
+    info.auto_degraded = crate::auto::shown_causes(shared, &meta.chat_id, &meta.project_id);
+}
+
+/// Where the chat's project was last seen (sidebar T3), looked up once per project for a whole `chat.list`. Blocking.
+fn project_path(
+    store: &Store,
+    seen: &mut std::collections::HashMap<ProjectId, Option<String>>,
+    project: &ProjectId,
+) -> Option<String> {
+    seen.entry(project.clone())
+        .or_insert_with(|| store.load_project(project).ok().map(|p| p.last_known_path))
+        .clone()
+}
+
+/// Whether the chat has an open task by its stored records (P2.5 O1, O3), as a new message's turn finds it. Blocking.
+fn has_open_task(store: &Store, chat: &ChatId) -> Result<bool, StoreError> {
+    let mark = store.last_task_mark(chat)?;
+    let mark = mark.map(|(task_id, state)| TaskMark { task_id, state });
+    let tasks = store.read_tasks(chat)?;
+    let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
+    Ok(task::open_task(mark.as_ref(), &tasks, ready).is_some())
+}
+
+/// Whether the chat has an open task (P2.5 PR1), from the store's last task mark once, with no transcript read, then kept from its `taskState` events. Blocking.
 fn open_task_flag(store: &Store, hub: &ChatHub, chat: &ChatId) -> bool {
     if let Some(open) = hub.open_task_known(chat) {
         return open;
     }
-    let found = read_history(store, chat).and_then(|history| {
-        let tasks = store.read_tasks(chat)?;
-        let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
-        Ok(task::open_task(history.last_task(), &tasks, ready).is_some())
-    });
-    match found {
+    match has_open_task(store, chat) {
         Ok(open) => {
             hub.set_open_task(chat, open);
             open
@@ -1323,18 +2195,25 @@ fn open_task_flag(store: &Store, hub: &ChatHub, chat: &ChatId) -> bool {
 }
 
 /// `chat.list` (M3); a chat whose files cannot be read is left out with a diagnostics warning.
-pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
+pub async fn list(shared: &Arc<Shared>) -> Result<Value, ChatError> {
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
-    let chats = blocking(move || -> Result<Vec<ChatInfo>, StoreError> {
+    let task_shared = Arc::clone(shared);
+    let (chats, shell) = blocking(move || -> Result<_, StoreError> {
         let mut out = Vec::new();
+        let mut seen = std::collections::HashMap::new();
         for id in store.list_chats()? {
+            if chat_hub.is_creating(&id) {
+                continue;
+            }
             match store.chat_meta(&id) {
                 Ok(meta) => {
                     let mut info = chat_info(&meta, &chat_hub);
+                    info.project_path = project_path(&store, &mut seen, &meta.project_id);
                     info.workspace_state = workspaces::state_of(&hub, &store, &id);
                     info.open_task = open_task_flag(&store, &chat_hub, &id);
+                    fill_auto(&task_shared, &mut info, &meta);
                     out.push(info);
                 }
                 Err(e) => {
@@ -1342,25 +2221,50 @@ pub async fn list(shared: &Shared) -> Result<Value, ChatError> {
                 }
             }
         }
-        Ok(out)
+        Ok((out, shell_name(&crate::conn::shell_of(&task_shared))))
     })
     .await?
     .map_err(ChatError::Store)?;
-    serde_json::to_value(ChatListResult { chats }).map_err(|_| ChatError::Internal)
+    serde_json::to_value(ChatListResult {
+        chats,
+        auto_availability: Some(shared.auto.availability()),
+        shell,
+    })
+    .map_err(|_| ChatError::Internal)
+}
+
+/// The shell as `chat.list` names it (O7 P2); `None` when neither Git Bash nor PowerShell was found.
+fn shell_name(shell: &svapna_agent::shell::Shell) -> Option<ShellName> {
+    if shell.git_bash.is_some() {
+        Some(ShellName::GitBash)
+    } else {
+        (!shell.path.as_os_str().is_empty()).then_some(ShellName::Powershell)
+    }
 }
 
 /// `chat.get` (M3): the meta plus every stored event, stored-only fields removed (M6, G1, H13).
-pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+pub async fn get(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
+    shared.chats.check_created(&id)?;
     let store = Arc::clone(&shared.store);
     let hub = Arc::clone(&shared.workspaces);
     let chat_hub = Arc::clone(&shared.chats);
-    let (loaded, workspace_state, open_task) = blocking(move || {
+    let task_shared = Arc::clone(shared);
+    let (loaded, workspace_state, open_task, project_path, auto) = blocking(move || {
         store.load_chat(&id).map(|loaded| {
+            let path = project_path(
+                &store,
+                &mut std::collections::HashMap::new(),
+                &loaded.meta.project_id,
+            );
+            let mut auto = chat_info(&loaded.meta, &chat_hub);
+            fill_auto(&task_shared, &mut auto, &loaded.meta);
             (
                 loaded,
                 workspaces::state_of(&hub, &store, &id),
                 open_task_flag(&store, &chat_hub, &id),
+                path,
+                auto,
             )
         })
     })
@@ -1372,12 +2276,16 @@ pub async fn get(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatE
             Some(StoredChatEvent {
                 seq: records::seq_of_record(record)?,
                 event: records::event_of_record(record)?,
+                stored_at: records::stored_at_of_record(record),
             })
         })
         .collect();
     let mut chat = chat_info(&loaded.meta, &shared.chats);
     chat.workspace_state = workspace_state;
     chat.open_task = open_task;
+    chat.project_path = project_path;
+    chat.auto_notice_version = auto.auto_notice_version;
+    chat.auto_degraded = auto.auto_degraded;
     serde_json::to_value(ChatGetResult { chat, events }).map_err(|_| ChatError::Internal)
 }
 
@@ -1390,6 +2298,154 @@ struct RunPlan {
     folder: PathBuf,
     project_id: ProjectId,
     resume: Option<ResumeCause>,
+    /// The Memory section of a task that opened just now (M3 PN8).
+    memory: Option<String>,
+}
+
+/// A run's settings from the config.
+fn run_settings(config: &svapna_store::Config) -> RunSettings {
+    RunSettings {
+        model: config.wake_model().to_owned(),
+        layer1_retries: config.layer1_retries(),
+        budgets: config.context_budgets(),
+        meter_provider: MeterProvider::Gemini,
+    }
+}
+
+/// O7 G4, G5: starts an onboarding chat's clone, then its one run once the clone is ready; the project's slot is freed when that ends or is dropped.
+pub(crate) fn launch_onboarding(shared: &Arc<Shared>, meta: &ChatMeta, wait: Arc<CancelToken>) {
+    workspaces::start(shared, &meta.chat_id, &meta.folder, 0);
+    let shared = Arc::clone(shared);
+    let chat = meta.chat_id.clone();
+    let project = meta.project_id.clone();
+    let folder = PathBuf::from(&meta.folder);
+    tokio::spawn(async move {
+        run_onboarding(&shared, &chat, &project, folder, &wait).await;
+        shared.onboarding.free(&chat);
+    });
+}
+
+/// O7 G4: a clone that isn't ready, or a Stop or delete while it is made, starts no run; a launch that fails after it stores H10's record.
+async fn run_onboarding(
+    shared: &Arc<Shared>,
+    chat: &ChatId,
+    project: &ProjectId,
+    folder: PathBuf,
+    wait: &CancelToken,
+) {
+    workspaces::wait_prepared(shared, chat, wait).await;
+    if wait.is_cancelled() {
+        return;
+    }
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    let ready = blocking(move || {
+        task::ready_clone(store.read_workspace(&target).ok().flatten().as_ref()).is_some()
+    })
+    .await
+    .unwrap_or(false);
+    if !ready {
+        shared.chats.take_launch(chat);
+        return;
+    }
+    let Some((claim, cancel)) = shared.chats.claim_launch(chat) else {
+        return;
+    };
+    let release = Release {
+        hub: Arc::clone(&shared.chats),
+        chat: chat.clone(),
+        claim,
+    };
+    let inputs = {
+        let shared = Arc::clone(shared);
+        let chat = chat.clone();
+        let project = project.clone();
+        let folder = folder.clone();
+        blocking(move || {
+            Ok::<_, StoreError>((
+                workspaces::run_workspace(&shared.store, &chat, &project, &folder),
+                workspaces::run_services(&shared),
+                read_history(&shared.store, &chat)?,
+            ))
+        })
+        .await
+    };
+    let (Ok(prompt), Ok(Ok((workspace, services, history)))) = (onboarding_prompt(), inputs) else {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let target = chat.clone();
+        let stored = blocking(move || {
+            store_unstarted(
+                &store,
+                &hub,
+                &target,
+                StopReason::OnboardingLimit,
+                svapna_agent::copy::ONBOARDING_NOT_STARTED,
+            )
+        })
+        .await;
+        if let Ok(Err(e)) = stored {
+            tracing::warn!(chat = %chat, error = %e, "the onboarding run's not-started record could not be stored");
+        }
+        return;
+    };
+    let task_id = new_task_id();
+    let sink = Arc::new(RunSink {
+        hub: Arc::clone(&shared.chats),
+        store: Arc::clone(&shared.store),
+        claim,
+        shared: Arc::clone(shared),
+        opens: Some(task_id.clone()),
+    });
+    let run = TaskRun {
+        store: Arc::clone(&shared.store),
+        provider: Arc::new(shared.services.provider.clone()),
+        sink,
+        clock: Arc::clone(&shared.services.clock),
+        chat_id: chat.clone(),
+        task_id,
+        mode: RunMode::Onboarding {
+            prompt_version: prompt.version,
+        },
+        folder,
+        home: shared.home.clone(),
+        global_excludes: shared.services.global_excludes.clone(),
+        system_prompt: prompt.text.to_owned(),
+        settings: run_settings(&shared.config),
+        history,
+        cancel,
+        resume: None,
+        tool_hook: shared.services.tool_hook.clone(),
+        workspace,
+        services,
+        memory: RunMemory::default(),
+    };
+    let end = run_task(run).await;
+    tracing::info!(chat = %chat, outcome = ?end.outcome, "onboarding run ended");
+    drop(release);
+}
+
+/// O7 H7, H10: an onboarding run that never started gets one `error` with no task, and the chat is `stopped`. Blocking.
+fn store_unstarted(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    kind: StopReason,
+    message: &str,
+) -> Result<(), StoreError> {
+    let event = ChatEvent::Error {
+        kind,
+        message: message.to_owned(),
+    };
+    append_and_publish(store, hub, chat, vec![event])?;
+    store.set_chat_state(chat, ChatState::Stopped)?;
+    hub.broadcast_state(
+        chat,
+        ChatState::Stopped,
+        store.last_seq(chat)?,
+        store.sidebar_fields(chat),
+    );
+    Ok(())
 }
 
 /// Starts the run in the background; the chat is released at its final event or when it ends without one, then [`after_run`] follows (P1.6 Q5).
@@ -1402,16 +2458,13 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
     };
     let wait_cancel = Arc::clone(&plan.cancel);
     let wait_folder = plan.folder.to_string_lossy().into_owned();
-    let settings = RunSettings {
-        model: config.wake_model().to_owned(),
-        layer1_retries: config.layer1_retries(),
-        budgets: config.context_budgets(),
-        meter_provider: MeterProvider::Gemini,
-    };
+    let settings = run_settings(config);
     let sink = Arc::new(RunSink {
         hub: Arc::clone(&hub),
         store: Arc::clone(&shared.store),
         claim: plan.claim,
+        shared: Arc::clone(shared),
+        opens: None,
     });
     let release = Release {
         hub,
@@ -1446,6 +2499,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             tracing::error!(chat = %release.chat, "the run's workspace could not be read");
             return;
         };
+        let lender = Arc::clone(&shared);
         let run = TaskRun {
             store: Arc::clone(&shared.store),
             provider: Arc::new(shared.services.provider.clone()),
@@ -1453,6 +2507,7 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             clock: Arc::clone(&shared.services.clock),
             chat_id: release.chat.clone(),
             task_id: plan.task_id,
+            mode: RunMode::Chat,
             folder: plan.folder,
             home: shared.home.clone(),
             global_excludes: shared.services.global_excludes.clone(),
@@ -1464,24 +2519,30 @@ fn launch(shared: &Arc<Shared>, chat: ChatId, plan: RunPlan) {
             tool_hook: shared.services.tool_hook.clone(),
             workspace,
             services,
+            memory: RunMemory {
+                source: Some(Arc::new(move || lender.lend_memory())),
+                opened: plan.memory,
+            },
         };
         let end = run_task(run).await;
         tracing::info!(chat = %release.chat, outcome = ?end.outcome, "agent run ended");
         let chat = release.chat.clone();
+        let reviewing =
+            (end.outcome == RunOutcome::Finished).then(|| Reviewing::new(&shared.chats));
         drop(release);
-        if end.outcome == RunOutcome::Finished {
-            // P2.8 B1: a task `finish_task` closed is brought back right after its commit point.
-            let env = workspaces::env(&shared);
-            let store = Arc::clone(&shared.store);
-            let hub = Arc::clone(&shared.chats);
+        if let Some(reviewing) = reviewing {
+            // P2.8 B1, O6 S1: a task `finish_task` closed is reviewed, then brought back or held, right after its commit point.
+            let shared = Arc::clone(&shared);
             let target = chat.clone();
             let _ = blocking(move || {
-                bring_back_logged(
-                    &env,
-                    &store,
-                    &hub,
+                let _reviewing = reviewing;
+                let services = workspaces::review_services(&shared);
+                review_closed(
+                    &services,
+                    &shared.store,
+                    &shared.chats,
                     &target,
-                    BringTrigger::Closed(&run_task_id),
+                    &run_task_id,
                 );
             })
             .await;
@@ -1497,24 +2558,58 @@ fn bring_back_stored(
     hub: &ChatHub,
     chat: &ChatId,
     trigger: BringTrigger<'_>,
+    choices: &[BringBackChoice],
 ) -> Result<BringOutcome, BringError> {
-    let outcome = bring_back(env, store, chat, trigger)?;
-    if let Some(event) = outcome.event() {
-        append_and_publish(store, hub, chat, vec![event])?;
+    let outcome = bring_back_with(env, store, chat, trigger, choices)?;
+    let events = outcome.events();
+    if !events.is_empty() {
+        append_and_publish(store, hub, chat, events)?;
+    }
+    seen_by_bring_back(store, hub, chat, &outcome)?;
+    if matches!(&outcome, BringOutcome::Held(held) if held.reason == BringBackHeldReason::ApplyFailed)
+        && let Some(record) = store.read_workspace(chat)?
+        && record.state == svapna_protocol::WorkspaceState::Damaged
+    {
+        broadcast_workspace(hub, chat, &record);
     }
     Ok(outcome)
 }
 
-/// An automatic bring-back (B1), its failure logged: the task's work stays in the clone.
-fn bring_back_logged(
-    env: &svapna_agent::workspace::WorkspaceEnv,
+/// Stores and sends a review card (O6 S4). Blocking.
+fn store_card(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
-    trigger: BringTrigger<'_>,
+    card: NewCard,
+    activity: bool,
+) -> Result<(), StoreError> {
+    let stored_only = card.stored_only();
+    append_records(store, hub, chat, [(card.event, stored_only)], activity)
+}
+
+/// The review step right after a task closed as done (O6 S1 to S4), its failure logged: the task's work stays in the clone. Blocking.
+fn review_closed(
+    services: &ReviewServices,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    task_id: &str,
 ) {
-    match bring_back_stored(env, store, hub, chat, trigger) {
-        Ok(_) | Err(BringError::ReadOnly) => {}
+    let lock = hub.review_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let step = review::closed(services, store, chat, task_id, hub.mode(chat)).and_then(|next| {
+        match next {
+            Closed::Nothing => {}
+            Closed::Bring => {
+                let trigger = BringTrigger::Closed(task_id);
+                bring_back_stored(&services.env, store, hub, chat, trigger, &[])?;
+            }
+            Closed::Card(card) => store_card(store, hub, chat, *card, true)?,
+        }
+        Ok(())
+    });
+    match step {
+        Ok(()) | Err(BringError::ReadOnly) => {}
         Err(BringError::Workspace(e)) => {
             if let WorkspaceError::Damaged { record, .. } = &e {
                 broadcast_workspace(hub, chat, record);
@@ -1527,9 +2622,39 @@ fn bring_back_logged(
     }
 }
 
-/// At daemon start (P2.8 W5): each chat's interrupted write finished or put back, the events of records stored without one, then the backups' 30 days. Blocking.
+/// One chat's review records completed after a crash (O6 R2, R1, R3): the missing answer events, the bring-backs answered but never begun, then a card that was never stored. Blocking.
+fn repair_reviews(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    services: &impl Fn() -> ReviewServices,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+) -> Result<(), BringError> {
+    append_events(
+        store,
+        hub,
+        chat,
+        review::missing_answers(store, chat)?,
+        false,
+    )?;
+    for answer in review::unfinished_answers(store, chat)? {
+        let trigger = BringTrigger::Answered {
+            task_ids: &answer.task_ids,
+            consented_risky_paths: &answer.risky_paths,
+        };
+        let events = bring_back(env, store, chat, trigger)?.events();
+        append_events(store, hub, chat, events, false)?;
+    }
+    if let Some(card) = review::missing_card(services, store, chat, hub.mode(chat))? {
+        store_card(store, hub, chat, *card, false)?;
+    }
+    Ok(())
+}
+
+/// At daemon start (P2.8 W5): each chat's interrupted write finished or put back, its reviews repaired (O6 R), the events of records stored without one, then the backups' 30 days. Blocking.
 pub fn repair_bring_backs(
     env: &svapna_agent::workspace::WorkspaceEnv,
+    services: impl Fn() -> ReviewServices,
     store: &Store,
     hub: &ChatHub,
 ) {
@@ -1540,8 +2665,14 @@ pub fn repair_bring_backs(
         if let Err(e) = svapna_agent::workspace::repair_bring_back(env, store, &chat) {
             tracing::warn!(chat = %chat, error = %e, "an interrupted bring-back could not be repaired");
         }
+        if let Err(e) = take_in::repair(env, store, hub, &chat, false) {
+            tracing::warn!(chat = %chat, error = %e, "changes from the folder could not be finished being taken in");
+        }
+        if let Err(e) = repair_reviews(env, &services, store, hub, &chat) {
+            tracing::warn!(chat = %chat, error = %e, "the chat's reviews could not be repaired");
+        }
         let stored = svapna_agent::workspace::missing_events(store, &chat)
-            .and_then(|events| append_and_publish(store, hub, &chat, events));
+            .and_then(|events| append_events(store, hub, &chat, events, false));
         if let Err(e) = stored {
             tracing::warn!(chat = %chat, error = %e, "a bring-back event could not be stored");
         }
@@ -1558,8 +2689,8 @@ async fn after_run(shared: &Arc<Shared>, chat: &ChatId) {
         let target = chat.clone();
         let _ = blocking(move || persist_queue(&store, &persist_hub, &target)).await;
     }
-    if let Some((claim, cancel, entries)) = hub.take_next_turn(chat)
-        && let Err(e) = start_send(shared, chat.clone(), claim, cancel, entries).await
+    if let Some((claim, cancel, queued)) = hub.take_next_turn(chat)
+        && let Err(e) = start_send(shared, chat.clone(), claim, cancel, queued).await
     {
         tracing::warn!(chat = %chat, error = ?e, "the queued next turn did not start");
     }
@@ -1581,7 +2712,7 @@ impl Accepted {
     }
 }
 
-/// One user message of a send-like turn; `queue_id` for a queued one (P1.6 Q3).
+/// The message a send-like turn came with; `queue_id` for a `chat.queue` (P1.6 Q3).
 struct Outgoing {
     queue_id: Option<String>,
     spans: Vec<UserMessageSpan>,
@@ -1594,6 +2725,8 @@ struct Stored {
     history: ChatHistory,
     folder: PathBuf,
     project_id: ProjectId,
+    /// The Memory section of the task it opened, `None` when it continued one (M3 PN8).
+    memory: Option<String>,
 }
 
 fn repair_settings(shared: &Shared, prompt_version: u32) -> RepairSettings {
@@ -1621,9 +2754,10 @@ async fn checked_message(
     field: &str,
 ) -> Result<(ChatId, Vec<UserMessageSpan>), ChatError> {
     let id = chat_id_param(params)?;
+    shared.chats.check_created(&id)?;
     let store = Arc::clone(&shared.store);
     let check_id = id.clone();
-    blocking(move || store.chat_meta(&check_id)).await??;
+    not_onboarding(&blocking(move || store.chat_meta(&check_id)).await??)?;
     let message = params
         .and_then(|p| p.get(field))
         .cloned()
@@ -1633,24 +2767,19 @@ async fn checked_message(
     Ok((id, spans))
 }
 
-/// Stores a send-like turn under a claim; on failure the claim is released and the pending entries it took go back as returned.
+/// Stores a send-like turn under a claim; `None` when it had nothing to store. On failure the claim is released and the entries still pending are returned.
 async fn store_turn(
     shared: &Arc<Shared>,
     chat: &ChatId,
     claim: u64,
     cancel: Arc<CancelToken>,
-    messages: Vec<Outgoing>,
-    taken: Vec<QueueEntry>,
-) -> Result<(Stored, RunPlan), ChatError> {
+    queued: Vec<String>,
+    own: Option<Outgoing>,
+    opening: Opening,
+) -> Result<Option<(Stored, RunPlan)>, ChatError> {
     let hub = Arc::clone(&shared.chats);
-    let took_pending = !taken.is_empty();
     let fail = |e: ChatError| {
-        hub.release(chat, claim);
-        hub.return_entries(chat, taken.clone());
-        let store = Arc::clone(&shared.store);
-        let persist_hub = Arc::clone(&hub);
-        let target = chat.clone();
-        tokio::task::spawn_blocking(move || persist_queue(&store, &persist_hub, &target));
+        give_up(shared, chat, claim);
         e
     };
     let prompt = system_prompt().map_err(|e| {
@@ -1661,20 +2790,24 @@ async fn store_turn(
     let settings = repair_settings(shared, prompt.version);
     let target = chat.clone();
     let send_hub = Arc::clone(&hub);
+    let configs = Arc::clone(&shared.project_configs);
+    let stop = Arc::clone(&cancel);
     let stored = blocking(move || {
-        store_send(
-            &store,
-            &send_hub,
-            &target,
-            claim,
-            &messages,
-            took_pending,
-            &settings,
-        )
+        // O3 W3: read before the chat's write lock, since a change it finds is stored on open tasks.
+        let config = configs.view(&store.chat_meta(&target)?.project_id);
+        let sending = Sending {
+            queued,
+            own,
+            stop,
+            config_fields: gate::start_fields(config.hash.as_deref(), config.state),
+            opening,
+        };
+        store_send(&store, &send_hub, &target, claim, &sending, &settings)
     })
     .await;
     let stored = match stored {
-        Ok(Ok(stored)) => stored,
+        Ok(Ok(Some(stored))) => stored,
+        Ok(Ok(None)) => return Ok(None),
         Ok(Err(e)) => return Err(fail(e.into())),
         Err(e) => return Err(fail(e)),
     };
@@ -1686,41 +2819,165 @@ async fn store_turn(
         folder: stored.folder.clone(),
         project_id: stored.project_id.clone(),
         resume: None,
+        memory: stored.memory.clone(),
     };
-    Ok((stored, plan))
+    Ok(Some((stored, plan)))
 }
 
-/// Stores a send-like turn and starts its run (a queued next turn, P1.6 Q5).
+/// Ends a turn that stored nothing: its claim released, and the entries still pending returned.
+fn give_up(shared: &Shared, chat: &ChatId, claim: u64) {
+    let hub = Arc::clone(&shared.chats);
+    hub.release(chat, claim);
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    tokio::task::spawn_blocking(move || persist_queue(&store, &hub, &target));
+}
+
+/// What `chat.send` and `chat.queue` came to.
+pub enum Sent {
+    /// Its answer.
+    Accepted(Box<Accepted>),
+    /// It opens a task, which waits for memory before anything is stored (M3 PN4).
+    Opens(Box<Turn>),
+}
+
+/// A claimed send-like turn with nothing stored yet.
+pub struct Turn {
+    chat: ChatId,
+    claim: u64,
+    cancel: Arc<CancelToken>,
+    /// The ids of the entries pending when it was claimed.
+    queued: Vec<String>,
+    /// The message it came with; `None` for a turn of queued entries alone.
+    own: Option<Outgoing>,
+    /// The project of the task it opens.
+    opens_in: Option<ProjectId>,
+    /// The id of the task it opens.
+    task_id: String,
+    memory: Option<OpenedMemory>,
+    /// Why it stores nothing: a Stop, or a private copy or record that failed (catch-up R2).
+    refused: Option<ChatError>,
+}
+
+impl Turn {
+    fn new(
+        chat: ChatId,
+        claim: u64,
+        cancel: Arc<CancelToken>,
+        queued: Vec<String>,
+        own: Option<Outgoing>,
+    ) -> Self {
+        Self {
+            chat,
+            claim,
+            cancel,
+            queued,
+            own,
+            opens_in: None,
+            task_id: new_task_id(),
+            memory: None,
+            refused: None,
+        }
+    }
+
+    /// Stores the turn at once when it continues a task (M3 PN1).
+    async fn begin(mut self, shared: &Arc<Shared>) -> Result<Sent, ChatError> {
+        let store = Arc::clone(&shared.store);
+        let chat = self.chat.clone();
+        let opens_in = blocking(move || {
+            let opens = !has_open_task(&store, &chat).unwrap_or(false);
+            opens.then(|| store.chat_meta(&chat).ok()).flatten()
+        });
+        self.opens_in = opens_in.await.ok().flatten().map(|meta| meta.project_id);
+        if self.opens_in.is_some() {
+            Ok(Sent::Opens(Box::new(self)))
+        } else {
+            let accepted = self.store(shared).await?;
+            Ok(Sent::Accepted(Box::new(accepted)))
+        }
+    }
+
+    /// Reads what the task it opens starts with, and takes in what changed in the folder meanwhile (catch-up W1); a Stop or a time limit ends both waits (M3 PN4, catch-up W2).
+    pub async fn prepare(mut self: Box<Self>, shared: &Arc<Shared>) -> Box<Self> {
+        if let Some(project) = self.opens_in.take() {
+            tokio::select! {
+                () = shared.pending.compared() => {}
+                () = self.cancel.cancelled() => {}
+            }
+            let budget = shared.config.context_budgets().root_profile;
+            let lent = shared.lend_memory();
+            let (memory, taken) = tokio::join!(
+                memory::open_task(lent, project, budget, &self.cancel),
+                take_in(shared, &self.chat, &self.task_id, &self.cancel),
+            );
+            self.memory = Some(memory);
+            self.refused = taken.err();
+        }
+        self
+    }
+
+    /// Stores the turn; its run starts with [`Accepted::launch`], and one with nothing to store has no run and no answer.
+    pub async fn store(self, shared: &Arc<Shared>) -> Result<Accepted, ChatError> {
+        let Self {
+            chat,
+            claim,
+            cancel,
+            queued,
+            own,
+            memory,
+            task_id,
+            refused,
+            ..
+        } = self;
+        if let Some(e) = refused {
+            give_up(shared, &chat, claim);
+            return Err(e);
+        }
+        let queue_id = own.as_ref().and_then(|m| m.queue_id.clone());
+        let opening = Opening { task_id, memory };
+        let stored = store_turn(shared, &chat, claim, cancel, queued, own, opening).await?;
+        let Some((stored, plan)) = stored else {
+            return Ok(Accepted {
+                result: Value::Null,
+                run: None,
+            });
+        };
+        let result = match queue_id {
+            Some(queue_id) => serde_json::to_value(ChatQueueResult {
+                queue_id,
+                delivered: true,
+            }),
+            None => serde_json::to_value(ChatSendResult {
+                seq: stored.seq,
+                task_id: stored.task_id,
+            }),
+        };
+        let Ok(result) = result else {
+            shared.chats.release(&chat, claim);
+            return Err(ChatError::Internal);
+        };
+        Ok(Accepted {
+            result,
+            run: Some((chat, plan)),
+        })
+    }
+}
+
+/// Stores the turn of the pending entries and starts its run (a queued next turn, P1.6 Q5).
 async fn start_send(
     shared: &Arc<Shared>,
     chat: ChatId,
     claim: u64,
     cancel: Arc<CancelToken>,
-    entries: Vec<QueueEntry>,
+    queued: Vec<String>,
 ) -> Result<(), ChatError> {
-    let messages = entries
-        .iter()
-        .map(|e| Outgoing {
-            queue_id: Some(e.queue_id.clone()),
-            spans: e.spans.clone(),
-        })
-        .collect();
-    let (_, plan) = store_turn(shared, &chat, claim, cancel, messages, entries).await?;
-    launch(shared, chat, plan);
+    let turn = Turn::new(chat, claim, cancel, queued, None);
+    let accepted = match turn.begin(shared).await? {
+        Sent::Accepted(accepted) => *accepted,
+        Sent::Opens(turn) => turn.prepare(shared).await.store(shared).await?,
+    };
+    accepted.launch(shared);
     Ok(())
-}
-
-/// The pending entries a claim took, as the first messages of its turn (P1.6 Q8).
-fn pending_first(pending: Vec<QueueEntry>, last: Outgoing) -> Vec<Outgoing> {
-    let mut messages: Vec<Outgoing> = pending
-        .into_iter()
-        .map(|e| Outgoing {
-            queue_id: Some(e.queue_id),
-            spans: e.spans,
-        })
-        .collect();
-    messages.push(last);
-    messages
 }
 
 /// `chat.send` (M2, R7, S23, T1, F4, H7, H33; P1.5 M2, R2, R5, T2; P1.6 Q8): validates, stores the message after any pending ones, and subscribes the connection.
@@ -1729,32 +2986,25 @@ pub async fn send(
     conn: u64,
     outbox: &Arc<Outbox>,
     params: Option<&Value>,
-) -> Result<Accepted, ChatError> {
+) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "message").await?;
     ensure_queue(shared, &id).await?;
     let hub = Arc::clone(&shared.chats);
-    let (claim, cancel, pending) = hub.claim_send(&id).map_err(ChatError::Reason)?;
-    hub.ensure_live(&id, conn, outbox);
-    let taken = pending.clone();
-    let messages = pending_first(
-        pending,
-        Outgoing {
-            queue_id: None,
-            spans,
-        },
-    );
-    let (stored, plan) = store_turn(shared, &id, claim, cancel, messages, taken).await?;
-    let Ok(result) = serde_json::to_value(ChatSendResult {
-        seq: stored.seq,
-        task_id: stored.task_id,
-    }) else {
-        hub.release(&id, claim);
-        return Err(ChatError::Internal);
+    let (claim, cancel, queued) = loop {
+        if let Some(claimed) = hub.claim_send(&id).map_err(ChatError::Reason)? {
+            break claimed;
+        }
+        hub.wait_close(&id).await;
+        known(shared, &id).await?;
     };
-    Ok(Accepted {
-        result,
-        run: Some((id, plan)),
-    })
+    hub.ensure_live(&id, conn, outbox);
+    let own = Outgoing {
+        queue_id: None,
+        spans,
+    };
+    Turn::new(id, claim, cancel, queued, Some(own))
+        .begin(shared)
+        .await
 }
 
 /// `chat.queue` (P1.6 Q1): queued while a run is going, otherwise delivered at once as `chat.send` would.
@@ -1763,7 +3013,7 @@ pub async fn queue(
     conn: u64,
     outbox: &Arc<Outbox>,
     params: Option<&Value>,
-) -> Result<Accepted, ChatError> {
+) -> Result<Sent, ChatError> {
     let (id, spans) = checked_message(shared, params, "spans").await?;
     ensure_queue(shared, &id).await?;
     let queue_id = new_message_id();
@@ -1772,18 +3022,12 @@ pub async fn queue(
         queue_id: queue_id.clone(),
         spans,
     };
-    let answer = |delivered: bool| {
-        serde_json::to_value(ChatQueueResult {
-            queue_id: queue_id.clone(),
-            delivered,
-        })
-        .map_err(|_| ChatError::Internal)
-    };
     let mut outcome = hub
         .queue_or_claim(&id, entry.clone())
         .map_err(ChatError::Reason)?;
     while matches!(outcome, QueueOrClaim::Closing) {
         hub.wait_close(&id).await;
+        known(shared, &id).await?;
         outcome = hub
             .queue_or_claim(&id, entry.clone())
             .map_err(ChatError::Reason)?;
@@ -1795,30 +3039,26 @@ pub async fn queue(
             let persist_hub = Arc::clone(&hub);
             let target = id.clone();
             blocking(move || persist_queue(&store, &persist_hub, &target)).await?;
-            Ok(Accepted {
-                result: answer(false)?,
-                run: None,
+            let result = serde_json::to_value(ChatQueueResult {
+                queue_id,
+                delivered: false,
             })
+            .map_err(|_| ChatError::Internal)?;
+            Ok(Sent::Accepted(Box::new(Accepted { result, run: None })))
         }
         QueueOrClaim::Claimed {
             claim,
             cancel,
-            pending,
+            queued,
         } => {
             hub.ensure_live(&id, conn, outbox);
-            let taken = pending.clone();
-            let messages = pending_first(
-                pending,
-                Outgoing {
-                    queue_id: Some(entry.queue_id),
-                    spans: entry.spans,
-                },
-            );
-            let (_, plan) = store_turn(shared, &id, claim, cancel, messages, taken).await?;
-            Ok(Accepted {
-                result: answer(true)?,
-                run: Some((id, plan)),
-            })
+            let own = Outgoing {
+                queue_id: Some(queue_id),
+                spans: entry.spans,
+            };
+            Turn::new(id, claim, cancel, queued, Some(own))
+                .begin(shared)
+                .await
         }
     }
 }
@@ -1882,26 +3122,54 @@ pub async fn tool_result(shared: &Shared, params: Option<&Value>) -> Result<Valu
     serde_json::to_value(ChatToolResultResult { model_copy }).map_err(|_| ChatError::Internal)
 }
 
-/// The blocking part of a send-like turn, under the chat's write lock; a failure puts the chat's state back.
+/// What a send-like turn stores.
+struct Sending {
+    /// The ids of the entries pending when the turn was claimed.
+    queued: Vec<String>,
+    /// The message it came with, stored after those entries (P1.6 Q8).
+    own: Option<Outgoing>,
+    /// The turn's Stop signal.
+    stop: Arc<CancelToken>,
+    /// The config as a task it opens starts with it (O3 W3).
+    config_fields: Map<String, Value>,
+    /// The task it opens, if it opens one.
+    opening: Opening,
+}
+
+/// The task a turn may open.
+struct Opening {
+    task_id: String,
+    /// What it starts with of memory; `None` when no answer was asked for (M3 PN1).
+    memory: Option<OpenedMemory>,
+}
+
+/// The blocking part of a send-like turn, under the chat's write lock; `None` when it had nothing to store, and a failure puts the chat's state back.
 fn store_send(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     claim: u64,
-    messages: &[Outgoing],
-    took_pending: bool,
+    sending: &Sending,
     settings: &RepairSettings,
-) -> Result<Stored, StoreError> {
+) -> Result<Option<Stored>, StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let stopped = sending.stop.is_cancelled();
+    let pending = hub.turn_entries(chat, claim, stopped, sending.own.is_some(), &sending.queued);
+    if hub.take_queue_dirty(chat) {
+        persist_queue_held(store, hub, chat);
+    }
+    let Some(pending) = pending else {
+        return Ok(None);
+    };
     let before = store.chat_meta(chat)?.state;
-    let stored = store_send_held(store, hub, chat, claim, messages, took_pending, settings);
+    let stored = store_send_held(store, hub, chat, claim, sending, &pending, settings);
     if stored.is_err()
         && let Err(e) = store.hold_chat_state(chat, before)
     {
         tracing::warn!(chat = %chat, error = %e, "the chat's state could not be put back");
     }
-    stored
+    stored.map(Some)
 }
 
 /// Repair, the user messages, the task record (R2, T1, F4, H7, G3, W14, P1.5 M2, P1.6 Q3, Q6); the caller holds the write lock.
@@ -1910,14 +3178,14 @@ fn store_send_held(
     hub: &ChatHub,
     chat: &ChatId,
     claim: u64,
-    messages: &[Outgoing],
-    took_pending: bool,
+    sending: &Sending,
+    pending: &[QueueEntry],
     settings: &RepairSettings,
 ) -> Result<Stored, StoreError> {
     let meta = store.chat_meta(chat)?;
     let mut history = read_history(store, chat)?;
-    for (seq, event) in repair_history(store, chat, &mut history, settings)? {
-        hub.publish_event(chat, seq, &event);
+    for (stored, event) in repair_history(store, chat, &mut history, settings)? {
+        hub.publish_event(chat, &stored, &event);
     }
     // P1.5 M2: running before the user message; meta.json follows the run's `taskState running` (W14).
     store.hold_chat_state(chat, ChatState::Running)?;
@@ -1925,18 +3193,8 @@ fn store_send_held(
     let tasks = store.read_tasks(chat)?;
     let workspace = store.read_workspace(chat)?;
     let ready = task::ready_clone(workspace.as_ref()).cloned();
-    // O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
     if ready.is_none() {
-        let legacy = task::legacy_open_tasks(&tasks);
-        if !legacy.is_empty() {
-            let last = store.last_seq(chat)?;
-            for (ended, last_seq) in task::legacy_last_seqs(&tasks, &legacy, last) {
-                store.append_task(
-                    chat,
-                    &task::ended_record(&ended, &now, task::ENDED_LEGACY, last_seq),
-                )?;
-            }
-        }
+        end_legacy_tasks(store, chat, &tasks, &now)?;
     }
     // P2.5 O1: while a task is open, every new message continues it.
     let continued = task::open_task(history.last_task(), &tasks, ready.is_some());
@@ -1946,41 +3204,57 @@ fn store_send_held(
         // Q16: an open task with no start commit in a ready clone gets one first and stays open.
         task::ensure_start_commit(store, chat, open)?;
     }
-    let task_id = continued.clone().unwrap_or_else(new_task_id);
+    let task_id = continued
+        .clone()
+        .unwrap_or_else(|| sending.opening.task_id.clone());
     hub.set_run_task(chat, claim, &task_id);
-    let mut seqs = Vec::with_capacity(messages.len());
-    for message in messages {
+    if let Some(card) = pending_card(&history) {
+        // O3 E9: a message answers the card.
+        let answer = GateCardAnswer::KeepWorking;
+        answer_card(store, hub, chat, &mut history, &card, answer)?;
+    }
+    let queued = pending.iter().map(|e| (Some(&e.queue_id), &e.spans));
+    let own = sending.own.iter().map(|m| (m.queue_id.as_ref(), &m.spans));
+    let mut seqs = Vec::with_capacity(pending.len() + 1);
+    for (queue_id, spans) in queued.chain(own) {
         let message_id = new_message_id();
-        let seq = store.record_queued_user_message(
+        let stored = store.record_queued_user_message(
             chat,
             &message_id,
-            message.queue_id.as_deref(),
-            &message.spans,
+            queue_id.map(String::as_str),
+            spans,
         )?;
         let user_event = ChatEvent::UserMessage {
             message_id,
-            spans: message.spans.clone(),
+            spans: spans.clone(),
         };
         let mut stored_only = Map::new();
-        if let Some(q) = &message.queue_id {
+        if let Some(q) = queue_id {
+            // P1.6 Q3: recorded, so a failure from here on never returns it.
+            let _ = hub.unqueue(chat, q);
             stored_only.insert(QUEUE_ID_FIELD.to_owned(), Value::String(q.clone()));
         }
         let mut body = records::record_body(&user_event, stored_only);
-        body.insert("seq".to_owned(), Value::from(seq));
+        body.insert("seq".to_owned(), Value::from(stored.seq));
         history.apply(&body);
-        hub.publish_event(chat, seq, &user_event);
-        seqs.push(seq);
+        hub.publish_event(chat, &stored, &user_event);
+        seqs.push(stored.seq);
     }
     // P1.6 C14: the first message is the run start; C7: the chat is running from it.
     let request_seq = seqs.first().copied().unwrap_or(0);
-    let seq = seqs.last().copied().unwrap_or(0);
-    hub.broadcast_state(chat, ChatState::Running, request_seq);
-    // P1.6 C12: only taking pending entries changes the queue file.
-    if took_pending {
+    hub.broadcast_state(
+        chat,
+        ChatState::Running,
+        request_seq,
+        store.sidebar_fields(chat),
+    );
+    // P1.6 C12: only delivering pending entries changes the queue file.
+    if !pending.is_empty() {
         persist_queue_held(store, hub, chat);
     }
-    if continued.is_some() {
+    let memory = if continued.is_some() {
         store.append_task(chat, &continued_record(&task_id, request_seq, &now))?;
+        None
     } else {
         let mut record = task_record(
             &task_id,
@@ -1989,23 +3263,108 @@ fn store_send_held(
             settings.prompt_version,
             &settings.model,
         );
+        record.extend(sending.config_fields.clone());
         // O2: the open record holds the start commit when the clone is ready now.
         if let Some(ready) = &ready {
-            let start = task::next_start_commit(&tasks, ready.baseline_commit.as_deref());
+            let start = task::next_start_commit(&tasks, ready.start_base());
             record.insert(
                 svapna_agent::workspace::TASK_START_COMMIT_FIELD.to_owned(),
                 start.map_or(Value::Null, Value::String),
             );
         }
-        store.append_task(chat, &record)?;
-    }
+        let section = append_opened(store, chat, &task_id, record, sending, &history, &tasks)?;
+        Some(section)
+    };
     Ok(Stored {
-        seq,
+        seq: seqs.last().copied().unwrap_or(0),
         task_id,
         history,
         folder: PathBuf::from(&meta.folder),
         project_id: meta.project_id.clone(),
+        memory,
     })
+}
+
+/// O3: in a chat with no clone, Phase 1's open tasks end and the message opens a new task.
+fn end_legacy_tasks(
+    store: &Store,
+    chat: &ChatId,
+    tasks: &[Map<String, Value>],
+    now: &str,
+) -> Result<(), StoreError> {
+    let legacy = task::legacy_open_tasks(tasks);
+    if legacy.is_empty() {
+        return Ok(());
+    }
+    let last = store.last_seq(chat)?;
+    for (ended, last_seq) in task::legacy_last_seqs(tasks, &legacy, last) {
+        store.append_task(
+            chat,
+            &task::ended_record(&ended, now, task::ENDED_LEGACY, last_seq),
+        )?;
+    }
+    Ok(())
+}
+
+/// Stores a new task's open record with its memory, and gives its Memory section (M3 PN1, PN6).
+fn append_opened(
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    mut record: Map<String, Value>,
+    sending: &Sending,
+    history: &ChatHistory,
+    earlier: &[Map<String, Value>],
+) -> Result<String, StoreError> {
+    let opened = sending.opening.memory.clone();
+    let mut opened = opened.unwrap_or_else(|| StartMemory::not_ready().into());
+    // M3 TD1: a chat whose earlier task was offered the memory tools and called one keeps them.
+    opened.start.offered |= history.memory().called_when_offered(earlier);
+    opened.start.record_in(&mut record);
+    store.append_task(chat, &record)?;
+    opened.start.log(chat, task_id);
+    Ok(opened.section)
+}
+
+/// Stores and sends one event with its stored-only fields, and applies it to the history; the caller holds the write lock.
+fn append_applied(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    history: &mut ChatHistory,
+    event: &ChatEvent,
+    stored_only: Map<String, Value>,
+) -> Result<u64, StoreError> {
+    let mut body = records::record_body(event, stored_only);
+    let stored = store.append_message_quiet(chat, &body)?;
+    hub.publish_event(chat, &stored, event);
+    body.insert("seq".to_owned(), Value::from(stored.seq));
+    history.apply(&body);
+    Ok(stored.seq)
+}
+
+/// `gateCardAnswered` (O3 P4), stored with its time; the caller holds the write lock.
+fn answer_card(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    history: &mut ChatHistory,
+    card: &str,
+    answer: GateCardAnswer,
+) -> Result<u64, StoreError> {
+    let at = rfc3339_utc(store.clock().now());
+    let event = ChatEvent::GateCardAnswered {
+        card_id: card.to_owned(),
+        answer,
+    };
+    append_applied(
+        store,
+        hub,
+        chat,
+        history,
+        &event,
+        gate::answered_fields(&at),
+    )
 }
 
 /// A Stop with no loop running (S1, T3, W3): `error userStopped`, then `taskState stopped userStopped`.
@@ -2031,7 +3390,12 @@ async fn stop_queued(shared: &Shared, chat: &ChatId, claim: u64, task_id: String
     let stored = blocking(move || {
         append_and_publish(&store, &hub, &target, queued_stop_events(&task_id))?;
         store.set_chat_state(&target, ChatState::Stopped)?;
-        hub.broadcast_state(&target, ChatState::Stopped, store.last_seq(&target)?);
+        hub.broadcast_state(
+            &target,
+            ChatState::Stopped,
+            store.last_seq(&target)?,
+            store.sidebar_fields(&target),
+        );
         Ok::<(), StoreError>(())
     })
     .await;
@@ -2065,15 +3429,18 @@ async fn stop_running(
         let Some(task_id) = hub.run_task(&target, claim) else {
             return Ok(false);
         };
+        if !hub.claim_stop(&target, claim) {
+            return Ok(false);
+        }
         if signal.is_cancelled() {
             // A second cancel while the Stop finishes (W10).
             return Ok(true);
         }
         if let Some(task_id) = task_id {
             let event = ChatEvent::CancelRequested { task_id };
-            let seq =
+            let stored =
                 store.append_message_quiet(&target, &records::record_body(&event, Map::new()))?;
-            hub.publish_event(&target, seq, &event);
+            hub.publish_event(&target, &stored, &event);
         }
         signal.cancel();
         Ok(true)
@@ -2096,24 +3463,64 @@ async fn stop_running(
 
 /// Fails with `unknownChat` for a chat that does not exist (W10).
 async fn known(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+    shared.chats.check_created(chat)?;
     let store = Arc::clone(&shared.store);
     let target = chat.clone();
     blocking(move || store.chat_meta(&target)).await??;
     Ok(())
 }
 
-/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2).
+/// O7 H3 to H5: an onboarding chat takes no message, mode change, task action or bring-back.
+fn not_onboarding(meta: &ChatMeta) -> Result<(), ChatError> {
+    if meta.kind == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
+    }
+    Ok(())
+}
+
+/// As [`known`], giving the chat's kind.
+async fn chat_kind(shared: &Shared, chat: &ChatId) -> Result<ChatKind, ChatError> {
+    shared.chats.check_created(chat)?;
+    let store = Arc::clone(&shared.store);
+    let target = chat.clone();
+    Ok(blocking(move || store.chat_meta(&target)).await??.kind)
+}
+
+/// As [`known`], refusing an onboarding chat (O7 H3 to H5).
+async fn known_plain(shared: &Shared, chat: &ChatId) -> Result<(), ChatError> {
+    if chat_kind(shared, chat).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::OnboardingChat));
+    }
+    Ok(())
+}
+
+/// `chat.cancel` (S1, W1, W10): the Stop is made durable, then answered; the loop stops by itself (S2), and a running install is stopped, with or without a run (O2 R1).
 pub async fn cancel(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
     known(shared, &id).await?;
-    match shared.chats.cancel(&id) {
-        Cancelled::Running { claim, cancel } => {
-            if !stop_running(shared, &id, claim, &cancel).await {
-                return Err(ChatError::Reason(InvalidParamsReason::NotRunning));
-            }
+    let run_stopped = match shared.chats.cancel(&id) {
+        Cancelled::Running { claim, cancel } => stop_running(shared, &id, claim, &cancel).await,
+        Cancelled::Queued { claim, task_id } => {
+            stop_queued(shared, &id, claim, task_id).await;
+            true
         }
-        Cancelled::Queued { claim, task_id } => stop_queued(shared, &id, claim, task_id).await,
-        Cancelled::NotRunning => return Err(ChatError::Reason(InvalidParamsReason::NotRunning)),
+        Cancelled::Launch => {
+            let store = Arc::clone(&shared.store);
+            let hub = Arc::clone(&shared.chats);
+            let target = id.clone();
+            let stored = blocking(move || {
+                store_unstarted(&store, &hub, &target, StopReason::UserStopped, USER_STOPPED)
+            })
+            .await;
+            shared.onboarding.free(&id);
+            stored??;
+            true
+        }
+        Cancelled::NotRunning => false,
+    };
+    let install_stopped = shared.workspaces.stop_install(&id);
+    if !run_stopped && !install_stopped {
+        return Err(ChatError::Reason(InvalidParamsReason::NotRunning));
     }
     serde_json::to_value(ChatCancelResult {}).map_err(|_| ChatError::Internal)
 }
@@ -2184,7 +3591,13 @@ pub async fn subscribe(
     known(shared, &id).await?;
     ensure_queue(shared, &id).await?;
     let hub = &shared.chats;
-    let sub = hub.subscribe(&id, conn, outbox);
+    let sub = loop {
+        if let Some(sub) = hub.subscribe(&id, conn, outbox) {
+            break sub;
+        }
+        hub.wait_close(&id).await;
+        known(shared, &id).await?;
+    };
     let store = Arc::clone(&shared.store);
     let target = id.clone();
     let last = match blocking(move || store.last_seq(&target)).await {
@@ -2209,8 +3622,9 @@ pub async fn subscribe(
     let line_hub = Arc::clone(&shared.workspaces);
     let line_store = Arc::clone(&shared.store);
     let line_chat = id.clone();
+    let places = hub.places(&id);
     let workspace_line =
-        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat))
+        blocking(move || workspaces::current_line(&line_hub, &line_store, &line_chat, places))
             .await
             .ok()
             .flatten();
@@ -2271,13 +3685,18 @@ impl Replay {
                         if seq > upto {
                             return ControlFlow::Break(());
                         }
-                        let Some(event) = records::event_of_record(&record) else {
+                        let stored = Appended {
+                            seq,
+                            stored_at: records::stored_at_of_record(&record),
+                        };
+                        let Some(event) = records::event_of_record_owned(record) else {
                             return ControlFlow::Continue(());
                         };
-                        if tx
-                            .blocking_send(event_line(&scan_chat, seq, &event))
-                            .is_err()
-                        {
+                        let Some(line) = event_line(&scan_chat, &stored, &event) else {
+                            warn_unsent(&scan_chat, seq, &event);
+                            return ControlFlow::Continue(());
+                        };
+                        if tx.blocking_send(line).is_err() {
                             return ControlFlow::Break(());
                         }
                         ControlFlow::Continue(())
@@ -2328,6 +3747,10 @@ async fn start_resume(
     let loaded = blocking(
         move || -> Result<Option<(ChatHistory, PathBuf, ProjectId, ResumeCause)>, StoreError> {
             let meta = store.chat_meta(&target)?;
+            // O7 H6: an onboarding run is never resumed.
+            if meta.kind == ChatKind::Onboarding {
+                return Ok(None);
+            }
             let history = read_history(&store, &target)?;
             let Some(cause) = history.tail().resume_cause() else {
                 return Ok(None);
@@ -2373,6 +3796,7 @@ async fn start_resume(
             folder,
             project_id,
             resume: Some(cause),
+            memory: None,
         },
     );
     Ok(task_id)
@@ -2381,33 +3805,53 @@ async fn start_resume(
 /// `chat.resume` (R3, W9, P1.6 I8): after a restart stop (a second cut-off included) or a provider-error stop, when not running or queued.
 pub async fn resume(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    // O7 H6: refused before any claim, so a waiting onboarding run is never displaced.
+    if chat_kind(shared, &id).await? == ChatKind::Onboarding {
+        return Err(ChatError::Reason(InvalidParamsReason::NotResumable));
+    }
     let task_id = start_resume(shared, &id, false).await?;
     serde_json::to_value(ChatResumeResult { task_id }).map_err(|_| ChatError::Internal)
 }
 
-/// One chat after its start-up repair: the task to resume by itself, its queue when read, and its mode (P2.4 M2).
+/// One chat after its start-up repair: the task to resume by itself, its queue when read, its mode (P2.4 M2), its pending review card (O6 R4) and gate card (UI-2 GC1).
 struct Repaired {
     resume: Option<String>,
     queue: Option<(ChatQueue, bool)>,
     mode: ChatMode,
+    review_card: Option<(String, ChatMode)>,
+    gate_card: Option<String>,
 }
 
-/// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8): records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
+/// Repairs one chat at start (R2, M3, W14; P1.6 Q2, Q3, Q8), and gives `found` its `/remember`s: records streamed once, the repair stored, `meta.json` written when needed, the queue reconciled, and pending entries returned unless the task resumes by itself.
 fn repair_at_start(
     store: &Store,
     chat: &ChatId,
     settings: &RepairSettings,
     queue_resume: bool,
+    found: &mut Records,
 ) -> Result<Repaired, StoreError> {
     let meta = store.chat_meta(chat)?;
+    // O7 H6, H10: an onboarding chat is repaired by its own rule and never resumed.
+    let onboarding = meta.kind == ChatKind::Onboarding;
+    let mut said = Vec::new();
     let mut queue = read_queue_or_set_aside(store, chat);
     let ids = queue
         .as_ref()
         .map_or_else(HashSet::new, |(q, _)| queue_ids(q));
     let mut recorded = HashSet::new();
     let mut tail = Tail::new();
+    let mut reviews = ReviewBook::default();
     store.scan_messages(chat, |record| {
+        reviews.apply(&record);
+        if !onboarding
+            && record.get("type").and_then(Value::as_str) == Some(records::REMEMBERED_TYPE)
+        {
+            if let Some(one) = remembered_in(chat, &meta.project_id, &record) {
+                said.push(one);
+            } else {
+                tracing::warn!(chat = %chat, "a remembered record can't be read");
+            }
+        }
         if !ids.is_empty()
             && let Some(id) = recorded_queue_id(&record, &ids)
         {
@@ -2416,13 +3860,18 @@ fn repair_at_start(
         tail.apply(&record);
         ControlFlow::Continue(())
     })?;
-    let repaired = repair_tail(store, chat, &mut tail, settings)?;
-    let state = state_of(&tail, queue_resume);
+    found.said.append(&mut said);
+    found.read.insert(chat.clone());
+    let (repaired, state) = if onboarding {
+        repair_onboarding(store, chat, &mut tail, settings)?
+    } else {
+        let repaired = repair_tail(store, chat, &mut tail, settings)?;
+        (repaired, state_of(&tail, queue_resume))
+    };
     if meta.state != state || !repaired.is_empty() {
         store.set_chat_state(chat, state)?;
     }
-    let resume = tail
-        .is_auto_resumable()
+    let resume = (tail.is_auto_resumable() && !onboarding)
         .then(|| tail.task_id.clone())
         .flatten();
     if let Some((q, _)) = queue.as_mut() {
@@ -2436,18 +3885,33 @@ fn repair_at_start(
             tracing::warn!(chat = %chat, error = %e, "the chat's queue could not be written");
         }
     }
+    if reviews.pending().is_some() {
+        for record in store.read_tasks(chat)? {
+            reviews.apply(&record);
+        }
+    }
     Ok(Repaired {
         resume,
         queue,
         mode: tail.mode,
+        review_card: reviews.pending().map(|c| (c.card_id.clone(), c.mode)),
+        gate_card: tail.gate().pending_card().map(|(_, card)| card.to_owned()),
     })
 }
 
-/// At daemon start, before the pipe accepts connections (R2, R3, M3, W7): repairs every chat, loads its queue, and queues the automatic resumes, so the first `daemon.hello`'s `runningTasks` already counts them. Blocking.
-pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -> Vec<ChatId> {
+/// At daemon start, before the pipe accepts connections (R2, R3, M3, W7): repairs every chat, loads its queue, and queues the automatic resumes, so the first `daemon.hello`'s `runningTasks` already counts them. Gives the resumes and every `/remember` it met (V2.5 D9 C1). Blocking.
+pub fn repair_all(
+    store: &Store,
+    hub: &ChatHub,
+    config: &svapna_store::Config,
+) -> (Vec<ChatId>, Records) {
+    let unread = Records {
+        unread: true,
+        ..Records::default()
+    };
     let queue = config.resume_after_restart();
     let Ok(prompt) = system_prompt() else {
-        return Vec::new();
+        return (Vec::new(), unread);
     };
     let settings = RepairSettings {
         model: config.wake_model().to_owned(),
@@ -2458,14 +3922,33 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
         Ok(ids) => ids,
         Err(e) => {
             tracing::warn!(error = %e, "the chats could not be listed for repair");
-            return Vec::new();
+            return (Vec::new(), unread);
         }
     };
     let mut resumes = Vec::new();
+    let mut found = Records::default();
     for chat in ids {
-        match repair_at_start(store, &chat, &settings, queue) {
+        // V2.5 D10a CD2: a delete that was cut off after the user's choice goes on.
+        if store.purge_of(&chat).is_some() {
+            match store.delete_chat(&chat) {
+                Ok(()) => continue,
+                Err(e) => {
+                    tracing::warn!(chat = %chat, error = %e, "a cut-off delete could not be finished");
+                }
+            }
+        }
+        let mut records = Records::default();
+        let repaired = repair_at_start(store, &chat, &settings, queue, &mut records);
+        if !store.is_being_deleted(&chat) {
+            found.unread |= records.read.is_empty();
+            found.said.append(&mut records.said);
+            found.read.append(&mut records.read);
+        }
+        match repaired {
             Ok(repaired) => {
                 hub.set_mode(&chat, repaired.mode);
+                hub.set_pending_review(&chat, repaired.review_card);
+                hub.set_pending_gate(&chat, repaired.gate_card);
                 if let Some((q, unreadable)) = repaired.queue {
                     hub.install_queue(&chat, q, unreadable);
                 }
@@ -2478,7 +3961,7 @@ pub fn repair_all(store: &Store, hub: &ChatHub, config: &svapna_store::Config) -
         }
     }
     tracing::info!(resumes = resumes.len(), "start-up repair done");
-    resumes
+    (resumes, found)
 }
 
 /// Starts the queued resumes once the pipe listens (R3); a test may gate them (W6).
@@ -2486,6 +3969,8 @@ pub async fn start_resumes(shared: Arc<Shared>, resumes: Vec<ChatId>) {
     if let Some(gate) = &shared.services.resume_gate {
         gate.wait().await;
     }
+    // V2.5 D9 C1: a resume may open the next task.
+    shared.pending.compared().await;
     for chat in resumes {
         if let Err(e) = start_resume(&shared, &chat, true).await {
             tracing::info!(chat = %chat, error = ?e, "a queued resume did not start");
@@ -2493,18 +3978,26 @@ pub async fn start_resumes(shared: Arc<Shared>, resumes: Vec<ChatId>) {
     }
 }
 
-/// `chat.delete`'s blocking part (P2.2 X1 to X3, Y9, Y10): the unbrought-work check, the clone recorded for deletion, the chat deleted, then the clone.
-fn delete_blocking(
+/// What a chat's delete does with its private copy, and what it answers once the chat is gone (P2.2 X1, X2).
+struct CopyPlan {
+    result: ChatDeleteResult,
+    /// The copy to delete.
+    doomed: Option<PathBuf>,
+    /// The copy's folder could not be looked at.
+    unsure: bool,
+}
+
+/// The unbrought-work check and the path check of a chat's delete (P2.2 X2, Y10); nothing is touched. Blocking.
+fn plan_copy(
     env: &svapna_agent::workspace::WorkspaceEnv,
     store: &Store,
     chat: &ChatId,
-) -> Result<ChatDeleteResult, StoreError> {
-    use svapna_agent::workspace::{
-        DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, validate_clone_folder,
-    };
+) -> Result<CopyPlan, StoreError> {
+    use svapna_agent::workspace::{Unbrought, check_unbrought, validate_clone_folder};
     use svapna_protocol::{KeptReason, WorkspaceKind, WorkspaceState};
     let record = store.read_workspace(chat)?;
     let mut result = ChatDeleteResult {
+        deleted: true,
         clone_deleted: false,
         kept_path: None,
         unbrought_commits: None,
@@ -2513,11 +4006,14 @@ fn delete_blocking(
     };
     let mut doomed: Option<PathBuf> = None;
     let mut cancelled = false;
+    let mut unsure = false;
     if let Some(record) = record.filter(|r| r.kind == WorkspaceKind::Clone)
         && let Some(path) = record.path.clone()
     {
         let folder = PathBuf::from(&path);
-        let present = std::fs::symlink_metadata(&folder).is_ok();
+        let found = std::fs::symlink_metadata(&folder);
+        let present = found.is_ok();
+        unsure = found.is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound);
         // Y10: the recorded path is checked before anything reads or writes there.
         let unexpected = present && validate_clone_folder(env, &folder).is_err();
         match record.state {
@@ -2566,12 +4062,19 @@ fn delete_blocking(
             result.kept_path = Some(path.to_string_lossy().into_owned());
             result.kept_reason = Some(KeptReason::UnexpectedPath);
         } else {
-            store.add_pending_delete(&path.to_string_lossy())?;
             doomed = Some(path);
         }
     }
     result.clone_deleted |= cancelled;
-    // P2.5 X6: an open task ends with its chat.
+    Ok(CopyPlan {
+        result,
+        doomed,
+        unsure,
+    })
+}
+
+/// P2.5 X6: an open task ends with its chat. Blocking.
+fn end_open_task(store: &Store, chat: &ChatId) -> Result<(), StoreError> {
     let history = read_history(store, chat)?;
     let tasks = store.read_tasks(chat)?;
     let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
@@ -2583,8 +4086,91 @@ fn delete_blocking(
             &task::ended_record(&open, &at, task::ENDED_CHAT_DELETED, last),
         )?;
     }
-    store.delete_chat(chat)?;
-    if let Some(path) = doomed {
+    Ok(())
+}
+
+/// The copy recorded for deletion, then the chat's record gone (P2.2 Y9, UI-2 UC4); a chat that stays, or a copy that is kept, leaves no entry for the copy. Blocking.
+fn remove_record(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    plan: &CopyPlan,
+    purge: Option<Purge>,
+) -> Result<(), StoreError> {
+    use svapna_agent::workspace::drop_pending_delete;
+    if let Some(kept) = &plan.result.kept_path {
+        drop_pending_delete(store, Path::new(kept))?;
+    }
+    let remove = || -> Result<(), StoreError> {
+        store.check_deletable(chat)?;
+        if let Some(path) = &plan.doomed {
+            store.add_pending_delete(&path.to_string_lossy())?;
+        }
+        hub.delete_step(chat, DeleteStep::Recorded);
+        end_open_task(store, chat)?;
+        match purge {
+            Some(purge) => store.delete_chat_with(chat, Some(purge)),
+            None => store.delete_unused_chat(chat),
+        }
+    };
+    let removed = remove();
+    if removed.is_err()
+        && let Some(path) = &plan.doomed
+        && store.load_chat(chat).is_ok()
+    {
+        copy_stays(store, chat, path);
+    }
+    if removed.is_ok() {
+        hub.delete_step(chat, DeleteStep::RecordGone);
+    }
+    removed
+}
+
+/// Hides what goes with the chat before anything of the chat goes, and has it cleaned once the chat is gone (V2.5 D10a CD2). Blocking.
+fn with_marks(
+    shared: &Shared,
+    chat: &ChatId,
+    purge: &Purge,
+    remove: impl FnOnce() -> Result<(), StoreError>,
+) -> Result<(), StoreError> {
+    let dreams = shared.pending.dreams();
+    if let Some(dreams) = &dreams {
+        dreams.mark_deleted(chat, purge);
+    }
+    let removed = remove();
+    // What is written down counts: also the choice of an earlier delete that was cut.
+    let written = shared.store.purge_of(chat);
+    let chosen = written.or_else(|| removed.is_ok().then(|| purge.clone()));
+    // Of a chat that never held anything not even its folder is left, so nothing has to go with it.
+    let is_gone = removed.is_ok() && !shared.store.is_being_deleted(chat);
+    if let Some(dreams) = &dreams {
+        match chosen.filter(|_| !is_gone) {
+            Some(chosen) => dreams.mark_deleted(chat, &chosen),
+            None => dreams.unmark(chat),
+        }
+    }
+    // After a delete that never began it finds that nothing waits.
+    shared.dreams.chat_deleted();
+    removed
+}
+
+/// Drops an entry an earlier delete left for a copy that stays (UI-2 UC4). Blocking.
+fn copy_stays(store: &Store, chat: &ChatId, path: &Path) {
+    if let Err(e) = svapna_agent::workspace::drop_pending_delete(store, path) {
+        tracing::warn!(chat = %chat, error = %e, "a clone that stays could not be dropped from pending-delete.json");
+    }
+}
+
+/// The planned copy's folder, once its chat's record is gone (P2.2 X3). Blocking.
+fn remove_copy(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    plan: CopyPlan,
+) -> ChatDeleteResult {
+    use svapna_agent::workspace::{DeleteOutcome, delete_clone_folder};
+    let mut result = plan.result;
+    if let Some(path) = plan.doomed {
         match delete_clone_folder(env, store, &path) {
             DeleteOutcome::Deleted | DeleteOutcome::Pending => result.clone_deleted = true,
             DeleteOutcome::Refused(why) => {
@@ -2592,19 +4178,36 @@ fn delete_blocking(
                 let _ = store.remove_pending_delete(&path.to_string_lossy());
                 result.clone_deleted = false;
                 result.kept_path = Some(path.to_string_lossy().into_owned());
-                result.kept_reason = Some(KeptReason::UnexpectedPath);
+                result.kept_reason = Some(svapna_protocol::KeptReason::UnexpectedPath);
             }
         }
     }
-    Ok(result)
+    result
 }
 
 /// `chat.delete` (P2.2 X1, PR1): refused while the chat runs; a clone being made is cancelled first; every connection gets `chat.deleted`.
-pub async fn delete(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+pub async fn delete(
+    shared: &Arc<Shared>,
+    conn: u64,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
+    let p: ChatDeleteParams = params_as(params)?;
+    let has_choice = p.memories.is_some() || p.items.is_some();
+    if p.if_unused.is_some() && has_choice {
+        return Err(ChatError::InvalidParams);
+    }
+    if p.if_unused == Some(true) {
+        let result = delete_unused(shared, conn, &id).await?;
+        return serde_json::to_value(result).map_err(|_| ChatError::Internal);
+    }
     known(shared, &id).await?;
+    let (own, target) = (Arc::clone(shared), id.clone());
+    let (memories, items) = (p.memories.unwrap_or_default(), p.items.unwrap_or_default());
+    let purge = blocking(move || dreams::ticked(&own, &target, memories, items)).await??;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_delete(&id).map_err(ChatError::Reason)?;
+    shared.onboarding.free(&id);
     let release = Release {
         hub: Arc::clone(&hub),
         chat: id.clone(),
@@ -2613,33 +4216,215 @@ pub async fn delete(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
     shared.workspaces.cancel_and_wait(&id).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
-    let target = id.clone();
-    let result = blocking(move || delete_blocking(&env, &store, &target)).await??;
+    let (steps, target, own) = (Arc::clone(&hub), id.clone(), Arc::clone(shared));
+    let result = blocking(move || -> Result<ChatDeleteResult, StoreError> {
+        steps.delete_step(&target, DeleteStep::Claimed);
+        if let Err(e) = take_in::repair(&env, &store, &steps, &target, true) {
+            tracing::warn!(chat = %target, error = %e, "the chat is deleted with a catch-up unfinished");
+        }
+        let plan = plan_copy(&env, &store, &target)?;
+        steps.delete_step(&target, DeleteStep::Checked);
+        with_marks(&own, &target, &purge, || {
+            remove_record(&store, &steps, &target, &plan, Some(purge.clone()))
+        })?;
+        let result = remove_copy(&env, &store, &target, plan);
+        steps.delete_step(&target, DeleteStep::FolderGone);
+        Ok(result)
+    })
+    .await??;
     drop(release);
-    hub.forget(&id);
+    chat_gone(&hub, &id);
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// Forgets a deleted chat and sends `chat.deleted` to every connection.
+fn chat_gone(hub: &ChatHub, chat: &ChatId) {
+    hub.forget(chat);
     let line = notification_line(
         method::CHAT_DELETED,
         serde_json::to_value(ChatDeletedParams {
-            chat_id: id.as_str().to_owned(),
+            chat_id: chat.as_str().to_owned(),
         })
         .ok(),
     );
     hub.broadcast(
-        &format!("{}:{}", method::CHAT_DELETED, id.as_str()),
+        &format!("{}:{}", method::CHAT_DELETED, chat.as_str()),
         method::CHAT_DELETED,
         &line,
     );
-    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// Whether the project has an onboarding chat and no settings yet, so its unused chats stay (UI-2 UC5). Blocking.
+fn being_set_up(shared: &Shared, project: &ProjectId) -> bool {
+    if shared.project_configs.view(project).exists {
+        return false;
+    }
+    let store = &shared.store;
+    store.list_chats().map_or(true, |chats| {
+        chats.iter().any(|chat| {
+            store
+                .chat_meta(chat)
+                .is_ok_and(|m| m.kind == ChatKind::Onboarding && m.project_id == *project)
+        })
+    })
+}
+
+/// The meta of a chat of kind `chat` with no message or `/remember` stored and none queued, all read from disk; an error is a file that can't be read (UI-2 UC3). Blocking.
+fn unused_meta(store: &Store, chat: &ChatId) -> Result<Option<ChatMeta>, StoreError> {
+    let mut used = false;
+    store.scan_messages(chat, |record| {
+        used = matches!(
+            record.get("type").and_then(Value::as_str),
+            Some(USER_MESSAGE_TYPE | records::REMEMBERED_TYPE)
+        );
+        if used {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })?;
+    if used {
+        return Ok(None);
+    }
+    let queue = store.read_queue(chat)?.unwrap_or_default();
+    let meta = store.load_chat(chat)?.meta;
+    let empty = queue.pending.is_empty() && queue.returned.is_empty();
+    Ok((empty && meta.kind == ChatKind::Chat).then_some(meta))
+}
+
+/// The plan for an unused chat's copy; `None` when the copy would be kept, or can't be judged (UI-2 UC4). Blocking.
+fn plan_unused(shared: &Shared, chat: &ChatId) -> Option<CopyPlan> {
+    match plan_copy(&workspaces::env(shared), &shared.store, chat) {
+        Ok(plan) => {
+            if let Some(kept) = &plan.result.kept_path {
+                copy_stays(&shared.store, chat, Path::new(kept));
+            }
+            if plan.doomed.is_some() && !checkout_there(shared, chat) {
+                tracing::info!(chat = %chat, "an unused chat stays: its project's folder is gone or can't be opened");
+                return None;
+            }
+            (plan.result.kept_path.is_none() && !plan.unsure).then_some(plan)
+        }
+        Err(e) => {
+            tracing::info!(chat = %chat, error = %e, "an unused chat stays: its copy could not be judged");
+            None
+        }
+    }
+}
+
+/// Whether the project folder a chat's copy was made from is still there; without it the copy may be the last one (UI-2 UC4). Blocking.
+fn checkout_there(shared: &Shared, chat: &ChatId) -> bool {
+    use svapna_agent::workspace::checkout_opens;
+    use svapna_protocol::WorkspaceState;
+    let Ok(Some(record)) = shared.store.read_workspace(chat) else {
+        return false;
+    };
+    let listed = record.checkout.is_some_and(|checkout| {
+        std::fs::read_dir(&checkout).is_ok() && Path::new(&checkout).join(".git").exists()
+    });
+    listed
+        && (record.state != WorkspaceState::Ready
+            || checkout_opens(&workspaces::env(shared), &shared.store, chat))
+}
+
+/// `chat.delete` with `ifUnused` (UI-2 UC3 to UC5): the chat goes only when nobody could miss it, else nothing is touched.
+async fn delete_unused(
+    shared: &Arc<Shared>,
+    conn: u64,
+    id: &ChatId,
+) -> Result<ChatDeleteResult, ChatError> {
+    let stays = ChatDeleteResult {
+        deleted: false,
+        clone_deleted: false,
+        kept_path: None,
+        unbrought_commits: None,
+        uncommitted_changes: None,
+        kept_reason: None,
+    };
+    if known(shared, id).await.is_err() {
+        return Ok(stays);
+    }
+    let hub = Arc::clone(&shared.chats);
+    let Some(claim) = hub.claim_unused(id, conn) else {
+        return Ok(stays);
+    };
+    let release = Release {
+        hub: Arc::clone(&hub),
+        chat: id.clone(),
+        claim,
+    };
+    let preparing = shared.workspaces.is_preparing(id);
+    let (task_shared, target) = (Arc::clone(shared), id.clone());
+    let judged = blocking(move || {
+        task_shared.chats.delete_step(&target, DeleteStep::Claimed);
+        let meta = unused_meta(&task_shared.store, &target)
+            .inspect_err(|e| tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be read"))
+            .ok()
+            .flatten()
+            .filter(|meta| !being_set_up(&task_shared, &meta.project_id))?;
+        Some((plan_unused(&task_shared, &target)?, meta))
+    })
+    .await?;
+    let Some((plan, meta)) = judged else {
+        return Ok(stays);
+    };
+    if preparing {
+        shared.workspaces.cancel_and_wait(id).await;
+    }
+    let (task_shared, target, project) = (Arc::clone(shared), id.clone(), meta.project_id);
+    let removed = blocking(move || -> Result<Option<ChatDeleteResult>, StoreError> {
+        let store = &task_shared.store;
+        let plan = if preparing {
+            plan_unused(&task_shared, &target)
+        } else {
+            Some(plan)
+        };
+        let Some(plan) = plan else {
+            return Ok(None);
+        };
+        let hub = &task_shared.chats;
+        hub.delete_step(&target, DeleteStep::Checked);
+        let gone = task_shared.onboarding.held(|| {
+            if being_set_up(&task_shared, &project) {
+                return Ok(false);
+            }
+            match remove_record(store, hub, &target, &plan, None) {
+                Ok(()) => Ok(true),
+                Err(e) if store.load_chat(&target).is_ok() => {
+                    tracing::info!(chat = %target, error = %e, "an unused chat stays: its files could not be removed");
+                    Ok(false)
+                }
+                Err(e) => Err(e),
+            }
+        })?;
+        Ok(gone.then(|| {
+            let result = remove_copy(&workspaces::env(&task_shared), store, &target, plan);
+            hub.delete_step(&target, DeleteStep::FolderGone);
+            result
+        }))
+    })
+    .await??;
+    let Some(result) = removed else {
+        drop(release);
+        if preparing {
+            workspaces::start(shared, id, &meta.folder, 0);
+        }
+        return Ok(stays);
+    };
+    chat_gone(&hub, id);
+    drop(release);
+    Ok(result)
 }
 
 /// `chat.workspace` to every connection for a record changed by a close or discard (P2.2 S2).
 fn broadcast_workspace(hub: &ChatHub, chat: &ChatId, record: &WorkspaceRecord) {
-    let line = workspaces::line(&workspaces::params_of(chat, record));
+    let line = workspaces::line(&workspaces::params_of(chat, record, hub.places(chat)));
     hub.broadcast(
         &workspaces::workspace_key(chat),
         method::CHAT_WORKSPACE,
         &line,
     );
+    hub.workspace_moved(chat);
 }
 
 /// Which `task.*` method (P2.5 X2 to X4).
@@ -2666,32 +4451,67 @@ impl TaskAction {
     }
 }
 
-/// The chat's open task, its cut-off run repaired first, under the write lock (P2.5 O1, C7, X5); a cancelled queued resume leaves the chat as its records say. Blocking.
+/// The chat's history, its cut-off run repaired first, for a caller with the write lock (P2.5 O1, C7, X5); a cancelled queued resume leaves the chat as its records say. Blocking.
+fn repaired_history(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    settings: &RepairSettings,
+    resume_cancelled: bool,
+) -> Result<ChatHistory, StoreError> {
+    let mut history = read_history(store, chat)?;
+    let repaired = repair_history(store, chat, &mut history, settings)?;
+    for (stored, event) in &repaired {
+        hub.publish_event(chat, stored, event);
+    }
+    if !repaired.is_empty() || resume_cancelled {
+        let state = state_of(history.tail(), false);
+        store.set_chat_state(chat, state)?;
+        hub.broadcast_state(
+            chat,
+            state,
+            store.last_seq(chat)?,
+            store.sidebar_fields(chat),
+        );
+    }
+    Ok(history)
+}
+
+/// What a close starts from.
+struct OpenTask {
+    /// The chat's open task.
+    task_id: Option<String>,
+    /// Its pending gate card (O3 E9).
+    card: Option<String>,
+}
+
+/// The chat's open task and pending card, under the write lock. Blocking.
 fn open_task_held(
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     settings: &RepairSettings,
     resume_cancelled: bool,
-) -> Result<Option<String>, StoreError> {
+) -> Result<OpenTask, StoreError> {
     let lock = hub.write_lock(chat);
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut history = read_history(store, chat)?;
-    let repaired = repair_history(store, chat, &mut history, settings)?;
-    for (seq, event) in &repaired {
-        hub.publish_event(chat, *seq, event);
-    }
-    if !repaired.is_empty() || resume_cancelled {
-        let state = state_of(history.tail(), false);
-        store.set_chat_state(chat, state)?;
-        hub.broadcast_state(chat, state, store.last_seq(chat)?);
-    }
+    let history = repaired_history(store, hub, chat, settings, resume_cancelled)?;
     let tasks = store.read_tasks(chat)?;
     let ready = task::ready_clone(store.read_workspace(chat)?.as_ref()).is_some();
-    Ok(task::open_task(history.last_task(), &tasks, ready))
+    Ok(OpenTask {
+        task_id: task::open_task(history.last_task(), &tasks, ready),
+        card: pending_card(&history),
+    })
 }
 
-/// C1 steps 2, 3 and 5 for the user's close, or X4's records for a discard: the commit point with its mirror stored-only, the mirror in `tasks.jsonl`, the terminal `taskState`, then the Q7 note, and the chat idle. Blocking.
+fn pending_card(history: &ChatHistory) -> Option<String> {
+    history
+        .gate()
+        .pending_card()
+        .map(|(_, card)| card.to_owned())
+}
+
+/// C1 steps 2, 3 and 5 for the user's close, or X4's records for a discard: the commit point with its mirror stored-only, the card's answer the mirror holds (O3 E7), the mirror in `tasks.jsonl`, the terminal `taskState`, then the Q7 note, and the chat idle. Blocking.
 fn store_close(
     store: &Store,
     hub: &ChatHub,
@@ -2705,22 +4525,31 @@ fn store_close(
     let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
     let mut stored = Map::new();
     stored.insert(task::MIRROR_FIELD.to_owned(), Value::Object(mirror.clone()));
-    let seq = store.append_message_quiet(chat, &records::record_body(point, stored))?;
-    hub.publish_event(chat, seq, point);
-    store.append_task(chat, &task::mirror_with_seq(mirror, seq))?;
+    let closed = store.append_message_quiet(chat, &records::record_body(point, stored))?;
+    hub.publish_event(chat, &closed, point);
+    if let Some((card_id, at)) = gate::mark_done_answer(&mirror) {
+        let answered = ChatEvent::GateCardAnswered {
+            card_id,
+            answer: GateCardAnswer::MarkDone,
+        };
+        let body = records::record_body(&answered, gate::answered_fields(&at));
+        let stored = store.append_message_quiet(chat, &body)?;
+        hub.publish_event(chat, &stored, &answered);
+    }
+    store.append_task(chat, &task::mirror_with_seq(mirror, closed.seq))?;
     let terminal = ChatEvent::TaskState {
         task_id: task_id.to_owned(),
         state,
         reason: None,
     };
     let ended = store.append_message_quiet(chat, &records::record_body(&terminal, Map::new()))?;
-    hub.publish_event(chat, ended, &terminal);
+    hub.publish_event(chat, &ended, &terminal);
     // Q7: the model is told at its next request, from a note stored now, so history stays append-only.
     let note = task::user_action_note(task_id, state);
     let last = store.append_message_quiet(chat, &records::record_body(&note, Map::new()))?;
-    hub.publish_event(chat, last, &note);
+    hub.publish_event(chat, &last, &note);
     store.set_chat_state(chat, ChatState::Idle)?;
-    hub.broadcast_state(chat, ChatState::Idle, last);
+    hub.broadcast_state(chat, ChatState::Idle, last.seq, store.sidebar_fields(chat));
     Ok(())
 }
 
@@ -2741,48 +4570,80 @@ fn workspace_failure(
     ChatError::Failed(reason, e.to_string())
 }
 
-/// The work of one `task.*` method on the open task, under the run lock. Blocking.
-fn run_task_action(
+/// One `task.*` method's work.
+struct Close<'a> {
+    action: TaskAction,
+    /// The gate card Mark done anyway answers (O3 E7).
+    card: Option<&'a str>,
+    cancel: &'a CancelToken,
+}
+
+/// Discards the open task (P2.5 X4). Blocking.
+fn discard_task(
     env: &svapna_agent::workspace::WorkspaceEnv,
     store: &Store,
     hub: &ChatHub,
     chat: &ChatId,
     task_id: &str,
-    action: TaskAction,
-    cancel: &CancelToken,
 ) -> Result<TaskActionResult, ChatError> {
+    let done = match task::discard(env, store, chat, task_id) {
+        Ok(Some(done)) => done,
+        Ok(None) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
+        Err(CloseError::Store(e)) => return Err(e.into()),
+        Err(CloseError::Workspace(e)) => {
+            return Err(workspace_failure(
+                hub,
+                chat,
+                InvalidParamsReason::DiscardFailed,
+                &e,
+            ));
+        }
+    };
+    let at = rfc3339_utc(store.clock().now());
+    store_close(
+        store,
+        hub,
+        chat,
+        task_id,
+        &task::discarded_event(task_id, &done, task::task_usage(store, chat, task_id)),
+        task::discarded_mirror(task_id, &at, &done),
+        TaskRunState::Discarded,
+    )?;
+    Ok(TaskActionResult {
+        task_id: task_id.to_owned(),
+        commit: None,
+    })
+}
+
+/// The work of one `task.*` method on the open task, under the run lock. Blocking.
+fn run_task_action(
+    services: &ReviewServices,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    task_id: &str,
+    close: &Close<'_>,
+) -> Result<TaskActionResult, ChatError> {
+    let Close {
+        action,
+        card,
+        cancel,
+    } = *close;
+    let env = &services.env;
     if action == TaskAction::Discard {
-        let done = match task::discard(env, store, chat, task_id) {
-            Ok(Some(done)) => done,
-            Ok(None) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
-            Err(CloseError::Store(e)) => return Err(e.into()),
-            Err(CloseError::Workspace(e)) => {
-                return Err(workspace_failure(
-                    hub,
-                    chat,
-                    InvalidParamsReason::DiscardFailed,
-                    &e,
-                ));
-            }
-        };
-        let at = rfc3339_utc(store.clock().now());
-        store_close(
-            store,
-            hub,
-            chat,
-            task_id,
-            &task::discarded_event(task_id, &done),
-            task::discarded_mirror(task_id, &at, &done),
-            TaskRunState::Discarded,
-        )?;
-        return Ok(TaskActionResult {
-            task_id: task_id.to_owned(),
-            commit: None,
-        });
+        return discard_task(env, store, hub, chat, task_id);
     }
     let kind = action.kind();
     let message = task::commit_message(kind, None);
-    let done = match task::commit_close(env, store, chat, task_id, &message, Some(cancel)) {
+    // Read before the commit, so nothing between it and its record can fail.
+    let history = read_history(store, chat)?;
+    let mut book = history.gate().clone();
+    let project = store.chat_meta(chat)?.project_id;
+    let agent = gate::last_asked_review(store, chat, task_id)?;
+    let facts = gate::CloseFacts::of(&book, history.auto(), task_id, None);
+    let start = task::start_memory_of(&store.read_tasks(chat)?, task_id);
+    let memory = FinishedMemory::of(start.as_ref(), history.memory(), task_id);
+    let done = match task::commit_close(env, store, chat, task_id, &message, None, Some(cancel)) {
         Ok(done) => done,
         Err(CloseError::Store(e)) => return Err(e.into()),
         Err(CloseError::Workspace(e)) => {
@@ -2795,18 +4656,54 @@ fn run_task_action(
         }
     };
     let at = rfc3339_utc(store.clock().now());
+    if let Some(card) = card {
+        book.answer(card, GateCardAnswer::MarkDone, &at);
+    }
+    let review = gate::close_review(
+        services,
+        store,
+        chat,
+        &gate::CloseInput {
+            project: &project,
+            task_id,
+            done: &done,
+            pass: None,
+            facts: &facts,
+            agent: agent.as_ref(),
+        },
+    );
+    let mut gate_mirror = gate::mirror(&book, task_id, None);
+    if let Some(review) = &review {
+        review.record_in(&mut gate_mirror);
+    }
     store_close(
         store,
         hub,
         chat,
         task_id,
-        &task::finished_event(task_id, kind, &done),
-        task::finished_mirror(task_id, &at, kind, None, &done),
+        &task::finished_event(
+            task_id,
+            kind,
+            &done,
+            gate::task_gate(&book, task_id, None),
+            task::task_usage(store, chat, task_id),
+            review.map(|r| r.review),
+            memory.as_ref(),
+        ),
+        task::finished_mirror(
+            task_id,
+            &at,
+            kind,
+            None,
+            &done,
+            &gate_mirror,
+            memory.as_ref(),
+        ),
         TaskRunState::Finished,
     )?;
-    // P2.8 B1: Mark done brings the task back right after its commit point; Close task waits for a click.
+    // P2.8 B1, O6 S1: Mark done is reviewed, then brought back or held, right after its commit point; Close task waits for a click.
     if action == TaskAction::MarkDone && done.commit.is_some() {
-        bring_back_logged(env, store, hub, chat, BringTrigger::Closed(task_id));
+        review_closed(services, store, hub, chat, task_id);
     }
     Ok(TaskActionResult {
         task_id: task_id.to_owned(),
@@ -2821,24 +4718,248 @@ pub async fn task_action(
     action: TaskAction,
 ) -> Result<Value, ChatError> {
     let id = chat_id_param(params)?;
-    known(shared, &id).await?;
+    known_plain(shared, &id).await?;
     ensure_queue(shared, &id).await?;
-    let outcome = task_action_held(shared, &id, action).await;
-    // Q22: messages a cancelled resume or the released lock returned are written and sent.
-    if shared.chats.take_queue_dirty(&id) {
-        let store = Arc::clone(&shared.store);
-        let hub = Arc::clone(&shared.chats);
-        let target = id.clone();
-        let _ = blocking(move || persist_queue(&store, &hub, &target)).await;
-    }
+    let cancelled = if action == TaskAction::MarkDone {
+        shared.chats.cancel_gate(&id).map_err(ChatError::Reason)?
+    } else {
+        None
+    };
+    let outcome = match cancelled {
+        Some(answer) => marked_done(answer).await,
+        None => task_action_held(shared, &id, action, None).await,
+    };
+    send_returned(shared, &id).await;
     outcome
 }
 
-/// `task_action` from the claim on: the lock held until the records are stored.
+/// O3 M2: the answer of a Mark done that cancelled a gate run, once the run closed the task.
+async fn marked_done(
+    answer: oneshot::Receiver<Result<TaskActionResult, MarkDoneFault>>,
+) -> Result<Value, ChatError> {
+    match answer.await {
+        Ok(Ok(result)) => serde_json::to_value(result).map_err(|_| ChatError::Internal),
+        Ok(Err(MarkDoneFault::Commit(reason))) => {
+            Err(ChatError::Failed(InvalidParamsReason::CommitFailed, reason))
+        }
+        Ok(Err(MarkDoneFault::Quit)) => Err(ChatError::Reason(InvalidParamsReason::ShuttingDown)),
+        Err(_) => Err(ChatError::Internal),
+    }
+}
+
+/// Q22: messages a cancelled resume or the released lock returned are written and sent.
+async fn send_returned(shared: &Shared, chat: &ChatId) {
+    if shared.chats.take_queue_dirty(chat) {
+        let store = Arc::clone(&shared.store);
+        let hub = Arc::clone(&shared.chats);
+        let target = chat.clone();
+        let _ = blocking(move || persist_queue(&store, &hub, &target)).await;
+    }
+}
+
+/// `gate.answer` (O3 P4, Z32): the pending card answered as Let it try again, Mark done anyway or Keep working.
+pub async fn gate_answer(
+    shared: &Arc<Shared>,
+    conn: u64,
+    outbox: &Arc<Outbox>,
+    params: Option<&Value>,
+) -> Result<Accepted, ChatError> {
+    let p: GateAnswerParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    ensure_queue(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let target = id.clone();
+    let pending = blocking(move || {
+        let lock = hub.write_lock(&target);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        read_history(&store, &target).map(|h| pending_card(&h))
+    })
+    .await??;
+    if pending.as_ref() != Some(&p.card_id) {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownCard));
+    }
+    let outcome = match p.answer {
+        GateCardAnswer::TryAgain => try_again(shared, conn, outbox, &id, p.card_id).await,
+        GateCardAnswer::MarkDone => {
+            task_action_held(shared, &id, TaskAction::MarkDone, Some(p.card_id))
+                .await
+                .map(|result| Accepted { result, run: None })
+        }
+        GateCardAnswer::KeepWorking => keep_working(shared, &id, p.card_id).await,
+    };
+    send_returned(shared, &id).await;
+    outcome
+}
+
+fn empty_answer() -> Result<Value, ChatError> {
+    serde_json::to_value(GateAnswerResult::default()).map_err(|_| ChatError::Internal)
+}
+
+/// E6: the answer, the note that starts a run, and the task record of a continued task.
+async fn try_again(
+    shared: &Arc<Shared>,
+    conn: u64,
+    outbox: &Arc<Outbox>,
+    id: &ChatId,
+    card: String,
+) -> Result<Accepted, ChatError> {
+    let hub = Arc::clone(&shared.chats);
+    // The run takes any pending entries at its first boundary.
+    let (claim, cancel, _) = hub
+        .claim_send(id)
+        .map_err(ChatError::Reason)?
+        .ok_or(ChatError::Reason(InvalidParamsReason::ChatBusy))?;
+    hub.ensure_live(id, conn, outbox);
+    let prompt = system_prompt().map_err(|_| {
+        hub.release(id, claim);
+        ChatError::Internal
+    })?;
+    let settings = repair_settings(shared, prompt.version);
+    let store = Arc::clone(&shared.store);
+    let retry_hub = Arc::clone(&hub);
+    let target = id.clone();
+    let stored =
+        blocking(move || store_retry(&store, &retry_hub, &target, claim, &card, &settings)).await;
+    let stored = match stored {
+        Ok(Ok(Some(stored))) => stored,
+        other => {
+            hub.release(id, claim);
+            return Err(match other {
+                Ok(Ok(_)) => ChatError::Reason(InvalidParamsReason::UnknownCard),
+                Ok(Err(e)) => e.into(),
+                Err(e) => e,
+            });
+        }
+    };
+    let plan = RunPlan {
+        claim,
+        cancel,
+        task_id: stored.task_id,
+        history: stored.history,
+        folder: stored.folder,
+        project_id: stored.project_id,
+        resume: None,
+        memory: None,
+    };
+    Ok(Accepted {
+        result: empty_answer()?,
+        run: Some((id.clone(), plan)),
+    })
+}
+
+/// E6's records under the write lock; `None` when the card is no longer pending, and a failure puts the chat's state back. Blocking.
+fn store_retry(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    claim: u64,
+    card: &str,
+    settings: &RepairSettings,
+) -> Result<Option<Stored>, StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut history = repaired_history(store, hub, chat, settings, false)?;
+    let Some(task_id) = history
+        .gate()
+        .pending_card()
+        .filter(|(_, pending)| *pending == card)
+        .map(|(task, _)| task.to_owned())
+    else {
+        return Ok(None);
+    };
+    let meta = store.chat_meta(chat)?;
+    let mut write = || -> Result<u64, StoreError> {
+        store.hold_chat_state(chat, ChatState::Running)?;
+        hub.set_run_task(chat, claim, &task_id);
+        answer_card(
+            store,
+            hub,
+            chat,
+            &mut history,
+            card,
+            GateCardAnswer::TryAgain,
+        )?;
+        let note = gate::retry_note(&task_id);
+        let seq = append_applied(store, hub, chat, &mut history, &note, Map::new())?;
+        hub.broadcast_state(chat, ChatState::Running, seq, store.sidebar_fields(chat));
+        let now = rfc3339_utc(store.clock().now());
+        store.append_task(chat, &continued_record(&task_id, seq, &now))?;
+        Ok(seq)
+    };
+    let seq = match write() {
+        Ok(seq) => seq,
+        Err(e) => {
+            if let Err(e) = store.hold_chat_state(chat, meta.state) {
+                tracing::warn!(chat = %chat, error = %e, "the chat's state could not be put back");
+            }
+            return Err(e);
+        }
+    };
+    Ok(Some(Stored {
+        seq,
+        task_id,
+        history,
+        folder: PathBuf::from(&meta.folder),
+        project_id: meta.project_id.clone(),
+        memory: None,
+    }))
+}
+
+/// E8: the answer and nothing else.
+async fn keep_working(
+    shared: &Arc<Shared>,
+    id: &ChatId,
+    card: String,
+) -> Result<Accepted, ChatError> {
+    let hub = Arc::clone(&shared.chats);
+    let (claim, _, resume_cancelled) = hub.claim_task(id).map_err(ChatError::Reason)?;
+    let release = Release {
+        hub: Arc::clone(&hub),
+        chat: id.clone(),
+        claim,
+    };
+    let prompt = system_prompt().map_err(|_| ChatError::Internal)?;
+    let settings = repair_settings(shared, prompt.version);
+    let store = Arc::clone(&shared.store);
+    let target = id.clone();
+    let answered = blocking(move || -> Result<bool, StoreError> {
+        let lock = hub.write_lock(&target);
+        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut history = repaired_history(&store, &hub, &target, &settings, resume_cancelled)?;
+        if pending_card(&history).as_ref() != Some(&card) {
+            return Ok(false);
+        }
+        let seq = answer_card(
+            &store,
+            &hub,
+            &target,
+            &mut history,
+            &card,
+            GateCardAnswer::KeepWorking,
+        )?;
+        let state = store.chat_meta(&target)?.state;
+        hub.broadcast_state(&target, state, seq, store.sidebar_fields(&target));
+        Ok(true)
+    })
+    .await??;
+    drop(release);
+    if !answered {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownCard));
+    }
+    Ok(Accepted {
+        result: empty_answer()?,
+        run: None,
+    })
+}
+
+/// `task_action` from the claim on, or `gate.answer`'s Mark done anyway of `card`: the lock held until the records are stored.
 async fn task_action_held(
     shared: &Arc<Shared>,
     id: &ChatId,
     action: TaskAction,
+    card: Option<String>,
 ) -> Result<Value, ChatError> {
     let id = id.clone();
     let hub = Arc::clone(&shared.chats);
@@ -2856,23 +4977,29 @@ async fn task_action_held(
     let open =
         blocking(move || open_task_held(&store, &find_hub, &target, &settings, resume_cancelled))
             .await??;
-    let task_id = open.ok_or(ChatError::Reason(InvalidParamsReason::NoOpenTask))?;
+    if card.is_some() && open.card != card {
+        return Err(ChatError::Reason(InvalidParamsReason::UnknownCard));
+    }
+    let task_id = open
+        .task_id
+        .ok_or(ChatError::Reason(InvalidParamsReason::NoOpenTask))?;
     if shared.workspaces.is_preparing(&id) {
         return Err(ChatError::Reason(InvalidParamsReason::WorkspaceBusy));
     }
-    let env = workspaces::env(shared);
-    let store = Arc::clone(&shared.store);
-    let action_hub = Arc::clone(&hub);
+    let shared = Arc::clone(shared);
     let target = id.clone();
     let result = blocking(move || {
         run_task_action(
-            &env,
-            &store,
-            &action_hub,
+            &workspaces::review_services(&shared),
+            &shared.store,
+            &shared.chats,
             &target,
             &task_id,
-            action,
-            &cancel,
+            &Close {
+                action,
+                card: card.as_deref(),
+                cancel: &cancel,
+            },
         )
     })
     .await??;
@@ -2880,13 +5007,169 @@ async fn task_action_held(
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
-/// `task.bringBack` (P2.8 H3): every finished task of the chat not yet brought back, in one change, under the run lock; its event goes out before the answer.
-pub async fn task_bring_back(
+/// What a bring-back the user asked for came to.
+enum Asked {
+    /// P2.8's own outcome.
+    Brought(BringOutcome),
+    /// Nothing was written: this review card is answered first (O6 U5, A3a).
+    Review {
+        task_ids: Vec<String>,
+        card_id: String,
+    },
+    /// The user kept the tasks in the private copy.
+    Kept,
+}
+
+/// A card stored in place of a bring-back.
+fn held_on(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    card: NewCard,
+) -> Result<Asked, StoreError> {
+    let (task_ids, card_id) = (card.task_ids.clone(), card.card_id.clone());
+    store_card(store, hub, chat, card, true)?;
+    Ok(Asked::Review { task_ids, card_id })
+}
+
+/// "Bring back now" through the review step (O6 U5). Blocking.
+fn bring_back_now(
+    services: &ReviewServices,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    choices: &[BringBackChoice],
+) -> Result<Asked, BringError> {
+    let lock = hub.review_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let bring = |trigger| {
+        bring_back_stored(&services.env, store, hub, chat, trigger, choices).map(Asked::Brought)
+    };
+    let next = review::clicked(services, store, chat, hub.mode(chat))?;
+    if next != Clicked::Nothing && !choices.is_empty() {
+        let task_open = has_open_task(store, chat)?;
+        check_choices(&services.env, store, chat, choices, task_open)?;
+    }
+    match next {
+        Clicked::Nothing => Ok(Asked::Brought(BringOutcome::Nothing)),
+        Clicked::Bring => bring(BringTrigger::Click),
+        Clicked::Answered {
+            task_ids,
+            consented_risky_paths,
+        } => bring(BringTrigger::Answered {
+            task_ids: &task_ids,
+            consented_risky_paths: &consented_risky_paths,
+        }),
+        Clicked::Pending { task_ids, card_id } => Ok(Asked::Review { task_ids, card_id }),
+        Clicked::Card(card) => Ok(held_on(store, hub, chat, *card)?),
+    }
+}
+
+/// Fails with `unknownCard` unless `card_id` is the chat's pending review card (O6 A2). Blocking.
+fn pending_review(
+    store: &Store,
+    chat: &ChatId,
+    card_id: &str,
+) -> Result<review::StoredCard, ChatError> {
+    ReviewBook::read(store, chat)?
+        .pending()
+        .filter(|card| card.card_id == card_id)
+        .cloned()
+        .ok_or(ChatError::Reason(InvalidParamsReason::UnknownCard))
+}
+
+/// The user's answer to the pending review card, stored before anything it starts (O6 A2 to A6). Blocking.
+fn answer_review(
+    services: &ReviewServices,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    params: &ReviewAnswerParams,
+) -> Result<Result<Asked, BringError>, ChatError> {
+    let lock = hub.review_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let card = pending_review(store, chat, &params.card_id)?;
+    let bring = params.answer == ReviewAnswer::BringBack;
+    if bring && !card.opened_enough(params.opened.as_deref().unwrap_or_default()) {
+        return Err(ChatError::Reason(InvalidParamsReason::SectionsNotOpened));
+    }
+    if bring {
+        match review::checked_answer(services, store, chat, &card, hub.mode(chat)) {
+            Ok(None) => {}
+            Ok(Some(newer)) => return Ok(Ok(held_on(store, hub, chat, *newer)?)),
+            Err(e) => return Ok(Err(e)),
+        }
+    }
+    let record = review::answered(store, &card, params.answer);
+    store.append_task(chat, &record)?;
+    let event = review::answered_event(&record);
+    append_and_publish(store, hub, chat, event.into_iter().collect())?;
+    if !bring {
+        return Ok(Ok(Asked::Kept));
+    }
+    let trigger = BringTrigger::Answered {
+        task_ids: &card.task_ids,
+        consented_risky_paths: &card.risky_paths,
+    };
+    Ok(bring_back_stored(&services.env, store, hub, chat, trigger, &[]).map(Asked::Brought))
+}
+
+/// What became of the waiting tasks; `None` when there were none.
+fn brought_result(asked: Asked) -> Option<TaskBringBackResult> {
+    let (task_ids, brought_back, reason, review_card_id) = match asked {
+        Asked::Kept | Asked::Brought(BringOutcome::Nothing) => return None,
+        Asked::Review { task_ids, card_id } => (task_ids, false, None, Some(card_id)),
+        Asked::Brought(BringOutcome::Brought { task_ids, .. }) => (task_ids, true, None, None),
+        Asked::Brought(BringOutcome::Held(held)) => (held.task_ids, false, Some(held.reason), None),
+    };
+    Some(TaskBringBackResult {
+        task_ids,
+        brought_back,
+        reason,
+        review_card_id,
+    })
+}
+
+/// The answer of `task.bringBack` and `review.answer` (P2.8 H3, O6 P3, P5).
+fn asked_result(
+    hub: &ChatHub,
+    chat: &ChatId,
+    asked: Result<Asked, BringError>,
+) -> Result<Value, ChatError> {
+    let result = match asked {
+        Ok(Asked::Kept) => return Ok(Value::Object(Map::new())),
+        Ok(asked) => brought_result(asked)
+            .ok_or(ChatError::Reason(InvalidParamsReason::NoTaskToBringBack))?,
+        Err(BringError::ReadOnly) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
+        Err(BringError::BadChoice) => {
+            return Err(ChatError::Reason(InvalidParamsReason::BadChoice));
+        }
+        Err(BringError::KeepNeedsAll) => {
+            return Err(ChatError::Reason(InvalidParamsReason::KeepNeedsAll));
+        }
+        Err(BringError::Store(e)) => return Err(e.into()),
+        Err(BringError::Workspace(e)) => {
+            if let WorkspaceError::Damaged { record, .. } = &e {
+                broadcast_workspace(hub, chat, record);
+            }
+            tracing::warn!(chat = %chat, error = %e, "the chat's tasks could not be brought back");
+            return Err(ChatError::Internal);
+        }
+    };
+    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+}
+
+/// `review.answer` (O6 A, P3): the pending review card answered as Bring back or Keep in the private copy, under the run lock.
+pub async fn review_answer(
     shared: &Arc<Shared>,
     params: Option<&Value>,
 ) -> Result<Value, ChatError> {
-    let id = chat_id_param(params)?;
+    let p: ReviewAnswerParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
     known(shared, &id).await?;
+    let store = Arc::clone(&shared.store);
+    let (target, card_id) = (id.clone(), p.card_id.clone());
+    blocking(move || pending_review(&store, &target, &card_id)).await??;
     let hub = Arc::clone(&shared.chats);
     let claim = hub.claim_bring(&id).map_err(ChatError::Reason)?;
     let release = Release {
@@ -2894,38 +5177,116 @@ pub async fn task_bring_back(
         chat: id.clone(),
         claim,
     };
-    let env = workspaces::env(shared);
-    let store = Arc::clone(&shared.store);
+    let shared = Arc::clone(shared);
     let target = id.clone();
-    let outcome =
-        blocking(move || bring_back_stored(&env, &store, &hub, &target, BringTrigger::Click))
-            .await?;
+    let asked = blocking(move || {
+        let services = workspaces::review_services(&shared);
+        answer_review(&services, &shared.store, &shared.chats, &target, &p)
+    })
+    .await??;
     drop(release);
-    let result = match outcome {
-        Ok(BringOutcome::Nothing) => {
-            return Err(ChatError::Reason(InvalidParamsReason::NoTaskToBringBack));
+    asked_result(&hub, &id, asked)
+}
+
+/// One path's diff over the pending card's change, in K4's order of checks, or `None` when a failed check needs the chat's claim (O6 K4). Blocking.
+fn read_diff(
+    env: &svapna_agent::workspace::WorkspaceEnv,
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    params: &ReviewDiffParams,
+    claimed: bool,
+) -> Result<Option<ReviewDiffResult>, ChatError> {
+    use svapna_protocol::WorkspaceState;
+    let read_only = store.read_workspace(chat)?.is_some_and(|r| {
+        matches!(
+            r.state,
+            WorkspaceState::ReadOnly | WorkspaceState::Failed | WorkspaceState::Damaged
+        )
+    });
+    if read_only {
+        return Err(ChatError::Reason(InvalidParamsReason::ReadOnly));
+    }
+    let card = pending_review(store, chat, &params.card_id)?;
+    match svapna_agent::workspace::review_diff(
+        env,
+        store,
+        chat,
+        (card.base_commit.as_deref(), &card.head_commit),
+        &params.path,
+        params.reveal.unwrap_or(false),
+        claimed,
+    ) {
+        Ok(Some(diff)) => Ok(Some(diff)),
+        Ok(None) => Err(ChatError::Reason(InvalidParamsReason::UnknownPath)),
+        Err(WorkspaceError::Damaged { record, .. }) => {
+            broadcast_workspace(hub, chat, &record);
+            Err(ChatError::Reason(InvalidParamsReason::ReadOnly))
         }
-        Ok(BringOutcome::Brought { task_ids, .. }) => TaskBringBackResult {
-            task_ids,
-            brought_back: true,
-            reason: None,
-        },
-        Ok(BringOutcome::Held(held)) => TaskBringBackResult {
-            task_ids: held.task_ids,
-            brought_back: false,
-            reason: Some(held.reason),
-        },
-        Err(BringError::ReadOnly) => return Err(ChatError::Reason(InvalidParamsReason::ReadOnly)),
-        Err(BringError::Store(e)) => return Err(e.into()),
-        Err(BringError::Workspace(e)) => {
-            if let WorkspaceError::Damaged { record, .. } = &e {
-                broadcast_workspace(&shared.chats, &id, record);
-            }
-            tracing::warn!(chat = %id, error = %e, "the chat's tasks could not be brought back");
-            return Err(ChatError::Internal);
+        Err(WorkspaceError::Unclaimed(_)) => Ok(None),
+        Err(e) => {
+            tracing::warn!(chat = %chat, error = %e, "a review card's diff could not be read");
+            Err(ChatError::Internal)
         }
+    }
+}
+
+/// `review.diff` (O6 K4, P4): read from the card's commits, so it runs beside the next task and claims the chat only to restore or mark a clone that fails its checks.
+pub async fn review_diff(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
+    let p: ReviewDiffParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &id).await?;
+    let p = Arc::new(p);
+    let read = |claimed| {
+        let (shared, id, p) = (Arc::clone(shared), id.clone(), Arc::clone(&p));
+        blocking(move || {
+            let env = workspaces::env(&shared);
+            read_diff(&env, &shared.store, &shared.chats, &id, &p, claimed)
+        })
     };
-    serde_json::to_value(result).map_err(|_| ChatError::Internal)
+    let mut diff = read(false).await??;
+    if diff.is_none() {
+        let hub = Arc::clone(&shared.chats);
+        let Ok(claim) = hub.claim_bring(&id) else {
+            tracing::warn!(chat = %id, "a review card's diff was not read: a check of the clone couldn't be repeated while the chat was busy");
+            return Err(ChatError::Internal);
+        };
+        let _release = Release {
+            hub,
+            chat: id.clone(),
+            claim,
+        };
+        diff = read(true).await??;
+    }
+    let diff = diff.ok_or(ChatError::Internal)?;
+    serde_json::to_value(diff).map_err(|_| ChatError::Internal)
+}
+
+/// `task.bringBack` (P2.8 H3, O6 U5): every finished task of the chat not yet brought back, in one change, under the run lock, unless a review card comes first; its event goes out before the answer, and a refusal that repeats the last one sends none (R1.2).
+pub async fn task_bring_back(
+    shared: &Arc<Shared>,
+    params: Option<&Value>,
+) -> Result<Value, ChatError> {
+    let p: TaskBringBackParams = params_as(params)?;
+    let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
+    let choices = p.choices.unwrap_or_default();
+    known_plain(shared, &id).await?;
+    let hub = Arc::clone(&shared.chats);
+    let claim = hub.claim_bring(&id).map_err(ChatError::Reason)?;
+    let release = Release {
+        hub: Arc::clone(&hub),
+        chat: id.clone(),
+        claim,
+    };
+    let shared = Arc::clone(shared);
+    let target = id.clone();
+    let asked = blocking(move || {
+        let services = workspaces::review_services(&shared);
+        bring_back_now(&services, &shared.store, &shared.chats, &target, &choices)
+    })
+    .await?;
+    drop(release);
+    asked_result(&hub, &id, asked)
 }
 
 /// `rules.status` to every connection, latest-only per project (P2.4 R7).
@@ -2939,7 +5300,7 @@ pub fn broadcast_rules_status(hub: &ChatHub, status: &RulesStatusParams) {
 }
 
 /// A method's params as `T`, or a plain -32602.
-fn params_as<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {
+pub fn params_as<T: serde::de::DeserializeOwned>(params: Option<&Value>) -> Result<T, ChatError> {
     params
         .filter(|p| p.is_object())
         .cloned()
@@ -2971,66 +5332,127 @@ pub async fn permission_answer(
     serde_json::to_value(result).map_err(|_| ChatError::Internal)
 }
 
+/// Stores a chat's mode as a `modeChanged` record, sets it and publishes it, under the chat's write lock (P2.4 M2). Blocking.
+fn store_mode(
+    store: &Store,
+    hub: &ChatHub,
+    chat: &ChatId,
+    mode: ChatMode,
+) -> Result<(), StoreError> {
+    let lock = hub.write_lock(chat);
+    let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
+    let event = ChatEvent::ModeChanged { mode };
+    let stored = store.append_message_quiet(chat, &records::record_body(&event, Map::new()))?;
+    hub.set_mode(chat, mode);
+    hub.publish_event(chat, &stored, &event);
+    Ok(())
+}
+
+/// The mode's wire name, for the diagnostics log.
+const fn mode_name(mode: ChatMode) -> &'static str {
+    match mode {
+        ChatMode::Ask => "ask",
+        ChatMode::AcceptEdits => "acceptEdits",
+        ChatMode::Auto => "auto",
+    }
+}
+
+/// `chat.create`'s blocking part (O8 F): the chat, then its first mode, with no connection seeing it in between.
+pub fn create(
+    shared: &Shared,
+    project: &ProjectId,
+    folder: &str,
+    kind: NewChatKind,
+    maker: Option<u64>,
+) -> Result<ChatMeta, StoreError> {
+    let (store, hub) = (&shared.store, &shared.chats);
+    let chat = store.new_chat_id()?;
+    // Before the chat's folder exists, so a listing that finds the folder finds it hidden.
+    let _creating = Creating::new(hub, &chat);
+    let meta = store.create_chat_as(&chat, project, folder, kind.into())?;
+    hub.lock().chats.entry(chat.clone()).or_default().maker = maker;
+    if let Some(hook) = hub.creating_hook.get() {
+        hook(&chat);
+    }
+    let config = shared.project_configs.view(project);
+    let FirstMode {
+        mut mode,
+        mut not_taken,
+    } = auto::first_mode(kind, &config, shared.auto.check(project));
+    let mut error = None;
+    if mode != ChatMode::Ask
+        && let Err(e) = store_mode(store, hub, &chat, mode)
+    {
+        mode = ChatMode::Ask;
+        not_taken = Some(DefaultNotTaken::WriteFailed);
+        error = Some(e);
+    }
+    if let Some(reason) = not_taken {
+        tracing::info!(
+            chat = %chat,
+            project = %project,
+            default = config.acknowledged.map_or("unknown", |c| mode_name(c.default_mode)),
+            mode = mode_name(mode),
+            reason = reason.as_str(),
+            error = error.map(tracing::field::display),
+            "a new chat didn't take its project's default mode"
+        );
+    }
+    Ok(meta)
+}
+
 /// `chat.setMode` (P2.4 M2): a `modeChanged` record, then the next verdict uses it.
-pub async fn set_mode(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
+pub async fn set_mode(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: ChatSetModeParams = params_as(params)?;
     let id = ChatId::parse(&p.chat_id).map_err(|_| ChatError::InvalidParams)?;
-    known(shared, &id).await?;
-    let store = Arc::clone(&shared.store);
-    let hub = Arc::clone(&shared.chats);
+    known_plain(shared, &id).await?;
+    let task_shared = Arc::clone(shared);
     let mode = p.mode;
-    blocking(move || -> Result<(), StoreError> {
-        let lock = hub.write_lock(&id);
-        let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
-        let event = ChatEvent::ModeChanged { mode };
-        let seq = store.append_message_quiet(&id, &records::record_body(&event, Map::new()))?;
-        hub.set_mode(&id, mode);
-        hub.publish_event(&id, seq, &event);
+    blocking(move || -> Result<(), ChatError> {
+        // A3 M7: Auto only where it is offered and the notice is acknowledged; leaving it always works.
+        if mode == ChatMode::Auto {
+            crate::auto::check_auto(&task_shared, &id)?;
+        }
+        store_mode(&task_shared.store, &task_shared.chats, &id, mode)?;
+        crate::auto::refresh(&task_shared, &id);
         Ok(())
     })
     .await??;
     serde_json::to_value(ChatSetModeResult {}).map_err(|_| ChatError::Internal)
 }
 
-/// A rules change refused, as the method answers it.
+/// A refusal outside the rules list, where an unreadable file has no such rule (P2.4 AU3).
 fn rules_error(e: RulesError) -> ChatError {
     match e {
-        RulesError::UnknownRule | RulesError::Unreadable => {
-            ChatError::Reason(InvalidParamsReason::UnknownRule)
-        }
-        RulesError::HashMismatch => ChatError::Reason(InvalidParamsReason::HashMismatch),
-        RulesError::Store(e) => ChatError::Store(e),
+        RulesError::Unreadable => ChatError::Reason(InvalidParamsReason::UnknownRule),
+        e => crate::rules::refused(e),
     }
 }
 
-/// `rules.remove` (P2.4 AU3): exactly one allow rule out; from a prompt's Undo, `permissionRuleUndone` in its chat.
+/// `rules.remove`: from a prompt's Undo, exactly one allow rule out and `permissionRuleUndone` in its chat (P2.4 AU3); else from the rules list (O9 RW3).
 pub async fn rules_remove(shared: &Shared, params: Option<&Value>) -> Result<Value, ChatError> {
     let p: RulesRemoveParams = params_as(params)?;
     let project = ProjectId::parse(&p.project_id).map_err(|_| ChatError::InvalidParams)?;
-    let undo = match (&p.chat_id, &p.ask_id) {
-        (Some(chat), Some(ask)) => {
-            let chat = ChatId::parse(chat).map_err(|_| ChatError::InvalidParams)?;
-            known(shared, &chat).await?;
-            Some((chat, ask.clone()))
-        }
-        (None, None) => None,
+    let (chat, ask_id) = match (p.chat_id, p.ask_id) {
+        (Some(chat), Some(ask)) => (chat, ask),
+        (None, None) => return crate::rules::remove(shared, project, p.rule_id).await,
         _ => return Err(ChatError::InvalidParams),
     };
+    let chat = ChatId::parse(&chat).map_err(|_| ChatError::InvalidParams)?;
+    known(shared, &chat).await?;
     let rules = Arc::clone(&shared.rules);
     let rule_id = p.rule_id.clone();
     blocking(move || rules.remove_allow(&project, &rule_id))
         .await?
         .map_err(rules_error)?;
-    if let Some((chat, ask_id)) = undo {
-        let store = Arc::clone(&shared.store);
-        let hub = Arc::clone(&shared.chats);
-        let event = ChatEvent::PermissionRuleUndone {
-            ask_id,
-            rule_id: p.rule_id,
-        };
-        blocking(move || append_and_publish(&store, &hub, &chat, vec![event])).await??;
-    }
-    serde_json::to_value(RulesRemoveResult {}).map_err(|_| ChatError::Internal)
+    let store = Arc::clone(&shared.store);
+    let hub = Arc::clone(&shared.chats);
+    let event = ChatEvent::PermissionRuleUndone {
+        ask_id,
+        rule_id: p.rule_id,
+    };
+    blocking(move || append_and_publish(&store, &hub, &chat, vec![event])).await??;
+    serde_json::to_value(RulesRemoveResult::default()).map_err(|_| ChatError::Internal)
 }
 
 /// `rules.acknowledge` (P2.4 R7): records the hash the user saw, only if it is still the file's.

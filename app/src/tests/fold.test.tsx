@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /// <reference types="vite/client" />
-// Tool folds and the closing message (tool-fold-tests.md T-TF-01 to 34, [CM] on the display-row builder and [C] against FR) and the handoff note in the window (task-boundary-context-tests.md T-CB-24).
-import { act, fireEvent } from "@testing-library/react";
+// Tool folds and the closing message (tool-fold-tests.md T-TF-01 to 34 and 37 to 42, [CM] on the display-row builder and [C] against FR) and the handoff note in the window (task-boundary-context-tests.md T-CB-24).
+import { act, cleanup, fireEvent } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { PermissionAnswer } from "../generated/PermissionAnswer";
@@ -21,6 +21,7 @@ import {
   chatInfo,
   ev,
   foldLines,
+  faceOf,
   mockLayout,
   openChat,
   openFolds,
@@ -97,6 +98,10 @@ function asked(
     summary: "npm test",
     reasons: ["defaultAsk"],
     alwaysAllow,
+    offers:
+      alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
   };
 }
 
@@ -172,6 +177,8 @@ function shape(list: DisplayRow[]): string[] {
         return `${d.open ? "OPEN" : "FOLD"} ${d.group.line}`;
       case "closing":
         return `closing ${d.text}`;
+      case "helped":
+        return "helped";
       case "row": {
         const r = d.row;
         const name =
@@ -331,6 +338,114 @@ describe("TF1: what folds [CM]", () => {
           },
         ],
       ],
+      [
+        "proposal",
+        [
+          {
+            type: "onboardingProposal",
+            taskId: "t1",
+            callId: "k1",
+            proposal: {
+              test: [],
+              constraint: [],
+              testFiles: [],
+              checkConfig: [],
+              criticalPaths: [],
+              install: null,
+              copyIgnored: [],
+            },
+          },
+        ],
+      ],
+      [
+        "gateCard",
+        [
+          {
+            type: "gateCard",
+            taskId: "t1",
+            cardId: "k1",
+            failedRuns: 2,
+            allowance: 2,
+          },
+        ],
+      ],
+      [
+        "reviewCard",
+        [
+          {
+            type: "reviewCard",
+            cardId: "rv1",
+            taskIds: ["t1"],
+            headCommit: "c".repeat(40),
+            mode: "ask",
+            level: "approve",
+            reasons: [],
+            tasks: [],
+            sections: [],
+          },
+        ],
+      ],
+      [
+        "pickedUp",
+        [
+          {
+            type: "caughtUp",
+            branch: "main",
+            headCommit: "c".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+            added: [],
+            changed: ["a"],
+            deleted: [],
+            totals: { added: 0, changed: 1, deleted: 0, leftOut: 0 },
+            leftOut: [],
+          },
+        ],
+      ],
+      [
+        "notPickedUp",
+        [
+          {
+            type: "catchUpSkipped",
+            reason: "failed",
+            since: "2026-12-25T10:42:00Z",
+            at: "2026-12-25T11:42:00Z",
+          },
+        ],
+      ],
+      [
+        "otherBranch",
+        [
+          {
+            type: "folderBranch",
+            branch: "feature-x",
+            headCommit: "d".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+            chatBranch: { branch: "main", headCommit: "c".repeat(40) },
+            chatBranchGone: false,
+          },
+        ],
+      ],
+      [
+        "chatMoved",
+        [
+          {
+            type: "chatMoved",
+            branch: "feature-x",
+            headCommit: "d".repeat(40),
+            at: "2026-12-25T10:42:00Z",
+          },
+        ],
+      ],
+      [
+        "noted",
+        [
+          {
+            type: "remembered",
+            itemId: "w0000001",
+            spans: [{ text: "/remember a", origin: "typed" }],
+          },
+        ],
+      ],
     ];
     const kinds = new Set<string>();
     for (const [kind, x] of splitters) {
@@ -356,7 +471,15 @@ describe("TF1: what folds [CM]", () => {
       stop: true,
       taskEnd: true,
       taskDiscarded: true,
+      proposal: true,
+      gateCard: true,
+      reviewCard: true,
       ask: true,
+      pickedUp: true,
+      notPickedUp: true,
+      otherBranch: true,
+      chatMoved: true,
+      noted: true,
     };
     const rowKinds = Object.keys(every);
     expect(rowKinds.filter((k) => k !== "tool" && k !== "ask")).toEqual(
@@ -1027,6 +1150,287 @@ describe("TC: the closing message [CM]", () => {
   });
 });
 
+type StopKind = Extract<ChatEvent, { type: "error" }>["kind"];
+
+function cut(kind: StopKind, taskId = "t1"): ChatEvent[] {
+  return [
+    { type: "error", kind, message: `stopped: ${kind}` },
+    { type: "taskState", taskId, state: "stopped", reason: kind },
+  ];
+}
+
+const RESTART: ChatEvent[] = [
+  ...cut("interruptedByRestart"),
+  { type: "resumed", taskId: "t1" },
+  running(),
+  note(null, "[svapna harness note, not from the user] cut off"),
+];
+const PROVIDER: ChatEvent[] = [
+  ...cut("transient"),
+  { type: "resumed", taskId: "t1", cause: "providerError" },
+  running(),
+  note(null, "[svapna harness note, not from the user] provider"),
+];
+const USERSTOP = cut("userStopped");
+const EDIT = call("e", "edit_file", { path: "a" });
+
+function alone(files = 1, taskId = "t1", summary = "SUM"): ChatEvent[] {
+  return [
+    tc(`f-${taskId}`, "finish_task", { summary }),
+    { ...finished("agent", "done", taskId), filesChanged: files } as ChatEvent,
+    tr(`f-${taskId}`, "finish_task"),
+    { type: "taskState", taskId, state: "finished" },
+  ];
+}
+
+const byHarness = (): ChatEvent[] => [
+  { ...finished("harness"), filesChanged: 0 } as ChatEvent,
+  { type: "taskState", taskId: "t1", state: "finished" },
+];
+
+// The words of the chat in order; a stop, a note or a fold by its kind.
+function told(events: ChatEvent[]): string[] {
+  return displayRows(rowsOf(events), false, {}).map((d) => {
+    if (d.kind === "closing") {
+      return `closing ${d.text}`;
+    }
+    if (d.kind !== "row") {
+      return d.kind;
+    }
+    const r = d.row;
+    return r.kind === "text"
+      ? `text ${r.text}`
+      : r.kind === "user"
+        ? `user ${r.spans.map((x) => x.text).join("")}`
+        : r.kind;
+  });
+}
+
+const START: ChatEvent[] = [user(), running()];
+
+describe("TC2, AO4: only text after the last stop and the user's last message is the answer [CM]", () => {
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "a restart",
+      [txt("half"), ...RESTART],
+      ["text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "a provider error",
+      [txt("half"), ...PROVIDER],
+      ["text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "the user's Stop, then a message",
+      [txt("half"), ...USERSTOP, user("go on"), running()],
+      ["text half", "stop", "user go on", "toolGroup"],
+    ],
+    [
+      "a tool, then a restart",
+      [...EDIT, txt("half"), ...RESTART],
+      ["toolGroup", "text half", "stop", "note", "note", "toolGroup"],
+    ],
+    [
+      "two restarts",
+      [txt("half"), ...RESTART, txt("again"), ...RESTART],
+      [
+        "text half",
+        "stop",
+        "note",
+        "note",
+        "text again",
+        "stop",
+        "note",
+        "note",
+        "toolGroup",
+      ],
+    ],
+    [
+      "a whole answer, then a provider error",
+      [
+        txt("whole"),
+        { type: "messageEnded", messageId: "m-whole", finishReason: "STOP" },
+        ...PROVIDER,
+      ],
+      ["text whole", "stop", "note", "note", "toolGroup"],
+    ],
+  ])("T-TF-37 text before %s: the summary shows", (_, events, rows) => {
+    const all = told([...START, ...events, ...alone()]);
+    const shown = all.map((r) => (r === "tool" ? "toolGroup" : r));
+    expect(shown).toEqual(["user go", ...rows, "closing SUM", "taskEnd"]);
+  });
+
+  test("T-TF-37 g blank text after a restart is no answer", () => {
+    const all = told([
+      ...START,
+      txt("half"),
+      ...RESTART,
+      txt(" \n "),
+      ...alone(),
+    ]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+  });
+
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "a question and its reply",
+      [txt("Blue?"), user("yes"), running()],
+      ["text Blue?", "user yes"],
+    ],
+    [
+      "a tool, a question and its reply",
+      [...EDIT, txt("Blue?"), user("yes"), running()],
+      ["text Blue?", "user yes"],
+    ],
+    [
+      "two questions and replies",
+      [
+        txt("Blue?"),
+        user("yes"),
+        running(),
+        txt("Dark?"),
+        user("no"),
+        running(),
+      ],
+      ["text Blue?", "user yes", "text Dark?", "user no"],
+    ],
+  ])("T-TF-38 %s: the summary shows", (_, events, words) => {
+    const all = told([...START, ...events, ...alone()]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+    expect(all.filter((r) => /^(text|user) /.test(r))).toEqual([
+      "user go",
+      ...words,
+    ]);
+    expect(all.filter((r) => r.startsWith("closing"))).toHaveLength(1);
+  });
+
+  test.each<[string, ChatEvent[]]>([
+    ["a restart", [txt("half"), ...RESTART, txt("NEW")]],
+    [
+      "the user's Stop and a message",
+      [txt("half"), ...USERSTOP, user("go on"), running(), txt("NEW")],
+    ],
+    ["a message", [txt("Blue?"), user("yes"), running(), txt("NEW")]],
+    [
+      "a provider error and a tool",
+      [txt("half"), ...PROVIDER, ...EDIT, txt("NEW")],
+    ],
+    [
+      "a restart, in finish_task's own message",
+      [
+        txt("half"),
+        ...RESTART,
+        { type: "textDelta", messageId: "m1", partIndex: 0, text: "NEW" },
+      ],
+    ],
+  ])("T-TF-39 new text after %s: the summary stays hidden", (_, events) => {
+    const all = told([...START, ...events, ...alone()]);
+    expect(all.filter((r) => r === "text NEW")).toHaveLength(1);
+    expect(all.join("|")).not.toContain("SUM");
+    expect(all.at(-1)).toBe("taskEnd");
+  });
+
+  test("T-TF-39 f a tool after the new text: the summary shows", () => {
+    const all = told([
+      ...START,
+      txt("half"),
+      ...RESTART,
+      txt("NEW"),
+      ...EDIT,
+      ...alone(),
+    ]);
+    expect(all.slice(-2)).toEqual(["closing SUM", "taskEnd"]);
+  });
+
+  test.each<[string, ChatEvent[]]>([
+    ["a reminder", [note("reminder", "still open")]],
+    ["a note with no kind", [note(null, "a note")]],
+    [
+      "a finish_task that failed",
+      call("f0", "finish_task", { summary: "early" }, "error"),
+    ],
+    [
+      "a retry",
+      [{ type: "retrying", attempt: 1, waitSeconds: 5, reason: "transient" }],
+    ],
+  ])("T-TF-40 %s after the answer changes nothing", (_, between) => {
+    const all = told([...START, txt("whole"), ...between, ...alone()]);
+    expect(all.filter((r) => r.startsWith("closing"))).toEqual([]);
+    expect(all).toContain("text whole");
+    expect(all.at(-1)).toBe("taskEnd");
+  });
+
+  test.each<[string, ChatEvent[], string[]]>([
+    [
+      "cut off, then finish_task alone",
+      [txt("half"), ...RESTART, ...alone(0)],
+      ["closing SUM", "taskEnd"],
+    ],
+    [
+      "a question, a reply, then finish_task alone",
+      [txt("Blue?"), user("yes"), running(), ...alone(0)],
+      ["closing SUM", "taskEnd"],
+    ],
+    [
+      "cut off, a message, closed by svapna",
+      [txt("half"), ...USERSTOP, user("go on"), running(), ...byHarness()],
+      ["taskEnd"],
+    ],
+    [
+      "cut off, then an answer, closed by svapna",
+      [txt("half"), ...RESTART, txt("NEW"), ...byHarness()],
+      [],
+    ],
+    [
+      "cut off, then an answer, then finish_task",
+      [txt("half"), ...RESTART, txt("NEW"), ...alone(0)],
+      [],
+    ],
+    [
+      "a reply, then an answer, closed by svapna",
+      [txt("Blue?"), user("yes"), running(), txt("NEW"), ...byHarness()],
+      [],
+    ],
+    [
+      "an answer, a reminder, then finish_task",
+      [txt("whole"), note("reminder", "still open"), ...alone(0)],
+      [],
+    ],
+  ])("T-TF-41 nothing changed: %s", (_, events, end) => {
+    const all = told([...START, ...events]);
+    expect(all.filter((r) => /^(closing |taskEnd)/.test(r))).toEqual(end);
+  });
+
+  test("T-TF-42 a, b another task's stop and answer don't count", () => {
+    const second: ChatEvent[] = [
+      user("next"),
+      running("t2"),
+      txt("whole"),
+      ...alone(1, "t2", "SUM 2"),
+    ];
+    const a = told([...START, txt("half"), ...RESTART, ...alone(), ...second]);
+    expect(a.filter((r) => /^(closing |taskEnd|user )/.test(r))).toEqual([
+      "user go",
+      "closing SUM",
+      "taskEnd",
+      "user next",
+      "taskEnd",
+    ]);
+    const first = [...START, txt("whole"), ...alone()];
+    const before = told(first);
+    const later = told([
+      ...first,
+      user("next"),
+      running("t2"),
+      txt("half"),
+      ...cut("userStopped", "t2"),
+    ]);
+    expect(before.join("|")).not.toContain("SUM");
+    expect(later.slice(0, before.length)).toEqual(before);
+    expect(later.join("|")).not.toContain("SUM");
+  });
+});
+
 describe("T-CB-24: the handoff note [CM]", () => {
   test("a handoff note adds no row; a kind the app doesn't know still shows", () => {
     const ra = raEvents("c1")
@@ -1052,6 +1456,24 @@ describe("T-CB-24: the handoff note [CM]", () => {
   });
 });
 
+describe("T-D9-45: a /remember [CM]", () => {
+  test("it is one row of its own in the chat", () => {
+    const said = {
+      type: "remembered",
+      itemId: "w0000001",
+      spans: [{ text: "/remember Use pnpm, not npm.", origin: "typed" }],
+    } as ChatEvent;
+    expect(rowsOf([said])).toEqual([
+      {
+        kind: "noted",
+        id: "s1",
+        itemId: "w0000001",
+        text: "Use pnpm, not npm.",
+      },
+    ]);
+  });
+});
+
 // [C] against FR.
 
 async function chatWith(
@@ -1074,7 +1496,7 @@ async function chatWith(
 
 function foldButtons(): HTMLButtonElement[] {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".tool-group-line"),
+    document.querySelectorAll<HTMLButtonElement>(".tool-group .fold"),
   );
 }
 
@@ -1094,8 +1516,8 @@ async function click(el: Element | null | undefined): Promise<void> {
 
 function toolButton(name: RegExp): HTMLButtonElement | undefined {
   return Array.from(
-    document.querySelectorAll<HTMLButtonElement>(".row.tool .tool-line"),
-  ).find((b) => name.test(b.textContent));
+    document.querySelectorAll<HTMLButtonElement>(".row.tool .fold"),
+  ).find((b) => name.test(faceOf(b)));
 }
 
 describe("TF2, TR3: the fold in the window [C]", () => {
@@ -1116,7 +1538,7 @@ describe("TF2, TR3: the fold in the window [C]", () => {
         e.textContent.trim(),
       ),
     ).toEqual(["Allowed once", "Denied"]);
-    await click(toolButton(/^▸ list c1$/));
+    await click(toolButton(/^\[chevron-right\] list c1$/));
     const c1Result =
       events.findIndex((e) => e.type === "toolResult" && e.callId === "c1") + 1;
     expect(s.fr.requests("chat.toolResult")).toEqual([
@@ -1316,6 +1738,22 @@ describe("TF2, TR3: the fold in the window [C]", () => {
     expect(slots[3]?.querySelector(".row.model")).toBeNull();
   });
 
+  test.each<[string, ChatEvent[], number]>([
+    ["cut off, then finish_task alone", [], 1],
+    ["cut off, then a new answer", [txt("NEW")], 0],
+  ])("T-TF-42 c live is replay: %s", async (_, more, shown) => {
+    const events = [...START, txt("half"), ...RESTART, ...more, ...alone()];
+    await chatWith(events);
+    const replayed = rowTexts();
+    expect(replayed.filter((r) => r === "SUM")).toHaveLength(shown);
+    cleanup();
+    const s = await chatWith([]);
+    for (const [i, e] of events.entries()) {
+      await push(s, [ev("c1", i + 1, e)]);
+    }
+    expect(rowTexts()).toEqual(replayed);
+  });
+
   test("T-CB-24 a handoff note shows nothing; a later kind still shows and later events apply", async () => {
     const ra = raEvents("c1");
     const s = await setup((fr) => {
@@ -1453,17 +1891,24 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
     expect(texts[0]).toBe("USER-1");
     expect(foldLines()).toEqual([TASK1, TASK2]);
     expect(expanded()).toEqual(["false", "false"]);
-    expect(slots[1]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[1]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(texts[2]).toBe("Task 1 summary placeholder with bold.");
     expect(slots[2]?.querySelector("strong")?.textContent).toBe("bold");
-    expect(texts[3]).toContain("9d87e7a");
-    expect(texts[3]).toContain("14");
+    expect(texts[3]).toBe(
+      "[chevron-right] Finished · 14 files changed in c1-folder · No checks ran",
+    );
     expect(texts[4]).toBe("USER-2");
-    expect(slots[5]?.querySelector(".tool-group-line")).not.toBeNull();
+    expect(slots[5]?.querySelector(".tool-group .fold")).not.toBeNull();
     expect(slots[6]?.querySelector(".row.stop")).not.toBeNull();
     expect(texts.filter((t) => t.includes("summary placeholder"))).toHaveLength(
       1,
     );
+    act(() => {
+      slots[3]?.querySelector<HTMLButtonElement>("h2 button")?.click();
+    });
+    await settle();
+    expect(rowTexts()[3]).toContain("9d87e7a");
+    expect(rowTexts()[3]).toContain("as uncommitted changes");
   });
 
   test("folds open: 43 and 14 rows in MODELROWS order, the same in both replay modes", async () => {
@@ -1488,9 +1933,9 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
       expect(first).toHaveLength(43);
       const tools = first.filter((x) => x.querySelector(".row.tool"));
       expect(tools).toHaveLength(26);
-      expect(tools[0]?.textContent.trim()).toBe("▸ list . (0 entries)");
-      expect(tools.at(-1)?.textContent.trim()).toBe(
-        "▸ finished the task (14 files)",
+      expect(tools.map(faceOf)[0]).toBe("[chevron-right] list . (0 entries)");
+      expect(tools.map(faceOf).at(-1)).toBe(
+        "[chevron-right] finished the task (14 files)",
       );
       expect(
         tools.filter((x) =>
@@ -1505,9 +1950,9 @@ describe("T-TF-34 Paril's 7 Dec chat (CALC7)", () => {
         asks.filter((t) => t === "You chose to initialise git"),
       ).toHaveLength(1);
       expect(asks.filter((t) => t === "Allowed once")).toHaveLength(1);
-      expect(asks.filter((t) => t.startsWith("Always allowed:"))).toHaveLength(
-        15,
-      );
+      expect(
+        asks.filter((t) => t.startsWith("Allowed and remembered:")),
+      ).toHaveLength(15);
       const model = rowsOf(calc7().map((x) => x.event)).filter(
         (r, i, rows) =>
           (r.kind === "tool" || r.kind === "ask") &&

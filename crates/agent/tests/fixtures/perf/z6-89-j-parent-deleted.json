@@ -1,0 +1,16 @@
+{
+  "lsTree": "100644 blob b4785957bc986dc39c629de9fac9df46972c00fc\tstay.txt",
+  "message": null,
+  "report": {
+    "bytes": 0,
+    "copied": 0,
+    "deleted": 2,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "stay.txt": "3 d5d4e192c689328836677654903cad4d7d31d05b4fa759136c8e5bdd72c21a00"
+  }
+}

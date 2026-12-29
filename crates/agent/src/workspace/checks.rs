@@ -3,18 +3,21 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use regex::Regex;
-use svapna_protocol::ReadOnlyReason;
+use svapna_protocol::{BranchAt, ReadOnlyReason};
 use svapna_store::GitIdentity;
+use svapna_store::git::nested::check_nested;
+use svapna_store::git::run::Cancel;
 use svapna_winsys::fsinfo;
 
 use super::WorkspaceEnv;
-use super::fsops::{is_within, same_path};
-use super::git::{At, Git, GitFail, parse_version};
+use super::fsops::{is_within, read_named, same_path};
+use super::git::{At, Git, GitFail, beside, parse_version};
+use crate::cancel::CancelToken;
 
-/// The minimum git version: 2.45.2, with 2.45.1's clone and ownership fixes and its regression fix (G8).
-pub const MIN_GIT_VERSION: (u32, u32, u32) = (2, 45, 2);
+pub use svapna_store::git::run::MIN_GIT_VERSION;
 
 /// Every plain checkout key the checks and G1 read, as one `--get-regexp` (perf Z2.2).
 const CHECKOUT_CONFIG: &str = r"^(extensions\.partialclone|remote\..*\.promisor|remote\..*\.partialclonefilter|(author|committer|user)\.(name|email)|core\.(autocrlf|eol))$|^(filter|diff)\.";
@@ -92,9 +95,18 @@ fn config_entries(
     })
 }
 
+/// A read whose failure counts as no answer, except a stop, which ends the operation (G2).
+pub(crate) fn unless_stopped<T>(read: Result<T, GitFail>) -> Result<Option<T>, GitFail> {
+    match read {
+        Ok(answer) => Ok(Some(answer)),
+        Err(GitFail::NotLocal) => Err(GitFail::NotLocal),
+        Err(_) => Ok(None),
+    }
+}
+
 /// The checkout's path keys, or `None` when the one read failed and each consumer reads its own key as before (perf Z2.3).
-fn path_config(git: &Git, top: &Path) -> Option<ConfigEntries> {
-    config_entries(git, top, true, PATH_CONFIG).ok().flatten()
+fn path_config(git: &Git, top: &Path) -> Result<Option<ConfigEntries>, GitFail> {
+    unless_stopped(config_entries(git, top, true, PATH_CONFIG)).map(Option::flatten)
 }
 
 /// A path key's value, from the shared read or, when that failed, its own `--path --get` (perf Z2.3).
@@ -103,16 +115,15 @@ pub(crate) fn path_value(
     top: &Path,
     paths: Option<&ConfigEntries>,
     key: &str,
-) -> Option<String> {
+) -> Result<Option<String>, GitFail> {
     let value = if let Some(paths) = paths {
-        paths.last(&key.to_lowercase())?
+        paths.last(&key.to_lowercase())
     } else {
-        git.read(At::Checkout(top), &["config", "--path", "--get", key])
-            .ok()
-            .filter(|o| o.ok)?
-            .text()
+        unless_stopped(git.read(At::Checkout(top), &["config", "--path", "--get", key]))?
+            .filter(|o| o.ok)
+            .map(|o| o.text())
     };
-    (!value.is_empty()).then_some(value)
+    Ok(value.filter(|v| !v.is_empty()))
 }
 
 /// Files in a checkout's git folder that mean an operation is in progress (N1).
@@ -137,6 +148,9 @@ pub fn read_only_message(reason: ReadOnlyReason) -> &'static str {
         }
         ReadOnlyReason::GitRefused => {
             "git refused this repo, so svapna can read this folder but not change it."
+        }
+        ReadOnlyReason::NotLocal => {
+            "This project's git data leads somewhere svapna doesn't follow, so this chat can only read."
         }
         ReadOnlyReason::GitTooOld => {
             "svapna needs git 2.45.2 or later to copy this repo; update git, then start a new chat."
@@ -181,6 +195,8 @@ pub(crate) struct CheckoutInfo {
     pub(crate) common_dir: PathBuf,
     pub(crate) start_folder: String,
     pub(crate) source_branch: Option<String>,
+    /// The full branch name's place, when one call gave it with the commit (catch-up B7).
+    pub(crate) place: Option<BranchAt>,
     pub(crate) base: Option<String>,
     pub(crate) object_format: Option<String>,
     pub(crate) version: String,
@@ -191,6 +207,101 @@ pub(crate) struct CheckoutInfo {
     pub(crate) config: ConfigEntries,
     /// The path keys, `None` when their shared read failed (perf Z2.3).
     pub(crate) paths: Option<ConfigEntries>,
+    /// The files of the base commit, in git's order.
+    pub(crate) files: Vec<TreeFile>,
+    /// Whether two paths of the base commit differ only by case (perf Z7.7).
+    pub(crate) case_twins: bool,
+}
+
+/// A file of a tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TreeFile {
+    pub(crate) mode: String,
+    pub(crate) id: String,
+    pub(crate) path: String,
+}
+
+/// An `ls-tree -r -z` entry.
+pub(crate) fn tree_file(entry: &str) -> Option<TreeFile> {
+    let (meta, path) = entry.split_once('\t')?;
+    let mut parts = meta.split(' ');
+    let mode = parts.next()?;
+    Some(TreeFile {
+        mode: mode.to_owned(),
+        id: parts.nth(1)?.to_owned(),
+        path: path.to_owned(),
+    })
+}
+
+/// A path as a case-insensitive volume compares it; upper case first, since some letters share only that.
+pub(super) fn folded(path: &str) -> String {
+    path.chars()
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Whether two of these files, or a file and a folder above another, are one path on a case-insensitive volume.
+fn has_case_twins(files: &[TreeFile]) -> bool {
+    let names: Vec<String> = files.iter().map(|file| folded(&file.path)).collect();
+    let mut taken = HashSet::with_capacity(names.len());
+    if !names.iter().all(|name| taken.insert(name.as_str())) {
+        return true;
+    }
+    let mut folders = HashSet::new();
+    for name in &names {
+        let mut rest = name.as_str();
+        while let Some((folder, _)) = rest.rsplit_once('/') {
+            if !folders.insert(folder) {
+                break;
+            }
+            if taken.contains(folder) {
+                return true;
+            }
+            rest = folder;
+        }
+    }
+    false
+}
+
+/// What `HEAD` names: the object format, the commit unless unborn, and the branch unless detached.
+struct Head {
+    format: String,
+    commit: Option<String>,
+    branch: Option<String>,
+    place: Option<BranchAt>,
+}
+
+/// The joined answer, or `None` when it isn't exactly the shape Z7.2 trusts.
+fn joined_head(text: &str) -> Option<Head> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let [format, commit, full, short] = lines[..] else {
+        return None;
+    };
+    let digits = match format {
+        "sha1" => 40,
+        "sha256" => 64,
+        _ => return None,
+    };
+    if commit.len() != digits || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let branch = match full.strip_prefix("refs/heads/") {
+        None if full == "HEAD" && short == "HEAD" => None,
+        Some(name) if !name.is_empty() && name != "HEAD" && !short.is_empty() => {
+            Some(short.to_owned())
+        }
+        _ => return None,
+    };
+    Some(Head {
+        format: format.to_owned(),
+        commit: Some(commit.to_owned()),
+        branch,
+        place: Some(BranchAt {
+            branch: full.strip_prefix("refs/heads/").map(str::to_owned),
+            head_commit: Some(commit.to_owned()),
+        }),
+    })
 }
 
 fn backslashes(s: &str) -> String {
@@ -229,9 +340,13 @@ fn filters_named(text: &str) -> Vec<String> {
 }
 
 /// The user's global attributes file, as git finds it.
-fn global_attributes(git: &Git, top: &Path, paths: Option<&ConfigEntries>) -> Option<PathBuf> {
-    if let Some(file) = path_value(git, top, paths, "core.attributesFile") {
-        return Some(PathBuf::from(file));
+fn global_attributes(
+    git: &Git,
+    top: &Path,
+    paths: Option<&ConfigEntries>,
+) -> Result<Option<PathBuf>, GitFail> {
+    if let Some(file) = path_value(git, top, paths, "core.attributesFile")? {
+        return Ok(Some(PathBuf::from(file)));
     }
     let base = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -239,8 +354,8 @@ fn global_attributes(git: &Git, top: &Path, paths: Option<&ConfigEntries>) -> Op
             std::env::var_os("HOME")
                 .or_else(|| std::env::var_os("USERPROFILE"))
                 .map(|h| PathBuf::from(h).join(".config"))
-        })?;
-    Some(base.join("git").join("attributes"))
+        });
+    Ok(base.map(|b| b.join("git").join("attributes")))
 }
 
 /// The checkout's configured filter drivers, lower-cased.
@@ -256,6 +371,33 @@ fn filter_drivers(config: &ConfigEntries) -> HashSet<String> {
         .collect()
 }
 
+/// The checkout's configured filter drivers exactly as git prints them, for the guard's blanks (I187 H6).
+pub(crate) fn driver_names(info: &CheckoutInfo) -> Vec<String> {
+    names_of_drivers(&info.config)
+}
+
+/// The driver names from a fresh W4 read, for an operation that runs no `check_folder`; `None` when the read fails (I187 H6).
+pub(crate) fn read_driver_names(git: &Git, top: &Path) -> Option<Vec<String>> {
+    config_entries(git, top, false, CHECKOUT_CONFIG)
+        .ok()
+        .flatten()
+        .map(|config| names_of_drivers(&config))
+}
+
+fn names_of_drivers(config: &ConfigEntries) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for (key, _) in config.matching(FILTERS) {
+        let Some((name, field)) = key.strip_prefix("filter.").and_then(|k| k.rsplit_once('.'))
+        else {
+            continue;
+        };
+        if matches!(field, "clean" | "smudge" | "process") && !names.iter().any(|n| n == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
 /// Whether an attributes text names `lfs` or a configured driver (N1 `filters`).
 fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     filters_named(text).iter().any(|name| {
@@ -264,55 +406,59 @@ fn names_filter(text: &str, drivers: &HashSet<String>) -> bool {
     })
 }
 
-/// The `filters` check over the base commit's and the working tree's attributes files (N1).
-fn uses_filters(git: &Git, info: &CheckoutInfo, attribute_paths: &[String]) -> Result<bool, ()> {
+/// The working tree's untracked files, the nested repos checked before this first call that lists it.
+fn untracked_files(
+    git: &Git,
+    top: &Path,
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
+) -> Result<Vec<String>, GitFail> {
+    check_nested(top, cancel.map(|c| c as &(dyn Cancel + Sync)), deadline)?;
+    let args = ["ls-files", "-z", "--others", "--exclude-standard"];
+    Ok(git.read(At::Checkout(top), &args)?.nul_list())
+}
+
+/// The `filters` check over the base commit's and the working tree's attributes files (N1), the nested repos checked before the first call that lists the working tree.
+fn uses_filters(
+    git: &Git,
+    info: &CheckoutInfo,
+    attribute_paths: &[String],
+    untracked: impl FnOnce() -> Result<Vec<String>, GitFail>,
+) -> Result<bool, GitFail> {
     let top = &info.top_path;
     let drivers = filter_drivers(&info.config);
     if let Some(base) = &info.base {
         for path in attribute_paths {
-            let out = git
-                .read(
-                    At::Checkout(top),
-                    &["cat-file", "-p", &format!("{base}:{path}")],
-                )
-                .map_err(|_| ())?;
+            let out = git.read(
+                At::Checkout(top),
+                &["cat-file", "-p", &format!("{base}:{path}")],
+            )?;
             if out.ok && names_filter(&String::from_utf8_lossy(&out.stdout), &drivers) {
                 return Ok(true);
             }
         }
     }
-    let untracked = git
-        .read(
-            At::Checkout(top),
-            &["ls-files", "-z", "--others", "--exclude-standard"],
-        )
-        .map_err(|_| ())?;
-    let mut on_disk: Vec<PathBuf> = attribute_paths
+    let untracked = untracked()?;
+    let global = global_attributes(git, top, info.paths.as_ref())?;
+    let texts = attribute_paths
         .iter()
-        .map(|p| super::fsops::under(top, p))
-        .collect();
-    on_disk.extend(
-        untracked
-            .nul_list()
-            .iter()
-            .filter(|p| is_attributes_file(p))
-            .map(|p| super::fsops::under(top, p)),
-    );
-    on_disk.push(info.common_dir.join("info").join("attributes"));
-    if let Some(global) = global_attributes(git, top, info.paths.as_ref()) {
-        on_disk.push(global);
-    }
-    for file in on_disk {
-        if let Ok(bytes) = fs::read(&file)
-            && names_filter(&String::from_utf8_lossy(&bytes), &drivers)
-        {
+        .chain(untracked.iter().filter(|p| is_attributes_file(p)))
+        .filter_map(|p| read_named(top, p))
+        .chain(
+            [info.common_dir.join("info").join("attributes")]
+                .into_iter()
+                .chain(global)
+                .filter_map(|file| fs::read(file).ok()),
+        );
+    for text in texts {
+        if names_filter(&String::from_utf8_lossy(&text), &drivers) {
             return Ok(true);
         }
     }
     Ok(false)
 }
 
-fn is_attributes_file(path: &str) -> bool {
+pub(super) fn is_attributes_file(path: &str) -> bool {
     path.rsplit('/')
         .next()
         .is_some_and(|n| n.eq_ignore_ascii_case(".gitattributes"))
@@ -394,11 +540,61 @@ fn start_folder(picked: &Path, top: &Path) -> String {
 fn refused(e: &GitFail, version: &str) -> ReadOnly {
     match e {
         GitFail::Missing => read_only(ReadOnlyReason::GitMissing, Some(version)),
+        GitFail::NotLocal => read_only(ReadOnlyReason::NotLocal, Some(version)),
         _ => read_only(ReadOnlyReason::GitRefused, Some(version)),
     }
 }
 
-/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1).
+/// The object format, base commit and branch in one call, else in Z2.4's two (perf Z7.2).
+fn read_head(git: &Git, top: &Path) -> Result<Head, GitFail> {
+    let joined = git.read(
+        At::Checkout(top),
+        &[
+            "rev-parse",
+            "--show-object-format",
+            "HEAD^{commit}",
+            "--symbolic-full-name",
+            "HEAD",
+            "--abbrev-ref=loose",
+            "HEAD",
+        ],
+    )?;
+    if joined.ok
+        && let Some(head) = joined_head(&joined.text())
+    {
+        return Ok(head);
+    }
+    // perf Z2.4: line 1 is the object format, also on an unborn HEAD's exit 1; line 2 the base commit.
+    let head = git.read(
+        At::Checkout(top),
+        &[
+            "rev-parse",
+            "--show-object-format",
+            "-q",
+            "--verify",
+            "HEAD^{commit}",
+        ],
+    )?;
+    let text = head.text();
+    let mut lines = text.lines().map(str::trim);
+    let format = lines.next().unwrap_or("").to_owned();
+    let commit = lines
+        .next()
+        .filter(|c| head.ok && !c.is_empty())
+        .map(str::to_owned);
+    let branch = git.read(
+        At::Checkout(top),
+        &["symbolic-ref", "-q", "--short", "HEAD"],
+    )?;
+    Ok(Head {
+        format,
+        commit,
+        branch: (branch.ok && !branch.text().is_empty()).then(|| branch.text()),
+        place: None,
+    })
+}
+
+/// Checks a picked folder in N1's order; every check only reads the checkout. `version` is the operation's own `git --version` text when it already read one (perf Z2.1); `cancel` and `deadline` end its walk; `together` runs reads that don't need each other's answer side by side.
 #[expect(
     clippy::too_many_lines,
     reason = "N1's checks in their order, each one short"
@@ -408,6 +604,9 @@ pub(crate) fn check_folder(
     git: Option<&Git>,
     folder: &Path,
     version: Option<&str>,
+    cancel: Option<&CancelToken>,
+    deadline: Instant,
+    together: bool,
 ) -> Result<CheckoutInfo, ReadOnly> {
     if let (Ok(picked), Ok(root)) = (
         fsinfo::final_path(folder),
@@ -437,9 +636,17 @@ pub(crate) fn check_folder(
                 "--path-format=absolute",
                 "--git-dir",
                 "--git-common-dir",
+                "--show-toplevel",
             ],
         )
         .map_err(|e| refused(&e, v))?;
+    let lines: Vec<String> = probe.text().lines().map(|l| l.trim().to_owned()).collect();
+    // perf Z7.1: git prints these three before it fails for want of a top folder.
+    if let [bare, in_git_dir, in_work_tree, ..] = &lines[..]
+        && (bare == "true" || in_git_dir == "true" || in_work_tree != "true")
+    {
+        return Err(read_only(ReadOnlyReason::UnsupportedRepo, Some(v)));
+    }
     if !probe.ok {
         return Err(if probe.stderr.contains("not a git repository") {
             read_only(ReadOnlyReason::NotGit, Some(v))
@@ -447,22 +654,12 @@ pub(crate) fn check_folder(
             read_only(ReadOnlyReason::GitRefused, Some(v))
         });
     }
-    let lines: Vec<String> = probe.text().lines().map(|l| l.trim().to_owned()).collect();
-    let [bare, in_git_dir, in_work_tree, git_dir, common_dir] = &lines[..] else {
+    let [_, _, _, git_dir, common_dir, top] = &lines[..] else {
         return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
     };
-    if bare == "true" || in_git_dir == "true" || in_work_tree != "true" {
-        return Err(read_only(ReadOnlyReason::UnsupportedRepo, Some(v)));
-    }
     let git_dir = PathBuf::from(backslashes(git_dir));
     let common_dir = PathBuf::from(backslashes(common_dir));
-    let top_out = git
-        .read(At::Checkout(folder), &["rev-parse", "--show-toplevel"])
-        .map_err(|e| refused(&e, v))?;
-    if !top_out.ok || top_out.text().is_empty() {
-        return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
-    }
-    let top = backslashes(&top_out.text());
+    let top = backslashes(top);
     let top_path = PathBuf::from(&top);
     let trusted = git
         .read(At::CheckoutNeutral(&top_path), &["rev-parse", "--git-dir"])
@@ -474,10 +671,10 @@ pub(crate) fn check_folder(
             read_only(ReadOnlyReason::GitRefused, Some(v))
         });
     }
-    // Y8: shallow or partial, from files and config, before any object is read; the one config read serves every later plain key (perf Z2.2).
+    // Y8: shallow or partial, from files and config, before any object is read; the one config read serves every later plain key and the guard's driver names, so a failed read stops the operation (perf Z2.2, I187 H6).
     let config = config_entries(git, &top_path, false, CHECKOUT_CONFIG)
         .map_err(|e| refused(&e, v))?
-        .unwrap_or_default();
+        .ok_or_else(|| read_only(ReadOnlyReason::GitRefused, Some(v)))?;
     let partial = config.matching(PARTIAL).into_iter().any(|(_, value)| {
         let value = value.unwrap_or("").trim();
         !value.is_empty() && !value.eq_ignore_ascii_case("false")
@@ -491,102 +688,106 @@ pub(crate) fn check_folder(
     {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
-    let unmerged = git
-        .read(At::Checkout(&top_path), &["ls-files", "-u", "-z"])
-        .map_err(|e| refused(&e, v))?;
+    let list_unmerged = || git.read(At::Checkout(&top_path), &["ls-files", "-u", "-z"]);
+    let (unmerged, ahead) = if together {
+        let head_and_paths =
+            || beside(|| read_head(git, &top_path), || path_config(git, &top_path));
+        let (unmerged, ahead) = beside(list_unmerged, head_and_paths);
+        (unmerged, Some(ahead))
+    } else {
+        (list_unmerged(), None)
+    };
+    let unmerged = unmerged.map_err(|e| refused(&e, v))?;
     if !unmerged.ok {
         return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
     }
     if !unmerged.stdout.is_empty() {
         return Err(read_only(ReadOnlyReason::MidOperation, Some(v)));
     }
-    // perf Z2.4: line 1 is the object format, also on an unborn HEAD's exit 1; line 2 the base commit.
-    let head = git
-        .read(
-            At::Checkout(&top_path),
-            &[
-                "rev-parse",
-                "--show-object-format",
-                "-q",
-                "--verify",
-                "HEAD^{commit}",
-            ],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let head_text = head.text();
-    let mut head_lines = head_text.lines().map(str::trim);
-    let format = head_lines.next().unwrap_or("");
-    let head_commit = head
-        .ok
-        .then(|| head_lines.next().unwrap_or("").to_owned())
-        .filter(|c| !c.is_empty());
-    let object_format = (format == "sha256").then(|| "sha256".to_owned());
-    let branch = git
-        .read(
-            At::Checkout(&top_path),
-            &["symbolic-ref", "-q", "--short", "HEAD"],
-        )
-        .map_err(|e| refused(&e, v))?;
-    let source_branch = (branch.ok && !branch.text().is_empty()).then(|| branch.text());
+    let (head, paths) = match ahead {
+        Some((head, paths)) => (head, Some(paths)),
+        None => (read_head(git, &top_path), None),
+    };
+    let head = head.map_err(|e| refused(&e, v))?;
+    let list_untracked = || untracked_files(git, &top_path, cancel, deadline);
+    let mut untracked = None;
     let mut attribute_paths = Vec::new();
-    if let Some(base) = &head_commit {
-        let tree = git
-            .read(
-                At::Checkout(&top_path),
-                &["ls-tree", "-r", "-z", "--full-tree", base],
-            )
-            .map_err(|e| refused(&e, v))?;
+    let mut files = Vec::new();
+    if let Some(base) = &head.commit {
+        let args = ["ls-tree", "-r", "-z", "--full-tree", base];
+        let list_tree = || git.read(At::Checkout(&top_path), &args);
+        let tree = if together {
+            let (tree, listed) = beside(list_tree, list_untracked);
+            untracked = Some(listed);
+            tree
+        } else {
+            list_tree()
+        };
+        let tree = tree.map_err(|e| refused(&e, v))?;
         if !tree.ok {
             return Err(read_only(ReadOnlyReason::GitRefused, Some(v)));
         }
         for entry in tree.nul_list() {
-            let Some((meta, path)) = entry.split_once('\t') else {
+            let Some(file) = tree_file(&entry) else {
                 continue;
             };
-            if meta.starts_with("160000") || path == ".gitmodules" {
+            if file.mode == "160000" || file.path == ".gitmodules" {
                 return Err(read_only(ReadOnlyReason::Submodules, Some(v)));
             }
-            if is_attributes_file(path) {
-                attribute_paths.push(path.to_owned());
+            if is_attributes_file(&file.path) {
+                attribute_paths.push(file.path.clone());
             }
+            files.push(file);
         }
     }
     let identity = identity(&config);
     let (autocrlf, eol) = line_endings(&config);
-    let paths = path_config(git, &top_path);
+    let paths = paths
+        .unwrap_or_else(|| path_config(git, &top_path))
+        .map_err(|e| refused(&e, v))?;
     let info = CheckoutInfo {
         start_folder: start_folder(folder, &top_path),
         top,
         top_path,
         common_dir,
-        source_branch,
-        base: head_commit,
-        object_format,
+        source_branch: head.branch,
+        place: head.place,
+        base: head.commit,
+        object_format: (head.format == "sha256").then_some(head.format),
         version: version.clone(),
         identity,
         autocrlf,
         eol,
         config,
         paths,
+        case_twins: has_case_twins(&files),
+        files,
     };
-    match uses_filters(git, &info, &attribute_paths) {
+    let listed =
+        || untracked.unwrap_or_else(|| untracked_files(git, &info.top_path, cancel, deadline));
+    match uses_filters(git, &info, &attribute_paths, listed) {
         Ok(false) => Ok(info),
         Ok(true) => Err(read_only(ReadOnlyReason::Filters, Some(&version))),
-        Err(()) => Err(read_only(ReadOnlyReason::GitRefused, Some(&version))),
+        Err(e) => Err(refused(&e, &version)),
     }
 }
 
 /// The checkout's global excludes then its `info/exclude`, so the checkout's own file wins (W4, Y1).
-pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -> String {
-    let global = env.global_excludes.clone().or_else(|| {
-        path_value(
+pub(crate) fn exclude_text(
+    env: &WorkspaceEnv,
+    git: &Git,
+    info: &CheckoutInfo,
+) -> Result<String, GitFail> {
+    let global = match &env.global_excludes {
+        Some(file) => Some(file.clone()),
+        None => path_value(
             git,
             &info.top_path,
             info.paths.as_ref(),
             "core.excludesFile",
-        )
-        .map(PathBuf::from)
-    });
+        )?
+        .map(PathBuf::from),
+    };
     let mut text = String::new();
     for file in global
         .into_iter()
@@ -599,5 +800,5 @@ pub(crate) fn exclude_text(env: &WorkspaceEnv, git: &Git, info: &CheckoutInfo) -
             }
         }
     }
-    text
+    Ok(text)
 }

@@ -1,0 +1,23 @@
+{
+  "files": ".gitignore.bak\nREADME.md\na.txt\ngitignore",
+  "result": {
+    "changed": [
+      {
+        "path": ".gitignore.bak",
+        "status": "added"
+      },
+      {
+        "path": "a.txt",
+        "status": "added"
+      },
+      {
+        "path": "gitignore",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "skipped": []
+  },
+  "status": "",
+  "tree": "007ef8f9dc738fedbaa7ec461cfb633a83c6ad4b"
+}

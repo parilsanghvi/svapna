@@ -2,16 +2,18 @@
 
 use serde_json::{Map, Value, json};
 use svapna_protocol::{
-    ChatEvent, HarnessNoteKind, TaskChecks, TaskClosedAs, TaskClosedBy, TaskFlag, TaskRunState,
+    ChatEvent, CompletionJudgeUsage, HarnessNoteKind, JudgeUsage, RoleUsage, TaskChecks,
+    TaskClosedAs, TaskClosedBy, TaskFlag, TaskGate, TaskReview, TaskRunState, TaskUsage,
     WorkspaceKind, WorkspaceState,
 };
-use svapna_store::{ChatId, Store, StoreError, WorkspaceRecord};
+use svapna_store::{ChatId, MeterRow, Store, StoreError, WorkspaceRecord};
 
 use crate::cancel::CancelToken;
 use crate::history::TaskMark;
+use crate::memory::{FinishedMemory, MEMORY_FIELD, StartMemory};
 use crate::workspace::{
-    self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, WorkspaceEnv,
-    WorkspaceError,
+    self, ChangedPath, SkippedPath, TASK_COMMIT_FIELD, TASK_START_COMMIT_FIELD, TakenTree,
+    WorkspaceEnv, WorkspaceError,
 };
 
 /// The stored-only field of a `taskFinished` or `taskDiscarded` record: its `tasks.jsonl` mirror without `seq` and `lastSeq`, for repair (C7).
@@ -58,6 +60,16 @@ pub fn request_seq_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<u64
         .min()
 }
 
+/// What memory was when the task opened (M3 PN6); `None` for a task that opened without the field, which runs with no memory (PN7).
+#[must_use]
+pub fn start_memory_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<StartMemory> {
+    let mut opened = tasks
+        .iter()
+        .filter(|r| task_of(r) == Some(task_id) && type_of(r).is_none());
+    let field = opened.next()?.get(MEMORY_FIELD)?;
+    serde_json::from_value(field.clone()).ok()
+}
+
 /// The task's latest recorded start commit (O2): `None` when none is recorded, `Some(None)` for an empty clone's.
 #[must_use]
 pub fn start_commit_of(tasks: &[Map<String, Value>], task_id: &str) -> Option<Option<String>> {
@@ -80,7 +92,7 @@ pub fn is_ended(tasks: &[Map<String, Value>], task_id: &str) -> bool {
     })
 }
 
-/// P2.2 T6: the baseline for a chat's first task, else the last closed task's commit, or its own start commit when it made none or was discarded.
+/// P2.2 T6: the baseline for a chat's first task, else the last closed task's commit, or its own start commit when it made none or was discarded, or a later kept commit (#304 K5).
 #[must_use]
 pub fn next_start_commit(tasks: &[Map<String, Value>], baseline: Option<&str>) -> Option<String> {
     let mut last: Option<Option<String>> = None;
@@ -98,7 +110,11 @@ pub fn next_start_commit(tasks: &[Map<String, Value>], baseline: Option<&str>) -
             Some(DISCARDED_TYPE) => {
                 last = Some(record.get(TASK_START_COMMIT_FIELD).and_then(commit_value));
             }
-            _ => {}
+            _ => {
+                if let Some(base) = workspace::base_of(record) {
+                    last = Some(Some(base.to_owned()));
+                }
+            }
         }
     }
     match last {
@@ -224,7 +240,7 @@ pub fn ensure_start_commit(
     let Some(ready) = ready_clone(record.as_ref()) else {
         return Ok(None);
     };
-    let start = next_start_commit(&tasks, ready.baseline_commit.as_deref());
+    let start = next_start_commit(&tasks, ready.start_base());
     store.append_task(chat, &start_commit_record(task_id, start.as_deref()))?;
     Ok(Some(start))
 }
@@ -271,14 +287,17 @@ fn log_failed_flags(store: &Store, chat: &ChatId, task_id: &str, e: &WorkspaceEr
     let (WorkspaceError::Damaged { flags, .. } | WorkspaceError::Timeout { flags }) = e else {
         return;
     };
-    if flags.is_empty() {
-        return;
+    if !flags.is_empty() {
+        log_flags(store, chat, task_id, flags, &e.to_string());
     }
+}
+
+fn log_flags(store: &Store, chat: &ChatId, task_id: &str, flags: &[TaskFlag], why: &str) {
     let record = to_map(json!({
         "type": CLOSE_FAILED_TYPE,
         "taskId": task_id,
         "flags": flags,
-        "error": e.to_string(),
+        "error": why,
     }));
     if let Err(e) = store.append_log(chat, &record) {
         tracing::warn!(chat = %chat, error = %e, "a failed close's flags could not be logged");
@@ -348,13 +367,52 @@ impl std::fmt::Display for CloseError {
     }
 }
 
+impl From<WorkspaceError> for CloseError {
+    fn from(e: WorkspaceError) -> Self {
+        Self::Workspace(e)
+    }
+}
+
 impl From<StoreError> for CloseError {
     fn from(e: StoreError) -> Self {
         Self::Store(e)
     }
 }
 
-/// C1 step 1: P2.2 K1 on the task's start commit; no commit for a chat that is not a ready clone (F5, X5). Blocking.
+/// The tree of the task's work as it is now and the task's start commit; `None` for a chat that is not a ready clone (O3 gate B2, B3, T1). Blocking.
+/// # Errors
+/// [`CloseError::Workspace`] when the tree could not be taken or was cancelled.
+pub fn take_tree(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    task_id: &str,
+    cancel: Option<&CancelToken>,
+) -> Result<Option<(Option<String>, TakenTree)>, CloseError> {
+    if ready_clone(store.read_workspace(chat)?.as_ref()).is_none() {
+        return Ok(None);
+    }
+    let Some(start) = ensure_start_commit(store, chat, task_id)? else {
+        return Ok(None);
+    };
+    let taken = workspace::take_tree(env, store, chat, start.as_deref(), cancel).map_err(|e| {
+        log_failed_flags(store, chat, task_id, &e);
+        CloseError::Workspace(e)
+    })?;
+    // A restored config is seen once, by whichever staging restored it, so it is kept for the task's eventual record.
+    if taken.flags.contains(&TaskFlag::ConfigRestored) {
+        log_flags(
+            store,
+            chat,
+            task_id,
+            &[TaskFlag::ConfigRestored],
+            "svapna's git config was put back before the checks",
+        );
+    }
+    Ok(Some((start, taken)))
+}
+
+/// C1 step 1: P2.2 K1 on the task's start commit, on `taken` when the gate took the tree; no commit for a chat that is not a ready clone (F5, X5). Blocking.
 /// # Errors
 /// [`CloseError::Workspace`] when K1 failed or was cancelled before the branch moved (C5, C6).
 pub fn commit_close(
@@ -363,6 +421,7 @@ pub fn commit_close(
     chat: &ChatId,
     task_id: &str,
     message: &str,
+    taken: Option<&TakenTree>,
     cancel: Option<&CancelToken>,
 ) -> Result<Committed, CloseError> {
     let none = || Committed {
@@ -375,11 +434,24 @@ pub fn commit_close(
     let Some(start) = ensure_start_commit(store, chat, task_id)? else {
         return Ok(none());
     };
-    let done = workspace::commit_task(env, store, chat, start.as_deref(), task_id, message, cancel)
-        .map_err(|e| {
-            log_failed_flags(store, chat, task_id, &e);
-            CloseError::Workspace(e)
-        })?;
+    let start_commit = start.as_deref();
+    let done = match taken {
+        Some(taken) => workspace::commit_taken(
+            env,
+            store,
+            chat,
+            start_commit,
+            task_id,
+            message,
+            taken,
+            cancel,
+        ),
+        None => workspace::commit_task(env, store, chat, start_commit, task_id, message, cancel),
+    }
+    .map_err(|e| {
+        log_failed_flags(store, chat, task_id, &e);
+        CloseError::Workspace(e)
+    })?;
     Ok(Committed {
         start,
         commit: done.commit,
@@ -432,21 +504,139 @@ fn count(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
-/// C1 step 2's event.
+/// The agent's meter role.
+const AGENT_ROLE: &str = "wake";
+
+/// The most files `taskFinished` lists (UI-2 FL1).
+const FILES_SHOWN: usize = 100;
+
+/// One role's calls and the counts that are known (A3 U2, UI-2 US2).
+#[derive(Default)]
+struct Counted {
+    calls: u64,
+    unknown: u64,
+    input: Option<u64>,
+    cached: Option<u64>,
+    output: Option<u64>,
+}
+
+impl Counted {
+    fn add(&mut self, row: &MeterRow) {
+        self.calls += row.calls;
+        let counts = [row.input_tokens, row.cached_input_tokens, row.output_tokens];
+        if counts.contains(&None) {
+            self.unknown += row.calls;
+        }
+        for (sum, count) in [&mut self.input, &mut self.cached, &mut self.output]
+            .into_iter()
+            .zip(counts)
+        {
+            if let Some(count) = count {
+                *sum = Some(sum.unwrap_or(0) + count);
+            }
+        }
+    }
+
+    /// A sum: 0 with no calls, null when no call's count is known.
+    fn sum(&self, count: Option<u64>) -> Option<u64> {
+        if self.calls == 0 { Some(0) } else { count }
+    }
+
+    fn unknown_calls(&self) -> Option<u64> {
+        (self.unknown > 0).then_some(self.unknown)
+    }
+}
+
+/// A3 U2: the task's usage from its meter rows by role, each sum over the counts that are known (UI-2 US2); `escalations` counts its `judgeCall` records marked `strongReason: notSure`. `None` when the rows can't be read. Blocking.
 #[must_use]
-pub fn finished_event(task_id: &str, kind: CloseKind, done: &Committed) -> ChatEvent {
+pub fn task_usage(store: &Store, chat: &ChatId, task_id: &str) -> Option<TaskUsage> {
+    let rows = store.meter_rows().ok()?;
+    let mut agent = Counted::default();
+    let mut judge = Counted::default();
+    let mut completion = Counted::default();
+    for row in rows.iter().filter(|r| r.owner == task_id) {
+        match row.role.as_str() {
+            AGENT_ROLE => agent.add(row),
+            "judgeLight" | "judgeStrong" => judge.add(row),
+            "completionJudge" => completion.add(row),
+            _ => {}
+        }
+    }
+    let escalations = store.read_log(chat).map_or(0, |log| {
+        let marked = log.iter().filter(|r| {
+            r.get("type").and_then(Value::as_str) == Some("judgeCall")
+                && r.get("taskId").and_then(Value::as_str) == Some(task_id)
+                && r.get("strongReason").and_then(Value::as_str) == Some("notSure")
+        });
+        u64::try_from(marked.count()).unwrap_or(u64::MAX)
+    });
+    Some(TaskUsage {
+        agent: RoleUsage {
+            calls: agent.calls,
+            input_tokens: agent.sum(agent.input),
+            cached_input_tokens: agent.sum(agent.cached),
+            output_tokens: agent.sum(agent.output),
+            unknown_calls: agent.unknown_calls(),
+        },
+        judge: JudgeUsage {
+            calls: judge.calls,
+            input_tokens: judge.sum(judge.input),
+            cached_input_tokens: judge.sum(judge.cached),
+            output_tokens: judge.sum(judge.output),
+            unknown_calls: judge.unknown_calls(),
+            escalations,
+        },
+        completion_judge: CompletionJudgeUsage {
+            calls: completion.calls,
+            input_tokens: completion.sum(completion.input),
+            cached_input_tokens: completion.sum(completion.cached),
+            output_tokens: completion.sum(completion.output),
+            unknown_calls: completion.unknown_calls(),
+        },
+    })
+}
+
+/// C1 step 2's event, with the checks' results when any ran (O3 P1), the review when it has a commit (O6 D1) and the memories the task declared (M3 DV1).
+#[must_use]
+pub fn finished_event(
+    task_id: &str,
+    kind: CloseKind,
+    done: &Committed,
+    gate: Option<TaskGate>,
+    usage: Option<TaskUsage>,
+    review: Option<TaskReview>,
+    memory: Option<&FinishedMemory>,
+) -> ChatEvent {
+    let (memories, more) = memory.map_or_default(FinishedMemory::named);
     ChatEvent::TaskFinished {
         task_id: task_id.to_owned(),
         by: kind.by,
         closed_as: kind.closed_as,
         commit: done.commit.clone(),
         files_changed: count(done.files.len()),
-        checks: TaskChecks::NoneRan,
+        files: (!done.files.is_empty()).then(|| {
+            done.files
+                .iter()
+                .take(FILES_SHOWN)
+                .map(crate::gate::change_wire)
+                .collect()
+        }),
+        files_more: (done.files.len() > FILES_SHOWN).then(|| count(done.files.len() - FILES_SHOWN)),
+        checks: if gate.is_some() {
+            TaskChecks::Ran
+        } else {
+            TaskChecks::NoneRan
+        },
+        gate,
         flags: done.flags.clone(),
+        usage,
+        review,
+        memories: (!memories.is_empty()).then_some(memories),
+        memories_more: (more > 0).then(|| count(more)),
     }
 }
 
-/// C3's mirror record, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
+/// C3's mirror record with O3 D5's `gate` and M3 RC2's `memory`, without `seq` and `lastSeq`, which come from the stored `taskFinished`.
 #[must_use]
 pub fn finished_mirror(
     task_id: &str,
@@ -454,6 +644,8 @@ pub fn finished_mirror(
     kind: CloseKind,
     summary: Option<&str>,
     done: &Committed,
+    gate: &Value,
+    memory: Option<&FinishedMemory>,
 ) -> Map<String, Value> {
     let mut record = to_map(json!({
         "type": FINISHED_TYPE,
@@ -467,21 +659,25 @@ pub fn finished_mirror(
         "files": done.files,
         "skipped": done.skipped,
         "flags": done.flags,
-        "gate": { "ran": false },
+        "gate": gate,
     }));
     if let Some(summary) = summary {
         record.insert("summary".to_owned(), Value::from(summary));
+    }
+    if let Some(memory) = memory {
+        record.insert(MEMORY_FIELD.to_owned(), json!(memory));
     }
     record
 }
 
 /// X4's event.
 #[must_use]
-pub fn discarded_event(task_id: &str, done: &Discarded) -> ChatEvent {
+pub fn discarded_event(task_id: &str, done: &Discarded, usage: Option<TaskUsage>) -> ChatEvent {
     ChatEvent::TaskDiscarded {
         task_id: task_id.to_owned(),
         files_discarded: count(done.files.len()),
         flags: done.flags.clone(),
+        usage,
     }
 }
 

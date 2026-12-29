@@ -2,7 +2,7 @@
 import type { CopySkipReason } from "./CopySkipReason";
 
 /**
- * One entry copy-in left out (P2.2 C2, C5).
+ * One entry copy-in or the ignored copy left out (P2.2 C2, C5; O2 I11).
  */
 export type CopySkip = { 
 /**
@@ -12,4 +12,12 @@ path: string,
 /**
  * Why it was left out.
  */
-reason: CopySkipReason, };
+reason: CopySkipReason, 
+/**
+ * The files a scan found in an ignored item a cap or the time limit left out, at least (O2 I11).
+ */
+files?: number | null, 
+/**
+ * Those files' total size in bytes, at least (O2 I11).
+ */
+bytes?: number | null, };

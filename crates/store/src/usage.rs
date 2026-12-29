@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::chat::whole_file_json;
-use crate::clock::{local_day, parse_rfc3339, rfc3339_utc, utc_month};
+use crate::clock::{parse_rfc3339, rfc3339_utc, utc_month};
 use crate::error::StoreError;
 use crate::fsx;
 use crate::ids::{ChatId, Provider, new_uuid_v7};
@@ -42,6 +42,8 @@ pub struct ModelCall {
     pub owner: String,
     /// The chat, absent for a dream run (S11).
     pub chat_id: Option<ChatId>,
+    /// The price tier that served it, for a dream's calls only (D6 C9).
+    pub tier: Option<String>,
 }
 
 /// One meter row as stored (U1, S11, S40).
@@ -78,6 +80,9 @@ pub struct MeterRow {
     /// The chat id; absent for a dream run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_id: Option<String>,
+    /// Null for all but a dream's calls, and for older rows (D6 PV2).
+    #[serde(default)]
+    pub tier: Option<String>,
 }
 
 /// Totals for one role on one day (U1, S10, S40).
@@ -207,6 +212,19 @@ impl Store {
         Ok(rows)
     }
 
+    /// How many calls each owner made in `role` in one UTC month; a month without a file has none.
+    /// # Errors
+    /// As for [`Store::meter_rows`], for that month's file alone.
+    pub fn calls_in(&self, month: &str, role: &str) -> Result<BTreeMap<String, u64>, StoreError> {
+        let mut calls = BTreeMap::new();
+        for row in rows_of(&self.checked, &meter_path(self.root(), month))? {
+            if row.role == role {
+                *calls.entry(row.owner).or_default() += row.calls;
+            }
+        }
+        Ok(calls)
+    }
+
     /// The provider's last meter row id, searching from the newest month.
     fn last_row_id(&self, provider: Provider) -> Result<Option<String>, StoreError> {
         for file in meter_files(self.root())?.iter().rev() {
@@ -223,7 +241,7 @@ impl Store {
 
     fn day_of(&self, row: &MeterRow) -> String {
         let at = parse_rfc3339(&row.at).unwrap_or(std::time::UNIX_EPOCH);
-        local_day(at, self.clock().local_offset_seconds(at))
+        self.clock().local_day(at)
     }
 
     /// Rebuilds a provider's totals from its meter rows and writes them (U3).
@@ -304,10 +322,11 @@ impl Store {
             role: call.role.clone(),
             owner: call.owner.clone(),
             chat_id: call.chat_id.as_ref().map(|c| c.as_str().to_owned()),
+            tier: call.tier.clone(),
         };
         let meter = meter_path(self.root(), &utc_month(now));
         jsonl::append(&self.checked, &meter, &row, now)?;
-        totals.add(&row, local_day(now, self.clock().local_offset_seconds(now)));
+        totals.add(&row, self.clock().local_day(now));
         let file = usage_totals_path(self.root(), call.provider);
         let written = fsx::write_whole_file(&file, &whole_file_json(&totals));
         if written.is_ok() {
@@ -344,7 +363,7 @@ impl Store {
         providers: &[Provider],
     ) -> Result<(String, Vec<(Provider, RoleTotals)>), StoreError> {
         let now = self.now();
-        let day = local_day(now, self.clock().local_offset_seconds(now));
+        let day = self.clock().local_day(now);
         let mut out = Vec::new();
         for &provider in providers {
             let totals = self.usage_totals(provider)?;

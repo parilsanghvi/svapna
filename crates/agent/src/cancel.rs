@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use svapna_store::git::run::Cancel;
 use tokio::sync::Notify;
 
 /// A run's Stop flag. Cheap to share behind an `Arc`.
@@ -41,5 +42,11 @@ impl CancelToken {
             }
             notified.await;
         }
+    }
+}
+
+impl Cancel for CancelToken {
+    fn is_cancelled(&self) -> bool {
+        self.is_cancelled()
     }
 }

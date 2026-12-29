@@ -1,0 +1,22 @@
+{
+  "files": "README.md\nd/x.log",
+  "result": {
+    "changed": [
+      {
+        "path": "d/x.log",
+        "status": "added"
+      }
+    ],
+    "flags": [
+      "linkSkipped"
+    ],
+    "skipped": [
+      {
+        "path": "d/.gitignore",
+        "reason": "link"
+      }
+    ]
+  },
+  "status": "?? d/.gitignore/.gitignore",
+  "tree": "1be72f52914bcffdf56c9b45118088d32cefdd7c"
+}

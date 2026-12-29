@@ -2,12 +2,12 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use svapna_policy::{EnvVars, MountTable, ShellKind};
 use svapna_store::git::{GIT_FOR_WINDOWS_KEY, GIT_FOR_WINDOWS_VALUE, GitLocatorInputs, locate_git};
+use svapna_winsys::command::{JobCommand, Stdio};
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
 
@@ -68,17 +68,20 @@ impl ShellLocatorInputs {
     }
 }
 
+/// Git for Windows' builds in the order svapna looks for their folders: x64 since 2.56, x64 before it, ARM64 (B1, E1).
+const MSYSTEMS: [&str; 3] = ["UCRT64", "MINGW64", "CLANGARM64"];
+
 /// A Git for Windows install, which svapna starts bash from directly through `usr\bin\env.exe` (X2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GitBash {
     /// The install folder.
     pub install: PathBuf,
-    /// The `MSYSTEM` Git's own `bin\bash.exe` launcher sets: `MINGW64`, or `CLANGARM64` on ARM64 (E1).
+    /// The `MSYSTEM` Git's own `bin\bash.exe` launcher sets, one of `MSYSTEMS` (E1).
     pub msystem: String,
 }
 
 impl GitBash {
-    /// `<install>\<mingw64 or clangarm64>\bin`, first on the launcher's `PATH`.
+    /// `<install>\<MSYSTEM in lower case>\bin`, first on the launcher's `PATH`.
     #[must_use]
     pub fn native_bin(&self) -> PathBuf {
         self.install
@@ -122,8 +125,10 @@ impl Shell {
         if let Some(install) = git_bash_install(inputs) {
             let path = env_exe(&install);
             let mounts = read_mounts(&install);
-            let arm = !install.join("mingw64").is_dir() && install.join("clangarm64").is_dir();
-            let msystem = if arm { "CLANGARM64" } else { "MINGW64" };
+            let msystem = MSYSTEMS
+                .into_iter()
+                .find(|name| install.join(name.to_ascii_lowercase()).is_dir())
+                .unwrap_or("MINGW64");
             return Self {
                 kind: ShellKind::Bash,
                 path,
@@ -193,7 +198,7 @@ fn is_regular_file(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
 }
 
-/// The folder three levels above `<install>/mingw64/libexec/git-core` (or `clangarm64`).
+/// The folder three levels above `<install>/<one of MSYSTEMS>/libexec/git-core`.
 fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
     let text = printed.to_string_lossy();
     let path = PathBuf::from(text.trim().replace('/', "\\"));
@@ -206,8 +211,8 @@ fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
     let [core, libexec, arch] = names.as_slice() else {
         return None;
     };
-    let shaped =
-        core == "git-core" && libexec == "libexec" && (arch == "mingw64" || arch == "clangarm64");
+    let known = MSYSTEMS.iter().any(|name| name.eq_ignore_ascii_case(arch));
+    let shaped = core == "git-core" && libexec == "libexec" && known;
     if !shaped {
         return None;
     }
@@ -217,12 +222,12 @@ fn install_from_exec_path(printed: &OsStr) -> Option<PathBuf> {
 
 /// Runs `git --exec-path` in a kill-on-close job of its own, never the agent job (J5).
 fn exec_path(git: &Path) -> Option<OsString> {
-    let mut cmd = Command::new(git);
+    let mut cmd = JobCommand::new(git);
     cmd.arg("--exec-path")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let (mut child, job) = spawn_in_job(&mut cmd).ok()?;
+        .stdin(Stdio::Null)
+        .stdout(Stdio::Piped)
+        .stderr(Stdio::Null);
+    let (mut child, job) = spawn_in_job(&cmd).ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = thread::spawn(move || {
         let mut buf = Vec::new();
@@ -230,7 +235,7 @@ fn exec_path(git: &Path) -> Option<OsString> {
         buf
     });
     let deadline = Instant::now() + EXEC_PATH_TIMEOUT;
-    let status = match wait_for_exit(&mut child, deadline, || false) {
+    let status = match wait_for_exit(&child, deadline, || false) {
         Ok(Waited::Exited(status)) => Some(status),
         Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
     };

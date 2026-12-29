@@ -62,8 +62,8 @@ async fn t74_usage_after_hello() {
         )
         .await;
     assert_eq!(code(&r), Some(-32003), "{r}");
-    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6; P2.8 to 7; the handoff note (CH5) to 8.
-    assert_eq!(r["error"]["data"]["protocolVersion"], json!(8), "I9: {r}");
+    // P1.6 I9 raised it to 3; P2.2 PR1 to 4; P2.4 PR1 to 5; P2.5 PR1 to 6; P2.8 to 7; the handoff note (CH5) to 8; A3 PR3 to 9; O1 to 10; M4 PR1 to 11; UI-2 to 12; issue 302 to 13; AO3 to 14; issue 304 to 15; V2.5 D3 to 16; the catch-up to 17; V2.5 D9 to 18; V2.5 D5 to 19; V2.5 D10a to 20; V2.5 D10b to 21.
+    assert_eq!(r["error"]["data"]["protocolVersion"], json!(21), "I9: {r}");
     let after = pull(&mut raw, Duration::from_millis(300)).await;
     assert!(usage_of(&after).is_empty(), "{after:?}");
 }
@@ -265,7 +265,7 @@ async fn t81_has_key() {
         let r = c.call("provider.hasKey", p.clone()).await;
         assert_eq!(code(&r), Some(-32602), "{p}: {r}");
     }
-    sweep(d.home(), &d.key, &d.tt.requests());
+    sweep(d.still_home(), &d.key, &d.tt.requests());
 }
 
 async fn watch_states(d: &D, chat: &str, run: impl std::future::Future<Output = ()>) -> Vec<Value> {
@@ -293,7 +293,7 @@ fn state_pairs(states: &[Value]) -> Vec<(String, u64)> {
         .collect()
 }
 
-/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq` and, since P2.4 A2, `pendingAsk`.
+/// T-P1.6-82, 84 (a) (I7, C7, P1.5 M2): `chat.stateChanged` reaches a connection that never subscribed, with the run start's seq for running and the final record's seq for the end; params are exactly `chatId`, state, `lastSeq`, since P2.4 A2 `pendingAsk`, since sidebar T2 `lastActivityAt`, and since PR 144's review `title` (the first message is stored before running).
 #[tokio::test]
 async fn t82_state_changed() {
     let f = F0::new("p16t82");
@@ -317,7 +317,21 @@ async fn t82_state_changed() {
         "{states:?}"
     );
     for s in &states {
-        assert_eq!(s.as_object().expect("o").len(), 4, "{s}");
+        let mut keys: Vec<&String> = s.as_object().expect("o").keys().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "chatId",
+                "lastActivityAt",
+                "lastSeq",
+                "pendingAsk",
+                "state",
+                "title"
+            ],
+            "{s}"
+        );
+        assert_eq!(s["title"], "hi", "{s}");
         assert_eq!(s["pendingAsk"], false, "P2.4 A2: {s}");
     }
     let list = c.call("chat.list", json!({})).await;
@@ -415,9 +429,10 @@ async fn resume_ok(d: &D, c: &mut Client, chat: &str) {
     assert_eq!(brief(&added[1]), "taskState running");
     assert_eq!(added[2]["type"], "harnessNote");
     assert_eq!(added[2]["text"], json!(PE_NOTE));
-    assert_eq!(brief(recs.last().expect("l")), "taskState waiting");
+    assert_eq!(brief(recs.last().expect("l")), "taskState finished");
     let mirror = d.tasks(chat);
-    let m = mirror.last().expect("mirror");
+    let m = mirror.iter().rfind(|t| t["type"] != "finished");
+    let m = m.expect("mirror");
     assert_eq!(
         (m["type"].as_str(), m["cause"].as_str()),
         (Some("resumed"), Some("providerError")),

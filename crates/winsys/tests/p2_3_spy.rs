@@ -5,6 +5,9 @@
     reason = "the spy inspects its own handles, jobs and console through Win32 (winsys tests may use unsafe, P1.0 M2)"
 )]
 
+#[path = "i280/helper.rs"]
+mod i280;
+
 use std::io::Read as _;
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -27,6 +30,9 @@ use windows_sys::Win32::System::Threading::{
 };
 
 fn main() -> ExitCode {
+    if let Some(mode) = std::env::var_os(i280::MODE) {
+        return i280::run(&mode);
+    }
     let Ok(exe) = std::env::current_exe() else {
         return ExitCode::SUCCESS;
     };

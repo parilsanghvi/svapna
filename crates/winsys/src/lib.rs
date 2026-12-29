@@ -4,13 +4,19 @@
     reason = "winsys is the one crate that may use unsafe code (P1.0 M2)"
 )]
 
+pub mod clock;
+pub mod command;
 pub mod console;
+mod create;
 pub mod folders;
 pub mod fsinfo;
 pub mod fswrite;
+pub mod input;
 pub mod job;
 pub mod launch;
 pub mod pipe;
+pub mod power;
+pub mod priority;
 pub mod process;
 pub mod registry;
 pub mod security;

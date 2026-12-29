@@ -51,3 +51,10 @@ FYI for Paril: `v1` has no explicit context caching, so switching closes that ro
 - **H1** GK1.4 may send the repeated prefix a third time if the second reply shows zero cached tokens (implicit caching is best effort); zero on both repeats is a fail.
 - **H2** GK1's live recordings are not committed as fixtures; their results are rows in docs/versions.md, labelled GK1.1 to GK1.7.
 - **H3** `store` sits where serde_json's sorted keys put it; only "top level" matters.
+
+## Live check, 29 Dec 2026
+
+All seven GK1 items passed on `v1` with `gemini-helium`, so GV1 stands; the results are in docs/versions.md. Two things changed since this spec was written:
+
+- **H4** The Decisions API (A2 G1) exists on `v1beta` only and has no `store` field, so `/v1beta/decisions` stays as it is. GV1, GV2 and GS1 are about `streamGenerateContent` and `countTokens`.
+- **H5** GK1 also covers the fields added since: the thinking level, the output limit, an answer's schema, `toolConfig` and the flex tier.

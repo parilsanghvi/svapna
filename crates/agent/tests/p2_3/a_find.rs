@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use svapna_agent::shell::{Shell, ShellLocatorInputs, git_bash_install, parse_fstab, read_mounts};
-use svapna_policy::ShellKind;
+use svapna_policy::{
+    Action, Context, Decision, Engine, EnvVars, Input, Mode, MountTable, PathFacts, ResolveError,
+    Resolver, RuleSet, ShellKind,
+};
 
 use crate::h::{self, Lab};
 
@@ -21,11 +24,33 @@ fn fake_install(root: &Path, name: &str, with_bash: bool) -> PathBuf {
     install
 }
 
-fn usr_bin(install: &Path, exe: &str) -> PathBuf {
+/// Which of the builds' folders an install has, and the `MSYSTEM` it gets (E1).
+pub const LAYOUTS: [(&[&str], &str); 8] = [
+    (&["ucrt64"], "UCRT64"),
+    (&["ucrt64", "mingw64"], "UCRT64"),
+    (&["ucrt64", "clangarm64"], "UCRT64"),
+    (&["ucrt64", "mingw64", "clangarm64"], "UCRT64"),
+    (&["mingw64"], "MINGW64"),
+    (&["mingw64", "clangarm64"], "MINGW64"),
+    (&["clangarm64"], "CLANGARM64"),
+    (&[], "MINGW64"),
+];
+
+/// A fake install that has only these of the builds' folders.
+pub fn install_of(root: &Path, name: &str, folders: &[&str]) -> PathBuf {
+    let install = fake_install(root, name, true);
+    std::fs::remove_dir_all(install.join("mingw64")).expect("no mingw64");
+    for folder in folders {
+        std::fs::create_dir_all(install.join(folder).join("bin")).expect("a build's folder");
+    }
+    install
+}
+
+pub fn usr_bin(install: &Path, exe: &str) -> PathBuf {
     install.join("usr").join("bin").join(exe)
 }
 
-fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
+pub fn inputs(hklm: Option<&Path>, hkcu: Option<&Path>, exec: Option<&str>) -> ShellLocatorInputs {
     ShellLocatorInputs {
         machine_install_path: hklm.map(|p| p.as_os_str().to_owned()),
         user_install_path: hkcu.map(|p| p.as_os_str().to_owned()),
@@ -104,14 +129,30 @@ fn t01_locator_order() {
         git_bash_install(&inputs(Some(&old), None, None)).is_none(),
         "the launcher alone is not enough"
     );
-    let arm = fake_install(&lab.root, "gArm", true);
-    std::fs::remove_dir_all(arm.join("mingw64")).expect("no mingw64");
-    std::fs::create_dir_all(arm.join("clangarm64").join("bin")).expect("clangarm64");
-    let shell = Shell::locate(&inputs(Some(&arm), None, None));
-    assert_eq!(shell.git_bash.expect("git_bash").msystem, "CLANGARM64");
 }
 
-/// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `mingw64` and `clangarm64` layouts count.
+/// T-P2.3-01: an install's `MSYSTEM` is the first of `ucrt64`, `mingw64` and `clangarm64` it has a folder for, else `MINGW64` (E1).
+#[test]
+fn t01_the_msystem_of_each_layout() {
+    let lab = Lab::new("t01m");
+    for (n, (folders, want)) in LAYOUTS.into_iter().enumerate() {
+        let install = install_of(&lab.root, &format!("g{n}"), folders);
+        let shell = Shell::locate(&inputs(Some(&install), None, None));
+        assert_eq!(shell.path, usr_bin(&install, "env.exe"), "{folders:?}");
+        let git_bash = shell.git_bash.expect("git_bash");
+        assert_eq!(git_bash.install, install, "{folders:?}");
+        assert_eq!(git_bash.msystem, want, "{folders:?}");
+        let bin = install.join(want.to_ascii_lowercase()).join("bin");
+        assert_eq!(git_bash.native_bin(), bin, "{folders:?}");
+    }
+    let file = install_of(&lab.root, "gFile", &["mingw64"]);
+    std::fs::write(file.join("ucrt64"), "x").expect("a file");
+    let shell = Shell::locate(&inputs(Some(&file), None, None));
+    let msystem = shell.git_bash.expect("git_bash").msystem;
+    assert_eq!(msystem, "MINGW64", "a file named ucrt64 is no folder");
+}
+
+/// T-P2.3-02: reading `git --exec-path` (B1). The coder's reading: only `ucrt64`, `mingw64` and `clangarm64` layouts count.
 #[test]
 fn t02_exec_path_forms() {
     let lab = Lab::new("t02");
@@ -123,6 +164,13 @@ fn t02_exec_path_forms() {
     let mingit = fake_install(&lab.root, "MinGit", false);
     let gs = g.to_string_lossy().replace('\\', "/");
     let rows: Vec<(String, Option<&Path>)> = vec![
+        (format!("{gs}/ucrt64/libexec/git-core\n"), Some(&g)),
+        (format!("{gs}/ucrt64/libexec/git-core\r\n"), Some(&g)),
+        (format!("{gs}/ucrt64/libexec/git-core"), Some(&g)),
+        (format!("{gs}/UCRT64/LIBEXEC/GIT-CORE"), Some(&g)),
+        (exec_of(&odd, "ucrt64"), Some(&odd)),
+        (exec_of(&mingit, "ucrt64"), None),
+        ("ucrt64/libexec/git-core".to_owned(), None),
         (format!("{gs}/mingw64/libexec/git-core\n"), Some(&g)),
         (format!("{gs}/mingw64/libexec/git-core\r\n"), Some(&g)),
         (format!("{gs}/mingw64/libexec/git-core"), Some(&g)),
@@ -164,8 +212,10 @@ fn t02_exec_path_through_junction() {
     )
     .is_ok_and(|o| o.status.success());
     assert!(ok, "junction");
-    let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, "mingw64"))));
-    assert_eq!(got.as_deref(), Some(link.as_path()));
+    for arch in ["ucrt64", "mingw64"] {
+        let got = git_bash_install(&inputs(None, None, Some(&exec_of(&link, arch))));
+        assert_eq!(got.as_deref(), Some(link.as_path()), "{arch}");
+    }
     std::fs::remove_dir(&link).expect("remove junction");
 }
 
@@ -398,14 +448,28 @@ fn t09_mounts_match_cygpath() {
             "Q7: a mount onto the temp folder is reported: {m:?}"
         );
     }
-    let json = serde_json::to_string(mounts)
-        .expect("mounts serialise")
-        .to_ascii_lowercase();
+    let mut value = serde_json::to_value(mounts).expect("mounts serialise");
+    let points = value
+        .as_object_mut()
+        .and_then(|o| o.remove("points"))
+        .unwrap_or_default();
+    let json = value.to_string().to_ascii_lowercase();
     assert!(
         !json.contains("\"temp\"") && !json.contains("/tmp"),
-        "Q7: the reported table names /tmp: {json}"
+        "Q7: the reported table maps /tmp: {json}"
     );
     let policy = bash.policy_mounts().expect("policy mounts");
+    for p in points.as_array().into_iter().flatten() {
+        let p = p.as_str().unwrap_or_default();
+        assert!(
+            policy.unknown.iter().any(|u| u == p) || policy.unknown == ["/"],
+            "10 Dec: the named mount point {p} is unknown to P2.1: {policy:?}"
+        );
+    }
+    assert!(
+        policy.drives_at_root,
+        "10 Dec: drives sit at / in Git's own fstab"
+    );
     assert_eq!(norm(&policy.git_root), norm(lines[0]));
     assert_ne!(norm(&policy.git_root), bash_tmp);
 }
@@ -474,7 +538,318 @@ fn t10_fstab_variants() {
     let locked = read_mounts(&locked_install);
     assert_eq!(locked.cygdrive, "/cygdrive");
     assert!(locked.extra.is_empty());
+    assert!(whole_unknown(&locked.policy()), "(h) 10 Dec: {locked:?}");
     drop(hold);
+}
+
+const SHIPPED: &str = "# comment\nnone / cygdrive binary,posix=0,noacl,user 0 0\nnone /tmp usertemp binary,posix=0,noacl 0 0\n";
+
+/// The table B3 hands P2.1 for this `fstab` text.
+fn table(text: &str) -> MountTable {
+    parse_fstab(Path::new(r"C:\git"), text).policy()
+}
+
+fn has_unknown(t: &MountTable, point: &str) -> bool {
+    t.unknown.iter().any(|u| u.eq_ignore_ascii_case(point))
+}
+
+/// Whether every unknown point is one of `allowed`.
+fn unknown_within(t: &MountTable, allowed: &[&str]) -> bool {
+    t.unknown
+        .iter()
+        .all(|u| allowed.iter().any(|a| u.eq_ignore_ascii_case(a)))
+}
+
+/// The table P2.1 reads as "every POSIX path unresolvable".
+fn whole_unknown(t: &MountTable) -> bool {
+    !t.drives_at_root && t.unknown == ["/"]
+}
+
+/// An install folder under `lab` with `etc\fstab` (when given) and these `etc\fstab.d` files.
+fn install_with(lab: &Lab, name: &str, fstab: Option<&str>, fstab_d: &[(&str, &str)]) -> PathBuf {
+    let install = lab.root.join(name);
+    let etc = install.join("etc");
+    std::fs::create_dir_all(&etc).expect("etc");
+    if let Some(text) = fstab {
+        std::fs::write(etc.join("fstab"), text).expect("fstab");
+    }
+    if !fstab_d.is_empty() {
+        std::fs::create_dir_all(etc.join("fstab.d")).expect("fstab.d");
+    }
+    for (file, text) in fstab_d {
+        std::fs::write(etc.join("fstab.d").join(file), text).expect("fstab.d file");
+    }
+    install
+}
+
+/// T-P2.3-10 (a) to (l), 10 Dec: the policy table says whether drives sit at `/` and lists every other mount point a line names (B3, P2.1 I3).
+#[test]
+fn t10_policy_table() {
+    let t = table(SHIPPED);
+    assert!(t.drives_at_root, "(a) {t:?}");
+    assert!(unknown_within(&t, &["/tmp"]), "(a) {t:?}");
+    assert_eq!(t.git_root, r"C:\git", "(a)");
+    let shipped = MountTable::shipped(r"C:\git");
+    assert_eq!(
+        (t.git_root.clone(), t.drives_at_root),
+        (shipped.git_root, shipped.drives_at_root),
+        "(a) as the shipped-table constructor apart from /tmp"
+    );
+    let t = table("\r\n  # c\r\n\tnone\t/\tcygdrive\tbinary 0 0\r\n");
+    assert!(t.drives_at_root && t.unknown.is_empty(), "(e) {t:?}");
+    let t = table("none /mnt cygdrive binary,posix=0,noacl,user 0 0\n");
+    assert!(!t.drives_at_root && has_unknown(&t, "/mnt"), "(b) {t:?}");
+    let t = table(&format!("{SHIPPED}C:/work /work ntfs binary 0 0\n"));
+    assert!(t.drives_at_root && has_unknown(&t, "/work"), "(c) {t:?}");
+    let t = table(&format!(
+        "{SHIPPED}C:/my\\040dir /my\\040mnt ntfs binary 0 0\n"
+    ));
+    assert!(has_unknown(&t, "/my mnt"), "(d) {t:?}");
+    let t = table(&format!(
+        "{SHIPPED}garbage\nnone /x\nC:/work /work ntfs binary 0 0\n"
+    ));
+    assert!(t.drives_at_root, "(f) {t:?}");
+    assert!(
+        has_unknown(&t, "/work"),
+        "(f) a line after a bad one counts: {t:?}"
+    );
+    assert!(unknown_within(&t, &["/tmp", "/work"]), "(f) {t:?}");
+    for line in [
+        "C:/t /tmp ntfs binary 0 0\n",
+        "C:/t /TMP/ ntfs binary 0 0\n",
+    ] {
+        let t = table(&format!("{SHIPPED}{line}"));
+        assert!(
+            t.drives_at_root && unknown_within(&t, &["/tmp"]),
+            "(i) {line:?} {t:?}"
+        );
+    }
+    let t = table(&format!(
+        "{SHIPPED}none /scratch usertemp binary,posix=0,noacl 0 0\n"
+    ));
+    assert!(has_unknown(&t, "/scratch"), "(k) {t:?}");
+    let t = table(&format!("{SHIPPED}C:/t /tmp/sub ntfs binary 0 0\n"));
+    assert!(has_unknown(&t, "/tmp/sub"), "(l) {t:?}");
+    let start = std::time::Instant::now();
+    let t = table(&format!("{SHIPPED}{}", "none /a b c\n".repeat(90_000)));
+    assert!(
+        t.drives_at_root && unknown_within(&t, &["/tmp", "/a"]),
+        "(j)"
+    );
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(30),
+        "(j) bounded time"
+    );
+    let lab = Lab::new("t10-policy");
+    let none = read_mounts(&lab.root.join("nofstab")).policy();
+    assert!(!none.drives_at_root, "(g) {none:?}");
+    assert!(unknown_within(&none, &["/cygdrive"]), "(g) {none:?}");
+}
+
+/// T-P2.3-10 (o), (p), 10 Dec: a line mounting `/`, a line whose folder is invalid, and a line of one word.
+#[test]
+fn t10_root_line_and_invalid_folders() {
+    let t = table(&format!("{SHIPPED}D:/r / ntfs binary 0 0\n"));
+    assert!(has_unknown(&t, "/"), "(o) {t:?}");
+    let t = table(&format!(
+        "{SHIPPED}Q:/no/such /opt/tools ntfs binary 0 0\nrelative /rel ntfs binary 0 0\nlonely\n"
+    ));
+    assert!(t.drives_at_root, "(p) {t:?}");
+    assert!(
+        has_unknown(&t, "/opt/tools") && has_unknown(&t, "/rel"),
+        "(p) {t:?}"
+    );
+    assert!(
+        unknown_within(&t, &["/tmp", "/opt/tools", "/rel"]),
+        "(p) {t:?}"
+    );
+}
+
+/// T-P2.3-10 (q), 10 Dec: a cygdrive line appended after the shipped one moves the drives off `/`.
+#[test]
+fn t10_second_cygdrive_line() {
+    let t = table(&format!("{SHIPPED}none /mnt cygdrive binary 0 0\n"));
+    assert!(!t.drives_at_root && has_unknown(&t, "/mnt"), "(q) {t:?}");
+}
+
+/// T-P2.3-10 (q), 10 Dec: every cygdrive prefix a line names is unknown, whatever line comes last, and a later file can't put the drives back at `/`.
+#[test]
+fn t10_every_cygdrive_prefix_unknown() {
+    let mut fails = Vec::new();
+    let t = table("none /mnt cygdrive binary 0 0\nnone / cygdrive binary 0 0\n");
+    if !has_unknown(&t, "/mnt") {
+        fails.push(format!(
+            "a cygdrive line's mount point, whatever its kind: {t:?}"
+        ));
+    }
+    let lab = Lab::new("t10-cyg");
+    let install = install_with(
+        &lab,
+        "git",
+        Some(SHIPPED),
+        &[
+            ("a", "none /mnt cygdrive binary 0 0\n"),
+            ("b", "none / cygdrive binary 0 0\n"),
+        ],
+    );
+    let t = read_mounts(&install).policy();
+    if t.drives_at_root || !has_unknown(&t, "/mnt") {
+        fails.push(format!("fstab.d a (/mnt) then b (/): {t:?}"));
+    }
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
+}
+
+/// T-P2.3-10 (s), PR 144: only `etc\fstab` can put the drives at `/`; an `fstab.d` prefix other than `/` still moves them off and is unknown.
+#[test]
+fn t10_only_fstab_puts_drives_at_root() {
+    let lab = Lab::new("t10-s");
+    let bob_root = [("bob", "none / cygdrive binary,posix=0,noacl,user 0 0\n")];
+    let no_cygdrive = "C:/work /work ntfs binary 0 0\n";
+    let mut fails = Vec::new();
+    for (name, fstab, d, want_root) in [
+        ("no-fstab", None, &bob_root[..], false),
+        ("no-cyg-line", Some(no_cygdrive), &bob_root[..], false),
+        ("shipped", Some(SHIPPED), &bob_root[..], true),
+    ] {
+        let t = read_mounts(&install_with(&lab, name, fstab, d)).policy();
+        if t.drives_at_root != want_root {
+            fails.push(format!("{name}: drives at / should be {want_root}: {t:?}"));
+        }
+    }
+    let t = read_mounts(&install_with(
+        &lab,
+        "bob-mnt",
+        Some(no_cygdrive),
+        &[("bob", "none /mnt cygdrive binary 0 0\n")],
+    ))
+    .policy();
+    if t.drives_at_root || !has_unknown(&t, "/mnt") {
+        fails.push(format!("bob-mnt: drives off and /mnt unknown: {t:?}"));
+    }
+    assert!(fails.is_empty(), "{}", fails.join("\n"));
+}
+
+/// T-P2.3-10 (t), PR 144: a mount point named again, in any case, is listed once.
+#[test]
+fn t10_repeated_points_listed_once() {
+    let t = table(&format!(
+        "{SHIPPED}C:/work /work ntfs binary 0 0\nC:/w2 /work ntfs binary 0 0\nC:/w3 /WORK/ ntfs binary 0 0\n"
+    ));
+    let works = t
+        .unknown
+        .iter()
+        .filter(|u| u.eq_ignore_ascii_case("/work"))
+        .count();
+    assert_eq!(works, 1, "{t:?}");
+    let t = table(&format!("{SHIPPED}{}", "none /a b c\n".repeat(90_000)));
+    let a = t.unknown.iter().filter(|u| u.as_str() == "/a").count();
+    assert_eq!(a, 1, "(j) lists /a once: {} entries", t.unknown.len());
+}
+
+/// T-P2.3-10 (m), (n), (r), 10 Dec: every file in `etc\fstab.d` counts, and a file that exists but can't be read makes the table unknown.
+#[test]
+fn t10_fstab_d() {
+    let lab = Lab::new("t10-d");
+    let install = install_with(
+        &lab,
+        "both",
+        Some(SHIPPED),
+        &[
+            ("extra", "C:/work /work ntfs binary 0 0\n"),
+            ("cyg", "none /mnt cygdrive binary 0 0\n"),
+        ],
+    );
+    let t = read_mounts(&install).policy();
+    assert!(!t.drives_at_root, "(m) {t:?}");
+    assert!(
+        has_unknown(&t, "/mnt") && has_unknown(&t, "/work"),
+        "(m) {t:?}"
+    );
+    let install = install_with(
+        &lab,
+        "only-d",
+        None,
+        &[("extra", "C:/work /work ntfs binary 0 0\n")],
+    );
+    let t = read_mounts(&install).policy();
+    assert!(has_unknown(&t, "/work"), "(m) fstab.d without fstab: {t:?}");
+
+    let install = install_with(
+        &lab,
+        "locked-d",
+        Some(SHIPPED),
+        &[("x", "C:/work /work ntfs binary 0 0\n")],
+    );
+    let hold = {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(install.join("etc").join("fstab.d").join("x"))
+            .expect("lock the fstab.d file")
+    };
+    let t = read_mounts(&install).policy();
+    drop(hold);
+    assert!(whole_unknown(&t), "(n) {t:?}");
+
+    let install = lab.root.join("fstab-folder");
+    std::fs::create_dir_all(install.join("etc").join("fstab")).expect("fstab folder");
+    let t = read_mounts(&install).policy();
+    assert!(whole_unknown(&t), "(r) fstab is a folder: {t:?}");
+
+    let install = install_with(&lab, "empty-d", Some(SHIPPED), &[]);
+    std::fs::create_dir_all(install.join("etc").join("fstab.d")).expect("empty fstab.d");
+    let t = read_mounts(&install).policy();
+    assert!(
+        t.drives_at_root && unknown_within(&t, &["/tmp"]),
+        "(r) empty fstab.d: {t:?}"
+    );
+
+    let install = install_with(&lab, "sub-d", Some(SHIPPED), &[]);
+    std::fs::create_dir_all(install.join("etc").join("fstab.d").join("sub")).expect("subfolder");
+    let t = read_mounts(&install).policy();
+    assert!(
+        whole_unknown(&t),
+        "(r) [A] a subfolder in fstab.d makes the table unknown, as built: {t:?}"
+    );
+}
+
+struct NoFiles;
+
+impl Resolver for NoFiles {
+    fn facts(&self, _path: &str) -> Result<PathFacts, ResolveError> {
+        Ok(PathFacts::missing())
+    }
+}
+
+/// T-P2.3-10 (b), 10 Dec, end to end: the engine fed (b)'s policy table asks, not fully parsed, for `/mnt/c/x` and `/c/x`.
+#[test]
+fn t10_policy_table_reaches_the_engine() {
+    let ctx = Context {
+        workspace: r"C:\w\repo".to_owned(),
+        start_folder: None,
+        svapna_home: r"C:\Users\me\.svapna".to_owned(),
+        user_profile: r"C:\Users\me".to_owned(),
+        mounts: table("none /mnt cygdrive binary,posix=0,noacl,user 0 0\n"),
+        env: EnvVars::default(),
+    };
+    let rules = RuleSet::new(Vec::new());
+    for cmd in ["cat /mnt/c/w/repo/x", "cat /c/w/repo/x"] {
+        let action = Action::Shell {
+            command: cmd.to_owned(),
+            shell_kind: ShellKind::Bash,
+        };
+        let v = Engine::new().evaluate(&Input {
+            action: &action,
+            mode: Mode::Ask,
+            rules: &rules,
+            context: &ctx,
+            resolver: &NoFiles,
+            known_run: None,
+        });
+        let parsed = v.shell.as_ref().is_some_and(|s| s.fully_parsed);
+        assert!(v.decision == Decision::Ask && !parsed, "{cmd}: {v:?}");
+    }
 }
 
 /// T-P2.3-10 (l): a mount under `/tmp` stays an extra mount; only `/tmp` itself is left out (B3, Q36, 7 Dec).

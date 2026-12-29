@@ -1,12 +1,17 @@
-//! The tools (P1.4 R1 to R5, P2.4 T1 to T7): the read tools in-process; edits and writes through a temporary file; shell commands through P2.3.
+//! The tools (P1.4 R1 to R5, P2.4 T1 to T7, M3 TD): the read tools in-process; edits and writes through a temporary file; shell commands through P2.3.
 
 mod decode;
 pub mod edit;
 pub mod files;
 pub mod finish_task;
+mod ignore_rules;
+mod label;
 mod lines;
 pub mod list;
+pub mod memory_applied;
+pub mod memory_open;
 pub mod paths;
+pub mod propose;
 pub mod read_file;
 pub mod run_shell;
 pub mod search;
@@ -21,6 +26,7 @@ use std::sync::LazyLock;
 use serde_json::{Map, Value};
 use svapna_provider::ToolDeclaration;
 
+pub use label::label;
 pub use paths::{PathError, Resolved, Sandbox};
 pub use walk::WalkSettings;
 
@@ -38,6 +44,16 @@ pub const WRITE_FILE: &str = "write_file";
 pub const RUN_SHELL: &str = "run_shell";
 /// `finish_task`'s name (P2.5 F1).
 pub const FINISH_TASK: &str = "finish_task";
+/// `propose_project_config`'s name, offered only in an onboarding run (O7 T1).
+pub const PROPOSE_PROJECT_CONFIG: &str = "propose_project_config";
+/// `memory_open`'s name, offered only in a task whose start record says so (M3 TD1).
+pub const MEMORY_OPEN: &str = "memory_open";
+/// `memory_applied`'s name, offered with [`MEMORY_OPEN`] or not at all (M3 TD1).
+pub const MEMORY_APPLIED: &str = "memory_applied";
+
+/// Both memory tools' whole answer while the task's memory can't be read (M3 UH3).
+pub const MEMORY_UNAVAILABLE: &str =
+    "svapna's memory is not available right now. Carry on without it.";
 
 /// Called at least once per file entry and per chunk read (64 KB at most) (P1.5 S2).
 pub type Stop<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -175,6 +191,49 @@ static SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
     .collect()
 });
 
+/// Kept apart from [`SPECS`], so no plain chat offers or accepts it (O7 R3).
+static PROPOSE_SPEC: LazyLock<Option<ToolSpec>> =
+    LazyLock::new(|| spec::<propose::ProposeArgs>(PROPOSE_PROJECT_CONFIG));
+
+/// Kept apart from [`SPECS`], so a task without them neither offers nor accepts them (M3 TD4).
+static MEMORY_SPECS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
+    [
+        spec::<memory_open::MemoryOpenArgs>(MEMORY_OPEN),
+        spec::<memory_applied::MemoryAppliedArgs>(MEMORY_APPLIED),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+});
+
+/// An onboarding run's tools, in order (O7 R3).
+fn onboarding_specs() -> impl Iterator<Item = &'static ToolSpec> {
+    [READ_FILE, LIST, SEARCH]
+        .into_iter()
+        .filter_map(|name| SPECS.iter().find(|s| s.name == name))
+        .chain(PROPOSE_SPEC.as_ref())
+}
+
+/// The tool declarations of every call of an onboarding run (O7 R3).
+#[must_use]
+pub fn onboarding_declarations() -> Vec<ToolDeclaration> {
+    onboarding_specs().map(declaration).collect()
+}
+
+/// The memory tools' declarations, sent after every other of a task that has them (M3 TD3).
+#[must_use]
+pub fn memory_declarations() -> Vec<ToolDeclaration> {
+    MEMORY_SPECS.iter().map(declaration).collect()
+}
+
+fn declaration(spec: &ToolSpec) -> ToolDeclaration {
+    ToolDeclaration {
+        name: spec.name.to_owned(),
+        description: spec.description.clone(),
+        parameters: spec.schema.clone(),
+    }
+}
+
 /// The tool declarations sent with every model call (G2), in a fixed order, with `run_shell`'s default limits.
 #[must_use]
 pub fn declarations() -> Vec<ToolDeclaration> {
@@ -204,7 +263,12 @@ pub fn declarations_with(default_seconds: u32, max_seconds: u32) -> Vec<ToolDecl
 /// The JSON Schema of a tool's arguments, as sent and checked.
 #[must_use]
 pub fn schema(name: &str) -> Option<&'static Value> {
-    SPECS.iter().find(|s| s.name == name).map(|s| &s.schema)
+    SPECS
+        .iter()
+        .chain(PROPOSE_SPEC.as_ref())
+        .chain(MEMORY_SPECS.iter())
+        .find(|s| s.name == name)
+        .map(|s| &s.schema)
 }
 
 /// Layer 1 for one call (V1): a known tool name and arguments matching its schema.
@@ -217,8 +281,48 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
             text::one_line(name, 80)
         ));
     };
-    let instance = Value::Object(args.clone());
-    let errors: Vec<String> = spec
+    check(spec, args)
+}
+
+/// Layer 1 for one call of a task that has the memory tools (M3 TD3, TD4).
+/// # Errors
+/// As for [`validate`].
+pub fn validate_with_memory(name: &str, args: &Map<String, Value>) -> Result<(), String> {
+    let Some(spec) = SPECS
+        .iter()
+        .chain(MEMORY_SPECS.iter())
+        .find(|s| s.name == name)
+    else {
+        return Err(format!(
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH}, {EDIT_FILE}, {WRITE_FILE}, {RUN_SHELL}, {FINISH_TASK}, {MEMORY_OPEN} and {MEMORY_APPLIED}",
+            text::one_line(name, 80)
+        ));
+    };
+    check(spec, args)
+}
+
+/// Layer 1 for one call of an onboarding run (O7 R4): only its four tools are known.
+/// # Errors
+/// As for [`validate`].
+pub fn validate_onboarding(name: &str, args: &Map<String, Value>) -> Result<(), String> {
+    let Some(spec) = onboarding_specs().find(|s| s.name == name) else {
+        return Err(format!(
+            "unknown tool \"{}\": the tools are {READ_FILE}, {LIST}, {SEARCH} and {PROPOSE_PROJECT_CONFIG}",
+            text::one_line(name, 80)
+        ));
+    };
+    check(spec, args)
+}
+
+fn check(spec: &ToolSpec, args: &Map<String, Value>) -> Result<(), String> {
+    let name = spec.name;
+    let finishing = name == FINISH_TASK;
+    let instance = Value::Object(if finishing {
+        finish_task::without_null_review(args)
+    } else {
+        args.clone()
+    });
+    let mut errors: Vec<String> = spec
         .validator
         .iter_errors(&instance)
         .map(|e| {
@@ -230,6 +334,9 @@ pub fn validate(name: &str, args: &Map<String, Value>) -> Result<(), String> {
             }
         })
         .collect();
+    if finishing {
+        errors.extend(finish_task::blank_reason(args).map(str::to_owned));
+    }
     if errors.is_empty() {
         Ok(())
     } else {

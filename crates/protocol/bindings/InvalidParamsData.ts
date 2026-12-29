@@ -20,4 +20,20 @@ lastSeq?: number | null,
 /**
  * What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
  */
-message?: string | null, };
+message?: string | null, 
+/**
+ * The first failing field, for `invalidConfig` (O1 W5).
+ */
+field?: string | null, 
+/**
+ * The secret's name, never its value, for `secret` (D9 M5).
+ */
+name?: string | null, 
+/**
+ * The character, for `badText` (D9 M5).
+ */
+codePoint?: number | null, 
+/**
+ * The box's line that was refused, from 1 (D9 M5).
+ */
+line?: number | null, };

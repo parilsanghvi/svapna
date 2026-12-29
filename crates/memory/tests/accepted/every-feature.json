@@ -1,0 +1,97 @@
+{
+  "files": {
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/bench/hhhhhhh1.md": "+++\nv = 1\nid = \"hhhhhhh1\"\ntitle = \"NODE-TEXT-11 benched\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = [{ to = \"zzzzzzzz\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/aaaaaaa1.md": "+++\nv = 1\nid = \"aaaaaaa1\"\ntitle = \"می‌خواهم क्‍ष 👨‍👩‍👧‍👦 ❤️‍🔥 🏳️‍🌈 1️⃣ ☎︎ 葛󠄀飾 ᠠ᠋ᠨ   résumé \\\"quoted\\\" back\\\\slash é‍\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"NODE-TEXT-5 a cycle\"\nopenWhen = \"NODE-TEXT w\"\nlinks = [{ to = \"aaaaaaa2\", rel = \"open\" }, { to = \"aaaaaaa3\", rel = \"open\" }, { to = \"aaaaaaa4\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n# NODE-TEXT-6\n\nمی‌خواهم क्‍ष 👨‍👩‍👧‍👦 ❤️‍🔥 🏳️‍🌈 1️⃣ ☎︎ 葛󠄀飾 ᠠ᠋ᠨ   résumé \"quoted\" back\\slash é‍é\n\n+++\nNODE-TEXT-7 after\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/aaaaaaa2.md": "+++\nv = 1\nid = \"aaaaaaa2\"\ntitle = \"a SHARED title\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = [{ to = \"aaaaaaa1\", rel = \"open\" }, { to = \"vvvvvvv2\", rel = \"conflicts\" }]\ncodeRefs = []\npinned = true\nprotected = true\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-19T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/aaaaaaa3.md": "+++\nv = 1\nid = \"aaaaaaa3\"\ntitle = \"NODE-TEXT-8 pointer\"\nkind = \"projectPointer\"\nscope = \"project\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = []\ncodeRefs = [{ path = \"src\", commit = \"abababababababababababababababababababababababababababababababab\" }, { path = \"src/REF-TEXT-1.ts\", symbol = \"REF-TEXT-2\", branch = \"main\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"app/[id]/route.ts\", branch = \"機能/一\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-3.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-4.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-5.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-6.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-7.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-8.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }, { path = \"src/REF-TEXT-9.rs\", commit = \"0123456789abcdef0123456789abcdef01234567\" }]\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/nodes/aaaaaaa4.md": "+++\nv = 1\nid = \"aaaaaaa4\"\ntitle = \"NODE-TEXT-10 learned\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"dream\"\nmodel = \"model-a\"\ndreamLogic = \"1\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"NODE-TEXT-9 seen\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"Project memory\"\nkind = \"index\"\nscope = \"project\"\nsummary = \"What svapna remembers about this project.\"\nopenWhen = \"Always in context.\"\nlinks = [{ to = \"aaaaaaa1\", rel = \"open\" }, { to = \"vvvvvvv1\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c/tombstones/ggggggg1.toml": "v = 1\nid = \"ggggggg1\"\ntitle = \"NODE-TEXT gone\"\ndigest = \"e99efabea3bfa8478556c55e0ab616b68b1a445117e4b615a3e87af39dba2b96\"\nevidence = []\ndeleted = \"2026-12-18T10:00:00Z\"\nreason = [\"userDeleted\"]\n",
+    "projects/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/nodes/bbbbbbb1.md": "+++\nv = 1\nid = \"bbbbbbb1\"\ntitle = \"A shared title\"\nkind = \"projectConvention\"\nscope = \"project\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"Project memory\"\nkind = \"index\"\nscope = \"project\"\nsummary = \"What svapna remembers about this project.\"\nopenWhen = \"Always in context.\"\nlinks = [{ to = \"bbbbbbb1\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "projects/c7d8e9f0-1a2b-4c3d-8e4f-5a6b7c8d9e0f/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"Project memory\"\nkind = \"index\"\nscope = \"project\"\nsummary = \"What svapna remembers about this project.\"\nopenWhen = \"Always in context.\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/nodes/vvvvvvv0.md": "+++\nv = 1\nid = \"vvvvvvv0\"\ntitle = \"NODE-TEXT-1 index\"\nkind = \"index\"\nscope = \"user\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = [{ to = \"vvvvvvv1\", rel = \"open\" }, { to = \"vvvvvvv2\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/nodes/vvvvvvv1.md": "+++\nv = 1\nid = \"vvvvvvv1\"\ntitle = \"NODE-TEXT-4 one\"\nkind = \"userPreference\"\nscope = \"user\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = [{ to = \"vvvvvvv2\", rel = \"conflicts\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c\"\nsnippet = \"NODE-TEXT-2 seen in PA\"\n[[evidence]]\ndate = \"2026-12-17\"\nhash = \"1111111111111111111111111111111111111111111111111111111111111111\"\nsource = \"userTyped\"\nproject = \"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d\"\nsnippet = \"NODE-TEXT-3 seen in PB\"\n+++\n",
+    "user/nodes/vvvvvvv2.md": "+++\nv = 1\nid = \"vvvvvvv2\"\ntitle = \"A shared title\"\nkind = \"projectConvention\"\nscope = \"user\"\nsummary = \"NODE-TEXT s\"\nopenWhen = \"NODE-TEXT w\"\nlinks = []\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/root.md": "+++\nv = 1\nid = \"root\"\ntitle = \"User memory\"\nkind = \"index\"\nscope = \"user\"\nsummary = \"What svapna remembers about you.\"\nopenWhen = \"Always in context.\"\nlinks = [{ to = \"vvvvvvv0\", rel = \"open\" }]\ncodeRefs = []\npinned = false\nprotected = false\nimmune = false\nauthor = \"user\"\ncreated = \"2026-12-18T10:00:00Z\"\nupdated = \"2026-12-18T10:00:00Z\"\n+++\n",
+    "user/tombstones/ggggggg2.toml": "v = 1\nid = \"ggggggg2\"\ntitle = \"NODE-TEXT gone\"\ndigest = \"e99efabea3bfa8478556c55e0ab616b68b1a445117e4b615a3e87af39dba2b96\"\nevidence = []\ndeleted = \"2026-12-18T10:00:00Z\"\nreason = [\"userDeleted\"]\n"
+  },
+  "lengths": {
+    "PA": {
+      "PA/nodes/aaaaaaa1": [
+        224,
+        715
+      ],
+      "PA/nodes/aaaaaaa2": [
+        66,
+        446
+      ],
+      "PA/nodes/aaaaaaa3": [
+        71,
+        618
+      ],
+      "PA/nodes/aaaaaaa4": [
+        72,
+        132
+      ],
+      "user/nodes/vvvvvvv0": [
+        69,
+        258
+      ],
+      "user/nodes/vvvvvvv1": [
+        67,
+        206
+      ],
+      "user/nodes/vvvvvvv2": [
+        66,
+        275
+      ]
+    },
+    "PB": {
+      "PB/nodes/bbbbbbb1": [
+        66,
+        126
+      ],
+      "user/nodes/vvvvvvv0": [
+        69,
+        258
+      ],
+      "user/nodes/vvvvvvv1": [
+        67,
+        206
+      ],
+      "user/nodes/vvvvvvv2": [
+        66,
+        209
+      ]
+    },
+    "PC": {
+      "user/nodes/vvvvvvv0": [
+        69,
+        258
+      ],
+      "user/nodes/vvvvvvv1": [
+        67,
+        206
+      ],
+      "user/nodes/vvvvvvv2": [
+        66,
+        209
+      ]
+    },
+    "user": {
+      "user/nodes/vvvvvvv0": [
+        69,
+        258
+      ],
+      "user/nodes/vvvvvvv1": [
+        67,
+        206
+      ],
+      "user/nodes/vvvvvvv2": [
+        66,
+        209
+      ]
+    }
+  }
+}

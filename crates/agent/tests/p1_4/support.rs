@@ -47,6 +47,11 @@ impl T {
     }
 }
 
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which checks the upper time limits (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
+}
+
 pub fn context(folder: &Path, home: &Path, excludes: Option<PathBuf>) -> ToolContext {
     ToolContext {
         sandbox: Sandbox::new(folder, home),

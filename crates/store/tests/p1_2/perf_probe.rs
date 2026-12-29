@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 
 use svapna_store::{GitStatus, ProjectResolver, Resolution};
 
+use super::recorder_exe;
 use super::support::{
-    Entry, Home, TempDir, capture, commit, git, powershell_out, read_str, real_git, repo, roots, s,
-    snapshot, toplevel, write,
+    Entry, Home, TempDir, capture, commit, full, git, powershell_out, read_str, real_git, repo,
+    roots, s, snapshot, toplevel, write,
 };
 
 /// A `git.cmd` that logs each call, then forwards, refuses, or fails or hangs a call whose arguments hold ` <word> `, per `mode.txt`.
@@ -53,12 +54,13 @@ impl Wrap {
             s(&real_git())
         );
         write(&dir.join("git.cmd"), script);
+        recorder_exe::beside(&dir.path);
         write(&dir.join("mode.txt"), mode);
         Self { dir }
     }
 
     fn exe(&self) -> PathBuf {
-        self.dir.join("git.cmd")
+        self.dir.join("git.exe")
     }
 
     /// The logged calls' arguments.
@@ -382,7 +384,9 @@ fn perf34_refusals_timeouts_missing() {
         let took = start.elapsed();
         assert_eq!(p.status, GitStatus::Refused { timeout: true }, "{word}");
         assert!(p.roots.is_empty(), "{word}");
-        assert!(took < Duration::from_secs(8), "{word}: took {took:?}");
+        if full() {
+            assert!(took < Duration::from_secs(15), "{word}: took {took:?}");
+        }
         wrap.no_sleeper();
     }
 

@@ -154,7 +154,7 @@ async fn t33_close_task() {
                 )
             }
             "c" => {
-                d.tt.push(say("x"));
+                d.tt.push(cut_off("x"));
                 (task_of(&go(&d, &mut c, &chat).await), vec![])
             }
             _ => {
@@ -321,9 +321,9 @@ async fn t36_no_resume_after_end() {
     chats.push(cc);
     // b: Mark done on a task cut off by a restart and waiting for Enter.
     let (b, _, _) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("x"));
+    d.tt.push(cut_off("x"));
     let _ = go(&d, &mut c, &b).await;
-    d.tt.push(say("y"));
+    d.tt.push(cut_off("y"));
     let _ = go(&d, &mut c, &b).await;
     let last_user = d
         .messages(&b)
@@ -422,7 +422,7 @@ async fn t37_errors() {
             "11 {m}"
         );
     }
-    d.tt.push(say("again"));
+    d.tt.push(cut_off("again"));
     let _ = go(&d, &mut c, &asking).await;
     let (r, _) = act_read(&mut c, "discard", &asking).await;
     assert!(r.get("result").is_some());
@@ -458,7 +458,7 @@ async fn t37_errors() {
     let mid = crate::b_finish::mid_merge(&w);
     let (ro, _) = new_chat(&mut c, &mid).await;
     let _ = clone_of(&d, &ro).await;
-    d.tt.push(say("x"));
+    d.tt.push(cut_off("x"));
     let _ = go(&d, &mut c, &ro).await;
     assert_eq!(
         reason(&act(&mut c, "discard", &ro).await),
@@ -531,7 +531,7 @@ async fn t37_14_damaged_discard() {
     let d = start(&w, "p25-t37d", &Opts::default());
     let mut c = d.client().await;
     let (dmg, _, clone) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("x"));
+    d.tt.push(cut_off("x"));
     let _ = go(&d, &mut c, &dmg).await;
     std::fs::write(clone.join(".git").join("commondir"), "../x\n").expect("plant");
     let r = act(&mut c, "markDone", &dmg).await;
@@ -702,7 +702,7 @@ async fn t39_lock_during_close() {
     let mut a = d.client().await;
     let mut b = d.client().await;
     let (chat, _, clone) = clone_chat(&d, &mut a, &w).await;
-    d.tt.push(say("hi"));
+    d.tt.push(cut_off("hi"));
     let t = task_of(&go(&d, &mut a, &chat).await);
     bulk(&clone, 1000);
     let (r, others) = tokio::join!(act(&mut a, "markDone", &chat), async {
@@ -738,7 +738,7 @@ async fn t39b_queue_during_close() {
     let mut a = d.client().await;
     let mut b = d.client().await;
     let (chat, _, clone) = clone_chat(&d, &mut a, &w).await;
-    d.tt.push(say("hi"));
+    d.tt.push(cut_off("hi"));
     let t = task_of(&go(&d, &mut a, &chat).await);
     bulk(&clone, 1000);
     d.tt.push(say("new task"));
@@ -789,7 +789,7 @@ async fn t40_delete_open_task() {
     assert!(clone_a.exists(), "P2.2 X2: kept");
     // b: an open task with no change and no task commits.
     let (b, _, clone_b) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("x"));
+    d.tt.push(cut_off("x"));
     let _ = go(&d, &mut c, &b).await;
     let r = c.call("chat.delete", json!({ "chatId": b })).await;
     assert_eq!(r["result"]["cloneDeleted"], true, "{r}");

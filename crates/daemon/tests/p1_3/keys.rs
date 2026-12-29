@@ -19,6 +19,11 @@ fn simple() -> CallRequest {
             }],
         }],
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
+        no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     }
 }
 

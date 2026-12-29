@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
-use crate::types::{CallRequest, Message, Part, Role, ToolDeclaration, ToolOutcome};
+use crate::types::{CallRequest, Message, Part, Role, Tier, ToolDeclaration, ToolOutcome};
 
 /// The API version path prefix.
 const API_PREFIX: &str = "/v1/models/";
@@ -21,7 +21,10 @@ pub fn count_tokens_path(model: &str) -> String {
     format!("{API_PREFIX}{model}:countTokens")
 }
 
-/// The `generateContent` body with `store: false` (GS1); `systemInstruction` and `tools` only when not empty (V27).
+/// The Decisions API path (A2 G1), pinned to v1beta.
+pub const DECISIONS_PATH: &str = "/v1beta/decisions";
+
+/// The `generateContent` body with `store: false` (GS1); `systemInstruction` and `tools` only when not empty (V27), `toolConfig` only for a call with no tool calls (O3 E5), `generationConfig` only with a level, an output limit or an answer's schema (TH1, D6 B3, D4 CA1), `serviceTier` only for flex (D6 C3).
 #[must_use]
 pub fn request_body(request: &CallRequest) -> Value {
     let mut body = Map::new();
@@ -38,14 +41,43 @@ pub fn request_body(request: &CallRequest) -> Value {
     if !request.tools.is_empty() {
         body.insert("tools".to_owned(), tools(&request.tools));
     }
+    if request.no_tool_calls {
+        body.insert(
+            "toolConfig".to_owned(),
+            json!({ "functionCallingConfig": { "mode": "NONE" } }),
+        );
+    }
+    let mut config = Map::new();
+    if let Some(level) = &request.thinking_level {
+        config.insert(
+            "thinkingConfig".to_owned(),
+            json!({ "thinkingLevel": level }),
+        );
+    }
+    if let Some(max) = request.options.max_output_tokens {
+        config.insert("maxOutputTokens".to_owned(), json!(max));
+    }
+    let schema = request.options.answer_schema;
+    if let Some(schema) = schema.and_then(|schema| serde_json::from_str::<Value>(schema).ok()) {
+        config.insert("responseMimeType".to_owned(), json!("application/json"));
+        config.insert("responseJsonSchema".to_owned(), schema);
+    }
+    if !config.is_empty() {
+        body.insert("generationConfig".to_owned(), Value::Object(config));
+    }
+    if request.options.tier == Tier::Flex {
+        body.insert("serviceTier".to_owned(), json!(Tier::Flex.as_str()));
+    }
     body.insert("store".to_owned(), Value::Bool(false));
     Value::Object(body)
 }
 
-/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3), without `store` (GS2).
+/// The `countTokens` body, wrapped with its model so instruction and tools count too (E3); never `generationConfig` (TH1), `serviceTier` or `store` (GS2).
 #[must_use]
 pub fn count_tokens_body(model: &str, body: &Value) -> Value {
     let mut inner = body.as_object().cloned().unwrap_or_default();
+    inner.remove("generationConfig");
+    inner.remove("serviceTier");
     inner.remove("store");
     inner.insert("model".to_owned(), Value::String(format!("models/{model}")));
     json!({ "generateContentRequest": Value::Object(inner) })

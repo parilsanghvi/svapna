@@ -4,8 +4,16 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+doctest = false
+
+[features]
+# Test-only accessors for what the store holds in memory (perf PR 2B Q6, Q7).
+# Never enabled in a shipped build.
+test-support = []
+
 [dependencies]
-getrandom = "0.4.3"
+getrandom = "0.4.4"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 svapna-ipc = { path = "../ipc" }
@@ -14,6 +22,15 @@ svapna-winsys = { path = "../winsys" }
 time = { version = "0.3.55", features = ["formatting", "local-offset", "parsing"] }
 toml_edit = "0.25.21"
 tracing = "0.1.44"
+
+[dev-dependencies]
+# The store's own tests use the test-only accessors.
+svapna-store = { path = ".", features = ["test-support"] }
+
+# M1 tests: a copy of this binary named git.exe logs each guarded git call, then runs the real git, or runs the git.cmd beside it (test-only).
+[[test]]
+name = "m1_spy"
+harness = false
 
 [lints]
 workspace = true

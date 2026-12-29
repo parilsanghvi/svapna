@@ -1,35 +1,122 @@
 //! Every wire type of svapna's daemon protocol (P1.1 P1); the TypeScript types are generated (P2).
 
+mod auto;
+mod catch_up;
 mod chat;
+mod dream;
 mod envelope;
 mod error;
+mod gate;
+mod memory;
+mod nights;
+mod pending;
 mod permission;
 mod project;
+mod project_config;
+mod review;
 mod secret;
 mod version;
 mod workspace;
 
+pub use auto::{
+    AUTO_NOTICE_VERSION, AUTO_RELEASED, AutoAvailability, AutoClass, AutoDegraded,
+    AutoNoticeAcknowledgeParams, AutoNoticeAcknowledgeResult, AutoNoticeStatusParams, AutoOutcome,
+    AutoStage, BlockEntry, ChatAutoDegradedParams, CompletionJudgeUsage, DiffAgainst, DiffEntry,
+    JudgeCause, JudgeUsage, PermissionScriptTextParams, PermissionScriptTextResult, PromptStop,
+    RoleUsage, ScriptPin, ScriptView, TaskUsage, Unheld,
+};
+pub use catch_up::{
+    BranchAt, BranchChangedData, CatchUpSkipReason, CatchUpTotals, ChatMove, ChatMoveBranchParams,
+    ChatMoveBranchResult, LeftOut,
+};
 pub use chat::{
-    BringBackHeldReason, ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult,
-    ChatEvent, ChatGetParams, ChatGetResult, ChatInfo, ChatListParams, ChatListResult,
+    BringBackChoice, BringBackClash, BringBackClashKind, BringBackHeldReason, BringBackKeep,
+    ChatCancelParams, ChatCancelResult, ChatCreateParams, ChatCreateResult, ChatEvent,
+    ChatGetParams, ChatGetResult, ChatInfo, ChatKind, ChatListParams, ChatListResult,
     ChatQueueChangedParams, ChatQueueParams, ChatQueueResult, ChatResumeParams, ChatResumeResult,
     ChatSendParams, ChatSendResult, ChatState, ChatStateChangedParams, ChatSubscribeParams,
     ChatSubscribeResult, ChatToolResultParams, ChatToolResultResult, ChatUnqueueParams,
     ChatUnqueueResult, ChatUnsubscribeParams, ChatUnsubscribeResult, HarnessNoteKind, MessageRole,
-    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, StopReason, StoredChatEvent,
-    SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams, TaskActionResult,
-    TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs, TaskClosedBy, TaskRunState,
-    ToolResultOutcome,
+    QueueNotice, QueuedMessage, ResumeCause, RetryingReason, ShellName, StopReason,
+    StoredChatEvent, SubscriptionEndedParams, SubscriptionEndedReason, TaskActionParams,
+    TaskActionResult, TaskBringBackParams, TaskBringBackResult, TaskChecks, TaskClosedAs,
+    TaskClosedBy, TaskMemory, TaskMemoryScope, TaskRunState, ToolResultOutcome,
+};
+pub use dream::{
+    DreamActivity, DreamNowParams, DreamNowRefusal, DreamNowResult, DreamStatus, DreamStatusParams,
+    DreamStep, DreamWhy, WindowOpenParams, WindowOpenResult,
 };
 pub use envelope::{
     ErrorObject, ErrorResponse, JsonRpcVersion, Notification, Request, RequestId, Response,
     SuccessResponse,
 };
 pub use error::ErrorCode;
+pub use gate::{
+    CompletionCause, CompletionResult, CompletionSource, CompletionVerdict, GateAnswerParams,
+    GateAnswerResult, GateCardAnswer, GateCause, GateChange, GateCheck, GateCheckResult,
+    GateConfigEdit, GateFailed, GateFlag, GateLayer, GateLayerKind, GateLayerState,
+    GateNotRunReason, GateOutput, GatePathStatus, GatePlan, GateResult, GateSurface,
+    GateSurfaceClass, PromptGateCheck, TaskGate,
+};
+pub use memory::{
+    MEMORY_MAX_BODY_BYTES, MEMORY_MAX_CODE_REFS, MEMORY_MAX_CONFLICT_LINKS, MEMORY_MAX_EVIDENCE,
+    MEMORY_MAX_MODEL_CHARS, MEMORY_MAX_OPEN_LINKS, MEMORY_MAX_OPEN_WHEN_CHARS,
+    MEMORY_MAX_REF_BRANCH_CHARS, MEMORY_MAX_REF_PATH_CHARS, MEMORY_MAX_REF_SYMBOL_CHARS,
+    MEMORY_MAX_SNIPPET_CHARS, MEMORY_MAX_SUMMARY_CHARS, MEMORY_MAX_TITLE_CHARS,
+    MemoryAcknowledgeParams, MemoryAction, MemoryActor, MemoryAuthor, MemoryCancelCheckParams,
+    MemoryCancelCheckResult, MemoryCap, MemoryChatNotice, MemoryChatNoticesParams,
+    MemoryChatNoticesResult, MemoryCheckCodeRefsParams, MemoryCheckCodeRefsResult,
+    MemoryCheckOutsideParams, MemoryCheckOutsideResult, MemoryCodeRef, MemoryCount,
+    MemoryCountsParams, MemoryCountsResult, MemoryCreateParams, MemoryDeleteParams,
+    MemoryDeletePreviewParams, MemoryDeletePreviewResult, MemoryDeletedItem, MemoryDeletedParams,
+    MemoryDeletedResult, MemoryDraft, MemoryDroppedLink, MemoryEditParams, MemoryEvidence,
+    MemoryFileChange, MemoryFileKind, MemoryGetStatusParams, MemoryGraphParams, MemoryGraphResult,
+    MemoryGroupParams, MemoryGuardCheck, MemoryGuardFound, MemoryHeadParams, MemoryHeadResult,
+    MemoryHistoryParams, MemoryHistoryResult, MemoryItem, MemoryKind, MemoryLink, MemoryLinkedFrom,
+    MemoryLive, MemoryNode, MemoryNodeParams, MemoryNodeResult, MemoryNoticeReason,
+    MemoryNoticeState, MemoryOrphans, MemoryOutsideChangeParams, MemoryOutsideChangeResult,
+    MemoryOutsideEntry, MemoryOutsideFault, MemoryOutsideFileParams, MemoryOutsideFileResult,
+    MemoryPinParams, MemoryProblem, MemoryProblemCode, MemoryReadFailed, MemoryReason,
+    MemoryReasonKind, MemoryRecheckParams, MemoryRef, MemoryRefAtCommit, MemoryRefAtTip,
+    MemoryRefResult, MemoryRefState, MemoryRefSymbol, MemoryRefTip, MemoryRefusal,
+    MemoryRefusedData, MemoryRel, MemoryRelink, MemoryRelinkParams, MemoryRestoreParams,
+    MemoryRestorePreviewParams, MemoryRestorePreviewResult, MemoryRevertParams, MemoryScope,
+    MemoryScopeInfo, MemoryScopesParams, MemoryScopesResult, MemorySeen, MemorySource,
+    MemoryStartFreshParams, MemoryState, MemoryStatus, MemoryUncheckedCause, MemoryUnexpected,
+    MemoryVersion, MemoryVersionParams, MemoryVersionResult, MemoryVersionState, MemoryWritten,
+    MemoryWrittenMany, MemoryWrittenOne,
+};
+pub use nights::{
+    ChatDeletePreviewParams, ChatDeletePreviewResult, ChatGoes, ChatMemory, ChatStays, ChatWaiting,
+    DreamAcceptParams, DreamAcceptResult, DreamBench, DreamChangedParams, DreamChecking,
+    DreamCompared, DreamConfidence, DreamConsentParams, DreamConsentResult, DreamCost, DreamCounts,
+    DreamDropRejectionParams, DreamDropRejectionResult, DreamDrops, DreamFault, DreamGone,
+    DreamGoneWhy, DreamItem, DreamItemState, DreamItemsParams, DreamItemsResult, DreamLearned,
+    DreamLearning, DreamLearningNow, DreamMark, DreamMarksParams, DreamMarksResult,
+    DreamMemoryParams, DreamMemoryResult, DreamModels, DreamModelsChange, DreamMoment,
+    DreamMomentWhy, DreamNamed, DreamNeed, DreamNeedWhat, DreamNoRate, DreamNotDone,
+    DreamNotDoneWhy, DreamNote, DreamNoteSeenParams, DreamNoteSeenResult, DreamNotesParams,
+    DreamNotesResult, DreamOutcome, DreamPart, DreamRefusal, DreamRefusedData, DreamRejectParams,
+    DreamRejectResult, DreamReportParams, DreamReportResult, DreamRunEnd, DreamRunEntry,
+    DreamRunParams, DreamRunResult, DreamRunsParams, DreamRunsResult, DreamSetSettingsParams,
+    DreamSetSettingsResult, DreamSettingsParams, DreamSettingsResult, DreamShare, DreamSource,
+    DreamStartFreshParams, DreamStartFreshResult, DreamStateFault, DreamStopParams,
+    DreamStopResult, DreamUndoLists, DreamUndoParams, DreamUndoPreviewParams,
+    DreamUndoPreviewResult, DreamUndoResult, DreamUndoStays, DreamUndoWhy, DreamUndone,
+    DreamWindow,
+};
+pub use pending::{
+    PendingAddParams, PendingAddResult, PendingAdded, PendingChangedParams, PendingDropParams,
+    PendingDropResult, PendingHiddenWhy, PendingItem, PendingListParams, PendingListResult,
+    PendingState, PreferencesSkipped, ProjectPreferencesParams, ProjectPreferencesResult,
+    ProjectSetPreferencesParams, ProjectSetPreferencesResult,
+};
 pub use permission::{
-    ChatMode, ChatSetModeParams, ChatSetModeResult, PermissionAnswer, PermissionAnswerParams,
-    PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind, RulesAcknowledgeParams,
-    RulesAcknowledgeResult, RulesRemoveParams, RulesRemoveResult, RulesState, RulesStatusParams,
+    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
+    PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
+    RuleClass, RuleVerdict, RuleView, RulesAcknowledgeParams, RulesAcknowledgeResult,
+    RulesAddParams, RulesAddResult, RulesListParams, RulesListResult, RulesRemoveParams,
+    RulesRemoveResult, RulesState, RulesStatusParams,
 };
 pub use project::{
     ANSWER_NEW_PROJECT, ConfigWarningParams, FolderGitState, InvalidParamsData,
@@ -37,18 +124,33 @@ pub use project::{
     ProjectCandidate, ProjectResolveParams, ProjectResolveResult, ProjectWarningParams,
     ProjectWarningReason, StoreDamagedData, StoreDamagedReason,
 };
+pub use project_config::{
+    ConfigChange, ConfigChangeKind, ConfigProblem, ConfigProblemKind, DEFAULT_FOLDER,
+    DEFAULT_GATE_RETRIES, DEFAULT_TIMEOUT_MINUTES, Escalation, MAX_CHECK_NAME_CHARS, MAX_CHECKS,
+    MAX_COMMAND_CHARS, MAX_CRITERIA_CHARS, MAX_FOLDER_CHARS, MAX_GATE_RETRIES, MAX_GLOB_CHARS,
+    MAX_GLOBS, MAX_INSTALL_CHARS, MAX_TIMEOUT_MINUTES, MIN_TIMEOUT_MINUTES, OnboardingStartParams,
+    OnboardingStartResult, ProjectCheck, ProjectConfig, ProjectConfigAcknowledgeParams,
+    ProjectConfigAcknowledgeResult, ProjectConfigGetParams, ProjectConfigGetResult,
+    ProjectConfigProposal, ProjectConfigSetParams, ProjectConfigSetResult, ProjectConfigState,
+    ProjectConfigStatusParams, ProposedCheck, ReviewLevel,
+};
+pub use review::{
+    AgentReview, ReviewAnswer, ReviewAnswerParams, ReviewCardTask, ReviewDetail, ReviewDiffParams,
+    ReviewDiffResult, ReviewReason, ReviewRow, ReviewSection, ReviewSectionKind, TaskReview,
+};
 pub use secret::Secret;
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{
     ChatDeleteParams, ChatDeleteResult, ChatDeletedParams, ChatWorkspaceParams, CopyReport,
-    CopySkip, CopySkipReason, KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceState,
+    CopySkip, CopySkipReason, IgnoredCopyReport, InstallOutcome, InstallReason, InstallResult,
+    KeptReason, ReadOnlyReason, TaskFlag, WorkspaceKind, WorkspaceStage, WorkspaceState,
 };
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// The protocol version, raised on any incompatible wire change: 8 since the handoff note (CH5).
-pub const PROTOCOL_VERSION: u32 = 8;
+/// The protocol version, raised on any incompatible wire change: 21 since the app shows all of what a dream learned before the user's yes.
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// The longest line either side accepts, in bytes, not counting the `\n` (W2, K12).
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
@@ -109,11 +211,17 @@ pub mod method {
     pub const CHAT_WORKSPACE: &str = "chat.workspace";
     /// Deletes a chat and its clone (P2.2 X1).
     pub const CHAT_DELETE: &str = "chat.delete";
+    /// What rests on a chat, before it is deleted (V2.5 D10a CD1).
+    pub const CHAT_DELETE_PREVIEW: &str = "chat.deletePreview";
     /// The notification that a chat was deleted (P2.2 PR1).
     pub const CHAT_DELETED: &str = "chat.deleted";
     /// Answers a pending permission prompt or init offer (P2.4 A3, N2).
     pub const PERMISSION_ANSWER: &str = "permission.answer";
-    /// Removes one allow rule from a project's rules file (P2.4 AU3).
+    /// Lists a project's user rules (O9 RW1).
+    pub const RULES_LIST: &str = "rules.list";
+    /// Adds a deny or ask rule to a project's rules file (O9 RW2).
+    pub const RULES_ADD: &str = "rules.add";
+    /// Removes one rule from a project's rules file (P2.4 AU3, O9 RW3).
     pub const RULES_REMOVE: &str = "rules.remove";
     /// Acknowledges a rules file changed outside the app (P2.4 R7).
     pub const RULES_ACKNOWLEDGE: &str = "rules.acknowledge";
@@ -129,6 +237,146 @@ pub mod method {
     pub const TASK_DISCARD: &str = "task.discard";
     /// Brings a chat's finished tasks not yet brought back into the user's checkout (P2.8 H3).
     pub const TASK_BRING_BACK: &str = "task.bringBack";
+    /// Moves a chat to the branch its folder is on (catch-up M1).
+    pub const CHAT_MOVE_BRANCH: &str = "chat.moveBranch";
+    /// Answers a pending gate card (O3 P4).
+    pub const GATE_ANSWER: &str = "gate.answer";
+    /// Answers a pending review card (O6 P3).
+    pub const REVIEW_ANSWER: &str = "review.answer";
+    /// One path's diff over a pending review card's change (O6 P4).
+    pub const REVIEW_DIFF: &str = "review.diff";
+    /// Acknowledges a project's Auto risk notice (A3 M5).
+    pub const AUTO_NOTICE_ACKNOWLEDGE: &str = "autoNotice.acknowledge";
+    /// The notification of a project's acknowledged notice version (A3 M5).
+    pub const AUTO_NOTICE_STATUS: &str = "autoNotice.status";
+    /// The notification of a chat's degraded Auto causes (A3 D3).
+    pub const CHAT_AUTO_DEGRADED: &str = "chat.autoDegraded";
+    /// Reads the whole kept copy of a script a prompt showed (A3 S8).
+    pub const PERMISSION_SCRIPT_TEXT: &str = "permission.scriptText";
+    /// Reads a project's config and its status (O1 P1).
+    pub const PROJECT_CONFIG_GET: &str = "projectConfig.get";
+    /// Writes a project's config (O1 P2).
+    pub const PROJECT_CONFIG_SET: &str = "projectConfig.set";
+    /// Acknowledges a project config changed outside the app (O1 P3).
+    pub const PROJECT_CONFIG_ACKNOWLEDGE: &str = "projectConfig.acknowledge";
+    /// The notification of a project config's status (O1 P4).
+    pub const PROJECT_CONFIG_STATUS: &str = "projectConfig.status";
+    /// Starts an onboarding chat on a folder (O7 G1, P1).
+    pub const ONBOARDING_START: &str = "onboarding.start";
+    /// Memory's status, after a look for an outside change (M4 ST3).
+    pub const MEMORY_GET_STATUS: &str = "memory.getStatus";
+    /// Which scopes memory holds (M4 RD2).
+    pub const MEMORY_SCOPES: &str = "memory.scopes";
+    /// A scope's memories and their links (M4 RD3).
+    pub const MEMORY_GRAPH: &str = "memory.graph";
+    /// One memory in full (M4 RD4).
+    pub const MEMORY_NODE: &str = "memory.node";
+    /// The commits that changed a memory (M4 RD5).
+    pub const MEMORY_HISTORY: &str = "memory.history";
+    /// A memory as it was at an earlier commit (M4 RD6).
+    pub const MEMORY_VERSION: &str = "memory.version";
+    /// A scope's deleted memories (M4 RD7).
+    pub const MEMORY_DELETED: &str = "memory.deleted";
+    /// The files a change made outside svapna touched (M4 OC1).
+    pub const MEMORY_OUTSIDE_CHANGE: &str = "memory.outsideChange";
+    /// The diff of one of those files (M4 OC3).
+    pub const MEMORY_OUTSIDE_FILE: &str = "memory.outsideFile";
+    /// What accepting a change made outside svapna would be refused for (M4 OC5).
+    pub const MEMORY_CHECK_OUTSIDE: &str = "memory.checkOutside";
+    /// Adds a memory (M4 OP1).
+    pub const MEMORY_CREATE: &str = "memory.create";
+    /// Changes a memory (M4 OP2).
+    pub const MEMORY_EDIT: &str = "memory.edit";
+    /// Pins or unpins a memory (M4 OP3).
+    pub const MEMORY_PIN: &str = "memory.pin";
+    /// Gives memories new links (M4 OP4).
+    pub const MEMORY_RELINK: &str = "memory.relink";
+    /// Moves entries under a new memory (M4 OP5).
+    pub const MEMORY_GROUP: &str = "memory.group";
+    /// What deleting a memory would do (M4 OP6).
+    pub const MEMORY_DELETE_PREVIEW: &str = "memory.deletePreview";
+    /// Deletes a memory (M4 OP7).
+    pub const MEMORY_DELETE: &str = "memory.delete";
+    /// What restoring a version would give (M4 OP8).
+    pub const MEMORY_RESTORE_PREVIEW: &str = "memory.restorePreview";
+    /// Restores a version or a deleted memory (M4 OP9).
+    pub const MEMORY_RESTORE: &str = "memory.restore";
+    /// Accepts a change made outside svapna (M4 OP10).
+    pub const MEMORY_ACKNOWLEDGE: &str = "memory.acknowledge";
+    /// Undoes a change made outside svapna (M4 OP11).
+    pub const MEMORY_REVERT: &str = "memory.revert";
+    /// Sets memory aside and starts an empty one (M4 OP12).
+    pub const MEMORY_START_FRESH: &str = "memory.startFresh";
+    /// Runs memory's start steps again (M4 OP13).
+    pub const MEMORY_RECHECK: &str = "memory.recheck";
+    /// Whether what code references point at is still there (M4 CC1).
+    pub const MEMORY_CHECK_CODE_REFS: &str = "memory.checkCodeRefs";
+    /// Gives up a running check (M4 CC5).
+    pub const MEMORY_CANCEL_CHECK: &str = "memory.cancelCheck";
+    /// The branch and commit a project is at (M4 CC6).
+    pub const MEMORY_HEAD: &str = "memory.head";
+    /// How often recent tasks used a scope's memories (M4 CN1).
+    pub const MEMORY_COUNTS: &str = "memory.counts";
+    /// A chat's tasks that opened while memory was held or unavailable (M4 CN4).
+    pub const MEMORY_CHAT_NOTICES: &str = "memory.chatNotices";
+    /// Notification: memory's status (M4 ST2).
+    pub const MEMORY_STATUS: &str = "memory.status";
+    /// Puts what the user said after `/remember` on the project's waiting list (D9 M1).
+    pub const PENDING_ADD: &str = "pending.add";
+    /// A project's waiting list (D9 M3).
+    pub const PENDING_LIST: &str = "pending.list";
+    /// Takes an item off its list (D9 M4).
+    pub const PENDING_DROP: &str = "pending.drop";
+    /// The notification that a project's waiting list changed (D9 I).
+    pub const PENDING_CHANGED: &str = "pending.changed";
+    /// Saves a project's preferences box (D9 M2).
+    pub const PROJECT_SET_PREFERENCES: &str = "project.setPreferences";
+    /// Reads a project's preferences box (D9 M2).
+    pub const PROJECT_PREFERENCES: &str = "project.preferences";
+    /// Starts a dream, or carries on the one that waits (D6 N1).
+    pub const DREAM_NOW: &str = "dream.now";
+    /// What a dream does now; also the notification that this changed (D6 N5).
+    pub const DREAM_STATUS: &str = "dream.status";
+    /// The notes of the nights, and what needs the user (D10a SM1).
+    pub const DREAM_NOTES: &str = "dream.notes";
+    /// The runs that are over (D10a SM1).
+    pub const DREAM_RUNS: &str = "dream.runs";
+    /// One night in full (D10a SM1).
+    pub const DREAM_RUN: &str = "dream.run";
+    /// What isn't a live memory (D10a SM1).
+    pub const DREAM_ITEMS: &str = "dream.items";
+    /// Why a memory has its score (D10a SM1).
+    pub const DREAM_MEMORY: &str = "dream.memory";
+    /// The marks beside memories (D10a SM1).
+    pub const DREAM_MARKS: &str = "dream.marks";
+    /// Whether dreams help (D8 SH3).
+    pub const DREAM_REPORT: &str = "dream.report";
+    /// Marks notes as seen (D10a NO5).
+    pub const DREAM_NOTE_SEEN: &str = "dream.noteSeen";
+    /// Lets a memory on the bench go live (D10a AC1).
+    pub const DREAM_ACCEPT: &str = "dream.accept";
+    /// The user's word that a memory or a candidate is wrong (D10a RJ1).
+    pub const DREAM_REJECT: &str = "dream.reject";
+    /// Takes that word back for a candidate (D10a RJ6).
+    pub const DREAM_DROP_REJECTION: &str = "dream.dropRejection";
+    /// What an undo of the newest night would do (D10a UD5).
+    pub const DREAM_UNDO_PREVIEW: &str = "dream.undoPreview";
+    /// Undoes the newest night (D10a UD1).
+    pub const DREAM_UNDO: &str = "dream.undo";
+    /// Ends dreams for tonight (D10a SM1).
+    pub const DREAM_STOP: &str = "dream.stop";
+    /// Sets damaged dream state aside (D1 SF).
+    pub const DREAM_START_FRESH: &str = "dream.startFresh";
+    /// The answer to whether svapna may dream (D10a CO1).
+    pub const DREAM_CONSENT: &str = "dream.consent";
+    /// The settings of dreams (D10a CO3).
+    pub const DREAM_SETTINGS: &str = "dream.settings";
+    /// Changes them (D10a CO3).
+    pub const DREAM_SET_SETTINGS: &str = "dream.setSettings";
+    /// The notification that something of the dreams changed (D10a SM2).
+    pub const DREAM_CHANGED: &str = "dream.changed";
+    /// Says that a window of svapna is there (D6 S8).
+    pub const WINDOW_OPEN: &str = "window.open";
 }
 
 /// Params of `provider.hasKey` (P1.6 I6).
@@ -246,6 +494,9 @@ pub struct ChatEventParams {
     pub seq: u64,
     /// The event.
     pub event: ChatEvent,
+    /// When it was stored, RFC 3339 in UTC to the second (UI-2 TM1); absent for `textDelta` and older events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_at: Option<String>,
 }
 
 /// Where a span of a user message came from (P1).

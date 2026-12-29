@@ -1,0 +1,62 @@
+{
+  "costNanoUsd": 9496050,
+  "cutByLimit": false,
+  "date": "2026-12-25",
+  "fingerprint": "8a330e33f53d104a8add3990f5d58e4f5da53961a719ba00005990acf7464d32",
+  "maxOutputTokens": 8192,
+  "model": "gemini-helium",
+  "replies": [
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"Read src/print.js to explain it line by line\",\"path\":\"src/print.js\"},\"id\":\"call_17053728304911717833\",\"name\":\"read_file\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":40,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":40}],\"promptTokenCount\":3851,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3851}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":62,\"totalTokenCount\":3953}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":40,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":40}],\"promptTokenCount\":3851,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3851}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":62,\"totalTokenCount\":3953}}\r\n\r\n"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"`src/print.js` is two lines long:\\n\\n```js\\nconst\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":18,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":18}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4065}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" fs = require('node:fs');\\nconsole.log(fs.readFileSync('greeting.txt', '\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":42,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":42}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4089}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"utf8').trim());\\n```\\n\\n- **Line 1:** `const fs = require('node:fs');\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":66,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":66}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4113}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"`\\n  Imports Node.js's built-in file system module using CommonJS `require` and the `node:` prefix (which\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":95,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":95}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4142}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" explicitly targets the core module rather than an npm package), and binds it to the constant `fs`.\\n- **Line 2:** `\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":123,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":123}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4170}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"console.log(fs.readFileSync('greeting.txt', 'utf8').trim());`\\n  -\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":147,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":147}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4194}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" `fs.readFileSync('greeting.txt', 'utf8')` synchronously reads `greeting.txt` (\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":171,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":171}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4218}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"resolved relative to the current working directory, not `src/`) and decodes it as a UTF-8 string.\\n  - `.trim\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":199,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":199}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4246}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"()` removes leading and trailing whitespace (such as a trailing newline) from that string.\\n  - `console.log\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":223,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":223}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4270}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"(...)` prints the resulting string to stdout followed by a newline.\\n\\nNote: Because it uses `readFileSync` without\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":248,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":248}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4295}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" error handling and a relative path, running it from a directory without `greeting.txt` will throw an error.\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":271,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":271}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4318}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":271,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":271}],\"promptTokenCount\":4023,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":4023}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":24,\"totalTokenCount\":4318}}\r\n\r\n"
+        }
+      ]
+    }
+  ]
+}

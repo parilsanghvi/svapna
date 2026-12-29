@@ -1,0 +1,18 @@
+{
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob 4cdb2265d30204be5463b38174b2e8e717982405\ta/b/c/d/f.txt\n100644 blob e620d96ddbb46fde6b49052f50ab204df88d2b1c\ta/b/g.txt",
+  "message": null,
+  "report": {
+    "bytes": 13,
+    "copied": 2,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "a/b/c/d/f.txt": "5 64896f89fd11190013b70103e603a1c5826e56b7fb7d2197ab279b0690043599",
+    "a/b/g.txt": "8 e5fa1c5dd12f4c46eb946d8693d7bbbc9c51a3567b19e970dcf741d5f1091333"
+  }
+}

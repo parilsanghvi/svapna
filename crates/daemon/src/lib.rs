@@ -1,9 +1,16 @@
 //! The svapna daemon (P1.1 to P1.4); the binary only prepares home and the log and calls [`run`], so tests can start one in-process (P1.3 F1, V18).
 
+mod auto;
 mod chats;
 mod conn;
+mod dreams;
 pub mod log;
+mod memory;
+mod onboarding;
 mod outbox;
+mod pending;
+mod project_config;
+mod rules;
 mod token;
 mod usage;
 mod workspaces;
@@ -32,6 +39,16 @@ use tokio::task::JoinSet;
 /// The provider crate, for callers of the test-only constructor.
 pub use svapna_provider as provider;
 
+pub use memory::{MemorySeams, MemoryStep, StepHook, TidyLook};
+#[cfg(feature = "test-support")]
+pub use memory::{actions as memory_actions, graph as memory_graph, typed as memory_typed};
+
+pub use dreams::{
+    AtLogin, DreamChoice, DreamSeams, Held, Pc, StepsMaker, ThisPc, at_login, is_installed,
+};
+
+pub use auto::{AutoSetup, DefaultNotTaken, FirstMode, NewChatKind, first_mode};
+
 /// Exit code for a failed start-up before the pipe exists.
 pub const EXIT_STARTUP_FAILED: u8 = 1;
 
@@ -58,6 +75,14 @@ pub struct Services {
     pub clones_root: PathBuf,
     /// Test-only: the shell commands run in, in place of the one found on the system (P2.3 B3).
     pub shell: Option<Arc<svapna_agent::shell::Shell>>,
+    /// Test-only inputs for Auto (A3); empty in the product.
+    pub auto: AutoSetup,
+    /// Test-only hooks for the gate (O3); empty in the product.
+    pub gate: svapna_agent::gate::GateSeams,
+    /// Test-only hooks for memory (M4); empty in the product.
+    pub memory: MemorySeams,
+    /// Test-only parts of dreams (V2.5 D6); empty in the product.
+    pub dreams: DreamSeams,
 }
 
 /// A gate queued resumes wait behind until it opens (P1.5 W6, test-only).
@@ -125,6 +150,10 @@ impl Services {
             clones_root: svapna_winsys::folders::profile_dir()?
                 .join(svapna_agent::workspace::CLONES_FOLDER),
             shell: None,
+            auto: AutoSetup::default(),
+            gate: svapna_agent::gate::GateSeams::default(),
+            memory: MemorySeams::default(),
+            dreams: DreamSeams::default(),
         })
     }
 }
@@ -148,7 +177,7 @@ pub fn prepare_home(home: &Path) -> io::Result<()> {
 
 /// Runs the daemon for `home` until `daemon.shutdown` (L2, L3).
 pub async fn run(home: &Path, services: Services) -> ExitCode {
-    let bound = match bind(home) {
+    let bound = match bind(home, services.dreams.wall.clone()) {
         Ok(bound) => bound,
         Err(failure) => return ExitCode::from(failure.code),
     };
@@ -178,24 +207,34 @@ struct Bound {
     token: Secret,
     version: BuildVersion,
     home: PathBuf,
-    config_warning: Option<ConfigWarningParams>,
+    config_warnings: Vec<ConfigWarning>,
     resolver: Arc<ProjectResolver>,
     store: Arc<Store>,
     config: Config,
+    git: Option<PathBuf>,
     agent_job: Arc<svapna_agent::shell::AgentJob>,
 }
 
-/// The config warnings as sent to clients after the handshake (C3, S14).
-fn config_warning_params(warnings: &[ConfigWarning]) -> Option<ConfigWarningParams> {
-    if warnings.is_empty() {
+/// The config warnings as sent to clients after the handshake (C3, S14), the judge's after the store's, each key once (A3 U5).
+fn config_warning_params(
+    warnings: &[ConfigWarning],
+    judge: &[svapna_judge::ConfigWarning],
+) -> Option<ConfigWarningParams> {
+    if warnings.is_empty() && judge.is_empty() {
         return None;
     }
+    let mut keys: Vec<String> = Vec::new();
+    let named = warnings
+        .iter()
+        .filter_map(ConfigWarning::key)
+        .chain(judge.iter().map(svapna_judge::ConfigWarning::key));
+    for key in named {
+        if !keys.iter().any(|k| k == key) {
+            keys.push(key.to_owned());
+        }
+    }
     Some(ConfigWarningParams {
-        keys: warnings
-            .iter()
-            .filter_map(ConfigWarning::key)
-            .map(str::to_owned)
-            .collect(),
+        keys,
         unreadable: warnings.contains(&ConfigWarning::Unreadable),
     })
 }
@@ -206,7 +245,7 @@ struct StartFailure {
     code: u8,
 }
 
-fn bind(home: &Path) -> Result<Bound, StartFailure> {
+fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound, StartFailure> {
     let version = this_version();
     let pipe = pipe_name_for_home(home).map_err(|e| {
         tracing::error!(reason = "the pipe name could not be computed", error = %e, "daemon not started");
@@ -251,7 +290,10 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
     }
 
     // P1.2: the store, its start-up cleanup, config and git.
-    let store = Arc::new(Store::open(home));
+    let store = Arc::new(match wall {
+        Some(wall) => Store::with_clock(home, wall),
+        None => Store::open(home),
+    });
     let stale = store.clean_stale_temp_files();
     let expired = store.purge_expired_deleted_chats();
     let config = store.load_config();
@@ -280,12 +322,51 @@ fn bind(home: &Path) -> Result<Bound, StartFailure> {
         token,
         version,
         home: home.to_path_buf(),
-        config_warning: config_warning_params(&config.warnings),
-        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git)),
+        config_warnings: config.warnings,
+        resolver: Arc::new(ProjectResolver::new(Arc::clone(&store), git.clone())),
         store,
         config: config.config,
+        git,
         agent_job: Arc::new(agent_job),
     })
+}
+
+/// The judge every run uses: the test's, or A2's from `models.judgeLight` and `models.judgeStrong` with its config warnings (A2 R1, A3 U5).
+fn judge_for(
+    services: &Services,
+    config: &Config,
+) -> (
+    Arc<dyn svapna_agent::auto::AutoJudge>,
+    Vec<svapna_judge::ConfigWarning>,
+) {
+    if let Some(judge) = &services.auto.judge {
+        return (Arc::clone(judge), Vec::new());
+    }
+    let judge_config = svapna_judge::JudgeConfig {
+        judge_light: config.role_model("judgeLight").map(str::to_owned),
+        judge_strong: config.role_model("judgeStrong").map(str::to_owned),
+    };
+    let (judge, warnings) = svapna_judge::Judge::from_config(
+        &judge_config,
+        Arc::new(services.provider.clone()),
+        Arc::clone(&services.clock),
+    );
+    (Arc::new(judge), warnings)
+}
+
+/// The gate's completion judge, from `models.completionJudge`, with its config warnings (O5 R4).
+fn completion_judge_for(
+    services: &Services,
+    config: &Config,
+) -> (
+    svapna_judge::CompletionJudge,
+    Vec<svapna_judge::ConfigWarning>,
+) {
+    svapna_judge::CompletionJudge::from_config(
+        config.role_model("completionJudge"),
+        Arc::new(services.provider.clone()),
+        Arc::clone(&services.clock),
+    )
 }
 
 /// The state every connection shares, built from a bound pipe.
@@ -299,19 +380,49 @@ fn make_shared(
         token,
         version,
         home: bound_home,
-        config_warning,
+        config_warnings,
         resolver,
         store,
         config,
+        git,
         agent_job,
     } = bound;
+    let (judge, mut judge_warnings) = judge_for(&services, &config);
+    let (completion, completion_warnings) = completion_judge_for(&services, &config);
+    judge_warnings.extend(completion_warnings);
+    let auto = Arc::new(auto::AutoHub::new(services.auto.clone(), &store, judge));
+    let config_warning = config_warning_params(&config_warnings, &judge_warnings);
     let rules = Arc::new(svapna_agent::RulesBook::new(bound_home.clone()));
+    let project_configs = Arc::new(svapna_agent::ProjectConfigBook::new(bound_home.clone()));
     let fixed_shell = services.shell.clone();
     let chats = Arc::new(chats::ChatHub::default());
     let status_hub = Arc::clone(&chats);
     rules.set_listener(Arc::new(move |status| {
         chats::broadcast_rules_status(&status_hub, status);
     }));
+    let config_hub = Arc::clone(&chats);
+    project_configs.set_status_listener(Arc::new(move |status| {
+        project_config::broadcast_status(&config_hub, status);
+    }));
+    let facts_store = Arc::clone(&store);
+    project_configs.add_listener(Arc::new(move |event| {
+        project_config::store_task_facts(&facts_store, event);
+    }));
+    let memory = memory::MemoryHub::open(
+        &store,
+        git,
+        &chats,
+        Arc::clone(&services.clock),
+        services.memory.clone(),
+    );
+    let pending = pending::PendingHub::open(&store, &memory, &chats, &services.provider);
+    let dreams = dreams::Dreams::new(
+        &config,
+        &store,
+        &chats,
+        Arc::clone(&services.clock),
+        services.dreams.clone(),
+    );
     let shared = Arc::new(conn::Shared {
         token,
         version,
@@ -328,16 +439,67 @@ fn make_shared(
         drop_all: watch::channel(0).0,
         agent_job,
         rules,
+        project_configs,
         shell: std::sync::Mutex::new(fixed_shell),
+        auto,
+        onboarding: onboarding::OnboardingHub::default(),
+        completion: Arc::new(completion),
+        memory,
+        pending,
+        dreams,
     });
+    let weak = Arc::downgrade(&shared);
+    shared.chats.set_workspace_hook(Arc::new(move |chat| {
+        if let Some(shared) = weak.upgrade() {
+            auto::refresh_soon(&shared, chat);
+        }
+    }));
     (listener, shared)
+}
+
+/// Takes connections until the daemon is to stop, and gives those that are open.
+async fn accept_until_stop(
+    listener: &mut PipeListener,
+    shared: &Arc<conn::Shared>,
+    stopping: &mut watch::Receiver<bool>,
+) -> JoinSet<()> {
+    let mut connections = JoinSet::new();
+    let mut next_conn: u64 = 1;
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => {
+                    let conn = next_conn;
+                    next_conn += 1;
+                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
+                    connections.spawn(conn::serve(Arc::clone(shared), accepted.pipe, conn, accepted.client_pid));
+                }
+                Err(e) => {
+                    tracing::warn!(error = %e, "a connection could not be accepted");
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            },
+            // `wait_for` also sees a stop sent before this task first ran.
+            () = async {
+                let _ = stopping.wait_for(|stop| *stop).await;
+            } => break,
+            Some(_) = connections.join_next(), if !connections.is_empty() => {}
+        }
+    }
+    connections
 }
 
 /// Serves until shutdown; every chat is repaired and resumes queued before any connection is accepted (P1.5 R2, R3, W7).
 async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared>) -> ExitCode {
     let mut stopping = shared.shutdown.subscribe();
     let repair_shared = Arc::clone(&shared);
-    let resumes = tokio::task::spawn_blocking(move || {
+    let (resumes, remembered) = tokio::task::spawn_blocking(move || {
+        // O7 H10: before a cut-off clone is marked failed, so its onboarding chat still counts as never started.
+        let (resumes, remembered) = chats::repair_all(
+            &repair_shared.store,
+            &repair_shared.chats,
+            &repair_shared.config,
+        );
         // P2.2 Y9: a chat found preparing counts as a failed attempt, before any client sees it.
         let failed = svapna_agent::workspace::recover_at_start(
             &workspaces::env(&repair_shared),
@@ -346,21 +508,27 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         if failed > 0 {
             tracing::info!(chats = failed, "interrupted clones were marked failed");
         }
-        let resumes = chats::repair_all(
-            &repair_shared.store,
-            &repair_shared.chats,
-            &repair_shared.config,
-        );
         // P2.8 W5: a write cut off by a crash is finished or put back before any client sees the chat.
         chats::repair_bring_backs(
             &workspaces::env(&repair_shared),
+            || workspaces::review_services(&repair_shared),
             &repair_shared.store,
             &repair_shared.chats,
         );
-        resumes
+        (resumes, Some(remembered))
     })
     .await
     .unwrap_or_default();
+    // V2.5 D9 C1: beside the pipe, since settling an old dream may take long; tasks wait for its first step alone.
+    let check_shared = Arc::clone(&shared);
+    let remembered = remembered.unwrap_or_else(|| svapna_dream::Records {
+        unread: true,
+        ..svapna_dream::Records::default()
+    });
+    tokio::task::spawn_blocking(move || {
+        check_shared.pending.check(&check_shared.store, remembered);
+    });
+    dreams::start(&shared);
     // P2.3 B3: the shell is found once when the daemon starts.
     let shell_shared = Arc::clone(&shared);
     tokio::task::spawn_blocking(move || {
@@ -388,38 +556,34 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         shared.shutdown.subscribe(),
     ));
     tokio::spawn(chats::start_resumes(Arc::clone(&shared), resumes));
-    let mut connections = JoinSet::new();
-    let mut next_conn: u64 = 1;
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => match accepted {
-                Ok(accepted) => {
-                    let conn = next_conn;
-                    next_conn += 1;
-                    tracing::info!(conn, pid = accepted.client_pid, "connection accepted");
-                    connections.spawn(conn::serve(Arc::clone(&shared), accepted.pipe, conn, accepted.client_pid));
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "a connection could not be accepted");
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                }
-            },
-            // `wait_for` also sees a stop sent before this task first ran.
-            () = async {
-                let _ = stopping.wait_for(|stop| *stop).await;
-            } => break,
-            Some(_) = connections.join_next(), if !connections.is_empty() => {}
-        }
-    }
+    // M4 HK2: memory is packed when nothing else is going on.
+    tokio::spawn(memory::tidy_loop(
+        Arc::clone(&shared),
+        shared.shutdown.subscribe(),
+    ));
+    let mut connections = accept_until_stop(&mut listener, &shared, &mut stopping).await;
 
-    // L3: stop accepting, close every connection, delete the token, exit 0.
-    drop(listener);
-    let _ = tokio::time::timeout(CLOSE_WAIT, async {
-        while connections.join_next().await.is_some() {}
-    })
-    .await;
-    connections.abort_all();
+    shared.dreams.stop();
+    // O6 S1: the pipe is held until every review step ends; the process would wait for them anyway.
+    let ((), left) = tokio::join!(shared.chats.wait_reviews_done(), shared.dreams.ended());
+    // L3, K5: once the pipe name is gone another daemon may start, so the token goes first or this would delete that daemon's.
     token::remove(home);
+    let Some(left) = left else {
+        // V2.5 D6 P5: the pipe goes with the process, so no other daemon opens memory before the dream is gone.
+        tracing::warn!("a dream didn't end in time, so the daemon ends as in a crash");
+        shared.dreams.exit();
+        return ExitCode::SUCCESS;
+    };
+    let close_wait = CLOSE_WAIT.min(left);
+    drop(listener);
+    shared.pending.close();
+    let _ = tokio::join!(
+        tokio::time::timeout(close_wait, async {
+            while connections.join_next().await.is_some() {}
+        }),
+        shared.memory.close(close_wait),
+    );
+    connections.abort_all();
     tracing::info!("daemon stopped");
     ExitCode::SUCCESS
 }

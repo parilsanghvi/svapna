@@ -1,0 +1,1 @@
+Two projects hold these two memories about the same user. Decide whether one text can stand for both in every project. Answer yes only if it says nothing that either of them doesn't say. Give that text: one of the two as it is, or a narrower one. Otherwise answer no.

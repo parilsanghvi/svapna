@@ -1,0 +1,33 @@
++++
+v = 2
+id = "pp000001"
+title = "Squash before merging"
+kind = "userPreference"
+scope = "project"
+summary = "Always squash a branch before it is merged."
+openWhen = "merging a branch"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+stated = true
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-11"
+hash = "88bc6743c5eb2d88fd2b5eaed1d241475e050db80c1b3c632d76efc509236990"
+source = "userTyped"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "always squash before merging in this project"
+[[evidence]]
+date = "2026-12-13"
+hash = "0caf37673d7ac26d009429ed265f80ad6092a6cb24345bf87c792b90a1beff71"
+source = "userReply"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "yes, always"
+question = "Should I squash \"fixup\" commits before every merge?"
++++

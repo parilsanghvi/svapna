@@ -1,4 +1,4 @@
-//! The daemon side of P2.8: T-P2.8-01 b, 03, 05, 07, 29 (start-up repair and missing events), 33 (chat.delete) and 36.
+//! The daemon side of P2.8: T-P2.8-01 b, 03, 05, 07, 29 (start-up repair and missing events), 33 (chat.delete) and 36; T-P1.6-224 (the repair is not activity).
 
 use std::path::Path;
 
@@ -6,11 +6,11 @@ use serde_json::{Value, json};
 
 use crate::h::*;
 
-async fn go(d: &D, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
+pub async fn go(d: &D, c: &mut Client, chat: &str) -> Vec<(u64, Value)> {
     run_with(d, c, chat, always("allowOnce")).await
 }
 
-fn ids(v: &Value) -> Vec<String> {
+pub fn ids(v: &Value) -> Vec<String> {
     v["taskIds"].as_array().map_or_else(Vec::new, |a| {
         a.iter()
             .filter_map(|x| x.as_str().map(str::to_owned))
@@ -19,7 +19,7 @@ fn ids(v: &Value) -> Vec<String> {
 }
 
 /// The chat's stored bring-back events, as (type, taskIds).
-fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
+pub fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
     d.messages(chat)
         .into_iter()
         .filter(|r| {
@@ -32,7 +32,7 @@ fn bb_events(d: &D, chat: &str) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-fn file(w: &World, rel: &str) -> Option<String> {
+pub fn file(w: &World, rel: &str) -> Option<String> {
     std::fs::read_to_string(w.repo.join(rel)).ok()
 }
 
@@ -40,6 +40,14 @@ fn file(w: &World, rel: &str) -> Option<String> {
 async fn waiting_task(d: &D, c: &mut Client, chat: &str, rel: &str, text: &str) -> String {
     drain(c, chat).await;
     d.tt.push_all([calls(&[wr(rel, text)]), say("done editing")]);
+    let ev = go(d, c, chat).await;
+    task_of(&ev)
+}
+
+/// A turn that makes one edit and leaves its task open, since the user's edits before a task are in its copy.
+pub async fn open_edit(d: &D, c: &mut Client, chat: &str, edit: Value) -> String {
+    drain(c, chat).await;
+    d.tt.push_all([calls(&[edit]), say("done editing")]);
     let ev = go(d, c, chat).await;
     task_of(&ev)
 }
@@ -100,11 +108,10 @@ async fn t01_daemon_close_paths() {
     let r = act(&mut a, "bringBack", &chat).await;
     assert_eq!(reason(&r), Some("noTaskToBringBack"), "{r}");
     // A held task's click answers broughtBack false with the reason.
-    drain(&mut a, &chat).await;
+    let t4 = open_edit(&d, &mut a, &chat, ed("src/a.txt", "a2", "A2")).await;
     std::fs::write(w.repo.join("src").join("a.txt"), "user\n").expect("user edit");
-    d.tt.push(calls(&[ed("src/a.txt", "a2", "A2"), finish("a")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t4 = task_of(&ev);
+    d.tt.push(calls(&[finish("a")]));
+    let _ = go(&d, &mut a, &chat).await;
     eventually("the hold", || {
         bb_events(&d, &chat)
             .iter()
@@ -112,11 +119,11 @@ async fn t01_daemon_close_paths() {
     })
     .await;
     let held = recs(&d, &chat, "taskBringBackHeld").pop().expect("held");
-    assert_eq!(held["reason"], json!("changedSince"));
+    assert_eq!(held["reason"], json!("clash"));
     assert_eq!(held["paths"], json!(["src/a.txt"]));
     let r = act(&mut a, "bringBack", &chat).await;
     assert_eq!(r["result"]["broughtBack"], json!(false), "{r}");
-    assert_eq!(r["result"]["reason"], json!("changedSince"), "{r}");
+    assert_eq!(r["result"]["reason"], json!("clash"), "{r}");
     assert_eq!(file(&w, "src/a.txt").as_deref(), Some("user\n"));
 }
 
@@ -191,6 +198,50 @@ async fn t29_start_up_repair() {
     assert_eq!(recs(&d, &chat, "taskBroughtBack").len(), 1);
 }
 
+/// T-P1.6-224 (sidebar T2; PR 144 review), W5: the start-up bring-back repair stores `taskBroughtBack` but leaves `lastActivityAt` as it was.
+#[tokio::test]
+async fn t29_bring_back_repair_keeps_last_activity() {
+    let w = world8("p28-d29la");
+    let opts = Opts::default();
+    let d = start(&w, "p28-d29la", &opts);
+    let mut a = d.client().await;
+    let (chat, _, _) = clone_chat(&d, &mut a, &w).await;
+    d.tt.push(calls(&[wr("one.txt", "1"), finish("one")]));
+    let _ = go(&d, &mut a, &chat).await;
+    eventually("the bring-back", || {
+        !recs(&d, &chat, "taskBroughtBack").is_empty()
+    })
+    .await;
+    drop(a);
+    let id = chat.clone();
+    let old = "2026-01-02T03:04:05.000Z";
+    let d = crash_at(&w, d, &opts, |home: &Path| {
+        keep_tasks(home, &id, |r| r["type"] != "broughtBack");
+        keep_messages(home, &id, |r| r["type"] != "taskBroughtBack");
+        let m = home.join("chats").join(&id).join("meta.json");
+        let mut meta: Value =
+            serde_json::from_str(&std::fs::read_to_string(&m).expect("meta")).expect("json");
+        meta["lastActivityAt"] = json!(old);
+        std::fs::write(&m, meta.to_string()).expect("meta");
+    })
+    .await;
+    assert_eq!(recs(&d, &chat, "taskBroughtBack").len(), 1, "repaired");
+    let mut c = d.client().await;
+    let list = c.call("chat.list", json!({})).await;
+    let info = list["result"]["chats"]
+        .as_array()
+        .and_then(|l| l.iter().find(|x| x["chatId"] == chat))
+        .cloned()
+        .unwrap_or_else(|| panic!("{list}"));
+    assert_eq!(info["lastActivityAt"], old, "{info}");
+    let meta: Value = serde_json::from_str(
+        &std::fs::read_to_string(d.home().join("chats").join(&chat).join("meta.json"))
+            .expect("meta"),
+    )
+    .expect("json");
+    assert_eq!(meta["lastActivityAt"], old, "{meta}");
+}
+
 /// T-P2.8-33 a (daemon), X1, A-8: deleting a chat whose tasks were all brought back deletes its clone; a held task keeps it.
 #[tokio::test]
 async fn t33_delete_after_bring_back() {
@@ -209,8 +260,9 @@ async fn t33_delete_after_bring_back() {
     assert!(!clone.exists());
 
     let (kept, _, kept_clone) = clone_chat(&d, &mut a, &w).await;
+    open_edit(&d, &mut a, &kept, ed("src/b.txt", "b2", "B2")).await;
     std::fs::write(w.repo.join("src").join("b.txt"), "user\n").expect("user edit");
-    d.tt.push(calls(&[ed("src/b.txt", "b2", "B2"), finish("b")]));
+    d.tt.push(calls(&[finish("b")]));
     let _ = go(&d, &mut a, &kept).await;
     eventually("the hold", || {
         !recs(&d, &kept, "taskBringBackHeld").is_empty()
@@ -221,55 +273,55 @@ async fn t33_delete_after_bring_back() {
     assert!(kept_clone.exists());
 }
 
-/// T-P2.8-36: a held task stays held through a later task's close and a restart; only the click brings it (N3, B2).
+/// T-P2.8-36: a task held for its risky path stays held through a later task's close and a restart; the click asks for its card, and only the answer brings both (N3, B2; O6 S4, S5, U5).
 #[tokio::test]
-async fn t36_only_the_click() {
+async fn t36_only_the_answer() {
     let w = world8("p28-d36");
     let opts = Opts::default();
     let d = start(&w, "p28-d36", &opts);
     let mut a = d.client().await;
     let (chat, _, _) = clone_chat(&d, &mut a, &w).await;
-    d.tt.push(calls(&[wr(".husky/pre-commit", "x"), finish("hook")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t1 = task_of(&ev);
-    eventually("the hold", || {
-        !recs(&d, &chat, "taskBringBackHeld").is_empty()
-    })
-    .await;
-    assert_eq!(
-        recs(&d, &chat, "taskBringBackHeld")[0]["reason"],
-        json!("riskyPath")
-    );
-    d.tt.push(calls(&[wr("two.txt", "2"), finish("two")]));
-    let ev = go(&d, &mut a, &chat).await;
-    let t2 = task_of(&ev);
-    eventually("the second hold", || {
-        recs(&d, &chat, "taskBringBackHeld").len() == 2
-    })
-    .await;
-    assert_eq!(
-        recs(&d, &chat, "taskBringBackHeld")[1]["reason"],
-        json!("earlierNotBroughtBack")
-    );
+    let mut tasks = Vec::new();
+    for (path, text) in [(".husky/pre-commit", "x"), ("two.txt", "2")] {
+        d.tt.push(calls(&[wr(path, text), finish("did it")]));
+        let ev = go(&d, &mut a, &chat).await;
+        tasks.push(task_of(&ev));
+        eventually("the card", || {
+            recs(&d, &chat, "reviewCard").len() == tasks.len()
+        })
+        .await;
+    }
+    assert!(recs(&d, &chat, "taskBringBackHeld").is_empty(), "O6 S5");
+    let card = recs(&d, &chat, "reviewCard")[1].clone();
+    assert_eq!(card["taskIds"], json!(tasks));
     drop(a);
     let d = restart(&w, d, &opts).await;
-    assert!(file(&w, ".husky/pre-commit").is_none() && file(&w, "two.txt").is_none());
     let mut b = d.client().await;
     let r = act(&mut b, "bringBack", &chat).await;
-    assert_eq!(r["result"]["taskIds"], json!([t1, t2]), "{r}");
+    assert_eq!(
+        r["result"],
+        json!({ "taskIds": tasks, "broughtBack": false, "reviewCardId": card["cardId"] })
+    );
+    assert!(file(&w, ".husky/pre-commit").is_none() && file(&w, "two.txt").is_none());
+    let answer = json!({ "chatId": chat, "cardId": card["cardId"], "answer": "bringBack" });
+    let r = b.call("review.answer", answer).await;
+    assert_eq!(
+        r["result"],
+        json!({ "taskIds": tasks, "broughtBack": true })
+    );
     assert_eq!(file(&w, ".husky/pre-commit").as_deref(), Some("x"));
     assert_eq!(file(&w, "two.txt").as_deref(), Some("2"));
 }
 
 /// P2.5's world without its `core.hooksPath`, so tasks come back.
-fn world8(label: &str) -> World {
+pub fn world8(label: &str) -> World {
     let w = world(label);
     gout(&w.repo, &["config", "--unset", "core.hooksPath"]);
     w
 }
 
 /// Reads off the events still queued for `chat`, such as a bring-back's that follows a run.
-async fn drain(c: &mut Client, chat: &str) {
+pub async fn drain(c: &mut Client, chat: &str) {
     while c
         .chat_event(chat, std::time::Duration::from_millis(300))
         .await

@@ -1,15 +1,21 @@
 //! svapna's agent (P1.4): the loop, layer 1, the context builder and the read tools; chat clones (P2.2), shell execution (P2.3), the coding tools with layer 2 and the rules files (P2.4), and the task lifecycle (P2.5).
 
+pub mod auto;
 pub mod cancel;
 pub mod context;
 pub mod copy;
+pub mod gate;
 pub mod history;
+pub mod memory;
 pub mod permit;
+pub mod project_config;
 pub mod prompt;
 pub mod records;
 pub mod repair;
 pub mod rules;
 pub mod run;
+#[cfg(feature = "test-support")]
+pub mod seams;
 pub mod shell;
 pub mod tail;
 pub mod task;
@@ -22,12 +28,18 @@ use serde_json::{Map, Value, json};
 
 pub use cancel::CancelToken;
 pub use history::{ChatHistory, PROVIDER_ERROR_NOTE, RESUME_NOTE, TaskMark};
-pub use prompt::{SystemPrompt, system_prompt};
-pub use repair::{RepairSettings, repair_history, repair_tail, state_of};
+pub use project_config::{
+    ProjectConfigBook, ProjectConfigCause, ProjectConfigError, ProjectConfigEvent,
+    ProjectConfigListener, ProjectConfigStatusListener, ProjectConfigView, config_from_wire,
+    project_config_summary,
+};
+pub use prompt::{SystemPrompt, onboarding_prompt, system_prompt};
+pub use repair::{RepairSettings, repair_history, repair_onboarding, repair_tail, state_of};
 pub use rules::{RulesBook, RulesError, RulesView};
 pub use run::{
-    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, OpenAsk, RunEnd, RunOutcome,
-    RunServices, RunSettings, RunWorkspace, TaskRun, Writable, run_task,
+    AnswerRequest, EventSink, HeldKeysSource, InitFuture, InitGit, MarkDone, MarkDoneFault,
+    OpenAsk, RunEnd, RunMode, RunOutcome, RunServices, RunSettings, RunWorkspace, TaskRun,
+    Writable, run_task,
 };
 pub use tail::{RunStart, Tail, is_provider_error_stop};
 

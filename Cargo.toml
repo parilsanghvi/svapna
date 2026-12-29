@@ -6,10 +6,14 @@ members = [
     "crates/provider",
     "crates/store",
     "crates/policy",
+    "crates/judge",
+    "crates/memory",
+    "crates/dream",
     "crates/agent",
     "crates/winsys",
     "crates/daemon",
     "app/src-tauri",
+    "tools/judge-eval",
 ]
 
 [workspace.package]

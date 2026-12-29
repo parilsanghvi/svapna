@@ -42,6 +42,9 @@ mod tests {
     }
 }
 '@
+# The here-strings end without a line break; rustfmt wants one at the end of the file.
+$pedanticFn += "`n"
+$failingTest += "`n"
 $eslintBad = "export {};`nfetch(`"x`");`n"
 $prettierBad = "export const a = {b:1};`n"
 $typeBad = "export const n: number = `"x`";`n"
@@ -266,14 +269,6 @@ if (Select-Case 'T-P1.0-20') {
         $r = Invoke-Push; foreach ($p in (Assert-Blocked $r @('cast_possible_truncation'))) { "(c) build.rs: $p" }
     }
 }
-if (Select-Case 'T-P1.0-21') {
-    Test-Case 'T-P1.0-21' 'failing Rust test blocks the push (A3)' {
-        Reset-Clone $c $base
-        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest
-        Save-NoVerify
-        Assert-Blocked (Invoke-Push) @('fails', 'test result: FAILED|FAILED')
-    }
-}
 if (Select-Case 'T-P1.0-22') {
     Test-Case 'T-P1.0-22' 'TS type error in app/src blocks the push (A3, M5)' {
         Reset-Clone $c $base
@@ -291,30 +286,32 @@ if (Select-Case 'T-P1.0-24') {
     }
 }
 if (Select-Case 'T-P1.0-70') {
-    Test-Case 'T-P1.0-70' 'pre-push checks the working tree, not only the pushed commits (C2)' {
+    Test-Case 'T-P1.0-70' 'pre-push checks the working tree, not only the pushed commits (C2; a clippy warning since C24.13)' {
         Reset-Clone $c $base
-        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest   # uncommitted
-        Assert-Blocked (Invoke-Push) @('fails')
+        Add-Utf8 $protoLib $pedanticFn
+        Assert-Blocked (Invoke-Push) @('cast_possible_truncation')
     }
 }
 
 # --- comment-only pushes (C24.3a) -------------------------------------------
 if (Select-Case 'T-P1.0-183') {
-    Test-Case 'T-P1.0-183' 'a comment-only push runs no clippy and no Rust tests; a doc-comment push runs them for agent and its dependents (C24.3a, C24.6)' {
+    Test-Case 'T-P1.0-183' 'a comment-only push runs no clippy and no Rust tests; a doc-comment push runs clippy for agent and its dependents and no tests (C24.3a, C24.6, C24.13)' {
         Reset-Clone $c $base
-        # The hook diffs against its merge base with origin/main, which a clone of a branch-only checkout lacks; pin it to the base commit for this case.
-        $oldMain = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/main')).Text.Trim()
-        $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $base)
-        if ($set.Code -ne 0) { "could not set origin/main: $($set.Text)"; return }
+        # The hook diffs against its merge base with origin/prelive, which a clone of a branch-only checkout lacks; pin it to the base commit for this case.
+        $oldPrelive = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/prelive')).Text.Trim()
+        $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/prelive', $base)
+        if ($set.Code -ne 0) { "could not set origin/prelive: $($set.Text)"; return }
         try {
-            $p = Join-Path $c 'crates/agent/src/lib.rs'
-            $t = [System.IO.File]::ReadAllText($p)
-            $anchor = "pub fn new_task_id() -> String {`n    uuid"
-            if ($t.IndexOf($anchor) -lt 0) { "anchor not found in crates/agent/src/lib.rs: $anchor"; return }
-            Write-Utf8 $p $t.Replace($anchor, "pub fn new_task_id() -> String {`n    // harness: a comment`n    uuid")
+            # C24.18: svapna-policy's a1 scans every .rs file under crates/, comments included, so the comment-only seed lives in the app crate.
+            $appRs = Join-Path $c 'app/src-tauri/src/lib.rs'
+            $t = [System.IO.File]::ReadAllText($appRs)
+            $anchor = 'fn app_version() -> BuildVersion {'
+            if ($t.IndexOf($anchor) -lt 0) { "anchor not found in app/src-tauri/src/lib.rs: $anchor"; return }
+            Write-Utf8 $appRs $t.Replace($anchor, "// harness: a comment`n$anchor")
             Save-NoVerify 'comment only'
-            $mb = (Invoke-Git $c @('merge-base', 'HEAD', 'origin/main')).Text.Trim()
-            if ($mb -ne $base) { "the merge base with origin/main is '$mb', expected the base commit $base"; return }
+            $p = Join-Path $c 'crates/agent/src/lib.rs'
+            $mb = (Invoke-Git $c @('merge-base', 'HEAD', 'origin/prelive')).Text.Trim()
+            if ($mb -ne $base) { "the merge base with origin/prelive is '$mb', expected the base commit $base"; return }
             $r = Invoke-Push
             foreach ($x in (Assert-Passed $r)) { "(a) $x" }
             if ($r.Text -match '(?m)^==> cargo (clippy|test)') { "(a) the hook ran cargo clippy or cargo test: $(Get-Tail $r.Text 10)" }
@@ -326,12 +323,162 @@ if (Select-Case 'T-P1.0-183') {
             $r = Invoke-Push
             foreach ($x in (Assert-Passed $r)) { "(b) $x" }
             if ($r.Text -notmatch '(?m)^==> cargo clippy') { '(b) the hook did not run cargo clippy' }
-            if ($r.Text -notmatch '(?m)^==> cargo test \(svapna-agent\)') { "(b) the hook did not run cargo test for svapna-agent: $(Get-Tail $r.Text 10)" }
+            if ($r.Text -notmatch '(?m)^==> cargo clippy \(svapna-agent[,)]') { "(b) the hook did not run cargo clippy for svapna-agent and its dependents: $(Get-Tail $r.Text 10)" }
+            if ($r.Text -match '(?m)^==> cargo test') { "(b) the hook ran cargo test (C24.13): $(Get-Tail $r.Text 10)" }
         }
         finally {
-            if ($oldMain) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/main', $oldMain) }
-            else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/main') }
+            if ($oldPrelive) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/prelive', $oldPrelive) }
+            else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/prelive') }
         }
+    }
+}
+
+# --- hook without tests through a real push (C24.13, C24.14, C24.12) -----
+$agentRs = Join-Path $c 'crates/agent/src/lib.rs'
+$outsideTarget = Join-Path $WorkRoot 'outside-target'
+$realRsChange = "`n/// Harness: a real change.`npub const HARNESS_CHANGE: u8 = 1;`n"
+$failFn = "`n#[test]`nfn harness_fails() {`n    assert_eq!(std::hint::black_box(1), 2);`n}`n"
+# Pins origin/prelive to $Sha for the hook's merge base, runs $Body, and puts origin/prelive back.
+function Use-OriginPrelive([string]$Sha, [scriptblock]$Body) {
+    $old = (Invoke-Git $c @('rev-parse', '--verify', '-q', 'refs/remotes/origin/prelive')).Text.Trim()
+    $set = Invoke-Git $c @('update-ref', 'refs/remotes/origin/prelive', $Sha)
+    if ($set.Code -ne 0) { "could not set origin/prelive: $($set.Text)"; return }
+    try { & $Body }
+    finally {
+        if ($old) { $null = Invoke-Git $c @('update-ref', 'refs/remotes/origin/prelive', $old) }
+        else { $null = Invoke-Git $c @('update-ref', '-d', 'refs/remotes/origin/prelive') }
+    }
+}
+
+if (Select-Case 'T-P1.0-231') {
+    Test-Case 'T-P1.0-231' 'an agent push runs no cargo test: failing doc, unit, p1_4, new-target, p2_2 and p2_8 tests block nothing, and the output names no tier (C24.13, C24.12, Q34)' {
+        $seeds = @(
+            @('a doc test', $false, { Add-Utf8 $agentRs ("`n/// Harness seed.`n///`n/// " + '```' + "`n/// assert_eq!(std::hint::black_box(1), 2);`n/// " + '```' + "`npub const HARNESS_DOC: u8 = 1;`n") }),
+            @('b unit test', $false, { Add-Utf8 $agentRs $failingTest }),
+            @('c p1_4 test', $false, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p1_4/main.rs') $failFn }),
+            @('d new test target', $false, { Write-Utf8 (Join-Path $c 'crates/agent/tests/harness_new.rs') "//! Harness seed.`n$failFn" }),
+            @('e p2_2 test on the base', $true, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p2_2/main.rs') $failFn }),
+            @('f p2_8 test on the base', $true, { Add-Utf8 (Join-Path $c 'crates/agent/tests/p2_8/main.rs') $failFn })
+        )
+        foreach ($k in $seeds) {
+            Reset-Clone $c $base
+            $from = $base
+            if ($k[1]) { & $k[2]; Save-NoVerify "seed: $($k[0])"; $from = Get-Head $c }
+            Add-Utf8 $agentRs $realRsChange
+            if (-not $k[1]) { & $k[2] }
+            Save-NoVerify "harness: $($k[0])"
+            $r = Use-OriginPrelive $from { Invoke-Push @{ SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
+            foreach ($x in (Assert-Passed $r)) { "($($k[0])) $x" }
+            if ($r.Text -match '(?m)^==> cargo test') { "($($k[0])) the hook ran cargo test" }
+            if ($r.Text -match '(?m)^--- skipped: cargo test \([^)]*\) \((daily|weekly) tier') { "($($k[0])) the output names a tier" }
+        }
+    }
+}
+
+if (Select-Case 'T-P1.0-236') {
+    Test-Case 'T-P1.0-236' 'a push with p2_8 renamed to p2_9 is blocked by the static check T-P1.0-228, not by a cargo test or the tier-name check of the test step, which hook mode does not reach (C24.12, C24.13, Q34)' {
+        Reset-Clone $c $base
+        Add-Utf8 $agentRs $realRsChange
+        $mv = Invoke-Git $c @('mv', 'crates/agent/tests/p2_8', 'crates/agent/tests/p2_9')
+        if ($mv.Code -ne 0) { "git mv failed: $($mv.Text)"; return }
+        Save-NoVerify 'harness: p2_8 renamed'
+        $r = Use-OriginPrelive $base { Invoke-Push @{ SVAPNA_TESTS_FULL = $null; CARGO_TARGET_DIR = $outsideTarget } }
+        foreach ($x in (Assert-Blocked $r @('(?m)^FAIL T-P1\.0-228 ', 'svapna-agent has no test target p2_8', 'step failed \(exit code 1\): test agent static checks'))) { $x }
+        if ($r.Text -match '(?m)^==> cargo test' -or (Get-CiOwnText $r.Text) -match 'names test targets that') { 'the hook ran cargo test or the test step''s tier-name check' }
+    }
+}
+
+if (Select-Case 'T-P1.0-265') {
+    Test-Case 'T-P1.0-265' 'a failing Rust test or stale generated types no longer block the push; a test that does not compile still does, through clippy (C24.13, Q20; T-P1.0-21 retired)' {
+        $noTests = { param($r, [string]$L) if ($r.Text -match '(?m)^==> (cargo test|scripts/gen-types\.ps1)') { "${L}: the hook ran cargo test or the types check: $(Get-Tail $r.Text 8)" } }
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest
+        Save-NoVerify
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Passed $r)) { "(a) failing test: $x" }
+        & $noTests $r '(a)'
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') "`n#[cfg(test)]`nmod harness_tests {`n    #[test]`n    fn bad() {`n        let n: u8 = `"x`";`n        assert_eq!(n, 0);`n    }`n}`n"
+        Save-NoVerify
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Blocked $r @('==> cargo clippy', 'mismatched types|E0308'))) { "(b) a test that does not compile: $x" }
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'app/src/generated/Orphan.ts') "export type Orphan = { a: string };`n"
+        Save-NoVerify
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Passed $r)) { "(c) orphaned generated file: $x" }
+        & $noTests $r '(c)'
+    }
+}
+if (Select-Case 'T-P1.0-264') {
+    Test-Case 'T-P1.0-264' 'hook clippy blocks a pedantic warning and a break in a dependent crate; an agent push lints agent and its dependents only (C24.13, Q22)' {
+        Reset-Clone $c $base
+        Add-Utf8 (Join-Path $c 'crates/policy/src/lib.rs') $pedanticFn
+        Save-NoVerify
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Blocked $r @('cast_possible_truncation'))) { "(a) $x" }
+        Reset-Clone $c $base
+        Add-Utf8 $protoLib "`n/// Harness seed.`n#[must_use]`npub fn harness_value() -> u8 {`n    1`n}`n"
+        Add-Utf8 (Join-Path $c 'crates/ipc/src/lib.rs') "`n/// Harness seed.`n#[must_use]`npub fn harness_uses() -> u8 {`n    svapna_protocol::harness_value()`n}`n"
+        Save-NoVerify 'seed: ipc calls a protocol fn'
+        $from = Get-Head $c
+        Write-Utf8 $protoLib ([System.IO.File]::ReadAllText($protoLib).Replace('pub fn harness_value() -> u8', 'pub fn harness_value_renamed() -> u8'))
+        Save-NoVerify 'harness: protocol fn renamed'
+        $r = Use-OriginPrelive $from { Invoke-Push }
+        foreach ($x in (Assert-Blocked $r @('harness_value', 'svapna-ipc|svapna_ipc|crates[\\/]ipc'))) { "(b) $x" }
+        Reset-Clone $c $base
+        Add-Utf8 $agentRs $realRsChange
+        Save-NoVerify
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Passed $r)) { "(c) $x" }
+        $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
+        $ws = @($meta.packages | ForEach-Object { $_.name })
+        $set = New-Object System.Collections.Generic.HashSet[string]
+        [void]$set.Add('svapna-agent')
+        do {
+            $grew = $false
+            foreach ($q in $meta.packages) { if (-not $set.Contains($q.name) -and @($q.dependencies | Where-Object { $ws -contains $_.name -and $set.Contains($_.name) }).Count) { [void]$set.Add($q.name); $grew = $true } }
+        } while ($grew)
+        # Q46: hook clippy also covers the a1 scanner's crate, svapna-policy (C24.18: a1 reads every .rs file under crates/).
+        [void]$set.Add('svapna-policy')
+        $m = [regex]::Match($r.Text, '(?m)^==> cargo clippy \(([^)]*)\)')
+        $got = if ($m.Success) { (@($m.Groups[1].Value -split ',\s*' | Sort-Object) -join ',') } else { '' }
+        if ($got -cne (@($set | Sort-Object) -join ',')) { "(c) the hook clippy named '$got', expected agent and its dependents '$(@($set | Sort-Object) -join ',')'" }
+        if ($r.Text -match '(?m)^==> cargo test') { '(c) the hook ran cargo test' }
+    }
+}
+
+if (Select-Case 'T-P1.0-267') {
+    Test-Case 'T-P1.0-267' 'a leftover svapna-hook-passes folder in the target folder is left alone and changes nothing (C24.13, Q24)' {
+        Reset-Clone $c $base
+        Add-Utf8 $agentRs $realRsChange
+        Save-NoVerify
+        $meta = (Invoke-Cmd cargo @('metadata', '--format-version', '1', '--no-deps', '--locked') -WorkDir $c).Text | ConvertFrom-Json
+        $passes = Join-Path ([string]$meta.target_directory) 'svapna-hook-passes'
+        New-Item -ItemType Directory -Force -Path $passes | Out-Null
+        Write-Utf8 (Join-Path $passes 'svapna-agent.txt') "0123abcd -p2_2,p2_8`n"
+        [System.IO.File]::WriteAllBytes((Join-Path $passes 'svapna-store.txt'), [byte[]](0, 255, 13, 10, 7))
+        $snap = { @(Get-ChildItem -LiteralPath $passes -File | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" }) -join '|' }
+        $before = & $snap
+        try {
+            $r = Use-OriginPrelive $base { Invoke-Push }
+            foreach ($x in (Assert-Passed $r)) { $x }
+            if ((Get-CiOwnText $r.Text) -match '(?i)hook-passes|pass record|passed before') { 'ci.ps1''s output mentions the record' }
+            if ((& $snap) -cne $before) { "the folder changed: '$before' became '$(& $snap)'" }
+        }
+        finally { Remove-Item -LiteralPath $passes -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+if (Select-Case 'T-P1.0-275') {
+    Test-Case 'T-P1.0-275' 'a push of a CI-only change runs no cargo and no app build (C24.14)' {
+        Reset-Clone $c $base
+        Write-Utf8 (Join-Path $c 'scripts/harness-note.txt') "harness`n"
+        Save-NoVerify 'harness: a ci file'
+        $r = Use-OriginPrelive $base { Invoke-Push }
+        foreach ($x in (Assert-Passed $r)) { $x }
+        if ($r.Text -match '(?m)^==> (cargo |tauri build|pnpm --dir app exec tauri)') { "a cargo step or the app build ran: $(Get-Tail $r.Text 10)" }
+        if ($r.Text -notmatch 'scripts/harness-note\.txt \[ci\]') { "the hook output does not list the file as class ci: $(Get-Tail $r.Text 10)" }
     }
 }
 
@@ -472,7 +619,7 @@ if (Select-Case 'T-P1.0-63') {
         $r = Invoke-Commit @('crates/protocol/src/lib.rs') -Env $envs
         if ($r.Committed) { 'pre-commit was skipped' }
         Reset-Clone $c $base
-        Add-Utf8 (Join-Path $c 'crates/store/src/lib.rs') $failingTest
+        Add-Utf8 $protoLib $pedanticFn
         Save-NoVerify
         $r = Invoke-Push -Env $envs
         if ($r.Pushed) { 'pre-push was skipped' }
@@ -502,6 +649,50 @@ if (Select-Case 'T-P1.0-06') {
         $null = Invoke-Git $a @('add', 'app/src/main.tsx')
         $r = Invoke-Git $a @('commit', '-m', 'ok')
         if ((Get-Head $a) -eq $before) { "clean commit was blocked under autocrlf=true: $(Get-Tail $r.Text 10)" }
+    }
+}
+
+# --- which base the hook picks (C24.31): the real pre-push in a tiny repo whose ci.ps1 only prints its arguments, so no check runs -----
+if (Select-Case 'T-P1.0-441') {
+    Test-Case 'T-P1.0-441' 'a push takes its base from origin/prelive; a push from or to main or prelive, or with no origin/prelive, runs every check; main-x, prelive-x and x/main do not (C24.31, C24.6)' {
+        $o = Join-Path $WorkRoot 'hook-base-origin.git'
+        $h = Join-Path $WorkRoot 'hook-base'
+        foreach ($d in @($o, $h)) { if (Test-Path -LiteralPath $d) { Remove-Item -LiteralPath $d -Recurse -Force } }
+        $git = { param([string]$Dir, [string[]]$A) $x = Invoke-Git $Dir $A; if ($x.Code -ne 0) { throw "git $($A -join ' ') failed: $($x.Text)" }; $x.Text.Trim() }
+        $null = & $git $WorkRoot @('init', '-q', '--bare', $o)
+        $null = & $git $WorkRoot @('init', '-q', '-b', 'main', $h)
+        foreach ($p in @(@('user.name', 'harness'), @('user.email', 'harness@example.invalid'), @('core.autocrlf', 'false'))) { $null = & $git $h @('config', $p[0], $p[1]) }
+        foreach ($f in @('pre-push', 'lib.sh')) { Write-Utf8 (Join-Path $h ".githooks/$f") ([System.IO.File]::ReadAllText((Join-Path $repoRoot ".githooks/$f"))) }
+        Write-Utf8 (Join-Path $h 'scripts/ci.ps1') "Write-Host `"stub ci.ps1 `$(`$args -join ' ')`"`nexit 0`n"
+        Write-Utf8 (Join-Path $h 'app/package.json') "{}`n"
+        Write-Utf8 (Join-Path $h '.gitignore') "app/node_modules/`n"
+        [void](New-Item -ItemType Directory -Force -Path (Join-Path $h 'app/node_modules'))
+        $commit = { param([string]$M) Add-Utf8 (Join-Path $h 'log.txt') "$M`n"; $null = & $git $h @('add', '-A'); $null = & $git $h @('commit', '-q', '-m', $M); & $git $h @('rev-parse', 'HEAD') }
+        $old = & $commit 'on main'
+        $null = & $git $h @('switch', '-q', '-c', 'prelive')
+        $tip = & $commit 'only on prelive'
+        $null = & $git $h @('remote', 'add', 'origin', $o)
+        $null = & $git $h @('push', '-q', 'origin', 'main', 'prelive')
+        $null = & $git $h @('switch', '-q', '-c', 'work')
+        $null = & $commit 'the change'
+        foreach ($b in @('main-x', 'prelive-x', 'x/main')) { $null = & $git $h @('branch', $b) }
+        $null = & $git $h @('config', 'core.hooksPath', '.githooks')
+        $push = { param([string]$Spec) (Invoke-Git $h @('push', '--dry-run', 'origin', $Spec)).Text }
+        $based = "(?m)^stub ci\.ps1 -Mode hook -Base $tip\s*$"
+        $all = '(?m)^stub ci\.ps1 -Mode hook\s*$'
+        foreach ($s in @('work', 'main-x', 'prelive-x', 'x/main')) {
+            $x = & $push $s
+            if ($x -notmatch $based) { "a push of $s does not take the merge base with origin/prelive $tip (main is at $old): $(Get-Tail $x 6)" }
+        }
+        foreach ($s in @('prelive:prelive-copy', 'work:prelive', 'main:main-copy', 'work:main')) {
+            $x = & $push $s
+            if ($x -notmatch $all) { "a push of $s does not run every check: $(Get-Tail $x 6)" }
+        }
+        $null = & $git $o @('update-ref', '-d', 'refs/heads/prelive')
+        $null = & $git $h @('update-ref', '-d', 'refs/remotes/origin/prelive')
+        $x = & $push 'work'
+        if ($x -notmatch $all) { "a push with no origin/prelive does not run every check: $(Get-Tail $x 6)" }
+        Remove-Item -LiteralPath $o, $h -Recurse -Force
     }
 }
 

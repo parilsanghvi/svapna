@@ -4,9 +4,11 @@ use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use ignore::WalkBuilder;
 
+use super::ignore_rules::{Rules, in_git_repo};
 use super::paths::{Sandbox, is_secret_name};
 
 /// What a walk honours.
@@ -44,6 +46,8 @@ pub struct WalkEntry {
     pub depth: usize,
     /// Whether it is secret or svapna home (R4, F3, H18, H19).
     pub secret: bool,
+    /// Whether the run's entry rule keeps it from being shown (O7 D6).
+    pub refused: bool,
 }
 
 /// The sort order of names (H24): case-folded first, then as written.
@@ -55,48 +59,44 @@ pub fn compare_names(a: &OsStr, b: &OsStr) -> Ordering {
         .then_with(|| a.cmp(&b))
 }
 
-/// Whether `folder` is inside a git repo: it or a parent holds `.git`.
-fn in_git_repo(folder: &Path) -> bool {
-    folder
-        .ancestors()
-        .any(|dir| dir.join(".git").try_exists().unwrap_or(false))
-}
-
 /// Walks below `root` in sorted order until `visit` breaks; returns the count of unreadable entries.
 pub fn walk(
     sandbox: &Sandbox,
     root: &Path,
     settings: &WalkSettings,
     stop: super::Stop<'_>,
+    visit: impl FnMut(WalkEntry) -> ControlFlow<()>,
+) -> usize {
+    walk_to(sandbox, root, settings, None, stop, visit)
+}
+
+/// As [`walk`], no deeper than `max_depth` (O7 X2).
+pub fn walk_to(
+    sandbox: &Sandbox,
+    root: &Path,
+    settings: &WalkSettings,
+    max_depth: Option<usize>,
+    stop: super::Stop<'_>,
     mut visit: impl FnMut(WalkEntry) -> ControlFlow<()>,
 ) -> usize {
     let Some(folder) = sandbox.folder() else {
         return 0;
     };
-    let in_repo = in_git_repo(folder);
-    let rules = !settings.include_ignored;
+    let rules = (!settings.include_ignored).then(|| {
+        let excludes = settings.global_excludes.as_deref();
+        Rules::new(root, folder, in_git_repo(folder), excludes)
+    });
+    let mut unreadable = usize::from(rules.as_ref().is_some_and(|r| r.bad_above));
+    let rules = rules.map(Mutex::new);
+    // git's rules come from `Rules` alone.
     let mut builder = WalkBuilder::new(root);
     builder
         .standard_filters(false)
-        .hidden(false)
-        .ignore(false)
+        .require_git(false)
         .follow_links(false)
-        .git_global(false)
-        .git_ignore(rules)
-        .git_exclude(rules && in_repo)
-        .parents(rules)
-        .require_git(in_repo)
-        .ignore_case_insensitive(true)
+        .max_depth(max_depth)
         .current_dir(folder)
         .sort_by_file_name(compare_names);
-    if rules
-        && in_repo
-        && let Some(excludes) = &settings.global_excludes
-        && excludes.is_file()
-    {
-        // A partial error (one bad glob) still applies the rest.
-        let _ = builder.add_ignore(excludes);
-    }
     let filter_sandbox = sandbox.clone();
     builder.filter_entry(move |entry| {
         if entry.depth() == 0 {
@@ -106,14 +106,21 @@ pub fn walk(
             return false;
         }
         // H18: secret folders and svapna home are shown, not entered.
-        entry.path().parent().is_none_or(|parent| {
+        let shown = entry.path().parent().is_none_or(|parent| {
             let name = parent.file_name().map(|n| n.to_string_lossy().into_owned());
             let parent_is_root = entry.depth() == 1;
             parent_is_root
-                || !(name.is_some_and(|n| is_secret_name(&n)) || filter_sandbox.in_home(parent))
-        })
+                || !(name.is_some_and(|n| is_secret_name(&n))
+                    || filter_sandbox.in_home(parent)
+                    || filter_sandbox.is_ruled_secret(parent))
+        });
+        let is_folder = entry.file_type().is_some_and(|t| t.is_dir());
+        shown
+            && !rules.as_ref().is_some_and(|rules| {
+                let mut rules = rules.lock().unwrap_or_else(PoisonError::into_inner);
+                rules.ignore(entry.path(), is_folder)
+            })
     });
-    let mut unreadable = 0;
     for result in builder.build() {
         // P1.5 S2: a Stop is seen at least once per entry.
         if stop() {
@@ -141,7 +148,8 @@ pub fn walk(
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let secret = sandbox.readable(&path).is_err();
+        let secret = sandbox.readable(&path).is_err() || sandbox.is_ruled_secret(&path);
+        let refused = !secret && sandbox.refuses_entry(&path, kind == EntryKind::Link);
         let rel = sandbox.relative(&path);
         let walk_entry = WalkEntry {
             path,
@@ -150,6 +158,7 @@ pub fn walk(
             kind,
             depth,
             secret,
+            refused,
         };
         if visit(walk_entry).is_break() {
             break;

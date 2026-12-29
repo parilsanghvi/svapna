@@ -389,6 +389,11 @@ async fn t16_budget_on_what_is_sent() {
         system: String::new(),
         messages: ChatHistory::from_records(&maps).messages().to_vec(),
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
+        no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     });
     let f = est(&full["contents"]);
     assert!(f > s + 10_000, "S {s}, F {f}");
@@ -403,7 +408,7 @@ async fn t16_budget_on_what_is_sent() {
         let _ = go(&d, &mut c, &chat).await;
         let n0 = d.tt.model_requests().len();
         if called {
-            d.tt.push(say("ok"));
+            d.tt.push(cut_off("ok"));
         }
         let ev = go(&d, &mut c, &chat).await;
         assert_eq!(
@@ -542,11 +547,9 @@ async fn t22_repair_adds_the_note_once() {
             if row == "h" {
                 let p = home.join("chats").join(&id).join("tasks.jsonl");
                 let text = std::fs::read_to_string(&p).expect("tasks");
-                std::fs::write(
-                    &p,
-                    text.replace("\"systemPromptVersion\":4", "\"systemPromptVersion\":3"),
-                )
-                .expect("version 3");
+                let old = text.replace("\"systemPromptVersion\":9", "\"systemPromptVersion\":3");
+                assert_ne!(old, text);
+                std::fs::write(&p, old).expect("version 3");
             }
         })
         .await;

@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 429,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"error\": {\n    \"code\": 429,\n    \"message\": \"You exceeded your current quota, please check your plan and billing details.\",\n    \"status\": \"RESOURCE_EXHAUSTED\",\n    \"details\": [\n      {\n        \"@type\": \"type.googleapis.com/google.rpc.QuotaFailure\",\n        \"violations\": [\n          {\n            \"quotaMetric\": \"generativelanguage.googleapis.com/decision_requests\",\n            \"quotaId\": \"DecisionRequestsPerDayPerProject\",\n            \"quotaDimensions\": {\n              \"location\": \"global\",\n              \"model\": \"gemini-decision-1\"\n            },\n            \"quotaValue\": \"4500\"\n          }\n        ]\n      }\n    ]\n  }\n}\n"
+    ]
+  }
+}

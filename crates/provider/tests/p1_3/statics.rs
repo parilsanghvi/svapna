@@ -289,6 +289,8 @@ fn t117_t132_recorded() {
         "eventsource-stream",
         "legacy",
         "gemini-4-hydrogen",
+        "gemini-helium",
+        "gemini-decision-2",
         "x-goog-api-key",
         "countTokens",
         "parametersJsonSchema",
@@ -335,7 +337,7 @@ fn gv06_synthetic_bodies_name_the_version() {
     );
 }
 
-/// T-GV-07: no other API version in the product, the scripts or the fixtures (GV1, GV2).
+/// T-GV-07: no other API version in the product, the scripts or the fixtures (GV1, GV2), but for the Decisions API's (H4).
 #[test]
 fn gv07_no_other_version() {
     let (_, other) = versions();
@@ -356,12 +358,13 @@ fn gv07_no_other_version() {
         ])
         .output()
         .expect("git");
+    assert!(out.status.code().is_some_and(|c| c <= 1), "git grep failed");
     let text = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(
-        out.status.code(),
-        Some(1),
-        "{other} found or grep failed:\n{text}"
-    );
+    let found: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.to_lowercase().contains("decisions"))
+        .collect();
+    assert!(found.is_empty(), "{other} found:\n{}", found.join("\n"));
 }
 
 /// T-GV-08: the recorder builds its paths with the provider's functions, so it uses the one prefix (GV2).

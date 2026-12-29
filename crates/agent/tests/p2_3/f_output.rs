@@ -3,7 +3,9 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use svapna_agent::shell::{LOG_MAX_BYTES, LOG_PART_BYTES, LOSSY_NOTE, Shell, ShellRun, cut_marker};
+use svapna_agent::shell::{
+    Hides, LOG_MAX_BYTES, LOG_PART_BYTES, LOSSY_NOTE, Shell, ShellRun, cut_marker,
+};
 use svapna_policy::ShellKind;
 
 use crate::b_run::model_out;
@@ -397,6 +399,63 @@ fn t65_held_key_redaction() {
     let ps = h::powershell();
     let r = h::run_opts(&ps, &lab.ws, &format!("Write-Output '{HK}'"), &o);
     assert_eq!(r.log_text, "[redacted:svapna key]\r\n");
+}
+
+/// A held value after its name.
+type Held<'a> = (&'a str, &'a str);
+
+/// V2.5 D4 IN8: the places of held values in any text, as a command's output has them.
+#[test]
+fn d4_places_of_held_values() {
+    let own = |rows: &[Held]| -> Vec<(String, String)> {
+        let row = |(name, value): &Held| ((*name).to_owned(), (*value).to_owned());
+        rows.iter().map(row).collect()
+    };
+    let hidden = |rows: &[Held], text: &str| {
+        let hides = Hides::new(&own(rows)).expect("values that can be searched for");
+        let mut out = text.to_owned();
+        for (place, marker) in hides.find(text).into_iter().rev() {
+            out.replace_range(place, &marker);
+        }
+        out
+    };
+    let key = ("svapna key", HK);
+    let rows: [(&[Held], String, &str); 9] = [
+        (&[], format!("a {HK} b"), "kept"),
+        (&[key], "nothing here".to_owned(), "nothing here"),
+        (&[key], HK.to_owned(), "[redacted:svapna key]"),
+        (&[key], format!("é{HK}é"), "é[redacted:svapna key]é"),
+        (
+            &[key],
+            format!("{HK}{HK}"),
+            "[redacted:svapna key][redacted:svapna key]",
+        ),
+        (
+            &[key],
+            format!("a {HK}, {HK}."),
+            "a [redacted:svapna key], [redacted:svapna key].",
+        ),
+        // One value inside another, and two that share a part: the longer one names the place.
+        (
+            &[("A", "abcdefgh"), ("B", "xabcdefghx")],
+            "-xabcdefghx-".to_owned(),
+            "-[redacted:B]-",
+        ),
+        (
+            &[("A", "abcdefgh"), ("B", "efghijklmn")],
+            "-abcdefghijklmn-".to_owned(),
+            "-[redacted:B]-",
+        ),
+        (
+            &[("A", "abcdefgh"), ("B", "abcdefgh")],
+            "abcdefgh".to_owned(),
+            "[redacted:A]",
+        ),
+    ];
+    for (values, text, want) in rows {
+        let want = if values.is_empty() { &*text } else { want };
+        assert_eq!(hidden(values, &text), want, "{text}");
+    }
 }
 
 /// T-P2.3-66: a value broken up by escape codes or carriage returns is caught in the model copy; the log holds no contiguous copy (O4, O2, A5, F4).

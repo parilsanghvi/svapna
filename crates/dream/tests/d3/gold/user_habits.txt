@@ -1,0 +1,19 @@
++++
+v = 2
+id = "nv000001"
+title = "How the user works"
+kind = "index"
+scope = "user"
+summary = "Habits seen over time, each with its situation."
+openWhen = "planning a longer task"
+links = [{ to = "f0000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "behavior"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-22T22:00:00Z"
+updated = "2026-12-22T22:00:00Z"
++++

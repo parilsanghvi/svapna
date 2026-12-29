@@ -1,0 +1,26 @@
++++
+v = 1
+id = "zzzzzzzz"
+title = "NODE-TEXT-13"
+kind = "projectPointer"
+scope = "project"
+summary = "NODE-TEXT-14"
+openWhen = "NODE-TEXT-15"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "model-a"
+dreamLogic = "1"
+created = "2026-12-18T10:00:00Z"
+updated = "2026-12-18T10:00:00Z"
+[[evidence]]
+date = "2026-12-17"
+hash = "1111111111111111111111111111111111111111111111111111111111111111"
+source = "repo"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "NODE-TEXT-16"
++++
+NODE-TEXT-17

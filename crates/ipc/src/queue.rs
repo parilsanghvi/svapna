@@ -10,7 +10,7 @@ use svapna_protocol::{
 /// How many chat events a queue holds (I2).
 pub const NOTIFICATION_BOUND: usize = 4_096;
 
-/// Chat events bounded per I2 and C2 (overflow ends that chat's subscription until it re-subscribes); the state notifications (and `chat.workspace`, P2.2 S2, and `rules.status` per project, P2.4 R7) latest-only; the rest never dropped.
+/// Chat events bounded per I2 and C2 (overflow ends that chat's subscription until it re-subscribes); the state notifications (and `chat.workspace`, P2.2 S2, and `rules.status` and `projectConfig.status` per project, P2.4 R7, O1 P4, and `memory.status`, M4 WT5) latest-only; the rest never dropped.
 #[derive(Debug)]
 pub struct NotificationQueue {
     items: VecDeque<Notification>,
@@ -31,11 +31,15 @@ fn chat_of(n: &Notification) -> Option<&str> {
 
 fn latest_key(n: &Notification) -> Option<String> {
     match n.method.as_str() {
-        method::USAGE_TOTALS => Some(n.method.clone()),
-        method::CHAT_STATE_CHANGED | method::CHAT_QUEUE_CHANGED | method::CHAT_WORKSPACE => {
-            Some(format!("{}:{}", n.method, chat_of(n)?))
-        }
-        method::RULES_STATUS => Some(format!(
+        method::USAGE_TOTALS | method::MEMORY_STATUS => Some(n.method.clone()),
+        method::CHAT_STATE_CHANGED
+        | method::CHAT_QUEUE_CHANGED
+        | method::CHAT_WORKSPACE
+        | method::CHAT_AUTO_DEGRADED => Some(format!("{}:{}", n.method, chat_of(n)?)),
+        method::RULES_STATUS
+        | method::AUTO_NOTICE_STATUS
+        | method::PROJECT_CONFIG_STATUS
+        | method::PENDING_CHANGED => Some(format!(
             "{}:{}",
             n.method,
             n.params.as_ref()?.get("projectId")?.as_str()?

@@ -7,4 +7,16 @@ export type ChatDeleteParams = {
 /**
  * The chat to delete.
  */
-chatId: string, };
+chatId: string, 
+/**
+ * Delete only a chat that was never used (UI-2 UC3).
+ */
+ifUnused?: boolean | null, 
+/**
+ * The memories to delete with it, of those the preview lists (V2.5 D10a CD1).
+ */
+memories?: Array<string> | null, 
+/**
+ * The waiting items to drop with it, of those the preview lists (V2.5 D10a CD1).
+ */
+items?: Array<string> | null, };

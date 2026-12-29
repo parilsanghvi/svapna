@@ -6,17 +6,27 @@ import type { UndoState } from "./store";
 export type Undos = Readonly<Record<string, UndoState>>;
 
 type ToolRow = Extract<Row, { kind: "tool" }>;
+type TaskEndRow = Extract<Row, { kind: "taskEnd" }>;
 
 export interface ToolGroup {
   id: string;
   rows: Row[];
   line: string;
+  at?: string;
 }
 
 export type DisplayRow =
-  | { kind: "row"; key: string; row: Row; inGroup: boolean }
+  | {
+      kind: "row";
+      key: string;
+      row: Row;
+      inGroup: boolean;
+      afterAnswer?: true;
+      taskAbove?: true;
+    }
   | { kind: "toolGroup"; key: string; group: ToolGroup; open: boolean }
-  | { kind: "closing"; key: string; text: string };
+  | { kind: "closing"; key: string; rowId: string; text: string; at?: string }
+  | { kind: "helped"; key: string; row: TaskEndRow };
 
 export interface ToolGroupCounts {
   read: number;
@@ -27,6 +37,7 @@ export interface ToolGroupCounts {
   ran: number;
   other: number;
   failed: number;
+  blocked: number;
 }
 
 const KIND_ORDER = [
@@ -76,6 +87,7 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
     ran: 0,
     other: 0,
     failed: 0,
+    blocked: 0,
   };
   for (const row of rows) {
     if (
@@ -84,7 +96,9 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
     ) {
       continue;
     }
-    if (row.outcome === "error") {
+    if (row.verdict?.outcome === "blocked") {
+      counts.blocked += 1;
+    } else if (row.outcome === "error") {
       counts.failed += 1;
     }
     if (row.name === FINISH_TASK) {
@@ -109,7 +123,11 @@ export function toolGroupCounts(rows: Row[]): ToolGroupCounts {
 
 // TF4: a group with nothing to count shows its rows unfolded.
 export function hasCounts(counts: ToolGroupCounts): boolean {
-  return KIND_ORDER.some((k) => counts[k] > 0) || counts.failed > 0;
+  return (
+    KIND_ORDER.some((k) => counts[k] > 0) ||
+    counts.failed > 0 ||
+    counts.blocked > 0
+  );
 }
 
 // TF3's "N rules added", kept in this one function and its one call so it can come out alone.
@@ -138,6 +156,7 @@ export function toolGroupLine(rows: Row[], undos: Undos = {}): string {
   const parts = [
     kinds,
     counts.failed > 0 ? TOOL_GROUP_COPY.failed(counts.failed) : null,
+    counts.blocked > 0 ? TOOL_GROUP_COPY.blocked(counts.blocked) : null,
     rulesAddedPart(rows, undos),
   ];
   return parts
@@ -145,12 +164,22 @@ export function toolGroupLine(rows: Row[], undos: Undos = {}): string {
     .join(TOOL_GROUP_COPY.partsJoin);
 }
 
+function atOf(row: Row): { at?: string } {
+  return row.at === undefined ? {} : { at: row.at };
+}
+
 function isWaiting(row: Row): row is AskRow {
   return row.kind === "ask" && row.status.state === "waiting";
 }
 
-function plain(row: Row, inGroup: boolean): DisplayRow {
-  return { kind: "row", key: row.id, row, inGroup };
+function plain(row: Row, inGroup: boolean, afterAnswer = false): DisplayRow {
+  return {
+    kind: "row",
+    key: row.id,
+    row,
+    inGroup,
+    ...(afterAnswer && { afterAnswer }),
+  };
 }
 
 // TF1 to TF6: one run of tool rows and the ask rows among them.
@@ -192,7 +221,12 @@ function pushGroup(
   out.push({
     kind: "toolGroup",
     key: `g:${first.id}`,
-    group: { id: first.id, rows: inside, line: toolGroupLine(run, undos) },
+    group: {
+      id: first.id,
+      rows: inside,
+      line: toolGroupLine(run, undos),
+      ...atOf(first),
+    },
     open: isOpen,
   });
   if (isOpen) {
@@ -214,10 +248,10 @@ function pushGroup(
 
 // TC1, TC2: the summary of the finish_task that closed the task ending at `end`, unless the model answered in text after its last other tool call, or in text alone.
 export function closingText(rows: Row[], end: number): string | null {
-  const divider = rows[end];
-  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
-    return null;
-  }
+  return closingOf(rows, end)?.text ?? null;
+}
+
+function taskStart(rows: Row[], end: number): number {
   let start = end;
   while (start > 0) {
     const prev = rows[start - 1];
@@ -226,6 +260,29 @@ export function closingText(rows: Row[], end: number): string | null {
     }
     start -= 1;
   }
+  return start;
+}
+
+// P2.5 AO4: the end of a task that only answered shows its memories, if any; one that wrote no answer keeps its line.
+function onlyAnswered(rows: Row[], end: number, row: TaskEndRow): boolean {
+  return (
+    row.by !== "user" &&
+    row.closedAs === "done" &&
+    row.filesChanged === 0 &&
+    row.commit === null &&
+    row.checks !== "ran" &&
+    row.flags.length === 0 &&
+    row.bringBack === null &&
+    answerOf(rows, end).answered
+  );
+}
+
+// TC1, TC2: the task's finish_task call, and whether the model wrote text after its last other tool call, stop and user message.
+function answerOf(
+  rows: Row[],
+  end: number,
+): { finish: ToolRow | null; answered: boolean } {
+  const start = taskStart(rows, end);
   let finish: ToolRow | null = null;
   let answered = false;
   for (let i = start; i < end; i += 1) {
@@ -236,12 +293,47 @@ export function closingText(rows: Row[], end: number): string | null {
       } else if (row.outcome === "ok") {
         finish = row;
       }
-    } else if (row?.kind === "text") {
+    } else if (row?.kind === "stop" || row?.kind === "user") {
+      answered = false;
+    } else if (row?.kind === "text" && row.text.trim() !== "") {
       answered = true;
     }
   }
+  return { finish, answered };
+}
+
+function closingOf(
+  rows: Row[],
+  end: number,
+): { text: string; at?: string } | null {
+  const divider = rows[end];
+  if (divider?.kind !== "taskEnd" || divider.by !== "agent") {
+    return null;
+  }
+  const { finish, answered } = answerOf(rows, end);
   const summary = finish?.args.summary;
-  return !answered && typeof summary === "string" ? summary : null;
+  return finish !== null && !answered && typeof summary === "string"
+    ? { text: summary, ...atOf(finish) }
+    : null;
+}
+
+const BEFORE_TASK: ReadonlySet<Row["kind"]> = new Set([
+  "pickedUp",
+  "notPickedUp",
+  "otherBranch",
+]);
+
+// Catch-up A1: what svapna found in the folder belongs to the task it comes before, so the task's line is above it.
+function ruleAbove(rows: Row[], user: number): number {
+  let at = user;
+  while (at > 0) {
+    const kind = rows[at - 1]?.kind;
+    if (kind === undefined || !BEFORE_TASK.has(kind)) {
+      break;
+    }
+    at -= 1;
+  }
+  return at;
 }
 
 // TR1: the virtualiser's rows; a closed group is one row, an open one its line and then its rows.
@@ -252,6 +344,17 @@ export function displayRows(
   undos: Undos = {},
 ): DisplayRow[] {
   const out: DisplayRow[] = [];
+  const ruled = new Set<Row>();
+  rows.forEach((row, at) => {
+    const above =
+      row.kind === "user" && row.startsTask
+        ? rows[ruleAbove(rows, at)]
+        : undefined;
+    if (above !== undefined && above !== row) {
+      ruled.add(above).add(row);
+    }
+  });
+  let afterAnswer = false;
   let i = 0;
   while (i < rows.length) {
     const row = rows[i];
@@ -260,12 +363,34 @@ export function displayRows(
     }
     if (row.kind !== "tool") {
       if (row.kind === "taskEnd") {
-        const text = closingText(rows, i);
-        if (text !== null) {
-          out.push({ kind: "closing", key: `closing:${row.id}`, text });
+        afterAnswer = onlyAnswered(rows, i, row);
+        if (afterAnswer) {
+          if (row.memories.length > 0) {
+            out.push({ kind: "helped", key: row.id, row });
+          }
+          i += 1;
+          continue;
+        }
+        const closing = closingOf(rows, i);
+        if (closing !== null) {
+          out.push({
+            kind: "closing",
+            key: `closing:${row.id}`,
+            rowId: row.id,
+            ...closing,
+          });
         }
       }
-      out.push(plain(row, false));
+      const isUser = row.kind === "user";
+      out.push({
+        ...plain(row, false, isUser && (afterAnswer || ruled.has(row))),
+        ...(!isUser &&
+          !afterAnswer &&
+          ruled.has(row) && { taskAbove: true as const }),
+      });
+      if (row.kind === "user" || row.kind === "taskDiscarded") {
+        afterAnswer = false;
+      }
       i += 1;
       continue;
     }

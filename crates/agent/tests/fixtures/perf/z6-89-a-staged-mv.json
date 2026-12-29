@@ -1,0 +1,17 @@
+{
+  "lsTree": "100644 blob f25c5541efe1b06f573c2a07297702148027206b\tFoo.txt\n100644 blob 2fa992c0b8b5c6acd2bdd4fa31de29d29799bdd5\tkeep.txt",
+  "message": null,
+  "report": {
+    "bytes": 12,
+    "copied": 1,
+    "deleted": 1,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "Foo.txt": "12 a1af765108756e242b8e011fd316d79be3f2ad6bad4187ca177674f1b82c9553",
+    "keep.txt": "6 22b784046459eb891928885bcdf9f71f9089a33179f4797e4d5c04ffc48ea173"
+  }
+}

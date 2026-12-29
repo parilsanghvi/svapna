@@ -1,0 +1,44 @@
+{
+  "attrs": {
+    "f/k-content.txt": 0,
+    "f/l-sparse.bin": 0,
+    "f/m-readonly.bin": 0,
+    "f/s00-empty.bin": 0,
+    "f/s01-one.bin": 0,
+    "f/s02-8m-minus-1.bin": 0,
+    "f/s03-8m.bin": 0,
+    "f/s04-8m-plus-1.bin": 0,
+    "f/s05-8m-64k-minus-1.bin": 0,
+    "f/s06-8m-64k.bin": 0,
+    "f/s07-8m-64k-plus-1.bin": 0,
+    "f/s08-20m.bin": 0,
+    "f/s09-100m.bin": 0
+  },
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md\n100644 blob b8003629d665fe60627d9bf412ac0ba569b0d9cc\tf/k-content.txt\n100644 blob c88722bc109219d6ae5293f4f685b955bf4ffa7d\tf/l-sparse.bin\n100644 blob bff2f063eb3f1e713d1d5f71616d62a9bf657229\tf/m-readonly.bin\n100644 blob e69de29bb2d1d6434b8b29ae775ad8c2e48c5391\tf/s00-empty.bin\n100644 blob bd0fd35942234660f0c30ba251abaa81eda68fd1\tf/s01-one.bin\n100644 blob 8b4a5b905749d31f4660a9168a11515504eb43ca\tf/s02-8m-minus-1.bin\n100644 blob af1d6ccd7d0cc462164063bbfe612065550437f8\tf/s03-8m.bin\n100644 blob 70d3959b498bfae74cb3f26a4c0aef856886fe96\tf/s04-8m-plus-1.bin\n100644 blob 655ef8052d38f0144dcf2993fdaec6a864190c31\tf/s05-8m-64k-minus-1.bin\n100644 blob 3ada94326260e6dc735b1b45dd8822f97bff4de5\tf/s06-8m-64k.bin\n100644 blob 8612b258d9767b33a875caded410f517727d0200\tf/s07-8m-64k-plus-1.bin\n100644 blob e8621d012fb087cfd3b318d5508dc89e54dec8be\tf/s08-20m.bin\n100644 blob cc58be6ce9e73111df6883431be86f09576339e1\tf/s09-100m.bin",
+  "message": null,
+  "report": {
+    "bytes": 281215051,
+    "copied": 13,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b",
+    "f/k-content.txt": "58 14e3f0bc82762e8e39178e08fab557967d8d0d064e6b156e9b0afbbf728de6ce",
+    "f/l-sparse.bin": "104857600 4b7b7775b398d8b5c6914d1bd4b9a7f5fba93cc1ba165467032be7fd411afee3",
+    "f/m-readonly.bin": "16 7925ff456810f917203354fc2255e46d4414af1ccb7dd4a4608f606f6bfbf955",
+    "f/s00-empty.bin": "0 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "f/s01-one.bin": "1 22adaf058a2cb668b15cb4c1f30e7cc720bbe38c146544169db35fbf630389c4",
+    "f/s02-8m-minus-1.bin": "8388607 3e76382aa65aa7f919570a4ae57b1e87f12cc50b04648dbc0747ab3f4198937c",
+    "f/s03-8m.bin": "8388608 99d3e51ed605b09a50e2840ea7444fa9af244c6a1736734abb63bd25725bfbf5",
+    "f/s04-8m-plus-1.bin": "8388609 778f4edc67384ae1e3cd1632d13f5cc24d66f65efa314b8c28eb63922e6b5f27",
+    "f/s05-8m-64k-minus-1.bin": "8454143 3e78e87b531aeae139a94a10e7e412032bf4c8c9bcbf150e7991264ac35750d6",
+    "f/s06-8m-64k.bin": "8454144 65673746b9cff37df9a3f41ba5da56bedc55f40d40811eb11b9644d5a80b7fdd",
+    "f/s07-8m-64k-plus-1.bin": "8454145 2771f057c60fd03a2b95fd0e657099f5c3b605d1d57ba6318898c6e582d4ac4d",
+    "f/s08-20m.bin": "20971520 34c6114772996d945ff487df59d09f2d1c3ab49ecfc8f78e37da045682d6989a",
+    "f/s09-100m.bin": "104857600 ed4269f26e5467f56b5b3a689a1aa276492324c55ca9d2acd2de9ed5b99f2e8d"
+  }
+}

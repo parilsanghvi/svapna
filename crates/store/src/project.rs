@@ -14,10 +14,13 @@ use crate::chat::whole_file_json;
 use crate::clock::rfc3339_utc;
 use crate::error::StoreError;
 use crate::fsx;
-use crate::git::{self, GIT_TIMEOUT, Git, Probe};
+use crate::git::run::Cancel;
+use crate::git::{self, GIT_TIMEOUT, Git, Probe, Until};
 use crate::ids::{ProjectId, new_uuid_v7};
 use crate::jsonl::SCHEMA_VERSION;
-use crate::layout::{FOLDERS_FILE, folders_path, project_path, projects_dir};
+use crate::layout::{
+    CONFIG_STATE_SUFFIX, FOLDERS_FILE, PREFERENCES_SUFFIX, folders_path, project_path, projects_dir,
+};
 use crate::store::Store;
 
 /// A project file, `projects\<projectId>.json` (D, P4).
@@ -96,7 +99,7 @@ impl Store {
         decode_project(&file, id, &bytes)
     }
 
-    /// Every project, in id order; files that are not `<projectId>.json` are skipped.
+    /// Every project, in id order; files that are not `<projectId>.json` are skipped, a project's config state file without a warning (O1 C1).
     /// # Errors
     /// As for [`Store::load_project`], for any project file.
     pub fn list_projects(&self) -> Result<Vec<Project>, StoreError> {
@@ -112,7 +115,12 @@ impl Store {
             let Some(stem) = name.to_str().and_then(|n| n.strip_suffix(".json")) else {
                 continue;
             };
-            if name == FOLDERS_FILE || !entry.file_type().is_ok_and(|t| t.is_file()) {
+            let is_beside = [CONFIG_STATE_SUFFIX, PREFERENCES_SUFFIX].iter().any(|end| {
+                name.to_str()
+                    .and_then(|n| n.strip_suffix(end))
+                    .is_some_and(|id| ProjectId::parse(id).is_ok())
+            });
+            if name == FOLDERS_FILE || is_beside || !entry.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
             match ProjectId::parse(stem) {
@@ -203,6 +211,8 @@ pub enum GitStatus {
         /// A call hit its 10-second timeout (S33).
         timeout: bool,
     },
+    /// The folder's git data isn't all local, so git was not asked and it is path-keyed.
+    NotLocal,
 }
 
 /// A candidate of an ask (P3, S1).
@@ -236,6 +246,51 @@ pub enum Resolution {
         git: GitStatus,
     },
     /// The user must choose first; picking the same folder again gives the same ask (P2, S17).
+    Ask {
+        /// The ask.
+        ask: Ask,
+        /// How git fared.
+        git: GitStatus,
+    },
+}
+
+/// Whose folder [`ProjectResolver::owner`] found it to be.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Owner {
+    /// This project's.
+    Project(ProjectId),
+    /// No project's, or the user would be asked which.
+    Nobody,
+    /// git failed, or the time ran out first.
+    Unknown,
+}
+
+/// A pick's project with its file not yet written (O7 G2).
+#[derive(Debug, Clone)]
+pub struct Unwritten {
+    project_id: Option<ProjectId>,
+    key: Key,
+}
+
+impl Unwritten {
+    /// The matched project; `None` when settling creates one.
+    #[must_use]
+    pub const fn project_id(&self) -> Option<&ProjectId> {
+        self.project_id.as_ref()
+    }
+}
+
+/// What [`ProjectResolver::plan`] found.
+#[derive(Debug, Clone)]
+pub enum Planned {
+    /// The folder's project, written once settled.
+    Project {
+        /// The project.
+        project: Unwritten,
+        /// How git fared.
+        git: GitStatus,
+    },
+    /// The user must choose first, as for [`Resolution::Ask`].
     Ask {
         /// The ask.
         ask: Ask,
@@ -328,6 +383,13 @@ enum Decision {
     Ask(Vec<ProjectId>),
 }
 
+enum Answered {
+    Use(ProjectId),
+    /// Its project's roots are no longer the folder's.
+    Stale,
+    No,
+}
+
 fn overlaps(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
     a.iter().any(|x| b.contains(x))
 }
@@ -342,6 +404,7 @@ impl ProjectResolver {
                 exe,
                 work_dir,
                 timeout: GIT_TIMEOUT,
+                until: None,
             }),
             store,
             pending: Mutex::new(Pending::default()),
@@ -370,17 +433,48 @@ impl ProjectResolver {
         pending.by_id.values().map(|p| p.ask.clone()).collect()
     }
 
+    /// Whose folder this is, by the matching of [`ProjectResolver::resolve`], with nothing written or asked and no call past `deadline` (M4 CO2).
+    /// # Errors
+    /// As for [`ProjectResolver::resolve`].
+    pub fn owner(
+        &self,
+        folder: &str,
+        deadline: Instant,
+        cancel: Arc<dyn Cancel + Send + Sync>,
+    ) -> Result<Owner, ResolveError> {
+        let until = Some(Until { deadline, cancel });
+        let git = self.git.clone().map(|git| Git { until, ..git });
+        let (key, status) = Self::key_with(git.as_ref(), folder)?;
+        if matches!(status, GitStatus::Refused { .. }) {
+            return Ok(Owner::Unknown);
+        }
+        let projects = self.store.list_projects()?;
+        let id = match Self::decide(&key, &projects) {
+            Decision::Use(id) => Some(id),
+            Decision::Create => None,
+            Decision::Ask(candidates) => {
+                let folders = self.store.load_folders();
+                match Self::answered(&folders, &key, &candidates, &projects) {
+                    Answered::Use(id) => Some(id),
+                    Answered::Stale | Answered::No => None,
+                }
+            }
+        };
+        Ok(id.map_or(Owner::Nobody, Owner::Project))
+    }
+
     /// Probes `path` and writes its `project probe timing` line (perf Z0.3).
-    fn timed_probe(&self, path: &Path) -> Probe {
+    fn timed_probe(git: Option<&Git>, path: &Path) -> Probe {
         let start = Instant::now();
         let before = git::starts();
-        let probe = self.git.as_ref().map_or(Probe::Missing, |g| g.probe(path));
+        let probe = git.map_or(Probe::Missing, |g| g.probe(path));
         let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
         let result = match probe {
             Probe::NotRepo => "notRepo",
             Probe::Bare => "bare",
             Probe::Refused { .. } => "refused",
             Probe::Missing => "missing",
+            Probe::NotLocal => "notLocal",
             Probe::Repo { .. } => "repo",
         };
         tracing::info!(
@@ -396,46 +490,7 @@ impl ProjectResolver {
     /// # Errors
     /// [`ResolveError::FolderNotFound`] or [`ResolveError::NotAFolder`] before anything is created (S18); [`ResolveError::Store`] for a damaged or unwritable file.
     pub fn resolve(&self, folder: &str) -> Result<Resolution, ResolveError> {
-        let path = Path::new(folder);
-        if !path.is_absolute() {
-            return Err(ResolveError::FolderNotFound);
-        }
-        match fs::metadata(path) {
-            Ok(m) if m.is_dir() => {}
-            Ok(_) => return Err(ResolveError::NotAFolder),
-            Err(_) => return Err(ResolveError::FolderNotFound),
-        }
-        let probe = self.timed_probe(path);
-        let plain = |git| {
-            (
-                Key {
-                    display: folder.to_owned(),
-                    canonical: canonical_path(folder),
-                    roots: None,
-                    linked: false,
-                },
-                git,
-            )
-        };
-        let (key, git) = match probe {
-            Probe::NotRepo | Probe::Bare => plain(GitStatus::Ok),
-            Probe::Missing => plain(GitStatus::Missing),
-            Probe::Refused { timeout } => plain(GitStatus::Refused { timeout }),
-            Probe::Repo {
-                key_path,
-                linked_worktree,
-                roots,
-            } => (
-                Key {
-                    canonical: canonical_path(&key_path),
-                    display: key_path,
-                    roots,
-                    linked: linked_worktree,
-                },
-                GitStatus::Ok,
-            ),
-        };
-
+        let (key, git) = self.key_of(folder)?;
         let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
         let projects = self.store.list_projects()?;
         let decision = Self::decide(&key, &projects);
@@ -467,6 +522,104 @@ impl ProjectResolver {
             project_id: id,
             git,
         })
+    }
+
+    /// As [`ProjectResolver::resolve`], but a project file is neither created nor updated until [`ProjectResolver::settle`] (O7 G2).
+    /// # Errors
+    /// As for [`ProjectResolver::resolve`].
+    pub fn plan(&self, folder: &str) -> Result<Planned, ResolveError> {
+        let (key, git) = self.key_of(folder)?;
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let projects = self.store.list_projects()?;
+        let project_id = match Self::decide(&key, &projects) {
+            Decision::Use(id) => Some(id),
+            Decision::Create => None,
+            Decision::Ask(candidates) => {
+                if let Some(id) = self.remembered(&key, &candidates, &projects) {
+                    Some(id)
+                } else {
+                    let ask = self.ask(&mut pending, folder, &key, &candidates, &projects)?;
+                    return Ok(Planned::Ask { ask, git });
+                }
+            }
+        };
+        Ok(Planned::Project {
+            project: Unwritten { project_id, key },
+            git,
+        })
+    }
+
+    /// Writes what a [`ProjectResolver::plan`] left unwritten and gives the project; a new one is matched again first, in case another pick made it since.
+    /// # Errors
+    /// [`StoreError`] for a damaged or unwritable file.
+    pub fn settle(&self, project: &Unwritten) -> Result<ProjectId, StoreError> {
+        let key = &project.key;
+        let mut pending = self.pending.lock().unwrap_or_else(PoisonError::into_inner);
+        let id = match &project.project_id {
+            Some(id) => id.clone(),
+            None => match Self::decide(key, &self.store.list_projects()?) {
+                Decision::Use(id) => id,
+                Decision::Create | Decision::Ask(_) => {
+                    let roots = key.roots.clone().unwrap_or_default();
+                    return Ok(self.store.create_project(&roots, &key.display)?.project_id);
+                }
+            },
+        };
+        if let Some(ask_id) = pending.by_folder.remove(&key.canonical) {
+            pending.by_id.remove(&ask_id);
+        }
+        drop(pending);
+        self.adopt(&id, key)?;
+        Ok(id)
+    }
+
+    /// The pick's match key and how git fared, with nothing written (S18, S24 to S28, S31).
+    fn key_of(&self, folder: &str) -> Result<(Key, GitStatus), ResolveError> {
+        Self::key_with(self.git.as_ref(), folder)
+    }
+
+    fn key_with(git: Option<&Git>, folder: &str) -> Result<(Key, GitStatus), ResolveError> {
+        let path = Path::new(folder);
+        if !path.is_absolute() {
+            return Err(ResolveError::FolderNotFound);
+        }
+        match fs::metadata(path) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(ResolveError::NotAFolder),
+            Err(_) => return Err(ResolveError::FolderNotFound),
+        }
+        let probe = Self::timed_probe(git, path);
+        let plain = |git| {
+            (
+                Key {
+                    display: folder.to_owned(),
+                    canonical: canonical_path(folder),
+                    roots: None,
+                    linked: false,
+                },
+                git,
+            )
+        };
+        let (key, git) = match probe {
+            Probe::NotRepo | Probe::Bare => plain(GitStatus::Ok),
+            Probe::Missing => plain(GitStatus::Missing),
+            Probe::NotLocal => plain(GitStatus::NotLocal),
+            Probe::Refused { timeout } => plain(GitStatus::Refused { timeout }),
+            Probe::Repo {
+                key_path,
+                linked_worktree,
+                roots,
+            } => (
+                Key {
+                    canonical: canonical_path(&key_path),
+                    display: key_path,
+                    roots,
+                    linked: linked_worktree,
+                },
+                GitStatus::Ok,
+            ),
+        };
+        Ok((key, git))
     }
 
     /// The P2 outcome, before remembered answers.
@@ -525,24 +678,46 @@ impl ProjectResolver {
         projects: &[Project],
     ) -> Option<ProjectId> {
         let folders = self.store.load_folders();
-        let answer = folders.folders.get(&key.canonical)?;
-        let id = ProjectId::parse(&answer.project_id).ok()?;
-        let project = projects.iter().find(|p| p.project_id == id)?;
+        match Self::answered(&folders, key, candidates, projects) {
+            Answered::Use(id) => Some(id),
+            Answered::Stale => {
+                self.drop_answer(folders, &key.canonical);
+                None
+            }
+            Answered::No => None,
+        }
+    }
+
+    /// What a remembered answer says about the folder now, with nothing written.
+    fn answered(
+        folders: &FoldersFile,
+        key: &Key,
+        candidates: &[ProjectId],
+        projects: &[Project],
+    ) -> Answered {
+        let Some(answer) = folders.folders.get(&key.canonical) else {
+            return Answered::No;
+        };
+        let Ok(id) = ProjectId::parse(&answer.project_id) else {
+            return Answered::No;
+        };
+        let Some(project) = projects.iter().find(|p| p.project_id == id) else {
+            return Answered::No;
+        };
         if !candidates.contains(&id) {
-            return None;
+            return Answered::No;
         }
         let seen: BTreeSet<String> = answer.roots.iter().cloned().collect();
         let still = match &key.roots {
             None => seen.is_empty(),
-            Some(now) => {
-                if !overlaps(now, &project.root_commits) {
-                    self.drop_answer(folders, &key.canonical);
-                    return None;
-                }
-                overlaps(now, &seen)
-            }
+            Some(now) if !overlaps(now, &project.root_commits) => return Answered::Stale,
+            Some(now) => overlaps(now, &seen),
         };
-        still.then_some(id)
+        if still {
+            Answered::Use(id)
+        } else {
+            Answered::No
+        }
     }
 
     /// A failed write is logged; the answer is ignored either way (S25).

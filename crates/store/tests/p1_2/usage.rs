@@ -456,3 +456,49 @@ fn t119_attempts_and_unknown_tokens() {
     check(&rebuilt);
     assert_eq!(rebuilt, incremental);
 }
+
+/// T-D6-41: a dream's row has its tier and no chat; every other row's tier is null, an older row reads as null, and the totals never see it.
+#[test]
+fn d6_t41_the_tier_of_a_row() {
+    let mut home = Home::new("d6-t41");
+    let mut dream = call(Provider::Gemini, "dream", Some(100), Some(20));
+    dream.tier = Some("flex".to_owned());
+    assert_eq!(
+        home.store
+            .record_model_call(&dream)
+            .expect("dream")
+            .tier
+            .as_deref(),
+        Some("flex")
+    );
+    home.store
+        .record_model_call(&call(Provider::Gemini, "wake", Some(4), Some(2)))
+        .expect("wake");
+    let file = meter_dir(home.root()).join("2026-11.jsonl");
+    let rows = json_lines(&file);
+    assert_eq!(
+        (&rows[0]["tier"], rows[0].get("chatId")),
+        (&json!("flex"), None)
+    );
+    assert_eq!(rows[1].get("tier"), Some(&serde_json::Value::Null));
+
+    let totals = usage_totals_path(home.root(), Provider::Gemini);
+    let (want, bytes) = (
+        home.store.usage_totals(Provider::Gemini).expect("totals"),
+        read(&totals),
+    );
+    assert!(!String::from_utf8_lossy(&bytes).contains("tier"));
+    let old = String::from_utf8(read(&file).clone()).expect("text");
+    let old = old
+        .replace(",\"tier\":\"flex\"", "")
+        .replace(",\"tier\":null", "");
+    assert!(!old.contains("tier"), "{old}");
+    write(&file, old.as_bytes());
+    std::fs::remove_file(&totals).expect("the totals go");
+    home.reopen();
+    assert_eq!(
+        home.store.usage_totals(Provider::Gemini).expect("rebuilt"),
+        want
+    );
+    assert_eq!(read(&totals), bytes, "the rebuilt file");
+}

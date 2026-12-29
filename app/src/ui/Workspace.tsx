@@ -3,14 +3,25 @@ import { useEffect, useState } from "react";
 import type { ChatWorkspaceParams } from "../generated/ChatWorkspaceParams";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { WorkspaceState } from "../generated/WorkspaceState";
+import type { CopySkip } from "../generated/CopySkip";
+import type { IgnoredCopyReport } from "../generated/IgnoredCopyReport";
+import type { InstallResult } from "../generated/InstallResult";
 import {
+  INSTALL_COPY,
   SKIP_COPY,
+  SKIP_UNKNOWN,
   WORKSPACE_COPY,
+  flagsCopy,
+  installCopy,
   readOnlyCopy,
   reportCopy,
 } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
+import { placeParts, samePlace } from "../model/catchUpCopy";
 import { Escaped } from "./AskCard";
+import { Words } from "./CatchUp";
+import { announce } from "./Live";
+import { Button } from "./parts/Button";
 
 // W3: what a read-only, failed or damaged chat says, in the header and on a refused edit.
 export function readOnlyLine(
@@ -19,7 +30,9 @@ export function readOnlyLine(
 ): string | null {
   switch (state) {
     case "readOnly":
-      return `${WORKSPACE_COPY.readOnly} ${readOnlyCopy(reason)}`;
+      return reason === "notLocal"
+        ? readOnlyCopy(reason)
+        : `${WORKSPACE_COPY.readOnly} ${readOnlyCopy(reason)}`;
     case "failed":
       return WORKSPACE_COPY.failed;
     case "damaged":
@@ -36,33 +49,39 @@ function quote(arg: string): string {
 
 // U4: says Copied for 1.5 s after the text reaches the clipboard.
 export function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
   useEffect(() => {
-    if (!copied) {
+    if (said === null) {
       return undefined;
     }
     const timer = window.setTimeout(() => {
-      setCopied(false);
+      setSaid(null);
     }, 1500);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [copied]);
+  }, [said]);
   return (
-    <button
-      type="button"
+    <Button
+      kind="link"
       className="copy"
       onClick={() => {
-        void navigator.clipboard
-          .writeText(text)
-          .then(() => {
-            setCopied(true);
-          })
-          .catch(() => undefined);
+        const say = (words: string) => {
+          setSaid(words);
+          announce(words);
+        };
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            say(WORKSPACE_COPY.copied);
+          },
+          () => {
+            say(WORKSPACE_COPY.notCopied);
+          },
+        );
       }}
     >
-      {copied ? WORKSPACE_COPY.copied : WORKSPACE_COPY.copy}
-    </button>
+      {said ?? WORKSPACE_COPY.copy}
+    </Button>
   );
 }
 
@@ -77,6 +96,115 @@ function Command({ text }: { text: string }) {
   );
 }
 
+function Skips({ skipped }: { skipped: CopySkip[] }) {
+  if (skipped.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      {WORKSPACE_COPY.skipped}
+      <ul>
+        {skipped.map((k) => (
+          <li key={`${k.path}:${k.reason}`}>
+            <code>
+              <Escaped text={k.path} />
+            </code>{" "}
+            ({SKIP_COPY[k.reason] ?? SKIP_UNKNOWN})
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// O9 I3: what the install changed or what svapna put back, and the flags it raised.
+function InstallDetails({ r }: { r: InstallResult }) {
+  const lists = [
+    {
+      title: INSTALL_COPY.changed,
+      paths: r.changed,
+      more: r.changedMore,
+    },
+    { title: INSTALL_COPY.reset, paths: r.reset, more: r.resetMore },
+  ].filter((l) => l.paths.length + l.more > 0);
+  return (
+    <>
+      {lists.map((l) => (
+        <div key={l.title} className="ws-skipped">
+          {l.title}
+          <ul>
+            {l.paths.map((p) => (
+              <li key={p.path}>
+                <code>
+                  <Escaped text={p.path} />
+                </code>
+              </li>
+            ))}
+          </ul>
+          {l.more > 0 && <div>{INSTALL_COPY.more(l.more)}</div>}
+        </div>
+      ))}
+      {r.flags.length > 0 && <div>{flagsCopy(r.flags)}</div>}
+    </>
+  );
+}
+
+// O9 I4: the ignored files copied in, and what was left out.
+function IgnoredDetails({ r }: { r: IgnoredCopyReport }) {
+  if (r.held) {
+    return <div className="ws-skipped">{INSTALL_COPY.copyHeld}</div>;
+  }
+  return (
+    <div className="ws-skipped">
+      <div>
+        {r.listFailed
+          ? INSTALL_COPY.copyListFailed
+          : INSTALL_COPY.copied(r.copied, r.bytes)}
+      </div>
+      {r.timedOut && <div>{INSTALL_COPY.copyTimedOut}</div>}
+      <Skips skipped={r.skipped} />
+      {r.capSkipped > 0 && <div>{INSTALL_COPY.capped(r.capSkipped)}</div>}
+      {r.more > 0 && <div>{INSTALL_COPY.more(r.more)}</div>}
+    </div>
+  );
+}
+
+// O9 I2: a quiet line for how the install ended; a failed workspace can only read, so there the agent can't run it.
+function InstallOutcome({
+  r,
+  readOnly,
+}: {
+  r: InstallResult;
+  readOnly: boolean;
+}) {
+  return (
+    <div className="ws-install">
+      {installCopy(r)}
+      {r.outcome !== "passed" && !readOnly && ` ${INSTALL_COPY.goesOn}`}
+    </div>
+  );
+}
+
+function Installing({ store, chatId }: { store: AppStore; chatId: string }) {
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const stopping = useAppState(store, (s) => s.installStops[chatId] === true);
+  return (
+    <div className="ws-line">
+      {INSTALL_COPY.installing}{" "}
+      <Button
+        kind="link"
+        className="ws-toggle"
+        disabled={!connected || stopping}
+        onClick={() => {
+          void store.stopInstall(chatId);
+        }}
+      >
+        {INSTALL_COPY.stop}
+      </Button>
+    </div>
+  );
+}
+
 function Details({
   w,
   commits,
@@ -87,6 +215,8 @@ function Details({
   const path = w.path ?? null;
   const branch = w.branch ?? null;
   const skipped = w.report?.skipped ?? [];
+  const first = w.baseCommit?.slice(0, 7) ?? null;
+  const report = copiedAtStart(w, false);
   const fetch =
     path !== null && branch !== null
       ? `git fetch ${quote(path)} ${quote(branch)}`
@@ -111,21 +241,23 @@ function Details({
           <CopyButton text={path} />
         </div>
       )}
-      {skipped.length > 0 && (
-        <div className="ws-skipped">
-          {WORKSPACE_COPY.skipped}
-          <ul>
-            {skipped.map((k) => (
-              <li key={`${k.path}:${k.reason}`}>
-                <code>
-                  <Escaped text={k.path} />
-                </code>{" "}
-                ({SKIP_COPY[k.reason]})
-              </li>
-            ))}
-          </ul>
+      {first !== null && (
+        <div className="ws-field">
+          {WORKSPACE_COPY.firstCommit}: <code>{first}</code>
         </div>
       )}
+      {report !== null && (
+        <div className="ws-field">
+          {WORKSPACE_COPY.copiedAtStart}: {report}
+        </div>
+      )}
+      {skipped.length > 0 && (
+        <div className="ws-skipped">
+          <Skips skipped={skipped} />
+        </div>
+      )}
+      {w.report?.ignored != null && <IgnoredDetails r={w.report.ignored} />}
+      {w.install != null && <InstallDetails r={w.install} />}
       {fetch !== null && (
         <div className="ws-bring-back">
           <p>{WORKSPACE_COPY.bringBack}</p>
@@ -152,6 +284,59 @@ function Details({
   );
 }
 
+function copiedAtStart(w: ChatWorkspaceParams, copiedIn = true): string | null {
+  return w.report == null
+    ? null
+    : reportCopy(w.report.copied, w.report.deleted, w.report.bytes, copiedIn);
+}
+
+// Catch-up A6: the chat's branch, the folder's while it is another one, and the first commit only while it says where the copy is.
+function CopyWords({
+  w,
+  pickedUp,
+  justMoved,
+}: {
+  w: ChatWorkspaceParams;
+  pickedUp: boolean;
+  justMoved: boolean;
+}) {
+  const own = w.chatBranch ?? null;
+  const folder = w.folderBranch ?? null;
+  const away = own !== null && folder !== null && !samePlace(own, folder);
+  if (own !== null && justMoved && !away) {
+    return <Words parts={[WORKSPACE_COPY.onBranch, ...placeParts(own)]} />;
+  }
+  const start = {
+    branch: w.sourceBranch ?? null,
+    headCommit: w.baseCommit ?? null,
+  };
+  const at = own ?? start;
+  const short = start.headCommit?.slice(0, 7) ?? null;
+  const first = !away && !pickedUp && short !== null && samePlace(at, start);
+  const from =
+    at.branch !== null || (own !== null && !first) ? placeParts(at) : null;
+  const report =
+    away || pickedUp || !samePlace(at, start) ? null : copiedAtStart(w);
+  return (
+    <>
+      {"Working on a private copy"}
+      {from !== null && <Words parts={[" from ", ...from]} />}
+      {away && (
+        <Words
+          parts={[WORKSPACE_COPY.yourFolder, ...placeParts(folder), ")"]}
+        />
+      )}
+      {first && (
+        <>
+          {" at "}
+          <code>{short}</code>
+        </>
+      )}
+      {report !== null && ` · ${report}`}
+    </>
+  );
+}
+
 export function WorkspaceLine({
   store,
   chatId,
@@ -169,67 +354,63 @@ export function WorkspaceLine({
     store,
     (s) => s.views[chatId]?.taskCommits ?? EMPTY,
   );
+  const pickedUp = useAppState(
+    store,
+    (s) => s.views[chatId]?.pickedUp ?? false,
+  );
+  const justMoved = useAppState(
+    store,
+    (s) => s.views[chatId]?.justMoved ?? false,
+  );
   const state = w?.state ?? listed;
+  const toggle = (className: string) => (
+    <Button
+      kind="link"
+      className={className}
+      aria-expanded={open}
+      onClick={() => {
+        setOpen(!open);
+      }}
+    >
+      {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
+    </Button>
+  );
+  if (state === "preparing" && w?.stage === "installing") {
+    return <Installing store={store} chatId={chatId} />;
+  }
   if (state === "preparing") {
     return <div className="ws-line">{WORKSPACE_COPY.preparing}</div>;
   }
   const readOnly = readOnlyLine(state, w?.reason);
   if (readOnly !== null) {
     return (
-      <div className="ws-line read-only">
-        {readOnly}
-        {state !== "readOnly" &&
-          w?.message !== undefined &&
-          w.message !== null &&
-          w.message !== "" && (
-            <div className="ws-message">
-              <Escaped text={w.message} />
-            </div>
-          )}
-      </div>
+      <>
+        <div className={open ? "ws-line read-only open" : "ws-line read-only"}>
+          {readOnly}
+          {state !== "readOnly" &&
+            w?.message !== undefined &&
+            w.message !== null &&
+            w.message !== "" && (
+              <div className="ws-message">
+                <Escaped text={w.message} />
+              </div>
+            )}
+          {w?.install != null && <InstallOutcome r={w.install} readOnly />}
+        </div>
+        {toggle("ws-toggle ws-peek")}
+      </>
     );
   }
   if (w?.kind !== "clone") {
     return null;
   }
-  const short =
-    w.baseCommit === undefined || w.baseCommit === null
-      ? null
-      : w.baseCommit.slice(0, 7);
-  const report =
-    w.report === undefined || w.report === null
-      ? null
-      : reportCopy(w.report.copied, w.report.deleted, w.report.bytes);
   return (
-    <div className="ws-line">
+    <div className={open ? "ws-line copy-line open" : "ws-line copy-line"}>
       <span>
-        {"Working on a private copy"}
-        {w.sourceBranch !== undefined && w.sourceBranch !== null && (
-          <>
-            {" from "}
-            <code>
-              <Escaped text={w.sourceBranch} />
-            </code>
-          </>
-        )}
-        {short !== null && (
-          <>
-            {" at "}
-            <code>{short}</code>
-          </>
-        )}
-        {report !== null && ` · ${report}`}
+        <CopyWords w={w} pickedUp={pickedUp} justMoved={justMoved} />
       </span>{" "}
-      <button
-        type="button"
-        className="ws-toggle"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-        }}
-      >
-        {open ? WORKSPACE_COPY.hide : WORKSPACE_COPY.details}
-      </button>
+      {toggle("ws-toggle")}
+      {w.install != null && <InstallOutcome r={w.install} readOnly={false} />}
       {open && <Details w={w} commits={commits} />}
     </div>
   );

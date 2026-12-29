@@ -591,7 +591,7 @@ async fn t180_t187_failure_detail() {
     assert!(String::from_utf8_lossy(&chat_log).contains("GEMINI-MSG-187"));
 
     // The whole home: no key, project number or email anywhere, and no raw error body.
-    for (path, bytes) in support::all_files(r.d.home()) {
+    for (path, bytes) in support::all_files(r.d.still_home()) {
         assert_clean(&path.display().to_string(), &bytes, &key);
         assert!(
             !String::from_utf8_lossy(&bytes).contains("BODY-SENTINEL-184"),
@@ -599,7 +599,7 @@ async fn t180_t187_failure_detail() {
             path.display()
         );
     }
-    support::sweep(r.d.home(), &key, &r.d.tt.requests());
+    support::sweep(r.d.still_home(), &key, &r.d.tt.requests());
     ticker.abort();
     never.add_permits(1);
 }

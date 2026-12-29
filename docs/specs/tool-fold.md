@@ -22,7 +22,7 @@ In Paril's 7 Dec chat the model wrote no text at all: the window showed 26 tool 
 ## Closing message (TC)
 
 - **TC1** When a task ends by `finish_task` (a `taskEnd` row with `by: "agent"`), the summary from the last `finish_task` tool row before that divider whose outcome is `ok` shows as a model message (the `text` row style and the same Markdown component) right above the divider, after the fold. Its `finish_task` line stays inside the fold.
-- **TC2** Nothing shows when the task ended by the user (Mark done, Close task, Discard), when that call's `summary` is not a string, or when the model answered in text, so the summary would repeat it: a `text` row follows the task's last tool row other than `finish_task`, or the task has no tool row other than `finish_task` and has a `text` row. An opening "I'll start by…" line before tool work does not count.
+- **TC2** Nothing shows when the task ended by the user (Mark done, Close task, Discard), when that call's `summary` is not a string, or when the model answered in text, so the summary would repeat it: a `text` row follows the task's last tool row other than `finish_task`, or the task has no tool row other than `finish_task` and has a `text` row. An opening "I'll start by…" line before tool work does not count. Nor does text that a stop cut off (a restart, a provider error, the user's Stop) or that came before the user's last message: only text after both is the answer (24 Dec 2026, found by the end-of-task look: after a restart the summary stayed hidden).
 
 ## Rendering (TR)
 

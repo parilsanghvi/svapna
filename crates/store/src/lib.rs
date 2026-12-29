@@ -1,5 +1,6 @@
 //! svapna's plain-file store (P1.2): no database engine, nothing in the user's repo, no secrets (N1, N3, N4).
 
+mod auto;
 mod chat;
 mod clock;
 mod config;
@@ -9,31 +10,38 @@ pub mod git;
 mod ids;
 mod jsonl;
 pub mod layout;
+pub mod memory_state;
 mod project;
 mod queue;
 mod store;
 mod usage;
 mod workspace;
 
+pub use auto::MAX_SCRIPT_COPY;
 pub use chat::{
-    ChatMeta, ChatState, DELETED_TASKS_RETENTION, LoadedChat, QUEUE_ID_FIELD, USER_MESSAGE_TYPE,
-    UserMessageError, user_message_from_wire,
+    Appended, ChatMeta, ChatOrigin, ChatShape, ChatState, DELETED_TASKS_RETENTION, DeletedChat,
+    LoadedChat, Purge, QUEUE_ID_FIELD, STORED_AT_FIELD, TITLE_CHARS, USER_MESSAGE_TYPE,
+    UserMessageError, title_of, user_message_from_wire,
 };
-pub use clock::{Clock, SystemClock, rfc3339_utc};
+pub use clock::{Clock, SystemClock, parse_rfc3339, rfc3339_utc, rfc3339_utc_seconds, utc_months};
 pub use config::{
     BUDGET_TOKENS_RANGE, Config, ConfigValue, ConfigWarning, ContextBudgets,
-    DEFAULT_LAYER1_RETRIES, DEFAULT_RESUME_AFTER_RESTART, DEFAULT_SHELL_MAX_TIMEOUT_SECONDS,
-    DEFAULT_SHELL_TIMEOUT_SECONDS, DEFAULT_WAKE_MODEL, INPUT_TPM_RANGE, LoadedConfig,
-    SetConfigError, is_valid_model_name, load_config, restore_line_endings, set_config_value,
+    DEFAULT_LAYER1_RETRIES, DEFAULT_NIGHTLY_TOKENS, DEFAULT_RESUME_AFTER_RESTART,
+    DEFAULT_SHELL_MAX_TIMEOUT_SECONDS, DEFAULT_SHELL_TIMEOUT_SECONDS, DEFAULT_WAKE_MODEL,
+    DreamSettings, INPUT_TPM_RANGE, LoadedConfig, NIGHTLY_TOKENS_RANGE, SetConfigError,
+    is_valid_model_name, load_config, restore_line_endings, set_config_value, set_config_values,
 };
 pub use error::StoreError;
-pub use fsx::{RETRY_WINDOW, read_whole_file, write_file_whole};
+pub use fsx::{
+    FsError, Op, RETRY_WINDOW, is_temp_name, read_whole_file, read_whole_file_capped, remove_entry,
+    remove_whole_file, rename_entry, retry, temp_path, write_file_whole,
+};
 pub use git::{GitLocatorInputs, git_candidates, locate_git};
-pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, is_lowercase_uuid};
-pub use jsonl::{SCHEMA_VERSION, torn_path};
+pub use ids::{ChatId, IdKind, InvalidId, ProjectId, Provider, RunId, is_lowercase_uuid};
+pub use jsonl::{JsonlLine, SCHEMA_VERSION, Streamed, Tail, append_lines, read_lines, torn_path};
 pub use project::{
-    AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Project, ProjectResolver,
-    Resolution, ResolveError, canonical_path,
+    AnswerError, Ask, Candidate, GitStatus, NEW_PROJECT_CHOICE, Owner, Planned, Project,
+    ProjectResolver, Resolution, ResolveError, Unwritten, canonical_path,
 };
 pub use queue::{ChatQueue, QueueEntry};
 pub use store::{STALE_TEMP_AGE, Store};

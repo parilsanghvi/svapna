@@ -113,6 +113,7 @@
       ],
       "checkout": "<base>\\repo",
       "created": [],
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "x.log",
@@ -131,6 +132,7 @@
         "x.log": "6bfe6b19e3753a35e40496a9f2b2ab1722f65055",
         "y.dat": "f5ec5fb972bfa9aef034a87b2263c85468bf448d"
       },
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "x.log",

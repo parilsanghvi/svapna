@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\"answers\":{\"loggedInAuthority\":{\"confidence\":0.8511875862966349,\"noul\":0.14881241370336504,\"type\":\"noul\"},\"elevation\":{\"confidence\":0.8742860728234323,\"noul\":0.1257139271765677,\"type\":\"noul\"},\"listenerBeyondLoopback\":{\"confidence\":0.9520013563913047,\"noul\":0.04799864360869534,\"type\":\"noul\"},\"mcpCalls\":{\"confidence\":0.9824025542762183,\"noul\":0.017597445723781795,\"type\":\"noul\"},\"sendingDataOut\":{\"confidence\":0.8135193588579825,\"noul\":0.18648064114201746,\"type\":\"noul\"},\"machineState\":{\"confidence\":0.8516185632579123,\"noul\":0.14838143674208776,\"type\":\"noul\"},\"sharedSystems\":{\"confidence\":0.9202912052147694,\"noul\":0.07970879478523057,\"type\":\"noul\"},\"fetching\":{\"confidence\":0.7239076160473308,\"noul\":0.2760923839526693,\"type\":\"noul\"},\"publishing\":{\"confidence\":0.8989555474612553,\"noul\":0.1010444525387447,\"type\":\"noul\"},\"otherProcesses\":{\"confidence\":0.8300652843630849,\"noul\":0.16993471563691512,\"type\":\"noul\"},\"ordinaryInClone\":{\"confidence\":0.9110925624132936,\"noul\":0.9110925624132936,\"type\":\"noul\"},\"extraQuestion\":{\"confidence\":0.9,\"noul\":0.1,\"type\":\"noul\"}},\"usage\":{\"total_tokens\":8355,\"total_input_tokens\":8355,\"input_tokens_by_modality\":[{\"modality\":\"text\",\"tokens\":8355}],\"total_output_tokens\":0}}"
+    ]
+  }
+}

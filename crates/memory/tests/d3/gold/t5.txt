@@ -1,0 +1,7 @@
+v = 2
+id = "pc000004"
+title = "Lint before a push"
+digest = "a8c8b3e89a05b343b6ed6c146c35de25c406036a4d3dc7b75fb3a1575dc75664"
+evidence = ["7757f1805b7754d712c0b1c514620b63bb047167cb312d6536db4b0da73c2027"]
+deleted = "2026-12-22T22:00:00Z"
+reason = ["dropped"]

@@ -1,0 +1,123 @@
+{
+  "type": "object",
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "accept",
+        "accept_with_rewrite",
+        "not_yet",
+        "reject"
+      ]
+    },
+    "reason_code": {
+      "type": "string",
+      "enum": [
+        "none",
+        "not_shown_lasting",
+        "one_time_by_nature",
+        "too_broad",
+        "wrong_scope",
+        "misread_quote",
+        "not_the_users_words",
+        "product_decision",
+        "widens_permission",
+        "already_in_repo",
+        "not_useful",
+        "contradicted"
+      ]
+    },
+    "memory": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "preference",
+            "behavior",
+            "convention",
+            "pointer",
+            "aiFailure"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "project",
+            "user"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "open_when": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "scope",
+        "title",
+        "summary",
+        "open_when",
+        "body"
+      ]
+    },
+    "standing_rule": {
+      "type": "boolean"
+    },
+    "reply_supported": {
+      "type": "boolean"
+    },
+    "everywhere": {
+      "type": "boolean"
+    },
+    "action_habit": {
+      "type": "boolean"
+    },
+    "contradicts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "citations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "quote"
+        ]
+      }
+    }
+  },
+  "required": [
+    "verdict",
+    "reason_code",
+    "memory",
+    "standing_rule",
+    "reply_supported",
+    "everywhere",
+    "action_habit",
+    "contradicts",
+    "citations"
+  ]
+}

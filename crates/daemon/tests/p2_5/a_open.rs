@@ -17,12 +17,12 @@ async fn t01_waiting_task_continued() {
     let mut c = d.client().await;
     // a: no changes in either message.
     let (a, _, _) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("which file?"));
+    d.tt.push(cut_off("which file?"));
     let ev = go(&d, &mut c, &a).await;
     let t = task_of(&ev);
     assert_eq!(ev.last().expect("end").1["state"], "waiting");
     assert_eq!(info(&mut c, &a).await["openTask"], true, "PR1");
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let r = d.send(&mut c, &a, "src/a.txt").await;
     assert_eq!(r["result"]["taskId"], t.as_str(), "O1: {r}");
     let _ = d.collect_answering(&mut c, &a, always("allowOnce")).await;
@@ -82,9 +82,9 @@ async fn t01_waiting_task_continued() {
     }
     // d: three messages, the last one finishing.
     let (dd, _, _) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("one"));
+    d.tt.push(cut_off("one"));
     let t = task_of(&go(&d, &mut c, &dd).await);
-    d.tt.push(say("two"));
+    d.tt.push(cut_off("two"));
     let _ = go(&d, &mut c, &dd).await;
     d.tt.push(fin("three"));
     let _ = go(&d, &mut c, &dd).await;
@@ -118,10 +118,10 @@ async fn t02_queue_continues() {
         )
         .await;
     assert!(r.get("result").is_some(), "{r}");
-    d.tt.push(say("hello"));
+    d.tt.push(cut_off("hello"));
     let t = task_of(&go(&d, &mut c, &chat).await);
     // a: delivered at once.
-    d.tt.push(say("again"));
+    d.tt.push(cut_off("again"));
     let r = c
         .call(
             "chat.queue",
@@ -183,13 +183,13 @@ async fn t03_k2_restarts_on_continue() {
     d.tt.push_all([
         one("read_file", &json!({ "path": "missing.txt" })),
         one("read_file", &json!({ "path": "missing.txt" })),
-        say("hm"),
+        cut_off("hm"),
     ]);
     let ev = go(&d, &mut c, &chat).await;
     assert_eq!(ev.last().expect("end").1["state"], "waiting");
     d.tt.push_all([
         one("read_file", &json!({ "path": "missing.txt" })),
-        say("still missing"),
+        cut_off("still missing"),
     ]);
     let ev = go(&d, &mut c, &chat).await;
     assert_eq!(
@@ -237,7 +237,7 @@ async fn t04_start_commit_chain() {
         &[("new1.txt", "added")],
     );
     let x1 = x1.expect("X1");
-    d.tt.push(say("hello"));
+    d.tt.push(cut_off("hello"));
     let t2 = task_of(&go(&d, &mut c, &chat).await);
     let (r, _) = act_read(&mut c, "markDone", &chat).await;
     assert_eq!(r["result"]["taskId"], t2.as_str(), "{r}");
@@ -404,7 +404,7 @@ async fn t06_latest_start_commit_wins() {
         let d = start(&w, &format!("p25-t06{discard}"), &opts);
         let mut c = d.client().await;
         let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
-        d.tt.push(say("hi"));
+        d.tt.push(cut_off("hi"));
         let t = task_of(&go(&d, &mut c, &chat).await);
         let b0 = baseline(&d, &chat);
         // K: a commit after B0 that the branch doesn't point at.
@@ -515,7 +515,7 @@ async fn t07_phase1_legacy() {
         let mut c = d.client().await;
         let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
         for i in 0..messages {
-            d.tt.push(say(&format!("m{i}")));
+            d.tt.push(cut_off(&format!("m{i}")));
             let _ = go(&d, &mut c, &chat).await;
         }
         let mut ids = Vec::new();
@@ -544,7 +544,7 @@ async fn t07_phase1_legacy() {
         .await;
         let mut c = d.client().await;
         // Q17 (`openTask` false, `noOpenTask`) is T-P2.5-37 row 12.
-        d.tt.push(say("hi"));
+        d.tt.push(cut_off("hi"));
         let r = d.send(&mut c, &chat, "new").await;
         let new_task = r["result"]["taskId"].as_str().expect("task").to_owned();
         let _ = d
@@ -630,7 +630,7 @@ async fn t07ef_ready_clone_gets_start_commit() {
                 .expect("X")
                 .to_owned();
         }
-        d.tt.push(say("hi"));
+        d.tt.push(cut_off("hi"));
         let t = task_of(&go(&d, &mut c, &chat).await);
         let d = crash_at(&w, d, &opts, |home| {
             let p = home.join("chats").join(&chat).join("tasks.jsonl");
@@ -695,9 +695,9 @@ async fn t07ef_ready_clone_gets_start_commit() {
     }
 }
 
-/// T-P2.5-08: question-only exchanges stay one task; a `finish_task` after an answer closes with no commit; a clarifying question after an edit doesn't split the task (O1, Open 1 as A, F1).
+/// T-P2.5-08: question-only exchanges are a task each, closed by svapna (AO1); a `finish_task` after an answer closes with no commit; a clarifying question after an edit doesn't split the task (O1, Open 1 as A, F1).
 #[tokio::test]
-async fn t08_questions_one_task() {
+async fn t08_questions() {
     let w = world("t08");
     let d = start(&w, "p25-t08", &Opts::default());
     let mut c = d.client().await;
@@ -709,18 +709,21 @@ async fn t08_questions_one_task() {
         ids.push(task_of(&go(&d, &mut c, &a).await));
     }
     ids.dedup();
-    assert_eq!(ids.len(), 1);
-    assert_eq!(trecs(&d, &a, "continued").len(), 2);
+    assert_eq!(ids.len(), 3);
+    assert_eq!(trecs(&d, &a, "continued").len(), 0);
+    let closes = recs(&d, &a, "taskFinished");
+    let by: Vec<&Value> = closes.iter().map(|r| &r["by"]).collect();
+    assert_eq!(by, ["harness"; 3]);
     // b
     let (b, _, clone_b) = clone_chat(&d, &mut c, &w).await;
-    d.tt.push(say("answer"));
+    d.tt.push_all([
+        turn(&[text("answer"), rd("src/a.txt")], "STOP"),
+        fin("answered where X lives"),
+    ]);
     let ev = go(&d, &mut c, &b).await;
-    assert_eq!(ev.last().expect("end").1["state"], "waiting");
     let t = task_of(&ev);
-    d.tt.push(fin("answered where X lives"));
-    let ev = go(&d, &mut c, &b).await;
     let res = of_type(&ev, "toolResult");
-    assert_eq!(res[0]["display"], "finished the task (no changes)");
+    assert_eq!(res[1]["display"], "finished the task (no changes)");
     closed(&d, &b, Some(&clone_b), &t, "agent", "done", &[]);
     assert_eq!(results_of(&d, &b).last().expect("r").2, NOTHING_CHANGED);
     d.tt.push(say("next"));

@@ -116,7 +116,9 @@ describe("Stop and Esc (S6, A3)", () => {
     fireEvent.keyDown(document.body, { key: "Escape" });
     await settle();
     expect(s.fr.requests("chat.cancel")).toHaveLength(4);
-    expect(document.querySelector(".banner.error, .composer-error")).toBeNull();
+    expect(
+      document.querySelector(".main > .notice.problem, .composer-error"),
+    ).toBeNull();
     await push(s, [stateChanged("c1", "idle", 10)]);
     fireEvent.keyDown(document.body, { key: "Escape" });
     await settle();
@@ -158,14 +160,18 @@ describe("connection (S9 to S11)", () => {
     await push(s, raEvents("c1").slice(0, 5));
     await push(s, [conn("reconnecting")]);
     expect(
-      screen.getByText("Reconnecting…", { selector: ".banner" }),
+      screen.getByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeTruthy();
     await push(s, [conn("died")]);
     s.fr.status = connectedStatus({
       connection: { state: "died", detail: null },
     });
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     const card = screen.getByRole("dialog", {
       name: /^svapna's daemon stopped /,
@@ -193,7 +199,9 @@ describe("connection (S9 to S11)", () => {
     const s = await withChat();
     await push(s, [conn("reconnecting")]);
     expect(
-      screen.getByText("Reconnecting…", { selector: ".banner" }),
+      screen.getByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeTruthy();
     const el = composer();
     type(el, "draft");
@@ -202,7 +210,7 @@ describe("connection (S9 to S11)", () => {
     });
     const newChat = within(
       screen.getByRole("navigation", { name: "Chats" }),
-    ).getByRole<HTMLButtonElement>("button", { name: /New chat/ });
+    ).getByRole<HTMLButtonElement>("button", { name: /^New chat Ctrl\+N$/ });
     expect(send.disabled).toBe(true);
     expect(newChat.disabled).toBe(true);
     fireEvent.click(send);
@@ -216,7 +224,9 @@ describe("connection (S9 to S11)", () => {
     expect(el.value).toBe("draft");
     await push(s, [CONNECTED]);
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     expect(el.value).toBe("draft");
     expect(s.fr.requests("chat.subscribe").at(-1)).toEqual({
@@ -229,7 +239,9 @@ describe("connection (S9 to S11)", () => {
     const s = await withChat();
     await push(s, [conn("quit")]);
     expect(
-      screen.queryByText("Reconnecting…", { selector: ".banner" }),
+      screen.queryByText("Reconnecting…", {
+        selector: ".main > .notice > .notice-text",
+      }),
     ).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -386,7 +398,7 @@ describe("status line (S12, A12)", () => {
 });
 
 describe("sidebar (S2, A13)", () => {
-  test("T-P1.6-50 background chats change state without subscribing; rows newest first with labels", async () => {
+  test("T-P1.6-50 background chats change state without subscribing; rows newest first (createdAt when no lastActivityAt, sidebar T2) with labels", async () => {
     const s = await setup((fr) => {
       fr.chats = [
         chatInfo("a", "idle", 4, "2026-11-29T09:00:00Z"),
@@ -395,23 +407,24 @@ describe("sidebar (S2, A13)", () => {
       ];
     });
     await openChat(s, "a");
-    const labels = (): string[] =>
-      Array.from(document.querySelectorAll(".chat-row .state")).map(
-        (e) => e.textContent,
+    // An idle row has none (UI-1 SB4).
+    const labels = (): (string | null)[] =>
+      Array.from(document.querySelectorAll(".chat-row")).map(
+        (row) => row.querySelector(".state")?.textContent ?? null,
       );
     const order = (): string[] =>
       Array.from(document.querySelectorAll(".chat-folder")).map(
         (e) => e.textContent,
       );
     expect(order()).toEqual(["b-folder", "c-folder", "a-folder"]);
-    expect(labels()).toEqual(["idle", "stopped", "idle"]);
+    expect(labels()).toEqual([null, "stopped", null]);
     await push(s, [
       stateChanged("b", "running", 7),
       stateChanged("c", "interrupted", 12),
     ]);
-    expect(labels()).toEqual(["working", "resuming", "idle"]);
+    expect(labels()).toEqual(["working", "resuming", null]);
     await push(s, [stateChanged("b", "idle", 20)]);
-    expect(labels()[0]).toBe("idle");
+    expect(labels()[0]).toBeNull();
     expect(s.fr.requests("chat.subscribe").map((p) => p.chatId)).toEqual(["a"]);
   });
 
@@ -468,7 +481,10 @@ describe("sidebar (S2, A13)", () => {
       chats: [chatInfo("a"), chatInfo("b"), chatInfo("z", "running", 3)],
     });
     await settle();
-    expect(screen.getByText("z-folder")).toBeTruthy();
+    expect(
+      document.querySelector('.chat-item[data-chat="z"] .chat-title')
+        ?.textContent,
+    ).toBe("z-folder");
     expect(s.fr.requests("chat.subscribe").map((p) => p.chatId)).not.toContain(
       "z",
     );
@@ -571,7 +587,10 @@ describe("new chat and the project card (S3, A9)", () => {
       { folder: "C:\\work\\picked" },
     ]);
     expect(s.fr.requests("chat.list")).toHaveLength(lists + 1);
-    expect(screen.getByText("n1-folder")).toBeTruthy();
+    expect(
+      document.querySelector('.chat-item[data-chat="n1"] .chat-title')
+        ?.textContent,
+    ).toBe("n1-folder");
     expect(s.fr.requests("chat.subscribe")).toEqual([
       { chatId: "n1", afterSeq: 0 },
     ]);
@@ -608,7 +627,8 @@ describe("new chat and the project card (S3, A9)", () => {
       });
       fireEvent.keyDown(window, { key: "n", ctrlKey: true });
       await settle();
-      const banner = document.querySelector(".banner.error")?.textContent ?? "";
+      const banner =
+        document.querySelector(".main > .notice.problem")?.textContent ?? "";
       expect(banner).not.toMatch(
         /-32602|-32010|folderNotFound|notAFolder|newerFormat/,
       );
@@ -632,7 +652,8 @@ describe("new chat and the project card (S3, A9)", () => {
       await settle();
       fireEvent.click(screen.getByRole("button", { name: "New project" }));
       await settle();
-      const banner = document.querySelector(".banner.error")?.textContent ?? "";
+      const banner =
+        document.querySelector(".main > .notice.problem")?.textContent ?? "";
       expect(banner).not.toContain(reason);
       seen.add(banner);
       act(() => {
@@ -667,6 +688,28 @@ describe("new chat and the project card (S3, A9)", () => {
     expect(refused).not.toBe("");
     expect(missing).not.toBe(refused);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  test("T-P2.2-128 a folder that isn't local gets its own one-line notice", async () => {
+    const s = await setup((fr) => {
+      fr.chats = [chatInfo("c1"), chatInfo("c2")];
+    });
+    await push(s, [
+      note("project.warning", {
+        folder: "C:\\work\\c1-folder",
+        state: "notLocal",
+      }),
+    ]);
+    await openChat(s, "c1");
+    expect(
+      document.querySelector(".chat-header .header-notice")?.textContent,
+    ).toBe(
+      "This project's git data leads somewhere svapna doesn't follow, so svapna treats it as a plain folder.",
+    );
+    expect(document.body.textContent).not.toMatch(/initialise git/i);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await openChat(s, "c2");
+    expect(document.querySelector(".chat-header .header-notice")).toBeNull();
   });
 });
 
@@ -800,7 +843,7 @@ describe("key card (S8, N3, A6)", () => {
     expect(
       screen.getByLabelText<HTMLInputElement>("Gemini API key").value,
     ).toBe("");
-    expect(document.querySelector(".banner.error")).not.toBeNull();
+    expect(document.querySelector(".main > .notice.problem")).not.toBeNull();
     expect(s.fr.requests("chat.resume")).toEqual([]);
     n3Sweep(s.store, CANARY_KEY);
   });
@@ -1083,7 +1126,7 @@ describe("queue rows and returned entries (Q7, Q9, C17)", () => {
     await openChat(s, "c1");
     await push(s, [queueChanged("c1", [], [], "queueUnreadable")]);
     const notices = (): Element[] =>
-      Array.from(document.querySelectorAll(".chat > .notice"));
+      Array.from(document.querySelectorAll(".before-composer > .notice"));
     expect(notices()).toHaveLength(1);
     await push(s, [queueChanged("c1", [], [])]);
     expect(notices()).toHaveLength(1);

@@ -5,12 +5,28 @@ use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use svapna_winsys::command::{JobCommand, Stdio};
 use svapna_winsys::job::{Waited, spawn_in_job, wait_for_exit};
 use svapna_winsys::registry::{RegistryHive, read_string};
+
+pub mod checkout_guard;
+mod config_text;
+pub mod history;
+pub mod local_data;
+mod memory_guard;
+pub mod modes;
+pub mod nested;
+mod pack_names;
+pub mod run;
+pub mod session;
+
+use run::Cancel;
+
+pub use memory_guard::{FoundKind, GuardCheck, GuardFound};
 
 thread_local! {
     static STARTS: Cell<u64> = const { Cell::new(0) };
@@ -41,6 +57,10 @@ pub struct GitLocatorInputs {
     pub path: Option<OsString>,
 }
 
+/// Where Windows keeps the machine's environment variables, and the user's.
+const MACHINE_ENVIRONMENT: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+const USER_ENVIRONMENT: &str = "Environment";
+
 impl GitLocatorInputs {
     /// Unreadable values count as absent.
     #[must_use]
@@ -54,6 +74,26 @@ impl GitLocatorInputs {
             machine_install_path: reg(RegistryHive::LocalMachine),
             user_install_path: reg(RegistryHive::CurrentUser),
             path: std::env::var_os("PATH"),
+        }
+    }
+
+    /// As [`GitLocatorInputs::from_system`], with the PATH a newly started process would get before this one's own (M4 UP5).
+    #[must_use]
+    pub fn afresh() -> Self {
+        let own = Self::from_system();
+        let kept = |hive, key| read_string(hive, key, "Path").ok().flatten();
+        let mut path = OsString::new();
+        let machine = kept(RegistryHive::LocalMachine, MACHINE_ENVIRONMENT);
+        let user = kept(RegistryHive::CurrentUser, USER_ENVIRONMENT);
+        for part in [machine, user, own.path.clone()].into_iter().flatten() {
+            if !path.is_empty() {
+                path.push(";");
+            }
+            path.push(part);
+        }
+        Self {
+            path: Some(path),
+            ..own
         }
     }
 }
@@ -95,6 +135,8 @@ pub(crate) enum GitError {
     Missing,
     /// The call hit its timeout and was killed with its tree (S33).
     Timeout,
+    /// The folder's git data isn't all local, or that can't be told, so git was not started (S28).
+    NotLocal,
 }
 
 /// A finished git call.
@@ -104,12 +146,20 @@ pub(crate) struct GitOutput {
     pub(crate) stderr: String,
 }
 
+/// What ends every call of one read, besides each call's own timeout.
+#[derive(Debug, Clone)]
+pub(crate) struct Until {
+    pub(crate) deadline: Instant,
+    pub(crate) cancel: Arc<dyn Cancel + Send + Sync>,
+}
+
 /// Runs git with fixed arguments.
 #[derive(Debug, Clone)]
 pub(crate) struct Git {
     pub(crate) exe: PathBuf,
     pub(crate) work_dir: PathBuf,
     pub(crate) timeout: Duration,
+    pub(crate) until: Option<Until>,
 }
 
 fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
@@ -121,18 +171,20 @@ fn read_all(mut r: impl io::Read + Send + 'static) -> thread::JoinHandle<Vec<u8>
 }
 
 impl Git {
-    /// `git --no-pager -c core.fsmonitor=false -C <folder> <args>`.
+    /// `git --no-pager -c core.fsmonitor=false -C <folder> <checkout guard> <args>` (I187 H9).
     pub(crate) fn run(&self, folder: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
-        let mut cmd = Command::new(&self.exe);
-        cmd.arg("--no-pager")
-            .args(["-c", "core.fsmonitor=false"])
-            .arg("-C")
-            .arg(folder)
-            .args(args)
-            .current_dir(&self.work_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        let given_up = || {
+            let until = self.until.as_ref();
+            until.is_some_and(|u| u.cancel.is_cancelled() || Instant::now() >= u.deadline)
+        };
+        if given_up() {
+            return Err(GitError::Timeout);
+        }
+        if !local_data::is_found_local(folder, false) {
+            local_data::log_stop();
+            return Err(GitError::NotLocal);
+        }
+        let mut cmd = JobCommand::new(&self.exe);
         for (name, _) in std::env::vars_os() {
             if name
                 .to_string_lossy()
@@ -142,16 +194,26 @@ impl Git {
                 cmd.env_remove(name);
             }
         }
+        cmd.arg("--no-pager")
+            .args(["-c", "core.fsmonitor=false"])
+            .arg("-C")
+            .arg(folder);
+        checkout_guard::apply(&mut cmd, false);
+        cmd.args(args)
+            .current_dir(&self.work_dir)
+            .stdin(Stdio::Null)
+            .stdout(Stdio::Piped)
+            .stderr(Stdio::Piped);
         cmd.env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
             // git's messages in English, so a refusal can be recognised.
             .env("LC_ALL", "C");
         STARTS.with(|n| n.set(n.get() + 1));
-        let (mut child, job) = spawn_in_job(&mut cmd).map_err(|_| GitError::Missing)?;
+        let (mut child, job) = spawn_in_job(&cmd).map_err(|_| GitError::Missing)?;
         let out = child.stdout.take().map(read_all);
         let err = child.stderr.take().map(read_all);
         let deadline = Instant::now() + self.timeout;
-        let status = match wait_for_exit(&mut child, deadline, || false) {
+        let status = match wait_for_exit(&child, deadline, given_up) {
             Ok(Waited::Exited(status)) => Some(status),
             Ok(Waited::TimedOut | Waited::Cancelled) | Err(_) => None,
         };
@@ -195,6 +257,8 @@ pub(crate) enum Probe {
     },
     /// git could not be started (S28).
     Missing,
+    /// The folder's git data isn't all local, so git was not asked (S28).
+    NotLocal,
     /// A work tree.
     Repo {
         /// Git's top-level folder, or a linked worktree's main one, with backslashes (S26, S31).
@@ -214,6 +278,7 @@ fn refused(e: &GitError) -> Probe {
     match e {
         GitError::Missing => Probe::Missing,
         GitError::Timeout => Probe::Refused { timeout: true },
+        GitError::NotLocal => Probe::NotLocal,
     }
 }
 
@@ -260,14 +325,21 @@ impl Git {
         let mut key_path = backslashes(&top.stdout);
         let linked_worktree = same_dir(git_dir, common_dir) == Some(false);
         if linked_worktree {
-            let list = self.run(folder, &["worktree", "list", "--porcelain"])?;
-            if let Some(main) = list
-                .stdout
-                .lines()
-                .find_map(|l| l.strip_prefix("worktree "))
-                .filter(|_| list.success)
-            {
-                key_path = backslashes(main);
+            // The list looks at every worktree's place, so without it this one's own top stays the key.
+            if local_data::is_found_local(folder, true) {
+                let list = self.run(folder, &["worktree", "list", "--porcelain"])?;
+                if let Some(main) = list
+                    .stdout
+                    .lines()
+                    .find_map(|l| l.strip_prefix("worktree "))
+                    .filter(|_| list.success)
+                {
+                    key_path = backslashes(main);
+                }
+            } else if local_data::is_found_local(folder, false) {
+                local_data::log_stop();
+            } else {
+                return Ok(Probe::NotLocal);
             }
         }
         let roots = if shallow == "true" {

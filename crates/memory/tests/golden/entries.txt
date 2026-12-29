@@ -1,0 +1,6 @@
+- 7k2m9qxa: Prefers small commits | One change per commit, short messages. | open when: committing
+- p8d2r7wc: Plain words in docs | Short sentences, no jargon. | open when: writing docs
+- 0d4vh8tr: Snapshot tests need a flag | Run the snapshot suite with UPDATE=0. | open when: a snapshot test fails
+- 5b1n0wqe: Snapshot helpers | Where the snapshot helpers live. | open when: changing a snapshot helper
+- 9c3t6fyz: Update snapshots freely | Older advice: UPDATE=1 is fine locally. | open when: a snapshot test fails
+- k3m9q2xa: CI refuses new snapshots | CI fails when a snapshot file changes. | open when: CI fails on snapshots

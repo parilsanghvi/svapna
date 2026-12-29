@@ -175,6 +175,8 @@ async fn t59_config_after_restart() {
     let cfg = home.join("config.toml");
     std::fs::write(&cfg, "[agent]\nlayer1_retries = 99\n").expect("config");
     let mut d = TestDaemon::start(&home.path);
+    // The pipe exists before the config is read, so only an answered handshake shows the start is over.
+    drop(hello_and_notes(&d, Duration::from_millis(100)).await);
     std::fs::write(&cfg, "[agent]\nlayer1_retries = 3\n").expect("fix");
     let (mut raw, notes) = hello_and_notes(&d, Duration::from_millis(500)).await;
     assert_eq!(
@@ -327,6 +329,41 @@ async fn t85_pending_ask_across_connections() {
     let (_, r) = call(&mut c3, 2, "project.resolve", json!({ "folder": s(&p) })).await;
     let new_ask = r["result"]["askId"].as_str().expect("asks again");
     assert_ne!(new_ask, ask_id);
+}
+
+/// T-P1.2-137: a repo that isn't local answers and warns `notLocal`, and no path from its git data goes out or is logged (S28, S1).
+#[tokio::test]
+async fn t137_not_local_over_the_pipe() {
+    let home = TempDir::new("t137");
+    let repos = TempDir::new("t137-repos");
+    let p = repo(&repos.join("P"), "a1");
+    let config = p.join(".git").join("config");
+    let named = "a-name-only-the-settings-have";
+    let form = s(&p).replace('\\', "/");
+    let good = std::fs::read_to_string(&config).expect("settings");
+    let text = format!("{good}[include]\n\tpath = \"//?/{form}/{named}\"\n");
+    std::fs::write(&config, text).expect("settings");
+    let d = TestDaemon::start(&home.path);
+    let mut c = d.ready().await;
+    let (notes, r) = call(&mut c, 1, "project.resolve", json!({ "folder": s(&p) })).await;
+    let id = r["result"]["projectId"].as_str().expect("a project");
+    assert_eq!(r["result"], json!({ "projectId": id, "state": "notLocal" }));
+    let warnings = by_method(&notes, "project.warning");
+    assert_eq!(warnings.len(), 1, "{notes:?}");
+    assert_eq!(
+        warnings[0]["params"],
+        json!({ "folder": s(&p), "state": "notLocal" })
+    );
+    assert_eq!(project_roots(&home.path, id), Vec::<String>::new());
+    let log = log_text(&home.path);
+    assert!(log.contains("notLocal"), "{log}");
+    for text in [&log, &r.to_string(), &notes[0].to_string()] {
+        assert!(!text.contains(named), "{text}");
+    }
+    let types =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/generated/FolderGitState.ts");
+    let types = std::fs::read_to_string(types).expect("the generated type");
+    assert!(types.contains("\"notLocal\""), "{types}");
 }
 
 /// T-P1.2-118: project methods are refused before the handshake (-32001) and on a -32003 connection (N1, H4).
@@ -540,6 +577,14 @@ async fn t99_no_secret_written() {
         json!({ "folder": s(&repos.path) }),
     )
     .await;
+    // Memory's start steps make and remove files in the home.
+    for id in 4.. {
+        let (_, r) = call(&mut raw, id, "memory.getStatus", json!({})).await;
+        if r["result"]["state"] != "starting" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let mut stack = vec![home.path.clone()];
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(&dir).expect("dir").flatten() {

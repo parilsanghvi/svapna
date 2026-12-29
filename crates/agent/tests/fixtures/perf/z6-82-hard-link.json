@@ -1,0 +1,21 @@
+{
+  "files": null,
+  "result": {
+    "changed": [],
+    "flags": [
+      "linkSkipped"
+    ],
+    "skipped": [
+      {
+        "path": "d/.gitignore",
+        "reason": "hardLink"
+      },
+      {
+        "path": "src/.gitignore",
+        "reason": "hardLink"
+      }
+    ]
+  },
+  "status": "?? d/.gitignore\n?? src/.gitignore\n!! d/x.log",
+  "tree": null
+}

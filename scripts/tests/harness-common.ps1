@@ -3,7 +3,7 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$script:repoRoot = "$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim()
+$script:repoRoot = [System.IO.Path]::GetFullPath("$(& git -C $PSScriptRoot rev-parse --show-toplevel)".Trim())
 $script:results = New-Object System.Collections.Generic.List[object]
 $script:shimLog = $null
 $script:shimDir = $null
@@ -90,14 +90,94 @@ function Install-BuildShims([string]$WorkRoot) {
     }
     $cargo = & $real 'cargo'
     $pnpm = & $real 'pnpm'
-    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" for %%a in (%*) do if exist `"$dir\fail-%%~a`" exit /b 101", 'exit /b 0', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
+    $cargoCmd = @('@echo off', "if /i `"%~1`"==`"metadata`" if exist `"$dir\fail-metadata`" exit /b 1", 'if /i "%~1"=="clippy" goto shim', 'if /i not "%~1"=="test" goto real', 'echo %* | findstr /C:"export_bindings" >nul && goto real', 'echo %* | findstr /C:"--no-run" >nul && goto t3', ':shim', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", 'echo harness build shim: skipped cargo %*', "if /i `"%~1`"==`"test`" for %%a in (%*) do if exist `"$dir\fail-%%~a`" exit /b 101", 'exit /b 0', ':t3', ">>`"$log`" echo cargo %* [TEMP=%TEMP%] [TMP=%TMP%]", "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dir\t3.ps1`" `"$cargo`"", 'exit /b %ERRORLEVEL%', ':real', "`"$cargo`" %*", 'exit /b %ERRORLEVEL%')
     $pnpmCmd = @('@echo off', 'echo %* | findstr /C:"exec tauri build" >nul && goto shim', "call `"$pnpm`" %*", 'exit /b %ERRORLEVEL%', ':shim', ">>`"$log`" echo pnpm %*", 'echo harness build shim: skipped pnpm %*', 'exit /b 0')
     [System.IO.File]::WriteAllText((Join-Path $dir 'cargo.cmd'), (($cargoCmd -join "`r`n") + "`r`n"))
+    [System.IO.File]::WriteAllText((Join-Path $dir 't3.ps1'), $script:t3Script)
     [System.IO.File]::WriteAllText((Join-Path $dir 'pnpm.cmd'), (($pnpmCmd -join "`r`n") + "`r`n"))
     $env:PATH = "$dir;$env:PATH"
     $script:shimDir = $dir
     $script:shimLog = $log
     Write-Host "==> build shims on: cargo clippy, cargo test and tauri build are skipped and logged to $log"
+}
+# Cargo shim T3 (C24.20): cargo test --no-run prints a compiler-artifact line, with a logging stub as its executable, for each target cargo test runs, from the real cargo metadata; Set-ShimBuild sets its controls.
+$script:t3Script = @'
+param([string]$Cargo)
+$dir = $PSScriptRoot
+$log = Join-Path $dir 'shim.log'
+$exeDir = Join-Path $dir 'exes'
+if (-not (Test-Path -LiteralPath $exeDir)) { New-Item -ItemType Directory -Force -Path $exeDir | Out-Null }
+$json = & $Cargo metadata --format-version 1 --no-deps --locked
+if ($LASTEXITCODE -ne 0) { exit 101 }
+$meta = ($json -join "`n") | ConvertFrom-Json
+$daily = @{}
+$scans = @{}
+$ciPath = Join-Path ([string]$meta.workspace_root) 'scripts/ci.ps1'
+if (Test-Path -LiteralPath $ciPath) {
+    $ciText = [System.IO.File]::ReadAllText($ciPath)
+    $cur = $null
+    $block = [regex]::Match($ciText, '(?ms)^\$dailyTests = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($block.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\(") { $cur = $Matches[1]; $daily[$cur] = @() }
+        elseif ($cur -and $l -match "Name = '([^']+)'") { $daily[$cur] += $Matches[1] }
+    }
+    # Cargo shim T5 (C24.26): each static-scan module of the clone's list gets one listed test, <module>::harness_scan_stub.
+    $scanBlock = [regex]::Match($ciText, '(?ms)^\$staticScans = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($scanBlock.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\((.*)\)") { $scans[$Matches[1]] = @([regex]::Matches($Matches[2], "'([^']+)'") | ForEach-Object { "$($_.Groups[1].Value)::harness_scan_stub" }) }
+    }
+}
+$items = New-Object System.Collections.Generic.List[object]
+foreach ($p in @($meta.packages)) {
+    foreach ($t in @($p.targets)) {
+        $kinds = @($t.kind | ForEach-Object { [string]$_ })
+        $kindOk = @($kinds | Where-Object { @('lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro', 'bin', 'test') -contains $_ }).Count -gt 0
+        $tested = -not ($t.PSObject.Properties['test'] -and $t.test -eq $false)
+        $features = @()
+        if ($t.PSObject.Properties['required-features']) { $features = @($t.'required-features' | Where-Object { $_ }) }
+        if ($kindOk -and $tested -and $features.Count -eq 0) { $items.Add([pscustomobject]@{ Crate = [string]$p.name; Target = [string]$t.name; Kinds = $kinds; Manifest = [string]$p.manifest_path }) }
+    }
+}
+$orderFile = Join-Path $dir 'order'
+if (Test-Path -LiteralPath $orderFile) {
+    $first = @([System.IO.File]::ReadAllLines($orderFile) | Where-Object { $_ })
+    $head = @(foreach ($o in $first) { $items | Where-Object { "$($_.Crate)/$($_.Target)" -ceq $o } })
+    $items = @($head) + @($items | Where-Object { $first -cnotcontains "$($_.Crate)/$($_.Target)" })
+}
+foreach ($i in $items) {
+    $key = "$($i.Crate)__$($i.Target)"
+    if (Test-Path -LiteralPath (Join-Path $dir "omit-$key")) { continue }
+    $exe = Join-Path $exeDir "$key.cmd"
+    if (Test-Path -LiteralPath (Join-Path $dir "badexe-$key")) { $exe = Join-Path $exeDir "$key-missing.exe" }
+    else {
+        $unlistFile = Join-Path $dir "unlist-$key"
+        $unlisted = @(if (Test-Path -LiteralPath $unlistFile) { [System.IO.File]::ReadAllLines($unlistFile) | Where-Object { $_ } })
+        $names = @(@($daily["$($i.Crate)/$($i.Target)"]) + @($scans["$($i.Crate)/$($i.Target)"]) + @('harness_stub_test') | Where-Object { $_ -and $unlisted -cnotcontains $_ })
+        $extraFile = Join-Path $dir "list-$key"
+        if (Test-Path -LiteralPath $extraFile) { $names += @([System.IO.File]::ReadAllLines($extraFile) | Where-Object { $_ }) }
+        $listFail = if (Test-Path -LiteralPath (Join-Path $dir "listfail-$key")) { @('exit /b 101') } else { @() }
+        $list = @('if not "%~1"=="--list" goto run', ">>`"$log`" echo list $($i.Crate)/$($i.Target) [cwd=%CD%] %*") + $listFail + @($names | ForEach-Object { "echo $($_): test" }) + @('exit /b 0', ':run', ">>`"$log`" echo args $($i.Crate)/$($i.Target) :: %*")
+        $stub = @('@echo off') + $list + @(">>`"$log`" echo run $($i.Crate)/$($i.Target) [cwd=%CD%] [manifest=%CARGO_MANIFEST_DIR%] [pkg=%CARGO_PKG_NAME%] [TEMP=%TEMP%] [TMP=%TMP%]", ">>`"$log`" echo env $($i.Crate)/$($i.Target) [FULL=%SVAPNA_TESTS_FULL%]", "echo harness stub: $($i.Crate)/$($i.Target)", "if exist `"$dir\fail-$($i.Crate)`" exit /b 101", "if exist `"$dir\fail-run-$key`" exit /b 101", 'exit /b 0')
+        [System.IO.File]::WriteAllText($exe, (($stub -join "`r`n") + "`r`n"))
+    }
+    $o = [ordered]@{ reason = 'compiler-artifact'; package_id = "path+file:///$($i.Crate)#$($i.Crate)@0.1.0"; manifest_path = $i.Manifest; target = [ordered]@{ name = $i.Target; kind = @($i.Kinds) }; profile = [ordered]@{ test = $true }; executable = $exe; fresh = $false }
+    [Console]::Out.WriteLine((ConvertTo-Json -InputObject $o -Compress -Depth 5))
+}
+[Console]::Out.WriteLine('{"reason":"build-finished","success":true}')
+if (Test-Path -LiteralPath (Join-Path $dir 'fail-build')) { exit 101 }
+exit 0
+'@
+# order: these crate/target pairs first; omit: no artifact; badexe: an executable that does not exist; fail-run: that stub exits 101 (fail-<crate> fails all of a crate's); fail-build: the build exits 101 after its lines; unlist: names the stub's --list leaves out (C24.22); list: names it adds; listfail: its --list exits 101 with no output (C24.26).
+function Set-ShimBuild([string[]]$Order = @(), [string[]]$Omit = @(), [string[]]$BadExe = @(), [string[]]$FailRun = @(), [switch]$FailBuild, [hashtable]$Unlist = @{}, [hashtable]$List = @{}, [string[]]$ListFail = @()) {
+    Set-ShimFailures
+    if ($Order.Count) { Write-Utf8 (Join-Path $script:shimDir 'order') (($Order -join "`n") + "`n") }
+    foreach ($p in $Omit) { Write-Utf8 (Join-Path $script:shimDir "omit-$($p.Replace('/', '__'))") 'omit' }
+    foreach ($p in $BadExe) { Write-Utf8 (Join-Path $script:shimDir "badexe-$($p.Replace('/', '__'))") 'bad' }
+    foreach ($p in $FailRun) { Write-Utf8 (Join-Path $script:shimDir "fail-run-$($p.Replace('/', '__'))") 'fail' }
+    if ($FailBuild) { Write-Utf8 (Join-Path $script:shimDir 'fail-build') 'fail' }
+    foreach ($p in $Unlist.Keys) { Write-Utf8 (Join-Path $script:shimDir "unlist-$($p.Replace('/', '__'))") ((@($Unlist[$p]) -join "`n") + "`n") }
+    foreach ($p in $List.Keys) { Write-Utf8 (Join-Path $script:shimDir "list-$($p.Replace('/', '__'))") ((@($List[$p]) -join "`n") + "`n") }
+    foreach ($p in $ListFail) { Write-Utf8 (Join-Path $script:shimDir "listfail-$($p.Replace('/', '__'))") 'fail' }
 }
 # Counts the ci.ps1 steps a shim should have caught; harmless when the shims are off.
 function Register-CiRun([string]$Text) {
@@ -105,7 +185,7 @@ function Register-CiRun([string]$Text) {
 }
 # Which crates' cargo test fails (any cargo test naming the crate), and whether cargo metadata fails, under the shim.
 function Set-ShimFailures([string[]]$Crates = @(), [switch]$Metadata) {
-    Get-ChildItem -LiteralPath $script:shimDir -Filter 'fail-*' -File | Remove-Item -Force
+    Get-ChildItem -LiteralPath $script:shimDir -File | Where-Object { $_.Name -match '^(fail-|omit-|badexe-|unlist-|list-|listfail-|order$)' } | Remove-Item -Force
     foreach ($n in $Crates) { Write-Utf8 (Join-Path $script:shimDir "fail-$n") 'fail' }
     if ($Metadata) { Write-Utf8 (Join-Path $script:shimDir 'fail-metadata') 'fail' }
 }
@@ -117,6 +197,62 @@ function Get-ShimTests([int]$Skip = 0) {
         if ($m.Success) { [pscustomobject]@{ Line = $l; Crate = $m.Groups[1].Value; Rest = $m.Groups[2].Value; Temp = $m.Groups[3].Value; Tmp = $m.Groups[4].Value } }
     }
 }
+# Cargo shim T3's stub runs after the first $Skip log lines, in order, as @{ Line; Pair; Crate; Target; Cwd; Manifest; Pkg; Temp; Tmp }.
+function Get-ShimRuns([int]$Skip = 0) {
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    foreach ($l in @($lines | Select-Object -Skip $Skip)) {
+        $m = [regex]::Match($l, '^run ((\S+)/(\S+)) \[cwd=(.*?)\] \[manifest=(.*?)\] \[pkg=(.*?)\] \[TEMP=(.*?)\] \[TMP=(.*?)\]$')
+        if ($m.Success) { [pscustomobject]@{ Line = $l; Pair = $m.Groups[1].Value; Crate = $m.Groups[2].Value; Target = $m.Groups[3].Value; Cwd = $m.Groups[4].Value.Trim(); Manifest = $m.Groups[5].Value; Pkg = $m.Groups[6].Value; Temp = $m.Groups[7].Value; Tmp = $m.Groups[8].Value } }
+    }
+}
+# C24.22: cargo shim T3's --list calls after the first $Skip log lines, as @{ Pair; Cwd; Args }.
+function Get-ShimLists([int]$Skip = 0) {
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    foreach ($l in @($lines | Select-Object -Skip $Skip)) {
+        $m = [regex]::Match($l, '^list (\S+) \[cwd=(.*?)\] (.*?)\s*$')
+        if ($m.Success) { [pscustomobject]@{ Pair = $m.Groups[1].Value; Cwd = $m.Groups[2].Value.Trim(); Args = $m.Groups[3].Value } }
+    }
+}
+# C24.22: the arguments each cargo shim T3 stub ran with after the first $Skip log lines: pair -> argument string.
+function Get-ShimRunArgs([int]$Skip = 0) {
+    $h = @{}
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    foreach ($l in @($lines | Select-Object -Skip $Skip)) {
+        $m = [regex]::Match($l, '^args (\S+) :: ?(.*?)\s*$')
+        if ($m.Success) { $h[$m.Groups[1].Value] = $m.Groups[2].Value }
+    }
+    $h
+}
+# C24.22: the daily test names in a clone's scripts/ci.ps1: pair -> names.
+function Get-CloneDailyTests([string]$Dir) {
+    $daily = @{}
+    $cur = $null
+    $block = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Dir 'scripts/ci.ps1')), '(?ms)^\$dailyTests = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($block.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\(") { $cur = $Matches[1]; $daily[$cur] = @() }
+        elseif ($cur -and $l -match "Name = '([^']+)'") { $daily[$cur] += $Matches[1] }
+    }
+    $daily
+}
+# C24.23, C24.27: the SVAPNA_TESTS_FULL each cargo shim T5 stub saw after the first $Skip log lines: pair -> value ('' when unset).
+function Get-ShimEnv([int]$Skip = 0) {
+    $h = @{}
+    $lines = if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)) } else { @() }
+    foreach ($l in @($lines | Select-Object -Skip $Skip)) {
+        $m = [regex]::Match($l, '^env (\S+) \[FULL=(.*?)\]\s*$')
+        if ($m.Success) { $h[$m.Groups[1].Value] = $(if ($m.Groups[2].Value -eq '%SVAPNA_TESTS_FULL%') { '' } else { $m.Groups[2].Value }) }
+    }
+    $h
+}
+# C24.26: a 'crate/target' -> names list block of a clone's scripts/ci.ps1, such as $staticScans or $helperTargets.
+function Get-CloneList([string]$Dir, [string]$Name) {
+    $h = @{}
+    $block = [regex]::Match([System.IO.File]::ReadAllText((Join-Path $Dir 'scripts/ci.ps1')), '(?ms)^\$' + $Name + ' = @\{\r?\n(.*?)^\}')
+    foreach ($l in @($block.Groups[1].Value -split "\r?\n")) {
+        if ($l -match "^\s*'([^']+)' = @\((.*)\)\s*$") { $h[$Matches[1]] = @([regex]::Matches($Matches[2], "'([^']+)'") | ForEach-Object { $_.Groups[1].Value }) }
+    }
+    $h
+}
 function Get-ShimLineCount { if (Test-Path -LiteralPath $script:shimLog) { @([System.IO.File]::ReadAllLines($script:shimLog)).Count } else { 0 } }
 function Test-ShimLog([switch]$AllowEmpty) {
     $lines = @(if (Test-Path -LiteralPath $script:shimLog) { [System.IO.File]::ReadAllLines($script:shimLog) })
@@ -124,6 +260,10 @@ function Test-ShimLog([switch]$AllowEmpty) {
     elseif (@($lines | Where-Object { $_ -match '^cargo (clippy|test)' }).Count -lt $script:shimSteps) { "ci.ps1 started $($script:shimSteps) cargo clippy/test steps but the shim logged fewer: a real build ran" }
 }
 
+# The output without static.ps1's own lines, whose case titles name retired and current mechanisms.
+function Get-CiOwnText([string]$Text) {
+    (@($Text -split "\r?\n" | Where-Object { $_ -notmatch '^(PASS|FAIL) |^ {5}\S|^  T-|^static\.ps1: ' }) -join "`n")
+}
 function Get-Tail([string]$Text, [int]$Lines = 25) {
     $all = $Text -split "`n"
     ($all | Select-Object -Last $Lines) -join "`n      | "

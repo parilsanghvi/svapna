@@ -1,17 +1,20 @@
 :root {
+  color-scheme: light dark;
   --bg: #ffffff;
   --panel: #f6f6f4;
   --border: #e3e2de;
+  --border-field: #85827b;
   --text: #1f1e1c;
   --muted: #6b6862;
   --accent: #c96442;
-  --accent-text: #a8492b;
   --danger: #b3261e;
+  --added: #2b6a3a;
   --accent-fill: #a8492b;
   --on-accent: #ffffff;
   --on-danger: #ffffff;
   --user: #f0eee9;
   --selected: #ecebe7;
+  --current: #d9d6ce;
   --surface-raised: #ffffff;
   --scrim: rgb(0 0 0 / 25%);
   --focus-ring: 2px solid var(--text);
@@ -30,6 +33,9 @@
   --text-sm: 0.929rem;
   --text-base: 1rem;
   --text-lg: 1.143rem;
+  --title-page: var(--text-lg);
+  --title-section: var(--text-base);
+  --title-group: var(--text-sm);
   --leading: 1.5;
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", Consolas, monospace;
@@ -43,16 +49,18 @@
   --shadow-card: 0 8px 24px rgb(0 0 0 / 16%);
 
   --z-menu: 10;
+  --z-sidebar: 20;
 
   --duration-fast: 120ms;
   --duration-base: 200ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
   --content-width: 820px;
-  --sidebar-width: 260px;
-  --card-width: 440px;
+  --sidebar-width: calc(260rem / 14);
+  --card-width: 31.43rem;
   --pre-max-height: 320px;
   --hit-min: 28px;
+  --waiting-line: 32px;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -60,16 +68,18 @@
     --bg: #1f1e1c;
     --panel: #262522;
     --border: #3a3935;
+    --border-field: #86837b;
     --text: #ecebe7;
     --muted: #a19e97;
     --accent: #e08a6a;
-    --accent-text: #e08a6a;
     --danger: #f28b82;
+    --added: #7fc18b;
     --accent-fill: #e08a6a;
     --on-accent: #1f1e1c;
     --on-danger: #1f1e1c;
     --user: #33312d;
     --selected: #34322f;
+    --current: #464440;
     --surface-raised: #2b2a27;
     --scrim: rgb(0 0 0 / 55%);
     --shadow-card: 0 8px 24px rgb(0 0 0 / 45%);

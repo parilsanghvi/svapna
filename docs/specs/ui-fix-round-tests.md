@@ -14,7 +14,7 @@ Test cases for the UI fix round in [p2.6-app.md](p2.6-app.md#ui-fix-round), writ
 - **T-UI-U2-08** The key card after a key is saved while a task is stopped for the key: Continue carries the primary class.
 - **T-UI-U2-09** The daemon-stopped card: Restart carries the primary class.
 - **T-UI-U2-10** The connection error card: Try again carries the primary class.
-- **T-UI-U2-11** The delete-chat card: its buttons in document order are Cancel then Delete; Cancel carries ghost, Delete carries danger, neither carries accent or primary.
+- **T-UI-U2-11** The delete-chat card: its buttons in document order are Cancel then Delete; Cancel is secondary (since V2.5 D10b), Delete carries danger, neither carries accent or primary.
 - **T-UI-U2-12** The delete-chat card just opened: `document.activeElement` is Cancel.
 - **T-UI-U2-13** The delete-chat card just opened, Enter pressed without moving focus: the card closes and no `chat.delete` is sent.
 - **T-UI-U2-14** The delete-chat card open, Esc pressed: the card closes and no `chat.delete` is sent (T4).
@@ -69,7 +69,7 @@ jsdom has no `showModal()` or `close()`; the harness stubs them on `HTMLDialogEl
 - **T-UI-U7-04** A chat with 200 rows, scrolled to the top so the last rows are not rendered: the footer and its three buttons still show.
 - **T-UI-U7-05** The footer shows no buttons while an answer runs or the chat is interrupted, and has no Discard in a read-only chat (T3).
 - **T-UI-U7-06** The footer's buttons still act: Mark done sends `task.markDone`, Close task `task.close`, and Discard then the confirmation's Discard `task.discard`.
-- **T-UI-U7-07** A `taskFinished` event: the footer goes away, and the task end shows as one divider whose title starts with a check mark ("Task finished", "Marked done", "Closed as abandoned").
+- **T-UI-U7-07** A `taskFinished` event: the footer goes away, and the task end shows as one divider ("Task finished", "Marked done", "Closed as abandoned"). Once its changes are back it is one folded line with no check mark (T1a), never when abandoned.
 - **T-UI-U7-08** A finished task's end has exactly one divider line (no second rule around its card), and a task start keeps its one thin divider (T1).
 - **T-UI-U7-09** A finished task whose changes were not brought back: Bring back now carries the primary class and not accent, and clicking it sends `task.bringBack`.
 - **T-UI-U7-10** A discarded task: one divider with "Changes discarded (N files)", and no footer.

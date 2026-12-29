@@ -100,6 +100,7 @@
       ],
       "checkout": "<base>\\repo",
       "created": [],
+      "headCommit": "7df77b48e9ee0cb1a664d533d32752de28b5ea23",
       "paths": [
         "dir with space/naïve é.txt",
         "new ü.txt"
@@ -116,6 +117,7 @@
         "dir with space/naïve é.txt": "5ea2ed416fbd4a4cbe227b75fe255dd7fa6bd4d6",
         "new ü.txt": "3e757656cf36eca53338e520d134963a44f793f8"
       },
+      "headCommit": "7df77b48e9ee0cb1a664d533d32752de28b5ea23",
       "paths": [
         "dir with space/naïve é.txt",
         "new ü.txt"

@@ -1,7 +1,7 @@
 //! Log cases: P1.1-A10 and L5, C4, N2, K13, K25 (T-P1.1-40, 41, 42, 92).
 
 use std::io::Write as _;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -211,6 +211,10 @@ impl std::io::Write for Capture {
     }
 }
 
+/// While there is only one subscriber, a line first reached on a thread without one is switched off for all; this one hears nothing (#359).
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+
 /// T-P1.1-42: the client library logs no params, results or token (C4, N2).
 #[tokio::test]
 async fn t42_client_library_logs() {
@@ -222,6 +226,7 @@ async fn t42_client_library_logs() {
         .with_writer(move || writer.clone())
         .with_max_level(tracing::Level::TRACE)
         .finish();
+    LazyLock::force(&SECOND);
     let guard = tracing::subscriber::set_default(subscriber);
     let config = ClientConfig {
         client_version: BuildVersion {

@@ -21,6 +21,8 @@ pub enum FolderGitState {
     GitMissing,
     /// git refused the folder (dubious ownership), failed, or timed out.
     GitRefused,
+    /// Its git data leads somewhere svapna doesn't follow.
+    NotLocal,
 }
 
 /// Result of `project.resolve` (S1, S17, S28): `projectId` or `askId`, plus `state` if git failed.
@@ -102,7 +104,7 @@ pub enum ProjectWarningReason {
 pub struct ProjectWarningParams {
     /// The folder as picked.
     pub folder: String,
-    /// `gitMissing` or `gitRefused`.
+    /// `gitMissing`, `gitRefused` or `notLocal`.
     pub state: FolderGitState,
     /// Why, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,9 +159,9 @@ pub enum InvalidParamsReason {
     NotPending,
     /// `permission.answer`: `alwaysAllow` was not offered for that prompt (P2.4 A3, N2).
     NotOffered,
-    /// `rules.remove`: the id is not an allow rule in the project's rules file (P2.4 AU3).
+    /// `rules.remove`: no such rule in the project's rules file, or not an allow rule for a prompt's Undo (P2.4 AU3, O9 RW3).
     UnknownRule,
-    /// `rules.acknowledge`: the file's hash is no longer the one given (P2.4 R7).
+    /// `rules.acknowledge`, `rules.add`, `projectConfig.*`: the file's hash is not the one given (P2.4 R7, O9 RW2, O1 W4, P3).
     HashMismatch,
     /// `task.*`: the chat has no open task (P2.5 X5).
     NoOpenTask,
@@ -173,6 +175,70 @@ pub enum InvalidParamsReason {
     ReadOnly,
     /// `task.bringBack`: the chat has no finished task waiting to be brought back (P2.8 H3).
     NoTaskToBringBack,
+    /// `task.bringBack`: a choice names a path that isn't in the change, or one twice (#304 P3).
+    BadChoice,
+    /// `task.bringBack`: "keep mine" while a task is open (#304 K4).
+    KeepNeedsAll,
+    /// `gate.answer`, `review.answer`: the card is not the chat's pending one (O3 P4, O6 A2).
+    UnknownCard,
+    /// `autoNotice.acknowledge`: the version is not the current notice's (A3 M5).
+    StaleNotice,
+    /// `autoNotice.acknowledge`, `projectConfig.*`, `rules.list`, `rules.add`: no project has that id (A3 M5, O1 P5, O9 RW2).
+    UnknownProject,
+    /// `chat.setMode` to `auto`: the project hasn't acknowledged the current notice (A3 M7).
+    NoticeNotAcknowledged,
+    /// `chat.setMode` to `auto`: this build doesn't offer Auto (A3 M6, M7).
+    AutoUnavailable,
+    /// `permission.scriptText`: no kept script for that prompt and path (A3 S8).
+    UnknownScript,
+    /// `projectConfig.set`: the config changed outside the app and waits for an acknowledge (O1 W3).
+    ConfigHeld,
+    /// `projectConfig.set`, `projectConfig.acknowledge`: the config file can't be used (O1 W3, P3).
+    ConfigUnreadable,
+    /// `projectConfig.set`: a value breaks a rule, named in `data.field`, or the file would be over 1 MiB (O1 W5).
+    InvalidConfig,
+    /// The chat is an onboarding chat, which takes no message, mode or task action (O7 H3 to H5).
+    OnboardingChat,
+    /// `onboarding.start`: the project already has an active onboarding chat (O7 G2).
+    OnboardingRunning,
+    /// `rules.add`: an allow rule, a wrong mix of fields, or a pattern that can't be used (O9 RW2).
+    InvalidRule,
+    /// `rules.add`, `rules.remove` from the list: the rules changed outside the app and wait for an acknowledge (O9 RW2, RW3).
+    RulesHeld,
+    /// `rules.add`, `rules.remove` from the list: the rules file can't be read (O9 RW2, RW3).
+    RulesUnreadable,
+    /// `review.answer`: Bring back at `inspect` without every flagged section, or the diff, opened (O6 A2).
+    SectionsNotOpened,
+    /// `review.diff`: the path is not one the card's change lists (O6 P4).
+    UnknownPath,
+    /// `chat.moveBranch`: a task is open (catch-up M2).
+    TaskOpen,
+    /// `chat.moveBranch`: the folder failed P2.2 N1's checks; `message` says which.
+    CheckoutNotReady,
+    /// `chat.moveBranch`: the folder is on a third branch by now, see [`crate::BranchChangedData`].
+    BranchChanged,
+    /// `chat.send` and `chat.queue`: a Stop ended the wait before the task opened, so nothing was stored (catch-up R2).
+    Stopped,
+    /// `chat.send` and `chat.queue`: taking in the folder's changes could not be finished; nothing was stored, and the next message tries again (catch-up R2).
+    CatchUpFailed,
+    /// `pending.add`: there are no words after the command (D9 M5).
+    Empty,
+    /// `pending.add`, `project.setPreferences`: a text has over 300 characters, or the whole box is too large (D9 M5).
+    TooLong,
+    /// `pending.add`: the user didn't type all of it (D9 W3).
+    Pasted,
+    /// `pending.add`, `project.setPreferences`: it holds a secret, named in `data.name` (D9 W7).
+    Secret,
+    /// `pending.add`, `project.setPreferences`: it has a character no line may have, `data.codePoint` (D9 W7).
+    BadText,
+    /// `pending.add`, `project.setPreferences`: the project has its 50 items (D9 W6).
+    ListFull,
+    /// `pending.add`, `project.setPreferences`: the secrets to look for can't be listed (D9 W7).
+    SecretsUnavailable,
+    /// `pending.*`, `project.setPreferences`: what a dream did isn't settled, or a write failed; the same call can be made again (D9 M5).
+    DreamStateBusy,
+    /// `pending.*`, `project.setPreferences`, `project.preferences`: what dreams remember, or the box's file, can't be used (D9 M5).
+    DreamStateUnavailable,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -192,6 +258,35 @@ pub struct InvalidParamsData {
     /// What failed, for `commitFailed` and `discardFailed` (P2.5 C5, X5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The first failing field, for `invalidConfig` (O1 W5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+    /// The secret's name, never its value, for `secret` (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The character, for `badText` (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code_point: Option<u32>,
+    /// The box's line that was refused, from 1 (D9 M5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+}
+
+impl InvalidParamsData {
+    /// A reason with nothing more to say.
+    #[must_use]
+    pub const fn of(reason: InvalidParamsReason) -> Self {
+        Self {
+            reason,
+            ask_id: None,
+            last_seq: None,
+            message: None,
+            field: None,
+            name: None,
+            code_point: None,
+            line: None,
+        }
+    }
 }
 
 /// Why a store file could not be used, in a -32010 answer (S43).

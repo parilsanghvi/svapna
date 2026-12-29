@@ -1,6 +1,6 @@
 //! Writing into the user's checkout without ever crossing a reparse point (P2.8 G4, W1, W2, W5, Q2, N1): `git apply` runs on a copy svapna owns, then each file goes into the checkout with every folder from the checkout down held open, not followed and not deletable.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -10,9 +10,11 @@ use svapna_winsys::fsinfo::{self, Opened};
 use svapna_winsys::fswrite::{self, HeldFolder};
 
 use super::apply::{Change, Kind, Plan, Stat, backup_file, hash, hash_at};
+use super::checks::unless_stopped;
+use super::choose::{in_order, replaces_folder};
 use super::commit::InClone;
 use super::fsops::{TempFile, remove_entry, same_path, under};
-use super::git::{At, Call, Git, WRITE_TIMEOUT};
+use super::git::{At, Call, Git, GitFail, WRITE_TIMEOUT};
 
 /// Why a path in the checkout could not be reached or written.
 #[derive(Debug)]
@@ -119,6 +121,44 @@ fn read_here(chain: &Chain) -> Result<Option<Vec<u8>>, Blocked> {
     Ok(Some(bytes))
 }
 
+/// The user's file at `rel`, read through held folders and never through a link; `None` when there is no file.
+pub(super) fn read_held(top: &Path, rel: &str) -> Result<Option<Vec<u8>>, Blocked> {
+    match reach(top, rel, false) {
+        Ok(chain) => read_here(&chain),
+        Err(Blocked::Missing) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Copies the user's file at `rel`, read through held folders and never through a link, to `copy`; false when there is no file (#304 K3).
+pub(crate) fn copy_held(top: &Path, rel: &str, copy: &Path) -> Result<bool, Blocked> {
+    let Some(bytes) = read_held(top, rel)? else {
+        return Ok(false);
+    };
+    if let Some(parent) = copy.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(copy, bytes)?;
+    Ok(true)
+}
+
+/// Whether a real folder is at `path`.
+fn is_folder(path: &Path) -> bool {
+    fsinfo::entry_info(path).is_ok_and(|i| i.is_directory() && !i.is_reparse_point())
+}
+
+/// Removes a folder that holds nothing but empty real folders.
+fn remove_empty(dir: &Path) -> Result<(), Blocked> {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if !is_folder(&path) {
+            return Err(Blocked::Changed);
+        }
+        remove_empty(&path)?;
+    }
+    Ok(fs::remove_dir(dir)?)
+}
+
 /// Fails with [`Blocked::Changed`] unless the file holds exactly `expect`'s bytes, the preimage svapna backed up.
 fn still_preimage(chain: &Chain, expect: &Path) -> Result<(), Blocked> {
     let now = read_here(chain)?;
@@ -200,7 +240,12 @@ fn put_here(
 }
 
 /// The checkout's `.gitattributes` along a path, copied into the staging tree so `git apply` and the hashes see the checkout's attributes (Q5).
-fn stage_attributes(top: &Path, staging: &Path, rel: &str) -> Result<(), Blocked> {
+fn stage_attributes(
+    top: &Path,
+    staging: &Path,
+    rel: &str,
+    skip: &HashSet<String>,
+) -> Result<(), Blocked> {
     let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
     for depth in 0..parts.len() {
         let folder = parts[..depth].join("/");
@@ -210,7 +255,8 @@ fn stage_attributes(top: &Path, staging: &Path, rel: &str) -> Result<(), Blocked
             format!("{folder}/.gitattributes")
         };
         let dst = under(staging, &attr);
-        if fs::symlink_metadata(&dst).is_ok() {
+        let under_a_file = fs::symlink_metadata(under(top, &folder)).is_ok_and(|m| m.is_file());
+        if fs::symlink_metadata(&dst).is_ok() || under_a_file || skip.contains(&attr) {
             continue;
         }
         let chain = match reach(top, &attr, false) {
@@ -230,6 +276,9 @@ fn stage_attributes(top: &Path, staging: &Path, rel: &str) -> Result<(), Blocked
 
 /// W1, W2: `git apply` with the checkout's repo and config on a staging copy of the preimages, the result hashed against the postimages, then each file put into the checkout through held folders. Any failure, a link met on the way included, is an apply failure.
 pub(crate) fn write(op: &InClone<'_>, plan: &Plan, backup: &Path) -> Result<(), String> {
+    if plan.changes.is_empty() {
+        return Ok(());
+    }
     let patch = plan
         .patch
         .as_ref()
@@ -250,7 +299,8 @@ fn stage_and_place(
 ) -> Result<(), String> {
     let top = &plan.top;
     fs::create_dir_all(staging).map_err(|e| e.to_string())?;
-    for c in plan.changes.iter().filter(|c| c.kind != Kind::Added) {
+    let own = |c: &&Change| c.kind != Kind::Added && !plan.overruled.contains(&c.path);
+    for c in plan.changes.iter().filter(own) {
         let dst = under(staging, &c.path);
         if let Some(parent) = dst.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -258,49 +308,60 @@ fn stage_and_place(
         fs::copy(backup_file(backup, &c.path), &dst).map_err(|e| e.to_string())?;
     }
     for c in &plan.changes {
-        stage_attributes(top, staging, &c.path).map_err(|e| e.to_string())?;
+        stage_attributes(top, staging, &c.path, &plan.overruled).map_err(|e| e.to_string())?;
     }
     let git_dir = top.join(".git");
     let at = At::CheckoutRepo {
         git_dir: &git_dir,
         work_tree: staging,
     };
-    let out = git
-        .run(
-            at,
-            Call::new([
-                OsString::from("apply"),
-                "--whitespace=nowarn".into(),
-                "--".into(),
-                patch.as_os_str().to_owned(),
-            ])
-            .timeout(WRITE_TIMEOUT),
-        )
-        .map_err(|e| e.to_string())?;
-    if !out.ok {
-        return Err(out.first_error());
+    let bases = plan.bases.as_ref().map(TempFile::path);
+    for patch in bases.into_iter().chain([patch]) {
+        let out = git
+            .run(
+                at,
+                Call::new([
+                    OsString::from("apply"),
+                    "--whitespace=nowarn".into(),
+                    "--".into(),
+                    patch.as_os_str().to_owned(),
+                ])
+                .filter_drivers(&plan.drivers)
+                .timeout(WRITE_TIMEOUT),
+            )
+            .map_err(|e| e.to_string())?;
+        if !out.ok {
+            return Err(out.first_error());
+        }
     }
-    let ids = staged_ids(git, at, backup, staging, plan);
+    let ids = staged_ids(git, at, backup, staging, plan).map_err(|e| e.to_string())?;
     for c in &plan.changes {
         let staged = under(staging, &c.path);
         let holds = match &c.after {
-            None => fs::symlink_metadata(&staged).is_err(),
+            None => fs::symlink_metadata(&staged).map_or(true, |m| m.is_dir()),
             Some(after) => {
-                fs::symlink_metadata(&staged).is_ok_and(|m| m.is_file())
-                    && ids
-                        .get(&c.path)
-                        .cloned()
-                        .or_else(|| hash_at(git, at, &c.path, &staged))
-                        .as_deref()
-                        == Some(after.as_str())
+                let is_file = fs::symlink_metadata(&staged).is_ok_and(|m| m.is_file());
+                let id = match ids.get(&c.path) {
+                    Some(id) => Some(id.clone()),
+                    None if is_file => hash_at(git, at, &plan.drivers, &c.path, &staged)
+                        .map_err(|e| e.to_string())?,
+                    None => None,
+                };
+                is_file && id.as_ref() == Some(after)
             }
         };
         if !holds {
             return Err(format!("{} does not hold the change", c.path));
         }
     }
-    for c in &plan.changes {
+    for c in in_order(&plan.changes) {
         let chain = reach(top, &c.path, c.kind == Kind::Added).map_err(|e| e.to_string())?;
+        if c.kind == Kind::Added
+            && is_folder(&chain.target)
+            && replaces_folder(&plan.changes, &c.path)
+        {
+            remove_empty(&chain.target).map_err(|e| format!("{}: {e}", c.path))?;
+        }
         // A file the user changed after its backup is never overwritten or deleted: the placement fails and every path goes back (Q2).
         let preimage = backup_file(backup, &c.path);
         let placed = match c.kind {
@@ -326,7 +387,7 @@ fn staged_ids(
     backup: &Path,
     staging: &Path,
     plan: &Plan,
-) -> HashMap<String, String> {
+) -> Result<HashMap<String, String>, GitFail> {
     let paths: Vec<&str> = plan
         .changes
         .iter()
@@ -336,33 +397,35 @@ fn staged_ids(
         .filter(|p| fs::symlink_metadata(under(staging, p)).is_ok_and(|m| m.is_file()))
         .collect();
     if paths.is_empty() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
     let mut text = paths.join("\n");
     text.push('\n');
     let Ok(list) = TempFile::new(backup, text.as_bytes()) else {
-        return HashMap::new();
+        return Ok(HashMap::new());
     };
     let out = git.run(
         at,
         Call::new(["hash-object", "--stdin-paths"])
+            .filter_drivers(&plan.drivers)
             .stdin(list.path())
             .timeout(WRITE_TIMEOUT),
     );
-    let Some(out) = out.ok().filter(|o| o.ok) else {
-        return HashMap::new();
+    let Some(out) = unless_stopped(out)?.filter(|o| o.ok) else {
+        return Ok(HashMap::new());
     };
     let ids: Vec<String> = out.text().lines().map(|l| l.trim().to_owned()).collect();
     if ids.len() != paths.len() {
-        return HashMap::new();
+        return Ok(HashMap::new());
     }
-    paths.into_iter().map(str::to_owned).zip(ids).collect()
+    Ok(paths.into_iter().map(str::to_owned).zip(ids).collect())
 }
 
 /// The blob id of the checkout file at `rel`, read through held folders into `scratch`; `Ok(None)` when absent.
 fn checkout_blob(
     git: &Git,
     top: &Path,
+    drivers: &[String],
     rel: &str,
     scratch: &Path,
 ) -> Result<Option<String>, Blocked> {
@@ -379,37 +442,47 @@ fn checkout_blob(
         fs::create_dir_all(parent)?;
     }
     fs::write(&copy, bytes)?;
-    let id = hash(git, top, rel, &copy);
+    let id = hash(git, top, drivers, rel, &copy);
     let _ = fs::remove_file(&copy);
-    id.map(Some)
+    id.map_err(|e| Blocked::Io(io::Error::other(e.to_string())))?
+        .map(Some)
         .ok_or_else(|| Blocked::Io(io::Error::other("the file could not be hashed")))
 }
 
 /// W5: each added or modified path holds its postimage and each deleted path is gone, read through held folders; a link anywhere fails it.
 pub(crate) fn verify_with(git: &Git, plan: &Plan, backup: &Path) -> bool {
     let scratch = backup.join("verify");
-    let ok = plan
-        .changes
-        .iter()
-        .all(|c| checkout_blob(git, &plan.top, &c.path, &scratch).is_ok_and(|id| id == c.after));
+    let ok = plan.changes.iter().all(|c| {
+        if c.after.is_none() && is_folder(&under(&plan.top, &c.path)) {
+            return true;
+        }
+        checkout_blob(git, &plan.top, &plan.drivers, &c.path, &scratch)
+            .is_ok_and(|id| id == c.after)
+    });
     let _ = remove_entry(&scratch);
     ok
 }
 
-/// W2, W5, Q2: every touched path put back from its backup through held folders; a file holding neither the preimage nor the postimage is saved next to the backups first. A path that now goes through a link is left alone. Answers the folder to name in the held line: the backups when a path was left alone, else the saved copies, if any.
-pub(crate) fn restore_with(git: &Git, plan: &Plan, backup: &Path) -> Option<String> {
+/// W2, W5, Q2: every touched path put back from its backup through held folders; a file holding neither the preimage nor the postimage is saved next to the backups first. A path that now goes through a link is left alone. With `elsewhere`, the folder is on another branch by now, and only what svapna wrote is put back. Answers the folder to name in the held line: the backups when a path was left alone, else the saved copies, if any.
+pub(crate) fn restore_with(
+    git: &Git,
+    plan: &Plan,
+    backup: &Path,
+    elsewhere: bool,
+) -> Option<String> {
     let saved_dir = backup.join("current");
     let mut saved = false;
     let mut left = false;
-    for c in &plan.changes {
-        match restore_one(git, plan, backup, &saved_dir, c) {
-            Ok(kept) => saved |= kept,
-            Err(e) => {
-                tracing::warn!(path = %c.path, error = %e, "a file was not put back from its backup");
-                left = true;
-            }
+    let mut put_back = |c: &Change| match restore_one(git, plan, backup, &saved_dir, c, elsewhere) {
+        Ok(kept) => saved |= kept,
+        Err(e) => {
+            tracing::warn!(path = %c.path, error = %e, "a file was not put back from its backup");
+            left = true;
         }
-    }
+    };
+    let (placed, had): (Vec<&Change>, Vec<&Change>) =
+        plan.changes.iter().partition(|c| c.kind == Kind::Added);
+    placed.into_iter().for_each(&mut put_back);
     for folder in plan.created.iter().rev() {
         let dir = under(&plan.top, folder);
         let Ok(chain) = reach(&plan.top, folder, false) else {
@@ -419,6 +492,7 @@ pub(crate) fn restore_with(git: &Git, plan: &Plan, backup: &Path) -> Option<Stri
             let _ = fs::remove_dir(&chain.target);
         }
     }
+    had.into_iter().for_each(&mut put_back);
     if left {
         Some(backup.to_string_lossy().into_owned())
     } else {
@@ -433,12 +507,18 @@ fn restore_one(
     backup: &Path,
     saved_dir: &Path,
     c: &Change,
+    elsewhere: bool,
 ) -> Result<bool, Blocked> {
-    let chain = match reach(&plan.top, &c.path, c.kind != Kind::Added) {
+    let create = c.kind == Kind::Deleted || c.kind == Kind::Modified && !elsewhere;
+    let chain = match reach(&plan.top, &c.path, create) {
         Ok(chain) => chain,
         Err(Blocked::Missing) if c.kind == Kind::Added => return Ok(false),
         Err(e) => return Err(e),
     };
+    if c.kind == Kind::Added && is_folder(&chain.target) && replaces_folder(&plan.changes, &c.path)
+    {
+        return Ok(false);
+    }
     let copy = backup_file(backup, &c.path);
     let mut saved = false;
     if let Some(bytes) = read_here(&chain)? {
@@ -450,13 +530,20 @@ fn restore_one(
             fs::create_dir_all(parent)?;
         }
         fs::write(&keep, &bytes)?;
-        if c.after.is_some() && hash(git, &plan.top, &c.path, &keep) == c.after {
+        if c.after.is_some()
+            && hash(git, &plan.top, &plan.drivers, &c.path, &keep).is_ok_and(|id| id == c.after)
+        {
             let _ = fs::remove_file(&keep);
+        } else if elsewhere {
+            let _ = fs::remove_file(&keep);
+            return Err(Blocked::Changed);
         } else {
             saved = true;
         }
     } else if c.kind == Kind::Added {
         return Ok(false);
+    } else if elsewhere && c.kind == Kind::Modified {
+        return Err(Blocked::Changed);
     }
     match c.kind {
         Kind::Added => delete_here(&chain, None)?,

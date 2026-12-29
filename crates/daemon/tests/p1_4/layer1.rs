@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::support::{
-    Client, D, F0, Reply, call, chunk, grammar, of_type, quick_503, say, turn, types,
+    Client, D, F0, Reply, call, chunk, cut_off, grammar, of_type, quick_503, say, turn, types,
 };
 
 const PREFIX: &str = "[svapna harness note, not from the user]";
@@ -276,7 +276,7 @@ async fn t26_exhaustion() {
         turn(&[call("read_file", &json!({}))], "STOP"),
         turn(&[call("list", &json!({ "x": 1 }))], "STOP"),
         turn(&[call("nope2", &json!({}))], "STOP"),
-        say("ok"),
+        cut_off("ok"),
     ]);
     let ev = d.run(&mut c, &chat, "go").await;
     grammar(&ev);
@@ -344,7 +344,7 @@ async fn t27_reset() {
     assert_eq!(attempts, [json!(1), json!(1), json!(2)]);
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 
@@ -406,7 +406,7 @@ async fn t29_runtime_error() {
     assert_eq!(of_type(&ev, "layer1Reask"), [] as [&serde_json::Value; 0]);
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
 }
 

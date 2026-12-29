@@ -24,5 +24,9 @@ export function tauriRelay(): Relay {
     pickFolder: () => invoke<string | null>("pick_folder"),
     openUrl: (url: string) =>
       invoke<undefined>("open_url", { url }).then(() => undefined),
+    notifyWaiting: (pendingAskId: string) =>
+      invoke<undefined>("notify_waiting", { pendingAskId }).then(
+        () => undefined,
+      ),
   };
 }

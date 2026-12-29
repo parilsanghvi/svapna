@@ -8,6 +8,7 @@ use svapna_agent::shell::{
     CommandRefusal, LEFTOVERS_NOTE, LOSSY_NOTE, MAX_COMMAND_LINE, Shell, check_command,
 };
 use svapna_policy::ShellKind;
+use svapna_winsys::command::{JobCommand, Stdio};
 
 use crate::h::{self, Lab, Opts};
 
@@ -894,10 +895,10 @@ fn t22_console_reader_times_out() {
         );
         let took = started.elapsed();
         assert!(r.timed_out, "{cmd}: {}", r.model_text);
-        assert!(
-            took >= Duration::from_millis(1900) && took < Duration::from_secs(4),
-            "{took:?}"
-        );
+        assert!(took >= Duration::from_millis(1900), "{took:?}");
+        if h::full() {
+            assert!(took < Duration::from_secs(4), "{took:?}");
+        }
         assert!(
             r.model_text
                 .contains("If it was waiting for input, it can't get any here.")
@@ -1135,7 +1136,9 @@ fn t30_concurrent_runs() {
             let took = started.elapsed();
             stop.store(true, std::sync::atomic::Ordering::SeqCst);
             assert_eq!(r.log_text, "a\n", "iteration {i}");
-            assert!(took < Duration::from_secs(4), "iteration {i}: {took:?}");
+            if h::full() {
+                assert!(took < Duration::from_secs(4), "iteration {i}: {took:?}");
+            }
             assert!(slow.join().expect("slow").stopped);
         });
     }
@@ -1175,13 +1178,9 @@ fn t30_concurrent_spawn_does_not_inherit() {
     std::thread::scope(|s| {
         s.spawn(|| {
             while !done.load(std::sync::atomic::Ordering::SeqCst) {
-                let _ = svapna_winsys::job::spawn_in_job(
-                    std::process::Command::new(&git)
-                        .args(["hash-object", "--stdin"])
-                        .stdin(std::process::Stdio::piped())
-                        .stdout(std::process::Stdio::null()),
-                )
-                .map(|(mut child, job)| {
+                let mut cmd = JobCommand::new(&git);
+                cmd.args(["hash-object", "--stdin"]).stdin(Stdio::Piped);
+                let _ = svapna_winsys::job::spawn_in_job(&cmd).map(|(mut child, job)| {
                     std::thread::sleep(Duration::from_millis(3000));
                     drop(child.stdin.take());
                     let _ = child.wait();

@@ -217,6 +217,7 @@ fn args(old: &str, new: &str) -> EditFileArgs {
         old_string: old.to_owned(),
         new_string: new.to_owned(),
         replace_all: None,
+        description: None,
     }
 }
 

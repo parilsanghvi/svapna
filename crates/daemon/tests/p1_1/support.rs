@@ -372,8 +372,8 @@ impl Raw {
             if let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = self.buf.drain(..=pos).collect();
                 let text = String::from_utf8_lossy(&line[..line.len() - 1]).to_string();
-                // P1.6 I4 pushes usage.totals after every hello; P1.1's cases don't concern it.
-                if is_usage_push(&text) {
+                // P1.6 I4 and M4 ST2 push usage.totals and memory.status after every hello; P1.1's cases don't concern them.
+                if is_state_push(&text) {
                     continue;
                 }
                 return Read::Line(text);
@@ -415,9 +415,13 @@ impl Raw {
     }
 }
 
-fn is_usage_push(line: &str) -> bool {
+fn is_state_push(line: &str) -> bool {
     serde_json::from_str::<Value>(line).is_ok_and(|v| {
-        v.get("id").is_none() && v.get("method").and_then(Value::as_str) == Some("usage.totals")
+        v.get("id").is_none()
+            && matches!(
+                v.get("method").and_then(Value::as_str),
+                Some("usage.totals" | "memory.status")
+            )
     })
 }
 

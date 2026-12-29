@@ -18,6 +18,9 @@ pub struct WriteFileArgs {
     pub path: String,
     /// The whole new content of the file.
     pub content: String,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 /// The arguments' own check, before any verdict (T3).

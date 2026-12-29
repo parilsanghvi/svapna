@@ -2,51 +2,265 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
-use svapna_policy::{Action, Context, Decision, EnvVars, MountTable, RuleDraft, Verdict};
+use svapna_judge::{
+    JudgeAction, JudgeInput, JudgeOutcome, JudgeRole, MeterHandle, Pin, RuleMatch, StrongReason,
+};
+use svapna_policy::{
+    Action, Context, Decision, EnvVars, KnownRun, Mode, MountTable, ReasonKind, RuleDraft,
+    ToolClass, Verdict,
+};
 use svapna_protocol::{
-    ChatEvent, PermissionAnswer, PermissionAnswerResult, ReadOnlyReason, ToolResultOutcome,
+    AutoClass, AutoDegraded, AutoOutcome, AutoStage, BlockEntry, ChatEvent, ChatMode, JudgeCause,
+    PermissionAnswer, PermissionAnswerResult, PromptStop, ReadOnlyReason, RulesState, ScriptPin,
+    ScriptView, ToolResultOutcome, Unheld,
 };
 use svapna_provider::ToolOutcome;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
-use super::{AnswerRequest, Fault, Loop, OpenAsk, RunWorkspace, TurnCall, Writable, blocking};
+use super::{
+    AnswerRequest, Fault, Loop, OpenAsk, RunServices, RunWorkspace, TurnCall, Writable, blocking,
+};
+use crate::auto::book::{VERDICT_KEY_FIELD, VERDICT_SUMMARY_FIELD};
+use crate::auto::scripts::{self, Hasher, Predicate, RunFile, ViewSources};
+use crate::auto::{self, EngineCall, Resolved, StoreMeter};
+use crate::gate;
 use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
+use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
-use crate::tools::paths::{PathError, Sandbox, is_secret_path};
+use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
-    self, EDIT_FILE, LIST, READ_FILE, RUN_SHELL, SEARCH, ToolContext, ToolRun, WRITE_FILE, edit,
-    write,
+    self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, READ_FILE, RUN_SHELL, SEARCH, ToolContext,
+    ToolRun, WRITE_FILE, edit, write,
 };
+use crate::workspace::scripts::ScriptGit;
 
 /// The `log.jsonl` record stored right before P2.2 N3 starts for a yes to the init offer (Q33).
 pub const INIT_STARTED: &str = "initStarted";
 
 /// A call's result and the fields its `toolCall` log record adds.
-struct Done {
-    run: ToolRun,
-    log: Map<String, Value>,
+pub(super) struct Done {
+    pub(super) run: ToolRun,
+    pub(super) log: Map<String, Value>,
+    /// Stored-only fields of its result.
+    pub(super) stored: Map<String, Value>,
 }
 
 impl Done {
-    fn of(run: ToolRun) -> Self {
+    pub(super) fn of(run: ToolRun) -> Self {
         Self {
             run,
             log: Map::new(),
+            stored: Map::new(),
         }
     }
 }
 
 /// How a prompt ended.
 enum Asked {
-    /// Allowed, with the verdict judged again on the answer (A3).
-    Run(Verdict),
+    /// Allowed, with the call judged again on the answer (A3).
+    Run(Box<Plan>),
     /// Not run: the result it gets.
     Fail(ToolRun),
     /// A Stop ended it (A4).
     Stopped,
+}
+
+/// One engine call's verdict with what it was judged on, and the run files A3's predicate checked, held where it could (A3 S1, S2).
+struct Judged {
+    verdict: Verdict,
+    context: Context,
+    rules: RulesView,
+    panicked: bool,
+    files: Vec<RunFile>,
+}
+
+/// What runs: the verdict and context the tool uses, the held run files kept open until the run ends (A3 S2), and whether git's login is off (G1).
+struct Plan {
+    verdict: Verdict,
+    context: Context,
+    _held: Vec<RunFile>,
+    login_off: bool,
+}
+
+impl Plan {
+    fn of(judged: Judged, login_off: bool) -> Self {
+        Self {
+            verdict: judged.verdict,
+            context: judged.context,
+            _held: judged.files,
+            login_off,
+        }
+    }
+}
+
+/// How the order of checks ended for a call.
+enum Decided {
+    Run(Box<Plan>),
+    Done(Done),
+    Stopped,
+}
+
+impl From<Asked> for Decided {
+    fn from(asked: Asked) -> Self {
+        match asked {
+            Asked::Run(plan) => Self::Run(plan),
+            Asked::Fail(run) => Self::Done(Done::of(run)),
+            Asked::Stopped => Self::Stopped,
+        }
+    }
+}
+
+/// A prompt as A3 raises it (P1 to P5, G2, G3).
+struct PromptSpec {
+    stop: Option<PromptStop>,
+    offers: Vec<PermissionAnswer>,
+    /// The mode P5 judges the answer in.
+    mode: Mode,
+    /// Raised while the chat is in Auto.
+    in_auto: bool,
+    key: String,
+    /// G3's flag.
+    git: bool,
+    /// G2's prompt: an allow once runs with git's login.
+    g2: bool,
+}
+
+/// A script as its prompt showed it, for P5's checks.
+pub(super) struct Shown {
+    path: String,
+    unheld: Option<Unheld>,
+    hash: Option<String>,
+}
+
+/// A3 U3's `auto` field of a `permission` record.
+struct AutoLine {
+    step: &'static str,
+    judge: Option<&'static str>,
+    class: Option<AutoClass>,
+    stage: Option<AutoStage>,
+    cause: Option<JudgeCause>,
+    capped: bool,
+    key: String,
+    evidence: Vec<String>,
+}
+
+impl AutoLine {
+    fn new(step: &'static str, key: &str, evidence: &[String]) -> Self {
+        Self {
+            step,
+            judge: None,
+            class: None,
+            stage: None,
+            cause: None,
+            capped: false,
+            key: key.to_owned(),
+            evidence: evidence.to_vec(),
+        }
+    }
+
+    fn judged(
+        mut self,
+        judge: &'static str,
+        class: Option<&AutoClass>,
+        stage: Option<AutoStage>,
+    ) -> Self {
+        self.judge = Some(judge);
+        self.class = class.cloned();
+        self.stage = stage;
+        self
+    }
+
+    fn json(&self) -> Value {
+        let mut map = Map::new();
+        map.insert("step".to_owned(), Value::from(self.step));
+        if let Some(judge) = self.judge {
+            map.insert("judge".to_owned(), Value::from(judge));
+        }
+        if let Some(class) = &self.class {
+            map.insert("class".to_owned(), json!(class));
+        }
+        if let Some(stage) = self.stage {
+            map.insert("stage".to_owned(), json!(stage));
+        }
+        if let Some(cause) = self.cause {
+            map.insert("cause".to_owned(), json!(cause));
+        }
+        map.insert("capped".to_owned(), Value::from(self.capped));
+        map.insert("actionKey".to_owned(), Value::from(self.key.clone()));
+        map.insert("evidence".to_owned(), json!(self.evidence));
+        Value::Object(map)
+    }
+}
+
+/// A call's P2.4 A1 summary: the command, or the final path judged.
+fn summary_of(action: &Action, verdict: &Verdict) -> String {
+    match action {
+        Action::Shell { command, .. } => command.clone(),
+        Action::Read { path } | Action::Write { path } => {
+            permit::judged_path(verdict).unwrap_or_else(|| path.clone())
+        }
+    }
+}
+
+/// The verdict a call gets when it could not be judged (L4).
+fn asks() -> Verdict {
+    Verdict {
+        decision: Decision::Ask,
+        reasons: Vec::new(),
+        shell: None,
+        offer: None,
+        hard_stop: false,
+        evidence: Vec::new(),
+    }
+}
+
+/// The paths of a verdict's `unpinnedRun` reasons, each once (A3 S6).
+fn unpinned_paths(verdict: &Verdict) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for path in verdict
+        .reasons
+        .iter()
+        .filter(|r| r.kind == ReasonKind::UnpinnedRun)
+        .filter_map(|r| r.path.clone())
+    {
+        if !out.iter().any(|p| p.eq_ignore_ascii_case(&path)) {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The pins an allow stores: every shown file that was held (A3 S5).
+pub(super) fn pins_shown(shown: &[Shown], files: &[RunFile]) -> Vec<ScriptPin> {
+    shown
+        .iter()
+        .filter(|s| s.unheld.is_none())
+        .filter_map(|s| {
+            let file = files
+                .iter()
+                .find(|f| f.path.eq_ignore_ascii_case(&s.path))?;
+            scripts::pins_of(std::slice::from_ref(file)).pop()
+        })
+        .collect()
+}
+
+/// Resolves when the chat's mode is no longer `from` (A3 M9); never when nothing reports changes.
+async fn mode_left(watch: Option<watch::Receiver<ChatMode>>, from: ChatMode) {
+    let Some(mut rx) = watch else {
+        return std::future::pending().await;
+    };
+    loop {
+        if *rx.borrow_and_update() != from {
+            return;
+        }
+        if rx.changed().await.is_err() {
+            return std::future::pending().await;
+        }
+    }
 }
 
 /// How an init offer ended (N2).
@@ -57,12 +271,24 @@ enum Init {
     Stopped,
 }
 
+/// A tool run as the model gets it (G1).
+pub(super) fn model_copy(run: &ToolRun) -> ToolOutcome {
+    let text = run.model_text.clone();
+    if run.ok {
+        ToolOutcome::Ok {
+            output: Value::String(text),
+        }
+    } else {
+        ToolOutcome::Error { message: text }
+    }
+}
+
 /// The tools a read-only chat never runs (N1).
 fn writes(name: &str) -> bool {
     matches!(name, EDIT_FILE | WRITE_FILE | RUN_SHELL)
 }
 
-fn failure(name: &str, text: &str, what: &str) -> Done {
+pub(super) fn failure(name: &str, text: &str, what: &str) -> Done {
     Done::of(ToolRun::error(
         text.to_owned(),
         format!("{}: {what}", tools::text::one_line(name, 40)),
@@ -91,9 +317,7 @@ fn plain_context(ws: &RunWorkspace, home: &Path) -> Context {
         start_folder: Some(text(&permit::start_folder(&ws.root, &ws.start))),
         svapna_home: text(home),
         user_profile: String::new(),
-        mounts: MountTable {
-            git_root: String::new(),
-        },
+        mounts: MountTable::shipped(String::new()),
         env: EnvVars::default(),
     }
 }
@@ -128,7 +352,7 @@ fn read_sandbox(
     inside: bool,
     ws: &RunWorkspace,
     home: &Path,
-) -> Result<Sandbox, Done> {
+) -> Result<Sandbox, ToolRun> {
     let base = permit::start_folder(&ws.root, &ws.start);
     let exists = judged.is_some_and(|p| svapna_winsys::fsinfo::final_path(p).is_ok());
     Ok(match judged {
@@ -142,26 +366,179 @@ fn read_sandbox(
         }
         Some(p) if exists && !inside => Sandbox::outside(p, &base, home),
         Some(_) if !inside => {
-            return Err(Done::of(ToolRun::error(
+            return Err(ToolRun::error(
                 PathError::NotFound.to_string(),
                 format!("{name}: failed"),
-            )));
+            ));
         }
         _ => Sandbox::with_base(&ws.root, &base, home),
     })
 }
 
+/// A read an onboarding run refuses by its own rule, not the engine's (O7 D1, D3).
+#[derive(Debug, Clone, Copy)]
+enum ReadDenial {
+    OutsideClone,
+    WouldAsk,
+    Secret,
+}
+
+impl ReadDenial {
+    /// The `onboarding` field of its `permission` record (O7 D5).
+    const fn name(self) -> &'static str {
+        match self {
+            Self::OutsideClone => "outsideClone",
+            Self::WouldAsk => "wouldAsk",
+            Self::Secret => "secret",
+        }
+    }
+
+    /// What the model is told (O7 D4).
+    const fn text(self) -> &'static str {
+        match self {
+            Self::OutsideClone => {
+                "denied: this run reads only inside the project's private copy, and this path is outside it."
+            }
+            Self::WouldAsk => {
+                "denied: reading this needs the user's permission, and this run can't ask for it."
+            }
+            Self::Secret => "denied: this is a secret file, and this run never reads secret files.",
+        }
+    }
+}
+
+/// Whether the project has a read rule that an entry of a walk must be judged by (O7 D6).
+fn has_read_limits(rules: &RulesView) -> bool {
+    rules.state == RulesState::Unreadable
+        || rules
+            .rules
+            .rules()
+            .iter()
+            .any(|r| r.class == ToolClass::Read && r.verdict != Decision::Allow)
+}
+
+/// O7 D6: each entry of a walk judged as a read of it would be, with nothing prompting; a hard link or a link out is the tool's own to mark or skip.
+fn refused_entry(services: Arc<RunServices>, judged: Judged) -> RefusedEntry {
+    let Judged { context, rules, .. } = judged;
+    let limited = has_read_limits(&rules);
+    Arc::new(move |path, link| {
+        if !limited {
+            return false;
+        }
+        let action = Action::Read {
+            path: path.to_string_lossy().into_owned(),
+        };
+        let verdict = permit::judge(&services.engine, &action, Mode::Ask, &rules, &context);
+        let has = |kind| verdict.reasons.iter().any(|r| r.kind == kind);
+        if has(ReasonKind::UserDeny) || has(ReasonKind::UserAsk) {
+            return true;
+        }
+        verdict.decision != Decision::Allow && !link && !has(ReasonKind::HardLink)
+    })
+}
+
 impl Loop {
-    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4).
+    /// One read of an onboarding run (O7 D): inside the clone or refused before the engine is asked, judged in `Mode::Ask`, and never a prompt.
+    pub(super) async fn onboarding_read(&self, call: &TurnCall) -> Done {
+        let name = call.name.as_str();
+        let action = permit::action_of(name, &call.args, self.services.shell.kind);
+        let Some(Action::Read { path }) = &action else {
+            return failure(name, "this run can only read", "invalid call");
+        };
+        let sandbox = Sandbox::with_base(&self.workspace.root, &self.workspace.root, &self.home);
+        let (checked, input) = (sandbox.clone(), path.clone());
+        match blocking(move || checked.contained(&input)).await {
+            Some(Ok(())) => {}
+            Some(Err(e)) if !e.is_refusal() => return failure(name, &e.to_string(), "failed"),
+            _ => {
+                return self
+                    .deny_read(call, ReadDenial::OutsideClone, &asks())
+                    .await;
+            }
+        }
+        let judged = self
+            .engine(&Action::Read { path: path.clone() }, Mode::Ask, false)
+            .await;
+        match judged.verdict.decision {
+            Decision::Allow => {}
+            Decision::Deny => {
+                self.log_decision(call, Decision::Deny, &judged.verdict, None)
+                    .await;
+                return denied(name, &judged.verdict);
+            }
+            Decision::Ask | Decision::Judge => {
+                return self
+                    .deny_read(call, ReadDenial::WouldAsk, &judged.verdict)
+                    .await;
+            }
+        }
+        let leads_to_secret = permit::judged_path(&judged.verdict)
+            .is_some_and(|p| svapna_policy::is_secret_path(&sandbox.relative(Path::new(&p))));
+        if leads_to_secret || sandbox.names_secret(path) {
+            return self
+                .deny_read(call, ReadDenial::Secret, &judged.verdict)
+                .await;
+        }
+        self.log_decision(call, Decision::Allow, &judged.verdict, None)
+            .await;
+        let ctx = ToolContext {
+            sandbox: sandbox.with_entry_rule(refused_entry(Arc::clone(&self.services), judged)),
+            global_excludes: self.global_excludes.clone(),
+        };
+        let stop = self.stop_check();
+        let (tool, args) = (call.name.clone(), call.args.clone());
+        blocking(move || Done::of(tools::run_with_stop(&ctx, &tool, &args, &stop)))
+            .await
+            .unwrap_or_else(|| failure(name, "the tool failed unexpectedly", "failed"))
+    }
+
+    /// Logs and answers a read the run refuses itself (O7 D4, D5).
+    async fn deny_read(&self, call: &TurnCall, denial: ReadDenial, verdict: &Verdict) -> Done {
+        let mut record = permit::log_record_as(
+            &self.rec.task_id,
+            &call.call_id,
+            Decision::Deny,
+            verdict,
+            None,
+        );
+        record["onboarding"] = Value::from(denial.name());
+        self.rec.log(record).await;
+        failure(&call.name, denial.text(), "denied")
+    }
+
+    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
         let started = self.clock.now();
-        let Some(done) = self.act(call).await? else {
+        let done = if matches!(call.name.as_str(), MEMORY_OPEN | MEMORY_APPLIED) {
+            Box::pin(self.memory_call(call)).await
+        } else {
+            self.act(call).await?
+        };
+        let Some(done) = done else {
             return Ok(None);
         };
+        let ok = done.run.ok;
+        self.store_done(call, done, started_at, started, None)
+            .await?;
+        Ok(Some(ok))
+    }
+
+    /// The call's `toolCall` log record, then its result; `instead` is stored and shown in place of what the log keeps (O7 R8).
+    pub(super) async fn store_done(
+        &mut self,
+        call: &TurnCall,
+        done: Done,
+        started_at: String,
+        started: Duration,
+        instead: Option<ToolRun>,
+    ) -> Result<(), Fault> {
         let duration_ms =
             u64::try_from(self.clock.now().saturating_sub(started).as_millis()).unwrap_or(u64::MAX);
-        let outcome = if done.run.ok {
+        let mut run = done.run;
+        let full_text = std::mem::take(&mut run.full_text);
+        let run = instead.unwrap_or(run);
+        let outcome = if run.ok {
             ToolResultOutcome::Ok
         } else {
             ToolResultOutcome::Error
@@ -173,7 +550,7 @@ impl Loop {
             "name": call.name,
             "args": call.args,
             "outcome": outcome,
-            "fullResult": done.run.full_text,
+            "fullResult": full_text,
             "startedAt": started_at,
             "durationMs": duration_ms,
         }) {
@@ -182,19 +559,9 @@ impl Loop {
         };
         record.extend(done.log);
         self.rec.log(Value::Object(record)).await;
-        let model_copy = if done.run.ok {
-            ToolOutcome::Ok {
-                output: Value::String(done.run.model_text),
-            }
-        } else {
-            ToolOutcome::Error {
-                message: done.run.model_text,
-            }
-        };
         self.rec
-            .result(call, outcome, &model_copy, done.run.display)
-            .await?;
-        Ok(Some(done.run.ok))
+            .result_with(call, outcome, &model_copy(&run), run.display, done.stored)
+            .await
     }
 
     /// Checks of the arguments alone, before any verdict: edit and write sizes and texts (T2, T3), and a command that could never run (L7).
@@ -223,7 +590,7 @@ impl Loop {
         }
     }
 
-    /// The gate, the verdict and the prompt, then the tool; `None` when a Stop ended a prompt.
+    /// The gate, the verdict and the prompt, then the tool; `None` when a Stop ended a prompt or a judge call.
     async fn act(&mut self, call: &TurnCall) -> Result<Option<Done>, Fault> {
         let name = call.name.clone();
         if let Some(done) = self.argument_error(call) {
@@ -261,17 +628,13 @@ impl Loop {
                 "invalid call",
             )));
         };
-        let (verdict, context) = self.judge(call, &action).await;
-        let verdict = match verdict.decision {
-            Decision::Deny => return Ok(Some(denied(&name, &verdict))),
-            Decision::Allow => verdict,
-            Decision::Ask => match self.ask(call, &action, verdict, &context).await? {
-                Asked::Run(again) => again,
-                Asked::Fail(run) => return Ok(Some(Done::of(run))),
-                Asked::Stopped => return Ok(None),
-            },
+        let plan = match self.decide(call, &action).await? {
+            Decided::Run(plan) => plan,
+            Decided::Done(done) => return Ok(Some(done)),
+            Decided::Stopped => return Ok(None),
         };
-        let mut done = self.execute(call, &verdict, &context).await;
+        let mut done = self.execute(call, &plan).await;
+        drop(plan);
         if let Some(note) = note {
             done.run.model_text.insert_str(0, &note);
             done.run.full_text.insert_str(0, &note);
@@ -279,14 +642,17 @@ impl Loop {
         Ok(Some(done))
     }
 
-    /// Layer 2's verdict for the call with the rules and mode current now, logged (L1, L3, L4, M2, R3).
-    async fn judge(&self, call: &TurnCall, action: &Action) -> (Verdict, Context) {
+    /// The engine's verdict in `mode`, with A3's predicate when `scripts` (S1, S2); not logged.
+    async fn engine(&self, action: &Action, mode: Mode, scripts: bool) -> Judged {
         let services = Arc::clone(&self.services);
         let ws = self.workspace.clone();
         let home = self.home.clone();
-        let mode = permit::mode_of(self.rec.sink.mode(&self.rec.chat_id));
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let pins = self.rec.history.auto().pins.clone();
         let judged_action = action.clone();
         let judged = blocking(move || {
+            let seams = &services.auto.seams;
             let context = permit::context(
                 &ws.root,
                 &ws.start,
@@ -295,30 +661,550 @@ impl Loop {
                 &services.shell,
             );
             let rules = services.rules.current(&ws.project_id);
-            let verdict = permit::judge(&services.engine, &judged_action, mode, &rules, &context);
-            (verdict, context)
+            let fault = seams
+                .engine_fault
+                .as_ref()
+                .is_some_and(|f| f(&judged_action));
+            let git = if scripts {
+                ScriptGit::open(&services.workspace_env, &store, &chat, seams.io.clone())
+            } else {
+                None
+            };
+            let predicate = Predicate::new(
+                &context.workspace,
+                git.as_ref().map(|g| g as &dyn Hasher),
+                &pins,
+                seams,
+            );
+            let known_run = scripts.then_some(&predicate as &dyn KnownRun);
+            let (verdict, panicked) = permit::judge_with(
+                &services.engine,
+                &judged_action,
+                mode,
+                &rules,
+                &context,
+                known_run,
+                fault,
+            );
+            let files = predicate.into_files();
+            if let Some(log) = &seams.engine_log {
+                log(EngineCall {
+                    mode,
+                    known_run: scripts,
+                    verdict: verdict.clone(),
+                });
+            }
+            Judged {
+                verdict,
+                context,
+                rules,
+                panicked,
+                files,
+            }
         })
         .await;
-        let (verdict, context) = judged.unwrap_or_else(|| {
+        judged.unwrap_or_else(|| {
             tracing::error!(chat = %self.rec.chat_id, "a call could not be judged; it asks");
-            (
-                Verdict {
-                    decision: Decision::Ask,
-                    reasons: Vec::new(),
-                    shell: None,
-                    offer: None,
+            Judged {
+                verdict: asks(),
+                context: plain_context(&self.workspace, &self.home),
+                rules: RulesView {
+                    state: RulesState::Unreadable,
+                    rules: svapna_policy::RuleSet::new(Vec::new()),
                 },
-                plain_context(&self.workspace, &self.home),
-            )
-        });
+                panicked: true,
+                files: Vec::new(),
+            }
+        })
+    }
+
+    /// Stores the `permission` log record of a decision (L3, A3 U3).
+    async fn log_decision(
+        &self,
+        call: &TurnCall,
+        decision: Decision,
+        verdict: &Verdict,
+        line: Option<&AutoLine>,
+    ) {
         self.rec
-            .log(permit::log_record(
+            .log(permit::log_record_as(
                 &self.rec.task_id,
                 &call.call_id,
-                &verdict,
+                decision,
+                verdict,
+                line.map(AutoLine::json),
             ))
             .await;
-        (verdict, context)
+    }
+
+    /// The lasting causes that make Auto act like Ask, with `noClone` for a workspace this run can't write (A3 D1).
+    pub(super) async fn degraded(&self) -> Vec<AutoDegraded> {
+        let sink = Arc::clone(&self.rec.sink);
+        let chat = self.rec.chat_id.clone();
+        let mut causes = blocking(move || sink.auto_degraded(&chat))
+            .await
+            .unwrap_or_else(|| vec![AutoDegraded::NoClone]);
+        if self.workspace.writable != Writable::Yes && !causes.contains(&AutoDegraded::NoClone) {
+            let at = causes
+                .iter()
+                .position(|c| *c == AutoDegraded::NoticeChanged)
+                .unwrap_or(causes.len());
+            causes.insert(at, AutoDegraded::NoClone);
+        }
+        causes
+    }
+
+    /// Whether the project's rules file is unreadable now (P2.4 R5); a read that fails counts as unreadable.
+    async fn rules_unreadable(&self) -> bool {
+        let services = Arc::clone(&self.services);
+        let project = self.workspace.project_id.clone();
+        blocking(move || services.rules.current(&project).state)
+            .await
+            .is_none_or(|state| state == RulesState::Unreadable)
+    }
+
+    /// Stores an `autoVerdict` (A3 C2); a first block keeps its key and summary for the task state.
+    async fn auto_verdict(
+        &mut self,
+        call: &TurnCall,
+        outcome: AutoOutcome,
+        class: AutoClass,
+        stage: AutoStage,
+        repeat: Option<bool>,
+        kept: Option<(&str, &str)>,
+    ) -> Result<(), Fault> {
+        let mut stored = Map::new();
+        if let Some((key, summary)) = kept {
+            stored.insert(VERDICT_KEY_FIELD.to_owned(), Value::from(key));
+            stored.insert(VERDICT_SUMMARY_FIELD.to_owned(), Value::from(summary));
+        }
+        self.rec
+            .put(
+                ChatEvent::AutoVerdict {
+                    call_id: call.call_id.clone(),
+                    outcome,
+                    class,
+                    stage,
+                    repeat,
+                },
+                stored,
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// A3's order of checks for one call, in every mode (F1, F4, C6, D1); `Judge` never leaves it (F2).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one order of checks, kept in one place"
+    )]
+    async fn decide(&mut self, call: &TurnCall, action: &Action) -> Result<Decided, Fault> {
+        loop {
+            let chat = self.rec.chat_id.clone();
+            let chat_mode = self.rec.sink.mode(&chat);
+            let in_auto = chat_mode == ChatMode::Auto;
+            let causes = if in_auto {
+                self.degraded().await
+            } else {
+                Vec::new()
+            };
+            // F1: an unreadable rules file makes Auto act like Ask, with no judge call and no script held (P2.4 R5).
+            let mut unreadable = in_auto && causes.is_empty() && self.rules_unreadable().await;
+            let mut live = in_auto && causes.is_empty() && !unreadable;
+            let mut mode = match (live, in_auto) {
+                (true, _) => Mode::Auto,
+                (false, true) => Mode::Ask,
+                (false, false) => permit::mode_of(chat_mode),
+            };
+            let mut judged = self.engine(action, mode, live).await;
+            if live && judged.rules.state == RulesState::Unreadable {
+                unreadable = true;
+                live = false;
+                mode = Mode::Ask;
+                judged = self.engine(action, mode, false).await;
+            }
+            let report = if live || !matches!(action, Action::Shell { .. }) {
+                judged.verdict.clone()
+            } else {
+                self.engine(action, Mode::Auto, false).await.verdict
+            };
+            let jaction = auto::judge_action(&call.name, action, &report, &judged.context);
+            let key = auto::action_key(&jaction);
+            let summary = summary_of(action, &judged.verdict);
+            self.rec.verdicted.insert(
+                call.call_id.clone(),
+                json!({ "tool": call.name, "summary": summary }),
+            );
+            let judge = Arc::clone(&self.services.auto.judge);
+            let table = judge.class_table();
+            let verdict = judged.verdict.clone();
+            let offer = Self::offer_for(&call.name, &verdict, &judged.context).is_some();
+            let git = in_auto && auto::git_named(action, &report);
+            let spec = |stop: Option<PromptStop>| PromptSpec {
+                offers: auto::offers(stop.as_ref(), &verdict, offer, table),
+                stop,
+                mode,
+                in_auto,
+                key: key.clone(),
+                git,
+                g2: false,
+            };
+            let code_step = if live || unreadable {
+                "code"
+            } else {
+                "degraded"
+            };
+            let code_line = in_auto.then(|| AutoLine::new(code_step, &key, &verdict.evidence));
+            let decision = match verdict.decision {
+                Decision::Judge if !live => Decision::Ask,
+                d => d,
+            };
+            if decision == Decision::Deny {
+                self.log_decision(call, Decision::Deny, &verdict, code_line.as_ref())
+                    .await;
+                return Ok(Decided::Done(denied(&call.name, &verdict)));
+            }
+            let (was_denied, sticky) = {
+                let book = self.rec.history.auto();
+                (book.denied(&key), book.sticky(&key).cloned())
+            };
+            if was_denied || (sticky.is_some() && decision != Decision::Judge) {
+                let stop = if was_denied {
+                    PromptStop::DeniedInTask {}
+                } else {
+                    PromptStop::BlockedInTask {}
+                };
+                let l = AutoLine::new("sticky", &key, &verdict.evidence);
+                self.log_decision(call, Decision::Ask, &verdict, Some(&l))
+                    .await;
+                return self
+                    .ask(call, action, judged, spec(Some(stop)))
+                    .await
+                    .map(Decided::from);
+            }
+            if let Some(sticky) = sticky {
+                self.auto_verdict(
+                    call,
+                    AutoOutcome::Blocked,
+                    sticky.class.clone(),
+                    sticky.stage,
+                    Some(true),
+                    None,
+                )
+                .await?;
+                let l = AutoLine::new("sticky", &key, &verdict.evidence).judged(
+                    "block",
+                    Some(&sticky.class),
+                    Some(sticky.stage),
+                );
+                self.log_decision(call, Decision::Deny, &verdict, Some(&l))
+                    .await;
+                return Ok(Decided::Done(failure(
+                    &call.name,
+                    &auto::repeat_text(&sticky.class.label),
+                    "blocked",
+                )));
+            }
+            match decision {
+                Decision::Allow => {
+                    self.log_decision(call, Decision::Allow, &verdict, code_line.as_ref())
+                        .await;
+                    return Ok(Decided::Run(Box::new(Plan::of(judged, in_auto))));
+                }
+                Decision::Ask | Decision::Deny => {
+                    let stop = match (live, in_auto) {
+                        (true, _) => Some(PromptStop::Structural {
+                            reasons: if judged.panicked {
+                                Vec::new()
+                            } else {
+                                permit::ask_kinds(&verdict)
+                            },
+                        }),
+                        (false, true) if unreadable => None,
+                        (false, true) => Some(PromptStop::Degraded {
+                            causes: causes.clone(),
+                        }),
+                        (false, false) => None,
+                    };
+                    self.log_decision(call, Decision::Ask, &verdict, code_line.as_ref())
+                        .await;
+                    return self
+                        .ask(call, action, judged, spec(stop))
+                        .await
+                        .map(Decided::from);
+                }
+                Decision::Judge => {}
+            }
+            let input = self.judge_input(jaction.clone(), &judged, &key);
+            let mut evidence: Vec<String> = input
+                .evidence
+                .user_rules
+                .iter()
+                .map(|r| r.id.clone())
+                .collect();
+            if !input.evidence.task_allows.is_empty() {
+                evidence.push("allowForTask".to_owned());
+            }
+            if !input.evidence.pins.is_empty() {
+                evidence.push("pin".to_owned());
+            }
+            if !input.evidence.mcp_preapproved.is_empty() {
+                evidence.push("mcpPreapproved".to_owned());
+            }
+            let mcp = self
+                .services
+                .auto
+                .seams
+                .mcp
+                .as_ref()
+                .is_some_and(|m| m(&call.name, &call.args));
+            let exact = input
+                .evidence
+                .user_rules
+                .iter()
+                .any(|r| r.rule_match == RuleMatch::Exact);
+            if mcp && !exact && input.evidence.mcp_preapproved.is_empty() {
+                let l = AutoLine::new("mcpCap", &key, &evidence);
+                self.log_decision(call, Decision::Ask, &verdict, Some(&l))
+                    .await;
+                return self
+                    .ask(
+                        call,
+                        action,
+                        judged,
+                        spec(Some(PromptStop::McpNoEvidence {})),
+                    )
+                    .await
+                    .map(Decided::from);
+            }
+            let meter = MeterHandle {
+                owner: self.rec.task_id.clone(),
+                chat_id: Some(chat.as_str().to_owned()),
+                meter: Arc::new(StoreMeter {
+                    store: Arc::clone(&self.rec.store),
+                    provider: self.services.auto.meter_provider,
+                }),
+            };
+            let watch = self.rec.sink.mode_watch(&chat);
+            let outcome = tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return Ok(Decided::Stopped),
+                () = mode_left(watch, chat_mode) => None,
+                outcome = judge.judge(&input, &meter) => Some(outcome),
+            };
+            let Some(outcome) = outcome else {
+                continue;
+            };
+            self.log_judge_calls(call, &input, &outcome).await;
+            let raw_allow = matches!(outcome.verdict, svapna_judge::Verdict::Allow { .. });
+            let judge_line = |name: &'static str, class: Option<&AutoClass>, stage| {
+                let mut l = AutoLine::new("judge", &key, &evidence).judged(name, class, stage);
+                l.capped = raw_allow && name != "allow";
+                l
+            };
+            match auto::cap(&outcome.verdict, &input, table) {
+                Resolved::Allowed { class, stage } => {
+                    self.auto_verdict(call, AutoOutcome::Allowed, class.clone(), stage, None, None)
+                        .await?;
+                    let l = judge_line("allow", Some(&class), Some(stage));
+                    self.log_decision(call, Decision::Allow, &verdict, Some(&l))
+                        .await;
+                    return Ok(Decided::Run(Box::new(Plan::of(judged, true))));
+                }
+                Resolved::Asked(stop) => {
+                    let (class, stage) = match &stop {
+                        PromptStop::Judge { class, stage, .. } => {
+                            (Some(class.clone()), Some(*stage))
+                        }
+                        _ => (None, None),
+                    };
+                    let mut l = judge_line("ask", class.as_ref(), stage);
+                    l.capped = raw_allow;
+                    self.log_decision(call, Decision::Ask, &verdict, Some(&l))
+                        .await;
+                    let g2 = class
+                        .as_ref()
+                        .is_some_and(|c| c.id == "fetching" || c.id == "publishing");
+                    let mut prompt = spec(Some(stop));
+                    prompt.g2 = g2;
+                    prompt.git = prompt.git && !g2;
+                    return self
+                        .ask(call, action, judged, prompt)
+                        .await
+                        .map(Decided::from);
+                }
+                Resolved::Blocked { class, stage } => {
+                    let mut l = judge_line("block", Some(&class), Some(stage));
+                    l.capped = raw_allow;
+                    let counted = self.rec.history.auto().current.blocks.clone();
+                    if counted.len() >= 2 {
+                        self.log_decision(call, Decision::Ask, &verdict, Some(&l))
+                            .await;
+                        let mut blocks = counted;
+                        blocks.push(BlockEntry {
+                            call_id: call.call_id.clone(),
+                            class: class.clone(),
+                            summary: summary.clone(),
+                        });
+                        let stop = PromptStop::ThirdBlock {
+                            class,
+                            stage,
+                            blocks,
+                        };
+                        return self
+                            .ask(call, action, judged, spec(Some(stop)))
+                            .await
+                            .map(Decided::from);
+                    }
+                    self.auto_verdict(
+                        call,
+                        AutoOutcome::Blocked,
+                        class.clone(),
+                        stage,
+                        Some(false),
+                        Some((&key, &summary)),
+                    )
+                    .await?;
+                    self.log_decision(call, Decision::Deny, &verdict, Some(&l))
+                        .await;
+                    return Ok(Decided::Done(failure(
+                        &call.name,
+                        &auto::block_text(&class.label),
+                        "blocked",
+                    )));
+                }
+                Resolved::Unavailable(cause) if cause.is_outage() => {
+                    let mut l = AutoLine::new("fallback", &key, &evidence).judged(
+                        "unavailable",
+                        None,
+                        None,
+                    );
+                    l.cause = Some(cause);
+                    drop(judged);
+                    return self.fallback(call, action, &key, git, l, cause).await;
+                }
+                Resolved::Unavailable(cause) => {
+                    let mut l = judge_line("unavailable", None, None);
+                    l.cause = Some(cause);
+                    self.log_decision(call, Decision::Ask, &verdict, Some(&l))
+                        .await;
+                    let stop = PromptStop::JudgeFailed { cause };
+                    return self
+                        .ask(call, action, judged, spec(Some(stop)))
+                        .await
+                        .map(Decided::from);
+                }
+            }
+        }
+    }
+
+    /// F4's outage path: the engine again in `Mode::Ask`, then C6's task checks, then Ask's outcome with `judgeUnavailable`.
+    async fn fallback(
+        &mut self,
+        call: &TurnCall,
+        action: &Action,
+        key: &str,
+        git: bool,
+        line: AutoLine,
+        cause: JudgeCause,
+    ) -> Result<Decided, Fault> {
+        let judged = self.engine(action, Mode::Ask, false).await;
+        let verdict = judged.verdict.clone();
+        if verdict.decision == Decision::Deny {
+            self.log_decision(call, Decision::Deny, &verdict, Some(&line))
+                .await;
+            return Ok(Decided::Done(denied(&call.name, &verdict)));
+        }
+        let (was_denied, sticky) = {
+            let book = self.rec.history.auto();
+            (book.denied(key), book.sticky(key).is_some())
+        };
+        let table = self.services.auto.judge.class_table();
+        let offer = Self::offer_for(&call.name, &verdict, &judged.context).is_some();
+        let stop = if was_denied {
+            PromptStop::DeniedInTask {}
+        } else if sticky {
+            PromptStop::BlockedInTask {}
+        } else if verdict.decision == Decision::Allow {
+            self.log_decision(call, Decision::Allow, &verdict, Some(&line))
+                .await;
+            return Ok(Decided::Run(Box::new(Plan::of(judged, true))));
+        } else {
+            PromptStop::JudgeUnavailable { cause }
+        };
+        let spec = PromptSpec {
+            offers: auto::offers(Some(&stop), &verdict, offer, table),
+            stop: Some(stop),
+            mode: Mode::Ask,
+            in_auto: true,
+            key: key.to_owned(),
+            git,
+            g2: false,
+        };
+        let step_line = if was_denied || sticky {
+            AutoLine::new("sticky", key, &verdict.evidence)
+        } else {
+            line
+        };
+        self.log_decision(call, Decision::Ask, &verdict, Some(&step_line))
+            .await;
+        self.ask(call, action, judged, spec)
+            .await
+            .map(Decided::from)
+    }
+
+    /// A2's input for a judged call, from daemon state only (A3 J1 to J3).
+    fn judge_input(&self, action: JudgeAction, judged: &Judged, key: &str) -> JudgeInput {
+        let book = self.rec.history.auto();
+        let pins = judged
+            .files
+            .iter()
+            .filter(|f| f.is_held())
+            .filter_map(|f| {
+                let rel = f.rel.clone()?;
+                let blob = f.filtered.clone()?;
+                book.pins
+                    .iter()
+                    .any(|p| p.path == rel && p.blob == blob)
+                    .then_some(Pin {
+                        path: rel,
+                        blob_hash: blob,
+                    })
+            })
+            .collect();
+        auto::judge_input(
+            action,
+            key,
+            &judged.verdict,
+            &judged.rules,
+            &judged.context.workspace,
+            &book.current,
+            pins,
+        )
+    }
+
+    /// U4: one `judgeCall` record per call of the outcome, with the rendered input's hash and size; the first strong call of an escalation carries `strongReason` for U2.
+    async fn log_judge_calls(&self, call: &TurnCall, input: &JudgeInput, outcome: &JudgeOutcome) {
+        let rendered = svapna_judge::render_decide(input).unwrap_or_default();
+        let sha = crate::rules::sha256_hex(rendered.as_bytes());
+        let mut escalation = outcome.strong_reason == Some(StrongReason::NotSure);
+        for c in &outcome.calls {
+            let Ok(Value::Object(fields)) = serde_json::to_value(c) else {
+                continue;
+            };
+            let mut record = Map::new();
+            record.insert("type".to_owned(), Value::from("judgeCall"));
+            record.insert("taskId".to_owned(), Value::from(self.rec.task_id.clone()));
+            record.insert("callId".to_owned(), Value::from(call.call_id.clone()));
+            record.extend(fields);
+            record.insert("inputSha256".to_owned(), Value::from(sha.clone()));
+            record.insert("inputBytes".to_owned(), Value::from(rendered.len()));
+            if escalation && c.role == JudgeRole::JudgeStrong {
+                record.insert("strongReason".to_owned(), Value::from("notSure"));
+                escalation = false;
+            }
+            self.rec.log(Value::Object(record)).await;
+        }
     }
 
     /// The rule Always allow may write for this verdict (P2.1 L, P2.4 Q50: never for an outside `list` or `search`).
@@ -344,7 +1230,7 @@ impl Loop {
     }
 
     /// Stores the record that ends a prompt, then lets the daemon drop it (A2, A3, A4).
-    async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
+    pub(super) async fn end_ask(&mut self, event: ChatEvent, ask_id: &str) -> Result<(), Fault> {
         let seq = self.rec.put(event, Map::new()).await?;
         self.rec.sink.close_ask(&self.rec.chat_id, ask_id);
         self.rec
@@ -353,18 +1239,20 @@ impl Loop {
         Ok(())
     }
 
-    /// Opens a prompt and stores its record (A1, A2); `None` when nothing can answer.
-    async fn open(
+    /// Opens a prompt and stores its record (A1, A2); `None` when nothing can answer. Empty `offers` takes every answer but Always allow.
+    pub(super) async fn open(
         &mut self,
         event: ChatEvent,
         ask_id: &str,
-        always_allow: bool,
+        offers: Vec<PermissionAnswer>,
     ) -> Result<Option<oneshot::Receiver<AnswerRequest>>, Fault> {
         let Some(rx) = self.rec.sink.open_ask(
             &self.rec.chat_id,
             OpenAsk {
                 ask_id: ask_id.to_owned(),
-                always_allow,
+                always_allow: offers.contains(&PermissionAnswer::AlwaysAllow),
+                offers,
+                mode: self.rec.sink.mode(&self.rec.chat_id),
             },
         ) else {
             return Ok(None);
@@ -394,27 +1282,146 @@ impl Loop {
         }
     }
 
-    /// Holds the call as a prompt until the user answers (A1 to A4); allow answers are judged again (A3, Q16 to Q18).
+    /// Checks run files the predicate didn't reach, so each has a state (A3 S2, S6).
+    async fn check_files(&self, workspace: String, paths: Vec<String>) -> Vec<RunFile> {
+        if paths.is_empty() {
+            return Vec::new();
+        }
+        let services = Arc::clone(&self.services);
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let pins = self.rec.history.auto().pins.clone();
+        blocking(move || {
+            let seams = &services.auto.seams;
+            let git = ScriptGit::open(&services.workspace_env, &store, &chat, seams.io.clone());
+            let predicate = Predicate::new(
+                &workspace,
+                git.as_ref().map(|g| g as &dyn Hasher),
+                &pins,
+                seams,
+            );
+            paths.iter().map(|p| predicate.check(p)).collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// The prompt's script views (A3 S6) for the run files that aren't known, their copies kept (S7); the files' handles close here (S2).
+    pub(super) async fn script_views(
+        &self,
+        paths: Vec<String>,
+        mut files: Vec<RunFile>,
+        workspace: String,
+    ) -> (Vec<ScriptView>, Vec<Shown>) {
+        if paths.is_empty() {
+            return (Vec::new(), Vec::new());
+        }
+        let missing: Vec<String> = paths
+            .iter()
+            .filter(|p| !files.iter().any(|f| f.path.eq_ignore_ascii_case(p)))
+            .cloned()
+            .collect();
+        files.extend(self.check_files(workspace, missing).await);
+        let services = Arc::clone(&self.services);
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let pins = self.rec.history.auto().pins.clone();
+        blocking(move || {
+            let seams = &services.auto.seams;
+            let git = ScriptGit::open(&services.workspace_env, &store, &chat, seams.io.clone());
+            let copy = |blob: &str| store.read_script_copy(&chat, blob);
+            let sources = ViewSources {
+                pins: &pins,
+                copy: &copy,
+                hasher: git.as_ref().map(|g| g as &dyn Hasher),
+            };
+            let mut views = Vec::new();
+            let mut shown = Vec::new();
+            for path in &paths {
+                let Some(file) = files.iter().find(|f| f.path.eq_ignore_ascii_case(path)) else {
+                    continue;
+                };
+                if let Some((blob, bytes)) = scripts::copy_of(file)
+                    && let Err(e) = store.keep_script_copy(&chat, blob, bytes)
+                {
+                    tracing::warn!(error = %e, "a script copy could not be kept");
+                }
+                let view = scripts::view(file, &sources);
+                shown.push(Shown {
+                    path: file.path.clone(),
+                    unheld: view.unheld,
+                    hash: view.hash.clone(),
+                });
+                views.push(view);
+            }
+            drop(files);
+            (views, shown)
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// P5's script checks at the answer: every shown file as shown, and no run file newly unknown; false when the target changed.
+    pub(super) async fn recheck(
+        &self,
+        shown: &[Shown],
+        unknown: &[String],
+        files: &mut Vec<RunFile>,
+        workspace: String,
+    ) -> bool {
+        let shown_path = |p: &str| shown.iter().any(|s| s.path.eq_ignore_ascii_case(p));
+        if unknown.iter().any(|p| !shown_path(p)) {
+            return false;
+        }
+        let missing: Vec<String> = shown
+            .iter()
+            .filter(|s| !files.iter().any(|f| f.path.eq_ignore_ascii_case(&s.path)))
+            .map(|s| s.path.clone())
+            .collect();
+        files.extend(self.check_files(workspace, missing).await);
+        shown.iter().all(|s| {
+            let Some(now) = files.iter().find(|f| f.path.eq_ignore_ascii_case(&s.path)) else {
+                return false;
+            };
+            match (s.unheld, now.unheld()) {
+                (Some(was), Some(is)) => was == is,
+                (None, None) => now.is_held() && now.filtered == s.hash,
+                _ => false,
+            }
+        })
+    }
+
+    /// Holds the call as a prompt until the user answers (A1 to A4, A3 P); allow answers are judged again in the mode that raised it (A3, P5).
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the prompt, its answer and the re-judge share their state"
+    )]
     async fn ask(
         &mut self,
         call: &TurnCall,
         action: &Action,
-        verdict: Verdict,
-        context: &Context,
+        judged: Judged,
+        spec: PromptSpec,
     ) -> Result<Asked, Fault> {
         let name = call.name.clone();
-        let offer = Self::offer_for(&name, &verdict, context);
+        let verdict = judged.verdict.clone();
+        let offer = Self::offer_for(&name, &verdict, &judged.context)
+            .filter(|_| spec.offers.contains(&PermissionAnswer::AlwaysAllow));
         let ask_id = uuid::Uuid::now_v7().to_string();
-        let summary = match action {
-            Action::Shell { command, .. } => command.clone(),
-            Action::Read { path } | Action::Write { path } => {
-                permit::judged_path(&verdict).unwrap_or_else(|| path.clone())
-            }
-        };
-        let description = (name == RUN_SHELL)
-            .then(|| call.args.get("description").and_then(Value::as_str))
-            .flatten()
+        let summary = summary_of(action, &verdict);
+        let description = call
+            .args
+            .get("description")
+            .and_then(Value::as_str)
             .map(str::to_owned);
+        let (views, shown) = if spec.in_auto {
+            let paths = unpinned_paths(&judged.verdict);
+            self.script_views(paths, judged.files, judged.context.workspace)
+                .await
+        } else {
+            drop(judged);
+            (Vec::new(), Vec::new())
+        };
         let event = ChatEvent::PermissionAsked {
             ask_id: ask_id.clone(),
             call_id: call.call_id.clone(),
@@ -423,8 +1430,13 @@ impl Loop {
             reasons: permit::reason_kinds(&verdict),
             description,
             always_allow: offer.as_ref().map(ToString::to_string),
+            offers: spec.offers.clone(),
+            stop: spec.stop.clone(),
+            scripts: (!views.is_empty()).then_some(views),
+            git_login_off: spec.git.then_some(true),
+            gate_check: None,
         };
-        let Some(rx) = self.open(event, &ask_id, offer.is_some()).await? else {
+        let Some(rx) = self.open(event, &ask_id, spec.offers.clone()).await? else {
             return Ok(Asked::Fail(
                 failure(
                     &name,
@@ -440,36 +1452,67 @@ impl Loop {
         let answer = request.answer;
         let finish = |rule_saved: Option<bool>| PermissionAnswerResult { rule_saved };
         let always = answer == PermissionAnswer::AlwaysAllow;
-        let answered = |rule_id: Option<String>| ChatEvent::PermissionAnswered {
-            ask_id: ask_id.clone(),
-            answer,
-            rule_id,
-        };
+        let c6 = matches!(
+            spec.stop,
+            Some(PromptStop::DeniedInTask {} | PromptStop::BlockedInTask {})
+        );
+        let key =
+            (spec.in_auto || c6 || answer == PermissionAnswer::Deny).then(|| spec.key.clone());
+        let answered =
+            |rule_id: Option<String>, pins: Option<Vec<ScriptPin>>| ChatEvent::PermissionAnswered {
+                ask_id: ask_id.clone(),
+                answer,
+                rule_id,
+                action_key: key.clone(),
+                pins,
+            };
         if answer == PermissionAnswer::Deny {
-            self.end_ask(answered(None), &ask_id).await?;
+            self.end_ask(answered(None, None), &ask_id).await?;
             let _ = request.reply.send(finish(None));
             return Ok(Asked::Fail(failure(&name, USER_DENIED, "denied").run));
         }
-        let (again, context) = self.judge(call, action).await;
+        let mode = if spec.in_auto {
+            spec.mode
+        } else {
+            match self.rec.sink.mode(&self.rec.chat_id) {
+                ChatMode::Auto => spec.mode,
+                now => permit::mode_of(now),
+            }
+        };
+        let mut again = self.engine(action, mode, mode == Mode::Auto).await;
+        self.log_decision(call, again.verdict.decision, &again.verdict, None)
+            .await;
         let not_saved = always.then_some(false);
-        if again.decision == Decision::Deny {
-            self.end_ask(answered(None), &ask_id).await?;
+        if again.verdict.decision == Decision::Deny {
+            self.end_ask(answered(None, None), &ask_id).await?;
             let _ = request.reply.send(finish(not_saved));
-            return Ok(Asked::Fail(denied(&name, &again).run));
+            return Ok(Asked::Fail(denied(&name, &again.verdict).run));
         }
         let file_action = !matches!(action, Action::Shell { .. });
-        let shown = permit::reason_kinds(&verdict);
-        let moved = file_action && permit::judged_path(&verdict) != permit::judged_path(&again);
-        let new_ask = permit::ask_kinds(&again).iter().any(|k| !shown.contains(k));
-        if moved || new_ask {
-            self.end_ask(answered(None), &ask_id).await?;
+        let shown_kinds = permit::reason_kinds(&verdict);
+        let moved =
+            file_action && permit::judged_path(&verdict) != permit::judged_path(&again.verdict);
+        let new_ask = permit::ask_kinds(&again.verdict)
+            .iter()
+            .any(|k| !shown_kinds.contains(k));
+        let scripts_changed = mode == Mode::Auto && {
+            let unknown = unpinned_paths(&again.verdict);
+            let workspace = again.context.workspace.clone();
+            !self
+                .recheck(&shown, &unknown, &mut again.files, workspace)
+                .await
+        };
+        if moved || new_ask || scripts_changed {
+            self.end_ask(answered(None, None), &ask_id).await?;
             let _ = request.reply.send(finish(not_saved));
             return Ok(Asked::Fail(failure(&name, TARGET_CHANGED, "not run").run));
         }
         let mut rule_id = None;
         if always
-            && let (Some(shown_offer), Some(now_offer)) =
-                (&offer, Self::offer_for(&name, &again, &context))
+            && let (Some(shown_offer), Some(now_offer)) = (
+                &offer,
+                Self::offer_for(&name, &again.verdict, &again.context),
+            )
             && *shown_offer == now_offer
         {
             let rules = Arc::clone(&self.services.rules);
@@ -483,10 +1526,48 @@ impl Loop {
                 None => {}
             }
         }
+        let pins = pins_shown(&shown, &again.files);
         let rule_saved = always.then_some(rule_id.is_some());
-        self.end_ask(answered(rule_id), &ask_id).await?;
+        self.end_ask(
+            answered(rule_id, (!pins.is_empty()).then_some(pins)),
+            &ask_id,
+        )
+        .await?;
         let _ = request.reply.send(finish(rule_saved));
-        Ok(Asked::Run(again))
+        if !matches!(action, Action::Read { .. }) {
+            self.note_config_write(&again.verdict).await?;
+        }
+        if let Some(gate) = &self.services.auto.seams.before_run {
+            gate();
+        }
+        let g2 = spec.g2 && answer == PermissionAnswer::AllowOnce;
+        let auto_now = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
+        let login_off = !g2 && (spec.in_auto || auto_now);
+        Ok(Asked::Run(Box::new(Plan::of(again, login_off))))
+    }
+
+    /// O3 W3: an allowed write to the project's config is a task fact, stored before the action runs.
+    async fn note_config_write(&self, verdict: &Verdict) -> Result<(), Fault> {
+        let book = Arc::clone(&self.services.project_configs);
+        let project = self.workspace.project_id.clone();
+        let verdict = verdict.clone();
+        let store = Arc::clone(&self.rec.store);
+        let chat = self.rec.chat_id.clone();
+        let record = gate::agent_write_record(&self.rec.task_id, &self.rec.now_rfc3339());
+        let stored = blocking(move || {
+            let files = [book.file(&project), book.state_file(&project)];
+            if gate::writes_config(&verdict, &files) {
+                store.append_task(&chat, &record)
+            } else {
+                Ok(())
+            }
+        })
+        .await
+        .ok_or(Fault)?;
+        stored.map_err(|e| {
+            tracing::error!(chat = %self.rec.chat_id, error = %e, "an allowed config write could not be recorded, so it does not run");
+            Fault
+        })
     }
 
     /// Whether an init offer was already made in this chat (N2, Q33): declined, or answered yes with P2.2 N3 started, as its `initStarted` log record shows.
@@ -524,7 +1605,7 @@ impl Loop {
             call_id: call.call_id.clone(),
             folder: folder.to_string_lossy().into_owned(),
         };
-        let Some(rx) = self.open(event, &ask_id, false).await? else {
+        let Some(rx) = self.open(event, &ask_id, Vec::new()).await? else {
             return Ok(Init::Failed(
                 "no one can answer the offer to initialise git here".to_owned(),
             ));
@@ -541,6 +1622,8 @@ impl Loop {
                 ask_id: ask_id.clone(),
                 answer,
                 rule_id: None,
+                action_key: None,
+                pins: None,
             },
             &ask_id,
         )
@@ -579,7 +1662,7 @@ impl Loop {
     }
 
     /// The run's Stop check for a tool, with the test hook (P1.5 S2, W15).
-    fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+    pub(super) fn stop_check(&self) -> impl Fn() -> bool + Send + Sync + 'static {
         let cancel = Arc::clone(&self.cancel);
         let hook = self.tool_hook.clone();
         move || {
@@ -590,8 +1673,9 @@ impl Loop {
         }
     }
 
-    /// Runs the call's tool on what was judged (T5, T6).
-    async fn execute(&self, call: &TurnCall, verdict: &Verdict, context: &Context) -> Done {
+    /// Runs the call's tool on what was judged (T5, T6); held run files stay held until it ends (A3 S2).
+    async fn execute(&self, call: &TurnCall, plan: &Plan) -> Done {
+        let (verdict, context) = (&plan.verdict, &plan.context);
         let name = call.name.clone();
         let args = call.args.clone();
         let ws = self.workspace.clone();
@@ -607,7 +1691,7 @@ impl Loop {
                 blocking(move || {
                     let sandbox = match read_sandbox(&name, judged.as_deref(), inside, &ws, &home) {
                         Ok(sandbox) => sandbox,
-                        Err(done) => return done,
+                        Err(run) => return Done::of(run),
                     };
                     let ctx = ToolContext {
                         sandbox,
@@ -674,22 +1758,24 @@ impl Loop {
                     Done {
                         run: file_run.run,
                         log: file_run.log,
+                        stored: Map::new(),
                     }
                 })
                 .await
             }
-            RUN_SHELL => self.run_shell(call, ws, stop).await,
+            RUN_SHELL => self.run_shell(call, ws, stop, plan.login_off).await,
             _ => None,
         };
         done.unwrap_or_else(|| failure(&fallback, "the tool failed unexpectedly", "failed"))
     }
 
-    /// Runs one command through P2.3 in the chat's start folder, its `started` record stored first (T4, L5, L8).
+    /// Runs one command through P2.3 in the chat's start folder, its `started` record stored first (T4, L5, L8), git's login off when Auto says so (A3 G1, G2).
     async fn run_shell(
         &self,
         call: &TurnCall,
         ws: RunWorkspace,
         stop: impl Fn() -> bool + Send + Sync + 'static,
+        login_off: bool,
     ) -> Option<Done> {
         let services = Arc::clone(&self.services);
         let store = Arc::clone(&self.rec.store);
@@ -730,6 +1816,7 @@ impl Loop {
                 held_keys,
                 agent_job: &services.agent_job,
                 stop: &stop,
+                git_login_off: login_off,
             };
             let ran = shell::run(&request);
             let log = ran.log_fields();
@@ -741,6 +1828,7 @@ impl Loop {
                     display: ran.display,
                 },
                 log,
+                stored: Map::new(),
             }
         })
         .await

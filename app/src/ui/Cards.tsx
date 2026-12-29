@@ -3,32 +3,65 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DELETE_COPY, KEY_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
+import { ChatRests } from "./dreams/ChatRests";
+import { useOffline } from "./memory/Writes";
+import { Button } from "./parts/Button";
 
 const openCards: HTMLDialogElement[] = [];
 
+// UI-3 NL2: the open chat's row, its folded group's head, or New chat.
+const SIDEBAR_PLACES = [
+  ".chat-row.open",
+  ".chat-group.holds-open .group-toggle",
+  ".new-chat:enabled",
+  ".sidebar-close",
+];
+
+export function sidebarPlace(): HTMLElement | null {
+  for (const place of SIDEBAR_PLACES) {
+    const el = document.querySelector<HTMLElement>(`.sidebar ${place}`);
+    if (el !== null) {
+      return el;
+    }
+  }
+  return null;
+}
+
+// UI-3 NL2a: a dialog, or the sidebar slid over the page, so the page's keys stand down.
+export function covered(): boolean {
+  return document.querySelector("dialog[open], .sidebar.over") !== null;
+}
+
 export function fallbackFocus(): HTMLElement | null {
+  if (document.querySelector(".sidebar.over") !== null) {
+    return sidebarPlace();
+  }
   const waiting = document.querySelector("[data-ask-live]") !== null;
   const composer = document.querySelector<HTMLElement>(".composer textarea");
   const row = document.querySelector<HTMLElement>(".chat-row.open");
-  return (waiting ? row : (composer ?? row)) ?? null;
+  const memory = document.querySelector<HTMLElement>(".memory h1");
+  const heading = document.querySelector<HTMLElement>("h1[tabindex]");
+  return (waiting ? row : (composer ?? row)) ?? memory ?? heading;
 }
 
 // U3: a native modal; React owns whether it is open, so it opens on mount and closes by unmounting.
-function Card({
+export function Card({
   title,
+  heading,
   children,
   onClose,
   initialFocus,
   messageId,
 }: {
   title: string;
+  heading?: React.ReactNode;
   children: React.ReactNode;
   onClose?: () => void;
   initialFocus?: React.RefObject<HTMLElement | null>;
   messageId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const heading = useId();
+  const headingId = useId();
   const closable = onClose !== undefined;
   const close = useRef(onClose);
   close.current = onClose;
@@ -53,6 +86,10 @@ function Card({
       dialog.querySelector<HTMLElement>("input") ??
       dialog.querySelector<HTMLElement>("button")
     )?.focus();
+    // Buttons that stay in view need no scrolling, and the question is read from its start.
+    if (dialog.querySelector(":scope > .memory-dialog-foot") !== null) {
+      dialog.scrollTop = 0;
+    }
     let mounted = true;
     const onCancel = (e: Event) => {
       e.preventDefault();
@@ -108,10 +145,10 @@ function Card({
       role="dialog"
       aria-label={messageId === undefined ? title : undefined}
       aria-labelledby={
-        messageId === undefined ? undefined : `${heading} ${messageId}`
+        messageId === undefined ? undefined : `${headingId} ${messageId}`
       }
     >
-      <h2 id={heading}>{title}</h2>
+      <h2 id={headingId}>{heading ?? title}</h2>
       {children}
     </dialog>
   );
@@ -151,23 +188,21 @@ export function ConnectionCards({ store }: { store: AppStore }) {
           The background service that runs your chats isn't running any more.
         </p>
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
             onClick={() => {
               void store.restart();
             }}
           >
             <u>R</u>estart
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={() => {
               store.openLog();
             }}
           >
             Open the <u>l</u>og
-          </button>
+          </Button>
         </div>
       </Card>
     );
@@ -179,24 +214,22 @@ export function ConnectionCards({ store }: { store: AppStore }) {
       <Card title="Can't connect to svapna" messageId={message}>
         <p id={message}>{connectErrorCopy(kind)}</p>
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            kind="primary"
             onClick={() => {
               void store.restart();
             }}
           >
             Try again
-          </button>
+          </Button>
           {kind === "olderDaemonBusyIncompatible" && (
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 void store.quitOldDaemon();
               }}
             >
               Quit old daemon
-            </button>
+            </Button>
           )}
         </div>
       </Card>
@@ -238,15 +271,14 @@ export function KeyCard({ store }: { store: AppStore }) {
         <>
           <p>The key is saved.</p>
           <div className="actions">
-            <button
-              type="button"
-              className="primary"
+            <Button
+              kind="primary"
               onClick={() => {
                 void store.continueAfterKey();
               }}
             >
               Continue
-            </button>
+            </Button>
           </div>
         </>
       ) : (
@@ -283,6 +315,7 @@ export function KeyCard({ store }: { store: AppStore }) {
           <input
             ref={input}
             id={field}
+            className="key-input"
             type="password"
             autoComplete="off"
             spellCheck={false}
@@ -293,17 +326,16 @@ export function KeyCard({ store }: { store: AppStore }) {
           />
           {empty && <div className="field-error">{KEY_COPY.empty}</div>}
           <div className="actions">
-            <button type="submit" className="primary">
+            <Button submit kind="primary">
               Save key
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
               onClick={() => {
                 store.closeKeyCard();
               }}
             >
               Not now
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -314,8 +346,11 @@ export function KeyCard({ store }: { store: AppStore }) {
 // X1, Q22: Delete chat confirms once; Esc closes it; the confirm button waits while disconnected.
 export function DeleteCard({ store }: { store: AppStore }) {
   const chatId = useAppState(store, (s) => s.deleteConfirm);
+  const ask = useAppState(store, (s) => s.deleteAsk);
   const connected = useAppState(store, (s) => s.connection === "connected");
+  const offline = useOffline(store);
   const cancel = useRef<HTMLButtonElement>(null);
+  const waits = ask.phase === "reading" || ask.busy;
   if (chatId === null) {
     return null;
   }
@@ -327,28 +362,35 @@ export function DeleteCard({ store }: { store: AppStore }) {
         store.closeDelete();
       }}
     >
-      <p>{DELETE_COPY.confirm}</p>
-      <div className="actions">
-        <button
-          ref={cancel}
-          type="button"
-          className="ghost"
-          onClick={() => {
-            store.closeDelete();
-          }}
-        >
-          {DELETE_COPY.cancel}
-        </button>
-        <button
-          type="button"
-          className="danger"
-          disabled={!connected}
-          onClick={() => {
-            void store.confirmDelete();
-          }}
-        >
-          {DELETE_COPY.delete}
-        </button>
+      <div className="memory-dialog-body">
+        <p>{DELETE_COPY.confirm}</p>
+        <ChatRests store={store} ask={ask} />
+        {ask.error !== null && <div className="ask-error">{ask.error}</div>}
+      </div>
+      <div className="memory-dialog-foot">
+        <div className="actions">
+          <Button
+            ref={cancel}
+            onClick={() => {
+              store.closeDelete();
+            }}
+          >
+            {DELETE_COPY.cancel}
+          </Button>
+          <Button
+            kind="danger"
+            disabled={!connected}
+            aria-disabled={waits || undefined}
+            aria-describedby={offline}
+            onClick={() => {
+              if (!waits) {
+                void store.confirmDelete();
+              }
+            }}
+          >
+            {DELETE_COPY.delete}
+          </Button>
+        </div>
       </div>
     </Card>
   );
@@ -376,24 +418,22 @@ export function ProjectAskCard({ store }: { store: AppStore }) {
       </p>
       <div className="choices">
         {ask.candidates.map((c) => (
-          <button
+          <Button
             key={c.projectId}
-            type="button"
             onClick={() => {
               void store.answerAsk(c.projectId);
             }}
           >
             Same project as <span className="mono">{c.lastKnownPath}</span>
-          </button>
+          </Button>
         ))}
-        <button
-          type="button"
+        <Button
           onClick={() => {
             void store.answerAsk("new");
           }}
         >
           New project
-        </button>
+        </Button>
       </div>
     </Card>
   );

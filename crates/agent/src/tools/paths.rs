@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use svapna_winsys::fsinfo;
 
@@ -93,6 +94,19 @@ fn key(path: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether the project's permission rules keep a walk's entry from being shown; the flag is true for a link (O7 D6).
+pub type RefusedEntry = Arc<dyn Fn(&Path, bool) -> bool + Send + Sync>;
+
+/// An onboarding run's rule for each entry of a walk (O7 D6).
+#[derive(Clone)]
+struct EntryRule(RefusedEntry);
+
+impl fmt::Debug for EntryRule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("EntryRule")
+    }
+}
+
 /// The folder a chat's tools may reach, where relative paths start, and svapna home, all as final paths.
 #[derive(Debug, Clone)]
 pub struct Sandbox {
@@ -102,6 +116,7 @@ pub struct Sandbox {
     base_key: Vec<String>,
     home_key: Vec<String>,
     exempt_key: Option<Vec<String>>,
+    entry_rule: Option<EntryRule>,
 }
 
 const SECRET_FOLDERS: [&str; 3] = [".ssh", ".aws", ".gnupg"];
@@ -349,6 +364,7 @@ impl Sandbox {
             folder,
             home_key: key(&home),
             exempt_key: None,
+            entry_rule: None,
         }
     }
 
@@ -368,6 +384,31 @@ impl Sandbox {
     pub fn exempt_secret(mut self, path: &Path) -> Self {
         self.exempt_key = Some(key(path));
         self
+    }
+
+    /// Applies `refused` to every entry a walk visits, and the one secret-path helper too (O7 D6).
+    #[must_use]
+    pub fn with_entry_rule(mut self, refused: RefusedEntry) -> Self {
+        self.entry_rule = Some(EntryRule(refused));
+        self
+    }
+
+    /// Whether walks count what the entry rule and the secret check skip (O7 D6).
+    #[must_use]
+    pub fn counts_skips(&self) -> bool {
+        self.entry_rule.is_some()
+    }
+
+    /// Whether the entry rule keeps a walk's entry from being shown.
+    #[must_use]
+    pub fn refuses_entry(&self, path: &Path, link: bool) -> bool {
+        self.entry_rule.as_ref().is_some_and(|r| r.0(path, link))
+    }
+
+    /// Whether a walk's entry is secret by the helper the entry rule goes with (O7 D3, D6).
+    #[must_use]
+    pub fn is_ruled_secret(&self, path: &Path) -> bool {
+        self.entry_rule.is_some() && svapna_policy::is_secret_path(&self.relative(path))
     }
 
     /// Where relative paths start.
@@ -482,6 +523,49 @@ impl Sandbox {
             i = 1;
         }
         Ok(build(&comps))
+    }
+
+    /// Whether a path as given, before any link is followed, is secret by the policy's helper (O7 D3).
+    #[must_use]
+    pub fn names_secret(&self, input: &str) -> bool {
+        self.lexical(input)
+            .is_ok_and(|(stack, _)| svapna_policy::is_secret_path(&self.relative(&build(&stack))))
+    }
+
+    /// Containment alone, secrets aside: a path nothing exists at is placed by its nearest existing folder (O7 D1).
+    /// # Errors
+    /// The [`PathError`] that refused it: an outside path, or a form that names none inside.
+    pub fn contained(&self, input: &str) -> Result<(), PathError> {
+        let (mut stack, inside) = self.lexical(input)?;
+        if !inside && fsinfo::is_on_remote_drive(&build(&stack[..1])) {
+            return Err(PathError::Remote);
+        }
+        while stack.len() > 1 {
+            let found = Self::follow_links(stack.clone(), 1)
+                .and_then(|p| fsinfo::final_path(&p).map_err(|e| io_error(&e)));
+            match found {
+                Ok(path) if self.contains(&path) => return Ok(()),
+                Ok(_) => return Err(PathError::Outside),
+                Err(PathError::NotFound) => {
+                    // A link to nothing: answering "not found" would tell what exists outside.
+                    if fsinfo::entry_info(&build(&stack))
+                        .is_ok_and(fsinfo::EntryInfo::is_name_surrogate)
+                    {
+                        return Err(PathError::Outside);
+                    }
+                    stack.pop();
+                }
+                Err(e) if e.is_refusal() => return Err(e),
+                Err(e) => {
+                    return if inside {
+                        Err(e)
+                    } else {
+                        Err(PathError::Outside)
+                    };
+                }
+            }
+        }
+        Err(PathError::Outside)
     }
 
     /// Checks a tool path (R3, R4, G6, F3, H29, H39) and opens it, for data when `read` (H35).

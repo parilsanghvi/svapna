@@ -1,0 +1,16 @@
+{
+  "lsTree": "100644 blob 8178c76d627cade75005b40711b92f4177bc6cfc\tREADME.md",
+  "message": null,
+  "report": {
+    "bytes": 0,
+    "copied": 0,
+    "deleted": 0,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "README.md": "8 fedde6b9be8a6404848f2c8f015b5c3adf44a8e645fd39d34e8da7a25f900a0b"
+  }
+}

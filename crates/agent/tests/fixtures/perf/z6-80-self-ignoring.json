@@ -1,0 +1,15 @@
+{
+  "files": "README.md\nb.txt",
+  "result": {
+    "changed": [
+      {
+        "path": "b.txt",
+        "status": "added"
+      }
+    ],
+    "flags": [],
+    "skipped": []
+  },
+  "status": "!! .gitignore\n!! a.log",
+  "tree": "42774b3caf14d63cd323f279226346f785d55a2a"
+}

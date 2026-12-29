@@ -104,6 +104,7 @@
       ],
       "checkout": "<base>\\repo",
       "created": [],
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "c.txt"
@@ -120,6 +121,7 @@
         "a.txt": "4578ef49e82bb4dcc5ad31955290618527c4f171",
         "c.txt": "66787acd945f2ff5c7252417e41905593a06e0fa"
       },
+      "headCommit": "105b0c3d912d34d1ce9dbd9f1918be09b98e795d",
       "paths": [
         "a.txt",
         "c.txt"

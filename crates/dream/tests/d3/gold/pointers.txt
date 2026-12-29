@@ -1,0 +1,19 @@
++++
+v = 2
+id = "nx000003"
+title = "Where things are"
+kind = "index"
+scope = "project"
+summary = "Places in this project and when to look there."
+openWhen = "looking for something in this project"
+links = [{ to = "d0000001", rel = "open" }]
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+holds = "projectPointer"
+author = "dream"
+dreamLogic = "1"
+created = "2026-12-22T22:00:00Z"
+updated = "2026-12-22T22:00:00Z"
++++

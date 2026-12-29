@@ -3,4 +3,4 @@
 /**
  * The user's answer to a prompt (P2.4 A3).
  */
-export type PermissionAnswer = "allowOnce" | "alwaysAllow" | "deny";
+export type PermissionAnswer = "allowOnce" | "alwaysAllow" | "deny" | "allowForTask";

@@ -7,4 +7,8 @@ export type ChatDeleteParams = {
 /**
  * The chat to delete.
  */
-chatId: string, };
+chatId: string, 
+/**
+ * Delete only a chat that was never used (UI-2 UC3).
+ */
+ifUnused?: boolean | null, };

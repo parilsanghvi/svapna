@@ -78,6 +78,7 @@ const ADDED: &[(&str, &str)] = &[
 /// One value to redact, and the name its placeholder shows (O4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Redaction {
+    pub(crate) name: String,
     pub(crate) value: String,
     pub(crate) placeholder: String,
 }
@@ -140,9 +141,20 @@ pub(crate) fn child_env(
     ChildEnv { vars, redactions }
 }
 
+/// A command's redaction list as it is now, each value with its name; no memory may hold one either (E3, M4 SL1).
+#[must_use]
+pub fn redaction_values(held: &[Secret]) -> Vec<(String, String)> {
+    child_env(std::env::vars_os(), held)
+        .redactions
+        .into_iter()
+        .map(|redaction| (redaction.name, redaction.value))
+        .collect()
+}
+
 fn push_unique(list: &mut Vec<Redaction>, value: &str, name: &str) {
     if !list.iter().any(|r| r.value == value) {
         list.push(Redaction {
+            name: name.to_owned(),
             value: value.to_owned(),
             placeholder: format!("[redacted:{name}]"),
         });

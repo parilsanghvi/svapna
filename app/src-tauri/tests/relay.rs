@@ -1,4 +1,4 @@
-//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
+//! P1.6 relay cases against the relay core (C26) with test parts, an in-process daemon (`TestDaemon`) and a test-owned fake daemon, written by the test agent from p1.6-app-tests.md (T-P1.6-18, 20, 22, 30, 32, 53, 89 to 95, 99, 100, 102, 104, 166, 169, 174, 177, 191, 225 to 230), and from p2.6-cards-tests.md and p2.6-rest-tests.md (T-P2.6-49, 50, 52, 61). Nothing touches the real home, the Credential Manager or the network.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 #![expect(
     clippy::format_collect,
@@ -28,9 +28,10 @@ use svapna_app_lib::relay::{
     BoxFuture, Clock, Connector, Dialogs, EventSink, Opener, QuitOutcome, Relay, RelayParts,
 };
 use svapna_daemon_lib::provider::{KeyStore as _, MemoryKeyStore, TokioClock};
-use svapna_daemon_lib::test_support::{TestDaemon, TestParts};
-use svapna_ipc::{ClientConfig, ConnectError, Connection};
-use svapna_protocol::{BuildVersion, HelloResult, Secret};
+use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
+use svapna_daemon_lib::{MemorySeams, MemoryStep};
+use svapna_ipc::{ClientConfig, ConnectError, Connection, OwnerCheckError};
+use svapna_protocol::{BuildVersion, ErrorObject, HelloResult, Secret};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::watch;
@@ -117,28 +118,41 @@ impl Connector for TestConnector {
     }
 }
 
-/// A clock that moves only when the test advances it.
+/// A clock that moves only when the test advances it; it keeps when each sleep began and how long it is.
 #[derive(Clone)]
-struct TestClock(Arc<watch::Sender<Duration>>);
+struct TestClock {
+    time: Arc<watch::Sender<Duration>>,
+    sleeps: Arc<Mutex<Vec<(Duration, Duration)>>>,
+}
 
 impl TestClock {
     fn new() -> Self {
-        Self(Arc::new(watch::channel(Duration::ZERO).0))
+        Self {
+            time: Arc::new(watch::channel(Duration::ZERO).0),
+            sleeps: Arc::default(),
+        }
     }
 
     fn advance(&self, by: Duration) {
-        self.0.send_modify(|t| *t += by);
+        self.time.send_modify(|t| *t += by);
+    }
+
+    fn sleeping(&self) -> bool {
+        let last = lock(&self.sleeps).last().copied();
+        last.is_some_and(|(at, long)| at + long > self.now())
     }
 }
 
 impl Clock for TestClock {
     fn now(&self) -> Duration {
-        *self.0.borrow()
+        *self.time.borrow()
     }
 
     fn sleep(&self, duration: Duration) -> BoxFuture<'static, ()> {
-        let mut rx = self.0.subscribe();
-        let deadline = *rx.borrow() + duration;
+        let mut rx = self.time.subscribe();
+        let now = *rx.borrow();
+        let deadline = now + duration;
+        lock(&self.sleeps).push((now, duration));
         Box::pin(async move {
             loop {
                 if *rx.borrow_and_update() >= deadline {
@@ -735,6 +749,10 @@ async fn t92_t177_batches() {
     })
     .await;
     connected(&r).await;
+    // Batching without timing: no acks while the run goes, so whatever arrives meanwhile has to wait for one release.
+    *lock(&r.sink.auto_ack) = false;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let before = lock(&r.sink.batches).len();
     let parts: Vec<Value> = (0..50)
         .map(|i| support::chunk(&[support::text(&format!("w{i} "))], None))
         .collect();
@@ -743,19 +761,38 @@ async fn t92_t177_batches() {
     d.tt.push(support::Reply::sse(&values));
     let chat = create(&r, &f.repo).await;
     let _ = send(&r, &chat, "go").await;
+    d.wait_idle(&chat).await;
+    // A round trip after the run, then a generous wait for the relay's pump; at least two queued items are all the check needs.
+    let _ = r.relay.request("chat.list", json!({})).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let held = lock(&r.sink.batches).len();
+    assert!(
+        (before..=before + 1).contains(&held),
+        "at most one batch in flight while unacknowledged"
+    );
+    let last = lock(&r.sink.batches)[held - 1]["batchId"]
+        .as_u64()
+        .expect("id");
+    *lock(&r.sink.auto_ack) = true;
+    r.relay.ack(last);
     until("run ended", || ended(&r.sink, &chat)).await;
     let got = seqs(&r.sink, &chat);
     let stored = d.messages(&chat).len() as u64;
     assert_eq!(got, (1..=stored).collect::<Vec<_>>());
     let batches = lock(&r.sink.batches).clone();
-    let items: usize = batches
+    let released = batches[held]["items"].as_array().map_or(0, Vec::len);
+    assert!(
+        released >= 2,
+        "the items queued behind an unacknowledged batch go out together: {released}"
+    );
+    let items: usize = batches[before..]
         .iter()
         .map(|b| b["items"].as_array().map_or(0, Vec::len))
         .sum();
     assert!(
-        batches.len() < items,
+        batches.len() - before < items,
         "{} batches for {items} items",
-        batches.len()
+        batches.len() - before
     );
     let ids: Vec<u64> = batches
         .iter()
@@ -935,7 +972,7 @@ async fn t100_restart_while_connected() {
     until("run ended", || ended(&r.sink, &chat)).await;
 }
 
-/// T-P1.6-166 (S9, S11, C1, C23): a reconnect failure other than `NotRunning` stops retrying and shows that error's state at once; never `connect_or_start`.
+/// T-P1.6-166 (S9, S11, C1, C23): a reconnect failure outside C23's three stops retrying and shows that error's state at once; never `connect_or_start`.
 #[tokio::test]
 async fn t166_reconnect_errors() {
     for (i, e) in [
@@ -976,6 +1013,322 @@ async fn t166_reconnect_errors() {
 
 fn hello(semver: &str, running: u32) -> HelloResult {
     serde_json::from_value(json!({ "protocolVersion": 2, "daemonVersion": { "semver": semver, "buildId": "x" }, "runningTasks": running })).expect("hello")
+}
+
+/// Each error's name on the card; a new kind breaks the build here, so T-P1.6-229 gets its row.
+fn kind(e: &ConnectError) -> &'static str {
+    match e {
+        ConnectError::Home(_) => "home",
+        ConnectError::PipeOwnerRefused(_) => "pipeOwnerRefused",
+        ConnectError::DaemonBinaryMissing(_) => "daemonBinaryMissing",
+        ConnectError::SpawnFailed(_) => "spawnFailed",
+        ConnectError::ConnectTimedOut => "connectTimedOut",
+        ConnectError::TokenUnreadable(_) => "tokenUnreadable",
+        ConnectError::HandshakeRejected => "handshakeRejected",
+        ConnectError::HandshakeTimedOut => "handshakeTimedOut",
+        ConnectError::NewerDaemonIncompatible { .. } => "newerDaemonIncompatible",
+        ConnectError::OlderDaemonBusyIncompatible { .. } => "olderDaemonBusyIncompatible",
+        ConnectError::IncompatibleDaemon { .. } => "incompatibleDaemon",
+        ConnectError::ReplaceTimedOut => "replaceTimedOut",
+        ConnectError::VersionMismatchAfterReplace { .. } => "versionMismatchAfterReplace",
+        ConnectError::InvalidVersion => "invalidVersion",
+        ConnectError::Rpc(_) => "rpc",
+        ConnectError::Protocol(_) => "protocol",
+        ConnectError::Disconnected => "disconnected",
+        ConnectError::Io(_) => "io",
+        ConnectError::NotRunning => "notRunning",
+        ConnectError::ReplaceNeeded { .. } => "replaceNeeded",
+        ConnectError::CallerRefused => "callerRefused",
+    }
+}
+
+/// The 18 kinds that stop a reconnect at once (C23).
+fn hard_errors() -> Vec<ConnectError> {
+    let io = || std::io::Error::other("x");
+    vec![
+        ConnectError::Home(io()),
+        ConnectError::PipeOwnerRefused(OwnerCheckError::NotCurrentUser),
+        ConnectError::PipeOwnerRefused(OwnerCheckError::Lookup(io())),
+        ConnectError::DaemonBinaryMissing(PathBuf::from("x")),
+        ConnectError::SpawnFailed(io()),
+        ConnectError::ConnectTimedOut,
+        ConnectError::TokenUnreadable(io()),
+        ConnectError::HandshakeRejected,
+        ConnectError::HandshakeTimedOut,
+        ConnectError::NewerDaemonIncompatible {
+            daemon: hello("99.0.0", 0),
+        },
+        ConnectError::OlderDaemonBusyIncompatible {
+            daemon: hello("0.0.0-alpha", 3),
+        },
+        ConnectError::IncompatibleDaemon {
+            daemon: hello("0.0.0", 0),
+        },
+        ConnectError::ReplaceTimedOut,
+        ConnectError::VersionMismatchAfterReplace {
+            daemon: hello("0.0.0-alpha", 0),
+        },
+        ConnectError::InvalidVersion,
+        ConnectError::Rpc(ErrorObject {
+            code: -32603,
+            message: "x".to_owned(),
+            data: None,
+        }),
+        ConnectError::Protocol("x"),
+        ConnectError::ReplaceNeeded {
+            daemon: hello("0.0.0-alpha", 0),
+        },
+        ConnectError::CallerRefused,
+    ]
+}
+
+fn pipe_error() -> ConnectError {
+    ConnectError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+}
+
+const PLAIN: [fn() -> ConnectError; 2] = [pipe_error, || ConnectError::Disconnected];
+
+fn state(r: &Rig) -> String {
+    r.relay.status()["connection"]["state"]
+        .as_str()
+        .expect("state")
+        .to_owned()
+}
+
+/// Drops the connection with these answers scripted for the next attempts, and waits for the first one to end.
+async fn drop_with(d: &D, r: &Rig, clock: &TestClock, errors: Vec<ConnectError>) {
+    let before = r.sink.states().len();
+    lock(&r.connector.existing_errors).extend(errors);
+    d.daemon.drop_all_connections();
+    until("the drop is seen", || r.sink.states().len() > before).await;
+    settled(r, clock).await;
+}
+
+async fn settled(r: &Rig, clock: &TestClock) {
+    until("the attempt ended", || {
+        state(r) != "reconnecting" || clock.sleeping()
+    })
+    .await;
+}
+
+/// Moves the clock in steps of 100 ms and lets the relay finish its attempt after each.
+async fn pass(r: &Rig, clock: &TestClock, millis: u64) {
+    for _ in 0..millis / 100 {
+        clock.advance(Duration::from_millis(100));
+        settled(r, clock).await;
+    }
+}
+
+async fn clocked(d: &D) -> (Rig, TestClock) {
+    let clock = TestClock::new();
+    let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+    run(&r);
+    connected(&r).await;
+    until("the first states", || {
+        r.sink.states().last().is_some_and(|s| s == "connected")
+    })
+    .await;
+    (r, clock)
+}
+
+fn count(r: &Rig, call: &str) -> usize {
+    r.connector.calls().iter().filter(|c| **c == call).count()
+}
+
+/// The states since `from`, once the last one is `last`.
+async fn states_since(r: &Rig, from: usize, last: &str) -> Vec<String> {
+    until(last, || {
+        let s = r.sink.states();
+        s.len() > from && s.last().is_some_and(|s| s == last)
+    })
+    .await;
+    r.sink.states()[from..].to_vec()
+}
+
+/// T-P1.6-225 (S9, C23): after a pipe error or a pipe closed in the handshake the retrying goes on and reconnects, with no state between; a second drop has its own 10 s.
+#[tokio::test]
+async fn t225_plain_error_then_reconnects() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let d = D::start(&format!("p16r225-{i}"));
+        let (r, clock) = clocked(&d).await;
+        let from = r.sink.states().len();
+        drop_with(&d, &r, &clock, vec![plain(), plain()]).await;
+        assert_eq!(
+            state(&r),
+            "reconnecting",
+            "after the first {}",
+            kind(&plain())
+        );
+        pass(&r, &clock, 300).await;
+        assert_eq!(
+            states_since(&r, from, "connected").await,
+            ["reconnecting", "connected"]
+        );
+        assert_eq!(count(&r, "existing"), 3);
+        clock.advance(Duration::from_secs(60));
+        let from = r.sink.states().len();
+        drop_with(&d, &r, &clock, (0..7).map(|_| plain()).collect()).await;
+        pass(&r, &clock, 9_000).await;
+        assert_eq!(state(&r), "reconnecting", "9 s after the second drop");
+        pass(&r, &clock, 3_000).await;
+        assert_eq!(
+            states_since(&r, from, "connected").await,
+            ["reconnecting", "connected"]
+        );
+        assert!(lock(&r.connector.existing_errors).is_empty());
+        assert_eq!(count(&r, "start"), 1, "{:?}", r.connector.calls());
+    }
+}
+
+/// Drops into errors that never end: reconnecting until 10 s, then died, no attempt after it, and `connect_or_start` only on Restart.
+async fn dies(root: &str, errors: Vec<ConnectError>) {
+    let d = D::start(root);
+    let (r, clock) = clocked(&d).await;
+    let from = r.sink.states().len();
+    drop_with(&d, &r, &clock, errors).await;
+    pass(&r, &clock, 9_900).await;
+    assert_eq!(state(&r), "reconnecting", "at 9.9 s");
+    pass(&r, &clock, 2_100).await;
+    assert_eq!(
+        states_since(&r, from, "died").await,
+        ["reconnecting", "died"]
+    );
+    let tries = count(&r, "existing");
+    assert!((4..=12).contains(&tries), "{tries} attempts");
+    let waits: Vec<Duration> = lock(&clock.sleeps).iter().map(|(_, long)| *long).collect();
+    assert!(waits.is_sorted(), "the back-off grows: {waits:?}");
+    assert!(waits.iter().all(|w| *w <= Duration::from_secs(5)));
+    pass(&r, &clock, 30_000).await;
+    assert_eq!(count(&r, "existing"), tries, "retries stop once died");
+    assert_eq!(state(&r), "died");
+    assert_eq!(count(&r, "start"), 1, "nothing starts before Restart");
+    assert!(
+        !lock(&r.connector.existing_errors).is_empty(),
+        "every attempt failed"
+    );
+    lock(&r.connector.existing_errors).clear();
+    let _ = r.relay.restart();
+    connected(&r).await;
+    assert_eq!(count(&r, "start"), 2);
+    assert_eq!(count(&r, "existing"), tries);
+}
+
+/// T-P1.6-226 (S10, C23, A6): a plain error that keeps coming ends in the died state, never in an error state.
+#[tokio::test]
+async fn t226_plain_error_past_the_grace_dies() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let errors = (0..60).map(|_| plain()).collect();
+        dies(&format!("p16r226-{i}"), errors).await;
+    }
+}
+
+/// T-P1.6-227 (S9, S10, C23): the three plain errors in one row reconnect or end in died as each does alone.
+#[tokio::test]
+async fn t227_plain_errors_mixed() {
+    let row = || {
+        [
+            pipe_error(),
+            ConnectError::Disconnected,
+            ConnectError::NotRunning,
+            pipe_error(),
+        ]
+    };
+    let d = D::start("p16r227-a");
+    let (r, clock) = clocked(&d).await;
+    let from = r.sink.states().len();
+    drop_with(&d, &r, &clock, row().into()).await;
+    pass(&r, &clock, 1_500).await;
+    assert_eq!(
+        states_since(&r, from, "connected").await,
+        ["reconnecting", "connected"]
+    );
+    assert_eq!(count(&r, "existing"), 5);
+    assert_eq!(count(&r, "start"), 1);
+    dies("p16r227-b", (0..15).flat_map(|_| row()).collect()).await;
+}
+
+/// Drops into `before` and then each hard error in turn: that error's own state at once, and no attempt after it though the daemon would answer.
+async fn stops_at_once(root: &str, before: fn() -> Vec<ConnectError>) {
+    let d = D::start(root);
+    let (r, clock) = clocked(&d).await;
+    for (i, e) in hard_errors().into_iter().enumerate() {
+        let want = kind(&e);
+        let from = r.sink.states().len();
+        let tries = count(&r, "existing");
+        let mut errors = before();
+        errors.push(e);
+        let attempts = errors.len();
+        drop_with(&d, &r, &clock, errors).await;
+        pass(&r, &clock, 1_000).await;
+        assert_eq!(state(&r), "error", "{want}");
+        assert_eq!(
+            r.relay.status()["connection"]["detail"]["error"],
+            json!(want)
+        );
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(
+            states_since(&r, from, "error").await,
+            ["reconnecting", "error"],
+            "{want}"
+        );
+        assert_eq!(count(&r, "existing"), tries + attempts, "{want}");
+        assert_eq!(count(&r, "start"), i + 1, "{want}: start before Try again");
+        let _ = r.relay.restart();
+        until("connected again", || {
+            r.sink.states().last().is_some_and(|s| s == "connected")
+        })
+        .await;
+    }
+}
+
+/// T-P1.6-228 (S11, C23): a security, token, handshake or version error after plain ones still stops the retrying at once with its own state.
+#[tokio::test]
+async fn t228_hard_error_after_plain_ones() {
+    stops_at_once("p16r228", || vec![pipe_error(), ConnectError::Disconnected]).await;
+}
+
+/// T-P1.6-229 (S11, C23): every error kind but the three plain ones stops at the first attempt with its own state.
+#[tokio::test]
+async fn t229_only_three_are_plain() {
+    let kinds: std::collections::BTreeSet<_> = hard_errors().iter().map(kind).collect();
+    assert_eq!(kinds.len(), 18, "{kinds:?}");
+    stops_at_once("p16r229", Vec::new).await;
+}
+
+/// T-P1.6-230 (S11, C23): a plain error from `connect_or_start`, at the start or on Restart, keeps its own card and is not retried.
+#[tokio::test]
+async fn t230_plain_error_outside_a_reconnect() {
+    for (i, plain) in PLAIN.into_iter().enumerate() {
+        let want = kind(&plain());
+        let d = D::start(&format!("p16r230-{i}"));
+        let clock = TestClock::new();
+        let r = rig_with(d.home(), Arc::new(clock.clone()), true);
+        lock(&r.connector.start_errors).push_back(plain());
+        run(&r);
+        assert_eq!(states_since(&r, 0, "error").await.last().unwrap(), "error");
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(r.connector.calls(), ["start"], "{want} at the start");
+        let _ = r.relay.restart();
+        connected(&r).await;
+        drop_with(&d, &r, &clock, (0..60).map(|_| plain()).collect()).await;
+        pass(&r, &clock, 12_000).await;
+        let from = r.sink.states().len();
+        assert_eq!(state(&r), "died");
+        let tries = count(&r, "existing");
+        lock(&r.connector.existing_errors).clear();
+        lock(&r.connector.start_errors).push_back(plain());
+        let _ = r.relay.restart();
+        let states = states_since(&r, from, "error").await;
+        assert!(!states.contains(&"reconnecting".to_owned()), "{states:?}");
+        assert_eq!(
+            r.relay.status()["connection"]["detail"]["error"],
+            json!(want)
+        );
+        pass(&r, &clock, 30_000).await;
+        assert_eq!(state(&r), "error");
+        assert_eq!(count(&r, "start"), 3, "{want} on Restart");
+        assert_eq!(count(&r, "existing"), tries, "{want} on Restart");
+    }
 }
 
 /// T-P1.6-169 (S11, A2, A3): each `ConnectError` at start-up maps to the error state with its own kind and the details the card needs.
@@ -1603,7 +1956,176 @@ async fn t_p26_49_61_l1_methods() {
     assert!(again.get("error").is_some() || again.get("result").is_some());
 }
 
-/// T-P2.6-50, 61 (P2.6 L1, N2): the window's allow-list and the relay's hold the same 21 methods.
+/// T-O1-69 (O1 P7, P2.6 L1): the relay passes the three project config methods, and the daemon answers them as it does over its own pipe.
+#[tokio::test]
+async fn t_o1_69_project_config_methods() {
+    let d = D::start("o1r69");
+    let f = F0::new("o1r69");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let chat = create(&r, &f.repo).await;
+    let project = d.meta(&chat)["projectId"].clone();
+    let get = json!({ "projectId": project });
+    let got = r
+        .relay
+        .request("projectConfig.get", get.clone())
+        .await
+        .expect("get");
+    assert_eq!(got["status"]["exists"], false);
+    let set = json!({ "projectId": project, "baseHash": null, "config": got["config"] });
+    let written = r
+        .relay
+        .request("projectConfig.set", set)
+        .await
+        .expect("set");
+    let ack = json!({ "projectId": project, "hash": written["hash"] });
+    let ack = r
+        .relay
+        .request("projectConfig.acknowledge", ack)
+        .await
+        .expect("acknowledge");
+    assert_eq!(ack, json!({}));
+    let raw = d
+        .client()
+        .await
+        .call("projectConfig.get", get.clone())
+        .await;
+    let relayed = r
+        .relay
+        .request("projectConfig.get", get)
+        .await
+        .expect("get");
+    assert_eq!(relayed, raw["result"]);
+    assert_eq!(relayed["status"]["hash"], written["hash"]);
+    for m in ["daemon.shutdown", "provider.setKey", "projectConfig.status"] {
+        let e = r.relay.request(m, json!({})).await.expect_err(m);
+        assert_eq!(e.code, -32601, "{m}");
+    }
+}
+
+/// T-O7-71 (O7 P6, P2.6 L1): the relay passes `onboarding.start` to the daemon, which answers it as over its own pipe; a method off the list is still refused.
+#[tokio::test]
+async fn t_o7_71_onboarding_start() {
+    let d = D::start("o7r71");
+    let f = F0::new("o7r71");
+    for args in [
+        &["init", "-q"][..],
+        &["add", "-A"],
+        &["commit", "-q", "-m", "c1"],
+    ] {
+        fixture::git(&f.repo, args);
+    }
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let missing = f.repo.join("missing").display().to_string();
+    let e = r
+        .relay
+        .request("onboarding.start", json!({ "folder": missing }))
+        .await
+        .expect_err("an unknown folder");
+    let raw = d
+        .client()
+        .await
+        .call("onboarding.start", json!({ "folder": missing }))
+        .await;
+    assert_eq!(e.code, -32602, "{e:?}");
+    assert_eq!(raw["error"]["code"], -32602, "{raw}");
+    assert_eq!(
+        e.data.as_ref().and_then(|v| v.get("reason")),
+        raw["error"]["data"].get("reason")
+    );
+    let started = r
+        .relay
+        .request(
+            "onboarding.start",
+            json!({ "folder": f.repo.display().to_string() }),
+        )
+        .await
+        .expect("onboarding.start");
+    let chat = started["chatId"].as_str().expect("chatId");
+    assert_eq!(d.meta(chat)["kind"], "onboarding");
+    assert_eq!(d.meta(chat)["projectId"], started["projectId"]);
+    for m in ["daemon.shutdown", "projectConfig.status"] {
+        let e = r.relay.request(m, json!({})).await.expect_err(m);
+        assert_eq!(e.code, -32601, "{m}");
+    }
+}
+
+type Heard = Arc<Mutex<Vec<(usize, String)>>>;
+
+/// A daemon of this protocol that writes each method down with its connection, refuses all but hello, and drops the connection when told to.
+fn fresh_fake(
+    home: &Path,
+    drops: Arc<tokio::sync::Notify>,
+) -> (Heard, tokio::task::JoinHandle<()>) {
+    let pipe = svapna_ipc::home::pipe_name_for_home(home).expect("pipe");
+    std::fs::create_dir_all(home.join("daemon")).expect("dir");
+    std::fs::write(home.join("daemon").join("token"), "fake-token").expect("token");
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let mut server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .create(&pipe)
+        .expect("pipe");
+    let seen = Arc::clone(&log);
+    let task = tokio::spawn(async move {
+        for n in 1.. {
+            server.connect().await.expect("a client");
+            let next = ServerOptions::new().create(&pipe).expect("pipe");
+            let conn = std::mem::replace(&mut server, next);
+            let (read, mut write) = tokio::io::split(conn);
+            let mut lines = BufReader::new(read).lines();
+            loop {
+                let line = tokio::select! {
+                    line = lines.next_line() => line,
+                    () = drops.notified() => break,
+                };
+                let Ok(Some(line)) = line else { break };
+                let msg: Value = serde_json::from_str(&line).expect("a message");
+                let method = msg["method"].as_str().unwrap_or_default().to_owned();
+                let mut reply = json!({ "jsonrpc": "2.0", "id": msg["id"] });
+                if method == "daemon.hello" {
+                    reply["result"] = json!({ "protocolVersion": svapna_protocol::PROTOCOL_VERSION, "daemonVersion": app_version(), "runningTasks": 0 });
+                } else {
+                    reply["error"] = json!({ "code": -32601, "message": "method not found" });
+                }
+                lock(&seen).push((n, method));
+                let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
+            }
+        }
+    });
+    (log, task)
+}
+
+/// D6 S8: the relay itself says that a window is open, once on each connection, and a refusal changes nothing.
+#[tokio::test]
+async fn d6_s8_each_connection_says_that_a_window_is_open() {
+    assert!(!svapna_app_lib::relay::ALLOWED_METHODS.contains(&"window.open"));
+    let home = Root::new("d6s8");
+    let drops = Arc::new(tokio::sync::Notify::new());
+    let (log, task) = fresh_fake(&home.path, Arc::clone(&drops));
+    let r = rig(&home.path);
+    run(&r);
+    let opened = |n: usize| {
+        let log = lock(&log);
+        let on = log.iter().filter(|(at, _)| *at == n);
+        let methods: Vec<&str> = on.map(|(_, method)| method.as_str()).collect();
+        assert!(methods.first().is_none_or(|first| *first == "daemon.hello"));
+        methods.iter().filter(|m| **m == "window.open").count()
+    };
+    for n in 1..=3 {
+        until("the window", || opened(n) == 1).await;
+        connected(&r).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(opened(n), 1, "connection {n}");
+        assert_eq!(r.relay.status()["connection"]["state"], "connected");
+        drops.notify_one();
+    }
+    task.abort();
+}
+
+/// T-P2.6-50, 61, T-O9-02 (P2.6 L1, N2, O9 L3): the window's allow-list and the relay's hold the same methods.
 #[test]
 fn t_p26_50_lists_agree() {
     let ts = std::fs::read_to_string(
@@ -1616,21 +2138,40 @@ fn t_p26_50_lists_agree() {
     .expect("types.ts");
     let start = ts.find("ALLOWED_METHODS = [").expect("window list");
     let end = start + ts[start..].find("] as const").expect("list end");
-    let mut window: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
-    let mut relay: Vec<&str> = svapna_app_lib::relay::ALLOWED_METHODS.to_vec();
-    window.sort_unstable();
-    relay.sort_unstable();
-    assert_eq!(window, relay);
-    assert_eq!(relay.len(), 22, "P2.6 L1's 21 and P2.8 A2's task.bringBack");
+    let window: Vec<&str> = ts[start..end].split('"').skip(1).step_by(2).collect();
+    let relay = svapna_app_lib::relay::ALLOWED_METHODS;
+    assert_ne!(window, [""; 0]);
+    for m in &window {
+        assert!(relay.contains(m), "{m}");
+    }
+    let rust_only = relay.iter().filter(|m| !window.contains(m));
+    let mut rust_only: Vec<&str> = rust_only.copied().collect();
+    rust_only.sort_unstable();
+    assert_eq!(rust_only, [""; 0], "only the relay lets these through");
+    assert_eq!(
+        window.len(),
+        88,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, and V2.5 D10b's 26 for the dream screens"
+    );
     for m in [
         "permission.answer",
+        "rules.list",
+        "rules.add",
         "rules.remove",
         "chat.delete",
         "chat.setMode",
+        "chat.moveBranch",
         "rules.acknowledge",
         "task.markDone",
         "task.close",
         "task.discard",
+        "projectConfig.get",
+        "projectConfig.set",
+        "projectConfig.acknowledge",
+        "gate.answer",
+        "onboarding.start",
+        "review.answer",
+        "review.diff",
     ] {
         assert!(relay.contains(&m), "{m}");
     }
@@ -1671,4 +2212,280 @@ async fn t_p26_52_nothing_held_while_disconnected() {
         }),
         "nothing reached the daemon after the reconnect"
     );
+}
+
+/// T-M4-22 (M4 WT5, P2.6 L1): the relay passes memory's 28 methods and answers as the daemon does; the push itself and a misspelt one are refused.
+#[tokio::test]
+async fn t_m4_22_memory_methods() {
+    let d = D::start("m4r22");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    let mut raw = d.client().await;
+    let user = json!({ "scope": { "kind": "user" } });
+    let node = json!({ "scope": { "kind": "user" }, "id": "q1w2e3r4" });
+    let mut version = node.clone();
+    version["commit"] = json!("ab".repeat(32));
+    let live = json!({ "kind": "absent" });
+    let base = loop {
+        let status = raw.call("memory.getStatus", json!({})).await;
+        if status["result"]["state"] != "starting" {
+            break status["result"]["commit"].clone();
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert!(base.is_string(), "memory started");
+    let draft = json!({
+        "title": "Small commits", "kind": "userPreference", "summary": "s", "openWhen": "w", "links": [],
+        "codeRefs": [], "pinned": false, "body": "",
+    });
+    let with = |params: &Value, more: &Value| {
+        let mut params = params.clone();
+        for (key, value) in more.as_object().expect("an object") {
+            params[key] = value.clone();
+        }
+        params
+    };
+    let mut item = node.clone();
+    item["links"] = json!([]);
+    let relink = json!({ "base": base, "changes": [item] });
+    let group = json!({
+        "base": base, "scope": { "kind": "user" }, "from": "root", "title": "t", "summary": "s", "openWhen": "w",
+        "entries": ["q1w2e3r4"],
+    });
+    let create = with(
+        &user,
+        &json!({ "base": base, "parent": "root", "draft": draft }),
+    );
+    for (m, p, answers) in [
+        ("getStatus", json!({}), true),
+        ("scopes", json!({}), true),
+        ("graph", user.clone(), true),
+        ("node", node.clone(), false),
+        ("history", node.clone(), false),
+        ("version", version, false),
+        ("deleted", user.clone(), true),
+        ("counts", user, true),
+        ("outsideChange", json!({}), false),
+        ("outsideFile", json!({ "live": live, "path": "x" }), false),
+        (
+            "checkOutside",
+            json!({ "live": live, "checkId": "c" }),
+            false,
+        ),
+        (
+            "edit",
+            with(&node, &json!({ "base": base, "draft": draft })),
+            false,
+        ),
+        (
+            "pin",
+            with(&node, &json!({ "base": base, "pinned": true })),
+            false,
+        ),
+        ("relink", relink, false),
+        ("group", group, false),
+        ("deletePreview", node.clone(), false),
+        ("delete", with(&node, &json!({ "base": base })), false),
+        ("restorePreview", node.clone(), false),
+        (
+            "restore",
+            with(
+                &node,
+                &json!({ "base": base, "from": base, "draft": draft }),
+            ),
+            false,
+        ),
+        ("acknowledge", json!({ "live": live }), false),
+        ("revert", json!({ "live": live }), false),
+        ("startFresh", json!({ "seen": { "state": "ok" } }), false),
+        ("recheck", json!({}), true),
+        ("cancelCheck", json!({ "checkId": "c" }), true),
+        ("create", create.clone(), true),
+    ] {
+        let m = format!("memory.{m}");
+        let via = r.relay.request(&m, p.clone()).await;
+        if m == "memory.create" {
+            let made = via.expect("a new memory");
+            let node = json!({ "scope": { "kind": "user" }, "id": made["id"] });
+            let read = raw.call("memory.node", node).await;
+            assert_eq!(read["result"]["commit"], made["commit"], "{read}");
+            assert_eq!(read["result"]["node"]["title"], "Small commits", "{read}");
+            continue;
+        }
+        let direct = raw.call(&m, p).await;
+        assert_eq!(via.is_ok(), answers, "{m}: {direct}");
+        match via {
+            Ok(v) => assert_eq!(v, direct["result"], "{m}"),
+            Err(e) => {
+                assert_eq!(
+                    (e.code, e.message.as_str()),
+                    (-32011, "Memory refused"),
+                    "{m}"
+                );
+                assert_eq!(e.data, direct["error"].get("data").cloned(), "{m}");
+            }
+        }
+    }
+    for m in ["status", "gc", "write", "Graph", "graph ", ""] {
+        let m = format!("memory.{m}");
+        let e = r.relay.request(&m, json!({})).await.expect_err(&m);
+        assert_eq!(
+            (e.code, e.message.as_str()),
+            (-32601, "method not allowed"),
+            "{m:?}"
+        );
+    }
+    let unknown = json!({ "projectId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a", "checkId": "c" });
+    for m in ["memory.checkCodeRefs", "memory.head"] {
+        let e = r.relay.request(m, unknown.clone()).await.expect_err(m);
+        assert_eq!(e.code, -32602, "{m}");
+        assert_eq!(e.data, Some(json!({ "reason": "unknownProject" })), "{m}");
+    }
+    let m = "memory.chatNotices";
+    let f = F0::new("m4r22");
+    let chat = self::create(&r, &f.repo).await;
+    let answer = r.relay.request(m, json!({ "chatId": chat })).await;
+    assert_eq!(answer.expect(m), json!({ "notices": [], "more": 0 }));
+    let nobody = json!({ "chatId": "d6e7f8a9-3b4c-4d5e-9f0a-1b2c3d4e5f6a" });
+    let e = r.relay.request(m, nobody).await.expect_err(m);
+    assert_eq!(e.code, -32602, "{m}");
+    assert_eq!(e.data, Some(json!({ "reason": "unknownChat" })), "{m}");
+    let listed = svapna_app_lib::relay::ALLOWED_METHODS;
+    let memory = listed.iter().filter(|m| m.starts_with("memory."));
+    assert_eq!(memory.count(), 28);
+}
+
+/// T-M4-23 (M4 SV2, M4-A6): while a memory method is held, the relay and the daemon answer everything else.
+#[tokio::test(flavor = "multi_thread")]
+async fn t_m4_23_a_held_method_holds_up_nothing() {
+    let home = Root::new("m4r23-home");
+    let free = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let hold = Arc::clone(&free);
+    let (called, on_call) = std::sync::mpsc::channel();
+    let seams = MemorySeams {
+        on_step: Some(Arc::new(move |step| {
+            if matches!(step, MemoryStep::Called("memory.graph")) {
+                let _ = called.send(());
+                let mut open = lock(&hold.0);
+                while !*open {
+                    open = hold.1.wait(open).unwrap_or_else(PoisonError::into_inner);
+                }
+            }
+        })),
+        ..MemorySeams::default()
+    };
+    let parts = TestParts {
+        keys: Arc::new(MemoryKeyStore::new()),
+        transport: Arc::new(support::Tt::default()),
+        clock: Arc::new(TokioClock::new()),
+        jitter: Arc::new(NoJitter),
+        options: svapna_daemon_lib::provider::GeminiOptions::default(),
+        resume_gate: None,
+        tool_hook: None,
+    };
+    let gates = svapna_agent::gate::GateSeams::default();
+    let daemon =
+        TestDaemon::start_with_memory(&home.path, parts, TestOptions::default(), gates, seams)
+            .expect("start");
+    let r = rig(&home.path);
+    run(&r);
+    connected(&r).await;
+    let relay = Arc::clone(&r.relay);
+    let user = json!({ "scope": { "kind": "user" } });
+    let graph = tokio::spawn(async move { relay.request("memory.graph", user).await });
+    tokio::task::spawn_blocking(move || on_call.recv_timeout(Duration::from_secs(15)))
+        .await
+        .expect("join")
+        .expect("the graph is held");
+    for (m, p) in [
+        ("chat.list", json!({})),
+        ("memory.scopes", json!({})),
+        ("memory.getStatus", json!({})),
+        ("provider.hasKey", json!({ "provider": "gemini" })),
+    ] {
+        let got = tokio::time::timeout(Duration::from_secs(15), r.relay.request(m, p)).await;
+        got.expect(m).expect(m);
+    }
+    assert!(!graph.is_finished(), "still held");
+    *lock(&free.0) = true;
+    free.1.notify_all();
+    let graph = graph.await.expect("join").expect("graph");
+    assert_eq!(graph["items"], json!([]));
+    drop(daemon);
+}
+
+/// T-M4-39 (M4 WT5, A3): a window that isn't reading has one `memory.status` waiting, the newest; a new window gets the latest at once, and none when there has been none.
+#[tokio::test]
+async fn t_m4_39_the_latest_memory_status() {
+    let d = D::start("m4r39");
+    let r = rig(d.home());
+    run(&r);
+    connected(&r).await;
+    until("memory", || {
+        let told = r.sink.notes("memory.status");
+        told.last().is_some_and(|status| status["state"] == "ok")
+    })
+    .await;
+    let mut raw = d.client().await;
+    let ok = raw.call("memory.getStatus", json!({})).await["result"].clone();
+    assert_eq!(ok["state"], "ok");
+    until("ok", || r.sink.notes("memory.status").last() == Some(&ok)).await;
+    *lock(&r.sink.auto_ack) = false;
+    let _ = r.relay.request("memory.getStatus", json!({})).await;
+    let before = lock(&r.sink.batches).len();
+    let live = d
+        .home()
+        .join("memory.git")
+        .join("refs")
+        .join("heads")
+        .join("live");
+    let good = std::fs::read(&live).expect("live");
+    for _ in 0..25 {
+        std::fs::remove_file(&live).expect("remove");
+        let held = raw.call("memory.getStatus", json!({})).await;
+        assert_eq!(held["result"]["state"], "held", "{held}");
+        std::fs::write(&live, &good).expect("restore");
+        let back = raw.call("memory.getStatus", json!({})).await;
+        assert_eq!(back["result"], ok);
+    }
+    std::fs::remove_file(&live).expect("remove");
+    let held = raw.call("memory.getStatus", json!({})).await["result"].clone();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let sent = lock(&r.sink.batches).len();
+    assert!(
+        (before..=before + 1).contains(&sent),
+        "one batch waits for its answer"
+    );
+    let last = lock(&r.sink.batches)[sent - 1]["batchId"]
+        .as_u64()
+        .expect("id");
+    *lock(&r.sink.auto_ack) = true;
+    r.relay.ack(last);
+    until("the newest", || {
+        r.sink.notes("memory.status").last() == Some(&held)
+    })
+    .await;
+    let released: Vec<Value> = lock(&r.sink.batches)[sent..]
+        .iter()
+        .flat_map(|b| b["items"].as_array().cloned().unwrap_or_default())
+        .filter(|i| i["method"] == "memory.status")
+        .collect();
+    assert_eq!(released.len(), 1, "{released:#?}");
+    let second = Sink::new(true);
+    *lock(&second.relay) = Arc::downgrade(&r.relay);
+    r.relay.attach(second.clone());
+    until("a first batch", || !lock(&second.batches).is_empty()).await;
+    let first = lock(&second.batches)[0]["items"].clone();
+    let statuses: Vec<&Value> = first
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter(|i| i["method"] == "memory.status")
+        .collect();
+    assert_eq!(statuses.len(), 1, "{first}");
+    assert_eq!(statuses[0]["params"], held);
+    let never = rig(d.home());
+    until("a first batch", || !lock(&never.sink.batches).is_empty()).await;
+    assert_eq!(never.sink.notes("memory.status"), Vec::<Value>::new());
 }

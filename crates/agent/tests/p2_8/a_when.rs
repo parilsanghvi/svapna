@@ -195,7 +195,7 @@ fn t06_held_holds_later_tasks() {
     put(&w.lab.repo, "src/a.txt", &user);
     w.task(T1, "done", edit_a3);
     let h = held(w.bring(BringTrigger::Closed(T1)));
-    assert_eq!(h.reason, BringBackHeldReason::ChangedSince);
+    assert_eq!(h.reason, BringBackHeldReason::Clash);
     assert_eq!(h.paths, vec!["src/a.txt".to_owned()]);
     assert_eq!(read(&w.co("src/a.txt")), user.as_bytes());
     for (id, text) in [(T2, "b two\n"), (T3, "b three\n")] {
@@ -256,7 +256,7 @@ fn t09_row(row: &str) {
     let o = w.bring_with(&env, BringTrigger::Closed(T1));
     match row {
         "a-brought" => assert!(matches!(o, BringOutcome::Brought { .. }), "{o:?}"),
-        "b-held" => assert_eq!(held(o).reason, BringBackHeldReason::ChangedSince),
+        "b-held" => assert_eq!(held(o).reason, BringBackHeldReason::Clash),
         _ => assert_eq!(held(o).reason, BringBackHeldReason::ApplyFailed),
     }
     w.lab.no_marker();
@@ -298,10 +298,7 @@ fn t09_row(row: &str) {
             "{row}: git {sub} in the checkout: {args:?}"
         );
         if sub == "hash-object" {
-            assert!(
-                !args.iter().any(|a| a == "-w" || a == "--stdin-paths"),
-                "{args:?}"
-            );
+            assert!(!args.iter().any(|a| a == "-w"), "{args:?}");
         }
         if sub == "apply" {
             assert!(args.iter().any(|a| a == "--whitespace=nowarn"), "{args:?}");

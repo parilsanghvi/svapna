@@ -5,12 +5,15 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use svapna_protocol::ChatEvent;
 use svapna_provider::{
     Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyStore, Transport,
 };
+use svapna_store::ChatId;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub use crate::chats::DeleteStep;
 use crate::{
     ResumeGate, Services, bind, chats, conn, gemini_entry, make_shared, prepare_home,
     provider_options, serve,
@@ -44,6 +47,19 @@ pub struct TestOptions {
     pub clones_root: Option<PathBuf>,
     /// The shell commands run in; the one found on the system when absent.
     pub shell: Option<svapna_agent::shell::Shell>,
+    /// Auto's test-only inputs (A3); absent, the daemon is not elevated (SEAM-ELEV's default) and uses A2's judge.
+    pub auto: Option<crate::AutoSetup>,
+}
+
+/// A payload whose serialization always fails (perf Z5.5, Q9).
+struct Unserializable;
+
+impl serde::Serialize for Unserializable {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom(
+            "this test payload never serializes",
+        ))
+    }
 }
 
 /// A daemon running in the test process.
@@ -98,6 +114,7 @@ impl TestDaemon {
                 global_excludes,
                 clones_root: Some(clones_root),
                 shell: None,
+                auto: None,
             },
         )
     }
@@ -110,16 +127,70 @@ impl TestDaemon {
         parts: TestParts,
         options: TestOptions,
     ) -> io::Result<Self> {
+        Self::start_with_gate(
+            home,
+            parts,
+            options,
+            svapna_agent::gate::GateSeams::default(),
+        )
+    }
+
+    /// As [`TestDaemon::start_with_options`], with the gate's test hooks (O3).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_gate(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+    ) -> io::Result<Self> {
+        Self::start_with_memory(home, parts, options, gate, crate::MemorySeams::default())
+    }
+
+    /// As [`TestDaemon::start_with_gate`], with memory's test hooks (M4).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_memory(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+        memory: crate::MemorySeams,
+    ) -> io::Result<Self> {
+        Self::start_with_dreams(
+            home,
+            parts,
+            options,
+            gate,
+            memory,
+            crate::DreamSeams::default(),
+        )
+    }
+
+    /// As [`TestDaemon::start_with_memory`], with a PC, steps and a clock for dreams (V2.5 D6).
+    /// # Errors
+    /// As for [`TestDaemon::start`].
+    pub fn start_with_dreams(
+        home: &Path,
+        parts: TestParts,
+        options: TestOptions,
+        gate: svapna_agent::gate::GateSeams,
+        memory: crate::MemorySeams,
+        mut dreams: crate::DreamSeams,
+    ) -> io::Result<Self> {
         let TestOptions {
             global_excludes,
             clones_root,
             shell,
+            auto,
         } = options;
         let clones_root =
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
         prepare_home(home)?;
         let entry = gemini_entry(home)?;
-        let bound = bind(home).map_err(|failure| {
+        // The real exit would end every test of the process, and as if all had passed.
+        dreams.exit.get_or_insert_with(|| Arc::new(|| {}));
+        let bound = bind(home, dreams.wall.clone()).map_err(|failure| {
             io::Error::other(format!(
                 "the test daemon could not start (exit code {})",
                 failure.code
@@ -144,6 +215,13 @@ impl TestDaemon {
             tool_hook: parts.tool_hook,
             clones_root,
             shell: shell.map(Arc::new),
+            auto: auto.unwrap_or_else(|| crate::AutoSetup {
+                elevated: Some(false),
+                ..crate::AutoSetup::default()
+            }),
+            gate,
+            memory,
+            dreams,
         };
         let (listener, shared) = make_shared(bound, services, shutdown);
         let task = tokio::spawn({
@@ -177,6 +255,14 @@ impl TestDaemon {
         crate::workspaces::env(&self.shared)
     }
 
+    /// Makes the user's choice about dreams, as the methods that carry it will (V2.5 D6 O5).
+    /// # Errors
+    /// Fails if `config.toml` can't be written.
+    pub fn choose(&self, choice: &crate::DreamChoice) -> Result<(), svapna_store::SetConfigError> {
+        let made = self.shared.dreams.choose(std::slice::from_ref(choice));
+        made.map(|_| ())
+    }
+
     /// The daemon's store, for calling the workspace operations directly.
     #[must_use]
     pub fn store(&self) -> Arc<svapna_store::Store> {
@@ -194,6 +280,33 @@ impl TestDaemon {
     #[must_use]
     pub fn shell(&self) -> Arc<svapna_agent::shell::Shell> {
         crate::conn::shell_of(&self.shared)
+    }
+
+    /// Memory's one handle, for a test that writes through it (M4); `None` once the daemon is stopping.
+    #[must_use]
+    pub fn memory_repo(&self) -> Option<Arc<svapna_memory::MemoryRepo>> {
+        self.shared.memory.repo()
+    }
+
+    /// From now on the daemon looks code references up with `git`, memory's own `head` included (M4 CC, WR3).
+    pub fn memory_checkouts(&self, git: Arc<dyn svapna_memory::CheckoutGit>) {
+        self.shared.memory.look_up_with(git);
+    }
+
+    /// Counts a write made through [`TestDaemon::memory_repo`] and sends memory's status, as the daemon's own writes do (M4 ST2, HK2).
+    pub fn memory_wrote(&self) {
+        self.shared.memory.wrote();
+    }
+
+    /// Calls `hook` before each read of memory a task open or a run makes, on the read's own thread, which waits until it returns (M3 PN4).
+    pub fn on_memory_read(&self, hook: svapna_agent::memory::ReadHook) {
+        self.shared.memory.set_read_hook(hook);
+    }
+
+    /// Until dropped, counts as a running memory method that writes or checks (M4 HK2).
+    #[must_use]
+    pub fn memory_working(&self) -> impl Drop + Send + use<> {
+        self.shared.memory.working()
     }
 
     /// Whether the daemon is still serving.
@@ -229,6 +342,27 @@ impl TestDaemon {
         out
     }
 
+    /// Publishes `event` as stored event `seq` of `chat` with a line that fails to serialize, so nothing is sent while `event` still updates the run state (perf Z5.5, Q9).
+    pub fn publish_unserializable(&self, chat: &ChatId, seq: u64, event: &ChatEvent) {
+        let stored = svapna_store::Appended {
+            seq,
+            stored_at: None,
+        };
+        self.shared
+            .chats
+            .publish_as(chat, &stored, event, &Unserializable);
+    }
+
+    /// Calls `hook` on the blocking pool each time a new chat's folder exists but its first mode isn't decided yet (O8 F1, F7); only the first hook set counts.
+    pub fn on_chat_creating(&self, hook: Arc<dyn Fn(&ChatId) + Send + Sync>) {
+        self.shared.chats.set_creating_hook(hook);
+    }
+
+    /// Calls `hook` on the blocking pool at each step of every chat's delete (UI-2 UC4); only the first hook set counts.
+    pub fn on_delete_step(&self, hook: crate::chats::DeleteHook) {
+        self.shared.chats.set_delete_hook(hook);
+    }
+
     /// Closes every open connection at once, as a dropped pipe would; the daemon keeps serving (P1.6 C26).
     pub fn drop_all_connections(&self) {
         self.shared.drop_all.send_modify(|n| *n += 1);
@@ -240,6 +374,9 @@ impl TestDaemon {
     pub async fn stop(self) -> io::Result<ExitCode> {
         chats::stop_all_for_quit(&self.shared).await;
         let _ = self.shared.shutdown.send_replace(true);
-        self.task.await.map_err(io::Error::other)
+        let code = self.task.await.map_err(io::Error::other)?;
+        let shared = self.shared;
+        let _ = tokio::task::spawn_blocking(move || shared.memory.wait_closed()).await;
+        Ok(code)
     }
 }

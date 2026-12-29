@@ -1,0 +1,56 @@
+{
+  "costNanoUsd": 8969550,
+  "cutByLimit": false,
+  "date": "2026-12-25",
+  "fingerprint": "8a330e33f53d104a8add3990f5d58e4f5da53961a719ba00005990acf7464d32",
+  "maxOutputTokens": 8192,
+  "model": "gemini-helium",
+  "replies": [
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"args\":{\"description\":\"Read src/print.js\",\"path\":\"src/print.js\"},\"id\":\"call_14665471606133770582\",\"name\":\"read_file\"}}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":34,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":34}],\"promptTokenCount\":3851,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3851}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":32,\"totalTokenCount\":3917}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1776}],\"cachedContentTokenCount\":1776,\"candidatesTokenCount\":34,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":34}],\"promptTokenCount\":3851,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3851}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":32,\"totalTokenCount\":3917}}\r\n\r\n"
+        }
+      ]
+    },
+    {
+      "status": 200,
+      "steps": [
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"`src/print.js` has two lines:\\n\\n1. ```\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":16,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":16}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4059}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"js\\n   const fs = require('node:fs');\\n   ```\\n   Imports Node.js's built-in file system\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":44,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":44}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4087}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" module (`fs`) using CommonJS `require` and the `node:` prefix (which explicitly marks it as a built-\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":69,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":69}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4112}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"in module), assigning it to the constant `fs`.\\n\\n2. ```js\\n   console.log(fs.\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":93,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":93}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4136}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"readFileSync('greeting.txt', 'utf8').trim());\\n   ```\\n   Does three things in order\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":117,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":117}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4160}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\":\\n   - `fs.readFileSync('greeting.txt', 'utf8')` — synchronously reads the\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":141,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":141}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4184}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" file `greeting.txt` (relative to the current working directory) and decodes its contents as a UTF-8\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":165,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":165}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4208}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" string.\\n   - `.trim()` — removes any leading and trailing whitespace (such as a trailing newline) from that string.\\n\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":192,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":192}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4235}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"   - `console.log(...)` — prints the resulting string to stdout followed by a newline.\"}],\"role\":\"model\"},\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":212,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":212}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4255}}\r\n\r\n"
+        },
+        {
+          "chunk": "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"\"}],\"role\":\"model\"},\"finishReason\":\"STOP\",\"index\":0}],\"modelVersion\":\"gemini-helium\",\"usageMetadata\":{\"cacheTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":1938}],\"cachedContentTokenCount\":1938,\"candidatesTokenCount\":212,\"candidatesTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":212}],\"promptTokenCount\":3987,\"promptTokensDetails\":[{\"modality\":\"TEXT\",\"tokenCount\":3987}],\"serviceTier\":\"standard\",\"thoughtsTokenCount\":56,\"totalTokenCount\":4255}}\r\n\r\n"
+        }
+      ]
+    }
+  ]
+}

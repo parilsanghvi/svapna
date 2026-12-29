@@ -5,7 +5,9 @@ use std::sync::PoisonError;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use svapna_protocol::{CopyReport, ReadOnlyReason, WorkspaceKind, WorkspaceState};
+use svapna_protocol::{
+    CopyReport, InstallResult, ReadOnlyReason, WorkspaceKind, WorkspaceStage, WorkspaceState,
+};
 
 use crate::chat::whole_file_json;
 use crate::error::StoreError;
@@ -14,6 +16,9 @@ use crate::ids::ChatId;
 use crate::jsonl::SCHEMA_VERSION;
 use crate::layout::{chat_dir, pending_delete_path, workspace_path};
 use crate::store::Store;
+
+/// The newest `workspace.json` format, written only for a record with an O2 field (O2 D2).
+const WORKSPACE_VERSION: u64 = 2;
 
 /// The git identity read from the checkout's config; a field git had no value for is `None` (P2.2 K3).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +105,21 @@ pub struct WorkspaceRecord {
     /// What svapna wrote into `.git/info/exclude` (W4, Y1, G5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclude: Option<String>,
+    /// The ignored items copied into the clone, normalised and repo-relative (O2 I12).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_items: Option<Vec<String>>,
+    /// `installing` while the project's install runs (O2 D1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<WorkspaceStage>,
+    /// The hash of the config the running install came from, for the record of one cut off (O2 D1, D4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config_hash: Option<String>,
+    /// The commit of what the install changed; `None` when there is none (O2 C2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_commit: Option<String>,
+    /// How the install ended, or why it didn't run (O2 P3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install: Option<InstallResult>,
 }
 
 impl WorkspaceRecord {
@@ -124,6 +144,35 @@ impl WorkspaceRecord {
             attempts: 0,
             clone_config: None,
             exclude: None,
+            copied_items: None,
+            stage: None,
+            config_hash: None,
+            install_commit: None,
+            install: None,
+        }
+    }
+
+    /// Where a chat's work starts with no earlier task commit: the install commit, else the baseline (O2 E1, E2).
+    #[must_use]
+    pub fn start_base(&self) -> Option<&str> {
+        self.install_commit
+            .as_deref()
+            .or(self.baseline_commit.as_deref())
+    }
+
+    /// The format version the record is written with (O2 D2).
+    fn version(&self) -> u64 {
+        let ignored = self.report.as_ref().is_some_and(|r| r.ignored.is_some());
+        if ignored
+            || self.copied_items.is_some()
+            || self.stage.is_some()
+            || self.config_hash.is_some()
+            || self.install_commit.is_some()
+            || self.install.is_some()
+        {
+            WORKSPACE_VERSION
+        } else {
+            SCHEMA_VERSION
         }
     }
 }
@@ -142,9 +191,9 @@ struct PendingFile {
 }
 
 /// Checks a whole file's `v` (R1, S6).
-fn check_version(file: &Path, value: &Value) -> Result<(), StoreError> {
+fn check_version(file: &Path, value: &Value, newest: u64) -> Result<(), StoreError> {
     match value.get("v").and_then(Value::as_u64) {
-        Some(v) if v > SCHEMA_VERSION => Err(StoreError::NewerFormat {
+        Some(v) if v > newest => Err(StoreError::NewerFormat {
             file: file.to_path_buf(),
             version: v,
         }),
@@ -157,7 +206,7 @@ fn check_version(file: &Path, value: &Value) -> Result<(), StoreError> {
 pub(crate) fn decode_workspace(file: &Path, bytes: &[u8]) -> Result<WorkspaceRecord, StoreError> {
     let value: Value =
         serde_json::from_slice(bytes).map_err(|_| StoreError::damaged(file, "not valid JSON"))?;
-    check_version(file, &value)?;
+    check_version(file, &value, WORKSPACE_VERSION)?;
     let record: WorkspaceRecord = serde_json::from_value(value)
         .map_err(|_| StoreError::damaged(file, "a field is missing or has the wrong type"))?;
     let path_ok = record
@@ -192,7 +241,7 @@ impl Store {
             return Err(StoreError::ChatNotFound(id.clone()));
         }
         let line = RecordLine {
-            v: SCHEMA_VERSION,
+            v: record.version(),
             record,
         };
         fsx::write_whole_file(&workspace_path(self.root(), id), &whole_file_json(&line))
@@ -214,7 +263,7 @@ impl Store {
         };
         let value: Value = serde_json::from_slice(&bytes)
             .map_err(|_| StoreError::damaged(&file, "not valid JSON"))?;
-        check_version(&file, &value)?;
+        check_version(&file, &value, SCHEMA_VERSION)?;
         let raw: PendingFile = serde_json::from_value(value)
             .map_err(|_| StoreError::damaged(&file, "a field is missing or has the wrong type"))?;
         Ok(raw.paths)

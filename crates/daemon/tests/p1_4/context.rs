@@ -160,7 +160,7 @@ async fn t80_unknown_model_no_cap() {
     let ev = d.run(&mut c, &chat, &"y".repeat(1_000_000)).await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     assert!(
         d.tt.model_requests()[0]
@@ -202,9 +202,9 @@ async fn t122_system_instruction() {
     let text = sent.to_string();
     assert!(
         !text.contains("version:")
-            && !text.contains("Root profile")
+            && !text.contains("## Memory")
             && !text.contains("Pending list")
-            && !text.contains("Project config")
+            && !text.contains("## Project settings")
     );
 }
 

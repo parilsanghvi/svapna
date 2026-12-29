@@ -27,6 +27,9 @@ pub struct EditFileArgs {
     pub new_string: String,
     /// Replace every occurrence instead of exactly one. Default false.
     pub replace_all: Option<bool>,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 /// Why an edit could not be made, as the model reads it.

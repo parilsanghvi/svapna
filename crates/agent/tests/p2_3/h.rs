@@ -1,4 +1,4 @@
-//! The P2.3 harness: a temp workspace (long path form, so an 8.3 `%TEMP%` doesn't matter), the real Git Bash and Windows PowerShell, the spy shell, runs, process checks and a child copy of this test binary for cases that need their own process environment.
+//! The P2.3 harness: a lab workspace (long path form, so an 8.3 `%TEMP%` doesn't matter), the real Git Bash and Windows PowerShell, the spy shell, runs, process checks and a child copy of this test binary for cases that need their own process environment.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -35,7 +35,7 @@ pub fn long(p: &Path) -> PathBuf {
         .map_or_else(|| c.clone(), PathBuf::from)
 }
 
-/// A temp folder: `ws` is the workspace, `ws\src` the default start folder, holding `a.txt`, `b.txt` and `cmds.txt`.
+/// A folder in this process's lab folder: `ws` is the workspace, `ws\src` the default start folder, holding `a.txt`, `b.txt` and `cmds.txt`.
 pub struct Lab {
     pub root: PathBuf,
     pub ws: PathBuf,
@@ -43,8 +43,13 @@ pub struct Lab {
 
 impl Lab {
     pub fn new(label: &str) -> Self {
+        Self::in_base(crate::lab::base(), label)
+    }
+
+    /// A lab under `base` instead of this process's lab folder.
+    pub fn in_base(base: &Path, label: &str) -> Self {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let raw = std::env::temp_dir().join(format!("svp23-{}-{n}-{label}", std::process::id()));
+        let raw = base.join(format!("svp23-{}-{n}-{label}", std::process::id()));
         std::fs::create_dir_all(&raw).expect("lab root");
         let root = long(&raw);
         let ws = root.join("ws");
@@ -152,6 +157,7 @@ pub fn run_opts(shell: &Shell, ws: &Path, command: &str, o: &Opts<'_>) -> ShellR
             None => agent_job(),
         },
         stop,
+        git_login_off: false,
     })
 }
 
@@ -288,6 +294,11 @@ fn find_spy(dir: &Path, depth: u32, best: &mut Option<(std::time::SystemTime, Pa
 /// Whether this process is a child copy started by [`in_child`].
 pub fn is_child() -> bool {
     std::env::var_os(CHILD).is_some()
+}
+
+/// Whether `SVAPNA_TESTS_FULL` is exactly `1`: full strength, which checks the upper time limits (C24.23).
+pub fn full() -> bool {
+    std::env::var("SVAPNA_TESTS_FULL").as_deref() == Ok("1")
 }
 
 /// Runs the test `name` (its full path) again in a child copy of this binary, with `set` added to and `remove` taken from its environment; panics unless it passed.

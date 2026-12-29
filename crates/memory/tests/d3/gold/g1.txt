@@ -1,0 +1,32 @@
++++
+v = 2
+id = "vb000001"
+title = "Tests before a commit"
+kind = "behavior"
+scope = "user"
+summary = "Runs the whole test suite before a commit, also for small changes."
+openWhen = "about to commit"
+links = []
+codeRefs = []
+pinned = false
+protected = false
+immune = false
+author = "dream"
+model = "gemini-decision-2"
+dreamLogic = "1"
+created = "2026-12-15T22:00:00Z"
+updated = "2026-12-18T22:00:00Z"
+[[evidence]]
+date = "2026-12-10"
+hash = "03b364eaf39d5cc1824a5c1f9770ee861605c992fbdd6e3b648c031784fce775"
+source = "userTyped"
+project = "3f2a9c4e-1b7d-4e8a-9c0f-5d6e7f8a9b0c"
+snippet = "run the tests before you commit"
+[[evidence]]
+date = "2026-12-14"
+hash = "03a1070b7c43f752139b2997b1bca09c92e70c530b901ebfbb6144addf9867df"
+source = "userTyped"
+project = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"
+snippet = "tests first, then commit"
++++
+When a change is ready to commit, consider running the tests first.

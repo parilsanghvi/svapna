@@ -20,6 +20,7 @@ import {
   composer,
   conn,
   ev,
+  faceOf,
   foldLines,
   note,
   openChat,
@@ -136,6 +137,7 @@ const SHELL_ASK: ChatEvent[] = [
     description: "runs the tests",
     reasons: ["defaultAsk"],
     alwaysAllow: "npm test",
+    offers: ["allowOnce", "alwaysAllow", "deny"],
   },
 ];
 
@@ -222,11 +224,11 @@ function discardConfirm(): HTMLElement {
 }
 
 describe("U2: the accent is only on Allow once", () => {
-  test("T-UI-U2-01 a live shell card: Allow once is accent; Always allow and Deny are secondary", async () => {
+  test("T-UI-U2-01 a live shell card: Allow once is accent; Allow and remember and Deny are secondary", async () => {
     await chat(SHELL_ASK, { info: { state: "running", pendingAsk: true } });
     const card = liveCard();
     expect(variants(named(/^Allow once/, card))).toEqual(["accent"]);
-    expect(variants(named(/^Always allow/, card))).toEqual([]);
+    expect(variants(named(/^Allow and remember/, card))).toEqual([]);
     expect(variants(named(/^Deny/, card))).toEqual([]);
   });
 
@@ -275,7 +277,7 @@ describe("U2: primary buttons", () => {
       fr.chats = [info("c1")];
     });
     const empty = must(document.querySelector<HTMLElement>(".empty"));
-    expect(variants(named("New chat", empty))).toEqual(["primary"]);
+    expect(variants(named("New chat Ctrl+N", empty))).toEqual(["primary"]);
     expect(accentLabels()).toEqual([]);
   });
 
@@ -335,12 +337,12 @@ describe("U2: primary buttons", () => {
 });
 
 describe("U2: the Delete card (X1, T4, Q22)", () => {
-  test("T-UI-U2-11 Cancel comes first and is ghost; Delete is danger", async () => {
+  test("T-UI-U2-11 Cancel comes first and is secondary; Delete is danger", async () => {
     await chat([], { others: [info("c2")] });
     await openDelete(1);
     const labels = allButtons(deleteCard()).map((b) => b.textContent.trim());
     expect(labels).toEqual(["Cancel", "Delete"]);
-    expect(variants(named("Cancel", deleteCard()))).toEqual(["ghost"]);
+    expect(variants(named("Cancel", deleteCard()))).toEqual([]);
     expect(variants(named("Delete", deleteCard()))).toEqual(["danger"]);
     expect(accentLabels()).toEqual([]);
   });
@@ -375,7 +377,9 @@ describe("U2: the Delete card (X1, T4, Q22)", () => {
     s.fr.on("chat.delete", () => ({ cloneDeleted: true }));
     await openDelete(1);
     await click(named("Delete", deleteCard()));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c2", memories: [], items: [] },
+    ]);
   });
 
   test("T-UI-U2-16 disconnected: Delete is disabled, Cancel is not, and reconnecting sends nothing", async () => {
@@ -764,6 +768,21 @@ describe("U3: focus", () => {
     },
   );
 
+  test("T-P2.6-103 Esc on the first-run key card, which nothing opened, gives focus to the page's heading", async () => {
+    await setup((fr) => {
+      fr.hasKey = false;
+    });
+    expect(dialogNamed("Gemini key").contains(document.activeElement)).toBe(
+      true,
+    );
+    fireEvent.keyDown(must(document.activeElement), { key: "Escape" });
+    await settle();
+    expect(openDialogs()).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { level: 1, name: "Start with a folder" }),
+    );
+  });
+
   test("T-UI-U3-08 the key card gives focus back to the control that had it", async () => {
     const s = await chat([], {
       info: { state: "stopped" },
@@ -784,7 +803,9 @@ describe("U3: focus", () => {
     blur();
     await openDeleteFromMenu("c2");
     await click(named("Delete", dialogNamed("Delete chat")));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c2" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c2", memories: [], items: [] },
+    ]);
     expect(document.querySelector('.chat-item[data-chat="c2"]')).toBeNull();
     expect(document.activeElement).toBe(composer());
   });
@@ -1189,12 +1210,22 @@ describe("U7: the task footer (T1, T3)", () => {
   });
 
   test.each([
-    ["agent", "done", "Task finished"],
-    ["user", "done", "Marked done"],
-    ["user", "abandoned", "Closed as abandoned"],
+    [
+      "agent",
+      "done",
+      "Task finished",
+      "[chevron-right] Finished · 2 files changed in c1-folder · No checks ran",
+    ],
+    [
+      "user",
+      "done",
+      "Marked done",
+      "[chevron-right] Marked done · 2 files changed in c1-folder · No checks ran",
+    ],
+    ["user", "abandoned", "Closed as abandoned", "Closed as abandoned"],
   ] as const)(
-    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider's title starts with a check mark",
-    async (by, closedAs, title) => {
+    "T-UI-U7-07 a %s %s task end: the footer goes, and one divider becomes a folded line once its changes are back, never when abandoned",
+    async (by, closedAs, title, settled) => {
       const s = await chat(TASK, { info: { openTask: true } });
       expect(footerLabels()).toHaveLength(3);
       await push(s, [
@@ -1204,8 +1235,18 @@ describe("U7: the task footer (T1, T3)", () => {
       expect(footerLabels()).toEqual([]);
       const dividers = document.querySelectorAll(".task-divider");
       expect(dividers).toHaveLength(1);
-      const t = must(dividers[0]?.querySelector(".task-title"));
-      expect(t.textContent.replace(/\s+/g, " ").trim()).toBe(`✓ ${title}`);
+      const shown = () =>
+        faceOf(must(document.querySelector(".task-divider .task-title")));
+      expect(shown()).toBe(title);
+      await push(s, [
+        ev("c1", 10, {
+          type: "taskBroughtBack",
+          taskIds: ["t1"],
+          paths: ["src/a.ts"],
+        }),
+      ]);
+      expect(shown()).toBe(settled);
+      expect(document.querySelectorAll(".task-divider")).toHaveLength(1);
     },
   );
 
@@ -1349,13 +1390,15 @@ describe("U5: sidebar rows (S2, X1)", () => {
     for (const id of ["c1", "c2", "c3"]) {
       const label = moreOf(id).getAttribute("aria-label") ?? "";
       expect(label.trim()).not.toBe("");
-      expect(label).not.toBe("⋯");
+      expect(faceOf(moreOf(id))).toBe("[ellipsis]");
     }
     await click(moreOf("c1"));
     const menu = within(itemOf("c1")).getByRole("menu");
     await click(named("Delete chat", menu));
     await click(named("Delete", dialogNamed("Delete chat")));
-    expect(s.fr.requests("chat.delete")).toEqual([{ chatId: "c1" }]);
+    expect(s.fr.requests("chat.delete")).toEqual([
+      { chatId: "c1", memories: [], items: [] },
+    ]);
   });
 
   test("T-UI-U5-06 Esc closes the menu opened from ⋯ and sends nothing", async () => {
@@ -1376,11 +1419,16 @@ describe("U5: sidebar rows (S2, X1)", () => {
     ).toBeTruthy();
   });
 
-  test("T-UI-U5-08 every row has its + in the page, shown on hover, focus within and the open row, hidden without leaving the tab order", async () => {
+  test("T-UI-U5-08 every row has its ⋯ in the page (the + is on the group header since sidebar T5), shown on hover, focus within and the open row, hidden without leaving the tab order", async () => {
     await threeChats("c2");
     for (const id of ["c1", "c2", "c3"]) {
       expect(
-        within(itemOf(id)).getByRole("button", { name: /^Another chat in / }),
+        within(itemOf(id)).getByRole("button", { name: /^More for / }),
+      ).toBeTruthy();
+      expect(itemOf(id).querySelector(".new-here")).toBeNull();
+      const group = must(itemOf(id).closest<HTMLElement>(".chat-group"));
+      expect(
+        within(group).getByRole("button", { name: `New chat in ${id}-folder` }),
       ).toBeTruthy();
     }
     const all = rules(await source("../styles.css"));
@@ -1426,7 +1474,7 @@ describe("U5: sidebar rows (S2, X1)", () => {
     expect(pill.textContent.trim()).not.toBe("");
   });
 
-  test("T-UI-U5-11 rows are newest created first, and a state change does not reorder them", async () => {
+  test("T-UI-U5-11 rows are newest first (createdAt without lastActivityAt, sidebar T2), and a state change without lastActivityAt does not reorder them", async () => {
     const s = await threeChats("c2");
     const order = () =>
       Array.from(document.querySelectorAll(".chat-item")).map((li) =>
@@ -1851,11 +1899,7 @@ describe("U6: tool verbs", () => {
   }
 
   function toolLine(): string {
-    const copy = must(document.querySelector(".row.tool .tool-line")).cloneNode(
-      true,
-    ) as Element;
-    copy.querySelector(".caret")?.remove();
-    return copy.textContent.trim();
+    return must(document.querySelector(".row.tool .fold")).textContent.trim();
   }
 
   test.each([
@@ -1898,7 +1942,9 @@ describe("U6: tool verbs", () => {
     );
     expect(foldLines()).toEqual(["Read 1 file"]);
     const slots = () => Array.from(document.querySelectorAll(".row-slot"));
-    expect(slots().at(-1)?.textContent.trim()).toBe("▸ Editing a file…");
+    expect(faceOf(must(slots().at(-1)))).toBe(
+      "[chevron-right] Editing a file…",
+    );
     await openFolds();
     const texts = slots().map((x) => x.textContent.trim());
     expect(texts.filter((t) => t.includes("Editing a file…"))).toHaveLength(1);

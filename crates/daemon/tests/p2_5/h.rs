@@ -34,7 +34,7 @@ pub fn gout(dir: &Path, args: &[&str]) -> String {
     gtry(dir, args).unwrap_or_else(|| panic!("git {args:?} in {}", dir.display()))
 }
 
-/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`; `core.hooksPath` is the checkout's top, so P2.8 holds every task as `riskyPath` and the checkout stays as these cases expect.
+/// The P2.4 world R with `.gitignore` (`build/`, `*.log`) committed as `c2`; `core.hooksPath` is the checkout's top, so O6 holds every task on a card as `riskyPath` and the checkout stays as these cases expect.
 pub fn world(label: &str) -> World {
     let w = World::new(&format!("p25-{label}"));
     std::fs::write(w.repo.join(".gitignore"), "build/\n*.log\n").expect("gitignore");
@@ -44,11 +44,11 @@ pub fn world(label: &str) -> World {
     w
 }
 
-/// P2.8's chat events, which follow a close in their own time and are left out of P2.5's order checks.
+/// P2.8's chat events and O6's card, which follow a close in their own time and are left out of P2.5's order checks.
 pub fn is_bring_back(r: &Value) -> bool {
     matches!(
         r["type"].as_str(),
-        Some("taskBroughtBack" | "taskBringBackHeld")
+        Some("taskBroughtBack" | "taskBringBackHeld" | "reviewCard")
     )
 }
 
@@ -347,8 +347,34 @@ pub fn types_after(d: &D, chat: &str, seq: u64) -> Vec<String> {
         .collect()
 }
 
-/// CLOSED(t, by, closedAs, files) (the C1 bundle) for a chat with a clone; answers the `finished` record and the task commit, if any.
+/// CLOSED(t, by, closedAs, files) (the C1 bundle) for a chat with a clone and no gate run; answers the `finished` record and the task commit, if any.
 pub fn closed(
+    d: &D,
+    chat: &str,
+    clone: Option<&Path>,
+    task: &str,
+    by: &str,
+    closed_as: &str,
+    files: &[(&str, &str)],
+) -> (Value, Option<String>) {
+    let (rec, commit) = closed_on(d, chat, clone, task, by, closed_as, files);
+    let mut gate = rec["gate"].clone();
+    for key in ["review", "surface", "testFilesAtStart"] {
+        let had = gate.as_object_mut().and_then(|g| g.remove(key));
+        assert_eq!(had.is_some(), commit.is_some(), "O6 D2, I5: {key}: {rec}");
+    }
+    assert_eq!(gate, json!({ "ran": false }), "O3 D5: no gate run");
+    let tf = recs(d, chat, "taskFinished")
+        .into_iter()
+        .find(|r| r["taskId"] == task)
+        .expect("taskFinished");
+    assert_eq!(tf["checks"], "noneRan");
+    assert!(tf.get("gate").is_none(), "O3 P1: {tf}");
+    (rec, commit)
+}
+
+/// [`closed`] without its checks on the gate's fields.
+pub fn closed_on(
     d: &D,
     chat: &str,
     clone: Option<&Path>,
@@ -380,13 +406,11 @@ pub fn closed(
     assert_eq!(rec["lastSeq"], json!(seq), "C3 lastSeq");
     assert_eq!(rec["by"], by);
     assert_eq!(rec["closedAs"], closed_as);
-    assert_eq!(rec["gate"], json!({ "ran": false }), "spike (d)");
     for k in ["outcome", "label", "review", "accepted"] {
         assert!(rec.get(k).is_none(), "spike (d): no {k}: {rec}");
     }
     assert_eq!(tf["by"], by);
     assert_eq!(tf["closedAs"], closed_as);
-    assert_eq!(tf["checks"], "noneRan");
     assert_eq!(tf["flags"], rec["flags"]);
     assert_eq!(
         tf["filesChanged"],
@@ -433,7 +457,12 @@ pub fn closed(
             handoffs.is_empty(),
             "CH2: no handoff note for a user close: {handoffs:?}"
         );
-        assert!(before_state.is_empty(), "C1, user close: {after:?}");
+        // O3 E7: Mark done anyway stores its answer right after taskFinished.
+        let answered = usize::from(after[0] == "gateCardAnswered");
+        assert!(
+            before_state[answered..].is_empty(),
+            "C1, user close: {after:?}"
+        );
         assert_eq!(
             after.get(state_at + 1).map(String::as_str),
             Some("harnessNote"),
@@ -669,6 +698,7 @@ pub async fn crash_gated(
             global_excludes: None,
             clones_root: Some(w.svwt.clone()),
             shell: None,
+            auto: None,
         },
     )
     .expect("start");

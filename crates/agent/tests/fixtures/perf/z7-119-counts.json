@@ -1,0 +1,14 @@
+{
+  "a-clean": 23,
+  "b-changed": 29,
+  "b-deleted": 30,
+  "bring-back": 18,
+  "c-fallback": 23,
+  "check-unbrought": 9,
+  "clone-check": 11,
+  "commit-task": 18,
+  "d-extra-ref": 24,
+  "discard-task": 17,
+  "e-ignored-copy": 26,
+  "f-no-commits": 17
+}

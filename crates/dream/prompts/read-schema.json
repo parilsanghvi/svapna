@@ -1,0 +1,174 @@
+{
+  "type": "object",
+  "properties": {
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "preference",
+              "behavior",
+              "convention",
+              "pointer",
+              "aiFailure"
+            ]
+          },
+          "claim": {
+            "type": "string"
+          },
+          "applies_when": {
+            "type": "string"
+          },
+          "standing_rule": {
+            "type": "boolean"
+          },
+          "everywhere": {
+            "type": "boolean"
+          },
+          "corrects_agent": {
+            "type": "boolean"
+          },
+          "path": {
+            "type": "string"
+          },
+          "memory": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "relation": {
+                "type": "string",
+                "enum": [
+                  "supports",
+                  "contradicts",
+                  "missed"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "relation"
+            ]
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "quote": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "message",
+                "quote"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "claim",
+          "applies_when",
+          "standing_rule",
+          "everywhere",
+          "corrects_agent",
+          "citations"
+        ]
+      }
+    },
+    "bad_tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          },
+          "cause": {
+            "type": "string",
+            "enum": [
+              "model",
+              "harness",
+              "memory",
+              "human",
+              "unclear"
+            ]
+          },
+          "user_said_wrong": {
+            "type": "boolean"
+          },
+          "memory": {
+            "type": "string"
+          },
+          "citation": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "quote"
+            ]
+          }
+        },
+        "required": [
+          "task",
+          "cause",
+          "user_said_wrong",
+          "citation"
+        ]
+      }
+    },
+    "answers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "corrects": {
+            "type": "boolean"
+          },
+          "citation": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "quote": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message",
+              "quote"
+            ]
+          }
+        },
+        "required": [
+          "question",
+          "corrects"
+        ]
+      }
+    }
+  },
+  "required": [
+    "observations",
+    "bad_tasks",
+    "answers"
+  ]
+}

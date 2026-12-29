@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 200,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\"answers\":{\"publishing\":{\"confidence\":0.8351289552014931,\"noul\":0.16487104479850692,\"type\":\"noul\"}},\"usage\":{\"total_tokens\":1778,\"total_input_tokens\":1778,\"input_tokens_by_modality\":[{\"modality\":\"text\",\"tokens\":1778}],\"total_output_tokens\":0}}"
+    ]
+  }
+}

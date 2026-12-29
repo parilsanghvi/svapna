@@ -3,10 +3,11 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
 
-use svapna_agent::shell::{KEYS_UNREADABLE, ShellRun};
+use svapna_agent::shell::{KEYS_UNREADABLE, Shell, ShellRun};
 use svapna_policy::ShellKind;
 use svapna_protocol::Secret;
 
+use crate::a_find::{LAYOUTS, inputs, install_of};
 use crate::h::{self, GH, HK, HK2, Lab, Opts};
 
 fn spy_run(label: &str, command: &str, held: &[Secret]) -> (ShellRun, serde_json::Value) {
@@ -707,6 +708,28 @@ fn t43_launcher_variables() {
         ("PLINK_PROTOCOL", "plink"),
     ]));
     h::in_child("c_env::t43_launcher_variables", &set, &[]);
+}
+
+/// T-P2.3-43: `MSYSTEM` and `PATH`'s first folder follow the folders the install has (E1).
+#[test]
+fn t43_launcher_variables_of_each_layout() {
+    let lab = Lab::new("t43l");
+    for (n, (folders, msystem)) in LAYOUTS.into_iter().enumerate() {
+        let install = install_of(&lab.root, &format!("g{n}"), folders);
+        let usr_bin = install.join("usr").join("bin");
+        h::spy(&usr_bin, "env.exe", ShellKind::Bash);
+        let shell = Shell::locate(&inputs(Some(&install), None, None));
+        let r = h::run_in(&shell, &lab, "abc");
+        let reports = h::spy_reports(&usr_bin);
+        assert_eq!(reports.len(), 1, "{folders:?}: {}", r.model_text);
+        let var = |name| h::spy_var(&reports[0], name).unwrap_or_default();
+        assert_eq!(var("MSYSTEM"), msystem, "{folders:?}");
+        let exepath = install.join("bin");
+        assert_eq!(var("EXEPATH"), exepath.to_string_lossy(), "{folders:?}");
+        let native = install.join(msystem.to_ascii_lowercase()).join("bin");
+        let front = format!("{};{};", native.display(), usr_bin.display());
+        assert!(var("PATH").starts_with(&front), "{folders:?}");
+    }
 }
 
 /// T-P2.3-43 (MSYS): `MSYS=noglob` is svapna's for `env.exe` alone; inside bash and its children `MSYS` is what Git's launcher gives: `disable_pcon`, then a space and the user's own value when they have one (E1, X2).

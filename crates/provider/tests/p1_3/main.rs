@@ -3,6 +3,7 @@
 
 mod support;
 
+mod dream;
 mod errors;
 mod gv;
 mod keychain;

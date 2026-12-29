@@ -30,8 +30,9 @@ fn t53_missing_config_defaults() {
     let p = dir.join("config.toml");
     let c = load_config(&p);
     assert_eq!(c.warnings, vec![]);
-    assert_eq!(c.config.wake_model(), "gemini-4-hydrogen");
-    assert_eq!(DEFAULT_WAKE_MODEL, "gemini-4-hydrogen");
+    assert_eq!(c.config.wake_model(), "gemini-helium");
+    assert_eq!(c.config.model_for("unset_role"), "gemini-helium");
+    assert_eq!(DEFAULT_WAKE_MODEL, "gemini-helium");
     assert_eq!(c.config.layer1_retries(), 2);
     assert_eq!(DEFAULT_LAYER1_RETRIES, 2);
     assert!(c.config.resume_after_restart());
@@ -64,6 +65,15 @@ fn t54_valid_values_and_roles() {
     assert!(low.warnings.is_empty(), "{:?}", low.warnings);
     assert_eq!(low.config.layer1_retries(), 0);
     assert_eq!(low.config.shell_timeout_seconds(), 1);
+}
+
+/// T-P1.2-54: a config naming the old default wake model keeps it, with no warning; unset roles follow it (C2, S12).
+#[test]
+fn t54_old_default_wake_model_is_kept() {
+    let c = load("[models]\nwake = \"gemini-4-hydrogen\"\n");
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    assert_eq!(c.config.wake_model(), "gemini-4-hydrogen");
+    assert_eq!(c.config.model_for("unset_role"), "gemini-4-hydrogen");
 }
 
 /// T-P1.2-55: an invalid value falls back with a warning naming the key; other keys still apply (A9, C3, S12, S35).
@@ -120,9 +130,9 @@ fn t55_invalid_values_fall_back() {
                 assert_eq!(c.config.shell_max_timeout_seconds(), 600);
             }
             "models.reviewer" => {
-                assert_eq!(c.config.model_for("reviewer"), DEFAULT_WAKE_MODEL);
+                assert_eq!(c.config.model_for("reviewer"), "gemini-helium");
             }
-            _ => assert_eq!(c.config.wake_model(), DEFAULT_WAKE_MODEL, "{bad}"),
+            _ => assert_eq!(c.config.wake_model(), "gemini-helium", "{bad}"),
         }
         if !key.starts_with("agent") {
             assert_eq!(c.config.layer1_retries(), 7, "{bad}: other key lost");

@@ -47,6 +47,9 @@ pub struct SearchArgs {
     /// The most matching lines to show, 1 to 1000. Default 200.
     #[schemars(range(min = 1, max = 1000))]
     pub max_matches: Option<u32>,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -56,6 +59,10 @@ struct Skipped {
     online_only: u64,
     hard_linked: u64,
     unreadable: u64,
+    /// Counted only under an entry rule (O7 D6).
+    secret: u64,
+    /// Kept back by the entry rule (O7 D6).
+    refused: u64,
 }
 
 impl Skipped {
@@ -86,6 +93,20 @@ impl Skipped {
                 self.unreadable,
                 "unreadable file",
                 "unreadable files",
+            ));
+        }
+        if self.secret > 0 {
+            parts.push(plural(
+                self.secret,
+                "secret file or folder",
+                "secret files or folders",
+            ));
+        }
+        if self.refused > 0 {
+            parts.push(plural(
+                self.refused,
+                "file the user's permission rules don't allow reading here",
+                "files the user's permission rules don't allow reading here",
             ));
         }
         (!parts.is_empty()).then(|| format!("(Skipped: {}.)\n", parts.join(", ")))
@@ -130,15 +151,14 @@ impl Search<'_> {
             self.skipped.hard_linked += 1;
             return ControlFlow::Continue(());
         }
-        if opened
-            .file
-            .metadata()
-            .map_or(true, |m| m.len() > MAX_FILE_BYTES)
-        {
+        // H27 and H35: the size comes from the handle the checks above used.
+        if info.size > MAX_FILE_BYTES {
             self.skipped.large += 1;
             return ControlFlow::Continue(());
         }
-        let rel = self.sandbox.relative(&opened.final_path);
+        let sandbox = self.sandbox;
+        let final_path = opened.final_path;
+        let mut rel: Option<String> = None;
         let mut reader = match open_text(opened.file) {
             Ok(TextFile::Text(reader)) => reader,
             Ok(TextFile::Binary) => {
@@ -172,6 +192,11 @@ impl Search<'_> {
                 let marker = if cut { " …" } else { "" };
                 self.matches += 1;
                 found_here = true;
+                let rel = rel.get_or_insert_with(|| {
+                    #[cfg(feature = "test-support")]
+                    crate::seams::relative_path_built();
+                    sandbox.relative(&final_path)
+                });
                 self.body.push(
                     &format!("{rel}:{}: {head}{marker}\n", line.number),
                     self.matches,
@@ -267,10 +292,16 @@ pub fn run(
             global_excludes: settings_in.global_excludes.clone(),
         };
         unreadable = walk(sandbox, &root, &settings, stop, |entry| {
-            if entry.kind != EntryKind::File || entry.secret {
+            let wanted = glob.as_ref().is_none_or(|g| glob_matches(g, &entry.path));
+            if entry.secret && sandbox.counts_skips() && (wanted || entry.kind == EntryKind::Folder)
+            {
+                search.skipped.secret += 1;
+            }
+            if entry.kind != EntryKind::File || entry.secret || !wanted {
                 return ControlFlow::Continue(());
             }
-            if glob.as_ref().is_some_and(|g| !glob_matches(g, &entry.path)) {
+            if entry.refused {
+                search.skipped.refused += 1;
                 return ControlFlow::Continue(());
             }
             search.file(&entry.path)

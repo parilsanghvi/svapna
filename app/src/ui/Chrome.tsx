@@ -1,82 +1,112 @@
-// The sidebar of chats and the status line with its notices (P1.6 S1, S2, S11, S12, C28).
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+// The sidebar of chats grouped by project and the status line with its notices (P1.6 S1, S2, S11, S12, C28; sidebar T1 to T5).
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { RulesStatusParams } from "../generated/RulesStatusParams";
-import { CARD_COPY, DELETE_COPY, RULES_COPY, compact } from "../model/copy";
-import { type AppStore, type SidebarEntry, useAppState } from "../model/store";
+import {
+  AUTO_COPY,
+  CARD_COPY,
+  DELETE_COPY,
+  ONBOARDING_COPY,
+  RULES_COPY,
+  SETTINGS_COPY,
+  SIDEBAR_COPY,
+  compact,
+} from "../model/copy";
+import { escapedText } from "../model/escape";
+import { DREAM_COPY, counted } from "../model/dreamCopy";
+import { needsCount } from "../model/dreamNote";
+import { PAGE_COPY, SIGN_COPY, wordsText } from "../model/memoryCopy";
+import { isWaiting } from "../model/review";
+import {
+  type AppStore,
+  type SidebarEntry,
+  sameFolder,
+  useAppState,
+} from "../model/store";
 import { Escaped } from "./AskCard";
 import { fallbackFocus } from "./Cards";
+import { HeldConfigLine } from "./HeldConfig";
+import { Button } from "./parts/Button";
+import { Icon } from "./parts/Icon";
+import { Menu } from "./parts/Menu";
+import { Notice } from "./parts/Notice";
 
 const STATE_LABEL: Record<string, string> = {
-  idle: "idle",
   running: "working",
   stopped: "stopped",
   interrupted: "resuming",
 };
 
-function folderName(folder: string): string {
+export function folderName(folder: string): string {
   const parts = folder.split(/[\\/]/).filter((p) => p !== "");
   return parts[parts.length - 1] ?? folder;
 }
 
-function created(at: string): string {
-  const d = new Date(at);
-  return Number.isNaN(d.getTime())
-    ? at
-    : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+export function chatTitle(info: SidebarEntry["info"] | undefined): string {
+  return info?.kind === "onboarding"
+    ? ONBOARDING_COPY.chat
+    : (info?.title ?? folderName(info?.folder ?? ""));
 }
 
-// X1, U5: a chat row's menu from right-click or its ⋯ button; it takes focus, and Esc or a click elsewhere closes it.
+type MenuFrom = "row" | "button";
+interface OpenMenu {
+  chatId: string;
+  from: MenuFrom;
+}
+
+// X1, U5, UI-1 LY5: a chat row's menu, from right-click or its More button.
 function RowMenu({
   store,
   chatId,
+  folder,
+  title,
+  from,
   onClose,
 }: {
   store: AppStore;
   chatId: string;
+  folder: string;
+  title: string;
+  from: MenuFrom;
   onClose: () => void;
 }) {
   const connected = useAppState(store, (s) => s.connection === "connected");
-  const first = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    first.current?.focus();
-  }, []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    const onDown = (e: MouseEvent) => {
-      if (
-        !(e.target instanceof Element) ||
-        e.target.closest(".row-menu, .row-more") === null
-      ) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, { capture: true });
-    window.addEventListener("mousedown", onDown);
-    return () => {
-      window.removeEventListener("keydown", onKey, { capture: true });
-      window.removeEventListener("mousedown", onDown);
-    };
-  }, [onClose]);
   return (
-    <div className="row-menu" role="menu">
-      <button
-        ref={first}
-        type="button"
-        role="menuitem"
-        disabled={!connected}
-        onClick={() => {
-          onClose();
-          store.askDelete(chatId);
-        }}
-      >
-        {DELETE_COPY.menu}
-      </button>
-    </div>
+    <Menu
+      className="row-menu"
+      label={SIDEBAR_COPY.more(escapedText(title, true))}
+      opener={() =>
+        document.querySelector<HTMLElement>(
+          `.chat-item[data-chat="${CSS.escape(chatId)}"] ${from === "row" ? ".chat-row" : ".row-more"}`,
+        )
+      }
+      onClose={onClose}
+      items={[
+        {
+          id: "newHere",
+          label: SIDEBAR_COPY.newHere,
+          disabled: !connected,
+          onChoose: () => {
+            void store.newChatIn(folder);
+          },
+        },
+        {
+          id: "delete",
+          label: DELETE_COPY.menu,
+          disabled: !connected,
+          onChoose: () => {
+            store.askDelete(chatId);
+          },
+        },
+      ]}
+    />
   );
 }
 
@@ -120,126 +150,493 @@ function keepFocus(el: HTMLLIElement) {
   };
 }
 
-export function Sidebar({ store }: { store: AppStore }) {
-  const sidebar = useAppState(store, (s) => s.sidebar);
-  const open = useAppState(store, (s) => s.openChatId);
-  const connected = useAppState(store, (s) => s.connection === "connected");
-  const [menu, setMenu] = useState<string | null>(null);
-  const entries: SidebarEntry[] = Object.values(sidebar).sort((a, b) =>
-    b.info.createdAt.localeCompare(a.info.createdAt),
-  );
-  const closeMenu = (chatId: string) => {
-    setMenu(null);
-    document
-      .querySelector<HTMLButtonElement>(
-        `.chat-item[data-chat="${CSS.escape(chatId)}"] .row-more`,
-      )
-      ?.focus();
-  };
-  return (
-    <nav className="sidebar" aria-label="Chats">
-      <button
-        type="button"
-        className="new-chat"
-        disabled={!connected}
-        onClick={() => {
-          void store.newChat();
-        }}
+// Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
+function activityOf(info: SidebarEntry["info"]): string {
+  return info.lastActivityAt ?? info.createdAt;
+}
+
+// Sidebar T4: "now", minutes, hours, a weekday within the week, then the date.
+function ago(at: string, now: number): string {
+  const t = new Date(at).getTime();
+  if (Number.isNaN(t)) {
+    return at;
+  }
+  const minutes = Math.floor((now - t) / 60_000);
+  if (minutes < 1) {
+    return "now";
+  }
+  if (minutes < 60) {
+    return `${String(minutes)}m`;
+  }
+  if (minutes < 24 * 60) {
+    return `${String(Math.floor(minutes / 60))}h`;
+  }
+  if (minutes < 7 * 24 * 60) {
+    return new Date(t).toLocaleDateString(undefined, { weekday: "short" });
+  }
+  return new Date(t).toLocaleDateString(undefined, { dateStyle: "medium" });
+}
+
+interface Group {
+  projectId: string;
+  path: string;
+  latest: string;
+  entries: SidebarEntry[];
+}
+
+// Sidebar T3: chats grouped by project, newest activity first, inside and across groups.
+function groupsOf(sidebar: Record<string, SidebarEntry>): Group[] {
+  const byProject = new Map<string, SidebarEntry[]>();
+  for (const entry of Object.values(sidebar)) {
+    const list = byProject.get(entry.info.projectId) ?? [];
+    list.push(entry);
+    byProject.set(entry.info.projectId, list);
+  }
+  const groups: Group[] = [];
+  for (const [projectId, entries] of byProject) {
+    entries.sort((a, b) =>
+      activityOf(b.info).localeCompare(activityOf(a.info)),
+    );
+    const newest = entries[0];
+    if (newest === undefined) {
+      continue;
+    }
+    const path =
+      entries.find((e) => e.info.projectPath != null)?.info.projectPath ??
+      newest.info.folder;
+    groups.push({ projectId, path, latest: activityOf(newest.info), entries });
+  }
+  return groups.sort((a, b) => b.latest.localeCompare(a.latest));
+}
+
+// UI-3 NL2a: the page under a slid-over sidebar is off, so Tab goes round inside it.
+function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
+  if (e.key !== "Tab") {
+    return;
+  }
+  const stops = [
+    ...e.currentTarget.querySelectorAll<HTMLElement>("button:enabled"),
+  ];
+  const [from, to] = e.shiftKey
+    ? [stops[0], stops.at(-1)]
+    : [stops.at(-1), stops[0]];
+  if (document.activeElement === from) {
+    e.preventDefault();
+    to?.focus();
+  }
+}
+
+// UI-4 SP7c: a group is drawn again only when something it shows has changed, not at every click.
+const ChatGroup = memo(
+  function ChatGroup({
+    store,
+    group,
+    shut,
+    open,
+    settings,
+    memory,
+    connected,
+    finished,
+    now,
+    menu,
+    setMenu,
+    onToggle,
+    onChosen,
+  }: {
+    store: AppStore;
+    group: Group;
+    shut: boolean;
+    open: string | null;
+    settings: boolean;
+    memory: boolean;
+    connected: boolean;
+    finished: Readonly<Record<string, true>>;
+    now: number;
+    menu: OpenMenu | null;
+    setMenu: (menu: OpenMenu | null) => void;
+    onToggle: (projectId: string) => void;
+    onChosen: () => void;
+  }) {
+    const name = folderName(group.path);
+    const newestFolder = group.entries[0]?.info.folder ?? group.path;
+    return (
+      <li
+        ref={keepFocus}
+        className={open !== null ? "chat-group holds-open" : "chat-group"}
+        data-project={group.projectId}
       >
-        New chat <span className="hint">Ctrl+N</span>
-      </button>
-      <ul onKeyDown={moveFocus}>
-        {entries.map(({ info }) => {
-          const isOpen = info.chatId === open;
-          const name = folderName(info.folder);
-          return (
-            <li
-              key={info.chatId}
-              ref={keepFocus}
-              className={isOpen ? "chat-item open" : "chat-item"}
-              data-chat={info.chatId}
-            >
-              <button
-                type="button"
-                className={isOpen ? "chat-row open" : "chat-row"}
-                title={info.folder}
-                aria-current={isOpen ? "page" : undefined}
-                onClick={() => {
-                  store.openChat(info.chatId);
-                }}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  setMenu(info.chatId);
-                }}
-              >
-                <span className="chat-folder">{name}</span>
-                <span className="chat-meta">
-                  <span className="chat-created">
-                    {created(info.createdAt)}
-                  </span>
-                  {info.pendingAsk ? (
-                    <span className="state waiting">{CARD_COPY.badge}</span>
-                  ) : (
-                    <span className={`state ${info.state}`}>
-                      {STATE_LABEL[info.state] ?? info.state}
+        <div className="group-head">
+          <Button
+            kind="ghost"
+            className="group-toggle"
+            title={escapedText(group.path, true)}
+            aria-expanded={!shut}
+            onClick={() => {
+              onToggle(group.projectId);
+            }}
+          >
+            <Icon name={shut ? "chevron-right" : "chevron-down"} />
+            <span className="group-name">
+              <Escaped text={name} />
+            </span>
+          </Button>
+          <Button
+            kind="ghost"
+            className="group-memory"
+            aria-label={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+            title={`${PAGE_COPY.memoryFor}${escapedText(name, true)}`}
+            aria-current={memory ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openMemory({
+                kind: "project",
+                projectId: group.projectId,
+              });
+            }}
+          >
+            <Icon name="book-open" />
+          </Button>
+          <Button
+            kind="ghost"
+            className="group-settings"
+            aria-label={`${SETTINGS_COPY.title}${escapedText(name)}`}
+            title={`${SETTINGS_COPY.title}${escapedText(name)}`}
+            aria-current={settings ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openSettings(group.projectId);
+            }}
+          >
+            <Icon name="settings" />
+          </Button>
+          <Button
+            kind="ghost"
+            className="new-here"
+            aria-label={`New chat in ${escapedText(name, true)}`}
+            title={`New chat in ${escapedText(folderName(newestFolder), true)}`}
+            disabled={!connected}
+            onClick={() => {
+              void store.newChatIn(newestFolder);
+            }}
+          >
+            <Icon name="plus" />
+          </Button>
+        </div>
+        {!shut && (
+          <ul className="group-chats">
+            {group.entries.map(({ info }) => {
+              const isOpen = info.chatId === open;
+              const folder = folderName(info.folder);
+              const title = chatTitle(info);
+              const elsewhere = !sameFolder(info.folder, group.path);
+              return (
+                <li
+                  key={info.chatId}
+                  ref={keepFocus}
+                  className={isOpen ? "chat-item open" : "chat-item"}
+                  data-chat={info.chatId}
+                >
+                  <Button
+                    className={isOpen ? "chat-row open" : "chat-row"}
+                    title={escapedText(info.folder, true)}
+                    aria-current={isOpen ? "page" : undefined}
+                    onClick={() => {
+                      onChosen();
+                      store.openChat(info.chatId);
+                    }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenu({ chatId: info.chatId, from: "row" });
+                    }}
+                  >
+                    <span className="chat-line">
+                      {finished[info.chatId] === true && (
+                        <>
+                          <span className="finished-dot">
+                            <span className="sr-only">
+                              {SIDEBAR_COPY.finished}
+                            </span>
+                          </span>{" "}
+                        </>
+                      )}
+                      <span className="chat-folder chat-title">
+                        <Escaped text={title} />
+                      </span>
                     </span>
+                    <span className="chat-meta">
+                      <span className="chat-created">
+                        {ago(activityOf(info), now)}
+                        {elsewhere && (
+                          <>
+                            {" · "}
+                            <span className="chat-where">
+                              <Escaped text={folder} />
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      {isWaiting(info) ? (
+                        <span className="state waiting">{CARD_COPY.badge}</span>
+                      ) : (
+                        info.state !== "idle" && (
+                          <span className={`state ${info.state}`}>
+                            {STATE_LABEL[info.state] ?? info.state}
+                          </span>
+                        )
+                      )}
+                    </span>
+                  </Button>
+                  <span className="row-actions">
+                    <Button
+                      kind="ghost"
+                      className="row-more"
+                      aria-label={SIDEBAR_COPY.more(escapedText(title, true))}
+                      aria-haspopup="menu"
+                      aria-expanded={menu?.chatId === info.chatId}
+                      onClick={() => {
+                        setMenu(
+                          menu?.chatId === info.chatId
+                            ? null
+                            : { chatId: info.chatId, from: "button" },
+                        );
+                      }}
+                    >
+                      <Icon name="ellipsis" />
+                    </Button>
+                  </span>
+                  {menu?.chatId === info.chatId && (
+                    <RowMenu
+                      store={store}
+                      chatId={info.chatId}
+                      folder={info.folder}
+                      title={title}
+                      from={menu.from}
+                      onClose={() => {
+                        setMenu(null);
+                      }}
+                    />
                   )}
-                </span>
-              </button>
-              <span className="row-actions">
-                <button
-                  type="button"
-                  className="new-here ghost"
-                  aria-label={`Another chat in ${name}`}
-                  title="New chat in this folder"
-                  disabled={!connected}
-                  onClick={() => {
-                    void store.newChatIn(info.folder);
-                  }}
-                >
-                  +
-                </button>
-                <button
-                  type="button"
-                  className="row-more ghost"
-                  aria-label={`More for ${name}`}
-                  aria-haspopup="menu"
-                  aria-expanded={menu === info.chatId}
-                  onClick={() => {
-                    setMenu(menu === info.chatId ? null : info.chatId);
-                  }}
-                >
-                  ⋯
-                </button>
-              </span>
-              {menu === info.chatId && (
-                <RowMenu
-                  store={store}
-                  chatId={info.chatId}
-                  onClose={() => {
-                    closeMenu(info.chatId);
-                  }}
-                />
-              )}
-            </li>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </li>
+    );
+  },
+  (
+    { group: was, finished: had, ...before },
+    { group: is, finished: has, ...after },
+  ) =>
+    was.path === is.path &&
+    was.entries.length === is.entries.length &&
+    was.entries.every(
+      (e, i) =>
+        e === is.entries[i] && had[e.info.chatId] === has[e.info.chatId],
+    ) &&
+    Object.entries(after).every(
+      ([key, value]) => before[key as keyof typeof before] === value,
+    ),
+);
+
+export function Sidebar({
+  ref,
+  store,
+  over,
+  onClose,
+  onChosen,
+  collapsed,
+  setCollapsed,
+}: {
+  ref: (el: HTMLElement) => () => void;
+  store: AppStore;
+  over: boolean;
+  onClose: () => void;
+  onChosen: () => void;
+  collapsed: ReadonlySet<string>;
+  setCollapsed: (collapsed: ReadonlySet<string>) => void;
+}) {
+  const sidebar = useAppState(store, (s) => s.sidebar);
+  const finished = useAppState(store, (s) => s.finished);
+  const open = useAppState(store, (s) =>
+    s.mainView.kind === "chat" ? s.openChatId : null,
+  );
+  const settings = useAppState(store, () => store.settingsProject());
+  const memory = useAppState(store, ({ mainView: v }) =>
+    v.kind !== "memory"
+      ? null
+      : v.scope.kind === "user"
+        ? "user"
+        : v.scope.projectId,
+  );
+  const sign = useAppState(store, ({ memory: { status } }) =>
+    status?.state === "held" || status?.state === "unavailable"
+      ? SIGN_COPY[status.state]
+      : null,
+  );
+  const hasDreams = useAppState(store, (s) => s.dreams.on);
+  const dreams = useAppState(store, (s) => s.mainView.kind === "dreams");
+  const needs = useAppState(store, (s) =>
+    needsCount(s.dreams.notes?.value.needsYou ?? []),
+  );
+  const connected = useAppState(store, (s) => s.connection === "connected");
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  // T4, U6: the one minute timer runs only while the window is visible, and showing it refreshes the times at once.
+  useEffect(() => {
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      timer = undefined;
+      if (document.visibilityState !== "hidden") {
+        setNow(Date.now());
+        timer = window.setInterval(() => {
+          setNow(Date.now());
+        }, 60_000);
+      }
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      window.clearInterval(timer);
+    };
+  }, []);
+  const groups = useMemo(() => groupsOf(sidebar), [sidebar]);
+  const latest = useRef({ collapsed, setCollapsed, onChosen });
+  useLayoutEffect(() => {
+    latest.current = { collapsed, setCollapsed, onChosen };
+  });
+  const toggle = useCallback((projectId: string) => {
+    const next = new Set(latest.current.collapsed);
+    if (!next.delete(projectId)) {
+      next.add(projectId);
+    }
+    latest.current.setCollapsed(next);
+  }, []);
+  const chosen = useCallback(() => {
+    latest.current.onChosen();
+  }, []);
+  return (
+    <nav
+      ref={ref}
+      className={over ? "sidebar over" : "sidebar"}
+      aria-label="Chats"
+      onKeyDown={over ? wrapTab : undefined}
+    >
+      <div className="sidebar-head">
+        <Button
+          className="new-chat"
+          disabled={!connected}
+          onClick={() => {
+            void store.newChat();
+          }}
+        >
+          New chat <span className="hint">Ctrl+N</span>
+        </Button>
+        {over && (
+          <Button
+            kind="ghost"
+            className="sidebar-close"
+            aria-label={SIDEBAR_COPY.close}
+            title={SIDEBAR_COPY.close}
+            onClick={onClose}
+          >
+            <Icon name="x" />
+          </Button>
+        )}
+      </div>
+      <ul onKeyDown={moveFocus}>
+        {groups.map((group) => {
+          const holds = (chatId: string | null | undefined) =>
+            group.entries.some((e) => e.info.chatId === chatId);
+          return (
+            <ChatGroup
+              key={group.projectId}
+              store={store}
+              group={group}
+              shut={collapsed.has(group.projectId)}
+              open={holds(open) ? open : null}
+              settings={settings === group.projectId}
+              memory={memory === group.projectId}
+              connected={connected}
+              finished={finished}
+              now={now}
+              menu={holds(menu?.chatId) ? menu : null}
+              setMenu={setMenu}
+              onToggle={toggle}
+              onChosen={chosen}
+            />
           );
         })}
       </ul>
+      <div className="sidebar-foot">
+        <Button
+          kind="ghost"
+          className="memory-open"
+          aria-current={memory === "user" ? "page" : undefined}
+          onClick={() => {
+            onChosen();
+            store.openMemory({ kind: "user" });
+          }}
+        >
+          {PAGE_COPY.memory}
+          {sign !== null && (
+            <>
+              {" "}
+              <span className="badge">{sign}</span>
+            </>
+          )}
+        </Button>
+        {hasDreams && (
+          <Button
+            kind="ghost"
+            className="memory-open dream-open"
+            aria-current={dreams ? "page" : undefined}
+            onClick={() => {
+              onChosen();
+              store.openDreams();
+            }}
+          >
+            {DREAM_COPY["NT7.entry"]}
+            {needs > 0 && (
+              <>
+                {" "}
+                <span className="badge">
+                  {wordsText(counted("NT7.needsYou", needs))}
+                </span>
+              </>
+            )}
+          </Button>
+        )}
+      </div>
     </nav>
   );
 }
 
-function folderOf(store: AppStore, projectId: string): string {
-  const newest = Object.values(store.getSnapshot().sidebar)
-    .filter((e) => e.info.projectId === projectId)
-    .sort((a, b) => b.info.createdAt.localeCompare(a.info.createdAt))[0];
-  return newest === undefined
-    ? RULES_COPY.someProject
-    : folderName(newest.info.folder);
+// P2.6 Q17: a project's display name, its newest chat's folder name.
+export function folderOf(store: AppStore, projectId: string): string {
+  const path = projectPathOf(store, projectId);
+  return path === null ? RULES_COPY.someProject : folderName(path);
 }
 
-// R1, R2, Q17 to Q20: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.
-function RulesLine({
+export function projectPathOf(
+  store: AppStore,
+  projectId: string,
+): string | null {
+  return (
+    groupsOf(store.getSnapshot().sidebar).find((g) => g.projectId === projectId)
+      ?.path ?? null
+  );
+}
+
+// A4 B4: P2.1 R6's display form starts with the rule's verdict.
+function isAllowRule(rule: string): boolean {
+  return rule.startsWith("allow ");
+}
+
+// R1, R2, Q17 to Q20, A4 B4: one line per project whose rules aren't ok, with the changes and Acknowledge, and C1's sentence.
+export function RulesLine({
   store,
   status,
 }: {
@@ -249,20 +646,21 @@ function RulesLine({
   const ack = useAppState(store, (s) => s.rulesAck[status.projectId]);
   const connected = useAppState(store, (s) => s.connection === "connected");
   const project = useAppState(store, () => folderOf(store, status.projectId));
+  const evidence = useAppState(store, (s) => s.autoAvailability !== "off");
   if (status.state === "unreadable") {
     return (
-      <div className="notice rules">
+      <Notice kind="problem" stacked className="rules">
         {RULES_COPY.unreadableBefore}
         <code>
           <Escaped text={status.file} />
         </code>
         {RULES_COPY.unreadableAfter}
-      </div>
+      </Notice>
     );
   }
   const stale = ack?.phase === "stale";
   return (
-    <div className="notice rules">
+    <Notice kind="needs" stacked className="rules">
       {RULES_COPY.changedBefore}
       <code>
         <Escaped text={project} />
@@ -289,21 +687,23 @@ function RulesLine({
             <code>
               <Escaped text={c.rule} />
             </code>
+            {evidence && c.change !== "removed" && isAllowRule(c.rule) && (
+              <> {AUTO_COPY.evidence}</>
+            )}
           </li>
         ))}
       </ul>
       {stale && <div>{RULES_COPY.again}</div>}
-      <button
-        type="button"
+      <Button
         disabled={!connected || (ack !== undefined && ack.phase !== "idle")}
         onClick={() => {
           void store.acknowledge(status.projectId);
         }}
       >
         {RULES_COPY.acknowledge}
-      </button>
+      </Button>
       {ack?.error != null && <div className="rules-error">{ack.error}</div>}
-    </div>
+    </Notice>
   );
 }
 
@@ -316,7 +716,19 @@ const CONNECTION_LABEL: Record<string, string> = {
   quit: "Quitting",
 };
 
-export function StatusLine({ store }: { store: AppStore }) {
+export function StatusLine({
+  store,
+  hidden,
+  covered,
+  narrow,
+  onToggle,
+}: {
+  store: AppStore;
+  hidden: boolean;
+  covered: boolean;
+  narrow: boolean;
+  onToggle: () => void;
+}) {
   const connection = useAppState(store, (s) => s.connection);
   const daemon = useAppState(store, (s) => s.daemon);
   const usage = useAppState(store, (s) => s.usage);
@@ -328,81 +740,119 @@ export function StatusLine({ store }: { store: AppStore }) {
     s.configWarningDismissed ? null : s.configWarning,
   );
   const rules = useAppState(store, (s) => s.rules);
+  const configs = useAppState(store, (s) => s.projectConfigs);
+  const waiting = useAppState(store, () => store.waitingElsewhere().length);
+  const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
-  const version =
-    daemon === null
+  const calls =
+    gemini === undefined
       ? null
-      : `daemon ${daemon.daemonVersion.semver} (${daemon.daemonVersion.buildId.slice(0, 7)})`;
+      : `${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`;
+  const version =
+    daemon === null ? null : `daemon ${daemon.daemonVersion.semver}`;
+  const folder =
+    dataFolder === null || dataFolder.isDefault
+      ? null
+      : escapedText(dataFolder.path);
+  // UI-3 NL5: what a narrow line drops or cuts stays in its tooltip.
+  const whole = [
+    calls,
+    version !== null && `${version} (${daemon?.daemonVersion.buildId ?? ""})`,
+    folder !== null && `Data folder: ${folder}`,
+  ].filter((part) => typeof part === "string");
   return (
-    <footer className="statusbar">
-      <div className="status-line">
+    <footer className="statusbar" inert={covered}>
+      <div
+        className={narrow ? "status-line narrow" : "status-line"}
+        title={narrow ? whole.join("\n") : undefined}
+      >
+        <Button
+          kind="ghost"
+          className="sidebar-toggle"
+          aria-label={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
+          title={hidden ? SIDEBAR_COPY.show : SIDEBAR_COPY.hide}
+          onClick={onToggle}
+        >
+          <Icon name="panel-left" />
+        </Button>
+        {hidden && waiting > 0 && (
+          <Button
+            kind="ghost"
+            className="waiting-chats"
+            onClick={() => {
+              store.openWaitingElsewhere();
+            }}
+          >
+            {SIDEBAR_COPY.waiting(waiting)}
+          </Button>
+        )}
         <span className={`conn ${connection}`}>
           {CONNECTION_LABEL[connection] ?? connection}
         </span>
-        {version !== null && <span>{version}</span>}
-        {gemini !== undefined && (
-          <span>
-            {`${compact(gemini.calls)} calls · ${compact(gemini.inputTokens)} in (${compact(gemini.cachedInputTokens)} cached) · ${compact(gemini.outputTokens)} out`}
+        {version !== null && (
+          <span
+            className="version"
+            title={narrow ? undefined : daemon?.daemonVersion.buildId}
+          >
+            {version}
           </span>
         )}
-        {dataFolder !== null && !dataFolder.isDefault && (
-          <span className="badge" title={dataFolder.path}>
-            Data folder: {dataFolder.path}
+        {calls !== null && <span className="usage">{calls}</span>}
+        {folder !== null && (
+          <span className="badge" title={narrow ? undefined : folder}>
+            Data folder: {folder}
           </span>
         )}
       </div>
-      {Object.values(rules).map((r) => (
-        <RulesLine key={r.projectId} store={store} status={r} />
-      ))}
-      {Object.keys(rules).length > 0 && (
-        <div className="rules-hardening">{RULES_COPY.hardening}</div>
-      )}
-      {notice === "olderDaemonBusy" && (
-        <div className="notice">
-          An older svapna daemon is busy, so the app uses it as is until its
-          answers finish.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+      <div className="status-notices">
+        {Object.values(rules).map((r) => (
+          <RulesLine key={r.projectId} store={store} status={r} />
+        ))}
+        {Object.keys(rules).length > 0 && (
+          <div className="rules-hardening">{RULES_COPY.hardening}</div>
+        )}
+        {Object.keys(configs)
+          .filter((projectId) => projectId !== named)
+          .map((projectId) => (
+            <HeldConfigLine
+              key={projectId}
+              store={store}
+              projectId={projectId}
+              place="status"
+            />
+          ))}
+        {notice === "olderDaemonBusy" && (
+          <Notice
+            onDismiss={() => {
               store.dismissNotice();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
-      {notice === "daemonClosesWithApp" && (
-        <div className="notice">
-          Windows kept svapna's daemon tied to this app, so it will close when
-          the app closes.
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+            An older svapna daemon is busy, so the app uses it as is until its
+            answers finish.
+          </Notice>
+        )}
+        {notice === "daemonClosesWithApp" && (
+          <Notice
+            onDismiss={() => {
               store.dismissNotice();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
-      {warning !== null && (
-        <div className="notice">
-          {warning.unreadable
-            ? "config.toml couldn't be read, so every setting uses its default."
-            : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={() => {
+            Windows kept svapna's daemon tied to this app, so it will close when
+            the app closes.
+          </Notice>
+        )}
+        {warning !== null && (
+          <Notice
+            onDismiss={() => {
               store.dismissConfigWarning();
             }}
           >
-            ×
-          </button>
-        </div>
-      )}
+            {warning.unreadable
+              ? "config.toml couldn't be read, so every setting uses its default."
+              : `Some settings in config.toml were invalid and use their defaults: ${warning.keys.join(", ")}.`}
+          </Notice>
+        )}
+      </div>
     </footer>
   );
 }

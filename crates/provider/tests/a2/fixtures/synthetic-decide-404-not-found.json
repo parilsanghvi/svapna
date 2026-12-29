@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 404,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\"error\":{\"message\":\"Requested model not found. See https://ai.google.dev/gemini-api/docs/models for a list of available models.\",\"code\":\"not_found\"}}"
+    ]
+  }
+}

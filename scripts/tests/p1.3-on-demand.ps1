@@ -1,4 +1,4 @@
-# On-demand P1.3 cases T-P1.3-74 to 76 in a throwaway repo under -WorkRoot; key-shaped strings are assembled at run time, never literals.
+# On-demand P1.3 cases T-P1.3-74 to 76, and T-A2-01 for the A2 decide fixtures, in a throwaway repo under -WorkRoot; key-shaped strings are assembled at run time, never literals.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$WorkRoot
@@ -137,6 +137,34 @@ Test-Case 'T-P1.3-76' 'the staged form checks staged content (V28)' {
     # The fixture is -text in the throwaway repo too (F4).
     $attr = & git -C $repo check-attr text -- "crates/x/tests/fixtures/$name"
     if ("$attr" -notmatch 'text: unset') { "not -text: $attr" }
+}
+
+Test-Case 'T-A2-01' 'the F3 check covers crates/provider/tests/a2/fixtures/: the recorded A2 files pass, a planted key or project number in a body or a header value fails, naming file and line only (A2 F1)' {
+    $a2 = 'crates\provider\tests\a2\fixtures'
+    $src = Join-Path $repoRoot $a2
+    $key = New-KeyShaped 35
+    foreach ($name in @('decide-recorded-a0.json', 'strong-recorded-a0.json', 'synthetic-decide-401.json')) {
+        $text = [System.IO.File]::ReadAllText((Join-Path $src $name))
+        $plants = [ordered]@{
+            'as recorded'           = @($text, 0)
+            'a key in the body'     = @($text.Replace('"chunks": [', "`"chunks`": [`n      `"$key`","), 1)
+            'a project in the body' = @($text.Replace('"chunks": [', "`"chunks`": [`n      `"projects/$digits`","), 1)
+            'a key in a header'     = @(($text -replace '"headers": \[[^\]]*\]', "`"headers`": [[`"content-type`", `"$key`"]]"), 1)
+        }
+        foreach ($label in $plants.Keys) {
+            $body = $plants[$label][0]
+            $want = $plants[$label][1]
+            if ($label -ne 'as recorded' -and $body -ceq $text) { "${name} ${label}: the plant changed nothing"; continue }
+            $repo = New-CheckRepo
+            $dir = Join-Path $repo $a2
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            [System.IO.File]::WriteAllText((Join-Path $dir $name), $body, (New-Object System.Text.UTF8Encoding $false))
+            $r = Invoke-Check $repo
+            if ($r.Code -ne $want) { "${name} ${label}: exit $($r.Code), expected ${want}: $($r.Out)" }
+            if ($want -eq 1 -and $r.Out -notmatch ('crates/provider/tests/a2/fixtures/' + [regex]::Escape($name) + ':\d+')) { "${name} ${label}: no file:line in: $($r.Out)" }
+            if ($r.Out.Contains($key) -or $r.Out.Contains($digits)) { "${name} ${label}: the matching text was printed (V28)" }
+        }
+    }
 }
 
 Write-Host ''

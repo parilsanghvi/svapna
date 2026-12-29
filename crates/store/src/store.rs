@@ -67,6 +67,12 @@ impl Store {
         self.clock.as_ref()
     }
 
+    /// The same clock, for whoever has to agree with the store on the time.
+    #[must_use]
+    pub fn shared_clock(&self) -> Arc<dyn Clock> {
+        Arc::clone(&self.clock)
+    }
+
     pub(crate) fn now(&self) -> SystemTime {
         self.clock.now()
     }

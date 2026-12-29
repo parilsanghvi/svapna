@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "argument": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "argument"
+  ]
+}

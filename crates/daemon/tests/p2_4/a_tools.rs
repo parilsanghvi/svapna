@@ -130,7 +130,7 @@ async fn t02_layer1_before_verdict() {
         ),
         (
             "edit_file",
-            json!({ "path": "src/a.txt", "oldString": "a1", "newString": "x", "description": "d" }),
+            json!({ "path": "src/a.txt", "oldString": "a1", "newString": "x", "description": long_desc }),
         ),
         ("write_file", json!({ "path": "x.txt", "content": 5 })),
         (
@@ -394,17 +394,17 @@ async fn t18_timeouts() {
     let mut c = d.client().await;
     let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
     d.tt.push_all([
-        one("run_shell", &json!({ "command": "sleep 10" })),
+        one("run_shell", &json!({ "command": "sleep 60" })),
         one(
             "run_shell",
-            &json!({ "command": "sleep 10", "timeoutSeconds": 3600 }),
+            &json!({ "command": "sleep 60", "timeoutSeconds": 3600 }),
         ),
         say("ok"),
     ]);
     let start_at = std::time::Instant::now();
     let ev = run_with(&d, &mut c, &chat, always("allowOnce")).await;
     assert!(
-        start_at.elapsed() < std::time::Duration::from_secs(9),
+        start_at.elapsed() < std::time::Duration::from_secs(50),
         "both cut short"
     );
     let texts: Vec<String> = result_texts(&d, &chat)

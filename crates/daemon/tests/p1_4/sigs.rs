@@ -124,7 +124,7 @@ async fn t146_no_thought_text() {
     for (_, e) in ev.iter().chain(&ev2) {
         assert!(!e.to_string().contains(needle), "{e}");
     }
-    for (p, bytes) in all_files(d.home()) {
+    for (p, bytes) in all_files(d.still_home()) {
         assert!(
             !String::from_utf8_lossy(&bytes).contains(needle),
             "{}",

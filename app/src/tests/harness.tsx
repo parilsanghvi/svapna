@@ -11,6 +11,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import type { ChatState } from "../generated/ChatState";
 import type { HelloResult } from "../generated/HelloResult";
+import type { ProjectConfigGetResult } from "../generated/ProjectConfigGetResult";
 import type { QueuedMessage } from "../generated/QueuedMessage";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import { AppStore } from "../model/store";
@@ -101,12 +102,44 @@ export function chatInfo(
     chatId,
     projectId: `p-${chatId}`,
     folder: `C:\\work\\${chatId}-folder`,
+    kind: "chat",
     state,
     createdAt,
     lastSeq,
     mode: "ask",
     pendingAsk: false,
     openTask: false,
+    autoNoticeVersion: null,
+    autoDegraded: [],
+    title: `${chatId}-folder`,
+  };
+}
+
+// O1 P1: a project whose settings file is there and holds every default.
+function configAnswer(projectId: string): ProjectConfigGetResult {
+  return {
+    status: {
+      projectId,
+      state: "ok",
+      exists: true,
+      hash: "0".repeat(64),
+      file: `C:\\tmp\\home\\projects\\${projectId}.config.toml`,
+      unknownKeys: [],
+    },
+    config: {
+      test: [],
+      constraint: [],
+      criteria: "",
+      testFiles: [],
+      checkConfig: [],
+      criticalPaths: [],
+      copyIgnored: [],
+      install: "",
+      defaultMode: "ask",
+      gateRetries: 2,
+      escalation: "ask",
+      reviewMinimum: "auto",
+    },
   };
 }
 
@@ -118,6 +151,10 @@ export class FakeRelay implements Relay {
   status: DaemonStatus = connectedStatus();
   hasKey = true;
   folder: string | null = "C:\\work\\picked";
+  // A4 M2: chat.list's autoAvailability; undefined leaves the key out.
+  availability: string | undefined = undefined;
+  // O7 P2: chat.list's shell; undefined leaves the key out.
+  shell: string | undefined = undefined;
   private readonly answers = new Map<string, Answer>();
   private readonly holds = new Map<string, Deferred<unknown>[]>();
   private onBatch: ((b: EventBatch) => void) | null = null;
@@ -179,7 +216,13 @@ export class FakeRelay implements Relay {
   private defaultAnswer(method: string, p: Record<string, unknown>): unknown {
     switch (method) {
       case "chat.list":
-        return { chats: this.chats };
+        return {
+          chats: this.chats,
+          ...(this.availability === undefined
+            ? {}
+            : { autoAvailability: this.availability }),
+          ...(this.shell === undefined ? {} : { shell: this.shell }),
+        };
       case "provider.hasKey":
         return { hasKey: this.hasKey };
       case "chat.subscribe":
@@ -190,6 +233,46 @@ export class FakeRelay implements Relay {
         return { queueId: `q-${String(this.calls.length)}`, delivered: false };
       case "chat.resume":
         return { taskId: "t1" };
+      case "projectConfig.get":
+        return configAnswer(p.projectId as string);
+      // D10b: a home where nothing was noted or learned, and dreams that nobody can answer for yet.
+      case "pending.list":
+        return { items: [] };
+      case "project.preferences":
+        return { spans: [] };
+      case "chat.deletePreview":
+        return {
+          memories: [],
+          items: [],
+          goes: { candidates: 0, benched: 0, lines: 0 },
+          stays: [],
+          left: 0,
+        };
+      case "dream.marks":
+        return { stale: [], fading: [], notWorking: [], left: 0 };
+      case "dream.memory":
+        return {
+          id: p.id,
+          score: null,
+          confidence: null,
+          state: null,
+          lastUsed: null,
+          history: [],
+          left: 0,
+        };
+      case "dream.notes":
+        return { notes: [], needsYou: [], left: 0 };
+      case "dream.settings":
+        return {
+          enabled: null,
+          ask: false,
+          nightlyTokens: 150_000,
+          usualTokens: 80_000,
+          keepAwake: false,
+          models: { dream: "gemini-helium", dreamSkeptic: "gemini-helium" },
+          providers: ["gemini"],
+          agreed: [],
+        };
       default:
         return {};
     }
@@ -244,7 +327,42 @@ export class FakeRelay implements Relay {
     this.calls.push({ cmd: "open_url", params: { url } });
     return Promise.resolve();
   }
+
+  notifyWaiting(pendingAskId: string): Promise<void> {
+    this.calls.push({ cmd: "notify_waiting", params: { pendingAskId } });
+    return Promise.resolve();
+  }
 }
+
+// V2.5 D10b: the methods the window's list gains with the dream screens.
+export const D10B_METHODS = [
+  "chat.deletePreview",
+  "dream.accept",
+  "dream.consent",
+  "dream.dropRejection",
+  "dream.items",
+  "dream.marks",
+  "dream.memory",
+  "dream.noteSeen",
+  "dream.notes",
+  "dream.now",
+  "dream.reject",
+  "dream.report",
+  "dream.run",
+  "dream.runs",
+  "dream.setSettings",
+  "dream.settings",
+  "dream.startFresh",
+  "dream.status",
+  "dream.stop",
+  "dream.undo",
+  "dream.undoPreview",
+  "pending.add",
+  "pending.drop",
+  "pending.list",
+  "project.preferences",
+  "project.setPreferences",
+] as const;
 
 export const KNOWN_COMMANDS = [
   "daemon_request",
@@ -257,6 +375,7 @@ export const KNOWN_COMMANDS = [
   "open_diagnostics_log",
   "pick_folder",
   "open_url",
+  "notify_waiting",
 ];
 
 // Lets pending promise chains run (relay answers, store awaits) inside act.
@@ -277,7 +396,7 @@ export function shownText(): string {
   return copy.textContent;
 }
 
-// The app's pending timers: with anything focused, jsdom keeps its own focus-fixup interval going, so blur and let one tick clear it.
+// The app's pending timers, less a mounted sidebar's one 60 s timer while the window is visible (sidebar T4, checked by T-P1.6-216, 220); blurring first stops jsdom's own focus-fixup interval.
 export async function appTimerCount(): Promise<number> {
   act(() => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -285,7 +404,12 @@ export async function appTimerCount(): Promise<number> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(20);
   });
-  return vi.getTimerCount();
+  const sidebar =
+    document.querySelector("nav.sidebar") === null ||
+    document.visibilityState === "hidden"
+      ? 0
+      : 1;
+  return vi.getTimerCount() - sidebar;
 }
 
 // Layout mock: a 800 x 600 rows viewport and 40 px rows, so TanStack Virtual computes a real window.
@@ -314,10 +438,12 @@ export interface Setup {
 
 export async function setup(
   configure?: (fr: FakeRelay) => void,
+  options?: { dreams: boolean },
 ): Promise<Setup> {
   const fr = new FakeRelay();
   configure?.(fr);
-  const store = new AppStore(fr);
+  const store =
+    options === undefined ? new AppStore(fr) : new AppStore(fr, options);
   render(<App store={store} />);
   await settle();
   return { fr, store };
@@ -439,18 +565,31 @@ export function raEvents(chatId: string): BatchItem[] {
   return list.map((e, i) => ev(chatId, i + 1, e));
 }
 
-// The rendered rows of the open chat, in order: each row's visible text.
+// The rendered rows of the open chat, in order: each row's text, less the Copy button beside an answer (UI-1 CB2).
+// An element's text with each icon read as its name, such as "[check] Task finished".
+export function faceOf(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll("svg[data-icon]").forEach((icon) => {
+    icon.replaceWith(`[${icon.getAttribute("data-icon") ?? ""}]`);
+  });
+  return copy.textContent.replace(/\s+/g, " ").trim();
+}
+
 export function rowTexts(): string[] {
-  return Array.from(document.querySelectorAll(".row-slot")).map((el) =>
-    el.textContent.trim(),
-  );
+  return Array.from(document.querySelectorAll(".row-slot")).map((el) => {
+    const row = el.cloneNode(true) as Element;
+    row.querySelectorAll(".answer .copy").forEach((b) => {
+      b.remove();
+    });
+    return faceOf(row);
+  });
 }
 
 // TF2: opens every closed tool fold in the mounted rows, one click each, as a reader would.
 export async function openFolds(): Promise<void> {
   for (let i = 0; i < 1000; i += 1) {
     const closed = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (closed === null) {
       return;
@@ -462,8 +601,8 @@ export async function openFolds(): Promise<void> {
 
 // TF3: the fold lines in the mounted rows, each without its caret.
 export function foldLines(): string[] {
-  return Array.from(document.querySelectorAll(".tool-group-line")).map((el) =>
-    el.textContent.replace(/^[▸▾]\s*/u, "").trim(),
+  return Array.from(document.querySelectorAll(".tool-group .fold")).map((el) =>
+    el.textContent.trim(),
   );
 }
 

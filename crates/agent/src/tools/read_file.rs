@@ -38,6 +38,9 @@ pub struct ReadFileArgs {
     /// How many lines to read, 1 to 2000. Default 2000.
     #[schemars(range(min = 1, max = 2000))]
     pub limit: Option<u32>,
+    /// A short note of what the call does, at most 200 characters; the user sees it on a permission prompt.
+    #[schemars(length(max = 200))]
+    pub description: Option<String>,
 }
 
 /// Runs `read_file`.

@@ -3,7 +3,7 @@
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use crate::types::{Event, ProviderError};
+use crate::types::{Event, ProviderError, Tier};
 
 /// How a call ends (the final event).
 #[derive(Debug, Clone, PartialEq)]
@@ -126,6 +126,7 @@ pub struct UsageFields {
     thoughts: Option<u64>,
     total: Option<u64>,
     cached: Option<u64>,
+    tier: Option<Tier>,
 }
 
 impl UsageFields {
@@ -140,6 +141,14 @@ impl UsageFields {
         self.thoughts = read("thoughtsTokenCount").or(self.thoughts);
         self.total = read("totalTokenCount").or(self.total);
         self.cached = read("cachedContentTokenCount").or(self.cached);
+        let tier = meta.get("serviceTier").and_then(Value::as_str);
+        self.tier = tier.and_then(Tier::named).or(self.tier);
+    }
+
+    /// The tier that served the call, if the answer named one svapna knows (D6 C6).
+    #[must_use]
+    pub const fn service_tier(&self) -> Option<Tier> {
+        self.tier
     }
 
     /// `cachedInputTokens` (P1.5 C1): 0 when `usageMetadata` lacks it, null when none arrived.
@@ -192,6 +201,7 @@ pub struct Assembler {
     usage: UsageFields,
     model_version: Option<String>,
     ending: Option<Ending>,
+    empty_text: bool,
 }
 
 impl Default for Assembler {
@@ -210,6 +220,7 @@ impl Assembler {
             usage: UsageFields::default(),
             model_version: None,
             ending: None,
+            empty_text: false,
         }
     }
 
@@ -284,6 +295,14 @@ impl Assembler {
         }
         if let Some(reason) = finish {
             self.close(out);
+            if self.empty_text && self.next_index == 0 {
+                // An answer of only empty text keeps one empty part, so it is not taken for no answer.
+                let index = self.take_index();
+                out.push(Event::PartEnd {
+                    part_index: index,
+                    provider: None,
+                });
+            }
             self.ending = Some(finish_ending(reason));
         }
         ChunkResult::Continue
@@ -330,7 +349,9 @@ impl Assembler {
         let mut fields = part.clone();
         fields.remove("text");
         if fields.is_empty() {
-            if !text.is_empty() {
+            if text.is_empty() {
+                self.empty_text |= part.contains_key("text");
+            } else {
                 let index = self.text_index();
                 out.push(Event::TextDelta {
                     part_index: index,

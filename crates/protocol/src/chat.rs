@@ -5,7 +5,18 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::UserMessageSpan;
+use crate::auto::{
+    AutoAvailability, AutoClass, AutoDegraded, AutoOutcome, AutoStage, PromptStop, ScriptPin,
+    ScriptView, TaskUsage,
+};
+use crate::catch_up::{BranchAt, CatchUpSkipReason, CatchUpTotals, ChatMove, LeftOut};
+use crate::gate::{
+    GateCardAnswer, GateChange, GateFailed, GateLayer, GateLayerKind, GateOutput, GatePlan,
+    GateResult, PromptGateCheck, TaskGate,
+};
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
+use crate::project_config::{ProjectConfigProposal, ReviewLevel};
+use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -71,6 +82,18 @@ pub enum ChatState {
     Interrupted,
 }
 
+/// What a chat is for, set when it is created (O7 H1, P2).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChatKind {
+    /// A chat with the user.
+    #[default]
+    Chat,
+    /// The one run that drafts a project's checks (O7).
+    Onboarding,
+}
+
 /// One chat's meta (M3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +105,9 @@ pub struct ChatInfo {
     pub project_id: String,
     /// The folder it works in, as picked.
     pub folder: String,
+    /// What it is for (O7 P2); an older daemon's chats are all `chat`.
+    #[serde(default)]
+    pub kind: ChatKind,
     /// Its state.
     pub state: ChatState,
     /// When it was created, RFC 3339 in UTC.
@@ -101,6 +127,47 @@ pub struct ChatInfo {
     /// Whether the chat has an open task, which Mark done, Close task and Discard act on (P2.5 PR1).
     #[serde(default)]
     pub open_task: bool,
+    /// Its title, from its first user message (sidebar T1); absent before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// When it was last active, RFC 3339 in UTC (sidebar T2); absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<String>,
+    /// Where its project was last seen, for the sidebar's group header (sidebar T3); absent when unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_path: Option<String>,
+    /// The notice version its project acknowledged, or null (A3 M8).
+    #[serde(default)]
+    pub auto_notice_version: Option<u32>,
+    /// Every lasting cause that makes Auto act like Ask, in D1's order, whatever the chat's mode (A3 D3).
+    #[serde(default)]
+    pub auto_degraded: Vec<AutoDegraded>,
+    /// The pending prompt's id, while one waits (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_id: Option<String>,
+    /// The chat's mode when the pending prompt was raised (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
+    /// The pending gate card's id, while one waits (UI-2 GC1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_gate_card_id: Option<String>,
+}
+
+/// The shell commands and checks run in (O7 P2, P2.3 B2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ShellName {
+    /// Git Bash.
+    GitBash,
+    /// Windows PowerShell.
+    Powershell,
 }
 
 /// Result of `chat.list` (M3).
@@ -110,6 +177,12 @@ pub struct ChatInfo {
 pub struct ChatListResult {
     /// Every chat, in id order.
     pub chats: Vec<ChatInfo>,
+    /// Whether this build offers Auto; absent means `off` (A3 M6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_availability: Option<AutoAvailability>,
+    /// The shell found for this daemon, live at each call; absent when none was (O7 P2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<ShellName>,
 }
 
 /// Params of `chat.get` (M3).
@@ -131,6 +204,9 @@ pub struct StoredChatEvent {
     pub seq: u64,
     /// The event, without its stored-only fields (M6, G1).
     pub event: ChatEvent,
+    /// When it was stored, RFC 3339 in UTC to the second (UI-2 TM1); absent for `textDelta` and older events.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stored_at: Option<String>,
 }
 
 /// Result of `chat.get` (M3): the chat's meta plus every stored event, in order.
@@ -187,7 +263,7 @@ pub enum RetryingReason {
 pub enum TaskRunState {
     /// The loop is running.
     Running,
-    /// The model ended its turn with no tool call.
+    /// The model ended its turn with no tool call, or the checks wait for the project's settings (O3 P7).
     Waiting,
     /// The run stopped; `reason` says why.
     Stopped,
@@ -206,6 +282,8 @@ pub enum TaskClosedBy {
     Agent,
     /// The user, with Mark done, Close task or Discard.
     User,
+    /// svapna, after a turn that only answered (P2.5 AO1).
+    Harness,
 }
 
 /// How a task was closed (P2.5 C3).
@@ -219,13 +297,40 @@ pub enum TaskClosedAs {
     Abandoned,
 }
 
-/// Which end-of-task checks ran (P2.5 C1); none until the gate exists.
+/// Whose memory a finished task names: the user's, or its chat's project's (M3 DV1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum TaskMemoryScope {
+    /// The user's.
+    User,
+    /// The project's.
+    Project,
+}
+
+/// A memory the agent said shaped its work on a finished task (M3 DV1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TaskMemory {
+    /// The memory.
+    pub id: String,
+    /// Whose it is.
+    pub scope: TaskMemoryScope,
+    /// Its title when the agent said so; absent when svapna couldn't read it or can't show it (M3 DV2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// Whether the task's checks ran (P2.5 C1, O3 P1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum TaskChecks {
     /// No checks ran.
     NoneRan,
+    /// A gate run of the task passed or failed; `gate` has the results.
+    Ran,
 }
 
 /// What a harness note is for (P2.5 R1, Q7); absent for P1.5's resume notes.
@@ -241,6 +346,20 @@ pub enum HarnessNoteKind {
     Discarded,
     /// `finish_task` closed the task: its changed files, for the next task (CH1).
     Handoff,
+    /// The user let the agent try again after the last failed checks (O3 E6); it starts a run.
+    GateRetry,
+    /// The agent is asked for a plan before the gate card (O3 E5).
+    PlanRequest,
+    /// The listing an onboarding run starts from (O7 X3).
+    OnboardingListing,
+    /// An onboarding run's next call is its last (O7 R7).
+    OnboardingLastCall,
+    /// The user kept their own version of files at a bring-back (#304 K7).
+    Kept,
+    /// The copy took in what changed in the folder, or the chat moved (catch-up N1, M4).
+    CaughtUp,
+    /// The folder is on another branch than the chat's (catch-up B4).
+    FolderBranch,
 }
 
 /// Why a run stopped (L7, V3, C5, K2): `taskState stopped`'s `reason` and the `error` event's `kind`.
@@ -276,6 +395,8 @@ pub enum StopReason {
     InterruptedByRestart,
     /// `finish_task`'s commit failed; the task stays open (P2.5 C5).
     CommitFailed,
+    /// An onboarding run reached a limit with no proposal, or could not start (O7 R9, H10).
+    OnboardingLimit,
 }
 
 /// Params of `chat.cancel` (P1.5 S1).
@@ -461,6 +582,27 @@ pub struct ChatStateChangedParams {
     /// Whether a permission prompt or init offer waits for an answer (P2.4 A2).
     #[serde(default)]
     pub pending_ask: bool,
+    /// When the chat was last active (sidebar T2); absent from an older daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_activity_at: Option<String>,
+    /// The chat's title (sidebar T1), so a first message titles the row without a list reload; absent before one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The pending prompt's id, while one waits (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_id: Option<String>,
+    /// The chat's mode when the pending prompt was raised (A3 P10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_ask_mode: Option<ChatMode>,
+    /// The pending review card's id, while one waits (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_id: Option<String>,
+    /// The chat's mode when that card was stored (O6 W1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_review_mode: Option<ChatMode>,
+    /// The pending gate card's id, while one waits (UI-2 GC1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_gate_card_id: Option<String>,
 }
 
 /// Params of `chat.toolResult` (P1.6 I5).
@@ -546,6 +688,9 @@ pub enum ChatEvent {
         name: String,
         /// The arguments, always a JSON object.
         args: Map<String, Value>,
+        /// The running line's words, for the window only (UI-2 TL1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        label: Option<String>,
     },
     /// A tool call's result.
     ToolResult {
@@ -633,11 +778,26 @@ pub enum ChatEvent {
         summary: String,
         /// Why it asks (P2.1 V1).
         reasons: Vec<PermissionReason>,
-        /// For `run_shell`: the agent's own note of what the command does, carried verbatim.
+        /// The agent's own note of what the call does, carried verbatim, for every tool (A3 T1).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         description: Option<String>,
-        /// The rule Always allow would write, in P2.1 R6's display form; `null` when not offered.
+        /// The rule Allow and remember would write, in P2.1 R6's display form; `null` when not offered.
         always_allow: Option<String>,
+        /// The answers offered, in the order allow once, allow for this task, Allow and remember, deny (A3 P1, P3).
+        #[serde(default)]
+        offers: Vec<PermissionAnswer>,
+        /// Why it stopped, on every prompt raised in Auto and on a task check's prompt in any mode (A3 P2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stop: Option<PromptStop>,
+        /// The scripts it would run that aren't known (A3 S6).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scripts: Option<Vec<ScriptView>>,
+        /// True when a git fetch or push allowed here can't log in (A3 G3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        git_login_off: Option<bool>,
+        /// The project check it holds, whose command `summary` shows redacted (O3 P5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate_check: Option<PromptGateCheck>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {
@@ -648,6 +808,26 @@ pub enum ChatEvent {
         /// The rule Always allow wrote, when it was written.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         rule_id: Option<String>,
+        /// The answered action's key (A3 J4, P8).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action_key: Option<String>,
+        /// The scripts an allow pinned (A3 S5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pins: Option<Vec<ScriptPin>>,
+    },
+    /// The judge allowed or blocked a call in Auto (A3 C2).
+    AutoVerdict {
+        /// The call.
+        call_id: String,
+        /// What became of it.
+        outcome: AutoOutcome,
+        /// The class.
+        class: AutoClass,
+        /// The stage that answered.
+        stage: AutoStage,
+        /// True when a sticky block was given again with no judge call (C3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repeat: Option<bool>,
     },
     /// A prompt or init offer ended unanswered: a Stop, Quit or restart (P2.4 A4, A5).
     PermissionCancelled {
@@ -670,10 +850,82 @@ pub enum ChatEvent {
         /// The folder git would be initialised in.
         folder: String,
     },
+    /// The user asked svapna to remember something; no message, and nothing the agent is shown (V2.5 D9 M1).
+    Remembered {
+        /// The item it is on the project's waiting list as.
+        item_id: String,
+        /// The words exactly as sent, `/remember` included.
+        spans: Vec<UserMessageSpan>,
+    },
     /// The chat's permission mode changed (P2.4 M2).
     ModeChanged {
         /// The new mode.
         mode: ChatMode,
+    },
+    /// The project's checks start on the task; stored before anything of the run (O3 D2).
+    GateStarted {
+        /// The task.
+        task_id: String,
+        /// The task's gate run, from 1.
+        run: u32,
+        /// The `finish_task` call it belongs to.
+        call_id: String,
+    },
+    /// A check, or the completion judge, is about to start (O3 P3).
+    GateProgress {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// The check's layer.
+        layer: GateLayerKind,
+        /// The check's name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its place among the layer's checks, from 1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        index: Option<u32>,
+        /// How many checks the layer has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u32>,
+    },
+    /// A gate run ended; exactly one per `gateStarted` (O3 D3).
+    GateFinished {
+        /// The task.
+        task_id: String,
+        /// The gate run.
+        run: u32,
+        /// How it ended.
+        result: GateResult,
+        /// The layers that started; empty for `cutOff`.
+        layers: Vec<GateLayer>,
+        /// What failed, for `failed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed: Option<GateFailed>,
+        /// The end of the failing check's output, for the window only (UI-2 GC4).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failed_output: Option<GateOutput>,
+    },
+    /// The task's failed runs passed its allowance, so the user decides (O3 E4, P4).
+    GateCard {
+        /// The task.
+        task_id: String,
+        /// The card, answered with `gate.answer`.
+        card_id: String,
+        /// The task's failed runs.
+        failed_runs: u32,
+        /// How many of them could go back to the agent.
+        allowance: u32,
+        /// Whether a plan is above the card; absent unless the project asks for one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plan: Option<GatePlan>,
+    },
+    /// The user answered a gate card, or wrote a message instead (O3 E6 to E9).
+    GateCardAnswered {
+        /// The card.
+        card_id: String,
+        /// The answer.
+        answer: GateCardAnswer,
     },
     /// A task was closed and its changes committed: the close's commit point (P2.5 C1).
     TaskFinished {
@@ -688,10 +940,31 @@ pub enum ChatEvent {
         commit: Option<String>,
         /// How many paths the commit changed.
         files_changed: u32,
-        /// Which checks ran.
+        /// The commit's files with their statuses, at most 100 (UI-2 FL1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<Vec<GateChange>>,
+        /// How many files `files` leaves out.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files_more: Option<u32>,
+        /// Whether checks ran.
         checks: TaskChecks,
+        /// The checks' results, exactly when `checks` is `ran` (O3 P1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gate: Option<TaskGate>,
         /// The commit's flags (P2.2 K6).
         flags: Vec<TaskFlag>,
+        /// The task's model usage, agent and judge apart (A3 U2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TaskUsage>,
+        /// The task's review level and why; present exactly when it has a commit (O6 D1, P1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        review: Option<TaskReview>,
+        /// The memories the agent said shaped its work, in the order it did; absent for none (M3 DV1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memories: Option<Vec<TaskMemory>>,
+        /// How many more there were; absent for none (M3 DV1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        memories_more: Option<u32>,
     },
     /// A task's changes were discarded: the discard's commit point (P2.5 X4).
     TaskDiscarded {
@@ -701,6 +974,9 @@ pub enum ChatEvent {
         files_discarded: u32,
         /// The discard's flags (P2.2 D2).
         flags: Vec<TaskFlag>,
+        /// The task's model usage, agent and judge apart (A3 U2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<TaskUsage>,
     },
     /// Finished tasks' changes were written into the user's checkout as uncommitted edits (P2.8 W3).
     TaskBroughtBack {
@@ -711,6 +987,21 @@ pub enum ChatEvent {
         /// The checkout's branch the changes went onto; absent when its HEAD is detached (G6).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         branch: Option<String>,
+        /// The paths the user kept their own version of; they aren't in `paths` (#304 K1).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept: Option<Vec<String>>,
+        /// The paths where the user's own version was replaced and backed up (#304 V5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replaced: Option<Vec<String>>,
+        /// The folder holding the replaced versions; absent when none was replaced.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_dir: Option<String>,
+        /// Until when that folder is kept, RFC 3339.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_until: Option<String>,
+        /// Nothing was written to the folder, because the user kept every file that wasn't already the same (#304 K9).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        nothing_written: Option<bool>,
     },
     /// Finished tasks' changes could not go into the user's checkout and stay in the clone (P2.8 H1).
     TaskBringBackHeld {
@@ -726,6 +1017,121 @@ pub enum ChatEvent {
         /// The folder holding files svapna found changed while putting the checkout back, saved before the restore (Q2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         saved_to: Option<String>,
+        /// For `clash`: the files to choose a version of, in path order (#304 C2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clashes: Option<Vec<BringBackClash>>,
+        /// For `clash`: how many files the change has.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        total: Option<u32>,
+        /// For `clash`: how many files would be written apart from the clashes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        others: Option<u32>,
+        /// For `otherBranch`: where the folder is (catch-up B5).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        folder_branch: Option<BranchAt>,
+        /// For `otherBranch`: the branch the chat belongs to.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chat_branch: Option<BranchAt>,
+        /// For `otherBranch`: the folder's repo has no such branch any more.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        chat_branch_gone: bool,
+    },
+    /// The copy took in what changed in the folder (catch-up K1).
+    CaughtUp {
+        /// The folder's branch; null on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When the folder was read, RFC 3339.
+        at: String,
+        /// New files, the first 500 in path order.
+        added: Vec<String>,
+        /// Files with new content, likewise.
+        changed: Vec<String>,
+        /// Files that are gone, likewise.
+        deleted: Vec<String>,
+        /// How many there are of each.
+        totals: CatchUpTotals,
+        /// Files that changed and never enter the copy, the first 50.
+        left_out: Vec<LeftOut>,
+        /// The chat's move since the last catch-up, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        moved: Option<ChatMove>,
+    },
+    /// The copy could not take in what changed in the folder (catch-up F1).
+    CatchUpSkipped {
+        /// Why.
+        reason: CatchUpSkipReason,
+        /// For `checkoutNotReady` and `unsupportedChange`: what is wrong, as plain copy.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+        /// The paths the reason names.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        paths: Option<Vec<String>>,
+        /// When the folder was last read into the copy, RFC 3339.
+        since: String,
+        /// When svapna tried, RFC 3339.
+        at: String,
+    },
+    /// The folder is on another branch than the chat's, so nothing goes either way (catch-up B3).
+    FolderBranch {
+        /// The folder's branch; null on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When the folder was read, RFC 3339.
+        at: String,
+        /// The branch the chat belongs to.
+        chat_branch: BranchAt,
+        /// The folder's repo has no such branch any more.
+        chat_branch_gone: bool,
+    },
+    /// The user moved the chat to the folder's branch (catch-up M3).
+    ChatMoved {
+        /// The branch it belongs to now; null for a commit on none.
+        branch: Option<String>,
+        /// The folder's commit; null before the first one.
+        head_commit: Option<String>,
+        /// When, RFC 3339.
+        at: String,
+    },
+    /// Finished tasks wait for the user's review before they reach the user's folder; the chat's newest unanswered card is the pending one (O6 K1, U1).
+    ReviewCard {
+        /// The card, answered with `review.answer`.
+        card_id: String,
+        /// The tasks it covers, in order.
+        task_ids: Vec<String>,
+        /// Where its whole change starts; absent when the clone began empty.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_commit: Option<String>,
+        /// Where its whole change ends: its newest task's commit.
+        head_commit: String,
+        /// The chat's mode when the card was stored.
+        mode: ChatMode,
+        /// The review level of the tasks together.
+        level: ReviewLevel,
+        /// Every reason for it, in the table's order.
+        reasons: Vec<ReviewReason>,
+        /// The tasks, in order.
+        tasks: Vec<ReviewCardTask>,
+        /// The whole change's paths by section.
+        sections: Vec<ReviewSection>,
+    },
+    /// The user answered a review card (O6 D4).
+    ReviewCardAnswered {
+        /// The card.
+        card_id: String,
+        /// The answer.
+        answer: ReviewAnswer,
+    },
+    /// An onboarding run drafted a project config; nothing is written from it (O7 P4, W1).
+    OnboardingProposal {
+        /// The onboarding task.
+        task_id: String,
+        /// The `propose_project_config` call that passed.
+        call_id: String,
+        /// The proposal, exactly as given.
+        proposal: ProjectConfigProposal,
     },
 }
 
@@ -752,6 +1158,66 @@ pub enum BringBackHeldReason {
     Interrupted,
     /// An earlier task of the chat is not brought back yet, so this one waits for it (B2, Q1).
     EarlierNotBroughtBack,
+    /// Files in the folder differ from what the change expects; the user chooses a version of each (#304 C1).
+    Clash,
+    /// Something in the folder is in the way that no choice can settle: a name in another letter case, a folder for a file or the other way round, or a file `detail` says isn't an ordinary one (#304 C3).
+    PathConflict,
+    /// The folder is on another branch than the chat's (catch-up B5).
+    OtherBranch,
+}
+
+/// How a file in the folder clashes with the change (#304 C2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BringBackClashKind {
+    /// The user edited it since svapna last saw it.
+    Changed,
+    /// svapna added it, and one was already there.
+    Exists,
+    /// The user deleted it.
+    Deleted,
+}
+
+/// One file to choose a version of (#304 C2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BringBackClash {
+    /// The repo-relative path, forward slashes.
+    pub path: String,
+    /// How it clashes.
+    pub kind: BringBackClashKind,
+    /// The blob hash of the user's version; null when they have none.
+    pub mine: Option<String>,
+    /// The blob hash of svapna's version; null when svapna deleted it.
+    pub theirs: Option<String>,
+}
+
+/// Whose version of a clashing file goes on (#304 P1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BringBackKeep {
+    /// The user's.
+    Mine,
+    /// svapna's.
+    Svapna,
+}
+
+/// The user's choice for one clashing file, with the versions they were shown (#304 P1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BringBackChoice {
+    /// The repo-relative path, as in the clash.
+    pub path: String,
+    /// Whose version.
+    pub keep: BringBackKeep,
+    /// The clash's `mine`.
+    pub mine: Option<String>,
+    /// The clash's `theirs`.
+    pub theirs: Option<String>,
 }
 
 /// Params of `task.bringBack` (P2.8 H3).
@@ -761,6 +1227,9 @@ pub enum BringBackHeldReason {
 pub struct TaskBringBackParams {
     /// The chat whose finished tasks to bring back.
     pub chat_id: String,
+    /// A version for each clashing file (#304 P1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<BringBackChoice>>,
 }
 
 /// Result of `task.bringBack` (P2.8 H3).
@@ -775,6 +1244,9 @@ pub struct TaskBringBackResult {
     /// Why they were held, when they were.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<BringBackHeldReason>,
+    /// The review card to answer first, when nothing was written because of one (O6 P5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_card_id: Option<String>,
 }
 
 /// Params of `task.markDone`, `task.close` and `task.discard` (P2.5 X2 to X4).

@@ -1,0 +1,16 @@
+{
+  "lsTree": "100644 blob 01058d844a98d293a3b03a8615a34700e4ed2be3\te/g.txt",
+  "message": null,
+  "report": {
+    "bytes": 0,
+    "copied": 0,
+    "deleted": 100,
+    "skipped": []
+  },
+  "state": "Ready",
+  "status": "",
+  "temps": [],
+  "tree": {
+    "e/g.txt": "3 5edbf0b7b09bd16df9d8ecfdd6e23a38f49b01da56afbd4f016d1a190854061d"
+  }
+}

@@ -16,6 +16,7 @@ import {
   conn,
   disconnected,
   ev,
+  faceOf,
   foldLines,
   note,
   openChat,
@@ -27,6 +28,7 @@ import {
   stateChanged,
   type,
   useComponentEnv,
+  D10B_METHODS,
 } from "./harness";
 
 useComponentEnv();
@@ -84,6 +86,10 @@ function asked(o: AskOpts = {}): ChatEvent {
     summary: o.summary ?? "npm test",
     reasons: o.reasons ?? ["defaultAsk"],
     alwaysAllow: o.alwaysAllow === undefined ? "npm test" : o.alwaysAllow,
+    offers:
+      o.alwaysAllow === null
+        ? ["allowOnce", "deny"]
+        : ["allowOnce", "alwaysAllow", "deny"],
   };
   if (o.description !== undefined) {
     e.description = o.description;
@@ -241,7 +247,7 @@ function button(name: RegExp): HTMLButtonElement {
 function openAll(): void {
   for (let i = 0; i < 100; i += 1) {
     const b = document.querySelector<HTMLButtonElement>(
-      '.tool-group-line[aria-expanded="false"]',
+      '.tool-group .fold[aria-expanded="false"]',
     );
     if (b === null) {
       return;
@@ -331,7 +337,7 @@ describe("P1: when a card shows", () => {
     expect(document.querySelectorAll(".ask-card")).toHaveLength(1);
     expect(buttons().map((b) => b.textContent)).toEqual([
       "Allow once Y",
-      "Always allow A",
+      "Allow and remember A",
       "Deny N",
     ]);
     const slots = Array.from(document.querySelectorAll(".row-slot"));
@@ -340,7 +346,7 @@ describe("P1: when a card shows", () => {
     expect(slots[at - 1]?.querySelector(".row.tool")?.textContent).toContain(
       "Running a command…",
     );
-    const fold = slots[at - 2]?.querySelector(".tool-group-line");
+    const fold = slots[at - 2]?.querySelector(".tool-group .fold");
     expect(fold?.getAttribute("aria-expanded")).toBe("false");
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
@@ -352,9 +358,7 @@ describe("P1: when a card shows", () => {
     openAll();
     const open = Array.from(document.querySelectorAll(".row-slot"));
     const inside = open.filter((x) => x.classList.contains("in-group"));
-    expect(inside.map((x) => x.textContent.trim())).toEqual([
-      "▸ list . (3 entries)",
-    ]);
+    expect(inside.map(faceOf)).toEqual(["[chevron-right] list . (3 entries)"]);
     expect(
       open.filter((x) => x.textContent.includes("Running a command…")),
     ).toHaveLength(1);
@@ -518,7 +522,10 @@ describe("P1: when a card shows", () => {
   test("T-P2.6-05 another window's answer folds the card here and sends nothing", async () => {
     const rows: [ChatEvent, string][] = [
       [answered("a1", "allowOnce"), "Allowed once"],
-      [answered("a1", "alwaysAllow", "r1"), "Always allowed: npm test Undo"],
+      [
+        answered("a1", "alwaysAllow", "r1"),
+        "Allowed and remembered: npm test Undo",
+      ],
       [answered("a1", "deny"), "Denied"],
       [{ type: "permissionCancelled", askId: "a1" }, "Not answered (stopped)"],
     ];
@@ -528,13 +535,13 @@ describe("P1: when a card shows", () => {
       await push(s, [ev("c1", 9, e)]);
       expect(card()).toBeNull();
       expect(foldLines()).toEqual([
-        line.startsWith("Always allowed")
+        line.startsWith("Allowed and remembered")
           ? "Listed 1 folder · 1 rule added"
           : "Listed 1 folder",
       ]);
       const slots = Array.from(document.querySelectorAll(".row-slot"));
       expect(slots.at(-1)?.textContent).toContain("Running a command…");
-      expect(slots.at(-2)?.querySelector(".tool-group-line")).not.toBeNull();
+      expect(slots.at(-2)?.querySelector(".tool-group .fold")).not.toBeNull();
       expect(folded()).toEqual([line]);
       expect(
         Array.from(document.querySelectorAll(".row-slot"))
@@ -868,7 +875,7 @@ describe("P2: what the card shows", () => {
     expect(card()?.querySelector(".ask-count")?.textContent).toBe("3 lines");
   });
 
-  test("T-P2.6-15 a read card shows the path, escaped; list and search offer no Always allow; never says writes", async () => {
+  test("T-P2.6-15 a read card shows the path, escaped; list and search offer no Allow and remember; never says writes", async () => {
     for (const tool of ["read_file", "list", "search"]) {
       await chat([
         ...head(call("c2", tool, { path: "x" })),
@@ -884,7 +891,7 @@ describe("P2: what the card shows", () => {
         "C:\\victim\\notes<U+202E>.txt",
       );
       expect(
-        buttons().some((b) => b.textContent.includes("Always allow")),
+        buttons().some((b) => b.textContent.includes("Allow and remember")),
       ).toBe(tool === "read_file");
       expect(c.querySelector(".ask-reason")?.textContent).not.toMatch(/writes/);
       document.body.innerHTML = "";
@@ -1005,7 +1012,7 @@ describe("P2: what the card shows", () => {
     );
   });
 
-  test("T-P2.6-17 the Always allow rule is shown exactly as sent, before and after the answer", async () => {
+  test("T-P2.6-17 the Allow and remember rule is shown exactly as sent, before and after the answer", async () => {
     const s = await chat(
       pa({ summary: "npm test -- --watch", alwaysAllow: "npm test" }),
     );
@@ -1079,7 +1086,7 @@ describe("P3, N4: keys", () => {
   test("T-P2.6-19 each answer is also a button", async () => {
     for (const [name, answer] of [
       [/Allow once/, "allowOnce"],
-      [/Always allow/, "alwaysAllow"],
+      [/Allow and remember/, "alwaysAllow"],
       [/Deny/, "deny"],
     ] as const) {
       const s = await chat(pa());
@@ -1089,7 +1096,7 @@ describe("P3, N4: keys", () => {
     }
   });
 
-  test("T-P2.6-20 with no Always allow offered there is no A button and A does nothing", async () => {
+  test("T-P2.6-20 with no Allow and remember offered there is no A button and A does nothing", async () => {
     const s = await chat(pa({ alwaysAllow: null }));
     expect(buttons().map((b) => b.textContent)).toEqual([
       "Allow once Y",
@@ -1258,6 +1265,98 @@ describe("P3, N4: keys", () => {
     fireEvent.keyDown(c, { key: "Tab" });
     await settle();
     expect(document.activeElement).toBe(button(/Allow once/));
+  });
+
+  // jsdom moves no focus on Tab, so "it goes on" is a press the app leaves to the browser, as a real one would move from the box to the mode button.
+  const tab = async (from: Element, shiftKey = false): Promise<boolean> => {
+    const goesOn = fireEvent.keyDown(from, { key: "Tab", shiftKey });
+    await settle();
+    return goesOn;
+  };
+  const focus = (el: HTMLElement): void => {
+    act(() => {
+      el.focus();
+    });
+  };
+  // Focus as Tab brings it round from the card's last button.
+  const roundFromCard = async (): Promise<HTMLTextAreaElement> => {
+    const c = composer();
+    focus(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+    focus(button(/Deny/));
+    focus(c);
+    return c;
+  };
+
+  test("T-P2.6-99 Tab goes on from the composer when it came there from the card", async () => {
+    await chat(pa());
+    const c = await roundFromCard();
+    expect(await tab(c)).toBe(true);
+    expect(document.activeElement).toBe(c);
+    const after = Array.from(
+      must(c.closest(".composer")).querySelectorAll<HTMLButtonElement>(
+        "button:enabled",
+      ),
+    );
+    expect(after.length).toBeGreaterThan(0);
+    for (const b of after) {
+      expect(b.tabIndex).toBe(0);
+      focus(b);
+      expect(await tab(b)).toBe(true);
+    }
+  });
+
+  test("T-P2.6-99 once round, Tab reaches the card again", async () => {
+    await chat(pa());
+    const c = await roundFromCard();
+    await tab(c);
+    focus(
+      must(
+        must(c.closest(".composer")).querySelector<HTMLElement>(
+          "button:enabled",
+        ),
+      ),
+    );
+    focus(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+  });
+
+  test.each<[string, (s: Setup, c: HTMLTextAreaElement) => Promise<void>]>([
+    [
+      "a click in the box",
+      async (_, c) => {
+        fireEvent.click(c);
+        await settle();
+      },
+    ],
+    ["a letter", (_, c) => key("x", {}, c)],
+    ["an arrow key", (_, c) => key("ArrowLeft", {}, c)],
+    ["Shift+Tab, the mode key", (_, c) => key("Tab", { shiftKey: true }, c)],
+    [
+      "a new card",
+      async (s) => {
+        await push(s, [
+          ev("c1", 9, { type: "permissionCancelled", askId: "a1" }),
+          ev("c1", 10, call("c3", "run_shell", { command: "npm run lint" }, 3)),
+          ev(
+            "c1",
+            11,
+            asked({ askId: "a2", callId: "c3", summary: "npm run lint" }),
+          ),
+        ]);
+        expect(card()?.textContent).toContain("npm run lint");
+      },
+    ],
+  ])("T-P2.6-100 %s ends that", async (_, act2) => {
+    const s = await chat(pa());
+    const c = await roundFromCard();
+    await act2(s, c);
+    expect(document.activeElement).toBe(c);
+    expect(await tab(c)).toBe(false);
+    expect(document.activeElement).toBe(button(/Allow once/));
+    expect(answers(s)).toEqual([]);
   });
 
   test("T-P2.6-27 Enter never answers from outside a card button (focused-button Enter is native: T-P2.6-58)", async () => {
@@ -1447,7 +1546,7 @@ describe("P5, P6: folded lines and Undo", () => {
       [answered("a1", "allowOnce"), "Allowed once", false],
       [
         answered("a1", "alwaysAllow", "r1"),
-        "Always allowed: npm test Undo",
+        "Allowed and remembered: npm test Undo",
         true,
       ],
       [answered("a1", "deny"), "Denied", false],
@@ -1503,13 +1602,13 @@ describe("P5, P6: folded lines and Undo", () => {
         { ruleSaved: true },
         answered("a1", "alwaysAllow", "r1"),
         false,
-        "Always allowed: npm test Undo",
+        "Allowed and remembered: npm test Undo",
       ],
       [
         { ruleSaved: false },
         answered("a1", "alwaysAllow", "r1"),
         false,
-        "Always allowed: npm test Undo",
+        "Allowed and remembered: npm test Undo",
       ],
     ];
     for (const [result, e, eventFirst, line] of rows) {
@@ -1526,7 +1625,7 @@ describe("P5, P6: folded lines and Undo", () => {
         await push(s, [ev("c1", 9, e)]);
       }
       expect(foldLines()).toEqual([
-        line.startsWith("Always allowed")
+        line.startsWith("Allowed and remembered")
           ? "Listed 1 folder · 1 rule added"
           : "Listed 1 folder",
       ]);
@@ -1564,7 +1663,7 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
     expect(folded()).toEqual([
       "Allowed once",
-      "Always allowed: npm test Undo",
+      "Allowed and remembered: npm test Undo",
       "Denied",
       "Not answered (stopped)",
       "Allowed once (the rule couldn't be saved)",
@@ -1625,7 +1724,9 @@ describe("P5, P6: folded lines and Undo", () => {
     expect(document.querySelector(".ask-undo")).toBeNull();
     expect(foldLines()).toEqual(["Listed 1 folder"]);
     expect(
-      document.querySelector(".tool-group-line")?.getAttribute("aria-expanded"),
+      document
+        .querySelector(".tool-group .fold")
+        ?.getAttribute("aria-expanded"),
     ).toBe("true");
   });
 
@@ -1659,7 +1760,7 @@ describe("P5, P6: folded lines and Undo", () => {
       expect(document.querySelectorAll(".ask-folded .ask-error")).toHaveLength(
         1,
       );
-      expect(folded()[0]).toContain("Always allowed: npm test Undo");
+      expect(folded()[0]).toContain("Allowed and remembered: npm test Undo");
       expect(foldLines()).toEqual(["Listed 1 folder · 1 rule added"]);
       expect(removes(t)).toHaveLength(1);
       document.body.innerHTML = "";
@@ -1696,7 +1797,7 @@ describe("P7: waiting on you and Ctrl+J", () => {
     const s = await setup((fr) => {
       fr.chats = [
         info("c1"),
-        info("c2", { pendingAsk: true, lastSeq: 8, folder: "C:\\work\\two" }),
+        info("c2", { pendingAsk: true, lastSeq: 8, title: "two" }),
         info("c3", { state: "idle" }),
       ];
     });
@@ -2094,8 +2195,10 @@ describe("L4, N1, N5", () => {
       await chat(pa({ summary, description, alwaysAllow: rule }));
       const c = must(card());
       expect(unescaped(must(c.querySelector(".ask-command")))).toBe(summary);
+      // A4 C4: line breaks show as spaces and the text holds at most 200 scalar values.
+      expect(Array.from(description).length).toBeLessThanOrEqual(200);
       expect(unescaped(must(c.querySelector(".ask-description")))).toBe(
-        description,
+        description.replace(/\n/g, " "),
       );
       expect(unescaped(must(c.querySelector(".ask-rule code")))).toBe(rule);
       document.body.innerHTML = "";
@@ -2107,7 +2210,7 @@ describe("L4, N1, N5", () => {
     }
   });
 
-  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack", () => {
+  test("T-P2.6-50, 61 (window half) the window's allow-list is P2.6 L1's 21 methods plus P2.8 A2's task.bringBack, A3 M5 and S8's two, O1 P7's three, O3 P8's gate.answer, O6 P8's two, O7 P6's onboarding.start, O9 L3's two, M4 PR1's nine, M4 PR2's 17, M4 PR3's two, catch-up M1's chat.moveBranch and V2.5 D10b's 26", () => {
     expect([...ALLOWED_METHODS].sort()).toEqual(
       [
         "chat.cancel",
@@ -2132,6 +2235,47 @@ describe("L4, N1, N5", () => {
         "task.close",
         "task.discard",
         "task.bringBack",
+        "chat.moveBranch",
+        "autoNotice.acknowledge",
+        "permission.scriptText",
+        "projectConfig.get",
+        "projectConfig.set",
+        "projectConfig.acknowledge",
+        "gate.answer",
+        "review.answer",
+        "review.diff",
+        "onboarding.start",
+        "rules.list",
+        "rules.add",
+        "memory.getStatus",
+        "memory.scopes",
+        "memory.graph",
+        "memory.node",
+        "memory.history",
+        "memory.version",
+        "memory.deleted",
+        "memory.outsideChange",
+        "memory.outsideFile",
+        "memory.checkOutside",
+        "memory.create",
+        "memory.edit",
+        "memory.pin",
+        "memory.relink",
+        "memory.group",
+        "memory.deletePreview",
+        "memory.delete",
+        "memory.restorePreview",
+        "memory.restore",
+        "memory.acknowledge",
+        "memory.revert",
+        "memory.startFresh",
+        "memory.recheck",
+        "memory.checkCodeRefs",
+        "memory.cancelCheck",
+        "memory.head",
+        "memory.counts",
+        "memory.chatNotices",
+        ...D10B_METHODS,
       ].sort(),
     );
   });

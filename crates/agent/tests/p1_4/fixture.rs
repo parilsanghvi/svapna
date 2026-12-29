@@ -1,9 +1,12 @@
-//! Folder fixtures built under `%TEMP%` (on C:, for 8.3 names), shared by the agent and daemon tests.
+//! Folder fixtures built in the lab folder (`svapna-lab` in cargo's target, or `%TEMP%` inside a git work tree), shared by the agent and daemon tests.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
+
+#[path = "lab.rs"]
+pub mod lab;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -24,9 +27,14 @@ pub struct Root {
 }
 
 impl Root {
-    /// A new empty folder under `%TEMP%`.
+    /// A new empty folder in this process's lab folder.
     pub fn new(label: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("svapna-p14-{}-{label}", unique()));
+        Self::in_base(lab::base(), label)
+    }
+
+    /// A new empty folder under `base`.
+    pub fn in_base(base: &Path, label: &str) -> Self {
+        let path = base.join(format!("svapna-p14-{}-{label}", unique()));
         std::fs::create_dir_all(&path).expect("temp root");
         Self {
             path,

@@ -16,4 +16,8 @@ broughtBack: boolean,
 /**
  * Why they were held, when they were.
  */
-reason?: BringBackHeldReason | null, };
+reason?: BringBackHeldReason | null, 
+/**
+ * The review card to answer first, when nothing was written because of one (O6 P5).
+ */
+reviewCardId?: string | null, };

@@ -14,7 +14,8 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, FileAttributeTagInfo, GetDriveTypeW, GetFileInformationByHandle,
-    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING, VOLUME_NAME_DOS,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OPEN_EXISTING, QueryDosDeviceW,
+    VOLUME_NAME_DOS,
 };
 
 use crate::wide;
@@ -22,7 +23,7 @@ use crate::wide;
 /// The reparse tag's name-surrogate bit (`IsReparseTagNameSurrogate`).
 const NAME_SURROGATE_BIT: u32 = 0x2000_0000;
 
-/// An entry's attributes, reparse tag and hard-link count.
+/// An entry's attributes, reparse tag, hard-link count and size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EntryInfo {
     /// The Windows file attributes.
@@ -31,16 +32,19 @@ pub struct EntryInfo {
     pub reparse_tag: Option<u32>,
     /// The number of hard links to the file (1 for an ordinary file).
     pub links: u32,
+    /// The size in bytes as the handle reports it; meaningful for a regular file only.
+    pub size: u64,
 }
 
 impl EntryInfo {
-    /// Builds the facts from raw attributes, a reparse tag and a link count.
+    /// Builds the facts from raw attributes, a reparse tag, a link count and a size.
     #[must_use]
-    pub fn from_raw(attributes: u32, reparse_tag: u32, links: u32) -> Self {
+    pub fn from_raw(attributes: u32, reparse_tag: u32, links: u32, size: u64) -> Self {
         Self {
             attributes,
             reparse_tag: (attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0).then_some(reparse_tag),
             links,
+            size,
         }
     }
 
@@ -127,6 +131,66 @@ pub fn is_on_remote_drive(path: &Path) -> bool {
     kind == DRIVE_REMOTE
 }
 
+/// `GetDriveTypeW`'s values for a disk: removable, fixed and RAM.
+const DISK_TYPES: [u32; 3] = [2, 3, 6];
+/// Room for what a drive letter stands for; a longer answer counts as [`Drive::Other`].
+const DRIVE_NAME_UNITS: u32 = 4096;
+
+/// What a drive letter stands for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Drive {
+    /// A fixed, removable or RAM disk.
+    Disk,
+    /// A folder on another drive letter (`subst`).
+    Folder(PathBuf),
+    /// Anything else, or nothing.
+    Other,
+}
+
+/// What a drive letter stands for, from its definition; its type is asked only when that names a device.
+#[must_use]
+pub fn drive(letter: char) -> Drive {
+    if !letter.is_ascii_alphabetic() {
+        return Drive::Other;
+    }
+    let name = wide(std::ffi::OsStr::new(&format!("{letter}:")));
+    let mut buf = vec![0; DRIVE_NAME_UNITS as usize];
+    // SAFETY: `name` is NUL-terminated and outlives the call; `buf` is writable for the length passed.
+    let len = unsafe { QueryDosDeviceW(name.as_ptr(), buf.as_mut_ptr(), DRIVE_NAME_UNITS) };
+    if len == 0 {
+        return Drive::Other;
+    }
+    let first = buf.split(|unit| *unit == 0).next().unwrap_or_default();
+    let Ok(target) = String::from_utf16(first) else {
+        return Drive::Other;
+    };
+    if let Some(folder) = target.strip_prefix(r"\??\") {
+        return match folder.as_bytes() {
+            [on, b':'] if on.is_ascii_alphabetic() => {
+                Drive::Folder(PathBuf::from(format!(r"{folder}\")))
+            }
+            [on, b':', b'\\', ..] if on.is_ascii_alphabetic() => {
+                Drive::Folder(PathBuf::from(folder))
+            }
+            _ => Drive::Other,
+        };
+    }
+    let is_device = target
+        .strip_prefix(r"\Device\")
+        .is_some_and(|device| !device.contains('\\'));
+    if !is_device {
+        return Drive::Other;
+    }
+    let root = wide(std::ffi::OsStr::new(&format!(r"{letter}:\")));
+    // SAFETY: `root` is a NUL-terminated drive root that outlives the call.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    if DISK_TYPES.contains(&kind) {
+        Drive::Disk
+    } else {
+        Drive::Other
+    }
+}
+
 /// `follow: false` opens a reparse point itself rather than its target.
 fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle> {
     let name = wide(verbatim(path)?.as_os_str());
@@ -158,38 +222,90 @@ fn open_handle(path: &Path, read: bool, follow: bool) -> io::Result<OwnedHandle>
     Ok(unsafe { OwnedHandle::from_raw_handle(handle.cast()) })
 }
 
-/// The facts of an open handle.
+/// The facts of an open handle: one basic query, and the tag query only for a reparse point, whose attributes it then gives as before (perf Z6.1).
 pub(crate) fn handle_info(handle: &OwnedHandle) -> io::Result<EntryInfo> {
-    let mut tag = FILE_ATTRIBUTE_TAG_INFO {
-        FileAttributes: 0,
-        ReparseTag: 0,
-    };
-    let size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).unwrap_or(u32::MAX);
-    // SAFETY: the handle is valid; `tag` is writable and exactly the size passed for this information class.
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle.as_raw_handle().cast(),
-            FileAttributeTagInfo,
-            (&raw mut tag).cast(),
-            size,
-        )
-    };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
     // SAFETY: an all-zero BY_HANDLE_FILE_INFORMATION is a valid plain-data value.
     let mut by_handle: BY_HANDLE_FILE_INFORMATION = unsafe { zeroed() };
+    #[cfg(feature = "test-support")]
+    count_query(false);
     // SAFETY: the handle is valid; `by_handle` is a writable struct of the type the call fills.
     let ok =
         unsafe { GetFileInformationByHandle(handle.as_raw_handle().cast(), &raw mut by_handle) };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
+    let size = (u64::from(by_handle.nFileSizeHigh) << 32) | u64::from(by_handle.nFileSizeLow);
+    let mut attributes = by_handle.dwFileAttributes;
+    let mut reparse_tag = 0;
+    if attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        let mut tag = FILE_ATTRIBUTE_TAG_INFO {
+            FileAttributes: 0,
+            ReparseTag: 0,
+        };
+        let tag_size = u32::try_from(size_of::<FILE_ATTRIBUTE_TAG_INFO>()).unwrap_or(u32::MAX);
+        #[cfg(feature = "test-support")]
+        count_query(true);
+        // SAFETY: the handle is valid; `tag` is writable and exactly the size passed for this information class.
+        let ok = unsafe {
+            GetFileInformationByHandleEx(
+                handle.as_raw_handle().cast(),
+                FileAttributeTagInfo,
+                (&raw mut tag).cast(),
+                tag_size,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        attributes = tag.FileAttributes;
+        reparse_tag = tag.ReparseTag;
+    }
     Ok(EntryInfo::from_raw(
-        tag.FileAttributes,
-        tag.ReparseTag,
+        attributes,
+        reparse_tag,
         by_handle.nNumberOfLinks,
+        size,
     ))
+}
+
+/// How many handle-info queries ran on this thread (test-only; perf Z6.1).
+#[cfg(feature = "test-support")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QueryCounts {
+    /// `GetFileInformationByHandle` calls.
+    pub by_handle: u64,
+    /// `GetFileInformationByHandleEx(FileAttributeTagInfo)` calls.
+    pub attribute_tag: u64,
+}
+
+#[cfg(feature = "test-support")]
+thread_local! {
+    static QUERIES: std::cell::Cell<QueryCounts> = const {
+        std::cell::Cell::new(QueryCounts {
+            by_handle: 0,
+            attribute_tag: 0,
+        })
+    };
+}
+
+#[cfg(feature = "test-support")]
+fn count_query(tag: bool) {
+    QUERIES.with(|q| {
+        let mut counts = q.get();
+        if tag {
+            counts.attribute_tag += 1;
+        } else {
+            counts.by_handle += 1;
+        }
+        q.set(counts);
+    });
+}
+
+/// The handle-info queries this thread ran since the last call, the count then reset (test-only).
+#[cfg(feature = "test-support")]
+#[must_use]
+pub fn take_query_counts() -> QueryCounts {
+    QUERIES.with(|q| q.replace(QueryCounts::default()))
 }
 
 /// The final path of an open handle, in drive-letter form.
@@ -223,7 +339,7 @@ pub(crate) fn handle_final_path(handle: &OwnedHandle) -> io::Result<PathBuf> {
 }
 
 /// `\\?\C:\x` to `C:\x` and `\\?\UNC\server\share` to `\\server\share`; anything else unchanged.
-fn strip_verbatim(raw: &str) -> String {
+pub(crate) fn strip_verbatim(raw: &str) -> String {
     if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{rest}")
     } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
@@ -263,6 +379,37 @@ pub struct Opened {
 /// Fails if the path does not exist or cannot be opened.
 pub fn open(path: &Path, read: bool) -> io::Result<Opened> {
     let handle = open_handle(path, read, true)?;
+    let final_path = handle_final_path(&handle)?;
+    let info = handle_info(&handle)?;
+    Ok(Opened {
+        file: File::from(handle),
+        final_path,
+        info,
+    })
+}
+
+/// Opens `path` itself, a reparse point not followed, for reading with read sharing only, so no one can write, rename or delete it while the handle lives (A3 S2).
+/// # Errors
+/// Fails if it doesn't exist or can't be opened that way, as when another process has it open for writing.
+pub fn hold(path: &Path) -> io::Result<Opened> {
+    let name = wide(verbatim(path)?.as_os_str());
+    // SAFETY: `name` is NUL-terminated and outlives the call; null security attributes and template are allowed.
+    let handle: HANDLE = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            FILE_GENERIC_READ,
+            FILE_SHARE_READ,
+            ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `handle` was just opened and is owned by nobody else; `OwnedHandle` closes it once.
+    let handle = unsafe { OwnedHandle::from_raw_handle(handle.cast()) };
     let final_path = handle_final_path(&handle)?;
     let info = handle_info(&handle)?;
     Ok(Opened {

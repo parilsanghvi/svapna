@@ -15,7 +15,7 @@ async fn qa_ref(label: &str) -> (Ref, String, String) {
     let f = F0::new(&format!("{label}-qa"));
     let d = start(&format!("{label}-qa"), &Opts::default());
     let g = gate();
-    push_qa(&d, &g);
+    push_qa_to(&d, &g, cut_off("Done."));
     let mut c = d.client().await;
     let chat = d.create(&mut c, &f.repo).await;
     let _ = d.send(&mut c, &chat, "hi").await;
@@ -382,7 +382,7 @@ async fn t130_takeover_delivers_pending() {
     let gate = ResumeGate::new();
     let d = start_seed(seed_qa(&r, 8, &[("qt", a())]), &r, &gated(&gate));
     repaired(&d).await;
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let mut c = d.client().await;
     let res = d.send(&mut c, &r.chat, "now").await;
     settle(&d, &r.chat).await;
@@ -464,7 +464,7 @@ async fn t106_seeded_states() {
 
     let d = start_seed(seed_qa(&r, 8, &[]), &r, &Opts::no_resume());
     repaired(&d).await;
-    d.tt.push(say("ok"));
+    d.tt.push(cut_off("ok"));
     let mut c = d.client().await;
     let _ = qid(&queue(&mut c, &r.chat, a()).await, true);
     settle(&d, &r.chat).await;

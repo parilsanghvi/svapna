@@ -59,18 +59,26 @@ async fn t113_t121_create_and_list() {
     assert_eq!(
         keys,
         [
+            "autoDegraded",
+            "autoNoticeVersion",
             "chatId",
             "createdAt",
             "folder",
+            "kind",
+            "lastActivityAt",
             "lastSeq",
             "mode",
             "openTask",
             "pendingAsk",
             "projectId",
+            "projectPath",
             "state",
             "workspaceState"
-        ]
+        ],
+        "P1.6 sidebar: no title before a user message; O7 P2: every chat says its kind"
     );
+    assert_eq!(chats[0]["projectPath"], f.repo.display().to_string());
+    assert_eq!(chats[0]["lastActivityAt"], chats[0]["createdAt"]);
     assert_eq!(chats[0]["mode"], "ask", "P2.4 M1");
     assert_eq!(chats[0]["pendingAsk"], false, "P2.4 A2");
     assert_eq!(chats[0]["openTask"], false, "P2.5 PR1: no message yet");
@@ -288,7 +296,7 @@ async fn t119_busy() {
     let evb = d.run(&mut c, &b, "b").await;
     assert_eq!(
         evb.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     g.add_permits(1);
     let eva = d.collect(&mut c, &a).await;

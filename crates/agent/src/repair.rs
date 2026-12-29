@@ -1,14 +1,26 @@
 //! Repairing a cut-off run from its records (P1.5 R1, R2, W1 to W3, W8); idempotent and blocking.
 
 use serde_json::{Map, Value};
-use svapna_protocol::{ChatEvent, StopReason, TaskRunState, ToolResultOutcome};
+use svapna_protocol::{
+    ChatEvent, GateCardAnswer, GateResult, StopReason, TaskClosedBy, TaskRunState,
+    ToolResultOutcome,
+};
 use svapna_provider::ToolOutcome;
-use svapna_store::{ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
+use svapna_store::{Appended, ChatId, ChatState, ModelCall, Store, StoreError, rfc3339_utc};
 
 use crate::copy;
+use crate::gate::{self, GateEnd};
 use crate::history::ChatHistory;
+use crate::memory::StartMemory;
 use crate::records::{MODEL_COPY_FIELD, TEXT_FIELD, record_body};
-use crate::tail::{INTERRUPTED_BY_USER, PendingClose, RunStart, Tail};
+use crate::tail::{
+    INTERRUPTED_BY_USER, INTERRUPTED_TEXT, OpenMessage, PendingClose, RunStart, Tail,
+};
+use crate::tools::finish_task::NOT_RUN_FINISHING;
+
+mod onboarding;
+
+pub use onboarding::repair_onboarding;
 
 /// The `finishReason` of a message cut off by a restart (R2).
 pub const INTERRUPTED_BY_RESTART: &str = "interruptedByRestart";
@@ -64,7 +76,7 @@ pub fn repair_tail(
     chat: &ChatId,
     tail: &mut Tail,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     repair(store, chat, Target::Tail(tail), settings)
 }
 
@@ -76,7 +88,7 @@ pub fn repair_history(
     chat: &ChatId,
     history: &mut ChatHistory,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     repair(store, chat, Target::History(history), settings)
 }
 
@@ -95,16 +107,16 @@ struct Repairer<'a> {
     store: &'a Store,
     chat: &'a ChatId,
     target: Target<'a>,
-    stored: Vec<(u64, ChatEvent)>,
+    stored: Vec<(Appended, ChatEvent)>,
 }
 
 impl Repairer<'_> {
     fn put(&mut self, event: ChatEvent, stored_only: Map<String, Value>) -> Result<(), StoreError> {
         let mut body = record_body(&event, stored_only);
-        let seq = self.store.append_message_quiet(self.chat, &body)?;
-        body.insert("seq".to_owned(), Value::from(seq));
+        let stored = self.store.append_repair_quiet(self.chat, &body)?;
+        body.insert("seq".to_owned(), Value::from(stored.seq));
         self.target.apply(&body);
-        self.stored.push((seq, event));
+        self.stored.push((stored, event));
         Ok(())
     }
 
@@ -146,7 +158,19 @@ impl Repairer<'_> {
         outcome: ToolResultOutcome,
         what: &str,
     ) -> Result<(), StoreError> {
-        let mut stored = Map::new();
+        let display = format!("{}: {what}", crate::tools::text::one_line(&name, 40));
+        self.shown_result(call_id, name, text, outcome, display, Map::new())
+    }
+
+    fn shown_result(
+        &mut self,
+        call_id: String,
+        name: String,
+        text: &str,
+        outcome: ToolResultOutcome,
+        display: String,
+        mut stored: Map<String, Value>,
+    ) -> Result<(), StoreError> {
         stored.insert(
             MODEL_COPY_FIELD.to_owned(),
             serde_json::to_value(ToolOutcome::Error {
@@ -154,7 +178,6 @@ impl Repairer<'_> {
             })
             .unwrap_or(Value::Null),
         );
-        let display = format!("{}: {what}", crate::tools::text::one_line(&name, 40));
         self.put(
             ChatEvent::ToolResult {
                 call_id,
@@ -165,6 +188,66 @@ impl Repairer<'_> {
             stored,
         )
     }
+}
+
+/// The stored-only fields of M2's result for `finish_task`.
+pub(crate) fn cancelled_fields() -> Map<String, Value> {
+    let mut stored = Map::new();
+    stored.insert(
+        gate::GATE_FIELD.to_owned(),
+        Value::from(gate::MARK_CANCELLED),
+    );
+    stored.insert(
+        MODEL_COPY_FIELD.to_owned(),
+        serde_json::to_value(ToolOutcome::Ok {
+            output: Value::from(gate::CANCELLED),
+        })
+        .unwrap_or(Value::Null),
+    );
+    stored
+}
+
+/// O3 R2, R3, R10: `finish_task`'s result for a gate run that was cut off before it was answered; true when the calls after it never run.
+fn answer_gate(
+    r: &mut Repairer<'_>,
+    call_id: String,
+    name: String,
+    end: Option<&GateEnd>,
+) -> Result<bool, StoreError> {
+    let result = end.map(|e| e.result);
+    if result == Some(GateResult::Cancelled) {
+        r.put(
+            ChatEvent::ToolResult {
+                call_id,
+                name,
+                outcome: ToolResultOutcome::Ok,
+                display: gate::CANCELLED_DISPLAY.to_owned(),
+            },
+            cancelled_fields(),
+        )?;
+        return Ok(true);
+    }
+    let failure = end
+        .filter(|e| e.result == GateResult::Failed)
+        .and_then(|e| Some((gate::rebuilt_failure(e)?, gate::failure_fields(e))));
+    if let Some(((text, display), stored)) = failure {
+        r.shown_result(
+            call_id,
+            name,
+            &text,
+            ToolResultOutcome::Error,
+            display,
+            stored,
+        )?;
+        return Ok(true);
+    }
+    let text = if result == Some(GateResult::Stopped) {
+        INTERRUPTED_TEXT
+    } else {
+        gate::RESTARTED
+    };
+    r.result(call_id, name, text, ToolResultOutcome::Error, "interrupted")?;
+    Ok(false)
 }
 
 /// The task a cut-off run belongs to, adding a `tasks.jsonl` record if none exists (T1, F4, H7).
@@ -197,10 +280,13 @@ fn task_of_run(
         return Ok(task.clone());
     }
     let task = crate::new_task_id();
-    store.append_task(
-        chat,
-        &crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model),
-    )?;
+    let mut record = crate::task_record(&task, &now, seq, settings.prompt_version, &settings.model);
+    let start = StartMemory {
+        offered: tail.memory().called_when_offered(&records),
+        ..StartMemory::not_ready()
+    };
+    start.record_in(&mut record);
+    store.append_task(chat, &record)?;
     Ok(task)
 }
 
@@ -240,7 +326,7 @@ fn started_calls(store: &Store, chat: &ChatId) -> Started {
 }
 
 /// The finish reasons P1.4 T2 maps to `waiting` when the turn had no tool call (W2).
-fn ends_waiting(reason: &str) -> bool {
+pub(crate) fn ends_waiting(reason: &str) -> bool {
     !matches!(
         reason,
         "error" | INTERRUPTED_BY_USER | INTERRUPTED_BY_RESTART
@@ -267,7 +353,7 @@ fn repair_close(
     chat: &ChatId,
     target: Target<'_>,
     pending: &PendingClose,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     let tasks = store.read_tasks(chat)?;
     if !crate::task::has_mirror(&tasks, &pending.task_id, pending.seq)
         && let Some(mirror) = pending.mirror.clone()
@@ -280,7 +366,19 @@ fn repair_close(
         target,
         stored: Vec::new(),
     };
-    if pending.by_agent {
+    // O3 R8: the card's answer comes right after the commit point.
+    if !pending.card_answered
+        && let Some((card_id, at)) = pending.mirror.as_ref().and_then(gate::mark_done_answer)
+    {
+        r.put(
+            ChatEvent::GateCardAnswered {
+                card_id,
+                answer: GateCardAnswer::MarkDone,
+            },
+            gate::answered_fields(&at),
+        )?;
+    }
+    if pending.by == TaskClosedBy::Agent {
         let unanswered = r.target.tail().unanswered.clone();
         let mut answered = false;
         for (call_id, name) in unanswered {
@@ -312,15 +410,16 @@ fn repair_close(
         }
     }
     r.task_state(&pending.task_id, pending.state, None)?;
-    if !pending.by_agent && !pending.note_stored {
+    if pending.by == TaskClosedBy::User && !pending.note_stored {
         r.put(
             crate::task::user_action_note(&pending.task_id, pending.state),
             Map::new(),
         )?;
     }
     // CH3: a crash between `taskFinished` and the handoff note; the note is added once.
-    if pending.by_agent
+    if pending.by == TaskClosedBy::Agent
         && !pending.note_stored
+        && !r.target.tail().is_onboarding()
         && let Some(note) = handoff_of(&tasks, pending)
     {
         r.put(note, Map::new())?;
@@ -337,7 +436,7 @@ fn repair(
     chat: &ChatId,
     target: Target<'_>,
     settings: &RepairSettings,
-) -> Result<Vec<(u64, ChatEvent)>, StoreError> {
+) -> Result<Vec<(Appended, ChatEvent)>, StoreError> {
     if let Some(pending) = target.tail().pending_close.clone() {
         return repair_close(store, chat, target, &pending);
     }
@@ -353,6 +452,7 @@ fn repair(
         return Ok(r.stored);
     }
     if let Some(pending) = target.tail().handoff_due.clone()
+        && !target.tail().is_onboarding()
         && let Some(note) = handoff_of(&store.read_tasks(chat)?, &pending)
     {
         let mut r = Repairer {
@@ -364,18 +464,25 @@ fn repair(
         r.put(note, Map::new())?;
         return Ok(r.stored);
     }
-    if !target.tail().is_cut_off() {
-        return Ok(Vec::new());
-    }
-    let task_id = task_of_run(store, chat, target.tail(), settings)?;
     let mut r = Repairer {
         store,
         chat,
         target,
         stored: Vec::new(),
     };
+    // O3 R9: Let it try again, cut before the note that starts its run.
+    if let Some(task_id) = r.target.tail().retry_due.clone() {
+        r.put(gate::retry_note(&task_id), Map::new())?;
+    }
+    if !r.target.tail().is_cut_off() {
+        return Ok(r.stored);
+    }
+    let task_id = task_of_run(store, chat, r.target.tail(), settings)?;
     let user_stop = r.target.tail().user_stopped;
-    let user_start = matches!(r.target.tail().run_start, Some(RunStart::User { .. }));
+    let user_start = matches!(
+        r.target.tail().run_start,
+        Some(RunStart::User { .. } | RunStart::Onboarding { .. })
+    );
     if user_start && !r.target.tail().running_stored {
         r.task_state(&task_id, TaskRunState::Running, None)?;
     }
@@ -407,6 +514,8 @@ fn repair(
     }
     let tail = r.target.tail();
     let finished_turn = !user_stop
+        && !tail.is_onboarding()
+        && !tail.gate().card_due(&task_id)
         && open.is_none()
         && tail.last_type.as_deref() == Some("messageEnded")
         && tail
@@ -420,6 +529,22 @@ fn repair(
         if let Some(ask_id) = r.target.tail().pending_ask.clone() {
             r.put(ChatEvent::PermissionCancelled { ask_id }, Map::new())?;
         }
+        // O3 R2: the gate run a restart cut off ends before its call is answered.
+        let pending_gate = r.target.tail().pending_gate.clone();
+        if let Some(cut) = pending_gate.as_ref().filter(|g| g.end.is_none()) {
+            r.put(
+                ChatEvent::GateFinished {
+                    task_id: task_id.clone(),
+                    run: cut.run,
+                    result: GateResult::CutOff,
+                    layers: Vec::new(),
+                    failed: None,
+                    failed_output: None,
+                },
+                Map::new(),
+            )?;
+        }
+        let mut finishing = r.target.tail().gate_ended_turn;
         // Never re-run a tool call (review 3, Rec 3).
         let unanswered = r.target.tail().unanswered.clone();
         let text = if user_stop {
@@ -433,6 +558,14 @@ fn repair(
             started_calls(store, chat)
         };
         for (call_id, name) in unanswered {
+            if let Some(gate) = pending_gate.as_ref().filter(|g| g.call_id == call_id) {
+                finishing = answer_gate(&mut r, call_id, name, gate.end.as_ref())?;
+                continue;
+            }
+            if finishing {
+                r.not_run(call_id, name, NOT_RUN_FINISHING)?;
+                continue;
+            }
             match started.get(&call_id) {
                 Some(Some((temp, folder))) => {
                     crate::tools::files::remove_leftover(std::path::Path::new(folder), temp);
@@ -456,6 +589,19 @@ fn repair(
                 None => r.not_run(call_id, name, text)?,
             }
         }
+        // O3 R7: a run held on the project's settings, or past its allowance, ends as it would have.
+        let tail = r.target.tail();
+        let card_due = tail.gate().card_due(&task_id);
+        let waits = tail.gate_held() || card_due || tail.gate().pending_card().is_some();
+        if waits && !user_stop && tail.pending_error.is_none() {
+            if card_due {
+                let card = tail.gate().new_card(&task_id);
+                r.put(card, Map::new())?;
+            }
+            r.task_state(&task_id, TaskRunState::Waiting, None)?;
+            cut_call_row(store, chat, settings, open.as_ref(), &task_id);
+            return Ok(r.stored);
+        }
         let pending = r.target.tail().pending_error;
         let reason = match pending {
             Some(kind) => kind,
@@ -470,8 +616,19 @@ fn repair(
         };
         r.task_state(&task_id, TaskRunState::Stopped, Some(reason))?;
     }
-    // A model call cut off with no logged usage (R2, W8, P1.2 S40).
-    if let Some(open) = &open
+    cut_call_row(store, chat, settings, open.as_ref(), &task_id);
+    Ok(r.stored)
+}
+
+/// The meter row of a model call cut off with no logged usage (R2, W8, P1.2 S40).
+fn cut_call_row(
+    store: &Store,
+    chat: &ChatId,
+    settings: &RepairSettings,
+    open: Option<&OpenMessage>,
+    task_id: &str,
+) {
+    if let Some(open) = open
         && !usage_logged(store, chat, &open.message_id)
     {
         let row = ModelCall {
@@ -484,12 +641,12 @@ fn repair(
             cached_input_tokens: None,
             tokens_complete: false,
             role: "wake".to_owned(),
-            owner: task_id,
+            owner: task_id.to_owned(),
             chat_id: Some(chat.clone()),
+            tier: None,
         };
         if let Err(e) = store.record_model_call(&row) {
             tracing::warn!(chat = %chat, error = %e, "the repair meter row could not be written");
         }
     }
-    Ok(r.stored)
 }

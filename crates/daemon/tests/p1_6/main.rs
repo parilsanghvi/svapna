@@ -27,3 +27,4 @@ mod h6;
 mod info;
 mod queue;
 mod seeds;
+mod sidebar;

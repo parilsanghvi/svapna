@@ -158,7 +158,7 @@ fn t38_large_pasted_span() {
 }
 
 /// A chat with records in every file, `.torn` files, a stale temp file and two meter rows.
-fn full_chat(home: &mut Home) -> ChatId {
+pub fn full_chat(home: &mut Home) -> ChatId {
     let id = new_chat(home);
     home.store.append_message(&id, &note(1)).expect("msg");
     home.store
@@ -209,7 +209,49 @@ fn t49_delete_keeps_task_records() {
     let at = deleted["deletedAt"].as_str().expect("deletedAt");
     assert!(is_rfc3339_utc(at), "{at}");
     assert!(at.starts_with("2026-11-30T08:00:00"), "{at}");
+    assert_eq!(
+        deleted,
+        json!({
+            "v": 1, "deletedAt": at, "projectId": PROJECT,
+            "shape": { "messages": 1, "spans": 1, "tasks": [] },
+        })
+    );
     assert_eq!(snapshot(&usage_dir(home.root())), usage, "meter changed");
+}
+
+/// A chat's shape is what its readable lines say; a message that can't be read may have had any number of spans (V2.5 D10a CD1).
+#[test]
+fn t49_the_shape_of_a_damaged_chat() {
+    for (file, spans) in [("tasks.jsonl", 2), ("messages.jsonl", 1_000)] {
+        let mut home = Home::new("t49d");
+        let id = new_chat(&mut home);
+        for _ in 0..3 {
+            let said = ["one", "two"].map(|text| span(text, SpanOrigin::Typed));
+            let stored = home.store.record_user_message(&id, &said);
+            stored.expect("the message");
+        }
+        for task in ["t1", "t2", "t3"] {
+            let task = obj(json!({ "taskId": task }));
+            home.store.append_task(&id, &task).expect("the task");
+        }
+        let shape = home.store.shape_of(&id).expect("its shape");
+        assert_eq!((shape.messages, shape.spans), (3, 2), "the control");
+        assert_eq!(shape.tasks, ["t1", "t2", "t3"], "the control");
+        let path = home.root().join("chats").join(id.as_str()).join(file);
+        let text = String::from_utf8(read(&path)).expect("text");
+        let mut lines: Vec<&str> = text.lines().collect();
+        lines[1] = &lines[1][..lines[1].len() / 2];
+        write(&path, (lines.join("\n") + "\n").as_bytes());
+        home.reopen();
+        let shape = home.store.shape_of(&id).expect("its shape");
+        assert_eq!((shape.messages, shape.spans), (3, spans), "{file}");
+        let tasks: &[&str] = if file == "tasks.jsonl" {
+            &["t1", "t3"]
+        } else {
+            &["t1", "t2", "t3"]
+        };
+        assert_eq!(shape.tasks, tasks, "{file}");
+    }
 }
 
 /// T-P1.2-50: a deleted chat is neither listed nor loadable, also after a restart; a repeat delete is not-found (S20).
@@ -229,7 +271,7 @@ fn t50_deleted_chat_not_listed() {
     assert!(tasks_path(home.root(), &id).is_file());
 }
 
-/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left and a repeat delete finishes it (R6, S8).
+/// T-P1.2-51: a delete retries a held file; past 2 s it reports what is left, the chat stays listed, and a repeat delete finishes it (R6, S8).
 #[test]
 fn t51_delete_under_lock() {
     // (a) held for 1 s: completes.
@@ -250,7 +292,7 @@ fn t51_delete_under_lock() {
     let took = start.elapsed();
     match &e {
         StoreError::DeleteIncomplete { remaining, .. } => {
-            assert!(remaining.contains(&log), "{remaining:?}");
+            assert_eq!(remaining, &[log.clone(), meta_path(home.root(), &id)]);
         }
         other => panic!("expected DeleteIncomplete, got {other:?}"),
     }
@@ -262,6 +304,11 @@ fn t51_delete_under_lock() {
         !messages_path(home.root(), &id).exists(),
         "removed file came back"
     );
+    home.reopen();
+    assert_eq!(
+        home.store.list_chats().expect("list"),
+        std::slice::from_ref(&id)
+    );
     h.join().expect("lock thread");
     home.store.delete_chat(&id).expect("repeat delete");
     let dir = home.root().join("chats").join(id.as_str());
@@ -269,6 +316,7 @@ fn t51_delete_under_lock() {
         names(&dir),
         vec!["deleted.json", "tasks.jsonl", "tasks.jsonl.torn"]
     );
+    assert_eq!(home.store.list_chats().expect("list"), [] as [ChatId; 0]);
 }
 
 /// T-P1.2-52: deleting an unknown valid id is a typed not-found error and creates nothing (S20).

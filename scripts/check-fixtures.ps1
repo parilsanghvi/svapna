@@ -1,4 +1,4 @@
-# Fixture check (P1.3 F3, V28): fails on an API key, real project path or project number in any fixtures/ file, printing only file and line; -Staged checks staged content.
+# Fixture check (P1.3 F3, V28; A5 C5): fails on an API key, real project path or project number in any fixtures/ file, or a real user name or path in a judge case, printing only file and line; -Staged checks staged content.
 [CmdletBinding()]
 param(
     [switch]$Staged
@@ -21,13 +21,32 @@ $keyPattern = 'AIza[0-9A-Za-z_-]{35}'
 $projectPattern = 'projects/([0-9]+)'
 $numberPattern = '(?<![A-Za-z0-9_])(?:project_number|projectNumber)["''\\]*\s*[:=]\s*\\?["'']?([^"''\\,}\]\s]*)'
 
+# A5 C5: judge cases may not name this PC's user, profile or checkout, however the path is spelled.
+$casePath = '^evals/judge/fixtures/'
+$casePatterns = @(
+    if ($env:USERNAME) { '(?<![A-Za-z0-9])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9])' }
+    foreach ($real in @($env:USERPROFILE, $root)) {
+        if (-not $real) { continue }
+        $drive, $rest = $real -split ':', 2
+        $parts = @($rest -split '[\\/]+' | Where-Object { $_ })
+        if ($null -eq $rest -or $parts.Count -eq 0) { continue }
+        $tail = ($parts | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+'
+        '(?:' + $drive + ':|/' + $drive + ')[\\/]+' + $tail + '(?![A-Za-z0-9])'
+    }
+)
+
 function Get-LineNumber([string]$Text, [int]$Index) {
     ($Text.Substring(0, $Index) -split "`n").Count
 }
 
 # The line numbers of every finding in one file's text.
-function Get-Finding([string]$Text) {
+function Get-Finding([string]$Text, [bool]$IsCase) {
     $lines = New-Object System.Collections.Generic.List[int]
+    if ($IsCase) {
+        foreach ($pattern in $casePatterns) {
+            foreach ($m in [regex]::Matches($Text, $pattern, 'IgnoreCase')) { $lines.Add((Get-LineNumber $Text $m.Index)) }
+        }
+    }
     foreach ($m in [regex]::Matches($Text, $keyPattern)) {
         $lines.Add((Get-LineNumber $Text $m.Index))
     }
@@ -64,15 +83,15 @@ foreach ($path in $paths) {
         $text = [System.IO.File]::ReadAllText((Join-Path $root $path))
     }
     $count++
-    foreach ($line in (Get-Finding $text)) {
+    foreach ($line in (Get-Finding $text ($path -match $casePath))) {
         $problems.Add("${path}:${line}")
     }
 }
 
 if ($problems.Count -gt 0) {
-    Write-Host 'Fixture check failed (F3). These lines hold a key-shaped string, a real-looking project path or a project number; the text is not shown:'
+    Write-Host 'Fixture check failed (F3). These lines hold a key-shaped string, a real-looking project path, a project number, or in a judge case this PC''s user name or a real path; the text is not shown:'
     $problems | ForEach-Object { Write-Host "  $_" }
-    Write-Host 'Re-record with svapna-record-fixture (it scrubs them) or replace them with the placeholders of P1.3 V23.'
+    Write-Host 'Re-record with svapna-record-fixture (it scrubs them) or replace them with the placeholders of P1.3 V23; give a judge case invented names and paths.'
     exit 1
 }
 $what = if ($Staged) { 'staged fixtures' } else { 'fixtures' }

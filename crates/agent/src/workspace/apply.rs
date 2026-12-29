@@ -1,20 +1,24 @@
-//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, Q4, Q5): the checks, and the backups with their exact-preimage hashes.
+//! One bring-back's change against the user's checkout (P2.8 G1 to G7, W1, Q4, Q5): the checks that hold it whatever is chosen, the patch, and the backups.
 
 use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Instant, UNIX_EPOCH};
 
 use serde_json::{Value, json};
-use svapna_protocol::{BringBackHeldReason, ReadOnlyReason};
+use svapna_protocol::{BranchAt, BringBackClash, BringBackHeldReason, ReadOnlyReason};
 use svapna_winsys::fsinfo;
 
-use super::WorkspaceError;
-use super::checks::{CheckoutInfo, DRIVERS, check_folder, path_value};
+use super::branch::{self, ChatBranch};
+use super::checks::{
+    CheckoutInfo, ConfigEntries, DRIVERS, check_folder, driver_names, path_value, unless_stopped,
+};
 use super::commit::{InClone, PATCH_DIFF};
 use super::fsops::{TempFile, is_within, same_path, under};
-use super::git::{At, Call, Git, WRITE_TIMEOUT};
+use super::git::{At, Call, Git, GitFail, WRITE_TIMEOUT};
+use super::{WorkspaceEnv, WorkspaceError};
+use crate::cancel::CancelToken;
 
 /// How a path changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +46,7 @@ pub(crate) struct Stat {
 }
 
 impl Stat {
-    fn of(meta: &fs::Metadata) -> Self {
+    pub(super) fn of(meta: &fs::Metadata) -> Self {
         let mtime = meta
             .modified()
             .ok()
@@ -55,7 +59,7 @@ impl Stat {
     }
 }
 
-/// One touched path: its preimage and postimage blobs, and the checkout file's stat once backed up.
+/// One touched path: its preimage and postimage blobs, and the checkout file's stat once looked at. In a [`Plan`], `kind` and `before` are those of the user's file, which a choice can make differ from the change's own (#304 V1).
 #[derive(Debug, Clone)]
 pub(crate) struct Change {
     pub(crate) path: String,
@@ -63,6 +67,8 @@ pub(crate) struct Change {
     pub(crate) before: Option<String>,
     pub(crate) after: Option<String>,
     pub(crate) stat: Option<Stat>,
+    /// The git mode of the preimage, else of the postimage.
+    pub(crate) mode: String,
 }
 
 impl Change {
@@ -95,18 +101,44 @@ impl Change {
             before: text("before"),
             after: text("after"),
             stat,
+            mode: String::new(),
         })
     }
 }
 
-/// A change that passed G1 to G7, ready to back up and write.
+/// A change that passed every check no choice can settle (#304 S2).
+#[derive(Debug)]
+pub(crate) struct Checked {
+    pub(crate) top: PathBuf,
+    /// The branch and commit the checkout is at (catch-up B7).
+    pub(crate) folder: BranchAt,
+    /// The checkout's object folder, which a linked worktree shares with its repo.
+    pub(crate) objects: PathBuf,
+    /// The tree the change starts from.
+    pub(crate) from: String,
+    /// The commit it ends at.
+    pub(crate) to: String,
+    /// Every path of the change, in path order, as the change itself has it.
+    pub(crate) changes: Vec<Change>,
+    /// The checkout's filter drivers from this bring-back's config read (I187 H6).
+    pub(crate) drivers: Vec<String>,
+}
+
+/// What to write, ready to back up.
 #[derive(Debug)]
 pub(crate) struct Plan {
     pub(crate) top: PathBuf,
+    /// The paths to write, in path order.
     pub(crate) changes: Vec<Change>,
     /// Folders the write makes for added files, `/`-separated, outermost first; removed again on a restore.
     pub(crate) created: Vec<String>,
     pub(crate) patch: Option<TempFile>,
+    /// A patch that makes the change's own preimages of the overruled files, when any has one (#304 V2).
+    pub(crate) bases: Option<TempFile>,
+    /// The paths where svapna's version goes in place of the user's own (#304 V1).
+    pub(crate) overruled: HashSet<String>,
+    /// The checkout's filter drivers from this bring-back's config read (I187 H6).
+    pub(crate) drivers: Vec<String>,
 }
 
 /// Why a change is held before anything is written.
@@ -115,14 +147,72 @@ pub(crate) struct Hold {
     pub(crate) reason: BringBackHeldReason,
     pub(crate) paths: Vec<String>,
     pub(crate) detail: Option<String>,
+    /// For `clash` (#304 C2).
+    pub(crate) clash: Option<Clashes>,
+    /// For `otherBranch`: where the folder is, and the chat's branch (catch-up B5).
+    pub(crate) branches: Option<Box<(BranchAt, BranchAt)>>,
+    /// For `otherBranch`: the folder's repo has no such chat's branch any more.
+    pub(crate) branch_gone: bool,
 }
 
-fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
+/// The files to choose a version of (#304 C2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Clashes {
+    pub(crate) list: Vec<BringBackClash>,
+    pub(crate) total: u32,
+    pub(crate) others: u32,
+}
+
+pub(super) fn hold(reason: BringBackHeldReason, paths: Vec<String>) -> Hold {
     Hold {
         reason,
         paths,
         detail: None,
+        clash: None,
+        branches: None,
+        branch_gone: false,
     }
+}
+
+/// The hold for work of another branch than the folder's (catch-up B5).
+fn hold_other_branch(git: &Git, top: &Path, folder: BranchAt, chat: &ChatBranch) -> Hold {
+    Hold {
+        branches: Some(Box::new((folder, chat.at.clone()))),
+        branch_gone: chat.is_gone(git, top).unwrap_or(false),
+        ..hold(BringBackHeldReason::OtherBranch, Vec::new())
+    }
+}
+
+/// Where the folder is, or the hold when that isn't the chat's branch or can't be told (catch-up B5).
+pub(super) fn on_branch(git: &Git, top: &Path, chat: &ChatBranch) -> Result<BranchAt, Hold> {
+    if_on_branch(git, top, branch::read(git, top), chat)
+}
+
+fn if_on_branch(
+    git: &Git,
+    top: &Path,
+    place: Result<Option<BranchAt>, GitFail>,
+    chat: &ChatBranch,
+) -> Result<BranchAt, Hold> {
+    match place {
+        Ok(Some(folder)) if chat.is(&folder) => Ok(folder),
+        Ok(Some(folder)) => Err(hold_other_branch(git, top, folder, chat)),
+        Ok(None) => Err(hold_not_ready("git couldn't say which branch it is on")),
+        Err(_) => Err(hold_not_local()),
+    }
+}
+
+/// G1's hold, with why the checkout can't take the change.
+fn hold_not_ready(detail: &str) -> Hold {
+    Hold {
+        detail: Some(detail.to_owned()),
+        ..hold(BringBackHeldReason::CheckoutNotReady, Vec::new())
+    }
+}
+
+/// The hold for a checkout whose git data turned out not to be all local.
+pub(super) fn hold_not_local() -> Hold {
+    hold_not_ready(not_ready(ReadOnlyReason::NotLocal))
 }
 
 /// G1's reasons as the held line's plain copy.
@@ -130,6 +220,7 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
     match reason {
         ReadOnlyReason::NotGit => "it isn't a git repo any more",
         ReadOnlyReason::GitMissing => "git wasn't found",
+        ReadOnlyReason::NotLocal => "this project's git data leads somewhere svapna doesn't follow",
         ReadOnlyReason::GitRefused => "git refused it",
         ReadOnlyReason::GitTooOld => "git is older than 2.45.2",
         ReadOnlyReason::MidOperation => {
@@ -144,28 +235,91 @@ fn not_ready(reason: ReadOnlyReason) -> &'static str {
     }
 }
 
-/// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
-fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, &'static str> {
-    let info = match check_folder(op.env, Some(&op.git), top, Some(&op.version)) {
-        Ok(info) => info,
-        Err(ro) => return Err(not_ready(ro.reason)),
-    };
-    let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
-        (Ok(a), Ok(b)) => same_path(&a, &b),
-        _ => false,
-    };
-    if !same_top {
-        return Err("it is no longer the top folder of its repo");
+/// Why G1 failed.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Problem {
+    /// The failed check, when it is one of P2.2 N1's.
+    pub(super) reason: Option<ReadOnlyReason>,
+    pub(super) detail: &'static str,
+}
+
+impl From<&'static str> for Problem {
+    fn from(detail: &'static str) -> Self {
+        Self {
+            reason: None,
+            detail,
+        }
     }
-    let dot_git = top.join(".git");
-    match fsinfo::entry_info(&dot_git) {
-        Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
-        _ => return Err("its .git folder is a link or points elsewhere"),
+}
+
+/// What the folder's checks need from an operation, so they can run beside one that changes it.
+#[derive(Debug)]
+pub(super) struct Asker<'a> {
+    env: &'a WorkspaceEnv,
+    git: Git,
+    version: String,
+    cancel: Option<&'a CancelToken>,
+    deadline: Instant,
+    /// Whether the checks may run reads side by side.
+    together: bool,
+}
+
+impl<'a> Asker<'a> {
+    pub(super) fn of(op: &InClone<'a>, together: bool) -> Self {
+        Self {
+            env: op.env,
+            git: op.git.clone(),
+            version: op.version.clone(),
+            cancel: op.cancel,
+            deadline: op.deadline,
+            together,
+        }
     }
-    if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
-        return Err("a bisect is in progress there");
+}
+
+/// [`Asker::problem`] for an operation that does nothing meanwhile.
+pub(super) fn checkout_problem(op: &InClone<'_>, top: &Path) -> Result<CheckoutInfo, Problem> {
+    Asker::of(op, false).problem(top)
+}
+
+impl Asker<'_> {
+    /// G1: P2.2 N1's checks again with the operation's git version, plus a bisect in progress and a `.git` that is a file or a link; the checkout's facts when none fails.
+    pub(super) fn problem(&self, top: &Path) -> Result<CheckoutInfo, Problem> {
+        let checked = check_folder(
+            self.env,
+            Some(&self.git),
+            top,
+            Some(&self.version),
+            self.cancel,
+            self.deadline,
+            self.together,
+        );
+        let info = match checked {
+            Ok(info) => info,
+            Err(ro) => {
+                return Err(Problem {
+                    reason: Some(ro.reason),
+                    detail: not_ready(ro.reason),
+                });
+            }
+        };
+        let same_top = match (fsinfo::final_path(&info.top_path), fsinfo::final_path(top)) {
+            (Ok(a), Ok(b)) => same_path(&a, &b),
+            _ => false,
+        };
+        if !same_top {
+            return Err("it is no longer the top folder of its repo".into());
+        }
+        let dot_git = top.join(".git");
+        match fsinfo::entry_info(&dot_git) {
+            Ok(i) if i.is_directory() && !i.is_reparse_point() => {}
+            _ => return Err("its .git folder is a link or points elsewhere".into()),
+        }
+        if fs::symlink_metadata(dot_git.join("BISECT_LOG")).is_ok() {
+            return Err("a bisect is in progress there".into());
+        }
+        Ok(info)
     }
-    Ok(info)
 }
 
 /// One raw entry of the change: old mode, new mode, old blob, new blob, path.
@@ -211,7 +365,7 @@ fn is_zero(id: &str) -> bool {
 }
 
 /// A path component as Windows resolves it: trailing dots and spaces dropped.
-fn component(c: &str) -> String {
+pub(super) fn component(c: &str) -> String {
     c.trim_end_matches(['.', ' ']).to_lowercase()
 }
 
@@ -246,9 +400,33 @@ fn is_risky(path: &str, hooks: Option<&str>) -> bool {
     false
 }
 
+/// Of `paths`, those G7 names, with the checkout's `core.hooksPath` as it is now; the fixed names alone when it can't be read (O6 I2).
+pub(super) fn risky_paths<'p>(
+    git: Option<&Git>,
+    checkout: Option<&Path>,
+    paths: impl IntoIterator<Item = &'p str>,
+) -> Vec<String> {
+    let hooks = git
+        .zip(checkout)
+        .and_then(|(git, top)| hooks_prefix(git, top, None).ok().flatten());
+    paths
+        .into_iter()
+        .filter(|path| is_risky(path, hooks.as_deref()))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// The checkout's `core.hooksPath` as a lower-cased `/`-separated path inside it, if it names one.
-fn hooks_prefix(git: &Git, top: &Path, info: &CheckoutInfo) -> Option<String> {
-    let text = path_value(git, top, info.paths.as_ref(), "core.hooksPath")?;
+fn hooks_prefix(
+    git: &Git,
+    top: &Path,
+    config: Option<&ConfigEntries>,
+) -> Result<Option<String>, GitFail> {
+    let named = path_value(git, top, config, "core.hooksPath")?;
+    Ok(named.and_then(|text| prefix_in(&text, top)))
+}
+
+fn prefix_in(text: &str, top: &Path) -> Option<String> {
     let named = PathBuf::from(text.replace('/', "\\"));
     let abs = if named.is_absolute() {
         named
@@ -279,7 +457,7 @@ fn hooks_prefix(git: &Git, top: &Path, info: &CheckoutInfo) -> Option<String> {
 }
 
 /// The checkout's configured filter drivers and diff drivers with a textconv or command, lower-cased (Q4).
-fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
+pub(super) fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
     let mut filters = HashSet::new();
     let mut diffs = HashSet::new();
     for (key, _) in info.config.matching(DRIVERS) {
@@ -302,7 +480,7 @@ fn drivers(info: &CheckoutInfo) -> (HashSet<String>, HashSet<String>) {
 }
 
 /// Q4: an attributes text naming LFS, a configured filter driver, or a diff driver with a textconv.
-fn names_driver(text: &str, filters: &HashSet<String>, diffs: &HashSet<String>) -> bool {
+pub(super) fn names_driver(text: &str, filters: &HashSet<String>, diffs: &HashSet<String>) -> bool {
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -337,7 +515,7 @@ fn through_reparse(top: &Path, rel: &str) -> bool {
 }
 
 /// G3: whether a file or folder of the name exists, in any letter case.
-fn added_exists(top: &Path, rel: &str) -> bool {
+pub(super) fn added_exists(top: &Path, rel: &str) -> bool {
     let path = under(top, rel);
     if fs::symlink_metadata(&path).is_ok() {
         return true;
@@ -353,7 +531,28 @@ fn added_exists(top: &Path, rel: &str) -> bool {
     })
 }
 
-/// G1 to G7 on the change from `from` to `to`; `consent` is the user's click, which lets G7's risky paths through but never `.git`.
+/// What the user agreed to of G7's risky paths; never `.git`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Consent<'a> {
+    /// Nothing.
+    None,
+    /// Any of them: "Bring back now".
+    All,
+    /// Those a review card showed (O6 A3b).
+    Paths(&'a [String]),
+}
+
+impl Consent<'_> {
+    fn covers(&self, path: &str) -> bool {
+        match self {
+            Self::None => false,
+            Self::All => true,
+            Self::Paths(paths) => paths.iter().any(|p| p == path),
+        }
+    }
+}
+
+/// G1, the branch (catch-up B5), G4 to G7 and Q4 on the change from `from` to `to`; `consent` lets G7's risky paths through but never `.git`.
 #[expect(
     clippy::too_many_lines,
     reason = "the checks in their order, each a few lines"
@@ -361,19 +560,20 @@ fn added_exists(top: &Path, rel: &str) -> bool {
 pub(crate) fn check(
     op: &InClone<'_>,
     top: &Path,
+    chat: &ChatBranch,
     from: Option<&str>,
     to: &str,
-    consent: bool,
-) -> Result<Result<Plan, Hold>, WorkspaceError> {
+    consent: Consent<'_>,
+) -> Result<Result<Checked, Hold>, WorkspaceError> {
     let info = match checkout_problem(op, top) {
         Ok(info) => info,
-        Err(detail) => {
-            return Ok(Err(Hold {
-                reason: BringBackHeldReason::CheckoutNotReady,
-                paths: Vec::new(),
-                detail: Some(detail.to_owned()),
-            }));
+        Err(problem) => {
+            return Ok(Err(hold_not_ready(problem.detail)));
         }
+    };
+    let folder = match if_on_branch(&op.git, top, branch::read_or(&op.git, &info), chat) {
+        Ok(folder) => folder,
+        Err(hold) => return Ok(Err(hold)),
     };
     let from = match from {
         Some(f) => f.to_owned(),
@@ -399,6 +599,7 @@ pub(crate) fn check(
             before: (!is_zero(old)).then(|| old.clone()),
             after: (!is_zero(new)).then(|| new.clone()),
             stat: None,
+            mode: if is_zero(old) { new_mode } else { old_mode }.clone(),
         });
     }
     // G5: a case-only rename, or two paths that differ only in case, can't be written as plain edits on a case-insensitive disk.
@@ -445,11 +646,13 @@ pub(crate) fn check(
     if !dot_git.is_empty() {
         return Ok(Err(hold(BringBackHeldReason::RiskyPath, dot_git)));
     }
-    if !consent {
-        let hooks = hooks_prefix(&op.git, top, &info);
+    if consent != Consent::All {
+        let Ok(hooks) = hooks_prefix(&op.git, top, info.paths.as_ref()) else {
+            return Ok(Err(hold_not_local()));
+        };
         let risky: Vec<String> = changes
             .iter()
-            .filter(|c| is_risky(&c.path, hooks.as_deref()))
+            .filter(|c| is_risky(&c.path, hooks.as_deref()) && !consent.covers(&c.path))
             .map(|c| c.path.clone())
             .collect();
         if !risky.is_empty() {
@@ -464,41 +667,33 @@ pub(crate) fn check(
     if !links.is_empty() {
         return Ok(Err(hold(BringBackHeldReason::Link, links)));
     }
-    let exists: Vec<String> = changes
-        .iter()
-        .filter(|c| c.kind == Kind::Added && added_exists(top, &c.path))
-        .map(|c| c.path.clone())
-        .collect();
-    if !exists.is_empty() {
-        return Ok(Err(hold(BringBackHeldReason::AddedExists, exists)));
-    }
-    let mut created: Vec<String> = Vec::new();
-    for c in changes.iter().filter(|c| c.kind == Kind::Added) {
-        let parts: Vec<&str> = c.path.split('/').collect();
-        for depth in 1..parts.len() {
-            let folder = parts[..depth].join("/");
-            if !created.contains(&folder) && fs::symlink_metadata(under(top, &folder)).is_err() {
-                created.push(folder);
-            }
-        }
-    }
+    Ok(Ok(Checked {
+        top: top.to_path_buf(),
+        folder,
+        objects: info.common_dir.join("objects"),
+        from,
+        to: to.to_owned(),
+        changes,
+        drivers: driver_names(&info),
+    }))
+}
+
+/// The change from one tree to another as a patch, by K7's options.
+pub(super) fn patch_between(
+    op: &InClone<'_>,
+    from: &str,
+    to: &str,
+) -> Result<TempFile, WorkspaceError> {
     let patch = TempFile::new(&op.env.tmp(), b"").map_err(|e| WorkspaceError::Io(e.to_string()))?;
-    let mut args = vec!["diff-tree".to_owned()];
-    args.extend(PATCH_DIFF.iter().map(|a| (*a).to_owned()));
-    args.push("--full-index".to_owned());
-    args.push(from);
-    args.push(to.to_owned());
+    let mut args = vec!["diff-tree"];
+    args.extend(PATCH_DIFF);
+    args.extend(["--full-index", from, to]);
     op.must(
         op.at(),
         Call::new(&args).stdout(patch.path()),
         "the change could not be made",
     )?;
-    Ok(Ok(Plan {
-        top: top.to_path_buf(),
-        changes,
-        created,
-        patch: Some(patch),
-    }))
+    Ok(patch)
 }
 
 pub(crate) fn backup_file(backup: &Path, rel: &str) -> PathBuf {
@@ -525,16 +720,28 @@ fn copy_file(src: &Path, dst: &Path) -> io::Result<Option<Stat>> {
 }
 
 /// The blob id `file` would get at repo path `rel` in the checkout, with its own config and attributes (G2, Q5).
-pub(crate) fn hash(git: &Git, top: &Path, rel: &str, file: &Path) -> Option<String> {
-    hash_at(git, At::Checkout(top), rel, file)
+pub(crate) fn hash(
+    git: &Git,
+    top: &Path,
+    drivers: &[String],
+    rel: &str,
+    file: &Path,
+) -> Result<Option<String>, GitFail> {
+    hash_at(git, At::Checkout(top), drivers, rel, file)
 }
 
 /// As [`hash`], from wherever `at` runs.
-pub(crate) fn hash_at(git: &Git, at: At<'_>, rel: &str, file: &Path) -> Option<String> {
+pub(crate) fn hash_at(
+    git: &Git,
+    at: At<'_>,
+    drivers: &[String],
+    rel: &str,
+    file: &Path,
+) -> Result<Option<String>, GitFail> {
     let mut path = std::ffi::OsString::from("--path=");
     path.push(rel);
-    let out = git
-        .run(
+    let out = unless_stopped(
+        git.run(
             at,
             Call::new([
                 std::ffi::OsString::from("hash-object"),
@@ -542,70 +749,66 @@ pub(crate) fn hash_at(git: &Git, at: At<'_>, rel: &str, file: &Path) -> Option<S
                 "--".into(),
                 file.as_os_str().to_owned(),
             ])
+            .filter_drivers(drivers)
             .timeout(WRITE_TIMEOUT),
-        )
-        .ok()
-        .filter(|o| o.ok)?;
-    Some(out.text())
+        ),
+    )?;
+    Ok(out.filter(|o| o.ok).map(|o| o.text()))
 }
 
-/// G2: each modified or deleted file copied to the backup and its copy hashed against the preimage; the paths that differ, if any.
+/// G2: each file the write replaces or removes copied to the backup and its copy matched against what was looked at; the paths that differ by now, if any.
 pub(crate) fn back_up(
     op: &InClone<'_>,
-    mut plan: Plan,
+    plan: &mut Plan,
     backup: &Path,
-) -> Result<Result<Plan, Vec<String>>, WorkspaceError> {
+) -> Result<Result<Vec<String>, Hold>, WorkspaceError> {
     fs::create_dir_all(backup.join("files")).map_err(|e| WorkspaceError::Io(e.to_string()))?;
-    let mut changed = Vec::new();
+    let mut moved = Vec::new();
     for c in plan.changes.iter_mut().filter(|c| c.kind != Kind::Added) {
         let copy = backup_file(backup, &c.path);
         let Ok(Some(stat)) = copy_file(&under(&plan.top, &c.path), &copy) else {
-            changed.push(c.path.clone());
+            moved.push(c.path.clone());
             continue;
         };
-        if hash(&op.git, &plan.top, &c.path, &copy) != c.before {
-            changed.push(c.path.clone());
+        let Ok(id) = hash(&op.git, &plan.top, &plan.drivers, &c.path, &copy) else {
+            return Ok(Err(hold_not_local()));
+        };
+        if id != c.before {
+            moved.push(c.path.clone());
             continue;
         }
         c.stat = Some(stat);
     }
-    if !changed.is_empty() {
-        return Ok(Err(changed));
-    }
-    Ok(Ok(plan))
+    Ok(Ok(moved))
 }
 
-/// W1's last look: each backed-up file still has its size and last-write time, and each added path is still free.
-pub(crate) fn restat(plan: &Plan) -> Option<(BringBackHeldReason, Vec<String>)> {
-    let mut changed = Vec::new();
-    let mut exists = Vec::new();
-    for c in &plan.changes {
-        if c.kind == Kind::Added {
-            if added_exists(&plan.top, &c.path) {
-                exists.push(c.path.clone());
+/// W1's last look: the paths whose file no longer has its size and last-write time, or whose free name was taken.
+pub(crate) fn restat(plan: &Plan) -> Vec<String> {
+    let removed: Vec<&str> = plan
+        .changes
+        .iter()
+        .filter(|c| c.kind == Kind::Deleted)
+        .map(|c| c.path.as_str())
+        .collect();
+    plan.changes
+        .iter()
+        .filter(|c| {
+            if c.kind == Kind::Added {
+                let becomes_file = removed.iter().any(|p| is_below(p, &c.path));
+                return !becomes_file && added_exists(&plan.top, &c.path);
             }
-            continue;
-        }
-        let now = fs::symlink_metadata(under(&plan.top, &c.path))
-            .ok()
-            .map(|m| Stat::of(&m));
-        if now.is_none() || now != c.stat {
-            changed.push(c.path.clone());
-        }
-    }
-    if !changed.is_empty() {
-        return Some((BringBackHeldReason::ChangedSince, changed));
-    }
-    (!exists.is_empty()).then_some((BringBackHeldReason::AddedExists, exists))
+            let now = fs::symlink_metadata(under(&plan.top, &c.path))
+                .ok()
+                .map(|m| Stat::of(&m));
+            now.is_none() || now != c.stat
+        })
+        .map(|c| c.path.clone())
+        .collect()
 }
 
-/// The checkout's current branch; `None` when detached (G6).
-pub(crate) fn branch_with(git: &Git, top: &Path) -> Option<String> {
-    git.read(
-        At::Checkout(top),
-        &["symbolic-ref", "-q", "--short", "HEAD"],
-    )
-    .ok()
-    .filter(|o| o.ok && !o.text().is_empty())
-    .map(|o| o.text())
+/// Whether `path` lies under the folder `folder`, letter case ignored.
+pub(super) fn is_below(path: &str, folder: &str) -> bool {
+    let (path, folder) = (path.to_lowercase(), folder.to_lowercase());
+    path.strip_prefix(&folder)
+        .is_some_and(|rest| rest.starts_with('/'))
 }

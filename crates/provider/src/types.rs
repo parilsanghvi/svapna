@@ -1,6 +1,7 @@
 //! The normalised format shared by every provider (I2 to I4, I7, I8, E1).
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -98,7 +99,7 @@ pub struct ToolDeclaration {
 /// One model call (I1).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CallRequest {
-    /// The model name, for example `gemini-4-hydrogen`.
+    /// The model name, for example `gemini-helium`.
     pub model: String,
     /// The system instruction. Left out of the request when empty (V27).
     pub system: String,
@@ -106,6 +107,74 @@ pub struct CallRequest {
     pub messages: Vec<Message>,
     /// The tools the model may call; left out of the request when empty (V27).
     pub tools: Vec<ToolDeclaration>,
+    /// How failed attempts are retried (A2 C5, C7).
+    pub retry: RetryPolicy,
+    /// Each attempt's limit from sending to the parsed response (A2 C6); `None` keeps G7's timeouts.
+    pub deadline: Option<Duration>,
+    /// `generationConfig.thinkingConfig.thinkingLevel`; `None` sends no `generationConfig` (TH1).
+    pub thinking_level: Option<String>,
+    /// Asks for text only: `tools` is sent unchanged, and the model may call none (O3 E5).
+    pub no_tool_calls: bool,
+    /// What only a dream's calls set (D6 PV1).
+    pub options: CallOptions,
+}
+
+/// A call's price tier (D6 C3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tier {
+    /// The normal price.
+    #[default]
+    Standard,
+    /// Half the price, slower, and refused when the provider is full.
+    Flex,
+}
+
+impl Tier {
+    /// The tier's wire name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Flex => "flex",
+        }
+    }
+
+    /// The tier the provider names, if svapna knows it.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::Standard, Self::Flex]
+            .into_iter()
+            .find(|tier| tier.as_str() == name)
+    }
+}
+
+/// Settings most calls leave alone (D6 PV1); the default changes nothing.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CallOptions {
+    /// The tier asked for; the standard one isn't sent.
+    pub tier: Tier,
+    /// The most tokens the answer may take, thinking included.
+    pub max_output_tokens: Option<u32>,
+    /// How long the first byte may take; `None` keeps G7's limit.
+    pub first_byte: Option<Duration>,
+    /// The input as the caller counted it, so that it isn't counted again.
+    pub counted_input: Option<u64>,
+    /// The JSON schema the whole answer must follow (V2.5 D4 CA1).
+    pub answer_schema: Option<&'static str>,
+}
+
+/// How a call's failed attempts are retried (A2 C5).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RetryPolicy {
+    /// P1.3 E2 and E4, for every agent call.
+    #[default]
+    Standard,
+    /// At most 2 attempts, the second only after a per-minute 429 with a delay of 60 s or less.
+    Judge,
+    /// One attempt, never retried or waited on.
+    None,
 }
 
 /// Why a back-off started (I4).
@@ -139,6 +208,9 @@ pub struct Usage {
     pub model_version: Option<String>,
     /// False whenever Gemini's final chunk never arrived (V7).
     pub complete: bool,
+    /// The tier that served the call (D6 C6); `None` when the answer didn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_tier: Option<Tier>,
     /// Each failed attempt, in order (P1.6 F1); for diagnostics only, never the window or the model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failures: Vec<AttemptFailure>,
@@ -158,6 +230,9 @@ pub struct AttemptFailure {
     pub gemini_status: Option<String>,
     /// Gemini's error `message`, when the body had one.
     pub gemini_message: Option<String>,
+    /// The server's delay after a temporary failure, for a caller that does its own waiting (D6 C7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after_ms: Option<u64>,
 }
 
 /// Why an attempt failed when no error response explains it (P1.6 F1).
@@ -178,6 +253,8 @@ pub enum AttemptErrorKind {
     IdleTimeout,
     /// The stream ended before Gemini's final chunk (V7).
     StreamCut,
+    /// The request's own deadline passed (A2 C6).
+    Deadline,
     /// A stream data line that was not JSON (V26).
     BadStreamData,
     /// An error object inside the stream (G4).
@@ -196,6 +273,7 @@ impl AttemptErrorKind {
             Self::EmptyBody => "emptyBody",
             Self::IdleTimeout => "idleTimeout",
             Self::StreamCut => "streamCut",
+            Self::Deadline => "deadline",
             Self::BadStreamData => "badStreamData",
             Self::StreamError => "streamError",
         }
@@ -320,6 +398,12 @@ pub enum ProviderError {
     MalformedToolCall,
     /// The model does not exist (E5).
     ModelNotFound,
+    /// A decide response that doesn't answer exactly the questions asked, in range (A2 C3).
+    MalformedDecision,
+    /// The request's deadline passed (A2 C6).
+    Timeout,
+    /// The flex tier was asked for and is full (D6 C4).
+    Overloaded,
 }
 
 impl fmt::Display for ProviderError {
@@ -344,6 +428,9 @@ impl fmt::Display for ProviderError {
             Self::Blocked { reason } => write!(f, "blocked: {reason}"),
             Self::MalformedToolCall => f.write_str("malformed tool call"),
             Self::ModelNotFound => f.write_str("model not found"),
+            Self::MalformedDecision => f.write_str("malformed decision"),
+            Self::Timeout => f.write_str("the request timed out"),
+            Self::Overloaded => f.write_str("the flex tier is full"),
         }
     }
 }
@@ -352,6 +439,10 @@ impl std::error::Error for ProviderError {}
 
 /// What a model supports, from the capability table (I6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent flags of the capability table (I6, A2 C4)"
+)]
 pub struct ModelCapabilities {
     /// Context size in tokens, if known.
     pub context_tokens: Option<u64>,
@@ -361,4 +452,12 @@ pub struct ModelCapabilities {
     pub images: bool,
     /// Free-tier input tokens per minute, if known.
     pub input_tpm: Option<u64>,
+    /// Whether the model answers `decide` calls (A2 C4).
+    pub decide: bool,
+    /// Whether the model answers chat calls (A2 C4).
+    pub chat: bool,
+    /// Its thinking levels, lowest first; empty when it has none (TH2).
+    pub thinking_levels: &'static [&'static str],
+    /// Its default thinking level (TH2).
+    pub default_thinking_level: Option<&'static str>,
 }

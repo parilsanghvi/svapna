@@ -7,8 +7,8 @@ Test agent, 1 Dec 2026. Source: `docs/specs/launcher.md` on `feat/launcher` at 4
 The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and are applied in place below. After that the implementation at 6a3382e was read, and the cases were automated. In summary:
 
 - **LC1:** build-installer checks the two exes in its target folder. The installed payload is judged only by T-L-11, and the 7-Zip listing in T-L-03 is informational.
-- **LC2 and LC3:** there is no NSIS cache. The launcher-change baseline is the last successful scheduled run's commit, any lockfile or `app/package.json` change counts, and the check fails closed (T-L-19, T-L-20).
-- **LC4:** LA3, LA4 and the CI part of LA5 run in the same daily job as LA2 (`launcher-la2.ps1`). The coordinator deferred wiring that job into the workflow to a follow-up PR, so every [CI] case is written but **pending CI wiring**. T-L-20 (the launcher-change check) is not automated yet, because the check itself comes with the wiring.
+- **LC2 and LC3:** there is no NSIS cache. The launcher-change baseline is the last successful weekly full run's commit (revision 3), any lockfile or `app/package.json` change counts, and the check fails closed (T-L-19, T-L-20).
+- **LC4:** LA3, LA4 and the CI part of LA5 run in the same job and gate as LA2 (`launcher-la2.ps1`). The wiring came later, in revision 3.
 - **LC5 and LC6:** `update-app.ps1 -WorktreePath -TargetDir`, which the CI cases point at `%RUNNER_TEMP%`. T-L-27 judges the update by hash equality with the update build's outputs.
 - **LC7 to LC11:** checked by T-L-42 (static), T-L-43, T-L-46 (stub runs check that no environment change reaches the caller), T-L-06 (no dumpbin fails the build) and T-L-47 (`<target>\setup`, deleted on a failed check).
 - **LC12 and LC13:** a refusal exits 2. The pinned CLI's template (read from `cli.win32-x64-msvc.node`) inserts `NSIS_HOOK_PREINSTALL` and `NSIS_HOOK_PREUNINSTALL` before `CheckIfAppIsRunning`, so T-L-14 and T-L-15 expect exit 2 with nothing killed.
@@ -21,16 +21,19 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - **LC22:** T-L-01, T-L-06 and T-L-03 check the test-seam string.
 - **Template finding (B1, predicted, for T-L-12a):** with `/S`, Tauri's `CreateOrUpdateDesktopShortcut` overwrites any existing `$DESKTOP\svapna.lnk` with one to this install before `NSIS_HOOK_POSTINSTALL` runs, so a user's own `svapna.lnk` pointing elsewhere is replaced and then deleted. T-L-12a will fail in CI as written. A fix would be to set `$NoShortcutMode` to 1 in `NSIS_HOOK_PREINSTALL` for silent or passive installs that are not updates. That is Paril's call.
 
+## Revision 3 (10 Dec): wired into the weekly and manual full runs (#66)
+
+Paril's V1 Freeze plan: the [CI] cases run in the weekly full run and the manual full run (C24.1b, C24.15), never in pull request runs or the daily advisory runs; only after the full `ci.ps1` run passed; only when launcher files changed since the commit of the last successful weekly full run (a scheduled run titled "CI weekly full run"); when that baseline is empty or can't be read or diffed, they run; a failure fails the run. No NSIS cache. T-L-19 and T-L-20 are rewritten for this wiring and automated, T-L-59 is new, and the routing cases of P1.0 now expect the fourth `ci.ps1` step.
+
 ### Automation map
 
 | Case | Where | Status |
 | --- | --- | --- |
-| T-L-19, 30, 33, 35, 36, 38, 39, 40, 41, 42, 48, 49, 52, 53, 54, 56 | `static.ps1` | automated, passing |
-| T-L-20 | `static.ps1` | not automated: the launcher-change check arrives with the CI wiring |
+| T-L-19, 20, 30, 33, 35, 36, 38, 39, 40, 41, 42, 48, 49, 52, 53, 54, 56, 59 | `static.ps1` | automated, passing |
 | T-L-01, 05 | inside `build-installer.ps1` | proved to fire by T-L-02 and T-L-06, proved right by T-L-03 and T-L-07 |
 | T-L-02, 06, 09, 31, 37, 43, 44, 45, 46 (stub), 47, 55, 58 | `launcher-on-demand.ps1` | automated (T-L-58 fails: bug B2) |
 | T-L-03, 04, 07, 22, 46 (real) | `launcher-on-demand.ps1 -Real -TargetDir <warm target>` | automated |
-| T-L-08, 10 to 18, 21, 24 to 29, 32, 57 | `launcher-la2.ps1` | written; pending CI wiring (refuses off a GitHub-hosted runner, T-L-09) |
+| T-L-08, 10 to 18, 21, 24 to 29, 32, 57 | `launcher-la2.ps1` | automated; runs in the weekly and manual full runs when launcher files changed (refuses off a GitHub-hosted runner, T-L-09) |
 | T-L-23, 34, 50, 51 | manual | Paril |
 
 ## Conventions
@@ -39,10 +42,10 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 
 | Tag | Where | What it is |
 | --- | --- | --- |
-| **[S]** | `scripts/tests/static.ps1`, run by `ci.ps1` on every PR and daily | Reads repo files only. **[S-unit]**: calls a function from `ci.ps1` on fixture input in a temp folder, as T-P1.0-89 does. |
+| **[S]** | `scripts/tests/static.ps1`, run by `ci.ps1` on every PR and in every full run | Reads repo files only. **[S-unit]**: calls a function from `ci.ps1` on fixture input in a temp folder, as T-P1.0-89 does. |
 | **[B]** | inside `scripts/build-installer.ps1`, every build (L7, L13) | The script's own LA1 and LA6 checks. Each [B] case is proved to fire by an [OD] case. |
 | **[OD]** | on demand, `scripts/tests/launcher-on-demand.ps1`, before the PR and on Paril's PC | Local-safe only (rules below). **[OD-stub]**: `build-installer.ps1` runs in a temp clone with stub `pnpm.cmd` and `cargo.cmd` first on `PATH` (seconds). **[OD-real]**: a real release build in a temp clone (minutes). |
-| **[CI]** | daily CI, the LA2 job, `scripts/tests/launcher-la2.ps1`, on a GitHub-hosted runner with no svapna, only when launcher files changed (L13) | Installs, updates and uninstalls for real. Never runs anywhere else (T-L-09). |
+| **[CI]** | the weekly and manual full CI runs, after the full run passed, `ci.ps1 -Mode launcher`, which builds the installer and runs `scripts/tests/launcher-la2.ps1` on a GitHub-hosted runner with no svapna, only when launcher files changed since the last successful weekly full run (L13, LC3) | Installs, updates and uninstalls for real. Never runs anywhere else (T-L-09). A failure fails the run (LC4). |
 | **[M]** | manual, Paril | Needs his PC, his real install or a GUI the harness can't read. |
 | **[V]** | review | Checked by reading the PR. |
 
@@ -127,6 +130,7 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - Steps: hash the installed `svapna.exe` and `svapna-daemon.exe` against the build's target folder outputs; run the T-L-07 import check on the installed files.
 - Expected: equal hashes; no forbidden import.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): before bundling, tauri-bundler writes the NSIS marker `__TAURI_BUNDLE_TYPE_VAR_NSS` over the first `__TAURI_BUNDLE_TYPE_VAR_UNK` in `svapna.exe` (the 27-byte placeholder from tauri-utils' `platform.rs`), then puts the unpatched exe back in the target folder. So the installed `svapna.exe` rightly differs from the build output in that token alone (3 bytes, `UNK` to `NSS`, seen on the runner and in a local build and install). Expected now: the daemon's hashes are equal; `svapna.exe` has the build output's length, holds the NSIS marker where the build output's first placeholder is (the installer is NSIS, so an unpatched placeholder fails), and with the placeholder written back its hash equals the build output's, so any other differing byte fails.
 
 ## LA2: install and uninstall on a runner with no svapna
 
@@ -151,6 +155,7 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - Steps: `Start-Process svapna-setup-0.1.0.exe -ArgumentList '/S' -Wait -PassThru`; REGSNAP again; SNAP the install folder.
 - Expected: exit 0. `%LOCALAPPDATA%\svapna` holds exactly `svapna.exe`, `svapna-daemon.exe`, `uninstall.exe`. `%APPDATA%\Microsoft\Windows\Start Menu\Programs\svapna.lnk` points at `%LOCALAPPDATA%\svapna\svapna.exe`. `HKCU\...\Uninstall\svapna` exists with `DisplayName` svapna, `DisplayVersion` 0.1.0, `Publisher` equal to the release config's `publisher`, `InstallLocation` equal to the folder (quotes stripped), `UninstallString` pointing at its `uninstall.exe`. No desktop `svapna.lnk` (user or public). Every HKLM part of REGSNAP is unchanged. `HKCU\Software\svapna\svapna` (the template's `Software\<publisher>\<product>` key that remembers the folder) holds the install folder.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the folder's file list is sorted in ordinal order before it is compared. The first run sorted it culture-aware, which ignores the hyphen and puts `svapna.exe` first, and failed with the right three files.
 
 **T-L-12 desktop shortcuts: a foreign one survives, passive mode adds none**
 - Verifies: L6 (`NSIS_HOOK_POSTINSTALL` deletes only a link to this install), L1, N1.
@@ -165,6 +170,7 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - Steps: uninstall; install with `/S /D=<runner temp>\Custom svapna`; run the same installer with `/S /UPDATE` (no `/D=`).
 - Expected: the files are in the custom folder and `InstallLocation` names it; after the update they are still there, rewritten (newer last-write times), nothing was created in `%LOCALAPPDATA%\svapna`, and no desktop `svapna.lnk` exists.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): NSIS `File` keeps each source file's timestamp, so last-write times can't show a rewrite. Before `/S /UPDATE` the test now overwrites the installed `svapna.exe` and `svapna-daemon.exe` with 16 junk bytes, keeping the hashes they had. Expected now: the update exits 0 and both files have those hashes again.
 
 **T-L-14 install refuses while the installed daemon or app runs, changing nothing**
 - Verifies: LA2, L6 (`NSIS_HOOK_PREINSTALL`, full path, message, `/S` exit code).
@@ -203,19 +209,34 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - Expected: identical every time.
 - Auto: yes.
 
-**T-L-19 the workflow runs the LA2 job only in the daily run, only when launcher files changed**
-- Verifies: L13, P1.0 C6 addendum, C24.1, C24.4.
+**T-L-19 the workflow runs the launcher install tests only in the daily and manual full runs, on machine 1, after its full step passed**
+- Verifies: L13, LC2, LC3, LC4, P1.0 C6 addendum, C24.1b, C24.15, C24.24, C24.27.
 - Runs in: [S].
-- Steps: read `.github/workflows/ci.yml`, `docs/specs/p1.0-bootstrap.md`.
-- Expected: P1.0 C6 has the one-line addendum recording the conditional bundling step; the workflow caches no NSIS download (LC2); once wired, `launcher-la2.ps1` runs only in a schedule-only step (until then the case prints a note); `launcher-la2.ps1` has its runner guard as its first top-level statement. Pending CI wiring: the step runs after the full `ci.ps1` run passes, only when the launcher-change check says so, and calls `build-installer.ps1` then `launcher-la2.ps1`.
+- Steps: read `.github/workflows/ci.yml`, `docs/specs/p1.0-bootstrap.md` and `scripts/tests/launcher-la2.ps1`; evaluate the new steps' `if:` in every run state on each of machines 1 to 4 (pull request, daily full run with the gate running or skipping, daily advisory, manual on main and on another branch; full step success, failure or skipped).
+- Expected:
+  - P1.0 C6 has the addendum for the conditional bundling step, naming the weekly and manual full runs.
+  - Exactly two new steps, a baseline step then a launcher step, both after the full `ci.ps1` step, each with `if: matrix.machine == 1 && steps.full.outcome == 'success'` and nothing else, so they run exactly on machine 1 when its full step ran and passed (C24.27): in the daily full run whose gate said run and in every manual run; never on machines 2 to 4, in a pull request run, the daily advisory run, a daily full run whose gate skipped, or after the full step failed.
+  - The baseline step has an `id`, queries this workflow's runs filtered to `event=schedule` and `status=success`, keeps only runs whose title is exactly `CI daily full run` or `CI weekly full run` (C24.24), takes the newest one's `head_sha`, writes it to `GITHUB_OUTPUT`, and writes an empty sha when the query fails or finds nothing (fail closed); it never fails the job; its token is the workflow's `GITHUB_TOKEN`.
+  - The launcher step is `shell: powershell` (5.1) and reads the baseline step's sha from its environment. Its script, run in a child `powershell` with `powershell` stubbed: with an empty sha it calls `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\ci.ps1 -Mode launcher` with no `-Base` at all (Windows PowerShell drops an empty native argument and cmd keeps an empty `%VAR%` literally; PR 144 review), which T-L-59 shows takes the "no passing scheduled full run" branch; with a sha it adds `-Base <sha>`; it exits with `ci.ps1`'s exit code (0, 3 and 7 tried). It has no `continue-on-error`, so a failure fails the run.
+  - No step other than through `ci.ps1 -Mode launcher` names `build-installer.ps1` or `launcher-la2.ps1`; the pull request step and the advisories step never pass `-Mode launcher`.
+  - The workflow caches no NSIS download (LC2): no cache path or key names `tauri`'s NSIS folder or `LOCALAPPDATA`.
+  - The installer's own release build (`target/installer`, L7) is not saved in the target cache that pull requests restore: the launcher step runs after the target cache is saved, or the prune removes `target/installer` (C24.4c: the saved target holds only what pull requests reuse).
+  - `launcher-la2.ps1` has its runner guard as its first top-level statement.
 - Auto: yes.
+- Amended (26 Dec 2026, C24.31): "manual on main" reads "on prelive"; the baseline query filters on `prelive` or on no branch, never on `main` (T-P1.0-440).
 
 **T-L-20 the launcher-change check**
-- Verifies: L13 (which files count), C24.2 (fail closed).
-- Runs in: [S-unit].
-- Steps: feed the check lists of changed paths (and, for pins, changed lines).
-- Expected: true for each of `scripts/build-installer.ps1`, `scripts/update-app.ps1`, `scripts/tests/launcher-la2.ps1`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/tauri.release.conf.json`, `app/src-tauri/installer-hooks.nsh`, the custom language file(s), and any change to `Cargo.lock`, `app/package.json` or `app/pnpm-lock.yaml` (LC3); false for `docs/x.md` and `crates/agent/src/lib.rs` alone; true when the baseline (the last successful scheduled run's commit) can't be computed.
-- Auto: not yet; the check arrives with the CI wiring.
+- Verifies: L13 (which files count), LC3, C24.2 (fail closed).
+- Runs in: [S-unit], `ci.ps1`'s `Test-LauncherChange` loaded from its AST.
+- Steps: call it with lists of changed paths.
+- Expected: true for each alone: `scripts/build-installer.ps1`, `scripts/update-app.ps1`, `scripts/dev-app.ps1` (LA5 tests it; PR 144 review), `scripts/tests/launcher-la2.ps1`, `app/src-tauri/tauri.conf.json`, `app/src-tauri/tauri.release.conf.json`, `app/src-tauri/installer-hooks.nsh`, `app/src-tauri/installer-english.nsh` and another `app/src-tauri/installer-<language>.nsh`, `Cargo.lock`, `app/package.json`, `app/pnpm-lock.yaml`; true for each in Windows form (`scripts\build-installer.ps1`, `scripts\dev-app.ps1`, `app\src-tauri\installer-hooks.nsh`); true when one launcher file is among unrelated ones. False for `docs/x.md` alone, `crates/agent/src/lib.rs` alone, the two together, an empty list, and near misses: `app/src-tauri/Cargo.toml`, `app/src-tauri/tauri.windows.conf.json`, `app/src-tauri/src/installer-hooks.nsh`, `crates/x/Cargo.lock`, `app/node_modules/x/package.json`, `scripts/tests/launcher-on-demand.ps1`, `docs/launcher.md`. True for `$null`, which means no baseline (none found, unreadable or not diffable).
+- Auto: yes.
+
+**T-L-59 `ci.ps1 -Mode launcher`**
+- Verifies: L13, LC3, LC4, C24.2 (fail closed), docs/ci.md.
+- Runs in: [S-unit]: reads `scripts/ci.ps1` and `docs/ci.md`, then runs `ci.ps1`'s launcher-mode block in a child `powershell` inside a scratch git repo, with `Invoke-Step`, `Add-StepLog` and `Write-Summary` stubbed to record what would run.
+- Steps: scratch repo with commits R (README only, no `scripts/ci.ps1`), P (a `scripts/ci.ps1` without `Test-LauncherChange`), N (one with it), A (docs), B (docs), C (`crates/agent/src/lib.rs`), D (`Cargo.lock`); run with no `-Base`, an unknown sha, a tree sha, a string that is no revision, R, P, C, A; then add E (docs) and run with D and with HEAD.
+- Expected: `-Mode` accepts `launcher`. No `-Base` ("no passing scheduled full run"), unknown, tree and no-revision baselines ("not available"), and R and P ("predates the launcher install tests", LC3 as amended in the PR 144 review) run `build-installer.ps1` then `launcher-la2.ps1`, each with a reason that says it failed closed and why; C and A run both, with a reason naming the changed launcher files; D and HEAD run neither, exit 0 and log a skip. Launcher mode never goes on into the other steps of `ci.ps1` and runs no cargo or pnpm itself. `Invoke-Step` stops `ci.ps1` on a non-zero exit code, so a failed install test fails the run. `docs/ci.md` describes the mode and its fail-closed baseline.
 - Auto: yes.
 
 ## LA3: the installed app starts its daemon from the install folder; the daemon outlives the window
@@ -226,6 +247,7 @@ The spec's clarifications LC1 to LC22 answer TQ1 to TQ22 (LCn answers TQn) and a
 - Steps: start `<install>\svapna.exe` with a temp `SVAPNA_HOME` (H) and `WEBVIEW2_USER_DATA_FOLDER` (W); wait up to 30 s for a window titled `svapna`; list `svapna-daemon` processes with paths; close the window with `CloseMainWindow`; wait 5 s.
 - Expected: the window opens; exactly one new daemon runs, from `<install>\svapna-daemon.exe`, and PIPE(H) is serving with `H\daemon\token` present; the app exits with code 0 within 15 s; 5 s later the daemon is still running and PIPE(H) still serving; `H\logs\app.log` has no "will close with the app" notice (P1.6 F2); W has WebView2 data and `%LOCALAPPDATA%\io.github.parilsanghvi.svapna` was not created. Clean-up stops the daemon by exact path.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): every process the step starts sits in the Actions runner's job object, which refuses breakaway, so the app rightly logged that the daemon will close with the app. A user starts svapna from Explorer, outside such a job. The test now starts the app the same way, outside its own job: through WMI's `Win32_Process.Create`, in the install folder, with a normal window and the test's whole environment plus H and W (a startup environment replaces the whole block, so it can't carry only the two). First expected: the app's process id is not in the test's job (its process list); if it is, the case fails before the other checks. The app.log check is unchanged. An exit code that can't be read fails the case (see T-L-25).
 
 **T-L-22 the same from a real build, without installing**
 - Verifies: LA3 (local-safe stand-in), K22.
@@ -252,6 +274,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: run `update-app.ps1`.
 - Expected: non-zero exit, a message that svapna isn't installed and the first install is done by hand; refs (remote-tracking ones included), worktrees and the update folder unchanged (nothing fetched, LC20); nothing installed.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): an exit code that can't be read fails the case (see T-L-25).
 
 **T-L-25 refuses at the start while the installed app or daemon runs**
 - Verifies: LA4, L8 (first running check, full path).
@@ -259,12 +282,14 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: (a) start the installed daemon (temp home) and run `update-app.ps1`; (b) the same with the installed app (temp home and WebView2 folder).
 - Expected: non-zero; nothing fetched, built or installed; SNAP, refs and worktrees unchanged; the process still running.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): Windows PowerShell 5.1's `Start-Process -PassThru` without `-Wait` gives a null `ExitCode` unless the process handle is read right after the start, and null is not 0, so the first run's refusal checks passed without a real exit code. The test now reads the handle at the start, and an exit code that can't be read fails the case.
 
 **T-L-26 refuses when the daemon starts after the first check**
 - Verifies: L8 (second running check, right before installing).
 - Steps: run `update-app.ps1`; once its build has started (the update target folder appears), start the installed daemon with a temp home.
 - Expected: non-zero; the installer was never run (install folder SNAP unchanged, the key unchanged); the daemon still running.
 - Auto: yes (timing-tolerant: the daemon starts long before the build ends).
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25; one that can't be read fails the case, where the first run passed on a null.
 
 **T-L-27 a successful update**
 - Verifies: LA4, L8, L7 run in the worktree.
@@ -272,18 +297,22 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: run `update-app.ps1`.
 - Expected: exit 0. The update worktree exists, is detached, and its HEAD equals `origin/main`. No branch ref moved; the main checkout's HEAD, index, status and `target` folder are unchanged. The build used the worktree's own target folder. Both installed exes in the custom folder contain `origin/main`'s 40-character hash and no `-dirty`, and equal the update build's outputs (LC6). The key's `DisplayVersion` is still 0.1.0.
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the first run failed on an empty exit code after a successful update; it is now read as in T-L-25, and one that can't be read fails the case. "Equal the update build's outputs" now means as in T-L-08: the daemon by hash, `svapna.exe` identical but for the bundle-type token, which must hold the NSIS marker.
+- Amended (26 Dec 2026, C24.31): `origin/main` is the local copy's (T-L-60), so the worktree's HEAD and both exes' hash must also equal the tested commit.
 
 **T-L-28 a second update reuses the worktree and target folder**
 - Verifies: L8 (persistent worktree and target).
 - Steps: run `update-app.ps1` again.
 - Expected: exit 0; `git worktree list` still shows exactly one update worktree, same path; the target folder is the same one (it already held the first build's outputs).
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25. The daemon's and app's build scripts (`crates/protocol/build_id.rs`) rerun when the worktree's HEAD or index changes, which update-app's checkout rewrites, so `svapna-daemon` and `svapna-app` recompile on every update; K33 accepts that best effort. The first run's check named `svapna-daemon`, so it failed on that, and it missed third-party crates. Expected now: the output's `Compiling` lines name only `svapna-daemon` and `svapna-app`; any other crate, third-party or svapna, fails the case.
 
 **T-L-29 a dirty update worktree stops the update**
 - Verifies: L8 with L7's clean test.
 - Steps: add an untracked file to the update worktree; run `update-app.ps1`.
 - Expected: non-zero from L7's clean check; nothing installed (SNAP unchanged).
 - Auto: yes.
+- Amended (10 Dec 2026, first live run): the exit code is read as in T-L-25; one that can't be read fails the case, where the first run passed on a null.
 
 **T-L-30 update-app's shape**
 - Verifies: L8.
@@ -291,6 +320,13 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Steps: read `scripts/update-app.ps1`.
 - Expected: reads `InstallLocation` from `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\svapna` (never HKLM) and strips quotes; matches running processes by full path, never by name alone; `git fetch` and a detached checkout of `origin/main` in the update worktree, with no `git branch -f`, `git reset` on a branch, `git checkout <branch>`, `git push` or any git command against the main checkout's working tree; runs `build-installer.ps1` in the worktree; runs the installer with `Start-Process -Wait -PassThru` and `/S /UPDATE` and fails on a non-zero `ExitCode`; checks both installed exes' build ids afterwards.
 - Auto: yes. The installer's exit-code handling is also [V].
+
+**T-L-60 the update tests run against a local copy whose main is the tested commit**
+- Verifies: C24.31 ("point their checkout's `origin` at a local copy whose `main` is the tested commit"), LA4.
+- Runs in: [CI], before T-L-24; its shape in [S].
+- Steps: before the first `update-app.ps1`, make a local copy of the checkout with `refs/heads/main` at the checkout's HEAD, and point the checkout's `origin` at it.
+- Expected: `git ls-remote origin refs/heads/main` answers the checkout's HEAD, whatever the real `main` is. The copy and the new URL are in place before any refs are recorded, so T-L-24, T-L-25 and T-L-27 still compare only what `update-app.ps1` did. Nothing is pushed to GitHub, and no branch of the checkout moves. `origin` is GitHub's URL again at the end of the job.
+- Auto: yes.
 
 ## LA5: dev is separate
 
@@ -336,7 +372,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Verifies: L10, LA7.
 - Runs in: [S].
 - Steps: find every `.ps1` under `scripts/` that starts `svapna.exe`, `svapna-app.exe`, `svapna-daemon.exe` or `pnpm tauri dev` (by `Start-Process`, `&` or a `ProcessStartInfo`).
-- Expected: each sets `$env:SVAPNA_HOME` to a temp or `.svapna-dev` path and `$env:WEBVIEW2_USER_DATA_FOLDER` to a temp or dev folder before the launch; daemon-only scripts set only `SVAPNA_HOME` (LC16); a script that starts processes but isn't classified fails the case; `window-test.ps1` is among them and stops its daemon by full path and removes its temp folders (LC17).
+- Expected: each sets `$env:SVAPNA_HOME` to a temp or `.svapna-dev` path and `$env:WEBVIEW2_USER_DATA_FOLDER` to a temp or dev folder before the launch; daemon-only scripts set only `SVAPNA_HOME` (LC16); a script that starts processes but isn't classified fails the case; `window-test.ps1` is among them and stops its daemon by full path and removes its temp folders (LC17). A script that launches through the shared library `scripts/tests/e2e-lib.ps1` loads it and sets none of these variables itself; the library sets them to the run's own folders before the launch, and the case holds it to that.
 - Auto: yes.
 
 **T-L-37 window-test.ps1 no longer reaches the real home**
@@ -484,7 +520,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 
 **T-L-57 the installer refuses an install folder in a svapna data folder**
 - Verifies: LC18, L5.
-- Runs in: [CI] (pending CI wiring).
+- Runs in: [CI].
 - Pre: not installed; SEED.
 - Steps: run the installer with `/S /D=<profile>\.svapna\app`, `/S /D=<profile>\.svapna` and `/S /D=<profile>\.svapna-dev\app`.
 - Expected: each exits 2; no uninstall key; no exe in the folder; `.svapna`'s files unchanged (Section Install's `SetOutPath` may leave an empty folder, which the hook doesn't remove; the case removes it).
@@ -495,7 +531,8 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - **T-P1.6-188** (updated): it no longer fails on `dev-app.ps1` assigning `SVAPNA_HOME` or `WEBVIEW2_USER_DATA_FOLDER` (T-L-33 checks those guards); it still fails on any other environment change or `Remove-Item env:`, and its serving check must hash `$env:SVAPNA_HOME`.
 - **T-P1.6-189** must keep passing (LA5); T-L-31 reruns it.
 - **T-P1.0-49** (`window-test.ps1`) now runs with a temp home and WebView2 folder (L10, T-L-37).
-- **T-P1.0-83** (cache paths and keys) must accept the NSIS cache (T-L-19).
+- **T-P1.0-83** (cache paths and keys): there is no NSIS cache (LC2); T-L-19 checks none is added.
+- **T-P1.0-28, T-P1.0-82, T-P1.0-251/252/259/279 and the `-Mode` parameter check** (revision 3): the workflow has a fourth `ci.ps1` step, `-Mode launcher`, guarded by `steps.full.outcome == 'success'`, and `-Mode` accepts `launcher`. The routing checks require exactly one launcher step in each state where the full step ran and passed, and none elsewhere.
 - **T-P1.0-44** (versions.md) must accept or require the two N3 rows (T-L-56).
 - **T-P1.0-48** (`--locked`, `--frozen-lockfile`) should cover the new scripts (T-L-42).
 - **T-P1.0-89..105** (classification): the new files must classify; `installer-hooks.nsh` and the language files under `app/src-tauri/` fall in the Rust class unless C24.2 says otherwise.
@@ -504,12 +541,12 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 
 | Layer | Cases |
 | --- | --- |
-| [S] static (including 2 [S-unit]) | 17: T-L-19, 20, 30, 33, 35, 36, 38, 39, 40, 41, 42, 48, 49, 52, 53, 54, 56 |
+| [S] static (including 3 [S-unit]: T-L-20, 39, 59) | 18: T-L-19, 20, 30, 33, 35, 36, 38, 39, 40, 41, 42, 48, 49, 52, 53, 54, 56, 59 |
 | [B] build-time in build-installer.ps1 | 2: T-L-01, 05 |
 | [OD] on demand, local-safe | 16: T-L-02, 03, 04, 06, 07, 09, 22, 31, 37, 43, 44, 45, 46, 47, 55, 58 |
-| [CI] daily LA2 job (pending CI wiring) | 19: T-L-08, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 25, 26, 27, 28, 29, 32, 57 |
+| [CI] weekly and manual full runs, `ci.ps1 -Mode launcher` | 19: T-L-08, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21, 24, 25, 26, 27, 28, 29, 32, 57 |
 | [M] manual | 4: T-L-23, 34, 50, 51 |
-| Total | 58 |
+| Total | 59 |
 
 ## Spec questions
 

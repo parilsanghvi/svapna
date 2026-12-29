@@ -335,6 +335,7 @@ impl fmt::Display for Decision {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Allow => "allow",
+            Self::Judge => "judge",
             Self::Ask => "ask",
             Self::Deny => "deny",
         })

@@ -8,9 +8,10 @@ use svapna_protocol::{
 
 /// T-P2.2-42: the new wire names, their camelCase shapes and the protocol version (PR1).
 #[test]
+#[expect(clippy::too_many_lines, reason = "one case for everything P2.2 added")]
 fn t42_protocol_additions() {
     // P2.4 PR1 raised it to 5, P2.5 PR1 to 6.
-    assert_eq!(PROTOCOL_VERSION, 8, "the handoff note raised it to 8");
+    assert_eq!(PROTOCOL_VERSION, 21, "V2.5 D10b raised it to 21");
     assert_eq!(method::CHAT_WORKSPACE, "chat.workspace");
     assert_eq!(method::CHAT_DELETE, "chat.delete");
     assert_eq!(method::CHAT_DELETED, "chat.deleted");
@@ -27,13 +28,17 @@ fn t42_protocol_additions() {
             copied: 1,
             deleted: 2,
             bytes: 3,
-            skipped: vec![CopySkip {
-                path: ".env".into(),
-                reason: CopySkipReason::Secret,
-            }],
+            skipped: vec![CopySkip::new(".env".into(), CopySkipReason::Secret)],
+            ignored: None,
         }),
         reason: None,
         message: None,
+        stage: None,
+        install_commit: None,
+        install: None,
+        chat_branch: None,
+        folder_branch: None,
+        catching_up: false,
     };
     assert_eq!(
         serde_json::to_value(&params).expect("json"),
@@ -68,6 +73,7 @@ fn t42_protocol_additions() {
         assert_eq!(serde_json::to_value(reason).expect("json"), json!(wire));
     }
     let kept = ChatDeleteResult {
+        deleted: true,
         clone_deleted: false,
         kept_path: Some("k".into()),
         unbrought_commits: Some(vec!["c2".into()]),
@@ -76,7 +82,7 @@ fn t42_protocol_additions() {
     };
     assert_eq!(
         serde_json::to_value(&kept).expect("json"),
-        json!({ "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true, "keptReason": "unbroughtWork" })
+        json!({ "deleted": true, "cloneDeleted": false, "keptPath": "k", "unbroughtCommits": ["c2"], "uncommittedChanges": true, "keptReason": "unbroughtWork" })
     );
     for (reason, wire) in [
         (KeptReason::UnbroughtWork, "unbroughtWork"),

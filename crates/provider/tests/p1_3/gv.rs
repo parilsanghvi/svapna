@@ -105,6 +105,7 @@ fn full() -> CallRequest {
             },
         ],
         tools: vec![decl("a"), decl("b")],
+        ..super::support::request(vec![])
     }
 }
 
@@ -114,7 +115,7 @@ fn bare() -> CallRequest {
         model: MODEL.to_owned(),
         system: String::new(),
         messages: vec![user("go")],
-        tools: vec![],
+        ..super::support::request(vec![])
     }
 }
 
@@ -214,23 +215,23 @@ async fn gv05_no_version_mix() {
 /// T-GV-06: the path the provider sends equals the recorded fixtures' paths (GV-A1).
 #[tokio::test(start_paused = true)]
 async fn gv06_fixture_paths_are_what_is_sent() {
+    // The fixtures were made for the model before this one.
+    let path_of = |name: &str| {
+        fixture(name)
+            .request
+            .path
+            .replace("gemini-4-hydrogen", MODEL)
+    };
     let h = H::new(vec![respond("synthetic-text-answer")]);
     let _ = h.run_simple().await;
-    assert_eq!(
-        h.requests()[0].path,
-        fixture("synthetic-text-answer").request.path
-    );
+    assert_eq!(h.requests()[0].path, path_of("synthetic-text-answer"));
     let h = H::with_tpm(
         vec![count(900), respond("synthetic-text-answer")],
         &[(MODEL, 1000)],
     );
     let _ = h.run(sized(3000)).await;
     for name in ["synthetic-count-tokens-ok", "synthetic-count-tokens-failed"] {
-        assert_eq!(
-            h.count_requests()[0].path,
-            fixture(name).request.path,
-            "{name}"
-        );
+        assert_eq!(h.count_requests()[0].path, path_of(name), "{name}");
     }
 }
 

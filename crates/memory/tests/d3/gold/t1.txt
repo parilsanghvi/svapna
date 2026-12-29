@@ -1,0 +1,9 @@
+v = 2
+id = "pg000001"
+title = "No tabs"
+summary = "Indent with spaces in every file."
+kind = "projectConvention"
+digest = "f7cb7a671b9cad469cfa3a4ecf3adea10049f5a51b91071ec51b9119d90c9c09"
+evidence = ["7d0b4cf80f048c4da7c926b9a69ad6f39e0e6a882d9cbf6062260cb96583bb74"]
+deleted = "2026-12-20T09:00:00Z"
+reason = ["userRejected"]

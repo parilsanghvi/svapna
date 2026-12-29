@@ -1,36 +1,64 @@
 //! Chat clones and their git mechanics (P2.2): making a chat's clone with the user's changes copied in, read-only reasons, the task commit and discard, and deleting a clone only when no work would be lost.
 
 mod apply;
+mod branch;
 mod bring;
+mod catch_look;
+mod catch_store;
+mod catch_up;
 mod checks;
+mod choose;
 mod commit;
 mod delete;
 mod fsops;
 mod git;
 mod guard;
+mod ignored;
+mod install;
+mod keep;
+mod patches;
 mod place;
 mod prepare;
+pub mod review;
+pub mod scripts;
 mod walk;
 
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 
+pub(crate) use bring::base_of;
 pub use bring::{
     BACKUP_DAYS, BROUGHT_TYPE, BringError, HELD_TYPE, Held, Outcome as BringOutcome, STARTED_TYPE,
-    Trigger as BringTrigger, bring_back, brought_back_tasks, missing_events,
-    repair as repair_bring_back, sweep_backups,
+    Trigger as BringTrigger, bring_back, bring_back_with, brought_back_tasks, check_choices,
+    missing_events, repair as repair_bring_back, sweep_backups,
+};
+pub(crate) use catch_up::NOTE_FIELDS;
+pub use catch_up::{
+    CAUGHT_UP_TYPE, CatchUp, FOLDER_BRANCH_TYPE, Limits as CatchUpLimits, MOVED_TYPE, MoveRefused,
+    Request as CatchUpRequest, SKIPPED_TYPE, StoreNote, TAKING_TYPE, catch_up, chat_branch,
+    held_can_go, move_chat, repair_catch_up,
 };
 pub use checks::{MIN_GIT_VERSION, read_only_message};
 pub(crate) use commit::is_svapna_trailer;
-pub use commit::{commit_task, discard_task, has_changes};
-pub use delete::{
-    DeleteOutcome, Unbrought, check_unbrought, delete_clone_folder, recover_at_start,
-    sweep_pending_deletes, validate_clone_folder,
+pub use commit::{
+    TakenTree, changed_between, clear_stale_locks, commit_taken, commit_task, discard_task,
+    files_at, has_changes, take_tree,
 };
-pub use prepare::{MAX_ATTEMPTS, Prepared, init_repo, prepare};
+pub use delete::{
+    DeleteOutcome, Unbrought, check_unbrought, checkout_opens, delete_clone_folder,
+    drop_pending_delete, recover_at_start, sweep_pending_deletes, validate_clone_folder,
+};
+pub(crate) use fsops::same_path;
+pub use install::InstallServices;
+pub(crate) use patches::changed_text;
+pub use patches::review_diff;
+pub use prepare::{
+    MAX_ATTEMPTS, PrepareRequest, Prepared, ReadConfig, clone_check, init_repo, prepare,
+    prepare_clone,
+};
 
 /// The `tasks.jsonl` field holding a task's start commit (T6, B2), written by P2.5.
 pub const TASK_START_COMMIT_FIELD: &str = "startCommit";
@@ -57,12 +85,13 @@ pub struct WorkspaceEnv {
 
 impl WorkspaceEnv {
     fn runner(&self) -> Option<git::Git> {
-        Some(git::Git::new(
+        let located = git::Git::new(
             self.git.clone()?,
             self.home.clone(),
             svapna_store::layout::no_hooks_dir(&self.home),
             self.global_excludes.clone(),
-        ))
+        );
+        Some(located.behind_launcher())
     }
 
     fn tmp(&self) -> PathBuf {
@@ -178,6 +207,8 @@ pub enum WorkspaceError {
         /// The record as now written.
         record: Box<WorkspaceRecord>,
     },
+    /// A check failed in a read that holds no claim on the chat; nothing was written.
+    Unclaimed(String),
     /// Cancelled before the branch moved; nothing changed (Y13).
     Cancelled,
     /// A git call hit its timeout; the branch is as it was (K1, D2).
@@ -198,6 +229,12 @@ impl std::fmt::Display for WorkspaceError {
         match self {
             Self::NoClone => f.write_str("the chat has no clone"),
             Self::Damaged { reason, .. } => write!(f, "the clone can't be trusted: {reason}"),
+            Self::Unclaimed(reason) => {
+                write!(
+                    f,
+                    "the clone failed a check, and the chat is not claimed: {reason}"
+                )
+            }
             Self::Cancelled => f.write_str("cancelled"),
             Self::Timeout { .. } => f.write_str("a git call timed out"),
             Self::Git(e) | Self::Io(e) => f.write_str(e),
@@ -250,6 +287,22 @@ fn resolve_identity(identity: &GitIdentity) -> ([String; 4], Vec<IdentityFallbac
     (out, fallbacks)
 }
 
+/// Of `changes`, the paths P2.8 G7 names, with the checkout's `core.hooksPath` as it is now (O6 I2). Blocking.
+pub(crate) fn risky_paths(
+    env: &WorkspaceEnv,
+    checkout: Option<&str>,
+    changes: &[ChangedPath],
+) -> Vec<String> {
+    if changes.is_empty() {
+        return Vec::new();
+    }
+    apply::risky_paths(
+        env.runner().as_ref(),
+        checkout.map(Path::new),
+        changes.iter().map(|c| c.path.as_str()),
+    )
+}
+
 /// The clone's root for a ready clone record.
 fn clone_root(record: &WorkspaceRecord) -> Option<&Path> {
     record.path.as_deref().map(Path::new)
@@ -264,13 +317,16 @@ fn timed<T>(
 ) -> T {
     let start = Instant::now();
     let before = git::starts();
-    let result = run();
-    let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let (result, slowest) = git::slowest_in(run);
+    let ms = |took: Duration| u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    let duration_ms = ms(start.elapsed());
     tracing::info!(
         chat = %chat,
         op,
         duration_ms,
         git_calls = git::starts() - before,
+        slowest_git = slowest.as_ref().map(|s| s.call.as_str()),
+        slowest_git_ms = slowest.as_ref().map(|s| ms(s.took)),
         outcome = outcome(&result),
         "workspace timing"
     );

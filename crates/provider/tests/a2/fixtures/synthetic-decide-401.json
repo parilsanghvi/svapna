@@ -1,0 +1,18 @@
+{
+  "request": {
+    "method": "POST",
+    "path": "/v1beta/decisions"
+  },
+  "response": {
+    "status": 401,
+    "headers": [
+      [
+        "content-type",
+        "application/json; charset=UTF-8"
+      ]
+    ],
+    "chunks": [
+      "{\n  \"error\": {\n    \"code\": 401,\n    \"message\": \"The caller does not have permission.\",\n    \"status\": \"UNAUTHENTICATED\"\n  }\n}\n"
+    ]
+  }
+}

@@ -80,6 +80,14 @@ pub(crate) fn first_link(root: &Path, rel: &str) -> io::Result<Option<String>> {
     Ok(None)
 }
 
+/// The bytes of the file svapna picks by name at `rel` under `root`; one that is a link, or behind one, counts as absent, as does one that can't be read (P2.2 G2).
+pub(crate) fn read_named(root: &Path, rel: &str) -> Option<Vec<u8>> {
+    match first_link(root, rel) {
+        Ok(None) => fs::read(under(root, rel)).ok(),
+        _ => None,
+    }
+}
+
 /// Whether `path` exists, the entry itself, links not followed.
 pub(crate) fn exists(path: &Path) -> bool {
     fs::symlink_metadata(path).is_ok()

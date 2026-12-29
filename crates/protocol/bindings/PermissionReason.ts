@@ -3,4 +3,4 @@
 /**
  * One kind of reason behind a verdict (P2.1 V1), as a prompt lists it.
  */
-export type PermissionReason = "userDeny" | "secretFile" | "svapnaHome" | "token" | "gitFolder" | "hardLink" | "refusedPath" | "alwaysAsk" | "userAsk" | "userAllow" | "insideWorkspace" | "outsideWorkspace" | "defaultAsk" | "acceptEdits" | "notFullyParsed" | "powershell" | "scriptChanged";
+export type PermissionReason = "userDeny" | "secretFile" | "svapnaHome" | "token" | "gitFolder" | "hardLink" | "refusedPath" | "alwaysAsk" | "userAsk" | "userAllow" | "insideWorkspace" | "outsideWorkspace" | "defaultAsk" | "acceptEdits" | "notFullyParsed" | "powershell" | "scriptChanged" | "autoJudge" | "unpinnedRun";

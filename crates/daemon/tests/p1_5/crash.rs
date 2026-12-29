@@ -286,7 +286,7 @@ async fn repair_then_resume(p: &mut Proc, chat: &str, want: &[String], attempts:
     let recs = p.messages(chat);
     assert_eq!(
         recs.last().map(|r| r["state"].clone()),
-        Some(json!("waiting")),
+        Some(json!("finished")),
         "{label}"
     );
     p.quit(&mut c).await;

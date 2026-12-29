@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "cause": {
+      "type": "string",
+      "enum": [
+        "model",
+        "harness",
+        "memory",
+        "human",
+        "unclear"
+      ]
+    },
+    "memory": {
+      "type": "string"
+    },
+    "citation": {
+      "type": "object",
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "quote": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "quote"
+      ]
+    }
+  },
+  "required": [
+    "cause",
+    "citation"
+  ]
+}

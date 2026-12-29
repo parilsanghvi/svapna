@@ -1,7 +1,7 @@
 //! Shared harness for the P1.3 provider tests; nothing here touches the network or the OS key store.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ use svapna_provider::{
 };
 
 /// The default wake model.
-pub const MODEL: &str = "gemini-4-hydrogen";
+pub const MODEL: &str = "gemini-helium";
 
 /// The API path prefix every request uses (gemini-v1-store GV1); `/v1beta/models/` if GK1 fails.
 pub const PFX: &str = "/v1/models/";
@@ -376,6 +376,11 @@ pub fn request(messages: Vec<Message>) -> CallRequest {
         system: "You are svapna.".to_owned(),
         messages,
         tools: vec![],
+        retry: svapna_provider::RetryPolicy::Standard,
+        deadline: None,
+        thinking_level: None,
+        no_tool_calls: false,
+        options: svapna_provider::CallOptions::default(),
     }
 }
 
@@ -586,6 +591,10 @@ pub fn body_json(r: &RecordedRequest) -> Value {
     r.json().expect("request body is JSON")
 }
 
+/// While there is only one subscriber, a line first reached on a thread without one is switched off for all; this one hears nothing (#359).
+static SECOND: LazyLock<tracing::Dispatch> =
+    LazyLock::new(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
+
 /// A thread-local tracing subscriber keeping every field as text, for the no-key-in-logs checks.
 pub struct Capture {
     buf: Arc<Mutex<String>>,
@@ -594,6 +603,7 @@ pub struct Capture {
 
 impl Capture {
     pub fn install() -> Self {
+        LazyLock::force(&SECOND);
         let buf = Arc::new(Mutex::new(String::new()));
         let guard = tracing::subscriber::set_default(CaptureSub {
             buf: Arc::clone(&buf),

@@ -45,7 +45,7 @@ async fn t09_schema_and_layer1() {
         json!({ "summary": "x", "files": [] }),
     ];
     for args in &bad {
-        d.tt.push_all([one("finish_task", args), say("ok")]);
+        d.tt.push_all([one("finish_task", args), cut_off("ok")]);
         let ev = go(&d, &mut c, &chat).await;
         assert_eq!(of_type(&ev, "layer1Reask").len(), 1, "{args}");
         assert_eq!(of_type(&ev, "taskFinished").len(), 0, "{args}");
@@ -53,7 +53,7 @@ async fn t09_schema_and_layer1() {
     }
     d.tt.push_all([
         calls(&[finish("x"), call("finish_task", &json!({ "summary": "" }))]),
-        say("ok"),
+        cut_off("ok"),
     ]);
     let ev = go(&d, &mut c, &chat).await;
     assert_eq!(of_type(&ev, "layer1Reask").len(), 1);
@@ -209,7 +209,7 @@ async fn t11_failed_call_blocks_finish() {
     ];
     for (row, first, answer) in rows {
         let (chat, _, _) = clone_chat(&d, &mut c, &w).await;
-        d.tt.push_all([calls(&[first, finish("done")]), say("ok")]);
+        d.tt.push_all([calls(&[first, finish("done")]), cut_off("ok")]);
         let n0 = d.tt.model_requests().len();
         let ev = run_with(&d, &mut c, &chat, always(answer)).await;
         assert_eq!(ev.last().expect("end").1["state"], "waiting", "{row}");
@@ -388,7 +388,7 @@ async fn t13_no_change_no_commit() {
     }
     for (row, method, closed_as) in [("d", "markDone", "done"), ("e", "close", "abandoned")] {
         let (chat, _, clone) = clone_chat(&d, &mut c, &w).await;
-        d.tt.push(say("hi"));
+        d.tt.push(cut_off("hi"));
         let t = task_of(&go(&d, &mut c, &chat).await);
         let (r, _) = act_read(&mut c, method, &chat).await;
         assert_eq!(
@@ -468,7 +468,7 @@ async fn t15_read_only_closes() {
                 task_of(&ev)
             }
             m => {
-                d.tt.push(say("hi"));
+                d.tt.push(cut_off("hi"));
                 let t = task_of(&go(&d, &mut c, &chat).await);
                 let (r, _) = act_read(&mut c, m, &chat).await;
                 assert_eq!(r["result"], json!({ "taskId": t }), "{r}");
@@ -522,7 +522,7 @@ async fn t16_model_sees_after_close() {
         let n0 = d.tt.model_requests().len();
         match row {
             "a" => d.tt.push_all([calls(&[wr("one.txt", "1")]), fin("one")]),
-            "e" | "f" => d.tt.push(say("hi")),
+            "e" | "f" => d.tt.push(cut_off("hi")),
             _ => {
                 d.tt.push_all([calls(&[wr("one.txt", "1")]), say("wrote"), say("wrote it")]);
             }

@@ -3,4 +3,4 @@
 /**
  * Who closed a task (P2.5 C3).
  */
-export type TaskClosedBy = "agent" | "user";
+export type TaskClosedBy = "agent" | "user" | "harness";

@@ -1,5 +1,6 @@
 //! Running one command (X1, X5 to X11, J1 to J4, T1, T2, K1, R1, R2).
 
+use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -8,13 +9,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 use svapna_policy::ShellKind;
+use svapna_protocol::{GateOutput, Secret};
 use svapna_winsys::job::KillOnCloseJob;
 use svapna_winsys::launch::{Launch, launch, process_exe_names};
 
-use super::cmdline::{check_command, command_line};
-use super::env::{HeldKeys, add_git_bash, child_env};
+use super::cmdline::{CommandRefusal, check_command, command_line};
+use super::env::{ChildEnv, HeldKeys, add_git_bash, child_env};
 use super::find::Shell;
-use super::output::{Copies, NO_OUTPUT, OutputSink};
+use super::output::{Copies, NO_OUTPUT, OutputSink, redact_all};
 use crate::tools::Stop;
 use crate::tools::text::thousands;
 
@@ -96,6 +98,13 @@ impl Timeout {
     }
 }
 
+/// A3 G1's variables, added after E2's removals: an empty `credential.helper` resets git's helper list.
+pub const GIT_LOGIN_OFF: [(&str, &str); 3] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "credential.helper"),
+    ("GIT_CONFIG_VALUE_0", ""),
+];
+
 /// One command to run (X1).
 #[derive(Clone, Copy)]
 pub struct RunRequest<'a> {
@@ -115,6 +124,8 @@ pub struct RunRequest<'a> {
     pub agent_job: &'a AgentJob,
     /// The chat's Stop signal (P1.5 S2).
     pub stop: Stop<'a>,
+    /// A3 G1: the command runs with git's credential helper list reset.
+    pub git_login_off: bool,
 }
 
 impl std::fmt::Debug for RunRequest<'_> {
@@ -205,74 +216,199 @@ enum End {
     Stopped,
 }
 
+fn add_login_off(mut env: ChildEnv, on: bool) -> ChildEnv {
+    if on {
+        env.vars.extend(
+            GIT_LOGIN_OFF
+                .iter()
+                .map(|(k, v)| (OsString::from(k), OsString::from(v))),
+        );
+    }
+    env
+}
+
+/// Why a command never started (X4, E2, R2).
+#[derive(Debug)]
+pub enum StartRefusal {
+    /// The command can never run.
+    Command(CommandRefusal),
+    /// The keychain can't be read.
+    KeysUnreadable,
+    /// The shell's program is gone.
+    ShellGone(PathBuf),
+    /// The start folder is not inside the workspace.
+    Folder,
+    /// Windows could not start the shell.
+    Launch(io::Error),
+}
+
+impl std::fmt::Display for StartRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Command(refusal) => refusal.fmt(f),
+            Self::KeysUnreadable => f.write_str(KEYS_UNREADABLE),
+            Self::ShellGone(path) => write!(
+                f,
+                "could not start the shell: {} is no longer there",
+                path.display()
+            ),
+            Self::Folder => f.write_str(
+                "could not start the shell: the start folder is not inside the workspace",
+            ),
+            Self::Launch(e) => write!(f, "could not start the shell: {e}"),
+        }
+    }
+}
+
+/// A command that started, or was stopped just before.
+struct Execution {
+    end: End,
+    copies: Copies,
+    leftovers: bool,
+    ran_for: Duration,
+    job_empty: bool,
+}
+
+/// What a project check produced (O3 gate C2, F2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the gate's log record carries each flag (O3 gate C10)"
+)]
+pub struct CheckRun {
+    /// Its exit code, when it exited by itself.
+    pub exit_code: Option<i32>,
+    /// It ran past its limit.
+    pub timed_out: bool,
+    /// The user stopped it.
+    pub stopped: bool,
+    /// Processes it left running were stopped.
+    pub leftovers_stopped: bool,
+    /// Nothing of it runs any more.
+    pub job_empty: bool,
+    /// The agent's copy of the output.
+    pub output: String,
+    /// Its last lines for the gate card (UI-2 GC4).
+    pub end: Option<GateOutput>,
+    /// The log's copy.
+    pub log_text: String,
+    /// From the shell's start to its end.
+    pub duration: Duration,
+}
+
+impl CheckRun {
+    /// A check stopped before its shell started.
+    pub(crate) const fn never_started() -> Self {
+        Self {
+            exit_code: None,
+            timed_out: false,
+            stopped: true,
+            leftovers_stopped: false,
+            job_empty: true,
+            output: String::new(),
+            end: None,
+            log_text: String::new(),
+            duration: Duration::ZERO,
+        }
+    }
+}
+
+/// A command as a prompt shows it, with what O4 redacts from its output gone.
+pub(crate) fn redact_command(held: &[Secret], command: &str) -> String {
+    redact_all(&child_env(std::env::vars_os(), held).redactions, command)
+}
+
+/// A text with every key svapna holds gone, by O4's rule and no other value's (O5 I8a).
+pub(crate) fn redact_held(held: &[Secret], text: &str) -> String {
+    redact_all(&child_env([], held).redactions, text)
+}
+
+/// Runs one project check through the same runner (O3 gate C2).
+/// # Errors
+/// Why it never started.
+pub fn run_check(req: &RunRequest<'_>) -> Result<CheckRun, StartRefusal> {
+    let (limit, _) = req.timeout.effective();
+    let ran = execute(req, limit, OutputSink::finish_check)?;
+    Ok(CheckRun {
+        exit_code: match ran.end {
+            End::Exited(code) => Some(i32::from_ne_bytes(code.to_ne_bytes())),
+            End::TimedOut | End::Stopped => None,
+        },
+        timed_out: ran.end == End::TimedOut,
+        stopped: ran.end == End::Stopped,
+        leftovers_stopped: ran.leftovers,
+        job_empty: ran.job_empty,
+        output: ran.copies.model,
+        end: ran.copies.end,
+        log_text: ran.copies.log,
+        duration: ran.ran_for,
+    })
+}
+
 /// Runs one command and returns once it and everything it started have ended (X1, X11).
 #[must_use]
 pub fn run(req: &RunRequest<'_>) -> ShellRun {
     let (limit, cut) = req.timeout.effective();
-    if let Err(refusal) = check_command(req.shell, req.command) {
-        return not_run(req, &refusal.to_string());
-    }
-    let HeldKeys::Known(keys) = req.held_keys else {
-        return not_run(req, KEYS_UNREADABLE);
-    };
-    if (req.stop)() {
-        return finished(
+    match execute(req, limit, OutputSink::finish) {
+        Ok(ran) => finished(
             req,
             limit,
             cut,
-            End::Stopped,
-            empty_copies(),
-            false,
-            Duration::ZERO,
-        );
+            ran.end,
+            ran.copies,
+            ran.leftovers,
+            ran.ran_for,
+        ),
+        Err(refusal) => not_run(req, &refusal.to_string()),
+    }
+}
+
+fn execute(
+    req: &RunRequest<'_>,
+    limit: u64,
+    finish: fn(OutputSink) -> Copies,
+) -> Result<Execution, StartRefusal> {
+    check_command(req.shell, req.command).map_err(StartRefusal::Command)?;
+    let HeldKeys::Known(keys) = req.held_keys else {
+        return Err(StartRefusal::KeysUnreadable);
+    };
+    if (req.stop)() {
+        return Ok(Execution {
+            end: End::Stopped,
+            copies: empty_copies(),
+            leftovers: false,
+            ran_for: Duration::ZERO,
+            job_empty: true,
+        });
     }
     if !req.shell.path.is_file() {
-        return not_run(
-            req,
-            &format!(
-                "could not start the shell: {} is no longer there",
-                req.shell.path.display()
-            ),
-        );
+        return Err(StartRefusal::ShellGone(req.shell.path.clone()));
     }
-    let Some(cwd) = working_folder(req.workspace, req.start_folder) else {
-        return not_run(
-            req,
-            "could not start the shell: the start folder is not inside the workspace",
-        );
-    };
-    let mut env = child_env(std::env::vars_os(), keys);
+    let cwd = working_folder(req.workspace, req.start_folder).ok_or(StartRefusal::Folder)?;
+    let mut env = add_login_off(child_env(std::env::vars_os(), keys), req.git_login_off);
     let user_msys = req
         .shell
         .git_bash
         .as_ref()
         .and_then(|git_bash| add_git_bash(&mut env.vars, git_bash));
-    let line = match command_line(
+    let line = command_line(
         req.shell.kind,
         &req.shell.path,
         req.command,
         user_msys.as_deref(),
-    ) {
-        Ok(line) => line,
-        Err(refusal) => return not_run(req, &refusal.to_string()),
-    };
-    let job = match KillOnCloseJob::new() {
-        Ok(job) => job,
-        Err(e) => return not_run(req, &format!("could not start the shell: {e}")),
-    };
+    )
+    .map_err(StartRefusal::Command)?;
+    let job = KillOnCloseJob::new().map_err(StartRefusal::Launch)?;
     let jobs = [&req.agent_job.0, &job];
     let started = Instant::now();
-    let launched = launch(&Launch {
+    let (process, output) = launch(&Launch {
         application: &req.shell.path,
         command_line: &line,
         current_dir: &cwd,
         environment: &env.vars,
         jobs: &jobs,
-    });
-    let (process, output) = match launched {
-        Ok(pair) => pair,
-        Err(e) => return not_run(req, &format!("could not start the shell: {e}")),
-    };
+    })
+    .map_err(StartRefusal::Launch)?;
     let (tx, rx) = mpsc::sync_channel(QUEUED_CHUNKS);
     let reader = thread::spawn(move || read_pipe(output, &tx));
     let mut sink = OutputSink::new(&env.redactions);
@@ -302,21 +438,28 @@ pub fn run(req: &RunRequest<'_>) -> ShellRun {
     };
     let ran_for = started.elapsed();
     let leftovers = matches!(end, End::Exited(_)) && has_leftovers(&job, process.pid());
-    wind_down(&job, &rx, &mut sink, pipe_open);
+    let job_empty = wind_down(&job, &rx, &mut sink, pipe_open);
     drop(job);
     if reader.is_finished() {
         let _ = reader.join();
     }
-    finished(req, limit, cut, end, sink.finish(), leftovers, ran_for)
+    Ok(Execution {
+        end,
+        copies: finish(sink),
+        leftovers,
+        ran_for,
+        job_empty,
+    })
 }
 
-/// Terminates the command's job, terminating again whatever joins it late, waits up to 5 s for it to stay empty and its processes to leave the process list, then reads the pipe to its end, waiting up to 5 s more (X11).
+/// Terminates the command's job, terminating again whatever joins it late, waits up to 5 s for it to stay empty and its processes to leave the process list, then reads the pipe to its end, waiting up to 5 s more (X11); true when the job is empty.
 fn wind_down(
     job: &KillOnCloseJob,
     rx: &Receiver<Vec<u8>>,
     sink: &mut OutputSink,
     mut pipe_open: bool,
-) {
+) -> bool {
+    let mut empty = false;
     let mut seen: Vec<u32> = job.process_ids().unwrap_or_default();
     let _ = job.terminate();
     let empty_by = Instant::now() + CLEANUP;
@@ -326,6 +469,7 @@ fn wind_down(
             Ok(0) => {
                 let since = *empty_since.get_or_insert_with(Instant::now);
                 if since.elapsed() >= SETTLE && all_gone(&seen) {
+                    empty = true;
                     break;
                 }
             }
@@ -350,6 +494,7 @@ fn wind_down(
         }
         pipe_open = drain_once(rx, sink, left);
     }
+    empty
 }
 
 /// Whether none of `pids` is still in the system's process list, so a terminated process has fully exited.
@@ -454,21 +599,26 @@ fn empty_copies() -> Copies {
         model: NO_OUTPUT.to_owned(),
         log: String::new(),
         lossy: false,
+        end: None,
     }
 }
 
 /// The command shown on one line: control and bidirectional characters as spaces, cut to 60 characters (R1).
-fn display_command(command: &str) -> String {
-    let flat: String = command
-        .chars()
-        .map(|c| if c.is_control() || is_bidi(c) { ' ' } else { c })
-        .collect();
+pub(crate) fn display_command(command: &str) -> String {
+    let flat = flat_line(command);
     let (head, cut) = crate::tools::text::cut_chars(&flat, DISPLAY_CHARS);
     if cut {
         format!("{head}…")
     } else {
         head.to_owned()
     }
+}
+
+/// `text` with control and bidirectional characters as spaces.
+pub(crate) fn flat_line(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() || is_bidi(c) { ' ' } else { c })
+        .collect()
 }
 
 fn is_bidi(c: char) -> bool {

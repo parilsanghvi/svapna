@@ -325,19 +325,19 @@ fn perf24_object_format_and_base() {
     let bare = |lab: &Lab| {
         lab.hg(&lab.repo, &["init", "-q", "--bare"]);
     };
-    for (name, build, reaches) in [
-        ("24-born", &born as &dyn Fn(&Lab), true),
-        ("24-empty", &empty, true),
-        ("24-unborn-with-branches", &unborn, true),
-        ("24-sha256", &sha256, true),
-        ("24-bare", &bare, false),
+    for (name, build, calls) in [
+        ("24-born", &born as &dyn Fn(&Lab), 1),
+        ("24-empty", &empty, 2),
+        ("24-unborn-with-branches", &unborn, 2),
+        ("24-sha256", &sha256, 1),
+        ("24-bare", &bare, 0),
     ] {
         let r = check(&Case::new(name, build, &edit));
         let prepare = &r.calls["prepare"];
         let formats = count(prepare, "rev-parse", &["--show-object-format"]);
         println!("perf24 {name}: {formats} --show-object-format call(s)");
         if !recording() {
-            assert_eq!(formats, usize::from(reaches), "{name}: {prepare:#?}");
+            assert_eq!(formats, calls, "{name}: {prepare:#?}");
             assert_eq!(
                 count(
                     prepare,
@@ -519,14 +519,13 @@ fn perf26_one_hash_object() {
             .iter()
             .filter(|c| c["sub"] == "hash-object" && args(c).iter().any(|a| a == "--stdin-paths"))
             .collect();
-        assert_eq!(batch.len(), 1, "{}: {bring:#?}", case.name);
-        let a = args(batch[0]);
-        assert!(
-            a.windows(2)
-                .any(|w| w[0] == "-C" && w[1].contains("staging")),
-            "{}: {a:?}",
-            case.name
-        );
+        let staging = |c: &&&Value| {
+            args(c)
+                .windows(2)
+                .any(|w| w[0] == "-C" && w[1].contains("staging"))
+        };
+        assert_eq!(batch.iter().filter(staging).count(), 1, "{}", case.name);
+        assert_eq!(batch.len(), 2, "{}: one look, one write", case.name);
         let staged_one_by_one = bring
             .iter()
             .filter(|c| c["sub"] == "hash-object")
@@ -816,7 +815,7 @@ fn perf29_calls_per_close() {
         }
         assert_eq!(
             count(&r.calls["prepare"], "for-each-ref", &[]),
-            2,
+            1,
             "{}",
             case.name
         );

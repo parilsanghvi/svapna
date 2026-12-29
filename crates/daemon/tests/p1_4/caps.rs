@@ -71,7 +71,7 @@ async fn t127_t128_breaker() {
     let ev2 = d.collect(&mut c, &chat).await;
     assert_eq!(
         ev2.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     d.check_all(&chat, &ev2);
     let _ = d.tt.remaining();
@@ -103,17 +103,17 @@ async fn t129_resets() {
         (
             "ok resets",
             vec![b(), b(), ok(), b(), b(), say("x")],
-            "waiting",
+            "finished",
         ),
         (
             "other args reset",
             vec![b(), b(), other_args(), b(), b(), say("x")],
-            "waiting",
+            "finished",
         ),
         (
             "other tool resets",
             vec![b(), b(), other_tool(), b(), say("x")],
-            "waiting",
+            "finished",
         ),
         (
             "layer 1 is skipped",
@@ -134,8 +134,8 @@ async fn t129_resets() {
     for (label, script, want) in cases {
         let (_d, _chat, ev) = run_script("t129", script).await;
         let got = ev.last().map(|e| {
-            if e.1["state"] == "waiting" {
-                json!("waiting")
+            if e.1["state"] == "finished" {
+                json!("finished")
             } else {
                 e.1["reason"].clone()
             }
@@ -206,7 +206,7 @@ async fn t131_restart_on_continue() {
     let ev = d.run(&mut c, &chat, "two").await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting")),
+        Some(json!("finished")),
         "{:?}",
         types(&ev)
     );
@@ -234,7 +234,7 @@ async fn t132_no_cap() {
     let ev = d.run(&mut c, &chat, "go").await;
     assert_eq!(
         ev.last().map(|e| e.1["state"].clone()),
-        Some(json!("waiting"))
+        Some(json!("finished"))
     );
     assert_eq!(d.tt.model_requests().len(), 61);
     assert!(

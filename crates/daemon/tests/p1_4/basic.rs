@@ -43,6 +43,7 @@ async fn t01_t07_plain_text() {
             "textDelta",
             "partEnd",
             "messageEnded",
+            "taskFinished",
             "taskState"
         ]
     );
@@ -60,8 +61,8 @@ async fn t01_t07_plain_text() {
     );
     assert_eq!(ev[5].1["finishReason"], "STOP");
     assert_eq!(
-        ev[6].1,
-        json!({ "type": "taskState", "taskId": r["result"]["taskId"], "state": "waiting" })
+        ev[7].1,
+        json!({ "type": "taskState", "taskId": r["result"]["taskId"], "state": "finished" })
     );
     let stored = d.messages(&chat);
     assert_eq!(stored[0]["author"], "user");
@@ -463,7 +464,7 @@ async fn t12_retrying() {
     d.check_all(&chat, &ev);
 }
 
-/// T-P1.4-13: every non-error finish ends `waiting` with its raw name; since P2.5 O1 the next send continues that task.
+/// T-P1.4-13: every non-error finish keeps its raw name; only STOP is a whole answer, whose task svapna closes (P2.5 AO1), and after any other the next send continues the task (P2.5 O1).
 #[tokio::test]
 async fn t13_finishes() {
     let f = F0::new("t13");
@@ -487,7 +488,7 @@ async fn t13_finishes() {
         assert_eq!(of_type(&ev, "messageEnded")[0]["finishReason"], r);
         assert_eq!(
             ev.last().map(|e| e.1["state"].clone()),
-            Some(json!("waiting"))
+            Some(json!(if r == "STOP" { "finished" } else { "waiting" }))
         );
         assert_eq!(of_type(&ev, "error"), [] as [&serde_json::Value; 0]);
         tasks.push(ev[1].1["taskId"].clone());
@@ -495,16 +496,17 @@ async fn t13_finishes() {
     tasks.dedup();
     assert_eq!(
         tasks.len(),
-        1,
+        2,
         "each send after waiting continues the open task (P2.5 O1)"
     );
     let records = d.tasks(&chat);
-    assert_eq!(records.len(), reasons.len());
-    assert!(records[0].get("type").is_none(), "{}", records[0]);
-    for r in &records[1..] {
-        assert_eq!(r["type"], "continued", "{r}");
-        assert_eq!(r["taskId"], tasks[0]);
-    }
+    let kinds: Vec<&str> = records
+        .iter()
+        .map(|r| r["type"].as_str().unwrap_or("opened"))
+        .collect();
+    let more = "continued";
+    assert_eq!(kinds, ["opened", "finished", "opened", more, more, more]);
+    assert!(records[2..].iter().all(|r| r["taskId"] == tasks[1]));
 }
 
 /// T-P1.4-14: a tool call with a non-STOP finish still runs.

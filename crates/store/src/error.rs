@@ -26,6 +26,13 @@ pub enum StoreError {
         /// The 1-based line number.
         line: usize,
     },
+    /// A line longer than its file's lines may be; `line` is 1-based (V2.5 D1 F4).
+    LineTooLong {
+        /// The file.
+        file: PathBuf,
+        /// The line number, or for lines still to be written which of them.
+        line: usize,
+    },
     /// A whole file is missing, unreadable or misnamed; svapna never rebuilds it silently (S6).
     Damaged {
         /// The file.
@@ -65,6 +72,7 @@ impl StoreError {
         match self {
             Self::NewerFormat { file, .. }
             | Self::CorruptLine { file, .. }
+            | Self::LineTooLong { file, .. }
             | Self::Damaged { file, .. }
             | Self::Locked { file }
             | Self::Io { file, .. } => Some(file),
@@ -77,6 +85,14 @@ impl StoreError {
             file: file.into(),
             source,
         }
+    }
+
+    /// The same error for a file whose first `skipped` lines weren't read.
+    pub(crate) fn lines_later(mut self, skipped: usize) -> Self {
+        if let Self::CorruptLine { line, .. } | Self::LineTooLong { line, .. } = &mut self {
+            *line += skipped;
+        }
+        self
     }
 
     pub(crate) fn damaged(file: impl Into<PathBuf>, reason: &'static str) -> Self {
@@ -98,6 +114,9 @@ impl fmt::Display for StoreError {
             ),
             Self::CorruptLine { file, line } => {
                 write!(f, "{} line {line} is not a valid record", file.display())
+            }
+            Self::LineTooLong { file, line } => {
+                write!(f, "{} line {line} is too long", file.display())
             }
             Self::Damaged { file, reason } => write!(f, "{} is damaged: {reason}", file.display()),
             Self::Locked { file } => write!(
