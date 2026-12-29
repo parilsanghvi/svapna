@@ -1,11 +1,20 @@
 // U6: one polite region for the open chat's state changes and one assertive region for stops and every error the window shows.
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { CARD_COPY, LIVE_COPY } from "../model/copy";
 import { CATCH_UP_COPY, folderLineCopy } from "../model/catchUpCopy";
 import { folderLine, isReplayed } from "../model/chat";
-import { memoryErrors } from "../model/memory";
+import { visitNow } from "../model/dreams";
+import { memoryErrors, visitOf } from "../model/memory";
 import { isWaiting } from "../model/review";
-import { type AppState, type AppStore, useAppState } from "../model/store";
+import { escapedText } from "../model/escape";
+import { wordsText } from "../model/memoryCopy";
+import {
+  type AppState,
+  type AppStore,
+  type ComposerError,
+  useAppState,
+} from "../model/store";
+import { chatTitle } from "./Chrome";
 
 const STATE_SAYS: Record<string, string> = {
   running: LIVE_COPY.working,
@@ -29,15 +38,74 @@ export function announce(text: string): void {
   say(politeRegion, text);
 }
 
-function errors(s: AppState): Map<string, string> {
-  const all = new Map<string, string>();
+interface Problem {
+  text: string;
+  // What tells it from the last one of the same place.
+  mark: string | number;
+}
+
+// What the urgent region holds: problems that last as long as they show, or words said once (pol2 LR1 to LR3).
+interface Held {
+  problems: readonly string[];
+  isSaid: boolean;
+  isTrue: (s: AppState) => boolean;
+}
+
+const NOTHING: Held = { problems: [], isSaid: false, isTrue: () => true };
+
+// The page, or the chat, that is on screen.
+const placeOf = (s: AppState): string => {
+  const { mainView } = s;
+  const visit =
+    mainView.kind === "memory"
+      ? visitOf(s.memory)
+      : mainView.kind === "dreams"
+        ? visitNow(s.dreams)
+        : null;
+  return `${mainView.kind} ${String(visit?.key ?? s.openChatId ?? "")}`;
+};
+
+// Until the page or the chat is left, or the chat runs again.
+function stopIsTrue(from: AppState, id: string): (s: AppState) => boolean {
+  const place = placeOf(from);
+  return (s) =>
+    placeOf(s) === place && s.views[s.openChatId ?? ""]?.stopId === id;
+}
+
+// Until the page is left; what a command answered goes with its line.
+function saidIsTrue(from: AppState, text: string): (s: AppState) => boolean {
+  const place = placeOf(from);
+  const chat = from.openChatId ?? "";
+  const refusal = from.dreams.refusals[chat];
+  const isRefusal =
+    from.mainView.kind === "chat" &&
+    refusal !== undefined &&
+    wordsText(refusal.words) === text;
+  return (s) =>
+    placeOf(s) === place && (!isRefusal || s.dreams.refusals[chat] === refusal);
+}
+
+function composerSays(s: AppState, chat: string, e: ComposerError): string {
+  if (!e.isAway) {
+    return e.text;
+  }
+  const title = escapedText(chatTitle(s.sidebar[chat]?.info), true);
+  return e.kind === "send"
+    ? `${title}: ${CARD_COPY.unsent}. ${e.text}`
+    : `${title}: ${e.text}`;
+}
+
+function problemsOf(s: AppState): Map<string, Problem> {
+  const all = new Map<string, Problem>();
   const add = (key: string, text: string | null | undefined) => {
     if (text !== null && text !== undefined) {
-      all.set(key, text);
+      all.set(key, { text, mark: text });
     }
   };
   add("banner", s.banner);
-  add("composer", s.composerError);
+  for (const [chat, e] of Object.entries(s.composerErrors)) {
+    all.set(`composer:${chat}`, { text: composerSays(s, chat, e), mark: e.n });
+  }
   for (const [chat, text] of Object.entries(s.taskErrors)) {
     add(`task:${chat}`, text);
   }
@@ -111,6 +179,7 @@ export function Announcer({ store }: { store: AppStore }) {
   });
   const polite = useRef<HTMLDivElement>(null);
   const assertive = useRef<HTMLDivElement>(null);
+  const held = useRef(NOTHING);
   const now = {
     open,
     state,
@@ -138,6 +207,11 @@ export function Announcer({ store }: { store: AppStore }) {
     }
     if (stop !== null && stop.id !== prev.stop) {
       say(assertive.current, stop.message);
+      held.current = {
+        problems: [],
+        isSaid: false,
+        isTrue: stopIsTrue(store.getSnapshot(), stop.id),
+      };
     } else if (waiting && !prev.waiting) {
       say(polite.current, CARD_COPY.waiting);
     } else if (line !== null && prev.replayed && line.id !== prev.line) {
@@ -159,34 +233,71 @@ export function Announcer({ store }: { store: AppStore }) {
     }
   });
 
+  const empty = useCallback(() => {
+    if (assertive.current !== null) {
+      assertive.current.textContent = "";
+    }
+    held.current = NOTHING;
+  }, []);
+
+  const sayOnce = useCallback(
+    ({ text, atOnce }: { text: string; atOnce: boolean }) => {
+      const { problems, isSaid } = held.current;
+      if (!atOnce) {
+        if (isSaid && problems.length === 0) {
+          empty();
+        }
+        say(polite.current, text);
+        return;
+      }
+      // The same words as the problem that holds the region: it goes with the problem.
+      const isSame =
+        assertive.current?.textContent.replace(/\u00a0$/, "") === text;
+      say(assertive.current, text);
+      held.current = {
+        problems: isSame ? problems : [],
+        isSaid: true,
+        isTrue: saidIsTrue(store.getSnapshot(), text),
+      };
+    },
+    [store, empty],
+  );
+
   // M5 KB5: what the Memory page has to say, once each.
   const said = useAppState(store, (s) => s.memory.said);
   useEffect(() => {
     if (said !== null) {
-      say((said.atOnce ? assertive : polite).current, said.text);
+      sayOnce(said);
     }
-  }, [said]);
+  }, [said, sayOnce]);
 
   // V2.5 D10b RU2: what the dream screens have to say, once each.
   const dreamSaid = useAppState(store, (s) => s.dreams.said);
   useEffect(() => {
     if (dreamSaid !== null) {
-      say((dreamSaid.atOnce ? assertive : polite).current, dreamSaid.text);
+      sayOnce(dreamSaid);
     }
-  }, [dreamSaid]);
+  }, [dreamSaid, sayOnce]);
 
   useEffect(() => {
-    let shown = errors(store.getSnapshot());
+    let shown = problemsOf(store.getSnapshot());
     return store.subscribe(() => {
-      const now = errors(store.getSnapshot());
-      for (const [key, text] of now) {
-        if (shown.get(key) !== text) {
-          say(assertive.current, text);
-        }
+      const s = store.getSnapshot();
+      const now = problemsOf(s);
+      const { problems, isTrue } = held.current;
+      if (!isTrue(s) || problems.some((key) => !now.has(key))) {
+        empty();
+      }
+      const fresh = [...now].filter(
+        ([key, { mark }]) => shown.get(key)?.mark !== mark,
+      );
+      if (fresh.length > 0) {
+        say(assertive.current, fresh.map(([, { text }]) => text).join(" "));
+        held.current = { ...NOTHING, problems: fresh.map(([key]) => key) };
       }
       shown = now;
     });
-  }, [store]);
+  }, [store, empty]);
 
   return (
     <>

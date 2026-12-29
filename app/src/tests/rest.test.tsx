@@ -366,7 +366,7 @@ describe("M: modes", () => {
   });
 
   test("T-P2.6-68 IME, focus outside the composer and an error never change the mode", async () => {
-    const s = await chat(TASK);
+    const s = await chat(TASK, { others: [info("c2")] });
     const c = composer();
     act(() => {
       c.focus();
@@ -388,6 +388,12 @@ describe("M: modes", () => {
     expect(modeItems().map((b) => b.disabled)).toEqual(
       modeItems().map(() => false),
     );
+    const line = () => document.querySelector(".composer-error");
+    expect(must(line()).textContent).toBe("That chat no longer exists.");
+    await openChat(s, "c2");
+    expect(line()).toBeNull();
+    await openChat(s, "c1");
+    expect(must(line()).textContent).toBe("That chat no longer exists.");
   });
 
   test("T-P2.6-69 switching the mode leaves a waiting card alone", async () => {

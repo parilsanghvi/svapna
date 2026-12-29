@@ -32,6 +32,7 @@ import {
   setup,
   type as typeText,
   useComponentEnv,
+  stateChanged,
 } from "./harness";
 
 useComponentEnv();
@@ -2035,6 +2036,13 @@ describe("U6: live regions and card labels", () => {
     expect(must(document.querySelector(".row.stop")).textContent).toContain(
       said.replace(/\u00a0$/, ""),
     );
+    await push(s, [stateChanged("c1", "stopped", 4)]);
+    expect(must(regions("assertive")[0]).textContent).not.toBe("");
+    await push(s, [
+      ev("c1", 5, { type: "taskState", taskId: "t1", state: "running" }),
+      stateChanged("c1", "running", 5),
+    ]);
+    expect(must(regions("assertive")[0]).textContent).toBe("");
   });
 
   test("T-UI-U6-13 the died and connection error cards carry their message in their accessible name", async () => {
@@ -2106,6 +2114,12 @@ describe("U6: live regions and card labels", () => {
     await settle();
     expect(document.body.textContent).toContain("That message can't be sent.");
     expect(must(regions("assertive")[0]).textContent).toContain(
+      "That message can't be sent.",
+    );
+    act(() => {
+      s.store.draft("c1").clear();
+    });
+    expect(document.body.textContent).not.toContain(
       "That message can't be sent.",
     );
   });
