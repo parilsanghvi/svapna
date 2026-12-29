@@ -91,29 +91,33 @@ async fn t02_h_an_onboarding_run() {
 }
 
 /// T-CU-03 e: a Stop while the copy's files are moved comes too late for the take, and in time for the task.
-#[tokio::test]
-async fn t03_e_stopped_while_the_copy_moves() {
-    let l = L::new("cu03e").await;
-    many(&l);
-    let seq = l.last_seq();
-    let opened = l.trecs("startCommit").len();
-    let (mut sender, mut other) = (l.listen().await, l.listen().await);
-    let sent = async { l.g.d.send_once(&mut sender, l.id(), "go").await };
-    let stop = async {
-        eventually("the take", || !l.trecs("catchUpStarted").is_empty()).await;
-        other.call("chat.cancel", json!({ "chatId": l.id() })).await
-    };
-    let (sent, stopped) = tokio::join!(sent, stop);
-    assert!(stopped.get("result").is_some(), "{stopped}");
-    assert_eq!(reason(&sent), Some("stopped"), "{sent}");
-    let took = l.trecs("caughtUp").pop().expect("the take ran to its end");
-    assert_eq!(took["totals"]["added"], json!(MANY), "{}", took["totals"]);
-    assert_eq!(order(&l, seq), ["caughtUp", "caughtUp"], "no message");
-    assert_eq!(l.trecs("startCommit").len(), opened, "no task");
-    assert_eq!(copy_head(&l), word(&took["base"]));
-    open(&l).await;
-    assert_eq!(told(&l), 2, "nothing new to take");
-    assert_eq!(notes(&l, "caughtUp").len(), 1);
+#[test]
+fn t03_e_stopped_while_the_copy_moves() {
+    held(moving, async |hold| {
+        let l = L::new("cu03e").await;
+        many(&l);
+        let seq = l.last_seq();
+        let opened = l.trecs("startCommit").len();
+        let (mut sender, mut other) = (l.listen().await, l.listen().await);
+        let sent = async { l.g.d.send_once(&mut sender, l.id(), "go").await };
+        let stop = async {
+            eventually("the take", || !l.trecs("catchUpStarted").is_empty()).await;
+            let r = other.call("chat.cancel", json!({ "chatId": l.id() })).await;
+            drop(hold);
+            r
+        };
+        let (sent, stopped) = tokio::join!(sent, stop);
+        assert!(stopped.get("result").is_some(), "{stopped}");
+        assert_eq!(reason(&sent), Some("stopped"), "{sent}");
+        let took = l.trecs("caughtUp").pop().expect("the take ran to its end");
+        assert_eq!(took["totals"]["added"], json!(MANY), "{}", took["totals"]);
+        assert_eq!(order(&l, seq), ["caughtUp", "caughtUp"], "no message");
+        assert_eq!(l.trecs("startCommit").len(), opened, "no task");
+        assert_eq!(copy_head(&l), word(&took["base"]));
+        open(&l).await;
+        assert_eq!(told(&l), 2, "nothing new to take");
+        assert_eq!(notes(&l, "caughtUp").len(), 1);
+    });
 }
 
 /// T-CU-50 b: a look that meets another chat's bring-back takes all of its files in, never some of them.

@@ -55,6 +55,7 @@ mod support;
 #[path = "../o6/l.rs"]
 mod l;
 
+mod hold;
 mod x;
 
 mod a_look;
