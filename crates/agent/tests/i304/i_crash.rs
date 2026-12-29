@@ -173,7 +173,7 @@ impl Run {
         }
     }
 
-    fn mine(&self) -> Vec<(&'static str, Option<String>)> {
+    pub fn mine(&self) -> Vec<(&'static str, Option<String>)> {
         vec![
             (".env", None),
             (

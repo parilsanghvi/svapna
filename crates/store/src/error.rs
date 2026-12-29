@@ -52,6 +52,13 @@ pub enum StoreError {
         /// The underlying error.
         source: io::Error,
     },
+    /// A line couldn't be put on the disk, and it couldn't be taken back out of its file either (issue 340 FS3).
+    LeftBehind {
+        /// The file.
+        file: PathBuf,
+        /// Why it couldn't be put on the disk.
+        source: io::Error,
+    },
     /// No chat with that id exists, or it was deleted (S20).
     ChatNotFound(ChatId),
     /// A chat delete stopped part way; a repeat delete finishes it (S8).
@@ -75,7 +82,8 @@ impl StoreError {
             | Self::LineTooLong { file, .. }
             | Self::Damaged { file, .. }
             | Self::Locked { file }
-            | Self::Io { file, .. } => Some(file),
+            | Self::Io { file, .. }
+            | Self::LeftBehind { file, .. } => Some(file),
             _ => None,
         }
     }
@@ -125,6 +133,11 @@ impl fmt::Display for StoreError {
                 file.display()
             ),
             Self::Io { file, source } => write!(f, "{}: {source}", file.display()),
+            Self::LeftBehind { file, source } => write!(
+                f,
+                "{}: {source}, and the line couldn't be taken back",
+                file.display()
+            ),
             Self::ChatNotFound(id) => write!(f, "chat {id} not found"),
             Self::DeleteIncomplete { chat_id, remaining } => write!(
                 f,
@@ -139,7 +152,7 @@ impl fmt::Display for StoreError {
 impl std::error::Error for StoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Io { source, .. } => Some(source),
+            Self::Io { source, .. } | Self::LeftBehind { source, .. } => Some(source),
             Self::InvalidId(e) => Some(e),
             Self::InvalidUserMessage(e) => Some(e),
             _ => None,
