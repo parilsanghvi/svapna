@@ -67,12 +67,21 @@ No case measures time.
 
 About 20 seconds of test time, 7 on the clock: 8 daemon cases with about 14 chats and 8 restarts. The app case is under 1 second. Acceptance 5 is a run of the end-of-task look and needs no new ending.
 
+## Automation
+
+| Cases | Where |
+| --- | --- |
+| 01 to 08 | `crates/daemon/tests/i304/e_held.rs`; 05 b is the start of 06 |
+| 09 | `app/src/tests/bringback.test.tsx` |
+
 ## Existing cases that change
 
 | Case | Change |
 | --- | --- |
 | T-i340-07 | no longer open: with `start:flush` failing at the end of a task, HF([T1]). T-POL0-01 has it |
-| T-O6-69 d, e; T-O6-70 | a bring-back that fails in the start-up repair is now held, so the next start doesn't try again by itself |
+| T-O6-69 e; T-O6-70 | a bring-back that fails in the start-up repair is now held, so the next start doesn't try again by itself |
+| T-O6-71 d | the test planted its missing bring-back with a failing one, which is now held; it cuts the records instead |
+| T-PERF-02, T-PERF-125 e | a git that is too old or doesn't answer is now a hold at the end of a task; the rows that expect an error press instead |
 
 No change: T-i304-38 (it is a press), T-P2.8-34, 54 and 59 (the words for `applyFailed`), T-P2.8-41 to 50.
 

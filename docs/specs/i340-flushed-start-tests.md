@@ -76,8 +76,7 @@ No case needs the window. No case measures time.
 
 **T-i340-07 The automatic bring-back** [D] (FS2)
 - Setup: T1 closes by `finish_task`, and by Mark done; `start:flush` fails.
-- Expected: the task is finished and stays so after a restart, it doesn't run again, CLEAN but for T1's own end records, the daemon log has one line, and "Bring back now" brings the work in once the cause is gone.
-- What is stored, sent and shown at the time is [pol0](pol0-held-when-it-fails.md)'s, the next pull request; this case leaves it alone.
+- Expected: the task is held, as [pol0](pol0-held-when-it-fails-tests.md) says; T-POL0-01 (the `start` rows) and 02 have this case.
 
 **T-i340-08 The line can't be taken back, the hold is stored** [A] (FS3, FS5, acceptance 2)
 - Rows: a. `start:flush` and `back`. b. `start:k`, half a line, and `back`.
@@ -152,12 +151,11 @@ About 45 seconds of test time, about 15 seconds on the clock with 4 test threads
 | --- | --- |
 | 01 to 04, 11 | `crates/agent/tests/i304/n_flush.rs`, with FLOG in `flog.rs` |
 | 05, 08, 09 | `crates/agent/tests/i304/o_not_started.rs` |
-| 06, 07 | `crates/daemon/tests/i304/d_flush.rs` |
+| 06 | `crates/daemon/tests/i304/d_flush.rs` |
+| 07 | `crates/daemon/tests/i304/e_held.rs`, as T-POL0-01 |
 | 10 | `crates/store/tests/p1_2/flushed.rs` |
 | 12 | `crates/agent/tests/catch_up/n_flush.rs` |
 | 13 | `crates/daemon/tests/i304/c_start.rs`, with T-i304-40 h and i |
-
-07 checks only what holds whatever the user is told: the task is finished, isn't run again, nothing is written, and the press works. What is told is in the cases of pol0.
 
 ## Existing cases that change
 
