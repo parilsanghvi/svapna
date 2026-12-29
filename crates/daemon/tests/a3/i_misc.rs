@@ -601,8 +601,8 @@ async fn t86_judge_defaults_do_not_follow_wake() {
             .filter(|r| r.is_model_call())
             .map(|r| r.path.as_str())
             .collect();
-        let agent = format!("/v1beta/models/{wake}:streamGenerateContent?alt=sse");
-        let strong = "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse";
+        let agent = format!("/v1/models/{wake}:streamGenerateContent?alt=sse");
+        let strong = "/v1/models/gemini-helium:streamGenerateContent?alt=sse";
         let agent = agent.as_str();
         assert_eq!(chat_paths, [agent, strong, agent, agent]);
         assert_eq!(

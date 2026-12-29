@@ -237,7 +237,7 @@ async fn t31_e_no_count_no_send() {
     let [count, sent] = all.as_slice() else {
         panic!("{all:?}")
     };
-    assert_eq!(count.path, format!("/v1beta/models/{CHAT}:countTokens"));
+    assert_eq!(count.path, format!("/v1/models/{CHAT}:countTokens"));
     assert_eq!((count.key.as_str(), sent.key.as_str()), (CANARY, CANARY));
     let mut whole = sent.body.clone();
     whole

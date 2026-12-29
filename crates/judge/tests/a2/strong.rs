@@ -459,7 +459,8 @@ async fn t58_stable_prefix() {
             render_chat(input).expect("fits")
         );
         let keys: Vec<&String> = body.as_object().expect("body").keys().collect();
-        assert_eq!(keys.len(), 3, "{keys:?}");
+        assert_eq!(keys.len(), 4, "{keys:?}");
+        assert_eq!(body["store"], json!(false));
     }
 
     let h = Jh::light("gemini-3.5-flash-lite");

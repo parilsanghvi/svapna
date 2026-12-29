@@ -236,7 +236,7 @@ pub fn chat(model: &str, extra: &Value) -> HttpRequest {
     }
     HttpRequest {
         method: "POST".to_owned(),
-        path: format!("/v1beta/models/{model}:streamGenerateContent?alt=sse"),
+        path: format!("/v1/models/{model}:streamGenerateContent?alt=sse"),
         api_key: svapna_protocol::Secret::new(CANARY.to_owned()),
         body: body.to_string().into_bytes(),
     }

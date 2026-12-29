@@ -247,7 +247,7 @@ async fn t136_default_and_old_wake_model() {
         assert_eq!(sent.len(), 1, "{model}");
         assert_eq!(
             sent[0].path,
-            format!("/v1beta/models/{model}:streamGenerateContent?alt=sse")
+            format!("/v1/models/{model}:streamGenerateContent?alt=sse")
         );
         assert_eq!(d.tasks(&chat)[0]["model"], model);
         assert_eq!(d.meter()[0]["model"], model);

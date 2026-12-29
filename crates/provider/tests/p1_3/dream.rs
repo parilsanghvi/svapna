@@ -48,7 +48,7 @@ async fn sent(request: CallRequest) -> String {
     String::from_utf8(h.requests()[0].body.clone()).expect("text")
 }
 
-/// T-D6-38: a chat's and a judge's bodies are the bytes they were before the tier and the output limit existed.
+/// T-D6-38: a chat's and a judge's bodies are the bytes they were before the tier and the output limit existed, and `store` (GS1).
 #[tokio::test(start_paused = true)]
 async fn d6_t38_other_callers_send_the_same_bytes() {
     let chat = CallRequest {
@@ -67,7 +67,7 @@ async fn d6_t38_other_callers_send_the_same_bytes() {
         ..simple()
     };
     let start = r#"{"contents":[{"parts":[{"text":"Say hello."}],"role":"user"}],"#;
-    let system = r#""systemInstruction":{"parts":[{"text":"You are svapna."}]}"#;
+    let system = r#""store":false,"systemInstruction":{"parts":[{"text":"You are svapna."}]}"#;
     let level = |level| {
         format!(r#""generationConfig":{{"thinkingConfig":{{"thinkingLevel":"{level}"}}}},"#)
     };

@@ -234,7 +234,7 @@ async fn t46_exact_ends_through_the_client() {
         assert_eq!(sent.len(), 2, "{label}");
         assert_eq!(
             sent[1].path,
-            "/v1beta/models/gemini-helium:streamGenerateContent?alt=sse"
+            "/v1/models/gemini-helium:streamGenerateContent?alt=sse"
         );
     }
 }

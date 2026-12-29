@@ -18,7 +18,7 @@ fn declared_names(r: &Req) -> Vec<String> {
         })
 }
 
-/// Every request field but `contents` equal, and `contents` a prefix of the next (P1.5 C3).
+/// Every request field but `contents` equal, `store: false` throughout (T-GV-14), and `contents` a prefix of the next (P1.5 C3).
 fn prefix_rule(reqs: &[Req], what: &str) {
     for pair in reqs.windows(2) {
         let (a, b) = (&pair[0].body, &pair[1].body);
@@ -28,6 +28,7 @@ fn prefix_rule(reqs: &[Req], what: &str) {
             m
         };
         assert_eq!(strip(a), strip(b), "{what}: C3 fields");
+        assert_eq!(a["store"], json!(false), "{what}: GS1: no store false");
         let (ca, cb) = (
             a["contents"].as_array().cloned().unwrap_or_default(),
             b["contents"].as_array().cloned().unwrap_or_default(),
