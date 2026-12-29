@@ -886,7 +886,7 @@ Left for PR2, since they need the scheduler, the steps or the daemon: every answ
 - Verifies: T2, T3, T4, T5, T6, S1, B5, D6-P2, D6-A11
 - Setup: as T-D6-54, N22 to N24. The scripted steps give: in N22 a new candidate `c0000001` from task TK1 in chat CH1, and a debate; in N24 the same claim from TK2 in CH2. CH1 is deleted on Wed at noon.
 - Expect:
-  - Real `memory.git`, `memory.state.json` and `dreams\` are byte-identical before and after (SNAP), or `dreams\` is still absent. Outside `dream-trial\` only the meter, the log, the config and the user's own chat delete changed.
+  - Real `memory.git`, `memory.state.json` and `dreams\` are byte-identical before and after (SNAP), or `dreams\` is still absent. Outside `dream-trial\` only the meter, the log and the user's own chat delete changed.
   - In the copy `c0000001` has one source after N22 and two after N24. Its watermarks have moved, so no part is read twice. The deleted chat's source is still there.
   - Each run folder has `report.md` with the note, each debate and its tokens, and `mark-first.md` with the candidates. `mark-first.md` holds no verdict, reason code or score.
   - The real meter has a row for each request, and SPENT in the copy equals their sum each night. With a cap of 58,000 no trial night passes it.

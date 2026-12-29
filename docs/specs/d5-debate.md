@@ -201,7 +201,7 @@ Each call has a JSON schema, checked by code. The scripted answers and the golde
 
 - **TN1** Before a trial night's verdicts are shown, the page lists that night's candidates without them, and Paril marks each keep now, keep if repeated, or never (section 17). Then code compares, with D0's rule on outcomes: stored, waiting, rejected.
 - **TN2 The pass rule** is fixed before the first night.
-- **TN3 The arithmetic.** The limit is inclusive and isn't rounded. "Keep now" that was rejected costs 1, one that only waits costs a half. Each candidate counts once, on the first night it is listed, and an undebated one counts as waiting. Ten nights with fewer than 15 end without a pass, and Paril decides.
+- **TN3 The arithmetic.** The limit is inclusive and isn't rounded. "Keep now" that was rejected costs 1, one that only waits costs a half. Each candidate counts once, on the first night it is listed, and an undebated one counts as waiting. Ten nights with fewer than 15 end without a pass, and Paril decides. "Never" fails the trial on whatever night it is stored, also a later one. One marked "never" that is gone without having been rejected, perhaps joined with another, is named at the end, and Paril looks where it went.
 
 ## Acceptance checks
 

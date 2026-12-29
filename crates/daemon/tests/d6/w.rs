@@ -232,6 +232,7 @@ impl Off {
         let exits = Arc::clone(exits);
         let seams = DreamSeams {
             trial: Some(false),
+            trial_key: None,
             switched_on: how.switched_on,
             wall: Some(Arc::new(self.fc.clone())),
             pc: Some(Arc::new(self.pc.clone())),

@@ -143,6 +143,14 @@ impl GeminiProvider {
         Self::new(parts)
     }
 
+    /// The same provider with its key from another store.
+    #[must_use]
+    pub fn with_key_store(&self, keys: Arc<dyn KeyStore>) -> Self {
+        let mut parts = (*self.inner).clone();
+        parts.keys = keys;
+        Self::new(parts)
+    }
+
     fn driver(
         &self,
         request: CallRequest,

@@ -226,10 +226,18 @@ async fn dream(shared: &Arc<Shared>, state: &Arc<DreamState>, way: Way) {
         known.doing = Doing::Working(None);
         (trigger, known.models.clone(), known.settings.nightly_tokens)
     };
+    let provider = match shared.dreams.provider(&shared.services.provider) {
+        Ok(provider) => provider,
+        Err(error) => {
+            tracing::warn!(%error, "the trial's key can't be used");
+            board.known().failed(board);
+            return;
+        }
+    };
     let parts = Parts {
         state: Arc::clone(state),
         store: Arc::clone(&board.store),
-        provider: Arc::new(shared.services.provider.clone()) as Arc<dyn Provider>,
+        provider: Arc::new(provider) as Arc<dyn Provider>,
         meter: svapna_store::Provider::Gemini,
         clock: Arc::clone(&board.clock),
         jitter: Arc::new(RandomJitter),

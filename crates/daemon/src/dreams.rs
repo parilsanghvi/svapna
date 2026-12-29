@@ -26,7 +26,7 @@ use svapna_judge::DEFAULT_JUDGE_STRONG;
 use svapna_memory::{Date, StateName};
 use svapna_protocol::{
     DreamActivity, DreamChangedParams, DreamNowParams, DreamNowRefusal, DreamNowResult,
-    DreamStatus, DreamStatusParams, DreamWhy, WindowOpenParams, WindowOpenResult, method,
+    DreamStatus, DreamStatusParams, DreamWhy, Secret, WindowOpenParams, WindowOpenResult, method,
 };
 use svapna_provider::Clock;
 use svapna_store::{Config, DreamSettings, Provider, Store, parse_rfc3339, rfc3339_utc};
@@ -78,6 +78,8 @@ pub struct DreamSeams {
     pub switched_on: Option<bool>,
     /// Whether they run on a copy of memory, in place of the variable.
     pub trial: Option<bool>,
+    /// The key of the trial's dreams, in place of the variable.
+    pub trial_key: Option<Secret>,
     /// The wall clock.
     pub wall: Option<Arc<dyn svapna_store::Clock>>,
     /// The PC.
@@ -193,7 +195,13 @@ impl Dreams {
     ) -> Self {
         let pc = seams.pc.clone().unwrap_or_else(|| Arc::new(ThisPc));
         let tick = clock.now();
-        let settings = config.dreams();
+        let switched_on = seams.switched_on.unwrap_or(SWITCHED_ON);
+        let trial = trial_of(&seams, store, switched_on);
+        let is_trial = trial.is_some();
+        let settings = match trial {
+            Some(_) => trial::settings(store.root()),
+            None => config.dreams().clone(),
+        };
         let known = Known {
             settings: settings.clone(),
             models: models(config),
@@ -225,12 +233,6 @@ impl Dreams {
             awake: None,
             told: idle(settings.nightly_tokens),
         };
-        let switched_on = seams.switched_on.unwrap_or(SWITCHED_ON);
-        let is_wanted = seams.trial.unwrap_or_else(trial::is_wanted);
-        if is_wanted && switched_on {
-            tracing::warn!("dreams are switched on, so there is no trial");
-        }
-        let is_trial = is_wanted && !switched_on;
         let only: ProviderOf = Arc::new(|_| Provider::Gemini.as_str().to_owned());
         let board = Arc::new(Board {
             clock,
@@ -254,7 +256,7 @@ impl Dreams {
             choosing: Mutex::new(()),
             stopping: OnceLock::new(),
             ended: Mutex::new(None),
-            trial: is_trial.then(|| Trial::new(store.root())),
+            trial,
             seams,
         }
     }
@@ -361,6 +363,22 @@ impl Dreams {
             None => std::process::exit(0),
         }
     }
+}
+
+/// The trial, when it is wanted, has a key and dreams aren't switched on (T1).
+fn trial_of(seams: &DreamSeams, store: &Store, switched_on: bool) -> Option<Trial> {
+    if !seams.trial.unwrap_or_else(trial::is_wanted) {
+        return None;
+    }
+    if switched_on {
+        tracing::warn!("dreams are switched on, so there is no trial");
+        return None;
+    }
+    let key = seams.trial_key.clone().or_else(trial::key);
+    if key.is_none() {
+        tracing::warn!("the trial nights have no key, so there is no trial");
+    }
+    key.map(|key| Trial::new(store.root(), key))
 }
 
 /// `dream.now` (N1 to N3).

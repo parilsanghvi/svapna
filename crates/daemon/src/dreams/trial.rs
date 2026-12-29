@@ -7,7 +7,10 @@ use std::time::{Duration, Instant};
 
 use svapna_dream::view::Lens;
 use svapna_dream::{DreamError, DreamState};
-use svapna_store::{ProjectId, RunId};
+use svapna_protocol::Secret;
+use svapna_provider::keychain::validate_key;
+use svapna_provider::{GeminiProvider, KeyStore as _, KeyStoreError, MemoryKeyStore};
+use svapna_store::{DreamSettings, ProjectId, RunId, load_config};
 
 use super::steps::{name_of, values};
 use super::{Dreams, locked};
@@ -20,6 +23,12 @@ const VARIABLE: &str = "SVAPNA_DREAM_TRIAL";
 const FOLDER: &str = "dream-trial";
 /// Where it is made until it is whole.
 const UNFINISHED: &str = "dream-trial.new";
+/// The owner's yes for the trial and its settings, in the form of `config.toml`, whose own `[dreams]` it stands in for (T6).
+const SETTINGS: &str = "dream-trial.toml";
+/// The most tokens a trial night may use, so that ten nights stay below six dollars.
+const NIGHTLY_TOKENS: u64 = 80_000;
+/// Holds the key that only the trial's dreams use.
+const KEY_VARIABLE: &str = "GEMINI_API_KEY";
 /// How long the pages of a night may take to read what they show.
 const PAGES_LIMIT: Duration = Duration::from_secs(30);
 
@@ -27,8 +36,21 @@ pub(super) fn is_wanted() -> bool {
     std::env::var_os(VARIABLE).is_some_and(|value| value == "1")
 }
 
+pub(super) fn key() -> Option<Secret> {
+    let key = std::env::var(KEY_VARIABLE).ok()?;
+    validate_key(&key).ok()
+}
+
+/// What `dream-trial.toml` says, within the trial's cap; without the file there is no yes.
+pub(super) fn settings(home: &Path) -> DreamSettings {
+    let mut settings = load_config(&home.join(SETTINGS)).config.dreams().clone();
+    settings.nightly_tokens = settings.nightly_tokens.min(NIGHTLY_TOKENS);
+    settings
+}
+
 /// The copy, once there is one.
 pub(super) struct Trial {
+    key: Secret,
     home: PathBuf,
     unfinished: PathBuf,
     open: OnceLock<Copy>,
@@ -44,8 +66,9 @@ struct Copy {
 }
 
 impl Trial {
-    pub(super) fn new(home: &Path) -> Self {
+    pub(super) fn new(home: &Path, key: Secret) -> Self {
         Self {
+            key,
             home: home.join(FOLDER),
             unfinished: home.join(UNFINISHED),
             open: OnceLock::new(),
@@ -136,6 +159,21 @@ impl Trial {
 }
 
 impl Dreams {
+    /// The key of the trial's dreams, which counts as one that svapna holds.
+    pub fn trial_key(&self) -> Option<Secret> {
+        self.trial.as_ref().map(|trial| trial.key.clone())
+    }
+
+    /// The provider that dreams ask: in a trial it never sees the app's own key.
+    pub(super) fn provider(&self, own: &GeminiProvider) -> Result<GeminiProvider, KeyStoreError> {
+        let Some(trial) = &self.trial else {
+            return Ok(own.clone());
+        };
+        let keys = MemoryKeyStore::new();
+        keys.set(own.key_entry(), &trial.key)?;
+        Ok(own.with_key_store(Arc::new(keys)))
+    }
+
     /// The memory that dreams work on; `None` in a trial that has no copy yet, so that nothing falls back to the real one.
     pub(super) fn memory<'a>(&'a self, shared: &'a Shared) -> Option<&'a MemoryHub> {
         match &self.trial {

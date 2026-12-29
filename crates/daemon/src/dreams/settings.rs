@@ -107,7 +107,8 @@ impl Dreams {
         less();
         let values: Vec<_> = choices.iter().flat_map(|one| one.values(now)).collect();
         let stored = board.store.set_config_values(&values);
-        if stored.is_ok() {
+        // A trial goes by its own file, and only stops for what is set in the app.
+        if stored.is_ok() && !board.is_trial {
             board.write(|known, _| choices.iter().for_each(|choice| choice.hold(known, now)));
         }
         board.at_login();
