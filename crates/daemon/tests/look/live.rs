@@ -564,7 +564,7 @@ async fn input_tokens<T: Transport>(
     whole.insert("model".to_owned(), format!("models/{model}").into());
     let count = HttpRequest {
         method: "POST".to_owned(),
-        path: format!("/v1beta/models/{model}:countTokens"),
+        path: format!("/v1/models/{model}:countTokens"),
         api_key: request.api_key.clone(),
         body: json!({ "generateContentRequest": whole })
             .to_string()

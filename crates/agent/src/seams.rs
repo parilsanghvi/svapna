@@ -105,6 +105,22 @@ pub enum CatchUpStep {
     Stored,
 }
 
+/// A point of a bring-back a test can log or stop at (issue 340 FS1, FS5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BringStep {
+    /// About to change the folder for the first time.
+    Folder,
+    /// About to move the private copy's branch.
+    Branch,
+    /// The backup folder is gone.
+    BackupsGone,
+    /// svapna's ref on the kept commit is gone.
+    RefGone,
+}
+
+/// Called at each step of a bring-back on this thread.
+pub type BringHook = Box<dyn FnMut(BringStep)>;
+
 /// Called at each step of a catch-up; may panic or cancel.
 pub type CatchUpHook = Box<dyn FnMut(&CatchUpStep)>;
 
@@ -148,6 +164,7 @@ thread_local! {
     static INSTALL_RESET_FAILS: Cell<bool> = const { Cell::new(false) };
     static COPY_HOOKS: RefCell<CopyHooks> = RefCell::new(CopyHooks::default());
     static CATCH_UP: RefCell<Option<CatchUpHook>> = const { RefCell::new(None) };
+    static BRING: RefCell<Option<BringHook>> = const { RefCell::new(None) };
 }
 
 /// Workspace-relative paths `search` built since the last call, the count then reset (Z6.3).
@@ -348,6 +365,19 @@ pub fn set_catch_up_hook(hook: Option<CatchUpHook>) {
 
 pub(crate) fn catch_up(step: &CatchUpStep) {
     CATCH_UP.with(|h| {
+        if let Some(hook) = h.borrow_mut().as_mut() {
+            hook(step);
+        }
+    });
+}
+
+/// Sets the hook called at each step of a bring-back on this thread.
+pub fn set_bring_hook(hook: Option<BringHook>) {
+    BRING.with(|h| *h.borrow_mut() = hook);
+}
+
+pub(crate) fn bring(step: BringStep) {
+    BRING.with(|h| {
         if let Some(hook) = h.borrow_mut().as_mut() {
             hook(step);
         }

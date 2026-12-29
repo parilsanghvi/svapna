@@ -6874,6 +6874,26 @@ function Invoke-LookPart([string]$Body, [hashtable]$Vars = @{}) {
     }
 }
 
+Test-Case -ScriptCase 'T-POL1-22, EL-T21' 'the model can''t be reached: what the message says and press a button are both right; the quota is used up: only what the message says' {
+    $table = @((Get-LookCode $lookText).Top | Where-Object { $_.Extent.Text.StartsWith('$answers = @{') })
+    if ($table.Count -ne 1) { 'end-look.ps1 has no single table of right answers'; return }
+    . ([scriptblock]::Create($table[0].Extent.Text))
+    $tmp = New-TempDir 'look-judge'
+    try {
+        $given = Join-Path $tmp 'given.json'
+        foreach ($k in @(@('E8a', 'N7', 0), @('E8a', 'N8', 0), @('E8a', 'N1', 1), @('E8a', 'N2', 1), @('E8a', 'N9', 1), @('E8b', 'N7', 0), @('E8b', 'N8', 1))) {
+            $right = @($answers[$k[0]] | ForEach-Object { "`"$_`"" }) -join ','
+            [System.IO.File]::WriteAllText((Join-Path $tmp 'truth.json'), "[{`"picture`":`"abc`",`"ending`":`"$($k[0])`",`"plant`":null,`"answers`":[$right]}]")
+            [System.IO.File]::WriteAllText($given, "[{`"picture`":`"abc`",`"what`":`"H6`",`"where`":`"W5`",`"needs`":`"$($k[1])`"}]")
+            $global:LASTEXITCODE = 0
+            $out = @(& (Join-Path $root 'scripts/tests/end-look.ps1') -Judge $given -Truth $tmp 6>&1 | ForEach-Object { "$_" }) -join ' '
+            if ($LASTEXITCODE -ne $k[2]) { "$($k[1]) for $($k[0]) exits $LASTEXITCODE, not $($k[2]): $out" }
+            if ($k[2] -and ($out -notmatch $k[0] -or $out -notmatch "needs is .*the answer was $($k[1])")) { "$($k[1]) for $($k[0]) isn't named: $out" }
+        }
+    }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Test-LookKey([string]$Text) {
     $variable = [System.Management.Automation.Language.VariableExpressionAst]
     $command = [System.Management.Automation.Language.CommandAst]

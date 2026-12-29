@@ -8,6 +8,7 @@ import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatInfo } from "../generated/ChatInfo";
 import { ALLOWED_METHODS } from "../relay/types";
 import {
+  RelayFailure,
   type Setup,
   chatInfo,
   ev,
@@ -492,5 +493,69 @@ describe("P2.8 repeated refusal line (#147)", () => {
     );
     expect(document.body.textContent).toContain(MANUAL);
     document.body.innerHTML = "";
+  });
+});
+
+describe("T-POL0-09 a finished task whose own bring-back failed", () => {
+  const LINE = `Couldn't bring this task's changes into ${FOLDER}: the changes didn't apply cleanly, so svapna put every file back as it was. They're safe in the private copy.`;
+  const FINISHED = ".task-divider h2 button[aria-expanded]";
+  const PATHS = ["src/a.txt", "src/c.txt", "src/new.txt"];
+
+  async function failed(paths: string[], live: boolean): Promise<Setup> {
+    const events = [
+      finished("t1", "done"),
+      heldEvent(["t1"], "applyFailed", paths),
+    ];
+    if (!live) {
+      return chat(events);
+    }
+    const s = await chat([]);
+    for (const [i, e] of events.entries()) {
+      await push(s, [ev("c1", i + 1, e)]);
+    }
+    return s;
+  }
+
+  test.each([
+    ["live, three paths", PATHS, true],
+    ["live, no paths", [], true],
+    ["replayed, three paths", PATHS, false],
+    ["replayed, no paths", [], false],
+  ])("%s", async (_, paths, live) => {
+    const s = await failed(paths, live);
+    expect(document.querySelector(FINISHED)).toBeNull();
+    expect(text(".task-bring-back.held p")).toBe(LINE);
+    const listed = document.querySelectorAll(".task-bring-back li");
+    expect(Array.from(listed, (li) => li.textContent)).toEqual(paths);
+    expect(document.querySelectorAll(".task-bring-back ul")).toHaveLength(
+      paths.length > 0 ? 1 : 0,
+    );
+    expect(buttons("Bring back now")).toHaveLength(1);
+    expect(bringBackButton().disabled).toBe(false);
+
+    await push(s, [
+      ev("c1", 3, {
+        type: "taskBroughtBack",
+        taskIds: ["t1"],
+        paths: PATHS,
+        branch: "main",
+      }),
+    ]);
+    expect(document.querySelectorAll(FINISHED)).toHaveLength(1);
+    expect(text(".task-bring-back")).toBe(
+      `In ${FOLDER} as uncommitted changes on main`,
+    );
+    expect(buttons("Bring back now")).toHaveLength(0);
+  });
+
+  test("an error as the press's answer has its line, and the button is on again", async () => {
+    const s = await failed(PATHS, true);
+    s.fr.on("task.bringBack", () => {
+      throw new RelayFailure(-32603, "Internal error");
+    });
+    await click(bringBackButton());
+    expect(text(".task-error")).toBe("Internal error");
+    expect(text(".task-bring-back.held p")).toBe(LINE);
+    expect(bringBackButton().disabled).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 //! Repair at start (R): T-O6-67 to 74. A kill point is a stopped home cut back to the record it names, or its answer added to a home whose card was never answered.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::{Value, json};
 
@@ -312,78 +312,88 @@ async fn t69_a_later_keep_replaces_the_answer() {
     l.audit().await;
 }
 
-/// Fable's item 32 (R1, D3): of two Bring back answers over a task, the start runs the later one only, with its tasks and its risky paths.
+/// Fable's item 32 (R1, D3; pol0 HF1): of two Bring back answers over a task, the start runs the later one only, with its tasks and its risky paths; failing there too it is held, and waits for a press.
 #[tokio::test]
 async fn t69_the_later_answer_runs() {
-    let l = L::new("69l").await;
-    let t1 = l.done(&[a(HOOK)]).await;
-    let broken = NoBackups::new(&l);
-    let needed = ["diff"];
-    let r = l.answer(&id(&l.card()), "bringBack", Some(&needed)).await;
-    assert_eq!(code(&r), Some(-32603), "{r}");
-    let t2 = l.done(&[a(".husky/two")]).await;
-    let r = l.answer(&id(&l.card()), "bringBack", Some(&needed)).await;
-    assert_eq!(code(&r), Some(-32603), "{r}");
-    drop(broken);
-    let l = l.restart().await;
-    assert_eq!(
-        l.trail(),
-        [
-            "answered broughtBack",
-            "answered broughtBack",
-            "bringBackStarted",
-            "broughtBack"
-        ]
-    );
-    assert_eq!(l.brought(), [vec![t1, t2]]);
-    assert!(l.text(HOOK).is_some() && l.text(".husky/two").is_some());
-    l.audit().await;
+    for lasts in [false, true] {
+        let l = L::new(if lasts { "69lb" } else { "69l" }).await;
+        let t1 = l.done(&[a(HOOK)]).await;
+        let mut broken = Some(NoBackups::new(&l));
+        let needed = ["diff"];
+        let r = l.answer(&id(&l.card()), "bringBack", Some(&needed)).await;
+        assert_eq!(code(&r), Some(-32603), "{r}");
+        let t2 = l.done(&[a(".husky/two")]).await;
+        let r = l.answer(&id(&l.card()), "bringBack", Some(&needed)).await;
+        assert_eq!(code(&r), Some(-32603), "{r}");
+        if !lasts {
+            broken = None;
+        }
+        let mut l = l.restart().await;
+        drop(broken);
+        let mut trail = vec!["answered broughtBack", "answered broughtBack"];
+        if lasts {
+            trail.push("held applyFailed");
+            assert_eq!(l.trail(), trail);
+            assert_eq!(l.trecs("bringBackHeld")[0]["taskIds"], json!([t1, t2]));
+            l = l.restart().await;
+            assert_eq!(l.trail(), trail, "it waits for a press");
+            let r = l.click().await;
+            assert_eq!(r, json!({ "taskIds": [t1, t2], "broughtBack": true }));
+        }
+        trail.extend(["bringBackStarted", "broughtBack"]);
+        assert_eq!(l.trail(), trail);
+        assert_eq!(l.brought(), [vec![t1, t2]]);
+        assert!(l.text(HOOK).is_some() && l.text(".husky/two").is_some());
+        l.audit().await;
+    }
 }
 
-/// The loose object of `rev`'s tree in a clone, moved aside until the test puts it back.
-fn tree_object(clone: &Path, rev: &str) -> (PathBuf, PathBuf) {
-    let tree = gout(clone, &["rev-parse", &format!("{rev}^{{tree}}")]);
-    let at = clone.join(".git/objects").join(&tree[..2]).join(&tree[2..]);
-    assert!(at.is_file(), "{}", at.display());
-    (at.clone(), at.with_extension("aside"))
-}
-
-/// T-O6-70 (R1): a git error in one chat's repair is logged and stores nothing; the next chat is repaired, and the first one at the next start.
+/// T-O6-70 (R1, pol0 HF1): a git error in one chat's repair is logged and holds its tasks, with no paths; the next chat is repaired, and the first one waits for a press.
 #[tokio::test]
 async fn t70_an_error_does_not_stop_the_start() {
     let l = L::new("70").await.and_chat().await;
     let mut cards = Vec::new();
     for n in 0..2 {
         l.at(n);
-        l.done(&[a(&format!(".husky/c{n}"))]).await;
-        cards.push((l.id().to_owned(), l.card(), l.last_seq()));
+        let task = l.done(&[a(&format!(".husky/c{n}"))]).await;
+        cards.push((l.id().to_owned(), l.card(), l.last_seq(), task));
     }
     l.at(0);
-    let (object, aside) = tree_object(&l.chat().clone, "HEAD");
+    let clone = l.chat().clone.clone();
+    let mut gone = None;
     let l = l
         .cut(|home, _| {
-            for (chat, card, seq) in &cards {
+            for (chat, card, seq, _) in &cards {
                 answered_and_sent(home, chat, card, "broughtBack", *seq);
             }
-            std::fs::rename(&object, &aside).expect("aside");
+            gone = Some(Aside::tree(&clone, "HEAD"));
         })
         .await;
-    assert_eq!(l.trail(), ["answered broughtBack"], "nothing held");
+    let trail = ["answered broughtBack", "held applyFailed"];
+    assert_eq!(l.trail(), trail);
+    let held = l.recs("taskBringBackHeld");
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0]["taskIds"], json!([cards[0].3]));
+    assert_eq!(held[0]["paths"], json!([]), "git can't say them");
     assert_eq!(l.cards().len(), 1);
     assert_eq!(l.text(".husky/c0"), None);
     let said = diagnosed(l.chat());
     assert!(
-        said.iter().any(|s| s.contains("could not be repaired")),
+        said.iter().any(|s| s.contains("could not be brought back")),
         "{said:#?}"
     );
     l.at(1);
     assert_eq!(l.trail().last().map(String::as_str), Some("broughtBack"));
     assert!(l.text(".husky/c1").is_some());
     l.at(0);
-    let l = l
-        .cut(|_, _| std::fs::rename(&aside, &object).expect("back"))
-        .await;
-    assert_eq!(l.trail().last().map(String::as_str), Some("broughtBack"));
+    let l = l.cut(|_, _| drop(gone)).await;
+    assert_eq!(l.trail(), trail, "it waits for a press");
+    let r = l.click().await;
+    assert_eq!(
+        r,
+        json!({ "taskIds": [cards[0].3], "broughtBack": true }),
+        "the answer still counts"
+    );
     assert!(l.text(".husky/c0").is_some());
     l.audit().await;
 }
@@ -418,21 +428,20 @@ async fn t71_a_missing_card() {
     }
 }
 
-/// T-O6-71 d, e (R3): no card for a last task closed at `auto`, nor for one closed as abandoned.
+/// T-O6-71 d, e (R3): no card for a last task closed at `auto` and cut off before its bring-back, nor for one closed as abandoned.
 #[tokio::test]
 async fn t71_no_card() {
     let l = L::new("71d").await;
     let broken = NoBackups::new(&l);
-    let ev = l.run(vec![calls(&[m(APP), finish("did it")])]).await;
-    assert_eq!(end_state(&ev)["state"], "finished");
-    eventually("the bring-back's failure", || {
-        let said = diagnosed(l.chat());
-        said.iter().any(|s| s.contains("could not be brought back"))
-    })
-    .await;
+    l.done(&[m(APP)]).await;
     drop(broken);
-    assert_eq!(l.trail(), Vec::<String>::new());
-    let l = l.restart().await;
+    assert_eq!(l.trail(), ["held applyFailed"]);
+    let l = l
+        .cut(|home, chat| {
+            only_tasks(home, chat, |r| r["type"] != "bringBackHeld");
+            keep_messages(home, chat, |r| r["type"] != "taskBringBackHeld");
+        })
+        .await;
     assert!(l.cards().is_empty() && l.trail().is_empty());
     l.act_ok("bringBack").await;
 

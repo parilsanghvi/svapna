@@ -222,6 +222,8 @@ pub(super) fn move_counting(
     paths: &[String],
     touched: &mut usize,
 ) -> Result<(), WorkspaceError> {
+    #[cfg(feature = "test-support")]
+    crate::seams::bring(crate::seams::BringStep::Branch);
     op.point_branch(commit)?;
     let tracked: HashSet<String> = op.read_own_index(commit)?.into_iter().collect();
     let mut put = Vec::new();
@@ -271,7 +273,10 @@ pub(super) fn drop_ref(op: &InClone<'_>, name: &str) {
     );
     if let Err(e) = dropped {
         tracing::warn!(chat = %op.chat, error = %e, name, "a commit's ref stays until the next start");
+        return;
     }
+    #[cfg(feature = "test-support")]
+    crate::seams::bring(crate::seams::BringStep::RefGone);
 }
 
 /// Whether the clone at `root` still has that ref, or a lock on it from a crash, read without git.

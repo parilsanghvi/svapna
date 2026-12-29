@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "POST",
-    "path": "/v1beta/models/gemini-4-hydrogen:countTokens"
+    "path": "/v1/models/gemini-4-hydrogen:countTokens"
   },
   "response": {
     "status": 500,

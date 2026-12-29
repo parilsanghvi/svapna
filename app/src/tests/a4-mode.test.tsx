@@ -606,7 +606,9 @@ describe("M: reaching Auto", () => {
       ["autoUnavailable", "Auto isn't available yet."],
     ];
     for (const [reason, line] of modeErrors) {
-      const s = await win({ chats: [a4Info("c1", { mode: "acceptEdits" })] });
+      const s = await win({
+        chats: [a4Info("c1", { mode: "acceptEdits" }), a4Info("c2")],
+      });
       await stab();
       s.fr.on("chat.setMode", () => {
         throw rpcError(-32602, reason);
@@ -619,6 +621,12 @@ describe("M: reaching Auto", () => {
         must(document.querySelector(".composer-error")).textContent.trim(),
       ).toBe(line);
       expect(indText()).toBe("Accept edits");
+      await openChat(s, "c2");
+      expect(document.querySelector(".composer-error")).toBeNull();
+      await openChat(s, "c1");
+      expect(
+        must(document.querySelector(".composer-error")).textContent.trim(),
+      ).toBe(line);
       clear();
     }
   });

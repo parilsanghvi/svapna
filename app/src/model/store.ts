@@ -299,6 +299,18 @@ export type ScriptText =
 
 export type AutoAvailability = "off" | "dev" | "on";
 
+// What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
+export type RequestKind = "send" | "resume" | "mode";
+
+export interface ComposerError {
+  kind: RequestKind;
+  text: string;
+  // Tells two failures with the same words apart.
+  n: number;
+  // The chat wasn't on screen when it failed.
+  isAway: boolean;
+}
+
 export interface AppState {
   connection: ConnectionState;
   connectionDetail: ConnectionItem["detail"];
@@ -318,7 +330,11 @@ export interface AppState {
   pendingAsk: { askId: string; folder: string } | null;
   folderWarnings: Record<string, ProjectWarningParams>;
   banner: string | null;
-  composerError: string | null;
+  composerErrors: Record<string, ComposerError>;
+  // The chats with "not sent" on their row, by the failure's number (pol2 WE4).
+  unsent: Record<string, number>;
+  // The stop whose Try again was pressed, until that press fails (pol1 TB4).
+  tryingAgain: Record<string, string>;
   hasKey: boolean | null;
   keyCardClosedAt: string | null;
   keySaved: boolean;
@@ -398,7 +414,9 @@ const initial: AppState = {
   pendingAsk: null,
   folderWarnings: {},
   banner: null,
-  composerError: null,
+  composerErrors: {},
+  unsent: {},
+  tryingAgain: {},
   hasKey: null,
   keyCardClosedAt: null,
   keySaved: false,
@@ -474,6 +492,16 @@ function without<T>(rec: Record<string, T>, key: string): Record<string, T> {
   return Object.fromEntries(Object.entries(rec).filter(([k]) => k !== key));
 }
 
+// pol2 WE2: a chat that was at rest has begun to run.
+function startsRun(
+  before: SidebarEntry | undefined,
+  now: SidebarEntry | undefined,
+): boolean {
+  const isBusy = (entry: SidebarEntry | undefined) =>
+    entry?.info.state === "running" || entry?.info.state === "interrupted";
+  return before !== undefined && !isBusy(before) && isBusy(now);
+}
+
 function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
   const next = new Set(set);
   if (!next.delete(key)) {
@@ -541,6 +569,10 @@ export class AppStore {
   // UI-2 UC7: unused chats left with typed text, still subscribed; each stops listening to its draft.
   private readonly held = new Map<string, () => void>();
   private readonly sending = new Set<string>();
+  private clearing = false;
+  private failures = 0;
+  // How often each chat was seen to begin running.
+  private readonly runs = new Map<string, number>();
   private readonly left = new Set<string>();
   private swept = false;
   private connectionNo = 0;
@@ -580,7 +612,7 @@ export class AppStore {
       this.memory.reload(isChanged);
     },
     toMessageBox: () => {
-      this.set({ composerFocus: this.state.composerFocus + 1 });
+      this.focusMessageBox();
     },
     rejected: (scope, id, ids) => {
       this.memory.edits.rejected(scope, id, ids);
@@ -646,6 +678,9 @@ export class AppStore {
     if (shown !== null && this.state.finished[shown] === true) {
       this.state.finished = without(this.state.finished, shown);
     }
+    if (shown !== null && this.state.unsent[shown] !== undefined) {
+      this.state.unsent = without(this.state.unsent, shown);
+    }
     this.tell();
   }
 
@@ -680,12 +715,80 @@ export class AppStore {
       made.subscribe(() => {
         if (made.isEmpty()) {
           this.noted.leaveRefusal(chatId);
+          if (!this.clearing) {
+            this.settle(chatId, null);
+          }
         }
       });
       this.drafts.set(chatId, made);
       d = made;
     }
     return d;
+  }
+
+  // A box emptied by svapna itself doesn't settle the chat's error (pol2 WE2).
+  private clearDraft(draft: Draft): void {
+    this.clearing = true;
+    draft.clear();
+    this.clearing = false;
+  }
+
+  // pol2 WE2: a run that begins ends the chat's error.
+  private noteRun(chatId: string, before: SidebarEntry | undefined): void {
+    if (startsRun(before, this.state.sidebar[chatId])) {
+      this.runs.set(chatId, this.runsOf(chatId) + 1);
+      this.settle(chatId, null);
+    }
+  }
+
+  private runsOf(chatId: string): number {
+    return this.runs.get(chatId) ?? 0;
+  }
+
+  // Only the answer was lost: the chat began to run after the request went out.
+  private hasArrived(chatId: string, e: unknown, runs: number): boolean {
+    return relayTag(e) === "disconnected" && this.runsOf(chatId) !== runs;
+  }
+
+  // pol2 WE1, WE4: the error stays with its chat, and an unsent message out of sight marks its row.
+  private fail(chatId: string, kind: RequestKind, e: unknown): void {
+    const isAway = this.shownChat() !== chatId;
+    if (
+      this.deletedIds.has(chatId) ||
+      (isAway && this.state.sidebar[chatId] === undefined)
+    ) {
+      return;
+    }
+    this.failures += 1;
+    const n = this.failures;
+    const { composerErrors, unsent } = this.state;
+    const text = requestErrorCopy(e);
+    this.set({
+      composerErrors: {
+        ...composerErrors,
+        [chatId]: { kind, text, n, isAway },
+      },
+      unsent:
+        kind === "send" && isAway
+          ? { ...unsent, [chatId]: unsent[chatId] ?? n }
+          : unsent,
+    });
+  }
+
+  // pol2 WE2: a request that worked ends the error of its own kind; `null` ends any.
+  private settle(chatId: string, kind: RequestKind | null): void {
+    const { composerErrors, unsent } = this.state;
+    const error = composerErrors[chatId];
+    const patch: Partial<AppState> = {};
+    if (error !== undefined && (kind === null || error.kind === kind)) {
+      patch.composerErrors = without(composerErrors, chatId);
+    }
+    if (unsent[chatId] !== undefined && (kind === null || kind === "send")) {
+      patch.unsent = without(unsent, chatId);
+    }
+    if (Object.keys(patch).length > 0) {
+      this.set(patch);
+    }
   }
 
   chatState(chatId: string): ChatState | null {
@@ -763,6 +866,7 @@ export class AppStore {
     if (item.state !== "connected" && was === "connected") {
       patch.answers = this.revertUnsent();
       patch.leaving = {};
+      patch.tryingAgain = {};
       this.connectionNo += 1;
     }
     this.set(patch);
@@ -969,6 +1073,7 @@ export class AppStore {
           ([chatId]) => sidebar[chatId] !== undefined,
         ),
       );
+      const before = this.state.sidebar;
       for (const { info } of Object.values(sidebar)) {
         finished = this.finishedAfter(finished, info, false);
       }
@@ -983,6 +1088,15 @@ export class AppStore {
         degraded,
         shell: list.shell ?? null,
       });
+      const { composerErrors, unsent, openChatId } = this.state;
+      for (const id of Object.keys({ ...composerErrors, ...unsent })) {
+        if (sidebar[id] === undefined && id !== openChatId) {
+          this.settle(id, null);
+        }
+      }
+      for (const id of Object.keys(sidebar)) {
+        this.noteRun(id, before[id]);
+      }
       this.draftLookFailed = false;
       for (const chatId of [...this.held.keys()]) {
         this.checkHeld(chatId);
@@ -1134,6 +1248,7 @@ export class AppStore {
         [p.chatId]: { info, source: "note" },
       },
     });
+    this.noteRun(p.chatId, known);
     this.checkHeld(p.chatId);
     this.checkSetupCard();
   }
@@ -1373,7 +1488,6 @@ export class AppStore {
       openChatId: chatId,
       workingSince: null,
       views,
-      composerError: null,
       banner: null,
       reveal: this.state.reveal === chatId ? chatId : null,
       revealReview:
@@ -2113,12 +2227,59 @@ export class AppStore {
   }
 
   async resume(chatId: string): Promise<void> {
+    const runs = this.runsOf(chatId);
     try {
       await this.req("chat.resume", { chatId });
-      this.set({ composerError: null });
+      this.settle(chatId, "resume");
     } catch (e) {
-      this.set({ composerError: requestErrorCopy(e) });
+      if (!this.hasArrived(chatId, e, runs)) {
+        this.fail(chatId, "resume", e);
+      }
     }
+  }
+
+  // pol1 TB1, TB2, TB8: the stops that trying again can help, while they are the chat's newest and the chat is stopped.
+  stopToTry(chatId: string): string | null {
+    const info = this.state.sidebar[chatId]?.info;
+    const view = this.state.views[chatId];
+    const canHelp =
+      info?.kind === "chat" &&
+      info.state === "stopped" &&
+      view?.taskOpen === true &&
+      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+    return canHelp ? view.stopId : null;
+  }
+
+  // pol1 TB3 to TB5: one press, one chat.resume; a chat that already runs or was closed is no error.
+  async tryAgain(chatId: string, stopId: string): Promise<void> {
+    if (
+      this.state.connection !== "connected" ||
+      this.state.tryingAgain[chatId] === stopId ||
+      this.stopToTry(chatId) !== stopId
+    ) {
+      return;
+    }
+    const runs = this.runsOf(chatId);
+    this.set({ tryingAgain: { ...this.state.tryingAgain, [chatId]: stopId } });
+    try {
+      await this.req("chat.resume", { chatId });
+      this.settle(chatId, "resume");
+    } catch (e) {
+      if (this.state.tryingAgain[chatId] === stopId) {
+        this.set({ tryingAgain: without(this.state.tryingAgain, chatId) });
+      }
+      if (reasonOf(e) !== "notResumable" && !this.hasArrived(chatId, e, runs)) {
+        this.fail(chatId, "resume", e);
+      }
+    }
+  }
+
+  isOnScreen(chatId: string): boolean {
+    return this.shownChat() === chatId;
+  }
+
+  focusMessageBox(): void {
+    this.set({ composerFocus: this.state.composerFocus + 1 });
   }
 
   // S6, S7, Q9, C18: Enter sends, queues while running, or resumes a cut-off chat with an empty composer; the draft waits while not connected.
@@ -2151,6 +2312,7 @@ export class AppStore {
     }
     const sent = draft.display();
     const queue = state === "running" || state === "interrupted";
+    const runs = this.runsOf(chatId);
     this.sending.add(chatId);
     try {
       if (queue) {
@@ -2166,12 +2328,15 @@ export class AppStore {
         }
       }
       if (draft.display() === sent) {
-        draft.clear();
+        this.clearDraft(draft);
       }
-      this.set({ composerError: null });
+      this.settle(chatId, "send");
     } catch (e) {
-      const stopped = reasonOf(e) === "stopped";
-      this.set({ composerError: stopped ? null : requestErrorCopy(e) });
+      if (reasonOf(e) === "stopped" || this.hasArrived(chatId, e, runs)) {
+        this.settle(chatId, "send");
+      } else {
+        this.fail(chatId, "send", e);
+      }
     } finally {
       this.sending.delete(chatId);
       this.checkHeld(chatId);
@@ -2189,8 +2354,7 @@ export class AppStore {
       return;
     }
     if (command.kind === "dreamNow") {
-      draft.clear();
-      this.set({ composerError: null });
+      this.clearDraft(draft);
       this.openDreams();
       await this.dreaming.dreamNow();
       return;
@@ -2203,11 +2367,8 @@ export class AppStore {
         draft.spans(),
         () => this.state.openChatId === chatId,
       );
-      if (isNoted) {
-        if (draft.display() === sent) {
-          draft.clear();
-        }
-        this.set({ composerError: null });
+      if (isNoted && draft.display() === sent) {
+        this.clearDraft(draft);
       }
     } finally {
       this.sending.delete(chatId);
@@ -2596,8 +2757,34 @@ export class AppStore {
     return this.waitingChats().filter((chatId) => chatId !== shown);
   }
 
-  openWaitingElsewhere(): void {
-    this.revealFirst(this.waitingElsewhere());
+  // pol2 WE6: the chats out of sight with an unsent message and nothing waiting, the longest unsent first.
+  private unsentElsewhere(): string[] {
+    const { unsent, sidebar } = this.state;
+    const waiting = this.waitingChats();
+    return Object.entries(unsent)
+      .filter(([id]) => sidebar[id] !== undefined && !waiting.includes(id))
+      .sort(([, a], [, b]) => a - b)
+      .map(([id]) => id);
+  }
+
+  // UI-1 SB5, pol2 WE6: how many chats out of sight need the user, and whether a message of any of them is unsent.
+  needsElsewhere(): number {
+    return this.waitingElsewhere().length + this.unsentElsewhere().length;
+  }
+
+  hasUnsentElsewhere(): boolean {
+    const { unsent, sidebar } = this.state;
+    return Object.keys(unsent).some((id) => sidebar[id] !== undefined);
+  }
+
+  openNeedsElsewhere(): void {
+    const [waiting] = this.waitingElsewhere();
+    const [unsent] = this.unsentElsewhere();
+    if (waiting !== undefined) {
+      this.reveal(waiting);
+    } else if (unsent !== undefined) {
+      this.openChat(unsent);
+    }
   }
 
   private revealFirst([chatId]: string[]): void {
@@ -2756,11 +2943,11 @@ export class AppStore {
     this.set({ modePending: { ...this.state.modePending, [chatId]: true } });
     try {
       await this.req("chat.setMode", { chatId, mode });
+      this.settle(chatId, "mode");
       return true;
     } catch (e) {
-      let modePending = { ...this.state.modePending };
-      modePending = without(modePending, chatId);
-      this.set({ modePending, composerError: requestErrorCopy(e) });
+      this.set({ modePending: without(this.state.modePending, chatId) });
+      this.fail(chatId, "mode", e);
       return false;
     }
   }
@@ -3248,11 +3435,15 @@ export class AppStore {
     sidebar = without(sidebar, chatId);
     this.waitingSince.delete(chatId);
     this.runningNow.delete(chatId);
+    this.runs.delete(chatId);
     this.held.get(chatId)?.();
     this.held.delete(chatId);
     const patch: Partial<AppState> = {
       sidebar,
       finished: without(this.state.finished, chatId),
+      composerErrors: without(this.state.composerErrors, chatId),
+      unsent: without(this.state.unsent, chatId),
+      tryingAgain: without(this.state.tryingAgain, chatId),
     };
     if (this.state.openChatId === chatId) {
       if (own) {

@@ -18,6 +18,12 @@ mod fixture;
 mod rows;
 #[expect(
     dead_code,
+    reason = "the seams' log serves the i304 target; this one uses part of it"
+)]
+#[path = "../i304/flog.rs"]
+mod flog;
+#[expect(
+    dead_code,
     reason = "the P2.2 harness serves its own target; this one uses part of it"
 )]
 #[path = "../p2_2/h.rs"]
@@ -54,3 +60,4 @@ mod j_note;
 mod k_random;
 mod l_held;
 mod m_store;
+mod n_flush;

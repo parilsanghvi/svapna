@@ -451,6 +451,8 @@ describe("T-D10b-12 /remember that is refused, and with dreams off", () => {
     shows(chat(), said);
     expect(why(box())).toContain(said);
     expect(ASSERT()).toEqual([expect.stringContaining(said)]);
+    const region = must(document.querySelector('[aria-live="assertive"]'));
+    expect(region.textContent).toContain(said);
     expect(box().value).toBe(`/remember ${words}`);
     expect(text(chat())).not.toMatch(/Noted:/);
     expect(text(chat())).not.toContain("someNewReason");
@@ -464,6 +466,7 @@ describe("T-D10b-12 /remember that is refused, and with dreams off", () => {
       edit(box(), "", "deleteContentBackward", [0, box().value.length]);
     });
     hides(chat(), said);
+    expect(region.textContent).toBe("");
   });
 
   test("a failure without a reason, and the list that is full", async () => {

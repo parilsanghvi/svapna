@@ -1,10 +1,11 @@
-//! Start-up repair over the pipe: T-i304-40 h, i and 42.
+//! Start-up repair over the pipe: T-i304-40 h, i and 42, and T-i340-13.
 
 use std::path::Path;
 
 use serde_json::{Value, json};
 use svapna_store::layout;
 
+use crate::b_after::{OWN, START, ignore_own, told, unseen};
 use crate::x::*;
 
 /// Leaves the chat's messages for which `keep` holds, numbered anew.
@@ -33,38 +34,93 @@ fn kept_ref(l: &L) -> Option<String> {
     (!found.is_empty()).then_some(found)
 }
 
-/// T-i304-40 h, i: whichever of the event and the note was lost after `broughtBack` is added once.
+/// What a crash after `broughtBack` left: the choices of the press, and whether the event, the note and svapna's ref are there.
+struct Left {
+    row: &'static str,
+    keep: fn(&str) -> &'static str,
+    event: bool,
+    note: bool,
+    has_ref: bool,
+}
+
+const ONE_EACH: fn(&str) -> &'static str = |p| if p == APP { "mine" } else { "svapna" };
+
+/// T-i304-40 h, i, T-i340-13: whichever of the event and the note was lost after `broughtBack` is added once, also when the ref is gone, and a ref left behind goes.
 #[tokio::test]
 async fn t40_events_after_a_crash() {
-    for (row, event, note) in [("h", false, false), ("i", false, true), ("i2", true, false)] {
-        let (l, t1) = two(&format!("i40{row}")).await;
-        brings(
-            &l,
-            &choices(&l, |p| if p == APP { "mine" } else { "svapna" }),
-            &[&t1],
-        )
-        .await;
-        let kept = word(&base(&l));
-        gout(&l.chat().clone, &["update-ref", "refs/svapna/kept", &kept]);
-        let (snap, tasks, said) = (l.snap(), l.tasks(), notes(&l));
-        let l = l
-            .cut(|home, chat| {
-                renumbered(home, chat, |r| {
-                    (event || r["type"] != "taskBroughtBack") && (note || !is_note(r))
-                });
-            })
-            .await;
-        for start in 0..2 {
-            assert_eq!(l.recs("taskBroughtBack").len(), 1, "{row} {start}");
-            assert_eq!(notes(&l), said, "{row} {start}");
+    let left = |row, keep, event, note, has_ref| Left {
+        row,
+        keep,
+        event,
+        note,
+        has_ref,
+    };
+    for left in [
+        left("h", ONE_EACH, false, false, true),
+        left("i", ONE_EACH, false, true, true),
+        left("i2", ONE_EACH, true, false, true),
+        left("13a", ONE_EACH, false, false, false),
+        left("13b", ONE_EACH, true, true, true),
+        left("13c", |_| "mine", false, false, true),
+        left("13e", |_| "svapna", false, false, false),
+    ] {
+        let (l, t1) = two(&format!("i40{}", left.row)).await;
+        brings(&l, &choices(&l, left.keep), &[&t1]).await;
+        let l = crash_after_brought(l, &left).await;
+        assert_eq!(notes(&l).len(), usize::from(left.row != "13e"));
+        if left.row == "13a" {
+            let note = notes(&l).pop().expect("the note");
+            l.done(&[a("notes.txt")]).await;
+            assert_eq!(told(&l, &note), (1, true), "told before the message");
         }
-        assert_eq!((l.snap(), l.tasks()), (snap, tasks), "{row}");
-        assert_eq!(kept_ref(&l), None, "{row}");
-        let messages = l.messages();
-        let l = l.restart().await;
-        assert_eq!(l.messages(), messages, "{row}: a second start adds nothing");
         l.audit().await;
     }
+}
+
+/// T-i340-13 d: the same when the one kept file is one the agent can't see.
+#[tokio::test]
+async fn t13_d_only_a_hidden_file() {
+    let l = L::new("i13d").await;
+    let user = |l: &L| l.user(OWN, "by the user\n");
+    let t1 = through_over(&l, &[wr(OWN, "by svapna\n")], user).await;
+    ignore_own(&l);
+    brings(&l, &mine(&l), &[&t1]).await;
+    let left = Left {
+        row: "13d",
+        keep: |_| "mine",
+        event: false,
+        note: false,
+        has_ref: true,
+    };
+    let l = crash_after_brought(l, &left).await;
+    let want = format!("{START}{}", unseen(&format!("\"{OWN}\"")));
+    assert_eq!(notes(&l), [want]);
+    l.audit().await;
+}
+
+/// Cuts the home as `left` says and starts twice, with the row's checks.
+async fn crash_after_brought(l: L, left: &Left) -> L {
+    let row = left.row;
+    if left.has_ref {
+        let kept = word(&base(&l));
+        gout(&l.chat().clone, &["update-ref", "refs/svapna/kept", &kept]);
+    }
+    let (snap, tasks, said) = (l.snap(), l.tasks(), notes(&l));
+    let l = l
+        .cut(|home, chat| {
+            renumbered(home, chat, |r| {
+                (left.event || r["type"] != "taskBroughtBack") && (left.note || !is_note(r))
+            });
+        })
+        .await;
+    assert_eq!(l.recs("taskBroughtBack").len(), 1, "{row}");
+    assert_eq!(notes(&l), said, "{row}");
+    assert_eq!((l.snap(), l.tasks()), (snap, tasks), "{row}");
+    assert_eq!(kept_ref(&l), None, "{row}");
+    let messages = l.messages();
+    let l = l.restart().await;
+    assert_eq!(l.messages(), messages, "{row}: a second start adds nothing");
+    l
 }
 
 const OLD: &str = "2026-01-02T03:04:05.000Z";

@@ -237,6 +237,7 @@ const ChatGroup = memo(
     memory,
     connected,
     finished,
+    unsent,
     now,
     menu,
     setMenu,
@@ -251,6 +252,7 @@ const ChatGroup = memo(
     memory: boolean;
     connected: boolean;
     finished: Readonly<Record<string, true>>;
+    unsent: Readonly<Record<string, number>>;
     now: number;
     menu: OpenMenu | null;
     setMenu: (menu: OpenMenu | null) => void;
@@ -377,6 +379,10 @@ const ChatGroup = memo(
                       </span>
                       {isWaiting(info) ? (
                         <span className="state waiting">{CARD_COPY.badge}</span>
+                      ) : unsent[info.chatId] !== undefined ? (
+                        <span className="state waiting">
+                          {CARD_COPY.unsent}
+                        </span>
                       ) : (
                         info.state !== "idle" && (
                           <span className={`state ${info.state}`}>
@@ -425,14 +431,16 @@ const ChatGroup = memo(
     );
   },
   (
-    { group: was, finished: had, ...before },
-    { group: is, finished: has, ...after },
+    { group: was, finished: had, unsent: marked, ...before },
+    { group: is, finished: has, unsent: marks, ...after },
   ) =>
     was.path === is.path &&
     was.entries.length === is.entries.length &&
     was.entries.every(
       (e, i) =>
-        e === is.entries[i] && had[e.info.chatId] === has[e.info.chatId],
+        e === is.entries[i] &&
+        had[e.info.chatId] === has[e.info.chatId] &&
+        marked[e.info.chatId] === marks[e.info.chatId],
     ) &&
     Object.entries(after).every(
       ([key, value]) => before[key as keyof typeof before] === value,
@@ -458,6 +466,7 @@ export function Sidebar({
 }) {
   const sidebar = useAppState(store, (s) => s.sidebar);
   const finished = useAppState(store, (s) => s.finished);
+  const unsent = useAppState(store, (s) => s.unsent);
   const open = useAppState(store, (s) =>
     s.mainView.kind === "chat" ? s.openChatId : null,
   );
@@ -561,6 +570,7 @@ export function Sidebar({
               memory={memory === group.projectId}
               connected={connected}
               finished={finished}
+              unsent={unsent}
               now={now}
               menu={holds(menu?.chatId) ? menu : null}
               setMenu={setMenu}
@@ -741,7 +751,8 @@ export function StatusLine({
   );
   const rules = useAppState(store, (s) => s.rules);
   const configs = useAppState(store, (s) => s.projectConfigs);
-  const waiting = useAppState(store, () => store.waitingElsewhere().length);
+  const needs = useAppState(store, () => store.needsElsewhere());
+  const hasUnsent = useAppState(store, () => store.hasUnsentElsewhere());
   const named = useAppState(store, () => store.heldShown());
   const gemini = usage?.providers.find((p) => p.provider === "gemini");
   const calls =
@@ -775,15 +786,17 @@ export function StatusLine({
         >
           <Icon name="panel-left" />
         </Button>
-        {hidden && waiting > 0 && (
+        {hidden && needs > 0 && (
           <Button
             kind="ghost"
             className="waiting-chats"
             onClick={() => {
-              store.openWaitingElsewhere();
+              store.openNeedsElsewhere();
             }}
           >
-            {SIDEBAR_COPY.waiting(waiting)}
+            {hasUnsent
+              ? SIDEBAR_COPY.needs(needs)
+              : SIDEBAR_COPY.waiting(needs)}
           </Button>
         )}
         <span className={`conn ${connection}`}>

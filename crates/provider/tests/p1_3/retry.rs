@@ -1,4 +1,4 @@
-//! Back-off and retries (T-P1.3-15 to 26, 37 to 45, 116, 118 to 121).
+//! Back-off and retries (T-P1.3-15 to 26, 37 to 45, 116, 118 to 121, T-POL1-01 and 02).
 
 use serde_json::{Value, json};
 use svapna_provider::{BodyStep, Event, FakeExchange, GeminiOptions, ProviderError, RetryReason};
@@ -307,31 +307,174 @@ async fn t26_minute_then_day() {
     assert_eq!(u.attempts, 2);
 }
 
-/// T-P1.3-37 and 38: a 503 retries up to 4 attempts (A6, E4).
-#[tokio::test(start_paused = true)]
-async fn t37_t38_503() {
-    let h = H::build(
-        (0..5).map(|_| respond("synthetic-503")).collect(),
-        GeminiOptions::default(),
-        true,
-        1.0,
-    );
-    let (events, _) = h.run_simple().await;
-    let r = retries(&events);
-    assert_eq!(r.iter().map(|x| x.0).collect::<Vec<_>>(), vec![2, 3, 4]);
-    assert!(r.iter().all(|x| x.2 == RetryReason::Transient));
-    assert_eq!(h.jitter.windows(), vec![2.0, 4.0, 8.0]);
-    assert_eq!(usage_event(&events).expect("usage").attempts, 4);
-    assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
-    tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
-    assert_eq!(h.requests().len(), 4);
+/// Makes one failed attempt.
+type Failing = fn() -> FakeExchange;
 
-    let mut script: Vec<FakeExchange> = (0..3).map(|_| respond("synthetic-503")).collect();
-    script.push(respond("synthetic-text-answer"));
-    let h = H::new(script);
+fn e503() -> FakeExchange {
+    respond("synthetic-503")
+}
+
+fn refused() -> FakeExchange {
+    FakeExchange::ConnectError
+}
+
+fn answer() -> FakeExchange {
+    respond("synthetic-text-answer")
+}
+
+/// A 2xx with no body.
+fn empty() -> FakeExchange {
+    raw(200, &[])
+}
+
+/// A 429 whose body breaks off, so nothing says which limit it was (V9).
+fn half_429() -> FakeExchange {
+    let body = error_body("synthetic-429-per-minute")
+        .to_string()
+        .into_bytes();
+    let half = body[..body.len() / 2].to_vec();
+    steps(429, &[], vec![BodyStep::Chunk(half), BodyStep::Fail])
+}
+
+/// The headers come and the body never starts.
+fn silent() -> FakeExchange {
+    steps(200, &[], vec![BodyStep::Stall])
+}
+
+/// The first four back-off windows, in seconds (E2).
+const WINDOWS: [f64; 4] = [2.0, 4.0, 8.0, 16.0];
+
+/// T-POL1-01 a to d, T-P1.3-37, 40 and 44 (TA1, TA2, V9): five attempts whatever the failure, then `transient`, and nothing more in the next hour.
+#[tokio::test(start_paused = true)]
+async fn pol1_t01_five_attempts_then_stop() {
+    let rows: [(&str, [Failing; 5]); 5] = [
+        ("503", [e503; 5]),
+        ("refused", [refused; 5]),
+        (
+            "each 5xx",
+            [
+                || status_body(500),
+                || status_body(502),
+                || status_body(503),
+                || status_body(504),
+                || status_body(500),
+            ],
+        ),
+        ("an empty 2xx", [empty; 5]),
+        ("a 429 cut short", [half_429; 5]),
+    ];
+    for (row, failures) in rows {
+        for fraction in [0.0, 1.0] {
+            let mut script: Vec<FakeExchange> = failures.iter().map(|f| f()).collect();
+            script.push(answer());
+            let h = H::build(script, GeminiOptions::default(), true, fraction);
+            let (events, _) = h.run_simple().await;
+            let r = retries(&events);
+            let attempts: Vec<u32> = r.iter().map(|x| x.0).collect();
+            assert_eq!(attempts, [2, 3, 4, 5], "{row}: {events:?}");
+            assert!(r.iter().all(|x| x.2 == RetryReason::Transient), "{row}");
+            assert_eq!(h.jitter.windows(), WINDOWS, "{row}");
+            for ((said, gap), window) in r.iter().map(|x| x.1).zip(h.gaps()).zip(WINDOWS) {
+                assert!(close(said, fraction * window), "{row}: {r:?}");
+                assert!((gap - said).abs() < 0.001, "{row}: wait {said}, gap {gap}");
+            }
+            let u = usage_event(&events).expect("usage");
+            assert_eq!((u.attempts, u.complete), (5, false), "{row}");
+            assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
+            tokio::time::sleep(std::time::Duration::from_hours(1)).await;
+            assert_eq!((h.requests().len(), h.fake.remaining()), (5, 1), "{row}");
+        }
+    }
+}
+
+/// T-POL1-01 e, T-P1.3-38 and 40: four failures, then an answer.
+#[tokio::test(start_paused = true)]
+async fn pol1_t01_the_fifth_attempt_answers() {
+    for failure in [e503 as Failing, refused] {
+        let mut script: Vec<FakeExchange> = (0..4).map(|_| failure()).collect();
+        script.push(answer());
+        let h = H::new(script);
+        let (events, u) = h.run_simple().await;
+        assert!(matches!(last(&events), Event::Finished { .. }));
+        assert_eq!(text_of(&events), "Hello, world!");
+        assert_eq!(u.attempts, 5);
+    }
+}
+
+/// T-POL1-01 f, g (TA2, E2): a 503's own delay is kept up to 300 seconds, and a longer one ends the call at once.
+#[tokio::test(start_paused = true)]
+async fn pol1_t01_a_named_delay() {
+    let named = |delay: &str| {
+        let info =
+            json!({ "@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay });
+        variant("synthetic-503", |b| b["error"]["details"] = json!([info]))
+    };
+    let h = H::new(vec![named("300s"), answer()]);
     let (events, u) = h.run_simple().await;
+    assert!(close(h.gaps()[0], 300.0), "{:?}", h.gaps());
     assert!(matches!(last(&events), Event::Finished { .. }));
-    assert_eq!(u.attempts, 4);
+    assert_eq!(u.attempts, 2);
+    let h = H::new(vec![named("301s"), answer()]);
+    let (events, _) = h.run_simple().await;
+    assert!(retries(&events).is_empty(), "{events:?}");
+    assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
+    assert_eq!(h.requests().len(), 1);
+}
+
+/// T-POL1-02, T-P1.3-116 and 118 (TA1, `TA1a`, V1): one counter for every kind of failure, and the latest one decides whether four or five attempts are the limit.
+#[tokio::test(start_paused = true)]
+async fn pol1_t02_one_counter() {
+    let per_min: Failing = || per_minute(None);
+    let never: Failing = || FakeExchange::Stall;
+    let transient = || Some(Event::Error(ProviderError::Transient));
+    let limited = || Some(rate_limited(None));
+    let rows: Vec<(&str, Vec<Failing>, usize, Option<Event>)> = vec![
+        (
+            "a",
+            vec![per_min, e503, per_min, refused, e503],
+            5,
+            transient(),
+        ),
+        ("b", vec![e503, e503, e503, e503, per_min], 5, limited()),
+        ("c", vec![per_min, per_min, per_min, e503, answer], 5, None),
+        ("d", vec![silent; 4], 4, transient()),
+        ("d, no headers", vec![never; 4], 4, transient()),
+        ("e", vec![silent, never, silent, e503, answer], 5, None),
+        ("f", vec![e503, e503, e503, silent], 4, transient()),
+        ("g", vec![e503, silent, e503, e503, silent], 5, transient()),
+        (
+            "118, 1",
+            vec![e503, per_min, e503, per_min, e503],
+            5,
+            transient(),
+        ),
+        (
+            "118, 2",
+            vec![per_min, per_min, per_min, e503, per_min],
+            5,
+            limited(),
+        ),
+        (
+            "118, 3",
+            vec![e503, e503, e503, per_min, per_min],
+            5,
+            limited(),
+        ),
+    ];
+    for (row, failures, attempts, end) in rows {
+        let mut script: Vec<FakeExchange> = failures.iter().map(|f| f()).collect();
+        script.push(answer());
+        let h = H::build(script, GeminiOptions::default(), true, 1.0);
+        let (events, u) = h.run_simple().await;
+        assert_eq!(h.requests().len(), attempts, "{row}: {events:?}");
+        assert_eq!(usize::try_from(u.attempts), Ok(attempts), "{row}");
+        match end {
+            Some(end) => assert_eq!(last(&events), &end, "{row}"),
+            None => assert!(matches!(last(&events), Event::Finished { .. }), "{row}"),
+        }
+        let waits: Vec<f64> = retries(&events).iter().map(|r| r.1).collect();
+        assert_eq!(waits, WINDOWS[..attempts - 1], "{row}: the shared counter");
+    }
 }
 
 fn status_body(status: u16) -> FakeExchange {
@@ -361,22 +504,6 @@ async fn t39_statuses() {
         }
         assert_eq!(u.attempts, 1);
     }
-}
-
-/// T-P1.3-40: network failures before any response (E4, V9).
-#[tokio::test(start_paused = true)]
-async fn t40_network_failures() {
-    let h = H::new((0..5).map(|_| FakeExchange::ConnectError).collect());
-    let (events, _) = h.run_simple().await;
-    assert_eq!(usage_event(&events).expect("usage").attempts, 4);
-    assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
-    assert_eq!(h.requests().len(), 4);
-    let mut script: Vec<FakeExchange> = (0..3).map(|_| FakeExchange::ConnectError).collect();
-    script.push(respond("synthetic-text-answer"));
-    let h = H::new(script);
-    let (events, u) = h.run_simple().await;
-    assert!(matches!(last(&events), Event::Finished { .. }));
-    assert_eq!(u.attempts, 4);
 }
 
 /// T-P1.3-41: a stream cut after output, and a clean end with no finishReason (A6, E4, N3, V7).
@@ -482,10 +609,6 @@ async fn t44_empty_2xx_retried() {
     );
     assert_eq!(u.attempts, 3);
     assert!(matches!(last(&events), Event::Finished { .. }));
-    let h = H::new((0..5).map(|_| raw(200, &[])).collect());
-    let (events, u) = h.run_simple().await;
-    assert_eq!(u.attempts, 4);
-    assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
 }
 
 /// T-P1.3-45: a cut inside an event, also inside a multi-byte character.
@@ -511,7 +634,7 @@ async fn t45_cut_inside_event() {
     }
 }
 
-/// T-P1.3-116: first-byte and idle timeouts on the injected clock (G7, V15).
+/// T-P1.3-116: first-byte and idle timeouts on the injected clock (G7, V15); four in a row are T-POL1-02 d.
 #[tokio::test(start_paused = true)]
 async fn t116_timeouts() {
     let stall_body = || steps(200, &[], vec![BodyStep::Stall]);
@@ -530,11 +653,6 @@ async fn t116_timeouts() {
         h.send_times()[1] - h.send_times()[0],
         300.0 + retries(&events)[0].1
     ));
-    // Four in a row: transient.
-    let h = H::new((0..5).map(|_| stall_body()).collect());
-    let (events, u) = h.run_simple().await;
-    assert_eq!(u.attempts, 4);
-    assert_eq!(last(&events), &Event::Error(ProviderError::Transient));
     // Mid-stream gaps: 119 s is fine, 120 s ends the call.
     let first = super::support::event(&super::support::chunk(
         &json!([{ "text": "a" }]),
@@ -642,35 +760,6 @@ fn gap_provider(chunks: Vec<Delayed>) -> svapna_provider::GeminiProvider {
         jitter: std::sync::Arc::new(super::support::ScriptJitter::new(0.0)),
         options: GeminiOptions::default(),
     })
-}
-
-/// T-P1.3-118: mixed 429 and 5xx share one counter (V1).
-#[tokio::test(start_paused = true)]
-async fn t118_shared_counter() {
-    let m = || per_minute(None);
-    let s = || respond("synthetic-503");
-    let cases: Vec<(Vec<FakeExchange>, u32, Event)> = vec![
-        (
-            vec![s(), m(), s(), m(), s(), m()],
-            5,
-            Event::Error(ProviderError::Transient),
-        ),
-        (
-            vec![m(), m(), m(), s(), m()],
-            4,
-            Event::Error(ProviderError::Transient),
-        ),
-        (vec![s(), s(), s(), m(), m(), m()], 5, rate_limited(None)),
-    ];
-    for (i, (script, attempts, want)) in cases.into_iter().enumerate() {
-        let h = H::build(script, GeminiOptions::default(), true, 1.0);
-        let (events, u) = h.run_simple().await;
-        assert_eq!(u.attempts, attempts, "sequence {}", i + 1);
-        assert_eq!(last(&events), &want, "sequence {}", i + 1);
-        let windows = h.jitter.windows();
-        let expected: Vec<f64> = [2.0, 4.0, 8.0, 16.0][..windows.len()].to_vec();
-        assert_eq!(windows, expected, "sequence {}: back-off index", i + 1);
-    }
 }
 
 /// T-P1.3-119: error bodies are read in full; a cut error body is retried (E4, V9).

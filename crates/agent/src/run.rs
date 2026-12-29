@@ -1858,21 +1858,25 @@ impl Loop {
         }
         self.rec.task_state(TaskRunState::Running, None).await?;
         if let Some(cause) = self.resume {
-            // W4: the note, so the request never ends on a model turn.
+            // W4: the note, so the request never ends on a model turn; once while nothing new follows it (pol1 TN1).
             let text = match cause {
                 ResumeCause::Restart => crate::history::RESUME_NOTE,
                 ResumeCause::ProviderError => crate::history::PROVIDER_ERROR_NOTE,
             };
-            self.rec
-                .put(
-                    ChatEvent::HarnessNote {
-                        task_id: self.rec.task_id.clone(),
-                        text: text.to_owned(),
-                        kind: None,
-                    },
-                    Map::new(),
-                )
-                .await?;
+            let is_told =
+                cause == ResumeCause::ProviderError && self.rec.history.ends_with_note(text);
+            if !is_told {
+                self.rec
+                    .put(
+                        ChatEvent::HarnessNote {
+                            task_id: self.rec.task_id.clone(),
+                            text: text.to_owned(),
+                            kind: None,
+                        },
+                        Map::new(),
+                    )
+                    .await?;
+            }
         }
         let mut declarations =
             tools::declarations_with(self.services.shell_timeout, self.services.shell_max_timeout);

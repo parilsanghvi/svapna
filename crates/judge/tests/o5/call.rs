@@ -141,7 +141,8 @@ async fn t20_golden_request() {
     let expected = json!({
         "contents": [{ "role": "user", "parts": [{ "text": render_completion(&task, &diff) }] }],
         "systemInstruction": { "parts": [{ "text": COMPLETION_PROMPT }] },
-        "generationConfig": { "thinkingConfig": { "thinkingLevel": "medium" } }
+        "generationConfig": { "thinkingConfig": { "thinkingLevel": "medium" } },
+        "store": false
     });
     assert_eq!(h.bodies()[0], expected);
     assert!(!h.raw_bodies()[0].contains("\\r"));

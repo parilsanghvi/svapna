@@ -32,8 +32,8 @@ use svapna_store::{GitIdentity, StoreError, WorkspaceRecord};
 pub(crate) use bring::base_of;
 pub use bring::{
     BACKUP_DAYS, BROUGHT_TYPE, BringError, HELD_TYPE, Held, Outcome as BringOutcome, STARTED_TYPE,
-    Trigger as BringTrigger, bring_back, bring_back_with, brought_back_tasks, check_choices,
-    missing_events, repair as repair_bring_back, sweep_backups,
+    Trigger as BringTrigger, bring_back, bring_back_unasked, bring_back_with, brought_back_tasks,
+    check_choices, missing_events, repair as repair_bring_back, sweep_backups,
 };
 pub(crate) use catch_up::NOTE_FIELDS;
 pub use catch_up::{
