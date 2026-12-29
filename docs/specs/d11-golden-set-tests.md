@@ -108,7 +108,7 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
   | each act of the user | names an expected entry |
   | each expected thing | an id, at least one kind, at least one message that exists, a scope, one sentence, and its state after day 12 |
   | each trap | a sentence that must never be stored, and its messages |
-  | the corrections of D11-B18 (29 Dec) | only `m-16` and `m-21` have a `pointer`, both waiting and both with the kind; only `m-04` and `m-12` have a further sentence, one each, and that of `m-12` leaves the new columns out; `a-12`, which may be found, has them, from the later of the two messages of `m-12`; `m-19` names no order that only the agent said |
+  | the corrections of D11-B18 (29 Dec) | only `m-16` and `m-21` have a `pointer`, both waiting and both with the kind; only `m-01`, `m-04`, `m-12` and `a-08` have a further sentence, one each; that of `m-12` leaves the new columns out, and that of `m-01` and `a-08` is "After a job, say briefly whether it works now and what changed."; the entry of `c09` with the same sentence as these two has none; `a-12`, which may be found, has them, from the later of the two messages of `m-12`; `m-19` names no order that only the agent said |
 
 - Runs: [U].
 
@@ -381,8 +381,8 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 
 **T-D11-20 Calls that aren't there, and damaged recordings**
 - Verifies: RU1.
-- Rows: (a) the code makes one more call than recorded; (b) one fewer, so that an answer is never used; (c) two calls in another order; (d) the recording is missing; (e) empty; (f) cut in its last line; (g) one recorded answer edited by hand, still valid; (h) a recorded bad answer and its repeat (D4 CA2).
-- Expect: (a) to (c) exit code 4, with the first call that differs, or `<n> recorded answers were not used`. (d) to (f) exit code 4, `there is no whole recording`. (g) the run goes on and T-D11-21 catches the changed result, or a later request differs. (h) replays as it was, with both calls. No row passes.
+- Rows: (a) the code makes one more call than recorded; (b) one fewer, so that an answer is never used; (c) two calls in another order; (d) the recording is missing; (e) empty; (f) cut in its last line; (g) one recorded answer edited by hand, still valid; (h) a recorded bad answer and its repeat (D4 CA2); (i) a question that got no whole answer when it was recorded (D11-B21).
+- Expect: (a) to (c) exit code 4, with the first call that differs, or `<n> recorded answers were not used`. (d) to (f) exit code 4, `there is no whole recording`. (g) the run goes on and T-D11-21 catches the changed result, or a later request differs. (h) replays as it was, with both calls. (i) replays with a pass, see T-D11-28. No other row passes.
 - Runs: [U].
 
 **T-D11-21 A rule changes and no request does**
@@ -501,7 +501,15 @@ Rule names in `stopped`: `D4.OUT3`, `D4.OUT6`, `D4.OUT7`, `D4.OUT12`, `D4.R4`, `
 - Verifies: RU2, D11-G1.
 - Setup: MINI, STUB behind D6's real `Caller`. STUB refuses flex twice, then serves it; later three times in a row.
 - Expect: every dream call asks for flex. The waits of D6 C4 pass in real time (shortened by the seam) while the set's clock stands still, so no message, day or key moves because of a slow provider. After three refusals the rest runs at standard and the cost counts so. The nightly cap doesn't cut a night: only `--max-tokens` limits the run. The dream runs with D5's limit of 20 debates. A user's home with dreams off or not answered makes no difference, and nothing in it is read but the key. `modelNotFound` and `authFailed` give exit code 3 at once.
-- Runs: [I].
+- Added on 29 Dec, a provider that is full or fails (D11-B21). A question with no whole answer: (a) refused with 503, (b) its stream is cut, (c) no connection. The same question is then asked again and answered.
+  - At the wire, for each of (a) to (c): the recording holds one count and one answer for the question, not two counts, and a replay that counts once and asks once uses all of it. Two such failures in a row leave nothing either.
+  - A count after which nothing was asked stays, also when it stands right before a failed question, and a replay that makes it too uses all of the recording.
+  - A whole run of MINI that passes although some questions were refused: its recording replays with exit code 0 and the same report.
+- Added on 29 Dec, full price (D11-B20). MINI live, passed, once with the runner's own way to the models (it refuses flex itself) in front of STUB, once without it.
+  - No request with `"serviceTier":"flex"` reaches STUB. Every dream question reaches it once, at standard, and nothing waits: the waits of D6 C4 would take minutes, the run takes seconds.
+  - The result file has no tokens on flex. Its cost is the standard price of all tokens, by the test's own sum, and no less than without the refusal.
+  - The report is the same as without it, and the recording replays with exit code 0 and the same report.
+- Runs: [I]; the wire [U].
 
 **T-D11-29 Where it lives, and that nothing ships**
 - Verifies: RU2, CH1, DELIVERS.
@@ -595,6 +603,9 @@ MN1 and MN2 are the must nots in the spec's order. DELIVERS is "What this packag
 | D11-R1 | 10, 22, 23, 24, 25 |
 | D11-R2 | 23 |
 | D11-R3 | 11, 12, 13 |
+| D11-B18 | 02 |
+| D11-B20 | 28 |
+| D11-B21 | 20, 28 |
 
 HOME, NOTPASSED and ADDUP run in every [U] and [I] case.
 

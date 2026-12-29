@@ -3,8 +3,12 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, TransportError};
+use svapna_protocol::Secret;
+use svapna_provider::clock::BoxFuture;
 
 use crate::judge::{self, CONTROL};
 use crate::mini::{self, EXTRA, MEMORY, MORE};
@@ -15,8 +19,8 @@ use crate::rig::{
 };
 use crate::run::{self, Ended, World};
 use crate::set::Set;
-use crate::stub::{Asked, Faults, INPUT, Judges, OUTPUT, Stub, Take};
-use crate::wire;
+use crate::stub::{Asked, Broken, Faults, INPUT, Judges, OUTPUT, Stub, Take};
+use crate::wire::{self, NoFlex};
 
 /// How the chat `c02` begins.
 const REMINDER: &str = "The reminder mail sounds cold";
@@ -263,6 +267,119 @@ async fn t28_a_model_that_is_not_there() {
     assert_eq!(stub.questions(false).len(), 1, "it goes on asking");
 }
 
+/// A stub that others may look at while it answers.
+struct Shared(Arc<Stub>);
+
+impl Transport for Shared {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        self.0.send(request)
+    }
+}
+
+/// What a run recorded is what this one did, and is replayed with a pass and the same report.
+async fn replays_as(place: &Place, wanted: &Recording) {
+    let recording = place.recording().expect("a recording");
+    assert!(recording.calls == wanted.calls, "other calls are recorded");
+    assert_eq!(recording.report, wanted.report);
+    let nobody = Arc::new(Nobody::default());
+    let again = replay(&place.world(nobody.clone())).await;
+    assert_eq!(again.end, End::Passed, "{}", said(&again));
+    let mut report = wanted.report.clone();
+    report.push("result: passed".to_owned());
+    assert_eq!(again.report, report);
+    assert_eq!(nobody.tries(), 0);
+}
+
+/// The runner's own way refuses flex, so that a whole run is paid in full and never waits for flex (D11-B20).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t28_a_run_at_full_price() {
+    let own = passed().await;
+    let place = Place::new("t28-price");
+    own.files.write(&place.golden());
+    let stub = stub_of(all_good());
+    let since = Instant::now();
+    let world = place.world(Arc::new(NoFlex(Shared(stub.clone()))));
+    let ended = live(&world, &stub).await;
+    let took = since.elapsed();
+    assert_eq!(ended.report, own.ended.report);
+    // One wait for flex is 30 seconds, and a run that waits on each of its nights takes minutes.
+    assert!(took < Duration::from_secs(100), "it waited: {took:?}");
+    let asked = stub.asked();
+    assert!(!asked.iter().any(Asked::is_flex), "flex was asked for");
+    let bodies: Vec<String> = stub
+        .questions(false)
+        .into_iter()
+        .map(|one| one.raw)
+        .collect();
+    let calls = own.recording.calls.iter();
+    let once = calls.filter(|call| call.answer.is_some());
+    let once: Vec<String> = once.map(|call| call.body.clone()).collect();
+    assert!(
+        bodies == once,
+        "{} questions, not {}",
+        bodies.len(),
+        once.len()
+    );
+    file_is_right(&place, &stub, &ended);
+    let file: Value = serde_json::from_str(&result_file(&place.golden())).expect("JSON");
+    assert_eq!(file["cost"], file["costAtStandardPrice"]);
+    let tiers = file["tiers"][DREAM].as_object().expect("the tiers");
+    assert_eq!(tiers.keys().collect::<Vec<_>>(), ["standard"]);
+    replays_as(&place, &own.recording).await;
+}
+
+/// Only a request for flex is turned away, and not one whose text speaks of it.
+#[tokio::test]
+async fn t28_flex_is_not_offered() {
+    let stub = stub_of(Vec::new());
+    let way = NoFlex(Shared(stub.clone()));
+    let send = async |body: Value| {
+        let request = HttpRequest {
+            method: "POST".to_owned(),
+            path: format!("/v1beta/models/{DREAM}:countTokens"),
+            api_key: Secret::new(String::new()),
+            body: body.to_string().into_bytes(),
+        };
+        way.send(request).await.expect("an answer").status
+    };
+    assert_eq!(send(json!({ "a": 1, "serviceTier": "flex" })).await, 400);
+    assert_eq!(stub.asked().len(), 0);
+    let told = json!({ "a": 1, "text": r#"{"a":1,"serviceTier":"flex"}"# });
+    assert_eq!(send(told).await, 200);
+    assert_eq!(send(json!({ "a": 1 })).await, 200);
+    assert_eq!(stub.asked().len(), 2);
+}
+
+/// A run that passed although some questions got no whole answer is replayed like any other (D11-B21).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn t28_questions_without_a_whole_answer() {
+    let own = passed().await;
+    let place = Place::new("t28-broken");
+    own.files.write(&place.golden());
+    let broken = vec![
+        (0, Broken::Full),
+        (1, Broken::Full),
+        (4, Broken::Cut),
+        (7, Broken::Nothing),
+    ];
+    let times = broken.len();
+    let stub = Stub::new(all_good(), mini::sense()).faults(Faults {
+        broken,
+        ..Faults::default()
+    });
+    let stub = Arc::new(stub);
+    let world = place.world(Arc::new(NoFlex(Shared(stub.clone()))));
+    let ended = live(&world, &stub).await;
+    assert_eq!(ended.report, own.ended.report);
+    let asked = stub.questions(false);
+    let lost = asked.iter().filter(|one| !one.is_answered).count();
+    assert_eq!(lost, times, "too few questions were lost");
+    replays_as(&place, &own.recording).await;
+}
+
 /// The waits after a refusal are real, 30 and 120 seconds, and move nothing on the set's clock.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn daily_t28_a_provider_that_is_full() {
@@ -284,6 +401,7 @@ async fn daily_t28_a_provider_that_is_full() {
             assert!(is_same, "{name} moved after {times} refusals");
         }
         file_is_right(&place, &stub, &ended);
+        replays_as(&place, &own.recording).await;
         let asked = stub.questions(false);
         asked.iter().map(Asked::is_flex).collect::<Vec<_>>()
     };

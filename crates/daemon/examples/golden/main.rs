@@ -63,7 +63,7 @@ async fn main() -> ExitCode {
         golden: crate_folder.join("golden"),
         lab: lab.clone(),
         models: (MODEL.to_owned(), MODEL.to_owned()),
-        inner: Arc::new(ReqwestTransport::new()),
+        inner: Arc::new(wire::NoFlex(ReqwestTransport::new())),
         key,
         keys: Arc::new(OneKey(Some(Secret::new(held)))),
         price,

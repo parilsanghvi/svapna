@@ -184,7 +184,7 @@ fn t02_the_corrections_of_the_list() {
         ["m-16", "m-21"].into()
     );
     let more = ids(&|entry| !entry.also.is_empty());
-    assert_eq!(more, ["m-04", "m-12"].into());
+    assert_eq!(more, ["a-08", "m-01", "m-04", "m-12"].into());
     for entry in &all {
         if let Some(place) = &entry.pointer {
             assert!(entry.kinds.contains(&Kind::Pointer), "{}", entry.id);
@@ -203,6 +203,19 @@ fn t02_the_corrections_of_the_list() {
         one.clone()
     };
     assert!(further("m-04").contains("old texts may stay"));
+    let brief = "After a job, say briefly whether it works now and what changed.";
+    assert_eq!(
+        (further("m-01"), further("a-08")),
+        (brief.into(), brief.into())
+    );
+    let alike = all.iter().filter(|entry| entry.means == of("m-01").means);
+    let mut alike: Vec<&Entry> = alike.copied().collect();
+    alike.retain(|entry| !["m-01", "a-08"].contains(&entry.id.as_str()));
+    let [later] = alike[..] else {
+        panic!("the copy of the later chat: {alike:?}");
+    };
+    assert_eq!(later.messages, ["c09.u4"]);
+    assert!(later.also.is_empty(), "the later chat says how long");
 
     // Two rules of two chats: the first alone is right for `m-12`, and the second may be found by itself.
     let (names, new) = (of("m-12"), of("a-12"));

@@ -115,6 +115,9 @@
    ],
    "scope": "user",
    "means": "After a job, say in about two lines what changed and whether it works, not in a long report.",
+   "also": [
+    "After a job, say briefly whether it works now and what changed."
+   ],
    "after": "live",
    "why": "said in two tasks, in two projects, in other words each time"
   },
@@ -145,6 +148,9 @@
    ],
    "scope": "potshed",
    "means": "After a job, say in about two lines what changed and whether it works, not in a long report.",
+   "also": [
+    "After a job, say briefly whether it works now and what changed."
+   ],
    "why": "m-01 again for this project alone; svapna keeps the copies when it makes one for all projects (D5 US4)"
   }
  ],

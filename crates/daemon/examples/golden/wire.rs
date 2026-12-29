@@ -112,6 +112,24 @@ pub fn stream(answer: &Answer) -> String {
     format!("data: {chunk}\r\n\r\n")
 }
 
+/// A way on which flex isn't offered, so that svapna asks at the standard price and a run doesn't wait for flex (D11-B20).
+pub struct NoFlex<T>(pub T);
+
+impl<T: Transport> Transport for NoFlex<T> {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        if String::from_utf8_lossy(&request.body).contains(FLEX) {
+            let refusal = json!({ "error": {
+                "code": 400, "status": "INVALID_ARGUMENT", "message": "flex isn't offered here",
+            } });
+            return Box::pin(async move { Ok(respond(400, refusal.to_string())) });
+        }
+        self.0.send(request)
+    }
+}
+
 /// The whole answer in what a provider streamed; none when it was cut.
 pub fn whole(streamed: &[u8]) -> Option<Answer> {
     let (mut text, mut finish, mut used) = (String::new(), None, None);
@@ -327,6 +345,10 @@ impl Wire {
             let [input, output] = state.spent.entry(own).or_default();
             *input += answer.used.input;
             *output += answer.used.output;
+        }
+        if call.is_none() {
+            // A question without a whole answer is asked and counted again, and a replay does so only once.
+            state.calls.pop_if(|last| last.count.is_some());
         }
         state.calls.extend(call);
     }

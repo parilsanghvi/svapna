@@ -1,4 +1,4 @@
-//! The limit of a live run, on the wire alone (T-D11-26).
+//! A live run on the wire alone: its limit, and what it records when no whole answer comes (T-D11-26, 28).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -109,10 +109,15 @@ fn request(what: &str, body: &Value) -> HttpRequest {
     }
 }
 
+/// Counts a question; whether there is a number.
+async fn count(wire: &Wire, n: usize) -> bool {
+    let counted = json!({ "generateContentRequest": { "contents": contents(n) } });
+    wire.send(request("countTokens", &counted)).await.is_ok()
+}
+
 /// Counts a question and asks it, as svapna does, and reads the answer to its end; whether it was sent.
 async fn ask(wire: &Wire, n: usize, most: u64) -> bool {
-    let counted = json!({ "generateContentRequest": { "contents": contents(n) } });
-    if wire.send(request("countTokens", &counted)).await.is_err() {
+    if !count(wire, n).await {
         return false;
     }
     let body = json!({
@@ -205,6 +210,48 @@ async fn t26_nothing_leaves_uncounted() {
     assert!(sent.await.is_err());
     assert_eq!(other.halted(), not_counted);
     assert_eq!(provider.asked(), 0);
+}
+
+/// Questions without a whole answer, each asked again until it has one: the recording is that of a run without them (D11-B21).
+#[tokio::test]
+async fn t28_no_whole_answer_leaves_no_count() {
+    let steps = async |wire: &Wire, tries: usize| {
+        assert!(count(wire, 7).await);
+        for n in [0, 1, 1, 2] {
+            for _ in 0..if n == 0 { tries } else { 1 } {
+                assert!(ask(wire, n, 8_000).await, "{:?}", wire.halted());
+            }
+        }
+        assert!(count(wire, 8).await);
+    };
+    let whole = Provider::new(1_000, Vec::new());
+    let calm = wire(&whole, 1_000_000);
+    steps(&calm, 1).await;
+    let wanted = calm.calls();
+    assert_eq!(
+        wanted.len(),
+        10,
+        "four questions, each counted, and two more counts"
+    );
+    let rows: [&[Comes]; 6] = [
+        &[Comes::Full],
+        &[Comes::Cut],
+        &[Comes::Nothing],
+        &[Comes::Full, Comes::Full],
+        &[Comes::Cut, Comes::Nothing],
+        &[Comes::Nothing, Comes::Cut, Comes::Full],
+    ];
+    for comes in rows {
+        let provider = Provider::new(1_000, comes.to_vec());
+        let live = wire(&provider, 1_000_000);
+        steps(&live, comes.len() + 1).await;
+        assert_eq!(provider.asked(), 4 + comes.len(), "{comes:?}");
+        assert_eq!(live.calls(), wanted, "{comes:?}");
+        let again = Wire::recorded(live.calls(), label(), Vec::new());
+        steps(&again, 1).await;
+        again.finish();
+        assert_eq!(again.halted(), None, "{comes:?}");
+    }
 }
 
 /// The same numbers in every run.

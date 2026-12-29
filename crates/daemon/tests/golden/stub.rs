@@ -173,6 +173,17 @@ pub enum Judges {
     Unreadable(u32),
 }
 
+/// How a question ends without a whole answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Broken {
+    /// Refused with 503.
+    Full,
+    /// Its stream has no end.
+    Cut,
+    /// No connection.
+    Nothing,
+}
+
 /// What goes wrong on purpose.
 #[derive(Debug, Clone, Default)]
 pub struct Faults {
@@ -182,6 +193,8 @@ pub struct Faults {
     pub rubbish: bool,
     /// The dream's questions get this status, this many times.
     pub refused: Option<(u16, u32)>,
+    /// The dream's questions with these numbers, counted from 0, get no whole answer.
+    pub broken: Vec<(usize, Broken)>,
     /// Counting gets this status.
     pub uncounted: Option<u16>,
 }
@@ -489,6 +502,15 @@ impl Stub {
         is_it.then_some(status)
     }
 
+    fn is_broken(&self, asked: &Asked) -> Option<Broken> {
+        if asked.is_count || asked.is_judge() {
+            return None;
+        }
+        let n = self.questions(false).len();
+        let own = self.faults.broken.iter().find(|(at, _)| *at == n);
+        own.map(|(_, broken)| *broken)
+    }
+
     fn answer(&self, asked: &Asked) -> (u16, String) {
         let refusal = |status: u16| {
             let error = json!({ "error": { "code": status, "status": "NO", "message": "No." } });
@@ -544,6 +566,17 @@ impl Stub {
     }
 }
 
+fn a_start() -> Answer {
+    Answer {
+        text: "{\"obs".to_owned(),
+        finish: "STOP".to_owned(),
+        used: Used {
+            input: INPUT,
+            output: OUTPUT,
+        },
+    }
+}
+
 fn cited(blocks: &[Block], cite: &Cite) -> Option<Value> {
     if cite.who == Who::Unsent {
         return Some(json!({ "message": "m99", "quote": cite.quote }));
@@ -571,9 +604,21 @@ impl Transport for Stub {
             path: request.path,
             raw: String::from_utf8_lossy(&request.body).into_owned(),
         };
-        let (status, body) = self.answer(&asked);
-        asked.is_answered = status == 200;
+        let broken = self.is_broken(&asked);
+        let response = match broken {
+            None => {
+                let (status, body) = self.answer(&asked);
+                asked.is_answered = status == 200;
+                Ok(wire::respond(status, body))
+            }
+            Some(Broken::Full) => Ok(wire::respond(503, String::new())),
+            Some(Broken::Cut) => Ok(wire::respond(
+                200,
+                wire::stream(&a_start()).replace("finishReason", "nothing"),
+            )),
+            Some(Broken::Nothing) => Err(TransportError::Io),
+        };
         self.kept().asked.push(asked);
-        Box::pin(async move { Ok(wire::respond(status, body)) })
+        Box::pin(async move { response })
     }
 }
