@@ -2,7 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -622,8 +622,8 @@ pub fn only_tasks(home: &Path, chat: &str, keep: impl Fn(&Value) -> bool) {
 
 /// The backups' folder made unusable while it lives, so a bring-back fails before it stores or writes anything.
 pub struct NoBackups {
-    dir: std::path::PathBuf,
-    aside: std::path::PathBuf,
+    dir: PathBuf,
+    aside: PathBuf,
 }
 
 impl NoBackups {
@@ -641,5 +641,36 @@ impl Drop for NoBackups {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.dir);
         let _ = std::fs::rename(&self.aside, &self.dir);
+    }
+}
+
+/// A folder or file moved aside, and back when dropped.
+pub struct Aside(PathBuf, PathBuf);
+
+impl Aside {
+    pub fn new(path: PathBuf) -> Self {
+        let to = path.with_extension("aside");
+        std::fs::rename(&path, &to).expect("aside");
+        Self(path, to)
+    }
+
+    pub fn blob(clone: &Path, commit: &str, path: &str) -> Self {
+        Self::object(clone, &format!("{commit}:{path}"))
+    }
+
+    /// The tree of `commit`, so git can't read what the commit holds, though the commit is there.
+    pub fn tree(clone: &Path, commit: &str) -> Self {
+        Self::object(clone, &format!("{commit}^{{tree}}"))
+    }
+
+    fn object(clone: &Path, rev: &str) -> Self {
+        let id = gout(clone, &["rev-parse", rev]);
+        Self::new(clone.join(".git/objects").join(&id[..2]).join(&id[2..]))
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        let _ = std::fs::rename(&self.1, &self.0);
     }
 }

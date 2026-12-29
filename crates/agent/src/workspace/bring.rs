@@ -644,10 +644,28 @@ pub fn bring_back_with(
     trigger: Trigger<'_>,
     choices: &[BringBackChoice],
 ) -> Result<Outcome, BringError> {
+    let unasked = matches!(trigger, Trigger::Closed(_));
     super::timed(
         chat,
         "bring_back",
-        || bring_back_inner(env, store, chat, trigger, choices),
+        || bring_back_inner(env, store, chat, trigger, choices, unasked),
+        |result| if result.is_ok() { "ok" } else { "error" },
+    )
+}
+
+/// As [`bring_back`] for a trigger nobody waits on an answer for, so a failure holds the tasks (pol0 HF1). Blocking.
+/// # Errors
+/// As for [`bring_back`], when the tasks can't be held for it either (HF3, HF4).
+pub fn bring_back_unasked(
+    env: &WorkspaceEnv,
+    store: &Store,
+    chat: &ChatId,
+    trigger: Trigger<'_>,
+) -> Result<Outcome, BringError> {
+    super::timed(
+        chat,
+        "bring_back",
+        || bring_back_inner(env, store, chat, trigger, &[], true),
         |result| if result.is_ok() { "ok" } else { "error" },
     )
 }
@@ -690,6 +708,7 @@ fn bring_back_inner(
     chat: &ChatId,
     trigger: Trigger<'_>,
     choices: &[BringBackChoice],
+    unasked: bool,
 ) -> Result<Outcome, BringError> {
     let record = store.read_workspace(chat)?;
     let Some(ready) = crate::task::ready_clone(record.as_ref()) else {
@@ -752,21 +771,65 @@ fn bring_back_inner(
         .filter_map(|f| f.commit.clone())
         .next_back()
         .ok_or(BringError::ReadOnly)?;
-    let mut op = InClone::open(env, store, chat)?;
-    let mut needed: Vec<&str> = vec![to.as_str()];
-    needed.extend(from.as_deref());
-    op.guard(&needed)?;
-    let outcome = Attempt {
-        op: &mut op,
-        store,
-        chat,
-        checkout: &checkout,
-        chat_branch: ChatBranch::of(&tasks, ready),
-        task_ids,
-    }
-    .run(from.as_deref(), &to, consent, choices)?;
+    let failed_for = unasked.then(|| task_ids.clone());
+    let attempt = || {
+        let mut op = InClone::open(env, store, chat)?;
+        let mut needed: Vec<&str> = vec![to.as_str()];
+        needed.extend(from.as_deref());
+        op.guard(&needed)?;
+        Attempt {
+            op: &mut op,
+            store,
+            chat,
+            checkout: &checkout,
+            chat_branch: ChatBranch::of(&tasks, ready),
+            task_ids,
+        }
+        .run(from.as_deref(), &to, consent, choices)
+    };
+    let outcome = match (attempt(), failed_for) {
+        (Err(e), Some(task_ids)) if can_hold(&e) => {
+            let changes = super::commit::whole_change(env, store, chat, from.as_deref(), &to);
+            let paths = changes.map(|(c, _)| c.into_iter().map(|c| c.path).collect());
+            hold_failed(store, chat, task_ids, paths.unwrap_or_default(), e)?
+        }
+        (result, _) => result?,
+    };
     sweep_backups(store);
     Ok(outcome)
+}
+
+/// Whether a failed bring-back can be tried again from the held line: a private copy that is damaged or gone has its own notice (pol0 HF3).
+fn can_hold(e: &BringError) -> bool {
+    match e {
+        BringError::Store(_) => true,
+        BringError::Workspace(e) => !matches!(
+            e,
+            WorkspaceError::NoClone
+                | WorkspaceError::Damaged { .. }
+                | WorkspaceError::Unclaimed(_)
+                | WorkspaceError::Cancelled
+        ),
+        _ => false,
+    }
+}
+
+/// Holds the tasks of a bring-back that failed with no one waiting for its answer; the failure itself when that can't be stored either (pol0 HF1, HF4).
+fn hold_failed(
+    store: &Store,
+    chat: &ChatId,
+    task_ids: Vec<String>,
+    paths: Vec<String>,
+    why: BringError,
+) -> Result<Outcome, BringError> {
+    let failed = held(task_ids, BringBackHeldReason::ApplyFailed, paths);
+    match store_held(store, chat, failed, true) {
+        Ok(outcome) => {
+            tracing::warn!(chat = %chat, error = %why, "a finished task could not be brought back, so it is held");
+            Ok(outcome)
+        }
+        Err(_) => Err(why),
+    }
 }
 
 /// One bring-back of one change, under the checkout's lock.

@@ -758,14 +758,14 @@ Every [I] case also checks, over `messages.jsonl`, `tasks.jsonl`, `log.jsonl` an
 - Pre: [I] git, CK with CFG; T1 adds `.husky/pre-commit` and edits `src/app.rs`; card C; Bring back; killed at `afterReviewCardAnswered` (and again, separately, at `afterReviewAnswered`).
 - Expected: on restart, before any client asks, BROUGHT([T1], [.husky/pre-commit, src/app.rs]) with `.husky/pre-commit` consented from the stored `riskyPaths`; no `reviewCard`, no `pendingReviewId`, no `permissionAsked`.
 - Rows: b. Between the kill and the restart the test sets `core.hooksPath = src` in the checkout: repair holds HELD([T1], riskyPath, [src/app.rs]); no card is stored by repair; Bring back now then stores a card showing `src/app.rs` (U7). c. Killed at P2.8's `bbAfterChecks` after the answer (a `bringBackStarted` exists): R1 does nothing (a bring-back record names T1); P2.8 W5 finishes it.
-- Rows for item 32 (R1, A5, D3; Fable, 21 Dec): d. An answer whose bring-back failed on an I/O error; T2 closes done, its card over [T1, T2] is answered Keep; restart: no record, no event, NOWRITE, and both tasks still wait. e. The same with Bring back on the second card, failing again: the restart brings back [T1, T2] once, from the later answer's tasks and risky paths.
+- Rows for item 32 (R1, A5, D3; Fable, 21 Dec): d. An answer whose bring-back failed on an I/O error; T2 closes done, its card over [T1, T2] is answered Keep; restart: no record, no event, NOWRITE, and both tasks still wait. e. The same with Bring back on the second card, failing again: the restart brings back [T1, T2] once, from the later answer's tasks and risky paths; when it fails there too, [T1, T2] are held `applyFailed`, the next start does nothing, and Bring back now brings them in with no new card (pol0 HF1).
 - Rows for item 48 (A4, R1, P2.8 B2, R1.1; Fable, 21 Dec): T1 is answered and held `changedSince`; `core.hooksPath = src` brings a second card. f. Bring back on it is held again: a second `bringBackHeld` and its event are stored; two refused clicks after it store nothing; with the conflict gone two restarts write and store nothing, and Bring back now then brings T1 back. g. Killed after the second `reviewAnswered`: the start stores the repeated hold once, and the next starts do nothing.
 - Runs: [I].
 
 **T-O6-70 An error in R1 doesn't stop the start**
 - Verifies: R1 (an error that is not a hold), O6-A14 (a git error is logged and the other chats are repaired).
 - Pre: [I] seeded image with two chats each cut at `afterReviewCardAnswered`; SEAM-GIT fails `diff` for chat 1's clone only.
-- Expected: the daemon starts; one diagnostics line names chat 1 and the git error; chat 2 is brought back; chat 1 stores no `bringBackHeld` and no new card; at the next start without the fault, chat 1 is brought back from the same answer.
+- Expected: the daemon starts; one diagnostics line names chat 1 and the git error; chat 2 is brought back; chat 1 stores one `bringBackHeld`, `applyFailed` with no paths, and no new card; the next start without the fault does nothing, and Bring back now brings chat 1's task in on the same answer (pol0 HF1).
 - Runs: [I].
 
 **T-O6-71 A missing card**
