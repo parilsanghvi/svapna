@@ -10,7 +10,7 @@ use crate::build::{Files, opens};
 use crate::built::at;
 use crate::house::Home;
 use crate::real::Real;
-use crate::user::{Hand, diff, take_out};
+use crate::user::{Hand, diff, restore, take_out};
 use crate::world::*;
 
 const CONV2: &str = "cnv00002";
@@ -316,6 +316,85 @@ fn t64_after_more_than_moves() {
                 past.dream(|t| to_root(t, CONV2));
             },
             &[CONV, CONV3],
+        ),
+    ];
+    each_row(&rows);
+}
+
+/// The user deletes CONV and restores it, with `between` in the middle.
+fn goes_and_comes_back(past: &mut Past, between: Make) {
+    let node = past.real.files().node(&at(CONV));
+    past.user(Action::Delete, |t| {
+        take_out(t, &at(CONV), DeleteReason::UserDeleted);
+    });
+    between(past);
+    past.user(Action::Restore, |t| restore(t, "PA", CONV, node));
+}
+
+/// The user brings CONV's old text back, and `also` in the same commit.
+fn brings_the_text_back(past: &mut Past, also: fn(&mut Files)) {
+    let old = past.real.files().node(&at(CONV));
+    past.user(Action::Edit, |t| {
+        t.edit(&at(CONV), |node| node.body.push_str("One more line.\n"));
+    });
+    past.user(Action::Restore, |t| {
+        t.edit(&at(CONV), |node| node.body.clone_from(&old.body));
+        also(t);
+    });
+}
+
+#[test]
+fn t64_deleted_and_restored() {
+    let rows: [(&str, Make, &[&str]); 7] = [
+        (
+            "n",
+            |past| {
+                moves(past);
+                goes_and_comes_back(past, |_| {});
+            },
+            &[CONV],
+        ),
+        ("o", |past| goes_and_comes_back(past, |_| {}), &[]),
+        (
+            "p",
+            |past| {
+                moves(past);
+                past.dream(|t| under(t, CONV, IDX));
+                goes_and_comes_back(past, |_| {});
+            },
+            &[],
+        ),
+        (
+            "q",
+            |past| brings_the_text_back(past, |t| t.join(ROOT, opens([CONV]))),
+            &[CONV],
+        ),
+        (
+            "r",
+            |past| {
+                moves(past);
+                goes_and_comes_back(past, |past| {
+                    past.dream(|t| to_root(t, CONV2));
+                });
+            },
+            &[CONV],
+        ),
+        (
+            "s",
+            |past| {
+                moves(past);
+                brings_the_text_back(past, |_| {});
+            },
+            &[CONV],
+        ),
+        (
+            "n, twice",
+            |past| {
+                moves(past);
+                goes_and_comes_back(past, |_| {});
+                goes_and_comes_back(past, |_| {});
+            },
+            &[CONV],
         ),
     ];
     each_row(&rows);

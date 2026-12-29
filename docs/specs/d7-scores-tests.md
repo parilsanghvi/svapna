@@ -578,6 +578,12 @@ These are the exact fields of the ledger events of section E. D1 L1's envelope i
   | k | the user moves CONV and deletes it | no event, and no error |
   | l | the user moves CONV, and rewords or pins it later | yes |
   | m | the user moves CONV, a dream hides it for its stale code, and a later one brings it back | no |
+  | n | the user moves CONV, deletes it and restores it, once or twice | yes |
+  | o | as n, without the move | no |
+  | p | the user moves CONV, a dream moves it later, then the user deletes and restores it | no |
+  | q | the user moves CONV and restores its old text in one commit | yes |
+  | r | as n, with a commit about another memory between the delete and the restore | yes |
+  | s | the user moves CONV, rewords it, and restores its old text later | yes |
 
 - Then, with row a: CONV's score falls to 0, and 30 active days pass. It is still in the root, and not deleted; another memory with the same score is.
 - Expect: the line `placesRead` with the `base` of the fresh start is written once, with or without a place found, and no later night reads the history again: a commit of the user's before `base` stays unread otherwise. No `cleared`, `restore`, strike, reject or item comes from before `base`. A home that was never started fresh has no such line. A second fresh start reads the places once more.
