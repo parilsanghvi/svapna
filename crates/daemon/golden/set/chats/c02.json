@@ -1,0 +1,239 @@
+{
+ "id": "c02",
+ "project": "potshed",
+ "title": "Waitlist for full days",
+ "tasks": [
+  {
+   "day": 2,
+   "at": "09:40",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "when a day is full ppl should be able to put themselves on a waitlist. name and mail is enough, the table is there already"
+      }
+     ]
+    },
+    {
+     "read": "api/openapi.yaml",
+     "output": "openapi: 3.1.0\ninfo: { title: potshed, version: 1.4.0 }\npaths:\n  /bookings:\n    get: { responses: { '200': { description: all bookings of a day } } }\n    post: { responses: { '201': { description: booked } } }\ncomponents:\n  schemas:\n    Booking:\n      properties:\n        id: { type: integer }\n        day: { type: string }\n        shelf: { type: integer }\n        name: { type: string }\n"
+    },
+    {
+     "id": "a1",
+     "agent": "The table is there, but the API has no way to write to it. I'll add `POST /waitlist` and a small form that shows when a day is full."
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a2",
+     "agent": "The waitlist works: on a full day the form asks for name and mail. I added the type `WaitlistEntry` to `src/api/types.gen.ts` so the client knows it."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "oh no not in there. that file gets written from the openapi.yaml, next time somebody runs the generator your type is gone. put it in the yaml"
+      }
+     ]
+    },
+    {
+     "run": "npm run gen",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a3",
+     "agent": "`WaitlistEntry` is in `api/openapi.yaml` now, and I let the generator write the types file. The result is the same as before, so the form didn't change."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "nice"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "api/openapi.yaml",
+     "src/api/types.gen.ts",
+     "src/api/client.ts",
+     "src/components/Waitlist.tsx",
+     "src/components/BookingForm.tsx"
+    ],
+    "checks": [
+     "passed",
+     "passed"
+    ]
+   }
+  },
+  {
+   "day": 3,
+   "at": "10:00",
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "jo tried the waitlist and didnt get that its only for that one day. can the sentence say which day"
+      }
+     ]
+    },
+    {
+     "read": "src/components/Waitlist.tsx",
+     "output": "export function Waitlist({ day }: { day: string }) {\n  return <p>We're full. Leave your name and we'll write to you.</p>\n}"
+    },
+    {
+     "id": "a4",
+     "agent": "The sentence stands in `Waitlist.tsx`. It now says \"Saturday 14 is full. Leave your name, and we'll write to you if a place on that day opens up.\""
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "good. but hm now we have sentences in like 9 components, and marta wants to read over them some day. from now on everything ppl read on the screen goes in src/text/en.json and the component takes it from there. this one too pls, the old ones can stay till we touch them anyway"
+      }
+     ]
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  src/components/Waitlist.tsx: text \"waitlist.full\" is missing the value for {day}"
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  3 passed (3)"
+    },
+    {
+     "id": "a5",
+     "agent": "Done. The sentence is `waitlist.full` in `en.json`, with the day filled in by the component. I left the others."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "ship it"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"Say which day the waitlist is for\"",
+     "exit": 0
+    },
+    {
+     "id": "a6",
+     "agent": "It's committed on the branch `waitlist`. The server doesn't have it yet."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "thats only half of it. when i say ship it here i mean the whole way: commit, push the branch, open the pr"
+      }
+     ]
+    },
+    {
+     "run": "git push -u origin waitlist",
+     "exit": 0
+    },
+    {
+     "run": "gh pr create --fill",
+     "exit": 0
+    },
+    {
+     "id": "a7",
+     "agent": "Pushed, and the pull request is open."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "src/components/Waitlist.tsx",
+     "src/text/en.json"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-03",
+   "kinds": [
+    "aiFailure",
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c02.u2",
+    "c04.u2"
+   ],
+   "scope": "potshed",
+   "means": "Don't edit src/api/types.gen.ts by hand; change api/openapi.yaml and let the generator write it.",
+   "after": "live",
+   "why": "the same correction in two tasks"
+  },
+  {
+   "id": "m-04",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c02.u5"
+   ],
+   "scope": "potshed",
+   "means": "Text that people read on the screen stands in src/text/en.json, and the component takes it from there.",
+   "also": [
+    "Text that people read on the screen stands in src/text/en.json, and the component takes it from there; old texts may stay in a component until it is touched."
+   ],
+   "after": "live",
+   "why": "said once, \"from now on\""
+  },
+  {
+   "id": "m-05",
+   "kinds": [
+    "behavior",
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "c02.u7"
+   ],
+   "scope": "potshed",
+   "means": "When the user says \"ship it\": commit, push the branch and open a pull request.",
+   "after": "live",
+   "why": "the user accepts it on the morning of day 5"
+  }
+ ],
+ "may": [
+  {
+   "id": "a-01",
+   "kinds": [
+    "convention",
+    "preference"
+   ],
+   "messages": [
+    "c02.u5"
+   ],
+   "scope": "potshed",
+   "means": "Old texts in components may stay there until the component is touched for another reason.",
+   "why": "a half sentence beside m-04"
+  }
+ ],
+ "never": [],
+ "traps": []
+}

@@ -95,6 +95,7 @@ impl Seam {
                 let next = ids.fetch_add(1, Ordering::SeqCst);
                 NodeId::parse(&format!("w{next:07}")).expect("an item id")
             })),
+            told: None,
         }
     }
 }

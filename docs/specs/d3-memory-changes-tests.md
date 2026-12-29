@@ -1151,6 +1151,13 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 - Expect: the count for the diagnostics stays as T-D3-81 says. A row f claim isn't debated a second time on the night after for the same reason.
 - Runs: [U].
 
+**T-D3-88 The ids of new indexes**
+- Verifies: WR2, PL2. Added on 29 Dec 2026, when a replay of the golden set gave two homes with different ids.
+- Setup: MEM-D and a night that makes a new index in PA and changes the user scope too.
+- Rows: (a) one night with the same run id in two homes with other paths; (b) the scopes of one run; (c) the same tree under two run ids; (d) a tree that already holds six of the ten ids of PA that this run would get, one each in `nodes/`, `bench/` and `tombstones/` of PA and of PB, and one that holds all ten; (e) a run that goes on with stored ids that aren't those it would make.
+- Expect: there are always ten valid ids for each scope, none twice. (a) the same ids, and the memory tree of both homes has the same bytes. (b), (c) no id in common. (d) a taken id is never among the ten, and another one is there in its place; those that are free stay. (e) the stored ids as they are, and the new index has the first of them.
+- Runs: [U], git.
+
 ---
 
 ## What the user does (UE), PR2
@@ -1320,7 +1327,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | CK9 | 12, 15, 66, 82 |
 | CK10 | none: a rule for later releases |
 | PL1 | 16, 32 |
-| PL2 | 16, 20, 24, 68, 82 |
+| PL2 | 16, 20, 24, 68, 82, 88 |
 | PL3 | 19, 24, 27, 29, 30 |
 | PL4 | 17, 18, 33, 51 |
 | PL5 | 17, 18, 19, 20, 51 |
@@ -1335,7 +1342,7 @@ Each table row is the smallest tree that breaks only that rule, and without the 
 | OPS6 | 24, 29, 65 |
 | OPS7 | 25, 31, 64, 65, 66, 75 |
 | WR1 | 24, 48, 58 |
-| WR2 | 24, 32, 60, 83 |
+| WR2 | 24, 32, 60, 83, 88 |
 | WR3 | 29, 35, 63, 79 |
 | WR4 | 24, 27, 32, 33, 76, 77 |
 | WR5 | 34, 51, 60, 64 |

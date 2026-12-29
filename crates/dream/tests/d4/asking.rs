@@ -498,7 +498,7 @@ async fn t26_what_the_trace_holds() {
         "each before the next"
     );
     let lines = rig.trace(&tonight.run);
-    assert_eq!(rig.keys(&tonight.run), ["a:alpha:1:1", "f:beta:1:1"]);
+    assert_eq!(rig.keys(&tonight.run), ["a:alpha:1:2", "f:beta:1:2"]);
     let kept = &lines[0].1;
     assert_eq!(
         (&kept["to"], &kept["chats"]),
@@ -665,7 +665,7 @@ async fn t27_a_cut_while_a_call_is_out() {
     let again = rig.sc.asked().len();
     assert!(again >= missing, "{asked} before, {again} after");
     let keys = rig.keys(&tonight.run);
-    assert_eq!(keys, ["a:alpha:1:1", "a:alpha:5:1"], "each once");
+    assert_eq!(keys, ["a:alpha:1:2", "a:alpha:5:2"], "each once");
     assert_eq!(rig.own(&rig.commit(tonight)), ["mark alpha 8"]);
 }
 
@@ -801,7 +801,7 @@ async fn t72_a_refused_request_and_the_probe() {
         let sent = rig.sc.take();
         let got: Vec<String> = sent.iter().map(Sent::brief).collect();
         let keys = rig.keys(&tonight.run);
-        let has_line = keys.iter().any(|key| key == "p:1");
+        let has_line = keys.iter().any(|key| key == "p:2");
         let stop = tonight.stop;
         if let Some(probe) = sent.iter().find(|one| one.form == 'P') {
             assert_eq!(probe.text, PROBE);
@@ -945,7 +945,7 @@ async fn t72_two_refused_parts_in_a_row() {
         assert_eq!(tonight.stop, Some(Stop::Retry), "{row}");
         assert_eq!(
             rig.keys(&tonight.run),
-            ["a:alpha:1:1", "f:beta:1:1"],
+            ["a:alpha:1:2", "f:beta:1:2"],
             "{row}"
         );
         drop(tonight);

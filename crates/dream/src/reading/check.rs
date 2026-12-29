@@ -75,6 +75,35 @@ pub enum Reason {
     NoCitation,
 }
 
+impl Reason {
+    /// The rule behind it, by its name in the spec.
+    pub(super) const fn rule(self) -> &'static str {
+        match self {
+            Self::TooMany | Self::Empty | Self::TooLong | Self::QuoteLength => "D4.OUT2",
+            Self::NotFound | Self::OtherMarks | Self::NoCitation => "D4.OUT3",
+            Self::BareYes => "D4.OUT5",
+            Self::Unsupported | Self::BadPath | Self::NothingThere => "D4.OUT6",
+            Self::Command => "D4.OUT7",
+            Self::BareNo => "D4.OUT8",
+            Self::Secret => "D4.OUT10",
+            Self::UnknownMessage | Self::UnknownTask | Self::UnknownQuestion | Self::Repeated => {
+                "D4.OUT12"
+            }
+            Self::BadText => "D4.OUT13",
+            Self::UnknownMemory | Self::OtherTask => "D4.R4",
+        }
+    }
+}
+
+/// Something of an answer that isn't kept.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Lost<'a> {
+    /// An observation: what it said, or the path it named.
+    Said(&'a str),
+    /// The memory a task's trouble was put down to.
+    Blamed(&'a str),
+}
+
 /// Where the words behind an observation stand (R1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -270,6 +299,18 @@ pub fn check(
     exists: &dyn Fn(&str) -> bool,
     logic: &str,
 ) -> Result<Checked, Unusable> {
+    check_and_tell(answer, input, (chat, values), exists, logic, &|_, _| {})
+}
+
+/// As [`check`], and tells what isn't kept.
+pub(super) fn check_and_tell(
+    answer: &str,
+    input: &Input,
+    (chat, values): (&Chat, &RedactionValues),
+    exists: &dyn Fn(&str) -> bool,
+    logic: &str,
+    tell: &dyn Fn(Lost<'_>, Reason),
+) -> Result<Checked, Unusable> {
     let answer: answer::Answer = answer::parse(answer)?;
     let check = Check {
         input,
@@ -289,6 +330,10 @@ pub fn check(
         }
         let id = format!("{}:{}:{logic}:{at}", chat.id, input.part().start());
         let mut trimmed = Vec::new();
+        let said = match &claimed.path {
+            Some(path) if claimed.kind == Kind::Pointer => path.clone(),
+            _ => claimed.claim.clone(),
+        };
         match check.observation(id, claimed, &mut trimmed) {
             Ok(observation)
                 if kept
@@ -304,7 +349,10 @@ pub fn check(
                     count(&mut kept.trimmed, reason);
                 }
             }
-            Err(reason) => count(&mut kept.dropped, reason),
+            Err(reason) => {
+                tell(Lost::Said(&said), reason);
+                count(&mut kept.dropped, reason);
+            }
         }
     }
     let mut seen = BTreeSet::new();
@@ -314,9 +362,20 @@ pub fn check(
         } else {
             Err(Reason::Repeated)
         };
+        let blamed = bad.memory.as_deref().filter(|_| bad.cause == Cause::Memory);
         match found {
-            Ok(suspect) => kept.suspects.push(suspect),
-            Err(reason) => count(&mut kept.dropped, reason),
+            Ok(suspect) => {
+                if let Some(memory) = blamed.filter(|_| suspect.memory.is_none()) {
+                    tell(Lost::Blamed(memory), Reason::UnknownMemory);
+                }
+                kept.suspects.push(suspect);
+            }
+            Err(reason) => {
+                if let Some(memory) = blamed {
+                    tell(Lost::Blamed(memory), reason);
+                }
+                count(&mut kept.dropped, reason);
+            }
         }
     }
     let mut seen = BTreeSet::new();

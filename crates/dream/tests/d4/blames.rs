@@ -85,7 +85,7 @@ async fn t54_a_the_call() {
     ] {
         assert!(text.contains(part), "{part}: {text}");
     }
-    assert_eq!(rig.keys(&tonight.run), ["b:TK1:1"]);
+    assert_eq!(rig.keys(&tonight.run), ["b:TK1:2"]);
     assert_eq!(
         claims(&tonight.read),
         [""; 0],

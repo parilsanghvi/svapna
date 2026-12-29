@@ -288,6 +288,12 @@ impl TestDaemon {
         self.shared.memory.repo()
     }
 
+    /// Dream state's one handle, for a test that reads what a night left (V2.5 D11); `None` once the daemon is stopping.
+    #[must_use]
+    pub fn dreams(&self) -> Option<Arc<svapna_dream::DreamState>> {
+        self.shared.pending.dreams()
+    }
+
     /// From now on the daemon looks code references up with `git`, memory's own `head` included (M4 CC, WR3).
     pub fn memory_checkouts(&self, git: Arc<dyn svapna_memory::CheckoutGit>) {
         self.shared.memory.look_up_with(git);

@@ -31,7 +31,7 @@ use crate::state::{Days, State};
 use crate::writer::{Taken, WAITING};
 
 /// The version of the text, the lines and the rules here.
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 
 /// The instructions (D5 "The prompts").
 pub const GROUPING: &str = include_str!("../../prompts/group.md");

@@ -1,6 +1,8 @@
 //! Answers that can't be used, a skeptic without its model, and secrets (T-D5-24, 26 and 29).
 
 use serde_json::{Value, json};
+use svapna_dream::debate::{Came, Written};
+use svapna_dream::grouping::{Candidate, Texts};
 use svapna_dream::{Over, Stop};
 use svapna_memory::RedactionValues;
 
@@ -106,7 +108,6 @@ async fn t24_a_bad_answer_is_asked_again_once() {
         bad(json!({ "citations": cite("s9", "use pnpm here.") })),
         bad(json!({ "citations": cite("s1", "use pnpm there.") })),
         bad(json!({ "verdict": "accept_with_rewrite" })),
-        bad(json!({ "memory": memory(&PNPM) })),
         bad(json!({ "verdict": "reject", "memory": memory(&PNPM) })),
         A::BadRole(rewrite(&without(memory(&PNPM), "body"))),
         A::BadRole(rewrite(&but(&memory(&PNPM), json!({ "kind": "index" })))),
@@ -177,6 +178,200 @@ async fn t24_two_bad_answers_wait_for_the_next_night() {
         let out = rig.debates(1, &[]).await;
         assert_eq!((&*out.asked(), &*ended(&out)), ("ASV", READY), "{row}");
         assert_eq!(stands(&rig.one(&PNPM)), "open(accept)", "{row}");
+    }
+}
+
+/// A command that the user typed, in what the debates about a text given back rest on.
+fn tested() -> Candidate {
+    let proofs = vec![
+        saying(
+            &PNPM,
+            "TK2 d0 typed @15:00",
+            "Run `pnpm test --run` before you finish.",
+        ),
+        saying(&PNPM, "TK1 d0 typed", "always the tests first"),
+    ];
+    resting(cand(C1, &PNPM, TWO), proofs)
+}
+
+fn with_command() -> Value {
+    body("Run `pnpm test --run` before the end.")
+}
+
+/// The same memory without its backticks.
+fn bare(memory: &Value) -> Value {
+    let text = memory.to_string().replace('`', "");
+    serde_json::from_str(&text).expect("JSON")
+}
+
+fn texts(memory: &Value) -> Texts {
+    let written: Written = serde_json::from_value(memory.clone()).expect("a memory");
+    written.texts()
+}
+
+/// The text that the only debate of a night accepted.
+fn accepted(out: &Out) -> Texts {
+    let mut all = out.debated.outcomes.values();
+    match all.next().map(|one| &one.came) {
+        Some(Came::Ready(ready) | Came::Short(ready)) => ready.texts.clone(),
+        other => panic!("nothing was accepted: {other:?}"),
+    }
+}
+
+/// The verdict and the memory that the run keeps of the validator's answer.
+fn kept(out: &Out) -> (String, Value) {
+    let mut own = out.trace.iter();
+    let own = own.find(|(key, _)| key.starts_with("d:") && key.contains(":validator:"));
+    let answer = &own.expect("the validator's line").1["kept"]["answer"];
+    let verdict = answer["verdict"].as_str().expect("a verdict");
+    (verdict.to_owned(), answer["memory"].clone())
+}
+
+/// The advocate's own text is a yes, whichever accepting word comes with it (DB7, rows k to n).
+#[tokio::test(start_paused = true)]
+async fn t24_a_text_given_back_is_a_yes() {
+    let mut rig = Rig::new("d5t24k");
+    let own = with_command();
+    let now = at(0, "22:05");
+    for (row, verdict, given) in [
+        ("k", "accept", own.clone()),
+        ("l", "accept", bare(&own)),
+        ("m", "accept_with_rewrite", own.clone()),
+        ("n", "accept_with_rewrite", bare(&own)),
+    ] {
+        rig.clear();
+        rig.put([put(&tested())]);
+        rig.sc
+            .answer(three(&own, &says(verdict, json!({ "memory": given }))));
+        let (run, first) = rig.try_debates(&now, 0, &[]).await;
+        assert_eq!((&*first.asked(), &*ended(&first)), ("ASV", READY), "{row}");
+        assert_eq!(accepted(&first), texts(&own), "{row}: byte for byte");
+        assert_eq!(kept(&first), ("accept".to_owned(), Value::Null), "{row}");
+        assert_eq!(first.told("b:").len(), 0, "{row}");
+
+        drop(run);
+        rig.restart();
+        let (run, again) = rig.try_debates(&now, 0, &[]).await;
+        assert!(run.resumed(), "{row}");
+        assert_eq!(again.calls(), 0, "{row}: asked again after a restart");
+        assert_eq!(again.debated, first.debated, "{row}");
+        rig.end(run, again);
+        assert_eq!(stands(&rig.one(&PNPM)), "open(accept)", "{row}");
+    }
+}
+
+/// Any other memory beside a verdict that needs none is a bad answer (rows o to q).
+#[tokio::test(start_paused = true)]
+async fn t24_another_text_beside_a_yes_is_bad() {
+    let mut rig = Rig::new("d5t24o");
+    let own = with_command();
+    let ready = |rig: &mut Rig, answers: Vec<A>| {
+        rig.clear();
+        rig.put([put(&tested())]);
+        rig.sc.answer([A::Role(adv(&own)), A::Role(ske())]);
+        rig.sc.answer(answers);
+    };
+    let mut others: Vec<Value> = ["title", "summary", "open_when", "body"]
+        .map(|name| {
+            let text = own[name].as_str().expect("a text");
+            but(&own, json!({ name: format!("Always {text}") }))
+        })
+        .into();
+    others.push(but(&own, json!({ "kind": "convention" })));
+    others.push(but(&own, json!({ "scope": "user" })));
+    others.push(but(&bare(&own), json!({ "kind": "convention" })));
+    for other in &others {
+        let bad = A::BadRole(says("accept", json!({ "memory": other })));
+        ready(&mut rig, vec![bad, A::Role(val("accept"))]);
+        let out = rig.debates(0, &[]).await;
+        assert_eq!((&*out.asked(), &*ended(&out)), ("ASVV", READY), "{other}");
+        assert_eq!(out.sent[2].body, out.sent[3].body, "{other}");
+        assert_eq!(accepted(&out), texts(&own), "{other}");
+    }
+
+    for (verdict, wanted) in [
+        ("not_yet", "notYet not_shown_lasting"),
+        ("reject", "refused one_time_by_nature"),
+    ] {
+        for given in [own.clone(), bare(&own)] {
+            let bad = A::BadRole(says(verdict, json!({ "memory": given })));
+            ready(&mut rig, vec![bad, A::Role(val(verdict))]);
+            let out = rig.debates(0, &[]).await;
+            assert_eq!((&*out.asked(), &*ended(&out)), ("ASVV", wanted), "{given}");
+        }
+    }
+
+    let bad = A::BadRole(says("accept", json!({ "memory": others[3] })));
+    ready(&mut rig, vec![bad.clone(), bad]);
+    let out = rig.debates(0, &[]).await;
+    assert_eq!((&*out.asked(), &*ended(&out)), ("ASVV", "nothing"), "s");
+    assert_eq!(out.told("b:").len(), 1, "s");
+    assert_eq!(stands(&rig.one(&PNPM)), "open failed 1", "s");
+}
+
+/// One word or a narrower scope makes it a text of the validator's own (row r).
+#[tokio::test(start_paused = true)]
+async fn t24_a_rewrite_by_one_word_stays_one() {
+    let mut rig = Rig::new("d5t24w");
+    let own = with_command();
+    let word = body("Run `pnpm test --run` before each end.");
+    let wide = but(&own, json!({ "scope": "user" }));
+    for (row, advocated, rewritten) in [("a word", &own, &word), ("a scope", &wide, &own)] {
+        rig.clear();
+        rig.put([put(&tested())]);
+        rig.sc.answer(three(advocated, &rewrite(rewritten)));
+        let out = rig.debates(0, &[]).await;
+        assert_eq!((&*out.asked(), &*ended(&out)), ("ASV", READY), "{row}");
+        assert_eq!(accepted(&out), texts(rewritten), "{row}");
+        let wanted = ("accept_with_rewrite".to_owned(), rewritten.clone());
+        assert_eq!(kept(&out), wanted, "{row}");
+    }
+}
+
+/// Backticks that the validator adds make it another text, so a repaired command isn't lost (rows u and v).
+#[tokio::test(start_paused = true)]
+async fn t24_added_backticks_are_another_text() {
+    let mut rig = Rig::new("d5t24u");
+    let repaired = with_command();
+    let own = bare(&repaired);
+    rig.put([put(&tested())]);
+    rig.sc.answer(three(&own, &rewrite(&repaired)));
+    let out = rig.debates(0, &[]).await;
+    assert_eq!((&*out.asked(), &*ended(&out)), ("ASV", READY), "u");
+    assert_eq!(accepted(&out), texts(&repaired), "u");
+    let wanted = ("accept_with_rewrite".to_owned(), repaired.clone());
+    assert_eq!(kept(&out), wanted, "u");
+
+    rig.clear();
+    rig.put([put(&tested())]);
+    let bad = A::BadRole(says("accept", json!({ "memory": repaired })));
+    rig.sc.answer([A::Role(adv(&own)), A::Role(ske()), bad]);
+    rig.sc.answer([A::Role(val("accept"))]);
+    let out = rig.debates(0, &[]).await;
+    assert_eq!((&*out.asked(), &*ended(&out)), ("ASVV", "again"), "v");
+    assert_eq!(out.sent[2].body, out.sent[3].body, "v");
+    assert_eq!(kept(&out), ("accept".to_owned(), Value::Null), "v");
+}
+
+/// A text given back says no more than the verdict beside it (row t).
+#[tokio::test(start_paused = true)]
+async fn t24_a_text_given_back_states_no_rule() {
+    let mut rig = Rig::new("d5t24t");
+    let own = with_command();
+    let words = "Run `pnpm test --run` before you finish.";
+    let once = saying(&PNPM, "TK1 d0 typed +rule", words);
+    let once = resting(cand(C1, &PNPM, RULED), vec![once]);
+    for verdict in ["accept", "accept_with_rewrite"] {
+        for given in [own.clone(), bare(&own)] {
+            rig.clear();
+            rig.put([put(&once)]);
+            rig.sc
+                .answer(three(&own, &says(verdict, json!({ "memory": given }))));
+            let out = rig.debates(0, &[]).await;
+            let wanted = ("ASV", "short preference project");
+            assert_eq!((&*out.asked(), &*ended(&out)), wanted, "{verdict}: {given}");
+            assert_eq!(accepted(&out), texts(&own), "{verdict}: {given}");
+        }
     }
 }
 

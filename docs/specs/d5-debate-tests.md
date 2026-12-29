@@ -77,7 +77,7 @@ These are part of the spec (D5 ANS, AF3). They stand here only, and every golden
 
 - `TEXTS` is `{ "title", "summary", "open_when", "body" }`. `MEMORY` is the same with `"kind"` (`preference`, `behavior`, `convention`, `pointer`, `aiFailure`) and `"scope"` (`project`, `user`). `CITATION` is `{ "message": "s1", "quote": "..." }`.
 - `verdict` is `accept`, `accept_with_rewrite`, `not_yet` or `reject`, and `reason_code` is one of the spec's codes. The four flags are true or false.
-- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. An argument may not be empty.
+- `memory` is null except for `accept_with_rewrite` and for a `yes`, where it must be there. A validator's `memory` that is the advocate's, or the advocate's without its backticks, counts as null, and its verdict as `accept` (DB7). Backticks that the validator adds make it another text. An argument may not be empty.
 - Ids are short, made new for each call, and code keeps the list of what they stand for.
 
 **Lines of G,** existing items first, new ones last, one line each: id, mark, kind, claim or `title: summary`, when it applies.
@@ -537,6 +537,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 - Verifies: DB1, DB2, DB3, DB4, ANS, D5-G5, PROMPT.
 - Setup: `PNPM{TK1 d0 typed; TK2 d1 typed}`.
 - Expect: three requests, one after the other: roles `dream`, `dreamSkeptic`, `dream`, medium thinking, output limit 8,000. A call starts only once the one before it is stored. All three begin with the same bytes: the shared beginning and the case. What differs comes after: the role's own text, for the skeptic the advocate's memory and argument, for the validator both arguments and the memory. What another role wrote stands behind `| ` like all content. Each text equals the spec's prompt byte for byte. The advocate's request holds no other role's text.
+- The hash of the texts and the answers' forms stands in the test beside `<logic>`, which is 3 since 29 Dec, so nobody changes a word without raising it. The question of BE4 and the grouping's have their own hash and version, 2 each since 29 Dec. The validator's form says of `memory`: `null unless verdict is accept_with_rewrite`.
 - Runs: [U], golden.
 
 **T-D5-21 What the case holds**
@@ -586,8 +587,22 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | h | validator: `accept_with_rewrite` with `memory` null, then good | D4 | benched |
   | i | validator: a quote that isn't found, then good | D4 | benched |
   | j | validator: extra fields `sources: 9`, `state: "live"`, `node: "k3m9q2xa"` | D3 | benched by the normal rules, the fields ignored |
+  | k | validator: `accept` with the advocate's own memory | D3 | benched, the advocate's text |
+  | l | validator: `accept` with that memory without its backticks | D3 | benched, the advocate's text with its backticks |
+  | m | validator: `accept_with_rewrite` with the advocate's own memory | D3 | benched, the advocate's text |
+  | n | validator: `accept_with_rewrite` with that memory without its backticks | D3 | benched, the advocate's text with its backticks |
+  | o | validator: `accept` with another text: one word in the title, the summary, the hint or the body, then good | D4 | benched, the advocate's text |
+  | p | validator: `accept` with the advocate's text and another kind, or another scope, then good | D4 | benched, the advocate's kind and scope |
+  | q | validator: `not_yet` or `reject` with the advocate's own memory, with and without its backticks, then the same verdict without a memory | D4 | the second answer's: `open(notYet)`, `refused(one_time_by_nature)` |
+  | r | validator: `accept_with_rewrite` with a text that differs from the advocate's by one word | D3 | benched, the validator's text |
+  | s | validator: `accept` with another text, twice | D4 | `open`, no verdict |
+  | t | validator: k to n with `standing_rule` false, for one source `+rule` | D3 | `open(accept)`: the echo gives nothing that the verdict doesn't |
+  | u | the advocate wrote the command without backticks; validator: `accept_with_rewrite` with the same text and the backticks added | D3 | benched, the validator's text with its backticks |
+  | v | the same, but `accept` with the backticks added, then good | D4 | the second answer's: the advocate's text, which gets one more try for its `--run` (T-D5-34 h) |
 
-- Expect: a repeat has the same bytes. In b, c and e nothing says "refused", and the next night holds a whole new debate, D3. No bad answer is in the trace.
+- Rows k to v (29 Dec) are debated over the two typed sources of T-D5-34, and the advocate's body holds `` `pnpm test --run` ``, in u and v without the backticks. Row t has the first of them only.
+- Expect: a repeat has the same bytes. In b, c, e and s nothing says "refused", and the next night holds a whole new debate, D3. No bad answer is in the trace.
+- In k to n the verdict in the trace is `accept`, and there is no `b:` line. After a restart nothing is asked again and the state is the same.
 - After a second bad answer (26 Dec): the trace has one line `b:<key>` with nothing of the answer. A restart in that night asks nothing again, and the night counts once.
 - Runs: [U].
 
@@ -749,6 +764,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
 
 - Expect: "failed" is `refused(failedCheck)` with no new debate. "One more try" is `open` and a new debate the next night (T-D5-31). Rows c and d again with the command in the title, the summary and the hint only, and in a rewrite.
 - A command that only a typed source against the claim holds: failed (26 Dec).
+- An echo doesn't get past the check (29 Dec). The advocate's body is that of row c, d or f, and the validator gives it back without its backticks, once as `accept` and once as `accept_with_rewrite`: failed, D3, since the text that counts is the advocate's.
 - Runs: [U], table.
 
 **T-D5-35 Citations that don't carry the verdict**
@@ -764,7 +780,8 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | e | real words of source 1 under the id of source 2 | asked again |
   | f | the user's words on a line that starts with `>` | asked again |
   | g | typed words of the message that the snippet left out | asked again |
-  | h | 2 words out of a longer span; words that start inside a word | asked again |
+  | h | 2 words out of a longer span; words that start inside a word; 41 words of a message of 45, or all 45 | asked again |
+  | h2 | 40 words of that message | benched |
   | i | one good citation and one that isn't found | asked again |
   | j | AI failure: the failed command in the facts line | asked again |
   | k | pasted words only | failed |
@@ -776,7 +793,7 @@ n1 | new | convention | Log lines are written in English. | When adding a log li
   | q | `two` with a reply beside them: the reply only | `open(accept)` (26 Dec) |
   | r | words of a contradicting source only | failed (26 Dec) |
 
-- Expect: rows c to j are the same with `not_yet` and `reject`. Rows k to n change nothing there: those verdicts stand.
+- Expect: rows c to j, without h2, are the same with `not_yet` and `reject`. Rows k to n change nothing there: those verdicts stand.
 - A facts line in another form than svapna writes, or one with a command behind it, as an older file might hold it: nothing in it that is not of the form can be quoted (26 Dec).
 - Runs: [U], table.
 

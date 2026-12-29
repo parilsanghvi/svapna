@@ -190,6 +190,7 @@ impl Seam {
             })),
             run_id: None,
             item_id: None,
+            told: None,
         }
     }
 
