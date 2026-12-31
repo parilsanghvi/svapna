@@ -175,7 +175,6 @@ async fn t27_a_restart() {
         ("after the note", begun, true),
     ] {
         let d = start_image(&s.t.w, image, &s.t.d, &opts);
-        d.daemon.offer_outside_tools();
         let mut c = d.client().await;
         let (outcome, text) = model_copy(&d, &s.chat, call_id);
         let want = if may_have_run { "error" } else { "notRun" };

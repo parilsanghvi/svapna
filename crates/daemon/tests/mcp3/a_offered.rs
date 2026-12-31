@@ -19,9 +19,8 @@ async fn t01_only_with_a_usable_server() {
     let (t, a, _) = T::new("m3-t01").await;
     let mut s = S::in_a_chat(t, a).await;
     let fs = Fs::new();
+    let _ = s.quiet([say("no server yet")]).await;
     let id = s.add("GitHub", &fs, None).await;
-    let _ = s.quiet([say("the build switch is off")]).await;
-    s.t.d.daemon.offer_outside_tools();
     s.set_on(&id, false).await;
     let _ = s.quiet([say("the server is off")]).await;
     let other = service("Else", &fs.url(), None);
@@ -152,7 +151,6 @@ async fn t03_only_what_the_user_typed() {
 #[tokio::test]
 async fn t04_onboarding_has_none() {
     let (t, mut a, _) = T::new("m3-t04").await;
-    t.d.daemon.offer_outside_tools();
     let fs = Fs::new();
     let mut everywhere = service("ZebraQuill", &fs.url(), None);
     everywhere["allProjects"] = json!(true);

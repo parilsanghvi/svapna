@@ -465,7 +465,6 @@ fn make_shared(
         project_configs,
         tool_servers,
         tool_connections,
-        offers_outside_tools: std::sync::atomic::AtomicBool::new(false),
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),

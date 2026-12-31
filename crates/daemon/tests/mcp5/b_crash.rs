@@ -172,7 +172,6 @@ async fn t31_a_chat_from_before() {
         }
     });
     let d = start_image(&s.t.w, image, &s.t.d, &stays_stopped());
-    d.daemon.offer_outside_tools();
     let old = d.messages(&s.chat);
     let mut window = Window::open(&d).await;
     let events = replayed(&d, &s.chat, &mut window).await;

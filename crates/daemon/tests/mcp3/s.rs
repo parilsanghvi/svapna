@@ -65,7 +65,6 @@ pub async fn ended(reports: &Reports) {
 impl S {
     pub async fn new(label: &str) -> Self {
         let (t, a, _) = T::new(&format!("m3-{label}")).await;
-        t.d.daemon.offer_outside_tools();
         Self::in_a_chat(t, a).await
     }
 
@@ -98,7 +97,6 @@ impl S {
             ..
         } = self;
         let t = t.restart().await;
-        t.d.daemon.offer_outside_tools();
         let a = Window::open(&t.d).await;
         Self {
             t,

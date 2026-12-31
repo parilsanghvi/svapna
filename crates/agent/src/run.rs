@@ -278,7 +278,7 @@ pub struct RunServices {
     pub completion: Arc<svapna_judge::CompletionJudge>,
     /// The gate's test hooks (O3).
     pub gate: crate::gate::GateSeams,
-    /// The outside tool servers; `None` while no chat gets their tools (V2.6 MCP3).
+    /// The outside tool servers; `None` for a run that never gets their tools (V2.6 MCP3).
     pub outside: Option<OutsideTools>,
 }
 

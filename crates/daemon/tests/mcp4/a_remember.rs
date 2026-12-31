@@ -227,7 +227,6 @@ async fn t18_cut_off_by_a_restart() {
         ..Opts::default()
     };
     let d = start_image(&s.t.w, image, &s.t.d, &opts);
-    d.daemon.offer_outside_tools();
     let mut c = d.client().await;
     d.tt.push_all([post(2), say("ok")]);
     let card = h24::send_to_prompt(&d, &mut c, &s.chat, "permissionAsked").await;
