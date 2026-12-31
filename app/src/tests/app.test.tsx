@@ -129,13 +129,13 @@ describe("Stop and Esc (S6, A3)", () => {
     const s = await withChat("running", (fr) => {
       fr.hasKey = false;
     });
-    expect(screen.getByRole("dialog", { name: "Gemini key" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Your API key" })).toBeTruthy();
     act(() => {
       composer().focus();
     });
     fireEvent.keyDown(composer(), { key: "Escape" });
     await settle();
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Your API key" })).toBeNull();
     expect(s.fr.requests("chat.cancel")).toEqual([]);
     fireEvent.keyDown(composer(), { key: "Escape" });
     await settle();
@@ -149,7 +149,7 @@ describe("Stop and Esc (S6, A3)", () => {
     const field = screen.getByLabelText("Gemini API key");
     fireEvent.keyDown(field, { key: "Escape" });
     await settle();
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Your API key" })).toBeNull();
     expect(s.fr.requests("chat.cancel")).toEqual([]);
   });
 });
@@ -741,7 +741,7 @@ describe("key card (S8, N3, A6)", () => {
     held.resolve(undefined);
     await settle();
     n3Sweep(s.store, CANARY_KEY);
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Your API key" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(s.fr.requests("chat.resume")).toEqual([]);
     expect(s.fr.requests("chat.send")).toEqual([]);
@@ -761,8 +761,10 @@ describe("key card (S8, N3, A6)", () => {
         "The Gemini key is missing or was rejected. Set it again.",
       ),
     );
-    expect(screen.getByRole("dialog", { name: "Gemini key" })).toBeTruthy();
-    const field = screen.getByLabelText<HTMLInputElement>("Gemini API key");
+    expect(screen.getByRole("dialog", { name: "Gemini API key" })).toBeTruthy();
+    const field = screen.getByLabelText<HTMLInputElement>("Gemini API key", {
+      selector: "input",
+    });
     act(() => {
       field.value = CANARY_KEY;
     });
@@ -791,7 +793,9 @@ describe("key card (S8, N3, A6)", () => {
       ),
     );
     act(() => {
-      screen.getByLabelText<HTMLInputElement>("Gemini API key").value = "k";
+      screen.getByLabelText<HTMLInputElement>("Gemini API key", {
+        selector: "input",
+      }).value = "k";
     });
     fireEvent.click(screen.getByRole("button", { name: "Save key" }));
     await settle();
@@ -809,7 +813,7 @@ describe("key card (S8, N3, A6)", () => {
     });
     await openChat(s, "c1");
     await push(s, stop("c1", 1, "authFailed", "x"));
-    expect(screen.getByRole("dialog", { name: "Gemini key" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Gemini API key" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
     await settle();
     await openChat(s, "c2");
@@ -824,7 +828,7 @@ describe("key card (S8, N3, A6)", () => {
       ev("c2", 5, { type: "messageStarted", messageId: "m", role: "model" }),
       ev("c2", 6, { type: "taskState", taskId: "t2", state: "waiting" }),
     ]);
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Gemini API key" })).toBeNull();
   });
 
   test("T-P1.6-164 set_key fails: an error shows, the field stays empty, nothing resumes", async () => {
@@ -839,11 +843,13 @@ describe("key card (S8, N3, A6)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save key" }));
     held.reject(rpcError(-32602));
     await settle();
-    expect(screen.getByRole("dialog", { name: "Gemini key" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Your API key" })).toBeTruthy();
     expect(
       screen.getByLabelText<HTMLInputElement>("Gemini API key").value,
     ).toBe("");
-    expect(document.querySelector(".main > .notice.problem")).not.toBeNull();
+    expect(
+      within(screen.getByRole("dialog")).getByRole("alert").textContent,
+    ).toBe("The key couldn't be saved. Paste it again.");
     expect(s.fr.requests("chat.resume")).toEqual([]);
     n3Sweep(s.store, CANARY_KEY);
   });
@@ -1207,7 +1213,7 @@ describe("idle and streaming scope (N4, N5, N2)", () => {
     await push(s, [conn("reconnecting"), CONNECTED]);
     expect(await appTimerCount()).toBe(0);
     act(() => {
-      s.store.closeKeyCard();
+      s.store.picks.closeCard();
     });
     expect(await appTimerCount()).toBe(0);
   });

@@ -41,12 +41,17 @@ describe("the status line's usage (N13, NN2)", () => {
     const future = totals("future", 900);
     const claude = totals("claude", 60);
     for (const providers of [
-      [gemini, claude],
       [future, gemini],
-      [future, claude, gemini, future],
+      [gemini, future, future],
     ]) {
       expect(await say(providers)).toBe(alone);
     }
+
+    // Claude C5 U1: a known provider shows beside Gemini, still without the unknown one.
+    const both = await say([gemini, claude]);
+    expect(both).toContain("Gemini 4 calls");
+    expect(both).toContain("Claude 60 calls");
+    expect(await say([future, claude, gemini, future])).toBe(both);
 
     const without = await say([future]);
     expect(without).not.toContain("calls");
