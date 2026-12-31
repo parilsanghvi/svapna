@@ -1,4 +1,4 @@
-//! Sets `SVAPNA_BUILD_ID` through the one shared build-id helper (K2), and writes which Claude model has dreamed well (Claude C8 G5).
+//! Sets `SVAPNA_BUILD_ID` through the one shared build-id helper (K2), and tells the crate which Claude model has dreamed well (Claude C8 G5).
 
 use std::path::Path;
 
@@ -9,13 +9,8 @@ mod build_id;
 
 fn main() {
     build_id::emit();
-    let list = match dreamed() {
-        Some([model, logic]) => format!("Some(({model:?}, {logic:?}))"),
-        None => "None".to_owned(),
-    };
-    let out = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
-    std::fs::write(Path::new(&out).join("dreamed_on_claude.rs"), list)
-        .expect("the file can be written");
+    let dreamed = dreamed().map_or_else(String::new, |[model, logic]| format!("{model}: {logic}"));
+    println!("cargo:rustc-env=SVAPNA_DREAMED_ON_CLAUDE={dreamed}");
 }
 
 /// The model and the logic of Claude's golden run, when the committed recording and a committed result that passed are of the same run.

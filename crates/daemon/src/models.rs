@@ -20,15 +20,13 @@ use crate::chats::{ChatError, ChatHub, blocking, params_as};
 use crate::conn::Shared;
 use crate::dreams::DreamChoice;
 
-/// The Claude model whose dreams passed the golden set, and the logic it passed with, as `build.rs` reads it from the recording (Claude C8 G5).
-const DREAMED_ON_CLAUDE: Option<(&str, &str)> =
-    include!(concat!(env!("OUT_DIR"), "/dreamed_on_claude.rs"));
+/// The Claude model whose dreams passed the golden set and the logic it passed with, as `build.rs` reads them from the recording; empty while none did (Claude C8 G5).
+const DREAMED_ON_CLAUDE: &str = env!("SVAPNA_DREAMED_ON_CLAUDE");
 
 /// Whether this svapna still dreams as it did when Claude passed.
 fn has_dreamed_well() -> bool {
-    DREAMED_ON_CLAUDE.is_some_and(|(model, logic)| {
-        model == start_model(ProviderId::Claude) && logic == svapna_dream::logic()
-    })
+    let (model, logic) = (start_model(ProviderId::Claude), svapna_dream::logic());
+    DREAMED_ON_CLAUDE == format!("{model}: {logic}")
 }
 
 /// Test-only stand-ins for what this build lets Claude's models do.
