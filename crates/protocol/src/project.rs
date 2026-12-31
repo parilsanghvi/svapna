@@ -213,6 +213,12 @@ pub enum InvalidParamsReason {
     SectionsNotOpened,
     /// `review.diff`: the path is not one the card's change lists (O6 P4).
     UnknownPath,
+    /// `provider.setKey`: an admin key or a login token (Claude C3 K3).
+    NotAnApiKey,
+    /// `provider.setKey`: a Claude key given for Gemini (Claude C3 K3).
+    WrongProvider,
+    /// `provider.setKey`: not a Claude key, given for Claude (Claude C3 K3).
+    NotAClaudeKey,
     /// `chat.moveBranch`: a task is open (catch-up M2).
     TaskOpen,
     /// `chat.moveBranch`: the folder failed P2.2 N1's checks; `message` says which.

@@ -427,7 +427,7 @@ pub fn run_workspace(
     ws
 }
 
-/// The keys svapna holds or held in this run, the stored one read from the keychain at each call (P2.3 E2, Claude C1 N5).
+/// The keys svapna holds or held in this run, the stored ones read from the keychain at each call (P2.3 E2, Claude C1 N5, C3 K4).
 pub fn held_keys(shared: &Shared) -> HeldKeysSource {
     let own = provider_keys(&shared.services.provider);
     let trial = shared.dreams.trial_key();
@@ -440,13 +440,12 @@ pub fn held_keys(shared: &Shared) -> HeldKeysSource {
 
 /// As [`held_keys`], for a caller without the daemon's shared state.
 pub fn provider_keys(providers: &svapna_provider::Providers) -> HeldKeysSource {
-    let provider = providers.gemini().clone();
+    let providers = providers.clone();
     Arc::new(move || {
-        let stored = provider.key_store().get(provider.key_entry()).ok()?;
-        if let Some(key) = stored {
-            provider.secrets().add(&key);
+        for provider in svapna_provider::ProviderId::ALL {
+            providers.key(provider).ok()?;
         }
-        Some(provider.secrets().keys())
+        Some(providers.secrets().keys())
     })
 }
 

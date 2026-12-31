@@ -3,13 +3,15 @@
 use std::fmt;
 use std::sync::Arc;
 
-use svapna_protocol::ProviderId;
+use svapna_protocol::{ProviderId, Secret};
 use tokio::sync::mpsc;
 
 use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
+use crate::claude::ClaudeProvider;
 use crate::decide::{Decide, DecideRequest};
 use crate::gemini::GeminiProvider;
 use crate::gemini::model::UNKNOWN_MODEL;
+use crate::keychain::{KeyEntry, KeyStore, KeyStoreError};
 use crate::secrets::Secrets;
 use crate::types::{CallRequest, Event, ModelCapabilities, ProviderError};
 
@@ -27,7 +29,7 @@ pub fn provider_of(model: &str) -> ProviderId {
 #[derive(Clone)]
 pub struct Providers {
     gemini: GeminiProvider,
-    claude: Option<Arc<dyn Provider>>,
+    claude: Option<ClaudeProvider>,
 }
 
 impl fmt::Debug for Providers {
@@ -51,7 +53,7 @@ impl Providers {
 
     /// The same with a client for Claude's models.
     #[must_use]
-    pub fn with_claude(mut self, claude: Arc<dyn Provider>) -> Self {
+    pub fn with_claude(mut self, claude: ClaudeProvider) -> Self {
         self.claude = Some(claude);
         self
     }
@@ -78,8 +80,47 @@ impl Providers {
     fn client(&self, model: &str) -> Option<&dyn Provider> {
         match provider_of(model) {
             ProviderId::Gemini => Some(&self.gemini),
-            ProviderId::Claude => self.claude.as_deref(),
+            ProviderId::Claude => self.claude.as_ref().map(|claude| claude as &dyn Provider),
         }
+    }
+
+    /// Where a provider's key is kept; `None` for a provider without a client.
+    #[must_use]
+    pub fn key_place(&self, provider: ProviderId) -> Option<(&Arc<dyn KeyStore>, &KeyEntry)> {
+        match provider {
+            ProviderId::Gemini => Some((self.gemini.key_store(), self.gemini.key_entry())),
+            ProviderId::Claude => {
+                let claude = self.claude.as_ref()?;
+                Some((claude.key_store(), claude.key_entry()))
+            }
+        }
+    }
+
+    /// The provider's stored key, which stays hidden from then on.
+    /// # Errors
+    /// When the store can't be read.
+    pub fn key(&self, provider: ProviderId) -> Result<Option<Secret>, KeyStoreError> {
+        let Some((store, entry)) = self.key_place(provider) else {
+            return Ok(None);
+        };
+        let key = store.get(entry)?;
+        if let Some(key) = &key {
+            self.secrets().add(key);
+        }
+        Ok(key)
+    }
+
+    /// The providers that have a key; one whose store can't be read counts as without.
+    #[must_use]
+    pub fn with_keys(&self) -> Vec<ProviderId> {
+        let has_key = |provider: &ProviderId| {
+            self.key(*provider).unwrap_or_else(|error| {
+                tracing::warn!(%provider, %error, "the provider key store could not be read");
+                None
+            })
+        };
+        let all = ProviderId::ALL.into_iter();
+        all.filter(|provider| has_key(provider).is_some()).collect()
     }
 }
 

@@ -3,10 +3,12 @@
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 /// A model provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum ProviderId {
     /// Google Gemini.
     Gemini,
@@ -15,6 +17,9 @@ pub enum ProviderId {
 }
 
 impl ProviderId {
+    /// Every provider, the first one svapna had first.
+    pub const ALL: [Self; 2] = [Self::Gemini, Self::Claude];
+
     /// Its name in files and messages.
     #[must_use]
     pub const fn as_str(self) -> &'static str {

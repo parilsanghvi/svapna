@@ -42,6 +42,12 @@ impl KeyEntry {
     pub fn gemini(home_hash: &str) -> Self {
         Self::new(SERVICE, &format!("gemini-{home_hash}"))
     }
+
+    /// The Claude key's entry for a svapna home (Claude C3 K1): service `svapna`, user `claude-<home_hash>`.
+    #[must_use]
+    pub fn claude(home_hash: &str) -> Self {
+        Self::new(SERVICE, &format!("claude-{home_hash}"))
+    }
 }
 
 /// Reads a provider's key for one request (K3, K4) and hides it from then on; a store failure is logged and treated as no key.
@@ -271,4 +277,31 @@ pub fn validate_key(raw: &str) -> Result<Secret, KeyRejection> {
         return Err(KeyRejection::TooLong);
     }
     Ok(Secret::new(key.to_owned()))
+}
+
+/// Why a usable text isn't this provider's API key (Claude C3 K3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WrongKey {
+    /// An admin key or a login token of Claude's maker.
+    NotAnApiKey,
+    /// A Claude key given for Gemini.
+    WrongProvider,
+    /// Anything but a Claude key given for Claude.
+    NotAClaudeKey,
+}
+
+/// Whether `key` can be `provider`'s API key, by its beginning alone (Claude C3 K3).
+/// # Errors
+/// Returns why it can't.
+pub fn check_key(provider: ProviderId, key: &Secret) -> Result<(), WrongKey> {
+    const NO_API_KEYS: [&str; 2] = ["sk-ant-admin", "sk-ant-oat"];
+    let key = key.expose();
+    if NO_API_KEYS.iter().any(|start| key.starts_with(start)) {
+        return Err(WrongKey::NotAnApiKey);
+    }
+    match (provider, key.starts_with("sk-ant-")) {
+        (ProviderId::Gemini, true) => Err(WrongKey::WrongProvider),
+        (ProviderId::Claude, false) => Err(WrongKey::NotAClaudeKey),
+        (ProviderId::Gemini, false) | (ProviderId::Claude, true) => Ok(()),
+    }
 }

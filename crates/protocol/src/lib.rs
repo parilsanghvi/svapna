@@ -218,6 +218,8 @@ pub mod method {
     pub const CHAT_TOOL_RESULT: &str = "chat.toolResult";
     /// Says whether a provider key is stored (P1.6 I6).
     pub const PROVIDER_HAS_KEY: &str = "provider.hasKey";
+    /// Removes a provider's stored key (Claude C3 K2).
+    pub const PROVIDER_REMOVE_KEY: &str = "provider.removeKey";
     /// The notification with today's usage totals (P1.6 I4).
     pub const USAGE_TOTALS: &str = "usage.totals";
     /// The notification of a chat's workspace state (P2.2 S2).
@@ -417,8 +419,8 @@ pub mod method {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ProviderHasKeyParams {
-    /// The provider; only `gemini`.
-    pub provider: String,
+    /// The provider.
+    pub provider: ProviderId,
 }
 
 /// Result of `provider.hasKey` (P1.6 I6).
@@ -559,13 +561,27 @@ pub struct UserMessageSpan {
 #[ts(export)]
 pub struct UserMessage(pub Vec<UserMessageSpan>);
 
-/// Params of `provider.setKey` (K2, V17): `gemini` and a printable ASCII key of 1 to 512 bytes.
+/// Params of `provider.removeKey` (Claude C3 K2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProviderRemoveKeyParams {
+    /// The provider whose key is removed.
+    pub provider: ProviderId,
+}
+
+/// Result of `provider.removeKey`: the empty object `{}`, also when none was stored (Claude C3 K2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProviderRemoveKeyResult {}
+
+/// Params of `provider.setKey` (K2, V17): a provider and a printable ASCII key of 1 to 512 bytes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ProviderSetKeyParams {
     /// The provider the key is for.
-    pub provider: String,
+    pub provider: ProviderId,
     /// The key; never printed or logged.
     pub key: Secret,
 }

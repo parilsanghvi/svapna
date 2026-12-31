@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use svapna_protocol::ChatEvent;
 use svapna_provider::{
-    Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter, KeyStore, Providers, Transport,
+    ClaudeParts, ClaudeProvider, Clock, GeminiOptions, GeminiParts, GeminiProvider, Jitter,
+    KeyEntry, KeyStore, Providers, Transport,
 };
 use svapna_store::ChatId;
 use tokio::sync::watch;
@@ -39,7 +40,7 @@ pub struct TestParts {
 }
 
 /// What else a test may give the daemon (P2.2 W2, P2.3 B3).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct TestOptions {
     /// The global git excludes file the read tools honour (P1.4 H22).
     pub global_excludes: Option<PathBuf>,
@@ -49,6 +50,14 @@ pub struct TestOptions {
     pub shell: Option<svapna_agent::shell::Shell>,
     /// Auto's test-only inputs (A3); absent, the daemon is not elevated (SEAM-ELEV's default) and uses A2's judge.
     pub auto: Option<crate::AutoSetup>,
+    /// The transport of Claude's client (Claude C3); absent, the one of `TestParts`.
+    pub claude: Option<Arc<dyn Transport>>,
+}
+
+impl std::fmt::Debug for TestOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestOptions").finish_non_exhaustive()
+    }
 }
 
 /// A payload whose serialization always fails (perf Z5.5, Q9).
@@ -113,8 +122,7 @@ impl TestDaemon {
             TestOptions {
                 global_excludes,
                 clones_root: Some(clones_root),
-                shell: None,
-                auto: None,
+                ..TestOptions::default()
             },
         )
     }
@@ -183,6 +191,7 @@ impl TestDaemon {
             clones_root,
             shell,
             auto,
+            claude,
         } = options;
         let clones_root =
             clones_root.unwrap_or_else(|| home.join(svapna_agent::workspace::CLONES_FOLDER));
@@ -198,6 +207,13 @@ impl TestDaemon {
         })?;
         let mut options = provider_options(&bound.config);
         options.input_tpm.extend(parts.options.input_tpm);
+        let claude = ClaudeParts {
+            transport: claude.unwrap_or_else(|| Arc::clone(&parts.transport)),
+            keys: Arc::clone(&parts.keys),
+            entry: KeyEntry::claude(&bound.home_hash),
+            clock: Arc::clone(&parts.clock),
+            jitter: Arc::clone(&parts.jitter),
+        };
         let provider = GeminiProvider::new(GeminiParts {
             transport: parts.transport,
             keys: parts.keys,
@@ -206,9 +222,10 @@ impl TestDaemon {
             jitter: parts.jitter,
             options,
         });
+        let claude = ClaudeProvider::new(claude, provider.secrets().clone());
         let (shutdown, _) = watch::channel(false);
         let services = Services {
-            provider: Providers::new(provider.clone()),
+            provider: Providers::new(provider.clone()).with_claude(claude),
             clock: parts.clock,
             global_excludes,
             resume_gate: parts.resume_gate,

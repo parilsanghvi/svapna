@@ -30,7 +30,8 @@ use svapna_ipc::home::{daemon_dir, home_hash_for, logs_dir, pipe_name_for_home};
 use svapna_ipc::server::PipeListener;
 use svapna_protocol::{BuildVersion, ConfigWarningParams, Secret};
 use svapna_provider::{
-    Clock, GeminiOptions, GeminiProvider, KeyEntry, Providers, TokioClock, WindowsKeyStore,
+    ClaudeProvider, Clock, GeminiOptions, GeminiProvider, KeyEntry, KeyStore, Providers,
+    TokioClock, WindowsKeyStore,
 };
 use svapna_store::{Config, ConfigWarning, GitLocatorInputs, ProjectResolver, Store, locate_git};
 use svapna_winsys::pipe::is_name_in_use;
@@ -62,7 +63,7 @@ const CLOSE_WAIT: Duration = Duration::from_millis(1500);
 /// What the daemon serves besides the pipe protocol.
 #[derive(Clone)]
 pub struct Services {
-    /// The providers; `provider.setKey` writes to Gemini's key store and entry (K1, K2).
+    /// The providers, each with its own key entry (K1, K2, Claude C3 K1).
     pub provider: Providers,
     /// The clock the agent loop's delta window runs on (P1.4 H30).
     pub clock: Arc<dyn Clock>,
@@ -140,14 +141,14 @@ impl Services {
     /// # Errors
     /// Fails if the home hash cannot be computed or the store cannot be opened.
     pub fn production(home: &Path) -> io::Result<Self> {
-        let entry = gemini_entry(home)?;
-        let keys = WindowsKeyStore::new().map_err(io::Error::other)?;
+        let home_hash = home_hash_for(home)?;
+        let keys: Arc<dyn KeyStore> = Arc::new(WindowsKeyStore::new().map_err(io::Error::other)?);
+        let entry = KeyEntry::gemini(&home_hash);
+        let gemini = GeminiProvider::production(Arc::clone(&keys), entry, GeminiOptions::default());
+        let entry = KeyEntry::claude(&home_hash);
+        let claude = ClaudeProvider::production(keys, entry, gemini.secrets().clone());
         Ok(Self {
-            provider: Providers::new(GeminiProvider::production(
-                Arc::new(keys),
-                entry,
-                GeminiOptions::default(),
-            )),
+            provider: Providers::new(gemini).with_claude(claude),
             clock: Arc::new(TokioClock::new()),
             global_excludes: svapna_agent::default_global_excludes(),
             resume_gate: None,
