@@ -17,6 +17,11 @@
   --current: #d9d6ce;
   --surface-raised: #ffffff;
   --scrim: rgb(0 0 0 / 25%);
+  --code-keyword: #86358c;
+  --code-string: #2b6a3a;
+  --code-number: #8a4b00;
+  --code-name: #1f569c;
+  --code-type: #0f6067;
   --focus-ring: 2px solid var(--text);
   --focus-offset: 2px;
 
@@ -82,6 +87,11 @@
     --current: #464440;
     --surface-raised: #2b2a27;
     --scrim: rgb(0 0 0 / 55%);
+    --code-keyword: #d8a0df;
+    --code-string: #7fc18b;
+    --code-number: #e0b070;
+    --code-name: #8ab8ee;
+    --code-type: #7cc7cb;
     --shadow-card: 0 8px 24px rgb(0 0 0 / 45%);
   }
 }

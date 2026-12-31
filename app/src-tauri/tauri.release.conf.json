@@ -12,6 +12,10 @@
         "installMode": "currentUser",
         "compression": "zlib",
         "installerHooks": "installer-hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "headerImage": "icons/installer-header.bmp",
+        "sidebarImage": "icons/installer-side.bmp",
         "customLanguageFiles": { "English": "installer-english.nsh" }
       }
     }

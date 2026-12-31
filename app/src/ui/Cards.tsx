@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DELETE_COPY, KEY_COPY, connectErrorCopy } from "../model/copy";
 import { type AppStore, useAppState } from "../model/store";
 import type { ErrorDetail } from "../relay/types";
+import { Escaped } from "./AskCard";
 import { ChatRests } from "./dreams/ChatRests";
 import { useOffline } from "./memory/Writes";
 import { Button } from "./parts/Button";
@@ -411,7 +412,9 @@ export function ProjectAskCard({ store }: { store: AppStore }) {
         store.closeAsk();
       }}
     >
-      <p className="mono">{ask.folder}</p>
+      <p className="mono">
+        <Escaped text={ask.folder} oneLine />
+      </p>
       <p>
         svapna knows this folder by more than one project. Pick the one it
         belongs to.
@@ -424,7 +427,10 @@ export function ProjectAskCard({ store }: { store: AppStore }) {
               void store.answerAsk(c.projectId);
             }}
           >
-            Same project as <span className="mono">{c.lastKnownPath}</span>
+            Same project as{" "}
+            <span className="mono">
+              <Escaped text={c.lastKnownPath} oneLine />
+            </span>
           </Button>
         ))}
         <Button

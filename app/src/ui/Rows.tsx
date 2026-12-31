@@ -336,7 +336,11 @@ const RowView = memo(function RowView({
       return (
         <div className="answer">
           <div className="row model">
-            <MarkdownText text={row.text} onLink={store.openUrl} />
+            <MarkdownText
+              text={row.text}
+              done={row.done}
+              onLink={store.openUrl}
+            />
           </div>
           {copy && <CopyButton text={row.text} />}
           <RowTime at={row.at} onHover />
@@ -394,7 +398,7 @@ const Closing = memo(function Closing({
   return (
     <div className="answer">
       <div className="row model">
-        <MarkdownText text={text} onLink={store.openUrl} />
+        <MarkdownText text={text} done onLink={store.openUrl} />
       </div>
       {copy && <CopyButton text={text} />}
       <RowTime at={at} onHover />

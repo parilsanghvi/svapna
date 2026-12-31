@@ -1,7 +1,12 @@
 // The window: sidebar, the open chat, the status line, and the cards (P1.6 S1).
 import { useEffect, useRef, useState } from "react";
 import { type AppStore, useAppState } from "../model/store";
-import { DELETE_COPY, ONBOARDING_COPY, START_COPY } from "../model/copy";
+import {
+  DELETE_COPY,
+  DROP_COPY,
+  ONBOARDING_COPY,
+  START_COPY,
+} from "../model/copy";
 import { escapedText } from "../model/escape";
 import { visitNow } from "../model/dreams";
 import { visitOf } from "../model/memory";
@@ -250,6 +255,32 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
   );
 }
 
+// B1 DR3, DR4: seen while a drop would count; a dialog that opens meanwhile ends it.
+function DropLayer({ onEnd }: { onEnd: () => void }) {
+  const end = useRef(onEnd);
+  end.current = onEnd;
+  useEffect(() => {
+    const look = new MutationObserver(() => {
+      if (document.querySelector("dialog[open]") !== null) {
+        end.current();
+      }
+    });
+    look.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["open"],
+    });
+    return () => {
+      look.disconnect();
+    };
+  }, []);
+  return (
+    <div className="drop-layer" aria-hidden="true" onPointerMove={onEnd}>
+      <p>{DROP_COPY.layer}</p>
+    </div>
+  );
+}
+
 export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
   const settings = useAppState(store, () => store.settingsProject());
@@ -261,6 +292,7 @@ export function App({ store }: { store: AppStore }) {
   const connection = useAppState(store, (s) => s.connection);
   const banner = useAppState(store, (s) => s.banner);
   const deleteNotice = useAppState(store, (s) => s.deleteNotice);
+  const dragged = useAppState(store, (s) => s.folderDrag);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const view = useAppState(store, (s) =>
@@ -353,6 +385,13 @@ export function App({ store }: { store: AppStore }) {
     <div className={side.shown && !side.over ? "app" : "app no-sidebar"}>
       <div ref={side.mark} className="rem-mark" aria-hidden="true" />
       <Announcer store={store} />
+      {dragged && connection === "connected" && (
+        <DropLayer
+          onEnd={() => {
+            store.endDrag();
+          }}
+        />
+      )}
       {side.over && (
         <div ref={side.layer} className="under-sidebar" onClick={side.close} />
       )}
