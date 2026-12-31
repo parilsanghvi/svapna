@@ -5,11 +5,15 @@ pub mod edit;
 pub mod files;
 pub mod finish_task;
 mod ignore_rules;
+pub mod input_check;
+pub mod input_paths;
 mod label;
 mod lines;
 pub mod list;
 pub mod memory_applied;
 pub mod memory_open;
+pub mod outside;
+pub mod outside_tools;
 pub mod paths;
 pub mod propose;
 pub mod read_file;
@@ -299,6 +303,48 @@ pub fn validate_with_memory(name: &str, args: &Map<String, Value>) -> Result<(),
         ));
     };
     check(spec, args)
+}
+
+/// The tools a task has besides those of every task.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Offered {
+    /// The memory tools (M3 TD1).
+    pub memory: bool,
+    /// `find_tool` and `call_tool` (V2.6 MCP3 T1), which check their arguments themselves.
+    pub outside: bool,
+}
+
+/// Layer 1 for one call of a task that has the `offered` tools.
+/// # Errors
+/// As for [`validate`].
+pub fn validate_offered(
+    name: &str,
+    args: &Map<String, Value>,
+    offered: Offered,
+) -> Result<(), String> {
+    if !offered.outside {
+        return if offered.memory {
+            validate_with_memory(name, args)
+        } else {
+            validate(name, args)
+        };
+    }
+    if matches!(name, outside_tools::FIND_TOOL | outside_tools::CALL_TOOL) {
+        return Ok(());
+    }
+    let memory = MEMORY_SPECS.iter().filter(|_| offered.memory);
+    let specs: Vec<&ToolSpec> = SPECS.iter().chain(memory).collect();
+    if let Some(spec) = specs.iter().find(|spec| spec.name == name) {
+        return check(spec, args);
+    }
+    let names: Vec<&str> = specs.iter().map(|spec| spec.name).collect();
+    Err(format!(
+        "unknown tool \"{}\": the tools are {}, {} and {}",
+        text::one_line(name, 80),
+        names.join(", "),
+        outside_tools::FIND_TOOL,
+        outside_tools::CALL_TOOL
+    ))
 }
 
 /// Layer 1 for one call of an onboarding run (O7 R4): only its four tools are known.

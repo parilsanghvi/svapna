@@ -79,6 +79,8 @@ pub struct Shared {
     pub tool_servers: Arc<svapna_mcp::ToolServerBook>,
     /// The connections to them (V2.6 MCP2).
     pub tool_connections: Arc<svapna_mcp::ToolConnections>,
+    /// Whether chats get the outside tools: off in the product until V2.6 MCP4 is in, on in its tests.
+    pub offers_outside_tools: std::sync::atomic::AtomicBool,
     /// The shell commands run in, found once at start and again when a workspace becomes ready (P2.3 B3).
     pub shell: std::sync::Mutex<Option<Arc<svapna_agent::shell::Shell>>>,
     /// Auto's notices, degraded causes and judge (A3).

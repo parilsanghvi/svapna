@@ -4214,6 +4214,7 @@ pub async fn delete(
         claim,
     };
     shared.workspaces.cancel_and_wait(&id).await;
+    shared.tool_connections.end_chat(id.as_str()).await;
     let env = workspaces::env(shared);
     let store = Arc::clone(&shared.store);
     let (steps, target, own) = (Arc::clone(&hub), id.clone(), Arc::clone(shared));
@@ -4985,6 +4986,10 @@ async fn task_action_held(
         .ok_or(ChatError::Reason(InvalidParamsReason::NoOpenTask))?;
     if shared.workspaces.is_preparing(&id) {
         return Err(ChatError::Reason(InvalidParamsReason::WorkspaceBusy));
+    }
+    if action == TaskAction::Discard {
+        // A program that still runs would hold or change the files that are put back.
+        shared.tool_connections.end_chat(id.as_str()).await;
     }
     let shared = Arc::clone(shared);
     let target = id.clone();

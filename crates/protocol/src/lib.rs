@@ -141,14 +141,14 @@ pub use review::{
 };
 pub use secret::Secret;
 pub use tool_servers::{
-    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, TOOL_SERVERS_MISSING,
-    ToolServerArg, ToolServerChange, ToolServerChangeKind, ToolServerConnection, ToolServerEnv,
-    ToolServerFailure, ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem,
-    ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersAddParams, ToolServersAddResult,
-    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
-    ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
-    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
-    ToolServersStatus,
+    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, OutsideAsk,
+    TOOL_SERVERS_MISSING, ToolServerArg, ToolServerChange, ToolServerChangeKind,
+    ToolServerConnection, ToolServerEnv, ToolServerFailure, ToolServerFaultKind, ToolServerKept,
+    ToolServerKeyState, ToolServerProblem, ToolServerSecret, ToolServerSetup, ToolServerView,
+    ToolServersAddParams, ToolServersAddResult, ToolServersDecideParams, ToolServersDone,
+    ToolServersEditParams, ToolServersFault, ToolServersListParams, ToolServersListRead,
+    ToolServersListResult, ToolServersRefreshParams, ToolServersRefreshResult,
+    ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState, ToolServersStatus,
 };
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{

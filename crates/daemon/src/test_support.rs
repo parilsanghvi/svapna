@@ -237,6 +237,13 @@ impl TestDaemon {
         })
     }
 
+    /// Gives every task that starts from now on the outside tools (V2.6 MCP3).
+    pub fn offer_outside_tools(&self) {
+        self.shared
+            .offers_outside_tools
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// The daemon's provider handle (V18).
     #[must_use]
     pub fn provider(&self) -> &GeminiProvider {

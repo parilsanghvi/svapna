@@ -694,6 +694,15 @@ impl ToolConnections {
     /// Ends all of a chat's programs and calls: Stop, Discard, or the chat is deleted.
     pub async fn end_chat(&self, chat: &str) {
         self.end_where(Why::Stopped, |(of, _), _| of == chat).await;
+        // What an earlier caller began to end counts too.
+        let ending: Vec<_> = lock(&self.ending)
+            .iter()
+            .filter(|((of, _), _)| of == chat)
+            .map(|(_, gone)| gone.clone())
+            .collect();
+        for mut gone in ending {
+            let _ = gone.wait_for(|gone| *gone).await;
+        }
     }
 
     /// Ends the services' connections of a chat whose task is over; its programs stay until they are idle.

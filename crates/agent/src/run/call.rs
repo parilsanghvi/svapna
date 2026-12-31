@@ -31,6 +31,7 @@ use crate::permit::{self, INIT_DECLINED, TARGET_CHANGED, USER_DENIED};
 use crate::rules::RulesView;
 use crate::shell::{self, HeldKeys, RunRequest, Timeout};
 use crate::tools::files::Target;
+use crate::tools::outside_tools::{CALL_TOOL, FIND_TOOL};
 use crate::tools::paths::{PathError, RefusedEntry, Sandbox, is_secret_path};
 use crate::tools::{
     self, EDIT_FILE, LIST, MEMORY_APPLIED, MEMORY_OPEN, READ_FILE, RUN_SHELL, SEARCH, ToolContext,
@@ -506,14 +507,15 @@ impl Loop {
         failure(&call.name, denial.text(), "denied")
     }
 
-    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6).
+    /// Runs one valid call and stores its result (L2, R5, H32); `None` when a Stop ended its prompt (A4) or its read of memory. A memory call is no action, so nothing judges it (M3 TD6); an outside tool's call always asks (V2.6 MCP3).
     pub(super) async fn run_call(&mut self, call: &TurnCall) -> Result<Option<bool>, Fault> {
         let started_at = self.rec.now_rfc3339();
         let started = self.clock.now();
-        let done = if matches!(call.name.as_str(), MEMORY_OPEN | MEMORY_APPLIED) {
-            Box::pin(self.memory_call(call)).await
-        } else {
-            self.act(call).await?
+        let done = match call.name.as_str() {
+            MEMORY_OPEN | MEMORY_APPLIED => Box::pin(self.memory_call(call)).await,
+            FIND_TOOL => Box::pin(self.find_outside(call)).await?,
+            CALL_TOOL => Box::pin(self.call_outside(call)).await?,
+            _ => self.act(call).await?,
         };
         let Some(done) = done else {
             return Ok(None);
@@ -1221,7 +1223,10 @@ impl Loop {
     }
 
     /// Waits for the prompt's answer or a Stop.
-    async fn wait_answer(&self, rx: oneshot::Receiver<AnswerRequest>) -> Option<AnswerRequest> {
+    pub(super) async fn wait_answer(
+        &self,
+        rx: oneshot::Receiver<AnswerRequest>,
+    ) -> Option<AnswerRequest> {
         tokio::select! {
             biased;
             () = self.cancel.cancelled() => None,
@@ -1435,6 +1440,7 @@ impl Loop {
             scripts: (!views.is_empty()).then_some(views),
             git_login_off: spec.git.then_some(true),
             gate_check: None,
+            outside: None,
         };
         let Some(rx) = self.open(event, &ask_id, spec.offers.clone()).await? else {
             return Ok(Asked::Fail(
@@ -1800,6 +1806,7 @@ impl Loop {
                 );
             }
             let keys = (services.held_keys)();
+            let also_hidden = services.values_to_hide(&ws.project_id);
             let held_keys = keys
                 .as_deref()
                 .map_or(HeldKeys::Unreadable, HeldKeys::Known);
@@ -1817,6 +1824,7 @@ impl Loop {
                 agent_job: &services.agent_job,
                 stop: &stop,
                 git_login_off: login_off,
+                also_hidden: &also_hidden,
             };
             let ran = shell::run(&request);
             let log = ran.log_fields();

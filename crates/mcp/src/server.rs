@@ -12,6 +12,7 @@ use svapna_protocol::{
 use crate::check;
 
 /// The SHA-256 of `bytes` in lowercase hex.
+#[must_use]
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()

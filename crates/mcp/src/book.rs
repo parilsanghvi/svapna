@@ -731,25 +731,52 @@ impl ToolServerBook {
         })
     }
 
+    /// The kept values of every server the project has, on or off, with the parts of them that are secret alone; one that can't be read now is left out.
+    #[must_use]
+    pub fn values_to_hide(&self, project: &ProjectId) -> Vec<Secret> {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let mut hidden = Vec::new();
+        for server in inner.accepted_servers() {
+            if server.shows_in(project.as_str()) {
+                for (value, place) in server.kept() {
+                    let _ = self.kept_value(server, value, place, &mut hidden);
+                }
+            }
+        }
+        hidden
+    }
+
+    /// One kept value; it goes to `hidden` too, with the parts of it that are secret alone.
+    fn kept_value(
+        &self,
+        server: &Server,
+        value: &str,
+        place: Place<'_>,
+        hidden: &mut Vec<Secret>,
+    ) -> Result<Secret, NoValue> {
+        let splits: &[char] = match place {
+            Place::Rest => &['/', '?', '&', '=', '#'],
+            Place::Argument => &['='],
+            _ => &[],
+        };
+        let kept = self
+            .keys
+            .read(&kept_id(server, value), &server.purpose(place))?;
+        let parts = kept.expose().split(splits);
+        hidden.extend(parts.map(|part| Secret::new(part.to_owned())));
+        hidden.push(kept.clone());
+        Ok(kept)
+    }
+
     fn ready(
         &self,
         server: &Server,
         hidden: &mut Vec<Secret>,
     ) -> Result<ReadySetup, ToolServerError> {
         let mut read = |value: &str, place: Place<'_>, field: &str| {
-            let splits: &[char] = match place {
-                Place::Rest => &['/', '?', '&', '=', '#'],
-                Place::Argument => &['='],
-                _ => &[],
-            };
-            let kept = self
-                .keys
-                .read(&kept_id(server, value), &server.purpose(place))
-                .map_err(|e| no_value(e, field))?;
-            let parts = kept.expose().split(splits);
-            hidden.extend(parts.map(|part| Secret::new(part.to_owned())));
-            hidden.push(kept.clone());
-            Ok::<_, ToolServerError>(kept)
+            self.kept_value(server, value, place, hidden)
+                .map_err(|e| no_value(e, field))
         };
         match &server.setup {
             Setup::Service {

@@ -17,6 +17,7 @@ use crate::gate::{
 use crate::permission::{ChatMode, PermissionAnswer, PermissionReason};
 use crate::project_config::{ProjectConfigProposal, ReviewLevel};
 use crate::review::{ReviewAnswer, ReviewCardTask, ReviewReason, ReviewSection, TaskReview};
+use crate::tool_servers::OutsideAsk;
 use crate::workspace::{TaskFlag, WorkspaceState};
 
 /// Params of `chat.create` (M1): the folder the chat works in.
@@ -798,6 +799,9 @@ pub enum ChatEvent {
         /// The project check it holds, whose command `summary` shows redacted (O3 P5).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gate_check: Option<PromptGateCheck>,
+        /// The outside tool it holds, or the program that wants to start (V2.6 MCP3).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outside: Option<OutsideAsk>,
     },
     /// A prompt or init offer was answered (P2.4 A3, N2).
     PermissionAnswered {

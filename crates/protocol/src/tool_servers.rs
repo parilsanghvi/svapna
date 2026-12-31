@@ -545,3 +545,48 @@ pub enum ToolServerProblem {
     /// A service can't become a program, or a program a service.
     KindChanged,
 }
+
+/// What a permission prompt says of an outside tool (V2.6 MCP3 C1, C5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[ts(export)]
+pub enum OutsideAsk {
+    /// One call of a tool.
+    Call {
+        /// The name the user typed for the server.
+        server: String,
+        /// Its address or its command, hidden parts hidden.
+        place: String,
+        /// Whether it is a program on this PC.
+        is_program: bool,
+        /// The tool's real name.
+        tool: String,
+        /// The server's claim: the tool's title.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The server's claim: what the tool does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        /// The server's claim: that the tool only reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        only_reads: Option<bool>,
+        /// The whole input as it will be sent.
+        #[ts(type = "Record<string, unknown>")]
+        input: serde_json::Value,
+        /// The texts of the input that lead into svapna's folder, or mention it or a secret file.
+        paths: Vec<String>,
+    },
+    /// The start of a program whose files the chat changed.
+    Start {
+        /// The name the user typed for the server.
+        server: String,
+        /// Its command, hidden parts hidden.
+        command: String,
+        /// The files that differ from the chat's starting copy.
+        files: Vec<String>,
+    },
+}

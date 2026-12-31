@@ -149,6 +149,12 @@ pub(crate) fn is_this_pc(host: Option<&Host<&str>>) -> bool {
     }
 }
 
+/// Whether an address as the list shows it stays on this PC.
+#[must_use]
+pub fn is_on_this_pc(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| is_this_pc(url.host().as_ref()))
+}
+
 fn parsed(raw: &str) -> Checked<Url> {
     filled(raw, MAX_ADDRESS_CHARS)?;
     let url = Url::parse(raw).map_err(|_| Problem::NotAnAddress)?;

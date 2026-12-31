@@ -214,6 +214,11 @@ impl Hides {
     }
 }
 
+/// Blanks out `hidden` in every text of a value, names included.
+pub fn blank_out(hidden: &[Secret], value: &mut Value) {
+    Hides::new(hidden.iter().cloned()).blank_all(value);
+}
+
 /// Why a connection was ended from svapna's side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Why {

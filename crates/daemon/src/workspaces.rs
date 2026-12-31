@@ -469,6 +469,13 @@ pub fn run_services(shared: &Arc<Shared>) -> Arc<RunServices> {
         auto: auto_services(shared),
         completion: Arc::clone(&shared.completion),
         gate: shared.services.gate.clone(),
+        outside: shared
+            .offers_outside_tools
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .then(|| svapna_agent::OutsideTools {
+                book: Arc::clone(&shared.tool_servers),
+                connections: Arc::clone(&shared.tool_connections),
+            }),
     })
 }
 
