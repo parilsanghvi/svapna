@@ -166,7 +166,8 @@ impl W {
     }
 
     pub fn is_blocked(&self, project: &ProjectId, server: &str, tool: Option<&str>) -> bool {
-        self.rules.outside_blocks(project).cover(server, tool)
+        let blocks = self.rules.outside_blocks(project);
+        blocks.on(server, tool).is_some()
     }
 
     pub fn records_dir(&self, project: &ProjectId) -> PathBuf {

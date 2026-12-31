@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use svapna_agent::rules::Remembered;
-use svapna_protocol::RulesState;
+use svapna_protocol::{OutsideRests, RulesState};
 
 use crate::h::*;
 
@@ -226,7 +226,7 @@ fn t22_only_with_its_record() {
             w.rules.list(&w.pa).rules[0]
                 .outside
                 .as_ref()
-                .is_some_and(|o| o.rests)
+                .is_some_and(|o| o.rests == Some(OutsideRests::NoRecord))
         );
         let left = std::fs::read_to_string(w.record_path(&w.pa, &id)).ok();
         assert_eq!((left, w.text(&w.pa)), (record, rules.clone()), "{row}");

@@ -65,7 +65,7 @@ async fn t11_the_modes() {
     runs(&mut s, "GitHub", "post_comment", &input).await;
 }
 
-/// T-MCP4-13: in a read-only chat a remembered tool asks each time, with two answers, and the rule stays.
+/// T-MCP4-13 and T-MCP5-37: in a read-only chat a remembered tool asks each time, with two answers, and the rule stays.
 #[tokio::test]
 async fn t13_a_read_only_chat() {
     let mut s = S::new("m4-t13").await;
@@ -88,11 +88,18 @@ async fn t13_a_read_only_chat() {
     accept_rules(&mut s).await;
     let project = json!({ "projectId": s.project });
     let list = s.a.done("rules.list", project).await;
-    assert_eq!(list["rules"][0]["outside"]["rests"], false, "{list}");
+    let own = &list["rules"][0]["outside"];
+    assert!(
+        own["server"] == "GitHub" && own.get("rests").is_none(),
+        "{list}"
+    );
     for sent in [2, 3] {
         let input = json!({ "number": sent });
         let card = asked(&mut s, "GitHub", "read_issue", &input, "allowOnce").await;
         assert_eq!(card["offers"], json!(TWO), "{card}");
+        let shown = &card["outside"];
+        let told = (&shown["why"], &shown["isAllowed"]);
+        assert_eq!(told, (&json!(["readOnly"]), &json!(true)), "{card}");
         assert_eq!(fs.sent(), sent);
     }
     assert_eq!(rules_text(&s), rules);

@@ -1,10 +1,12 @@
 //! What a window sends and is answered: T-MCP1-01, 08, 27, 46, 51 and 53, and the wire's names.
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 
 use crate::h::*;
 
-/// T-MCP1-01, 08: the list's shape, every field and none more, and only the project's own servers.
+/// T-MCP1-01, 08 and T-MCP5-41: the list's shape, every field and none more, and only the project's own servers.
 #[tokio::test]
 async fn t01_the_list_on_the_wire() {
     let (t, mut a, mut b) = T::new("t01").await;
@@ -12,7 +14,7 @@ async fn t01_the_list_on_the_wire() {
     let file = empty["status"]["file"].clone();
     let path = file.as_str().expect("a path");
     assert!(crate::h24::same(
-        std::path::Path::new(path).parent().expect("a folder"),
+        Path::new(path).parent().expect("a folder"),
         t.d.home()
     ));
     assert!(path.ends_with("tool-servers.toml"));
@@ -41,6 +43,7 @@ async fn t01_the_list_on_the_wire() {
     let setup = &first["setup"];
     let want = json!({
         "serverId": one, "hash": first["hash"], "name": "GitHub", "projectId": t.pa,
+        "projectFolder": first["projectFolder"],
         "allProjects": false, "on": true, "createdAt": first["createdAt"],
         "setup": {
             "kind": "service", "address": SITE, "addressSecret": false, "header": "Authorization",
@@ -55,6 +58,11 @@ async fn t01_the_list_on_the_wire() {
         server.remove("connection");
     }
     assert_eq!(without_reading, want);
+    let is_in = |server: &Value, folder: &Path| {
+        let shown = server["projectFolder"].as_str().expect("a folder");
+        crate::h24::same(shown.as_ref(), folder)
+    };
+    assert!(is_in(first, &t.w.plain), "{first}");
     for text in [
         &first["hash"],
         &first["createdAt"],
@@ -77,6 +85,8 @@ async fn t01_the_list_on_the_wire() {
         .map(|s| &s["serverId"])
         .collect();
     assert_eq!(ids, [&json!(two)], "only the one for all projects");
+    let ticked = &others["servers"][0];
+    assert!(is_in(ticked, &t.w.plain), "where it was added: {ticked}");
     let entry = svapna_daemon_lib::gemini_entry(t.d.home()).expect("entry");
     let model_key = t.ks.entries();
     let model_key = model_key.iter().find(|(name, _)| *name == entry.user);
@@ -106,7 +116,7 @@ async fn t27_two_windows() {
     let _ = a.view(&t.pa, &four).await;
 }
 
-/// T-MCP1-46: the held change of every project, with each project's folder where svapna knows it.
+/// T-MCP1-46 and T-MCP5-41: the held change of every project, with each project's folder where svapna knows it.
 #[tokio::test]
 async fn t46_changes_of_all_projects() {
     let (t, mut a, mut b) = T::new("t46").await;
@@ -152,10 +162,16 @@ async fn t46_changes_of_all_projects() {
         assert_eq!(change["deletesKeys"], false, "{change}");
         assert_eq!(change.get("before").is_some(), kind == "changed");
         assert!(change["after"]["setup"]["key"].get("state").is_none());
-        let shown = change.get("projectFolder").and_then(Value::as_str);
-        match folder {
-            Some(folder) => assert!(crate::h24::same(shown.expect("a folder").as_ref(), folder)),
-            None => assert_eq!(shown, None, "{change}"),
+        let sides = ["before", "after"].map(|side| change.get(side));
+        for of in sides.into_iter().flatten().chain([change]) {
+            let shown = of.get("projectFolder").and_then(Value::as_str);
+            match folder {
+                Some(folder) => {
+                    let shown = shown.expect("a folder").as_ref();
+                    assert!(crate::h24::same(shown, folder), "{of}");
+                }
+                None => assert_eq!(shown, None, "{of}"),
+            }
         }
     }
     t.swept(&[&a, &b], &[KEY, KEY2]);
@@ -232,6 +248,8 @@ fn t_bookkeeping() {
         ("REMOVE", method::TOOL_SERVERS_REMOVE),
         ("ACCEPT_CHANGE", method::TOOL_SERVERS_ACCEPT_CHANGE),
         ("PUT_BACK", method::TOOL_SERVERS_PUT_BACK),
+        ("REFRESH", method::TOOL_SERVERS_REFRESH),
+        ("TOOLS", method::TOOL_SERVERS_TOOLS),
     ] {
         let listed = format!("method::TOOL_SERVERS_{name},");
         assert!(list.contains(&listed), "{listed}");
@@ -255,12 +273,19 @@ fn t_bookkeeping() {
         "InvalidParamsData",
         "NewToolServer",
         "NewToolServerSetup",
+        "OutsideHow",
+        "OutsideLine",
+        "OutsideResult",
+        "OutsideStage",
+        "OutsideWhy",
         "ToolServerChange",
         "ToolServerProblem",
         "ToolServerSetup",
+        "ToolServerTool",
         "ToolServerView",
         "ToolServersListResult",
         "ToolServersStatus",
+        "ToolServersToolsResult",
     ] {
         let generated = read(&format!("app/src/generated/{name}.ts"));
         assert!(

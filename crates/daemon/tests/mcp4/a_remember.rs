@@ -36,7 +36,8 @@ async fn t01_runs_without_a_card() {
     let _ = s.quiet([get(1), get(2), say("ok")]).await;
     assert_eq!(fs.sent(), 3);
     let card = asked(&mut s, "GitHub", "post_comment", &number(1), "deny").await;
-    assert_eq!(card["alwaysAllow"], "GitHub: post_comment");
+    assert_eq!(card["alwaysAllow"], Value::Null, "the window has the words");
+    assert_eq!(card["summary"], "GitHub: post_comment");
     let card = asked(
         &mut s,
         "GitHub",

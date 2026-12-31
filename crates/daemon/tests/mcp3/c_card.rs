@@ -106,9 +106,10 @@ async fn t12_what_is_shown_is_sent() {
     let want = json!({
         "kind": "call", "server": "Git \"Hub\"", "place": fs.url(), "isProgram": false,
         "tool": "post_comment", "description": "The tool post_comment.", "input": input,
-        "paths": [], "mayHaveRun": false,
+        "paths": [], "mayHaveRun": false, "why": [], "isAllowed": false,
     });
     assert_eq!(card["outside"], want);
+    assert_eq!(card["alwaysAllow"], Value::Null);
     assert_eq!(card["offers"], json!(["allowOnce", "alwaysAllow", "deny"]));
     assert!(!card.to_string().contains("TEAM-7f3a91c2"), "{card}");
     s.answer(&card, "allowOnce").await;

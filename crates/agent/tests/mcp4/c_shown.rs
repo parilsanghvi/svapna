@@ -1,7 +1,7 @@
 //! What the card and the rules list say of a remembered tool that changed: T-MCP4-04, 06, 08 and 29.
 
 use svapna_agent::rules::{Remembered, Rests};
-use svapna_protocol::OutsideRuleView;
+use svapna_protocol::{OutsideRests, OutsideRuleView, OutsideServerState};
 
 use crate::h::*;
 
@@ -53,7 +53,7 @@ fn t06_what_changed() {
     assert_eq!(w.covered(&w.pa, &changed), Some(id));
 }
 
-/// T-MCP4-29: the rules list names servers and tools as they are now and tells which rules rest.
+/// T-MCP4-29 and T-MCP5-39: the rules list names servers and tools as they are now and tells which rules rest and why, and whose server is gone.
 #[test]
 fn t29_the_rules_list() {
     let w = W::new("t29");
@@ -72,23 +72,29 @@ fn t29_the_rules_list() {
     ];
     w.put_accepted(&w.pa, &format!("{text}{}{}", blocks[0], blocks[1]));
 
-    let view = |id: &str, server: Option<&str>, tool: Option<&str>, rests: bool| OutsideRuleView {
+    let view = |id: &str, server: Option<&str>, tool: Option<&str>, rests| OutsideRuleView {
         server_id: id.to_owned(),
         server: server.map(str::to_owned),
         tool: tool.map(str::to_owned),
         rests,
+        server_state: server.is_none().then_some(OutsideServerState::Gone),
+        is_unknown: false,
     };
+    let (no_record, changed) = (OutsideRests::NoRecord, OutsideRests::Changed);
     let github = Some("GitHub");
     let want = [
-        (counts, view(&w.github, github, Some("read_issue"), false)),
-        (odd, view(&w.github, github, Some("r\\u{435}ad"), false)),
-        (bare, view(&w.github, github, Some("close_issue"), true)),
+        (counts, view(&w.github, github, Some("read_issue"), None)),
+        (odd, view(&w.github, github, Some("r\\u{435}ad"), None)),
+        (
+            bare,
+            view(&w.github, github, Some("close_issue"), Some(no_record)),
+        ),
         (
             renamed,
-            view(&w.other, Some("Newer"), Some("read_issue"), true),
+            view(&w.other, Some("Newer"), Some("read_issue"), Some(changed)),
         ),
-        (uid(1), view(&uid(99), None, Some("read_issue"), false)),
-        (uid(2), view(&w.github, github, None, false)),
+        (uid(1), view(&uid(99), None, Some("read_issue"), None)),
+        (uid(2), view(&w.github, github, None, None)),
     ];
     let list = w.rules.list(&w.pa).rules;
     let shown: Vec<_> = list

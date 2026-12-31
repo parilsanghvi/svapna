@@ -47,7 +47,12 @@ async fn t42_the_same_content_asks_once() {
         (&shown["kind"], &shown["server"]),
         (&json!("start"), &json!("Tickets"))
     );
-    assert_eq!(shown["files"], json!(["src/a.txt"]));
+    let file = &shown["files"][0];
+    assert_eq!(shown["files"].as_array().map(Vec::len), Some(1), "{shown}");
+    assert_eq!(
+        (&file["path"], &file["diffAgainst"]),
+        (&json!("src/a.txt"), &json!("baseline"))
+    );
     let command = shown["command"].as_str().expect("its command");
     assert!(
         command.contains("src/a.txt") && command.contains("hidden"),
@@ -104,9 +109,11 @@ async fn t42_others_ask_for_themselves() {
     s.put("src/a.txt", AS_COPIED);
     s.put("src/new.txt", "made by the agent");
     let events = s.run(use_it("Two"), "deny").await;
+    let files = cards(&events)[0]["outside"]["files"].clone();
+    assert_eq!(files.as_array().map(Vec::len), Some(1), "{files}");
     assert_eq!(
-        cards(&events)[0]["outside"]["files"],
-        json!(["src/new.txt"])
+        (&files[0]["path"], &files[0]["content"]),
+        (&json!("src/new.txt"), &json!("made by the agent"))
     );
     let text = s.last("error");
     assert!(

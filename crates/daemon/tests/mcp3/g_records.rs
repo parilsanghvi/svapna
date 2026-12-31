@@ -1,7 +1,6 @@
-//! What the chat's log keeps of the calls, and how many were sent: T-MCP3-30 and 32.
+//! What the chat's log keeps of the calls, and how many were sent: T-MCP3-30 and 32, and T-MCP5-29.
 
-use serde_json::{Map, Value, json};
-use svapna_agent::sent_calls;
+use serde_json::{Value, json};
 
 use crate::fp::tool;
 use crate::fs::{Fs, answer, text_answer};
@@ -9,21 +8,19 @@ use crate::h::log_text;
 use crate::s::*;
 use crate::support::say;
 
-fn log_of(s: &S) -> Vec<Map<String, Value>> {
-    let object = |record: Value| record.as_object().cloned().expect("a record");
-    s.t.d.log(&s.chat).into_iter().map(object).collect()
-}
-
-/// The ids of the chat's tasks, oldest first.
-fn tasks(s: &S) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    for record in log_of(s) {
-        let id = record.get("taskId").and_then(Value::as_str);
-        if let Some(id) = id.filter(|id| !ids.iter().any(|own| own == id)) {
-            ids.push(id.to_owned());
+/// The lines of the chat's results by task, oldest first; the window counts those that were sent (MCP5 D6).
+fn lines_by_task(s: &S) -> Vec<Vec<Value>> {
+    let mut tasks: Vec<(Value, Vec<Value>)> = Vec::new();
+    for record in s.t.d.messages(&s.chat) {
+        let is_open = tasks.last().is_some_and(|(id, _)| *id == record["taskId"]);
+        if record["type"] == "taskState" && !is_open {
+            tasks.push((record["taskId"].clone(), Vec::new()));
+        } else if record["type"] == "toolResult" {
+            let (_, own) = tasks.last_mut().expect("a task before its calls");
+            own.push(record["outside"].clone());
         }
     }
-    ids
+    tasks.into_iter().map(|(_, own)| own).collect()
 }
 
 /// What the record of a call holds besides its outcome, with the answer at its card, whether it was sent, and whether it may have run.
@@ -117,9 +114,6 @@ async fn t30_what_the_log_keeps() {
     for lookup in &records[6..] {
         assert!(!lookup["outside"].is_null(), "{lookup}");
     }
-    let messages = s.t.d.messages(&s.chat);
-    let mut stored = messages.iter().filter(|m| m["type"] == "toolResult");
-    assert!(stored.all(|m| m["outside"] == true), "{messages:?}");
     for mark in ["MARK-6", "MARK-7", "MARK-8", "MARK-9"] {
         assert!(
             !log_text().contains(mark),
@@ -127,14 +121,22 @@ async fn t30_what_the_log_keeps() {
         );
     }
 
-    let ids = tasks(&s);
-    let sent = |s: &S| -> Vec<usize> {
-        let log = log_of(s);
-        ids.iter().map(|id| sent_calls(&log, id)).collect()
+    let how = |s: &S| -> Vec<Value> {
+        let all = lines_by_task(s).concat();
+        all.iter().map(|line| line["how"].clone()).collect()
     };
-    assert_eq!(sent(&s)[..2], [1, 3], "every call that was sent");
-    assert_eq!(sent_calls(&log_of(&s), "another task"), 0);
+    let want = [
+        "done", "done", "failed", "brokeOff", "denied", "failed", "lookup", "search",
+    ];
+    assert_eq!(how(&s), want, "every stored result has its line");
+    let sent = |s: &S| -> Vec<usize> {
+        let is_sent = |line: &&Value| line["sent"] == true;
+        let of_task = |own: &Vec<Value>| own.iter().filter(is_sent).count();
+        lines_by_task(s).iter().map(of_task).collect()
+    };
+    assert_eq!(sent(&s), [1, 3, 0], "every call that was sent");
     assert_eq!(fs.sent(), 4);
     let s = s.restart().await;
-    assert_eq!(sent(&s)[..2], [1, 3], "after a restart");
+    assert_eq!(how(&s), want, "after a restart");
+    assert_eq!(sent(&s), [1, 3, 0], "after a restart");
 }
