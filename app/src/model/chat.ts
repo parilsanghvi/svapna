@@ -996,7 +996,6 @@ function pickedFiles(
   return all.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-// Catch-up A5: the review card, the clash or the finished task that waits, the newest first.
 const EDITS: ReadonlySet<string> = new Set(["edit_file", "write_file"]);
 
 // pol3 CE1: whether a file edit of the chat's last task went through; what a shell command changed isn't known here.
@@ -1012,6 +1011,7 @@ export function hasEdits(view: ChatView): boolean {
   return false;
 }
 
+// Catch-up A5: the review card, the clash or the finished task that waits, the newest first.
 function waitsFor(view: ChatView): WaitsFor | null {
   const at =
     view.review === null ? undefined : placeOf(view, `r:${view.review}`);
