@@ -344,28 +344,38 @@ fn logged_calls(store: &Store, chat: &ChatId) -> (Started, HashSet<String>) {
 fn cut_actions(
     store: &Store,
     chat: &ChatId,
-    judged: &HashSet<String>,
+    unanswered: &[(String, String)],
+    mut judged: HashSet<String>,
 ) -> Result<HashMap<String, Value>, StoreError> {
     let mut out = HashMap::new();
-    if judged.is_empty() {
+    if unanswered.is_empty() {
         return Ok(out);
     }
     store.scan_messages(chat, |record| {
         let text = |key: &str| record.get(key).and_then(Value::as_str);
-        if text("type") == Some("toolCall")
-            && let (Some(call), Some(tool)) = (text("callId"), text("name"))
-            && judged.contains(call)
-        {
-            let args = record.get("args").and_then(Value::as_object);
-            let summary = ["command", "path"]
-                .iter()
-                .find_map(|key| args?.get(*key)?.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or(".");
-            out.insert(call.to_owned(), json!({ "tool": tool, "summary": summary }));
+        let Some((call, tool)) =
+            text("callId").and_then(|id| unanswered.iter().find(|(call, _)| call == id))
+        else {
+            return ControlFlow::Continue(());
+        };
+        match text("type") {
+            Some("toolCall") => {
+                let args = record.get("args").and_then(Value::as_object);
+                let summary = ["command", "path"]
+                    .iter()
+                    .find_map(|key| args?.get(*key)?.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(".");
+                out.insert(call.clone(), json!({ "tool": tool, "summary": summary }));
+            }
+            Some("autoVerdict") => {
+                judged.insert(call.clone());
+            }
+            _ => {}
         }
         ControlFlow::Continue(())
     })?;
+    out.retain(|call, _| judged.contains(call));
     Ok(out)
 }
 
@@ -600,13 +610,12 @@ fn repair(
         } else {
             copy::NOT_RUN_RESTART
         };
-        let (started, mut judged) = if unanswered.is_empty() {
+        let (started, judged) = if unanswered.is_empty() {
             (Started::new(), HashSet::new())
         } else {
             logged_calls(store, chat)
         };
-        judged.retain(|call| unanswered.iter().any(|(c, _)| c == call));
-        r.actions = cut_actions(store, chat, &judged)?;
+        r.actions = cut_actions(store, chat, &unanswered, judged)?;
         for (call_id, name) in unanswered {
             if let Some(gate) = pending_gate.as_ref().filter(|g| g.call_id == call_id) {
                 finishing = answer_gate(&mut r, call_id, name, gate.end.as_ref())?;
