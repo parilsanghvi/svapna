@@ -199,6 +199,8 @@ enum Want {
     Runs(&'static [&'static str], &'static [&'static str]),
     /// It asks for this cause, after these models of Gemini's looked.
     Asks(&'static str, &'static [&'static str]),
+    /// As `Asks`, and the chat isn't told that the check is off, since the first check only failed this time.
+    AsksOnce(&'static str, &'static [&'static str]),
 }
 
 struct Row {
@@ -250,7 +252,7 @@ impl Row {
         let is_claude = self.chat.starts_with("claude-");
         let on_claude: &[&str] = match self.want {
             Want::Runs(_, on_claude) => on_claude,
-            Want::Asks(..) => &[],
+            Want::Asks(..) | Want::AsksOnce(..) => &[],
         };
         if is_claude {
             t.push([runs("toolu_1", "echo RAN")]);
@@ -285,11 +287,15 @@ impl Row {
                 );
                 on_gemini
             }
-            Want::Asks(cause, on_gemini) => {
+            Want::Asks(cause, on_gemini) | Want::AsksOnce(cause, on_gemini) => {
                 asks_because(&card(&events), cause);
-                let told = last(&events, "autoCheckOff");
-                assert_eq!(told["cause"], cause, "{label}");
-                assert_eq!(told["model"], self.strong.unwrap_or(SONNET), "{label}");
+                if matches!(self.want, Want::AsksOnce(..)) {
+                    assert!(events_of(&events, "autoCheckOff").is_empty(), "{label}");
+                } else {
+                    let told = last(&events, "autoCheckOff");
+                    assert_eq!(told["cause"], cause, "{label}");
+                    assert_eq!(told["model"], self.strong.unwrap_or(SONNET), "{label}");
+                }
                 assert!(!output.contains("RAN"), "{label}: {output}");
                 on_gemini
             }
@@ -389,13 +395,13 @@ async fn t21_a_strong_check_nobody_measured() {
         Row {
             label: "d",
             look: Look::Silent,
-            want: Want::Asks("notMeasured", &[DECISION]),
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
             ..UNMEASURED
         },
         Row {
             label: "e",
             look: Look::Busy,
-            want: Want::Asks("notMeasured", &[DECISION]),
+            want: Want::AsksOnce("notMeasured", &[DECISION]),
             ..UNMEASURED
         },
         Row {
