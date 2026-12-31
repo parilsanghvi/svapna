@@ -303,7 +303,6 @@ export type ScriptText =
 
 export type AutoAvailability = "off" | "dev" | "on";
 
-// What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
 // pol6 RN2: a chat's name field, kept while it is open, saving or failed.
 export interface ChatRename {
   from: string;
@@ -311,6 +310,7 @@ export interface ChatRename {
   phase: "open" | "saving" | "failed";
 }
 
+// What a request in a chat was for; sending and queueing are one kind (pol2 WE2).
 export type RequestKind = "send" | "resume" | "mode";
 
 export interface ComposerError {
@@ -541,7 +541,7 @@ export function sameFolder(a: string, b: string): boolean {
 
 // pol6 RN3: what the daemon cleans to nothing.
 const NOTHING_TO_SEE =
-  /^[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u034f\u2060-\u206f\ufeff]*$/u;
+  /^(?:\u034f|[\s\p{Cc}\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff])*$/u;
 
 const NONE: ReadonlySet<string> = new Set();
 const NO_DIFFS: DiffStates = new Map();
@@ -1252,7 +1252,7 @@ export class AppStore {
       lastSeq: p.lastSeq,
       pendingAsk: p.pendingAsk,
       lastActivityAt: p.lastActivityAt ?? known.info.lastActivityAt ?? null,
-      title: p.title ?? known.info.title ?? null,
+      title: p.title === "" ? null : (p.title ?? known.info.title ?? null),
       pendingAskId: p.pendingAskId ?? null,
       pendingAskMode: p.pendingAskMode ?? null,
       pendingReviewId: p.pendingReviewId ?? null,

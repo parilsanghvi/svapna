@@ -5549,7 +5549,10 @@ pub async fn rename(shared: &Arc<Shared>, params: Option<&Value>) -> Result<Valu
         // A run may begin or end meanwhile, and only the last state sent is kept for a slow client.
         let mut meta = store.chat_meta(&id)?;
         loop {
-            hub.broadcast_state(&id, meta.state, meta.last_seq, store.sidebar_fields(&id));
+            // An absent title says nothing, so one that is gone is sent empty.
+            let (active, title_now) = store.sidebar_fields(&id);
+            let fields = (active, title_now.or_else(|| Some(String::new())));
+            hub.broadcast_state(&id, meta.state, meta.last_seq, fields);
             let now = store.chat_meta(&id)?;
             if now.state == meta.state && now.shown_title() == meta.shown_title() {
                 return Ok(title);
