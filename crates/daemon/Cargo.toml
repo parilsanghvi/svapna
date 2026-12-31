@@ -32,6 +32,8 @@ svapna-dream = { path = "../dream" }
 svapna-ipc = { path = "../ipc" }
 # Auto mode's judge (A3 F1).
 svapna-judge = { path = "../judge" }
+# The outside tool servers and their keys (V2.6 MCP1).
+svapna-mcp = { path = "../mcp" }
 svapna-memory = { path = "../memory" }
 svapna-protocol = { path = "../protocol" }
 svapna-policy = { path = "../policy" }

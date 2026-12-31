@@ -352,6 +352,11 @@ impl FakePc {
         self.state().log.clone()
     }
 
+    /// PW until now, which then begins anew.
+    pub fn take_log(&self) -> Vec<String> {
+        std::mem::take(&mut self.state().log)
+    }
+
     pub fn install(&self, program: &str) {
         self.state().installed = Some(PathBuf::from(program));
     }

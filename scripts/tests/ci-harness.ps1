@@ -54,18 +54,6 @@ function Save-NoVerify([string]$Dir, [string]$Msg = 'seed') {
     $r = Invoke-Git $Dir @('commit', '--no-verify', '-q', '-m', $Msg)
     if ($r.Code -ne 0) { throw "seed commit failed: $($r.Text)" }
 }
-# Refreshes Cargo.lock after a manifest seed (network unless offline works).
-function Update-Lock([string]$Dir) {
-    $r = Invoke-Cmd cargo @('metadata', '--format-version', '1') -WorkDir $Dir
-    if ($r.Code -ne 0) { throw "cargo metadata (lock update) failed: $(Get-Tail $r.Text 8)" }
-}
-function Add-RustDep([string]$Dir, [string]$Line) {
-    $p = Join-Path $Dir 'crates/store/Cargo.toml'
-    $t = [System.IO.File]::ReadAllText($p)
-    if ($t -notmatch '(?m)^\[dependencies\]') { $t = $t.TrimEnd("`n") + "`n`n[dependencies]`n" }
-    $t = $t -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`n$Line`n"
-    Write-Utf8 $p $t
-}
 
 # --- T-P1.0-69, 73a, 74, 37, 46: a full pass on a fresh clone ---------------
 if (Select-Case 'T-P1.0-69') {
@@ -124,7 +112,7 @@ $seeded = @(
     @('T-P1.0-66d', 'crate-level group escape (A15)', { Write-Utf8 $protoLib ("#![expect(clippy::pedantic, reason = `"x`")]`n" + [System.IO.File]::ReadAllText($protoLib)) }, '^lint policy check$', @('clippy::pedantic')),
     @('T-P1.0-72', 'crate drops [lints] workspace = true (A14)', { $p = Join-Path $c 'crates/store/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?ms)^\[lints\]\s*\r?\nworkspace = true\s*', '') }, '^lint policy check$', @('lints')),
     @('T-P1.0-48a', 'package.json changed without the lockfile', { $p = Join-Path $c 'app/package.json'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '"react": "\^', "`"left-pad`": `"^1.3.0`",`n    `"react`": `"^") }, '^pnpm install --frozen-lockfile$', @()),
-    @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-winsys = { path = "../winsys" }' }, '^lint policy check$|cargo', @('lock')),
+    @('T-P1.0-48b', 'Cargo.toml changed without Cargo.lock', { Add-RustDep $c 'svapna-policy = { path = "../policy" }' }, '^policy purity check', @('--locked')),
     # P1.1 seeds; each copies in the working tree's static.ps1 so an uncommitted test-agent update applies.
     @('T-P1.1-82e', 'windows-sys added to svapna-ipc (K28)', { Copy-StaticScript; $p = Join-Path $c 'crates/ipc/Cargo.toml'; Write-Utf8 $p ([System.IO.File]::ReadAllText($p) -replace '(?m)^\[dependencies\]\r?\n', "[dependencies]`nwindows-sys = `"0.61.2`"`n"); Update-Lock $c }, '^lint policy check$', @('windows-sys')),
     # P1.5 T4 removed StopAllTasksResult; the seed edits HelloResult instead (test fix, P1.5 test agent).
@@ -132,7 +120,8 @@ $seeded = @(
 )
 foreach ($s in $seeded) {
     if (-not (Select-Case $s[0])) { continue }
-    Test-Case $s[0] "ci.ps1 fails on: $($s[1])" {
+    # 48b stops before the first cargo clippy, so its shim log stays empty under -ShimBuilds.
+    Test-Case $s[0] "ci.ps1 fails on: $($s[1])" -NoShimNeeded:($s[0] -eq 'T-P1.0-48b') {
         Reset-Clone $c $base
         & $s[2]
         Save-NoVerify $c
@@ -404,6 +393,7 @@ if (Select-Case 'static-self-test') {
         @('T-P1.0-447 (unit)', 'a helper with no user runs alone (C24.33)', 'scripts/ci.ps1', 'if ($found -eq 0) { return @{', 'if ($false) { return @{'),
         @('T-P1.0-451 (unit)', 'a fail-closed run skips the script cases (C24.34)', 'scripts/ci.ps1', '& $pick ''scriptCases'' @($a, (& $g ''ScriptCases''))', '& $pick ''scriptCases'' @((& $g ''ScriptCases''))'),
         @('T-P1.0-455 (static)', 'a full run compared with HEAD (C24.35, N2)', '.github/workflows/ci.yml', '-Base %FULL_BASE%', '-Base HEAD'),
+        @('T-P1.0-457 (unit)', 'another checker file runs only U4-56 (C24.35)', 'scripts/ci.ps1', '$hit[0] -ceq ''scripts/tests/ui-shots.mjs''', '$hit[0] -clike ''scripts/tests/ui-*.mjs'''),
         @('T-P1.0-458 (unit)', 'a baseline from an earlier week (C24.35)', '.github/workflows/ci.yml', 'if ($created -lt $week) { break }', ''),
         @('T-P1.0-62', 'hook reads a skip variable', '.githooks/pre-push', "set -euo pipefail`n", "set -euo pipefail`n[ -n `"`${SKIP_CHECKS:-}`" ] && exit 0`n")
     )

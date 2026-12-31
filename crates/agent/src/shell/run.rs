@@ -51,6 +51,13 @@ pub const LEFTOVERS_NOTE: &str = "(processes the command left running were stopp
 #[derive(Debug)]
 pub struct AgentJob(KillOnCloseJob);
 
+/// For the programs of outside tools, which start inside it too (V2.6 MCP2 P2).
+impl AsRef<KillOnCloseJob> for AgentJob {
+    fn as_ref(&self) -> &KillOnCloseJob {
+        &self.0
+    }
+}
+
 impl AgentJob {
     /// Creates the job; the daemon holds it for its whole life, so its processes die with the daemon (J3).
     /// # Errors

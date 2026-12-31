@@ -250,7 +250,11 @@ async fn t79_two_windows_at_once() {
                 &now["keepAwake"],
             ];
             assert_eq!(got, [&want.0, &want.1, &want.2], "{row} {n}");
+            assert_eq!(dd.pc.held(), 0, "{row} {n}: a no lets the PC sleep");
         }
+        // In row a the wish to stay awake may hold for a moment before the no.
+        let awake = dd.pc.take_log();
+        assert!(row == "a" || awake.is_empty(), "{row}: {awake:?}");
         let before = settings(&mut b).await;
         dd = dd.restart(&next_start()).await;
         b = dd.c().await;

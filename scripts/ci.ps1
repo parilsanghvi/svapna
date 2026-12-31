@@ -915,7 +915,7 @@ function Test-CheckerChange([string[]]$Paths) {
     return $false
 }
 
-# C24.35: whether a full run given $BaseCommit runs the checker's own tests: @{ Run; Why }; any doubt runs them.
+# C24.35: whether a full run given $BaseCommit runs the checker's own tests: @{ Run; Why; Only }, Only the one test to run, if not all; any doubt runs them all.
 function Get-CheckerTestsPlan([string]$BaseCommit) {
     if (-not $BaseCommit -or $BaseCommit -ceq 'none') { return @{ Run = $true; Why = 'no passing scheduled full run this week to compare with' } }
     $rev = Invoke-NativeUtf8 'git' @('rev-parse', '--verify', '--quiet', "$BaseCommit^{commit}")
@@ -923,6 +923,7 @@ function Get-CheckerTestsPlan([string]$BaseCommit) {
     try { $paths = @(Get-GitRecords @('diff', '--name-only', '-z', '--no-renames', '--no-ext-diff', $rev.Out.Trim(), 'HEAD', '--')) }
     catch { return @{ Run = $true; Why = "fail closed: the diff against '$BaseCommit' could not be computed ($($_.Exception.Message))" } }
     $hit = @($paths | Where-Object { Test-CheckerChange @($_) })
+    if ($hit.Count -eq 1 -and $hit[0] -ceq 'scripts/tests/ui-shots.mjs') { return @{ Run = $true; Only = 'U4-56'; Why = "of the checker files only $($hit[0]) changed since $BaseCommit, and only U4-56 uses it (C24.35)" } }
     if ($hit.Count -gt 0) { return @{ Run = $true; Why = "checker files changed since ${BaseCommit}: $($hit -join ', ')" } }
     return @{ Run = $false; Why = "no checker file changed since $BaseCommit, which passed this week (C24.35)" }
 }
@@ -1419,6 +1420,7 @@ $helperTargets = @{
     'svapna-winsys' = @('p2_3_spy')
     'svapna-store' = @('m1_spy')
     'svapna-memory' = @('m1_read_spy', 'm1_cut')
+    'svapna-mcp' = @('mcp2_program')
 }
 
 # C24.18: test targets that read other test files as text, with the folders and files they read; they run when a changed file lies there.
@@ -1793,10 +1795,12 @@ function Test-ReleaseConfig {
                     if (-not (& $same (& $get $wv 'silent') $true)) { $bad.Add('webviewInstallMode.silent is not true') }
                 }
                 $n = & $get $w 'nsis'
-                if (& $only $n 'bundle.windows.nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')) {
+                if (& $only $n 'bundle.windows.nsis' @('installMode', 'compression', 'installerHooks', 'installerIcon', 'uninstallerIcon', 'headerImage', 'sidebarImage', 'customLanguageFiles')) {
                     if (-not (& $same (& $get $n 'installMode') 'currentUser')) { $bad.Add('nsis.installMode is not "currentUser"') }
                     if (-not (& $same (& $get $n 'compression') 'zlib')) { $bad.Add('nsis.compression is not "zlib"') }
                     if (-not (& $same (& $get $n 'installerHooks') 'installer-hooks.nsh')) { $bad.Add('nsis.installerHooks is not "installer-hooks.nsh"') }
+                    $pictures = [ordered]@{ installerIcon = 'icons/icon.ico'; uninstallerIcon = 'icons/icon.ico'; headerImage = 'icons/installer-header.bmp'; sidebarImage = 'icons/installer-side.bmp' }
+                    foreach ($k in $pictures.Keys) { if (-not (& $same (& $get $n $k) $pictures[$k])) { $bad.Add("nsis.$k is not `"$($pictures[$k])`" (B1 IN1, IN2)") } }
                     $lang = & $get $n 'customLanguageFiles'
                     if (& $only $lang 'nsis.customLanguageFiles' @('English')) {
                         if (-not (& $same (& $get $lang 'English') 'installer-english.nsh')) { $bad.Add('nsis.customLanguageFiles.English is not "installer-english.nsh"') }
@@ -2361,7 +2365,16 @@ if (Select-Step $plan 'ui' 'feature checks in the browser') {
 # C24.35: the checker's own tests take about 40 minutes, so they run when the checker changed and once a week.
 $plan['checkerTests'] = if ($plan['ui'].Run) { Get-CheckerTestsPlan $Base } else { $plan['ui'] }
 if (Select-Step $plan 'checkerTests' 'tests of the browser checks (UI-4)') {
-    Invoke-Step 'tests of the browser checks (UI-4)' { & node --test scripts/tests/ui-checks.test.mjs }
+    Invoke-Step 'tests of the browser checks (UI-4)' {
+        $only = $plan['checkerTests']['Only']
+        $pick = @(if ($only) { "--test-name-pattern=^$only\s" })
+        & node --test @pick scripts/tests/ui-checks.test.mjs | Tee-Object -Variable printed | Out-Host
+        # node passes when no test has the name, or when it is skipped.
+        if ($only -and $LASTEXITCODE -eq 0 -and (@($printed | Where-Object { $_ -cmatch '\bpass 1$' }).Count -ne 1 -or @($printed | Where-Object { $_ -cmatch "^\S+ $only\s" }).Count -ne 1)) {
+            Write-Host "    ${only}: not exactly one test ran and passed"
+            $global:LASTEXITCODE = 1
+        }
+    }
 }
 
 # 11. Clean tree (M9a), last in every mode but hook, which checks the working tree as it is (C2); every machine that ran tests runs it after them (C24.27, Q76).

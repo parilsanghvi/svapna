@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::tool_servers::ToolServerProblem;
+
 /// Params of `project.resolve` (S1): the folder the user picked.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -161,7 +163,7 @@ pub enum InvalidParamsReason {
     NotOffered,
     /// `rules.remove`: no such rule in the project's rules file, or not an allow rule for a prompt's Undo (P2.4 AU3, O9 RW3).
     UnknownRule,
-    /// `rules.acknowledge`, `rules.add`, `projectConfig.*`: the file's hash is not the one given (P2.4 R7, O9 RW2, O1 W4, P3).
+    /// `rules.acknowledge`, `rules.add`, `projectConfig.*`, `toolServers.acceptChange`, `toolServers.putBack`: the file's hash is not the one given (P2.4 R7, O9 RW2, O1 W4, P3).
     HashMismatch,
     /// `task.*`: the chat has no open task (P2.5 X5).
     NoOpenTask,
@@ -243,6 +245,24 @@ pub enum InvalidParamsReason {
     InvalidQuery,
     /// `chat.find`, `chat.search`: the same window asked again before the answer (b2 FC7, SE4).
     Superseded,
+    /// `toolServers.*`: the accepted list has no server with that id (V2.6 MCP1).
+    UnknownServer,
+    /// `toolServers.add`, `toolServers.edit`: `data.field` breaks a rule, named in `data.problem` (V2.6 MCP1 C5).
+    InvalidServer,
+    /// `toolServers.edit`: the kept value in `data.field` can't stay, so it has to be entered again (V2.6 MCP1 K6).
+    EnterKeyAgain,
+    /// `toolServers.*`: the list changed outside the app, and this server is part of it (V2.6 MCP1 R4).
+    ToolServersHeld,
+    /// `toolServers.*`: the list file can't be read (V2.6 MCP1 L3).
+    ToolServersUnreadable,
+    /// `toolServers.edit`: the entry is another one by now (V2.6 MCP1).
+    OutOfDate,
+    /// `toolServers.add`, `toolServers.edit`: the key store didn't take the key, so nothing changed (V2.6 MCP1 K5).
+    KeyNotStored,
+    /// `toolServers.edit`: the key store can't be read (V2.6 MCP1 K3).
+    KeyUnavailable,
+    /// `toolServers.refresh`: it is a program, and only a chat starts one (V2.6 MCP2 part 9).
+    NotAService,
 }
 
 /// The `data` of a -32602 answer that carries a reason (S37).
@@ -274,6 +294,9 @@ pub struct InvalidParamsData {
     /// The box's line that was refused, from 1 (D9 M5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+    /// What is wrong with `field`, for `invalidServer` (V2.6 MCP1 C5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<ToolServerProblem>,
 }
 
 impl InvalidParamsData {
@@ -289,6 +312,7 @@ impl InvalidParamsData {
             name: None,
             code_point: None,
             line: None,
+            problem: None,
         }
     }
 }

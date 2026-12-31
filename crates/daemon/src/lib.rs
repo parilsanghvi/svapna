@@ -13,6 +13,7 @@ mod pending;
 mod project_config;
 mod rules;
 mod token;
+mod tool_servers;
 mod usage;
 mod workspaces;
 
@@ -216,6 +217,8 @@ struct Bound {
     config: Config,
     git: Option<PathBuf>,
     agent_job: Arc<svapna_agent::shell::AgentJob>,
+    /// Names the keys of the tool servers (V2.6 MCP1 K1).
+    home_hash: String,
 }
 
 /// The config warnings as sent to clients after the handshake (C3, S14), the judge's after the store's, each key once (A3 U5).
@@ -252,6 +255,13 @@ fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound
     let version = this_version();
     let pipe = pipe_name_for_home(home).map_err(|e| {
         tracing::error!(reason = "the pipe name could not be computed", error = %e, "daemon not started");
+        StartFailure {
+            code: EXIT_STARTUP_FAILED,
+        }
+    })?;
+
+    let home_hash = home_hash_for(home).map_err(|e| {
+        tracing::error!(error = %e, "the home hash could not be computed");
         StartFailure {
             code: EXIT_STARTUP_FAILED,
         }
@@ -331,6 +341,7 @@ fn bind(home: &Path, wall: Option<Arc<dyn svapna_store::Clock>>) -> Result<Bound
         config: config.config,
         git,
         agent_job: Arc::new(agent_job),
+        home_hash,
     })
 }
 
@@ -389,6 +400,7 @@ fn make_shared(
         config,
         git,
         agent_job,
+        home_hash,
     } = bound;
     let (judge, mut judge_warnings) = judge_for(&services, &config);
     let (completion, completion_warnings) = completion_judge_for(&services, &config);
@@ -411,6 +423,16 @@ fn make_shared(
     project_configs.add_listener(Arc::new(move |event| {
         project_config::store_task_facts(&facts_store, event);
     }));
+    let tool_servers = Arc::new(svapna_mcp::ToolServerBook::new(
+        &bound_home,
+        home_hash,
+        Arc::clone(services.provider.key_store()),
+    ));
+    let (servers_hub, servers_store) = (Arc::clone(&chats), Arc::clone(&store));
+    tool_servers.set_listener(Arc::new(move |status| {
+        tool_servers::broadcast(&servers_hub, &servers_store, status);
+    }));
+    let tool_connections = tool_servers::connections(&bound_home, &tool_servers, &chats);
     let memory = memory::MemoryHub::open(
         &store,
         git,
@@ -443,6 +465,8 @@ fn make_shared(
         agent_job,
         rules,
         project_configs,
+        tool_servers,
+        tool_connections,
         shell: std::sync::Mutex::new(fixed_shell),
         auto,
         onboarding: onboarding::OnboardingHub::default(),
@@ -533,6 +557,9 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         check_shared.pending.check(&check_shared.store, remembered);
     });
     dreams::start(&shared);
+    // V2.6 MCP1 R6: a change cut off by a crash is finished or dropped, and keys left over are deleted.
+    let servers = Arc::clone(&shared.tool_servers);
+    tokio::task::spawn_blocking(move || servers.start());
     // P2.3 B3: the shell is found once when the daemon starts.
     let shell_shared = Arc::clone(&shared);
     tokio::task::spawn_blocking(move || {
@@ -589,6 +616,8 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         tokio::time::timeout(close_wait, async {
             while connections.join_next().await.is_some() {}
         }),
+        // V2.6 MCP2 part 8: what is left after this ends with the daemon's jobs.
+        tokio::time::timeout(close_wait, shared.tool_connections.end_all()),
         shared.memory.close(close_wait),
         shared.dreams.close_copy(close_wait),
     );

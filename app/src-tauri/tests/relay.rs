@@ -2151,8 +2151,8 @@ fn t_p26_50_lists_agree() {
     assert_eq!(rust_only, [""; 0], "only the relay lets these through");
     assert_eq!(
         window.len(),
-        93,
-        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, pol6 RN6's chat.rename, and B2 CB1's four"
+        100,
+        "P2.6 L1's 21, P2.8 A2's task.bringBack, the catch-up's chat.moveBranch, A3's autoNotice.acknowledge and permission.scriptText, O1 P7's three, O3 P8's gate.answer, O6 P8's review.answer and review.diff, O7 P6's onboarding.start, O9 RW4's rules.list and rules.add, M4 WT5's 28 memory methods, V2.5 D10b's 26 for the dream screens, V2.6 MCP1's seven for the tool servers, pol6 RN6's chat.rename, and B2 CB1's four"
     );
     for m in [
         "permission.answer",
@@ -2537,7 +2537,10 @@ fn t_b1_32_one_folder_passes() {
     }
     // A share counts as the dialog counts it: when it can be opened. A PC without the share has nothing to compare.
     let share = PathBuf::from(r"\\localhost\C$\Windows");
-    assert_eq!(dropped_folder(&[share.clone()]).is_some(), share.is_dir());
+    assert_eq!(
+        dropped_folder(std::slice::from_ref(&share)).is_some(),
+        share.is_dir()
+    );
 }
 
 /// T-B1-33 (B1 DR2, DR5, N2): anything but one folder gives no path.

@@ -626,4 +626,4 @@ Q8 to Q22 were answered on 24 Dec 2026: the assumed answers below stand, with th
 - **Q4 Do the motion checks count as states?** Yes, for the five and the retry. They are named `motion-...`, and `--only` takes them.
 - **Q5 The deadline:** 240 s from the start of `check`, 10 minutes from step 2 on, 15 since the dream screens (Paril, 28 Dec 2026). The build comes before it and takes about a second.
 - **Q6 Before or after the dependency checks?** After them, just before the clean tree check.
-- **Q7 When do the [N] cases run?** Before a push that changes the checker, and daily outside the 4 minutes, never on a pull request. Since 27 Dec 2026 a full run on GitHub runs them only when a checker file changed or in the week's first full run (P1.0 C24.35, T-P1.0-456 to 459).
+- **Q7 When do the [N] cases run?** Before a push that changes the checker, and daily outside the 4 minutes, never on a pull request. Since 27 Dec 2026 a full run on GitHub runs them only when a checker file changed or in the week's first full run, and only U4-56 when `ui-shots.mjs` alone changed (P1.0 C24.35, T-P1.0-456 to 459).

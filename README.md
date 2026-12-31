@@ -71,3 +71,7 @@ TypeScript types generated from Rust by ts-rs live in `app/src/generated/`. Rege
 ```sh
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/gen-types.ps1
 ```
+
+## Licence
+
+svapna is source-available under the [Functional Source License 1.1 with an Apache 2.0 future licence](LICENSE.md) (`FSL-1.1-ALv2`). You may read, use, change and share it for any purpose except offering a competing commercial product or service. Each version comes under the Apache License 2.0 two years after it was made available.
