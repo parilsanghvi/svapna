@@ -81,7 +81,7 @@ pub struct Services {
     pub gate: svapna_agent::gate::GateSeams,
     /// Test-only hooks for memory (M4); empty in the product.
     pub memory: MemorySeams,
-    /// Test-only parts of dreams (V2.5 D6); empty in the product.
+    /// The trial that `main` read of, and test-only parts of dreams (V2.5 D6).
     pub dreams: DreamSeams,
 }
 
@@ -586,6 +586,7 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
             while connections.join_next().await.is_some() {}
         }),
         shared.memory.close(close_wait),
+        shared.dreams.close_copy(close_wait),
     );
     connections.abort_all();
     tracing::info!("daemon stopped");

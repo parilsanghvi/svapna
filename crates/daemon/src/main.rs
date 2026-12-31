@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 
-use svapna_daemon_lib::{EXIT_STARTUP_FAILED, Services, log, prepare_home, run};
+use svapna_daemon_lib::{DreamSeams, EXIT_STARTUP_FAILED, Services, log, prepare_home, run};
 use svapna_ipc::home::{current_home, default_home, log_path, logs_dir};
 
 fn main() -> ExitCode {
@@ -28,7 +28,10 @@ fn main() -> ExitCode {
         tracing::error!(location, "daemon panicked");
     }));
     let services = match Services::production(&home) {
-        Ok(services) => services,
+        Ok(services) => Services {
+            dreams: DreamSeams::from_environment(|name| std::env::var_os(name)),
+            ..services
+        },
         Err(e) => {
             tracing::error!(error = %e, "the provider services could not start");
             return ExitCode::from(EXIT_STARTUP_FAILED);

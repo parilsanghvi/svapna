@@ -485,6 +485,13 @@ Every [U] or [I] case that makes a Memory-mode or Checkout-mode call also checks
 - Expect: the failure is marked as unread in a and b only. In f the mark is there only when the refusal is what ended the check. The number of the check and all that the app is told are as before the change. Through `MemoryRepo` the mark is there while memory is unavailable for it, and gone after a `recheck()` that ends `ok` or finds something else.
 - Runs: [U], [I].
 
+**T-M1-217 A part of a file that another program has locked**
+- Verifies: G5 checks 4 and 5, G6, Z37 (code 33), D2, S7, M4 OP15 (added 29 Dec 2026).
+- The lock is real: another handle that shares everything holds an exclusive byte lock on the file, so the open works and the read is refused with 33.
+- Rows, for `HEAD` and for `config`: (a) the lock goes well inside the tries; (b) it stays; (c) while it is held, the file is replaced by one with other bytes.
+- Expect: (a) the check passes, nothing below `memory.git` was changed, and a refusal that passed leaves no line of a failure. (b) `guardFailed` with 4 or 5 after three waits of 50 ms, no process starts, the file is byte-identical and `config` isn't written again, one line has the code 33 and the path relative to `memory.git`, and the failure is marked as unread, so M4's own recheck may begin; once the lock is gone the next check passes. (c) never a pass on what was there before: `HEAD` fails with 4 as a file that was read, without the mark.
+- Runs: [U] needs git.
+
 
 **T-M1-166 The session form has no total output cap**
 - Verifies: G3 (caps on one-shot calls only), G7 (no total cap on a session's stream; stderr drained, last 64 KiB kept) (Z9), E5.
@@ -1597,7 +1604,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 
 ## Count
 
-216 cases, T-M1-01 to T-M1-216 (212 to 216 follow T-M1-165, 207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
+217 cases, T-M1-01 to T-M1-217 (212 to 217 follow T-M1-165, 207 to 211 follow T-M1-17, 188 to 193 follow T-M1-26, 187 and 194 to 205 follow T-M1-150, 164 to 166 follow T-M1-28, 167 follows T-M1-121, 168 follows T-M1-128, 173 to 175 follow T-M1-68, 176 follows T-M1-72, 177 follows T-M1-162, 178 and 179 follow T-M1-131, 180 follows T-M1-168, 181 follows T-M1-142, 182 and 206 follow T-M1-155, 183 follows T-M1-86, 184 follows T-M1-90, 185 and 186 follow T-M1-75). Automatable: all but the [R] parts. [U]: most cases; [P]: 37, 143, 160, and parts of 31, 48; [S]: parts of 02, 03, 32, 51, 67, 139, 140, 141, 153, 155, 158, 171, 182; [I]: 06, 25, 63, 71 to 73, 110, 111, 117, 120 to 122, 125, 133, 138, 149, 170, 171, 176, 178, 185, 191, 201, and parts of 03, 04, 84; heavy: 71, 72, 73, 125, 176; review: parts of 29, 142, 159, 161, 182, 184; pending: none.
 
 ## Coverage map (spec rule to cases)
 
@@ -1737,7 +1744,7 @@ The cases of H3 (T-M1-194 to T-M1-205) share a fixture, **RJ**: MR-3M with an ol
 | M1-P4 (a), decided 19 Dec | 161, 162, 163, 169, 170, 171, 172, 177 |
 | Errors | `held { live: LiveRef }` 87, 96, 104, 114, 126; `unavailable` 88; `notHeld` 128, 136; `noLast` 136; `notNow` 145, 88, 167, 161; `notNow { reason: deadline }` 173, 174, 175, 179, 186; `staleBase` 96, 107; `staleAcknowledge { live: LiveRef }` 128, 136, 168, 179, 180; `emptyChange`, `noChange`, `notFound` 94; `invalidChange` 94, 95, 181; `invalidPath` 31, 97, 74; `notCanonical` 39 to 47, 52, 97 (id against file stem 47; `v = 1` not first 40); `newerFormat` 40, 97, 21, 114, 123; `tooLarge` 38, 71, 72; `unreadable` 62, 75; `unreadable { what: live }` 127, 168; `unreadable` for a requested commit that isn't there 172, 177; `checkFailed` 98, 131 (with parse failures); `git` 28, 150; `io` 103, 80 (inside each operation); `unavailable { guardFailed { check: 5 } }` 21, 165; `unavailable { guardFailed { check: "template" } }` 34; `unavailable { corruptObject }` from `live` 83; `GitError::NotAllowed` 24, 28 |
 | M0-K facts | K1.1 104; K1.3 83; K1.5 64, 65; K1.6 58, 61; K1.8 104, 118; K1.9 118, 150; K1.10 81, 80, 58; K2.1 17, 20, 127; K2.1a 16, 100; K2.3 11; K2.4 25; K2.5 73, 71; K2.6 26; K2.7 12, 25; T2 111; T3 125; follow-up cases A, C, E to H 146, 147, 09; follow-up 2 (held config) 12, 22, 146, 164 |
-| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165, 212 to 215 |
+| Rulings Z1 to Z37 | Z1 133; Z2 89; Z3 83; Z4 80; Z5 79; Z6 65; Z7 68; Z8 72; Z9 07, 166; Z10 08; Z11 24, 28; Z12 21; Z13 20, 21; Z14 113; Z15 113; Z16 34; Z17 47; Z18 40; Z19 44, 49; Z20 49; Z21 94, 95; Z22 108; Z23 86, 87, 128, 168; Z24 137, 158; Z25 127, 168; Z26 131; Z27 133, 139; Z28 88, 145; Z29 145, 167; Z30 123; Z31 12, 22, 146, 164, 165; Z32 55; Z33 124; Z34 163, 169; Z35 74; Z36 85; Z37 165, 212 to 217 |
 | Rulings MR1 to MR20 | MR1 177, 162; MR2 172; MR3 170; MR4 173, 174, 175; MR5 72, 176; MR6 156, 172; MR7 173, 174, 175; MR8 131; MR9 123, 129, 131; MR10 45; MR11 123; MR12 178, 179; MR13 180; MR14 181; MR15 182; MR16 183; MR17 184; MR18 75, 185, 186; MR19 181; MR20 75, 185; MR33 206 |
 | Rulings MR23, MR25, MR26, MR28 to MR30, MR35 to MR37 | MR23 62, 172; MR25 114, 85, 170; MR26 123; MR28 65, 68; MR29 187, 150; MR30 118, 119, 187; MR35 194 to 201; MR36 62, 64, 66, 172; MR37 118, 119, 187 |
 

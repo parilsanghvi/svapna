@@ -36,6 +36,7 @@ mod settle;
 mod state;
 mod text;
 mod told;
+pub mod trial;
 pub mod view;
 mod writer;
 

@@ -211,6 +211,11 @@ impl DreamState {
 type Titled = (Option<String>, Option<bool>);
 
 impl View<'_> {
+    /// Dream state itself, and what was read of it.
+    pub(crate) fn whole(&self) -> (&DreamState, &State) {
+        (self.dreams, &self.state)
+    }
+
     fn ledger(&self) -> &LedgerState {
         &self.state.ledger
     }
@@ -219,7 +224,7 @@ impl View<'_> {
         self.state.ledger.nodes.get(id)
     }
 
-    fn shelf(&self) -> Option<&Shelf> {
+    pub(crate) fn shelf(&self) -> Option<&Shelf> {
         self.kept.as_ref().map(|kept| &kept.shelf)
     }
 
