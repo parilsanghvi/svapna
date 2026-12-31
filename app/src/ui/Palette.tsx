@@ -189,6 +189,8 @@ export function Palette({
           id={`${id}-list`}
           className="palette-list"
           role="listbox"
+          tabIndex={-1}
+          hidden={rows.length === 0}
           aria-label={PALETTE_COPY.title}
         >
           {shown.map((group) => (

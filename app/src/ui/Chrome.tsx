@@ -31,13 +31,17 @@ import {
   useAppState,
 } from "../model/store";
 import { Escaped } from "./AskCard";
-import { fallbackFocus } from "./Cards";
+import { sidebarPlace } from "./Cards";
 import { HeldConfigLine } from "./HeldConfig";
 import { RowOrName, beginRename } from "./Rename";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Menu } from "./parts/Menu";
 import { Notice } from "./parts/Notice";
+import { StopList } from "./parts/StopList";
+
+// TB1: where Tab enters the list while a chat is open.
+const SIDEBAR_HOME = [".chat-row.open", ".holds-open .group-toggle"];
 
 const STATE_LABEL: Record<string, string> = {
   running: "working",
@@ -125,46 +129,6 @@ function RowMenu({
       ]}
     />
   );
-}
-
-// U5: Up, Down, Home and End move focus between the chat rows; Enter or a click opens one.
-function moveFocus(e: React.KeyboardEvent<HTMLUListElement>): void {
-  const rows = [
-    ...e.currentTarget.querySelectorAll<HTMLButtonElement>(".chat-row"),
-  ];
-  const at = rows.findIndex((row) => row === document.activeElement);
-  if (at < 0 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
-    return;
-  }
-  const to =
-    e.key === "ArrowDown"
-      ? Math.min(at + 1, rows.length - 1)
-      : e.key === "ArrowUp"
-        ? Math.max(at - 1, 0)
-        : e.key === "Home"
-          ? 0
-          : e.key === "End"
-            ? rows.length - 1
-            : null;
-  if (to === null) {
-    return;
-  }
-  e.preventDefault();
-  rows[to]?.focus();
-}
-
-// U5: a row removed while it holds focus hands focus to the composer, or the open row when a card waits.
-function keepFocus(el: HTMLLIElement) {
-  return () => {
-    if (!el.contains(document.activeElement)) {
-      return;
-    }
-    queueMicrotask(() => {
-      if (document.activeElement === document.body) {
-        fallbackFocus()?.focus();
-      }
-    });
-  };
 }
 
 // Sidebar T2: when the chat was last active, falling back to its creation for an older daemon.
@@ -264,7 +228,9 @@ function wrapTab(e: React.KeyboardEvent<HTMLElement>): void {
     return;
   }
   const stops = [
-    ...e.currentTarget.querySelectorAll<HTMLElement>("button:enabled"),
+    ...e.currentTarget.querySelectorAll<HTMLElement>(
+      'button:enabled:not([tabindex="-1"])',
+    ),
   ];
   const [from, to] = e.shiftKey
     ? [stops[0], stops.at(-1)]
@@ -312,7 +278,6 @@ const ChatGroup = memo(
     const newestFolder = group.entries[0]?.info.folder ?? group.path;
     return (
       <li
-        ref={keepFocus}
         className={open !== null ? "chat-group holds-open" : "chat-group"}
         data-project={group.projectId}
       >
@@ -322,7 +287,8 @@ const ChatGroup = memo(
             className="group-toggle"
             title={escapedText(group.path, true)}
             aria-expanded={!shut}
-            onClick={() => {
+            onClick={(e) => {
+              e.currentTarget.focus();
               onToggle(group.projectId);
             }}
           >
@@ -383,13 +349,21 @@ const ChatGroup = memo(
               return (
                 <li
                   key={info.chatId}
-                  ref={keepFocus}
                   className={isOpen ? "chat-item open" : "chat-item"}
                   data-chat={info.chatId}
                   onKeyDown={(e) => {
                     if (isRenameKey(e)) {
                       e.preventDefault();
                       beginRename(store, info.chatId);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    if (
+                      e.target instanceof Element &&
+                      e.target.closest('input, [role="menu"]') === null
+                    ) {
+                      e.preventDefault();
+                      setMenu({ chatId: info.chatId, from: "row" });
                     }
                   }}
                 >
@@ -405,10 +379,6 @@ const ChatGroup = memo(
                       onClick={() => {
                         onChosen();
                         store.openChat(info.chatId);
-                      }}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setMenu({ chatId: info.chatId, from: "row" });
                       }}
                     >
                       <span className="chat-line">
@@ -618,7 +588,11 @@ export function Sidebar({
           </Button>
         )}
       </div>
-      <ul onKeyDown={moveFocus}>
+      <StopList
+        rows=".group-head, .chat-item"
+        home={SIDEBAR_HOME}
+        empty={sidebarPlace}
+      >
         {groups.map((group) => {
           const holds = (chatId: string | null | undefined) =>
             group.entries.some((e) => e.info.chatId === chatId);
@@ -642,7 +616,7 @@ export function Sidebar({
             />
           );
         })}
-      </ul>
+      </StopList>
       <div className="sidebar-foot">
         <Button
           kind="ghost"

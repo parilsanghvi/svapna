@@ -1428,6 +1428,10 @@ export function installCopy(r: InstallResult): string {
   }
 }
 
+// b2 TB3: said once for a list with one Tab stop.
+export const STOP_LIST_COPY =
+  "Up and Down move through the rows, Right and Left through a row's buttons.";
+
 export const SIDEBAR_COPY = {
   hide: "Hide sidebar (Ctrl+B)",
   show: "Show sidebar (Ctrl+B)",

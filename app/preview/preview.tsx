@@ -2456,6 +2456,27 @@ if (scenario === "keys") {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "F1" }));
   });
 }
+if (scenario.startsWith("palette")) {
+  soon(300, () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "k", ctrlKey: true }),
+    );
+  });
+  soon(500, () => {
+    const words = { "palette-text": "se", "palette-none": "zebra" }[scenario];
+    const box = document.querySelector<HTMLInputElement>(".palette > input");
+    if (words !== undefined && box !== null) {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(box, words);
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (scenario === "palette-offline") {
+      relay.push([{ kind: "connection", state: "reconnecting", detail: null }]);
+    }
+  });
+}
 if (scenario === "clash-brought") {
   soon(400, () => {
     relay.add([BROUGHT]);

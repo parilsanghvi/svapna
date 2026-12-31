@@ -7,6 +7,7 @@ import { Escaped } from "./AskCard";
 import { ChatRests } from "./dreams/ChatRests";
 import { useOffline } from "./memory/Writes";
 import { Button } from "./parts/Button";
+import { heirOf } from "./parts/StopList";
 
 const openCards: HTMLDialogElement[] = [];
 
@@ -114,7 +115,10 @@ export function Card({
       openCards.splice(openCards.indexOf(dialog), 1);
       queueMicrotask(() => {
         if (openCards.length === 0) {
-          (opener?.isConnected === true ? opener : fallbackFocus())?.focus();
+          (opener?.isConnected === true
+            ? opener
+            : (heirOf(opener) ?? fallbackFocus())
+          )?.focus();
         }
       });
     };
