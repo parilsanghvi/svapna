@@ -13,16 +13,21 @@ use svapna_provider::{
 use crate::rig::{DREAM, N22, Q, Rig, SKEPTIC, ask, call, entry, good};
 use crate::tf::A;
 
-const CLAUDE: &str = "claude-sonnet-5-6";
+pub const CLAUDE: &str = "claude-sonnet-5-6";
 
-fn models(dream: &str, skeptic: &str) -> Models {
+pub fn models(dream: &str, skeptic: &str) -> Models {
     Models {
         dream: dream.to_owned(),
         skeptic: skeptic.to_owned(),
     }
 }
 
-fn caller<'a>(rig: &Rig, run: &'a Run, provider: Arc<dyn Provider>, models: Models) -> Caller<'a> {
+pub fn caller<'a>(
+    rig: &Rig,
+    run: &'a Run,
+    provider: Arc<dyn Provider>,
+    models: Models,
+) -> Caller<'a> {
     let mut parts = rig.parts();
     parts.provider = provider;
     Caller::new(parts, run, models, rig.cap)

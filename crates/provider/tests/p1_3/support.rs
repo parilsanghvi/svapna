@@ -547,6 +547,7 @@ impl Grammar {
                 self.content = true;
                 self.new_part(*part_index, "toolCall", e);
             }
+            Event::Note { .. } => panic!("Gemini writes no notes: {e:?}"),
             Event::Usage(_) | Event::Finished { .. } | Event::Error(_) => {}
         }
     }

@@ -1,5 +1,7 @@
 //! What Claude's errors mean to svapna (Claude C2 X1 to X4), and what of their text may be kept.
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -31,6 +33,9 @@ const IDS: [KeyPattern; 3] = [id("req_"), id("org_"), id("wrkspc_")];
 /// A shorter reasoning text says nothing, and hiding it would tear other words apart.
 const WORTH_HIDING: usize = 4;
 
+/// So many bytes in a row that also stand in a reasoning text are a piece of it.
+const PIECE: usize = 20;
+
 /// What Claude's own text may not carry on: secrets, ids, and the reasoning of the answer it came with (X3, CN3).
 pub(super) struct Private<'a> {
     pub(super) secrets: &'a Secrets,
@@ -47,8 +52,24 @@ impl Hide for Private<'_> {
             let places = text.match_indices(thought.as_str());
             found.extend(places.map(|(at, _)| (at, at + thought.len())));
         }
+        found.extend(pieces(text, self.reasoning));
         merged(found)
     }
+}
+
+/// Where `text` repeats a piece of one of the reasoning texts.
+fn pieces(text: &str, reasoning: &[String]) -> Vec<(usize, usize)> {
+    let mut places: HashMap<&[u8], Vec<usize>> = HashMap::new();
+    for (at, piece) in text.as_bytes().windows(PIECE).enumerate() {
+        if text.is_char_boundary(at) {
+            places.entry(piece).or_default().push(at);
+        }
+    }
+    let thoughts = reasoning.iter().flat_map(|t| t.as_bytes().windows(PIECE));
+    let starts = thoughts.filter_map(|piece| places.remove(piece)).flatten();
+    starts
+        .map(|at| (at, text.ceil_char_boundary(at + PIECE)))
+        .collect()
 }
 
 fn uuids(text: &str) -> impl Iterator<Item = (usize, usize)> {
@@ -205,14 +226,13 @@ fn rejected_reasoning(message: &str) -> Option<Option<u32>> {
         Some((number, path, text)) => (Some(number), path, text),
         None => (None, "", message),
     };
-    let is_modified = || {
-        let unquoted = text.split('"').next().unwrap_or_default();
-        unquoted.contains("thinking`") && unquoted.contains("cannot be modified")
-    };
+    let unquoted = text.split('"').next().unwrap_or_default();
+    let is_modified = unquoted.contains("thinking`") && unquoted.contains("cannot be modified");
     let is_rejected = path.ends_with(".signature")
         || text.starts_with("Invalid `signature`")
         || text.starts_with("Invalid `data` in `redacted_thinking` block")
-        || is_modified();
+        || unquoted.contains("bound to a different conversation")
+        || is_modified;
     is_rejected.then_some(number)
 }
 
@@ -223,7 +243,6 @@ fn is_too_long(message: &str) -> bool {
 
 /// Whether Claude refused the setting or the beta that asks for notes.
 fn is_refused_setting(message: &str) -> bool {
-    let path = message.split_once(':').map_or(message, |(path, _)| path);
-    let is_display = path.starts_with("thinking.") && path.contains("display");
+    let is_display = message.starts_with("thinking.") && message.contains("display");
     is_display || (at_message(message).is_none() && message.contains(NOTES_BETA))
 }
