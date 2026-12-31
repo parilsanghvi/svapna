@@ -25,7 +25,8 @@ import {
   serverText,
 } from "../model/serverCopy";
 import { isOnThisPc } from "../model/serverForm";
-import { Escaped, Named } from "./AskCard";
+import { namePieces, nameText, splitPieces } from "../model/escape";
+import { Named, Pieces } from "./AskCard";
 import { Button } from "./parts/Button";
 import { Icon } from "./parts/Icon";
 import { Pair } from "./servers/Pair";
@@ -103,12 +104,13 @@ function Place({ place }: { place: string }) {
   const [isWhole, setIsWhole] = useState(false);
   const room = useRoom(line);
   const chars = Array.from(place);
+  const pieces = namePieces(place);
   const host = /^https?:\/\/[^/?]*/.exec(place)?.[0].length ?? 0;
   const isCut = !isWhole && chars.length > room;
   const kept = Math.max(host + 1, room - PLACE_NOTE);
   return (
     <p ref={line} className="out-place">
-      <Escaped text={isCut ? chars.slice(0, kept).join("") : place} oneLine />
+      <Pieces pieces={isCut ? splitPieces(pieces, kept)[0] : pieces} />
       {isCut && (
         <>
           <span className="out-gone">
@@ -153,7 +155,7 @@ function Input({ row }: { row: InputRow }) {
       <dd>
         {cut === null ? (
           <pre>
-            <Named text={shown} lines />
+            <Pieces pieces={shown} />
           </pre>
         ) : isWhole ? (
           <>
@@ -170,14 +172,14 @@ function Input({ row }: { row: InputRow }) {
                 {SERVER_COPY["card.showLess"]}
               </Button>
             </div>
-            <pre className="all" tabIndex={0} aria-label={row.name}>
+            <pre className="all" tabIndex={0} aria-label={nameText(row.name)}>
               <Named text={row.whole} lines />
             </pre>
           </>
         ) : (
           <>
             <pre>
-              <Named text={shown} lines />
+              <Pieces pieces={shown} />
               <Gone cut={cut} />
             </pre>
             <div className="out-cut">
@@ -240,7 +242,8 @@ function Claim({ k, text, max }: { k: ServerKey; text: string; max?: number }) {
   const { shown, cut } = cutText(text, max);
   return (
     <p>
-      {SERVER_COPY[k]} <Named text={isWhole ? text : shown} lines />
+      {SERVER_COPY[k]}{" "}
+      {isWhole ? <Named text={text} lines /> : <Pieces pieces={shown} />}
       {cut !== null && !isWhole && (
         <>
           <Gone cut={cut} />{" "}
@@ -392,7 +395,7 @@ function CallBody({ call }: { call: Call }) {
           <ul className="out-paths">
             {call.paths.map((path) => (
               <li key={path}>
-                <Escaped text={path} oneLine />
+                <Named text={path} />
               </li>
             ))}
           </ul>

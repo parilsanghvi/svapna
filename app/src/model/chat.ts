@@ -189,8 +189,14 @@ export interface GateFailure {
   output: GateOutput | null;
 }
 
+// The two tools that reach every MCP server (V2.6 MCP3).
+const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(["find_tool", "call_tool"]);
+
+export const isOutsideTool = (name: string): boolean => OUTSIDE_TOOLS.has(name);
+
 export interface OutsideNow {
-  step: "waiting" | OutsideStage;
+  // `refused`: the user didn't let the program start.
+  step: "waiting" | "refused" | OutsideStage;
   server: string;
   tool: string | null;
 }
@@ -495,14 +501,15 @@ function answered(
 ): ChatView {
   const at = placeOf(view, `a:${askId}`);
   const ask = at === undefined ? undefined : view.rows[at];
-  if (ask?.kind !== "ask" || ask.outside?.kind !== "call") {
+  if (ask?.kind !== "ask" || ask.outside === null) {
     return view;
   }
-  const { server, tool } = ask.outside;
+  const { server, kind } = ask.outside;
+  const isRefused = kind === "start" && answer === "deny";
   return withNow(
     view,
     ask.callId,
-    answer === "deny" ? null : { step: "calling", server, tool },
+    isRefused ? { step: "refused", server, tool: null } : null,
   );
 }
 
@@ -603,7 +610,7 @@ function applyBody(
               outcome: event.outcome,
               resultSeq: seq,
               outside: event.outside ?? null,
-              now: null,
+              now: row.now?.step === "refused" ? row.now : null,
             }
           : row,
       );

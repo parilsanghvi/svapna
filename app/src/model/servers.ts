@@ -263,6 +263,10 @@ export class ServersBook {
 
   onChanged(status: ToolServersStatus): void {
     this.noteStatus(status);
+    // What was read for other projects may be out of date now; it is read again when they are opened.
+    const project = this.host.shown() ?? this.host.chat() ?? "";
+    const { [project]: own } = this.host.servers().lists;
+    this.patch({ lists: own === undefined ? {} : { [project]: own } });
     this.reload();
   }
 

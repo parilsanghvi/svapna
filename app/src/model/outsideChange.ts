@@ -99,6 +99,21 @@ function restOf(schema: Fields): unknown {
   return rest;
 }
 
+// What an input's sentence is made from; two that read the same can still differ in it.
+function partsOf(schema: Fields, name: string): unknown {
+  const input = propertiesOf(schema)[name];
+  return isFields(input)
+    ? [input.type, input.description, input.enum]
+    : (input ?? null);
+}
+
+// Inputs that have to be there without being described.
+const bareNeeds = (schema: Fields): unknown[] =>
+  requiredOf(schema)
+    .filter((name) => !(String(name) in propertiesOf(schema)))
+    .map(String)
+    .sort();
+
 const readsText = (reads: boolean | null | undefined): string =>
   SERVER_COPY[reads == null ? "card.notSaid" : reads ? "card.yes" : "card.no"];
 
@@ -138,16 +153,27 @@ export function toolDifferences(call: Call): ToolDifferences | null {
     );
   }
   add("chg.reads", readsText(before.onlyReads), readsText(call.onlyReads));
+  const readAlike = [...Object.keys(own)].some(
+    (name) =>
+      name in old &&
+      inputText(before.input, name) === inputText(now, name) &&
+      !isSame(partsOf(before.input, name), partsOf(now, name)),
+  );
   const both = (schema: Fields) => {
     const rest = restOf(schema) as { properties: Fields };
     // An input that is new or gone has a pair of its own.
     const common = Object.entries(rest.properties).filter(
       ([name]) => name in old && name in own,
     );
-    return { ...rest, properties: Object.fromEntries(common) };
+    return {
+      ...rest,
+      properties: Object.fromEntries(common),
+      needs: bareNeeds(schema),
+    };
   };
   return {
     shown,
-    isPartHidden: shown.length === 0 || !isSame(both(before.input), both(now)),
+    isPartHidden:
+      shown.length === 0 || readAlike || !isSame(both(before.input), both(now)),
   };
 }

@@ -1165,9 +1165,11 @@ export class AppStore {
         return;
       case "toolServers.changed":
         this.mcp.onChanged(params as ToolServersStatus);
+        this.reloadShownRules();
         return;
       case "toolServers.listRead":
         this.mcp.onListRead(params as ToolServersListRead);
+        this.reloadShownRules();
         return;
       case "pending.changed":
         this.noted.onChanged((params as PendingChangedParams).projectId);
@@ -4251,6 +4253,14 @@ export class AppStore {
 
   private setRulesForm(projectId: string, f: RulesForm): void {
     this.set({ rulesForms: { ...this.state.rulesForms, [projectId]: f } });
+  }
+
+  // The rules list says how a rule's server is and whether it has the tool (V2.6 MCP5 B10).
+  private reloadShownRules(): void {
+    const project = this.settingsProject();
+    if (project !== null) {
+      void this.loadRules(project);
+    }
   }
 
   // O9 R1: the project's rules, only the newest answer counting.

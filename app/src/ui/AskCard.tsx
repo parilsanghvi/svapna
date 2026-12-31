@@ -371,7 +371,11 @@ function Script({
     <div className="ask-script-head">
       {SCRIPT_COPY.script}
       <code>
-        <Escaped text={script.path} />
+        {isStartFile ? (
+          <Named text={script.path} />
+        ) : (
+          <Escaped text={script.path} />
+        )}
       </code>
       {script.unheld == null &&
         script.binary !== true &&

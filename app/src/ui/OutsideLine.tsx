@@ -1,5 +1,11 @@
 // The line of a use of an MCP tool in the chat, and what it sent and got (V2.6 MCP5 5d, pictures "d-line").
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { OutsideHow } from "../generated/OutsideHow";
 import type { OutsideLeftOut } from "../generated/OutsideLeftOut";
 import type { OutsideLine } from "../generated/OutsideLine";
@@ -13,7 +19,8 @@ import {
   serverText,
 } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
-import { Named } from "./AskCard";
+import { namePieces, splitPieces } from "../model/escape";
+import { Named, Pieces } from "./AskCard";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { RowTime } from "./RowTime";
@@ -34,13 +41,13 @@ const LINE: Record<
   denied: "line.denied",
   blocked: "line.blocked",
   notSent: "line.notSent",
-  notStarted: "line.notStarted",
+  notStarted: "line.failed",
   stopped: "line.stopped",
   brokeOff: "line.broke",
   cutByRestart: "line.restart",
 };
 
-const STEP: Record<OutsideNow["step"], ServerKey> = {
+const STEP: Record<Exclude<OutsideNow["step"], "refused">, ServerKey> = {
   waiting: "line.waiting",
   startingFirst: "line.starting",
   starting: "line.startingAgain",
@@ -50,6 +57,7 @@ const STEP: Record<OutsideNow["step"], ServerKey> = {
 // Which endings are a fault; the user's own "no" is none.
 const BAD: ReadonlySet<OutsideHow> = new Set([
   "failed",
+  "notStarted",
   "stopped",
   "brokeOff",
   "cutByRestart",
@@ -64,16 +72,17 @@ const OPEN_END: ReadonlySet<OutsideHow> = new Set([
 
 // A name that takes too much room is cut in its middle, since names often differ only at their ends.
 function Short({ text, max }: { text: string; max: number }) {
-  const chars = Array.from(text);
-  if (chars.length <= max) {
-    return <Named text={text} />;
+  const n = Array.from(text).length;
+  const pieces = namePieces(text);
+  if (n <= max) {
+    return <Pieces pieces={pieces} />;
   }
   const head = Math.ceil(max * 0.6);
   return (
     <>
-      <Named text={chars.slice(0, head).join("")} />
+      <Pieces pieces={splitPieces(pieces, head)[0]} />
       <span className="gap">…</span>
-      <Named text={chars.slice(chars.length - (max - head) + 1).join("")} />
+      <Pieces pieces={splitPieces(pieces, n - (max - head) + 1)[1]} />
     </>
   );
 }
@@ -100,7 +109,13 @@ function lineOf(row: ToolRow, max: number): ReactNode {
   const { outside, now } = row;
   const name = (text: string) => <Short text={text} max={max} />;
   if (outside === null) {
-    if (now === null) {
+    if (row.outcome !== null) {
+      return serverText(
+        row.outcome === "ok" ? "line.doneAlone" : "line.failedAlone",
+        { name: row.name },
+      );
+    }
+    if (now === null || now.step === "refused") {
       return pendingToolLabel(row.name);
     }
     return (
@@ -124,8 +139,11 @@ function lineOf(row: ToolRow, max: number): ReactNode {
     case "read":
       return SERVER_COPY["line.read"];
     default:
+      if (how === "denied" && now?.step === "refused") {
+        return <Say k="line.notStarted" fill={{ server: name(now.server) }} />;
+      }
       // A call that names no server svapna knows.
-      if (server == null || (tool == null && how !== "notStarted")) {
+      if (server == null || tool == null) {
         return serverText(
           how === "done" ? "line.doneAlone" : "line.failedAlone",
           { name: row.name },
@@ -135,7 +153,7 @@ function lineOf(row: ToolRow, max: number): ReactNode {
         <>
           <Say
             k={LINE[how]}
-            fill={{ server: name(server), tool: name(tool ?? "") }}
+            fill={{ server: name(server), tool: name(tool) }}
           />
           {restOf(outside).map((text) => (
             <span key={text}> · {text}</span>
@@ -193,7 +211,12 @@ function FittedLine({ row }: { row: ToolRow }) {
 // The server's answer, drawn as text; a very long one opens in two steps.
 function Kept({ text }: { text: string }) {
   const [isWhole, setIsWhole] = useState(false);
-  const rest = text.length - MAX_KEPT;
+  const n = useMemo(() => Array.from(text).length, [text]);
+  const rest = n - MAX_KEPT;
+  const start = useMemo(
+    () => splitPieces(namePieces(text, true), MAX_KEPT)[0],
+    [text],
+  );
   if (isWhole || rest <= 0) {
     return (
       <pre>
@@ -204,12 +227,12 @@ function Kept({ text }: { text: string }) {
   return (
     <>
       <pre>
-        <Named text={text.slice(0, MAX_KEPT)} lines />
+        <Pieces pieces={start} />
       </pre>
       <p className="out-cut">
         {serverText("card.cut", {
           rest: rest.toLocaleString(),
-          n: text.length.toLocaleString(),
+          n: n.toLocaleString(),
         })}{" "}
         <Button
           kind="link"
@@ -229,11 +252,19 @@ function Detail({
   result,
   text,
 }: {
-  line: OutsideLine;
+  // `null` in an older chat.
+  line: OutsideLine | null;
   result: OutsideResult | undefined;
   // What the agent was given.
   text: string;
 }) {
+  if (line === null) {
+    return (
+      <pre>
+        <Named text={text} lines />
+      </pre>
+    );
+  }
   const { how, sent } = line;
   const server = line.server ?? "";
   const { input, fault, serverText: theirs, kept } = result ?? {};
@@ -248,7 +279,7 @@ function Detail({
   }
   return (
     <>
-      {line.byRule && how === "done" && <p>{SERVER_COPY["line.rule"]}</p>}
+      {line.byRule && sent && <p>{SERVER_COPY["line.rule"]}</p>}
       {fault != null && fault !== "" ? (
         <p>
           <Named text={fault} lines />
@@ -304,7 +335,7 @@ export function OutsideToolLine({
   const key = resultSeq === null ? "" : `${chatId}:${String(resultSeq)}`;
   const text = useAppState(store, (s) => s.toolResults[key]);
   const result = useAppState(store, (s) => s.outsideResults[key]);
-  if (outside === null || resultSeq === null) {
+  if (resultSeq === null) {
     return (
       <div className="row tool pending">
         <FittedLine row={row} />
@@ -313,7 +344,7 @@ export function OutsideToolLine({
   }
   return (
     <div
-      className={`row tool out-lines ${BAD.has(outside.how) ? "error" : "ok"}`}
+      className={`row tool out-lines ${(outside === null ? row.outcome === "error" : BAD.has(outside.how)) ? "error" : "ok"}`}
     >
       <Fold
         open={open}

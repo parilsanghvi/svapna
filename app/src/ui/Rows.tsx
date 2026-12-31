@@ -14,6 +14,7 @@ import {
   type Row,
   firstWaiting,
   isWorking,
+  isOutsideTool,
   liveAsk,
   pendingReview,
   runStart,
@@ -135,9 +136,6 @@ function StopRow({
     </div>
   );
 }
-
-// The two tools that reach every MCP server (V2.6 MCP3); what the agent wrote for them is never drawn as it is.
-const OUTSIDE_TOOLS: ReadonlySet<string> = new Set(["find_tool", "call_tool"]);
 
 function ToolLine({
   row,
@@ -305,8 +303,7 @@ const RowView = memo(function RowView({
         </div>
       );
     case "tool":
-      return OUTSIDE_TOOLS.has(row.name) &&
-        (row.outcome === null || row.outside !== null) ? (
+      return isOutsideTool(row.name) ? (
         <OutsideToolLine row={row} chatId={chatId} store={store} />
       ) : (
         <ToolLine row={row} chatId={chatId} store={store} />
