@@ -1,51 +1,16 @@
 //! The check at a task's end, and what goes to which provider (T-C3-18, 39, 40, 42).
 
 use serde_json::{Value, json};
-use svapna_protocol::{ProjectConfig, ProviderId};
+use svapna_protocol::ProviderId;
 
-use crate::a3::{Chat, World, always, chat_in, events_of, rules, shell_rule};
+use crate::a3::{always, events_of, rules, shell_rule};
 use crate::cl::{self, SONNET, says};
-use crate::h::{BOTH, HELIUM, How, T, last};
-use crate::support::{Client, call, say, turn};
+use crate::h::{HELIUM, How, T, last};
+use crate::looks::{end_check, is_end_check, judged, writes};
+use crate::support::{call, say, turn};
 use crate::turns::{finish, refusal};
 
 const MARK: &str = "MARK-1";
-
-/// A daemon with a chat whose project has completion criteria.
-async fn judged(label: &str, how: How) -> (World, T, Client, Chat) {
-    let w = World::new(label);
-    let t = T::start(label, &BOTH, &how.on(&w));
-    let mut c = t.client().await;
-    let chat = chat_in(&t, &mut c, &w, "ask").await;
-    let config = ProjectConfig {
-        criteria: "The new file is there.".to_owned(),
-        ..ProjectConfig::default()
-    };
-    let params = json!({ "projectId": chat.project, "baseHash": null, "config": config });
-    let set = c.call("projectConfig.set", params).await;
-    assert!(set.get("result").is_some(), "projectConfig.set: {set}");
-    (w, t, c, chat)
-}
-
-fn writes(id: &str) -> cl::Reply {
-    let file = json!({ "path": "src/new.rs", "content": "// new\n" });
-    cl::answer(&[cl::call(id, "write_file", &file)], "tool_use")
-}
-
-/// The end check's entry of the last task that closed.
-fn end_check(t: &T, chat: &str) -> Value {
-    let records = t.messages(chat);
-    let mut done = records.iter().rev();
-    let done = done.find(|record| record["type"] == "gateFinished");
-    let layers = done.expect("a gate run")["layers"].clone();
-    let mut layers = layers.as_array().expect("layers").iter();
-    let check = layers.find(|layer| layer["layer"] == "completion");
-    check.expect("the end check").clone()
-}
-
-fn is_end_check(body: &Value) -> bool {
-    body.to_string().contains("<completion_input>")
-}
 
 /// The end check couldn't run, and the task closed all the same.
 fn could_not_run(t: &T, chat: &str, events: &[(u64, Value)], cause: &str) {
