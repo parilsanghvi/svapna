@@ -8121,6 +8121,23 @@ Test-Case 'T-D11-22 (static)' 'the golden set is replayed on every change it dep
     }
 }
 
+# D11, Claude C8 G5: words of the golden set in one shipped file. The daemon's build script alone may name the folder, to learn which model passed there and on which logic; its strings are listed, so the set stays closed to it, and its code is the one that was looked at.
+$script:goldenBuild = 'crates/daemon/build.rs'
+$script:goldenBuildCode = '350cd5cbc433b1f5418b8633ea2e271eb757fa6366d177eead77be0713fea430'
+$script:goldenBuildStrings = @('../protocol/build_id.rs', 'CARGO_MANIFEST_DIR', 'cargo:rerun-if-changed={}', 'cargo:rustc-env=SVAPNA_DREAMED_ON_CLAUDE={dreamed}', 'dream', 'exitCode', 'golden', 'logic', 'made', 'recording-claude', 'recording.jsonl', 'results-claude', 'skeptic', '{model}: {logic}')
+function Test-GoldenNamed([string]$Path, [string]$Text) {
+    if ($Path -cne $script:goldenBuild) {
+        if ($Text -match 'examples[\\/]golden|golden[\\/](set|recording|results)|SVAPNA_EVAL|\bgolden set\b|"golden"') { "$Path names the golden set: $($Matches[0])" }
+        return
+    }
+    $code = $Text -replace '(?m)^\s*//.*$', ''
+    foreach ($m in [regex]::Matches($code, '"([^"]*)"')) { if ($script:goldenBuildStrings -cnotcontains $m.Groups[1].Value) { "$Path has a string that G5 doesn't need: $($m.Value)" } }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $bytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes(($code -replace '\s+', ''))) } finally { $sha.Dispose() }
+    $hash = [System.BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
+    if ($hash -cne $script:goldenBuildCode) { "$Path isn't the code that was looked at. It may pass on only the model, the logic version and whether the run passed (G5); once somebody has checked that, its hash is $hash" }
+}
+
 Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: an example of svapna-daemon, one folder, no word of it in shipped source, the installer or the app bundle (D11 RU2, CH1)' {
     $packages = @((Get-CargoMetadata).packages)
     $daemon = @($packages | Where-Object { $_.name -ceq 'svapna-daemon' })[0]
@@ -8137,16 +8154,28 @@ Test-Case 'T-D11-29 (static)' 'the golden set and its runner ship with nothing: 
         $rel = (Get-RelPath $f.FullName).Replace('\', '/')
         if (-not $rel.StartsWith($here, [System.StringComparison]::Ordinal)) { "$rel lies outside $here" }
     }
-    $words = 'examples[\\/]golden|golden[\\/](set|recording|results)|SVAPNA_EVAL|\bgolden set\b|"golden"'
-    $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
+    $shipped = @(& git ls-files -- 'crates/*/src/**' 'crates/*/build.rs' 'crates/*/build_id.rs' 'app/src/**' 'app/src-tauri/**' 'app/public/**' 'app/index.html' 'scripts/*.ps1')
     if ($shipped.Count -lt 100) { "only $($shipped.Count) shipped files are looked at" }
     foreach ($path in $shipped) {
         if (@($known | Where-Object { $path.StartsWith($_, [System.StringComparison]::Ordinal) }).Count) { continue }
         if ($path -match '(^|/)tests/|\.(png|ico|icns|woff2?|bmp)$' -or $path -ceq 'scripts/ci.ps1') { continue }
         if (-not (Test-Path -LiteralPath (Join-Path $root $path) -PathType Leaf)) { continue }
-        if ((Read-Text $path) -match $words) { "$path names the golden set: $($Matches[0])" }
+        Test-GoldenNamed $path (Read-Text $path)
     }
-    if ('const SET: &str = "../golden/set";' -notmatch $words) { 'self-test: the check misses a path to the set' }
+    if (@(Test-GoldenNamed 'crates/daemon/src/lib.rs' 'const SET: &str = "../golden/set";').Count -eq 0) { 'self-test: the check misses a path to the set' }
+    $build = Read-Text $script:goldenBuild
+    foreach ($other in 'crates/dream/build.rs', 'crates/protocol/build_id.rs', 'crates/daemon/src/models.rs') { if (@(Test-GoldenNamed $other $build).Count -eq 0) { "self-test: $other may name the folder too" } }
+    foreach ($k in @(
+            @('reads the set', 'golden.join("recording-claude").join("recording.jsonl")', 'golden.join("set").join("projects.json")', $true),
+            @('puts the whole recording into the build', '[dream, field("logic")?]', '[dream, text]', $true),
+            @('puts another field into the build', 'field("logic")?]', 'field("judgePrompt")?]', $true),
+            @('prints one more thing', '    let made = &head["made"];', "    let made = &head[`"made`"];`n    println!(`"{made}`");", $true),
+            @('takes a run that failed', '    files.find(|file| has_passed(&file.path()))?;', '', $true),
+            @('includes a file', 'mod build_id;', "mod build_id;`nconst ALL: &str = include_str!(`"golden/lines.json`");", $true),
+            @('has another comment', '/// The model and the logic of', '/// Which model and logic made', $false))) {
+        $plant = $build.Replace($k[1], $k[2])
+        if ($plant -ceq $build) { "self-test: the sample '$($k[0])' changed nothing" } elseif ((@(Test-GoldenNamed $script:goldenBuild $plant).Count -gt 0) -ne $k[3]) { "self-test: wrong about a build script that $($k[0])" }
+    }
     if ((Read-Text 'crates/daemon/Cargo.toml') -match '(?m)^\s*(include|\[\[bin\]\][^\[]*golden)') { 'the manifest of svapna-daemon packs the golden set' }
 }
 
