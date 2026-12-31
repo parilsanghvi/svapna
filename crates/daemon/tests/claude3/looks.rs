@@ -21,7 +21,7 @@ pub enum Look {
 }
 
 /// The decision model's answer to each of its questions.
-fn looked(questions: &Map<String, Value>, look: Look) -> Reply {
+pub fn looked(questions: &Map<String, Value>, look: Look) -> Reply {
     let ordinary = if look == Look::Sure { 1.0 } else { 0.5 };
     let answer = |id: &String| {
         let noul = if id == "ordinaryInClone" {

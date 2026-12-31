@@ -65,6 +65,7 @@ mod w;
 
 mod alone;
 mod claude;
+mod claude4;
 mod commits;
 mod consent;
 mod ends;
