@@ -96,6 +96,8 @@ enum Fate {
     Wait(WaitsFor),
     /// It goes back without its verdict.
     Back,
+    /// Its memory is gone, so tonight's words become a claim again.
+    Again,
     /// It is left out for good.
     Gone,
     /// It is left out for good, and the note says so.
@@ -121,7 +123,8 @@ struct Night<'a> {
     built: Built,
     kept: Vec<(Decision, WaitsFor)>,
     own: Vec<Change>,
-    went: BTreeSet<(Scope, NodeId)>,
+    /// What was deleted tonight, and why.
+    went: BTreeMap<(Scope, NodeId), DeleteReason>,
     /// The candidates that the user rejected, also while the night worked (D10a RJ1).
     rejected: BTreeSet<NodeId>,
     /// The candidates that one of those went into tonight, with the places of the sources they lose again.
@@ -158,7 +161,7 @@ pub fn build(
         built: Built::default(),
         kept: Vec::new(),
         own: Vec::new(),
-        went: BTreeSet::new(),
+        went: BTreeMap::new(),
         rejected: rejected_in(state),
         mixed: BTreeMap::new(),
         changed: 0,
@@ -393,6 +396,7 @@ impl Night<'_> {
             Fate::Events => self.own.extend(decision.own.iter().cloned()),
             Fate::Wait(why) => self.wait(decision.clone(), why),
             Fate::Back => self.own.extend(decision.back.iter().cloned()),
+            Fate::Again => self.say_again(decision),
             Fate::Gone => {}
             Fate::Over(told) => {
                 self.own.extend(decision.own.iter().filter_map(not_again));
@@ -411,6 +415,23 @@ impl Night<'_> {
                     },
                 }
             }
+        }
+    }
+
+    /// Whether the memory is to leave the bench on another night, since that couldn't be written tonight.
+    fn waits_to_drop(&self, scope: &Scope, id: &NodeId) -> bool {
+        self.kept.iter().any(|(one, _)| {
+            let is_drop =
+                matches!(&one.op, Op::Delete { reason, .. } if *reason == DeleteReason::Dropped);
+            is_drop && one.op.subject() == (scope, id)
+        })
+    }
+
+    /// Makes a claim of what the user said tonight of a memory that is gone (WR12).
+    fn say_again(&mut self, decision: &Decision) {
+        if let Some(ties) = &decision.ties.again {
+            let changes = decision.back.iter().chain(ties);
+            self.own.extend(changes.cloned());
         }
     }
 
@@ -443,6 +464,7 @@ impl Night<'_> {
         }
         match &self.earlier {
             Earlier::Made(keys) if keys.contains(&decision.op.key()) => return Fate::Events,
+            Earlier::Made(keys) if self.has_dropped(decision, keys) => return Fate::Again,
             Earlier::Made(keys) if !self.still_matches(decision, keys) => return Fate::Back,
             Earlier::Made(_) => return Fate::Wait(WaitsFor::NoMemory),
             Earlier::Unclear if self.is_done(&decision.op) => return self.done_unclear(decision),
@@ -472,6 +494,8 @@ impl Night<'_> {
             return match decision.op {
                 _ if self.base.has_file(id) => Fate::Fault("scope"),
                 Op::Bench { .. } => self.checked(decision),
+                // The user's own delete leaves a tombstone, and this doesn't.
+                Op::AddEvidence { .. } => Fate::Again,
                 _ => Fate::Gone,
             };
         };
@@ -488,6 +512,15 @@ impl Night<'_> {
             return Fate::Gone;
         }
         self.allowed(decision, node)
+    }
+
+    /// Whether this run's own commit has dropped the memory that tonight's words are for (WR13).
+    fn has_dropped(&self, decision: &Decision, made: &BTreeSet<OpKey>) -> bool {
+        let (kind, id, scope) = decision.op.key();
+        let is_dropped = |stone: &Tombstone| stone.reason.contains(&DeleteReason::Dropped);
+        kind == OpKind::AddEvidence
+            && self.base.buried(&scope, &id).is_some_and(is_dropped)
+            && made.contains(&(OpKind::Delete, id, scope))
     }
 
     /// A result that is there when nobody can tell who made it (WR13).
@@ -603,7 +636,15 @@ impl Night<'_> {
     fn apply(&mut self, decision: Decision) {
         let key = decision.op.key();
         let (kind, id, scope) = key.clone();
-        if self.went.contains(&(scope.clone(), id.clone())) {
+        if let Some(why) = self.went.get(&(scope.clone(), id.clone())) {
+            if *why == DeleteReason::Dropped {
+                self.say_again(&decision);
+            }
+            return;
+        }
+        if decision.ties.again.is_some() && self.waits_to_drop(&scope, &id) {
+            // The night that carries the drop out won't look at these words again.
+            self.say_again(&decision);
             return;
         }
         if self.given.without_memory {
@@ -648,8 +689,8 @@ impl Night<'_> {
         if self.decisions.facts.is_some() {
             self.built.told.extend(self.gone(&decision.op));
         }
-        if kind == OpKind::Delete {
-            self.went.insert((scope, id));
+        if let Op::Delete { reason, .. } = &decision.op {
+            self.went.insert((scope, id), *reason);
         }
         self.own.extend(decision.own);
         self.built.touched.insert(key, touched);
@@ -921,7 +962,6 @@ impl Night<'_> {
                 *hash = seen_near(&self.draft, &near, id);
             }
         }
-        let items = waiting::settle(state, &self.list, &self.own, kept)?;
         let made = matches!(self.earlier, Earlier::Made(_));
         let is_line = |change: &Change| matches!(change, Change::Event { .. });
         let (own, second): (Vec<Change>, Vec<Change>) = if made {
@@ -932,7 +972,12 @@ impl Night<'_> {
         let all = first.into_iter().chain(own).chain(events).chain(second);
         let all = all.filter_map(|change| Self::unmixed(&self.mixed, change));
         let all = all.filter_map(|change| on_the_list_now(state, change));
-        self.built.changes = all.chain(items).collect();
+        let mut all: Vec<Change> = all.collect();
+        let items = waiting::settle(state, &self.list, &all, kept)?;
+        all.extend(items);
+        let all = all.into_iter();
+        let all = all.map(|change| waiting::with_unread(state, change));
+        self.built.changes = all.collect();
         if self.decisions.facts.is_some() {
             let before = self
                 .around

@@ -16,7 +16,8 @@ use crate::note_and_undo::{DUE, asks};
 use crate::pages::undo;
 use crate::say::*;
 
-/// The night that drops what was held on NIGHT(0) and has no yes, and the day after it.
+/// The night whose note names its last week, the one that drops what was held on NIGHT(0) and has no yes, and the day after it.
+const WARNED: usize = 24;
 const LAST: usize = 31;
 const NEXT: usize = LAST + 1;
 
@@ -108,6 +109,7 @@ async fn goes_live_after_its_days(eve: &mut Eve, id: &NodeId) {
 #[tokio::test(start_paused = true)]
 async fn t89_a_b_g_it_asks_and_goes_live_after_the_yes() {
     let (mut eve, _) = asks("d10n89a").await;
+    eve.quiet(WARNED, WARNED).await;
     let (id, before) = dropped_and_back(&mut eve, LAST, "").await;
     is_back(&eve, &id, &before, true);
     let record = eve.record(id.as_str());
@@ -127,6 +129,7 @@ async fn t89_a_b_g_it_asks_and_goes_live_after_the_yes() {
 #[tokio::test(start_paused = true)]
 async fn t89_c_a_yes_when_its_days_are_over() {
     let (mut eve, _) = asks("d10n89c").await;
+    eve.quiet(WARNED, WARNED).await;
     let (id, _) = dropped_and_back(&mut eve, LAST, "").await;
     eve.quiet(NEXT, NEXT + 6).await;
     assert_eq!(whereis(&eve, &id), "bench", "nothing but a yes");
@@ -138,9 +141,10 @@ async fn t89_c_a_yes_when_its_days_are_over() {
 #[tokio::test(start_paused = true)]
 async fn t89_d_nobody_answers_the_second_time_either() {
     let (mut eve, _) = asks("d10n89d").await;
+    eve.quiet(WARNED, WARNED).await;
     let (id, _) = dropped_and_back(&mut eve, LAST, "").await;
     assert_eq!(noted(&mut eve, &id, NEXT + 10).await, Some(Noted::Held));
-    let last_week = noted(&mut eve, &id, NEXT + 28).await;
+    let last_week = noted(&mut eve, &id, NEXT + WARNED).await;
     assert_eq!(last_week, Some(Noted::LastWeek));
     assert_eq!(noted(&mut eve, &id, NEXT + 31).await, Some(Noted::Expired));
     assert_eq!(eve.place("PA", "SHIP"), "gone dropped");
@@ -183,6 +187,7 @@ async fn t90_b_a_pointer() {
     assert_eq!(done.asked(), "ASV");
     eve.no_code = true;
     eve.quiet(1, DUE).await;
+    eve.quiet(DUE + WARNED, DUE + WARNED).await;
     let (id, before) = dropped_and_back(&mut eve, DUE + 31, "").await;
     eve.no_code = false;
     is_back(&eve, &id, &before, true);
@@ -207,6 +212,7 @@ async fn t90_c_a_memory_for_every_project() {
     let done = eve.night(0, &[heard(&SHIP, sources)]).await;
     assert_eq!(done.asked(), "GASV");
     assert_eq!(eve.place("user", "SHIP"), "bench");
+    eve.quiet(WARNED, WARNED).await;
     let (id, before) = dropped_and_back(&mut eve, LAST, "").await;
     is_back(&eve, &id, &before, true);
     let record: Value = eve.record(id.as_str());

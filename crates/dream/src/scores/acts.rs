@@ -192,8 +192,19 @@ fn text(node: &NodeFile) -> [&str; 4] {
     [&node.title, &node.summary, &node.open_when, &node.body]
 }
 
+/// The live memories of `tree`.
+pub(crate) fn live(tree: &dyn TreeView) -> BTreeSet<NodeId> {
+    let nodes = tree.files().keys().filter(|path| is_node(path));
+    nodes.map(|path| path.id().clone()).collect()
+}
+
 /// The memories in both trees that are linked from other places than before.
-fn moved(before: &dyn TreeView, after: &dyn TreeView) -> Result<BTreeSet<NodeId>, MemoryError> {
+/// # Errors
+/// Any [`MemoryError`] of the two trees.
+pub(crate) fn moved(
+    before: &dyn TreeView,
+    after: &dyn TreeView,
+) -> Result<BTreeSet<NodeId>, MemoryError> {
     let (old, new) = (before.files(), after.files());
     let is_linker = |path: &&MemoryPath| matches!(path.kind(), PathKind::Root | PathKind::Node);
     let linkers: BTreeSet<_> = old.keys().chain(new.keys()).filter(is_linker).collect();
@@ -206,10 +217,6 @@ fn moved(before: &dyn TreeView, after: &dyn TreeView) -> Result<BTreeSet<NodeId>
         let then = opens(before, path)?;
         moved.extend(then.symmetric_difference(&opens(after, path)?).cloned());
     }
-    let live = |tree: &dyn TreeView| -> BTreeSet<NodeId> {
-        let nodes = tree.files().keys().filter(|path| is_node(path));
-        nodes.map(|path| path.id().clone()).collect()
-    };
     let (old, new) = (live(before), live(after));
     moved.retain(|id| old.contains(id) && new.contains(id));
     Ok(moved)

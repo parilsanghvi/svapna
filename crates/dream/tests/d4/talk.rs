@@ -29,7 +29,7 @@ pub const PK: &str = "-----BEGIN RSA PRIVATE KEY-----";
 /// In every answer, and nowhere else (NORAW).
 pub const RAW: &str = "RAW-7f3a";
 /// The version of the prompt and the rules.
-pub const LOGIC: &str = "1";
+pub const LOGIC: &str = "2";
 pub const HINTS: [&str; 3] = ["standing_rule", "everywhere", "corrects_agent"];
 
 /// The agent's texts of T-D4-34.

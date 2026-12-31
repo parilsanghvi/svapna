@@ -1,7 +1,8 @@
-//! Which chats are read, parts that fail for nights, chat files that can't be read, and the projects left unread (T-D4-01, 08, 73, 76).
+//! Which chats are read, parts that fail for nights, chat files that can't be read, and the projects left unread (T-D4-01, 08, 73, 76, 77).
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::{Value, json};
 use svapna_dream::reading::Memories;
 use svapna_dream::{EndReason, Event, SkippedPart, Stop};
 use svapna_store::ChatId;
@@ -617,4 +618,127 @@ async fn t76_h_an_open_task_and_a_project_without_memories() {
         (rig.sc.asked().len(), &tonight.read.unread),
         (0, &projects(&[PA]))
     );
+}
+
+// T-D4-77: an answer that another svapna stored in another form
+
+type Changed = fn(&mut serde_json::Map<String, Value>);
+
+const OTHER_FORMS: [(&str, Changed); 4] = [
+    ("a field is missing", |line| {
+        line.remove("suspects").expect("a field");
+    }),
+    ("another type", |line| {
+        line.insert("answers".to_owned(), json!("none"));
+    }),
+    ("no end", |line| {
+        line.remove("to").expect("the end");
+    }),
+    ("an odd observation", |line| {
+        line.insert("observations".to_owned(), json!([{ "later": 1 }]));
+    }),
+];
+
+/// Changes the stored answers about this chat in every run that is there.
+fn stored_otherwise(rig: &Rig, chat: &ChatId, change: Changed) {
+    let mut count = 0;
+    let runs = std::fs::read_dir(rig.pc.nights.home.d().join("runs")).expect("the runs");
+    for run in runs {
+        let file = run.expect("a run").path().join("observations.jsonl");
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let lines = text.lines().map(|line| {
+            let mut line: Value = serde_json::from_str(line).expect("a line");
+            let key = line["key"].as_str().expect("a key");
+            if key.starts_with(&format!("a:{chat}:")) {
+                count += 1;
+                change(line.as_object_mut().expect("a line"));
+            }
+            format!("{line}\n")
+        });
+        let text: String = lines.collect();
+        std::fs::write(&file, text).expect("the answers");
+    }
+    assert!(count > 0, "an answer to change");
+}
+
+/// Two long parts whose first was read before svapna went down, and another chat.
+async fn half_read(rig: &mut Rig, chat: &ChatId, change: Changed) {
+    let first = A::Ok(learned("m1", PNPM));
+    rig.sc.answer([first, A::Down]);
+    drop(rig.read().await);
+    assert_eq!(rig.sc.asked(), ["F alpha", "F alpha"]);
+    stored_otherwise(rig, chat, change);
+    rig.restart();
+}
+
+#[tokio::test(start_paused = true)]
+async fn t77_a_stored_answer_in_another_form() {
+    for (row, change) in OTHER_FORMS {
+        let mut rig = Rig::new("d4t77");
+        let chat = rig.chat("alpha", 0, &long("alpha", 2));
+        rig.chat_at("beta", &lesson("beta"), late(10, 0));
+        rig.past_the_window();
+        rig.at(0);
+        half_read(&mut rig, &chat, change).await;
+        rig.sc.wild(lesson_of);
+        let tonight = rig.read().await;
+        assert_eq!(rig.sc.asked(), ["F beta"], "{row}: no second part");
+        let part = SkippedPart {
+            from: 1,
+            to: Some(4),
+        };
+        assert_eq!(tonight.read.failed, [(chat.clone(), part)].into(), "{row}");
+        assert_eq!(tonight.read.watermarks.get(&chat), None, "{row}");
+        assert_eq!(tonight.read.unread, [prj(PA)].into(), "{row}");
+        assert_eq!(claims(&tonight.read), [PNPM], "{row}: beta's alone");
+        let events = rig.own(&rig.commit(tonight));
+        let want = ["failed alpha 1 4 2026-12-22", "mark beta 3"];
+        assert_eq!(events, want, "{row}");
+
+        rig.at(1);
+        let tonight = rig.read().await;
+        assert_eq!(rig.sc.asked(), ["F alpha", "F alpha"], "{row}: again");
+        assert_eq!(claims(&tonight.read), [PNPM, PNPM], "{row}");
+        let events = rig.own(&rig.commit(tonight));
+        assert_eq!(events, ["mark alpha 8"], "{row}");
+    }
+}
+
+/// A run that stops once more after it goes on by the failure it noted.
+#[tokio::test(start_paused = true)]
+async fn t77_the_failure_is_noted_once() {
+    let mut rig = Rig::new("d4t77r");
+    let chat = rig.chat("alpha", 0, &long("alpha", 2));
+    rig.past_the_window();
+    rig.at(0);
+    half_read(&mut rig, &chat, OTHER_FORMS[0].1).await;
+    drop(rig.read().await);
+    rig.restart();
+    let tonight = rig.read().await;
+    assert_eq!(rig.sc.asked(), [""; 0]);
+    let events = rig.own(&rig.commit(tonight));
+    assert_eq!(events, ["failed alpha 1 4 2026-12-22"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn t77_three_such_nights() {
+    let mut rig = Rig::new("d4t77s");
+    let chat = rig.chat("alpha", 0, &long("alpha", 2));
+    rig.past_the_window();
+    for (night, day) in [(0, "2026-12-22"), (1, "2026-12-23"), (2, "2026-12-24")] {
+        rig.at(night);
+        half_read(&mut rig, &chat, OTHER_FORMS[1].1).await;
+        let tonight = rig.read().await;
+        assert_eq!(rig.sc.asked(), [""; 0], "{day}");
+        let mut want = vec![format!("failed alpha 1 4 {day}")];
+        if night == 2 {
+            want.extend(["mark alpha 4".to_owned(), "skipped alpha 1 4".to_owned()]);
+        }
+        assert_eq!(rig.own(&rig.commit(tonight)), want);
+    }
+    rig.at(3);
+    rig.sc.wild(lesson_of);
+    let tonight = rig.read().await;
+    assert_eq!(rig.sc.asked(), ["F alpha"], "the second part alone");
+    assert_eq!(rig.own(&rig.commit(tonight)), ["mark alpha 8"]);
 }

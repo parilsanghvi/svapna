@@ -115,7 +115,7 @@ async fn t55_b_deleted_while_its_call_is_out() {
         ["F alpha", "F beta"],
         "its answer isn't asked for again"
     );
-    assert_eq!(rig.keys(&tonight.run), ["a:beta:1:1"]);
+    assert_eq!(rig.keys(&tonight.run), ["a:beta:1:2"]);
     let (events, claims) = kept(&rig, tonight);
     assert_eq!(
         (events.as_slice(), claims),
@@ -187,7 +187,7 @@ async fn t55_f_deleted_around_a_blame_call() {
         rig.at(1);
         let tonight = rig.read().await;
         assert_eq!(rig.sc.asked(), asked, "{row}");
-        let has_answer = rig.keys(&tonight.run).iter().any(|key| key == "b:TK1:1");
+        let has_answer = rig.keys(&tonight.run).iter().any(|key| key == "b:TK1:2");
         assert_eq!(has_answer, row == "after", "{row}");
         if row == "after" {
             rig.pc.delete(&one, &moment(1));

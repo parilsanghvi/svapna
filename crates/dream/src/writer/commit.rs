@@ -15,6 +15,7 @@ use svapna_store::{ProjectId, rfc3339_utc};
 use super::build::{Built, Earlier, Given, applied, build};
 use super::draft::path_of;
 use super::op::{Decisions, OpKey, OpKind};
+use super::places::places_at;
 use super::shelf::Shelf;
 use super::told::WaitsFor;
 use crate::Current;
@@ -23,6 +24,7 @@ use crate::commit::{Committed, MemoryChanges, Night};
 use crate::error::DreamError;
 use crate::ledger::Ledger;
 use crate::night::night_of;
+use crate::reading::item_id;
 use crate::run::{Run, Trace};
 use crate::scores::{
     Answers, Did, gave, is_users, pinned_in, scopes_changed, to_look_at, user_acts,
@@ -82,6 +84,8 @@ struct Attempts<'a> {
     /// Tonight's looks at code; none before they were made.
     looks: Option<Vec<Answers>>,
     before_fresh: Option<BTreeMap<(Scope, NodeId), bool>>,
+    /// Whether the places from before a fresh start are known.
+    has_places: bool,
     refs: Option<RefResults>,
     refused: BTreeMap<OpKey, String>,
     without_memory: bool,
@@ -108,6 +112,7 @@ impl Run {
             own: None,
             looks: None,
             before_fresh: None,
+            has_places: false,
             refs: None,
             refused: BTreeMap::new(),
             without_memory: false,
@@ -122,7 +127,7 @@ impl Run {
     }
 }
 
-fn deadline() -> Instant {
+pub(super) fn deadline() -> Instant {
     Instant::now() + READS
 }
 
@@ -136,6 +141,7 @@ impl Attempts<'_> {
             desk.memory_ok()
         })?;
         let reader = shared.memory.reader();
+        self.read_places(&reader)?;
         self.read_users(&reader, base)?;
         self.read_acts(&reader, base)?;
         self.read_gave()?;
@@ -273,6 +279,30 @@ impl Attempts<'_> {
             self.earlier = Earlier::Unclear;
         }
         self.read_to = head;
+        Ok(())
+    }
+
+    /// Reads once, on the first night after a fresh start, which places in memory are the user's (D1 SF3).
+    fn read_places(&mut self, reader: &MemoryReader) -> Result<(), DreamError> {
+        if self.has_places {
+            return Ok(());
+        }
+        let state = self.run.permit.0.glance().state()?;
+        if let Some(fresh) = &state.ledger.fresh {
+            let mark = Event::PlacesRead { base: fresh.base };
+            let key = format!("placesRead:{}", fresh.base);
+            let is_known = self.run.permit.0.call("places", |desk| {
+                desk.seen(|now: &Current<'_>| now.knows(&key))
+            })?;
+            if !is_known {
+                let places = places_at(reader, fresh.base, &|time| self.day_of(time))?;
+                self.decisions.events.extend(places);
+                self.decisions
+                    .events
+                    .push(Change::Event { key, event: mark });
+            }
+        }
+        self.has_places = true;
         Ok(())
     }
 
@@ -521,9 +551,15 @@ impl Attempts<'_> {
             let ids = ids.flatten().filter_map(Value::as_str);
             return Ok(ids.filter_map(NodeId::parse).collect());
         }
+        let files = Shelf::read(base, &reader.tree_view(base, deadline())?)?;
         let mut ids = BTreeSet::new();
-        while ids.len() < INDEX_IDS {
-            ids.insert(reader.new_id(base, deadline())?);
+        for turn in 0..INDEX_IDS {
+            let seed = format!("i:{}:{}:{turn}", self.run.id(), scope.text());
+            // The same night played again gives the same bytes (WR2).
+            let is_buried = |id: &NodeId| files.stones().any(|stone| stone.id == *id);
+            let in_use = |id: &NodeId| ids.contains(id) || files.has(id) || is_buried(id);
+            let new = item_id(&seed, in_use);
+            ids.extend(new);
         }
         let list = ids.iter().map(|id| Value::String(id.to_string())).collect();
         let fields = Map::from_iter([(IDS.to_owned(), Value::Array(list))]);

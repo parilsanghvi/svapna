@@ -586,6 +586,10 @@ async fn serve(home: &Path, mut listener: PipeListener, shared: Arc<conn::Shared
         Arc::clone(&shared),
         shared.shutdown.subscribe(),
     ));
+    tokio::spawn(memory::check_again_loop(
+        Arc::clone(&shared),
+        shared.shutdown.subscribe(),
+    ));
     let mut connections = accept_until_stop(&mut listener, &shared, &mut stopping).await;
 
     shared.dreams.stop();

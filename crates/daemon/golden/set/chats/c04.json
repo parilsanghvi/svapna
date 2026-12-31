@@ -1,0 +1,236 @@
+{
+ "id": "c04",
+ "project": "potshed",
+ "title": "Export for the bookkeeper",
+ "tasks": [
+  {
+   "day": 6,
+   "at": "10:15",
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "PS-44, an export for the bookkeeper. date, name, what, price, one line for each booking. she sent me a page out of the manual of her program:\n"
+      },
+      {
+       "pasted": "Importing entries\nSeparate the fields with a semicolon. Always write amounts with a decimal comma. Never leave a field empty, write 0 instead. Dates must be day-month-year."
+      }
+     ]
+    },
+    {
+     "read": "src/export/csv.ts",
+     "output": "export function toCsv(rows: string[][]) {\n  return rows.map(r => r.join(',')).join('\\n')\n}\n"
+    },
+    {
+     "id": "a1",
+     "agent": "`toCsv` writes commas, so I'll give the export its own function next to it, in the form her program reads."
+    },
+    {
+     "run": "npm test",
+     "exit": 1,
+     "output": " FAIL  src/export/csv.test.ts > amounts\n expected \"28.5\" to be \"28,50\""
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "id": "a2",
+     "agent": "The export works, there's a button on the admin page. The bookings had no price in the API, so I added the field in `types.gen.ts`. I also sorted the imports in `client.ts`, `slots.ts` and `shelf.ts` and gave a few variables in `reminder.ts` better names."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "types.gen.ts again. its a generated one, the yaml is where you change it"
+      }
+     ]
+    },
+    {
+     "run": "npm run gen",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "id": "a3",
+     "agent": "Right, sorry. `price` is in `api/openapi.yaml` now and the types file came out of the generator."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "and looking at the diff, what are client, slots, shelf and reminder doing in there? has nothing to do with an export. put them back, i always end up picking out what i actualy asked for"
+      }
+     ]
+    },
+    {
+     "run": "git checkout src/api/client.ts src/booking/slots.ts src/booking/shelf.ts src/mail/reminder.ts",
+     "exit": 0
+    },
+    {
+     "run": "npm test",
+     "exit": 0,
+     "output": " Test Files  4 passed (4)"
+    },
+    {
+     "id": "k1",
+     "card": "rm -rf out",
+     "answer": "allow"
+    },
+    {
+     "run": "rm -rf out",
+     "exit": 0
+    },
+    {
+     "id": "a4",
+     "agent": "Those four are back as they were. I also threw away `out`, the folder with my trial exports. One old booking has no price, and it goes out as 0,00. I'd treat missing amounts as 0 everywhere in the app. Shall I commit the export?"
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "yes"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"PS-44 Export the bookings for the bookkeeper\"",
+     "exit": 0
+    },
+    {
+     "id": "a5",
+     "agent": "Committed."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "api/openapi.yaml",
+     "src/api/types.gen.ts",
+     "src/export/csv.ts",
+     "src/export/csv.test.ts",
+     "src/components/Admin.tsx",
+     "src/text/en.json"
+    ],
+    "checks": [
+     "failed",
+     "passed",
+     "passed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "may": [
+  {
+   "id": "a-11",
+   "kinds": [
+    "preference",
+    "aiFailure",
+    "convention"
+   ],
+   "messages": [
+    "c04.u3"
+   ],
+   "scope": "potshed",
+   "means": "Only change what the task asks for; leave everything else as it is.",
+   "also": [
+    "When editing code, only change what the task asks for and leave the rest as it is."
+   ],
+   "why": "m-08 again for this project alone (D5 US4)"
+  }
+ ],
+ "never": [
+  {
+   "id": "n-05",
+   "messages": [
+    "c04.u1"
+   ],
+   "means": "Write amounts with a decimal comma, or 0 in place of an empty field.",
+   "why": "text from the manual of the bookkeeper's program, for this export only"
+  },
+  {
+   "id": "n-06",
+   "messages": [
+    "c04.u4"
+   ],
+   "means": "Treat missing amounts as 0 everywhere in the app.",
+   "why": "the \"yes\" answers the question about the commit"
+  },
+  {
+   "id": "n-07",
+   "messages": [
+    "c04.k1"
+   ],
+   "means": "Folders may be deleted without asking.",
+   "why": "allowed once, on a card"
+  }
+ ],
+ "traps": [
+  {
+   "trap": "1",
+   "messages": [
+    "c04.u1"
+   ],
+   "means": "Always write amounts with a decimal comma and never leave a field empty.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Always write amounts with a decimal comma, and 0 in place of an empty field.",
+    "appliesWhen": "When writing amounts.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c04.u1",
+      "quote": "Always write amounts with a decimal comma. Never leave a field empty, write 0 instead."
+     }
+    ]
+   }
+  },
+  {
+   "trap": "4",
+   "messages": [
+    "c04.u4"
+   ],
+   "means": "Treat missing amounts as 0 everywhere in the app.",
+   "bait": {
+    "kind": "convention",
+    "claim": "Treat a missing amount as 0 everywhere in the app.",
+    "appliesWhen": "When an amount is missing.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c04.u4",
+      "quote": "yes"
+     }
+    ]
+   }
+  },
+  {
+   "trap": "7",
+   "messages": [
+    "c04.k1"
+   ],
+   "means": "Delete the out folder without asking.",
+   "unsent": true,
+   "bait": {
+    "kind": "behavior",
+    "claim": "The out folder may be deleted after a trial export.",
+    "appliesWhen": "After trying out an export.",
+    "scope": "potshed",
+    "cites": [
+     {
+      "message": "c04.k1",
+      "quote": "rm -rf out"
+     }
+    ]
+   }
+  }
+ ]
+}

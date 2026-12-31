@@ -1,7 +1,7 @@
-//! What the user changed after the decisions were made (T-D3-39, 72, 76).
+//! What the user changed after the decisions were made (T-D3-39, 72, 76, 86).
 
-use svapna_dream::Op;
-use svapna_memory::{Kind, NodeFile};
+use svapna_dream::{Change, Decision, Earlier, Op};
+use svapna_memory::{DeleteReason, Kind, NodeFile};
 
 use crate::build::*;
 use crate::lab::*;
@@ -250,4 +250,158 @@ fn t76_an_id_that_left_earlier_tonight() {
     let out = mem.night(ops).run();
     assert_eq!(out.waits(), ["Delete d0000000 rootFull"]);
     assert_eq!(out.applied(), ["AddEvidence d0000000"]);
+}
+
+// T-D3-86: tonight's words for a memory that leaves the bench in the same build
+
+const FOUR: &str = "PA/pc000004";
+const AGAIN: &str = "ag000001";
+
+fn drops() -> Op {
+    delete(FOUR, DeleteReason::Dropped)
+}
+
+fn claim() -> Change {
+    put(&scope_of("PA"), AGAIN, item(AGAIN, "open"))
+}
+
+/// Evidence for `pc000004` as tonight gives it, with the claim that takes its place when the memory is gone.
+fn said_tonight(mem: &Mem, tie: Option<Change>) -> Decision {
+    let mut decision = mem.decide(learn(FOUR, [typed(1)]));
+    decision.back = vec![claim()];
+    decision.ties.again = Some(tie.into_iter().collect());
+    decision
+}
+
+/// A change that goes with the claim, as that of an instruction does.
+fn tie() -> Change {
+    put(&scope_of("PA"), "tk000001", item("tk000001", "open"))
+}
+
+#[track_caller]
+fn is_said_again(row: &str, out: &Out, want: bool) {
+    for at in ["PA/ag000001", "PA/tk000001"] {
+        assert_eq!(out.mem.item(at).is_some(), want, "{row}: {at}");
+    }
+    assert!(!out.has_key("source"), "{row}: no source for what is gone");
+    assert_eq!(out.waits(), NONE, "{row}");
+    assert_eq!(out.mem.kept(), [], "{row}");
+}
+
+#[test]
+fn t86_a_dropped_tonight() {
+    let mem = Mem::d();
+    let words = said_tonight(&mem, Some(tie()));
+    for list in [
+        vec![mem.decide(drops()), words.clone()],
+        vec![words.clone(), mem.decide(drops())],
+    ] {
+        let out = mem.night_of(list).run();
+        assert_eq!(out.applied(), ["Delete pc000004"]);
+        is_said_again("a", &out, true);
+        assert_eq!(out.mem.item(FOUR), None, "its record goes");
+    }
+    // Words of an earlier night were its evidence already.
+    let mut old = words;
+    old.ties.again = None;
+    let out = mem.night_of(vec![mem.decide(drops()), old]).run();
+    is_said_again("an earlier night", &out, false);
+}
+
+/// Words of two projects are one piece of evidence for the memory, but each has its claim and its instruction.
+#[test]
+fn t86_a_of_two_projects() {
+    let mem = Mem::d();
+    let mut other = mem.decide(learn(FOUR, [typed(2)]));
+    let own = |id| put(&scope_of("PB"), id, item(id, "open"));
+    other.back = vec![own("ag000002")];
+    other.ties.again = Some(vec![own("tk000002")]);
+    let words = said_tonight(&mem, Some(tie()));
+    let out = mem.night_of(vec![mem.decide(drops()), words, other]).run();
+    is_said_again("PA", &out, true);
+    for at in ["PB/ag000002", "PB/tk000002"] {
+        assert!(out.mem.item(at).is_some(), "{at}");
+    }
+}
+
+#[test]
+fn t86_b_to_e_how_it_went() {
+    let bench = "PA/bench/pc000004";
+    let mem = Mem::d();
+    let words = said_tonight(&mem, Some(tie()));
+    let mut night = mem.night_of(vec![words.clone()]);
+    night.mem.files.gone(bench);
+    is_said_again("b", &night.just_build(), true);
+    for why in [
+        DeleteReason::UserRejected,
+        DeleteReason::Undone,
+        DeleteReason::UserDeleted,
+        DeleteReason::Faded,
+    ] {
+        let mut night = mem.night_of(vec![words.clone()]);
+        crate::mem::delete(&mut night.mem.files, bench, &[why]);
+        is_said_again(&format!("{why:?}"), &night.just_build(), false);
+    }
+}
+
+#[test]
+fn t86_f_the_drop_waits() {
+    let mem = Mem::d();
+    let mut dropped = mem.decide(drops());
+    dropped.keep = mem.decide(promote(FOUR)).keep;
+    let mut night = mem.night_of(vec![dropped, said_tonight(&mem, Some(tie()))]);
+    night.refused.insert(drops().key(), "secret".to_owned());
+    let out = night.run();
+    assert_eq!(out.changed(), NONE, "no evidence for what is to go");
+    assert_eq!(out.waits(), ["Delete pc000004 secret"]);
+    for at in ["PA/ag000001", "PA/tk000001"] {
+        assert!(out.mem.item(at).is_some(), "a claim at once: {at}");
+    }
+    assert!(!out.has_key("source"));
+    let kept = out.mem.kept();
+    assert_eq!(kept.len(), 1, "the words don't wait beside their claim");
+    let next = out.mem.restart().night_of(kept).run();
+    assert_eq!(next.applied(), ["Delete pc000004"]);
+    assert!(next.mem.item("PA/ag000001").is_some());
+
+    // The user's yes stops the drop, so there is nothing to wait for and the words are evidence.
+    let mut dropped = mem.decide(drops());
+    dropped.ties.for_want_of_yes = true;
+    let mut night = mem.night_of(vec![dropped, said_tonight(&mem, Some(tie()))]);
+    night.mem.known("pc000004").accepted = true;
+    let out = night.run();
+    assert_eq!(out.applied(), ["AddEvidence pc000004"]);
+    assert_eq!(out.mem.item("PA/ag000001"), None);
+}
+
+/// The run finds its own commit after a cut, and that commit dropped the memory.
+#[test]
+fn t86_h_i_found_again() {
+    let mem = Mem::d();
+    let list = vec![mem.decide(drops()), said_tonight(&mem, Some(tie()))];
+    let done = mem.night_of(list.clone()).run();
+    let mut night = mem.night_of(list.clone());
+    night.mem.files = done.mem.files.clone();
+    night.earlier = Earlier::Made([drops().key()].into());
+    let out = night.just_build();
+    assert_eq!(out.changed(), NONE, "memory isn't written again");
+    is_said_again("h", &out, true);
+    assert_eq!(out.mem.item(FOUR), None);
+
+    // A commit that didn't touch it.
+    let mut night = mem.night_of(vec![list[1].clone()]);
+    night.earlier = Earlier::Made(std::collections::BTreeSet::new());
+    let out = night.just_build();
+    assert_eq!(out.waits(), ["AddEvidence pc000004 noMemory"], "i");
+    assert_eq!(out.mem.item("PA/ag000001"), None, "i");
+
+    // Dropped by hand since, or by another run: this one's commit doesn't say so.
+    let mut night = mem.night_of(vec![list[1].clone()]);
+    crate::mem::delete(
+        &mut night.mem.files,
+        "PA/bench/pc000004",
+        &[DeleteReason::UserRejected],
+    );
+    night.earlier = Earlier::Made([drops().key()].into());
+    assert_eq!(night.just_build().mem.item("PA/ag000001"), None);
 }

@@ -35,6 +35,21 @@ fn two() -> Candidate {
     })
 }
 
+/// This many words from the start of a message of 45.
+fn words(count: usize) -> String {
+    let all: Vec<String> = (1..=count).map(|n| format!("word{n}")).collect();
+    all.join(" ")
+}
+
+/// `two` typed sources, the newer of which has 45 words.
+fn long() -> Candidate {
+    let proofs = vec![
+        saying(&PNPM, "TK2 d1 typed", &words(45)),
+        saying(&PNPM, "TK1 d0 typed", FIRST),
+    ];
+    resting(cand(C1, &PNPM, TWO), proofs)
+}
+
 fn plan() -> Candidate {
     let typed = "TK1 d0 typed; TK2 d1 typed; TK3 d2 typed; TK4 d4 typed";
     let mut one = cand(C1, &PLAN, typed);
@@ -125,13 +140,9 @@ async fn t35_each_citation() {
             one("s2", "npm breaks the lo"),
             AGAIN,
         ),
-        (
-            "h, 41 words",
-            two(),
-            PNPM,
-            one("s2", &"word ".repeat(41)),
-            AGAIN,
-        ),
+        ("h, 40 words", long(), PNPM, one("s1", &words(40)), READY),
+        ("h, 41 words", long(), PNPM, one("s1", &words(41)), AGAIN),
+        ("h, all 45", long(), PNPM, one("s1", &words(45)), AGAIN),
         (
             "i",
             two(),

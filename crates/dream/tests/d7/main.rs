@@ -1,4 +1,4 @@
-//! D7 tests: scores, fading and stale memories (T-D7-01 to 63), written by the test agent from d7-scores-tests.md; no model call.
+//! D7 tests: scores, fading and stale memories (T-D7-01 to 64), written by the test agent from d7-scores-tests.md; no model call.
 #![expect(clippy::disallowed_methods, reason = "tests start their own processes")]
 
 #[path = "../../../memory/tests/m2/build.rs"]
@@ -64,6 +64,7 @@ mod golden;
 mod looks;
 mod nights;
 mod order;
+mod places;
 mod points;
 mod random;
 mod report;

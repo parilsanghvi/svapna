@@ -381,6 +381,12 @@ pub enum Event {
         #[serde(with = "text")]
         hash: Hash,
     },
+    /// The user's places from before the fresh start at `base` are in the ledger (D1 SF3).
+    PlacesRead {
+        /// Memory's commit at the fresh start.
+        #[serde(with = "text")]
+        base: CommitId,
+    },
     /// The user gave the node its place (D3 OPS5).
     PlacedByUser {
         /// The node.
@@ -661,6 +667,7 @@ impl Event {
             Self::Label { .. } => "label",
             Self::Approved { .. } => "approved",
             Self::PlacedByUser { .. } => "placedByUser",
+            Self::PlacesRead { .. } => "placesRead",
             Self::Gone { .. } => "gone",
             Self::PartFailed { .. } => "partFailed",
             Self::PartSkipped { .. } => "partSkipped",
@@ -723,6 +730,7 @@ impl Event {
             Self::PendingAdded { item, .. } => Some(added_key(item)),
             Self::PendingLeft { item, .. } => Some(left_key(item)),
             Self::NoteSeen { run } => Some(format!("noteSeen:{run}")),
+            Self::PlacesRead { base } => Some(format!("placesRead:{base}")),
             Self::Accepted { node } => Some(format!("accepted:{node}")),
             Self::Undone { run } => Some(format!("undone:{run}")),
             Self::Stopped { night, run } => Some(match run {

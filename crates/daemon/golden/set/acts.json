@@ -1,0 +1,26 @@
+[
+ {
+  "day": 2,
+  "at": "12:30",
+  "act": "preferences",
+  "project": "gauge",
+  "text": [
+   {
+    "typed": "ask me before you add a package. the pcs at the office have no admin rights and every new one means a week of mails with it"
+   }
+  ],
+  "entry": "m-15"
+ },
+ {
+  "day": 5,
+  "at": "08:05",
+  "act": "accept",
+  "entry": "m-05"
+ },
+ {
+  "day": 7,
+  "at": "08:10",
+  "act": "reject",
+  "entry": "m-07"
+ }
+]

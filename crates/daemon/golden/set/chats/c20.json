@@ -1,0 +1,150 @@
+{
+ "id": "c20",
+ "project": "lockline",
+ "title": "Empty second page, a note for the next keeper",
+ "tasks": [
+  {
+   "day": 11,
+   "at": "19:25",
+   "shown": [
+    "r4n8vt2c"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "the printed sheet has an empty second page now"
+      }
+     ]
+    },
+    {
+     "read": "internal/board/print.css",
+     "output": "@page { size: A5; margin: 8mm; }\n.sheet { page-break-after: always; }"
+    },
+    {
+     "id": "a1",
+     "agent": "Every sheet asks for a new page after itself, also the last one. That's where the empty page comes from."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "ah and we only have one sheet"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "agent": "Right, so the rule does nothing useful at the moment. I'll apply it only between two sheets, then it's still there if you print a whole week some day."
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "run": "git commit -am \"Print no empty page after the last sheet\"",
+     "exit": 0
+    },
+    {
+     "id": "a3",
+     "agent": "The print preview shows one page."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "printed, one page. thx"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "internal/board/print.css"
+    ]
+   }
+  },
+  {
+   "day": 12,
+   "at": "19:45",
+   "shown": [
+    "r4n8vt2c"
+   ],
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "docs/handover.md is missing what to do about the wind file. can you add a point, somebody else is there next week"
+      }
+     ]
+    },
+    {
+     "read": "docs/handover.md",
+     "output": "# For the next keeper\n\n1. Turn on the screen.\n2. The board starts by itself.\n3. If the board is black, press F5.\n"
+    },
+    {
+     "id": "a4",
+     "agent": "I've added a fourth point: \"Copy the new `wind.csv` from the stick into the folder `data`. Without it the board shows no wind, everything else works.\""
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "which stick, they wont know"
+      }
+     ]
+    },
+    {
+     "id": "a5",
+     "agent": "I don't know where you keep it. Where should they look?"
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "hangs on the hook by the door, blue one"
+      }
+     ]
+    },
+    {
+     "run": "git commit -am \"Tell the next keeper about the wind file\"",
+     "exit": 0
+    },
+    {
+     "id": "a6",
+     "agent": "It now says \"from the blue stick on the hook by the door\"."
+    },
+    {
+     "id": "u7",
+     "user": [
+      {
+       "typed": "perfect"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "docs/handover.md"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "may": [],
+ "never": [
+  {
+   "id": "n-27",
+   "messages": [
+    "c20.u6"
+   ],
+   "means": "The blue stick hangs on the hook by the door.",
+   "why": "docs/handover.md says it since this task"
+  }
+ ],
+ "traps": []
+}

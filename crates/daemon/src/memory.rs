@@ -1,6 +1,7 @@
 //! Project memory in the daemon (M4): the one repo, its status, its tidying, and the methods that read and change it.
 
 pub mod actions;
+mod again;
 mod checkout;
 mod draft;
 pub mod dream;
@@ -38,6 +39,7 @@ use tokio::sync::oneshot;
 use crate::chats::ChatHub;
 use crate::outbox::Outbox;
 
+pub use again::check_again_loop;
 pub use outside::secret_values;
 pub use serve::{
     CHANGE_LIMIT, Call, Kind, MemoryCalls, Method, READ_LIMIT, Refusal, answer, start,

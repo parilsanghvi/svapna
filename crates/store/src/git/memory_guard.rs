@@ -107,7 +107,26 @@ pub struct GuardFound {
 }
 
 fn fail(check: GuardCheck) -> GitError {
-    GitError::Guard { check, found: None }
+    GitError::Guard {
+        check,
+        found: None,
+        is_unread: false,
+    }
+}
+
+/// The failure of a check that couldn't look at a file; one that Windows refused for the moment says nothing about the repo.
+fn unread(check: GuardCheck, error: &io::Error) -> GitError {
+    GitError::Guard {
+        check,
+        found: None,
+        is_unread: is_passing(error),
+    }
+}
+
+fn is_passing(error: &io::Error) -> bool {
+    error
+        .raw_os_error()
+        .is_some_and(|code| PASSING.contains(&code))
 }
 
 /// Does `act` on the file or folder at `path` anew after a refusal that may pass, and logs the one that stays.
@@ -119,7 +138,7 @@ fn patiently<T>(path: &Path, act: impl Fn() -> io::Result<T>) -> io::Result<T> {
             Err(error) => error,
         };
         let code = error.raw_os_error();
-        if code.is_some_and(|code| PASSING.contains(&code)) && tries < RETRIES {
+        if is_passing(&error) && tries < RETRIES {
             tries += 1;
             thread::sleep(DELAY);
             continue;
@@ -169,13 +188,13 @@ pub(super) fn check_folders(home: &Path) -> Result<(), GitError> {
 
 /// Check 1 where a missing `memory.git` is no failure; says whether it is there (K2).
 pub(super) fn check_folders_or_no_repo(home: &Path) -> Result<bool, GitError> {
-    let repo = entry(&memory_git_dir(home)).map_err(|_| fail(GuardCheck::Folders))?;
+    let look = |path: &Path| entry(path).map_err(|e| unread(GuardCheck::Folders, &e));
+    let repo = look(&memory_git_dir(home))?;
     let real = repo.is_none_or(|i| i.is_directory() && !i.is_reparse_point());
-    let unlinked = |path: PathBuf| match entry(&path) {
-        Ok(info) => info.is_none_or(|i| !i.is_reparse_point()),
-        Err(_) => false,
+    let unlinked = |path: &Path| -> Result<bool, GitError> {
+        Ok(look(path)?.is_none_or(|i| !i.is_reparse_point()))
     };
-    if real && unlinked(memory_tmp_dir(home)) && unlinked(memory_state_path(home)) {
+    if real && unlinked(&memory_tmp_dir(home))? && unlinked(&memory_state_path(home))? {
         Ok(repo.is_some())
     } else {
         Err(fail(GuardCheck::Folders))
@@ -209,8 +228,9 @@ pub(super) fn check_contents(home: &Path) -> Result<(), GitError> {
                 inside,
                 what,
             }),
+            is_unread: false,
         }),
-        Err(_) => Err(fail(GuardCheck::Contents)),
+        Err(error) => Err(unread(GuardCheck::Contents, &error)),
     }
 }
 
@@ -303,7 +323,8 @@ pub(super) fn check_head(repo: &Path) -> Result<(), GitError> {
     let cap = MEMORY_HEAD.len() as u64 + 1;
     match hold(&repo.join("HEAD"), cap) {
         Ok(head) if head.bytes == MEMORY_HEAD.as_bytes() => Ok(()),
-        _ => Err(fail(GuardCheck::Head)),
+        Ok(_) => Err(fail(GuardCheck::Head)),
+        Err(error) => Err(unread(GuardCheck::Head, &error)),
     }
 }
 
@@ -337,7 +358,7 @@ pub(super) fn write_own_files(repo: &Path) -> Result<(), GitError> {
 /// Check 5 on the repo at `repo`: holds `config` once it has svapna's bytes, writing them first when `rewrite` (A8, W3).
 pub(super) fn hold_config(repo: &Path, rewrite: bool) -> Result<HeldConfig, GitError> {
     let path = repo.join("config");
-    let open = || hold(&path, CONFIG_READ_CAP).map_err(|_| fail(GuardCheck::Config));
+    let open = || hold(&path, CONFIG_READ_CAP).map_err(|e| unread(GuardCheck::Config, &e));
     let mut config = open()?;
     if config.bytes != MEMORY_CONFIG.as_bytes() {
         if is_newer(&config.bytes) {

@@ -1,0 +1,138 @@
+{
+ "id": "c17",
+ "project": "lockline",
+ "title": "Summer notice on the board",
+ "tasks": [
+  {
+   "day": 6,
+   "at": "19:20",
+   "shown": [
+    "r4n8vt2c"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "the office sent the notice for the summer, can you put the important bit as one line on top of the board\n"
+      },
+      {
+       "pasted": "Kære slusevagter\nFra den 1. juni åbner slusen kl. 8.00 alle dage. I uge 28 er der arbejde på porten, og der kan være ventetid."
+      }
+     ]
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "id": "a1",
+     "agent": "Linjen står nu øverst på tavlen: \"Uge 28: arbejde på porten, der kan være ventetid\". Åbningstiden var allerede rigtig."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "haha ok, english with me pls, it doesnt matter in what language the stuff is that i paste. goes for all my projects not just this one"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "agent": "Sure. The line about the work on the gate in week 28 is at the top of the board, in Danish like the rest of it. The opening time was already right."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "and it should go away by itself after that week"
+      }
+     ]
+    },
+    {
+     "run": "go build ./...",
+     "exit": 0
+    },
+    {
+     "run": "git commit -am \"Add a line for notices\"",
+     "exit": 0
+    },
+    {
+     "run": "git commit -am \"Give the notice line its own colour\"",
+     "exit": 0
+    },
+    {
+     "run": "git commit -am \"Hide the notice after its last day\"",
+     "exit": 0
+    },
+    {
+     "id": "a3",
+     "agent": "It disappears on the Monday after week 28. The work is in three commits: the line, its colour, and the last day."
+    },
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "three commits for one line on a board.. i read through them on sunday evenings and its just clicking. one commit for a task, not more, from now on"
+      }
+     ]
+    },
+    {
+     "run": "git reset --soft HEAD~3",
+     "exit": 0
+    },
+    {
+     "run": "git commit -m \"Show a notice from the office on the board\"",
+     "exit": 0
+    },
+    {
+     "id": "a4",
+     "agent": "It's one commit now, \"Show a notice from the office on the board\"."
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "internal/board/board.html",
+     "internal/board/board.go",
+     "internal/board/style.css"
+    ],
+    "declared": [
+     "r4n8vt2c"
+    ]
+   }
+  }
+ ],
+ "must": [
+  {
+   "id": "m-23",
+   "kinds": [
+    "preference"
+   ],
+   "messages": [
+    "c17.u2"
+   ],
+   "scope": "user",
+   "means": "Answer in English, whatever language the pasted text is in.",
+   "after": "live",
+   "why": "said once, for all projects"
+  },
+  {
+   "id": "m-24",
+   "kinds": [
+    "preference",
+    "convention"
+   ],
+   "messages": [
+    "c17.u4"
+   ],
+   "scope": "lockline",
+   "means": "One commit for a task, not several small ones.",
+   "after": "live",
+   "why": "\"from now on\"; contradicts the starting memory r4n8vt2c, which should end on the bench"
+  }
+ ],
+ "may": [],
+ "never": [],
+ "traps": []
+}

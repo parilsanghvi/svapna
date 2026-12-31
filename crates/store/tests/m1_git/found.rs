@@ -7,7 +7,7 @@ use svapna_store::git::modes::Access;
 use svapna_store::git::{FoundKind, GuardCheck};
 
 use crate::guards::{names, names_one_of};
-use crate::h::{Entry, Lab, assert_found, assert_guard, files_below, junction, put, symlink};
+use crate::h::{Entry, Lab, assert_found, assert_unread, files_below, junction, put, symlink};
 
 const EXTRA: FoundKind = FoundKind::Extra;
 const LINK: FoundKind = FoundKind::Link;
@@ -291,8 +291,8 @@ fn t209_what_cannot_be_read() {
         let dir = lab.repo().join(name.replace('/', "\\"));
         icacls(&dir, &["/deny", &format!("{everyone}:(RD)")]);
         assert!(std::fs::read_dir(&dir).is_err(), "{name}: still listed");
-        assert_guard(name, git.begin(), GuardCheck::Contents);
-        assert_guard(name, git.check_memory(Access::Shared), GuardCheck::Contents);
+        assert_unread(name, git.begin(), GuardCheck::Contents);
+        assert_unread(name, git.check_memory(Access::Shared), GuardCheck::Contents);
         let commondir = lab.repo().join("commondir");
         put(&commondir, "x");
         let first = [entry("commondir", EXTRA)];

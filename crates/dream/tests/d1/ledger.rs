@@ -1,4 +1,4 @@
-//! The ledger's events, keys, bad lines and torn ends, and what is refused before it is written (T-D1-20 to 24, 28).
+//! The ledger's events, keys, bad lines and torn ends, and what is refused before it is written (T-D1-20 to 24, 28, 90).
 
 use std::collections::BTreeSet;
 
@@ -159,6 +159,36 @@ fn t85_an_approved_text_and_a_place() {
     assert_eq!(line["key"], format!("placedByUser:{K3}:2026-12-23"));
     assert_eq!(line["event"]["node"], K3);
     assert_eq!(line["event"]["day"], "2026-12-23");
+}
+
+/// T-D1-90: the mark that the places from before a fresh start were read.
+#[test]
+fn t90_the_places_were_read() {
+    let home = Home::bare("places-read");
+    let w = home.open_no_git();
+    let base = svapna_memory::CommitId::parse(&"0a".repeat(32)).expect("a commit");
+    let key = format!("placesRead:{base}");
+    let read = |key: &str| event(key.to_owned(), Event::PlacesRead { base });
+    let lines = || home.text("ledger.jsonl").lines().count();
+    for bad in ["placesRead", "placesRead:x", "fresh:x"] {
+        assert!(w.change(By::User, |_| vec![read(bad)]).is_err(), "{bad}");
+    }
+    let before = w.read().expect("read").ledger.clone();
+    assert_step(&home, &w, read(&key), "once", |ledger| {
+        assert_eq!(*ledger, before, "it changes nothing else");
+    });
+    let count = lines();
+    assert_step(&home, &w, read(&key), "twice", |_| {});
+    drop(w);
+    let w = home.open_no_git();
+    w.change(By::User, |_| vec![read(&key)]).expect("a restart");
+    assert_eq!(lines(), count, "one line");
+    let text = home.text("ledger.jsonl");
+    let line: serde_json::Value =
+        serde_json::from_str(text.lines().last().expect("a line")).expect("JSON");
+    assert_eq!(line["key"], key);
+    let want = json!({ "kind": "placesRead", "base": base.to_string() });
+    assert_eq!(line["event"], want);
 }
 
 #[test]

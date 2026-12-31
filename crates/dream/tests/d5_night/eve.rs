@@ -405,10 +405,17 @@ impl Eve {
                     if node.kind == FileKind::Index {
                         continue;
                     }
-                    let root = files.node(&format!("{scope}/root"));
+                    let root = format!("{scope}/root");
+                    // Memory that was started fresh has no root of a project yet.
+                    let has_root = files.0.contains_key(&crate::build::full(&root));
+                    let root = if has_root {
+                        files.node(&root).links
+                    } else {
+                        Vec::new()
+                    };
                     let place = match kind {
                         PathKind::Bench => "bench",
-                        _ if root.links.iter().any(|link| link.to == node.id) => "root",
+                        _ if root.iter().any(|link| link.to == node.id) => "root",
                         _ => "below",
                     };
                     (place, node.title, String::new())

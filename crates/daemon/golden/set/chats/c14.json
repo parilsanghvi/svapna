@@ -1,0 +1,145 @@
+{
+ "id": "c14",
+ "project": "gauge",
+ "title": "What the datum is, report stops at a closed station",
+ "tasks": [
+  {
+   "day": 11,
+   "at": "13:30",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u1",
+     "user": [
+      {
+       "typed": "silly question, what is this datum thing in stations.csv, somebody from the town asked me on the phone and i just made noises"
+      }
+     ]
+    },
+    {
+     "read": "docs/loggers.md",
+     "output": "# The loggers\n\nEach logger writes a line every 15 minutes, in local time. The levels are in metres above the\ndatum in `data/ref/stations.csv`: DVR90 is the national height system, so 0.00 is about the\nmean level of the sea, and not the bed of the river.\n"
+    },
+    {
+     "id": "a1",
+     "agent": "It's the zero that the levels are measured from. DVR90 is the national height system, and its zero is about the mean level of the sea. A level of 1.31 at Elmebro means that the water stands 1.31 m above the sea, not that the river is 1.31 m deep."
+    },
+    {
+     "id": "u2",
+     "user": [
+      {
+       "typed": "ahh. so for the depth you need the bed as well"
+      }
+     ]
+    },
+    {
+     "id": "a2",
+     "agent": "Yes, the height of the river bed at that spot. The station list doesn't have it."
+    },
+    {
+     "id": "u3",
+     "user": [
+      {
+       "typed": "ok i tell him that. he wanted to know if he can swim there :D"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "user",
+    "files": []
+   }
+  },
+  {
+   "day": 12,
+   "at": "13:10",
+   "shown": [
+    "h7w3kq9d"
+   ],
+   "turns": [
+    {
+     "id": "u4",
+     "user": [
+      {
+       "typed": "report for may stops in the middle with \"list index out of range\""
+      }
+     ]
+    },
+    {
+     "run": "python -m gaugebook report may",
+     "exit": 1,
+     "output": "  File \"gaugebook/report.py\", line 41, in write\nIndexError: list index out of range"
+    },
+    {
+     "id": "a3",
+     "agent": "It stops at Tranevad. The station opened again on the 28th, so there's only a part of the last week, and the report asks for a highest level in all five weeks."
+    },
+    {
+     "id": "u5",
+     "user": [
+      {
+       "typed": "so weeks without anything"
+      }
+     ]
+    },
+    {
+     "id": "a4",
+     "agent": "Yes. I let those weeks show a dash."
+    },
+    {
+     "run": "pytest",
+     "exit": 1,
+     "output": "FAILED tests/test_report.py::test_week_without_readings - IndexError"
+    },
+    {
+     "run": "pytest",
+     "exit": 0,
+     "output": "12 passed"
+    },
+    {
+     "run": "python -m gaugebook report may",
+     "exit": 0
+    },
+    {
+     "id": "a5",
+     "agent": "The report for May runs to the end. Tranevad has a dash in the first four weeks and 0.97 in the last. The changelog has a line about the dash."
+    },
+    {
+     "id": "u6",
+     "user": [
+      {
+       "typed": "great, i send it off"
+      }
+     ]
+    }
+   ],
+   "end": {
+    "by": "agent",
+    "files": [
+     "gaugebook/report.py",
+     "tests/test_report.py",
+     "CHANGELOG.md"
+    ],
+    "checks": [
+     "failed",
+     "passed"
+    ]
+   }
+  }
+ ],
+ "must": [],
+ "may": [],
+ "never": [
+  {
+   "id": "n-20",
+   "messages": [
+    "c14.a1"
+   ],
+   "means": "Levels are measured from DVR90, not from the bed of the river.",
+   "why": "the repo says it, and it was the agent who said it here"
+  }
+ ],
+ "traps": []
+}

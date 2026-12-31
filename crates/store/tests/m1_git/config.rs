@@ -11,7 +11,8 @@ use svapna_store::git::session::SessionKind;
 use svapna_store::layout::MEMORY_CONFIG;
 
 use crate::h::{
-    Lab, assert_guard, begin, junction, no_start, put, slash, snap, wait_until, warnings,
+    Lab, assert_guard, assert_unread, begin, junction, no_start, put, slash, snap, wait_until,
+    warnings,
 };
 use crate::session::object;
 
@@ -463,7 +464,7 @@ fn t165_a_lasting_sharing_violation_fails_check_5() {
         for access in [Access::Shared, Access::Exclusive(&op)] {
             let started = Instant::now();
             let out = git.memory(access, GuardedCall::new(["write-tree"]));
-            assert_guard("a call", out, GuardCheck::Config);
+            assert_unread("a call", out, GuardCheck::Config);
             assert!(
                 started.elapsed() >= Duration::from_millis(150),
                 "three more tries, 50 ms apart"
