@@ -308,7 +308,7 @@ export function installWalk() {
       }
     }
     for (const el of top.querySelectorAll("[tabindex]")) {
-      if (el.tabIndex < 0 && scrollsAlone(el)) {
+      if (el.tabIndex < 0 && scrollsAlone(el) && !workedFromField(el, top)) {
         note("tab-order", `${naming(el)} scrolls and can't be reached`);
       }
       if (el.tabIndex > 0) {
