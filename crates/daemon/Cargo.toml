@@ -47,6 +47,10 @@ tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "syn
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "registry", "std"] }
 
+[build-dependencies]
+# Reads which Claude model has dreamed well (Claude C8 G5).
+serde_json = "1.0.157"
+
 [dev-dependencies]
 # M4 tests: the memory crate's fixtures hash bytes with it.
 sha2 = "0.11.3"

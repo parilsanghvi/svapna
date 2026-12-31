@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use svapna_daemon_lib::{Held, Pc};
+use svapna_provider::provider_of;
 use svapna_store::git::run::{At, Call, Git};
 use svapna_store::{ProjectId, parse_rfc3339, rfc3339_utc};
 use svapna_winsys::power::PowerNotice;
@@ -26,8 +27,10 @@ pub const DAYS: u8 = 12;
 
 /// What the user has answered about dreams, and the models under test.
 fn config(dream: &str, skeptic: &str) -> String {
+    let agreed = [dream, skeptic].map(|model| provider_of(model).as_str());
+    let agreed = agreed.map(|name| format!("\"{name}\"")).join(", ");
     format!(
-        "[models]\ndream = \"{dream}\"\ndreamSkeptic = \"{skeptic}\"\n\n[dreams]\nenabled = true\nagreed = [\"gemini\"]\nagreed_at = \"2026-05-30T09:00:00Z\"\nnightly_tokens = 5000000\n"
+        "[models]\ndream = \"{dream}\"\ndreamSkeptic = \"{skeptic}\"\n\n[dreams]\nenabled = true\nagreed = [{agreed}]\nagreed_at = \"2026-05-30T09:00:00Z\"\nnightly_tokens = 5000000\n"
     )
 }
 

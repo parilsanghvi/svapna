@@ -397,8 +397,6 @@ const PROVIDERS: Readonly<Record<string, string>> = {
   claude: "Anthropic Claude",
 };
 
-export const PRICED_LIMIT = 150_000;
-
 // A name svapna doesn't know is shown set off, as it came.
 export function providersNamed(names: readonly string[]): Words {
   return names.flatMap((name, i) => {

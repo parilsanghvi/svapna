@@ -3,14 +3,15 @@
 use std::time::SystemTime;
 
 use serde_json::{Map, Value};
-use svapna_dream::Models;
+use svapna_dream::price::{PRICES, Tokens};
+use svapna_dream::{Models, Role as DreamRole};
 use svapna_protocol::{
-    DreamConsentParams, DreamConsentResult, DreamModels, DreamRefusal, DreamSetSettingsResult,
-    DreamSettingsResult, JobModels, method,
+    DreamConsentParams, DreamConsentResult, DreamModels, DreamPrice, DreamRefusal,
+    DreamSetSettingsResult, DreamSettingsResult, JobModels, method,
 };
 use svapna_provider::{ProviderId, provider_of, start_model};
 use svapna_store::{
-    ConfigValue, NIGHTLY_TOKENS_RANGE, SetConfigError, is_valid_model_name, rfc3339_utc,
+    ConfigValue, NIGHTLY_TOKENS_RANGE, SetConfigError, Store, is_valid_model_name, rfc3339_utc,
 };
 
 use super::{Board, Dreams, Known, locked};
@@ -210,7 +211,49 @@ pub(super) fn settings(call: &Call) -> DreamSettingsResult {
             dream_skeptic: models.skeptic,
         },
         agreed: settings.agreed,
+        prices: prices(&shared.store),
     }
+}
+
+/// The prices svapna knows, with a usual night from the user's own ones (Claude C8 P5, P6).
+fn prices(store: &Store) -> Vec<DreamPrice> {
+    let rows = store.meter_rows().unwrap_or_else(|error| {
+        tracing::warn!(%error, "what earlier dreams used could not be read");
+        Vec::new()
+    });
+    let of_dreams = [DreamRole::Dream, DreamRole::Skeptic].map(DreamRole::as_str);
+    let nights = |provider: ProviderId| {
+        let mut nights: Vec<(&str, Vec<Tokens>)> = Vec::new();
+        let own = rows.iter().filter(|row| {
+            of_dreams.contains(&row.role.as_str()) && row.provider == provider.as_str()
+        });
+        for row in own {
+            let call = Tokens {
+                input: row.input_tokens.unwrap_or(0),
+                output: row.output_tokens.unwrap_or(0),
+                is_flex: row.tier.as_deref() == Some("flex"),
+            };
+            match nights.iter_mut().find(|(run, _)| *run == row.owner) {
+                Some((_, calls)) => calls.push(call),
+                None => nights.push((&row.owner, vec![call])),
+            }
+        }
+        nights
+            .into_iter()
+            .map(|(_, calls)| calls)
+            .collect::<Vec<_>>()
+    };
+    let price = |price: &svapna_dream::price::Price| {
+        let [usual_low, usual_high] = price.usual_night(&nights(provider_of(price.model)));
+        DreamPrice {
+            model: price.model.to_owned(),
+            usual_low,
+            usual_high,
+            output: price.output,
+            as_of: price.as_of.to_owned(),
+        }
+    };
+    PRICES.iter().map(price).collect()
 }
 
 /// Whether the provider that dreams would ask first has a key (Claude C3 J2).

@@ -20,8 +20,16 @@ use crate::chats::{ChatError, ChatHub, blocking, params_as};
 use crate::conn::Shared;
 use crate::dreams::DreamChoice;
 
-/// Whether they may do dreams; the package that judges their dreams makes it true (J5).
-const DREAMS_ON_CLAUDE: bool = false;
+/// The Claude model whose dreams passed the golden set, and the logic it passed with, as `build.rs` reads it from the recording (Claude C8 G5).
+const DREAMED_ON_CLAUDE: Option<(&str, &str)> =
+    include!(concat!(env!("OUT_DIR"), "/dreamed_on_claude.rs"));
+
+/// Whether this svapna still dreams as it did when Claude passed.
+fn has_dreamed_well() -> bool {
+    DREAMED_ON_CLAUDE.is_some_and(|(model, logic)| {
+        model == start_model(ProviderId::Claude) && logic == svapna_dream::logic()
+    })
+}
 
 /// Test-only stand-ins for what this build lets Claude's models do.
 #[derive(Debug, Clone, Copy, Default)]
@@ -283,7 +291,7 @@ impl ModelBook {
 
     /// Whether this build lets `model` dream (J5).
     pub fn may_dream(&self, model: &str) -> bool {
-        let on_claude = self.seams.dreams_on_claude.unwrap_or(DREAMS_ON_CLAUDE);
+        let on_claude = self.seams.dreams_on_claude.unwrap_or_else(has_dreamed_well);
         on_claude || provider_of(model) != ProviderId::Claude
     }
 

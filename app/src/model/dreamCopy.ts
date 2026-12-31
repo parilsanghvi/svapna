@@ -51,12 +51,7 @@ export const DREAM_COPY = {
   "CS2.when":
     "It runs at night, once you've been away for 10 minutes. Without the tick below, it may also run the next day while svapna is open.",
   "CS2.key": "It uses your API key.",
-  "CS3.cost":
-    "A busy day costs about $0.22 to $0.45 with {0}, at prices of 27 Dec 2026.",
-  "CS3.cost.sonnet":
-    "A busy day costs about $0.80 with {0}, at prices of 31 Dec 2026.",
-  "CS2.limit.standard.sonnet":
-    "A night stops at 150,000 tokens, $1.50 at most.",
+  "CS3.cost": "A busy day costs about {0} with {1}, at prices of {2}.",
   "CS2.noNight":
     "Claude has no cheaper night rate, so a dream costs more there than on Gemini.",
   "CS2.reads":
@@ -441,7 +436,7 @@ export const DREAM_COPY = {
   "PB1.unsaved": "Not saved yet",
   "NT3.missing": "Scroll through all of it. {0} parts weren't on screen yet.",
   "NT3.missing.one": "Scroll through all of it. 1 part wasn't on screen yet.",
-  "CS2.limit.standard": "A night stops at 150,000 tokens, about $1.13 at most.",
+  "CS2.limit.standard": "A night stops at {0} tokens, {1} at most.",
   "CS2.otherProvider.instead":
     "Your dream models now use {0} instead of {1}. You haven't said yes to {0}.",
   "DD1.stays.title": "What else stays on this PC",

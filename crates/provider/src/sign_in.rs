@@ -157,13 +157,19 @@ impl SignIn {
             entry: entry.clone(),
         };
         let parts = ClaudeParts {
-            transport: Arc::new(SignedInTransport(Arc::clone(self))),
+            transport: self.transport(),
             keys: Arc::new(store),
             entry,
             clock: Arc::clone(&self.parts.clock),
             jitter: Arc::new(RandomJitter),
         };
         ClaudeProvider::new(parts, self.secrets.clone())
+    }
+
+    /// The way to Claude on this sign-in, whatever key a request brings.
+    #[must_use]
+    pub fn transport(self: &Arc<Self>) -> Arc<dyn Transport> {
+        Arc::new(SignedInTransport(Arc::clone(self)))
     }
 
     /// The last reason nothing was asked.

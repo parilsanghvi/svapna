@@ -9,9 +9,10 @@ use svapna_daemon_lib::provider::{HttpRequest, HttpResponse, Transport, Transpor
 use svapna_provider::ResponseBody;
 use svapna_provider::clock::BoxFuture;
 
-use crate::recording::{Answer, Call, Used};
+use crate::recording::Call;
 use crate::report::{End, grouped};
 use crate::set::hex;
+use crate::tongue::{Tongue, is_count, model_of};
 
 /// What the flex tier adds to a body, the one thing that isn't compared.
 const FLEX: &str = r#","serviceTier":"flex""#;
@@ -71,12 +72,6 @@ fn hash(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
 }
 
-/// The model in an address.
-pub fn model_of(path: &str) -> &str {
-    let after = path.split_once("/models/").map_or(path, |(_, after)| after);
-    after.split_once(':').map_or(after, |(model, _)| model)
-}
-
 /// A body that is there at once.
 struct Whole(Option<Vec<u8>>);
 
@@ -94,22 +89,6 @@ pub fn respond(status: u16, body: String) -> HttpResponse {
         headers: Vec::new(),
         body: Box::new(Whole(Some(body.into_bytes()))),
     }
-}
-
-/// An answer as the provider sends it, in one piece.
-pub fn stream(answer: &Answer) -> String {
-    let Answer { text, finish, used } = answer;
-    let chunk = json!({
-        "candidates": [{
-            "content": { "parts": [{ "text": text }], "role": "model" },
-            "finishReason": finish, "index": 0,
-        }],
-        "usageMetadata": {
-            "promptTokenCount": used.input, "candidatesTokenCount": used.output,
-            "totalTokenCount": used.all(),
-        },
-    });
-    format!("data: {chunk}\r\n\r\n")
 }
 
 /// A way on which flex isn't offered, so that svapna asks at the standard price and a run doesn't wait for flex (D11-B20).
@@ -130,38 +109,25 @@ impl<T: Transport> Transport for NoFlex<T> {
     }
 }
 
-/// The whole answer in what a provider streamed; none when it was cut.
-pub fn whole(streamed: &[u8]) -> Option<Answer> {
-    let (mut text, mut finish, mut used) = (String::new(), None, None);
-    for line in String::from_utf8_lossy(streamed).lines() {
-        let Some(chunk) = line.strip_prefix("data:") else {
-            continue;
-        };
-        let chunk: Value = serde_json::from_str(chunk.trim()).ok()?;
-        let candidate = &chunk["candidates"][0];
-        for part in candidate["content"]["parts"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            if part["thought"] != true {
-                text.push_str(part["text"].as_str().unwrap_or_default());
-            }
-        }
-        if let Some(word) = candidate["finishReason"].as_str() {
-            finish = Some(word.to_owned());
-        }
-        let count = |name: &str| chunk["usageMetadata"][name].as_u64();
-        if let (Some(input), Some(all)) = (count("promptTokenCount"), count("totalTokenCount")) {
-            let output = all.saturating_sub(input);
-            used = Some(Used { input, output });
+/// Two ways as one: each request goes to its own provider, and Claude's alone need the sign-in.
+pub struct Both {
+    /// Google's.
+    pub gemini: Arc<dyn Transport>,
+    /// Anthropic's; none in a run that doesn't ask Claude.
+    pub claude: Option<Arc<dyn Transport>>,
+}
+
+impl Transport for Both {
+    fn send(
+        &self,
+        request: HttpRequest,
+    ) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        match (Tongue::of(&request.path), &self.claude) {
+            (Tongue::Gemini, _) => self.gemini.send(request),
+            (Tongue::Claude, Some(claude)) => claude.send(request),
+            (Tongue::Claude, None) => Box::pin(std::future::ready(Err(TransportError::Build))),
         }
     }
-    Some(Answer {
-        text,
-        finish: finish?,
-        used: used?,
-    })
 }
 
 impl Wire {
@@ -269,6 +235,7 @@ impl Wire {
     }
 
     fn replay(&self, asked: &Call, is_count: bool) -> Result<HttpResponse, TransportError> {
+        let tongue = Tongue::of(&asked.path);
         let mut state = self.state();
         let doubt = state.doubt.take();
         let Source::Recorded(left, used) = &mut state.source else {
@@ -286,17 +253,14 @@ impl Wire {
             {
                 Some(Ok(how)) if how == OTHER_COUNT && doubt.is_none() => {
                     state.doubt = Some(format!("{what} {how}"));
-                    let count = json!({ "totalTokens": known.count });
-                    return Ok(respond(200, count.to_string()));
+                    return Ok(respond(200, tongue.count(known.count)));
                 }
                 None => {
                     let known = known.clone();
                     state.calls.push(known.clone());
                     return Ok(match (known.count, known.answer) {
-                        (Some(count), _) => {
-                            respond(200, json!({ "totalTokens": count }).to_string())
-                        }
-                        (None, Some(answer)) if !is_count => respond(200, stream(&answer)),
+                        (Some(count), _) => respond(200, tongue.count(Some(count))),
+                        (None, Some(answer)) if !is_count => respond(200, tongue.stream(&answer)),
                         _ => return Err(TransportError::Io),
                     });
                 }
@@ -311,12 +275,13 @@ impl Wire {
     /// Sets the whole of a request aside, if there is room.
     fn reserve(&self, asked: &Call, most: u64) -> Option<u64> {
         let body: Value = serde_json::from_str(&asked.body).ok()?;
-        let output = body["generationConfig"]["maxOutputTokens"].as_u64()?;
+        let tongue = Tongue::of(&asked.path);
+        let output = tongue.output_limit(&body)?;
         let mut state = self.state();
         let counted = state
             .counted
             .take()
-            .filter(|(of, _)| *of == counted_as(&body));
+            .filter(|(of, _)| *of == counted_as(tongue, &body, false));
         let Some((_, input)) = counted else {
             let why = "a request wasn't counted".to_owned();
             state.halted.get_or_insert(End::NoResult(why));
@@ -354,7 +319,7 @@ impl Wire {
     }
 
     async fn ask(self, request: HttpRequest) -> Result<HttpResponse, TransportError> {
-        let is_count = request.path.contains(":countTokens");
+        let is_count = is_count(&request.path);
         let (asked, live) = {
             let mut state = self.state();
             state.no_older();
@@ -369,7 +334,7 @@ impl Wire {
             let call = Call {
                 look: state.look.clone(),
                 night: state.night,
-                path: request.path.clone(),
+                path: Tongue::of(&request.path).place(&request.path, &request.body),
                 body: if is_count { hash(&body) } else { body },
                 count: None,
                 answer: None,
@@ -435,7 +400,7 @@ impl Wire {
         inner: &dyn Transport,
     ) -> Result<HttpResponse, TransportError> {
         let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
-        let counted = body["generateContentRequest"].clone();
+        let tongue = Tongue::of(&request.path);
         let failed = |why: &str| {
             self.halt(End::NoResult(format!("tokens couldn't be counted: {why}")));
             TransportError::Io
@@ -446,13 +411,11 @@ impl Wire {
             got.extend(chunk);
         }
         let status = response.status;
-        let count: Option<Value> = serde_json::from_slice(&got).ok();
-        let count = count.and_then(|count| count["totalTokens"].as_u64());
-        let Some(count) = count.filter(|_| status == 200) else {
+        let Some(count) = tongue.read_count(&got).filter(|_| status == 200) else {
             return Err(failed(&format!("status {status}")));
         };
         let mut state = self.state();
-        state.counted = Some((counted_as(&counted), count));
+        state.counted = Some((counted_as(tongue, &body, true), count));
         state.calls.push(Call {
             count: Some(count),
             ..asked
@@ -462,10 +425,8 @@ impl Wire {
     }
 }
 
-/// What of a body is counted, the same for a request and for the count before it.
-fn counted_as(body: &Value) -> String {
-    let own = json!([body["contents"], body["systemInstruction"]]);
-    hash(&own.to_string())
+fn counted_as(tongue: Tongue, body: &Value, is_count: bool) -> String {
+    hash(&tongue.counted(body, is_count).to_string())
 }
 
 impl State {
@@ -502,15 +463,10 @@ fn differs(known: &Call, asked: &Call) -> Option<String> {
     }
     let own = |call: &Call| serde_json::from_str::<Value>(&call.body).unwrap_or_default();
     let (was, is) = (own(known), own(asked));
-    let names = [
-        ("the thinking level", "thinkingConfig"),
-        ("the output limit", "maxOutputTokens"),
-        ("the answer's schema", "responseJsonSchema"),
-    ];
-    let field = names
-        .iter()
-        .find(|(_, name)| was["generationConfig"][name] != is["generationConfig"][name]);
-    if let Some((words, _)) = field {
+    let tongue = Tongue::of(&asked.path);
+    let named = tongue.named(&was).into_iter().zip(tongue.named(&is));
+    let field = named.into_iter().find(|((_, was), (_, is))| was != is);
+    if let Some(((words, _), _)) = field {
         return Some(format!("differs from the recorded request in {words}"));
     }
     let mut both = known.body.bytes().zip(asked.body.bytes());
@@ -541,7 +497,7 @@ impl Drop for Open {
         let Some(mut call) = self.call.take() else {
             return;
         };
-        call.answer = whole(&self.got);
+        call.answer = Tongue::of(&call.path).whole(&self.got);
         let used = call.answer.as_ref().map(|answer| answer.used.all());
         let is_whole = used.is_some();
         let used = used.unwrap_or(self.aside);

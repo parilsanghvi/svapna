@@ -655,6 +655,22 @@ const settings: DreamSettingsResult = {
   models: { dream: HELIUM, dreamSkeptic: HELIUM },
   providers: ["gemini"],
   agreed: [],
+  prices: [
+    {
+      model: HELIUM,
+      usualLow: 22,
+      usualHigh: 45,
+      output: 750,
+      asOf: "27 Dec 2026",
+    },
+    {
+      model: SONNET,
+      usualLow: 80,
+      usualHigh: 80,
+      output: 1000,
+      asOf: "31 Dec 2026",
+    },
+  ],
   ...scene.dreams,
 };
 

@@ -25,6 +25,7 @@ pub mod note;
 mod numbers;
 mod pending;
 mod prefs;
+pub mod price;
 mod purge;
 pub mod reading;
 mod recover;
@@ -97,6 +98,20 @@ pub use writer::{
     OpKind, Seen, Shelf, Taken, Ties, Told, WaitsFor, applied, approved_hash, build, kept, lift,
     needs, seen_in,
 };
+
+/// The versions of all that shapes a dream's requests and what is kept of the answers; a recorded run holds for one of them (V2.5 D11 RU3).
+#[must_use]
+pub fn logic() -> String {
+    format!(
+        "read {}, group {}, debate {}, bench {}, compare {}, one for both {}",
+        reading::LOGIC,
+        grouping::LOGIC,
+        debate::LOGIC,
+        bench::LOGIC,
+        across::COMPARE_LOGIC,
+        across::BOTH_LOGIC,
+    )
+}
 
 use desk::{Desk, Shared};
 use files::{Dir, Disk, Folders};

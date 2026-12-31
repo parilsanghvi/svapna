@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use svapna_agent::gate::GateSeams;
 use svapna_daemon_lib::provider::{GeminiOptions, KeyStore, RandomJitter};
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
-use svapna_daemon_lib::{DreamSeams, MemorySeams};
+use svapna_daemon_lib::{DreamSeams, MemorySeams, ModelSeams};
 use svapna_dream::grouping::{Candidate, Place, Standing};
 use svapna_dream::reading::{Observation, UNGROUPED};
 use svapna_dream::{BenchState, Noticed, State as Dreamt};
@@ -324,7 +324,14 @@ impl Playing<'_> {
                 resume_gate: None,
                 tool_hook: None,
             },
-            TestOptions::default(),
+            TestOptions {
+                // The run is what decides whether Claude may dream.
+                models: Some(ModelSeams {
+                    dreams_on_claude: Some(true),
+                    ..ModelSeams::default()
+                }),
+                ..TestOptions::default()
+            },
             GateSeams::default(),
             MemorySeams {
                 git: Some(Some(self.lab.git.clone())),

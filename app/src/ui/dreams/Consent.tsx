@@ -1,9 +1,10 @@
 // The one question that turns dreams on (V2.5 D10b CS1, CS2).
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { DreamPrice } from "../../generated/DreamPrice";
 import type { DreamSettingsResult } from "../../generated/DreamSettingsResult";
 import type { ProviderId } from "../../generated/ProviderId";
-import { DREAM_COPY, type DreamKey, say } from "../../model/dreamCopy";
-import { PRICED_LIMIT, newProviders, providersNamed } from "../../model/dreams";
+import { DREAM_COPY, say } from "../../model/dreamCopy";
+import { newProviders, providersNamed } from "../../model/dreams";
 import { type Words, wordsText } from "../../model/memoryCopy";
 import {
   PROVIDER_NAME,
@@ -20,33 +21,51 @@ import { Act, useAsked } from "./parts";
 // CS1: a press so soon after the question was drawn was meant for something else.
 const TOO_SOON_MS = 500;
 
-// The models a dream can use that svapna knows a price for (Claude C8 P5).
-const PRICES: Readonly<
-  Record<string, { cost: DreamKey; most: DreamKey } | undefined>
-> = {
-  "gemini-helium": { cost: "CS3.cost", most: "CS2.limit.standard" },
-  "claude-sonnet-5-6": {
-    cost: "CS3.cost.sonnet",
-    most: "CS2.limit.standard.sonnet",
-  },
-};
+// The price of the dearer of the two models; none unless both are known (Claude C8 P2, P5).
+function priceOf({
+  models,
+  prices,
+}: DreamSettingsResult): DreamPrice | undefined {
+  const of = (model: string) => prices.find((p) => p.model === model);
+  const [dream, skeptic] = [of(models.dream), of(models.dreamSkeptic)];
+  if (dream === undefined || skeptic === undefined) {
+    return undefined;
+  }
+  return skeptic.output > dream.output ? skeptic : dream;
+}
 
-const pricesOf = ({ models }: DreamSettingsResult) =>
-  models.dream === models.dreamSkeptic ? PRICES[models.dream] : undefined;
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+// A night's limit if every token were one of the answer.
+function mostWords({ output }: DreamPrice, tokens: number): string {
+  const cents = (tokens * output) / 1_000_000;
+  const whole = Math.ceil(cents);
+  return `${whole === cents ? "" : "about "}${dollars(whole)}`;
+}
 
 // CS3: what a night costs, and where it stops; a limit of 0 costs nothing.
 export function costWords(s: DreamSettingsResult): Words {
-  const { nightlyTokens, usualTokens, models } = s;
+  const { nightlyTokens, usualTokens } = s;
   if (nightlyTokens === 0) {
     return say("CS3.zero");
   }
-  const prices = pricesOf(s);
-  if (prices === undefined) {
+  const price = priceOf(s);
+  if (price === undefined) {
     return say("CS3.priceUnknown", usualTokens);
   }
+  const { usualLow, usualHigh, model, asOf } = price;
+  const usual =
+    usualLow === usualHigh
+      ? dollars(usualHigh)
+      : `${dollars(usualLow)} to ${dollars(usualHigh)}`;
   return [
-    ...say(prices.cost, modelName(models.dream)),
-    ...(nightlyTokens === PRICED_LIMIT ? [" ", ...say(prices.most)] : []),
+    ...say("CS3.cost", usual, modelName(model), asOf),
+    " ",
+    ...say(
+      "CS2.limit.standard",
+      nightlyTokens,
+      mostWords(price, nightlyTokens),
+    ),
   ];
 }
 
@@ -81,9 +100,7 @@ function Points({
 }) {
   const { providers, nightlyTokens, models } = settings;
   const hasOld = useAppState(store, () => store.hasOldChats());
-  const isLimitSaid =
-    nightlyTokens === 0 ||
-    (pricesOf(settings) !== undefined && nightlyTokens === PRICED_LIMIT);
+  const isLimitSaid = nightlyTokens === 0 || priceOf(settings) !== undefined;
   return (
     <ul className="dream-points">
       <li>

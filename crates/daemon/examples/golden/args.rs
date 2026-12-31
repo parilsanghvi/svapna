@@ -1,7 +1,26 @@
 //! What the runner is asked to do (V2.5 D11 RU2, RU5).
 
 /// How it is called.
-pub const USAGE: &str = "golden, or golden -- --live --max-tokens <n>";
+pub const USAGE: &str =
+    "golden, or golden -- --live --max-tokens <n>; --model <name> for another dream model";
+
+/// Takes `--model <name>` out of the arguments.
+/// # Errors
+/// It is there without a name, or twice.
+pub fn model(mut args: Vec<String>) -> Result<(Option<String>, Vec<String>), String> {
+    let Some(at) = args.iter().position(|arg| arg == "--model") else {
+        return Ok((None, args));
+    };
+    let mut own = args.drain(at..args.len().min(at + 2)).skip(1);
+    let name = own.next();
+    drop(own);
+    match name {
+        Some(name) if !name.starts_with("--") && !args.iter().any(|arg| arg == "--model") => {
+            Ok((Some(name), args))
+        }
+        _ => Err(format!("--model needs one name; {USAGE}")),
+    }
+}
 
 /// What it is asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

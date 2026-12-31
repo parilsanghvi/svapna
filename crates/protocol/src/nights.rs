@@ -1146,6 +1146,25 @@ pub struct DreamSettingsResult {
     pub providers: Vec<String>,
     /// Those the stored yes names.
     pub agreed: Vec<String>,
+    /// The prices svapna knows (Claude C8 P5).
+    pub prices: Vec<DreamPrice>,
+}
+
+/// What a model that may dream costs (Claude C8 P2, P5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DreamPrice {
+    /// The model.
+    pub model: String,
+    /// What a usual busy night costs at least, in US cents.
+    pub usual_low: u32,
+    /// And at most.
+    pub usual_high: u32,
+    /// US cents for a million tokens out, the dearest a night can be.
+    pub output: u32,
+    /// The day of the price, as it is shown.
+    pub as_of: String,
 }
 
 /// The dream's two models.

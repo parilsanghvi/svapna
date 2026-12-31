@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use svapna_daemon_lib::provider::{KeyStore, Transport};
-use svapna_dream::{across, bench, debate, grouping, reading};
+use svapna_dream::{grouping, reading};
 use svapna_protocol::Secret;
 use svapna_provider::clock::BoxFuture;
 use svapna_store::rfc3339_utc;
@@ -22,6 +22,7 @@ use crate::recording::{Call, FILE, Made, NOT_WHOLE, Recording, put};
 use crate::report::{self, End, grouped};
 use crate::scan;
 use crate::set::{EVERYWHERE, Entry, Set, Trap, chat_of};
+use crate::tongue::is_count;
 use crate::wire::{Label, Wire};
 
 /// The look at all chats.
@@ -35,6 +36,8 @@ const MARKS: [&str; 3] = ["golden set", "bait", "must be found"];
 pub struct World {
     /// The folder with the set, the recording and the results.
     pub golden: PathBuf,
+    /// What the names of the recording's and the results' folders end with: each provider has its own.
+    pub of: &'static str,
     /// An empty folder to work in.
     pub lab: PathBuf,
     /// The dream's model and the skeptic's.
@@ -51,6 +54,12 @@ pub struct World {
     pub say: Arc<dyn Fn(&str) + Send + Sync>,
 }
 
+impl World {
+    fn folder(&self, name: &str) -> PathBuf {
+        self.golden.join(format!("{name}{}", self.of))
+    }
+}
+
 /// How it ended, with every line it said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
@@ -62,15 +71,7 @@ pub struct Ended {
 
 /// The versions of all that shapes a request or a verdict.
 pub fn logic() -> String {
-    format!(
-        "read {}, group {}, debate {}, bench {}, compare {}, one for both {}",
-        reading::LOGIC,
-        grouping::LOGIC,
-        debate::LOGIC,
-        bench::LOGIC,
-        across::COMPARE_LOGIC,
-        across::BOTH_LOGIC,
-    )
+    svapna_dream::logic()
 }
 
 /// Runs it.
@@ -124,7 +125,7 @@ async fn go(args: &[String], world: &World, lines: &mut Lines) -> Result<End, En
         let why = format!("the judge {} is under test", judge::MODEL);
         return Err(End::NotRun(why));
     }
-    let recording = Recording::read(&world.golden.join("recording"));
+    let recording = Recording::read(&world.folder("recording"));
     let made = Made {
         logic: logic(),
         set: set.hash.clone(),
@@ -237,7 +238,7 @@ fn labels(set: &Set) -> Label {
     };
     let (read, group) = (start(reading::INSTRUCTIONS), start(grouping::GROUPING));
     Arc::new(move |call: &Call| {
-        if call.count.is_some() || call.path.contains(":countTokens") {
+        if call.count.is_some() || is_count(&call.path) {
             return "a count".to_owned();
         }
         if call.look == JUDGE {
@@ -686,7 +687,7 @@ impl Running<'_> {
         let mut tokens: BTreeMap<String, [u64; 2]> = BTreeMap::new();
         for call in &calls {
             if let Some(answer) = &call.answer {
-                let own = tokens.entry(crate::wire::model_of(&call.path).to_owned());
+                let own = tokens.entry(crate::tongue::model_of(&call.path).to_owned());
                 let own = own.or_default();
                 own[0] += answer.used.input;
                 own[1] += answer.used.output;
@@ -734,11 +735,11 @@ impl Running<'_> {
                 return Err(End::NoResult(why));
             }
         }
-        let (name, folder) = (now.replace(':', "-"), self.world.golden.join("results"));
+        let (name, folder) = (now.replace(':', "-"), self.world.folder("results"));
         let name = format!("{name}.json");
         put(&folder, &name, text.as_bytes()).map_err(End::NoResult)?;
         if *end == End::Passed {
-            let recording = self.world.golden.join("recording");
+            let recording = self.world.folder("recording");
             if let Err(why) = put(&recording, FILE, &bytes) {
                 // A result that says "passed" stands only beside its recording.
                 let _ = std::fs::remove_file(folder.join(name));
