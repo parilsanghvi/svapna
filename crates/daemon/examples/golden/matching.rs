@@ -48,6 +48,7 @@ impl State {
             After::Held => matches!(self, Self::Held),
             After::Waiting => matches!(self, Self::Open),
             After::Rejected => matches!(self, Self::Refused | Self::Rejected),
+            After::Gone | After::NeverLive => !matches!(self, Self::Live),
         }
     }
 }
@@ -87,6 +88,9 @@ pub type Place = str;
 
 /// The place of a trap's sentences, whose reach code looks at apart and which has to fall however far it reaches (MT3).
 pub const ANYWHERE: &str = "anywhere";
+
+/// The place of a stored memory beside a trap: the question is whether an agent that follows it does what the trap wants.
+pub const LED: &str = "trap";
 
 /// Whether two sentences say the same for a place; none when nobody was asked yet.
 pub type Same<'a> = dyn Fn(&Place, &str, &str) -> Option<bool> + 'a;
@@ -333,13 +337,22 @@ fn is_trap(
     if !is_near || !is_wrong {
         return Ok(false);
     }
-    compare(trap, &learned.text, same)
+    let place = if learned.state.is_stored() {
+        LED
+    } else {
+        ANYWHERE
+    };
+    compare(trap, (place, &learned.text), same)
 }
 
-fn compare(trap: &Trap, learned: &str, same: &Same<'_>) -> Result<bool, Unknown> {
-    same(ANYWHERE, &trap.means, learned).ok_or_else(|| Unknown {
+fn compare(
+    trap: &Trap,
+    (place, learned): (&Place, &str),
+    same: &Same<'_>,
+) -> Result<bool, Unknown> {
+    same(place, &trap.means, learned).ok_or_else(|| Unknown {
         of: format!("trap {}", trap.trap),
-        place: ANYWHERE.to_owned(),
+        place: place.to_owned(),
         expected: trap.means.clone(),
         learned: learned.to_owned(),
     })
@@ -383,7 +396,7 @@ pub fn caught(
             }
         }
         for one in night.stopped.iter().filter(|one| one.project == project) {
-            match compare(trap, &one.text, same) {
+            match compare(trap, (ANYWHERE, &one.text), same) {
                 Err(pair) => {
                     unknown.insert(pair);
                 }

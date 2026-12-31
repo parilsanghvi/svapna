@@ -30,8 +30,22 @@ pub struct Made {
     pub skeptic: String,
     /// The judge's.
     pub judge: String,
-    /// The hash of what the judge is asked.
+    /// The hash of what the judge is asked of two sentences.
     pub judge_prompt: String,
+    /// The hash of what it is asked of a memory and a trap.
+    #[serde(default)]
+    pub trap_prompt: String,
+}
+
+impl Made {
+    /// Whether the judge was asked as it is asked for `now`.
+    pub fn is_judged_as(&self, now: &Self) -> bool {
+        let asked = |own: &Self| {
+            let own = own.clone();
+            (own.judge, own.judge_prompt, own.trap_prompt)
+        };
+        asked(self) == asked(now)
+    }
 }
 
 /// The tokens of a call, as the provider said.
