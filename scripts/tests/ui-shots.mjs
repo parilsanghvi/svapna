@@ -72,13 +72,43 @@ function paneFits({ cut }) {
       wrong.push(`${name} is not wholly in view: ${JSON.stringify(box)}`);
     }
   }
-  const path = document.querySelector(".chat-header .chat-path");
-  const isCut = path.scrollWidth > path.clientWidth;
-  const dots = getComputedStyle(path).textOverflow === "ellipsis";
-  if (cut !== undefined && (isCut !== cut || (cut && !dots))) {
-    wrong.push(`path cut: ${isCut}, ellipsis: ${dots}, expected ${cut}`);
+  const path = window.pathCut();
+  wrong.push(...path.wrong);
+  if (cut !== undefined && (path.middle || path.end) !== cut) {
+    wrong.push(`path cut: ${JSON.stringify(path)}, expected ${cut}`);
   }
   return wrong;
+}
+
+// pol3 CE6: which parts of the path are cut, and what breaks its rule: the drive is whole, a cut part ends in dots, and the end is cut only once nothing is left of the middle.
+function installPathCut() {
+  window.pathCut = () => {
+    const [box, drive, middle, end] = [
+      ".chat-header .chat-path",
+      ".path-drive",
+      ".path-middle",
+      ".path-end",
+    ].map((s) => document.querySelector(s));
+    const isCut = (el) => el.scrollWidth > el.clientWidth + 1;
+    const wrong = [];
+    const [b, d] = [box, drive].map((el) => el.getBoundingClientRect());
+    if (isCut(drive) || d.right > b.right + 0.5) {
+      wrong.push("the drive is cut");
+    }
+    for (const el of [middle, end]) {
+      if (isCut(el) && getComputedStyle(el).textOverflow !== "ellipsis") {
+        wrong.push(`${el.className} is cut without dots`);
+      }
+      if (el.getBoundingClientRect().right > b.right + 0.5) {
+        wrong.push(`${el.className} passes the path's end`);
+      }
+    }
+    const left = middle.getBoundingClientRect().width;
+    if (isCut(end) && left > 20) {
+      wrong.push(`the end is cut with ${left} px of the middle left`);
+    }
+    return { middle: isCut(middle), end: isCut(end), wrong };
+  };
 }
 
 // UI-1 LY6 (U1-10): the headers of a table with one column per alignment.
@@ -3926,7 +3956,7 @@ async function notSent(page) {
 }
 
 // pol1 TB6, TB7b (T-POL1-19): with the chat at its end the plain Try again and the message box are whole and in view, the stop's text too but in the smallest window with double-size text, and a real Tab goes from the box to the button, on through the task's buttons and past the box.
-async function tryAgain(page) {
+const goOnAgain = (states) => async (page) => {
   const wrong = [];
   const sizes = [
     [1440, 900, 14],
@@ -3934,7 +3964,7 @@ async function tryAgain(page) {
     [720, 480, 14],
     [720, 480, 28],
   ];
-  for (const state of ["stopped-outage", "stopped-rate"]) {
+  for (const [state, name] of states) {
     for (const [w, h, px] of sizes) {
       await resize(page, w, h);
       await goTo(page, state, px);
@@ -3944,31 +3974,39 @@ async function tryAgain(page) {
         rows.scrollTop = rows.scrollHeight;
       });
       await page.waitForTimeout(250);
-      const got = await page.evaluate((isLarge) => {
-        const words = document.querySelector(".row.stop .stop-text");
-        const button = window.byName("Try again");
-        const [t, b] = [words, button].map((el) => el.getBoundingClientRect());
-        const under = b.top >= t.bottom - 1;
-        const beside = b.left >= t.right - 1;
-        const line = document.querySelector(".composer-error");
-        const cut = [words, button, ...(line === null ? [] : [line])].filter(
-          (el) => el.scrollWidth > el.clientWidth + 1,
-        );
-        return [
-          ...window.fits(),
-          ...(isLarge ? [] : window.seen(words, "the text")),
-          ...window.seen(button, "Try again"),
-          ...window.seen(document.querySelector(".composer textarea"), "box"),
-          ...window.seen(window.byName("Send"), "Send"),
-          ...(line === null ? [] : window.seen(line, "the error")),
-          ...cut.map((el) => `${el.className || el.textContent} is cut`),
-          ...((isLarge ? under : beside)
-            ? []
-            : [`the button isn't ${isLarge ? "under" : "beside"} the text`]),
-          ...(button.classList.contains("primary") ? ["it is primary"] : []),
-        ];
-      }, px === 28);
+      const got = await page.evaluate(
+        ([isLarge, name]) => {
+          const words = document.querySelector(".row.stop .stop-text");
+          const button = window.byName(name);
+          const [t, b] = [words, button].map((el) =>
+            el.getBoundingClientRect(),
+          );
+          const under = b.top >= t.bottom - 1;
+          const beside = b.left >= t.right - 1;
+          const line = document.querySelector(".composer-error");
+          const cut = [words, button, ...(line === null ? [] : [line])].filter(
+            (el) => el.scrollWidth > el.clientWidth + 1,
+          );
+          return [
+            ...window.fits(),
+            ...(isLarge ? [] : window.seen(words, "the text")),
+            ...window.seen(button, name),
+            ...window.seen(document.querySelector(".composer textarea"), "box"),
+            ...window.seen(window.byName("Send"), "Send"),
+            ...(line === null ? [] : window.seen(line, "the error")),
+            ...cut.map((el) => `${el.className || el.textContent} is cut`),
+            ...((isLarge ? under : beside)
+              ? []
+              : [`the button isn't ${isLarge ? "under" : "beside"} the text`]),
+            ...(button.classList.contains("primary") ? ["it is primary"] : []),
+          ];
+        },
+        [px === 28, name],
+      );
       wrong.push(...say(at, got));
+      if (state === "stopped-restart") {
+        wrong.push(...say(at, await page.evaluate(notYetShows)));
+      }
       if (state === "stopped-rate") {
         const errors = await page.locator(".composer-error").count();
         wrong.push(...(errors === 1 ? [] : [`${at}: ${errors} error lines`]));
@@ -3980,7 +4018,7 @@ async function tryAgain(page) {
         });
       await page.locator(".composer textarea").click();
       for (const due of [
-        "Try again",
+        name,
         "Mark done",
         "Close task",
         "Discard",
@@ -3996,15 +4034,291 @@ async function tryAgain(page) {
       }
     }
     const look = () =>
-      page.evaluate(() => {
-        const css = getComputedStyle(window.byName("Try again"));
+      page.evaluate((n) => {
+        const css = getComputedStyle(window.byName(n));
         return [css.color, css.backgroundColor, css.opacity].join();
-      });
+      }, name);
     const on = await look();
     await page.evaluate(() => window.setConnection("reconnecting"));
     await page.waitForTimeout(300);
     if ((await look()) === on) {
       wrong.push(`${state}: off it looks as it does when it is on`);
+    }
+  }
+  return wrong;
+};
+
+// pol3 CE1 (T-POL3-08): its line and the task's buttons are whole and in view, the line above them.
+function notYetShows() {
+  const line = document.querySelector(".task-actions > p");
+  const buttons = [
+    ...document.querySelectorAll(".task-actions > .actions button"),
+  ];
+  const under = line?.getBoundingClientRect().bottom ?? 0;
+  return [
+    ...(line?.textContent ===
+    "Edits are in the private copy, not yet in your folder."
+      ? []
+      : [`the line says ${line?.textContent}`]),
+    ...window.seen(line, "the line"),
+    ...(buttons.length === 3 ? [] : [`${buttons.length} buttons`]),
+    ...buttons.flatMap((b) => [
+      ...window.seen(b, b.textContent),
+      ...(b.getBoundingClientRect().top >= under ? [] : ["a button is above"]),
+    ]),
+  ];
+}
+
+const SIZES_3 = [
+  [1440, 900, 14],
+  [720, 480, 14],
+  [720, 480, 28],
+];
+
+// pol3 CE6 (T-POL3-34 to 36): a deep path loses its middle, a long folder name its own end, a short path nothing.
+async function pathParts(page) {
+  const wrong = [];
+  const deep = `\\${"clients\\".repeat(24)}clientA`;
+  for (const [w, h, px] of SIZES_3) {
+    await resize(page, w, h);
+    await goTo(page, "stopped", px);
+    for (const [what, middle, end, cut] of [
+      ["deep", deep, "\\site", { middle: true, end: false }],
+      ["short", "\\a", "\\site", { middle: false, end: false }],
+      ["long name", "\\work", `\\${"n".repeat(200)}`, { end: true }],
+    ]) {
+      const got = await page.evaluate(
+        ([m, e]) => {
+          document.querySelector(".path-middle bdi").textContent = m;
+          document.querySelector(".path-end").textContent = e;
+          const path = window.pathCut();
+          return { ...path, wrong: [...path.wrong, ...window.fits()] };
+        },
+        [middle, end],
+      );
+      const at = `${what} ${w}x${h} at ${px}`;
+      wrong.push(...say(at, got.wrong));
+      for (const [part, due] of Object.entries(cut)) {
+        if (got[part] !== due) {
+          wrong.push(`${at}: ${part} cut is ${got[part]}`);
+        }
+      }
+    }
+  }
+  return wrong;
+}
+
+// pol3 JN (T-POL3-39 to 47): the button stands over the composer where the waiting line does, moves nothing, and goes to the end by mouse and by keyboard; scrolling or a resize alone shows none.
+async function jumpToNewest(page) {
+  const wrong = [];
+  const now = () =>
+    page.evaluate(() => {
+      const rows = document.querySelector(".rows");
+      const button = document.querySelector(".jump");
+      const r = button?.getBoundingClientRect();
+      const line = document.createElement("div");
+      line.className = "waiting-line";
+      document.querySelector(".rows-pane").append(line);
+      const { height } = line.getBoundingClientRect();
+      line.remove();
+      return {
+        shown: button !== null,
+        bottom: r?.bottom,
+        height: r?.height,
+        lineHeight: height,
+        composer: document.querySelector(".composer").getBoundingClientRect()
+          .top,
+        top: rows.scrollTop,
+        size: rows.clientHeight,
+        below: rows.scrollHeight - rows.scrollTop - rows.clientHeight,
+        inBox: document.activeElement.matches(".composer textarea"),
+        seen: button === null ? [] : window.seen(button, "Jump to newest"),
+        fits: window.fits(),
+      };
+    });
+  for (const [w, h, px] of SIZES_3) {
+    for (const by of ["mouse", "Enter"]) {
+      const at = `${w}x${h} at ${px}, ${by}`;
+      await resize(page, w, h);
+      await goTo(page, "newest", px);
+      const first = await now();
+      if (!first.shown) {
+        wrong.push(`${at}: no button`);
+        continue;
+      }
+      wrong.push(...say(at, [...first.seen, ...first.fits]));
+      if (Math.abs(first.bottom - first.composer) > 1) {
+        wrong.push(`${at}: it ends at ${first.bottom}, not ${first.composer}`);
+      }
+      if (Math.abs(first.height - first.lineHeight) > 1) {
+        wrong.push(`${at}: ${first.height} high, not ${first.lineHeight}`);
+      }
+      await page.waitForTimeout(300);
+      const later = await now();
+      if (later.top !== first.top || later.size !== first.size) {
+        wrong.push(`${at}: the text moved, ${first.top} to ${later.top}`);
+      }
+      await page.evaluate(() => document.activeElement.blur());
+      if (by === "mouse") {
+        await page.locator(".jump").click();
+      } else {
+        await page.locator(".jump").focus();
+        await page.keyboard.press("Enter");
+      }
+      await page.waitForTimeout(500);
+      const end = await now();
+      if (end.shown || end.below > 2) {
+        wrong.push(`${at}: ${end.below} px from the end, shown ${end.shown}`);
+      }
+      if (end.inBox !== (by === "Enter")) {
+        wrong.push(`${at}: the message box has the focus: ${end.inBox}`);
+      }
+    }
+  }
+  await resize(page, 1000, 700);
+  await goTo(page, "long-chat");
+  await page.evaluate(() => {
+    const rows = document.querySelector(".rows");
+    rows.scrollTop = rows.scrollHeight / 2;
+  });
+  for (const [w, h] of [
+    [1000, 700],
+    [800, 600],
+    [1200, 900],
+  ]) {
+    await resize(page, w, h);
+    if ((await now()).shown) {
+      wrong.push(`shown at ${w}x${h} with nothing new`);
+    }
+  }
+  return wrong;
+}
+
+// pol3 KY5 (T-POL3-61): the list fits, every row can be reached with the arrow keys, and Close stays whole and in view under it.
+async function keyList(page) {
+  const wrong = [];
+  for (const [w, h, px] of SIZES_3) {
+    await resize(page, w, h);
+    await goTo(page, "keys", px);
+    const at = `${w}x${h} at ${px}`;
+    const look = () =>
+      page.evaluate(() => {
+        const dialog = document.querySelector("dialog[open]");
+        const close = window.byName("Close", dialog);
+        const top = close.getBoundingClientRect().top;
+        const drawn = (el) => {
+          const r = el.getBoundingClientRect();
+          const on = document.elementFromPoint(
+            r.left + 4,
+            r.top + r.height / 2,
+          );
+          return r.top >= 0 && r.bottom <= top + 1 && el.contains(on);
+        };
+        const rows = [...dialog.querySelectorAll("tbody tr")];
+        return {
+          wrong: [...window.fits(), ...window.seen(close, "Close")],
+          seen: rows.map((tr) => [...tr.children].every(drawn)),
+          cut: rows
+            .flatMap((tr) => [...tr.children])
+            .filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => `${el.textContent} is cut`),
+        };
+      });
+    const first = await look();
+    wrong.push(...say(at, [...first.wrong, ...first.cut]));
+    const reached = first.seen;
+    for (let i = 0; i < 80 && reached.includes(false); i++) {
+      await page.keyboard.press("ArrowDown");
+      await page.waitForTimeout(120);
+      const got = await look();
+      got.seen.forEach((is, row) => {
+        reached[row] ||= is;
+      });
+      if (got.wrong.length > 0) {
+        wrong.push(...say(`${at}, ${i} down`, got.wrong));
+        break;
+      }
+    }
+    const missed = reached.filter((is) => !is).length;
+    if (missed > 0) {
+      wrong.push(`${at}: the arrow keys never bring ${missed} rows into view`);
+    }
+  }
+  return wrong;
+}
+
+// pol3 KY4 (T-POL3-58): Ctrl+O in a chat of 800 groups keeps the line at the top of the view, or the end, and is drawn within half a second at best of three.
+async function toolDetails(page) {
+  const wrong = [];
+  const place = () =>
+    page.evaluate(() => {
+      const rows = document.querySelector(".rows");
+      const { top } = rows.getBoundingClientRect();
+      const slot = [...document.querySelectorAll(".row-slot")]
+        .filter((s) => !s.classList.contains("in-group"))
+        .find((s) => s.getBoundingClientRect().bottom > top + 1);
+      const { bottom } = slot.getBoundingClientRect();
+      return {
+        text: slot.textContent,
+        bottom: bottom - top,
+        below: rows.scrollHeight - rows.scrollTop - rows.clientHeight,
+        open: document.querySelectorAll('.tool-group [aria-expanded="true"]')
+          .length,
+      };
+    });
+  const press = async () => {
+    const took = await page.evaluate(
+      () =>
+        new Promise((done) => {
+          const from = performance.now();
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "o", ctrlKey: true }),
+          );
+          requestAnimationFrame(() =>
+            setTimeout(() => done(performance.now() - from)),
+          );
+        }),
+    );
+    await page.waitForTimeout(500);
+    return took;
+  };
+  await goTo(page, "long-chat");
+  for (const where of ["end", "middle"]) {
+    const isEnd = where === "end";
+    const times = [];
+    for (let i = 0; i < 3; i++) {
+      if (!isEnd) {
+        await page.evaluate((n) => {
+          const rows = document.querySelector(".rows");
+          rows.scrollTop = rows.scrollHeight / 2 + n * 37;
+        }, i);
+        await page.waitForTimeout(400);
+      }
+      const before = await place();
+      times.push(await press());
+      const opened = await place();
+      times.push(await press());
+      const closed = await place();
+      if (opened.open === 0 || closed.open !== 0) {
+        wrong.push(`${where}: ${opened.open} open, then ${closed.open}`);
+      }
+      for (const [what, got] of [
+        ["opened", opened],
+        ["closed", closed],
+      ]) {
+        const isKept = isEnd
+          ? got.below <= 2
+          : got.text === before.text &&
+            Math.abs(got.bottom - before.bottom) <= 2;
+        if (!isKept) {
+          wrong.push(
+            `${where}, ${what}: ${JSON.stringify(before)} to ${JSON.stringify(got)}`,
+          );
+        }
+      }
+    }
+    if (Math.min(...times) > 500) {
+      wrong.push(`${where}: ${times.map(Math.round).join()} ms`);
     }
   }
   return wrong;
@@ -7782,8 +8096,36 @@ const SHOTS = [
     w: 720,
     h: 480,
     scheme,
-    steps: tryAgain,
+    steps: goOnAgain([
+      ["stopped-outage", "Try again"],
+      ["stopped-rate", "Try again"],
+    ]),
   })),
+  ...["light", "dark"].flatMap((scheme) =>
+    Object.entries({
+      "182-resume": [
+        "stopped-restart",
+        goOnAgain([["stopped-restart", "Resume"]]),
+      ],
+      "183-newest": ["newest", jumpToNewest],
+      "184-keys": ["keys", keyList],
+      "185-path": ["stopped", pathParts],
+    }).map(([name, [s, steps]]) => ({
+      name: `${name}-${scheme}`,
+      s,
+      w: 720,
+      h: 480,
+      scheme,
+      steps,
+    })),
+  ),
+  {
+    name: "186-tool-details",
+    s: "long-chat",
+    w: 1000,
+    h: 700,
+    steps: toolDetails,
+  },
   ...[
     "settings",
     "settings-held",
@@ -7951,6 +8293,7 @@ function openContext(shot) {
 
 async function check(shot, page) {
   await page.addInitScript(installSeen);
+  await page.addInitScript(installPathCut);
   await page.addInitScript(() => {
     window.tokenColour = (name) => {
       const probe = document.createElement("i");

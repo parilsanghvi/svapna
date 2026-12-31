@@ -55,7 +55,7 @@ export function Menu({
       if (e.isComposing) {
         return;
       }
-      if (e.key === "Escape" || e.key === "Tab") {
+      if (e.key === "Escape" || (e.key === "Tab" && !e.ctrlKey)) {
         e.preventDefault();
         e.stopImmediatePropagation();
         back();

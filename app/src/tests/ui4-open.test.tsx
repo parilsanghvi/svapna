@@ -24,6 +24,7 @@ useO9Env(["notify_waiting"]);
 beforeEach(() => {
   Element.prototype.scrollTo = function (this: Element, o?: unknown) {
     this.scrollTop = (o as ScrollToOptions).top ?? 0;
+    this.dispatchEvent(new Event("scroll"));
   };
   vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(100_000);
 });
