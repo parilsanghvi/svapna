@@ -1,6 +1,6 @@
 # V2.6 package 5, the screens: test cases
 
-Test agent, 31 Dec 2026, written from [mcp5-screens.md](mcp5-screens.md) before the code was read. The cases of the screens themselves, T-MCP5-01 to 24, were written on 28 Dec from the plan and stay outside the repo until parts 5b to 5d; part 4 of the spec lists where they differ. This file starts with number 25.
+Test agent, 31 Dec 2026, written from [mcp5-screens.md](mcp5-screens.md) before the code was read. The cases of the screens themselves, T-MCP5-01 to 24, were written on 28 Dec from the plan and stay outside the repo; part 5b below takes up 02 to 09; part 4 of the spec lists where they differ. This file starts with number 25.
 
 **What must hold for the user.**
 
@@ -173,6 +173,148 @@ The tags, rules, helpers and placeholders are those of [mcp3-finding-and-calling
 
 ---
 
+## Part 5b: the MCP servers page and the form
+
+Written 31 Dec 2026 from section 2 of the spec (B1, B2, B5, B7 to B10), the approved words, the walk through the jobs, [mcp1-server-list-and-keys.md](mcp1-server-list-and-keys.md) (C1 to C5, K6, R2 to R7, "Refusals", "Pasted blocks") and the cases T-MCP5-02 to 09 of 28 Dec, before the code of this part was read. All cases are [S]: the app's own tests, with a made-up daemon that answers as the wire says. Sizes and light and dark stay with the look at the real screens.
+
+**KEY** is a made-up key; **MARK-n** are made-up values that must not turn up elsewhere. **LEAK** looks for them in: the store's whole state, every request but the one Save, `console.*`, the page's text and attributes after the form is gone, `localStorage` and `sessionStorage`.
+
+### The page
+
+**T-MCP5-44 How every server is doing**
+- 02, B7.
+- Rows: on with tools; one tool; some left out; off with a key; off without; a program never used; a service being read; each kind of fault of the wire; a fault with an older list; a key that must be entered again; a placeholder nobody replaced; a server that is part of the held change.
+- Expect: each has its own words, a fault has the daemon's kind of sentence and what to do next, and only a passing one has "Try again". For the key the page's own sentence with "Press Edit" and not the daemon's "in Settings". The count at the top says how many are shown with a problem. No row holds a kept value's id.
+- Plant: a program's fault offers "Try again", which can't start it.
+
+**T-MCP5-45 No server, the way in and the way out**
+- 03, job walk A1, A2.
+- Expect: without a server one line and Add, nothing that looks like a server. Settings has the section with the count and opens the page; Back and Esc go back to the settings; Esc closes an open question first.
+
+**T-MCP5-46 A server's details**
+- B9, D1.
+- Rows: a service with a key, a hidden path, a "?" part, two headers; a program with arguments and variables, plain and secret; tools read, never read, an empty list, a long description that was cut.
+- Expect: plain values are shown, kept ones as hidden, the key only with its header's name and never with "Bearer". The tools stand below a sentence that they are the server's own words. A cut description says so. A program has no Refresh and says when its list is read.
+
+**T-MCP5-47 Turning off and deleting**
+- 08.
+- Expect: the switch sends one request at once and asks nothing. Delete asks once, names the key, the values and the allowed tools; Cancel has the focus and sends nothing; Delete sends one request. A refusal is said in words, and the switch shows what holds. While a request is under way a second click sends nothing.
+
+**T-MCP5-48 Odd and look-alike letters**
+- B2.
+- Rows: U+202E, U+200B, a Cyrillic letter in a Latin word, a name in Cyrillic only; in: the server's name, the project's name, a tool's name and description, a command, an argument, a variable's name, a header's name, the held change, a fault's address.
+- Expect: the first three stand as codes everywhere, in labels for screen readers too: row, switch, Edit, details, the Delete question, the form's title, the held change. The Cyrillic name stays as it is. Markup in any of them is text, and nothing becomes a link or a picture.
+- Plant: the label of the switch has the raw name.
+
+**T-MCP5-49 The worst list**
+- Rows: 100 servers with names of 64 letters, 20 with a fault; a server with 1,000 tools with descriptions of 2,000 characters.
+- Expect: every row has its name, switch and Edit. The tools are shown in parts, "Show more" says how many are left, and all can be reached. Opening the page reads the list once and not every server's tools.
+
+### The list was changed outside
+
+**T-MCP5-50 A held change is shown whole**
+- 09, R2, R3, R7.
+- Rows: an added program and service; a removed server; a changed address, name, switch, tick, key, argument, variable and header; a server of another project, and one of a project svapna doesn't know; only comments changed; `keysLeft`.
+- Expect: each change has the server's name, what it was and what it is, commands and addresses whole. An added program says that it can read and change any file; a removed key is said to go. Accept stands after the last change and sends the hash that was shown; "Put it back" is always there and sends the same hash. A saved value that was exchanged is said also when something visible changed beside it. When the list changes again meanwhile, `hashMismatch` or the event shows the new state, says so, and nothing is accepted by itself.
+- Plant: Accept sends the hash of the newest event and not that of what is on the screen.
+
+**T-MCP5-51 A list that can't be read, or is gone**
+- L3, R7.
+- Rows: each of the six faults; `missing`; `canPutBack` false.
+- Expect: the fault's own words and the file. Add, Edit and switching on are off. "Put it back" only when it is offered; "Try again" reads the list again.
+
+**T-MCP5-52 What works during a held change**
+- R4.
+- Expect: a server of the change can be turned off and deleted, not edited or turned on, and says why. The user's own switch or Delete isn't told as another outside change. Another one can be edited, turned on and off, and one can be added. With a missing file nothing can be added, edited or turned on.
+
+### The form
+
+**T-MCP5-53 An empty form**
+- 04, B8, job walk B3.
+- Expect: Save is off until something is entered. A program says before Save, without a click, that it can read and change any file, and that it gets the environment variables; a service that what is sent leaves the PC; one on this PC that it may change files here; `docker` with `-d` that a container stays. Arguments and the URL have an unticked Secret, variables and headers a ticked one. "In all projects" is unticked and names the project.
+
+**T-MCP5-54 Every error at its row, all at once**
+- C1 to C4, "Refusals".
+- Rows: for a service: name empty, 65 characters, a line of odd characters, the name of another server in other case; URL empty, `ftp`, `http` to the internet, a user name, a "#", 2,049 characters, no address; header reserved, wrong, twice, twice with the key's; a header without a value; a key of two lines. For a program: command empty, relative, with `<`; an argument with a line end; a variable without a name, twice in other case, with "=", ticked and empty, 101 of them, over 16,384 characters.
+- Checked by the daemon only (B8), so one at a time: a reserved header, a relative command, a name another server has.
+- Expect: one press of Save marks every wrong row with its own words, joined to its field for a screen reader; the count is right; no request is sent; the first wrong field has the focus. "More options" opens when the error is in it. An error goes when its field is corrected. Good neighbours (64 characters, `http://localhost`, an empty plain argument, a path `C:\Tools\x.exe`) are taken.
+- Plant: only the first error is marked.
+
+**T-MCP5-55 Save sends exactly what was entered**
+- "As sent".
+- Rows: a service with everything; a program with everything; both kinds after the other kind was filled in first; a name with spaces around it.
+- Expect: one `toolServers.add` with the project and exactly the fields of the wire, no field of the other kind, a removed row not in it, order kept, `confirmName` only after the question. Pressing Save twice sends one. After it the page shows the new server and reads a service's tools, also when the list's own event comes in between. A secret of several lines keeps them, or the form says that it can't.
+
+**T-MCP5-56 A pasted block**
+- 05, "Pasted blocks" B1 to B4.
+- Rows: a program; a service with `Authorization` and two more headers; placeholders in the key, in a variable, in an argument and in the URL; `${workspaceFolder}`; `sse`; unknown fields; broken JSON; 1 MB and one byte.
+- Expect: pasting fills in the form and sends nothing. What was left empty, what is still to replace, what isn't used and what was changed is named, without any value. Values come in ticked and hidden. Broken JSON stays in the box with its fault, and the fault quotes nothing of it.
+
+**T-MCP5-57 Several servers in a block**
+- B1.
+- Expect: all are listed by name with no value; picking one fills in the form; the others and the block are gone from the page and from memory that a page can reach.
+
+**T-MCP5-58 Nothing leaves the form**
+- B1. What matters most.
+- Do: enter and paste KEY and MARK-1 to 9 into every kind of field, ticked and not, with a broken block too; then leave by Cancel and by another page; and once, Save.
+- Expect: LEAK finds nothing before Save, after leaving, and after Save but in the one request. A form that is opened again is empty. The inputs have `autocomplete="off"` and `spellcheck="false"`, and a ticked one doesn't show its text in the page's code or a title.
+- Plant: a draft is kept in the store for the way back.
+
+**T-MCP5-59 A saved secret stays a secret**
+- 06, K6, L2.
+- Rows: name changed only; Enter another key; Remove the key; a variable, an argument and a header unticked; a kept variable renamed; the URL moved to another host, port and scheme, and back; another path; the tick of the URL changed; the "?" part kept, replaced, removed.
+- Expect: the form shows that a value is saved and nothing of it. Untouched values are sent as `keep` with their ids. A new one is sent as `value`, never both. An unticked one is empty, asks for it again, and can't be saved empty of a word on why; it is never sent as `keep` in plain. A renamed variable isn't sent with the old value's id. Another host needs the key and every ticked header again and sends no `keep`; back at the old host the saved ones count again. No way sends a `keep` together with another host.
+- Plant: the host is compared as text, so `HTTPS://Host:443` counts as another one, or `https://host.evil.example` as the same.
+
+**T-MCP5-60 Each refusal of the daemon**
+- "Refusals", B8.
+- Rows: every reason and every problem of the wire on every field it can name (`args.2`, `env.NAME`, `headers.NAME`, `servers`, `file`, `record`, `values`); an error without a reason; one that svapna's window doesn't know.
+- Expect: a field's refusal stands at that field's row; the others by the buttons in the approved words; what was entered stays; Save works again. Words that send the user to a marked field always have one. No raw code or reason is shown.
+- Plant: `env.NAME` marks the first variable.
+
+**T-MCP5-61 A name that mixes letters**
+- C1.
+- Expect: the letters are shown as codes, "Use this name anyway" sends the same form with `confirmName`, and a name that is changed after that asks anew. An unchanged name in an edit isn't asked about.
+
+**T-MCP5-62 Every way out asks once**
+- 07, job walk B2.
+- Rows: Back, Esc, Cancel, another chat in the sidebar, New chat, Ctrl+N, Ctrl+Shift+N, the gear, Memory; one by one after typing one letter, after only a tick, after a paste, after a removed row, in Add and in Edit.
+- Expect: "Leave without saving?" comes once, with Stay focused. Stay keeps every field. Leave goes where the user wanted to go, once. Esc in the question is Stay. A way out that comes to nothing (no folder picked, no connection) leaves the form guarded. Closing the window asks nothing: B1 drops everything then.
+- Plant: New chat drops the form without a word.
+
+**T-MCP5-63 No question when nothing is lost**
+- B5.
+- Rows: an untouched form; a field typed and put back; an edit with nothing changed; after Save; the server was deleted elsewhere and nothing can be saved.
+- Expect: every way out of T-MCP5-62 goes at once.
+
+**T-MCP5-64 The list changes while the form is open**
+- B5, R4.
+- Do: an outside change comes; press "See the change"; Back; the same with Accept and with "Put it back"; then Save. Go from there to a chat.
+- Expect: what was entered stays through all of it, tick for tick. Over the form stands only the change, with neither list nor Add, and the sentence that the form is still open. Save during the change says to decide first, and works afterwards. Going to a chat asks as in T-MCP5-62.
+- Plant: Back leads to the list, and the form is empty.
+
+**T-MCP5-65 Two windows**
+- R4, B10.
+- Rows, by another window while the form is open: the same server edited, deleted, turned off; another one added with the same name; the held change accepted, put back, changed again. While the Delete question is open: the server deleted there. While the page is open: added, turned off.
+- Expect: an edit elsewhere: Save says so and offers Reload, which shows the new state after its warning, and nothing is overwritten. Deleted: Save can't, the words say why. Turned off is no reason to refuse. A question about a server that is gone goes. An answer that another window gave first shows no error, and an old error doesn't stand at the next change.
+- Plant: Save after `outOfDate` takes the new hash by itself and overwrites the other window's change.
+
+**T-MCP5-66 The connection is lost**
+- B10.
+- Rows: before Save, while Save is under way, on the page, with a question open.
+- Expect: the form keeps everything and says that svapna is reconnecting; Save is off and works afterwards. A Save whose answer never came isn't sent again by itself. After the reconnect the page reads the list and the open server's tools again, and says when a held change became another one meanwhile.
+
+**T-MCP5-67 What is read again, and answers that come late**
+- B10.
+- Rows: `toolServers.listRead` for an open and for a closed server; `toolServers.changed`; answers in the wrong order; an answer after the page was left, or for another project.
+- Expect: the first reads that server's list and tools, the second the list. An old answer never replaces a newer one, and none shows up in another project.
+
+**T-MCP5-68 With the keyboard and a screen reader**
+- Rows: page, form, held change.
+- Expect: every field has a label that names its row ("Argument 2"), every button of a row names its server, every error is joined to its field, and after adding or removing a row the focus is at a sensible place and not lost.
+
+---
+
 ## From the spec to the cases
 
 | Rule | Cases |
@@ -189,3 +331,10 @@ The tags, rules, helpers and placeholders are those of [mcp3-finding-and-calling
 | D8 | 40, 43 |
 | D9 | 41 |
 | B6 | 42 |
+| B1 | 57, 58, 62 |
+| B2 | 32, 48 |
+| B5 | 62 to 66 |
+| B7 | 44 |
+| B8 | 53, 54, 60 |
+| B9 | 46, 59 |
+| B10 | 65 to 67 |
