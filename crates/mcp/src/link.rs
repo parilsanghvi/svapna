@@ -143,11 +143,10 @@ fn new_or_old() -> ClientLifecycleMode {
     }
 }
 
-/// Whether the server refused the new version and named the old one.
+/// Whether the server refused the new version and named an older one the library speaks.
 fn only_knows_old(e: &ClientInitializeError) -> bool {
-    let [_, old] = versions();
     matches!(e, ClientInitializeError::NoCompatibleProtocolVersion { server_supported, .. }
-        if server_supported.contains(&old))
+        if server_supported.iter().any(|v| v.has_initialize() && ProtocolVersion::KNOWN_VERSIONS.contains(v)))
 }
 
 /// Blanks out the values svapna keeps for a server, wherever its words repeat them.
@@ -336,13 +335,13 @@ impl Link {
     /// Connects to a service and reads its list.
     pub(crate) async fn service(
         address: &Secret,
-        header: Option<&(String, Secret)>,
+        headers: &[(String, Secret)],
         hides: Hides,
     ) -> Result<Self, Fault> {
         let client = ServiceClient::new(address)?;
         let me = Svapna::default();
         let start = async |how| {
-            let config = ServiceClient::config(address, header)?;
+            let config = ServiceClient::config(address, headers)?;
             let transport = StreamableHttpClientTransport::with_client(client.clone(), config);
             Ok::<_, Fault>(connect(me.clone(), transport, how).await)
         };
@@ -357,7 +356,7 @@ impl Link {
                 if fault == Fault::NotAToolServer {
                     fault = client.noted().unwrap_or(fault);
                 }
-                if fault == Fault::NotAToolServer && client.is_of_2024(header).await {
+                if fault == Fault::NotAToolServer && client.is_of_2024(headers).await {
                     fault = Fault::TooOld {
                         theirs: vec![ProtocolVersion::V_2024_11_05.to_string()],
                         ours: versions().iter().map(ToString::to_string).collect(),

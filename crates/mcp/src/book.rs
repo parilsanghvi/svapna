@@ -66,12 +66,12 @@ pub enum ToolServerError {
 impl fmt::Display for ToolServerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unreadable => f.write_str("the list of tool servers can't be read"),
-            Self::Held => f.write_str("the list of tool servers changed outside svapna"),
-            Self::UnknownServer => f.write_str("no such tool server"),
-            Self::OffOrGone => f.write_str("the tool server is off or gone"),
-            Self::OutOfDate => f.write_str("the tool server was changed meanwhile"),
-            Self::HashMismatch => f.write_str("the list of tool servers changed again"),
+            Self::Unreadable => f.write_str("the list of MCP servers can't be read"),
+            Self::Held => f.write_str("the list of MCP servers changed outside svapna"),
+            Self::UnknownServer => f.write_str("no such MCP server"),
+            Self::OffOrGone => f.write_str("the MCP server is off or gone"),
+            Self::OutOfDate => f.write_str("the MCP server was changed meanwhile"),
+            Self::HashMismatch => f.write_str("the list of MCP servers changed again"),
             Self::NotOffered => f.write_str("there is no list to put back"),
             Self::Refused(refused) => write!(f, "{} can't be used", refused.field),
             Self::EnterKeyAgain(field) => write!(f, "{field} has to be entered again"),
@@ -106,8 +106,8 @@ pub enum ReadySetup {
     Service {
         /// The whole address.
         address: Secret,
-        /// The header with the key, if there is one.
-        header: Option<(String, Secret)>,
+        /// Its headers: the one with the key first, if there is one.
+        headers: Vec<(String, Secret)>,
     },
     /// A program.
     Program {
@@ -794,6 +794,7 @@ impl ToolServerBook {
                 rest,
                 header,
                 key,
+                headers,
                 ..
             } => {
                 let rest = rest
@@ -806,12 +807,21 @@ impl ToolServerBook {
                     .as_ref()
                     .map(|id| read(id, Place::Key, "key"))
                     .transpose()?;
+                let mut ready: Vec<(String, Secret)> = Vec::with_capacity(headers.len() + 1);
+                if let Some(key) = key {
+                    let value = check::header_value(header, key.expose());
+                    ready.push((header.clone(), Secret::new(value)));
+                }
+                for (name, value) in headers {
+                    let value = match value {
+                        Arg::Text(text) => Secret::new(text.clone()),
+                        Arg::Kept(id) => read(id, Place::Header(name), &format!("headers.{name}"))?,
+                    };
+                    ready.push((name.clone(), value));
+                }
                 Ok(ReadySetup::Service {
                     address: Secret::new(whole),
-                    header: key.map(|key| {
-                        let value = check::header_value(header, key.expose());
-                        (header.clone(), Secret::new(value))
-                    }),
+                    headers: ready,
                 })
             }
             Setup::Program { command, args, env } => {

@@ -326,11 +326,12 @@ pub fn why<T>(outcome: Result<T, ToolServerError>) -> String {
 
 fn line(ready: &ReadyServer) -> String {
     match &ready.setup {
-        ReadySetup::Service { address, header } => {
-            let header = header.as_ref().map_or_else(String::new, |(name, value)| {
-                format!(" | {name}: {}", value.expose())
-            });
-            format!("{}{header}", address.expose())
+        ReadySetup::Service { address, headers } => {
+            let headers: String = headers
+                .iter()
+                .map(|(name, value)| format!(" | {name}: {}", value.expose()))
+                .collect();
+            format!("{}{headers}", address.expose())
         }
         ReadySetup::Program { command, args, env } => {
             let mut words = vec![command.clone()];
@@ -389,6 +390,7 @@ pub fn service_with(
             keep_address_rest: None,
             header: header.to_owned(),
             key,
+            headers: Vec::new(),
         },
     )
 }
@@ -439,12 +441,20 @@ pub fn kept(view: &ToolServerView) -> NewToolServer {
             address_rest,
             header,
             key,
+            headers,
         } => NewToolServerSetup::Service {
             address: Secret::new(address.clone()),
             address_secret: *address_secret,
             keep_address_rest: address_rest.as_ref().map(|k| k.value_id.clone()),
             header: header.clone(),
             key: key.as_ref().map(|k| keep(&k.value_id)),
+            headers: headers
+                .iter()
+                .map(|sent| NewToolServerEnv {
+                    name: sent.name.clone(),
+                    value: same(&sent.value),
+                })
+                .collect(),
         },
         ToolServerSetup::Program { command, args, env } => NewToolServerSetup::Program {
             command: command.clone(),

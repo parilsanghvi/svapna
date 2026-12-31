@@ -167,7 +167,7 @@ impl Fault {
             Self::ChangedWhileWaiting => {
                 format!("{server} was changed while the question waited, so nothing was sent.")
             }
-            Self::ListUnreadable => "The list of tool servers can't be read now.".to_owned(),
+            Self::ListUnreadable => "The list of MCP servers can't be read now.".to_owned(),
             Self::KeyUnavailable => {
                 format!("The key of {server} can't be read from Windows Credential Manager now.")
             }
@@ -195,7 +195,7 @@ impl Fault {
             Self::ServerError { status } => {
                 format!("{server} failed with the HTTP status {status}.")
             }
-            Self::NotAToolServer => format!("{server} doesn't answer like a tool server."),
+            Self::NotAToolServer => format!("{server} doesn't answer like an MCP server."),
             Self::TooOld { theirs, ours } if theirs.is_empty() => format!(
                 "{server} uses a version of MCP that svapna doesn't know. svapna knows {}.",
                 ours.join(" and ")

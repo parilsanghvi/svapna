@@ -72,6 +72,7 @@ struct OldService<'a> {
     hides_path: bool,
     rest: Option<&'a String>,
     key: Option<&'a String>,
+    headers: &'a [(String, Arg)],
 }
 
 fn old_service(old: Option<&Server>) -> Option<OldService<'_>> {
@@ -81,12 +82,14 @@ fn old_service(old: Option<&Server>) -> Option<OldService<'_>> {
             hides_path,
             rest,
             key,
+            headers,
             ..
         }) => Some(OldService {
             address,
             hides_path: *hides_path,
             rest: rest.as_ref(),
             key: key.as_ref(),
+            headers,
         }),
         _ => None,
     }
@@ -99,6 +102,7 @@ struct SentService<'a> {
     keep_rest: Option<&'a String>,
     header: &'a str,
     key: Option<&'a ToolServerSecret>,
+    headers: &'a [NewToolServerEnv],
 }
 
 fn service(sent: &SentService<'_>, old: Option<&Server>, entered: &mut Entered) -> Built<Setup> {
@@ -124,6 +128,11 @@ fn service(sent: &SentService<'_>, old: Option<&Server>, entered: &mut Entered) 
             Some(entered.keep(key))
         }
     };
+    let old_headers = old
+        .as_ref()
+        .filter(|_| is_same_place)
+        .map_or(&[][..], |o| o.headers);
+    let headers = further_headers(sent.headers, &header, old_headers, entered)?;
     let rest = match sent.keep_rest {
         None => address.rest.map(|rest| entered.keep(rest)),
         Some(id) => {
@@ -144,7 +153,37 @@ fn service(sent: &SentService<'_>, old: Option<&Server>, entered: &mut Entered) 
         rest,
         header,
         key,
+        headers,
     })
+}
+
+/// The headers beside the key's own (C3a).
+fn further_headers(
+    sent: &[NewToolServerEnv],
+    key_header: &str,
+    old: &[(String, Arg)],
+    entered: &mut Entered,
+) -> Built<Vec<(String, Arg)>> {
+    if sent.len() > check::MAX_HEADERS {
+        return Err(refused("headers", Problem::TooMany));
+    }
+    let mut headers: Vec<(String, Arg)> = Vec::with_capacity(sent.len());
+    for one in sent {
+        let name = check::header(&one.name).map_err(|p| refused("headers", p))?;
+        let field = format!("headers.{name}");
+        let is_there = name.eq_ignore_ascii_case(key_header)
+            || headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name));
+        if is_there {
+            return Err(refused(field, Problem::Twice));
+        }
+        let old = old
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(&name))
+            .map(|(_, value)| value);
+        let value = named_value(&one.value, &field, old, entered, check::header_text)?;
+        headers.push((name, value));
+    }
+    Ok(headers)
 }
 
 fn argument(
@@ -175,22 +214,20 @@ fn argument(
     }
 }
 
-fn env_value(
-    sent: &NewToolServerEnv,
+/// The value of an environment variable or a header; `old` is what stood under its name.
+fn named_value(
+    sent: &NewToolServerArg,
     field: &str,
-    old: &[(String, Arg)],
+    old: Option<&Arg>,
     entered: &mut Entered,
+    check: fn(&str) -> check::Checked<String>,
 ) -> Built<Arg> {
-    let checked = |text: &str| check::env_value(text).map_err(|p| refused(field, p));
-    match &sent.value {
-        NewToolServerArg::Text(text) => {
-            checked(text)?;
-            Ok(Arg::Text(text.clone()))
-        }
+    let checked = |text: &str| check(text).map_err(|p| refused(field, p));
+    match sent {
+        NewToolServerArg::Text(text) => Ok(Arg::Text(checked(text)?)),
         NewToolServerArg::Secret(ToolServerSecret::Keep(id)) => {
             let kept = Arg::Kept(id.clone());
-            old.iter()
-                .any(|(name, value)| same_env_name(name, &sent.name) && *value == kept)
+            (old == Some(&kept))
                 .then_some(kept)
                 .ok_or_else(|| enter_again(field))
         }
@@ -198,8 +235,7 @@ fn env_value(
             if value.expose().is_empty() {
                 return Err(refused(field, Problem::Empty));
             }
-            checked(value.expose())?;
-            Ok(Arg::Kept(entered.keep(value.expose().to_owned())))
+            Ok(Arg::Kept(entered.keep(checked(value.expose())?)))
         }
     }
 }
@@ -234,7 +270,13 @@ fn program(
         if values.iter().any(|(n, _)| same_env_name(n, &value.name)) {
             return Err(refused(field, Problem::Twice));
         }
-        let built = env_value(value, &field, old_env, entered)?;
+        let old = old_env
+            .iter()
+            .find(|(n, _)| same_env_name(n, &value.name))
+            .map(|(_, value)| value);
+        let built = named_value(&value.value, &field, old, entered, |text| {
+            check::env_value(text).map(|()| text.to_owned())
+        })?;
         values.push((value.name.clone(), built));
     }
     Ok(Setup::Program {
@@ -269,6 +311,7 @@ pub fn server(sent: &NewToolServer, origin: Origin<'_>) -> Built<(Server, Vec<Ne
             keep_address_rest,
             header,
             key,
+            headers,
         } => {
             let sent = SentService {
                 address,
@@ -276,6 +319,7 @@ pub fn server(sent: &NewToolServer, origin: Origin<'_>) -> Built<(Server, Vec<Ne
                 keep_rest: keep_address_rest.as_ref(),
                 header,
                 key: key.as_ref(),
+                headers,
             };
             service(&sent, origin.old, &mut entered)?
         }

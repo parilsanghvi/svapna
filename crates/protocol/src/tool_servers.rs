@@ -110,6 +110,9 @@ pub enum ToolServerSetup {
         /// The key, if one was entered.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<ToolServerKept>,
+        /// Further headers sent with every request.
+        #[serde(default)]
+        headers: Vec<ToolServerEnv>,
     },
     /// A program on this PC.
     Program {
@@ -383,6 +386,9 @@ pub enum NewToolServerSetup {
         /// The key; absent for none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<ToolServerSecret>,
+        /// Further headers sent with every request.
+        #[serde(default)]
+        headers: Vec<NewToolServerEnv>,
     },
     /// A program on this PC.
     Program {

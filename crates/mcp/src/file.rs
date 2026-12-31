@@ -73,6 +73,7 @@ fn service_of(t: &dyn TableLike) -> Read<Setup> {
         rest: optional_id(t, "addressRest")?,
         header: unchanged(check::header(header), header)?,
         key: optional_id(t, "key")?,
+        headers: headers_of(t, header)?,
     })
 }
 
@@ -88,6 +89,26 @@ fn arg_of(value: &Toml, check: fn(&str) -> check::Checked<()>) -> Read<Arg> {
         .and_then(Toml::as_str)
         .ok_or(Fault::BadEntry)?;
     id_of(id).map(Arg::Kept)
+}
+
+fn headers_of(t: &dyn TableLike, key_header: &str) -> Read<Vec<(String, Arg)>> {
+    let Some(item) = t.get("headers") else {
+        return Ok(Vec::new());
+    };
+    let mut headers: Vec<(String, Arg)> = Vec::new();
+    for (name, value) in item.as_table_like().ok_or(Fault::BadEntry)?.iter() {
+        let name = unchanged(check::header(name), name)?;
+        let is_there = name.eq_ignore_ascii_case(key_header)
+            || headers.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name));
+        if is_there || headers.len() == check::MAX_HEADERS {
+            return Err(Fault::BadEntry);
+        }
+        let value = arg_of(value.as_value().ok_or(Fault::BadEntry)?, |text| {
+            check::header_text(text).map(|_| ())
+        })?;
+        headers.push((name, value));
+    }
+    Ok(headers)
 }
 
 fn env_of(t: &dyn TableLike) -> Read<Vec<(String, Arg)>> {
@@ -260,7 +281,7 @@ fn args_value(args: &[Arg]) -> Toml {
     Toml::Array(array)
 }
 
-fn env_value(env: &[(String, Arg)]) -> Toml {
+fn named_values(env: &[(String, Arg)]) -> Toml {
     let mut table = InlineTable::new();
     for (name, value) in env {
         table.insert(name, arg_value(value));
@@ -282,6 +303,7 @@ fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
             rest,
             header,
             key,
+            headers,
         } => {
             put(table, "kind", "service".into());
             put(table, "address", address.as_str().into());
@@ -289,6 +311,15 @@ fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
             put_optional(table, "addressRest", rest.as_ref());
             put(table, "header", header.as_str().into());
             put_optional(table, "key", key.as_ref());
+            let old_headers = match old.map(|o| &o.setup) {
+                Some(Setup::Service { headers, .. }) => headers.as_slice(),
+                _ => &[],
+            };
+            if headers.is_empty() {
+                table.remove("headers");
+            } else if old_headers != headers.as_slice() {
+                put(table, "headers", named_values(headers));
+            }
         }
         Setup::Program { command, args, env } => {
             put(table, "kind", "program".into());
@@ -301,7 +332,7 @@ fn fill(table: &mut Table, server: &Server, old: Option<&Server>) {
                 put(table, "args", args_value(args));
             }
             if old_env != Some(env) {
-                put(table, "env", env_value(env));
+                put(table, "env", named_values(env));
             }
         }
     }

@@ -13,6 +13,7 @@ pub const MAX_VALUE_CHARS: usize = 16_384;
 pub const MAX_VALUES_CHARS: usize = 65_536;
 pub const MAX_ARGS: usize = 100;
 pub const MAX_ENV: usize = 100;
+pub const MAX_HEADERS: usize = 100;
 
 /// The header a key goes in unless the user names another.
 pub const DEFAULT_HEADER: &str = "Authorization";
@@ -276,6 +277,14 @@ pub fn key(header: &str, raw: &str) -> Checked<String> {
     filled(key, MAX_VALUE_CHARS)?;
     without(key, |c| !matches!(c, ' '..='~'))?;
     Ok(key.to_owned())
+}
+
+/// The value of a further header, sent as entered (C3a).
+pub fn header_text(raw: &str) -> Checked<String> {
+    let text = raw.trim();
+    filled(text, MAX_VALUE_CHARS)?;
+    without(text, |c| !matches!(c, ' '..='~'))?;
+    Ok(text.to_owned())
 }
 
 /// What is sent in the header for a key (C3).

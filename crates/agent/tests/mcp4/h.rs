@@ -40,6 +40,7 @@ pub fn service(name: &str, port: u16) -> NewToolServer {
             keep_address_rest: None,
             header: "Authorization".to_owned(),
             key: None,
+            headers: Vec::new(),
         },
     }
 }

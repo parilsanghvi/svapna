@@ -599,11 +599,11 @@ impl ToolConnections {
             }
         };
         let link = match (&entry.setup, &place) {
-            (ReadySetup::Service { address, header }, _) => {
+            (ReadySetup::Service { address, headers }, _) => {
                 tokio::select! {
                     biased;
                     fault = given_up => Err(fault),
-                    link = Link::service(address, header.as_ref(), hides) => link,
+                    link = Link::service(address, headers, hides) => link,
                 }
             }
             (ReadySetup::Program { command, args, env }, Some(place)) => {

@@ -461,7 +461,7 @@ export const START_COPY = {
 export const AUTO_COPY = {
   noReasons: "svapna couldn't check this action, so it asks.",
   mcpNoEvidence:
-    "This calls a tool server that no rule of yours allows, so svapna asks.",
+    "This calls an MCP server that no rule of yours allows, so svapna asks.",
   deniedInTask:
     "You denied this exact action earlier in this task, so svapna asks again.",
   blockedInTask:
