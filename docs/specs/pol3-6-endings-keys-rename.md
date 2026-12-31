@@ -1,0 +1,84 @@
+# Clearer endings, newest message, keys, rename (polish packages 3 to 6)
+
+Read by: nobody yet (v1, 31 Dec 2026).
+
+Paril approved the packages with the [V2 polish plan](https://claude.ai/artifact/C1UbzVjnSLMuHxktEKZkrC), call 1 (b), and on 31 Dec 2026 to build them beside outside tools (MCP). Issues 328, 256, 259, 260 and 261. Two pull requests:
+
+- **A, window only:** JN, KY, and CE1, CE2, CE4, CE6, CE7.
+- **B, daemon and window:** RN, CE3, CE5.
+
+A window with an older daemon, or a daemon with an older window, works as today: every new field is optional.
+
+## Clearer endings (issue 328)
+
+- **CE1 Where the edited files are.** One line above Mark done, Close task and Discard: "This task's edits are in svapna's private copy. svapna hasn't put them in your folder." It shows when those buttons show for an open task that isn't running, the chat has a private copy, and at least one `edit_file` or `write_file` call of this task succeeded. It isn't said for a shell command alone, since the window can't tell what that changed. Nothing is said about it on its own to a screen reader; it is read with the buttons.
+- **CE2 The header.** "nothing to copy in" becomes "no new edits of yours to take in". "3 changed files copied in, 1.2 KB" becomes "3 changed files of yours copied in, 1.2 KB". The details' "Copied at start" line keeps its words.
+- **CE3 A left-out nested repository is named.** `taskFinished` gets an optional `nestedLeftOut`: the paths of the nested repositories the commit left out (`skipped` in `tasks.jsonl` has them today), at most 5, and `nestedLeftOutMore` for how many more. The finished line says "svapna left out the nested repository `vendor/lib`. It's still in the private copy." or, for several, "svapna left out 2 nested repositories: `a`, `b`. They're still in the private copy.", with "and 3 more" after the fifth. It replaces the general words for `nestedRepoSkipped` in that line; the other flags keep theirs. Without the field (an older record), and for a discarded task, the words stay as today. Paths are drawn escaped.
+  - The plan said "still in your folder". That is wrong for this line: a nested repository in the user's folder never enters the copy, and the workspace details already name it. The one left out of a commit was made inside the copy.
+- **CE4 Resume.** The stop after a second restart (`interruptedByRestart`) has a Resume button, under pol1's TB1 to TB9 with "Resume" for "Try again". Enter in the empty message box still resumes, and its faint text stays.
+- **CE5 "waiting on you" for a clash and a failed check.** `ChatInfo` and `chat.stateChanged` get an optional `waitsFor`:
+  - `clash`: the chat's last `taskBroughtBack` or `taskBringBackHeld`, those held for `earlierNotBroughtBack` left out, is held for `clash`.
+  - `failedCheck`: the chat's last run ended `waiting` on an open task, its last gate run failed, and no gate card waits. A new run, Mark done, Close task and Discard end it.
+  - `clash` comes first when both are true. It is decided from stored records, never by reading the answer, so it is the same after a restart. It changes with the record, and `chat.stateChanged` goes out then.
+  - The window treats either as waiting while the chat isn't running or resuming: the pill, the count with the sidebar hidden, the order of Ctrl+J, and no finished dot. Ctrl+J brings the clash into view, or the chat's end for a failed check. No Windows notification is added.
+- **CE6 The project's path.** When the path at the top is too long, its middle is cut and the folder's name stays: `C:\Users\par…\svapna`. Only a folder name that doesn't fit by itself is cut at its end. The full path stays in the tooltip and is what a screen reader reads.
+- **CE7 The review card.** "This project's review minimum" becomes "This project's settings ask you to approve every change" (`approve`) or "This project's settings ask you to look at every change" (`inspect`). "Everything else" becomes "Other changed files", or "Changed files" when it is the card's only section but for the whole change.
+
+## Jump to the newest message (issue 256)
+
+- **JN1 When.** A "Jump to newest" button shows at the bottom of the chat's rows when the reader has scrolled away from the end and something new was added or written there since. It goes when the reader is back at the end, however they got there, and when another chat opens. Scrolling up alone shows nothing.
+- **JN2 One line at a time.** It takes the place of the line for a waiting card out of view ("waiting on you… Show"). While that line shows, this button doesn't.
+- **JN3 What.** It goes to the chat's end, which then follows new text again. With a waiting card taller than the view, the end is the card's top, as today.
+- **JN4 Focus.** Pressed by keyboard, the focus goes to the message box. A click leaves the focus where it was.
+- **JN5** The text being read stays still, as today. The button covers no text at the end of the chat, moves nothing when it comes or goes, and isn't announced.
+
+## Keys (issues 259 and 260)
+
+| Key | What it does |
+|---|---|
+| Ctrl+Tab, Ctrl+Shift+Tab | Next and previous chat |
+| Ctrl+L | Go to the message box |
+| Ctrl+comma | Settings of the open chat's project |
+| Ctrl+O | Close all tool details if any is open, else open them |
+| Ctrl+/ or F1 | List of every key |
+
+- **KY1 Next chat.** The order is the sidebar's, top to bottom, and goes round at both ends. Chats in a closed group are passed over, but for the open one. It works the same with the sidebar hidden. From a page such as Settings it goes from the chat behind the page; with none, to the first or last chat. The new chat's message box gets the focus, by U3's rules as for a click.
+- **KY2 Message box.** From a page it goes back to the open chat first. It also takes the focus while a card waits. With no open chat it does nothing.
+- **KY3 Settings.** With no open chat it does nothing. On that project's settings page it does nothing.
+- **KY4 Tool details.** "Tool details" are the groups of tool calls and, inside or outside a group, each call's own details. If any in this chat is open, all close. Else the groups open, each call as one line; the calls' own details stay closed, since opening hundreds would load every result. Review sections, permission cards and everything else that folds stay as they are. The line at the top of the view stays where it is; a chat at its end stays at its end. It works only while a chat is on screen.
+- **KY5 The list.** A dialog, "Keys", with every key of the app in groups: chats, the message box, cards, pages. It has the older keys too (Ctrl+N, Ctrl+Shift+N, Ctrl+J, Ctrl+B, Ctrl+S, Enter, Shift+Enter, Shift+Tab, Tab, Esc, Y/T/A/N, arrow keys and F2 in the sidebar). Esc or Close closes it, and the focus goes back. F2 joins the list with pull request B.
+- **KY6 When they stand down.** None of this table's keys does anything while a dialog, the key card, a menu, a confirmation, a rename or the slid-over sidebar is open, with IME input, or while the key is held down (Ctrl+Tab repeats). The browser's own action for them never happens, also then. With Alt or the Windows key they aren't ours.
+- **KY7** Leaving a page with unsaved text keeps the text, as today.
+- **KY8 Finding it.** The start screen says "Ctrl+/ lists every key." under its New chat button.
+
+## Rename a chat (issue 261)
+
+- **RN1 Where.** "Rename" is the first item of the chat's menu in the sidebar, and F2 does it on a chat's row (its More button included). Not for a setup chat, and not while disconnected.
+- **RN2 How.** The title becomes a text field with the name selected. Enter or leaving the field saves; Esc cancels, and does nothing else. After Enter or Esc the focus is on the row. Unchanged text saves nothing. Clicking another chat saves and opens it.
+- **RN3 The name.** The daemon cleans it as it cleans an automatic title: control and direction characters out, runs of white space made one space, at most 80 characters. Zero-width characters go too, but for the two joiners. What is left empty, or only joiners, counts as empty.
+- **RN4 Automatic title.** An empty name takes the user's name away, and the automatic title is back. A user's name is never replaced by the automatic title. Titles still cost no model call.
+- **RN5 Where it is kept.** `meta.json` gets an optional `name` beside `title`, which goes on as today. `title` on the wire is the name if there is one, else the automatic title, so every place that shows a title shows the name. An older svapna that writes the file drops the name; nothing else is lost.
+- **RN6 The request.** `chat.rename { chatId, name }` gives `{ title }`, the title now, absent when there is none. It works in every state of the chat, also while it runs. It stores no record in the transcript, doesn't count as activity and doesn't move the chat in the list. `chat.stateChanged` goes to every window. A setup chat, an unknown chat and one being deleted are refused.
+- **RN7 A renamed chat is used.** svapna doesn't remove a chat with a name as an unused one; both the window and the daemon check that.
+- **RN8 When it fails.** The field stays with the typed text and says why under it: "Couldn't save the name. Try again." It also stays when the connection drops, and nothing is sent twice.
+- **RN9 The name is never sent to a model** by this change, and no log line has it.
+
+## Before the code
+
+Pictures of the new words, the buttons, the key list and the rename go to Paril as a report with a veto.
+
+## Worst cases
+
+A 720x480 window with double-size text, light and dark; a 200-character path and a 200-character folder name; 300 chats; a chat of 2,000 rows with 300 tool groups (Ctrl+O within half a second); a name of 80 wide characters, right-to-left text and one unbroken word.
+
+## Acceptance
+
+1. CE1 for every ending of the end-of-task look: on E7a, E7b, E8a, E8b, E9 and E11b, on no other, and not when only a shell command ran.
+2. CE5 for a clash and for a failed check: live, after a restart of the daemon, after a new message, after bringing back, after Mark done; the pill, the count, Ctrl+J and the finished dot.
+3. CE3 with one, five and eight nested repositories, an old record, and a discard.
+4. JN while an answer streams, with a waiting card, by mouse, by keyboard, and after a fold is opened at the end.
+5. Each key on each page and in each of KY6's cases; Ctrl+Tab over closed groups and with one chat; Ctrl+O with a review card on screen.
+6. The key list has exactly the keys the app takes: a test compares it with the code.
+7. RN2 to RN8 with a running chat, a new chat with no message, a restart, two quick renames, a name of hidden characters, and an older `meta.json`.
+8. The end-of-task look runs once for each pull request that needs it, and issue 328's five wrong answers ("where is the result") are right.
+9. The daily browser checks have a preview state for the footer line, Resume, Jump to newest, the key list, the rename field and a cut path.
