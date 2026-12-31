@@ -19,7 +19,7 @@ use svapna_provider::clock::BoxFuture;
 use svapna_provider::{
     BodyStep, FakeExchange, FakeResponse, FakeTransport, GeminiOptions, GeminiParts,
     GeminiProvider, HttpRequest, HttpResponse, Jitter, KeyEntry, KeyStore as _, MemoryKeyStore,
-    TokioClock, Transport, TransportError,
+    Provider, TokioClock, Transport, TransportError,
 };
 use svapna_store::git::history::History;
 use svapna_store::git::modes::GitError;
@@ -322,7 +322,7 @@ pub struct Rig {
     /// The store that the open reading works with.
     live: Arc<Mutex<Option<Arc<Store>>>>,
     standing: Arc<Standing>,
-    provider: Arc<GeminiProvider>,
+    pub provider: Arc<dyn Provider>,
 }
 
 type Redact = Box<dyn Fn(&str) -> Vec<(Range<usize>, String)> + Send + Sync>;

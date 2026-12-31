@@ -11,7 +11,10 @@ use crate::call::{Call, Counted, EventStream, Provider, UsageHandle};
 use crate::clock::Clock;
 use crate::decide::{self, Decide, DecideAnswer, DecideRequest, DecideResponse};
 use crate::gemini::{estimate_tokens, model, request, response};
-use crate::types::{CallRequest, Event, FinishKind, ModelCapabilities, Part, ProviderError, Usage};
+use crate::sizes::request_tokens;
+use crate::types::{
+    AttemptFailure, CallRequest, Event, FinishKind, ModelCapabilities, Part, ProviderError, Usage,
+};
 
 /// One scripted answer to one call (A2 F2).
 #[derive(Debug, Clone, PartialEq)]
@@ -29,6 +32,8 @@ pub enum FakeStep {
         /// The attempts the call made.
         attempts: u32,
     },
+    /// The call ends with this error after these failed attempts, which its usage names (Claude C1 N14).
+    Failed(ProviderError, Vec<AttemptFailure>),
     /// The step after a wait on the injected clock; the request's deadline still applies.
     Delay(Duration, Box<FakeStep>),
     /// No answer until the request's deadline, or ever.
@@ -141,11 +146,32 @@ impl FakeRequest {
     }
 }
 
+type Estimate = Arc<dyn Fn(&CallRequest) -> u64 + Send + Sync>;
+type Count = Arc<dyn Fn(&CallRequest) -> Result<u64, ProviderError> + Send + Sync>;
+
+/// How the fake measures requests (Claude C1 N11); empty, it does as Gemini's client does.
+#[derive(Default)]
+struct Measures {
+    estimate: Option<Estimate>,
+    count: Option<Count>,
+    counts_judged: bool,
+    counted: Vec<CallRequest>,
+}
+
+impl std::fmt::Debug for Measures {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Measures")
+            .field("counted", &self.counted.len())
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Default)]
 struct State {
     script: VecDeque<FakeStep>,
     requests: Vec<FakeRequest>,
     capabilities: HashMap<String, ModelCapabilities>,
+    measures: Measures,
 }
 
 /// The fake provider; clones share the script and the record.
@@ -183,6 +209,30 @@ impl FakeProvider {
         self.lock()
             .capabilities
             .insert(model.to_owned(), capabilities);
+    }
+
+    /// From now on this is the fake's own estimate of a request.
+    pub fn estimate_with(&self, estimate: impl Fn(&CallRequest) -> u64 + Send + Sync + 'static) {
+        self.lock().measures.estimate = Some(Arc::new(estimate));
+    }
+
+    /// From now on this is what the fake answers when it is asked to count a request.
+    pub fn count_with(
+        &self,
+        count: impl Fn(&CallRequest) -> Result<u64, ProviderError> + Send + Sync + 'static,
+    ) {
+        self.lock().measures.count = Some(Arc::new(count));
+    }
+
+    /// From now on a judge's request is counted before it is sent.
+    pub fn count_judged(&self) {
+        self.lock().measures.counts_judged = true;
+    }
+
+    /// Every request the fake was asked to count, in order; none of them is in [`Self::requests`].
+    #[must_use]
+    pub fn counted(&self) -> Vec<CallRequest> {
+        self.lock().measures.counted.clone()
     }
 
     /// Every request so far, in order.
@@ -257,6 +307,13 @@ async fn settle(
 
 fn sent(usage: &UsageHandle) {
     usage.update(|u| u.attempts = 1);
+}
+
+fn failed(usage: &UsageHandle, failures: Vec<AttemptFailure>) {
+    usage.update(|u| {
+        u.attempts = u32::try_from(failures.len()).unwrap_or(u32::MAX);
+        u.failures = failures;
+    });
 }
 
 fn check_answers(
@@ -362,6 +419,10 @@ impl Provider for FakeProvider {
                     handle.update(|u| u.attempts = attempts);
                     vec![Event::Usage(handle.get()), Event::Error(error)]
                 }
+                Some(FakeStep::Failed(error, failures)) => {
+                    failed(&handle, failures);
+                    vec![Event::Usage(handle.get()), Event::Error(error)]
+                }
                 Some(other) => vec![Event::Error(ProviderError::InvalidRequest {
                     message: format!("FakeProvider: a call got {other:?}"),
                 })],
@@ -377,8 +438,25 @@ impl Provider for FakeProvider {
     }
 
     fn count(&self, request: CallRequest) -> Counted {
-        let body = serde_json::to_vec(&request::request_body(&request)).unwrap_or_default();
-        Box::pin(std::future::ready(Ok(estimate_tokens(body.len()))))
+        let own = self.lock().measures.count.clone();
+        let counted = own.map_or_else(
+            || {
+                let body = serde_json::to_vec(&request::request_body(&request));
+                Ok(estimate_tokens(body.unwrap_or_default().len()))
+            },
+            |count| count(&request),
+        );
+        self.lock().measures.counted.push(request);
+        Box::pin(std::future::ready(counted))
+    }
+
+    fn estimate(&self, request: &CallRequest) -> u64 {
+        let own = self.lock().measures.estimate.clone();
+        own.map_or_else(|| request_tokens(request), |estimate| estimate(request))
+    }
+
+    fn counts_judged(&self, _model: &str) -> bool {
+        self.lock().measures.counts_judged
     }
 
     fn decide(&self, request: DecideRequest) -> Decide {
@@ -427,6 +505,10 @@ impl Provider for FakeProvider {
                 }
                 Some(FakeStep::Error { error, attempts }) => {
                     handle.update(|u| u.attempts = attempts);
+                    Err(error)
+                }
+                Some(FakeStep::Failed(error, failures)) => {
+                    failed(&handle, failures);
                     Err(error)
                 }
                 Some(other) => Err(ProviderError::InvalidRequest {
