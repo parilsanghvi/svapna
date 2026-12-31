@@ -1,4 +1,5 @@
 // One chat as the window shows it: rows built from its events, applied strictly in seq order (P1.6 S4, S5).
+import type { AuthStop } from "../generated/AuthStop";
 import type { AutoOutcome } from "../generated/AutoOutcome";
 import type { AutoStage } from "../generated/AutoStage";
 import type { BranchAt } from "../generated/BranchAt";
@@ -7,6 +8,7 @@ import type { BringBackHeldReason } from "../generated/BringBackHeldReason";
 import type { CatchUpSkipReason } from "../generated/CatchUpSkipReason";
 import type { ChatEvent } from "../generated/ChatEvent";
 import type { ChatMode } from "../generated/ChatMode";
+import type { DeclineStop } from "../generated/DeclineStop";
 import type { GateCardAnswer } from "../generated/GateCardAnswer";
 import type { GateChange } from "../generated/GateChange";
 import type { GateCheck } from "../generated/GateCheck";
@@ -19,7 +21,9 @@ import type { PermissionReason } from "../generated/PermissionReason";
 import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
 import type { PromptStop } from "../generated/PromptStop";
+import type { ProviderId } from "../generated/ProviderId";
 import type { QueuedMessage } from "../generated/QueuedMessage";
+import type { ResumeCause } from "../generated/ResumeCause";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ReviewAnswer } from "../generated/ReviewAnswer";
 import type { ReviewCardTask } from "../generated/ReviewCardTask";
@@ -39,6 +43,7 @@ import type { ToolResultOutcome } from "../generated/ToolResultOutcome";
 import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type { JsonValue } from "../generated/serde_json/JsonValue";
 import { GATE_COPY, type GateProgress, ONBOARDING_COPY } from "./copy";
+import { END_CHECK_NOT_READY, checkOffCopy } from "./modelCopy";
 
 // `at` is when it was stored, or when an answer began; absent for older events (UI-2 TM1).
 export type Row = RowBody & { at?: string };
@@ -62,6 +67,8 @@ type RowBody =
   | {
       kind: "tool";
       id: string;
+      messageId: string | null;
+      partIndex: number;
       callId: string;
       name: string;
       args: Record<string, JsonValue | undefined>;
@@ -77,11 +84,29 @@ type RowBody =
       seq: number;
       waitSeconds: number;
       reason: RetryingReason;
+      provider: ProviderId;
       arrivedAt: number;
     }
+  | {
+      kind: "agentNote";
+      id: string;
+      messageId: string;
+      partIndex: number;
+      text: string;
+    }
+  | { kind: "model"; id: string; model: string; before: string | null }
   | { kind: "note"; id: string; text: string; run?: "starts" | "ended" }
   | { kind: "noted"; id: string; itemId: string; text: string }
-  | { kind: "stop"; id: string; reason: StopReason; message: string }
+  | {
+      kind: "stop";
+      id: string;
+      reason: StopReason;
+      message: string;
+      auth: AuthStop | null;
+      declined: DeclineStop | null;
+      // The answer above it was cut off.
+      isHalf: boolean;
+    }
   | {
       kind: "proposal";
       id: string;
@@ -361,6 +386,12 @@ const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set([
 
 const REMEMBER = "/remember";
 
+const RESUMED: Record<ResumeCause, string> = {
+  restart: "Resuming after a restart",
+  providerError: "Continuing after a provider error",
+  stopped: "Continuing",
+};
+
 // O3 E6: the notes that start a run, or that follow one that has ended.
 const NOTE_RUNS: Record<string, "starts" | "ended"> = {
   gateRetry: "starts",
@@ -509,6 +540,8 @@ function applyBody(
       return push(v, `c:${event.callId}`, {
         kind: "tool",
         id,
+        messageId: event.messageId,
+        partIndex: event.partIndex,
         callId: event.callId,
         name: event.name,
         args: event.args,
@@ -524,6 +557,8 @@ function applyBody(
         return push(v, key, {
           kind: "tool",
           id,
+          messageId: null,
+          partIndex: 0,
           callId: event.callId,
           name: event.name,
           args: {},
@@ -552,7 +587,29 @@ function applyBody(
         seq,
         waitSeconds: event.waitSeconds,
         reason: event.reason,
+        provider: event.provider ?? "gemini",
         arrivedAt: now,
+      });
+    case "agentNote":
+      return push(v, id, {
+        kind: "agentNote",
+        id,
+        messageId: event.messageId,
+        partIndex: event.partIndex,
+        text: event.text,
+      });
+    case "modelChanged":
+      return push(v, id, {
+        kind: "model",
+        id,
+        model: event.model,
+        before: event.before ?? null,
+      });
+    case "autoCheckOff":
+      return push(v, id, {
+        kind: "note",
+        id,
+        text: checkOffCopy(event.cause, event.model),
       });
     case "layer1Reask":
       return push(v, id, {
@@ -597,10 +654,7 @@ function applyBody(
       return push(v, id, {
         kind: "note",
         id,
-        text:
-          event.cause === "providerError"
-            ? "Continuing after a provider error"
-            : "Resuming after a restart",
+        text: RESUMED[event.cause ?? "restart"],
       });
     case "taskState": {
       if (event.state !== "running") {
@@ -732,6 +786,9 @@ function applyBody(
         id,
         reason: event.kind,
         message: event.message,
+        auth: event.auth ?? null,
+        declined: event.declined ?? null,
+        isHalf: event.kind === "declined" && v.rows.at(-1)?.kind === "text",
       });
     case "onboardingProposal":
       return push(v, id, {
@@ -929,12 +986,17 @@ function applyBody(
             },
           }
         : v;
-    case "gateFinished":
-      return {
+    case "gateFinished": {
+      const ended = {
         ...v,
         gate: null,
         failure: event.result === "failed" ? failureOf(event) : v.failure,
       };
+      return event.layers.some((l) => l.verdict?.cause === "notReady") &&
+        !isNotReadySaid(v)
+        ? push(ended, id, { kind: "note", id, text: END_CHECK_NOT_READY })
+        : ended;
+    }
     case "gateCard":
       return push(v, `g:${event.cardId}`, {
         kind: "gateCard",
@@ -951,6 +1013,16 @@ function applyBody(
         row.kind === "gateCard" ? { ...row, status: event.answer } : row,
       );
   }
+}
+
+// Claude C3 J5: said once until the chat's model changes.
+function isNotReadySaid(view: ChatView): boolean {
+  const last = view.rows.findLast(
+    (row) =>
+      row.kind === "model" ||
+      (row.kind === "note" && row.text === END_CHECK_NOT_READY),
+  );
+  return last?.kind === "note";
 }
 
 // The folder was read on the chat's branch; svapna won't send the same other branch again (catch-up B3), so its spot is kept.
@@ -1248,6 +1320,8 @@ const MID_RUN: ReadonlySet<Row["kind"]> = new Set([
   "retry",
   "note",
   "noted",
+  "agentNote",
+  "model",
 ]);
 
 // UI-1 CB2: where the current run starts: after what ended the last one, or at the first user message that didn't join a run at work.

@@ -101,6 +101,8 @@ function whyNone(
         ),
         way: null,
       };
+    case "notReady":
+      return { words: say("RU3.notReady"), way: null };
     case "purge":
     case "purgeWaiting":
       return { words: say("RU3.purge"), way: null };

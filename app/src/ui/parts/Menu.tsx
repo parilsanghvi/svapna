@@ -1,5 +1,12 @@
 // The one menu, for a chat's row and the composer's mode: arrow keys, Esc and Tab, and focus back to what opened it (UI-1 LY5).
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import {
+  type FocusEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { Icon } from "./Icon";
 import { fadeIn } from "./motion";
 
@@ -21,35 +28,43 @@ const MOVES: Partial<Record<string, (at: number, last: number) => number>> = {
   End: (_, last) => last,
 };
 
-export function Menu({
-  label,
-  items,
-  className,
+interface MenuKeys {
+  menu: RefObject<HTMLDivElement | null>;
+  back: () => void;
+  onBlur: (e: FocusEvent<HTMLDivElement>) => void;
+}
+
+// What every menu does with keys, focus and clicks; `page` names the list shown, and `onUp` leads out of an inner one.
+export function useMenu({
   opener,
   onClose,
+  page = "",
+  onUp = null,
 }: {
-  label: string;
-  items: MenuItem[];
-  className?: string;
   opener: () => HTMLElement | null;
   onClose: () => void;
-}) {
+  page?: string;
+  onUp?: (() => void) | null;
+}): MenuKeys {
   const menu = useRef<HTMLDivElement>(null);
-  const latest = useRef({ opener, onClose });
-  latest.current = { opener, onClose };
+  const latest = useRef({ opener, onClose, onUp });
+  latest.current = { opener, onClose, onUp };
   const back = () => {
     latest.current.onClose();
     latest.current.opener()?.focus();
   };
   useLayoutEffect(() => {
+    fadeIn(menu.current);
+  }, []);
+  useLayoutEffect(() => {
     const el = menu.current;
-    fadeIn(el);
     (
+      el?.querySelector<HTMLElement>("[data-came-from]:enabled") ??
       el?.querySelector<HTMLElement>('[aria-checked="true"]:enabled') ??
       el?.querySelector<HTMLElement>("button:enabled") ??
       el
     )?.focus();
-  }, []);
+  }, [page]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) {
@@ -58,7 +73,11 @@ export function Menu({
       if (e.key === "Escape" || e.key === "Tab") {
         e.preventDefault();
         e.stopImmediatePropagation();
-        back();
+        if (e.key === "Escape" && latest.current.onUp !== null) {
+          latest.current.onUp();
+        } else {
+          back();
+        }
         return;
       }
       const move = MOVES[e.key];
@@ -99,6 +118,33 @@ export function Menu({
       window.removeEventListener("mousedown", onDown);
     };
   }, []);
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    const to = e.relatedTarget;
+    if (
+      to !== null &&
+      !e.currentTarget.contains(to) &&
+      opener()?.contains(to) !== true
+    ) {
+      onClose();
+    }
+  };
+  return { menu, back, onBlur };
+}
+
+export function Menu({
+  label,
+  items,
+  className,
+  opener,
+  onClose,
+}: {
+  label: string;
+  items: MenuItem[];
+  className?: string;
+  opener: () => HTMLElement | null;
+  onClose: () => void;
+}) {
+  const { menu, back, onBlur } = useMenu({ opener, onClose });
   return (
     <div
       ref={menu}
@@ -106,16 +152,7 @@ export function Menu({
       role="menu"
       aria-label={label}
       tabIndex={-1}
-      onBlur={(e) => {
-        const to = e.relatedTarget;
-        if (
-          to !== null &&
-          !e.currentTarget.contains(to) &&
-          opener()?.contains(to) !== true
-        ) {
-          onClose();
-        }
-      }}
+      onBlur={onBlur}
     >
       {items.map((item) => (
         <button

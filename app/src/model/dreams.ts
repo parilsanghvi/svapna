@@ -392,10 +392,11 @@ export function movedLine(
   return whole ? next.slice(0, at).split("\n").length : null;
 }
 
-const PROVIDERS: Readonly<Record<string, string>> = { gemini: "Google Gemini" };
+const PROVIDERS: Readonly<Record<string, string>> = {
+  gemini: "Google Gemini",
+  claude: "Anthropic Claude",
+};
 
-export const PRICED_MODEL = "gemini-helium";
-export const PRICED_NAME = "Gemini Helium";
 export const PRICED_LIMIT = 150_000;
 
 // A name svapna doesn't know is shown set off, as it came.
@@ -408,7 +409,3 @@ export function providersNamed(names: readonly string[]): Words {
     ];
   });
 }
-
-// CS3: only the model the prices were taken for has an amount of money.
-export const isPriced = ({ models }: DreamSettingsResult): boolean =>
-  models.dream === PRICED_MODEL && models.dreamSkeptic === PRICED_MODEL;

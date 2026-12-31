@@ -15,6 +15,8 @@ import type { PermissionAnswer } from "../generated/PermissionAnswer";
 import type { PermissionReason } from "../generated/PermissionReason";
 import type { PromptGateCheck } from "../generated/PromptGateCheck";
 import type { ProjectConfigProposal } from "../generated/ProjectConfigProposal";
+import type { ProviderId } from "../generated/ProviderId";
+import type { ProviderUsage } from "../generated/ProviderUsage";
 import type { ReadOnlyReason } from "../generated/ReadOnlyReason";
 import type { RetryingReason } from "../generated/RetryingReason";
 import type { ReviewLevel } from "../generated/ReviewLevel";
@@ -25,6 +27,8 @@ import type { TaskClosedBy } from "../generated/TaskClosedBy";
 import type { TaskFlag } from "../generated/TaskFlag";
 import { isRelayError, reasonOf } from "../relay/types";
 import type { GateFailure } from "./chat";
+import { CHECK_MESSAGE_DECLINED } from "./modelCopy";
+import { PROVIDER_NAME } from "./models";
 
 export function connectErrorCopy(kind: string): string {
   switch (kind) {
@@ -160,29 +164,41 @@ export function requestErrorCopy(e: unknown): string {
   }
 }
 
-export function retryCopy(reason: RetryingReason, seconds: number): string {
+export function retryCopy(
+  reason: RetryingReason,
+  seconds: number,
+  provider: ProviderId,
+): string {
   if (seconds <= 0) {
     return "Retrying now…";
   }
   const s = String(seconds);
+  const who = PROVIDER_NAME[provider];
   switch (reason) {
     case "rateLimited":
-      return `Gemini is busy, retrying in ${s} s`;
+      return `${who} is busy, retrying in ${s} s`;
     case "quotaUnclear":
-      return `Gemini is limiting requests, retrying in ${s} s`;
+      return `${who} is limiting requests, retrying in ${s} s`;
     case "transient":
-      return `Gemini had a temporary problem, retrying in ${s} s`;
+      return `${who} had a temporary problem, retrying in ${s} s`;
   }
 }
 
-export function retryDoneCopy(reason: RetryingReason): string {
+// `isLeft`: the chat moved to another model instead of trying again (Claude C4 S3).
+export function retryDoneCopy(
+  reason: RetryingReason,
+  provider: ProviderId,
+  isLeft: boolean,
+): string {
+  const who = PROVIDER_NAME[provider];
+  const retried = isLeft ? "" : "; svapna retried";
   switch (reason) {
     case "rateLimited":
-      return "Gemini was busy; svapna retried";
+      return `${who} was busy${retried}`;
     case "quotaUnclear":
-      return "Gemini was limiting requests; svapna retried";
+      return `${who} was limiting requests${retried}`;
     case "transient":
-      return "Gemini had a temporary problem; svapna retried";
+      return `${who} had a temporary problem${retried}`;
   }
 }
 
@@ -513,6 +529,12 @@ export function judgeFailedCopy(cause: string): string {
 
 // A4 C3: any other cause drops the parentheses.
 export function judgeUnavailableCopy(cause: string): string {
+  if (cause === "notReady" || cause === "notMeasured") {
+    return AUTO_COPY.noReasons;
+  }
+  if (cause === "messageDeclined") {
+    return CHECK_MESSAGE_DECLINED;
+  }
   const why = JUDGE_UNAVAILABLE_CAUSE[cause];
   return why === undefined
     ? "The judge couldn't run, so svapna asks, as it would in Ask mode."
@@ -607,6 +629,15 @@ function uncounted(n: number | null | undefined): string {
   return n == null
     ? ""
     : ` · ${n === 1 ? "1 call" : `${String(n)} calls`} without counts`;
+}
+
+// Claude C5 U1, U2: today's calls of one provider, named when both have some.
+export function providerUsageCopy(u: ProviderUsage, name: string | null) {
+  const written =
+    u.cacheWriteTokens == null
+      ? ""
+      : `, ${compact(u.cacheWriteTokens)} written`;
+  return `${name === null ? "" : `${name} `}${compact(u.calls)} calls · ${compact(u.inputTokens)} in (${compact(u.cachedInputTokens)} cached${written}) · ${compact(u.outputTokens)} out`;
 }
 
 export const USAGE_COPY = {
@@ -1428,13 +1459,6 @@ export const DELETE_COPY = {
     "svapna couldn't delete the chat's private copy yet. It finishes deleting it the next time it starts.",
   busy: "This chat is running. Stop it first, then delete it.",
   deleted: "This chat was deleted",
-};
-
-export const KEY_COPY = {
-  label: "Gemini API key",
-  empty: "Paste your key first.",
-  getKey: "Get a key",
-  getKeyUrl: "https://aistudio.google.com/apikey",
 };
 
 export const RULES_COPY = {

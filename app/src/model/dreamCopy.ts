@@ -53,6 +53,20 @@ export const DREAM_COPY = {
   "CS2.key": "It uses your API key.",
   "CS3.cost":
     "A busy day costs about $0.22 to $0.45 with {0}, at prices of 27 Dec 2026.",
+  "CS3.cost.sonnet":
+    "A busy day costs about $0.80 with {0}, at prices of 31 Dec 2026.",
+  "CS2.limit.standard.sonnet":
+    "A night stops at 150,000 tokens, $1.50 at most.",
+  "CS2.noNight":
+    "Claude has no cheaper night rate, so a dream costs more there than on Gemini.",
+  "CS2.reads":
+    "Dreams read all chats of all projects, whichever model held them.",
+  "CS2.use": "Use {0}",
+  "CS2.stay": "Stay with {0}",
+  "CS2.pick.title": "Use {0} for dreams?",
+  "CS2.pick.lead":
+    "Dreams now use {0}. With your yes they use {1}, from their next step on.",
+  "RU3.notReady": "Claude can't run dreams yet, so none runs for now.",
   "CS2.limit": "A night stops at {0} tokens.",
   "CS2.windows": "While dreams are on, svapna starts when Windows starts.",
   "CS2.typedOnly": "Rules come only from words you typed.",
