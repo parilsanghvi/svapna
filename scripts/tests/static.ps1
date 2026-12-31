@@ -4662,10 +4662,10 @@ Test-Case 'T-L-38' 'the installer release config holds only the allowed keys and
     if ((ConvertTo-JsonText (Get-Prop $wv 'type')) -cne '"downloadBootstrapper"') { 'webviewInstallMode.type is not "downloadBootstrapper"' }
     if ((ConvertTo-JsonText (Get-Prop $wv 'silent')) -cne 'true') { 'webviewInstallMode.silent is not true' }
     $n = Get-Prop $w 'nsis'
-    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'customLanguageFiles')
-    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
+    Test-OnlyKeys $n 'nsis' @('installMode', 'compression', 'installerHooks', 'installerIcon', 'uninstallerIcon', 'headerImage', 'sidebarImage', 'customLanguageFiles')
+    $wantN = [ordered]@{ installMode = '"currentUser"'; compression = '"zlib"'; installerHooks = '"installer-hooks.nsh"'; installerIcon = '"icons/icon.ico"'; uninstallerIcon = '"icons/icon.ico"'; headerImage = '"icons/installer-header.bmp"'; sidebarImage = '"icons/installer-side.bmp"'; customLanguageFiles = '{"English":"installer-english.nsh"}' }
     foreach ($k in $wantN.Keys) { if ((ConvertTo-JsonText (Get-Prop $n $k)) -cne $wantN[$k]) { "nsis.$k is $(ConvertTo-JsonText (Get-Prop $n $k)), expected $($wantN[$k])" } }
-    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
+    foreach ($f in @('app/src-tauri/installer-hooks.nsh', 'app/src-tauri/installer-english.nsh', 'app/src-tauri/icons/icon.ico', 'app/src-tauri/icons/installer-header.bmp', 'app/src-tauri/icons/installer-side.bmp')) { if (-not (Test-Path -LiteralPath (Join-Path $root $f))) { "$f is missing" } }
 }
 
 # ci.ps1's Test-ReleaseConfig, loaded from its AST and run against fixture folders.
@@ -4721,6 +4721,10 @@ Test-Case 'T-L-39 (unit)' 'ci.ps1''s release config check passes the committed f
         'active as a string'                    = { param($o) $o.bundle.active = 'true' }
         'externalBin another binary'            = { param($o) $o.bundle.externalBin = @('binaries/svapna-daemon', 'binaries/other') }
         'installerHooks another file'           = { param($o) $o.bundle.windows.nsis.installerHooks = 'other.nsh' }
+        'installerIcon another file'            = { param($o) $o.bundle.windows.nsis.installerIcon = 'other.ico' }
+        'uninstallerIcon another file'          = { param($o) $o.bundle.windows.nsis.uninstallerIcon = 'other.ico' }
+        'headerImage another file'              = { param($o) $o.bundle.windows.nsis.headerImage = '../other.bmp' }
+        'sidebarImage another file'             = { param($o) $o.bundle.windows.nsis.sidebarImage = 'other.bmp' }
         'a second language file'                = { param($o) & $add $o.bundle.windows.nsis.customLanguageFiles 'French' 'fr.nsh' }
         'empty publisher'                       = { param($o) $o.bundle.publisher = ' ' }
         'version'                               = { param($o) & $add $o 'version' '9.9.9' }
