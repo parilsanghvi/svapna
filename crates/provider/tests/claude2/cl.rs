@@ -577,7 +577,7 @@ impl State {
             let known = ["x-api-key", "anthropic-version", "anthropic-beta"];
             assert!(known.contains(&name.as_str()), "the header {name}");
         }
-        if seen.header("x-api-key") != Some(&self.key) {
+        if seen.header("x-api-key") != Some(self.key.as_str()) {
             return Err((401, "authentication_error", "invalid x-api-key".to_owned()));
         }
         if seen.header("anthropic-version").is_none() {
