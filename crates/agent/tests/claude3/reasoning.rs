@@ -165,7 +165,12 @@ async fn t26_the_line_names_the_message() {
     let told = told(&ran);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains(chat.id.as_str()), "{told:?}");
-    assert!(told[0].contains("message=3"), "{told:?}");
+    assert!(told[0].contains("=3"), "{told:?}");
+    let texts = told[0].matches(" message=").count();
+    assert_eq!(
+        texts, 1,
+        "daemon.log keeps the last value of a name: {told:?}"
+    );
     assert!(!told[0].contains("signature"), "{told:?}");
     let kinds: Vec<&str> = ran
         .sent
