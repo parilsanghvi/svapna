@@ -32,6 +32,36 @@
       "for": "added lines in a diff"
     },
     {
+      "ink": "--code-keyword",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "keywords in code"
+    },
+    {
+      "ink": "--code-string",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "strings in code"
+    },
+    {
+      "ink": "--code-number",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "numbers in code"
+    },
+    {
+      "ink": "--code-name",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "names in code"
+    },
+    {
+      "ink": "--code-type",
+      "on": ["--panel"],
+      "least": 4.5,
+      "for": "types and variables in code"
+    },
+    {
       "ink": "--on-accent",
       "on": ["--accent-fill"],
       "least": 4.5,

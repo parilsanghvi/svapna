@@ -389,7 +389,7 @@ All [CI], on the runner from LA2, with the worktree path given to the script (TQ
 - Verifies: L2, L1, L4, L11, N1, N3 (zlib).
 - Runs in: [S].
 - Steps: parse `app/src-tauri/tauri.release.conf.json`.
-- Expected: top-level keys only `$schema`, `mainBinaryName` and `bundle` (LC19); `mainBinaryName` = `svapna`; `bundle` keys only `active` (true), `targets` (exactly `["nsis"]`), `externalBin` (exactly `["binaries/svapna-daemon"]`), `publisher`, `windows`; `windows` keys only `nsis` and `webviewInstallMode`; `nsis` keys only `installMode` (`currentUser`), `compression` (`zlib`), `installerHooks` (the hooks file), `customLanguageFiles` (exactly `{ "English": "installer-english.nsh" }`); `webviewInstallMode` = `{ "type": "downloadBootstrapper", "silent": true }`; the named hooks and language files exist.
+- Expected: top-level keys only `$schema`, `mainBinaryName` and `bundle` (LC19); `mainBinaryName` = `svapna`; `bundle` keys only `active` (true), `targets` (exactly `["nsis"]`), `externalBin` (exactly `["binaries/svapna-daemon"]`), `publisher`, `windows`; `windows` keys only `nsis` and `webviewInstallMode`; `nsis` keys only `installMode` (`currentUser`), `compression` (`zlib`), `installerHooks` (the hooks file), `installerIcon` and `uninstallerIcon` (`icons/icon.ico`), `headerImage` (`icons/installer-header.bmp`), `sidebarImage` (`icons/installer-side.bmp`) (B1 IN1, IN2), `customLanguageFiles` (exactly `{ "English": "installer-english.nsh" }`); `webviewInstallMode` = `{ "type": "downloadBootstrapper", "silent": true }`; the named hooks and language files exist.
 - Auto: yes.
 
 **T-L-39 ci.ps1's allow-list check rejects what L2 forbids**

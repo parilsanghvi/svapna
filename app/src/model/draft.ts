@@ -298,23 +298,37 @@ export class Draft {
     if (!this.isEmpty()) {
       added.push({ kind: "text", text: "\n", origin: "pasted" });
     }
-    for (const span of spans) {
-      if (span.origin === "pasted" && isLongPaste(span.text)) {
-        const lines = lineCount(span.text);
-        added.push({
-          kind: "chip",
-          text: span.text,
-          label: `[Pasted text #${String(this.nextChip)} +${String(lines)} ${lines === 1 ? "line" : "lines"}]`,
-        });
-        this.nextChip += 1;
-      } else {
-        added.push({ kind: "text", text: span.text, origin: span.origin });
-      }
-    }
-    this.segments = normalize([...this.segments, ...added]);
+    this.add([...added, ...this.segmentsOf(spans)]);
     this.undo.length = 0;
     this.redo.length = 0;
     this.changed();
+  }
+
+  // A sent message back in the empty box, each part with its stored origin; Ctrl+Z takes it out again (B1 UP2, UP6).
+  bringBack(spans: readonly UserMessageSpan[]): void {
+    const before = this.snapshot();
+    this.add(this.segmentsOf(spans));
+    this.pushUndo(before);
+    this.changed();
+  }
+
+  private add(added: readonly Segment[]): void {
+    this.segments = normalize([...this.segments, ...added]);
+  }
+
+  private segmentsOf(spans: readonly UserMessageSpan[]): Segment[] {
+    return spans.map(({ text, origin }) => {
+      if (origin === "typed") {
+        return { kind: "text", text, origin };
+      }
+      if (!isLongPaste(text)) {
+        return { kind: "text", text, origin: "pasted" };
+      }
+      const lines = lineCount(text);
+      const label = `[Pasted text #${String(this.nextChip)} +${String(lines)} ${lines === 1 ? "line" : "lines"}]`;
+      this.nextChip += 1;
+      return { kind: "chip", text, label };
+    });
   }
 
   // The preferences box as it is stored: every span plain text, also a long one (V2.5 D10b PB1).

@@ -55,6 +55,7 @@ import type { WorkspaceState } from "../generated/WorkspaceState";
 import type { SubscriptionEndedParams } from "../generated/SubscriptionEndedParams";
 import type { TaskBringBackResult } from "../generated/TaskBringBackResult";
 import type { UsageTotalsParams } from "../generated/UsageTotalsParams";
+import type { UserMessageSpan } from "../generated/UserMessageSpan";
 import type {
   AllowedMethod,
   BatchItem,
@@ -90,6 +91,7 @@ import {
 } from "./config";
 import {
   DELETE_COPY,
+  DROP_COPY,
   REVIEW_COPY,
   RULES_LIST_COPY,
   bringBackErrorCopy,
@@ -353,6 +355,8 @@ export interface AppState {
   pendingAsk: { askId: string; folder: string } | null;
   folderWarnings: Record<string, ProjectWarningParams>;
   banner: string | null;
+  // B1 DR3: something is dragged over the window and a drop would count.
+  folderDrag: boolean;
   composerErrors: Record<string, ComposerError>;
   // The chats with "not sent" on their row, by the failure's number (pol2 WE4).
   unsent: Record<string, number>;
@@ -506,6 +510,7 @@ const initial: AppState = {
   draftDeleted: false,
   leaving: {},
   composerFocus: 0,
+  folderDrag: false,
   memory: NO_MEMORY,
   chatPlace: null,
   dreams: NO_DREAMS,
@@ -893,6 +898,10 @@ export class AppStore {
       this.onConnection(item);
     } else if (item.kind === "waitingClicked") {
       this.openWaitingAsk(item.pendingAskId);
+    } else if (item.kind === "folderDrag") {
+      this.set({ folderDrag: item.over && this.takesDrop() });
+    } else if (item.kind === "folderDropped") {
+      this.folderDropped(item.path, item.slow);
     } else {
       this.onNotification(item.method, item.params);
     }
@@ -1757,6 +1766,44 @@ export class AppStore {
       return;
     }
     await this.createIn(folder);
+  }
+
+  // The page hears no pointer during a drag, so one that moves means the drag is over (B1 DR3).
+  endDrag(): void {
+    this.set({ folderDrag: false });
+  }
+
+  private takesDrop(): boolean {
+    return (
+      this.state.connection === "connected" &&
+      document.querySelector("dialog[open]") === null
+    );
+  }
+
+  // B1 DR1, DR2, DR4: one dropped folder does what picking it does.
+  private folderDropped(path: string | null, slow: boolean): void {
+    this.set({ folderDrag: false });
+    if (!this.takesDrop()) {
+      return;
+    }
+    if (path === null) {
+      this.set({ banner: slow ? DROP_COPY.slow : DROP_COPY.notOne });
+      return;
+    }
+    void this.newChatIn(path);
+  }
+
+  // B1 UP3, UP4: the newest message in the chat's records, or none while they are still read or messages are queued.
+  lastSent(chatId: string): readonly UserMessageSpan[] | null {
+    const view = this.state.views[chatId];
+    const row = view?.rows.findLast((r) => r.kind === "user");
+    const read =
+      view !== undefined &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo;
+    return row?.kind === "user" && read && view.pending.length === 0
+      ? row.spans
+      : null;
   }
 
   // F3: Ctrl+Shift+N starts a new chat in the open chat's folder.

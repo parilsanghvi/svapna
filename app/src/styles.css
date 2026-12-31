@@ -871,6 +871,22 @@ input[type="checkbox"] {
   background: var(--scrim);
 }
 
+.drop-layer {
+  position: fixed;
+  z-index: var(--z-sidebar);
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+
+.drop-layer > p {
+  padding: var(--space-4) var(--space-6);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-lg);
+}
+
 .rem-mark {
   position: absolute;
   width: 1rem;
@@ -1469,6 +1485,56 @@ input[type="checkbox"] {
 .md pre {
   padding: var(--space-2);
   overflow-x: auto;
+}
+
+.md .hljs-comment,
+.md .hljs-quote,
+.md .hljs-meta {
+  color: var(--muted);
+}
+
+.md .hljs-keyword,
+.md .hljs-operator,
+.md .hljs-selector-tag {
+  color: var(--code-keyword);
+}
+
+.md .hljs-deletion {
+  color: var(--danger);
+}
+
+.md .hljs-string,
+.md .hljs-regexp,
+.md .hljs-addition,
+.md .hljs-link {
+  color: var(--code-string);
+}
+
+.md .hljs-number,
+.md .hljs-literal,
+.md .hljs-symbol,
+.md .hljs-bullet {
+  color: var(--code-number);
+}
+
+.md .hljs-title,
+.md .hljs-section,
+.md .hljs-name,
+.md .hljs-attr,
+.md .hljs-attribute,
+.md .hljs-property,
+.md .hljs-selector-class,
+.md .hljs-selector-id {
+  color: var(--code-name);
+}
+
+.md .hljs-type,
+.md .hljs-built_in,
+.md .hljs-variable,
+.md .hljs-template-variable,
+.md .hljs-params,
+.md .hljs-doctag {
+  color: var(--code-type);
 }
 
 .answer,

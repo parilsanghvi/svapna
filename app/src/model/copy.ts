@@ -453,6 +453,12 @@ export const WAITING_LINE = {
 export const JUMP_COPY = "Jump to newest";
 
 // UI-1 NC-1 to NC-4.
+export const DROP_COPY = {
+  layer: "Drop a folder to start a chat",
+  notOne: "Drop one folder to start a chat in it.",
+  slow: "That folder didn't answer. Check that you can open it, then drop it again.",
+};
+
 export const START_COPY = {
   title: "Start with a folder",
   line: "Pick a folder and tell svapna what to change. It works in its own copy, and your files change only when a finished task is brought back.",
