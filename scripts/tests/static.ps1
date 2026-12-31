@@ -4439,7 +4439,7 @@ Test-Case 'T-P1.6-172' 'no raw HTML paths in the frontend; markdown with raw HTM
     foreach ($d in (Get-NpmDeps 'dependencies')) { if ($d.Name -in @('rehype-raw', 'rehype-react')) { "raw HTML renderer dependency: $($d.Name)" } }
 }
 
-Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26 and MCP1''s seven (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1)' {
+Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plugin APIs; both allow-lists hold P2.6 L1, the two from O6, the two from O9, M4''s 28, catch-up''s chat.moveBranch, D10b''s 26, MCP1''s seven and Claude''s three (N2, A2, A7; P2.6 L1; O6 P8; O9 L3, RW4; M4 WT5; catch-up M1; V2.5 D10b; V2.6 MCP1; Claude C3 K2, C4 S1, J1)' {
     foreach ($f in (Get-AppSources)) {
         $t = Read-Text $f
         foreach ($m in [regex]::Matches($t, 'invoke(<[^>]*>)?\(\s*"([^"]+)"')) {
@@ -4450,7 +4450,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         if ($t -match '"chat\.get"') { "${f}: names chat.get (A7)" }
         if ($t -match '"daemon\.shutdown"|"provider\.setKey"') { "${f}: names a method outside the allow-list" }
     }
-    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers); a later package adds its methods here.
+    # P1.6 A2's list plus P2.6 L1 (the card slice's two, then the rest of the package's six), then P2.8 A2, then A3 M5 and S8, then O1 P7, then O3 P8, then O6 P8, then O9 L3 and RW4, then M4 WT5 (PR1's nine, then PR2's 17, then PR3's two), then catch-up M1, then V2.5 D10b (the 26 of D6, D9 and D10a), then V2.6 MCP1 (the seven for tool servers), then Claude C3 K2 and C4 S1, J1 (the keys and the models); a later package adds its methods here.
     $l1 = @(
         'chat.cancel', 'chat.create', 'chat.list', 'chat.queue', 'chat.resume', 'chat.send', 'chat.subscribe', 'chat.toolResult', 'chat.unqueue', 'chat.unsubscribe', 'project.answer', 'project.resolve', 'provider.hasKey'
         'permission.answer', 'rules.remove'
@@ -4470,6 +4470,7 @@ Test-Case 'T-P1.6-173' 'the window invokes only the relay commands; no Tauri plu
         'dream.consent', 'dream.settings', 'dream.setSettings', 'dream.stop', 'dream.startFresh'
         'dream.reject', 'dream.dropRejection', 'dream.accept', 'dream.undoPreview', 'dream.undo', 'chat.deletePreview'
         'toolServers.acceptChange', 'toolServers.add', 'toolServers.edit', 'toolServers.list', 'toolServers.putBack', 'toolServers.remove', 'toolServers.setOn'
+        'chat.setModel', 'models.set', 'provider.removeKey'
     )
     $want = @($l1 | Sort-Object)
     $types = Read-Text 'app/src/relay/types.ts'

@@ -151,6 +151,45 @@ fn t19_each_provider_has_its_own_totals() {
     both(&home);
 }
 
+/// Claude C5 U2: what was written to the cache is summed over calls and roles, and absent when no call said.
+#[test]
+fn c5_the_day_sums_what_was_written_to_the_cache() {
+    let mut home = Home::new("c5u2");
+    let written = |home: &Home| {
+        let (_, today) = home
+            .store
+            .usage_today(&[Provider::Gemini, Provider::Claude])
+            .expect("today");
+        [0, 1].map(|n: usize| today[n].1.cache_write_tokens)
+    };
+    let claude = |role: &str, tokens: Option<u64>| ModelCall {
+        cache_write_tokens: tokens,
+        role: role.to_owned(),
+        ..call(Provider::Claude, 10)
+    };
+    record(&home, &call(Provider::Gemini, 1));
+    record(&home, &claude("wake", None));
+    assert_eq!(written(&home), [None, None]);
+    record(&home, &claude("judge", Some(0)));
+    assert_eq!(written(&home), [None, Some(0)]);
+    for (role, tokens) in [
+        ("wake", Some(2_000)),
+        ("wake", None),
+        ("judge", Some(300)),
+        ("wake", Some(40)),
+    ] {
+        record(&home, &claude(role, tokens));
+    }
+    assert_eq!(written(&home), [None, Some(2_340)]);
+    let gemini = usage_totals_path(home.root(), Provider::Gemini);
+    assert!(!read_str(&gemini).contains("cacheWriteTokens"));
+    home.reopen();
+    assert_eq!(written(&home), [None, Some(2_340)]);
+    std::fs::remove_file(usage_totals_path(home.root(), Provider::Claude)).expect("remove");
+    home.reopen();
+    assert_eq!(written(&home), [None, Some(2_340)], "rebuilt from the rows");
+}
+
 /// NN3: asking for the totals of a provider that was never called writes nothing.
 #[test]
 fn t25_a_provider_never_called_gets_no_file() {

@@ -66,6 +66,8 @@ function info(
     autoNoticeVersion: null,
     autoDegraded: [],
     workspaceState: "ready",
+    model: "gemini-helium",
+    provider: "gemini",
     ...extra,
   };
 }

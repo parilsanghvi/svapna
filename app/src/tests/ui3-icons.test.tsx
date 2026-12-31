@@ -47,6 +47,7 @@ const SET = [
   "settings",
   "plus",
   "chevron-right",
+  "chevron-left",
   "chevron-down",
   "x",
   "ellipsis",
@@ -114,8 +115,8 @@ const DONE = finishedG({ gate: gateOf({ layers: [LT_P] }) });
 const icons = (root: ParentNode = document) =>
   Array.from(root.querySelectorAll<SVGElement>("svg"));
 
-describe("U3-35 nine icons, one file, no package (IC1, M5 PG1)", () => {
-  test("one file draws exactly the nine, and a screen uses each", () => {
+describe("U3-35 ten icons, one file, no package (IC1, M5 PG1, Claude C5 W3)", () => {
+  test("one file draws exactly the ten, and a screen uses each", () => {
     const drawing = Object.entries(sources)
       .filter(([, code]) => /<(svg|path|circle|rect)\b/.test(code))
       .map(([path]) => path);

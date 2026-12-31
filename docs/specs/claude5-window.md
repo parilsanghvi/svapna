@@ -63,10 +63,11 @@
 
 - **Pictures.** Drawn before the code and reviewed twice. The words are the approved ones of the pictures; they stand once in `app/src/model/modelCopy.ts`, the dreams' in `dreamCopy.ts`. `app/preview/models.html?s=<scene>` shows the real app in the pictures' scenes.
 - **W3** A job's list opens in the menu's place, with its name as the way back; Escape goes back one level. The menu ends above the message box.
-- **W4** The checks on Gemini read "Gemini Decision 2 and Helium", since two models do them. While dreams are off, the menu says "Off", and any pick opens the whole first question.
+- **W4** The checks on Gemini read "Gemini Decision 2 and Helium", since two models do them. While dreams are off or were never answered, the menu says "Off", and any pick opens the whole first question.
+- **W5** A key that another window stores ends the card, and the pick that waited for it is made. A card closed while its key is being saved keeps the key and drops the pick.
 - **W6, V3** One line above the message box says that a pick failed. After a dropped connection it says that svapna didn't confirm the pick, and goes away once the pick turns out to be made.
 - **K1** With no key at all the card is headed "Your API key" and offers both providers. When a run waits for the key, "The key is saved." with Continue follows, as before.
-- **K3** The window recognises a Claude key in the Gemini card itself, by `sk-ant-`, and sends nothing before its button is pressed. In every other case the field is emptied the moment the key is sent (P1.6 N3).
+- **K3** The window recognises a Claude key in the Gemini card itself, by `sk-ant-`, and sends nothing before its button is pressed. An admin key (`sk-ant-admin`) and a login token (`sk-ant-oat`) aren't API keys of either provider, so they get svapna's refusal and no button. In every other case the field is emptied the moment the key is sent (P1.6 N3).
 - **K2** `store.picks.openKeys()` opens "API keys"; its way in is the command palette, which comes with another package.
 - **C1** A run of changes shows its last line, or none when it ends where it began. The event says which model came before.
 - **C2** Every remark beside a tool call is a small line and folds away with the tool lines; the newest one stays in view while the chat works. Notes are stored at the end of their message, so the window puts them back in the order of the parts. Until its tool call arrives a remark looks like normal text.

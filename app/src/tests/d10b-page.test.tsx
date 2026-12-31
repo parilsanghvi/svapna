@@ -463,6 +463,11 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
       { words: [w("RU3.purge")], now: false },
     ],
     [
+      "notReady",
+      { state: "waiting", why: "notReady" },
+      { words: [w("RU3.notReady")], now: false },
+    ],
+    [
       "idle",
       { state: "idle" },
       { words: [w("RU3.idle"), w("RU3.idle.byDay")], now: true },
@@ -490,6 +495,7 @@ describe("T-D10b-42 why no dream runs, and the way out", () => {
     ["memoryHeld", w("RU3.memoryHeld")],
     ["memoryUnavailable", w("RU3.memoryUnavailable")],
     ["purgeWaiting", w("RU3.purge")],
+    ["notReady", w("RU3.notReady")],
     ["capUsed", w("RU3.capUsed")],
   ];
   test.each(REFUSED)("as the answer: %s", async (why, words) => {
