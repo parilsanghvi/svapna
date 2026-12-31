@@ -223,7 +223,7 @@ impl R {
             global_excludes: None,
             system_prompt: system_prompt().expect("system.md").text.to_owned(),
             settings: RunSettings {
-                model: MODEL.to_owned(),
+                model: Some(MODEL.to_owned()),
                 layer1_retries: 2,
                 budgets: ContextBudgets::default(),
             },

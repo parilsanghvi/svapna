@@ -351,7 +351,6 @@ impl A {
                 tool_hook: None,
             },
             TestOptions {
-                global_excludes: None,
                 clones_root: Some(w.svwt.clone()),
                 shell: opts.shell.clone(),
                 auto: Some(AutoSetup {
@@ -362,6 +361,7 @@ impl A {
                     judge: (!opts.real_judge).then_some(judge),
                     seams,
                 }),
+                ..TestOptions::default()
             },
         )
         .expect("start the daemon");

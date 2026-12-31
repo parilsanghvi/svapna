@@ -695,10 +695,8 @@ pub async fn crash_gated(
             tool_hook: None,
         },
         TestOptions {
-            global_excludes: None,
             clones_root: Some(w.svwt.clone()),
-            shell: None,
-            auto: None,
+            ..TestOptions::default()
         },
     )
     .expect("start");

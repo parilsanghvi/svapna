@@ -88,7 +88,7 @@ async fn t12_a_model_that_follows_asks_again() {
         dd.stop().await;
     }
 
-    let text = format!("[models]\nwake = \"other-1\"\n{skeptic}\n");
+    let text = format!("[models]\ndream = \"other-1\"\n{skeptic}\n");
     let off = Off::new("t12i", "22 12:00");
     off.tf.allow(false);
     let mut dd = off.start(&two(Some(&text))).await;
