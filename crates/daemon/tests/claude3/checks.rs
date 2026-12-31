@@ -599,3 +599,22 @@ async fn t40_a_declined_check() {
         t.done();
     }
 }
+
+/// Claude's key goes while a check of a chat on Gemini is under way: the check answers and the command runs.
+#[tokio::test]
+async fn t07_a_check_on_gemini_outlives_claudes_key() {
+    let how = How::with(&format!("wake = \"{HELIUM}\"\njudgeLight = \"off\""));
+    let (_w, t, mut c, chat) = auto("c3t07c", how).await;
+    let held = gate();
+    let check = say(ALLOW).with_step(0, Step::Gate(std::sync::Arc::clone(&held)));
+    t.tt.push_all([rs("echo RAN"), check, say("Done.")]);
+    t.send(&mut c, &chat.id, "go").await;
+    until("the check", || checked_on_gemini(&t).len() == 1).await;
+    let removed = crate::h::remove_key(&mut c, ProviderId::Claude).await;
+    assert_eq!(removed["result"], json!({}), "{removed}");
+    held.add_permits(1);
+    let events = t.collect_answering(&mut c, &chat.id, never).await;
+    assert!(events_of(&events, "permissionAsked").is_empty());
+    assert_eq!(results(&t, &chat.id)[0].0, "ok");
+    t.done();
+}

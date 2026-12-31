@@ -8,6 +8,7 @@ use svapna_daemon_lib::{DreamChoice, ModelSeams};
 use svapna_provider::clock::BoxFuture;
 
 use crate::cl::{COUNT, Cl, SONNET, counted, says};
+use crate::h::put;
 use crate::lab::MARK;
 use crate::tf::A;
 use crate::w::*;
@@ -75,6 +76,13 @@ fn sides(dd: &Dd, from: usize) -> (Vec<String>, Vec<String>) {
 
 fn pair(dream: &str, skeptic: &str) -> (Vec<String>, Vec<String>) {
     (vec![dream.to_owned()], vec![skeptic.to_owned()])
+}
+
+/// A home that this version has started on before, without a yes.
+fn updated(off: &Off) {
+    let state = json!({ "v": 1, "chats": HELIUM });
+    let file = off.home.lab.home.join("models.state.json");
+    put(&file, state.to_string());
 }
 
 /// The nights with a dream, all else in its favour.
@@ -187,6 +195,7 @@ async fn t19_dreams_wait_for_the_build() {
     for (row, config, has_gemini) in rows {
         let (claude, cl) = on_claude();
         let off = Off::new("c3t19", "21 22:20");
+        updated(&off);
         off.tf.always(A::Good(1));
         off.tf.allow(false);
         let how = How {
@@ -253,5 +262,74 @@ async fn t23_a_home_with_only_a_claude_key() {
     assert_eq!(models["dreamSkeptic"], SONNET, "{settings}");
     dd.to(NIGHTS[1]).await;
     assert!(cl.seen().is_empty() && dd.tf.all().is_empty());
+    dd.stop().await;
+}
+
+/// The models of a dream as svapna shows them (T-C3-15's rows about dreams).
+#[tokio::test(flavor = "multi_thread")]
+async fn t15_which_models_dream() {
+    let agreed_to = |yes: &str| format!("\n[dreams]\n{yes}");
+    let opus = "claude-opus-5-6";
+    let rows = [
+        ("both keys, no yes", String::new(), HELIUM, HELIUM),
+        (
+            "a chat's model is not theirs",
+            format!("[models]\nwake = \"{opus}\"\n"),
+            HELIUM,
+            HELIUM,
+        ),
+        (
+            "a yes to Claude",
+            agreed_to(&yes_to_claude()),
+            SONNET,
+            SONNET,
+        ),
+        (
+            "Opus by name",
+            format!("[models]\ndream = \"{opus}\"\n{}", agreed_to(YES)),
+            opus,
+            opus,
+        ),
+    ];
+    for (row, config, dream, skeptic) in rows {
+        let (claude, cl) = on_claude();
+        let off = Off::new("c3t15", "22 12:00");
+        updated(&off);
+        let how = How {
+            config: Some(config),
+            claude,
+            ..How::default()
+        };
+        let mut dd = off.start(&how).await;
+        let settings = dd.a.call("dream.settings", json!({})).await;
+        let models = &settings["result"]["models"];
+        assert_eq!(models["dream"], dream, "{row}: {settings}");
+        assert_eq!(models["dreamSkeptic"], skeptic, "{row}: {settings}");
+        assert!(cl.seen().is_empty(), "{row}");
+        dd.stop().await;
+    }
+}
+
+/// A yes to Claude stays one when only Gemini has a key: dreams wait, and nobody else dreams.
+#[tokio::test(flavor = "multi_thread")]
+async fn t15_a_yes_waits_for_its_own_key() {
+    let off = Off::new("c3t15k", "21 22:20");
+    updated(&off);
+    off.tf.allow(false);
+    let seams = ModelSeams {
+        dreams_on_claude: Some(true),
+        ..ModelSeams::default()
+    };
+    let how = How {
+        config: Some(format!("[dreams]\n{}", yes_to_claude())),
+        models: Some(seams),
+        ..How::default()
+    };
+    let dd = off.start(&how).await;
+    dd.to(NIGHTS[1]).await;
+    assert!(dd.tf.all().is_empty(), "Gemini was asked");
+    let read = dd.runs();
+    let is_applied = |run: &serde_json::Value| run["ended"]["why"] == "applied";
+    assert!(!read.iter().any(is_applied), "{read:?}");
     dd.stop().await;
 }
