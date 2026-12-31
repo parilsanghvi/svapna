@@ -46,7 +46,7 @@ const FAILURES: [Row; 14] = [
         vec![stream(), event(&half)]
     }),
     ("never answers", Kind::CallTimedOut, true, |_| {
-        vec![Step::Wait(Duration::from_secs(15))]
+        vec![Step::Wait(Duration::from_secs(40))]
     }),
     ("too large", Kind::TooLarge, true, |seen| {
         let body = nine_megabytes(seen).to_string();
@@ -60,7 +60,8 @@ const FAILURES: [Row; 14] = [
 /// T-MCP2-21, 42, 48: every failure of a call has its kind, says whether the call may have run, and the call goes out once.
 #[tokio::test]
 async fn t42_the_call_may_have_run() {
-    let call = Duration::from_secs(5);
+    // Reading nine megabytes takes seconds in an unoptimized build on a busy PC.
+    let call = Duration::from_secs(20);
     let w = World::with("t42", Limits { call, ..limits() });
     let chat = w.chat("ch1", &json!({}));
     let mut wrong = Vec::new();
