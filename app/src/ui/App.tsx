@@ -237,6 +237,32 @@ function StartScreen({ store, focus }: { store: AppStore; focus: boolean }) {
   );
 }
 
+// B1 DR3, DR4: seen while a drop would count; a dialog that opens meanwhile ends it.
+function DropLayer({ onEnd }: { onEnd: () => void }) {
+  const end = useRef(onEnd);
+  end.current = onEnd;
+  useEffect(() => {
+    const look = new MutationObserver(() => {
+      if (document.querySelector("dialog[open]") !== null) {
+        end.current();
+      }
+    });
+    look.observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributeFilter: ["open"],
+    });
+    return () => {
+      look.disconnect();
+    };
+  }, []);
+  return (
+    <div className="drop-layer" aria-hidden="true" onPointerMove={onEnd}>
+      <p>{DROP_COPY.layer}</p>
+    </div>
+  );
+}
+
 export function App({ store }: { store: AppStore }) {
   const open = useAppState(store, (s) => s.openChatId);
   const settings = useAppState(store, () => store.settingsProject());
@@ -338,15 +364,11 @@ export function App({ store }: { store: AppStore }) {
       <div ref={side.mark} className="rem-mark" aria-hidden="true" />
       <Announcer store={store} />
       {dragged && connection === "connected" && (
-        <div
-          className="drop-layer"
-          aria-hidden="true"
-          onPointerMove={() => {
+        <DropLayer
+          onEnd={() => {
             store.endDrag();
           }}
-        >
-          <p>{DROP_COPY.layer}</p>
-        </div>
+        />
       )}
       {side.over && (
         <div ref={side.layer} className="under-sidebar" onClick={side.close} />

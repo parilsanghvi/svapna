@@ -6,7 +6,8 @@ import { common, createLowlight } from "lowlight";
 export const HIGHLIGHT_MAX_CHARS = 50_000;
 const LINE_MAX_CHARS = 2_000;
 const ANSWER_MAX_CHARS = 200_000;
-const KEPT_BLOCKS = 200;
+const ANSWER_MAX_BLOCKS = 200;
+const KEPT_BLOCKS = 400;
 
 const lowlight = createLowlight({ ...common, dockerfile, powershell });
 
@@ -52,7 +53,8 @@ function languageOf(code: Hast): string | null {
     : null;
 }
 
-function isClosed(pre: Hast, source: string): boolean {
+// The last source line is a closing fence only when it isn't part of the code itself.
+function isClosed(pre: Hast, code: string, source: string): boolean {
   const lines = source
     .slice(pre.position?.start.offset, pre.position?.end.offset)
     .split(/\r\n|\r|\n/);
@@ -60,7 +62,7 @@ function isClosed(pre: Hast, source: string): boolean {
   const last = (lines.at(-1) ?? "").replace(/^[\s>]*/, "").trimEnd();
   return (
     fence !== undefined &&
-    lines.length > 1 &&
+    lines.length === (code.match(/\n/g)?.length ?? 0) + 2 &&
     last.length >= fence.length &&
     last === (fence[0] ?? "").repeat(last.length)
   );
@@ -77,7 +79,7 @@ function walk(
   node: Hast,
   source: string,
   done: boolean,
-  left: { chars: number },
+  left: { chars: number; blocks: number },
 ): void {
   for (const child of node.children ?? []) {
     const [code] = child.children ?? [];
@@ -87,13 +89,15 @@ function walk(
     }
     const language = languageOf(code);
     const text = (code.children ?? []).map((c) => c.value ?? "").join("");
+    left.chars -= text.length;
+    left.blocks -= 1;
     if (
       language !== null &&
-      text.length <= left.chars &&
+      left.chars >= 0 &&
+      left.blocks >= 0 &&
       fits(text) &&
-      (done || isClosed(child, source))
+      (done || isClosed(child, text, source))
     ) {
-      left.chars -= text.length;
       code.children = coloured(language, text);
     }
   }
@@ -101,6 +105,9 @@ function walk(
 
 export function colourCode({ done }: { done: boolean }) {
   return (tree: Hast, file: { value: unknown }): void => {
-    walk(tree, String(file.value), done, { chars: ANSWER_MAX_CHARS });
+    walk(tree, String(file.value), done, {
+      chars: ANSWER_MAX_CHARS,
+      blocks: ANSWER_MAX_BLOCKS,
+    });
   };
 }

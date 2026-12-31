@@ -1691,11 +1691,15 @@ export class AppStore {
     void this.newChatIn(path);
   }
 
-  // B1 UP3, UP4: the newest message in the chat's records, or none while messages are queued.
+  // B1 UP3, UP4: the newest message in the chat's records, or none while they are still read or messages are queued.
   lastSent(chatId: string): readonly UserMessageSpan[] | null {
     const view = this.state.views[chatId];
     const row = view?.rows.findLast((r) => r.kind === "user");
-    return row?.kind === "user" && view?.pending.length === 0
+    const read =
+      view !== undefined &&
+      view.replayTo !== null &&
+      view.lastSeq >= view.replayTo;
+    return row?.kind === "user" && read && view.pending.length === 0
       ? row.spans
       : null;
   }

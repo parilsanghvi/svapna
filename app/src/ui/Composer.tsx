@@ -477,6 +477,7 @@ export function Composer({
                 commands.keepShut();
                 draft.bringBack(last);
                 setCaret(el, draft, draft.display().length);
+                el.scrollTop = el.scrollHeight;
               }
             } else if (
               e.key === "Tab" &&
