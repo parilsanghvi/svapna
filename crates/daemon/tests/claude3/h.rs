@@ -175,9 +175,16 @@ impl How {
         self
     }
 
-    /// The build lets Claude do the checks.
+    /// The build lets Claude do the checks, and Sonnet was measured.
     pub fn released(mut self) -> Self {
         self.models.checks_on_claude = Some(true);
+        self.models.measured = Some(crate::cl::SONNET);
+        self
+    }
+
+    /// The build doesn't let Claude do the checks.
+    pub fn held_back(mut self) -> Self {
+        self.models.checks_on_claude = Some(false);
         self
     }
 }

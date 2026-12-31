@@ -82,7 +82,7 @@ async fn t27_a_checks_model() {
 
 #[tokio::test]
 async fn t27_what_a_job_doesnt_take() {
-    let t = T::start("c4t27b", &BOTH, &mine());
+    let t = T::start("c4t27b", &BOTH, &mine().held_back());
     let mut c = t.client().await;
     let before = (text(&t), jobs(&mut c).await);
     for job in ["autoChecks", "endCheck"] {

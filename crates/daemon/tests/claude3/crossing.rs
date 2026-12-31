@@ -6,7 +6,7 @@ use svapna_protocol::ProviderId;
 use crate::a3::{always, events_of, rules, shell_rule};
 use crate::cl::{self, SONNET, says};
 use crate::h::{HELIUM, How, T, last};
-use crate::looks::{end_check, is_end_check, judged, writes};
+use crate::looks::{end_check, ends_on_claude, is_end_check, judged, writes};
 use crate::support::{call, say, turn};
 use crate::turns::{finish, refusal};
 
@@ -27,7 +27,7 @@ fn could_not_run(t: &T, chat: &str, events: &[(u64, Value)], cause: &str) {
 
 #[tokio::test]
 async fn t18_the_end_check_before_its_test() {
-    let (_w, t, mut c, chat) = judged("c3t18", How::wake(SONNET)).await;
+    let (_w, t, mut c, chat) = judged("c3t18", How::wake(SONNET).held_back()).await;
     t.push([writes("toolu_1"), finish("toolu_2")]);
     let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
     could_not_run(&t, &chat.id, &events, "notReady");
@@ -65,7 +65,7 @@ async fn t39_a_declined_message_in_the_end_check() {
         if on_gemini {
             t.tt.push(say("DONE"));
         } else {
-            t.push([says("DONE")]);
+            t.push(ends_on_claude(says("DONE")));
         }
         let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
         assert_eq!(last(&events, "taskState")["state"], "finished");
@@ -86,7 +86,8 @@ async fn t39_a_declined_message_in_the_end_check() {
 #[tokio::test]
 async fn t40_a_declined_end_check() {
     let (_w, t, mut c, chat) = judged("c3t40e", How::wake(SONNET).released()).await;
-    t.push([writes("toolu_1"), finish("toolu_2"), refusal(&[], None)]);
+    t.push([writes("toolu_1"), finish("toolu_2")]);
+    t.push(ends_on_claude(refusal(&[], None)));
     let events = crate::a3::run(&t, &mut c, &chat.id, always("allowOnce")).await;
     could_not_run(&t, &chat.id, &events, "blocked");
     assert!(t.tt.requests().is_empty(), "nobody else is asked");
@@ -114,6 +115,7 @@ async fn t42_nothing_crosses_over() {
                 cl::answer(&[cl::read("toolu_3", "src/new.rs")], "tool_use"),
                 finish("toolu_4"),
             ]);
+            t.push(ends_on_claude(says("DONE")));
         } else {
             let summary = json!({ "summary": "All of it." });
             let turns = [

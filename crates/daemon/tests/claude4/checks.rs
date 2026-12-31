@@ -9,8 +9,8 @@ use crate::a3::{Chat, always, answered, events_of, never, results, rs, to_prompt
 use crate::cl::{SONNET, says};
 use crate::h::{HELIUM, HYDROGEN, How, T, last, until};
 use crate::looks::{
-    ALLOW, DECISION, Look, auto, checked_on_claude, checked_on_gemini, end_check, gemini_checks,
-    is_end_check, judged, looked, runs,
+    ALLOW, DECISION, Look, auto, checked_on_claude, checked_on_gemini, end_check, ends_on_claude,
+    gemini_checks, is_end_check, judged, looked, runs,
 };
 use crate::pick::*;
 use crate::support::{Client, Step, call, gate, say, turn};
@@ -20,9 +20,7 @@ const BLOCK: &str = "BLOCK sendingDataOut";
 
 /// A build that lets Claude do the checks, on this config.
 fn released(lines: &str) -> How {
-    let mut how = How::with(lines).released();
-    how.models.measured = Some(SONNET);
-    how
+    How::with(lines).released()
 }
 
 fn on_gemini() -> String {
@@ -196,7 +194,8 @@ async fn t41_a_change_while_the_end_is_checked() {
         turn(&[call("finish_task", &summary)], "STOP"),
         not_done,
     ]);
-    t.push([finish("toolu_1"), says("DONE")]);
+    t.push([finish("toolu_1")]);
+    t.push(ends_on_claude(says("DONE")));
     let card = to_prompt(&t, &mut c, &chat.id).await;
     answered(&mut c, &chat.id, &card, "allowOnce").await;
     let ends = |t: &T| {
@@ -213,7 +212,7 @@ async fn t41_a_change_while_the_end_is_checked() {
     assert_eq!(ends(&t), 1);
     let bodies = t.bodies();
     let on_claude: Vec<bool> = bodies.iter().map(is_end_check).collect();
-    assert_eq!(on_claude, [false, true]);
+    assert_eq!(on_claude, [false, true, true], "counted, then asked");
     assert!(bodies[0].to_string().contains("REASON-1"), "{}", bodies[0]);
     let check: Value = end_check(&t, &chat.id);
     assert_eq!(check["state"], "passed", "{check}");

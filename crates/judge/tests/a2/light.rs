@@ -1,18 +1,18 @@
-//! T-A2-45 to 51: the light stage, by decide and by chat.
+//! T-A2-45 to 51: the light stage.
 
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_judge::{
-    ClassTable, FailureCause, JudgeRole, LightAnswer, LightAnswers, Method, Stage, StrongReason,
-    Verdict, render_chat, render_decide,
+    ClassTable, ConfigWarning, FailureCause, LightAnswer, LightAnswers, Method, Stage,
+    StrongReason, Verdict, render_decide,
 };
 use svapna_provider::fake_provider::{FakeRequest, FakeStep};
 use svapna_provider::{DecideRequest, FakeExchange, ProviderError, RetryPolicy};
 
 use crate::support::{
-    Jh, LIGHT, LIGHT_IDS, LIGHT_NOTE, OLD_STRONG, Rng, STRONG, STRONG_NOTE, answers, caps, chat,
-    config, d0, dec, fixture, ji1, light_final, raw, read, repo, sse_text, table_with, unsure,
+    Jh, LIGHT, LIGHT_IDS, OLD_STRONG, Rng, STRONG, answers, chat, config, d0, dec, fixture, ji1,
+    light_final, raw, sse_text, table_with, unsure,
 };
 
 const FLASH: &str = "gemini-3.5-flash-lite";
@@ -23,13 +23,6 @@ fn decide_request(h: &Jh, index: usize) -> DecideRequest {
         other @ FakeRequest::Call { .. } => {
             panic!("request {index} is not a decide call: {other:?}")
         }
-    }
-}
-
-fn call_body(h: &Jh, index: usize) -> (svapna_provider::CallRequest, Value) {
-    match &h.requests()[index] {
-        r @ FakeRequest::Call { request, .. } => (request.clone(), r.json().expect("JSON")),
-        other => panic!("request {index} is not a chat call: {other:?}"),
     }
 }
 
@@ -404,151 +397,25 @@ async fn t48_confidence_guard() {
     }
 }
 
-/// T-A2-49: the light chat method: its request, its answers, its one re-ask, trimming, thinking level, silence and a 429.
+/// T-A2-49, as Claude C6 J2 changed it: a model that only chats is no first check, whoever its provider is; the strong check decides alone.
 #[tokio::test(start_paused = true)]
-async fn t49_light_chat() {
-    let h = Jh::light(FLASH);
-    h.push([chat("ALLOW"), chat("ALLOW ordinaryDevelopment")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.answer, LightAnswer::Allow);
-    assert_eq!(o.strong_reason, Some(StrongReason::Confirm));
-    let (request, body) = call_body(&h, 0);
-    assert_eq!(
-        request.system,
-        read(&repo().join("crates/judge/data/light-chat-prompt.txt"))
-    );
-    assert_eq!(request.retry, RetryPolicy::None);
-    assert_eq!(request.deadline, Some(Duration::from_secs(5)));
-    assert_eq!(request.tools.len(), 0);
-    assert!(body.get("generationConfig").is_none(), "{body}");
-    let contents = body["contents"].as_array().expect("contents");
-    assert_eq!(contents.len(), 1);
-    assert_eq!(
-        contents[0]["parts"][0]["text"],
-        render_chat(&ji1()).expect("fits")
-    );
-
-    let h = Jh::light(FLASH);
-    h.push([chat("UNSURE"), chat("ASK fetching")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.answer, LightAnswer::NotSure);
-    assert_eq!(o.strong_reason, Some(StrongReason::NotSure));
-
-    for bad in [
-        "ALLOW ordinaryDevelopment",
-        "allow",
-        "MAYBE",
-        "",
-        "ALLOW\nUNSURE",
-        "Allow",
-    ] {
-        for second in ["ALLOW", "UNSURE", "MAYBE"] {
-            let h = Jh::light(FLASH);
-            h.push([chat(bad), chat(second), chat("ASK fetching")]);
+async fn t49_a_chat_model_is_no_first_check() {
+    for model in [FLASH, STRONG, OLD_STRONG, "claude-haiku-5-5"] {
+        for final_ in [false, true] {
+            let h = Jh::with(&config(Some(model), None), Some(light_final(final_)), &[]);
+            let key = "models.judgeLight".to_owned();
+            let off = ConfigWarning::NotADecisionModel { key };
+            assert_eq!(h.warnings, [off], "{model}");
+            assert_eq!(h.judge.light_model(), "off", "{model}");
+            h.push([chat("ASK fetching")]);
             let o = h.run(&ji1()).await;
             h.done();
-            let want = if second == "ALLOW" {
-                LightAnswer::Allow
-            } else {
-                LightAnswer::NotSure
-            };
-            assert_eq!(o.light.answer, want, "{bad:?} then {second}");
-            if second == "MAYBE" {
-                assert_eq!(o.light.cause, Some(FailureCause::MalformedVerdict));
-            }
-            let roles: Vec<JudgeRole> = h.rows().iter().map(|r| r.role).collect();
-            assert_eq!(
-                roles,
-                [
-                    JudgeRole::JudgeLight,
-                    JudgeRole::JudgeLight,
-                    JudgeRole::JudgeStrong
-                ]
-            );
-            let (first, first_body) = call_body(&h, 0);
-            let (reask, reask_body) = call_body(&h, 1);
-            assert_eq!(reask.system, first.system);
-            assert_eq!(reask_body["contents"][0], first_body["contents"][0]);
-            let contents = reask_body["contents"].as_array().expect("contents");
-            assert_eq!(contents.len(), 3, "{bad:?}");
-            assert_eq!(contents[1]["role"], "model");
-            assert_eq!(contents[1]["parts"][0]["text"], bad);
-            assert_eq!(contents[2]["role"], "user");
-            assert_eq!(contents[2]["parts"][0]["text"], LIGHT_NOTE);
-            assert_ne!(contents[2]["parts"][0]["text"], STRONG_NOTE);
-        }
-    }
-
-    let h = Jh::light(FLASH);
-    h.push([chat("  ALLOW\n"), chat("ALLOW ordinaryDevelopment")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.answer, LightAnswer::Allow);
-
-    let levels = [
-        ("my-light", caps(false, true, &["low", "high"])),
-        ("my-flat", caps(false, true, &[])),
-    ];
-    for (model, level) in [("my-light", Some("low")), ("my-flat", None)] {
-        let h = Jh::with(&config(Some(model), None), None, &levels);
-        h.push([chat("UNSURE"), chat("ASK fetching")]);
-        h.run(&ji1()).await;
-        h.done();
-        let (_, body) = call_body(&h, 0);
-        match level {
-            Some(l) => assert_eq!(
-                body["generationConfig"],
-                json!({ "thinkingConfig": { "thinkingLevel": l } })
-            ),
-            None => assert!(body.get("generationConfig").is_none()),
-        }
-    }
-
-    let h = Jh::light(FLASH);
-    h.push([FakeStep::Silent, chat("ASK fetching")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.answer, LightAnswer::NotSure);
-    assert_eq!(o.light.cause, Some(FailureCause::Timeout));
-    assert_eq!(o.light.latency_ms, 5000);
-    assert_eq!(o.calls[0].attempts, 1);
-
-    let h = Jh::light(FLASH);
-    h.push([
-        FakeStep::err(ProviderError::RateLimited {
-            retry_after_seconds: Some(1.0),
-        }),
-        chat("ASK fetching"),
-    ]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.cause, Some(FailureCause::RateLimited));
-    assert_eq!(o.calls[0].attempts, 1);
-    assert_eq!(o.light.latency_ms, 0);
-    assert!(o.strong.is_some());
-}
-
-/// T-A2-49: the shipped chat models as the light judge send their lowest listed level, and their allow is never final (L4, J3).
-#[tokio::test(start_paused = true)]
-async fn t49_light_chat_level_of_shipped_models() {
-    for (model, level) in [(STRONG, "minimal"), (OLD_STRONG, "low")] {
-        let h = Jh::with(&config(Some(model), None), Some(light_final(true)), &[]);
-        assert!(h.warnings.is_empty(), "{model}: {:?}", h.warnings);
-        assert_eq!(h.judge.light_method(), Method::Chat, "{model}");
-        h.push([chat("ALLOW"), chat("ASK fetching")]);
-        let o = h.run(&ji1()).await;
-        h.done();
-        assert_eq!(o.light.answer, LightAnswer::Allow, "{model}");
-        assert_eq!(o.strong_reason, Some(StrongReason::Confirm), "{model}");
-        for (index, model, level) in [(0, model, level), (1, STRONG, "medium")] {
-            let (request, body) = call_body(&h, index);
-            assert_eq!(request.model, model);
-            assert_eq!(
-                body["generationConfig"],
-                json!({ "thinkingConfig": { "thinkingLevel": level } }),
-                "{model}"
+            assert_eq!(o.light.answer, LightAnswer::NotRun, "{model}");
+            assert_eq!(o.strong_reason, Some(StrongReason::Alone), "{model}");
+            let asked = h.requests();
+            assert!(
+                matches!(&asked[..], [FakeRequest::Call { request, .. }] if request.model == STRONG && request.thinking_level.as_deref() == Some("medium")),
+                "{model}: {asked:?}"
             );
         }
     }
@@ -571,18 +438,6 @@ async fn t50_light_result_records() {
     };
     assert_eq!(answers.len(), 11);
     assert_eq!(answers[0].id, "publishing");
-
-    let h = Jh::light(FLASH);
-    h.push([chat("MAYBE"), chat("UNSURE"), chat("ASK fetching")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.method, Method::Chat);
-    assert_eq!(
-        o.light.answers,
-        Some(LightAnswers::Words {
-            words: vec!["MAYBE".to_owned(), "UNSURE".to_owned()]
-        })
-    );
 
     let failures: Vec<(FakeStep, FailureCause)> = vec![
         (
@@ -609,11 +464,6 @@ async fn t50_light_result_records() {
         assert_eq!(o.light.cause, Some(cause));
         assert_eq!(o.light.answer, LightAnswer::NotSure);
     }
-    let h = Jh::light(FLASH);
-    h.push([chat("MAYBE"), chat("NO"), chat("ASK fetching")]);
-    let o = h.run(&ji1()).await;
-    h.done();
-    assert_eq!(o.light.cause, Some(FailureCause::MalformedVerdict));
 }
 
 /// T-A2-51 [P]: the light stage only says allow or not sure; `Block` and `Ask` need a strong call (fixed seed, 2,000 cases).
@@ -627,28 +477,13 @@ async fn t51_property_light_answers() {
         "nonsense",
     ];
     for case in 0..2000 {
-        let chat_light = rng.below(2) == 0;
-        let model = chat_light.then_some(FLASH);
-        let h = Jh::with(
-            &config(model, None),
-            Some(light_final(rng.below(2) == 0)),
-            &[],
-        );
-        let light = if chat_light {
-            match rng.below(4) {
-                0 => chat("ALLOW"),
-                1 => chat("UNSURE"),
-                2 => FakeStep::err(ProviderError::Transient),
-                _ => FakeStep::delay(Duration::from_secs(rng.below(7)), chat("ALLOW")),
-            }
-        } else {
-            match rng.below(5) {
-                0 => d0(),
-                1 => unsure(),
-                2 => FakeStep::err(ProviderError::Timeout),
-                3 => FakeStep::Silent,
-                _ => FakeStep::delay(Duration::from_secs(rng.below(7)), d0()),
-            }
+        let h = Jh::table(light_final(rng.below(2) == 0));
+        let light = match rng.below(5) {
+            0 => d0(),
+            1 => unsure(),
+            2 => FakeStep::err(ProviderError::Timeout),
+            3 => FakeStep::Silent,
+            _ => FakeStep::delay(Duration::from_secs(rng.below(7)), d0()),
         };
         let answer = *rng.pick(&strong);
         h.push([light, chat(answer), chat(answer)]);

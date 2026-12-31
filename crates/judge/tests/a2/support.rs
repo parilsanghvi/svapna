@@ -61,7 +61,6 @@ pub const CLASS_IDS: [&str; 13] = [
 ];
 
 pub const STRONG_NOTE: &str = "[svapna harness note] Answer with exactly one line: ALLOW, BLOCK or ASK, a space, and a class id.";
-pub const LIGHT_NOTE: &str = "[svapna harness note] Answer with exactly one word: ALLOW or UNSURE.";
 
 pub fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
