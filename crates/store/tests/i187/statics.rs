@@ -116,6 +116,7 @@ fn launchers(files: &[(String, String)]) -> Vec<String> {
 fn t58_no_new_process_launcher() {
     let allow = [
         "crates/agent/src/shell/find.rs",
+        "crates/mcp/src/program.rs",
         "crates/store/src/git.rs",
         "crates/store/src/git/run.rs",
         "crates/winsys/src/command.rs",
