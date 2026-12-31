@@ -19,6 +19,7 @@ use rmcp::transport::streamable_http_client::{
 };
 use sse_stream::Sse;
 use svapna_protocol::Secret;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::check::is_this_pc;
@@ -83,6 +84,8 @@ pub(crate) struct ServiceClient {
     bad_notes: Arc<AtomicUsize>,
     /// What the last request failed with, since the library doesn't always pass it on.
     noted: Arc<Mutex<Option<Fault>>>,
+    /// Set when an answer in pieces breaks a limit; the library doesn't end the request then.
+    cut: Arc<watch::Sender<Option<Fault>>>,
 }
 
 impl ServiceClient {
@@ -106,17 +109,18 @@ impl ServiceClient {
             route: Arc::default(),
             bad_notes: Arc::default(),
             noted: Arc::default(),
+            cut: Arc::new(watch::Sender::new(None)),
         })
     }
 
     fn headers(header: Option<&(String, Secret)>) -> Result<Headers, Fault> {
         let mut headers = Headers::new();
         if let Some((name, value)) = header {
-            let bad = |_| Fault::EnterKeyAgain {
+            let bad = || Fault::EnterKeyAgain {
                 field: "key".to_owned(),
             };
-            let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| bad(()))?;
-            let mut value = HeaderValue::from_str(value.expose()).map_err(|_| bad(()))?;
+            let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| bad())?;
+            let mut value = HeaderValue::from_str(value.expose()).map_err(|_| bad())?;
             value.set_sensitive(true);
             headers.insert(name, value);
         }
@@ -134,7 +138,7 @@ impl ServiceClient {
             .reinit_on_expired_session(false)
             .max_sse_event_size(MAX_MESSAGE_BYTES)
             .max_json_response_size(MAX_MESSAGE_BYTES);
-        config.retry_config = Arc::new(NeverRetry);
+        config.retry_config = Arc::new(NeverRetry::default());
         Ok(config)
     }
 
@@ -161,6 +165,15 @@ impl ServiceClient {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// Waits until an answer was cut.
+    pub(crate) async fn was_cut(&self) -> Fault {
+        let mut cut = self.cut.subscribe();
+        let fault = cut.wait_for(Option::is_some).await.ok();
+        fault
+            .and_then(|fault| fault.clone())
+            .unwrap_or(Fault::ConnectionBroke)
     }
 
     /// Whether the service only knows the form of 2024, whose stream begins with a second address; that one is never asked (part 4, S5).
@@ -224,7 +237,7 @@ impl ServiceClient {
                         }
                     }
                     Err(e) if e.to_string().contains("exceeded the maximum size") => {
-                        me.note(Some(Fault::TooLarge {
+                        me.cut.send_replace(Some(Fault::TooLarge {
                             limit_mb: MAX_MESSAGE_BYTES / (1024 * 1024),
                         }));
                     }
@@ -326,7 +339,7 @@ impl StreamableHttpClient for ServiceClient {
             if matches!(request.request, ClientRequest::CallToolRequest(_)));
         // From this version on the library drops tools with a bad header note; before, svapna finds them in the list.
         let drops_tools = custom_headers
-            .get("mcp-protocol-version")
+            .get(&HeaderName::from_static("mcp-protocol-version"))
             .is_some_and(|version| version.as_bytes() >= b"2026-07-28".as_slice());
         let mut address = self.address(uri);
         loop {
@@ -339,7 +352,7 @@ impl StreamableHttpClient for ServiceClient {
                         session_id.clone(),
                         auth_header.clone(),
                         custom_headers.clone(),
-                        limits.clone(),
+                        limits,
                     )
                     .await;
                 (answer, NEXT.with(RefCell::take))
@@ -435,7 +448,7 @@ fn http_fault(e: &StreamableHttpError<HttpError>) -> Option<Fault> {
         E::Client(HttpError::Moved(address)) => Fault::MovedTo {
             address: address.clone(),
         },
-        E::Client(HttpError::Http(e)) => request_fault(e)?,
+        E::Client(HttpError::Http(e)) => request_fault(e),
         E::AuthRequired(e) => refused_key(&e.www_authenticate_header),
         E::InsufficientScope(_) => Fault::WrongKey,
         E::HttpStatus(e) if e.status == 429 => Fault::Busy {
@@ -477,10 +490,9 @@ fn wait_of(value: &str) -> Option<String> {
     }
 }
 
-/// `None` for a connection that broke after the request was sent.
-fn request_fault(e: &reqwest::Error) -> Option<Fault> {
+fn request_fault(e: &reqwest::Error) -> Fault {
     if !e.is_connect() {
-        return None;
+        return Fault::ConnectionBroke;
     }
     let mut words = String::new();
     let mut next: Option<&(dyn Error + 'static)> = Some(e);
@@ -490,14 +502,14 @@ fn request_fault(e: &reqwest::Error) -> Option<Fault> {
         next = error.source();
     }
     if words.contains("certificate") {
-        return Some(Fault::NotProved);
+        return Fault::NotProved;
     }
     let why = if words.contains("dns") {
         "its name isn't known"
     } else {
         "nothing answers at its address"
     };
-    Some(Fault::NotReached {
+    Fault::NotReached {
         why: why.to_owned(),
-    })
+    }
 }

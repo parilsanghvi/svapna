@@ -595,7 +595,7 @@ impl ToolConnections {
             }
             (ReadySetup::Program { command, args, env }, Some(place)) => {
                 let command = Command {
-                    command: command.clone(),
+                    name: command.clone(),
                     args: args.clone(),
                     env: env.clone(),
                 };
@@ -782,11 +782,12 @@ async fn end_when_idle(open: Weak<Open>, idle: Duration) {
                 idle
             } else {
                 let unused = lock(&open.last_use).elapsed();
-                if unused >= idle {
+                let left = idle.saturating_sub(unused);
+                if left.is_zero() {
                     open.link.end(Why::Unused, true).await;
                     return;
                 }
-                idle - unused
+                left
             }
         };
         tokio::time::sleep(left).await;

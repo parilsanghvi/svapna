@@ -23,6 +23,7 @@ async fn t47_each_change_once() {
     let _ = (a.list(&t.pa).await, b.list(&t.pa).await);
     assert_eq!(a.told().await, Vec::<Value>::new(), "nothing is wrong");
     let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     let _ = told_once(&mut a, &mut b, "ok", "add").await;
     let base = b.view(&t.pa, &id).await["hash"].clone();
     let edit = json!({ "serverId": id, "base": base, "server": service("S1", SITE, Some(KEY2)) });
@@ -95,7 +96,8 @@ async fn greeted(t: &T) -> Vec<Value> {
 #[tokio::test]
 async fn t47_a_new_window() {
     let (t, mut a, _b) = T::new("t47b").await;
-    let _ = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     let text = t.text();
     assert_eq!(greeted(&t).await, Vec::<Value>::new());
     for (new, state) in [
@@ -116,7 +118,8 @@ async fn t47_a_new_window() {
 #[tokio::test]
 async fn t47_a_new_window_is_the_first_to_look() {
     let (t, mut a, _b) = T::new("t47c").await;
-    let _ = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     t.put(&t.text().replace("\"S1\"", "\"Mine\""));
     let told = greeted(&t).await;
     assert_eq!(told.len(), 1, "{told:?}");
@@ -127,7 +130,8 @@ async fn t47_a_new_window_is_the_first_to_look() {
 #[tokio::test]
 async fn t21_changed_while_closed() {
     let (t, mut a, b) = T::new("t21").await;
-    let _ = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     t.put(&t.text().replace("\"S1\"", "\"Mine\""));
     drop((a, b));
     let t = t.restart().await;

@@ -1,5 +1,6 @@
 //! Tool servers that are programs on this PC (V2.6 MCP2 P1 to P9): found by full path, started inside the agent job and a job of their own, and ended with everything they started.
 
+use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io::{self, Read as _};
@@ -80,7 +81,7 @@ impl fmt::Debug for ProgramPlace {
 /// What to start; `Debug` shows no value.
 #[derive(Debug, Clone)]
 pub(crate) struct Command {
-    pub(crate) command: String,
+    pub(crate) name: String,
     pub(crate) args: Vec<Secret>,
     pub(crate) env: Vec<(String, Secret)>,
 }
@@ -212,8 +213,8 @@ impl Admitted {
     pub(crate) async fn new(command: Command, place: &ProgramPlace) -> Result<Self, Fault> {
         let vars = environment(place, &command.env);
         let program =
-            find(&command.command, &place.folder, &vars).ok_or_else(|| Fault::NotInstalled {
-                command: command.command.clone(),
+            find(&command.name, &place.folder, &vars).ok_or_else(|| Fault::NotInstalled {
+                command: command.name.clone(),
             })?;
         let named = named_files(&command, &program, place);
         if !named.is_empty() {
@@ -270,9 +271,12 @@ impl Program {
             tracing::info!(error = %e, "a tool program could not be started");
             if e.kind() == io::ErrorKind::InvalidInput {
                 Fault::UnsafeArgument
-            } else if e.raw_os_error() == Some(ERROR_BAD_EXE_FORMAT) {
+            } else if e
+                .raw_os_error()
+                .is_some_and(|code| NO_PROGRAM.contains(&code))
+            {
                 Fault::NotInstalled {
-                    command: command.command.clone(),
+                    command: command.name.clone(),
                 }
             } else {
                 no_start()
@@ -333,13 +337,18 @@ impl Program {
         String::from_utf8_lossy(&tail).into_owned()
     }
 
-    fn is_empty(&self) -> bool {
+    /// Whether nothing of the program is left: a job counts a process out a moment before it is gone, so those of `seen` are looked at too.
+    fn is_empty(&self, seen: &mut HashSet<u32>) -> bool {
+        seen.extend(self.job.process_ids().unwrap_or_default());
         self.job.active_processes().is_ok_and(|n| n == 0)
+            && !seen
+                .iter()
+                .any(|pid| matches!(self.job.contains_live_process(*pid), Ok(true)))
     }
 
-    async fn empty_within(&self, time: Duration) -> bool {
+    async fn empty_within(&self, time: Duration, seen: &mut HashSet<u32>) -> bool {
         let until = Instant::now() + time;
-        while !self.is_empty() {
+        while !self.is_empty(seen) {
             if Instant::now() >= until {
                 return false;
             }
@@ -350,18 +359,20 @@ impl Program {
 
     /// Ends the program with everything it started; its input has to be closed before (P7).
     pub(crate) async fn end(&self, may_leave: bool) {
-        if may_leave && self.empty_within(LEAVE).await {
+        let mut seen = HashSet::new();
+        let leave = if may_leave { LEAVE } else { Duration::ZERO };
+        if self.empty_within(leave, &mut seen).await {
             return;
         }
         let _ = self.job.terminate();
-        if !self.empty_within(EMPTY).await {
+        if !self.empty_within(EMPTY, &mut seen).await {
             tracing::warn!("a tool program's job was not empty after it was ended");
         }
     }
 }
 
-/// `ERROR_BAD_EXE_FORMAT`: the file isn't a program.
-const ERROR_BAD_EXE_FORMAT: i32 = 193;
+/// `ERROR_BAD_EXE_FORMAT` and `ERROR_EXE_MACHINE_TYPE_MISMATCH`: the file isn't a program for this PC.
+const NO_PROGRAM: [i32; 2] = [193, 216];
 
 const fn no_start() -> Fault {
     Fault::StartFailed {

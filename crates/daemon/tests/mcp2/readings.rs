@@ -11,8 +11,8 @@ const LONG: Duration = Duration::from_secs(60);
 const DESCRIPTION: &str = "MARK-DESCRIPTION-of-a-tool";
 
 /// Waits for a `toolServers.listRead` of `id`; other notes are kept.
-async fn told(window: &mut Window, id: &str, wait: Duration) -> bool {
-    let deadline = Instant::now() + wait;
+async fn told(window: &mut Window, id: &str, limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
     let want = json!({ "serverId": id });
     let mut kept = Vec::new();
     let found = loop {
@@ -105,6 +105,11 @@ async fn t38_after_an_add() {
     assert_eq!(
         (&state["readAt"], &state["tools"]),
         (&Value::Null, &json!(0))
+    );
+    // The library names the address it couldn't reach, which may hold a key.
+    assert!(
+        !log_text().contains(&gone.url()),
+        "the address is in the log"
     );
     t.swept(&[&a, &b], &[KEY]);
 }

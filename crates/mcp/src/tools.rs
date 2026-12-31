@@ -66,7 +66,7 @@ pub(crate) struct Pages {
     tools: Vec<Tool>,
     left_out: usize,
     bytes: usize,
-    pages: usize,
+    count: usize,
     marks: HashSet<String>,
 }
 
@@ -77,7 +77,7 @@ impl Pages {
             .get("tools")
             .and_then(Value::as_array)
             .ok_or(Fault::NotAToolServer)?;
-        self.pages += 1;
+        self.count += 1;
         self.bytes += serde_json::to_vec(tools).map_or(usize::MAX, |json| json.len());
         if self.bytes > MAX_LIST_JSON_BYTES
             || self.tools.len() + self.left_out + tools.len() > MAX_TOOLS
@@ -94,7 +94,7 @@ impl Pages {
         let Some(next) = next else {
             return Ok(None);
         };
-        if self.pages >= MAX_PAGES || !self.marks.insert(next.to_owned()) {
+        if self.count >= MAX_PAGES || !self.marks.insert(next.to_owned()) {
             return Err(Fault::ListTooLong);
         }
         Ok(Some(next.to_owned()))

@@ -28,6 +28,7 @@ fn changes(t: &T, id: &str, base: &Value, hash: &Value) -> Vec<(&'static str, Va
 async fn t26_unreadable() {
     let (t, mut a, _b) = T::new("t26").await;
     let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     let view = a.view(&t.pa, &id).await;
     let text = t.text();
     t.put(BAD);
@@ -60,6 +61,7 @@ async fn t26_unreadable() {
 async fn t22_unknown_held_and_stale() {
     let (t, mut a, _b) = T::new("t22").await;
     let id = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
+    a.read_by_itself(&t.pa, &id).await;
     let base = a.view(&t.pa, &id).await["hash"].clone();
     let old = a.list(&t.pa).await["status"]["hash"].clone();
     for project in ["nope", NO_ID] {

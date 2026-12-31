@@ -225,14 +225,13 @@ impl Program {
                 }
             }
             Some("tools/call") => self.call(id, &message["params"]["arguments"]),
-            Some(_) => {}
             None if *id == "fp-1" => {
                 std::fs::write(self.file("answer"), message.to_string()).expect("the answer");
                 if let Some(call) = self.asking.take() {
                     say(&self.text(&call, "went on without it"));
                 }
             }
-            None => {}
+            _ => {}
         }
     }
 
@@ -255,8 +254,9 @@ impl Program {
             }
             "flood" => {
                 let mut errors = std::io::stderr().lock();
+                let chunk = vec![b'x'; 65_536];
                 for _ in 0..FLOOD_CHUNKS {
-                    let _ = errors.write_all(&[b'x'; 65_536]);
+                    let _ = errors.write_all(&chunk);
                 }
                 drop(errors);
                 say(&good);
@@ -279,7 +279,8 @@ impl Program {
             "large" => say(&self.text(id, &"y".repeat(TOO_LARGE))),
             "endless" => {
                 let mut out = std::io::stdout().lock();
-                while out.write_all(&[b'z'; 65_536]).is_ok() {}
+                let chunk = vec![b'z'; 65_536];
+                while out.write_all(&chunk).is_ok() {}
             }
             "error" => say(
                 &json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32000, "message": input["text"] } }),

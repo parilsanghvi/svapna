@@ -127,11 +127,13 @@ async fn t04_arguments_arrive_exactly() {
     for (name, path) in [("exe", &exe), ("cmd", &cmd)] {
         let chat = w.chat(name, &json!({}));
         // Every second one is kept as a secret, which must make no difference.
-        let args = all.iter().enumerate().map(
-            |(i, arg)| {
-                if i % 2 == 0 { plain(arg) } else { hidden(arg) }
-            },
-        );
+        let args = all.iter().enumerate().map(|(i, arg)| {
+            if i % 2 == 0 || arg.is_empty() {
+                plain(arg)
+            } else {
+                hidden(arg)
+            }
+        });
         let command = path.display().to_string();
         let id = w.add(&program(name, &command, args.collect(), &[]));
         let _ = text(w.call(&chat, &id, json!({ "number": 1 })).await);
@@ -317,7 +319,9 @@ async fn t14_no_own_copy() {
 
 fn sha256(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    digest
+        .iter()
+        .fold(String::new(), |hex, b| hex + &format!("{b:02x}"))
 }
 
 /// T-MCP2-15: the gate gets every file of the chat's copy that the command names, with the hash of its content.
@@ -377,7 +381,8 @@ async fn t15_the_files_the_gate_is_asked_about() {
             .iter()
             .map(|path| {
                 let bytes = std::fs::read(path).expect("a file");
-                (full(path).to_lowercase(), sha256(&bytes))
+                let path = full(path).to_lowercase().replace('/', "\\");
+                (path, sha256(&bytes))
             })
             .collect();
         got.sort();

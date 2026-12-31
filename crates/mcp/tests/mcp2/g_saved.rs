@@ -21,7 +21,7 @@ async fn t31_after_a_restart() {
     let before = w.state(&id).expect("a state");
     assert_eq!((before.tools, before.left_out), (2, 1));
     assert!(before.read_at.is_some() && before.failure.is_none());
-    assert_eq!(w.told(), [id.clone()], "told once");
+    assert_eq!(w.told(), std::slice::from_ref(&id), "told once");
     let requests = fs.seen().len();
     w.restart();
     assert_eq!(w.state(&id), Some(before));

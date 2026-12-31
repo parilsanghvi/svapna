@@ -55,11 +55,7 @@ async fn t11_hidden_parts() {
     let (t, mut a, mut b) = T::new("t11").await;
     let whole = format!("{SITE}?token={KEY}&team=7");
     let query = a.add(&t.pa, &service("Query", &whole, None)).await;
-    let mut path = service(
-        "Path",
-        &format!("https://localhost:9/s/{KEY}/mcp"),
-        None,
-    );
+    let mut path = service("Path", &format!("https://localhost:9/s/{KEY}/mcp"), None);
     path["setup"]["addressSecret"] = json!(true);
     let path = a.add(&t.pa, &path).await;
     let args = json!([{ "secret": { "value": format!("--api-key={KEY2}") } }]);

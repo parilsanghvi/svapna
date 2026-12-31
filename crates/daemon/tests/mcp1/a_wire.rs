@@ -111,6 +111,8 @@ async fn t46_changes_of_all_projects() {
     let (t, mut a, mut b) = T::new("t46").await;
     let one = a.add(&t.pa, &service("S1", SITE, Some(KEY))).await;
     let two = a.add(&t.pb, &service("S2", SITE, Some(KEY2))).await;
+    a.read_by_itself(&t.pa, &one).await;
+    a.read_by_itself(&t.pb, &two).await;
     let text = t.text();
     let at = text.find("[[server]]").expect("an entry");
     let entry = text[at..].replacen(&one, NO_ID, 1).replace(&t.pa, NO_ID);

@@ -1,11 +1,12 @@
 //! `toolServers.*` (V2.6 MCP1): the saved list of outside tool servers and its keys, and what is known of their tools (V2.6 MCP2).
 
+use std::path::Path;
 use std::sync::Arc;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use svapna_mcp::{Fault, Refused, ToolServerBook, ToolServerError};
+use svapna_mcp::{Fault, Limits, Refused, ToolConnections, ToolServerBook, ToolServerError};
 use svapna_protocol::{
     InvalidParamsData, InvalidParamsReason as Reason, ToolServersAddParams, ToolServersAddResult,
     ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersListParams,
@@ -107,7 +108,7 @@ pub fn broadcast(hub: &ChatHub, store: &Store, status: &ToolServersStatus) {
 }
 
 /// `toolServers.listRead` to every connection: this server's `connection` is new.
-pub fn broadcast_list_read(hub: &ChatHub, server_id: &str) {
+fn broadcast_list_read(hub: &ChatHub, server_id: &str) {
     let read = ToolServersListRead {
         server_id: server_id.to_owned(),
     };
@@ -120,6 +121,20 @@ pub fn broadcast_list_read(hub: &ChatHub, server_id: &str) {
         method::TOOL_SERVERS_LIST_READ,
         &line,
     );
+}
+
+/// The connections to the tool servers, which tell every window when a list was read.
+pub fn connections(
+    home: &Path,
+    book: &Arc<ToolServerBook>,
+    hub: &Arc<ChatHub>,
+) -> Arc<ToolConnections> {
+    let connections = ToolConnections::new(home, Arc::clone(book), Limits::default());
+    let hub = Arc::clone(hub);
+    connections.set_listener(Arc::new(move |server_id| {
+        broadcast_list_read(&hub, server_id);
+    }));
+    connections
 }
 
 /// `toolServers.refresh`: a failed reading is an answer; only what isn't the server's fault is refused.

@@ -181,6 +181,15 @@ impl Window {
         result["serverId"].as_str().expect("an id").to_owned()
     }
 
+    /// Waits until the daemon's own first reading of a new service is over; it looks at the list too, and would tell of a change first.
+    pub async fn read_by_itself(&mut self, project: &str, id: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while self.view(project, id).await["connection"].is_null() {
+            assert!(std::time::Instant::now() < until, "never read");
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
     /// A server as the project's list has it.
     pub async fn view(&mut self, project: &str, id: &str) -> Value {
         let list = self.list(project).await;

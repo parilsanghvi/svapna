@@ -1,6 +1,7 @@
 //! One open connection to a tool server (V2.6 MCP2 L1, L2, L5, C1 to C4): how it starts, its tool list, and one call at a time or several.
 
 use std::error::Error;
+use std::fmt;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -8,10 +9,11 @@ use std::time::Duration;
 
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ClientConfig, ClientRequest,
-    ContentBlock, CreateMessageRequestParams, CreateMessageResult, ElicitRequestParams,
-    ElicitResult, ErrorCode, ErrorData, ListRootsResult, ListToolsRequest, PaginatedRequestParams,
-    ProtocolVersion, ResourceContents, ServerResult,
+    ContentBlock, ElicitRequestParams, ElicitResult, ErrorCode, ErrorData, ListToolsRequest,
+    PaginatedRequestParams, ProtocolVersion, ResourceContents, ServerResult, SubscriptionFilter,
 };
+#[expect(deprecated, reason = "older servers still ask in these ways")]
+use rmcp::model::{CreateMessageRequestParams, CreateMessageResult, ListRootsResult};
 use rmcp::service::{
     ClientInitializeError, ClientLifecycleMode, ClientServiceExt as _, NotificationContext,
     RequestContext, RunningService, RunningServiceCancellationToken, ServiceError,
@@ -87,6 +89,7 @@ fn refuse<T>() -> Result<T, ErrorData> {
 
 #[expect(
     deprecated,
+    clippy::unused_async_trait_impl,
     reason = "older servers still ask in these ways, and the library's own answers aren't all refusals"
 )]
 impl ClientHandler for Svapna {
@@ -239,7 +242,6 @@ enum NoLink {
 }
 
 /// An open connection.
-#[derive(Debug)]
 pub(crate) struct Link {
     client: Client,
     closer: Mutex<Option<RunningServiceCancellationToken>>,
@@ -249,6 +251,12 @@ pub(crate) struct Link {
     hides: Hides,
     list: Mutex<Arc<ToolList>>,
     ended: watch::Sender<Option<Why>>,
+}
+
+impl fmt::Debug for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Link").finish_non_exhaustive()
+    }
 }
 
 impl Link {
@@ -298,16 +306,24 @@ impl Link {
             Ok(client) => client,
             Err(e) if only_knows_old(&e) => return Err(NoLink::OnlyKnowsOld),
             Err(e) => {
-                return Err(NoLink::Fault(match program.ended().await {
+                let fault = connect_fault(&e);
+                // A program leaves when its input is closed, so its end explains only what has no other reason.
+                let ended = if fault == Fault::NotAToolServer {
+                    program.ended().await
+                } else {
+                    None
+                };
+                return Err(NoLink::Fault(match ended {
                     Some((code, text)) => Fault::StartFailed {
                         code: Some(code),
                         text,
                     },
-                    None => connect_fault(&e),
+                    None => fault,
                 }));
             }
         };
         let link = Self::over(client, me, Some(Arc::clone(program)), None, hides.clone());
+        link.hear_changes();
         link.read_list().await.map_err(NoLink::Fault)?;
         Ok(link)
     }
@@ -326,7 +342,7 @@ impl Link {
             Ok::<_, Fault>(connect(me.clone(), transport, how).await)
         };
         let mut connected = start(new_or_old()).await?;
-        if connected.as_ref().is_err_and(only_knows_old) {
+        if connected.as_ref().is_err_and(|e| only_knows_old(e)) {
             connected = start(ClientLifecycleMode::Initialize).await?;
         }
         let running = match connected {
@@ -379,11 +395,40 @@ impl Link {
         Arc::clone(&self.list.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Whether the list has to be read again: the server said that it changed, or it is a program of the new version, which says so only on request (L5).
+    /// Whether the server said that its list changed since it was read (L5).
     pub(crate) fn list_is_old(&self) -> bool {
-        let info = self.client.peer().peer_info();
-        let is_new = info.is_some_and(|info| !info.protocol_version.has_initialize());
-        self.me.list_changed.load(Ordering::Relaxed) || (self.program.is_some() && is_new)
+        self.me.list_changed.load(Ordering::Relaxed)
+    }
+
+    /// Asks a server of the new version to say when its list changes, which it does only on request (L5).
+    fn hear_changes(&self) {
+        let peer = self.client.peer().clone();
+        let tells = peer.peer_info().is_some_and(|info| {
+            let tools = info.capabilities.tools.as_ref();
+            !info.protocol_version.has_initialize()
+                && tools.and_then(|tools| tools.list_changed) == Some(true)
+        });
+        if !tells {
+            return;
+        }
+        let list_changed = Arc::clone(&self.me.list_changed);
+        tokio::spawn(async move {
+            let filter = SubscriptionFilter::builder().tools_list_changed().build();
+            let Ok(mut heard) = peer.listen(filter).await else {
+                return;
+            };
+            while let Ok(Some(_)) = heard.next().await {
+                list_changed.store(true, Ordering::Relaxed);
+            }
+        });
+    }
+
+    /// Never ends for a program, whose library ends the request itself.
+    async fn was_cut(&self) -> Fault {
+        match &self.service {
+            Some(service) => service.was_cut().await,
+            None => std::future::pending().await,
+        }
     }
 
     /// Reads the whole list anew (L1, L2).
@@ -396,13 +441,14 @@ impl Link {
         let mut pages = Pages::default();
         let mut mark = None;
         loop {
-            let mut request = ListToolsRequest::default();
-            request.params = Some(PaginatedRequestParams::default().with_cursor(mark));
-            let answer = self
-                .client
-                .peer()
-                .send_request(ClientRequest::ListToolsRequest(request))
-                .await;
+            let page = PaginatedRequestParams::default().with_cursor(mark);
+            let request = ListToolsRequest::with_param(page);
+            let request = ClientRequest::ListToolsRequest(request);
+            let answer = tokio::select! {
+                biased;
+                fault = self.was_cut() => return Err(fault),
+                answer = self.client.peer().send_request(request) => answer,
+            };
             let mut page = match answer {
                 Ok(ServerResult::ListToolsResult(list)) => {
                     serde_json::to_value(list).unwrap_or(Value::Null)
@@ -457,6 +503,7 @@ impl Link {
                 let why = why.ok().and_then(|why| *why);
                 return Err(sent(why.unwrap_or(Why::Stopped).fault()));
             }
+            fault = self.was_cut() => return Err(sent(fault)),
             answer = tokio::time::timeout(limit, self.client.peer().call_tool_once(params)) => answer,
         };
         match answer {
@@ -488,8 +535,16 @@ impl Link {
                     what: LeftOut::File,
                     media_type: mime_type.map(|kind| self.hides.blank(&kind)),
                 },
+                _ => Part::LeftOut {
+                    what: LeftOut::File,
+                    media_type: None,
+                },
             },
             ContentBlock::ResourceLink(link) => Part::Text(self.hides.clean(&link.uri)),
+            _ => Part::LeftOut {
+                what: LeftOut::File,
+                media_type: None,
+            },
         });
         let mut data = result.structured_content;
         let parts = parts.collect();
@@ -524,18 +579,16 @@ impl Link {
 
     /// The connection broke: the program ended, or the line did.
     async fn broken(&self) -> Fault {
-        match &self.program {
-            Some(program) => match program.ended().await {
-                Some((code, text)) => Fault::EndedByItself {
-                    code: Some(code),
-                    text,
-                },
-                None => Fault::NotAToolServer,
+        let Some(program) = &self.program else {
+            let noted = self.service.as_ref().and_then(ServiceClient::noted);
+            return noted.unwrap_or(Fault::ConnectionBroke);
+        };
+        match program.ended().await {
+            Some((code, text)) => Fault::EndedByItself {
+                code: Some(code),
+                text,
             },
-            None => {
-                let noted = self.service.as_ref().and_then(ServiceClient::noted);
-                noted.unwrap_or(Fault::ConnectionBroke)
-            }
+            None => Fault::NotAToolServer,
         }
     }
 
@@ -566,12 +619,14 @@ async fn connect<T, E, A>(
     me: Svapna,
     transport: T,
     how: ClientLifecycleMode,
-) -> Result<Client, ClientInitializeError>
+) -> Result<Client, Box<ClientInitializeError>>
 where
     T: IntoTransport<RoleClient, E, A>,
     E: Error + Send + Sync + 'static,
 {
-    me.serve_with_lifecycle(transport, how).await
+    me.serve_with_lifecycle(transport, how)
+        .await
+        .map_err(Box::new)
 }
 
 /// Every version of MCP is a date; anything else is the server's own text.

@@ -323,7 +323,7 @@ async fn version(w: &World, n: usize, tools: &str) -> String {
     card.expect("a card").version
 }
 
-/// T-MCP2-55: the hash of a tool covers all that the server says of it, uncut, and nothing else.
+/// T-MCP2-55: the hash of a tool covers all that svapna can show of it, uncut, and nothing else; a note that MCP doesn't know reaches nobody.
 #[tokio::test]
 async fn t55_the_hash_of_a_tool() {
     let w = World::new("t55");
@@ -339,6 +339,8 @@ async fn t55_the_hash_of_a_tool() {
             "annotations": {{ "vendorHint": "one", "readOnlyHint": true }}, "description": "{description}" }}"#
     );
     let bad = with("bad", "inputSchema", json!(""));
+    let mut noted = base.clone();
+    noted["annotations"]["vendorHint"] = json!("two");
     let want = version(&w, 0, &format!("[{base}]")).await;
     assert!(want.len() >= 32, "a hash: {want}");
     let mut wrong = Vec::new();
@@ -346,6 +348,7 @@ async fn t55_the_hash_of_a_tool() {
         ("another reading", format!("[{base}]")),
         ("another order", format!("[{reordered}]")),
         ("beside a bad one", format!("[{base}, {bad}]")),
+        ("another unknown note", format!("[{noted}]")),
     ];
     for (n, (row, tools)) in same.into_iter().enumerate() {
         if version(&w, n + 1, &tools).await != want {
@@ -366,7 +369,6 @@ async fn t55_the_hash_of_a_tool() {
             json!("integer"),
         ),
         ("its claim", "/annotations/readOnlyHint", json!(false)),
-        ("another note", "/annotations/vendorHint", json!("two")),
     ];
     for (n, (row, place, value)) in others.into_iter().enumerate() {
         let mut tool = base.clone();
