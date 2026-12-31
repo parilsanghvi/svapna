@@ -648,7 +648,7 @@ export class AppStore {
       this.settle(chatId, "model");
     },
     resume: (chatId) => this.resume(chatId),
-    areDreamsOff: () => this.state.dreams.settings?.enabled === false,
+    areDreamsOff: () => this.areDreamsOff(),
     toMessageBox: () => {
       this.focusMessageBox();
     },
@@ -2279,6 +2279,12 @@ export class AppStore {
   }
 
   // pol1 TB1, TB2, TB8: the stops that trying again can help, while they are the chat's newest and the chat is stopped.
+  // Off, or never answered; not while that isn't known.
+  areDreamsOff(): boolean {
+    const { settings } = this.state.dreams;
+    return settings !== null && settings.enabled !== true;
+  }
+
   stopToTry(chatId: string): string | null {
     const info = this.state.sidebar[chatId]?.info;
     const view = this.state.views[chatId];
@@ -2286,7 +2292,8 @@ export class AppStore {
       info?.kind === "chat" &&
       info.state === "stopped" &&
       view?.taskOpen === true &&
-      (view.lastStop === "transient" || view.lastStop === "rateLimited");
+      (view.lastStop === "transient" || view.lastStop === "rateLimited") &&
+      this.picks.waysOf(chatId) === null;
     return canHelp ? view.stopId : null;
   }
 

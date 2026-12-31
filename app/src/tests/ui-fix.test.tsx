@@ -286,7 +286,7 @@ describe("U2: primary buttons", () => {
     await setup((fr) => {
       fr.hasKey = false;
     });
-    const card = screen.getByRole("dialog", { name: "Gemini key" });
+    const card = screen.getByRole("dialog", { name: "Your API key" });
     expect(variants(named("Save key", card))).toEqual(["primary"]);
     expect(variants(named("Not now", card))).toEqual([]);
   });
@@ -306,14 +306,14 @@ describe("U2: primary buttons", () => {
         reason: "authFailed",
       }),
     ]);
-    const card = screen.getByRole("dialog", { name: "Gemini key" });
+    const card = screen.getByRole("dialog", { name: "Gemini API key" });
     const field =
       within(card).getByLabelText<HTMLInputElement>("Gemini API key");
     act(() => {
       field.value = "test-key-u2";
     });
     await click(named("Save key", card));
-    const saved = screen.getByRole("dialog", { name: "Gemini key" });
+    const saved = screen.getByRole("dialog", { name: "Gemini API key" });
     expect(variants(named("Continue", saved))).toEqual(["primary"]);
   });
 
@@ -640,7 +640,7 @@ const OPENERS: [string, () => Promise<Opened>][] = [
       const s = await setup((fr) => {
         fr.hasKey = false;
       });
-      const dialog = dialogNamed("Gemini key");
+      const dialog = dialogNamed("Your API key");
       return {
         s,
         dialog,
@@ -694,7 +694,7 @@ describe("U3: the cards are native modal dialogs", () => {
     await setup((fr) => {
       fr.hasKey = false;
     });
-    const dialog = dialogNamed("Gemini key");
+    const dialog = dialogNamed("Your API key");
     expect(dialog.tagName).toBe("DIALOG");
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.getAttribute("role")).toBe("dialog");
@@ -747,7 +747,7 @@ describe("U3: the cards are native modal dialogs", () => {
     await setup((fr) => {
       fr.hasKey = false;
     });
-    await click(named("Not now", dialogNamed("Gemini key")));
+    await click(named("Not now", dialogNamed("Your API key")));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(openDialogs()).toEqual([]);
     cleanup();
@@ -773,7 +773,7 @@ describe("U3: focus", () => {
     await setup((fr) => {
       fr.hasKey = false;
     });
-    expect(dialogNamed("Gemini key").contains(document.activeElement)).toBe(
+    expect(dialogNamed("Your API key").contains(document.activeElement)).toBe(
       true,
     );
     fireEvent.keyDown(must(document.activeElement), { key: "Escape" });
@@ -794,7 +794,7 @@ describe("U3: focus", () => {
       row.focus();
     });
     await push(s, AUTH_STOP);
-    await click(named("Not now", dialogNamed("Gemini key")));
+    await click(named("Not now", dialogNamed("Gemini API key")));
     expect(document.activeElement).toBe(row);
   });
 
@@ -837,7 +837,7 @@ describe("U3: Esc and stray closes (S6, Q22)", () => {
     });
     await openChat(s, "c1");
     await escape();
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Your API key" })).toBeNull();
     expect(s.fr.requests("chat.cancel")).toEqual([]);
   });
 
@@ -969,7 +969,7 @@ describe("U3: card keys stand down under an open dialog (P3, N4)", () => {
       await press(k);
     }
     expect(s.fr.requests("permission.answer")).toEqual([]);
-    await click(named("Not now", dialogNamed("Gemini key")));
+    await click(named("Not now", dialogNamed("Your API key")));
     blur();
     await press("y");
     expect(s.fr.requests("permission.answer")).toEqual([
@@ -1062,7 +1062,7 @@ describe("U3: the composer's focus on chat open (N4)", () => {
       fr.hasKey = false;
       fr.chats = [info("c1")];
     });
-    const field = within(dialogNamed("Gemini key")).getByLabelText(
+    const field = within(dialogNamed("Your API key")).getByLabelText(
       "Gemini API key",
     );
     act(() => {
@@ -1580,7 +1580,7 @@ describe("U4: the rules notice (R1, C1, Q20)", () => {
 
 describe("U4: the key card (S8, C22)", () => {
   function keyField(): HTMLInputElement {
-    return within(dialogNamed("Gemini key")).getByLabelText<HTMLInputElement>(
+    return within(screen.getByRole("dialog")).getByLabelText<HTMLInputElement>(
       "Gemini API key",
     );
   }
@@ -1602,15 +1602,15 @@ describe("U4: the key card (S8, C22)", () => {
     const s = await setup((fr) => {
       fr.hasKey = false;
     });
-    await click(named("Save key", dialogNamed("Gemini key")));
-    expect(dialogNamed("Gemini key").textContent).toContain(
+    await click(named("Save key", dialogNamed("Your API key")));
+    expect(dialogNamed("Your API key").textContent).toContain(
       "Paste your key first",
     );
     act(() => {
       keyField().value = "   ";
     });
-    await click(named("Save key", dialogNamed("Gemini key")));
-    expect(dialogNamed("Gemini key").textContent).toContain(
+    await click(named("Save key", dialogNamed("Your API key")));
+    expect(dialogNamed("Your API key").textContent).toContain(
       "Paste your key first",
     );
     expect(s.fr.commands("set_key")).toEqual([]);
@@ -1625,9 +1625,9 @@ describe("U4: the key card (S8, C22)", () => {
     act(() => {
       keyField().value = "test-key-u4";
     });
-    await click(named("Save key", dialogNamed("Gemini key")));
+    await click(named("Save key", dialogNamed("Your API key")));
     expect(s.fr.commands("set_key")).toHaveLength(1);
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Your API key" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
     expect(s.fr.requests("chat.resume")).toEqual([]);
   });
@@ -1638,20 +1638,20 @@ describe("U4: the key card (S8, C22)", () => {
     act(() => {
       keyField().value = "test-key-u4";
     });
-    await click(named("Save key", dialogNamed("Gemini key")));
-    const continueButton = named("Continue", dialogNamed("Gemini key"));
+    await click(named("Save key", dialogNamed("Gemini API key")));
+    const continueButton = named("Continue", dialogNamed("Gemini API key"));
     expect(s.fr.requests("chat.resume")).toEqual([]);
     await click(continueButton);
     expect(s.fr.requests("chat.resume")).toEqual([{ chatId: "c1" }]);
-    expect(screen.queryByRole("dialog", { name: "Gemini key" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Gemini API key" })).toBeNull();
   });
 
-  test("T-UI-U4-08 Get a key opens its https page through open_url only", async () => {
+  test("T-UI-U4-08 Get a Gemini key opens its https page through open_url only", async () => {
     const s = await setup((fr) => {
       fr.hasKey = false;
     });
-    const link = within(dialogNamed("Gemini key")).getByRole("link", {
-      name: "Get a key",
+    const link = within(dialogNamed("Your API key")).getByRole("link", {
+      name: "Get a Gemini key",
     });
     let unprevented = true;
     act(() => {
