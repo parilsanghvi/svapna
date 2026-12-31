@@ -129,6 +129,8 @@
   "svapna-protocol/ui2": 1,
   "svapna-provider/a2": 1,
   "svapna-provider/a2_devtools": 1,
+  "svapna-provider/ant_stand_in": 1,
+  "svapna-provider/claude6": 12,
   "svapna-provider/p1_3": 1,
   "svapna-provider/p1_3_devtools": 1,
   "svapna-provider/svapna_provider": 1,
