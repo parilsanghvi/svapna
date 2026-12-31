@@ -222,7 +222,7 @@ pub fn files_of(rules: &[&str]) -> Vec<String> {
     names
 }
 
-pub fn why<T>(outcome: Result<T, RulesError>) -> &'static str {
+pub fn why<T>(outcome: &Result<T, RulesError>) -> &'static str {
     match outcome {
         Ok(_) => "ok",
         Err(RulesError::Unreadable) => "unreadable",

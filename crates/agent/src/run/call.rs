@@ -104,7 +104,7 @@ impl Plan {
 /// How the order of checks ended for a call.
 enum Decided {
     Run(Box<Plan>),
-    Done(Done),
+    Done(Box<Done>),
     Stopped,
 }
 
@@ -112,7 +112,7 @@ impl From<Asked> for Decided {
     fn from(asked: Asked) -> Self {
         match asked {
             Asked::Run(plan) => Self::Run(plan),
-            Asked::Fail(run) => Self::Done(Done::of(run)),
+            Asked::Fail(run) => Self::Done(Box::new(Done::of(run))),
             Asked::Stopped => Self::Stopped,
         }
     }
@@ -641,7 +641,7 @@ impl Loop {
         };
         let plan = match self.decide(call, &action).await? {
             Decided::Run(plan) => plan,
-            Decided::Done(done) => return Ok(Some(done)),
+            Decided::Done(done) => return Ok(Some(*done)),
             Decided::Stopped => return Ok(None),
         };
         let mut done = self.execute(call, &plan).await;
@@ -873,7 +873,7 @@ impl Loop {
             if decision == Decision::Deny {
                 self.log_decision(call, Decision::Deny, &verdict, code_line.as_ref())
                     .await;
-                return Ok(Decided::Done(denied(&call.name, &verdict)));
+                return Ok(Decided::Done(Box::new(denied(&call.name, &verdict))));
             }
             let (was_denied, sticky) = {
                 let book = self.rec.history.auto();
@@ -910,11 +910,11 @@ impl Loop {
                 );
                 self.log_decision(call, Decision::Deny, &verdict, Some(&l))
                     .await;
-                return Ok(Decided::Done(failure(
+                return Ok(Decided::Done(Box::new(failure(
                     &call.name,
                     &auto::repeat_text(&sticky.class.label),
                     "blocked",
-                )));
+                ))));
             }
             match decision {
                 Decision::Allow => {
@@ -1078,11 +1078,11 @@ impl Loop {
                     .await?;
                     self.log_decision(call, Decision::Deny, &verdict, Some(&l))
                         .await;
-                    return Ok(Decided::Done(failure(
+                    return Ok(Decided::Done(Box::new(failure(
                         &call.name,
                         &auto::block_text(&class.label),
                         "blocked",
-                    )));
+                    ))));
                 }
                 Resolved::Unavailable(cause) if cause.is_outage() => {
                     let mut l = AutoLine::new("fallback", &key, &evidence).judged(
@@ -1124,7 +1124,7 @@ impl Loop {
         if verdict.decision == Decision::Deny {
             self.log_decision(call, Decision::Deny, &verdict, Some(&line))
                 .await;
-            return Ok(Decided::Done(denied(&call.name, &verdict)));
+            return Ok(Decided::Done(Box::new(denied(&call.name, &verdict))));
         }
         let (was_denied, sticky) = {
             let book = self.rec.history.auto();
@@ -1774,6 +1774,7 @@ impl Loop {
                         run: file_run.run,
                         log: file_run.log,
                         stored: Map::new(),
+                        line: None,
                     }
                 })
                 .await
@@ -1846,6 +1847,7 @@ impl Loop {
                 },
                 log,
                 stored: Map::new(),
+                line: None,
             }
         })
         .await

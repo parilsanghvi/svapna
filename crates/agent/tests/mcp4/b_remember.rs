@@ -126,7 +126,7 @@ fn t24_the_rules_of_a_gone_server() {
         let saved = w.rules.remember_outside(&w.pa, &new);
         let records = w.records(&w.pa);
         if row == "held rules" {
-            assert_eq!(why(saved), "held");
+            assert_eq!(why(&saved), "held");
             assert_eq!(w.text(&w.pa), format!("{text}# mine\n"));
             assert_eq!(records, files_of(&[&gone, &kept, &uid(9)]));
             continue;
@@ -186,14 +186,14 @@ fn t26_a_write_that_fails() {
     let held = open.read(true).share_mode(SHARE_READ).open(w.file(&w.pa));
     let held = held.expect("the rules file, held");
     let saved = w.rules.remember_outside(&w.pa, &new);
-    assert_eq!(why(saved), "store");
+    assert_eq!(why(&saved), "store");
     drop(held);
     assert_eq!((w.text(&w.pa), w.records(&w.pa)), (text, records));
     assert_eq!(w.covered(&w.pa, &old), Some(id));
 
     std::fs::write(w.records_dir(&w.pb), "a file in the folder's place").expect("a file");
     let saved = w.rules.remember_outside(&w.pb, &old);
-    assert_eq!(why(saved), "store");
+    assert_eq!(why(&saved), "store");
     assert!(!w.file(&w.pb).exists(), "a rule without its record");
 }
 
@@ -219,5 +219,5 @@ fn t16_undo_and_removing() {
     w.rules.remove_allow(&w.pa, &first).expect("undone");
     assert_eq!(w.text(&w.pa), older);
     assert_eq!(w.records(&w.pa), Vec::<String>::new());
-    assert_eq!(why(w.rules.remove_allow(&w.pa, &first)), "unknownRule");
+    assert_eq!(why(&w.rules.remove_allow(&w.pa, &first)), "unknownRule");
 }

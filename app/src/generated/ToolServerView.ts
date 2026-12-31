@@ -21,7 +21,11 @@ name: string,
 /**
  * The project it was added in.
  */
-projectId: string, projectFolder?: string | null, 
+projectId: string, 
+/**
+ * That project's folder, when svapna knows it (V2.6 MCP5 D9).
+ */
+projectFolder?: string | null, 
 /**
  * Whether every project has it.
  */

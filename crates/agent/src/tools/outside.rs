@@ -4,7 +4,7 @@
 #[must_use]
 pub fn word_for(text: &str) -> String {
     loop {
-        let word = uuid::Uuid::new_v4().simple().to_string()[..12].to_owned();
+        let word = uuid::Uuid::now_v7().simple().to_string()[20..].to_owned();
         if !text.contains(&word) {
             return word;
         }

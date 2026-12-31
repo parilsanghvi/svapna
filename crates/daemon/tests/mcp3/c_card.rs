@@ -129,9 +129,9 @@ async fn t12_what_is_shown_is_sent() {
 async fn t13_every_call_asks() {
     let mut s = S::new("t13").await;
     let fs = Fs::new();
-    let mut safe = tool("read_issue");
-    safe["annotations"] = json!({ "readOnlyHint": true, "destructiveHint": false });
-    fs.tools(json!([safe]));
+    let mut reader = tool("read_issue");
+    reader["annotations"] = json!({ "readOnlyHint": true, "destructiveHint": false });
+    fs.tools(json!([reader]));
     let _ = s.add("GitHub", &fs, None).await;
     let ready = a3::ack(&mut s.a.c, &s.project).await;
     assert!(ready["result"].is_object(), "{ready}");

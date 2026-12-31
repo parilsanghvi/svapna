@@ -809,7 +809,7 @@ pub enum OutsideAsk {
         paths: Vec<String>,
         /// Why a tool the user remembered asks again; absent when nothing changed or it wasn't remembered (V2.6 MCP4 A2).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        changed: Option<OutsideChange>,
+        changed: Option<Box<OutsideChange>>,
         /// Whether an earlier call of this tool in the task may have run without svapna knowing.
         may_have_run: bool,
         /// Why svapna asks, besides a change (V2.6 MCP5 D2).

@@ -154,11 +154,14 @@ export const changeOf = (
 export const refusal = (reason: string, extra: object = {}): RelayFailure =>
   rpcError(-32602, reason, extra);
 
+type MadeTool = Omit<ToolServerTool, "isCut"> & { isCut?: boolean };
+
 // What the made-up daemon holds; a case edits it as it goes.
 export interface Daemon {
   status: ToolServersStatus;
   servers: ToolServerView[];
-  tools: Record<string, ToolServerTool[] | null>;
+  // `isCut` is false where a case leaves it out.
+  tools: Record<string, MadeTool[] | null>;
   refuse: Partial<Record<AllowedMethod, RelayFailure>>;
 }
 
@@ -215,7 +218,12 @@ function daemonOf(fr: FakeRelay, d: Daemon): void {
       (one) => one.allProjects || one.projectId === p.projectId,
     ),
   }));
-  on("toolServers.tools", (p) => ({ tools: d.tools[p.serverId as string] }));
+  on("toolServers.tools", (p) => ({
+    tools: d.tools[p.serverId as string]?.map((one) => ({
+      ...one,
+      isCut: one.isCut ?? false,
+    })),
+  }));
   on("toolServers.refresh", () => ({ connection: null }));
   on("toolServers.add", (p) => {
     d.servers = [...d.servers, taken("added", p.server as NewToolServer)];

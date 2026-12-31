@@ -61,8 +61,8 @@ fn t29_the_rules_list() {
     let odd = w.remember(&w.pa, &w.now(&w.github, tool("r\u{435}ad", "Reads.")));
     let bare = w.remember(&w.pa, &w.now(&w.github, tool("close_issue", "Closes.")));
     let renamed = w.remember(&w.pa, &w.now(&w.other, tool("read_issue", "Reads.")));
-    let base = w.servers.list(&w.pa).servers[1].hash.clone();
-    let edited = w.servers.edit(&w.other, &base, &service("Newer", 4_001));
+    let hash = w.servers.list(&w.pa).servers[1].hash.clone();
+    let edited = w.servers.edit(&w.other, &hash, &service("Newer", 4_001));
     edited.expect("a new name");
     std::fs::remove_file(w.record_path(&w.pa, &bare)).expect("delete");
     let text = w.text(&w.pa);

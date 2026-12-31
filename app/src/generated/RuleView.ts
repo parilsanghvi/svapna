@@ -34,4 +34,8 @@ createdAt?: string | null,
 /**
  * For a prefix shell allow rule on one of P2.1 P4's interpreters: its command word.
  */
-interpreter: string | null, outside?: OutsideRuleView | null, };
+interpreter: string | null, 
+/**
+ * For an outside rule: what it is for.
+ */
+outside?: OutsideRuleView | null, };

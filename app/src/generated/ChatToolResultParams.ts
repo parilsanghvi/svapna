@@ -11,4 +11,8 @@ chatId: string,
 /**
  * The seq of a `toolResult` event.
  */
-seq: number, withKept?: boolean, };
+seq: number, 
+/**
+ * Whether the whole kept text of an outside tool's result is wanted too (V2.6 MCP5 D5).
+ */
+withKept: boolean, };

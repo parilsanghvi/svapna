@@ -101,7 +101,7 @@ fn t20_a_block_that_cannot_work() {
             let said = w.look(&w.pa, &w.read_issue());
             assert_eq!(said.state, RulesState::Unreadable, "{rule}");
             let saved = w.rules.remember_outside(&w.pa, &w.read_issue());
-            assert_eq!(why(saved), "unreadable", "{rule}");
+            assert_eq!(why(&saved), "unreadable", "{rule}");
             assert_eq!(w.text(&w.pa), text, "it was written");
         }
         for more in [
@@ -159,7 +159,7 @@ fn t03_block_beats_ask_beats_allow() {
             let saved = w
                 .rules
                 .remember_outside(&w.pa, &w.now(server, tool(name, "Reads.")));
-            assert_eq!(why(saved), "invalid", "remembered against a rule");
+            assert_eq!(why(&saved), "invalid", "remembered against a rule");
         }
     }
 }
@@ -280,7 +280,7 @@ fn t15_a_file_that_is_not_trusted() {
                 assert_eq!(w.look(&w.pa, tool).state, state);
                 assert_eq!(w.covered(&w.pa, tool), None);
             }
-            assert_eq!(why(w.rules.remember_outside(&w.pa, &added)), refused);
+            assert_eq!(why(&w.rules.remember_outside(&w.pa, &added)), refused);
             assert_eq!(
                 (w.text(&w.pa), w.records(&w.pa)),
                 (changed.clone(), records.clone())

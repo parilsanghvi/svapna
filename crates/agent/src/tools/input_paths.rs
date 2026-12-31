@@ -123,15 +123,12 @@ pub(super) fn percent_decoded(text: &str) -> Option<String> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
-        match (byte, digit(at + 1), digit(at + 2)) {
-            (b'%', Some(high), Some(low)) => {
-                out.push(high * 16 + low);
-                at += 3;
-            }
-            _ => {
-                out.push(byte);
-                at += 1;
-            }
+        if let (b'%', Some(high), Some(low)) = (byte, digit(at + 1), digit(at + 2)) {
+            out.push(high * 16 + low);
+            at += 3;
+        } else {
+            out.push(byte);
+            at += 1;
         }
     }
     String::from_utf8(out).ok()
@@ -163,9 +160,9 @@ fn as_path(text: &str, base: &Path) -> Option<PathBuf> {
                 }
             });
             // `file:///C:/x` leaves a slash before the drive.
-            let bare = rest.trim_start_matches('\\');
-            if has_drive(bare) {
-                bare.to_owned()
+            let without_slash = rest.trim_start_matches('\\');
+            if has_drive(without_slash) {
+                without_slash.to_owned()
             } else {
                 rest
             }

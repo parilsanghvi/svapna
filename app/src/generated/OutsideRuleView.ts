@@ -2,4 +2,31 @@
 import type { OutsideRests } from "./OutsideRests";
 import type { OutsideServerState } from "./OutsideServerState";
 
-export type OutsideRuleView = { serverId: string, server?: string | null, tool?: string | null, rests?: OutsideRests | null, serverState?: OutsideServerState | null, isUnknown: boolean, };
+/**
+ * What an outside rule is for (V2.6 MCP4 U2).
+ */
+export type OutsideRuleView = { 
+/**
+ * The server's id.
+ */
+serverId: string, 
+/**
+ * Its name; absent when it isn't in the list.
+ */
+server?: string | null, 
+/**
+ * The tool's name, odd characters as codes; absent for every tool of the server.
+ */
+tool?: string | null, 
+/**
+ * Why an allow rule doesn't count now; absent when it does.
+ */
+rests?: OutsideRests | null, 
+/**
+ * Absent for a server this project has and that is on.
+ */
+serverState?: OutsideServerState | null, 
+/**
+ * Whether the server's last list, if one was read, has no such tool (V2.6 MCP5 D7).
+ */
+isUnknown: boolean, };

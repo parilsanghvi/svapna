@@ -754,7 +754,12 @@ impl Loop {
     }
 
     /// Whether the call runs without a card, and what the card shows and offers when it doesn't (MCP4 part 2).
-    async fn decide(&self, shown: &OutsideTool, notes: &PathNotes, mode: ChatMode) -> Decided {
+    async fn decide_outside(
+        &self,
+        shown: &OutsideTool,
+        notes: &PathNotes,
+        mode: ChatMode,
+    ) -> Decided {
         let (rules, project) = (
             Arc::clone(&self.services.rules),
             self.workspace.project_id.clone(),
@@ -1086,6 +1091,10 @@ impl Loop {
     }
 
     /// The checks, the card, then the call, sent once.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the order of the checks is the point, so they stand in one place"
+    )]
     async fn checked_call(
         &mut self,
         call: &TurnCall,
@@ -1164,7 +1173,7 @@ impl Loop {
         };
         // Read once, so the card offers what fits the mode it names.
         let mode = self.rec.sink.mode(&self.rec.chat_id);
-        let decided = self.decide(&now, &notes, mode).await;
+        let decided = self.decide_outside(&now, &notes, mode).await;
         if let Some(rule) = decided.blocked_by {
             facts.insert("rule".to_owned(), Value::from(rule));
             let text = blocked_text(&server, &tool.name, hidden);
@@ -1196,7 +1205,7 @@ impl Loop {
             only_reads: tool.only_reads,
             input: exact(shown_input),
             paths: notes.named.clone(),
-            changed: decided.changed,
+            changed: decided.changed.map(Box::new),
             may_have_run: decided.may_have_run,
             why: decided.why,
             is_allowed: decided.is_allowed,
@@ -1686,11 +1695,11 @@ fn rel_in(root: &std::path::Path, path: &std::path::Path) -> Option<String> {
     let rel = rel.to_string_lossy().replace('\\', "/");
     let on_disk = fsinfo::final_path(path).ok().and_then(|path| {
         let root = fsinfo::final_path(root).ok()?;
-        let real = path.strip_prefix(root).ok()?;
-        Some(real.to_string_lossy().replace('\\', "/"))
+        let below = path.strip_prefix(root).ok()?;
+        Some(below.to_string_lossy().replace('\\', "/"))
     });
-    let real = on_disk.filter(|real| real.to_lowercase() == rel.to_lowercase());
-    Some(real.unwrap_or(rel))
+    let is_same = |name: &String| name.to_lowercase() == rel.to_lowercase();
+    Some(on_disk.filter(is_same).unwrap_or(rel))
 }
 
 /// Whether a file is the one in the chat's starting commit; one that can't be compared isn't.

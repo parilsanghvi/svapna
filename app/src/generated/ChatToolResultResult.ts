@@ -9,4 +9,8 @@ export type ChatToolResultResult = {
 /**
  * The result exactly as given to the model.
  */
-modelCopy: JsonValue, outside?: OutsideResult | null, };
+modelCopy: JsonValue, 
+/**
+ * For a use of an outside tool: what was sent and what came back, apart (V2.6 MCP5 D5).
+ */
+outside?: OutsideResult | null, };

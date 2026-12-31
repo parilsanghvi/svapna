@@ -183,7 +183,7 @@ function Tools({ store, server }: { store: AppStore; server: ToolServerView }) {
             {tool.description != null && (
               <span className="what">
                 <Named text={tool.description} lines />
-                {tool.isCut === true && "…"}
+                {tool.isCut && "…"}
               </span>
             )}
           </li>

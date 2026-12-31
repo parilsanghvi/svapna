@@ -1,5 +1,7 @@
 //! `find_tool` and `call_tool` (V2.6 MCP3 T1 to T3): the words of the paid test, and what the system prompt says of the servers.
 
+use std::fmt::Write as _;
+
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -127,7 +129,7 @@ pub fn quoted(name: &str) -> String {
     let mut seen = String::with_capacity(name.len());
     for c in name.chars() {
         if svapna_mcp::is_hidden(c) && !c.is_control() {
-            seen.push_str(&format!("<U+{:04X}>", u32::from(c)));
+            let _ = write!(seen, "<U+{:04X}>", u32::from(c));
         } else {
             seen.push(c);
         }

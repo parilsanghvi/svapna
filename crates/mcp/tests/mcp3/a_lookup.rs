@@ -12,7 +12,8 @@ const FIND_LIMIT: usize = 8_000;
 /// One lookup of the paid test, with its right tools and the five best by the rules that were tested.
 #[derive(Deserialize)]
 struct Lookup {
-    lookup: String,
+    #[serde(rename = "lookup")]
+    words: String,
     right: Vec<String>,
     best: Vec<String>,
 }
@@ -70,12 +71,12 @@ fn t06_github() {
     assert_eq!((tools.len(), GITHUB.lookups.len()), (158, 31));
     let (mut wrong, mut with_inputs, mut in_answer) = (Vec::new(), 0, 0);
     for row in &GITHUB.lookups {
-        let found = names(&rank(&tools, &row.lookup));
+        let found = names(&rank(&tools, &row.words));
         let best = &found[..found.len().min(5)];
         if *best != row.best {
-            wrong.push(format!("{}: {best:?}, not {:?}", row.lookup, row.best));
+            wrong.push(format!("{}: {best:?}, not {:?}", row.words, row.best));
         }
-        let text = answer(&tools, &row.lookup).expect("an answer");
+        let text = answer(&tools, &row.words).expect("an answer");
         assert_fits(&text);
         let (whole, lines) = parts(&text);
         let is_right = |name: &str| row.right.iter().any(|right| right == name);

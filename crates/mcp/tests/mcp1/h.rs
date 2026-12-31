@@ -327,11 +327,10 @@ pub fn why<T>(outcome: Result<T, ToolServerError>) -> String {
 fn line(ready: &ReadyServer) -> String {
     match &ready.setup {
         ReadySetup::Service { address, headers } => {
-            let headers: String = headers
-                .iter()
-                .map(|(name, value)| format!(" | {name}: {}", value.expose()))
-                .collect();
-            format!("{}{headers}", address.expose())
+            let mut words = vec![address.expose().to_owned()];
+            let each = headers.iter();
+            words.extend(each.map(|(name, value)| format!("{name}: {}", value.expose())));
+            words.join(" | ")
         }
         ReadySetup::Program { command, args, env } => {
             let mut words = vec![command.clone()];
