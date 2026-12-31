@@ -810,13 +810,14 @@ impl Store {
     /// # Errors
     /// As for [`set_config_value`].
     pub fn set_config_value(&self, key: &str, value: &ConfigValue) -> Result<(), SetConfigError> {
-        set_config_value(&config_path(self.root()), key, value)
+        self.set_config_values(&[(key, value.clone())])
     }
 
     /// Sets several keys in the store's `config.toml` at once. See [`set_config_values`].
     /// # Errors
     /// As for [`set_config_values`].
     pub fn set_config_values(&self, values: &[(&str, ConfigValue)]) -> Result<(), SetConfigError> {
+        let _one = self.config_lock.lock();
         set_config_values(&config_path(self.root()), values)
     }
 }
