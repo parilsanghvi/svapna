@@ -1,8 +1,9 @@
-// `show`: controls that must be in view at every size, by name or class; `wide`: only beside the sidebar; `fill`: a field changed first, so that the page offers to save.
+// `show`: controls that must be in view at every size, by name or class; `wide`: only beside the sidebar; `fill`: a field changed first, so that the page offers to save; `dragged`: something is held over the window, when no Tab can be pressed, so the Tab walk is left out.
 export interface State {
   show: readonly string[];
   wide?: readonly string[];
   fill?: string;
+  dragged?: true;
 }
 
 // T-CU-66: the button of a branch with no place to break in its name.
@@ -31,6 +32,9 @@ export const STATES: Record<string, State> = {
   installed: { show: [".composer textarea", "Send"] },
   "new-ready": { show: [".composer textarea", "Send"] },
   table: { show: [".composer textarea", "Send"] },
+  code: { show: [".composer textarea", "Send"] },
+  drop: { show: [".drop-layer p"], dragged: true },
+  "drop-refused": { show: [".composer textarea", "Dismiss"] },
   scroll: { show: [".composer textarea", "Stop"] },
   "clash-two": { show: [".composer textarea", "Send"] },
   "clash-many": { show: [".composer textarea", "Send"] },

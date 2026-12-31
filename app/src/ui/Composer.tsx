@@ -463,6 +463,22 @@ export function Composer({
               e.preventDefault();
               void store.submit(chatId);
             } else if (
+              e.key === "ArrowUp" &&
+              !e.repeat &&
+              !e.shiftKey &&
+              !e.ctrlKey &&
+              !e.altKey &&
+              !e.metaKey &&
+              draft.isEmpty()
+            ) {
+              const last = store.lastSent(chatId);
+              if (last !== null) {
+                e.preventDefault();
+                commands.keepShut();
+                draft.bringBack(last);
+                setCaret(el, draft, draft.display().length);
+              }
+            } else if (
               e.key === "Tab" &&
               e.shiftKey &&
               !e.ctrlKey &&

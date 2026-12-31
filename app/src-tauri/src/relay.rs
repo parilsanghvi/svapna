@@ -352,6 +352,8 @@ struct State {
     first_batch: bool,
     quitting: bool,
     clicked: Option<String>,
+    drag: Option<bool>,
+    dropped: Option<Option<String>>,
 }
 
 impl State {
@@ -410,6 +412,17 @@ fn error_daemon(e: &ConnectError) -> Option<&HelloResult> {
     }
 }
 
+/// The folder a drop brought: exactly one path, and a folder (B1 DR2, DR5).
+#[must_use]
+pub fn dropped_folder(paths: &[PathBuf]) -> Option<String> {
+    let [path] = paths else {
+        return None;
+    };
+    let text = path.to_str()?;
+    let is_device = text.starts_with(r"\\.\") || text.starts_with(r"\\?\");
+    (!is_device && path.is_absolute() && path.is_dir()).then(|| text.to_owned())
+}
+
 fn notification_item(n: &Notification) -> Value {
     json!({ "kind": "notification", "method": n.method, "params": n.params })
 }
@@ -444,6 +457,8 @@ impl Relay {
                 first_batch: false,
                 quitting: false,
                 clicked: None,
+                drag: None,
+                dropped: None,
             }),
             commands,
             receiver: Mutex::new(Some(receiver)),
@@ -509,6 +524,12 @@ impl Relay {
             if let Some(id) = st.clicked.take() {
                 items.push(json!({ "kind": "waitingClicked", "pendingAskId": id }));
             }
+            if let Some(over) = st.drag.take() {
+                items.push(json!({ "kind": "folderDrag", "over": over }));
+            }
+            if let Some(path) = st.dropped.take() {
+                items.push(json!({ "kind": "folderDropped", "path": path }));
+            }
             while items.len() < BATCH_MAX {
                 let Some(n) = st.queue.pop() else {
                     break;
@@ -561,6 +582,18 @@ impl Relay {
     /// A4 W4: a click on the waiting notification for `pending_ask_id`; the window opens that chat as Ctrl+J does, the latest click only.
     pub fn waiting_clicked(&self, pending_ask_id: String) {
         self.lock().clicked = Some(pending_ask_id);
+        self.flush();
+    }
+
+    /// Something is dragged over the window, or no longer (B1 DR3, DR5).
+    pub fn folder_drag(&self, over: bool) {
+        self.lock().drag = Some(over);
+        self.flush();
+    }
+
+    /// What was dropped on the window, checked by [`dropped_folder`] (B1 DR5).
+    pub fn folder_dropped(&self, path: Option<String>) {
+        self.lock().dropped = Some(path);
         self.flush();
     }
 

@@ -15,6 +15,8 @@ export interface CommandList {
   onDraft: () => void;
   setComposing: (on: boolean) => void;
   shut: () => void;
+  // The next text keeps the list shut, as Escape does (B1 UP4).
+  keepShut: () => void;
   choose: (row: CommandRow) => void;
 }
 
@@ -71,6 +73,9 @@ export function useCommands(
       redraw();
     },
     shut,
+    keepShut: () => {
+      isShut.current = true;
+    },
     choose,
     onKey: (e) => {
       if (

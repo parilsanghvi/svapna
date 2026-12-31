@@ -128,7 +128,24 @@ export interface WaitingClickedItem {
   pendingAskId: string;
 }
 
-export type BatchItem = ConnectionItem | NotificationItem | WaitingClickedItem;
+// B1 DR5: something is dragged over the window, or no longer.
+export interface FolderDragItem {
+  kind: "folderDrag";
+  over: boolean;
+}
+
+// B1 DR5: the one folder dropped, or null when it was anything else.
+export interface FolderDroppedItem {
+  kind: "folderDropped";
+  path: string | null;
+}
+
+export type BatchItem =
+  | ConnectionItem
+  | NotificationItem
+  | WaitingClickedItem
+  | FolderDragItem
+  | FolderDroppedItem;
 
 export interface EventBatch {
   batchId: number;

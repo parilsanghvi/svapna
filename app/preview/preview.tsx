@@ -244,6 +244,43 @@ const ALIGNED_TABLE = `| none | left | centre | right |
 | --- | :--- | :---: | ---: |
 | a wide first cell | a wide second cell | a wide third cell | a wide last cell |`;
 
+// B1 HL: the languages svapna's users meet most, a block without a language, and one still being written.
+const CODE_ANSWER = `The parts that change:
+
+\`\`\`ts
+// Waits as long as the server asks for.
+export async function retry(attempt: number): Promise<string> {
+  const wait = attempt === 0 ? 250 : 2 ** attempt;
+  return await call(\`/v1/models?try=\${String(wait)}\`, { signal: null });
+}
+\`\`\`
+
+\`\`\`python
+@dataclass
+class Retry:
+    """How often a call is tried again."""
+    attempts: int = 5
+
+    def wait(self, attempt: int) -> float:
+        return min(30.0, 0.25 * 2 ** attempt)  # seconds
+\`\`\`
+
+\`\`\`powershell
+Get-ChildItem -Path "E:\\svapna" -Recurse | Where-Object { $_.Length -gt 1MB }
+\`\`\`
+
+\`\`\`diff
+- let wait = 250;
++ let wait = retry_after.unwrap_or(250);
+\`\`\`
+
+\`\`\`
+plain text, no language named
+\`\`\`
+
+\`\`\`json
+{ "retries": 5, "jitter": true, "note": "still being written`;
+
 const PROPOSAL: ProjectConfigProposal = {
   test: [
     { name: "unit", command: "cargo test --workspace" },
@@ -1360,7 +1397,9 @@ function events(): ChatEvent[] {
           ? ALIGNED_TABLE
           : scenario === "long-content"
             ? LONG_CONTENT
-            : LONG_MARKDOWN,
+            : scenario === "code"
+              ? CODE_ANSWER
+              : LONG_MARKDOWN,
     },
     { type: "partEnd", messageId: "m2", partIndex: 0 },
     {
@@ -2175,6 +2214,15 @@ class MockRelay implements Relay {
     if (scenario === "held" || scenario.startsWith("waiting-")) {
       soon(50, () => {
         this.push([note("projectConfig.status", CONFIG_STATUS)]);
+      });
+    }
+    if (scenario === "drop" || scenario === "drop-refused") {
+      soon(400, () => {
+        this.push([
+          scenario === "drop"
+            ? { kind: "folderDrag", over: true }
+            : { kind: "folderDropped", path: null },
+        ]);
       });
     }
     if (scenario === "notices") {

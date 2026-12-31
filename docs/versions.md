@@ -62,6 +62,8 @@ Source for each: `https://registry.npmjs.org/<package>`, `dist-tags.latest`, wit
 | react-dom | 19.3.1 | dependency | 2026-11-28 | |
 | @tauri-apps/api | 2.13.0 | dependency (`invoke` and `Channel` for the relay, P1.6 A2, A3); licence Apache-2.0 OR MIT; published 2026-11-28 11:50 UTC | 2026-11-29 | Only a day old; it must match the tauri crate's 2.13 line, and it is past pnpm's 24-hour minimum release age |
 | react-markdown | 10.1.0 | dependency (model text as markdown, raw HTML off, P1.6 S4); licence MIT; published 2025-03-07 | 2026-11-29 | |
+| lowlight | 3.3.0 | dependency (colours for code in answers, B1 HL3); licence MIT; published 2024-12-14 | 2026-12-31 | |
+| highlight.js | 11.11.2 | dependency (the languages lowlight colours, with PowerShell and Dockerfile, B1 HL3); licence BSD-3-Clause; published 2026-08-11 | 2026-12-31 | 11.13.0 is out; lowlight 3.3.0 takes only 11.11 |
 | remark-gfm | 4.0.1 | dependency (GFM tables and autolinks, P1.6 S4); licence MIT; published 2025-02-10 | 2026-11-29 | |
 | @tanstack/react-virtual | 3.15.4 | dependency (virtualised chat rows, P1.6 S4, A10); licence MIT; published 2026-12-18 | 2026-12-22 | |
 | @tauri-apps/cli | 2.13.1 | dev | 2026-12-22 | |

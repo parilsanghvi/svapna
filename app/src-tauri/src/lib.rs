@@ -16,7 +16,9 @@ use svapna_protocol::{BuildVersion, HelloResult, Secret};
 use tauri::ipc::Channel;
 use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, DragDropEvent, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_notification::NotificationExt;
 
 /// The window commands, the only ones the window may call (A2, A4); `build.rs` declares the same list.
@@ -339,6 +341,25 @@ fn allowed_origin(app: &tauri::App) -> String {
     )
 }
 
+/// B1 DR5: the drag is told as it is; a drop's path is checked off the window's thread first.
+fn on_drag(event: &DragDropEvent, relay: &Arc<Relay>) {
+    match event {
+        DragDropEvent::Enter { paths, .. } if !paths.is_empty() => relay.folder_drag(true),
+        DragDropEvent::Leave => relay.folder_drag(false),
+        DragDropEvent::Drop { paths, .. } => {
+            relay.folder_drag(false);
+            if paths.is_empty() {
+                return;
+            }
+            let (paths, relay) = (paths.clone(), Arc::clone(relay));
+            tauri::async_runtime::spawn_blocking(move || {
+                relay.folder_dropped(relay::dropped_folder(&paths));
+            });
+        }
+        _ => {}
+    }
+}
+
 fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
     let handle = app.handle();
     let quit = MenuItem::with_id(handle, QUIT_DAEMON_ID, "Quit daemon", false, None::<&str>)?;
@@ -348,7 +369,7 @@ fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
     )?;
     let origin = allowed_origin(app);
     let menu_relay = Arc::clone(relay);
-    WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
         .title("svapna")
         .inner_size(1000.0, 700.0)
         .min_inner_size(720.0, 480.0)
@@ -368,6 +389,12 @@ fn build_window(app: &tauri::App, relay: &Arc<Relay>) -> tauri::Result<()> {
             }
         })
         .build()?;
+    let drop_relay = Arc::clone(relay);
+    window.on_window_event(move |event| {
+        if let WindowEvent::DragDrop(event) = event {
+            on_drag(event, &drop_relay);
+        }
+    });
     // C24: Quit daemon is enabled only while connected.
     let poll_relay = Arc::clone(relay);
     tauri::async_runtime::spawn(async move {
