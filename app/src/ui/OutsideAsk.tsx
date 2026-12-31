@@ -153,7 +153,7 @@ function Input({ row }: { row: InputRow }) {
       <dd>
         {cut === null ? (
           <pre>
-            <Escaped text={shown} />
+            <Named text={shown} lines />
           </pre>
         ) : isWhole ? (
           <>
@@ -171,13 +171,13 @@ function Input({ row }: { row: InputRow }) {
               </Button>
             </div>
             <pre className="all" tabIndex={0} aria-label={row.name}>
-              <Escaped text={row.whole} />
+              <Named text={row.whole} lines />
             </pre>
           </>
         ) : (
           <>
             <pre>
-              <Escaped text={shown} />
+              <Named text={shown} lines />
               <Gone cut={cut} />
             </pre>
             <div className="out-cut">
@@ -240,7 +240,7 @@ function Claim({ k, text, max }: { k: ServerKey; text: string; max?: number }) {
   const { shown, cut } = cutText(text, max);
   return (
     <p>
-      {SERVER_COPY[k]} <Escaped text={isWhole ? text : shown} />
+      {SERVER_COPY[k]} <Named text={isWhole ? text : shown} lines />
       {cut !== null && !isWhole && (
         <>
           <Gone cut={cut} />{" "}

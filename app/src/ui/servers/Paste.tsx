@@ -1,5 +1,5 @@
 // The box for the JSON a server's docs show, and what became of it (V2.6 MCP5, MCP1 B); the pasted text is held only here.
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import {
   type Block,
   type BlockServer,
@@ -8,7 +8,7 @@ import {
 } from "../../model/toolServerBlock";
 import { hostOf } from "../../model/serverForm";
 import { SERVER_COPY, serverText } from "../../model/serverCopy";
-import { Escaped } from "../AskCard";
+import { Escaped, Named } from "../AskCard";
 import { Button } from "../parts/Button";
 import { Choice, CodeField } from "../parts/Field";
 import { Notice } from "../parts/Notice";
@@ -64,7 +64,7 @@ function filledFrom(
 }
 
 function Names({ names }: { names: readonly string[] }) {
-  return <Escaped text={names.join(", ")} oneLine />;
+  return <Named text={names.join(", ")} />;
 }
 
 export function FilledNotice({
@@ -126,8 +126,11 @@ type Several = Extract<Block, { ok: true }>;
 
 export function PasteBox({
   onFill,
+  onHolds,
 }: {
   onFill: (server: BlockServer, filled: Filled) => void;
+  // Whether something stands here that leaving would lose; never the text itself.
+  onHolds: (holds: boolean) => void;
 }) {
   const id = useId();
   const [text, setText] = useState("");
@@ -137,6 +140,10 @@ export function PasteBox({
     text: string;
   } | null>(null);
   const [picked, setPicked] = useState("");
+  const holds = text.trim() !== "" || several !== null;
+  useEffect(() => {
+    onHolds(holds);
+  }, [onHolds, holds]);
   const read = (raw: string) => {
     const block = readBlock(raw);
     if (!block.ok) {
@@ -164,7 +171,7 @@ export function PasteBox({
             value: String(i),
             label: (
               <span>
-                <Escaped text={server.name} oneLine />{" "}
+                <Named text={server.name} />{" "}
                 <span className="kind">
                   ·{" "}
                   {

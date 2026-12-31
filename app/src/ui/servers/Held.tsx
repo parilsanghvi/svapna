@@ -85,6 +85,41 @@ const linesOf = (server: ToolServerView): [ServerKey, string][] => {
   ];
 };
 
+// The saved values by their place; which value it is, svapna only knows by an id.
+function secretsOf({ setup }: ToolServerView): Map<string, string> {
+  const secrets = new Map<string, string>();
+  const put = (place: string, kept: { valueId: string } | null | undefined) => {
+    if (kept != null) {
+      secrets.set(place, kept.valueId);
+    }
+  };
+  const values =
+    setup.kind === "service"
+      ? setup.headers
+      : [
+          ...setup.args.map((value, i) => ({
+            name: `arg ${String(i)}`,
+            value,
+          })),
+          ...setup.env,
+        ];
+  if (setup.kind === "service") {
+    put("", setup.key);
+    put("rest", setup.addressRest);
+  }
+  for (const { name, value } of values) {
+    put(`${name}=`, "kept" in value ? value.kept : null);
+  }
+  return secrets;
+}
+
+function hasOtherSecret(before: ToolServerView, after: ToolServerView) {
+  const now = secretsOf(after);
+  return [...secretsOf(before)].some(
+    ([place, id]) => now.has(place) && now.get(place) !== id,
+  );
+}
+
 function Differences({
   before,
   after,
@@ -97,17 +132,24 @@ function Differences({
   const keys = [...new Set([...was.keys(), ...now.keys()])].filter(
     (key) => was.get(key) !== now.get(key),
   );
-  return keys.length === 0 ? (
-    <p>{SERVER_COPY["held.hiddenPart"]}</p>
-  ) : (
-    keys.map((key) => (
-      <Pair
-        key={key}
-        what={SERVER_COPY[key]}
-        before={was.get(key) ?? ""}
-        now={now.get(key) ?? ""}
-      />
-    ))
+  const side = (lines: ReadonlyMap<ServerKey, string>, key: ServerKey) => {
+    const text = lines.get(key) ?? "";
+    return text === "" ? null : text;
+  };
+  return (
+    <>
+      {keys.map((key) => (
+        <Pair
+          key={key}
+          what={SERVER_COPY[key]}
+          before={side(was, key)}
+          now={side(now, key)}
+        />
+      ))}
+      {(keys.length === 0 || hasOtherSecret(before, after)) && (
+        <p>{SERVER_COPY["held.hiddenPart"]}</p>
+      )}
+    </>
   );
 }
 

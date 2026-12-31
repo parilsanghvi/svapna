@@ -405,7 +405,8 @@ describe("T-MCP5-49 the worst list", () => {
       expect(editButton(server.serverId).disabled).toBe(false);
     }
     expect(sentTo(s, "toolServers.tools")).toEqual([]);
-    expect(listCalls(s)).toBeLessThanOrEqual(2);
+    // The chat, the settings and the page each read it once.
+    expect(listCalls(s)).toBeLessThanOrEqual(3);
   });
 
   test("1,000 tools come in parts, the rest is counted, and the last one can be reached", async () => {

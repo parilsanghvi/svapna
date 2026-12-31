@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 import type { ToolServerFaultKind } from "../../generated/ToolServerFaultKind";
 import type { ToolServerFailure } from "../../generated/ToolServerFailure";
 import type { ToolServerView } from "../../generated/ToolServerView";
-import { isInChange } from "../../model/servers";
+import { isInChange, needsKey, unfilled } from "../../model/servers";
 import { hostOf } from "../../model/serverForm";
 import {
   SERVER_COPY,
@@ -13,7 +13,6 @@ import {
 } from "../../model/serverCopy";
 import { type AppStore, useAppState } from "../../model/store";
 import { dateOf, whenCopy } from "../../model/times";
-import { hasPlaceholder } from "../../model/toolServerBlock";
 import { Escaped, Named } from "../AskCard";
 import { Confirm } from "../Confirm";
 import { Button } from "../parts/Button";
@@ -64,44 +63,6 @@ export const folderName = (path: string): string =>
 export const placeOf = ({ setup }: ToolServerView): string =>
   setup.kind === "service" ? hostOf(setup.address) : folderName(setup.command);
 
-function needsKey({ setup, connection }: ToolServerView): boolean {
-  if (connection?.failure?.kind === "enterKeyAgain") {
-    return true;
-  }
-  const isLost = (kept: { state?: string | null } | null | undefined) =>
-    kept?.state === "enterAgain";
-  const values =
-    setup.kind === "service"
-      ? setup.headers.map(({ value }) => value)
-      : [...setup.args, ...setup.env.map(({ value }) => value)];
-  return (
-    values.some((value) => "kept" in value && isLost(value.kept)) ||
-    (setup.kind === "service" &&
-      (isLost(setup.key) || isLost(setup.addressRest)))
-  );
-}
-
-// The first field that still holds a placeholder from a server's docs.
-function unfilled({ setup }: ToolServerView): string | null {
-  const named = (
-    values: readonly { name: string; value: { text: string } | object }[],
-  ) =>
-    values.find(({ value }) => "text" in value && hasPlaceholder(value.text))
-      ?.name ?? null;
-  if (setup.kind === "service") {
-    return hasPlaceholder(setup.address)
-      ? SERVER_COPY["more.address"]
-      : named(setup.headers);
-  }
-  if (hasPlaceholder(setup.command)) {
-    return SERVER_COPY["more.command"];
-  }
-  const arg = setup.args.findIndex(
-    (value) => "text" in value && hasPlaceholder(value.text),
-  );
-  return arg === -1 ? named(setup.env) : serverText("form.arg", { n: arg + 1 });
-}
-
 function Failure({
   server,
   failure,
@@ -124,7 +85,7 @@ function Failure({
       {failure.serverText != null && (
         <Theirs server={server}>
           <p className="mono">
-            <Escaped text={failure.serverText} />
+            <Named text={failure.serverText} lines />
           </p>
         </Theirs>
       )}
@@ -217,11 +178,11 @@ function Tools({ store, server }: { store: AppStore; server: ToolServerView }) {
         {tools.slice(0, shown).map((tool) => (
           <li key={tool.name}>
             <code>
-              <Escaped text={tool.name} oneLine />
+              <Named text={tool.name} />
             </code>
             {tool.description != null && (
               <span className="what">
-                <Escaped text={tool.description} />
+                <Named text={tool.description} lines />
                 {tool.isCut === true && "…"}
               </span>
             )}

@@ -648,11 +648,12 @@ export class AppStore {
     set: (servers) => {
       this.set({ servers });
     },
-    shown: () =>
-      this.serversProject() ?? this.settingsProject() ?? this.heldShown(),
+    shown: () => this.serversProject() ?? this.settingsProject(),
+    chat: () => this.heldShown(),
   });
   // An open form with unsaved input; it asks before anything takes its place (V2.6 MCP5).
-  private hold: ((go: () => void) => void) | null = null;
+  private hold: ((go: () => unknown) => void) | null = null;
+  private isLeaving = false;
 
   constructor(
     readonly relay: Relay,
@@ -1497,14 +1498,27 @@ export class AppStore {
   }
 
   // S5, N5, C5: only the chat on screen is subscribed; a chat coming back keeps its rows and catches up.
-  holdLeaving(hold: ((go: () => void) => void) | null): void {
+  holdLeaving(hold: ((go: () => unknown) => void) | null): void {
     this.hold = hold;
   }
 
+  // The user leaves the form; one that is still there afterwards, such as after a folder that wasn't picked, is held again.
+  async leaveHeld(go: () => unknown): Promise<void> {
+    this.isLeaving = true;
+    try {
+      await go();
+    } finally {
+      this.isLeaving = false;
+    }
+  }
+
   // Whether an open form keeps the page; it goes on with `go` once the user leaves the form.
-  private isHeldBack(go: () => void): boolean {
-    this.hold?.(go);
-    return this.hold !== null;
+  private isHeldBack(go: () => unknown): boolean {
+    if (this.hold === null || this.isLeaving) {
+      return false;
+    }
+    this.hold(go);
+    return true;
   }
 
   openChat(chatId: string): void {
@@ -1696,7 +1710,7 @@ export class AppStore {
 
   // S3: the native folder picker, then chat.create; a pending ask shows the project card; nothing while not connected.
   async newChat(): Promise<void> {
-    if (this.isHeldBack(() => void this.newChat())) {
+    if (this.isHeldBack(() => this.newChat())) {
       return;
     }
     if (this.state.connection !== "connected") {
@@ -1711,7 +1725,7 @@ export class AppStore {
 
   // F3: a new chat in a folder that is already open, with no picker, then S3; nothing while not connected.
   async newChatIn(folder: string): Promise<void> {
-    if (this.isHeldBack(() => void this.newChatIn(folder))) {
+    if (this.isHeldBack(() => this.newChatIn(folder))) {
       return;
     }
     if (this.state.connection !== "connected" || this.staysOn(folder)) {

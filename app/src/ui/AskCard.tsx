@@ -31,7 +31,7 @@ import {
   reasonLines,
   sizeCopy,
 } from "../model/copy";
-import { escapePieces, namePieces } from "../model/escape";
+import { type Piece, escapePieces, namePieces } from "../model/escape";
 import { SERVER_COPY } from "../model/serverCopy";
 import { type AppStore, scriptKey, useAppState } from "../model/store";
 import {
@@ -67,10 +67,21 @@ export function Escaped({
 }
 
 // The name of a server or a tool, on every screen that says whose words follow (V2.6 MCP5 B2).
-export function Named({ text }: { text: string }) {
+export function Named({
+  text,
+  lines = false,
+}: {
+  text: string;
+  // A longer text of others, whose line breaks stay.
+  lines?: boolean;
+}) {
+  return <Pieces pieces={namePieces(text, lines)} />;
+}
+
+export function Pieces({ pieces }: { pieces: readonly Piece[] }) {
   return (
     <>
-      {namePieces(text).map((p, i) =>
+      {pieces.map((p, i) =>
         "text" in p ? (
           p.text
         ) : (

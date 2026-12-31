@@ -26,6 +26,8 @@ export interface ValueRow {
   value: string;
   isSecret: boolean;
   kept: string | null;
+  // The name it was saved under; svapna keeps a value only for its own name.
+  savedName: string;
   isLost: boolean;
 }
 
@@ -76,6 +78,7 @@ export function newRow(patch: Partial<ValueRow> = {}): ValueRow {
     value: "",
     isSecret: false,
     kept: null,
+    savedName: "",
     isLost: false,
     ...patch,
   };
@@ -134,6 +137,7 @@ function rowOf(name: string, value: ToolServerArg): ValueRow {
     name,
     isSecret: true,
     kept: value.kept.valueId,
+    savedName: name,
     isLost: !isUsable(value.kept),
   });
 }
@@ -236,6 +240,9 @@ export const keepsKey = (
   saved: ToolServerView | null,
 ): boolean => form.keptKey.kind === "kept" && !isMoved(form, saved);
 
+const sameName = (a: string, b: string): boolean =>
+  a.trim().toLowerCase() === b.trim().toLowerCase();
+
 // Whether a header's saved value can stay; a variable or an argument stays wherever the program is.
 export const keepsValue = (
   row: ValueRow,
@@ -245,6 +252,8 @@ export const keepsValue = (
   row.kept !== null &&
   row.isSecret &&
   !row.isLost &&
+  row.value === "" &&
+  sameName(row.name, row.savedName) &&
   !(list === "headers" && isMovedNow);
 
 const chars = (text: string): number => Array.from(text).length;
@@ -263,7 +272,7 @@ const BAD = {
 
 function shownChar(char: string): string {
   const isOdd = escapePieces(char, true).some((piece) => "escape" in piece);
-  return isOdd || /[^ -~]/u.test(char)
+  return isOdd || /[^!-~]/u.test(char)
     ? escapeCode(char.codePointAt(0) ?? 0)
     : char;
 }
@@ -541,6 +550,32 @@ export interface ServerRefusal {
   field: string;
   problem: ToolServerProblem | null;
   letters: string | null;
+}
+
+// A saved value the daemon can't use any more has to be entered again, so its box opens.
+export function withLost(
+  { field, problem }: ServerRefusal,
+  form: ServerForm,
+): ServerForm {
+  if (problem !== null) {
+    return form;
+  }
+  if (field === "key") {
+    return form.keptKey.kind === "kept"
+      ? { ...form, keptKey: { kind: "lost" } }
+      : form;
+  }
+  const place = placeOf(field, problem, form);
+  const lost = (list: RowList) =>
+    form[list].map((row) =>
+      valueField(list, row.id) === place ? { ...row, isLost: true } : row,
+    );
+  return {
+    ...form,
+    args: lost("args"),
+    env: lost("env"),
+    headers: lost("headers"),
+  };
 }
 
 // A refusal of the daemon as a line at its field.

@@ -15,6 +15,7 @@ import {
   type ServerKey,
   serverText,
 } from "../../model/serverCopy";
+import { nameText } from "../../model/escape";
 import { Button } from "../parts/Button";
 import {
   FieldError,
@@ -36,10 +37,12 @@ export function faultText(fault: Fault | undefined): ReactNode {
 export function SavedValue({
   label,
   text = SERVER_COPY["edit.saved"],
+  error = null,
   children,
 }: {
   label?: string;
   text?: ReactNode;
+  error?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -49,7 +52,40 @@ export function SavedValue({
         <span>{text}</span>
         {children}
       </div>
+      <FieldError text={error} />
     </div>
+  );
+}
+
+// A secret of several lines, which its box can't hold: how much was pasted, and the way to another.
+export function LinesPasted({
+  label,
+  name,
+  value,
+  error,
+  onAgain,
+}: {
+  label?: string;
+  name: string;
+  value: string;
+  error: ReactNode;
+  onAgain: () => void;
+}) {
+  const n = value.trimEnd().split("\n").length;
+  return (
+    <SavedValue
+      {...(label === undefined ? {} : { label })}
+      text={serverText("form.linesPasted", { n })}
+      error={error}
+    >
+      <Button
+        aria-label={`${SERVER_COPY["edit.newValue"]}: ${name}`}
+        aria-invalid={error !== null}
+        onClick={onAgain}
+      >
+        {SERVER_COPY["edit.newValue"]}
+      </Button>
+    </SavedValue>
   );
 }
 
@@ -100,15 +136,28 @@ export function Values({
         patch(row.id, { value });
       },
     };
+    const again = () => {
+      focusRow(`value-${String(row.id)}`);
+      patch(row.id, { kept: null, value: "" });
+    };
+    const name = isNamed ? nameText(row.name) : labelOf(i);
+    if (row.isSecret && row.value.includes("\n")) {
+      return (
+        <LinesPasted
+          {...(isNamed ? { label: labelOf(i) } : {})}
+          name={name}
+          value={row.value}
+          error={props.error}
+          onAgain={again}
+        />
+      );
+    }
     if (keepsValue(row, list, isMoved)) {
       return (
         <SavedValue {...(isNamed ? { label: labelOf(i) } : {})}>
           <Button
-            aria-label={`${SERVER_COPY["edit.newValue"]}: ${isNamed ? row.name : labelOf(i)}`}
-            onClick={() => {
-              focusRow(`value-${String(row.id)}`);
-              patch(row.id, { kept: null, value: "" });
-            }}
+            aria-label={`${SERVER_COPY["edit.newValue"]}: ${name}`}
+            onClick={again}
           >
             {SERVER_COPY["edit.newValue"]}
           </Button>
@@ -125,7 +174,16 @@ export function Values({
     >
       <div className="ts-vals">
         {rows.map((row, i) => (
-          <div key={row.id} className={isNamed ? "ts-val labels" : "ts-val"}>
+          <div
+            key={row.id}
+            className={isNamed ? "ts-val labels" : "ts-val"}
+            role="group"
+            aria-label={
+              isNamed
+                ? `${SERVER_COPY[words.title]} ${String(i + 1)}`
+                : labelOf(i)
+            }
+          >
             {isNamed ? (
               <div className="ts-val-name">
                 <TextField
@@ -161,7 +219,7 @@ export function Values({
                 kind="ghost"
                 className="flush-end"
                 data-focus={`remove-${String(row.id)}`}
-                aria-label={`${SERVER_COPY["form.remove"]}: ${isNamed && row.name !== "" ? row.name : labelOf(i)}`}
+                aria-label={`${SERVER_COPY["form.remove"]}: ${isNamed && row.name !== "" ? nameText(row.name) : labelOf(i)}`}
                 onClick={() => {
                   const next = rows[i + 1] ?? rows[i - 1];
                   focusRow(

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // V2.6 MCP5: the form of an MCP server (docs/specs/mcp5-screens-tests.md, T-MCP5-53 to T-MCP5-61 and 68).
+import { act, fireEvent } from "@testing-library/react";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { NewToolServer } from "../generated/NewToolServer";
 import type { ToolServerProblem } from "../generated/ToolServerProblem";
@@ -344,7 +345,12 @@ describe("T-MCP5-55 Save sends exactly what was entered", () => {
     const s = await openAdd("program");
     await enter("form.name", "n");
     await enter("form.command", "npx");
-    await addRow("env", pem, { name: "CERT" });
+    await addRow("env", "", { name: "CERT" });
+    const box = must(must(rowsOf("env")[0]).value);
+    act(() => {
+      fireEvent.paste(box, { clipboardData: { getData: () => pem } });
+    });
+    await settle();
     await save();
     const sent = sentTo(s, "toolServers.add")[0]?.server;
     if (sent === undefined) {

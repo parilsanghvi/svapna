@@ -13,7 +13,7 @@ import {
   serverText,
 } from "../model/serverCopy";
 import { type AppStore, useAppState } from "../model/store";
-import { Escaped, Named } from "./AskCard";
+import { Named } from "./AskCard";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
 import { RowTime } from "./RowTime";
@@ -197,14 +197,14 @@ function Kept({ text }: { text: string }) {
   if (isWhole || rest <= 0) {
     return (
       <pre>
-        <Escaped text={text} />
+        <Named text={text} lines />
       </pre>
     );
   }
   return (
     <>
       <pre>
-        <Escaped text={text.slice(0, MAX_KEPT)} />
+        <Named text={text.slice(0, MAX_KEPT)} lines />
       </pre>
       <p className="out-cut">
         {serverText("card.cut", {
@@ -242,7 +242,7 @@ function Detail({
   if (!isUse || result === undefined) {
     return (
       <pre>
-        <Escaped text={text} />
+        <Named text={text} lines />
       </pre>
     );
   }
@@ -251,7 +251,7 @@ function Detail({
       {line.byRule && how === "done" && <p>{SERVER_COPY["line.rule"]}</p>}
       {fault != null && fault !== "" ? (
         <p>
-          <Escaped text={fault} />
+          <Named text={fault} lines />
         </p>
       ) : (
         how === "notSent" && <p>{SERVER_COPY["line.notSentWhy"]}</p>
@@ -264,7 +264,7 @@ function Detail({
       {theirs != null && theirs !== "" && (
         <Theirs server={server} k="line.wrote">
           <pre>
-            <Escaped text={theirs} />
+            <Named text={theirs} lines />
           </pre>
         </Theirs>
       )}
@@ -272,7 +272,7 @@ function Detail({
         <>
           <p>{SERVER_COPY[sent ? "line.sent" : "line.wouldSend"]}</p>
           <pre>
-            <Escaped text={JSON.stringify(input, null, 2)} />
+            <Named text={JSON.stringify(input, null, 2)} lines />
           </pre>
         </>
       )}

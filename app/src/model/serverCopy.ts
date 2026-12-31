@@ -236,6 +236,7 @@ export const SERVER_COPY = {
   "risk.local":
     "This service runs on this PC. It may read and change files here without asking svapna.",
   // Editing a server.
+  "form.linesPasted": "{n} lines pasted. svapna never shows them.",
   "edit.saved": "Saved. svapna never shows it.",
   "edit.newKey": "Enter another key",
   "edit.newValue": "Enter another value",
@@ -277,6 +278,8 @@ export const SERVER_COPY = {
   "save.keyUnavailable":
     "svapna can't read Windows Credential Manager now, so nothing was saved. Try again.",
   "save.servers": "The list is full. svapna takes 100 MCP servers.",
+  "save.tooMuch":
+    "This server holds too much. Shorten its arguments, variables or headers.",
   "save.full":
     "The file with the list would get too large, so nothing was saved.",
   "save.values":

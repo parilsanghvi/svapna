@@ -44,11 +44,11 @@ const LOOKALIKE =
   /[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\uff21-\uff3a\uff41-\uff5a\u{1d400}-\u{1d7ff}]/u;
 
 // A name svapna shows as its owner's: a letter that passes for a Latin one in a Latin word is a code too (V2.6 MCP5 B2).
-export function namePieces(name: string): Piece[] {
+export function namePieces(name: string, lines = false): Piece[] {
   const pieces: Piece[] = [];
   for (const word of name.split(/([\p{L}\p{M}]+)/u)) {
     if (!LATIN.test(word) || !LOOKALIKE.test(word)) {
-      pieces.push(...escapePieces(word, true));
+      pieces.push(...escapePieces(word, !lines));
       continue;
     }
     for (const ch of word) {
@@ -61,6 +61,12 @@ export function namePieces(name: string): Piece[] {
   }
   return pieces;
 }
+
+// A name for a label, which takes a string only.
+export const nameText = (name: string): string =>
+  namePieces(name)
+    .map((p) => ("text" in p ? p.text : p.escape))
+    .join("");
 
 // For a title or a label, which takes a string only.
 export function escapedText(text: string, oneLine = false): string {

@@ -6,7 +6,7 @@ import {
   type ServerKey,
   serverText,
 } from "../../model/serverCopy";
-import { Escaped } from "../AskCard";
+import { Pieces } from "../AskCard";
 
 function Side({
   when,
@@ -33,7 +33,7 @@ function Side({
               </span>
             );
           }
-          const text = <Escaped key={i} text={part.text} />;
+          const text = <Pieces key={i} pieces={part.pieces} />;
           return part.kind === "changed" ? (
             <Changed key={i}>{text}</Changed>
           ) : (

@@ -23,6 +23,7 @@ import {
   isTouched,
   keepsKey,
   refusedFault,
+  withLost,
   restFate,
   serverOfForm,
 } from "../../model/serverForm";
@@ -50,7 +51,7 @@ import { Fold } from "../parts/Fold";
 import { type Filled, FilledNotice, PasteBox } from "./Paste";
 import { folderName } from "./Row";
 import { Say } from "./Say";
-import { SavedValue, Values, faultText } from "./Values";
+import { LinesPasted, SavedValue, Values, faultText } from "./Values";
 
 const NO_FAULTS: Faults = new Map();
 
@@ -206,6 +207,20 @@ function KeyField({ form, saved, faults, edit }: PartProps) {
         </Button>
         {remove}
       </SavedValue>
+    );
+  }
+  if (form.key.trim().includes("\n")) {
+    return (
+      <LinesPasted
+        label={SERVER_COPY["form.key"]}
+        name={SERVER_COPY["form.key"]}
+        value={form.key}
+        error={faultText(faults.get("key"))}
+        onAgain={() => {
+          setWantsFocus(true);
+          edit({ key: "" });
+        }}
+      />
     );
   }
   // A moved address says at once that the key is needed again, before any Save.
@@ -390,7 +405,8 @@ export function useServerForm({
   );
   const [result, setResult] = useState<SaveResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const [leaving, setLeaving] = useState<(() => unknown) | null>(null);
+  const [hasPaste, setHasPaste] = useState(false);
   const [round, setRound] = useState(0);
   const page = useRef<HTMLDivElement>(null);
   const isMounted = useRef(true);
@@ -410,12 +426,17 @@ export function useServerForm({
 
   const touched = isTouched(form, start);
   const isGone = result?.kind === "gone";
-  const canLose = touched && !isGone;
+  const canLose = (touched || hasPaste) && !isGone;
 
   // Every way out of the page asks here first while something would be lost.
-  const hold = useCallback((go: () => void) => {
-    setLeaving(() => go);
-  }, []);
+  const hold = useCallback(
+    (go: () => unknown) => {
+      // The question stands in the form's own bar, which a held change covers.
+      store.showServerChange(false);
+      setLeaving(() => go);
+    },
+    [store],
+  );
   useEffect(() => {
     if (!canLose) {
       return undefined;
@@ -485,7 +506,9 @@ export function useServerForm({
       return;
     }
     if (came.kind === "field") {
-      const fault = refusedFault(came.refusal, form);
+      const next = withLost(came.refusal, form);
+      const fault = refusedFault(came.refusal, next);
+      setForm(next);
       if (fault[1].canConfirm === true) {
         setMixed({ name: form.name, fault: fault[1] });
       } else {
@@ -561,7 +584,9 @@ export function useServerForm({
     <div ref={page} key={round}>
       {!isEdit && filled === null && (
         <PasteBox
+          onHolds={setHasPaste}
           onFill={(server, came) => {
+            setHasPaste(false);
             setForm(formOfBlock(server));
             setFilled(came);
             setIsChecked(false);
@@ -675,9 +700,8 @@ export function useServerForm({
             cancel={SERVER_COPY["leave.stay"]}
             disabled={false}
             onConfirm={() => {
-              store.holdLeaving(null);
               setLeaving(null);
-              leaving();
+              void store.leaveHeld(leaving);
             }}
             onClose={() => {
               setLeaving(null);

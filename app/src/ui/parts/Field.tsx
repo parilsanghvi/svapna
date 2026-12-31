@@ -177,6 +177,21 @@ export function SecretField({
         aria-invalid={error !== null}
         aria-describedby={error === null ? undefined : `${id}-error`}
         data-focus={focusKey}
+        onPaste={(e) => {
+          const pasted = e.clipboardData
+            .getData("text/plain")
+            .replaceAll("\r\n", "\n");
+          // The box would join the lines without a word.
+          if (pasted.trim().includes("\n")) {
+            e.preventDefault();
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            onChange(
+              value.slice(0, selectionStart ?? 0) +
+                pasted +
+                value.slice(selectionEnd ?? value.length),
+            );
+          }
+        }}
         onChange={(e) => {
           onChange(e.currentTarget.value);
         }}

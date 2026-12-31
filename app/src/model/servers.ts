@@ -10,8 +10,9 @@ import type { ToolServerTool } from "../generated/ToolServerTool";
 import type { ToolServerView } from "../generated/ToolServerView";
 import { type AllowedMethod, reasonOf } from "../relay/types";
 import { settingsErrorCopy } from "./copy";
-import { type ServerKey, serverText } from "./serverCopy";
+import { SERVER_COPY, type ServerKey, serverText } from "./serverCopy";
 import type { ServerRefusal } from "./serverForm";
+import { hasPlaceholder } from "./toolServerBlock";
 
 export type RowWork = "switch" | "delete" | "read";
 
@@ -60,8 +61,10 @@ export interface ServersHost {
   connected: () => boolean;
   servers: () => ServersState;
   set: (servers: ServersState) => void;
-  // The project whose servers are on screen, or that of the open chat.
+  // The project whose servers are on screen.
   shown: () => string | null;
+  // That of the open chat.
+  chat: () => string | null;
 }
 
 const SAVE_LINE: Partial<Record<string, ServerKey>> = {
@@ -75,6 +78,8 @@ const WHOLE: Partial<Record<string, ServerKey>> = {
   servers: "save.servers",
   values: "save.values",
   file: "save.full",
+  // One server with all it holds.
+  record: "save.tooMuch",
 };
 
 function saveFault(e: unknown): SaveResult {
@@ -131,8 +136,33 @@ function pressError(e: unknown): string {
   }
 }
 
+// What the page shows of a held change. The user's own switch and what a server answers in the meantime don't make it another one.
+function shownChange({ changes }: ToolServersStatus): string {
+  const what = (server: ToolServerView | null | undefined, isAfter: boolean) =>
+    server == null
+      ? null
+      : [
+          server.name,
+          server.setup,
+          server.allProjects,
+          server.projectId,
+          isAfter && server.on,
+        ];
+  return JSON.stringify(
+    (changes ?? []).map(({ serverId, change, before, after }) => [
+      serverId,
+      change,
+      what(before, false),
+      what(after, true),
+    ]),
+  );
+}
+
 export class ServersBook {
   private loadNo = 0;
+  private lastLoad: Promise<void> = Promise.resolve();
+  // The held change as it was last on the page, also over a lost connection.
+  private lastHeld: string | null = null;
   private readonly toolLoads = new Map<string, number>();
 
   constructor(private readonly host: ServersHost) {}
@@ -159,6 +189,7 @@ export class ServersBook {
 
   // A page that opens starts without what an earlier visit said.
   open(project: string): void {
+    this.lastHeld = null;
     this.patch({
       loadError: null,
       rows: {},
@@ -169,18 +200,35 @@ export class ServersBook {
   }
 
   private noteStatus(status: ToolServersStatus): void {
-    const { status: was, isChangedAgain } = this.host.servers();
-    const isHeld = status.state === "changedOutside";
+    const { status: was, isChangedAgain, decision } = this.host.servers();
+    const held = status.state === "changedOutside" ? shownChange(status) : null;
     const isAnother =
-      isHeld && was?.state === "changedOutside" && was.hash !== status.hash;
+      held !== null && this.lastHeld !== null && held !== this.lastHeld;
+    this.lastHeld = held;
+    const isSame = was?.state === status.state && was.hash === status.hash;
     this.patch({
       status,
-      isChangedAgain: isHeld && (isChangedAgain || isAnother),
+      isChangedAgain: held !== null && (isChangedAgain || isAnother),
+      decision: isSame ? decision : { ...decision, error: null },
     });
   }
 
+  load(project: string): Promise<void> {
+    this.lastLoad = this.read(project);
+    return this.lastLoad;
+  }
+
+  // As `load`, and also for a reading that began meanwhile, whose answer counts then.
+  private async loadFully(project: string): Promise<void> {
+    let mine: Promise<void> | null = this.load(project);
+    while (mine !== null) {
+      await mine;
+      mine = mine === this.lastLoad ? null : this.lastLoad;
+    }
+  }
+
   // Only the newest answer counts.
-  async load(project: string): Promise<void> {
+  private async read(project: string): Promise<void> {
     if (!this.host.connected()) {
       return;
     }
@@ -207,7 +255,7 @@ export class ServersBook {
   }
 
   private reload(): void {
-    const project = this.host.shown();
+    const project = this.host.shown() ?? this.host.chat();
     if (project !== null) {
       void this.load(project);
     }
@@ -336,7 +384,7 @@ export class ServersBook {
   ): Promise<SaveResult> {
     try {
       const id = await send();
-      await this.load(project);
+      await this.loadFully(project);
       const own = this.host.servers().lists[project] ?? [];
       const saved = own.find((server) => server.serverId === id);
       if (saved?.on === true && saved.setup.kind === "service") {
@@ -389,4 +437,46 @@ export function isInChange(
 }
 
 export const hasProblem = (server: ToolServerView): boolean =>
-  server.on && server.connection?.failure != null;
+  server.on &&
+  (server.connection?.failure != null ||
+    needsKey(server) ||
+    unfilled(server) !== null);
+
+// A saved value of it can't be used any more.
+export function needsKey({ setup, connection }: ToolServerView): boolean {
+  if (connection?.failure?.kind === "enterKeyAgain") {
+    return true;
+  }
+  const isLost = (kept: { state?: string | null } | null | undefined) =>
+    kept?.state === "enterAgain";
+  const values =
+    setup.kind === "service"
+      ? setup.headers.map(({ value }) => value)
+      : [...setup.args, ...setup.env.map(({ value }) => value)];
+  return (
+    values.some((value) => "kept" in value && isLost(value.kept)) ||
+    (setup.kind === "service" &&
+      (isLost(setup.key) || isLost(setup.addressRest)))
+  );
+}
+
+// The first field that still holds a placeholder from a server's docs.
+export function unfilled({ setup }: ToolServerView): string | null {
+  const named = (
+    values: readonly { name: string; value: { text: string } | object }[],
+  ) =>
+    values.find(({ value }) => "text" in value && hasPlaceholder(value.text))
+      ?.name ?? null;
+  if (setup.kind === "service") {
+    return hasPlaceholder(setup.address)
+      ? SERVER_COPY["more.address"]
+      : named(setup.headers);
+  }
+  if (hasPlaceholder(setup.command)) {
+    return SERVER_COPY["more.command"];
+  }
+  const arg = setup.args.findIndex(
+    (value) => "text" in value && hasPlaceholder(value.text),
+  );
+  return arg === -1 ? named(setup.env) : serverText("form.arg", { n: arg + 1 });
+}
