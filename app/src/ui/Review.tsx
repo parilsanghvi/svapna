@@ -28,6 +28,7 @@ import {
   WHOLE_CHANGE,
   diffLines,
   inspects,
+  isOnlySection,
   isRead,
   leftToOpen,
   notListed,
@@ -222,12 +223,14 @@ const Section = memo(function Section({
   chatId,
   cardId,
   part,
+  isOnly,
   toOpen,
 }: {
   store: AppStore;
   chatId: string;
   cardId: string;
   part: ReviewPart;
+  isOnly: boolean;
   toOpen: boolean;
 }) {
   const open = useAppState(
@@ -238,7 +241,7 @@ const Section = memo(function Section({
     isRead(part, s.reviewOpened[cardId], s.reviewDiffs[cardId]),
   );
   const items = [
-    reviewSectionCopy(part.kind),
+    reviewSectionCopy(part.kind, isOnly),
     REVIEW_COPY.files(part.paths.length),
   ];
   if (part.omitted > 0 && !toOpen) {
@@ -415,6 +418,7 @@ function Pending({
   );
   const parts = useMemo(() => reviewParts(row), [row]);
   const whole = parts.some((p) => p.id === WHOLE_CHANGE);
+  const isOnly = isOnlySection(parts);
   const left = leftToOpen(row, opened, diffs);
   const unlisted = notListed(row);
   const title = !inspects(row)
@@ -461,6 +465,7 @@ function Pending({
               chatId={chatId}
               cardId={row.cardId}
               part={part}
+              isOnly={isOnly}
               toOpen={part.flagged && inspects(row)}
             />
           ))}
@@ -482,7 +487,9 @@ function Pending({
         <p>
           {whole
             ? REVIEW_COPY.leftWhole
-            : REVIEW_COPY.left(left.map((p) => reviewSectionCopy(p.kind)))}
+            : REVIEW_COPY.left(
+                left.map((p) => reviewSectionCopy(p.kind, isOnly)),
+              )}
         </p>
       )}
       {unlisted > 0 && <p>{REVIEW_COPY.notListed(unlisted)}</p>}

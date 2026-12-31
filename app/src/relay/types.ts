@@ -18,6 +18,7 @@ export const ALLOWED_METHODS = [
   "chat.toolResult",
   "chat.delete",
   "chat.setMode",
+  "chat.rename",
   "permission.answer",
   "rules.list",
   "rules.add",

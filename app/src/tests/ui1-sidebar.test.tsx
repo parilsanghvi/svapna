@@ -534,13 +534,12 @@ describe("U1-70 who is counted (SB5)", () => {
 });
 
 describe("U1-71 its press (SB5, N1)", () => {
-  test("opens the longest-waiting it counts, its card in view; Ctrl+J picks the open one", async () => {
+  test("opens the longest-waiting it counts, its card in view; Ctrl+J from a page picks the open one", async () => {
     const s = await five();
     await ctrlB();
     type(composer(), "half a thought");
     await openPage("beta");
     await fill(field(COPY.S10), "unsaved words");
-    await click(chatRow("c1"));
     await ctrlB();
     await press("j", { ctrlKey: true }, document.body);
     expect(openId(s)).toBe("c1");

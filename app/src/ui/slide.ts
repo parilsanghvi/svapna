@@ -81,7 +81,8 @@ export function useSidebarFrame(view: string): SidebarFrame {
       setOpenOver(null);
     }
     if (over && !was.over) {
-      sidebarPlace()?.focus();
+      const name = document.querySelector<HTMLElement>(".sidebar .name-box");
+      (name ?? sidebarPlace())?.focus();
       slideIn(document.querySelector(".sidebar"));
     } else if (was.over && !over && narrow) {
       const back = opener.current;
@@ -128,7 +129,9 @@ export function useSidebarFrame(view: string): SidebarFrame {
       if (
         e.key !== "Escape" ||
         e.isComposing ||
-        document.querySelector('dialog[open], [role="menu"]') !== null
+        document.querySelector(
+          'dialog[open], [role="menu"], .chat-rename:focus-within',
+        ) !== null
       ) {
         return;
       }

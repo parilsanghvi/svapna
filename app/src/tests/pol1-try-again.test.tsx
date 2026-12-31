@@ -176,9 +176,10 @@ describe("T-POL1-10 which stops have it (TB1, TB8, TW3)", () => {
     onboardingLimit: false,
   };
   const reasons = Object.entries(HAS) as [StopReason, boolean][];
-  const shows = (has: boolean, message: string): void => {
+  const shows = (has: boolean, message: string, reason?: StopReason): void => {
     const line = must(stopLines().at(-1));
-    expect(text(line)).toBe(has ? `${message}Try again` : message);
+    const resume = reason === "interruptedByRestart" ? "Resume" : "";
+    expect(text(line)).toBe(message + (has ? "Try again" : resume));
     expect(all()).toHaveLength(has ? 1 : 0);
     if (has) {
       expect(line.lastElementChild).toBe(BUTTON());
@@ -188,14 +189,14 @@ describe("T-POL1-10 which stops have it (TB1, TB8, TW3)", () => {
 
   test.each(reasons)("%s, stored: %s", async (reason, has) => {
     const s = await openStopped([...START, ...stopped(reason, "Its words.")]);
-    shows(has, "Its words.");
+    shows(has, "Its words.", reason);
     asked(s, {});
   });
 
   test.each(reasons)("%s, live: %s", async (reason, has) => {
     const s = await openStopped(START, { state: "running" });
     await tell(s, stopped(reason, "Its words."), "stopped");
-    shows(has, "Its words.");
+    shows(has, "Its words.", reason);
     asked(s, {});
   });
 

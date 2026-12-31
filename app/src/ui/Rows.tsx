@@ -13,6 +13,7 @@ import {
 import {
   type Row,
   firstWaiting,
+  isReplayed,
   isWorking,
   isOutsideTool,
   liveAsk,
@@ -20,11 +21,13 @@ import {
   runStart,
   waitingGate,
 } from "../model/chat";
-import { displayRows } from "../model/fold";
+import { type DisplayRow, displayRows } from "../model/fold";
+import { appKeyOf } from "../model/keys";
 import { datesAbove } from "../model/times";
 import {
   AUTO_COPY,
   CARD_COPY,
+  JUMP_COPY,
   LIVE_COPY,
   START_COPY,
   WAITING_LINE,
@@ -43,13 +46,16 @@ import {
   PickedUp,
 } from "./CatchUp";
 import { useFadeArrivedRows, useLiveSpan } from "./arrivals";
+import { fallbackFocus } from "./Cards";
 import { folderName } from "./Chrome";
 import { GateCard } from "./Gate";
 import { NotedRow } from "./dreams/Noted";
 import { Helped, TaskNotice } from "./memory/Helped";
+import { keysStandDown } from "./Keys";
 import { ProposalRow } from "./Onboarding";
 import { Button } from "./parts/Button";
 import { Fold } from "./parts/Fold";
+import { Icon } from "./parts/Icon";
 import { ReviewCard } from "./Review";
 import { DateLine, RowTime } from "./RowTime";
 import { TaskActions, TaskDiscarded, TaskEnd } from "./Tasks";
@@ -86,10 +92,12 @@ function TryAgain({
   store,
   chatId,
   stopId,
+  label,
 }: {
   store: AppStore;
   chatId: string;
   stopId: string;
+  label: string;
 }) {
   const ref = useRef<HTMLButtonElement>(null);
   const off = useAppState(
@@ -114,7 +122,7 @@ function TryAgain({
         void store.tryAgain(chatId, stopId);
       }}
     >
-      {CARD_COPY.tryAgain}
+      {label}
     </Button>
   );
 }
@@ -132,9 +140,35 @@ function StopRow({
   return (
     <div className="row stop">
       <span className="stop-text">{row.message}</span>
-      {canTry && <TryAgain store={store} chatId={chatId} stopId={row.id} />}
+      {canTry && (
+        <TryAgain
+          store={store}
+          chatId={chatId}
+          stopId={row.id}
+          label={
+            row.reason === "interruptedByRestart"
+              ? CARD_COPY.resume
+              : CARD_COPY.tryAgain
+          }
+        />
+      )}
     </div>
   );
+}
+
+// pol5 KY4: a call's details stay open for as long as the app runs, so Ctrl+O can close them all.
+function useToolLine(
+  store: AppStore,
+  chatId: string,
+  rowId: string,
+): [boolean, () => void] {
+  const open = useAppState(store, (s) => s.toolLines[chatId]?.[rowId] === true);
+  return [
+    open,
+    () => {
+      store.toggleToolLine(chatId, rowId);
+    },
+  ];
 }
 
 function ToolLine({
@@ -146,7 +180,7 @@ function ToolLine({
   chatId: string;
   store: AppStore;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, toggleOpen] = useToolLine(store, chatId, row.id);
   const key =
     row.resultSeq === null ? null : `${chatId}:${String(row.resultSeq)}`;
   const result = useAppState(store, (s) =>
@@ -160,17 +194,24 @@ function ToolLine({
       : null;
   });
   const verdict = row.verdict;
+  const { resultSeq } = row;
+  const isBlocked = verdict?.outcome === "blocked";
+  useEffect(() => {
+    if (open && !isBlocked && resultSeq !== null) {
+      void store.fetchToolResult(chatId, resultSeq);
+    }
+  }, [store, chatId, open, isBlocked, resultSeq]);
   if (verdict?.outcome === "blocked") {
     return (
-      <BlockedLine row={row} label={verdict.label} repeat={verdict.repeat} />
+      <BlockedLine
+        row={row}
+        label={verdict.label}
+        repeat={verdict.repeat}
+        open={open}
+        onToggle={toggleOpen}
+      />
     );
   }
-  const toggle = () => {
-    setOpen(!open);
-    if (!open && row.resultSeq !== null) {
-      void store.fetchToolResult(chatId, row.resultSeq);
-    }
-  };
   const label =
     refused ?? row.display ?? row.label ?? pendingToolLabel(row.name);
   // O9 G4: its line and result carry check output and the completion judge's reasons.
@@ -179,7 +220,7 @@ function ToolLine({
     <div className={`row tool ${row.outcome ?? "pending"}`}>
       <Fold
         open={open}
-        onToggle={toggle}
+        onToggle={toggleOpen}
         line={
           <>
             <Escaped text={label} oneLine />
@@ -224,21 +265,22 @@ function BlockedLine({
   row,
   label,
   repeat,
+  open,
+  onToggle,
 }: {
   row: Extract<Row, { kind: "tool" }>;
   label: string;
   repeat: boolean;
+  open: boolean;
+  onToggle: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const action =
     row.name === "run_shell" ? row.args.command : (row.args.path ?? null);
   return (
     <div className="row tool error blocked">
       <Fold
         open={open}
-        onToggle={() => {
-          setOpen(!open);
-        }}
+        onToggle={onToggle}
         line={<Escaped text={AUTO_COPY.blockedLabel(label)} />}
       >
         <div className="tool-detail">
@@ -366,6 +408,22 @@ const Closing = memo(function Closing({
   );
 });
 
+const NEAR_END = 32;
+
+function distanceToEnd(el: HTMLElement): number {
+  return el.scrollHeight - el.scrollTop - el.clientHeight;
+}
+
+// pol4 JN1: changes when a row is added or the newest text, call or row goes on, not when an older one is answered or undone.
+function endOf(rows: readonly Row[]): readonly unknown[] {
+  return [
+    rows.length,
+    rows.at(-1),
+    rows.findLast((r) => r.kind === "text"),
+    rows.findLast((r) => r.kind === "tool"),
+  ];
+}
+
 const NO_OPEN_GROUPS: Readonly<Record<string, true>> = {};
 
 // U6: a dot and the seconds since the run started, only when this window saw it start; the seconds stop while the window is hidden.
@@ -442,6 +500,34 @@ function NewChatText({ store, chatId }: { store: AppStore; chatId: string }) {
   );
 }
 
+// pol4 JN4: the focus goes to the message box with it, so it never falls to nothing.
+function JumpToNewest({ onJump }: { onJump: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (document.activeElement === button) {
+        const box = document.querySelector<HTMLElement>(".composer textarea");
+        (box ?? fallbackFocus())?.focus();
+      }
+    };
+  }, []);
+  return (
+    <div className="waiting-slot">
+      <Button
+        ref={ref}
+        className="jump"
+        onMouseDown={(e) => {
+          e.preventDefault();
+        }}
+        onClick={onJump}
+      >
+        <Icon name="chevron-down" /> {JUMP_COPY}
+      </Button>
+    </div>
+  );
+}
+
 function lineFor(row: Row): readonly [string, string] {
   switch (row.kind) {
     case "gateCard":
@@ -453,6 +539,36 @@ function lineFor(row: Row): readonly [string, string] {
         ? WAITING_LINE.init
         : WAITING_LINE.permission;
   }
+}
+
+function isHeldEnd(row: Row): boolean {
+  return (
+    row.kind === "taskEnd" &&
+    ["held", "clash", "otherBranch"].includes(row.bringBack?.state ?? "")
+  );
+}
+
+// pol5 KY4: the first line in view and how far it is scrolled past; a call in a group stands for its group's line.
+function firstLine(
+  el: HTMLElement,
+  items: readonly DisplayRow[],
+): { key: string; above: number } | null {
+  const top = el.getBoundingClientRect().top;
+  const slot = [...el.querySelectorAll<HTMLElement>(".row-slot")].find(
+    (s) => s.getBoundingClientRect().bottom > top,
+  );
+  let at = Number(slot?.dataset.index ?? -1);
+  const shown = items[at];
+  if (slot === undefined || shown === undefined) {
+    return null;
+  }
+  if (shown.kind !== "row" || !shown.inGroup) {
+    return { key: shown.key, above: top - slot.getBoundingClientRect().top };
+  }
+  while (at > 0 && items[at]?.kind !== "toolGroup") {
+    at -= 1;
+  }
+  return { key: items[at]?.key ?? shown.key, above: 0 };
 }
 
 export function ChatRows({
@@ -479,6 +595,8 @@ export function ChatRows({
     [rows, state, openGroups, undos],
   );
   const dates = useMemo(() => datesAbove(items), [items]);
+  const latestItems = useRef(items);
+  latestItems.current = items;
   // TF2: opening or closing a group keeps its line where it is; sticking to the bottom resumes once the reader scrolls back down.
   const toggleGroup = useCallback(
     (groupId: string) => {
@@ -531,6 +649,12 @@ export function ChatRows({
     running ? null : review,
   ].filter((r) => r !== null);
   const [hiddenId, setHiddenId] = useState<string | null>(null);
+  // pol4 JN1: what stood at the end when the reader was last there.
+  const seenEnd = useRef<{
+    chatId: string;
+    end: readonly unknown[];
+  } | null>(null);
+  const [hasNewer, setHasNewer] = useState(false);
   const waitingLine = useRef<HTMLButtonElement>(null);
   const focusCard = useRef<string | null>(null);
   const cardEl = (id: string) =>
@@ -539,6 +663,16 @@ export function ChatRows({
     ].find((el) => el.dataset.card === id) ?? null;
   // UI-1 PL1, PL4: the first waiting card that P2.6 P3's test calls out of view.
   const look = () => {
+    const scroller = parent.current;
+    if (scroller !== null) {
+      const isAtEnd = atBottom.current || distanceToEnd(scroller) < NEAR_END;
+      const end = endOf(rows ?? []);
+      if (isAtEnd || seenEnd.current?.chatId !== chatId) {
+        seenEnd.current = { chatId, end };
+      }
+      const seen = seenEnd.current.end;
+      setHasNewer(!isAtEnd && end.some((part, i) => part !== seen[i]));
+    }
     const out = cards.find((c) => !inView(cardEl(c.id), parent.current));
     // AC3: the line stays while it has the focus, so that never falls to nothing.
     if (out !== undefined || document.activeElement !== waitingLine.current) {
@@ -621,6 +755,33 @@ export function ChatRows({
       latestStick.current(el);
     }
   }, [items, total, working, checking, waiting, view?.pending]);
+  // pol5 KY4: Ctrl+O keeps the line at the top of the view where it is.
+  const anchor = useRef<{ key: string; above: number } | null>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (appKeyOf(e) !== "tools" || e.repeat || keysStandDown()) {
+        return;
+      }
+      const el = parent.current;
+      if (el !== null && !atBottom.current) {
+        anchor.current = firstLine(el, latestItems.current);
+      }
+      store.toggleToolDetails(chatId);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [store, chatId]);
+  useLayoutEffect(() => {
+    const was = anchor.current;
+    anchor.current = null;
+    const at = was === null ? -1 : items.findIndex((d) => d.key === was.key);
+    const start = virtualizer.getOffsetForIndex(at, "start")?.[0];
+    if (was !== null && at >= 0 && start !== undefined) {
+      virtualizer.scrollToOffset(start + was.above);
+    }
+  }, [items, virtualizer]);
   useLayoutEffect(() => {
     latestLook.current();
   });
@@ -658,6 +819,35 @@ export function ChatRows({
       store.revealed();
     }
   }, [reveal, waitingCard, items, store, virtualizer]);
+  // pol3 CE5: a chat that waits without a card shows the task it couldn't bring back, else its end.
+  const waitsFor = useAppState(
+    store,
+    (s) => s.sidebar[chatId]?.info.waitsFor ?? null,
+  );
+  useEffect(() => {
+    const el = parent.current;
+    if (
+      !reveal ||
+      waitingCard !== null ||
+      waitsFor === null ||
+      el === null ||
+      !isReplayed(view)
+    ) {
+      return;
+    }
+    const at =
+      waitsFor === "bringBack"
+        ? items.findLastIndex((d) => d.kind === "row" && isHeldEnd(d.row))
+        : -1;
+    if (at >= 0) {
+      atBottom.current = at === items.length - 1;
+      virtualizer.scrollToIndex(at, { align: "center" });
+    } else {
+      atBottom.current = true;
+      latestStick.current(el);
+    }
+    store.revealed();
+  }, [reveal, waitingCard, waitsFor, view, items, store, virtualizer]);
   // M5 TL3: back from a memory, the link that opened it is in view with the focus, once the rows above it have their real heights.
   const place = useAppState(store, (s) =>
     s.chatPlace?.chatId === chatId ? s.chatPlace : null,
@@ -737,7 +927,7 @@ export function ChatRows({
     <div className="rows-pane">
       <div
         ref={parent}
-        className={cards.length > 0 ? "rows with-card" : "rows"}
+        className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.
@@ -745,7 +935,7 @@ export function ChatRows({
             const card = tallCard(el);
             atBottom.current =
               card === null
-                ? el.scrollHeight - el.scrollTop - el.clientHeight < 32
+                ? distanceToEnd(el) < NEAR_END
                 : Math.abs(el.scrollTop - (stuckTop.current ?? -1)) <= 1;
             followAfter.current &&= card !== null && inView(card, el);
           }
@@ -851,6 +1041,18 @@ export function ChatRows({
         <TaskActions store={store} chatId={chatId} />
         <div className="rows-spare" />
       </div>
+      {hidden === undefined && hasNewer && (
+        <JumpToNewest
+          onJump={() => {
+            const el = parent.current;
+            if (el !== null) {
+              atBottom.current = true;
+              stick(el);
+              look();
+            }
+          }}
+        />
+      )}
       {hidden !== undefined && (
         <div className="waiting-slot">
           <Button

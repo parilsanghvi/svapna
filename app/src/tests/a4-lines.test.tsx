@@ -714,6 +714,7 @@ describe("Protocol and must-nots", () => {
         ...D10B_METHODS,
         "autoNotice.acknowledge",
         "chat.moveBranch",
+        "chat.rename",
         "gate.answer",
         "memory.acknowledge",
         "memory.cancelCheck",
