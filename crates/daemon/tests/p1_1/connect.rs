@@ -1,6 +1,6 @@
-//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94).
+//! `connect_or_start` cases via the `ClientExe` stand-in (T-P1.1-19, 20, 22 to 26, 32 to 38, 58, 59, 64 to 66, 89, 91, 93, 94) and a crashed daemon's token (T-SR-16, 17, 21, 23).
 
-use std::process::Stdio;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -10,7 +10,7 @@ use super::support::{
     BUILD_ID, ClientLayout, PROTO, Raw, SEMVER, TempDir, TestDaemon, alive_started_from,
     decoy_markers, field, kill_in_dir, log_lines, log_text, next_patch, path_with_first,
     pipe_exists, pipe_for, process_path, read_token, s3_reasons, stand_in_exe, started_pids,
-    this_version, wait_for,
+    this_version, wait_for, wait_for_async,
 };
 
 /// "At once" (harness timing tolerance), measured on `connect_or_start` inside the client.
@@ -200,12 +200,12 @@ async fn t24_stale_token() {
     }
 }
 
-/// The client's re-read of a missing token (K20, 10 Dec): a run must wait at least this long.
+/// The client's wait for a missing token (K20, 10 Dec) or after a rejected one (SR5): a run must wait at least this long.
 const TOKEN_WAIT_FLOOR: Duration = Duration::from_millis(3_900);
 /// A run that waited for the token gave up well before the 10 s start window: asserted on the best of the runs.
 const TOKEN_WAIT_CEILING: Duration = Duration::from_secs(9);
 
-/// T-P1.1-25: token problems with an already-running daemon: a wrong or unreadable token fails at once, a missing one after about 4 s (C1, K20, 10 Dec).
+/// T-P1.1-25, T-SR-17: token problems with an already-running daemon: an unreadable token fails at once, a wrong one (with one hello) or a missing one after about 4 s (C1, K20, SR5).
 #[tokio::test]
 async fn t25_token_problems_running_daemon() {
     for (variant, want) in [
@@ -241,20 +241,20 @@ async fn t25_token_problems_running_daemon() {
                     "run {attempt}: more than one hello attempt"
                 );
             }
-            if variant == "b" {
+            if variant != "c" {
                 assert!(
                     run.connect() >= TOKEN_WAIT_FLOOR,
-                    "variant b, run {attempt}: gave up after {:?}, without waiting for the token (K20)",
+                    "variant {variant}, run {attempt}: gave up after {:?}, without waiting for the token (K20)",
                     run.connect()
                 );
             }
             times.push(run.connect());
         }
         let best = times.iter().min().copied().unwrap_or_default();
-        let bound = if variant == "b" {
-            TOKEN_WAIT_CEILING
-        } else {
+        let bound = if variant == "c" {
             AT_ONCE
+        } else {
+            TOKEN_WAIT_CEILING
         };
         assert!(
             best < bound,
@@ -315,6 +315,146 @@ async fn t25_token_written_while_waiting() {
     );
     assert!(d.running());
     assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
+}
+
+/// The token a crashed daemon left behind.
+fn leave_old_token(layout: &ClientLayout) {
+    let daemon = layout.home.join("daemon");
+    std::fs::create_dir_all(&daemon).expect("daemon folder");
+    std::fs::write(daemon.join("token"), "cd".repeat(32)).expect("old token");
+}
+
+fn rejections(layout: &ClientLayout) -> usize {
+    log_lines(&layout.home.path)
+        .iter()
+        .filter(|l| {
+            field(l, "message").and_then(Value::as_str) == Some("connection closed")
+                && field(l, "reason").and_then(Value::as_str) == Some("handshake rejected")
+        })
+        .count()
+}
+
+/// Starts the client and waits until the daemon has answered its first hello with -32002 and closed.
+async fn start_until_rejected(layout: &ClientLayout, mut cmd: Command) -> Child {
+    let before = rejections(layout);
+    let child = cmd.spawn().expect("spawn client");
+    assert!(
+        wait_for_async(CLIENT_HANG, || rejections(layout) > before).await,
+        "the daemon rejected no hello"
+    );
+    child
+}
+
+async fn finish(layout: &ClientLayout, mut child: Child) -> super::support::ClientRun {
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().expect("wait") {
+            break status;
+        }
+        if start.elapsed() > CLIENT_HANG {
+            let _ = child.kill();
+            panic!("the client still runs after {CLIENT_HANG:?}");
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let text = std::fs::read_to_string(layout.dir.join("result.json")).unwrap_or_default();
+    super::support::ClientRun {
+        status,
+        result: serde_json::from_str(&text).unwrap_or(Value::Null),
+        elapsed: start.elapsed(),
+    }
+}
+
+/// How long after its start the late-token stand-in writes its token: past a waiting client's 4 s, well inside the 10 s start window.
+const LATE_TOKEN: Duration = Duration::from_secs(5);
+
+/// A layout whose `svapna-daemon.exe` is the late-token stand-in, and its client command.
+fn late_token_layout(after: Option<Duration>) -> (ClientLayout, Command) {
+    let layout = ClientLayout::new(false);
+    std::fs::copy(stand_in_exe(), layout.dir.join("svapna-daemon.exe")).expect("stand-in daemon");
+    let mut cmd = layout.command();
+    cmd.env("SVAPNA_TEST_DAEMON_ROLE", "late-token")
+        .env_remove("SVAPNA_TEST_TOKEN_AFTER_MS");
+    if let Some(after) = after {
+        cmd.env("SVAPNA_TEST_TOKEN_AFTER_MS", after.as_millis().to_string());
+    }
+    (layout, cmd)
+}
+
+/// T-SR-16 (SR5, K20): a crashed daemon's token is rejected, the running daemon's own arrives: the client connects to that daemon with its second hello.
+#[tokio::test]
+async fn t_sr_16_new_token_after_the_rejection() {
+    let layout = ClientLayout::new(true);
+    let mut d = TestDaemon::start(&layout.home.path);
+    let token = super::support::token_path(&layout.home.path);
+    let value = std::fs::read(&token).expect("token");
+    leave_old_token(&layout);
+    let child = start_until_rejected(&layout, layout.command()).await;
+    let temp = token.with_extension("test-tmp");
+    std::fs::write(&temp, &value).expect("write temp token");
+    assert!(
+        wait_for_async(Duration::from_secs(5), || std::fs::rename(&temp, &token)
+            .is_ok())
+        .await,
+        "could not put the token in place"
+    );
+    let run = finish(&layout, child).await;
+    assert!(run.ok().is_some(), "{}", run.result);
+    assert_eq!(hello_lines(&layout), 2, "hellos");
+    assert_eq!(rejections(&layout), 1, "rejected hellos");
+    assert!(d.running());
+    assert_eq!(started_pids(&layout.home.path), vec![d.pid()]);
+}
+
+/// T-SR-21 (a) (SR5, C1): the daemon ends after the rejection: the client starts one and connects, also when the new token comes more than 4 s after the call began.
+#[tokio::test]
+async fn t_sr_21_daemon_ends_after_the_rejection() {
+    let layout = ClientLayout::new(true);
+    let d = TestDaemon::start(&layout.home.path);
+    leave_old_token(&layout);
+    let child = start_until_rejected(&layout, layout.command()).await;
+    drop(d);
+    let run = finish(&layout, child).await;
+    assert!(run.ok().is_some(), "real daemon: {}", run.result);
+    assert_eq!(alive_started(&layout).len(), 1);
+
+    let (layout, cmd) = late_token_layout(Some(LATE_TOKEN));
+    let d = TestDaemon::start(&layout.home.path);
+    leave_old_token(&layout);
+    let child = start_until_rejected(&layout, cmd).await;
+    drop(d);
+    let run = finish(&layout, child).await;
+    assert!(run.ok().is_some(), "late token: {}", run.result);
+    assert_eq!(hello_lines(&layout), 1, "hellos the ended daemon got");
+    assert!(run.connect() >= LATE_TOKEN, "took {:?}", run.connect());
+}
+
+/// T-SR-23 (c) (SR5, C1): a call that started the daemon keeps its 10 s window: a token after 5 s is in time, and one that never comes is the handshake error when the window ends, with no further 4 s.
+#[tokio::test]
+async fn t_sr_23_start_window_unchanged() {
+    let (layout, mut cmd) = late_token_layout(Some(LATE_TOKEN));
+    leave_old_token(&layout);
+    let run = layout.run(&mut cmd);
+    assert!(run.ok().is_some(), "{}", run.result);
+    assert!(run.connect() >= LATE_TOKEN, "took {:?}", run.connect());
+
+    let mut times = Vec::new();
+    for _ in 0..3 {
+        let (layout, mut cmd) = late_token_layout(None);
+        leave_old_token(&layout);
+        let run = layout.run(&mut cmd);
+        assert_eq!(run.err(), Some("HandshakeRejected"), "{}", run.result);
+        assert!(
+            run.connect() >= Duration::from_secs(10),
+            "gave up after {:?}",
+            run.connect()
+        );
+        times.push(run.connect());
+        if run.connect() < Duration::from_secs(13) {
+            return;
+        }
+    }
+    panic!("no run ended when the start window did: {times:?}");
 }
 
 fn hello_lines(layout: &ClientLayout) -> usize {
