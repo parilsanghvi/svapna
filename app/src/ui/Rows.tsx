@@ -914,7 +914,7 @@ export function ChatRows({
     <div className="rows-pane">
       <div
         ref={parent}
-        className={cards.length > 0 ? "rows with-card" : "rows"}
+        className={cards.length > 0 || hasNewer ? "rows with-card" : "rows"}
         onScroll={(e) => {
           const el = e.currentTarget;
           // A scroll the resize itself caused can arrive before the observer; only the observer may answer it.

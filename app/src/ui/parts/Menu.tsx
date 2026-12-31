@@ -135,7 +135,10 @@ export function Menu({
           {item.checked === true && <Icon name="check" />}
           {item.label}
           {item.hint !== undefined && (
-            <span className="menu-hint">{item.hint}</span>
+            <>
+              {" "}
+              <span className="menu-hint">{item.hint}</span>
+            </>
           )}
         </button>
       ))}

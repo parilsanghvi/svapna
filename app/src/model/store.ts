@@ -4357,7 +4357,7 @@ export class AppStore {
 
   async fetchToolResult(chatId: string, seq: number): Promise<void> {
     const key = `${chatId}:${String(seq)}`;
-    if (this.state.toolResults[key] !== undefined || this.fetching.has(key)) {
+    if (key in this.state.toolResults || this.fetching.has(key)) {
       return;
     }
     this.fetching.add(key);
