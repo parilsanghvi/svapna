@@ -19,7 +19,7 @@ use crate::sweep::sweep;
 
 pub const KEY: &str = "TESTONLY-key-WsLpQnAzXkEdCjRfViTgBhYuNmOxJw";
 pub const KEY2: &str = "TESTONLY-key-PoLkMjNhBgVfCdXsZaQwErTyUiGvRb";
-pub const SITE: &str = "https://localhost:9/mcp";
+pub const SITE: &str = "https://localhost:1/mcp";
 pub const NO_ID: &str = "0193a1b2-c3d4-7e5f-8a9b-0123456789ff";
 
 pub const CHANGED: &str = "toolServers.changed";

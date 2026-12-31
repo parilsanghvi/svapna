@@ -159,6 +159,6 @@ async fn t03_a_repo_adds_nothing() {
     assert!(before["tools"].is_array());
     assert_eq!(before["tools"], after["tools"]);
     let sent = after.to_string();
-    assert!(!sent.contains("ZebraQuill") && !sent.contains("localhost:9"));
+    assert!(!sent.contains("ZebraQuill") && !sent.contains("localhost:1"));
     t.swept(&[&a], &[KEY]);
 }

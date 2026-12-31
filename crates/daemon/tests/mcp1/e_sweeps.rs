@@ -55,7 +55,7 @@ async fn t11_hidden_parts() {
     let (t, mut a, mut b) = T::new("t11").await;
     let whole = format!("{SITE}?token={KEY}&team=7");
     let query = a.add(&t.pa, &service("Query", &whole, None)).await;
-    let mut path = service("Path", &format!("https://localhost:9/s/{KEY}/mcp"), None);
+    let mut path = service("Path", &format!("https://localhost:1/s/{KEY}/mcp"), None);
     path["setup"]["addressSecret"] = json!(true);
     let path = a.add(&t.pa, &path).await;
     let args = json!([{ "secret": { "value": format!("--api-key={KEY2}") } }]);
@@ -67,7 +67,7 @@ async fn t11_hidden_parts() {
     assert_eq!(address(&query), SITE);
     assert_eq!(query["setup"]["addressRest"]["state"], "saved");
     let path = b.view(&t.pa, &path).await;
-    assert_eq!(address(&path), "https://localhost:9/");
+    assert_eq!(address(&path), "https://localhost:1/");
     let hidden = b.view(&t.pa, &hidden).await;
     assert_eq!(hidden["setup"]["args"][0]["kept"]["state"], "saved");
     let bad = format!("{whole}#x");

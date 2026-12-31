@@ -1,6 +1,6 @@
 //! Which connection belongs to which chat and task (V2.6 MCP2 part 8): opened at the first use, checked against the list before every use, ended with the chat, the task, the entry, or after a while without use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -243,6 +243,8 @@ pub struct ToolConnections {
     slots: Mutex<HashMap<Key, Arc<Slot>>>,
     /// Slots that are ending.
     ending: Mutex<HashMap<Key, Gone>>,
+    /// The entries whose list is being read for the first time.
+    first_readings: Mutex<HashSet<String>>,
     listener: Mutex<Option<ListListener>>,
 }
 
@@ -281,6 +283,7 @@ impl ToolConnections {
             limits,
             slots: Mutex::default(),
             ending: Mutex::default(),
+            first_readings: Mutex::default(),
             listener: Mutex::default(),
         })
     }
@@ -742,13 +745,25 @@ impl ToolConnections {
         self.recheck().await;
         let me = Arc::clone(self);
         let new = tokio::task::spawn_blocking(move || {
-            let mut services = me.book.services();
-            services.retain(|(project, id)| me.connection(project, id).is_none());
+            let mut first = lock(&me.first_readings);
+            let services = me.book.services().into_iter();
             services
+                .filter_map(|(project, id)| {
+                    let (fingerprint, _) = me.book.fingerprint(&project, &id)?;
+                    // Another change may have come while this one is still being read.
+                    let is_new =
+                        me.connection(&project, &id).is_none() && first.insert(fingerprint.clone());
+                    is_new.then_some((project, id, fingerprint))
+                })
+                .collect::<Vec<_>>()
         })
         .await
         .unwrap_or_default();
-        let readings = new.iter().map(|(project, id)| self.refresh(project, id));
+        let readings = new.iter().map(|(project, id, fingerprint)| async move {
+            // What came of it is saved for the page.
+            let _ = self.refresh(project, id).await;
+            lock(&self.first_readings).remove(fingerprint);
+        });
         futures_util::future::join_all(readings).await;
     }
 }
