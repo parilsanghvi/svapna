@@ -1,6 +1,6 @@
 # Spec B1: quick wins in the window (46, 267, 99, 67)
 
-Read by: Neon 31 Dec 2026 v2 (10 findings, worked in), Fable 31 Dec v3 (approved with changes, worked in); this is v4. Base: prelive 76a69d8f. Batch 1 of the v3 plan. One pull request. No change to the daemon, its protocol or its records.
+Read by: Neon 31 Dec 2026 v2 (10 findings, worked in), Fable 31 Dec v3 (approved with changes, worked in), Neon 31 Dec v4 (approved). Base: prelive 76a69d8f. Batch 1 of the v3 plan. One pull request. No change to the daemon, its protocol or its records.
 
 ## Colours for code in answers (46)
 
