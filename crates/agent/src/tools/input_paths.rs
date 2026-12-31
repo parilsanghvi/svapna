@@ -222,7 +222,7 @@ fn has_drive(text: &str) -> bool {
 }
 
 fn is_this_pc(host: &str) -> bool {
-    let is_local = |ip: std::net::IpAddr| ip.is_loopback();
+    let is_local = |ip: core::net::IpAddr| ip.is_loopback();
     host.eq_ignore_ascii_case("localhost")
         || host == "."
         || host.parse().is_ok_and(is_local)
