@@ -685,6 +685,16 @@ impl ToolServerBook {
         })
     }
 
+    /// The ids and names of all accepted servers, and whether the list is as the user left it: it can be read and holds no change that waits.
+    #[must_use]
+    pub fn names(&self) -> (Vec<(String, String)>, bool) {
+        let mut inner = lock(&self.inner);
+        self.refresh(&mut inner, false);
+        let servers = inner.accepted_servers().iter();
+        let names = servers.map(|s| (s.id.clone(), s.name.clone())).collect();
+        (names, inner.state() == ToolServersState::Ok)
+    }
+
     /// The services in use, each with the project it was added in.
     #[must_use]
     pub fn services(&self) -> Vec<(ProjectId, String)> {

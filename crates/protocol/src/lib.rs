@@ -113,7 +113,7 @@ pub use pending::{
     ProjectSetPreferencesParams, ProjectSetPreferencesResult,
 };
 pub use permission::{
-    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, PermissionAnswer,
+    ChatMode, ChatSetModeParams, ChatSetModeResult, NewRule, OutsideRuleView, PermissionAnswer,
     PermissionAnswerParams, PermissionAnswerResult, PermissionReason, RuleChange, RuleChangeKind,
     RuleClass, RuleVerdict, RuleView, RulesAcknowledgeParams, RulesAcknowledgeResult,
     RulesAddParams, RulesAddResult, RulesListParams, RulesListResult, RulesRemoveParams,
@@ -142,13 +142,14 @@ pub use review::{
 pub use secret::Secret;
 pub use tool_servers::{
     NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, OutsideAsk,
-    TOOL_SERVERS_MISSING, ToolServerArg, ToolServerChange, ToolServerChangeKind,
-    ToolServerConnection, ToolServerEnv, ToolServerFailure, ToolServerFaultKind, ToolServerKept,
-    ToolServerKeyState, ToolServerProblem, ToolServerSecret, ToolServerSetup, ToolServerView,
-    ToolServersAddParams, ToolServersAddResult, ToolServersDecideParams, ToolServersDone,
-    ToolServersEditParams, ToolServersFault, ToolServersListParams, ToolServersListRead,
-    ToolServersListResult, ToolServersRefreshParams, ToolServersRefreshResult,
-    ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState, ToolServersStatus,
+    OutsideBefore, OutsideChange, TOOL_SERVERS_MISSING, ToolServerArg, ToolServerChange,
+    ToolServerChangeKind, ToolServerConnection, ToolServerEnv, ToolServerFailure,
+    ToolServerFaultKind, ToolServerKept, ToolServerKeyState, ToolServerProblem, ToolServerSecret,
+    ToolServerSetup, ToolServerView, ToolServersAddParams, ToolServersAddResult,
+    ToolServersDecideParams, ToolServersDone, ToolServersEditParams, ToolServersFault,
+    ToolServersListParams, ToolServersListRead, ToolServersListResult, ToolServersRefreshParams,
+    ToolServersRefreshResult, ToolServersRemoveParams, ToolServersSetOnParams, ToolServersState,
+    ToolServersStatus,
 };
 pub use version::{BuildVersion, DaemonAge, daemon_age};
 pub use workspace::{

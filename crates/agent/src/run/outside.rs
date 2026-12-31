@@ -14,9 +14,10 @@ use svapna_mcp::{
     CallFailure, Candidate, Fault as ToolFault, Found, NamedFile, Prepared, ProgramPlace, Shown,
     StartFiles, StartGate, ToolConnections, ToolResult, ToolServerBook, Who,
 };
+use svapna_policy::plain_name;
 use svapna_protocol::{
-    ChatEvent, ChatMode, OutsideAsk, PermissionAnswer, PromptStop, Secret, ToolServerArg,
-    ToolServerSetup,
+    ChatEvent, ChatMode, OutsideAsk, OutsideBefore, OutsideChange, PermissionAnswer, PromptStop,
+    RulesState, Secret, ToolServerArg, ToolServerSetup,
 };
 use svapna_store::{ChatId, ProjectId, Store};
 use svapna_winsys::fsinfo;
@@ -27,6 +28,7 @@ use super::{Fault, Loop, RunServices, TurnCall, Writable, blocking};
 use crate::auto::scripts::Hasher as _;
 use crate::permit::USER_DENIED;
 use crate::records::OUTSIDE_FIELD;
+use crate::rules::{OutsideTool, Remembered, Rests};
 use crate::shell;
 use crate::tools::input_check::{InputFault, check_input};
 use crate::tools::input_paths::{self, PathNotes};
@@ -50,6 +52,7 @@ const HIDDEN: &str = "[hidden]";
 const MAY_HAVE_RUN: &str =
     "The call may have run. Check what it did, or ask the user, before you call it again.";
 const NOT_SENT: &str = "Nothing was sent.";
+const BLOCKED: &str = "is blocked by a rule of the user.";
 
 /// The daemon's list of servers and its connections.
 #[derive(Debug, Clone)]
@@ -456,8 +459,11 @@ impl Loop {
             command: server.place(),
             files: shown,
         };
-        let answer = match self.outside_card(call, server.name.clone(), card).await? {
-            Card::Allowed => {
+        let answer = match self
+            .outside_card(call, server.name.clone(), card, None)
+            .await?
+        {
+            Card::Allowed | Card::Remembered(_) => {
                 let (store, chat, id) = (
                     Arc::clone(&self.rec.store),
                     self.rec.chat_id.clone(),
@@ -486,15 +492,20 @@ impl Loop {
             .replace('\\', "/")
     }
 
-    /// Shows a card with "allow" and "deny" and waits for the answer.
+    /// Shows a card and waits for the answer; "allow and remember" is on it only with `remember`.
     async fn outside_card(
         &mut self,
         call: &TurnCall,
         summary: String,
         outside: OutsideAsk,
+        remember: Option<Remember<'_>>,
     ) -> Result<Card, Fault> {
         let ask_id = uuid::Uuid::now_v7().to_string();
-        let offers = vec![PermissionAnswer::AllowOnce, PermissionAnswer::Deny];
+        let mut offers = vec![PermissionAnswer::AllowOnce, PermissionAnswer::Deny];
+        if remember.is_some() {
+            offers.insert(1, PermissionAnswer::AlwaysAllow);
+        }
+        let always_allow = remember.as_ref().map(|_| summary.clone());
         let in_auto = self.rec.sink.mode(&self.rec.chat_id) == ChatMode::Auto;
         let event = ChatEvent::PermissionAsked {
             ask_id: ask_id.clone(),
@@ -503,7 +514,7 @@ impl Loop {
             summary,
             reasons: Vec::new(),
             description: None,
-            always_allow: None,
+            always_allow,
             offers: offers.clone(),
             stop: in_auto.then_some(PromptStop::McpNoEvidence {}),
             scripts: None,
@@ -529,11 +540,17 @@ impl Loop {
             });
         };
         let answer = request.answer;
+        let always = answer == PermissionAnswer::AlwaysAllow;
+        let rule_id = match remember.filter(|_| always) {
+            Some(remember) => self.remember(remember).await,
+            None => None,
+        };
+        let rule_saved = always.then_some(rule_id.is_some());
         self.end_ask(
             ChatEvent::PermissionAnswered {
                 ask_id: ask_id.clone(),
                 answer,
-                rule_id: None,
+                rule_id: rule_id.clone(),
                 action_key: None,
                 pins: None,
             },
@@ -542,12 +559,85 @@ impl Loop {
         .await?;
         let _ = request
             .reply
-            .send(svapna_protocol::PermissionAnswerResult { rule_saved: None });
-        Ok(if answer == PermissionAnswer::AllowOnce {
-            Card::Allowed
-        } else {
-            Card::Denied
+            .send(svapna_protocol::PermissionAnswerResult { rule_saved });
+        Ok(match answer {
+            PermissionAnswer::AllowOnce => Card::Allowed,
+            PermissionAnswer::AlwaysAllow => Card::Remembered(rule_id),
+            _ => Card::Denied,
         })
+    }
+
+    /// Saves the rule of an "allow and remember", if what the card showed still holds (MCP4 A3); `None` when it wasn't saved, and the call then runs once.
+    async fn remember(&self, remember: Remember<'_>) -> Option<String> {
+        let Remember { args, notes, shown } = remember;
+        let now = self.first_checks(args).await.ok()?;
+        if now.0.id != shown.server || now.1 != *notes {
+            return None;
+        }
+        let (rules, project) = (
+            Arc::clone(&self.services.rules),
+            self.workspace.project_id.clone(),
+        );
+        match blocking(move || rules.remember_outside(&project, &shown)).await? {
+            Ok(id) => Some(id),
+            Err(e) => {
+                tracing::warn!(chat = %self.rec.chat_id, error = %e, "the rule for an outside tool could not be written; the call runs once");
+                None
+            }
+        }
+    }
+
+    /// Whether a rule of the user blocks a tool, or with `None` the whole server.
+    async fn is_blocked(&self, server: &str, tool: Option<&str>) -> bool {
+        let (rules, project) = (
+            Arc::clone(&self.services.rules),
+            self.workspace.project_id.clone(),
+        );
+        let (server, tool) = (server.to_owned(), tool.map(str::to_owned));
+        // A look that fails must not pass a block.
+        blocking(move || {
+            rules
+                .outside_blocks(&project)
+                .cover(&server, tool.as_deref())
+        })
+        .await
+        .unwrap_or(true)
+    }
+
+    /// Whether the call runs without a card, and what the card shows and offers when it doesn't (MCP4 part 2).
+    async fn decide(&self, shown: &OutsideTool, notes: &PathNotes) -> Decided {
+        let (rules, project) = (
+            Arc::clone(&self.services.rules),
+            self.workspace.project_id.clone(),
+        );
+        let (store, chat) = (Arc::clone(&self.rec.store), self.rec.chat_id.clone());
+        let (task_id, now) = (self.rec.task_id.clone(), shown.clone());
+        let looked = blocking(move || {
+            let log = store.read_log(&chat).unwrap_or_default();
+            let may_have_run = may_have_run(&log, &task_id, &now.server, &now.tool.name);
+            (rules.outside(&project, &now), may_have_run)
+        })
+        .await;
+        let Some((rules, may_have_run)) = looked else {
+            return Decided::default();
+        };
+        let mode = self.rec.sink.mode(&self.rec.chat_id);
+        let can_count = rules.state == RulesState::Ok
+            && !rules.always_asks
+            && matches!(mode, ChatMode::Ask | ChatMode::AcceptEdits)
+            && self.workspace.writable == Writable::Yes
+            && notes.named.is_empty();
+        let (covered, changed) = match rules.remembered {
+            Remembered::No => (None, None),
+            Remembered::Covered(id) => (Some(id), None),
+            Remembered::Rests(rests) => (None, Some(change_of(rests))),
+        };
+        Decided {
+            offers_remember: can_count && covered.is_none(),
+            rule: covered.filter(|_| can_count && !may_have_run),
+            changed,
+            may_have_run,
+        }
     }
 
     /// `find_tool`: a lookup, or a kept result; `None` when a Stop ended it.
@@ -637,6 +727,10 @@ impl Loop {
                 faults.push(text);
                 continue;
             }
+            if self.is_blocked(&server.id, None).await {
+                faults.push(format!("{} {BLOCKED}", quoted(&server.name)));
+                continue;
+            }
             uses.push((
                 server.clone(),
                 self.use_of(&tools, &secrets, server, &sender),
@@ -659,14 +753,19 @@ impl Loop {
             }
         }
         let wanted = query.to_owned();
+        let (rules, project) = (
+            Arc::clone(&self.services.rules),
+            self.workspace.project_id.clone(),
+        );
         let answer = blocking(move || {
+            let blocks = rules.outside_blocks(&project);
             let candidates: Vec<Candidate<'_>> = lists
                 .iter()
                 .flat_map(|found| {
                     found.list.tools.iter().map(|tool| Candidate {
                         server: &found.server,
                         tool,
-                        blocked: false,
+                        blocked: blocks.cover(&found.server_id, Some(&tool.name)),
                     })
                 })
                 .collect();
@@ -699,6 +798,11 @@ impl Loop {
         };
         if let Some(text) = to_fill_in(&server) {
             return Err(format!("{text} {NOT_SENT}"));
+        }
+        if self.is_blocked(&server.id, Some(&args.tool)).await {
+            let tool = plain_name(&one_line(&args.tool, 128));
+            let what = format!("{tool} on {}", quoted(&server.name));
+            return Err(format!("{what} {BLOCKED} {NOT_SENT}"));
         }
         if !server.reads_this_pc() {
             return Ok((server, PathNotes::default()));
@@ -818,27 +922,56 @@ impl Loop {
                 return refuse(&text, "not run");
             }
         }
+        let now = OutsideTool {
+            server: server.id.clone(),
+            entry: found.fingerprint.clone(),
+            tool: tool.clone(),
+        };
+        let decided = self.decide(&now, &notes).await;
+        if let Some(rule) = decided.rule {
+            facts.insert("rule".to_owned(), Value::from(rule));
+            let shown = Shown {
+                fingerprint: found.fingerprint,
+                tool: args.tool,
+                version: tool.version,
+            };
+            return self
+                .prepare_and_send(call, (tools, secrets), &server, (shown, args.input), facts)
+                .await;
+        }
+        let shown_name = plain_name(&tool.name);
+        let summary = format!("{}: {shown_name}", server.name);
         let card = OutsideAsk::Call {
             server: server.name.clone(),
             place: server.place(),
             is_program: server.is_program(),
-            tool: tool.name.clone(),
+            tool: shown_name,
             title: tool.title.clone(),
             description: tool.description.clone(),
             only_reads: tool.only_reads,
             input: Value::Object(args.input.clone()),
             paths: notes.named.clone(),
+            changed: decided.changed,
+            may_have_run: decided.may_have_run,
         };
-        let summary = format!("{}: {}", server.name, tool.name);
-        let answered = self.outside_card(call, summary, card).await?;
-        let answer = match answered {
+        let remember = decided.offers_remember.then_some(Remember {
+            args: &args,
+            notes: &notes,
+            shown: now,
+        });
+        let answered = self.outside_card(call, summary, card, remember).await?;
+        let answer = match &answered {
             Card::Allowed => "allowOnce",
+            Card::Remembered(_) => "alwaysAllow",
             Card::Denied => "deny",
             Card::Stopped | Card::NoOne => "none",
         };
         facts.insert("answer".to_owned(), Value::from(answer));
         match answered {
-            Card::Allowed => {}
+            Card::Allowed | Card::Remembered(None) => {}
+            Card::Remembered(Some(rule)) => {
+                facts.insert("rule".to_owned(), Value::from(rule));
+            }
             Card::Denied => return refuse(USER_DENIED, "denied"),
             Card::Stopped => return Ok(None),
             Card::NoOne => {
@@ -859,11 +992,24 @@ impl Loop {
             tool: args.tool,
             version: tool.version,
         };
+        self.prepare_and_send(call, (tools, secrets), &server, (shown, args.input), facts)
+            .await
+    }
+
+    /// The connection as it was shown, opened again if needed, then the call (C3).
+    async fn prepare_and_send(
+        &mut self,
+        call: &TurnCall,
+        (tools, secrets): (&OutsideTools, &Secrets),
+        server: &Usable,
+        (shown, input): (Shown, Map<String, Value>),
+        facts: &mut Map<String, Value>,
+    ) -> Result<Option<Done>, Fault> {
         let (sender, asks) = mpsc::unbounded_channel();
-        let used = self.use_of(tools, secrets, &server, &sender);
+        let used = self.use_of(tools, secrets, server, &sender);
         drop(sender);
         let preparing = {
-            let (used, id, shown) = (used.clone(), server.id.clone(), shown.clone());
+            let id = server.id.clone();
             async move {
                 let who = used.who();
                 used.tools.connections.prepare(&who, &id, &shown).await
@@ -874,10 +1020,13 @@ impl Loop {
         };
         match prepared {
             Ok(prepared) => {
-                self.send_outside(call, &server, prepared, args.input, facts)
+                self.send_outside(call, server, prepared, input, facts)
                     .await
             }
-            Err(fault) => refuse(&fault_text(&fault, &server.name, NOT_SENT), "not run"),
+            Err(fault) => {
+                let text = fault_text(&fault, &server.name, NOT_SENT);
+                Ok(Some(failure(&call.name, &text, "not run")))
+            }
         }
     }
 
@@ -899,6 +1048,11 @@ impl Loop {
             ("callId".to_owned(), Value::from(call.call_id.clone())),
             ("taskId".to_owned(), Value::from(self.rec.task_id.clone())),
             (OUTSIDE_FIELD.to_owned(), Value::Bool(true)),
+            ("serverId".to_owned(), Value::from(server.id.clone())),
+            (
+                "tool".to_owned(),
+                facts.get("tool").cloned().unwrap_or_default(),
+            ),
         ]);
         let noted = blocking(move || store.append_log_flushed(&chat, &begins).is_ok()).await;
         if noted != Some(true) {
@@ -1012,12 +1166,77 @@ fn keys_unreadable(call: &TurnCall) -> Done {
 }
 
 /// How a card ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Card {
     Allowed,
+    /// Allowed and remembered, with the id of the rule if it could be saved.
+    Remembered(Option<String>),
     Denied,
     Stopped,
     NoOne,
+}
+
+/// What "allow and remember" saves, and what has to hold for it still.
+struct Remember<'a> {
+    args: &'a CallArgs,
+    notes: &'a PathNotes,
+    shown: OutsideTool,
+}
+
+/// How a call goes on after its checks (MCP4 part 2).
+#[derive(Default)]
+struct Decided {
+    /// The rule it runs under without a card.
+    rule: Option<String>,
+    offers_remember: bool,
+    changed: Option<OutsideChange>,
+    may_have_run: bool,
+}
+
+fn change_of(rests: Rests) -> OutsideChange {
+    OutsideChange {
+        server: rests.server,
+        tool: rests.tool,
+        record: rests.record,
+        before: rests.before.map(|tool| OutsideBefore {
+            title: tool.title,
+            description: tool.description,
+            only_reads: tool.only_reads,
+            input: Value::Object(tool.input),
+        }),
+    }
+}
+
+/// Whether a call of this tool in this task ended without svapna knowing if it ran, since the user last allowed one on a card (MCP4 V7).
+fn may_have_run(log: &[Map<String, Value>], task_id: &str, server: &str, tool: &str) -> bool {
+    let text = |record: &Map<String, Value>, field: &str| {
+        let value = record.get(field).and_then(Value::as_str);
+        value.unwrap_or_default().to_owned()
+    };
+    let is_own =
+        |of: &Map<String, Value>| text(of, "serverId") == server && text(of, "tool") == tool;
+    let mut open: Vec<String> = Vec::new();
+    let mut unknown = false;
+    for record in log.iter().filter(|r| text(r, "taskId") == task_id) {
+        let call_id = text(record, "callId");
+        if text(record, "type") == "started" && is_own(record) {
+            open.push(call_id);
+            continue;
+        }
+        let Some(Value::Object(facts)) = record.get(OUTSIDE_FIELD) else {
+            continue;
+        };
+        if !is_own(facts) {
+            continue;
+        }
+        open.retain(|id| *id != call_id);
+        if matches!(text(facts, "answer").as_str(), "allowOnce" | "alwaysAllow") {
+            open.clear();
+            unknown = false;
+        }
+        unknown |= facts.get("mayHaveRun") == Some(&Value::Bool(true));
+    }
+    unknown || !open.is_empty()
 }
 
 /// Whether a stored record holds all of `want`; the store adds fields of its own.

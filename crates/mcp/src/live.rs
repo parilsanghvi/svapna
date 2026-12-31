@@ -110,6 +110,8 @@ impl Prepared {
 /// A server's tools, as svapna knows them now.
 #[derive(Debug, Clone)]
 pub struct Found {
+    /// The server's id.
+    pub server_id: String,
     /// The name the user typed.
     pub server: String,
     /// The entry they belong to; a call gives it back.
@@ -331,6 +333,7 @@ impl ToolConnections {
                 .and_then(|saved| saved.list)
         {
             return Ok(Found {
+                server_id: entry.server_id,
                 server: entry.name,
                 fingerprint: entry.fingerprint,
                 list: Arc::new(list),
@@ -352,9 +355,11 @@ impl ToolConnections {
         who: &Who<'_>,
         entry: ReadyServer,
     ) -> Result<Found, Fault> {
+        let server_id = entry.server_id.clone();
         let (server, fingerprint) = (entry.name.clone(), entry.fingerprint.clone());
         let open = self.open(who, entry).await?;
         Ok(Found {
+            server_id,
             server,
             fingerprint,
             list: open.link.tools(),

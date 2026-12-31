@@ -124,6 +124,25 @@ pub enum RuleClass {
     Write,
     /// Shell commands.
     Shell,
+    /// Tools of outside servers (V2.6 MCP4 M1).
+    Outside,
+}
+
+/// What an outside rule is for (V2.6 MCP4 U2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideRuleView {
+    /// The server's id.
+    pub server_id: String,
+    /// Its name; absent when it isn't in the list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    /// The tool's name, odd characters as codes; absent for every tool of the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// Whether an allow rule rests: the server was changed, or svapna has no record of the approval.
+    pub rests: bool,
 }
 
 /// One user rule in the rules list (O9 RW1).
@@ -147,6 +166,9 @@ pub struct RuleView {
     pub created_at: Option<String>,
     /// For a prefix shell allow rule on one of P2.1 P4's interpreters: its command word.
     pub interpreter: Option<String>,
+    /// For an outside rule: what it is for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<OutsideRuleView>,
 }
 
 /// Params of `rules.list` (O9 RW1).

@@ -546,6 +546,41 @@ pub enum ToolServerProblem {
     KindChanged,
 }
 
+/// What changed since the user remembered a tool (V2.6 MCP4 A2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideChange {
+    /// The server's entry.
+    pub server: bool,
+    /// The tool.
+    pub tool: bool,
+    /// svapna has no record that this was approved on a card.
+    pub record: bool,
+    /// The tool as it was approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<OutsideBefore>,
+}
+
+/// A tool as it was approved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OutsideBefore {
+    /// The server's title for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// What the server said it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The server's claim that it only reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only_reads: Option<bool>,
+    /// The description of its inputs.
+    #[ts(type = "Record<string, unknown>")]
+    pub input: serde_json::Value,
+}
+
 /// What a permission prompt says of an outside tool (V2.6 MCP3 C1, C5).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
@@ -579,6 +614,11 @@ pub enum OutsideAsk {
         input: serde_json::Value,
         /// The texts of the input that lead into svapna's folder, or mention it or a secret file.
         paths: Vec<String>,
+        /// Why a tool the user remembered asks again; absent when nothing changed or it wasn't remembered (V2.6 MCP4 A2).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        changed: Option<OutsideChange>,
+        /// Whether an earlier call of this tool in the task may have run without svapna knowing.
+        may_have_run: bool,
     },
     /// The start of a program whose files the chat changed.
     Start {
