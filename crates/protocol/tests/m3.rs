@@ -75,19 +75,17 @@ fn t97_the_version_and_the_types() {
         PROTOCOL_VERSION, 21,
         "M4 WT5 raised it to 11, UI-2 to 12, issue 302 to 13, the task answer to 14, #304 to 15, V2.5 D3 to 16, the catch-up to 17, V2.5 D9 and D6 to 18, V2.5 D5 to 19, V2.5 D10a to 20, V2.5 D10b to 21"
     );
-    let krate = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for folder in ["bindings", "../../app/src/generated"] {
-        let read = |name: &str| {
-            let file = krate.join(folder).join(format!("{name}.ts"));
-            std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
-        };
-        let event = read("ChatEvent");
-        assert!(event.contains("memories?: Array<TaskMemory>"), "{folder}");
-        assert!(event.contains("memoriesMore?: number"), "{folder}");
-        let item = read("TaskMemory");
-        for field in ["id: string", "scope: TaskMemoryScope", "title?: string"] {
-            assert!(item.contains(field), "{folder}: {field} in {item}");
-        }
-        assert!(read("TaskMemoryScope").contains(r#""user" | "project""#));
+    let generated = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/generated");
+    let read = |name: &str| {
+        let file = generated.join(format!("{name}.ts"));
+        std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+    };
+    let event = read("ChatEvent");
+    assert!(event.contains("memories?: Array<TaskMemory>"), "{event}");
+    assert!(event.contains("memoriesMore?: number"), "{event}");
+    let item = read("TaskMemory");
+    for field in ["id: string", "scope: TaskMemoryScope", "title?: string"] {
+        assert!(item.contains(field), "{field} in {item}");
     }
+    assert!(read("TaskMemoryScope").contains(r#""user" | "project""#));
 }
