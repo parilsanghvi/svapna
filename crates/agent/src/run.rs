@@ -1172,7 +1172,7 @@ impl Loop {
             ProviderError::ReasoningRejected { message }
                 if request.options.reasoning_from < request.messages.len() =>
             {
-                tracing::warn!(chat = %chat, task, message, "earlier reasoning was refused; the request is sent again without it");
+                tracing::warn!(chat = %chat, task, refused_message = message, "earlier reasoning was refused; the request is sent again without it");
                 request.options.reasoning_from = request.messages.len();
                 self.rec
                     .sink

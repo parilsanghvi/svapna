@@ -33,7 +33,7 @@ fn repair(rig: &Rig, chat: &ChatId, model: &str) -> Vec<Value> {
     let file = messages_path(rig.store.root(), chat);
     let before = std::fs::read(&file).expect("the records");
     let settings = RepairSettings {
-        model: model.to_owned(),
+        model: Some(model.to_owned()),
         prompt_version: 1,
     };
     let history = || {

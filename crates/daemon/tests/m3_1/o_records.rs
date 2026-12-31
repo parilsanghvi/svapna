@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
+use svapna_store::ChatId;
 
 use crate::a_open::in_git;
 use crate::fix::*;
@@ -155,13 +156,14 @@ async fn t85_each_runs_own_model() {
     let mut c = w.client().await;
     let chat = w.chat(&mut c, "pa").await;
     let one = calls(&w, &mut c, &chat, &[&[ma(&[A1])]]).await;
-    let config = "[models]\nwake = \"gemini-4-other\"\n".to_owned();
-    let w = w
-        .restart(&Opts {
-            config,
-            ..Opts::default()
-        })
-        .await;
+    let change = json!({ "type": "modelChanged", "model": "gemini-4-other" });
+    let id = ChatId::parse(&chat).expect("the chat's id");
+    w.d()
+        .daemon
+        .store()
+        .append_message(&id, change.as_object().expect("a record"))
+        .expect("the chat's new model");
+    let w = w.restart(&Opts::default()).await;
     let mut c = w.client().await;
     let two = calls_and_fin(&w, &mut c, &chat, &[&[ma(&[U1, A4])], &[mo(A1)]]).await;
     let first = one[0].memory["model"].clone();

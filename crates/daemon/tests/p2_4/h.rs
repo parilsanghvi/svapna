@@ -169,10 +169,9 @@ pub fn start_on(
         &home.path,
         parts(&tt, &keys, opts),
         TestOptions {
-            global_excludes: None,
             clones_root: Some(w.svwt.clone()),
             shell: opts.shell.clone(),
-            auto: None,
+            ..TestOptions::default()
         },
     )
     .expect("start the daemon");

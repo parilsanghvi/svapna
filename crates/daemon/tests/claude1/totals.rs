@@ -10,6 +10,7 @@ use svapna_daemon_lib::DreamSeams;
 use svapna_daemon_lib::test_support::{TestDaemon, TestOptions, TestParts};
 use svapna_provider::fake_provider::{FakeProvider, FakeStep};
 use svapna_provider::{GeminiOptions, Provider, TokioClock};
+use svapna_store::ChatId;
 
 use crate::support::*;
 
@@ -38,12 +39,7 @@ async fn again(d: D, config: &str, claude: Option<&FakeProvider>) -> D {
     let daemon = match claude {
         None => TestDaemon::start(&home.path, parts),
         Some(claude) => {
-            let options = TestOptions {
-                global_excludes: None,
-                clones_root: None,
-                shell: None,
-                auto: None,
-            };
+            let options = TestOptions::default();
             let claude: Arc<dyn Provider> = Arc::new(claude.clone());
             TestDaemon::start_with_claude(&home.path, parts, options, DreamSeams::default(), claude)
         }
@@ -97,6 +93,12 @@ async fn t19_t22_both_windows_get_both_providers_totals() {
     d.check_all(&chat, &events);
     d.wait_idle(&chat).await;
     drop(c);
+    let change = json!({ "type": "modelChanged", "model": "claude-sonnet-5-6" });
+    let id = ChatId::parse(&chat).expect("the chat's id");
+    d.daemon
+        .store()
+        .append_message(&id, change.as_object().expect("a record"))
+        .expect("the chat's new model");
 
     let claude = FakeProvider::new(Arc::new(TokioClock::new()));
     d = again(d, CLAUDE_CONFIG, Some(&claude)).await;
@@ -142,10 +144,10 @@ async fn t02_a_claude_name_in_the_config_sends_nothing() {
     let events = d.run(&mut c, &chat, "hello").await;
     let errors = of_type(&events, "error");
     assert_eq!(errors.len(), 1, "{events:?}");
-    assert_eq!(errors[0]["kind"], "modelNotFound");
+    assert_eq!(errors[0]["kind"], "authFailed");
     assert_eq!(
         errors[0]["message"],
-        "Gemini doesn't know the model claude-sonnet-5-6. Check models.wake in your config."
+        "The Claude key is missing or was rejected. Set it again."
     );
     assert!(d.tt.requests().is_empty(), "{:?}", d.tt.requests());
     assert!(d.meter().is_empty());

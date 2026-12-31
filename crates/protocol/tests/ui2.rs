@@ -101,7 +101,7 @@ fn u83_a_chat() {
             "chatId": "c", "projectId": "p", "folder": "f", "kind": "chat", "state": "idle",
             "createdAt": "2026-12-19T10:00:00Z", "lastSeq": 0, "mode": "ask",
             "pendingAsk": false, "openTask": false, "autoNoticeVersion": null,
-            "autoDegraded": [],
+            "autoDegraded": [], "model": null, "provider": null,
         }),
         &card,
     );
