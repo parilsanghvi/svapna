@@ -1,6 +1,6 @@
 # Spec B1: quick wins in the window (46, 267, 99, 67)
 
-Read by: Neon 31 Dec 2026 v2 (10 findings, worked in); this is v3. Base: prelive 76a69d8f. Batch 1 of the v3 plan. One pull request. No change to the daemon, its protocol or its records.
+Read by: Neon 31 Dec 2026 v2 (10 findings, worked in), Fable 31 Dec v3 (approved with changes, worked in); this is v4. Base: prelive 76a69d8f. Batch 1 of the v3 plan. One pull request. No change to the daemon, its protocol or its records.
 
 ## Colours for code in answers (46)
 
@@ -24,11 +24,11 @@ Read by: Neon 31 Dec 2026 v2 (10 findings, worked in); this is v3. Base: prelive
 
 ## Drop a folder on the window (99)
 
-- **DR1** Dropping one folder anywhere on the window does what picking that folder in the dialog does (`newChatIn`): the same checks, the same card for a new project, and a stay on the open chat where picking it would stay.
+- **DR1** Dropping one folder anywhere on the window does what picking that folder in the dialog does (`newChatIn`): the same checks, the same card for a new project, and a stay on the open chat where picking it would stay. A drop by accident costs what New chat costs: a private copy is made, and it goes with the unused chat when the user leaves it.
 - **DR2** One file, a shortcut, several things, or a path that is no folder starts nothing. A folder on a network share counts as in the dialog; a device path (`\\.\`, `\\?\`, with either slash) is refused without touching it. A folder that doesn't answer within 3 seconds starts nothing: "That folder didn't answer. Check that you can open it, then drop it again." A line says: "Drop one folder to start a chat in it." It goes away as other short notices do.
 - **DR3** While something with a path is dragged over the window, a dimmed layer says "Drop a folder to start a chat". It goes when the drag leaves, is cancelled or drops. It is hidden from the keyboard and screen readers, since New chat does the same.
 - **DR3a** A drag without a path (text from another program, "This PC") shows no layer and no line, and the page treats it as today.
-- **DR4** While not connected, or while a dialog is open, a drop does nothing and the layer isn't shown.
+- **DR4** Whenever New chat is unavailable (today: not connected), or while a dialog is open, a drop does nothing and the layer isn't seen. This is asked again when the drop's check has ended, since a dialog can open meanwhile.
 - **DR5** The way: the Rust side listens to the window's own drag events, sends `folderDrag { over }` as it is, and reads no path while something is only held over the window. On a drop it checks, away from the window's own thread and for 3 seconds at most, that there is exactly one path and that it is a folder, and sends `folderDropped { path, slow }`, `path` null when DR2 applies, through the existing event channel. Only the latest drop counts: an earlier check that ends later sends nothing. Links are followed as in the dialog, and `chat.create` checks the folder as it does today. The window's permission list and `COMMANDS` don't change.
 - **DR6** Dragging selected text inside the message box works as before. svapna's window has had Tauri's drag handler since the start and only begins to listen to it.
 
@@ -49,4 +49,6 @@ Read by: Neon 31 Dec 2026 v2 (10 findings, worked in); this is v3. Base: prelive
 
 - App tests for HL1 to HL7, UP1 to UP6, DR1 to DR4; Rust tests in the app's relay tests for DR5; browser states for a coloured block (light, dark, high contrast), the drag layer and the DR2 line, compared before and after.
 - By hand in the real app, by an agent with a separate data folder: one real folder drop, one file drop, text dragged from another program and inside the message box (compared with the app as it is today), and the installer's pages up to the last one before "Install", then Cancel, so the user's own svapna isn't touched. The last page's picture and the uninstaller's icon are checked in the script the build makes. A real install, update, silent install and removal run on GitHub's machine: the full run does them by itself when the installer's files changed.
+- The gate before a user gets it: the full run's log shows that the install tests ran and passed, not only that the run is green.
+- The licence texts of `lowlight` and highlight.js go into the app, as Lucide's does.
 - In the browser: HL2's still lines when a fence closes, N4's worst cases, and UI-4's speed check for HL8.
