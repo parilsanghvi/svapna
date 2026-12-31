@@ -8,8 +8,9 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use svapna_mcp::{ReadyServer, ReadySetup, Step, ToolServerBook, ToolServerError};
 use svapna_protocol::{
-    NewToolServer, NewToolServerArg, NewToolServerSetup, Secret, ToolServerArg, ToolServerKept,
-    ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersState, ToolServersStatus,
+    NewToolServer, NewToolServerArg, NewToolServerEnv, NewToolServerSetup, Secret, ToolServerArg,
+    ToolServerKept, ToolServerSecret, ToolServerSetup, ToolServerView, ToolServersState,
+    ToolServersStatus,
 };
 use svapna_store::{ProjectId, layout};
 
@@ -422,6 +423,13 @@ pub fn hide(server: &mut NewToolServer, tick: bool, rest: Option<&str>) {
     }
 }
 
+fn same(arg: &ToolServerArg) -> NewToolServerArg {
+    match arg {
+        ToolServerArg::Text(text) => NewToolServerArg::Text(text.clone()),
+        ToolServerArg::Kept(k) => NewToolServerArg::Secret(keep(&k.value_id)),
+    }
+}
+
 /// A shown server as sent when nothing is entered anew.
 pub fn kept(view: &ToolServerView) -> NewToolServer {
     let setup = match &view.setup {
@@ -438,18 +446,15 @@ pub fn kept(view: &ToolServerView) -> NewToolServer {
             header: header.clone(),
             key: key.as_ref().map(|k| keep(&k.value_id)),
         },
-        ToolServerSetup::Program { command, args, .. } => NewToolServerSetup::Program {
+        ToolServerSetup::Program { command, args, env } => NewToolServerSetup::Program {
             command: command.clone(),
-            args: args
+            args: args.iter().map(same).collect(),
+            env: env
                 .iter()
-                .map(|a| match a {
-                    ToolServerArg::Text(text) => NewToolServerArg::Text(text.clone()),
-                    ToolServerArg::Kept(k) => NewToolServerArg::Secret(keep(&k.value_id)),
+                .map(|sent| NewToolServerEnv {
+                    name: sent.name.clone(),
+                    value: same(&sent.value),
                 })
-                .collect(),
-            env: env::shown(view)
-                .iter()
-                .map(|(name, k)| env::kept(name, &k.value_id))
                 .collect(),
         },
     };

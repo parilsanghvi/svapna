@@ -1,17 +1,18 @@
-//! What comes of a call: T-MCP2-42, 44, 45 and 48.
+//! What comes of a call: T-MCP2-42, 44, 45 and 48, and T-MCP1-55.
 
 use std::time::Duration;
 
 use serde_json::{Value, json};
 use svapna_mcp::{Fault, LeftOut, Limits, Part};
-use svapna_protocol::ToolServerFaultKind as Kind;
+use svapna_protocol::{NewToolServerSetup, ToolServerFaultKind as Kind};
 
+use crate::env;
 use crate::fs::{
     Era, Flag, Fs, Reply, Seen, Step, answer, error, event, good, moved, page, stream, text_answer,
     text_page,
 };
 use crate::h::*;
-use crate::h1::service;
+use crate::h1::{KEY, program, service};
 
 type Row = (&'static str, Kind, bool, fn(&Seen) -> Reply);
 
@@ -306,4 +307,47 @@ async fn t45_what_a_result_holds() {
     assert!(marked.is_error);
     fs.on("tools/call", |seen| text_answer(seen, "good again"));
     assert_eq!(text(w.call(&chat, &id, json!({})).await), "good again");
+}
+
+/// T-MCP1-55: a program gets its ticked and its plain value exactly, and only the ticked one is blanked out of what it sends.
+#[tokio::test]
+async fn t55_only_a_ticked_value_is_blanked_out() {
+    let w = World::new("t55");
+    let level = "MARK-1 full detail";
+    let both = format!("{level} and {KEY}");
+    let shown = format!("{level} and [");
+    let mut server = program("Tickets", &fp_exe().display().to_string(), vec![], &[]);
+    if let NewToolServerSetup::Program { env, .. } = &mut server.setup {
+        *env = vec![env::in_plain("LEVEL", level), env::entered("TOKEN", KEY)];
+    }
+    let id = w.add(&server);
+    let ends = w.chat("ch1", &json!({ "exit": 1, "errors": both }));
+    let ended = w.call(&ends, &id, json!({})).await.expect_err("it ended");
+    let errors = words(&ended.fault);
+
+    let mut telling = tool("read_issue");
+    telling["description"] = json!(both);
+    let chat = w.chat("ch2", &json!({ "tools": [telling] }));
+    let result = text(w.call(&chat, &id, json!({ "number": both })).await);
+    let input = json!({ "do": "error", "text": both });
+    let failed = w.call(&chat, &id, input).await.expect_err("an error");
+    let error = words(&failed.fault);
+    let who = chat.who("task-1");
+    let found = w.con.ready(&who, &id).await.expect("a list");
+    let found = found.list.find("read_issue").expect("read_issue");
+    let description = found.description.clone().expect("a description");
+
+    let run = chat.one_run();
+    assert_eq!(run.env["LEVEL"], level);
+    assert!(run.env["TOKEN"] == KEY, "the ticked value differs");
+    for (place, said) in [
+        ("the error output", &errors),
+        ("a result", &result),
+        ("an error", &error),
+        ("a description", &description),
+    ] {
+        assert!(!said.contains(KEY), "{place} has the ticked value");
+        assert!(said.contains(&shown), "{place}: {said}");
+        w.swept(KEY, &[said]);
+    }
 }

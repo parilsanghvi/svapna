@@ -132,7 +132,7 @@ Checked in this order: the project, unreadable, the server, `outOfDate`, held, t
 - **B1** Takes `mcpServers`, `servers` and a bare entry. `command` makes a program; `url` a service. Several servers: all are listed, the user picks one.
 - **B2** One header is the key: `Authorization` if there is one, else the only one. With two others none is. Further headers are named as not used.
 - **B3** A placeholder (`${…}`, `$NAME`, `<…>`, also after `Bearer`) leaves the key empty, and an environment value too when the whole value is a placeholder. The summary names what was left empty. A placeholder inside a longer key, such as `Basic <…>`, empties the key as well. Placeholders in arguments, in the address or inside a longer value stay as pasted, and the summary names them as still to fill in.
-- **B4** Not used and said so by name: `cwd`, `disabled`, `autoApprove` and any other unknown field. Refused with one message naming the field: not JSON, empty, `command` and `url` together, wrong types, a name twice, over 1 MB. No message holds a value from `env` or a header. No tick is set.
+- **B4** Not used and said so by name: `cwd`, `disabled`, `autoApprove` and any other unknown field. Refused with one message naming the field: not JSON, empty, `command` and `url` together, wrong types, a name twice, over 1 MB. No message holds a value from `env` or a header. No tick is set but the "secret" one of each environment value (L2).
 
 ## Must nots
 
