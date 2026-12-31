@@ -58,17 +58,30 @@ fn push_new(list: &mut Vec<String>, text: &str) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Kind {
     Fine,
-    Secret,
     Named,
+    Secret,
 }
 
+/// The heavier of what a text means as it is and with its percent signs undone.
 fn kind_of(text: &str, base: &Path, sandbox: &Sandbox, home_text: &str) -> Kind {
+    let as_it_is = kind_of_one(text, base, sandbox, home_text);
+    let undone = percent_decoded(text).filter(|undone| undone != text);
+    let undone = undone.map(|undone| kind_of_one(&undone, base, sandbox, home_text));
+    undone.map_or(as_it_is, |undone| undone.max(as_it_is))
+}
+
+fn kind_of_one(text: &str, base: &Path, sandbox: &Sandbox, home_text: &str) -> Kind {
     if let Some(path) = as_path(text, base) {
         let real = real_path(&path);
         let either = |is: &dyn Fn(&Path) -> bool| is(&path) || real.as_deref().is_some_and(is);
-        if either(&is_secret_path) {
+        // A sentence that ends in a secret file's name only mentions it.
+        let is_sentence = text.trim().contains(char::is_whitespace)
+            && Path::new(text.trim()).is_relative()
+            && !path.exists();
+        if !is_sentence && either(&is_secret_path) {
             return Kind::Secret;
         }
         if either(&|path| sandbox.in_home(path)) {
@@ -78,6 +91,7 @@ fn kind_of(text: &str, base: &Path, sandbox: &Sandbox, home_text: &str) -> Kind 
     let mentions_home = !home_text.is_empty() && plain_text(text).contains(home_text);
     let mut words = text
         .split(|c: char| c.is_whitespace() || "\"'`,;()[]{}<>|=&?#:".contains(c))
+        .map(|word| word.trim_start_matches(['/', '\\']).trim_end_matches('.'))
         .filter(|word| !word.is_empty());
     if mentions_home || words.any(|word| is_secret_path(Path::new(word))) {
         Kind::Named

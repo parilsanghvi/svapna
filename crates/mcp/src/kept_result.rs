@@ -25,6 +25,12 @@ fn number(n: usize) -> String {
     out
 }
 
+/// Without control characters, but with line ends and tabs (S2).
+pub(crate) fn without_controls(text: &str) -> String {
+    let stays = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    text.chars().filter(stays).collect()
+}
+
 /// The parts as one text; what svapna can't show is a line that says so.
 #[must_use]
 pub fn text_of(result: &ToolResult) -> String {
@@ -47,15 +53,12 @@ pub fn text_of(result: &ToolResult) -> String {
             }
         })
         .collect();
-    let has_text = result.parts.iter().any(|p| matches!(p, Part::Text(_)));
+    let is_said = |part: &Part| matches!(part, Part::Text(text) if !text.trim().is_empty());
+    let has_text = result.parts.iter().any(is_said);
     if let (false, Some(data)) = (has_text, &result.data) {
         lines.push(serde_json::to_string_pretty(data).unwrap_or_default());
     }
-    let text: String = lines
-        .join("\n")
-        .chars()
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect();
+    let text = without_controls(&lines.join("\n"));
     if text.trim().is_empty() {
         "(no output)".to_owned()
     } else {

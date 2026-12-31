@@ -1,6 +1,6 @@
 //! Whether a call's input fits its tool's description (V2.6 MCP3 part 3, step 6). The description is a server's text, so its work is bounded before it is used.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -62,14 +62,19 @@ pub fn check_input(
     }
     let mut schema = Value::Object(schema.clone());
     drop_unknown_patterns(&mut schema);
-    Weights::check(&schema).ok_or(InputFault::CannotBeChecked)?;
+    let weight = Weights::check(&schema).ok_or(InputFault::CannotBeChecked)?;
     let validator = jsonschema::options()
         .with_pattern_options(jsonschema::PatternOptions::regex().size_limit(MAX_PATTERN_BYTES))
         .build(&schema)
         .map_err(|_| InputFault::CannotBeChecked)?;
-    let faults: Vec<String> = validator
-        .iter_errors(&input)
-        .take(MAX_FAULTS)
+    // The library collects every fault before it gives the first, so a large input gets only one.
+    let found: Vec<_> = if values_in(&input).saturating_mul(weight) <= MAX_WEIGHT {
+        validator.iter_errors(&input).take(MAX_FAULTS).collect()
+    } else {
+        validator.validate(&input).err().into_iter().collect()
+    };
+    let faults: Vec<String> = found
+        .iter()
         .map(|e| {
             let at = e.instance_path().to_string();
             let text = if at.is_empty() {
@@ -115,47 +120,92 @@ fn inner(map: &Map<String, Value>) -> Vec<&Value> {
     found
 }
 
-/// Leaves a pattern that the engine doesn't know to the server.
-fn drop_unknown_patterns(schema: &mut Value) {
-    let Value::Object(map) = schema else { return };
-    let is_known = |pattern: &str| {
-        regex::RegexBuilder::new(pattern)
-            .size_limit(MAX_PATTERN_BYTES)
-            .build()
-            .is_ok()
-    };
-    if map
-        .get("pattern")
-        .and_then(Value::as_str)
-        .is_some_and(|pattern| !is_known(pattern))
-    {
-        map.remove("pattern");
-    }
-    if let Some(Value::Object(named)) = map.get_mut("patternProperties") {
-        let before = named.len();
-        named.retain(|pattern, _| is_known(pattern));
-        if named.len() < before {
-            // Which names the lost pattern allows isn't known either.
-            map.remove("additionalProperties");
-            map.remove("unevaluatedProperties");
-        }
-    }
-    for (key, value) in map.iter_mut() {
+/// Every schema directly inside another, to be changed.
+fn inner_mut(map: &mut Map<String, Value>) -> Vec<&mut Value> {
+    let mut found = Vec::new();
+    for (key, value) in map {
         let key = key.as_str();
         if NAMED.contains(&key) {
-            let named = value.as_object_mut().into_iter().flatten();
-            named.for_each(|(_, schema)| drop_unknown_patterns(schema));
+            found.extend(value.as_object_mut().into_iter().flat_map(Map::values_mut));
         } else if SAME_ONE.contains(&key)
             || SAME_MANY.contains(&key)
             || PART_ONE.contains(&key)
             || key == "prefixItems"
         {
             match value {
-                Value::Array(items) => items.iter_mut().for_each(drop_unknown_patterns),
-                value => drop_unknown_patterns(value),
+                Value::Array(items) => found.extend(items),
+                value => found.push(value),
             }
         }
     }
+    found
+}
+
+/// Leaves a pattern that the engine doesn't know to the server, and with it every rule that would read its absence as a fault.
+fn drop_unknown_patterns(schema: &mut Value) {
+    const TURNING: [&str; 8] = [
+        "not",
+        "oneOf",
+        "if",
+        "then",
+        "else",
+        "maxContains",
+        "unevaluatedItems",
+        "unevaluatedProperties",
+    ];
+    if !drop_patterns(schema) {
+        return;
+    }
+    let mut left = vec![schema];
+    while let Some(schema) = left.pop() {
+        if let Value::Object(map) = schema {
+            for key in TURNING {
+                map.remove(key);
+            }
+            left.extend(inner_mut(map));
+        }
+    }
+}
+
+/// Whether a pattern was dropped.
+fn drop_patterns(schema: &mut Value) -> bool {
+    let is_known = |pattern: &str| {
+        regex::RegexBuilder::new(pattern)
+            .size_limit(MAX_PATTERN_BYTES)
+            .build()
+            .is_ok()
+    };
+    let mut dropped = false;
+    let mut left = vec![schema];
+    while let Some(schema) = left.pop() {
+        let Value::Object(map) = schema else { continue };
+        let pattern = map.get("pattern").and_then(Value::as_str);
+        if pattern.is_some_and(|pattern| !is_known(pattern)) {
+            map.remove("pattern");
+            dropped = true;
+        }
+        if let Some(Value::Object(named)) = map.get_mut("patternProperties") {
+            let before = named.len();
+            named.retain(|pattern, _| is_known(pattern));
+            if named.len() < before {
+                // Which names the lost pattern allows isn't known either.
+                map.remove("additionalProperties");
+                dropped = true;
+            }
+        }
+        left.extend(inner_mut(map));
+    }
+    dropped
+}
+
+/// How many values an input holds, itself included.
+fn values_in(value: &Value) -> u64 {
+    let inside: u64 = match value {
+        Value::Array(items) => items.iter().map(values_in).sum(),
+        Value::Object(map) => map.values().map(values_in).sum(),
+        _ => 0,
+    };
+    inside.saturating_add(1)
 }
 
 /// How often each schema looks at the value it is given.
@@ -166,24 +216,35 @@ struct Weights<'a> {
 }
 
 impl<'a> Weights<'a> {
-    /// `None` when a schema goes in a circle, is too heavy, or refers to something svapna doesn't follow.
-    fn check(root: &'a Value) -> Option<()> {
+    /// The weight of the heaviest schema; `None` when one goes in a circle, is too heavy, or refers to something svapna doesn't follow.
+    fn check(root: &'a Value) -> Option<u64> {
         let mut weights = Self {
             root,
             counted: HashMap::new(),
         };
+        let kind = root.get("$schema").and_then(Value::as_str);
+        let is_draft_4 = kind.is_some_and(|kind| kind.contains("draft-04"));
+        let address = if is_draft_4 { "id" } else { "$id" };
+        let mut heaviest = 1;
+        let mut seen = HashSet::new();
         let mut left = vec![root];
         while let Some(schema) = left.pop() {
-            weights.of(schema, MAX_CHAIN)?;
+            if !seen.insert(std::ptr::from_ref(schema)) {
+                continue;
+            }
+            heaviest = heaviest.max(weights.of(schema, MAX_CHAIN)?);
             if let Value::Object(map) = schema {
-                let has_own_address = map.get("$id").is_some_and(Value::is_string);
+                let has_own_address = map.get(address).is_some_and(Value::is_string);
                 if has_own_address && !std::ptr::eq(schema, root) {
                     return None;
                 }
                 left.extend(inner(map));
+                if let Some(reference) = map.get("$ref").and_then(Value::as_str) {
+                    left.push(weights.target(reference)?);
+                }
             }
         }
-        Some(())
+        Some(heaviest)
     }
 
     fn of(&mut self, schema: &'a Value, chain: usize) -> Option<u64> {

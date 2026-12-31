@@ -1,11 +1,13 @@
 //! `find_tool` and `call_tool` in a task (V2.6 MCP3): the checks, the cards, the note that a call begins, the call, and what the agent gets of it.
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
 
+use futures_util::stream::{FuturesUnordered, StreamExt as _};
 use serde_json::{Map, Value, json};
 use svapna_mcp::kept_result;
 use svapna_mcp::{
@@ -16,11 +18,12 @@ use svapna_protocol::{
     ChatEvent, ChatMode, OutsideAsk, PermissionAnswer, PromptStop, Secret, ToolServerArg,
     ToolServerSetup,
 };
-use svapna_store::ProjectId;
+use svapna_store::{ChatId, ProjectId, Store};
+use svapna_winsys::fsinfo;
 use tokio::sync::{mpsc, oneshot};
 
 use super::call::{Done, failure};
-use super::{Fault, Loop, TurnCall, Writable, blocking};
+use super::{Fault, Loop, RunServices, TurnCall, Writable, blocking};
 use crate::auto::scripts::Hasher as _;
 use crate::permit::USER_DENIED;
 use crate::records::OUTSIDE_FIELD;
@@ -99,6 +102,59 @@ struct StartAsk {
     server: Usable,
     files: Vec<NamedFile>,
     reply: oneshot::Sender<Result<StartFiles, ToolFault>>,
+}
+
+/// What it takes to see whether a start needs a card.
+#[derive(Clone)]
+struct StartLook {
+    services: Arc<RunServices>,
+    store: Arc<Store>,
+    chat: ChatId,
+    root: PathBuf,
+}
+
+impl StartLook {
+    /// Files as in the chat's starting copy, or allowed before in this chat, start without a card; else the ask comes back with those that changed (C5).
+    async fn at(self, ask: StartAsk) -> Option<StartAsk> {
+        let StartAsk {
+            server,
+            files,
+            reply,
+        } = ask;
+        let id = server.id.clone();
+        let looked = blocking(move || {
+            let git = ScriptGit::open(&self.services.workspace_env, &self.store, &self.chat, None);
+            let is_same = |file: &NamedFile| {
+                git.as_ref()
+                    .is_some_and(|git| is_as_at_the_start(git, &self.root, file))
+            };
+            let changed: Vec<NamedFile> = files.into_iter().filter(|file| !is_same(file)).collect();
+            let allowed = !changed.is_empty() && {
+                let log = self.store.read_log(&self.chat).unwrap_or_default();
+                let is_allowed = |file: &NamedFile| {
+                    let want = start_record(&id, file);
+                    log.iter().any(|record| is_record(record, &want))
+                };
+                changed.iter().all(is_allowed)
+            };
+            (changed, allowed)
+        })
+        .await;
+        let answer = match looked {
+            None => Err(ToolFault::Stopped),
+            Some((changed, _)) if changed.is_empty() => Ok(StartFiles::Same),
+            Some((_, true)) => Ok(StartFiles::Changed),
+            Some((files, false)) => {
+                return Some(StartAsk {
+                    server,
+                    files,
+                    reply,
+                });
+            }
+        };
+        let _ = reply.send(answer);
+        None
+    }
 }
 
 /// What an outside text must not show, and what a program gets as its environment.
@@ -346,21 +402,35 @@ impl Loop {
     ) -> Result<Option<T>, Fault> {
         let mut work = pin!(work);
         let cancel = Arc::clone(&self.cancel);
+        let look = StartLook {
+            services: Arc::clone(&self.services),
+            store: Arc::clone(&self.rec.store),
+            chat: self.rec.chat_id.clone(),
+            root: self.workspace.root.clone(),
+        };
+        let mut looks = FuturesUnordered::new();
+        let mut waiting = VecDeque::new();
+        let mut out = None;
         loop {
-            let ask = tokio::select! {
-                biased;
-                () = cancel.cancelled() => return Ok(None),
-                out = &mut work => return Ok(Some(out)),
-                Some(ask) = asks.recv() => ask,
+            let Some(ask) = waiting.pop_front() else {
+                tokio::select! {
+                    biased;
+                    () = cancel.cancelled() => return Ok(None),
+                    out = &mut work => return Ok(Some(out)),
+                    Some(ask) = asks.recv() => looks.push(look.clone().at(ask)),
+                    Some(found) = looks.next(), if !looks.is_empty() => waiting.extend(found),
+                }
+                continue;
             };
-            let mut out = None;
             {
-                let mut card = pin!(self.answer_start(call, ask));
+                let mut card = pin!(self.ask_start(call, ask));
                 loop {
                     tokio::select! {
                         biased;
                         answered = &mut card => break answered?,
                         done = &mut work, if out.is_none() => out = Some(done),
+                        Some(ask) = asks.recv() => looks.push(look.clone().at(ask)),
+                        Some(found) = looks.next(), if !looks.is_empty() => waiting.extend(found),
                     }
                 }
             }
@@ -370,48 +440,13 @@ impl Loop {
         }
     }
 
-    /// Answers a start: files as in the chat's starting copy, or allowed before in this chat, start without a card (C5).
-    async fn answer_start(&mut self, call: &TurnCall, ask: StartAsk) -> Result<(), Fault> {
+    /// The card of a start whose files changed (C5).
+    async fn ask_start(&mut self, call: &TurnCall, ask: StartAsk) -> Result<(), Fault> {
         let StartAsk {
             server,
-            files,
+            files: changed,
             reply,
         } = ask;
-        let (services, store) = (Arc::clone(&self.services), Arc::clone(&self.rec.store));
-        let (chat, root) = (self.rec.chat_id.clone(), self.workspace.root.clone());
-        let id = server.id.clone();
-        let looked = blocking(move || {
-            let git = ScriptGit::open(&services.workspace_env, &store, &chat, None);
-            let changed: Vec<NamedFile> = files
-                .into_iter()
-                .filter(|file| {
-                    !git.as_ref()
-                        .is_some_and(|git| is_as_at_the_start(git, &root, file))
-                })
-                .collect();
-            let allowed = !changed.is_empty() && {
-                let log = store.read_log(&chat).unwrap_or_default();
-                changed.iter().all(|file| {
-                    log.iter()
-                        .any(|record| is_record(record, &start_record(&id, file)))
-                })
-            };
-            (changed, allowed)
-        })
-        .await;
-        let Some((changed, allowed)) = looked else {
-            let _ = reply.send(Err(ToolFault::Stopped));
-            return Ok(());
-        };
-        if changed.is_empty() || allowed {
-            let files = if changed.is_empty() {
-                StartFiles::Same
-            } else {
-                StartFiles::Changed
-            };
-            let _ = reply.send(Ok(files));
-            return Ok(());
-        }
         let shown = changed
             .iter()
             .map(|file| self.shown_path(&file.path))
@@ -703,6 +738,14 @@ impl Loop {
             let mut args = Value::Object(call.args.clone());
             svapna_mcp::blank_out(&secrets.hidden, &mut args);
             done.log.insert("args".to_owned(), args);
+            if !done.run.ok {
+                // An error may quote what the agent sent.
+                for text in [&mut done.run.model_text, &mut done.run.full_text] {
+                    let mut blanked = Value::from(std::mem::take(text));
+                    svapna_mcp::blank_out(&secrets.hidden, &mut blanked);
+                    blanked.as_str().unwrap_or_default().clone_into(text);
+                }
+            }
             with_outside(done, facts)
         }))
     }
@@ -999,6 +1042,15 @@ fn is_as_at_the_start(git: &ScriptGit, root: &std::path::Path, file: &NamedFile)
         return false;
     };
     let rel = rel.to_string_lossy().replace('\\', "/");
+    // git tells names apart by case, a command's author may not.
+    let on_disk = fsinfo::final_path(&file.path).ok().and_then(|path| {
+        let root = fsinfo::final_path(root).ok()?;
+        let real = path.strip_prefix(root).ok()?;
+        Some(real.to_string_lossy().replace('\\', "/"))
+    });
+    let rel = on_disk
+        .filter(|real| real.to_lowercase() == rel.to_lowercase())
+        .unwrap_or(rel);
     let Ok(bytes) = std::fs::read(&file.path) else {
         return false;
     };

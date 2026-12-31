@@ -409,6 +409,11 @@ impl ToolConnections {
         if matches!(entry.setup, ReadySetup::Program { .. }) {
             return Err(Fault::NeedsOwnCopy);
         }
+        let (book, at) = (Arc::clone(&self.book), project.clone());
+        let hidden = tokio::task::spawn_blocking(move || book.values_to_hide(&at)).await;
+        let Ok(hidden) = hidden else {
+            return Err(Fault::Stopped);
+        };
         // A slot of its own, so that a change of the entry ends the reading too.
         let page = uuid::Uuid::now_v7().to_string();
         let who = Who {
@@ -416,7 +421,7 @@ impl ToolConnections {
             chat: &page,
             task: &page,
             place: None,
-            hidden: &[],
+            hidden: &hidden,
         };
         let opened = self.open(&who, entry).await;
         self.end_where(Why::Unused, |(of, _), _| *of == page).await;

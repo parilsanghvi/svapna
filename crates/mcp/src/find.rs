@@ -5,6 +5,7 @@ use std::fmt::Write as _;
 
 use serde_json::{Map, Value, json};
 
+use crate::kept_result::without_controls;
 use crate::tools::Tool;
 
 /// The most characters of an answer (F1).
@@ -122,6 +123,7 @@ struct Doc {
 fn doc(tool: &Tool) -> Doc {
     let inputs = input_words(&tool.input);
     let mut weights: HashMap<String, f64> = HashMap::new();
+    let mut size = 0.0;
     for (text, weight) in [
         (tool.name.as_str(), 3.0),
         (tool.title.as_deref().unwrap_or_default(), 2.0),
@@ -130,9 +132,9 @@ fn doc(tool: &Tool) -> Doc {
     ] {
         for word in words(text) {
             *weights.entry(word).or_default() += weight;
+            size += weight;
         }
     }
-    let size = weights.values().sum();
     Doc { weights, size }
 }
 
@@ -217,14 +219,14 @@ fn bare(value: &Value) -> Value {
     }
 }
 
-/// A match with its inputs: when it is too long, its description is shortened first, then the texts of its inputs go.
-fn whole(found: &Candidate<'_>, room: usize) -> Option<String> {
+/// The forms of a match with its inputs, longest first: its description is shortened first, then the texts of its inputs go.
+fn forms(found: &Candidate<'_>) -> Vec<String> {
     let input = Value::Object(found.tool.input.clone());
     let short = bare(&input);
-    let described = found.tool.description.as_deref().unwrap_or_default();
+    let described = without_controls(found.tool.description.as_deref().unwrap_or_default());
     [(2_000, &input), (300, &input), (300, &short)]
         .into_iter()
-        .find_map(|(most, input)| {
+        .map(|(most, input)| {
             let mut description: String = described.chars().take(most).collect();
             if description.len() < described.len() {
                 description.push_str("...");
@@ -237,13 +239,49 @@ fn whole(found: &Candidate<'_>, room: usize) -> Option<String> {
             }
             entry.insert("description".to_owned(), json!(description));
             entry.insert("input".to_owned(), input.clone());
-            let text = Value::Object(entry).to_string();
-            (text.chars().count() < room).then_some(text)
+            without_controls(&Value::Object(entry).to_string())
         })
+        .collect()
+}
+
+/// The first matches with their inputs, as many as fit; a long one leaves room for the short forms of the next.
+fn whole(ranked: &[Candidate<'_>]) -> Vec<String> {
+    let size = |text: &String| text.chars().count() + 1;
+    let all: Vec<Vec<String>> = ranked.iter().take(WHOLE).map(forms).collect();
+    let least: Vec<usize> = all
+        .iter()
+        .map(|forms| forms.iter().map(size).min().unwrap_or_default())
+        .collect();
+    let mut room = MAX_ANSWER_CHARS - LINES_ROOM;
+    let mut out: Vec<String> = Vec::new();
+    for (at, forms) in all.into_iter().enumerate() {
+        let mut free = room.saturating_sub(least[at]);
+        for next in &least[at + 1..] {
+            let Some(left) = free.checked_sub(*next) else {
+                break;
+            };
+            free = left;
+        }
+        let mut most = least[at] + free;
+        if most > room {
+            // The best match may take the room of the lines too.
+            if at > 0 {
+                break;
+            }
+            most = MAX_ANSWER_CHARS;
+        }
+        let Some(text) = forms.into_iter().find(|text| size(text) <= most) else {
+            break;
+        };
+        room = room.saturating_sub(size(&text));
+        out.push(text);
+    }
+    out
 }
 
 fn line(found: &Candidate<'_>, many_servers: bool) -> String {
     let text = found.tool.description.as_deref().unwrap_or_default();
+    let text = without_controls(text);
     let mut text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.chars().count() > 120 {
         text = text.chars().take(117).collect::<String>() + "...";
@@ -269,21 +307,7 @@ pub fn answer(candidates: &[Candidate<'_>], query: &str) -> Option<String> {
         return None;
     }
     let many_servers = ranked.iter().any(|c| c.server != ranked[0].server);
-    let mut out: Vec<String> = Vec::new();
-    let mut room = MAX_ANSWER_CHARS - LINES_ROOM;
-    for found in ranked.iter().take(WHOLE) {
-        // The best match may take the room of the lines too.
-        let most = if out.is_empty() {
-            MAX_ANSWER_CHARS - 2
-        } else {
-            room
-        };
-        let Some(text) = whole(found, most) else {
-            break;
-        };
-        room = room.saturating_sub(text.chars().count() + 1);
-        out.push(text);
-    }
+    let mut out = whole(&ranked);
     let rest = &ranked[out.len()..];
     let mut used: usize = out.iter().map(|text| text.chars().count() + 1).sum();
     if !rest.is_empty() {

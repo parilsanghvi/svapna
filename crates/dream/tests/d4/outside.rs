@@ -22,7 +22,7 @@ fn called(script: Script, name: &str, args: &Value, (outcome, text): (&str, &str
 fn logged(pc: &Pc, script: &Script, task: usize, records: &[(&str, &str, &str)]) -> Case {
     let chat = script.write(pc);
     for (name, outcome, text) in records {
-        pc.log(&chat, json!({ "type": "toolCall", "taskId": task_id(task), "callId": tk(8_002), "name": name, "args": { "server": "MARK-7", "tool": "MARK-5", "query": "MARK-4" }, "outcome": outcome, "fullResult": text, "startedAt": STARTED, "durationMs": 5, "outside": { "server": "MARK-7", "tool": "MARK-5" } }));
+        pc.log(&chat, json!({ "type": "toolCall", "taskId": task_id(task), "callId": tk(8_002), "name": name, "args": { "server": "MARK-7", "tool": "MARK-5", "query": "MARK-4" }, "outcome": outcome, "fullResult": text, "startedAt": STARTED, "durationMs": 5, "outside": { "server": "MARK-7", "tool": "MARK-5", "sent": true } }));
     }
     let read = script.read(pc, &chat).expect("a chat as svapna writes it");
     Case::with_chat(script.clone(), read)

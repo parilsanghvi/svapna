@@ -464,6 +464,7 @@ impl Failed {
         if is_call
             && text(record, "name") == Some("call_tool")
             && text(record, "outcome") == Some("error")
+            && record.get("outside").and_then(|o| o.get("sent")) == Some(&Value::Bool(true))
             && let Some(task) = text(record, "taskId")
         {
             *self.outside.entry(task.to_owned()).or_default() += 1;
