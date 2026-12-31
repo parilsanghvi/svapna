@@ -354,7 +354,7 @@ impl Loop {
                     Some(copy::MALFORMED_TOOL_CALL),
                 ),
                 Ending::Error(e) => return self.provider_stop(&turn.calls, e).await,
-                Ending::Finished(_) => {
+                Ending::Finished(..) => {
                     let results: Vec<Option<String>> = turn
                         .calls
                         .iter()

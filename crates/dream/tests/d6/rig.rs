@@ -338,7 +338,6 @@ impl Rig {
             state: Arc::clone(&self.state),
             store: Arc::clone(&self.store),
             provider: self.provider.clone(),
-            meter: svapna_store::Provider::Gemini,
             clock: Arc::new(TokioClock::new()),
             jitter: Arc::clone(&self.jitter),
             pause: self.checks.clone(),

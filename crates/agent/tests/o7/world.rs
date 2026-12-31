@@ -497,7 +497,6 @@ impl W {
             ),
             auto: AutoServices {
                 judge: Arc::clone(&fj) as Arc<dyn AutoJudge>,
-                meter_provider: svapna_store::Provider::Fake,
                 seams: AutoSeams {
                     engine_log: Some(Arc::new(move |c| {
                         lock(&engine_log).push((c.mode, c.verdict));
@@ -522,7 +521,6 @@ impl W {
                 model: opts.model.clone(),
                 layer1_retries: opts.retries,
                 budgets: opts.budgets,
-                meter_provider: svapna_store::Provider::Fake,
             },
             history: self.history_of(&chat),
             cancel: Arc::clone(&cancel),

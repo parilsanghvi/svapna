@@ -105,6 +105,7 @@ fn request(what: &str, body: &Value) -> HttpRequest {
         method: "POST".to_owned(),
         path: format!("/v1beta/models/gemini-helium:{what}"),
         api_key: Secret::new(String::new()),
+        headers: Vec::new(),
         body: body.to_string().into_bytes(),
     }
 }

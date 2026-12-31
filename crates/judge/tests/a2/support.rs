@@ -635,6 +635,8 @@ pub fn caps(decide: bool, chat: bool, levels: &'static [&'static str]) -> ModelC
         input_tpm: None,
         decide,
         chat,
+        flex: true,
+        max_output_tokens: None,
         thinking_levels: levels,
         default_thinking_level: levels.first().copied(),
     }

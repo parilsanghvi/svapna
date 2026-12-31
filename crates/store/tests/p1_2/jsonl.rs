@@ -79,6 +79,7 @@ pub fn call(provider: Provider, role: &str, input: Option<u64>, output: Option<u
         output_tokens: output,
         // P1.5 C2 added the field (test fix, P1.5 test agent).
         cached_input_tokens: None,
+        cache_write_tokens: None,
         tokens_complete: true,
         role: role.to_owned(),
         owner: "task-1".to_owned(),
